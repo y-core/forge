@@ -1,10 +1,10 @@
 import { describe, expect, it } from "bun:test";
 
-import { hexToBytes } from "../crypto/primitives/mod";
+import { hexToBytes } from "../crypto/primitives/bytes";
 import { createD1Client } from "../storage/db/client";
 import { requireRowsWritten, sql } from "../storage/db/sql";
 import { createKVStore } from "../storage/kv/store";
-import { UnsatisfiableRangeError } from "../storage/r2/errors";
+import { isUnsatisfiableRange, UnsatisfiableRangeError } from "../storage/r2/errors";
 import { nullLogger } from "./context";
 import { createFakeAssetsFetcher, createFakeCacheStorage, createFakeD1, createFakeKV, createFakeR2 } from "./fakes";
 
@@ -302,33 +302,50 @@ describe("createFakeR2", () => {
     expect(await (await bucket.get("file", { range: { suffix: 100 } }))?.text()).toBe("abcdefghij");
   });
 
-  it("refuses a range that lies wholly outside the object, as R2 does", async () => {
+  it("refuses a range that lies wholly outside the object with R2's own error, which forge's R2 store recognizes", async () => {
     const bucket = createFakeR2({ file: "abcdefghij" });
-    await expect(bucket.get("file", { range: { offset: 50 } })).rejects.toBeInstanceOf(UnsatisfiableRangeError);
+    const thrown = await bucket.get("file", { range: { offset: 50 } }).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect({ forgeType: thrown instanceof UnsatisfiableRangeError, recognized: isUnsatisfiableRange(thrown) }).toEqual({
+      forgeType: false,
+      recognized: true,
+    });
   });
 
-  it("honours a delimiter, collapsing keys into de-duplicated prefixes", async () => {
+  it("honors a delimiter, collapsing keys into de-duplicated prefixes", async () => {
     const bucket = createFakeR2({ "a/1.txt": "1", "a/2.txt": "2", "b/1.txt": "3", "top.txt": "4" });
     const res = await bucket.list({ delimiter: "/" });
     expect(res.objects.map((o) => o.key)).toEqual(["top.txt"]);
     expect(res.delimitedPrefixes).toEqual(["a/", "b/"]);
   });
 
-  it("honours a delimiter under a prefix", async () => {
+  it("honors a delimiter under a prefix", async () => {
     const bucket = createFakeR2({ "a/x/1.txt": "1", "a/y/1.txt": "2", "a/top.txt": "3" });
     const res = await bucket.list({ prefix: "a/", delimiter: "/" });
     expect(res.objects.map((o) => o.key)).toEqual(["a/top.txt"]);
     expect(res.delimitedPrefixes).toEqual(["a/x/", "a/y/"]);
   });
 
-  it("drops metadata when include is empty", async () => {
+  it("lists metadata only where include names it, as R2 does", async () => {
     const bucket = createFakeR2();
     await bucket.put("a.txt", "x", { httpMetadata: { contentType: "text/plain" }, customMetadata: { owner: "jane" } });
-    const withMeta = await bucket.list({});
-    expect(withMeta.objects[0]?.httpMetadata?.contentType).toBe("text/plain");
-    const without = await bucket.list({ include: [] });
-    expect(without.objects[0]?.httpMetadata).toBeUndefined();
-    expect(without.objects[0]?.customMetadata).toBeUndefined();
+    const metadataOf = async (options: Parameters<typeof bucket.list>[0]) => {
+      const [object] = (await bucket.list(options)).objects;
+      return { httpMetadata: object?.httpMetadata, customMetadata: object?.customMetadata };
+    };
+    expect({
+      unnamed: await metadataOf({}),
+      empty: await metadataOf({ include: [] }),
+      custom: await metadataOf({ include: ["customMetadata"] }),
+      both: await metadataOf({ include: ["httpMetadata", "customMetadata"] }),
+    }).toEqual({
+      unnamed: { httpMetadata: undefined, customMetadata: undefined },
+      empty: { httpMetadata: undefined, customMetadata: undefined },
+      custom: { httpMetadata: undefined, customMetadata: { owner: "jane" } },
+      both: { httpMetadata: { contentType: "text/plain" }, customMetadata: { owner: "jane" } },
+    });
   });
 
   it("round-trips an ArrayBufferView and a ReadableStream byte-exactly", async () => {
@@ -377,17 +394,6 @@ describe("createFakeD1", () => {
     const res = await db.prepare("SELECT * FROM users").bind().all<{ id: number }>();
     expect(res.success).toBe(true);
     expect(res.results).toEqual([{ id: 1 }, { id: 2 }]);
-  });
-
-  it("returns the first row (or a column) for first()", async () => {
-    const db = createFakeD1(() => [{ id: 7, name: "x" }]);
-    expect(await db.prepare("SELECT 1").bind().first()).toEqual({ id: 7, name: "x" });
-    expect(await db.prepare("SELECT 1").bind().first<number>("id")).toBe(7);
-  });
-
-  it("returns null from first() when there are no rows", async () => {
-    const db = createFakeD1(() => []);
-    expect(await db.prepare("SELECT 1").bind().first()).toBeNull();
   });
 
   it("returns default meta from run()", async () => {
@@ -452,7 +458,7 @@ describe("createFakeD1", () => {
     expect(passed).toEqual({ ok: true, data: [], meta: { attempts: 1, cost: { rowsRead: 0, rowsWritten: 0, durationMs: 0 } } });
   });
 
-  it("injects failures into execute, queryOne, batch and exec", async () => {
+  it("injects failures into execute, queryOne and batch", async () => {
     const failure = new Error("D1_ERROR: database is locked");
     const db = createFakeD1(() => [{ id: 1 }], { failOn: () => failure });
     const client = createD1Client(db, { logger: nullLogger });
@@ -463,11 +469,6 @@ describe("createFakeD1", () => {
       client.batch([sql`SELECT 1`]),
     ]).then((outcomes) => outcomes.map((outcome) => (outcome.ok ? null : outcome.error.cause)));
     expect(causes).toEqual([failure, failure, failure]);
-    const thrownByExec = await db.exec("VACUUM").then(
-      () => null,
-      (e: unknown) => e,
-    );
-    expect(thrownByExec).toBe(failure);
   });
 
   it("passes the executed sql and bound params to failOn", async () => {
@@ -684,14 +685,11 @@ describe("createFakeR2 — sha256 checksum refusals", () => {
 });
 
 describe("createFakeD1 — platform refusals", () => {
-  it("rejects an unknown column on first()", async () => {
-    const db = createFakeD1(() => [{ id: 1 }]);
-    await expect(db.prepare("select id from t").first("nope")).rejects.toThrow("D1_ERROR: no such column: nope");
-  });
-
-  it("returns the value for a column the row carries", async () => {
-    const db = createFakeD1(() => [{ id: 1 }]);
-    expect(await db.prepare("select id from t").first("id")).toBe(1);
+  it("refuses at bind an undefined and a plain object, as D1 does, and takes every value D1 takes", () => {
+    const statement = createFakeD1().prepare("select ?");
+    expect(() => statement.bind(undefined)).toThrow(new Error("D1_TYPE_ERROR: Type 'undefined' not supported for value 'undefined'"));
+    expect(() => statement.bind({ id: 1 })).toThrow(new Error("D1_TYPE_ERROR: Type 'object' not supported for value '[object Object]'"));
+    expect(() => statement.bind(null, 1, "a", true, [0, 255], new ArrayBuffer(1), new Uint8Array(1))).not.toThrow();
   });
 
   it("rolls back a guarded batch whose write matched no row", async () => {
@@ -713,8 +711,6 @@ describe("createFakeD1 — platform refusals", () => {
     expect(outcome.ok).toBe(true);
   });
 
-  // The shape STORAGE_BINDINGS.md §1g calls a bug: `changes()` reads through to the last write, and
-  // with none behind it the guard has nothing to fail on. The fake need not diagnose it.
   it("leaves a guard behind a non-write inert", async () => {
     const client = createD1Client(
       createFakeD1(() => []),
@@ -738,6 +734,14 @@ describe("createFakeCacheStorage", () => {
   it("refuses the whole addAll when any response is not ok, as a real Cache does", async () => {
     const cache = await createFakeCacheStorage({ fetch: server.fetch }).open("v1");
     await expect(cache.addAll(["/a.css", "/missing"])).rejects.toThrow(TypeError);
+    expect(await cache.match("/a.css")).toBeUndefined();
+  });
+
+  it("refuses the whole addAll with an InvalidStateError when two requests name one URL, as a real Cache does", async () => {
+    const cache = await createFakeCacheStorage({ fetch: server.fetch }).open("v1");
+    const refusal = await cache.addAll(["/a.css", "http://test/a.css"]).catch((error: unknown) => error);
+    expect(refusal).toBeInstanceOf(DOMException);
+    expect((refusal as DOMException).name).toBe("InvalidStateError");
     expect(await cache.match("/a.css")).toBeUndefined();
   });
 

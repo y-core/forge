@@ -54,13 +54,14 @@ decoded the way a deployed Worker decodes it. None substitutes for another.
 ### 1b. Custom `bun:test` stub — no `bun-types`
 
 <!-- rule:forge-no-bun-types --> See [`TESTING.md`][t-1b] §1b for the ban and its reason. forge's stub is `src/testing/bun.d.ts`, published
-types-only as `@y-core/forge/testing/bun`, and it replaces `bun-types` and `@types/bun`. The stub is the list of what a suite may import from
-`bun:test`, `bun:sqlite` and `bun`, in forge and in every app that references it. Its `"bun"` module declares functions and methods only, so it
-merges with `bun-types` in an app that still installs it. It omits `hash` and `version`, which `bun-types` declares as constants, and the
-classes `Glob`, `CryptoHasher` and `Transpiler`, because a second constant or class conflicts with `bun-types` and nothing less would make them
-callable or constructible. A program that also loads `@types/node`, as `@playwright/test` makes it, is outside the stubs' scope for
-`Buffer`: `@types/node`'s `node:buffer` re-exports its global `Buffer`, a second `Buffer` there conflicts rather than merges, so a value
-`testing/node` types as `Buffer` does not satisfy a parameter typed with the global `Buffer`.
+types-only as `@y-core/forge/testing/bun`, and it replaces `bun-types` and `@types/bun`. Beyond the canon's reason, the `expect(actual?: never)`
+overload in `bun-types` wins for an any-typed value, so `expect(await response.json()).toEqual(…)` fails to typecheck under it. The stub is the list
+of what a suite may import from `bun:test`, `bun:sqlite` and `bun`, in forge and in every app that references it. Its `"bun"` module declares
+functions and methods only, so it merges with `bun-types` in an app that still installs it. It omits `hash` and `version`, which `bun-types`
+declares as constants, and the classes `Glob`, `CryptoHasher` and `Transpiler`, because a second constant or class conflicts with `bun-types` and
+nothing less would make them callable or constructible. A program that also loads `@types/node`, as `@playwright/test` makes it, is outside the
+stubs' scope for `Buffer`: `@types/node`'s `node:buffer` re-exports its global `Buffer`, a second `Buffer` there conflicts rather than merges, so a
+value `testing/node` types as `Buffer` does not satisfy a parameter typed with the global `Buffer`.
 
 <!-- rule:forge-worker-no-node-globals --> `src/tooling/config/oxlint.base.json` refuses `Bun`, `Buffer` and `process` in Worker source through
 `eslint/no-restricted-globals`, global-object access included. It is off for `config/`, `scripts/`, `tests/`, `playwright.config.ts`, `*.workerd.ts`
@@ -172,10 +173,9 @@ share one Worker and files run side by side.
 wrangler refuses to change the Worker count of a started harness. `setVars` rebinds vars by Worker name and reloads every Worker on the storage it
 holds, which leaves each binding read before it stale. `tests/workerd/auth-central.workerd.ts` serves an auth host with two apps this way.
 
-**`serveWorker` serves a copy of the config from a temp directory of its own**, its relative paths made absolute, so no `.dev.vars` beside the
-Worker config is read. `harness.close()` deletes the directory, and a run killed before then leaves it under the system temp directory, never in
-the app's tree. Every secret the Worker gets is a fixture from the app's committed `secrets.fixtures.ts`, so a spec never runs on a developer's
-local value.
+**`serveWorker` serves a copy of the config from a temp directory of its own**, so no `.dev.vars` beside the Worker config is read; where the
+copy lives and when it is deleted are `src/testing/README.md`'s. Every secret the Worker gets is a fixture from the app's committed
+`secrets.fixtures.ts`, so a spec never runs on a developer's local value.
 
 **The harness keeps no storage between runs**, so a spec starts on an empty database. `db-migrate.workerd.ts` needs the state `forge db migrate`
 wrote under `--persist-to`, which the harness cannot read, so it serves no Worker: it opens the same miniflare D1 engine through `getPlatformProxy`
@@ -303,7 +303,8 @@ reads as correct and does nothing.
 ### 3e. `forge/exact-markup-assertion` — the enforced form
 
 **A `toContain`, `toMatch`, `toInclude`, `toStartWith` or `toEndWith`, an `expect.stringContaining` or `expect.stringMatching` inside
-an equality, a `.includes(`, or an `.indexOf(` compared against `-1`, whose subject is rendered markup, fails the `lint` step.** The rule is
+an equality, a `.includes(`, `.startsWith(` or `.endsWith(`, a `RegExp.test(`, an `.indexOf(`, `.lastIndexOf(` or `.search(` compared for
+presence, or a `.match(` or `RegExp.exec(` asserted only to exist, whose subject is rendered markup, fails the `lint` step.** The rule is
 `forge/exact-markup-assertion`, and `src/tooling/lint/rules/exact-markup-assertion.ts` owns it as enforced ([`SOURCE_OF_TRUTH.md`][sot-2b] §2b);
 `.oxlintrc.json` owns which files it judges, scoped by an `overrides` entry to every `*.test.ts` / `*.test.tsx` and `*.browser.ts` /
 `*.browser.tsx` under `src`, less two whose subject is not markup: `src/tooling`, whose renderers emit TypeScript modules and terminal tables,
@@ -312,7 +313,8 @@ Its finding cites [`TESTING.md`][t-3b] §3b — the shape it is pushing a test b
 
 **Markup is traced through local helpers.** A wrapper — `const page = (which) => render(<X page={which} />)` — and one hop of derivation off a
 rendered value — `const band = out.slice(...)` — both count as markup, resolved by a fixpoint over the file's bindings, so renaming the render is
-no escape. An awaited `.text()`, or a `.text()` a helper or a `.then` callback returns, seeds the trace as a render does. A helper is markup by
+no escape, and neither is destructuring one: `const { html } = await render(…)` binds markup. An awaited `.text()`, or a `.text()` a helper or a
+`.then` callback returns, seeds the trace as a render does. A helper is markup by
 what it returns, not by what it only reads, and one passed by name to `.then`, `.map` or `.flatMap` is followed.
 
 **A derivation that produced a list is deliberately not flagged**: `.split(`, `.map(`, `.filter(`, `.flatMap(`, `.concat(`, `.matchAll(`,
@@ -323,8 +325,10 @@ annotation or its `return` statements, in the same fixpoint — so `expect(secti
 
 **An absence claim is never reported.** `expect(html).not.toContain(secret)`, `expect(html.includes(secret)).toBe(false)` or `.not.toBe(true)`,
 and an `.includes(` whose slot in a tuple or record `toEqual` expects `false`, all say the string appears **nowhere in the document** — the one
-thing no exact match can state, since there is no element to pin it to. `.includes(` is still checked whenever the claim is presence. An
-`.indexOf(` is checked only as a presence test, because otherwise it is a position, which is how a test orders two elements.
+thing no exact match can state, since there is no element to pin it to; so does a `.match(` asserted `toBeNull()`. A boolean search is still
+checked whenever the claim is presence. A position search — `.indexOf(`, `.lastIndexOf(`, `.search(` — is checked only when compared against
+`-1` or `0`, because otherwise it is a position, which is how a test orders two elements. A `.match(` or `RegExp.exec(` is checked only when all
+the test asks is that it matched, because otherwise it extracts the fragment the test then asserts exactly.
 
 **What it cannot do: it reads one file.** Markup arriving as a function parameter, or imported from another file, is not traced, so a substring
 assertion on it is not reported. [`TESTING.md`][t-3b] §3b is what binds; the rule catches the common shapes of breaking it, not every one.
@@ -523,7 +527,7 @@ is only used in tests" is not an answer unless a boundary step says so.
 
 ### 7i. The expected coverage set — `@y-core/forge/testing/coverage`
 
-`@y-core/forge/testing/coverage` publishes `COVERAGE_COMPONENTS`, every component the UI component barrels export. A consumer's catalog test
+`@y-core/forge/testing/coverage` publishes `coverageComponents`, every component the UI component barrels export. A consumer's catalog test
 compares its own coverage manifest against it, so a component forge adds fails that test until it is demonstrated, rather than passing because
 nobody listed it.
 

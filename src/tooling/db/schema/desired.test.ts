@@ -1,12 +1,13 @@
 import { describe, expect, it } from "bun:test";
 
 import type { WranglerConfig } from "../../cf/types";
-import { PLAIN } from "../../term/color";
-import { fakeDbIo } from "../db.fixture";
+import { stylePlain } from "../../term/color";
+import { createFakeDbIo } from "../db.fixture";
+import type { FakeDbIo } from "../db.fixture";
 import { declaredPath } from "../declared";
 import { sha256 } from "../digest";
 import { appHome } from "../home";
-import type { DbConfig, DbHostConfig, DbRunContext, FakeDbIo } from "../types";
+import type { DbConfig, DbHostConfig, DbRunContext } from "../types";
 import { readDesiredState } from "./desired";
 
 function dbConfig(): DbConfig {
@@ -25,9 +26,9 @@ function dbConfig(): DbConfig {
 }
 
 function context(files: Record<string, string> = {}, host: DbHostConfig = {}): { run: DbRunContext; io: FakeDbIo } {
-  const io = fakeDbIo(files);
+  const io = createFakeDbIo(files);
   const config = dbConfig();
-  return { run: { config, home: appHome(config), io, host, json: false, yes: true, style: PLAIN, print: () => {} }, io };
+  return { run: { config, home: appHome(config), io, host, json: false, yes: true, style: stylePlain, print: () => {} }, io };
 }
 
 describe("readDesiredState", () => {

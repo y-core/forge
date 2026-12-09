@@ -4,28 +4,28 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, symlinkSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { CLAUDE_ROOT } from "../../../../warden/src/paths";
-import { check } from "../../../../warden/src/sync/check";
-import { syncPlan } from "../../../../warden/src/sync/sync";
+import { claudeRoot } from "../../../../warden/src/paths";
+import { checkSyncDrift } from "../../../../warden/src/sync/check";
+import { buildSyncPlan } from "../../../../warden/src/sync/sync";
 import type { SpawnSync } from "../../cli/types";
-import { DRIFTED, DRIFTED_WITH_ENTRY, ENTRY_PATCH, RELEASED_PATCH, UNENTRY_PATCH } from "./changelog.fixture";
+import { fixedDrifted, driftedWithEntry, ENTRY_PATCH, RELEASED_PATCH, UNENTRY_PATCH } from "./changelog.fixture";
 import { applyPatch, assertCleanCheckout, commitAll, consumerTemplate, createTree, prepareBase, readHead, removeTree, resetTree } from "./scaffold";
 import { loadTask } from "./spec";
 import { removeAll, SAMPLE_FILES, sampleSpec, writeTaskDir } from "./task.fixture";
-import { callsTo, fakeWorld } from "./world.fixture";
+import { callsTo, createFakeWorld } from "./world.fixture";
 
 const roots: string[] = [];
 afterAll(() => removeAll(roots));
 
-function world(): ReturnType<typeof fakeWorld> {
-  const made = fakeWorld();
+function world(): ReturnType<typeof createFakeWorld> {
+  const made = createFakeWorld();
   roots.push(made.root);
   return made;
 }
 
 const HEAD = { checkout: "/checkout", sha: "abc", changes: "" };
 
-function consumerSources(w: ReturnType<typeof fakeWorld>): void {
+function consumerSources(w: ReturnType<typeof createFakeWorld>): void {
   mkdirSync(join(w.env.checkout, "tests", "fixtures", "workers-consumer"), { recursive: true });
   writeFileSync(join(w.env.checkout, "tests", "fixtures", "workers-consumer", "worker.ts"), "export {};\n", "utf-8");
   mkdirSync(join(w.env.evalsDir, "consumer-base"), { recursive: true });
@@ -119,7 +119,7 @@ function driftedTree(): string {
   spawnSync("git", ["init", "-q"], { cwd: tree });
   mkdirSync(join(tree, "src"));
   writeFileSync(join(tree, "src", "mod.ts"), "export {};\n", "utf-8");
-  writeFileSync(join(tree, "CHANGELOG.md"), DRIFTED, "utf-8");
+  writeFileSync(join(tree, "CHANGELOG.md"), fixedDrifted, "utf-8");
   commitAll(tree, "base", realSpawn);
   return tree;
 }
@@ -135,7 +135,7 @@ describe("applyPatch()", () => {
   it("applies a patch whose changelog context drifted, in a repository holding none of its blobs", () => {
     const tree = driftedTree();
     expect(applyPatch(tree, patchFile(ENTRY_PATCH), realSpawn)).toBe(true);
-    expect(readFileSync(join(tree, "CHANGELOG.md"), "utf-8")).toBe(DRIFTED_WITH_ENTRY);
+    expect(readFileSync(join(tree, "CHANGELOG.md"), "utf-8")).toBe(driftedWithEntry);
     expect(readFileSync(join(tree, "src", "mod.ts"), "utf-8")).toBe("export {};\nexport const added = 1;\n");
   });
 
@@ -143,14 +143,14 @@ describe("applyPatch()", () => {
     const tree = driftedTree();
     applyPatch(tree, patchFile(ENTRY_PATCH), realSpawn);
     expect(applyPatch(tree, patchFile(UNENTRY_PATCH), realSpawn)).toBe(true);
-    expect(readFileSync(join(tree, "CHANGELOG.md"), "utf-8")).toBe(DRIFTED);
+    expect(readFileSync(join(tree, "CHANGELOG.md"), "utf-8")).toBe(fixedDrifted);
   });
 
   it("leaves the changelog alone when the rest of the patch does not apply", () => {
     const tree = driftedTree();
     writeFileSync(join(tree, "src", "mod.ts"), "export const moved = 0;\n", "utf-8");
     expect(applyPatch(tree, patchFile(ENTRY_PATCH), realSpawn)).toBe(false);
-    expect(readFileSync(join(tree, "CHANGELOG.md"), "utf-8")).toBe(DRIFTED);
+    expect(readFileSync(join(tree, "CHANGELOG.md"), "utf-8")).toBe(fixedDrifted);
   });
 
   it("leaves the source alone when a changelog anchor is not in [Unreleased]", () => {
@@ -195,10 +195,9 @@ describe("createTree() and removeTree()", () => {
 });
 
 describe("consumerTemplate()", () => {
-  // The template's own `warden` row makes this comparison inside every consumer eval task's base tree; here it runs in forge's gate.
   it("overlays a consumer-base whose synced corpus matches what an apps sync writes — cd tests/evals/consumer-base && bun ../../../warden/src/bin.ts sync", () => {
     const base = join(import.meta.dir, "../../../../tests/evals/consumer-base");
-    expect(check(base, syncPlan(CLAUDE_ROOT, "apps", base))).toEqual([]);
+    expect(checkSyncDrift(base, buildSyncPlan(claudeRoot, "apps", base))).toEqual([]);
   });
 
   it("overlays consumer-base on the fixture and points the forge dependency at the packed tarball", () => {

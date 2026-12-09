@@ -140,6 +140,26 @@ describe("result — error coercion", () => {
     }
   });
 
+  it("captures a thrown value String() refuses as a failed Result carrying it as the cause", () => {
+    const thrown = Object.create(null) as object;
+    const r = captureResult(() => {
+      throw thrown;
+    });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toEqual(new Error("a thrown value with no string form", { cause: thrown }));
+  });
+
+  it("captures a rejection whose toString throws as a failed Result", async () => {
+    const thrown = {
+      toString(): string {
+        throw new Error("no");
+      },
+    };
+    const r = await captureResult(Promise.reject(thrown));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toEqual(new Error("a thrown value with no string form", { cause: thrown }));
+  });
+
   it("preserves Error instances without wrapping", () => {
     const original = new TypeError("type err");
     const r = captureResult(() => {
@@ -157,6 +177,14 @@ describe("result — type narrowing", () => {
       const _: Error = r.error;
       expect(_).toBeInstanceOf(Error);
     }
+  });
+
+  it("types the failure channel as the Error it always carries, refusing a caller-chosen failure type", () => {
+    // @ts-expect-error -- captureResult takes no failure type: a thrown value is always converted to an Error.
+    const r = captureResult<number, "timeout">(() => {
+      throw "timeout";
+    });
+    expect(r).toEqual({ ok: false, error: new Error("timeout") });
   });
 
   it("narrows to data branch on ok: true", () => {

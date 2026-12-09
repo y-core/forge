@@ -1,13 +1,13 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { checkResult, createFailure, createEmptyScanResult } from "../finding";
+import { createCheckResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { deriveClassGroups } from "./class-groups-parse";
 import { loadDesignSystem } from "./design-system";
 import { maskComments, collectFiles, findLineAtIndex } from "./source-scan";
 import type { ClassGroupTable } from "./types";
-import type { CssTokensCheckConfig } from "./types";
+import type { CssTokensCheckOptions } from "./types";
 
 interface ThemeToken {
   property: string;
@@ -49,9 +49,8 @@ export function findOverloadedRoots(table: ClassGroupTable): ReadonlyMap<string,
   return out;
 }
 
-// Longest root wins, exactly as `classGroup` resolves a utility — which is what lets `--text-size-*`
-// be unambiguous while `--text-*` is not.
 function rootOf(table: ClassGroupTable, utility: string): { root: string; value: string } | undefined {
+  // Longest root first, as `classGroup` resolves a utility, so `--text-size-*` is unambiguous while `--text-*` is not.
   for (let i = utility.length - 1; i > 0; i -= 1) {
     if (utility[i] !== "-") continue;
     const root = utility.slice(0, i);
@@ -61,12 +60,12 @@ function rootOf(table: ClassGroupTable, utility: string): { root: string; value:
 }
 
 /** Reports every `@theme` token forge declares in an overloaded namespace. @public */
-export async function checkCssTokens(config: CssTokensCheckConfig): Promise<CheckResult> {
-  return scanCssTokens(config, deriveClassGroups(await loadDesignSystem(resolve(config.root, config.stylesheet))));
+export async function checkCssTokens(config: CssTokensCheckOptions): Promise<CheckResult> {
+  return checkCssTokensAgainst(config, deriveClassGroups(await loadDesignSystem(resolve(config.root, config.stylesheet))));
 }
 
 /** Reports every `@theme` token in an overloaded namespace of an already derived table. @public */
-export function scanCssTokens(config: CssTokensCheckConfig, table: ClassGroupTable): CheckResult {
+export function checkCssTokensAgainst(config: CssTokensCheckOptions, table: ClassGroupTable): CheckResult {
   const dir = resolve(config.root, config.cssDir);
   const files = collectFiles(dir, ".", (name) => name.endsWith(".css"));
   if (files.length === 0) return createEmptyScanResult(`\`${config.cssDir}\` matched no stylesheet`, "css-tokens");
@@ -99,5 +98,5 @@ export function scanCssTokens(config: CssTokensCheckConfig, table: ClassGroupTab
     }
   }
 
-  return checkResult(findings, `${tokens} theme tokens over ${files.length} stylesheets, ${overloaded.size} overloaded namespaces`);
+  return createCheckResult(findings, `${tokens} theme tokens over ${files.length} stylesheets, ${overloaded.size} overloaded namespaces`);
 }

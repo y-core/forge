@@ -94,3 +94,24 @@ describe("createHxAttrs", () => {
     expect(result).toEqual({ "hx-get": "/a", "hx-target": "#b", "hx-swap": "innerHTML", "hx-trigger": "click" });
   });
 });
+
+describe("createHxAttrs drops what htmx evaluates as script", () => {
+  it("drops a confirm that begins js: or javascript:, in any casing and after whitespace", () => {
+    for (const confirm of ["js:fetch('/admin/purge',{method:'POST'})", "javascript:alert(1)", "  JS:alert(1)", "\tJavaScript:alert(1)"]) {
+      expect(createHxAttrs({ delete: "/items/1", confirm })).toEqual({ "hx-delete": "/items/1" });
+    }
+  });
+
+  it("keeps a confirm that only mentions a scheme after its start", () => {
+    expect(createHxAttrs({ confirm: "Delete js:notes?" })).toEqual({ "hx-confirm": "Delete js:notes?" });
+  });
+
+  it("drops a trigger that carries a square-bracket filter", () => {
+    expect(createHxAttrs({ get: "/a", trigger: "click[fetch('/admin/purge')]" })).toEqual({ "hx-get": "/a" });
+    expect(createHxAttrs({ get: "/a", trigger: "load, keyup[ctrlKey] delay:1s" })).toEqual({ "hx-get": "/a" });
+  });
+
+  it("keeps a trigger with modifiers and no filter", () => {
+    expect(createHxAttrs({ trigger: "input changed delay:300ms, search" })).toEqual({ "hx-trigger": "input changed delay:300ms, search" });
+  });
+});

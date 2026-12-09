@@ -3,20 +3,25 @@ import { basename, dirname, join } from "node:path";
 
 import { extractViewBoxes, convertSvgToSymbol } from "../../ui/assets/build/svg-symbols";
 import { fetchURL } from "./download";
-import { hashFile, isOwnOutput } from "./hash";
+import { hashFile, isHashedOutput, isOwnOutput } from "./hash";
 import { joinWithinBase } from "./paths";
+import { isRemoteSource } from "./types";
 import type { SpriteGroup, Sprites } from "./types";
 import type { SpriteBuildResult, SpriteGroupResult } from "./types";
 
-/** Where upstream SVG bytes are cached — deliberately outside `publicDir`, which a build deploys whole. @public */
-export const SPRITE_CACHE_DIR = join("node_modules", ".cache", "forge-assets", "sprites");
+/** Where upstream SVG bytes are cached. @public */
+export const spriteCacheDir = join("node_modules", ".cache", "forge-assets", "sprites");
 
-/** Builds every sprite group into `publicDir`, content-hashing the emitted sheets when `opts.hash` is set. @public */
-export async function buildSprites(sprites: Sprites, publicDir: string, opts?: { hash?: boolean; cacheDir?: string }): Promise<SpriteBuildResult> {
+/** Builds every sprite group into `publicDir`, content-hashing the emitted sheets when `opts.hash` is set and fetching remote sources with `opts.fetch`. @public */
+export async function buildSprites(
+  sprites: Sprites,
+  publicDir: string,
+  opts?: { hash?: boolean; cacheDir?: string; fetch?: typeof fetch },
+): Promise<SpriteBuildResult> {
   const mapping: Record<string, string> = {};
   const groups: Record<string, SpriteGroupResult> = {};
   for (const [key, group] of Object.entries(sprites)) {
-    const result = await buildSpriteGroup(group, publicDir, opts?.hash ?? false, opts?.cacheDir ?? SPRITE_CACHE_DIR);
+    const result = await buildSpriteGroup(group, publicDir, opts?.hash ?? false, opts?.cacheDir ?? spriteCacheDir, opts?.fetch ?? fetch);
     Object.assign(mapping, result.mapping);
     groups[key] = { spriteKey: result.spriteKey, meta: result.meta, prefix: result.prefix };
   }
@@ -28,7 +33,9 @@ async function buildSpriteGroup(
   publicDir: string,
   shouldHash: boolean,
   cacheDir: string,
+  fetchFn: typeof fetch,
 ): Promise<{ mapping: Record<string, string>; spriteKey: string; meta: Record<string, string>; prefix: string }> {
+  if (!group.target.endsWith(".svg")) throw new Error(`[forge-assets] sprite target ${group.target} is not an \`.svg\` file`);
   const target = joinWithinBase(publicDir, group.target);
   const spriteDir = dirname(target);
   mkdirSync(spriteDir, { recursive: true });
@@ -37,7 +44,7 @@ async function buildSpriteGroup(
   const symbolMap = new Map<string, string>();
 
   for (const source of group.sources) {
-    const isRemote = source.path.startsWith("http://") || source.path.startsWith("https://");
+    const isRemote = isRemoteSource(source.path);
 
     for (const rawEntry of source.files) {
       const entry = typeof rawEntry === "string" ? { key: basename(rawEntry, ".svg"), file: rawEntry, sha256: undefined } : rawEntry;
@@ -49,7 +56,7 @@ async function buildSpriteGroup(
         }
         // Named by digest, so two sources cannot collide on a filename and a changed pin is a new file.
         const cachePath = joinWithinBase(cacheDir, `${entry.sha256}.svg`);
-        await fetchURL(`${source.path}${entry.file}`, cachePath, { sha256: entry.sha256 });
+        await fetchURL(`${source.path}${entry.file}`, cachePath, { sha256: entry.sha256, fetch: fetchFn });
         content = readFileSync(cachePath, "utf-8");
       } else {
         const filePath = join(source.path, entry.file);
@@ -62,7 +69,12 @@ async function buildSpriteGroup(
       }
 
       const result = convertSvgToSymbol(content, entry.key, prefix);
-      if (result) symbolMap.set(result.id, result.symbol);
+      if (result === null) {
+        throw new Error(
+          `[forge-assets] sprite source ${entry.file} parsed to no symbol (group ${group.target}, symbol ${entry.key}) — it holds no \`<svg>\` root`,
+        );
+      }
+      symbolMap.set(result.id, result.symbol);
     }
   }
 
@@ -73,14 +85,10 @@ async function buildSpriteGroup(
   const sprite = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" style="display:none">\n${[...symbolMap.values()].join("\n")}\n</svg>`;
 
   const targetStem = basename(group.target, ".svg");
-  try {
-    for (const entry of readdirSync(spriteDir, { withFileTypes: true })) {
-      if (entry.isFile() && isOwnOutput(entry.name, targetStem, ".svg")) {
-        rmSync(join(spriteDir, entry.name));
-      }
+  for (const entry of readdirSync(spriteDir, { withFileTypes: true })) {
+    if (entry.isFile() && isOwnOutput(entry.name, targetStem, ".svg")) {
+      rmSync(join(spriteDir, entry.name));
     }
-  } catch {
-    /* ignore */
   }
 
   writeFileSync(target, sprite);
@@ -91,12 +99,21 @@ async function buildSpriteGroup(
     return { mapping: { [group.target]: group.target }, spriteKey: group.target, meta: viewBoxMeta, prefix };
   }
 
-  const hash = hashFile(target);
-  const ext = ".svg";
-  const stem = group.target.slice(0, group.target.lastIndexOf("."));
-  const hashedRelative = `${stem}.${hash}${ext}`;
+  const hashedRelative = `${group.target.slice(0, -".svg".length)}.${hashFile(target)}.svg`;
 
   renameSync(target, joinWithinBase(publicDir, hashedRelative));
 
   return { mapping: { [group.target]: hashedRelative }, spriteKey: group.target, meta: viewBoxMeta, prefix };
+}
+
+/** The content-hashed copies of each sprite in `publicDir`, each a file a rebuild would delete. @internal */
+export function hashedSpriteOutputs(sprites: Sprites, publicDir: string): string[] {
+  return Object.values(sprites).flatMap((group) => {
+    const spriteDir = dirname(joinWithinBase(publicDir, group.target));
+    if (!existsSync(spriteDir)) return [];
+    const stem = basename(group.target, ".svg");
+    return readdirSync(spriteDir, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && isHashedOutput(entry.name, stem, ".svg"))
+      .map((entry) => join(spriteDir, entry.name));
+  });
 }

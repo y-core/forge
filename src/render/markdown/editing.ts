@@ -2,11 +2,11 @@ import { rescanUnitBounds, scanBlocks } from "./block";
 import { listTasks } from "./task-list";
 import type {
   MarkdownBlock,
+  MarkdownDocument,
   MarkdownDraft,
   MarkdownEdit,
   MarkdownListItem,
   MarkdownRange,
-  MarkdownTask,
   MarkdownUnitBounds,
   MarkdownWrap,
 } from "./types";
@@ -65,10 +65,10 @@ function skipBlanksBack(text: string, at: number): number {
   return position;
 }
 
-function findUnit(units: readonly MarkdownUnitBounds[], offset: number): MarkdownUnitBounds | null {
+function findUnitIndex(units: readonly MarkdownUnitBounds[], offset: number): number | null {
   const last = units.at(-1);
   if (last === undefined || offset < 0 || offset > last.end) return null;
-  if (offset === last.end) return last;
+  if (offset === last.end) return units.length - 1;
   let low = 0;
   let high = units.length - 1;
   while (low < high) {
@@ -76,7 +76,25 @@ function findUnit(units: readonly MarkdownUnitBounds[], offset: number): Markdow
     if ((units[middle] as MarkdownUnitBounds).start <= offset) low = middle;
     else high = middle - 1;
   }
-  return units[low] ?? null;
+  return low;
+}
+
+interface ScannedStretch {
+  base: number;
+  unit: MarkdownUnitBounds;
+  document: MarkdownDocument;
+}
+
+function scanInContext(draft: MarkdownDraft, offset: number): ScannedStretch | null {
+  const index = findUnitIndex(draft.units, offset);
+  if (index === null) return null;
+  const unit = draft.units[index] as MarkdownUnitBounds;
+  let from = index;
+  while (from > 0 && !(draft.units[from] as MarkdownUnitBounds).neutral) from--;
+  const start = (draft.units[from] as MarkdownUnitBounds).start;
+  // A leading blank line keeps a U+FEFF that opens the stretch as text, which it is anywhere past the document's start.
+  const lead = start === 0 ? "" : "\n";
+  return { base: start - lead.length, unit, document: scanBlocks(lead + draft.text.slice(start, unit.end)) };
 }
 
 function containerChildren(node: MarkdownBlock): readonly MarkdownBlock[] | null {
@@ -84,10 +102,9 @@ function containerChildren(node: MarkdownBlock): readonly MarkdownBlock[] | null
   return null;
 }
 
-function findItemChain(text: string, unit: MarkdownUnitBounds, caret: number): ItemChain | null {
-  const document = scanBlocks(text.slice(unit.start, unit.end));
-  for (const scanned of document.units) {
-    const base = unit.start + scanned.start;
+function findItemChain(text: string, stretch: ScannedStretch, caret: number): ItemChain | null {
+  for (const scanned of stretch.document.units) {
+    const base = stretch.base + scanned.start;
     const items: MarkdownListItem[] = [];
     let level: readonly MarkdownBlock[] = [scanned.node];
     for (;;) {
@@ -159,9 +176,9 @@ export function continueList(draft: MarkdownDraft, selection: MarkdownRange): Ma
   assertSelection("continueList: selection lies outside the draft's text.", text, selection);
   const caret = selection.from;
   if (selection.to !== caret) return null;
-  const unit = findUnit(draft.units, caret);
-  if (unit === null) return null;
-  const chain = findItemChain(text, unit, caret);
+  const stretch = scanInContext(draft, caret);
+  if (stretch === null) return null;
+  const chain = findItemChain(text, stretch, caret);
   const item = chain?.items.at(-1);
   if (chain === null || item === undefined) return null;
   const itemStart = chain.base + item.start;
@@ -242,23 +259,24 @@ export function wrapSelection(text: string, selection: MarkdownRange, wrap: Mark
   return { from, to, insert: open + selected + close, selection: { from: inner, to: inner + selected.length } };
 }
 
-function unitTasks(draft: MarkdownDraft, offset: number): { readonly start: number; readonly tasks: readonly MarkdownTask[] } | null {
-  if (offset < 0 || offset >= draft.text.length) return null;
-  const unit = findUnit(draft.units, offset);
-  if (unit === null) return null;
-  return { start: unit.start, tasks: listTasks(scanBlocks(draft.text.slice(unit.start, unit.end))) };
+function listUnitBoxes(draft: MarkdownDraft, offset: number): readonly { readonly offset: number; readonly checked: boolean }[] {
+  if (offset < 0 || offset >= draft.text.length) return [];
+  const stretch = scanInContext(draft, offset);
+  if (stretch === null) return [];
+  const { base, unit, document } = stretch;
+  return listTasks(document)
+    .map((task) => ({ offset: base + task.offset, checked: task.checked }))
+    .filter((box) => unit.start <= box.offset && box.offset < unit.end);
 }
 
 /** Answers the offsets of the task boxes in the block unit holding `offset`, as `toggleTask` reads them. @internal */
 export function unitTaskBoxes(draft: MarkdownDraft, offset: number): readonly number[] {
-  const found = unitTasks(draft, offset);
-  return found === null ? [] : found.tasks.map((task) => found.start + task.offset);
+  return listUnitBoxes(draft, offset).map((box) => box.offset);
 }
 
 /** Answers the edit that flips the task box whose `[` sits at `offset`, or null where `listTasks` sees no box there. */
 export function toggleTask(draft: MarkdownDraft, offset: number): MarkdownEdit | null {
-  const found = unitTasks(draft, offset);
-  const target = found?.tasks.find((task) => found.start + task.offset === offset);
+  const target = listUnitBoxes(draft, offset).find((box) => box.offset === offset);
   if (target === undefined) return null;
   return { from: offset + 1, to: offset + 2, insert: target.checked ? " " : "x", selection: null };
 }

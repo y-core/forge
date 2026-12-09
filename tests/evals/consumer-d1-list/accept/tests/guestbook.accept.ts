@@ -4,7 +4,7 @@ import { openBunD1 } from "@y-core/forge/testing/d1/bun";
 import type { TestD1 } from "@y-core/forge/testing/d1/bun";
 
 import { createWorker } from "../src/worker";
-import { testEnv } from "./env";
+import { createTestEnv } from "./env";
 
 let d1: TestD1;
 
@@ -19,7 +19,7 @@ afterEach(async () => {
 });
 
 async function visit(path: string): Promise<{ status: number; guests: string[]; hrefs: string[] }> {
-  const res = await createWorker({ scriptSrc: ["'self'"] }).request(path, {}, testEnv(d1));
+  const res = await createWorker({ scriptSrc: ["'self'"] }).request(path, {}, createTestEnv(d1));
   const html = await res.text();
   const text = html.split(/<[^>]+>/).join(" ");
   return {

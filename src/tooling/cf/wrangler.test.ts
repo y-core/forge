@@ -13,7 +13,7 @@ afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-const BUNDLE_URL = pathToFileURL(resolve(import.meta.dir, "wrangler.node.mjs")).href;
+const bundleUrl = pathToFileURL(resolve(import.meta.dir, "wrangler.node.mjs")).href;
 
 const JSONC_FIXTURE = `{
   // the worker's name
@@ -43,7 +43,7 @@ function runUnderNode(script: string): unknown {
 
 function parseUnderNode(path: string): unknown {
   return runUnderNode(
-    `const { parseWranglerConfig } = await import(${JSON.stringify(BUNDLE_URL)});
+    `const { parseWranglerConfig } = await import(${JSON.stringify(bundleUrl)});
      try { console.log(JSON.stringify({ config: parseWranglerConfig(${JSON.stringify(path)}) })); }
      catch (thrown) { console.log(JSON.stringify({ message: thrown.message })); }`,
   );
@@ -80,7 +80,7 @@ describe("the committed wrangler bundle under node", () => {
   });
 
   it("exports parseWranglerConfig and nothing else", () => {
-    const names = runUnderNode(`console.log(JSON.stringify(Object.keys(await import(${JSON.stringify(BUNDLE_URL)}))));`);
+    const names = runUnderNode(`console.log(JSON.stringify(Object.keys(await import(${JSON.stringify(bundleUrl)}))));`);
 
     expect(names).toEqual(["parseWranglerConfig"]);
   });

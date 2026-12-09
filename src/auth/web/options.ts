@@ -1,6 +1,6 @@
 import { readTurnstileKey, turnstileVerifyOptions } from "../../app/turnstile";
 import { createContextVar } from "../../context/accessor";
-import type { AppContext } from "../../context/types";
+import type { AppContext, ContextVar } from "../../context/types";
 import { CSRF_HEADER_DEFAULT, TURNSTILE_FIELD_DEFAULT } from "../../form/constants";
 import { issueCsrfToken } from "../../form/csrf";
 import { csrfHeaderCtx } from "../../form/csrf-context";
@@ -14,10 +14,21 @@ import type { AuthFactorKind, PasskeyMode } from "../types";
 import type { AuthRequestSurface, AuthTurnstileCheck, AuthTurnstileFlow, AuthTurnstileOptions, AuthWebOptions } from "./types";
 import type { AuthPasskeyContract, AuthTurnstileWidget } from "./views/types";
 
-const authServicesCtx = createContextVar<Promise<AuthRequestSurface>>("auth.services");
+type AuthServicesMemo = ContextVar<Promise<AuthRequestSurface>>;
 
-/** This request's services, built once however many times this request asks for them. @internal */
+const authServicesMemos = new WeakMap<object, AuthServicesMemo>();
+
+function readServicesMemo(resolver: object): AuthServicesMemo {
+  const held = authServicesMemos.get(resolver);
+  if (held !== undefined) return held;
+  const created = createContextVar<Promise<AuthRequestSurface>>("auth.services");
+  authServicesMemos.set(resolver, created);
+  return created;
+}
+
+/** This request's services from `options.resolveServices`, built once per resolver however many times this request asks for them. @internal */
 export function authServices<Bindings>(c: AppContext<Bindings>, options: AuthWebOptions<Bindings>): Promise<AuthRequestSurface> {
+  const authServicesCtx = readServicesMemo(options.resolveServices);
   const held = authServicesCtx.getOptional(c);
   if (held) return held;
   const built = Promise.resolve(options.resolveServices(c)).then((services) => ({
@@ -58,8 +69,14 @@ export function authCsrfHeader<Bindings>(c: AppContext<Bindings>): { csrfHeader?
   return csrfHeader === undefined || csrfHeader === CSRF_HEADER_DEFAULT ? {} : { csrfHeader };
 }
 
-function notFound(): Response {
+/** The plain-text 404 an auth page or submission answers where its route has nothing to serve. @internal */
+export function notFound(): Response {
   return new Response("Not Found", { status: 404 });
+}
+
+/** The plain-text 503 an auth page or submission answers when a store or service behind it is down. @internal */
+export function unavailable(): Response {
+  return new Response("Service Unavailable", { status: 503 });
 }
 
 /** The enrollable factor `kind` names, or the refusal a deployment not offering it must answer. @internal */
@@ -117,7 +134,7 @@ export async function authPasskeyContract<Bindings>(
   };
 }
 
-/** The Turnstile action each guarded form is bound to, so a token solved for one form cannot pass another. @internal */
+/** The Turnstile action each guarded form is bound to. @internal */
 export const AUTH_TURNSTILE_ACTIONS: Readonly<Record<AuthTurnstileFlow, string>> = {
   signin: "auth-signin",
   signup: "auth-signup",

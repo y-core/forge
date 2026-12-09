@@ -56,22 +56,63 @@ async function warden(root: string, ...argv: string[]): Promise<{ out: string; c
 }
 
 describe("warden check", () => {
-  it("prints each rule with hits once — statement, rationale, triage and the rg command — then its hits, and exits 1 on a fail-level hit", async () => {
+  it("prints each rule with hits once — statement, rationale, triage and the rg command — then its hits by level, and exits 1 on a fail-level hit", async () => {
     const { out, code } = await warden(fixture(), "check");
 
     expect(out.split("\n")).toEqual([
       "[forge-no-todo] fail — Never leave a TODO.",
       "  rationale: project:docs/RULES.md#1",
       "  rg: rg -n -e TODO src/",
-      "  src/a.ts:1: // TODO later",
+      "  fail src/a.ts:1: // TODO later",
       "[forge-env-read] warn — Read config through the schema.",
       "  rationale: project:docs/RULES.md#1",
       "  triage: A binding is fine.",
       "  rg: rg -n -e 'c\\.env\\.[A-Z]+' src/",
-      "  src/a.ts:2: const db = c.env.DB;",
-      "  src/a.ts:3: const k = c.env.KEY;",
-      "3 hit(s), 1 fail-level, across 2 rule(s) over 4 file(s)",
+      "  warn src/a.ts:2: const db = c.env.DB;",
+      "  warn src/a.ts:3: const k = c.env.KEY;",
+      "3 hit(s), 1 fail-level, across 2 rule(s) over 4 file(s), 0 skipped as binary",
       "Error: 1 fail-level hit(s) — each is a rule the gate holds",
+    ]);
+    expect(code).toBe(1);
+  });
+
+  it("heads a rule whose detectors differ in level with both levels, and prints every rg detector and each hit's own level", async () => {
+    const rules = `export default [
+  {
+    id: "forge-markers",
+    statement: "Never leave a marker.",
+    detectors: [
+      { kind: "rg", pattern: "FIXME", paths: ["src/"], level: "fail" },
+      { kind: "rg", pattern: "NOTE", paths: ["src/"], level: "warn" },
+    ],
+  },
+];
+`;
+    const files = {
+      "docs/RULES.md": "## 1. Rules\n\n<!-- rule:forge-markers --> Because.\n",
+      "config/rules.config.ts": rules,
+      "src/a.ts": "// NOTE one\n// FIXME two\n",
+    };
+
+    const { out } = await warden(fixture(files), "check");
+
+    expect(out.split("\n").slice(0, 6)).toEqual([
+      "[forge-markers] fail+warn — Never leave a marker.",
+      "  rationale: project:docs/RULES.md#1",
+      "  rg: rg -n -e FIXME src/",
+      "  rg: rg -n -e NOTE src/",
+      "  fail src/a.ts:2: // FIXME two",
+      "  warn src/a.ts:1: // NOTE one",
+    ]);
+  });
+
+  it("names a file holding a NUL byte as skipped, and exits non-zero though no pattern hit", async () => {
+    const { out, code } = await warden(fixture({ ...FILES, "src/a.ts": "clean\n", "src/n.ts": "const nul = '\0';\n" }), "check");
+
+    expect(out.split("\n")).toEqual([
+      "[binary] src/n.ts: holds a NUL byte, so no pattern checked it — write the byte as an escape",
+      "0 hit(s), 0 fail-level, across 0 rule(s) over 4 file(s), 1 skipped as binary",
+      "Error: 1 file(s) no pattern could read — the gate fails each",
     ]);
     expect(code).toBe(1);
   });
@@ -89,7 +130,19 @@ describe("warden check", () => {
         { id: "forge-env-read", statement: "Read config through the schema.", rationale: "project:docs/RULES.md#1", triage: "A binding is fine." },
       ],
       scanned: 1,
+      skipped: [],
     });
+  });
+
+  it("refuses a register whose marker does not join its rule, naming the marker", async () => {
+    const unjoined = {
+      ...FILES,
+      "docs/RULES.md": ["<!-- rule:forge-no-todo --> Because.", "", "## 1. Rules", "", "<!-- rule:forge-env-read --> Because too.", ""].join("\n"),
+    };
+    const { out, code } = await warden(fixture(unjoined), "check");
+
+    expect(code).toBe(1);
+    expect(out).toContain("docs/RULES.md:1: rule marker `forge-no-todo` sits under no numbered section");
   });
 
   it("refuses --files with --diff, and an unknown rule id", async () => {
@@ -116,10 +169,40 @@ describe("checkPatterns() — the warden:check step", () => {
     ]);
   });
 
+  it("fails each file holding a NUL byte, which no pattern could read", () => {
+    const result = checkPatterns({
+      root: fixture({ ...FILES, "src/a.ts": "clean\n", "src/n.ts": "const nul = '\0';\n" }),
+      kind: "libs",
+      trees: [],
+    });
+
+    expect(result.findings).toEqual([
+      {
+        level: "fail",
+        message: "holds a NUL byte, so `rg` reads it as binary and no pattern checks it — write the byte as an escape",
+        file: "src/n.ts",
+      },
+    ]);
+  });
+
   it("passes a tree no fail-level pattern matches, summarizing the patterns and files", () => {
     const result = checkPatterns({ root: fixture({ ...FILES, "src/a.ts": "clean\n" }), kind: "libs", trees: [] });
 
     expect(result).toEqual({ ok: true, findings: [], summary: "2 patterns over 2 files" });
+  });
+
+  it("fails a rule whose marker does not join it, rather than dropping the rule from the match", () => {
+    const unjoined = {
+      ...FILES,
+      "docs/RULES.md": ["<!-- rule:forge-no-todo --> Because.", "", "## 1. Rules", "", "<!-- rule:forge-env-read --> Because too.", ""].join("\n"),
+    };
+
+    expect(checkPatterns({ root: fixture(unjoined), kind: "libs", trees: [] }).findings).toEqual([
+      {
+        level: "fail",
+        message: "docs/RULES.md:1: rule marker `forge-no-todo` sits under no numbered section, so the rule has no rationale to cite",
+      },
+    ]);
   });
 
   it("runs a canon tree's rules only in a repository of that kind", () => {

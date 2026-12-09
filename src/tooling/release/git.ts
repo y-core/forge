@@ -12,22 +12,16 @@ function failureDetail(r: StreamCapture): string {
   return r.stderr.trim() || r.stdout.trim() || `exit ${r.code}`;
 }
 
-/** Runs a git command in `cwd` and returns its trimmed stdout, throwing a {@link ReleaseError} on failure. */
-export function gitExec(args: string[], cwd: string, spawn?: SpawnSync, env?: typeof process.env): string {
-  const r = captureStreams("git", args, { cwd, ...(env ? { env } : {}) }, spawn);
+/** Runs a git command in `cwd`, never under an inherited `GIT_DIR` or `GIT_INDEX_FILE`, and returns its trimmed stdout, throwing a {@link ReleaseError} on failure. */
+export function gitExec(cwd: string, args: string[], spawn?: SpawnSync, env: typeof process.env = worktreeGitEnv()): string {
+  const r = captureStreams("git", args, { cwd, env }, spawn);
   if (r.code !== 0) throw new ReleaseError("git-error", `git ${args[0]} failed: ${failureDetail(r)}`);
   return r.stdout.trim();
 }
 
-/** True when the working tree has no uncommitted changes. */
-export function isWorkingTreeClean(cwd: string, spawn?: SpawnSync): boolean {
-  const output = gitExec(["status", "--porcelain"], cwd, spawn);
-  return output === "";
-}
-
 /** The branch HEAD is on, or `null` in a detached HEAD. */
 export function currentBranch(cwd: string, spawn?: SpawnSync): string | null {
-  const name = gitExec(["rev-parse", "--abbrev-ref", "HEAD"], cwd, spawn);
+  const name = gitExec(cwd, ["rev-parse", "--abbrev-ref", "HEAD"], spawn);
   return name === "HEAD" ? null : name;
 }
 
@@ -36,7 +30,7 @@ export function defaultBranch(cwd: string, remote = "origin", spawn?: SpawnSync)
   // `git clone` writes this ref; `git init` + `git remote add` + `git push -u` does not, and no
   // fetch adds it — so its absence is an unanswered question rather than an answer of `main`.
   try {
-    const ref = gitExec(["symbolic-ref", "--quiet", "--short", `refs/remotes/${remote}/HEAD`], cwd, spawn);
+    const ref = gitExec(cwd, ["symbolic-ref", "--quiet", "--short", `refs/remotes/${remote}/HEAD`], spawn);
     if (ref === "") return null;
     return ref.startsWith(`${remote}/`) ? ref.slice(remote.length + 1) : ref;
   } catch {
@@ -46,7 +40,7 @@ export function defaultBranch(cwd: string, remote = "origin", spawn?: SpawnSync)
 
 /** Returns the most recent release tag matching `prefix`, or `null` when there are none. */
 export function getLatestTag(cwd: string, prefix: string, spawn?: SpawnSync): string | null {
-  const output = gitExec(["tag", "--list", `${prefix}*`, "--sort=-v:refname"], cwd, spawn);
+  const output = gitExec(cwd, ["tag", "--list", `${prefix}*`, "--sort=-v:refname"], spawn);
   if (!output) return null;
   // Without `-c versionsort.suffix=-`, git sorts `v1.0.0-rc.1` above `v1.0.0`; a prerelease is not
   // a release to compute the next version from, so the first tag the release scheme accepts wins.
@@ -58,7 +52,7 @@ export function getLatestTag(cwd: string, prefix: string, spawn?: SpawnSync): st
 
 /** True when `ancestor` is `ref` or an ancestor of it. */
 export function isAncestor(cwd: string, ancestor: string, ref: string, spawn?: SpawnSync): boolean {
-  const r = captureStreams("git", ["merge-base", "--is-ancestor", ancestor, ref], { cwd }, spawn);
+  const r = captureStreams("git", ["merge-base", "--is-ancestor", ancestor, ref], { cwd, env: worktreeGitEnv() }, spawn);
   if (r.code === 0) return true;
   // Exit 1 is the answer "no"; anything else is git failing to answer, which must not read as a rewrite.
   if (r.exited && r.code === 1) return false;
@@ -70,16 +64,17 @@ export function tagIsAncestorOfHead(cwd: string, tag: string, spawn?: SpawnSync)
   return isAncestor(cwd, tag, "HEAD", spawn);
 }
 
-/** Tag names `remote` carries, or `null` when the remote could not be reached. */
+/** How long `remoteTags` waits on the remote before reading it as unreachable. @internal */
+export const REMOTE_TAGS_TIMEOUT_MS = 30_000;
+
+/** Tag names `remote` carries, or `null` when the remote could not be reached within {@link REMOTE_TAGS_TIMEOUT_MS}, a credential prompt included. */
 export function remoteTags(cwd: string, remote = "origin", spawn?: SpawnSync): string[] | null {
-  let output: string;
-  try {
-    output = gitExec(["ls-remote", "--tags", remote], cwd, spawn);
-  } catch {
-    return null;
-  }
+  const env = { ...worktreeGitEnv(), GIT_TERMINAL_PROMPT: "0" };
+  const r = captureStreams("git", ["ls-remote", "--tags", remote], { cwd, env, timeoutMs: REMOTE_TAGS_TIMEOUT_MS }, spawn);
+  if (!r.exited || r.code !== 0) return null;
   return (
-    output
+    r.stdout
+      .trim()
       .split("\n")
       .filter(Boolean)
       .map((line) => line.split("\t")[1] ?? "")
@@ -89,16 +84,16 @@ export function remoteTags(cwd: string, remote = "origin", spawn?: SpawnSync): s
   );
 }
 
-/** Returns each `--oneline` commit entry made since `tag`, undecorated and uncolored whatever `log.decorate` and `color.ui` say, so the subject follows the bare sha directly. */
+/** Returns each `--oneline` commit entry made since `tag`, undecorated and uncolored whatever the git config says. */
 export function getCommitsSinceTag(cwd: string, tag: string, spawn?: SpawnSync): string[] {
-  const output = gitExec(["log", `${tag}..HEAD`, "--oneline", "--no-decorate", "--no-color"], cwd, spawn);
+  const output = gitExec(cwd, ["log", `${tag}..HEAD`, "--oneline", "--no-decorate", "--no-color"], spawn);
   if (!output) return [];
   return output.split("\n").filter(Boolean);
 }
 
 function assertRefResolvable(cwd: string, ref: string, cause: unknown, spawn?: SpawnSync): void {
   try {
-    gitExec(["rev-parse", "--verify", `${ref}^{object}`], cwd, spawn);
+    gitExec(cwd, ["rev-parse", "--verify", `${ref}^{object}`], spawn);
   } catch {
     throw new ReleaseError("git-error", `git could not resolve ${ref}: ${cause instanceof Error ? cause.message : String(cause)}`);
   }
@@ -106,7 +101,7 @@ function assertRefResolvable(cwd: string, ref: string, cause: unknown, spawn?: S
 
 /** The file's exact contents at `ref`, or `null` when the path did not exist there; throws when git cannot resolve `ref`. */
 export function readFileAtRef(cwd: string, ref: string, path: string, spawn?: SpawnSync): string | null {
-  const r = captureStreams("git", ["show", `${ref}:${path}`], { cwd }, spawn);
+  const r = captureStreams("git", ["show", `${ref}:${path}`], { cwd, env: worktreeGitEnv() }, spawn);
   if (r.code === 0) return r.stdout;
   // A path absent at a resolvable ref is data; a ref git cannot answer for must not read as "nothing was published".
   assertRefResolvable(cwd, ref, new ReleaseError("git-error", `git show failed: ${failureDetail(r)}`), spawn);
@@ -115,42 +110,43 @@ export function readFileAtRef(cwd: string, ref: string, path: string, spawn?: Sp
 
 /** The tree sha `ref` names, throwing a {@link ReleaseError} when git cannot resolve it. */
 export function resolveTree(cwd: string, ref: string, spawn?: SpawnSync): string {
-  return gitExec(["rev-parse", "--verify", `${ref}^{tree}`], cwd, spawn, worktreeGitEnv());
+  return gitExec(cwd, ["rev-parse", "--verify", `${ref}^{tree}`], spawn);
 }
 
 /** The absolute git directory every worktree of the repository at `cwd` shares. */
 export function gitCommonDir(cwd: string, spawn?: SpawnSync): string {
-  return gitExec(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd, spawn, worktreeGitEnv());
+  return gitExec(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"], spawn);
 }
 
 /** Returns the subject line of the most recent commit. */
 export function getLastCommitMessage(cwd: string, spawn?: SpawnSync): string {
-  return gitExec(["log", "-1", "--format=%s"], cwd, spawn);
+  return gitExec(cwd, ["log", "-1", "--format=%s"], spawn);
 }
 
-/** Commits `files` on HEAD through a private index, so a missing `.git/index` cannot empty the commit; `false`, without error, when nothing changed. */
+/** Commits `files` on HEAD through a private index; `false`, without error, when nothing changed. */
 export function commit(cwd: string, message: string, files: string[], spawn?: SpawnSync): boolean {
   const env = worktreeGitEnv();
-  const head = gitExec(["rev-parse", "--verify", "HEAD"], cwd, spawn, env);
+  const head = gitExec(cwd, ["rev-parse", "--verify", "HEAD"], spawn, env);
   const dir = mkdtempSync(join(tmpdir(), "forge-release-"));
   let next: string;
   try {
+    // A private index, so a missing `.git/index` cannot empty the commit.
     const indexed = { ...env, GIT_INDEX_FILE: join(dir, "index") };
-    gitExec(["read-tree", head], cwd, spawn, indexed);
-    gitExec(["add", "--", ...files], cwd, spawn, indexed);
+    gitExec(cwd, ["read-tree", head], spawn, indexed);
+    gitExec(cwd, ["add", "--", ...files], spawn, indexed);
     const diff = captureStreams("git", ["diff", "--cached", "--quiet", head], { cwd, env: indexed }, spawn);
     if (diff.exited && diff.code === 0) return false;
     if (!diff.exited || diff.code !== 1) throw new ReleaseError("git-error", `git diff failed: ${failureDetail(diff)}`);
-    const tree = gitExec(["write-tree"], cwd, spawn, indexed);
+    const tree = gitExec(cwd, ["write-tree"], spawn, indexed);
     // `git commit` signs under `commit.gpgsign`; `commit-tree` is told explicitly so the release commit keeps that.
     const signed = captureStreams("git", ["config", "--bool", "commit.gpgsign"], { cwd, env }, spawn).stdout.trim() === "true";
-    next = gitExec(["commit-tree", tree, "-p", head, ...(signed ? ["-S"] : []), "-m", message], cwd, spawn, env);
+    next = gitExec(cwd, ["commit-tree", tree, "-p", head, ...(signed ? ["-S"] : []), "-m", message], spawn, env);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-  gitExec(["update-ref", "-m", `commit: ${message}`, "HEAD", next, head], cwd, spawn, env);
+  gitExec(cwd, ["update-ref", "-m", `commit: ${message}`, "HEAD", next, head], spawn, env);
   try {
-    gitExec(["reset", "-q", "--", ...files], cwd, spawn, env);
+    gitExec(cwd, ["reset", "-q", "--", ...files], spawn, env);
   } catch (err) {
     throw new ReleaseError(
       "index-stale",
@@ -159,7 +155,7 @@ export function commit(cwd: string, message: string, files: string[], spawn?: Sp
     );
   }
   // A reset that read `.git/index` as missing exits 0 having written back the release paths alone.
-  const strays = gitExec(["diff", "--cached", "--name-only", "HEAD"], cwd, spawn, env).split("\n").filter(Boolean);
+  const strays = gitExec(cwd, ["diff", "--cached", "--name-only", "HEAD"], spawn, env).split("\n").filter(Boolean);
   if (strays.length > 0) {
     throw new ReleaseError(
       "index-stale",
@@ -173,8 +169,8 @@ export function commit(cwd: string, message: string, files: string[], spawn?: Sp
 /** Every path the HEAD commit changed against its parent, relative to `cwd`. */
 export function committedPaths(cwd: string, spawn?: SpawnSync): string[] {
   const env = worktreeGitEnv();
-  const prefix = gitExec(["rev-parse", "--show-prefix"], cwd, spawn, env);
-  const names = gitExec(["diff", "--name-only", "--no-renames", "-z", "HEAD^", "HEAD"], cwd, spawn, env);
+  const prefix = gitExec(cwd, ["rev-parse", "--show-prefix"], spawn, env);
+  const names = gitExec(cwd, ["diff", "--name-only", "--no-renames", "-z", "HEAD^", "HEAD"], spawn, env);
   return names
     .split("\0")
     .filter(Boolean)
@@ -183,10 +179,10 @@ export function committedPaths(cwd: string, spawn?: SpawnSync): string[] {
 
 /** True when `tag` already exists in the repository. */
 export function tagExists(cwd: string, tag: string, spawn?: SpawnSync): boolean {
-  return gitExec(["tag", "--list", tag], cwd, spawn) !== "";
+  return gitExec(cwd, ["tag", "--list", tag], spawn) !== "";
 }
 
 /** Creates a git tag named `tag` on HEAD. */
 export function createTag(cwd: string, tag: string, spawn?: SpawnSync): void {
-  gitExec(["tag", tag], cwd, spawn);
+  gitExec(cwd, ["tag", tag], spawn);
 }

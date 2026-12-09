@@ -1,6 +1,7 @@
-import { describe, expect, it } from "bun:test";
-import { existsSync } from "node:fs";
-import { isAbsolute } from "node:path";
+import { afterAll, describe, expect, it } from "bun:test";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { isAbsolute, join } from "node:path";
 
 import { CliError } from "../cli/errors";
 import { bundler, peer, peerFile, rasterizer, shaper, subsetWasm } from "./peers";
@@ -25,7 +26,6 @@ describe("peer()", () => {
     );
   });
 
-  // A CliError is what `execute` formats as a single `Error:` line — a plain Error surfaces as a crash.
   it("carries the external kind, so the CLI renders the sentence rather than a stack", async () => {
     const err = await failure(peer(ABSENT, "js.bundles", "a JavaScript bundle"));
     expect(err.kind).toBe("external");
@@ -35,6 +35,32 @@ describe("peer()", () => {
     const err = await failure(peer(ABSENT, "rasters", "a rasterized PNG"));
     expect(err.cause).toBeInstanceOf(Error);
     expect((err.cause as Error).message).toContain(ABSENT);
+  });
+
+  describe("a peer that resolves but fails to load", () => {
+    const dir = mkdtempSync(join(tmpdir(), "forge-peers-"));
+    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+    const module = (name: string, body: string): string => {
+      const path = join(dir, name);
+      writeFileSync(path, body);
+      return path;
+    };
+
+    it("reports the load error, never the install command, when the peer throws as it loads", async () => {
+      const broken = module("throws.mjs", 'throw new Error("sharp ships no binary for this platform");\n');
+      const err = await failure(peer(broken, "icons.outputs", "a rasterized PNG"));
+      expect([err.kind, err.message]).toEqual([
+        "external",
+        `[forge-assets] icons.outputs asks for a rasterized PNG, and the optional peer "${broken}" failed to load: sharp ships no binary for this platform`,
+      ]);
+    });
+
+    it("reports a dependency the peer cannot find as a load error, not the peer as absent", async () => {
+      const broken = module("needs.mjs", `import "${ABSENT}";\n`);
+      const err = await failure(peer(broken, "js.bundles", "a JavaScript bundle"));
+      expect(err.message).toStartWith(`[forge-assets] js.bundles asks for a JavaScript bundle, and the optional peer "${broken}" failed to load: `);
+      expect(err.message).toContain(ABSENT);
+    });
   });
 
   it("returns the module itself when the package is installed", async () => {
@@ -61,8 +87,6 @@ describe("shaper()", () => {
 });
 
 describe("peerFile()", () => {
-  // An absolute path is the claim: a relative one would resolve against the working directory, which
-  // is what the hardcoded `node_modules/…` string did and why a nested install defeated it.
   it("answers an absolute path to the file the peer ships", () => {
     const resolved = peerFile("harfbuzzjs", "dist/harfbuzz-subset.wasm", "fonts.subsets", "a subset font");
     expect(isAbsolute(resolved)).toBe(true);

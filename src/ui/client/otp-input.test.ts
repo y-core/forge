@@ -2,11 +2,11 @@ import { describe, expect, it } from "bun:test";
 
 import { createFormDigits } from "../../validation/form-digits";
 import { v } from "../../validation/validation";
-import { FakeEvent, fakeTree } from "./dom.fixture";
+import { FakeEvent, createFakeTree } from "./dom.fixture";
 import { mountOtpInput, normalizeOtpEntry } from "./otp-input";
 
 function otpField(frameAttrs: Record<string, string> = { "data-otp-length": "6" }, value = "") {
-  const { doc, el } = fakeTree();
+  const { doc, el } = createFakeTree();
   const root = el("DIV", { "data-scope": "otp-input", ...frameAttrs });
   const input = el("INPUT", { "data-slot": "otp-input" });
   let current = value;

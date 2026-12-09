@@ -94,6 +94,22 @@ describe("readPlaywrightServers", () => {
       );
     });
   }
+
+  it("throws the fixed message on PW_TEST_CONNECT_HEADERS that is not JSON, quoting none of the value", () => {
+    const headers = "Authorization: Bearer s3cr3t-fragment";
+    let thrown: unknown;
+    try {
+      readPlaywrightServers({ ...PRIMARY, PLAYWRIGHT_COMPAT_WS_ENDPOINT: COMPAT, PW_TEST_CONNECT_HEADERS: headers });
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown instanceof Error ? [thrown.name, thrown.message, thrown.cause] : thrown).toEqual([
+      "Error",
+      "PW_TEST_CONNECT_HEADERS must be a JSON object of header names to string values",
+      undefined,
+    ]);
+  });
 });
 
 describe("the projects", () => {
@@ -152,6 +168,8 @@ describe("isWorkerdOnlyRun", () => {
     [["node", "playwright", "test", "--project=workerd", "--project=chromium"], false],
     [["node", "playwright", "test", "--project", "workerd", "--project", "firefox"], false],
     [["node", "playwright", "test", "--project"], false],
+    [["node", "playwright", "test", "--project", "workerd", "chromium"], false],
+    [["node", "playwright", "test", "--project", "workerd", "workerd", "--list"], true],
     [["node", "playwright", "test", "--list"], false],
   ];
 

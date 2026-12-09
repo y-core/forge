@@ -42,6 +42,17 @@ class FakeElement {
     this.attrs.delete(name);
   }
 
+  hasAttribute(name: string): boolean {
+    return this.attrs.has(name);
+  }
+
+  toggleAttribute(name: string, force: boolean): boolean {
+    if (name === "" || /[\s/=>]/.test(name)) throw new DOMException(`"${name}" is not a valid attribute name`, "InvalidCharacterError");
+    if (force && !this.attrs.has(name)) this.setAttribute(name, "");
+    if (!force && this.attrs.has(name)) this.removeAttribute(name);
+    return force;
+  }
+
   matches(selector: string): boolean {
     return this.attrs.has(selector.slice(1, -1));
   }
@@ -84,6 +95,17 @@ describe("bindText", () => {
 
     state.count.value = 2;
     expect(el.textContent).toBe("2");
+  });
+
+  it.each([null, undefined])("writes an unset %p signal as empty text by default, matching bindAttr's removal", (unset) => {
+    const el = new FakeElement({ "data-bind-text": "note" });
+    const state = signals({ note: unset as string | null | undefined });
+
+    bindText(root(el), state);
+    expect(el.textContent).toBe("");
+
+    state.note.value = "hi";
+    expect(el.textContent).toBe("hi");
   });
 
   it("renders through the caller's formatter rather than String", () => {
@@ -159,6 +181,19 @@ describe("bindText", () => {
 
     expect(warnings).toEqual(['[data-bind-text] "nope" names no signal in this scope']);
     expect(good.textContent).toBe("1");
+  });
+
+  it("reports an element naming an Object.prototype key as naming no signal", () => {
+    const warnings: unknown[] = [];
+    const original = console.warn;
+    console.warn = (...args: unknown[]) => warnings.push(args[0]);
+    try {
+      bindText(root(new FakeElement({ "data-bind-text": "constructor" })), signals({ count: 1 }));
+    } finally {
+      console.warn = original;
+    }
+
+    expect(warnings).toEqual(['[data-bind-text] "constructor" names no signal in this scope']);
   });
 });
 
@@ -268,8 +303,6 @@ describe("bindAttr", () => {
     expect(el.getAttribute("title")).toBe("first");
   });
 
-  // The island seeds `data-island-state` from the query string, so a signal's value is attacker
-  // reachable: the client write has to neutralize a scheme exactly as the SSR write of it does.
   it("neutralizes a javascript: scheme a signal carries into href", () => {
     const el = new FakeElement({ "data-bind-attr": "href:next" });
     const state = signals({ next: "javascript:alert(1)" });
@@ -317,11 +350,26 @@ describe("bindAttr", () => {
     });
   }
 
+  it("reports a name the platform refuses as an attribute, and binds the elements after it", () => {
+    const bad = new FakeElement({ "data-bind-attr": "data bad:payload" });
+    const good = new FakeElement({ "data-bind-attr": "title:payload" });
+
+    const warnings: unknown[] = [];
+    const original = console.warn;
+    console.warn = (...args: unknown[]) => warnings.push(args[0]);
+    try {
+      bindAttr(root(bad, good), signals({ payload: "kept" }));
+    } finally {
+      console.warn = original;
+    }
+
+    expect(warnings).toEqual(['[data-bind-attr] "data bad" is not an attribute name']);
+    expect(good.getAttribute("title")).toBe("kept");
+  });
+
   it("refuses a handler name, srcdoc and style, and leaves the rest bound", () => {
     const handler = new FakeElement({ "data-bind-attr": "onclick:payload" });
     const frame = new FakeElement({ "data-bind-attr": "srcdoc:payload" });
-    // The renderer drops `style` under the shipped `style-src 'self'`; writing one here is the
-    // browser runtime disagreeing with the markup it was handed.
     const styled = new FakeElement({ "data-bind-attr": "style:payload" });
     const good = new FakeElement({ "data-bind-attr": "title:payload" });
 
@@ -343,8 +391,6 @@ describe("bindAttr", () => {
     expect(good.getAttribute("title")).toBe("alert(1)");
   });
 
-  // The same rule the renderer applies: an animation into `href` writes its `to`, `from` and each of
-  // its `values` into a URL attribute, so each is a URL a signal could otherwise smuggle a scheme into.
   for (const tag of ["animate", "set"]) {
     it(`neutralizes a javascript: scheme in to, from and values on a <${tag}> animating href`, () => {
       const els = ["to", "from", "values"].map(

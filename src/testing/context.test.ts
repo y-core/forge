@@ -2,11 +2,11 @@ import { describe, expect, it } from "bun:test";
 
 import { getAppContext, RequestContext } from "../context/types";
 import { requestLog } from "../logging/request-logger";
-import { collectExecutionContext, createTestContext, createMockExecutionContext, nullLogger } from "./context";
+import { collectExecutionContext, createTestContext, createFakeExecutionContext, nullLogger } from "./context";
 
 describe("createTestContext", () => {
   it("is accepted by the production accessor, which reads back every injection", () => {
-    const executionCtx = createMockExecutionContext();
+    const executionCtx = createFakeExecutionContext();
     const context = createTestContext<{ API_KEY: string }, { debug: boolean }>(new Request("http://test/"), {
       env: { API_KEY: "k-123" },
       config: { debug: true },
@@ -40,16 +40,16 @@ describe("createTestContext", () => {
   });
 });
 
-describe("createMockExecutionContext", () => {
+describe("createFakeExecutionContext", () => {
   it("answers both members production calls, returning nothing from either", () => {
-    const ctx = createMockExecutionContext();
+    const ctx = createFakeExecutionContext();
 
     expect(ctx.waitUntil(Promise.resolve())).toBeUndefined();
     expect(ctx.passThroughOnException()).toBeUndefined();
   });
 
   it("hands out a fresh context per call, so no state one test parks on it reaches the next", () => {
-    expect(createMockExecutionContext()).not.toBe(createMockExecutionContext());
+    expect(createFakeExecutionContext()).not.toBe(createFakeExecutionContext());
   });
 });
 
@@ -72,6 +72,29 @@ describe("collectExecutionContext", () => {
     await drain();
     expect(done).toBe(true);
     expect(pending).toHaveLength(0);
+  });
+
+  it("rejects with the first failure only after every other deferred promise has settled", async () => {
+    const { executionCtx, drain } = collectExecutionContext();
+    let release = () => {};
+    let settled = false;
+    const failure = new Error("deferred failure");
+    executionCtx.waitUntil(Promise.reject(failure));
+    executionCtx.waitUntil(
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }).then(() => {
+        settled = true;
+      }),
+    );
+
+    const drained = drain().then(
+      () => ({ reason: undefined, settled }),
+      (reason: unknown) => ({ reason, settled }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    release();
+    expect(await drained).toEqual({ reason: failure, settled: true });
   });
 });
 

@@ -16,7 +16,7 @@ import { describeValidationIssue, v } from "../../validation/mod";
 import type { EnrollableFactorService } from "../factors/types";
 import { redactSigninReason } from "../flows/signin";
 import type { AuthSigninNotice, AuthSigninReason } from "../flows/types";
-import type { AdminUserOutcome, AuthFactorKind } from "../types";
+import type { AdminUserOutcome, AuthFactorKind, AuthStoreResult, AuthUser } from "../types";
 import { authDeviceLabel } from "./device";
 import { AUTH_STEP_UP_STALE, approvalCtx, signoutCsrfRecovery } from "./guards";
 import {
@@ -60,7 +60,9 @@ import {
   authSettledPath,
   authTotpApp,
   authTurnstileCheck,
+  notFound,
   requireAuthTurnstile,
+  unavailable,
 } from "./options";
 import { AUTH_RESENT_PARAM, AUTH_TOTP_REMOVED_PARAM, AUTH_UNLOCKED_PARAM, authEnrollTarget, listAuthEnrollmentPaths, authWithQuery } from "./paths";
 import { createAuthRedirect } from "./redirect";
@@ -165,14 +167,6 @@ const CEREMONY_UNAVAILABLE = "The passkey service is unavailable.";
 
 const CEREMONY_TOO_LARGE = "That request was too large.";
 
-function unavailable(): Response {
-  return new Response("Service Unavailable", { status: 503 });
-}
-
-function notFound(): Response {
-  return new Response("Not Found", { status: 404 });
-}
-
 interface AuthSubmissionRefusal {
   readonly cause: "challenge" | "submission" | "too-large";
   readonly status: 413 | 422;
@@ -241,7 +235,6 @@ function readEnrollmentNickname(presented: unknown): Result<string | null, undef
 /** The largest ceremony envelope a JSON endpoint reads before it answers 413. @internal */
 export const AUTH_CEREMONY_MAX_BYTES = 65_536;
 
-// The stream is metered as well as the `Content-Length`, because a chunked body's header may be absent or lying.
 async function readCeremonyBody<Bindings>(c: AppContext<Bindings>): Promise<Result<unknown, Response>> {
   // `text/plain` is a form's `enctype` and needs no preflight, so a cross-site form can post a
   // JSON-shaped body. Parsing on shape alone would read it; only the declared type refuses it.
@@ -254,6 +247,7 @@ async function readCeremonyBody<Bindings>(c: AppContext<Bindings>): Promise<Resu
   }
   if (!c.request.body) return ok(null);
 
+  // The stream is metered as well, because a chunked body's `Content-Length` may be absent or lying.
   let seen = 0;
   let overflowed = false;
   const counter = new TransformStream<Uint8Array, Uint8Array>({
@@ -358,6 +352,24 @@ async function resendRefusal<Bindings>(c: AppContext<Bindings>, options: AuthWeb
   return verification.ok ? null : { error: CHALLENGE_REFUSAL, status: 422 };
 }
 
+async function stepUpResendRefused<Bindings>(
+  c: AppContext<Bindings>,
+  options: AuthWebOptions<Bindings>,
+  services: AuthRequestSurface,
+  factor: AuthFactorKind,
+  reason: AuthSigninReason,
+): Promise<Response> {
+  if (reason === "unavailable") {
+    requestLog.getOptional(c)?.warn("auth.resend.unavailable", { kind: factor });
+    return unavailable();
+  }
+  const error = verifyNoticeFor(factor, reason);
+  if (redactSigninReason(reason) !== "throttled") return loadVerify(c, options, { error, status: 422 });
+  const service = services.factors.find(factor);
+  const windowMs = reason === "too-soon" ? (service?.reissueAfterMs ?? null) : (service?.attemptWindowMs ?? null);
+  return withRetryAfter(await loadVerify(c, options, { error, status: 429 }), windowMs);
+}
+
 /** The POSTs of the verification page: presenting the code, and asking for another. @public */
 export function createVerifyActions<Bindings>(options: AuthWebOptions<Bindings>): {
   readonly submit: RequestHandler;
@@ -449,7 +461,7 @@ export function createVerifyActions<Bindings>(options: AuthWebOptions<Bindings>)
       const services = await authServices(c, options);
       const session = sessionCtx.get(c, NO_SESSION);
       const at = authNow(options);
-      // Every outcome that depends on the account shares this redirect: only a real account can be
+      // An anonymous resend answers every outcome with this redirect: only a real account can be
       // inside the reissue window, so reporting whether a code was issued would bin an address list.
       const resent = authWithQuery(authReturnQuery(c, options, options.paths.auth.verify.show()), AUTH_RESENT_PARAM, String(at));
       const demand = await resolveAuthVerifyDemand(c, services, resolveAuthViewer(c));
@@ -459,16 +471,15 @@ export function createVerifyActions<Bindings>(options: AuthWebOptions<Bindings>)
       if (demand.identity !== null) {
         const refusal = await resendRefusal(c, options);
         if (refusal !== null) return loadVerify(c, options, refusal);
-        await services.signin.requestStepUp(demand.identity.userId, demand.factor, at, await authFactorCaller(session));
-        return createAuthRedirect(c, resent);
+        const requested = await services.signin.requestStepUp(demand.identity.userId, demand.factor, at, await authFactorCaller(session));
+        if (requested.ok || requested.error === "locked") return createAuthRedirect(c, resent);
+        return stepUpResendRefused(c, options, services, demand.factor, requested.error);
       }
 
       const pending = resolveAuthSigninPending(session);
       if (pending === null) return createAuthRedirect(c, options.paths.auth.signin());
       const refusal = await resendRefusal(c, options);
       if (refusal !== null) return loadVerify(c, options, { email: pending, ...refusal });
-      // Synchronous by design: `request` reads nothing about the address before returning, so a
-      // registered one and an unknown one differ in neither shape nor time. There is nothing to await.
       services.signin.request(pending, at, await authFactorCaller(session));
       return createAuthRedirect(c, resent);
     },
@@ -532,7 +543,7 @@ export function createSignoutActions<Bindings>(options: AuthWebOptions<Bindings>
   };
 }
 
-/** The refusal hook that sends a CSRF-refused sign-out to its confirm page and declines every other refusal, so the next hook out answers it. @public */
+/** The refusal hook that sends a CSRF-refused sign-out to its confirm page and declines every other refusal. @public */
 export function createAuthCsrfRecovery<Bindings = Record<string, unknown>>(paths: AuthEntryPaths): RefuseHook<Bindings> {
   return signoutCsrfRecovery<Bindings>(paths.signout(), paths.signoutConfirm());
 }
@@ -677,6 +688,8 @@ export function createPasskeyManageActions<Bindings>(options: AuthWebOptions<Bin
       const identity = resolveAdmittedViewer(c);
       const id = c.params.id;
       if (identity === null) return createAuthRedirect(c, options.paths.auth.signin());
+      const detour = authStaleStepUpDetour(c, options, identity, options.paths.account.passkeys());
+      if (detour !== null) return detour;
       const offered = authEnrollable(services, "passkey");
       if (!offered.ok) return offered.error;
       if (id === undefined) return notFound();
@@ -684,9 +697,9 @@ export function createPasskeyManageActions<Bindings>(options: AuthWebOptions<Bin
       const parsed = await readAuthSubmission(c, createAuthPasskeyLabelSchema());
       if (!parsed.ok) return loadPasskeyEdit(c, options, { fieldError: parsed.error.message, status: parsed.error.status });
 
-      const relabelled = await services.credentials.relabel(id, identity.userId, parsed.data.label, authNow(options));
-      if (!relabelled.ok) return unavailable();
-      if (!relabelled.data) return notFound();
+      const relabeled = await services.credentials.relabel(id, identity.userId, parsed.data.label, authNow(options));
+      if (!relabeled.ok) return unavailable();
+      if (!relabeled.data) return notFound();
       return loadPasskeyEdit(c, options);
     },
 
@@ -697,6 +710,8 @@ export function createPasskeyManageActions<Bindings>(options: AuthWebOptions<Bin
       const identity = resolveAdmittedViewer(c);
       const id = c.params.id;
       if (identity === null) return createAuthRedirect(c, options.paths.auth.signin());
+      const detour = authStaleStepUpDetour(c, options, identity, options.paths.account.passkeys());
+      if (detour !== null) return detour;
       const offered = authEnrollable(services, "passkey");
       if (!offered.ok) return offered.error;
       if (id === undefined) return notFound();
@@ -706,7 +721,7 @@ export function createPasskeyManageActions<Bindings>(options: AuthWebOptions<Bin
       const keep = await authSessionTokenHash(session);
       if (keep === null) return createAuthRedirect(c, options.paths.auth.signin());
       const at = authNow(options);
-      const removed = await services.credentials.removeForUser(id, identity.userId, at, { keep }, services.factors.mandatory);
+      const removed = await services.credentials.removeForUser(id, identity.userId, at, { sessionTokenHash: keep }, services.factors.mandatory);
       if (!removed.ok) return unavailable();
       if (removed.data === "second-factor-required") return loadPasskeyList(c, options, { error: PASSKEY_MANDATORY, status: 409 });
       if (removed.data === "not-found") return notFound();
@@ -731,7 +746,7 @@ async function confirmTotp<Bindings>(
   const service = services.factors.find(TOTP_KIND);
   if (service === undefined || service.enrollment !== "explicit") return err(notFound());
 
-  const parsed = await readAuthSubmission(c, createAuthTotpEnrollSchema());
+  const parsed = await readAuthSubmission(c, createAuthTotpEnrollSchema(service.codeDigits ?? undefined));
   if (!parsed.ok) return err(await reload(c, options, { fieldError: parsed.error.message, status: parsed.error.status }));
 
   const caller = await authFactorCaller(sessionCtx.get(c, NO_SESSION));
@@ -818,6 +833,8 @@ export function createTotpManageActions<Bindings>(options: AuthWebOptions<Bindin
       const services = await authServices(c, options);
       const identity = resolveAdmittedViewer(c);
       if (identity === null) return createAuthRedirect(c, options.paths.auth.signin());
+      const detour = authStaleStepUpDetour(c, options, identity, options.paths.account.totp());
+      if (detour !== null) return detour;
       const service = services.factors.find(kind);
       if (service === undefined) return notFound();
 
@@ -827,7 +844,13 @@ export function createTotpManageActions<Bindings>(options: AuthWebOptions<Bindin
       const at = authNow(options);
       let removed = false;
       for (const factor of held.data) {
-        const dropped = await services.enrollments.remove(factor.id, identity.userId, at, origin, services.factors.mandatory);
+        const dropped = await services.enrollments.remove({
+          id: factor.id,
+          userId: identity.userId,
+          at,
+          origin,
+          floor: services.factors.mandatory,
+        });
         if (!dropped.ok) return unavailable();
         if (dropped.data === "second-factor-required") return loadTotpEnroll(c, options, { error: TOTP_MANDATORY, status: 409 });
         removed ||= dropped.data === "changed" && factor.confirmedAt !== null;
@@ -863,7 +886,7 @@ export function createTotpManageActions<Bindings>(options: AuthWebOptions<Bindin
       const replaceable = authReplaceableTotp(services);
       if (!replaceable.ok) return replaceable.error;
 
-      const parsed = await readAuthSubmission(c, createAuthTotpEnrollSchema());
+      const parsed = await readAuthSubmission(c, createAuthTotpEnrollSchema(replaceable.data.codeDigits ?? undefined));
       if (!parsed.ok) return loadTotpReplace(c, options, { fieldError: parsed.error.message, status: parsed.error.status });
       const caller = await authFactorCaller(sessionCtx.get(c, NO_SESSION));
       const at = authNow(options);
@@ -952,6 +975,8 @@ export function createSessionActions<Bindings>(options: AuthWebOptions<Bindings>
       const services = await authServices(c, options);
       const identity = resolveAdmittedViewer(c);
       if (identity === null) return createAuthRedirect(c, options.paths.auth.signin());
+      const detour = authStaleStepUpDetour(c, options, identity, options.paths.account.sessions());
+      if (detour !== null) return detour;
 
       const parsed = await readAuthSubmission(c, createAuthSessionRevokeSchema());
       if (!parsed.ok) return loadAccountSessions(c, options, { status: parsed.error.status });
@@ -969,6 +994,8 @@ export function createSessionActions<Bindings>(options: AuthWebOptions<Bindings>
       const identity = resolveAdmittedViewer(c);
       const session = sessionCtx.get(c, NO_SESSION);
       if (identity === null || (await authSessionTokenHash(session)) === null) return createAuthRedirect(c, options.paths.auth.signin());
+      const detour = authStaleStepUpDetour(c, options, identity, options.paths.account.sessions());
+      if (detour !== null) return detour;
 
       const revoked = await revokeOtherAuthSessions(session, services.sessions, identity.userId, authNow(options));
       if (!revoked.ok) return unavailable();
@@ -977,7 +1004,7 @@ export function createSessionActions<Bindings>(options: AuthWebOptions<Bindings>
   };
 }
 
-/** The POST that asks for an address change, which is answered by a link rather than by a page. @public */
+/** The POST that asks for an address change. @public */
 export function createEmailChangeActions<Bindings>(options: AuthWebOptions<Bindings>): { readonly emailChangeSubmit: RequestHandler } {
   requireAuthTurnstile("createEmailChangeActions", options);
   return {
@@ -986,6 +1013,8 @@ export function createEmailChangeActions<Bindings>(options: AuthWebOptions<Bindi
       const services = await authServices(c, options);
       const identity = resolveAdmittedViewer(c);
       if (identity === null) return createAuthRedirect(c, options.paths.auth.signin());
+      const detour = authStaleStepUpDetour(c, options, identity, options.paths.account.emailChange());
+      if (detour !== null) return detour;
 
       const parsed = await readAuthSubmission(c, createAuthEmailChangeSchema(), await authTurnstileCheck(c, options, "emailChange"));
       if (!parsed.ok)
@@ -1009,6 +1038,45 @@ function adminRefusalStatus(outcome: AdminUserOutcome): number | undefined {
   return 409;
 }
 
+async function writeAdminUserChange(
+  services: AuthRequestSurface,
+  user: AuthUser,
+  change: v.InferOutput<ReturnType<typeof createAuthAdminUserSchema>>,
+  at: number,
+  adminId: string,
+): Promise<AuthStoreResult<AdminUserOutcome>> {
+  const self = adminId === user.id;
+  if ("role" in change) {
+    if (change.expectedRole !== (user.isAdmin ? "admin" : "member")) return ok("stale");
+    const wantsAdmin = change.role === "admin";
+    if (wantsAdmin === user.isAdmin) return ok("unchanged");
+    // Dropping your own role locks you out of the console mid-request, and the last-admin guard
+    // admits it wherever a second admin exists.
+    if (!wantsAdmin && self) return ok("self");
+    const written = wantsAdmin
+      ? await services.admin.elevate({ id: user.id, at, adminId })
+      : await services.admin.demote({ id: user.id, at, adminId });
+    if (written.ok && written.data === "changed") {
+      services.notices.send(user.email, { type: wantsAdmin ? "admin-granted" : "admin-revoked", factorKind: null, at });
+    }
+    return written;
+  }
+  const active = user.deactivatedAt === null;
+  if (change.expectedStatus !== (active ? "active" : "deactivated")) return ok("stale");
+  const wantsActive = change.status === "active";
+  if (wantsActive === active) return ok("unchanged");
+  // Deactivating your own account signs you out of the console you are standing in, and the
+  // last-admin guard does not catch it: a deployment with two admins would admit it.
+  if (!wantsActive && self) return ok("self");
+  const written = wantsActive
+    ? await services.admin.reactivate({ id: user.id, at, adminId })
+    : await services.admin.deactivate({ id: user.id, at, adminId });
+  if (written.ok && written.data === "changed") {
+    services.notices.send(user.email, { type: wantsActive ? "account-reactivated" : "account-deactivated", factorKind: null, at });
+  }
+  return written;
+}
+
 /** The role, status, deletion, factor-reset and lock-clearing writes of one administered account. @public */
 export function createAdminUserActions<Bindings>(options: AuthWebOptions<Bindings>): {
   readonly update: RequestHandler;
@@ -1025,8 +1093,10 @@ export function createAdminUserActions<Bindings>(options: AuthWebOptions<Binding
 
       const viewer = resolveAdmittedViewer(c);
       if (viewer === null) return createAuthRedirect(c, options.paths.auth.signin());
-      // A second layer behind the group's `require-admin`, for each of these writes mounted without `createAuthGuards`.
+      // A second layer behind the group's `require-admin` and `require-fresh-step-up`, for each of these writes mounted without `createAuthGuards`.
       if (!viewer.isAdmin) return forbidden(c);
+      const detour = authStaleStepUpDetour(c, options, viewer, options.paths.admin.users.edit({ id }));
+      if (detour !== null) return detour;
 
       const parsed = await readAuthSubmission(c, createAuthAdminUserSchema());
       if (!parsed.ok) return loadAdminUserEdit(c, options, { fieldError: parsed.error.message, status: parsed.error.status });
@@ -1035,41 +1105,10 @@ export function createAdminUserActions<Bindings>(options: AuthWebOptions<Binding
       if (!found.ok) return unavailable();
       if (found.data === null) return loadAdminUserEdit(c, options, { outcome: "not-found", status: 404 });
 
-      const at = authNow(options);
-      let outcome: AdminUserOutcome = "changed";
-      const wantsAdmin = parsed.data.role === "admin";
-      if (wantsAdmin !== found.data.isAdmin) {
-        // Dropping your own role locks you out of the console mid-request, and the last-admin guard
-        // admits it wherever a second admin exists.
-        if (!wantsAdmin && viewer?.userId === found.data.id) {
-          return loadAdminUserEdit(c, options, { outcome: "self", status: adminRefusalStatus("self") });
-        }
-        const written = wantsAdmin ? await services.admin.elevate(id, at, viewer.userId) : await services.admin.demote(id, at, viewer.userId);
-        if (!written.ok) return unavailable();
-        outcome = written.data;
-        if (outcome === "changed") {
-          services.notices.send(found.data.email, { type: wantsAdmin ? "admin-granted" : "admin-revoked", factorKind: null, at });
-        }
-      }
-
-      const wantsActive = parsed.data.status === "active";
-      if ((outcome === "changed" || outcome === "unchanged") && wantsActive !== (found.data.deactivatedAt === null)) {
-        // Deactivating your own account signs you out of the console you are standing in, and the
-        // last-admin guard does not catch it: a deployment with two admins would admit it.
-        if (!wantsActive && viewer?.userId === found.data.id) {
-          return loadAdminUserEdit(c, options, { outcome: "self", status: adminRefusalStatus("self") });
-        }
-        const written = wantsActive
-          ? await services.admin.reactivate(id, at, viewer.userId)
-          : await services.admin.deactivate(id, at, viewer.userId);
-        if (!written.ok) return unavailable();
-        outcome = written.data;
-        if (outcome === "changed") {
-          services.notices.send(found.data.email, { type: wantsActive ? "account-reactivated" : "account-deactivated", factorKind: null, at });
-        }
-      }
-
-      return loadAdminUserEdit(c, options, { outcome, status: adminRefusalStatus(outcome) });
+      const outcome = await writeAdminUserChange(services, found.data, parsed.data, authNow(options), viewer.userId);
+      if (!outcome.ok) return unavailable();
+      const status = adminRefusalStatus(outcome.data);
+      return loadAdminUserEdit(c, options, { outcome: outcome.data, status });
     },
 
     remove: async (context) => {
@@ -1081,6 +1120,8 @@ export function createAdminUserActions<Bindings>(options: AuthWebOptions<Binding
       const viewer = resolveAdmittedViewer(c);
       if (viewer === null) return createAuthRedirect(c, options.paths.auth.signin());
       if (!viewer.isAdmin) return forbidden(c);
+      const detour = authStaleStepUpDetour(c, options, viewer, options.paths.admin.users.edit({ id }));
+      if (detour !== null) return detour;
 
       // The loaded row is compared and not the route parameter: a UUID is case-insensitive, so an
       // uppercased one names the same account and would slip the deactivation guard's irreversible twin.
@@ -1104,6 +1145,8 @@ export function createAdminUserActions<Bindings>(options: AuthWebOptions<Binding
       const viewer = resolveAdmittedViewer(c);
       if (viewer === null) return createAuthRedirect(c, options.paths.auth.signin());
       if (!viewer.isAdmin) return forbidden(c);
+      const detour = authStaleStepUpDetour(c, options, viewer, options.paths.admin.users.factors({ id }));
+      if (detour !== null) return detour;
 
       const found = await services.admin.view(id);
       if (!found.ok) return unavailable();
@@ -1111,7 +1154,7 @@ export function createAdminUserActions<Bindings>(options: AuthWebOptions<Binding
       if (viewer.userId === found.data.id) return loadAdminUserFactors(c, options, { outcome: "self", status: adminRefusalStatus("self") });
 
       const at = authNow(options);
-      const reset = await services.admin.resetFactors(found.data.id, at, viewer.userId);
+      const reset = await services.admin.resetFactors({ id: found.data.id, at, adminId: viewer.userId });
       if (!reset.ok) return unavailable();
       if (reset.data === "changed") {
         services.notices.send(found.data.email, { type: "factors-reset", factorKind: null, at });
@@ -1129,6 +1172,8 @@ export function createAdminUserActions<Bindings>(options: AuthWebOptions<Binding
       const viewer = resolveAdmittedViewer(c);
       if (viewer === null) return createAuthRedirect(c, options.paths.auth.signin());
       if (!viewer.isAdmin) return forbidden(c);
+      const detour = authStaleStepUpDetour(c, options, viewer, options.paths.admin.users.factors({ id }));
+      if (detour !== null) return detour;
 
       const found = await services.admin.view(id);
       if (!found.ok) return unavailable();
@@ -1136,7 +1181,7 @@ export function createAdminUserActions<Bindings>(options: AuthWebOptions<Binding
       if (viewer.userId === found.data.id) return loadAdminUserFactors(c, options, { outcome: "self", status: adminRefusalStatus("self") });
 
       const at = authNow(options);
-      const cleared = await services.admin.clearLocks(found.data.id, at, viewer.userId);
+      const cleared = await services.admin.clearLocks({ id: found.data.id, at, adminId: viewer.userId });
       if (!cleared.ok) return unavailable();
       if (cleared.data === "changed") services.notices.send(found.data.email, { type: "locks-cleared", factorKind: null, at });
       if (cleared.data === "changed" || cleared.data === "unchanged") {
@@ -1156,6 +1201,8 @@ export function createAdminElevateActions<Bindings>(options: AuthWebOptions<Bind
       const services = await authServices(c, options);
       const identity = resolveAdmittedViewer(c);
       if (identity === null) return createAuthRedirect(c, options.paths.auth.signin());
+      const detour = authStaleStepUpDetour(c, options, identity, options.paths.admin.elevate.show());
+      if (detour !== null) return detour;
 
       const parsed = await readAuthSubmission(c, createAuthAdminElevateSchema());
       if (!parsed.ok) return loadAdminElevate(c, options, { status: parsed.error.status });

@@ -1,4 +1,4 @@
-/** `data-scope` a passkey ceremony stamps, so the controller resumes only on a page that rendered one. @public */
+/** `data-scope` a passkey ceremony stamps. @public */
 export const PASSKEY_SCOPE = "passkey";
 
 /** `data-ref` values the controller queries on the SSR-rendered markup. @public */

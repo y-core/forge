@@ -4,10 +4,9 @@ import { issueCsrfToken } from "../../../form/csrf";
 import { sessionCtx } from "../../../session/session";
 import { matchClientRedirectUri } from "../../clients/redirect";
 import { clearAuthSession, NO_SESSION } from "../../web/identity";
-import { authCsrfHeader, authServices } from "../../web/options";
+import { authCsrfHeader, authServices, unavailable } from "../../web/options";
 import { createAuthRedirect } from "../../web/redirect";
 import { renderAuthPage } from "../../web/render";
-import { unavailable } from "../../web/resolve";
 import type { AuthIssuerOptions, AuthIssuerRoutes, AuthIssuerStores } from "./types";
 import { renderAuthIssuerRefused } from "./views";
 

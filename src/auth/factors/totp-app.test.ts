@@ -1,7 +1,11 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
 import type { KeyRing } from "../../crypto/keyring/types";
-import { base64urlEncode, bytesToHex, base32Decode, hotpCode, sha256, totpCounter } from "../../crypto/primitives/mod";
+import { base32Decode } from "../../crypto/primitives/base32";
+import { base64urlEncode } from "../../crypto/primitives/base64";
+import { bytesToHex } from "../../crypto/primitives/bytes";
+import { sha256 } from "../../crypto/primitives/digest";
+import { hotpCode, totpCounter } from "../../crypto/primitives/hotp";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
 import { convertUuidToBytes, generateUuidv7 } from "../../storage/db/uuid";
@@ -13,7 +17,8 @@ import { createFactorStore } from "../stores/factors";
 import { openAuthSqlite } from "../stores/schema.fixture";
 import type { AuthSqlite } from "../stores/schema.fixture";
 import type { AuthChallenge, AuthFactor, AuthFactorInput, ChallengeStore, FactorStore } from "../types";
-import { fakeFactorCaller, installTimingProbe } from "./factors.fixture";
+import { createFakeChallengeStore, createFakeFactorCaller, installTimingProbe } from "./factors.fixture";
+import type { TimingProbeHandle } from "./factors.fixture";
 import { createFactorRegistry } from "./registry";
 import { createTotpAppFactor } from "./totp-app";
 import type {
@@ -23,14 +28,13 @@ import type {
   AuthSecondFactorRequirement,
   ImplicitFactorService,
   RecoveryCodeFactorService,
-  TimingProbeHandle,
 } from "./types";
 
-const USER_ID = generateUuidv7();
+const fixedUserId = generateUuidv7();
 const PERIOD = 30;
 const AT = 1_700_000_010_000;
-const CURRENT = totpCounter(Math.floor(AT / 1000), { period: PERIOD });
-const ENROLLER = fakeFactorCaller("browser-a", new Uint8Array(32).fill(4));
+const fixedCurrent = totpCounter(Math.floor(AT / 1000), { period: PERIOD });
+const enroller = createFakeFactorCaller("browser-a", new Uint8Array(32).fill(4));
 
 const ROOT_OLD = "2c83943e16eb5c3741d74260b4751de91afeab397689cfd139f7263b21aec037";
 const ROOT_NEW = "9d1f4b6a0c27e8531fa4d90b6e2c7148ab35f0d962741ec8530b9af62d418c75";
@@ -47,7 +51,7 @@ interface StoreSpy {
   store: FactorStore;
   rows: AuthFactor[];
   advances: { id: string; counter: number; resealed: boolean }[];
-  verifications: { guesses: number | null; keep: Uint8Array | null }[];
+  verifications: { guesses: number | null; sessionTokenHash: Uint8Array | null }[];
   removals: string[];
   spent: Map<string, number>;
   origins: [string, Uint8Array | null][];
@@ -55,24 +59,16 @@ interface StoreSpy {
   pending: Map<string, AuthChallenge>;
 }
 
-function fakeFactors(seed: AuthFactor | null = null): StoreSpy {
+function createFakeFactors(seed: AuthFactor | null = null): StoreSpy {
   const rows: AuthFactor[] = seed ? [seed] : [];
   const advances: { id: string; counter: number; resealed: boolean }[] = [];
-  const verifications: { guesses: number | null; keep: Uint8Array | null }[] = [];
+  const verifications: { guesses: number | null; sessionTokenHash: Uint8Array | null }[] = [];
   const removals: string[] = [];
   const origins: [string, Uint8Array | null][] = [];
   const spent = new Map<string, number>();
   const lastSpentAt = new Map<string, number>();
-  const pending = new Map<string, AuthChallenge>();
-  const challenges: ChallengeStore = {
-    put: (key, challenge) => Promise.resolve(ok(void pending.set(key, challenge))),
-    take: (key) => {
-      const taken = pending.get(key) ?? null;
-      pending.delete(key);
-      return Promise.resolve(ok(taken));
-    },
-    peek: (key) => Promise.resolve(ok(pending.get(key) ?? null)),
-  };
+  const challenges = createFakeChallengeStore();
+  const pending = challenges.held;
 
   const store: FactorStore = {
     listByUser: (userId) => Promise.resolve(ok(rows.filter((row) => row.userId === userId))),
@@ -99,8 +95,6 @@ function fakeFactors(seed: AuthFactor | null = null): StoreSpy {
       rows.push(row);
       return Promise.resolve(ok(row));
     },
-    // The one statement the D1 adapter writes: it spends the guess and hands back the row it was
-    // spent against, so a wrong code costs the same whether or not it was ever compared.
     countAttempt: (userId, kind, at, { maxAttempts, lockoutMs }) => {
       const row = rows.find((held) => held.userId === userId && held.kind === kind);
       if (!row) return Promise.resolve(ok({ factor: null, lockStarted: false }));
@@ -111,19 +105,17 @@ function fakeFactors(seed: AuthFactor | null = null): StoreSpy {
       lastSpentAt.set(row.id, at);
       return Promise.resolve(ok({ factor: { ...row, failedAttempts: spent.get(row.id) ?? 0, updatedAt: at }, lockStarted: false }));
     },
-    confirm: (id, _userId, at, origin) => {
-      origins.push(["confirm", origin.keep]);
+    confirm: ({ id, at, origin }) => {
+      origins.push(["confirm", origin.sessionTokenHash]);
       const index = rows.findIndex((row) => row.id === id);
       const row = rows[index];
       if (index < 0 || !row) return Promise.resolve(ok(false));
       rows[index] = { ...row, confirmedAt: at, updatedAt: at };
       return Promise.resolve(ok(true));
     },
-    // The adapter's conditional advance: a replay, or a code from a replaced secret, writes nothing.
-    // The frame is compared as hex so the timing probe sees only the factor's own comparisons.
-    recordVerification: (id, _userId, counter, at, frame, guesses, origin, resealed) => {
+    recordVerification: ({ id, counter, at, frame, guesses, origin, resealed }) => {
       advances.push({ id, counter, resealed: resealed !== undefined });
-      verifications.push({ guesses, keep: origin.keep });
+      verifications.push({ guesses, sessionTokenHash: origin.sessionTokenHash });
       const index = rows.findIndex((row) => row.id === id);
       const row = rows[index];
       if (index < 0 || !row || row.secret === null || bytesToHex(row.secret) !== bytesToHex(frame)) return Promise.resolve(ok(false));
@@ -132,8 +124,8 @@ function fakeFactors(seed: AuthFactor | null = null): StoreSpy {
       spent.set(id, 0);
       return Promise.resolve(ok(true));
     },
-    replaceSecret: (id, userId, secret, counter, at, origin) => {
-      origins.push(["replace", origin.keep]);
+    replaceSecret: ({ id, userId, secret, counter, at, origin }) => {
+      origins.push(["replace", origin.sessionTokenHash]);
       const index = rows.findIndex((row) => row.id === id && row.userId === userId && row.kind === "totp-app" && row.confirmedAt !== null);
       const row = rows[index];
       if (index < 0 || !row) return Promise.resolve(ok(false));
@@ -145,9 +137,9 @@ function fakeFactors(seed: AuthFactor | null = null): StoreSpy {
       Promise.resolve(
         ok(rows.filter((row) => row.kind === kind && row.secret !== null && base64urlEncode(row.secret.subarray(0, 6)) !== kid).length),
       ),
-    remove: (id, _userId, _at, origin) => {
+    remove: ({ id, origin }) => {
       removals.push(id);
-      origins.push(["remove", origin.keep]);
+      origins.push(["remove", origin.sessionTokenHash]);
       const index = rows.findIndex((row) => row.id === id);
       if (index < 0) return Promise.resolve(ok("not-found" as const));
       rows.splice(index, 1);
@@ -186,7 +178,7 @@ function resolveOver(spy: StoreSpy, requirement: AuthSecondFactorRequirement) {
   return createFactorRegistry(spy.store, {
     primary: EMAIL_OTP,
     second: { offered: [{ service: build(spy), requirement }], recovery: RECOVERY_CODE },
-  }).resolve(USER_ID);
+  }).resolve(fixedUserId);
 }
 
 function factor(spy: StoreSpy): AuthFactor {
@@ -209,23 +201,23 @@ function build(spy: StoreSpy, maxAttempts?: number, lockoutMs?: number, keys: Ke
 }
 
 async function wrongCode(secret: Uint8Array<ArrayBuffer>): Promise<string> {
-  const live = await Promise.all([CURRENT - 1, CURRENT, CURRENT + 1].map((counter) => hotpCode(secret, counter)));
+  const live = await Promise.all([fixedCurrent - 1, fixedCurrent, fixedCurrent + 1].map((counter) => hotpCode(secret, counter)));
   for (let candidate = 0; ; candidate++) {
     const digits = String(candidate).padStart(6, "0");
     if (!live.includes(digits)) return digits;
   }
 }
 
-async function enrolled(spy: StoreSpy, at: number = AT, caller: AuthFactorCaller = ENROLLER): Promise<Uint8Array<ArrayBuffer>> {
+async function enrolled(spy: StoreSpy, at: number = AT, caller: AuthFactorCaller = enroller): Promise<Uint8Array<ArrayBuffer>> {
   const service = build(spy);
-  const begun = await service.beginEnrollment(USER_ID, at, caller);
+  const begun = await service.beginEnrollment(fixedUserId, at, caller);
   if (!begun.ok) throw new Error(`enrollment refused: ${begun.error}`);
   return base32Decode((begun.data.options as { secret: string }).secret);
 }
 
 async function confirmed(spy: StoreSpy): Promise<Uint8Array<ArrayBuffer>> {
   const secret = await enrolled(spy);
-  const completed = await build(spy).completeEnrollment(USER_ID, await hotpCode(secret, CURRENT), AT, ENROLLER);
+  const completed = await build(spy).completeEnrollment(fixedUserId, await hotpCode(secret, fixedCurrent), AT, enroller);
   if (!completed.ok) throw new Error(`confirmation refused: ${completed.error}`);
   spy.rows[0] = { ...factor(spy), lastCounter: null };
   return secret;
@@ -234,9 +226,9 @@ async function confirmed(spy: StoreSpy): Promise<Uint8Array<ArrayBuffer>> {
 describe("createTotpAppFactor — the session an enrollment change names", () => {
   it("hands the store the acting session's hash on dropping an unfinished row and on the confirming write", async () => {
     const keep = new Uint8Array(32).fill(5);
-    const spy = fakeFactors({
+    const spy = createFakeFactors({
       id: generateUuidv7(),
-      userId: USER_ID,
+      userId: fixedUserId,
       kind: "totp-app",
       secret: null,
       lastCounter: null,
@@ -248,8 +240,8 @@ describe("createTotpAppFactor — the session an enrollment change names", () =>
       createdAt: 1,
       updatedAt: 1,
     });
-    const secret = await enrolled(spy, AT, fakeFactorCaller("browser-a", keep));
-    await build(spy).completeEnrollment(USER_ID, await hotpCode(secret, CURRENT), AT, fakeFactorCaller("browser-a", keep));
+    const secret = await enrolled(spy, AT, createFakeFactorCaller("browser-a", keep));
+    await build(spy).completeEnrollment(fixedUserId, await hotpCode(secret, fixedCurrent), AT, createFakeFactorCaller("browser-a", keep));
     expect(spy.origins).toEqual([
       ["remove", keep],
       ["confirm", keep],
@@ -259,7 +251,7 @@ describe("createTotpAppFactor — the session an enrollment change names", () =>
 
 describe("createTotpAppFactor — the capability matrix", () => {
   it("offers step-up only, because an authenticator app proves possession and does not identify", () => {
-    const service = build(fakeFactors());
+    const service = build(createFakeFactors());
     expect(service.capabilities).toEqual({ stepUp: true });
     expect(service.enrollment).toBe("explicit");
     expect(service.kind).toBe("totp-app");
@@ -268,8 +260,8 @@ describe("createTotpAppFactor — the capability matrix", () => {
 
 describe("createTotpAppFactor — enrollment", () => {
   it("emits the base32 secret and an otpauth URI carrying the same bytes", async () => {
-    const spy = fakeFactors();
-    const begun = await build(spy).beginEnrollment(USER_ID, AT, ENROLLER);
+    const spy = createFakeFactors();
+    const begun = await build(spy).beginEnrollment(fixedUserId, AT, enroller);
     expect(begun.ok).toBe(true);
     if (!begun.ok) return;
     const emitted = begun.data.options as { secret: string; uri: string };
@@ -279,7 +271,7 @@ describe("createTotpAppFactor — enrollment", () => {
   });
 
   it("stores no plaintext secret in the row it writes", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     const secret = await enrolled(spy);
     const stored = factor(spy).secret;
     expect(stored).not.toBeNull();
@@ -287,29 +279,29 @@ describe("createTotpAppFactor — enrollment", () => {
   });
 
   it("leaves the row unconfirmed until a first correct code, so a half-finished ceremony grants nothing", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     const secret = await enrolled(spy);
     expect(factor(spy).confirmedAt).toBeNull();
-    expect(await build(spy).createChallenge(USER_ID, AT, fakeFactorCaller())).toEqual({ ok: false, error: "not-enrolled" });
-    expect(await build(spy).verifyChallenge(USER_ID, await hotpCode(secret, CURRENT), AT, fakeFactorCaller())).toEqual({
+    expect(await build(spy).createChallenge(fixedUserId, AT, createFakeFactorCaller())).toEqual({ ok: false, error: "not-enrolled" });
+    expect(await build(spy).verifyChallenge(fixedUserId, await hotpCode(secret, fixedCurrent), AT, createFakeFactorCaller())).toEqual({
       ok: false,
       error: "not-enrolled",
     });
 
-    const completed = await build(spy).completeEnrollment(USER_ID, await hotpCode(secret, CURRENT), AT, ENROLLER);
+    const completed = await build(spy).completeEnrollment(fixedUserId, await hotpCode(secret, fixedCurrent), AT, enroller);
     expect(completed.ok && completed.data.confirmedAt).toBe(AT);
     expect(factor(spy).confirmedAt).toBe(AT);
   });
 
   it("refuses a wrong code at completion, leaving the row unconfirmed", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     await enrolled(spy);
-    expect(await build(spy).completeEnrollment(USER_ID, "000000", AT, ENROLLER)).toEqual({ ok: false, error: "unrecognized" });
+    expect(await build(spy).completeEnrollment(fixedUserId, "000000", AT, enroller)).toEqual({ ok: false, error: "unrecognized" });
     expect(factor(spy).confirmedAt).toBeNull();
   });
 
   it("re-offers the unconfirmed row's own secret, so a re-render does not rotate it", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     const first = await enrolled(spy);
     const second = await enrolled(spy);
     expect(bytesToHex(second)).toBe(bytesToHex(first));
@@ -318,7 +310,7 @@ describe("createTotpAppFactor — enrollment", () => {
   });
 
   it("re-offers the unconfirmed row's secret up to a moment before 15 minutes from its creation", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     const first = await enrolled(spy);
     const second = await enrolled(spy, AT + 15 * 60_000 - 1);
     expect({ same: bytesToHex(second) === bytesToHex(first), removals: spy.removals.length, rows: spy.rows.length }).toEqual({
@@ -329,7 +321,7 @@ describe("createTotpAppFactor — enrollment", () => {
   });
 
   it("replaces an unconfirmed row 15 minutes old with a new secret, so whoever began that enrollment does not know the one confirmed", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     const first = await enrolled(spy);
     const second = await enrolled(spy, AT + 15 * 60_000);
     expect({ same: bytesToHex(second) === bytesToHex(first), removals: spy.removals.length, rows: spy.rows.length }).toEqual({
@@ -340,17 +332,15 @@ describe("createTotpAppFactor — enrollment", () => {
   });
 
   it("re-offers the same provisioning URI too, so the QR code a page renders does not change either", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     const service = build(spy);
-    const first = await service.beginEnrollment(USER_ID, AT, ENROLLER);
-    const second = await service.beginEnrollment(USER_ID, AT, ENROLLER);
+    const first = await service.beginEnrollment(fixedUserId, AT, enroller);
+    const second = await service.beginEnrollment(fixedUserId, AT, enroller);
     expect(first.ok && second.ok && second.data.options).toEqual(first.ok ? first.data.options : null);
   });
 
-  // The one case that still rebuilds: the stored secret will not open, which is a rotated key and
-  // not an abandoned ceremony. Without it the user could never enroll again.
   it("replaces a row whose sealed secret no longer opens, rather than locking the user out of enrolling", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     const first = await enrolled(spy);
     spy.rows[0] = { ...(spy.rows[0] as AuthFactor), secret: new Uint8Array([1, 2, 3]) as Uint8Array<ArrayBuffer> };
     const second = await enrolled(spy);
@@ -360,91 +350,91 @@ describe("createTotpAppFactor — enrollment", () => {
   });
 
   it("reports a lost enrollment race as `already-enrolled`, the same reason the non-racing case gives", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     spy.store.enroll = () => Promise.resolve(err(new AuthStoreError("conflict", "factors.enroll")));
-    expect(await build(spy).beginEnrollment(USER_ID, AT, ENROLLER)).toEqual({ ok: false, error: "already-enrolled" });
+    expect(await build(spy).beginEnrollment(fixedUserId, AT, enroller)).toEqual({ ok: false, error: "already-enrolled" });
   });
 
   it("still reports a store outage on that same write as `unavailable`", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     spy.store.enroll = () => Promise.resolve(err(new AuthStoreError("unavailable", "factors.enroll")));
-    expect(await build(spy).beginEnrollment(USER_ID, AT, ENROLLER)).toEqual({ ok: false, error: "unavailable" });
+    expect(await build(spy).beginEnrollment(fixedUserId, AT, enroller)).toEqual({ ok: false, error: "unavailable" });
   });
 
   it("refuses to re-enroll over a confirmed factor, which would disable a working one", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     const secret = await enrolled(spy);
-    await build(spy).completeEnrollment(USER_ID, await hotpCode(secret, CURRENT), AT, ENROLLER);
-    expect(await build(spy).beginEnrollment(USER_ID, AT, ENROLLER)).toEqual({ ok: false, error: "already-enrolled" });
+    await build(spy).completeEnrollment(fixedUserId, await hotpCode(secret, fixedCurrent), AT, enroller);
+    expect(await build(spy).beginEnrollment(fixedUserId, AT, enroller)).toEqual({ ok: false, error: "already-enrolled" });
   });
 });
 
 describe("createTotpAppFactor — the attempt ceiling", () => {
   it("spends a guess on every wrong code, and refuses the correct one once the budget is gone", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     const secret = await confirmed(spy);
     const service = build(spy, 2);
     const wrong = await wrongCode(secret);
 
-    expect(await service.verifyChallenge(USER_ID, wrong, AT, fakeFactorCaller())).toEqual({ ok: false, error: "unrecognized" });
-    expect(await service.verifyChallenge(USER_ID, wrong, AT, fakeFactorCaller())).toEqual({ ok: false, error: "unrecognized" });
-    expect(await service.verifyChallenge(USER_ID, await hotpCode(secret, CURRENT), AT, fakeFactorCaller())).toEqual({
+    expect(await service.verifyChallenge(fixedUserId, wrong, AT, createFakeFactorCaller())).toEqual({ ok: false, error: "unrecognized" });
+    expect(await service.verifyChallenge(fixedUserId, wrong, AT, createFakeFactorCaller())).toEqual({ ok: false, error: "unrecognized" });
+    expect(await service.verifyChallenge(fixedUserId, await hotpCode(secret, fixedCurrent), AT, createFakeFactorCaller())).toEqual({
       ok: false,
       error: "too-many-attempts",
     });
   });
 
   it("clears the spent guesses on an accepted code, so a mistyped digit is not cumulative", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     const secret = await confirmed(spy);
     const service = build(spy, 2);
 
-    await service.verifyChallenge(USER_ID, await wrongCode(secret), AT, fakeFactorCaller());
-    expect((await service.verifyChallenge(USER_ID, await hotpCode(secret, CURRENT), AT, fakeFactorCaller())).ok).toBe(true);
+    await service.verifyChallenge(fixedUserId, await wrongCode(secret), AT, createFakeFactorCaller());
+    expect((await service.verifyChallenge(fixedUserId, await hotpCode(secret, fixedCurrent), AT, createFakeFactorCaller())).ok).toBe(true);
     expect(spy.spent.get(factor(spy).id)).toBe(0);
   });
 
   it("lets the lockout expire, so a correct code after the window succeeds", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     const secret = await confirmed(spy);
     const service = build(spy, 2, 60_000);
     const wrong = await wrongCode(secret);
 
-    await service.verifyChallenge(USER_ID, wrong, AT, fakeFactorCaller());
-    await service.verifyChallenge(USER_ID, wrong, AT + 1, fakeFactorCaller());
-    expect(await service.verifyChallenge(USER_ID, await hotpCode(secret, CURRENT), AT + 59_000, fakeFactorCaller())).toEqual({
+    await service.verifyChallenge(fixedUserId, wrong, AT, createFakeFactorCaller());
+    await service.verifyChallenge(fixedUserId, wrong, AT + 1, createFakeFactorCaller());
+    expect(await service.verifyChallenge(fixedUserId, await hotpCode(secret, fixedCurrent), AT + 59_000, createFakeFactorCaller())).toEqual({
       ok: false,
       error: "too-many-attempts",
     });
     const later = AT + 61_001;
     const code = await hotpCode(secret, totpCounter(Math.floor(later / 1000), { period: PERIOD }));
-    expect((await service.verifyChallenge(USER_ID, code, later, fakeFactorCaller())).ok).toBe(true);
+    expect((await service.verifyChallenge(fixedUserId, code, later, createFakeFactorCaller())).ok).toBe(true);
   });
 
   it("states its configured lockout as the attempt window, the span past the last counted guess that a spent budget refuses", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     const secret = await confirmed(spy);
     const service = build(spy, 1, 90_000);
-    await service.verifyChallenge(USER_ID, await wrongCode(secret), AT, fakeFactorCaller());
+    await service.verifyChallenge(fixedUserId, await wrongCode(secret), AT, createFakeFactorCaller());
 
     const stated = service.attemptWindowMs ?? 0;
     const codeAt = async (at: number) => hotpCode(secret, totpCounter(Math.floor(at / 1000), { period: PERIOD }));
-    const before = await service.verifyChallenge(USER_ID, await codeAt(AT + stated - 1), AT + stated - 1, fakeFactorCaller());
-    const lapsed = await service.verifyChallenge(USER_ID, await codeAt(AT + stated), AT + stated, fakeFactorCaller());
+    const before = await service.verifyChallenge(fixedUserId, await codeAt(AT + stated - 1), AT + stated - 1, createFakeFactorCaller());
+    const lapsed = await service.verifyChallenge(fixedUserId, await codeAt(AT + stated), AT + stated, createFakeFactorCaller());
     expect({ stated, before, lapsed: lapsed.ok }).toEqual({ stated: 90_000, before: { ok: false, error: "too-many-attempts" }, lapsed: true });
   });
 
   it("states TOTP's fifteen-minute lockout as the attempt window when none is configured", () => {
-    expect(build(fakeFactors()).attemptWindowMs).toBe(900_000);
+    expect(build(createFakeFactors()).attemptWindowMs).toBe(900_000);
   });
 
   it("holds the ceiling against the enrollment ceremony too, since that is a code the same secret answers", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     const secret = await enrolled(spy);
     const service = build(spy, 1);
 
-    expect(await service.completeEnrollment(USER_ID, await wrongCode(secret), AT, ENROLLER)).toEqual({ ok: false, error: "unrecognized" });
-    expect(await service.completeEnrollment(USER_ID, await hotpCode(secret, CURRENT), AT, ENROLLER)).toEqual({
+    expect(await service.completeEnrollment(fixedUserId, await wrongCode(secret), AT, enroller)).toEqual({ ok: false, error: "unrecognized" });
+    expect(await service.completeEnrollment(fixedUserId, await hotpCode(secret, fixedCurrent), AT, enroller)).toEqual({
       ok: false,
       error: "too-many-attempts",
     });
@@ -462,7 +452,7 @@ describe("createTotpAppFactor — the lock across guess windows", () => {
   };
 
   it("spends each guess under the per-window budget and the library's ceiling, from the acting session", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     const secret = await confirmed(spy);
     const spends: unknown[] = [];
     const count = spy.store.countAttempt;
@@ -470,21 +460,23 @@ describe("createTotpAppFactor — the lock across guess windows", () => {
       spends.push(args);
       return count(...args);
     };
-    await build(spy, 4, 120_000).verifyChallenge(USER_ID, await wrongCode(secret), AT, fakeFactorCaller("browser-a", KEEP));
-    expect(spends).toEqual([[USER_ID, "totp-app", AT, { maxAttempts: 4, lockoutMs: 120_000, ceiling: AUTH_FACTOR_GUESS_CEILING }, { keep: KEEP }]]);
+    await build(spy, 4, 120_000).verifyChallenge(fixedUserId, await wrongCode(secret), AT, createFakeFactorCaller("browser-a", KEEP));
+    expect(spends).toEqual([
+      [fixedUserId, "totp-app", AT, { maxAttempts: 4, lockoutMs: 120_000, ceiling: AUTH_FACTOR_GUESS_CEILING }, { sessionTokenHash: KEEP }],
+    ]);
   });
 
   it("answers `lock-started` for the guess that began the lock, comparing nothing and advancing no counter", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     const secret = await confirmed(spy);
     const advancedBefore = spy.advances.length;
     spy.store.countAttempt = () => Promise.resolve(ok({ factor: null, lockStarted: true }));
-    const outcome = await build(spy).verifyChallenge(USER_ID, await hotpCode(secret, CURRENT), AT, fakeFactorCaller());
+    const outcome = await build(spy).verifyChallenge(fixedUserId, await hotpCode(secret, fixedCurrent), AT, createFakeFactorCaller());
     expect({ outcome, advanced: spy.advances.length - advancedBefore }).toEqual({ outcome: { ok: false, error: "lock-started" }, advanced: 0 });
   });
 
   it("hands recordVerification the wrong codes before this one and the acting session, once they reach maxAttempts", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     const secret = await confirmed(spy);
     const count = spy.store.countAttempt;
     const spentAt = async (failedTotal: number) => {
@@ -493,15 +485,15 @@ describe("createTotpAppFactor — the lock across guess windows", () => {
         return spent.ok && spent.data.factor ? ok({ ...spent.data, factor: { ...spent.data.factor, failedTotal } }) : spent;
       };
       spy.rows[0] = { ...factor(spy), lastCounter: null };
-      return build(spy, 5).verifyChallenge(USER_ID, await hotpCode(secret, CURRENT), AT, fakeFactorCaller("browser-a", KEEP));
+      return build(spy, 5).verifyChallenge(fixedUserId, await hotpCode(secret, fixedCurrent), AT, createFakeFactorCaller("browser-a", KEEP));
     };
     const outcomes = [await spentAt(8), await spentAt(6), await spentAt(5)];
     expect({ guessed: outcomes.map((outcome) => outcome.ok && outcome.data.guessed), handed: spy.verifications.slice(-3) }).toEqual({
       guessed: [{ factorKind: "totp-app", guesses: 7 }, { factorKind: "totp-app", guesses: 5 }, undefined],
       handed: [
-        { guesses: 7, keep: KEEP },
-        { guesses: 5, keep: KEEP },
-        { guesses: null, keep: KEEP },
+        { guesses: 7, sessionTokenHash: KEEP },
+        { guesses: 5, sessionTokenHash: KEEP },
+        { guesses: null, sessionTokenHash: KEEP },
       ],
     });
   });
@@ -514,11 +506,11 @@ describe("createTotpAppFactor — the lock across guess windows", () => {
 
   for (const { name, after, expected } of REFUSALS) {
     it(`answers \`${expected}\` to a refused spend against ${name}, even for the correct code, recording no verification`, async () => {
-      const spy = fakeFactors();
+      const spy = createFakeFactors();
       const secret = await confirmed(spy);
       const advancedBefore = spy.advances.length;
       refused(spy, after);
-      const outcome = await build(spy).verifyChallenge(USER_ID, await hotpCode(secret, CURRENT), AT, fakeFactorCaller());
+      const outcome = await build(spy).verifyChallenge(fixedUserId, await hotpCode(secret, fixedCurrent), AT, createFakeFactorCaller());
       expect({ outcome, advanced: spy.advances.length - advancedBefore }).toEqual({ outcome: { ok: false, error: expected }, advanced: 0 });
     });
   }
@@ -534,7 +526,7 @@ describe("createTotpAppFactor — the guess ceiling over the SQLite store", () =
 
   beforeEach(async () => {
     await sqlite.d1.reset();
-    await sqlite.signUp(USER_ID);
+    await sqlite.signUp(fixedUserId);
   });
 
   afterAll(async () => {
@@ -545,7 +537,7 @@ describe("createTotpAppFactor — the guess ceiling over the SQLite store", () =
     return createTotpAppFactor({
       keys: ring,
       factors: createFactorStore(sqlite.client),
-      challenges: fakeFactors().challenges,
+      challenges: createFakeFactors().challenges,
       issuer: "Forge Demo",
       account: () => "person@example.com",
       period: PERIOD,
@@ -568,14 +560,14 @@ describe("createTotpAppFactor — the guess ceiling over the SQLite store", () =
   const guessAt = (index: number, maxAttempts: number) => AT + 60_000 + Math.floor(index / maxAttempts) * 2 * LOCKOUT + (index % maxAttempts);
 
   async function begun(service: ReturnType<typeof over>): Promise<Uint8Array<ArrayBuffer>> {
-    const started = await service.beginEnrollment(USER_ID, AT, ENROLLER);
+    const started = await service.beginEnrollment(fixedUserId, AT, enroller);
     if (!started.ok) throw new Error(`enrollment refused: ${started.error}`);
     return base32Decode((started.data.options as { secret: string }).secret);
   }
 
   async function confirmedOver(service: ReturnType<typeof over>): Promise<Uint8Array<ArrayBuffer>> {
     const secret = await begun(service);
-    const completed = await service.completeEnrollment(USER_ID, await hotpCode(secret, CURRENT), AT, ENROLLER);
+    const completed = await service.completeEnrollment(fixedUserId, await hotpCode(secret, fixedCurrent), AT, enroller);
     if (!completed.ok) throw new Error(`confirmation refused: ${completed.error}`);
     return secret;
   }
@@ -584,7 +576,7 @@ describe("createTotpAppFactor — the guess ceiling over the SQLite store", () =
     const answers: string[] = [];
     for (let index = 0; index < count; index++) {
       const at = guessAt(index, maxAttempts);
-      const outcome = await service.verifyChallenge(USER_ID, await wrongAt(secret, at), at, fakeFactorCaller());
+      const outcome = await service.verifyChallenge(fixedUserId, await wrongAt(secret, at), at, createFakeFactorCaller());
       answers.push(outcome.ok ? "accepted" : outcome.error);
     }
     return answers;
@@ -598,7 +590,7 @@ describe("createTotpAppFactor — the guess ceiling over the SQLite store", () =
     const answers: string[] = [];
     for (const windows of [1, 2, 50]) {
       const at = guessAt(AUTH_FACTOR_GUESS_CEILING - 1, 5) + windows * 2 * LOCKOUT;
-      const outcome = await service.verifyChallenge(USER_ID, await codeAt(secret, at), at, fakeFactorCaller());
+      const outcome = await service.verifyChallenge(fixedUserId, await codeAt(secret, at), at, createFakeFactorCaller());
       answers.push(outcome.ok ? "accepted" : outcome.error);
     }
     expect(answers).toEqual(["lock-started", "locked", "locked"]);
@@ -609,7 +601,7 @@ describe("createTotpAppFactor — the guess ceiling over the SQLite store", () =
     const secret = await confirmedOver(service);
     expect(await wrongGuesses(service, secret, 20, 20)).toEqual(Array(20).fill("unrecognized"));
     const at = guessAt(19, 20) + LOCKOUT;
-    expect((await service.verifyChallenge(USER_ID, await codeAt(secret, at), at, fakeFactorCaller())).ok).toBe(true);
+    expect((await service.verifyChallenge(fixedUserId, await codeAt(secret, at), at, createFakeFactorCaller())).ok).toBe(true);
   });
 
   async function guessEvents() {
@@ -629,11 +621,11 @@ describe("createTotpAppFactor — the guess ceiling over the SQLite store", () =
     expect(await wrongGuesses(service, secret, 5, 5)).toEqual(Array(5).fill("unrecognized"));
     const at = guessAt(4, 5) + LOCKOUT;
     expect({
-      verified: await service.verifyChallenge(USER_ID, await codeAt(secret, at), at, fakeFactorCaller()),
+      verified: await service.verifyChallenge(fixedUserId, await codeAt(secret, at), at, createFakeFactorCaller()),
       events: await guessEvents(),
       row: await factorRow(),
     }).toEqual({
-      verified: { ok: true, data: { kind: "totp-app", userId: USER_ID, verifiedAt: at, guessed: { factorKind: "totp-app", guesses: 5 } } },
+      verified: { ok: true, data: { kind: "totp-app", userId: fixedUserId, verifiedAt: at, guessed: { factorKind: "totp-app", guesses: 5 } } },
       events: [{ factor_kind: "totp-app", at }],
       row: { failed_total: 0, failed_attempts: 0, locked_at: null },
     });
@@ -644,7 +636,7 @@ describe("createTotpAppFactor — the guess ceiling over the SQLite store", () =
     const secret = await confirmedOver(service);
     await wrongGuesses(service, secret, 4, 5);
     const at = guessAt(4, 5);
-    const verified = await service.verifyChallenge(USER_ID, await codeAt(secret, at), at, fakeFactorCaller());
+    const verified = await service.verifyChallenge(fixedUserId, await codeAt(secret, at), at, createFakeFactorCaller());
     expect({ guessed: verified.ok && "guessed" in verified.data, events: await guessEvents(), row: await factorRow() }).toEqual({
       guessed: false,
       events: [],
@@ -657,11 +649,11 @@ describe("createTotpAppFactor — the guess ceiling over the SQLite store", () =
     const secret = await begun(service);
     for (let index = 0; index < 6; index++) {
       const at = guessAt(index, 5);
-      await service.completeEnrollment(USER_ID, await wrongAt(secret, at), at, ENROLLER);
+      await service.completeEnrollment(fixedUserId, await wrongAt(secret, at), at, enroller);
     }
     const at = guessAt(5, 5) + LOCKOUT;
     expect({
-      completed: (await service.completeEnrollment(USER_ID, await codeAt(secret, at), at, ENROLLER)).ok,
+      completed: (await service.completeEnrollment(fixedUserId, await codeAt(secret, at), at, enroller)).ok,
       events: await guessEvents(),
     }).toEqual({ completed: true, events: [] });
   });
@@ -673,7 +665,7 @@ describe("createTotpAppFactor — the guess ceiling over the SQLite store", () =
     for (let index = 0; index <= AUTH_FACTOR_GUESS_CEILING; index++) {
       const at = guessAt(index, 5);
       const presented = index < AUTH_FACTOR_GUESS_CEILING ? await wrongAt(secret, at) : await codeAt(secret, at);
-      const outcome = await service.completeEnrollment(USER_ID, presented, at, ENROLLER);
+      const outcome = await service.completeEnrollment(fixedUserId, presented, at, enroller);
       answers.push(outcome.ok ? "accepted" : outcome.error);
     }
     expect(answers).toEqual([...Array(AUTH_FACTOR_GUESS_CEILING).fill("unrecognized"), "too-many-attempts"]);
@@ -686,19 +678,19 @@ describe("createTotpAppFactor — the row a guess is spent on", () => {
   }
 
   it("answers `unavailable` to a step-up, comparing nothing and advancing no counter", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     const secret = await confirmed(spy);
     const advancedBefore = spy.advances.length;
     spendLandsOnAnotherRow(spy);
-    const outcome = await build(spy).verifyChallenge(USER_ID, await hotpCode(secret, CURRENT), AT, fakeFactorCaller());
+    const outcome = await build(spy).verifyChallenge(fixedUserId, await hotpCode(secret, fixedCurrent), AT, createFakeFactorCaller());
     expect({ outcome, advanced: spy.advances.length - advancedBefore }).toEqual({ outcome: { ok: false, error: "unavailable" }, advanced: 0 });
   });
 
   it("answers `unavailable` to a confirming code, leaving the row unconfirmed", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     const secret = await enrolled(spy);
     spendLandsOnAnotherRow(spy);
-    const outcome = await build(spy).completeEnrollment(USER_ID, await hotpCode(secret, CURRENT), AT, ENROLLER);
+    const outcome = await build(spy).completeEnrollment(fixedUserId, await hotpCode(secret, fixedCurrent), AT, enroller);
     expect({ outcome, confirmed: factor(spy).confirmedAt }).toEqual({ outcome: { ok: false, error: "unavailable" }, confirmed: null });
   });
 });
@@ -709,52 +701,63 @@ describe("createTotpAppFactor — re-sealing a secret under the ring's active ke
   }
 
   it("re-seals on an accepted code whose frame is under a retired key", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     const secret = await confirmed(spy);
     expect(sealedUnder(spy)).toBe(ring.activeKeyId);
     expect(
-      (await build(spy, undefined, undefined, rotated).verifyChallenge(USER_ID, await hotpCode(secret, CURRENT), AT, fakeFactorCaller())).ok,
+      (
+        await build(spy, undefined, undefined, rotated).verifyChallenge(
+          fixedUserId,
+          await hotpCode(secret, fixedCurrent),
+          AT,
+          createFakeFactorCaller(),
+        )
+      ).ok,
     ).toBe(true);
     expect(sealedUnder(spy)).toBe(rotated.activeKeyId);
     expect(spy.advances.at(-1)?.resealed).toBe(true);
   });
 
   it("leaves a frame already under the active key alone, so a verification spends no `totpWrap` nonce", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     const secret = await confirmed(spy);
     const before = bytesToHex(factor(spy).secret as Uint8Array<ArrayBuffer>);
-    expect((await build(spy).verifyChallenge(USER_ID, await hotpCode(secret, CURRENT), AT, fakeFactorCaller())).ok).toBe(true);
+    expect((await build(spy).verifyChallenge(fixedUserId, await hotpCode(secret, fixedCurrent), AT, createFakeFactorCaller())).ok).toBe(true);
     expect(bytesToHex(factor(spy).secret as Uint8Array<ArrayBuffer>)).toBe(before);
     expect(spy.advances.at(-1)?.resealed).toBe(false);
   });
 
   it("re-seals to a secret that still opens, and still answers the same codes", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     const secret = await confirmed(spy);
     const service = build(spy, undefined, undefined, rotated);
-    await service.verifyChallenge(USER_ID, await hotpCode(secret, CURRENT), AT, fakeFactorCaller());
+    await service.verifyChallenge(fixedUserId, await hotpCode(secret, fixedCurrent), AT, createFakeFactorCaller());
     const later = AT + PERIOD * 1000;
     const code = await hotpCode(secret, totpCounter(Math.floor(later / 1000), { period: PERIOD }));
-    expect((await service.verifyChallenge(USER_ID, code, later, fakeFactorCaller())).ok).toBe(true);
+    expect((await service.verifyChallenge(fixedUserId, code, later, createFakeFactorCaller())).ok).toBe(true);
   });
 
-  // It rides the write that carries the replay guard, so the guard covers the re-seal for free.
   it("re-seals nothing on a replayed code, because the write it rides is the one the replay refuses", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     const secret = await confirmed(spy);
     const service = build(spy, undefined, undefined, rotated);
-    const code = await hotpCode(secret, CURRENT);
-    expect((await service.verifyChallenge(USER_ID, code, AT, fakeFactorCaller())).ok).toBe(true);
+    const code = await hotpCode(secret, fixedCurrent);
+    expect((await service.verifyChallenge(fixedUserId, code, AT, createFakeFactorCaller())).ok).toBe(true);
     const resealedTo = bytesToHex(factor(spy).secret as Uint8Array<ArrayBuffer>);
-    expect(await service.verifyChallenge(USER_ID, code, AT, fakeFactorCaller())).toEqual({ ok: false, error: "consumed" });
+    expect(await service.verifyChallenge(fixedUserId, code, AT, createFakeFactorCaller())).toEqual({ ok: false, error: "consumed" });
     expect(bytesToHex(factor(spy).secret as Uint8Array<ArrayBuffer>)).toBe(resealedTo);
   });
 
   it("counts the rows a retiring key still holds, and stops counting the one it just re-sealed", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     const secret = await confirmed(spy);
     expect(await spy.store.countSecretsNotUnder("totp-app", rotated.activeKeyId)).toEqual({ ok: true, data: 1 });
-    await build(spy, undefined, undefined, rotated).verifyChallenge(USER_ID, await hotpCode(secret, CURRENT), AT, fakeFactorCaller());
+    await build(spy, undefined, undefined, rotated).verifyChallenge(
+      fixedUserId,
+      await hotpCode(secret, fixedCurrent),
+      AT,
+      createFakeFactorCaller(),
+    );
     expect(await spy.store.countSecretsNotUnder("totp-app", rotated.activeKeyId)).toEqual({ ok: true, data: 0 });
   });
 });
@@ -766,9 +769,9 @@ describe("createTotpAppFactor — a secret that will never open again", () => {
   }
 
   it("answers `unusable` and leaves the row confirmed with its bytes intact", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     await stranded(spy);
-    const refused = await build(spy).verifyChallenge(USER_ID, "000000", AT, fakeFactorCaller());
+    const refused = await build(spy).verifyChallenge(fixedUserId, "000000", AT, createFakeFactorCaller());
     expect({ refused, confirmed: factor(spy).confirmedAt !== null, secret: factor(spy).secret }).toEqual({
       refused: { ok: false, error: "unusable" },
       confirmed: true,
@@ -777,29 +780,29 @@ describe("createTotpAppFactor — a secret that will never open again", () => {
   });
 
   it("spends no guess, since the code was never checked against anything", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     await stranded(spy);
-    await build(spy, 2).verifyChallenge(USER_ID, "000000", AT, fakeFactorCaller());
+    await build(spy, 2).verifyChallenge(fixedUserId, "000000", AT, createFakeFactorCaller());
     expect(spy.spent.get(factor(spy).id) ?? 0).toBe(0);
   });
 
   it("verifies the same row again once the sealed bytes are restored", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     const held = await confirmed(spy);
     const sealed = factor(spy).secret;
     spy.rows[0] = { ...factor(spy), secret: new Uint8Array([1, 2, 3]) as Uint8Array<ArrayBuffer> };
-    await build(spy).verifyChallenge(USER_ID, "000000", AT, fakeFactorCaller());
+    await build(spy).verifyChallenge(fixedUserId, "000000", AT, createFakeFactorCaller());
     spy.rows[0] = { ...factor(spy), secret: sealed };
-    expect(await build(spy).verifyChallenge(USER_ID, await hotpCode(held, CURRENT), AT, fakeFactorCaller())).toEqual({
+    expect(await build(spy).verifyChallenge(fixedUserId, await hotpCode(held, fixedCurrent), AT, createFakeFactorCaller())).toEqual({
       ok: true,
-      data: { kind: "totp-app", userId: USER_ID, verifiedAt: AT },
+      data: { kind: "totp-app", userId: fixedUserId, verifiedAt: AT },
     });
   });
 
   it("answers `already-enrolled` to `beginEnrollment` on the confirmed row, removing nothing", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     await stranded(spy);
-    expect({ begun: await build(spy).beginEnrollment(USER_ID, AT, ENROLLER), removals: spy.removals.length }).toEqual({
+    expect({ begun: await build(spy).beginEnrollment(fixedUserId, AT, enroller), removals: spy.removals.length }).toEqual({
       begun: { ok: false, error: "already-enrolled" },
       removals: 0,
     });
@@ -808,10 +811,10 @@ describe("createTotpAppFactor — a secret that will never open again", () => {
   it("keeps demanding a step-up, and never answers `satisfied`, however often the unusable code is presented", async () => {
     const outcomes: Record<string, unknown> = {};
     for (const requirement of ["optional", "mandatory"] as const) {
-      const spy = fakeFactors();
+      const spy = createFakeFactors();
       await stranded(spy);
       for (let presented = 0; presented < 3; presented++)
-        await build(spy, 2).verifyChallenge(USER_ID, "000000", AT + presented, fakeFactorCaller());
+        await build(spy, 2).verifyChallenge(fixedUserId, "000000", AT + presented, createFakeFactorCaller());
       outcomes[requirement] = await resolveOver(spy, requirement);
     }
     expect(outcomes).toEqual({
@@ -821,10 +824,10 @@ describe("createTotpAppFactor — a secret that will never open again", () => {
   });
 
   it("replaces an unconfirmed row whose secret will not open with a fresh enrollment", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     await enrolled(spy);
     spy.rows[0] = { ...factor(spy), secret: new Uint8Array([1, 2, 3]) as Uint8Array<ArrayBuffer> };
-    const begun = await build(spy).beginEnrollment(USER_ID, AT, ENROLLER);
+    const begun = await build(spy).beginEnrollment(fixedUserId, AT, enroller);
     expect({ ok: begun.ok, removals: spy.removals.length, confirmed: factor(spy).confirmedAt }).toEqual({ ok: true, removals: 1, confirmed: null });
   });
 });
@@ -837,10 +840,10 @@ describe("createTotpAppFactor — a sealing key merely absent from the ring", ()
   });
 
   it("leaves the factor confirmed and answers `unusable`, spending no guess", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     await confirmed(spy);
 
-    const refused = await build(spy, undefined, undefined, strangers).verifyChallenge(USER_ID, "000000", AT, fakeFactorCaller());
+    const refused = await build(spy, undefined, undefined, strangers).verifyChallenge(fixedUserId, "000000", AT, createFakeFactorCaller());
 
     expect({ refused, confirmed: factor(spy).confirmedAt !== null, spent: spy.spent.get(factor(spy).id) ?? 0 }).toEqual({
       refused: { ok: false, error: "unusable" },
@@ -850,27 +853,27 @@ describe("createTotpAppFactor — a sealing key merely absent from the ring", ()
   });
 
   it("still resolves `step-up-required`, since the row it could not open stays confirmed", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     await confirmed(spy);
-    await build(spy, undefined, undefined, strangers).verifyChallenge(USER_ID, "000000", AT, fakeFactorCaller());
+    await build(spy, undefined, undefined, strangers).verifyChallenge(fixedUserId, "000000", AT, createFakeFactorCaller());
     expect(await resolveOver(spy, "optional")).toEqual({ ok: true, data: { status: "step-up-required", kinds: ["totp-app"] } });
   });
 
   it("verifies the same row again once the key is back on the ring", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     const secret = await confirmed(spy);
-    await build(spy, undefined, undefined, strangers).verifyChallenge(USER_ID, "000000", AT, fakeFactorCaller());
-    expect(await build(spy).verifyChallenge(USER_ID, await hotpCode(secret, CURRENT), AT, fakeFactorCaller())).toEqual({
+    await build(spy, undefined, undefined, strangers).verifyChallenge(fixedUserId, "000000", AT, createFakeFactorCaller());
+    expect(await build(spy).verifyChallenge(fixedUserId, await hotpCode(secret, fixedCurrent), AT, createFakeFactorCaller())).toEqual({
       ok: true,
-      data: { kind: "totp-app", userId: USER_ID, verifiedAt: AT },
+      data: { kind: "totp-app", userId: fixedUserId, verifiedAt: AT },
     });
   });
 
   it("replaces an unconfirmed row on `beginEnrollment`, since its ceremony was never finished", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     await enrolled(spy);
 
-    const begun = await build(spy, undefined, undefined, strangers).beginEnrollment(USER_ID, AT, ENROLLER);
+    const begun = await build(spy, undefined, undefined, strangers).beginEnrollment(fixedUserId, AT, enroller);
 
     expect({ ok: begun.ok, removals: spy.removals.length }).toEqual({ ok: true, removals: 1 });
   });
@@ -881,8 +884,8 @@ describe("createTotpAppFactor — the ranges it holds at construction", () => {
     return () =>
       createTotpAppFactor({
         keys: ring,
-        factors: fakeFactors().store,
-        challenges: fakeFactors().challenges,
+        factors: createFakeFactors().store,
+        challenges: createFakeFactors().challenges,
         issuer: "Forge Demo",
         account: () => "person@example.com",
         ...overrides,
@@ -967,11 +970,11 @@ describe("createTotpAppFactor — the ranges it holds at construction", () => {
 });
 
 describe("createTotpAppFactor — the drift window", () => {
-  it("accepts the current step and both neighbours, and refuses ±2", async () => {
+  it("accepts the current step and both neighbors, and refuses ±2", async () => {
     for (const step of [-2, -1, 0, 1, 2]) {
-      const spy = fakeFactors();
+      const spy = createFakeFactors();
       const secret = await confirmed(spy);
-      const outcome = await build(spy).verifyChallenge(USER_ID, await hotpCode(secret, CURRENT + step), AT, fakeFactorCaller());
+      const outcome = await build(spy).verifyChallenge(fixedUserId, await hotpCode(secret, fixedCurrent + step), AT, createFakeFactorCaller());
       expect(`${step}: ${outcome.ok ? "accepted" : outcome.error}`).toBe(`${step}: ${Math.abs(step) <= 1 ? "accepted" : "unrecognized"}`);
     }
   });
@@ -979,53 +982,53 @@ describe("createTotpAppFactor — the drift window", () => {
 
 describe("createTotpAppFactor — replay inside one step", () => {
   it("refuses a code presented a second time within its step", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     const secret = await confirmed(spy);
 
-    const code = await hotpCode(secret, CURRENT);
-    expect((await build(spy).verifyChallenge(USER_ID, code, AT, fakeFactorCaller())).ok).toBe(true);
-    expect(await build(spy).verifyChallenge(USER_ID, code, AT, fakeFactorCaller())).toEqual({ ok: false, error: "consumed" });
-    expect(factor(spy).lastCounter).toBe(CURRENT);
+    const code = await hotpCode(secret, fixedCurrent);
+    expect((await build(spy).verifyChallenge(fixedUserId, code, AT, createFakeFactorCaller())).ok).toBe(true);
+    expect(await build(spy).verifyChallenge(fixedUserId, code, AT, createFakeFactorCaller())).toEqual({ ok: false, error: "consumed" });
+    expect(factor(spy).lastCounter).toBe(fixedCurrent);
   });
 
   it("refuses the previous step's code once the current one has been accepted", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     const secret = await confirmed(spy);
-    await build(spy).verifyChallenge(USER_ID, await hotpCode(secret, CURRENT), AT, fakeFactorCaller());
-    expect(await build(spy).verifyChallenge(USER_ID, await hotpCode(secret, CURRENT - 1), AT, fakeFactorCaller())).toEqual({
+    await build(spy).verifyChallenge(fixedUserId, await hotpCode(secret, fixedCurrent), AT, createFakeFactorCaller());
+    expect(await build(spy).verifyChallenge(fixedUserId, await hotpCode(secret, fixedCurrent - 1), AT, createFakeFactorCaller())).toEqual({
       ok: false,
       error: "consumed",
     });
   });
 
   it("refuses the confirming code itself as a step-up, because confirmation already spent that step", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     const secret = await enrolled(spy);
-    const code = await hotpCode(secret, CURRENT);
-    expect((await build(spy).completeEnrollment(USER_ID, code, AT, ENROLLER)).ok).toBe(true);
-    expect(await build(spy).verifyChallenge(USER_ID, code, AT, fakeFactorCaller())).toEqual({ ok: false, error: "consumed" });
+    const code = await hotpCode(secret, fixedCurrent);
+    expect((await build(spy).completeEnrollment(fixedUserId, code, AT, enroller)).ok).toBe(true);
+    expect(await build(spy).verifyChallenge(fixedUserId, code, AT, createFakeFactorCaller())).toEqual({ ok: false, error: "consumed" });
   });
 });
 
 describe("createTotpAppFactor — the challenge and the enrollment list", () => {
   it("names the step boundary the code the user is about to read stops working at", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     const secret = await enrolled(spy);
-    await build(spy).completeEnrollment(USER_ID, await hotpCode(secret, CURRENT), AT, ENROLLER);
-    const challenge = await build(spy).createChallenge(USER_ID, AT, fakeFactorCaller());
-    expect(challenge).toEqual({ ok: true, data: { kind: "totp-app", expiresAt: (CURRENT + 1) * PERIOD * 1000 } });
+    await build(spy).completeEnrollment(fixedUserId, await hotpCode(secret, fixedCurrent), AT, enroller);
+    const challenge = await build(spy).createChallenge(fixedUserId, AT, createFakeFactorCaller());
+    expect(challenge).toEqual({ ok: true, data: { kind: "totp-app", expiresAt: (fixedCurrent + 1) * PERIOD * 1000 } });
   });
 
   it("lists the one row this factor owns, and nothing when there is none", async () => {
-    const spy = fakeFactors();
-    expect(await build(spy).listEnrollments(USER_ID)).toEqual({ ok: true, data: [] });
+    const spy = createFakeFactors();
+    expect(await build(spy).listEnrollments(fixedUserId)).toEqual({ ok: true, data: [] });
     await enrolled(spy);
-    const listed = await build(spy).listEnrollments(USER_ID);
+    const listed = await build(spy).listEnrollments(fixedUserId);
     expect(listed.ok && listed.data.map((row) => row.kind)).toEqual(["totp-app"]);
   });
 
   it("reports a store failure as `unavailable` rather than as a wrong code", async () => {
-    const failing = fakeFactors();
+    const failing = createFakeFactors();
     const broken: FactorStore = { ...failing.store, find: () => Promise.resolve(err(new AuthStoreError("unavailable", "factors.find"))) };
     const service = createTotpAppFactor({
       keys: ring,
@@ -1034,18 +1037,16 @@ describe("createTotpAppFactor — the challenge and the enrollment list", () => 
       issuer: "Forge Demo",
       account: () => "person@example.com",
     });
-    expect(await service.verifyChallenge(USER_ID, "000000", AT, fakeFactorCaller())).toEqual({ ok: false, error: "unavailable" });
-    expect(await service.createChallenge(USER_ID, AT, fakeFactorCaller())).toEqual({ ok: false, error: "unavailable" });
+    expect(await service.verifyChallenge(fixedUserId, "000000", AT, createFakeFactorCaller())).toEqual({ ok: false, error: "unavailable" });
+    expect(await service.createChallenge(fixedUserId, AT, createFakeFactorCaller())).toEqual({ ok: false, error: "unavailable" });
   });
 
   it("reports `not-enrolled` for a user who has no row at all", async () => {
-    const spy = fakeFactors();
-    expect(await build(spy).verifyChallenge(USER_ID, "000000", AT, fakeFactorCaller())).toEqual({ ok: false, error: "not-enrolled" });
+    const spy = createFakeFactors();
+    expect(await build(spy).verifyChallenge(fixedUserId, "000000", AT, createFakeFactorCaller())).toEqual({ ok: false, error: "not-enrolled" });
   });
 });
 
-// A code comparison that `===` would satisfy too cannot be witnessed by accept/reject alone. The
-// probe installs a real constant-time primitive after enrollment, so only the verify is counted.
 describe("createTotpAppFactor — the code comparison is constant-time", () => {
   let handle: TimingProbeHandle | null = null;
 
@@ -1055,11 +1056,11 @@ describe("createTotpAppFactor — the code comparison is constant-time", () => {
   });
 
   it("asks the constant-time primitive once per drift step, and is told no by every one", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     const secret = await confirmed(spy);
     const wrong = await wrongCode(secret);
     handle = installTimingProbe();
-    const outcome = await build(spy).verifyChallenge(USER_ID, wrong, AT, fakeFactorCaller());
+    const outcome = await build(spy).verifyChallenge(fixedUserId, wrong, AT, createFakeFactorCaller());
     expect({ compared: handle.probe.compared, outcome }).toEqual({
       compared: [false, false, false],
       outcome: { ok: false, error: "unrecognized" },
@@ -1067,11 +1068,11 @@ describe("createTotpAppFactor — the code comparison is constant-time", () => {
   });
 
   it("stops at the step it is told yes by, so the current code is answered by the primitive", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     const secret = await confirmed(spy);
-    const code = await hotpCode(secret, CURRENT);
+    const code = await hotpCode(secret, fixedCurrent);
     handle = installTimingProbe();
-    const outcome = await build(spy).verifyChallenge(USER_ID, code, AT, fakeFactorCaller());
+    const outcome = await build(spy).verifyChallenge(fixedUserId, code, AT, createFakeFactorCaller());
     expect({ compared: handle.probe.compared, accepted: outcome.ok }).toEqual({ compared: [false, true], accepted: true });
   });
 });
@@ -1082,14 +1083,14 @@ describe("createTotpAppFactor — replacing a confirmed app", () => {
   const NEXT = AT + PERIOD * 1000;
 
   async function replacing(spy: StoreSpy, keep = ACTING, at = AT): Promise<Uint8Array<ArrayBuffer>> {
-    const begun = await build(spy).beginReplacement(USER_ID, at, fakeFactorCaller("browser-a", keep));
+    const begun = await build(spy).beginReplacement(fixedUserId, at, createFakeFactorCaller("browser-a", keep));
     if (!begun.ok) throw new Error(`replacement refused: ${begun.error}`);
     return base32Decode((begun.data.options as { secret: string }).secret);
   }
 
   it("refuses to begin for a user with no row, or with only an unconfirmed one", async () => {
-    const spy = fakeFactors();
-    const begin = () => build(spy).beginReplacement(USER_ID, AT, fakeFactorCaller("browser-a", ACTING));
+    const spy = createFakeFactors();
+    const begin = () => build(spy).beginReplacement(fixedUserId, AT, createFakeFactorCaller("browser-a", ACTING));
     const none = await begin();
     await enrolled(spy);
     const held = [...spy.pending.keys()];
@@ -1101,7 +1102,7 @@ describe("createTotpAppFactor — replacing a confirmed app", () => {
   });
 
   it("resumes the same pending secret for the same session, and mints another for a different one", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     const live = await confirmed(spy);
     const first = await replacing(spy);
     const again = await replacing(spy, ACTING, AT + 60_000);
@@ -1114,27 +1115,34 @@ describe("createTotpAppFactor — replacing a confirmed app", () => {
   });
 
   it("leaves the live secret verifying until the replacement commits", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     const live = await confirmed(spy);
     await replacing(spy);
-    expect(await build(spy).verifyChallenge(USER_ID, await hotpCode(live, CURRENT), AT, fakeFactorCaller())).toMatchObject({ ok: true });
+    expect(await build(spy).verifyChallenge(fixedUserId, await hotpCode(live, fixedCurrent), AT, createFakeFactorCaller())).toMatchObject({
+      ok: true,
+    });
   });
 
   it("commits on a code from the new secret, after which the old one fails and the new one verifies", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     const live = await confirmed(spy);
     const enrollment = [...spy.pending.keys()];
     const next = await replacing(spy);
-    const replaced = await build(spy).completeReplacement(USER_ID, await hotpCode(next, CURRENT), AT, fakeFactorCaller("browser-a", ACTING));
-    const caller = fakeFactorCaller();
+    const replaced = await build(spy).completeReplacement(
+      fixedUserId,
+      await hotpCode(next, fixedCurrent),
+      AT,
+      createFakeFactorCaller("browser-a", ACTING),
+    );
+    const caller = createFakeFactorCaller();
     expect({
       replaced: replaced.ok && { lastCounter: replaced.data.lastCounter, lastVerifiedAt: replaced.data.lastVerifiedAt },
       origin: spy.origins.at(-1),
       held: [...spy.pending.keys()],
-      old: await build(spy).verifyChallenge(USER_ID, await hotpCode(live, CURRENT + 1), NEXT, caller),
-      fresh: (await build(spy).verifyChallenge(USER_ID, await hotpCode(next, CURRENT + 1), NEXT, caller)).ok,
+      old: await build(spy).verifyChallenge(fixedUserId, await hotpCode(live, fixedCurrent + 1), NEXT, caller),
+      fresh: (await build(spy).verifyChallenge(fixedUserId, await hotpCode(next, fixedCurrent + 1), NEXT, caller)).ok,
     }).toEqual({
-      replaced: { lastCounter: CURRENT, lastVerifiedAt: AT },
+      replaced: { lastCounter: fixedCurrent, lastVerifiedAt: AT },
       origin: ["replace", ACTING],
       held: enrollment,
       old: { ok: false, error: "unrecognized" },
@@ -1143,14 +1151,14 @@ describe("createTotpAppFactor — replacing a confirmed app", () => {
   });
 
   it("drops the pending secret at `maxAttempts` wrong codes, and never spends the live row's budget", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     await confirmed(spy);
     const next = await replacing(spy);
-    const caller = fakeFactorCaller("browser-a", ACTING);
+    const caller = createFakeFactorCaller("browser-a", ACTING);
     const wrong = await wrongCode(next);
     const outcomes = [];
-    for (let attempt = 0; attempt < 3; attempt++) outcomes.push(await build(spy, 3).completeReplacement(USER_ID, wrong, AT, caller));
-    outcomes.push(await build(spy, 3).completeReplacement(USER_ID, await hotpCode(next, CURRENT), AT, caller));
+    for (let attempt = 0; attempt < 3; attempt++) outcomes.push(await build(spy, 3).completeReplacement(fixedUserId, wrong, AT, caller));
+    outcomes.push(await build(spy, 3).completeReplacement(fixedUserId, await hotpCode(next, fixedCurrent), AT, caller));
     expect({ outcomes, spent: spy.spent.get(factor(spy).id) ?? 0, failedAttempts: factor(spy).failedAttempts }).toEqual({
       outcomes: [
         { ok: false, error: "unrecognized" },
@@ -1164,22 +1172,22 @@ describe("createTotpAppFactor — replacing a confirmed app", () => {
   });
 
   it("refuses a pending secret past its lifetime, or one held for another user", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     await confirmed(spy);
     const next = await replacing(spy);
     const later = AT + 15 * 60_000;
     const lapsed = await build(spy).completeReplacement(
-      USER_ID,
+      fixedUserId,
       await hotpCode(next, totpCounter(Math.floor(later / 1000), { period: PERIOD })),
       later,
-      fakeFactorCaller("browser-a", ACTING),
+      createFakeFactorCaller("browser-a", ACTING),
     );
     const foreign = await replacing(spy);
     const stranger = await build(spy).completeReplacement(
       generateUuidv7(),
-      await hotpCode(foreign, CURRENT),
+      await hotpCode(foreign, fixedCurrent),
       AT,
-      fakeFactorCaller("browser-a", ACTING),
+      createFakeFactorCaller("browser-a", ACTING),
     );
     expect([lapsed, stranger]).toEqual([
       { ok: false, error: "expired" },
@@ -1187,32 +1195,30 @@ describe("createTotpAppFactor — replacing a confirmed app", () => {
     ]);
   });
 
-  // The way back for a user whose ring lost the key their app was sealed under: the replacement reads the
-  // live row's confirmation, never its secret, so a secret that will not open does not block it.
   it("replaces an app whose live secret no longer opens under the ring, after which the new one verifies", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     const live = await confirmed(spy);
     const keyless = await importAuthKeyRing([ROOT_NEW]);
     const unopened = await build(spy, undefined, undefined, keyless).verifyChallenge(
-      USER_ID,
-      await hotpCode(live, CURRENT),
+      fixedUserId,
+      await hotpCode(live, fixedCurrent),
       AT,
-      fakeFactorCaller(),
+      createFakeFactorCaller(),
     );
-    const begun = await build(spy, undefined, undefined, keyless).beginReplacement(USER_ID, AT, fakeFactorCaller("browser-a", ACTING));
+    const begun = await build(spy, undefined, undefined, keyless).beginReplacement(fixedUserId, AT, createFakeFactorCaller("browser-a", ACTING));
     if (!begun.ok) throw new Error(`replacement refused: ${begun.error}`);
     const next = base32Decode((begun.data.options as { secret: string }).secret);
     const replaced = await build(spy, undefined, undefined, keyless).completeReplacement(
-      USER_ID,
-      await hotpCode(next, CURRENT),
+      fixedUserId,
+      await hotpCode(next, fixedCurrent),
       AT,
-      fakeFactorCaller("browser-a", ACTING),
+      createFakeFactorCaller("browser-a", ACTING),
     );
     const fresh = await build(spy, undefined, undefined, keyless).verifyChallenge(
-      USER_ID,
-      await hotpCode(next, CURRENT + 1),
+      fixedUserId,
+      await hotpCode(next, fixedCurrent + 1),
       NEXT,
-      fakeFactorCaller(),
+      createFakeFactorCaller(),
     );
     expect({ unopened, replaced: replaced.ok, fresh: fresh.ok }).toEqual({
       unopened: { ok: false, error: "unusable" },
@@ -1222,37 +1228,34 @@ describe("createTotpAppFactor — replacing a confirmed app", () => {
   });
 
   it("answers `not-enrolled` when the row was removed before the replacement committed", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     await confirmed(spy);
     const next = await replacing(spy);
     spy.rows.splice(0, 1);
-    expect(await build(spy).completeReplacement(USER_ID, await hotpCode(next, CURRENT), AT, fakeFactorCaller("browser-a", ACTING))).toEqual({
-      ok: false,
-      error: "not-enrolled",
-    });
+    expect(
+      await build(spy).completeReplacement(fixedUserId, await hotpCode(next, fixedCurrent), AT, createFakeFactorCaller("browser-a", ACTING)),
+    ).toEqual({ ok: false, error: "not-enrolled" });
   });
 
-  // The read a code is checked against and the write recording it are two statements, and a
-  // replacement can land between them: the old code must then step nobody up.
   it("refuses a code from the old secret whose check raced the commit, as `consumed`", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     const live = await confirmed(spy);
     const next = await replacing(spy);
     const racing: FactorStore = {
       ...spy.store,
       countAttempt: async (...args) => {
         const spent = await spy.store.countAttempt(...args);
-        await build(spy).completeReplacement(USER_ID, await hotpCode(next, CURRENT - 1), AT, fakeFactorCaller("browser-a", ACTING));
+        await build(spy).completeReplacement(fixedUserId, await hotpCode(next, fixedCurrent - 1), AT, createFakeFactorCaller("browser-a", ACTING));
         return spent;
       },
     };
     // Under a rotated ring the old frame opens stale, so an unguarded write would re-seal it back over the new one.
     const service = createTotpAppFactor({ keys: rotated, factors: racing, challenges: spy.challenges, issuer: "Forge Demo", account: () => "a" });
-    const caller = fakeFactorCaller();
+    const caller = createFakeFactorCaller();
     expect({
-      old: await service.verifyChallenge(USER_ID, await hotpCode(live, CURRENT), AT, caller),
+      old: await service.verifyChallenge(fixedUserId, await hotpCode(live, fixedCurrent), AT, caller),
       resealed: spy.advances.at(-1)?.resealed,
-      fresh: (await build(spy).verifyChallenge(USER_ID, await hotpCode(next, CURRENT + 1), NEXT, caller)).ok,
+      fresh: (await build(spy).verifyChallenge(fixedUserId, await hotpCode(next, fixedCurrent + 1), NEXT, caller)).ok,
     }).toEqual({ old: { ok: false, error: "consumed" }, resealed: true, fresh: true });
   });
 });
@@ -1264,8 +1267,8 @@ describe("createTotpAppFactor — showing a pending enrollment without changing 
   const NO_WRITES = { removals: [], origins: [], advances: [], spent: 0 };
 
   it("answers nothing for an account with no row, and writes nothing", async () => {
-    const spy = fakeFactors();
-    expect({ peeked: await build(spy).peekEnrollment(USER_ID, AT, ENROLLER), rows: spy.rows, writes: writesOf(spy) }).toEqual({
+    const spy = createFakeFactors();
+    expect({ peeked: await build(spy).peekEnrollment(fixedUserId, AT, enroller), rows: spy.rows, writes: writesOf(spy) }).toEqual({
       peeked: { ok: true, data: null },
       rows: [],
       writes: NO_WRITES,
@@ -1273,10 +1276,10 @@ describe("createTotpAppFactor — showing a pending enrollment without changing 
   });
 
   it("answers the secret and link the enrollment began with, and writes nothing", async () => {
-    const spy = fakeFactors();
-    const begun = await build(spy).beginEnrollment(USER_ID, AT, ENROLLER);
+    const spy = createFakeFactors();
+    const begun = await build(spy).beginEnrollment(fixedUserId, AT, enroller);
     const before = structuredClone(spy.rows);
-    const peeked = await build(spy).peekEnrollment(USER_ID, AT + 1, ENROLLER);
+    const peeked = await build(spy).peekEnrollment(fixedUserId, AT + 1, enroller);
     expect({ same: peeked.ok && begun.ok && peeked.data?.options, rows: spy.rows, writes: writesOf(spy) }).toEqual({
       same: begun.ok ? begun.data.options : false,
       rows: before,
@@ -1285,11 +1288,11 @@ describe("createTotpAppFactor — showing a pending enrollment without changing 
   });
 
   it("answers the secret up to the end of its reuse window and nothing from then on, leaving the row as it was", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     const secret = await enrolled(spy);
     const before = structuredClone(spy.rows);
-    const inside = await build(spy).peekEnrollment(USER_ID, AT + REUSE_MS - 1, ENROLLER);
-    const past = await build(spy).peekEnrollment(USER_ID, AT + REUSE_MS, ENROLLER);
+    const inside = await build(spy).peekEnrollment(fixedUserId, AT + REUSE_MS - 1, enroller);
+    const past = await build(spy).peekEnrollment(fixedUserId, AT + REUSE_MS, enroller);
     expect({
       inside: inside.ok && inside.data !== null && base32Decode((inside.data.options as { secret: string }).secret),
       past,
@@ -1299,11 +1302,11 @@ describe("createTotpAppFactor — showing a pending enrollment without changing 
   });
 
   it("refuses a confirmed enrollment as already enrolled, and an unreadable store as unavailable", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     await confirmed(spy);
-    const down = fakeFactors();
+    const down = createFakeFactors();
     down.store = { ...down.store, find: () => Promise.resolve(err(new AuthStoreError("unavailable", "factors.find"))) };
-    expect([await build(spy).peekEnrollment(USER_ID, AT, ENROLLER), await build(down).peekEnrollment(USER_ID, AT, ENROLLER)]).toEqual([
+    expect([await build(spy).peekEnrollment(fixedUserId, AT, enroller), await build(down).peekEnrollment(fixedUserId, AT, enroller)]).toEqual([
       { ok: false, error: "already-enrolled" },
       { ok: false, error: "unavailable" },
     ]);
@@ -1312,10 +1315,10 @@ describe("createTotpAppFactor — showing a pending enrollment without changing 
 
 describe("createTotpAppFactor — showing a pending replacement without spending it", () => {
   const ACTING = new Uint8Array(32).fill(5);
-  const caller = fakeFactorCaller("browser-a", ACTING);
+  const caller = createFakeFactorCaller("browser-a", ACTING);
 
   async function replacing(spy: StoreSpy): Promise<Uint8Array<ArrayBuffer>> {
-    const begun = await build(spy).beginReplacement(USER_ID, AT, caller);
+    const begun = await build(spy).beginReplacement(fixedUserId, AT, caller);
     if (!begun.ok) throw new Error(`replacement refused: ${begun.error}`);
     return base32Decode((begun.data.options as { secret: string }).secret);
   }
@@ -1324,13 +1327,13 @@ describe("createTotpAppFactor — showing a pending replacement without spending
     peeked.ok && peeked.data !== null ? bytesToHex(base32Decode((peeked.data.options as { secret: string }).secret)) : peeked;
 
   it("refuses a session with no token, answers not-enrolled with no confirmed app, and nothing with nothing pending", async () => {
-    const none = fakeFactors();
-    const settled = fakeFactors();
+    const none = createFakeFactors();
+    const settled = createFakeFactors();
     await confirmed(settled);
     expect([
-      await build(settled).peekReplacement(USER_ID, AT, fakeFactorCaller("browser-a", null)),
-      await build(none).peekReplacement(USER_ID, AT, caller),
-      await build(settled).peekReplacement(USER_ID, AT, caller),
+      await build(settled).peekReplacement(fixedUserId, AT, createFakeFactorCaller("browser-a", null)),
+      await build(none).peekReplacement(fixedUserId, AT, caller),
+      await build(settled).peekReplacement(fixedUserId, AT, caller),
     ]).toEqual([
       { ok: false, error: "unavailable" },
       { ok: false, error: "not-enrolled" },
@@ -1339,23 +1342,23 @@ describe("createTotpAppFactor — showing a pending replacement without spending
   });
 
   it("answers the pending secret as often as asked, leaving the entry exactly as it was held", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     await confirmed(spy);
     const next = await replacing(spy);
     const held = structuredClone([...spy.pending]);
-    const peeks = [await build(spy).peekReplacement(USER_ID, AT, caller), await build(spy).peekReplacement(USER_ID, AT + 1, caller)];
+    const peeks = [await build(spy).peekReplacement(fixedUserId, AT, caller), await build(spy).peekReplacement(fixedUserId, AT + 1, caller)];
     expect({ peeks: peeks.map(secretOf), pending: [...spy.pending] }).toEqual({ peeks: [bytesToHex(next), bytesToHex(next)], pending: held });
   });
 
   it("answers nothing for an entry held for another user under this session's key, or one past its lifetime", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     await confirmed(spy);
     const enrollment = new Set(spy.pending.keys());
     await replacing(spy);
-    const lapsed = await build(spy).peekReplacement(USER_ID, AT + 15 * 60_000, caller);
+    const lapsed = await build(spy).peekReplacement(fixedUserId, AT + 15 * 60_000, caller);
     const [key, record] = [...spy.pending].find(([held]) => !enrollment.has(held)) ?? ["", { challenge: "", sessionId: "" }];
     spy.pending.set(key, { ...record, userId: generateUuidv7() });
-    const foreign = await build(spy).peekReplacement(USER_ID, AT, caller);
+    const foreign = await build(spy).peekReplacement(fixedUserId, AT, caller);
     expect([lapsed, foreign]).toEqual([
       { ok: true, data: null },
       { ok: true, data: null },
@@ -1363,14 +1366,14 @@ describe("createTotpAppFactor — showing a pending replacement without spending
   });
 
   it("answers the same secret after a wrong code, and nothing once `maxAttempts` wrong codes spent it", async () => {
-    const spy = fakeFactors();
+    const spy = createFakeFactors();
     await confirmed(spy);
     const next = await replacing(spy);
     const wrong = await wrongCode(next);
-    await build(spy, 2).completeReplacement(USER_ID, wrong, AT, caller);
-    const afterOne = await build(spy, 2).peekReplacement(USER_ID, AT, caller);
-    await build(spy, 2).completeReplacement(USER_ID, wrong, AT, caller);
-    const afterTwo = await build(spy, 2).peekReplacement(USER_ID, AT, caller);
+    await build(spy, 2).completeReplacement(fixedUserId, wrong, AT, caller);
+    const afterOne = await build(spy, 2).peekReplacement(fixedUserId, AT, caller);
+    await build(spy, 2).completeReplacement(fixedUserId, wrong, AT, caller);
+    const afterTwo = await build(spy, 2).peekReplacement(fixedUserId, AT, caller);
     expect([secretOf(afterOne), afterTwo]).toEqual([bytesToHex(next), { ok: true, data: null }]);
   });
 });
@@ -1384,14 +1387,14 @@ describe("createTotpAppFactor — a pending enrollment belongs to the session th
 
   beforeAll(async () => {
     sqlite = await openAuthSqlite();
-    A = fakeFactorCaller("browser-a", await sha256("a".repeat(43)));
-    B = fakeFactorCaller("browser-b", await sha256("b".repeat(43)));
-    C = fakeFactorCaller("browser-c", await sha256("c".repeat(43)));
+    A = createFakeFactorCaller("browser-a", await sha256("a".repeat(43)));
+    B = createFakeFactorCaller("browser-b", await sha256("b".repeat(43)));
+    C = createFakeFactorCaller("browser-c", await sha256("c".repeat(43)));
   });
 
   beforeEach(async () => {
     await sqlite.d1.reset();
-    await sqlite.signUp(USER_ID);
+    await sqlite.signUp(fixedUserId);
   });
 
   afterAll(async () => {
@@ -1418,7 +1421,7 @@ describe("createTotpAppFactor — a pending enrollment belongs to the session th
     shown.ok && shown.data !== null ? base32Decode((shown.data.options as { secret: string }).secret) : shown;
 
   async function begin(caller: AuthFactorCaller, at = AT): Promise<Uint8Array<ArrayBuffer>> {
-    const begun = await over().beginEnrollment(USER_ID, at, caller);
+    const begun = await over().beginEnrollment(fixedUserId, at, caller);
     if (!begun.ok) throw new Error(`enrollment refused: ${begun.error}`);
     return base32Decode((begun.data.options as { secret: string }).secret);
   }
@@ -1433,20 +1436,22 @@ describe("createTotpAppFactor — a pending enrollment belongs to the session th
   async function signedIn(caller: AuthFactorCaller): Promise<void> {
     await sqlite.d1.binding
       .prepare("INSERT INTO auth_sessions (id, token_hash, user_id, signed_in_at, last_seen_at, expires_at) VALUES (?, ?, ?, 1, 1, 99)")
-      .bind(convertUuidToBytes(generateUuidv7()), caller.keep, convertUuidToBytes(USER_ID))
+      .bind(convertUuidToBytes(generateUuidv7()), caller.sessionTokenHash, convertUuidToBytes(fixedUserId))
       .run();
   }
 
   async function sessionKeeps() {
-    const listed = await sqlite.d1.binding.prepare("SELECT lower(hex(token_hash)) AS keep FROM auth_sessions").all<{ keep: string }>();
-    return listed.results.map((row) => row.keep);
+    const listed = await sqlite.d1.binding
+      .prepare("SELECT lower(hex(token_hash)) AS session_token_hash FROM auth_sessions")
+      .all<{ session_token_hash: string }>();
+    return listed.results.map((row) => row.session_token_hash);
   }
 
   it("shows the session that began it the same secret again, and shows another session nothing", async () => {
     const secret = await begin(A);
     expect({
-      again: secretOf(await over().peekEnrollment(USER_ID, AT + 1, A)),
-      elsewhere: await over().peekEnrollment(USER_ID, AT + 1, B),
+      again: secretOf(await over().peekEnrollment(fixedUserId, AT + 1, A)),
+      elsewhere: await over().peekEnrollment(fixedUserId, AT + 1, B),
     }).toEqual({ again: secret, elsewhere: { ok: true, data: null } });
   });
 
@@ -1455,10 +1460,10 @@ describe("createTotpAppFactor — a pending enrollment belongs to the session th
     const [before] = await factorRows();
     const second = await begin(B, AT + 1);
     const rowsAfter = await factorRows();
-    const peekedByA = await over().peekEnrollment(USER_ID, AT + 1, A);
-    const confirmByA = await over().completeEnrollment(USER_ID, await hotpCode(first, CURRENT), AT + 1, A);
+    const peekedByA = await over().peekEnrollment(fixedUserId, AT + 1, A);
+    const confirmByA = await over().completeEnrollment(fixedUserId, await hotpCode(first, fixedCurrent), AT + 1, A);
     const spentByA = (await factorRows())[0]?.failed_total;
-    const confirmByB = await over().completeEnrollment(USER_ID, await hotpCode(second, CURRENT), AT + 1, B);
+    const confirmByB = await over().completeEnrollment(fixedUserId, await hotpCode(second, fixedCurrent), AT + 1, B);
     expect({
       rotated: bytesToHex(second) !== bytesToHex(first),
       rows: rowsAfter.length,
@@ -1488,11 +1493,11 @@ describe("createTotpAppFactor — a pending enrollment belongs to the session th
   });
 
   it("refuses a caller with no session as `unavailable` to begin, peek and confirm, writing no row", async () => {
-    const signedOut = fakeFactorCaller("browser-a", null);
+    const signedOut = createFakeFactorCaller("browser-a", null);
     expect({
-      begun: await over().beginEnrollment(USER_ID, AT, signedOut),
-      peeked: await over().peekEnrollment(USER_ID, AT, signedOut),
-      completed: await over().completeEnrollment(USER_ID, "000000", AT, signedOut),
+      begun: await over().beginEnrollment(fixedUserId, AT, signedOut),
+      peeked: await over().peekEnrollment(fixedUserId, AT, signedOut),
+      completed: await over().completeEnrollment(fixedUserId, "000000", AT, signedOut),
       rows: await factorRows(),
     }).toEqual({
       begun: { ok: false, error: "unavailable" },
@@ -1503,15 +1508,15 @@ describe("createTotpAppFactor — a pending enrollment belongs to the session th
   });
 
   it("answers `unavailable` where the challenge store cannot bind a begin, or cannot be read on a peek or a confirm", async () => {
-    const begunWithoutBinding = await over({ challenges: challengesFailingOn("put") }).beginEnrollment(USER_ID, AT, A);
+    const begunWithoutBinding = await over({ challenges: challengesFailingOn("put") }).beginEnrollment(fixedUserId, AT, A);
     await sqlite.d1.reset();
-    await sqlite.signUp(USER_ID);
+    await sqlite.signUp(fixedUserId);
     const secret = await begin(A);
     const unreadable = over({ challenges: challengesFailingOn("peek") });
     expect({
       begunWithoutBinding,
-      peeked: await unreadable.peekEnrollment(USER_ID, AT, A),
-      completed: await unreadable.completeEnrollment(USER_ID, await hotpCode(secret, CURRENT), AT, A),
+      peeked: await unreadable.peekEnrollment(fixedUserId, AT, A),
+      completed: await unreadable.completeEnrollment(fixedUserId, await hotpCode(secret, fixedCurrent), AT, A),
       spent: (await factorRows())[0]?.failed_total,
     }).toEqual({
       begunWithoutBinding: { ok: false, error: "unavailable" },
@@ -1524,7 +1529,7 @@ describe("createTotpAppFactor — a pending enrollment belongs to the session th
   it("refuses a confirm from a session that never began the enrollment as `expired`, spending no guess", async () => {
     const secret = await begin(A);
     expect({
-      completed: await over().completeEnrollment(USER_ID, await hotpCode(secret, CURRENT), AT, C),
+      completed: await over().completeEnrollment(fixedUserId, await hotpCode(secret, fixedCurrent), AT, C),
       rows: (await factorRows()).map((row) => ({ failed: row.failed_total, confirmed: row.confirmed_at })),
     }).toEqual({ completed: { ok: false, error: "expired" }, rows: [{ failed: 0, confirmed: null }] });
   });
@@ -1538,11 +1543,11 @@ describe("createTotpAppFactor — a pending enrollment belongs to the session th
     const racing: FactorStore = {
       ...factors,
       remove: async (...args) => {
-        raced.push(await over().completeEnrollment(USER_ID, await hotpCode(secret, totpCounter(LAPSED / 1000, { period: PERIOD })), LAPSED, A));
+        raced.push(await over().completeEnrollment(fixedUserId, await hotpCode(secret, totpCounter(LAPSED / 1000, { period: PERIOD })), LAPSED, A));
         return factors.remove(...args);
       },
     };
-    const begun = await over({ factors: racing }).beginEnrollment(USER_ID, LAPSED, B);
+    const begun = await over({ factors: racing }).beginEnrollment(fixedUserId, LAPSED, B);
     expect({
       raced: raced.map((outcome) => outcome.ok),
       begun,

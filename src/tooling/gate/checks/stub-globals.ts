@@ -1,19 +1,17 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { checkResult, createFailure, createEmptyScanResult } from "../finding";
+import { createCheckResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { findClosingBracket, maskSourceComments, isTestSource, findLineAtIndex, resolveSources, unresolvedSourceEntries } from "./source-scan";
-import type { StubGlobalsCheckConfig } from "./types";
+import type { StubGlobalsCheckOptions } from "./types";
 
 const DECLARATION = /\b(?:interface|type|class|const|let|var|function|namespace)\s+([A-Za-z_$][\w$]*)/g;
 
-const SCANNED = (name: string): boolean => (name.endsWith(".ts") || name.endsWith(".tsx")) && !isTestSource(name);
+const isScannedSource = (name: string): boolean => (name.endsWith(".ts") || name.endsWith(".tsx")) && !isTestSource(name);
 
-const STUB = (name: string): boolean => name.endsWith(".d.ts");
+const isStubFile = (name: string): boolean => name.endsWith(".d.ts");
 
-// Everything inside braces is blanked, so a `declare module` block's members and an interface's
-// fields are never read as declarations of their own.
 function outermost(code: string): string {
   let depth = 0;
   return [...code]
@@ -26,8 +24,6 @@ function outermost(code: string): string {
     .join("");
 }
 
-// A top-level `import` or `export` makes the file a module, whose own declarations are not global;
-// only a `declare global` block's are.
 /** Every name a declaration file declares at global scope. @public */
 export function findDeclaredStubGlobals(source: string): string[] {
   const code = maskSourceComments(source);
@@ -37,6 +33,7 @@ export function findDeclaredStubGlobals(source: string): string[] {
     const close = findClosingBracket(code, open);
     return outermost(code.slice(open + 1, close === -1 ? code.length : close));
   });
+  // A top-level `import` or `export` makes the file a module, whose own declarations are not global.
   const scopes = /^\s*(?:import|export)\b/m.test(top) ? blocks : [top, ...blocks];
   return [...new Set(scopes.flatMap((scope) => [...scope.matchAll(DECLARATION)].map((match) => match[1] ?? "")))].sort();
 }
@@ -49,14 +46,14 @@ export function findStubGlobalReferences(source: string, names: ReadonlySet<stri
     .map((match) => ({ name: match[0], line: findLineAtIndex(code, match.index ?? 0) }));
 }
 
-/** Fails every shipped module that names a global only a stub declares, so a consumer's real types cannot resolve it. @public */
-export function checkStubGlobals(config: StubGlobalsCheckConfig): CheckResult {
-  const stubFiles = resolveSources(config.root, config.stubs, STUB);
+/** Fails every shipped module that names a global only a stub declares. @public */
+export function checkStubGlobals(config: StubGlobalsCheckOptions): CheckResult {
+  const stubFiles = resolveSources(config.root, config.stubs, isStubFile);
   if (stubFiles.length === 0) return createEmptyScanResult(`\`${config.stubs.join("`, `")}\` matched no declaration file`, "stub-globals");
-  const files = resolveSources(config.root, config.sources, SCANNED);
+  const files = resolveSources(config.root, config.sources, isScannedSource);
   if (files.length === 0) return createEmptyScanResult(`\`${config.sources.join("`, `")}\` matched no module`, "stub-globals");
   const unresolved = unresolvedSourceEntries(config.root, [...config.stubs, ...config.sources], "file or directory");
-  if (unresolved.length > 0) return checkResult(unresolved, "");
+  if (unresolved.length > 0) return createCheckResult(unresolved, "");
 
   const declared = new Set(stubFiles.flatMap((file) => findDeclaredStubGlobals(readFileSync(resolve(config.root, file), "utf-8"))));
   const stale: Finding[] = config.shared
@@ -81,5 +78,5 @@ export function checkStubGlobals(config: StubGlobalsCheckConfig): CheckResult {
     );
   }
 
-  return checkResult(findings, `${files.length} modules name no global only a stub declares.`);
+  return createCheckResult(findings, `${files.length} modules name no global only a stub declares.`);
 }

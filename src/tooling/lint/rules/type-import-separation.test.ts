@@ -26,7 +26,6 @@ describe("type-import-separation", () => {
     expect(runRule(typeImportSeparation, mixed)).toEqual([message("`Options`, `Result`")]);
   });
 
-  // The form the rule exists to produce.
   it("accepts a standalone `import type` statement", () => {
     expect(runRule(typeImportSeparation, statement("type", specifier("Options"), specifier("Result")))).toEqual([]);
   });

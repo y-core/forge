@@ -14,8 +14,8 @@ import {
   AUTH_OTP_UNLOCK_TTL_MS,
 } from "../config";
 import { summarizeAuthFailure } from "../errors";
-import { deriveAuthNonceKey, authNonceTtlSeconds, authStandInToken, decodeAuthToken, encodeAuthToken } from "../keys/token";
-import { authLimit } from "../limits";
+import { deriveAuthNonceKey, deriveAuthNonceTtlSeconds, sealAuthStandInToken, decodeAuthToken, encodeAuthToken } from "../keys/token";
+import { resolveAuthLimit } from "../limits";
 import type { AuthOtpGuessBudget, AuthStoreResult } from "../types";
 import { encodeAuthOtpUnlockToken } from "./email-otp-unlock";
 import type { AuthFactorCaller, AuthFactorChallenge, AuthFactorReason, AuthFactorVerified, ImplicitFactorService } from "./types";
@@ -44,9 +44,9 @@ function randomCode(digits: number): string {
   }
 }
 
-/** Issues, delivers and verifies an emailed one-time code. Enrollment is implicit — a verified address is it. @public */
+/** Issues, delivers and verifies an emailed one-time code. @public */
 export function createEmailOtpFactor(options: EmailOtpOptions): ImplicitFactorService<"email-otp"> {
-  const digits = authLimit("createEmailOtpFactor", "digits", options.digits, {
+  const digits = resolveAuthLimit("createEmailOtpFactor", "digits", options.digits, {
     fallback: AUTH_OTP_DIGITS,
     min: MIN_DIGITS,
     max: MAX_DIGITS,
@@ -54,15 +54,15 @@ export function createEmailOtpFactor(options: EmailOtpOptions): ImplicitFactorSe
     floor: "the shortest code that is not trivially guessable",
     ceiling: "the widest code the one-time-code field renders, which is also where the authenticator app's own range ends",
   });
-  const ttlMs = authLimit("createEmailOtpFactor", "ttlMs", options.ttlMs, {
+  const ttlMs = resolveAuthLimit("createEmailOtpFactor", "ttlMs", options.ttlMs, {
     fallback: AUTH_OTP_TTL_MS,
     min: MIN_TTL_MS,
     max: MAX_TTL_MS,
     unit: "millisecond",
-    floor: "the shortest expiration the nonce store accepts, below which a code outlives its own replay guard",
+    floor: "below a minute a mailed code can lapse before it arrives and is typed",
     ceiling: "the ten minutes NIST SP 800-63B §5.1.3.2 allows an out-of-band secret",
   });
-  const maxAttempts = authLimit("createEmailOtpFactor", "maxAttempts", options.maxAttempts, {
+  const maxAttempts = resolveAuthLimit("createEmailOtpFactor", "maxAttempts", options.maxAttempts, {
     fallback: AUTH_OTP_MAX_ATTEMPTS,
     min: MIN_MAX_ATTEMPTS,
     max: MAX_MAX_ATTEMPTS,
@@ -70,7 +70,7 @@ export function createEmailOtpFactor(options: EmailOtpOptions): ImplicitFactorSe
     floor: "a factor that admits no guess refuses the right code too",
     ceiling: "every further guess is one an attacker spends against a six-digit code",
   });
-  const guessWindowMs = authLimit("createEmailOtpFactor", "guessWindowMs", options.guessWindowMs, {
+  const guessWindowMs = resolveAuthLimit("createEmailOtpFactor", "guessWindowMs", options.guessWindowMs, {
     fallback: AUTH_OTP_GUESS_WINDOW_MS,
     min: MIN_GUESS_WINDOW_MS,
     max: MAX_GUESS_WINDOW_MS,
@@ -78,7 +78,7 @@ export function createEmailOtpFactor(options: EmailOtpOptions): ImplicitFactorSe
     floor: "below a minute the window renews the budget faster than a person can type a code",
     ceiling: "a spent budget is a lockout an attacker holds on the user's behalf for the whole window",
   });
-  const cooldownMs = authLimit("createEmailOtpFactor", "cooldownMs", options.cooldownMs, {
+  const cooldownMs = resolveAuthLimit("createEmailOtpFactor", "cooldownMs", options.cooldownMs, {
     fallback: AUTH_OTP_COOLDOWN_MS,
     min: MIN_COOLDOWN_MS,
     max: MAX_COOLDOWN_MS,
@@ -131,21 +131,32 @@ export function createEmailOtpFactor(options: EmailOtpOptions): ImplicitFactorSe
   }
 
   async function createChallenge(userId: string, at: number, caller: AuthFactorCaller): Promise<Result<AuthFactorChallenge, AuthFactorReason>> {
-    if (caller.binding === null) return err("unavailable");
+    const issued = await issueChallenge(userId, at, caller);
+    if (issued.logged) await logger.flush();
+    return issued.outcome;
+  }
+
+  async function issueChallenge(
+    userId: string,
+    at: number,
+    caller: AuthFactorCaller,
+  ): Promise<{ readonly outcome: Result<AuthFactorChallenge, AuthFactorReason>; readonly logged: boolean }> {
+    const settled = (outcome: Result<AuthFactorChallenge, AuthFactorReason>, logged = false) => ({ outcome, logged });
+    if (caller.binding === null) return settled(err("unavailable"));
     const binding = await sha256(caller.binding);
     const to = await options.address(userId);
-    if (!to.ok) return unavailable("auth.email-otp.address.failed", to.error);
+    if (!to.ok) return settled(unavailable("auth.email-otp.address.failed", to.error), true);
     const code = randomCode(digits);
     const token = await encodeAuthToken(options.keys, "verify", `${userId}${PAYLOAD_SEPARATOR}${code}`, ttlMs, { now: at });
     const expiresAt = at + ttlMs;
 
     const claimed = await options.state.issue(userId, { token, attempts: 0, issuedAt: at, expiresAt }, cooldownMs, binding, AUTH_OTP_MAX_PENDING);
-    if (!claimed.ok) return unavailable("auth.email-otp.issue.failed", claimed.error);
-    if (claimed.data.status === "refused") return err("too-soon");
+    if (!claimed.ok) return settled(unavailable("auth.email-otp.issue.failed", claimed.error), true);
+    if (claimed.data.status === "refused") return settled(err("too-soon"));
     if (claimed.data.status === "locked") {
       const mailed = await mailUnlockLink(to.data, userId, claimed.data.lockedAt, at);
       if (!mailed.ok) logger.error("auth.email-otp.unlock.failed", { thrown: summarizeAuthFailure(mailed.error) });
-      return err("locked");
+      return settled(err("locked"), !mailed.ok);
     }
 
     const delivered = await deliverCode(to.data, code, expiresAt);
@@ -153,9 +164,9 @@ export function createEmailOtpFactor(options: EmailOtpOptions): ImplicitFactorSe
       const failure = unavailable("auth.email-otp.deliver.failed", delivered.error);
       const discarded = await options.state.discard(userId, token);
       if (!discarded.ok) unavailable("auth.email-otp.discard.failed", discarded.error);
-      return failure;
+      return settled(failure, true);
     }
-    return ok({ kind: "email-otp", expiresAt });
+    return settled(ok({ kind: "email-otp", expiresAt }));
   }
 
   async function verifyChallenge(
@@ -166,7 +177,7 @@ export function createEmailOtpFactor(options: EmailOtpOptions): ImplicitFactorSe
   ): Promise<Result<AuthFactorVerified, AuthFactorReason>> {
     if (caller.binding === null) return err("unavailable");
     const binding = await sha256(caller.binding);
-    const counted = await options.state.countAttempt(userId, at, budget, binding, { keep: caller.keep });
+    const counted = await options.state.countAttempt(userId, at, budget, binding, { sessionTokenHash: caller.sessionTokenHash });
     if (!counted.ok) return unavailable("auth.email-otp.count.failed", counted.error);
 
     // Read and opened on every outcome, not only where the answer needs them: a refusal that
@@ -174,7 +185,7 @@ export function createEmailOtpFactor(options: EmailOtpOptions): ImplicitFactorSe
     const live = await options.state.read(userId, at, binding);
     if (!live.ok) return unavailable("auth.email-otp.read.failed", live.error);
     const spent = counted.data.state;
-    const token = spent === null ? await authStandInToken(options.keys, "verify") : spent.token;
+    const token = spent === null ? await sealAuthStandInToken(options.keys, "verify") : spent.token;
     const decoded = await decodeAuthToken(options.keys, "verify", token, { now: at });
     if (counted.data.lockStarted) {
       mailUnlockLater(userId, at, at);
@@ -188,11 +199,11 @@ export function createEmailOtpFactor(options: EmailOtpOptions): ImplicitFactorSe
 
     const nonce = await deriveAuthNonceKey(options.keys, spent.token);
     if (!nonce.ok) return err("unrecognized");
-    const fresh = await options.nonces.markConsumed(nonce.data, authNonceTtlSeconds(ttlMs));
+    const fresh = await options.nonces.markConsumed(nonce.data, deriveAuthNonceTtlSeconds(ttlMs));
     if (!fresh.ok) return unavailable("auth.email-otp.consume.failed", fresh.error);
     if (!fresh.data) return err("consumed");
 
-    const cleared = await options.state.clear(userId, at, maxAttempts, { keep: caller.keep });
+    const cleared = await options.state.clear(userId, at, maxAttempts, { sessionTokenHash: caller.sessionTokenHash });
     if (!cleared.ok) return unavailable("auth.email-otp.clear.failed", cleared.error);
     const guesses = cleared.data;
     return ok({ kind: "email-otp", userId, verifiedAt: at, ...(guesses === null ? {} : { guessed: { factorKind: "email-otp", guesses } }) });

@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { basename, extname, join, relative, resolve } from "node:path";
 
 import { joinWithinBase } from "./paths";
@@ -82,17 +82,12 @@ export async function buildJS(bundles: ResolvedJsBundle[], opts: { outDir: strin
   const precache: string[] = [];
 
   for (const [outdir, group] of byOutdir) {
-    // Only this group's own outputs: a sibling writing into the same directory must survive, which
-    // is what `css.ts` and `sprites.ts` already do.
+    // Only this group's own outputs, so a sibling writing into the same directory survives.
     const stems = new Set(group.map((bundle) => basename(bundle.entry, extname(bundle.entry))));
-    try {
-      for (const entry of readdirSync(outdir, { withFileTypes: true })) {
-        if (entry.isFile() && !entry.name.startsWith(".") && ownsOutput(entry.name, stems)) {
-          rmSync(join(outdir, entry.name));
-        }
+    for (const entry of existsSync(outdir) ? readdirSync(outdir, { withFileTypes: true }) : []) {
+      if (entry.isFile() && !entry.name.startsWith(".") && ownsOutput(entry.name, stems)) {
+        rmSync(join(outdir, entry.name));
       }
-    } catch {
-      /* dir may not exist yet */
     }
     rmSync(join(outdir, "chunks"), { recursive: true, force: true });
     mkdirSync(outdir, { recursive: true });
@@ -139,4 +134,19 @@ export async function buildJS(bundles: ResolvedJsBundle[], opts: { outDir: strin
   }
 
   return { mapping, precache };
+}
+
+/** The content-hashed bundles in each of `bundles`' output directories, each a file a rebuild would delete. @internal */
+export function hashedJsOutputs(bundles: readonly ResolvedJsBundle[], outDir: string): string[] {
+  return [...new Set(bundles.map((bundle) => joinWithinBase(resolve(outDir), bundle.outdir)))].flatMap((dir) => {
+    if (!existsSync(dir)) return [];
+    const stems = new Set(
+      bundles
+        .filter((bundle) => joinWithinBase(resolve(outDir), bundle.outdir) === dir)
+        .map((bundle) => basename(bundle.entry, extname(bundle.entry))),
+    );
+    return readdirSync(dir, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && ownsOutput(entry.name, stems) && !stems.has(basename(entry.name, extname(entry.name))))
+      .map((entry) => join(dir, entry.name));
+  });
 }

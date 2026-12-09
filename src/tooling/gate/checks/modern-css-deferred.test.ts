@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { MODERN_CSS_RULES } from "../../lint/modern-css-rules";
 import { MODERN_CSS_DEFERRED } from "./modern-css-deferred";
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 
 describe("MODERN_CSS_DEFERRED", () => {
   it("names an owner on every entry", () => {
@@ -18,7 +18,7 @@ describe("MODERN_CSS_DEFERRED", () => {
   });
 
   it("names a path that exists on every entry", () => {
-    expect(MODERN_CSS_DEFERRED.filter((entry) => !existsSync(resolve(ROOT, entry.path))).map((entry) => entry.path)).toEqual([]);
+    expect(MODERN_CSS_DEFERRED.filter((entry) => !existsSync(resolve(root, entry.path))).map((entry) => entry.path)).toEqual([]);
   });
 
   it("carries no duplicate path and rule pair", () => {

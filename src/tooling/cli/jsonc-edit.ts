@@ -43,12 +43,26 @@ function existingCommaAt(src: string, afterValue: number): number | undefined {
   return src[j] === "," ? j : undefined;
 }
 
+function spliceIntoTrivia(src: string, obj: JsoncNode & { kind: "object" }, rendered: readonly string[]): Splice {
+  const close = obj.end - 1;
+  const closeLine = lineStart(src, close);
+  if (closeLine > obj.start + 1 && /^[ \t]*$/.test(src.slice(closeLine, close))) {
+    const nl = src[closeLine - 2] === "\r" ? "\r\n" : "\n";
+    const indent = src.slice(closeLine, close);
+    const at = closeLine - nl.length;
+    return { start: at, end: at, text: rendered.map((member) => `${nl}${indent}  ${member}`).join(",") };
+  }
+  const at = obj.start + 1 + src.slice(obj.start + 1, close).trimEnd().length;
+  return { start: at, end: at, text: ` ${rendered.join(", ")}` };
+}
+
 function spliceInsertMembers(src: string, obj: JsoncNode & { kind: "object" }, members: { key: string; value: JsonValue }[]): Splice[] {
   const render = (m: { key: string; value: JsonValue }) => `${JSON.stringify(m.key)}: ${JSON.stringify(m.value)}`;
   const inline = members.map(render).join(", ");
 
   if (obj.members.length === 0) {
     const inner = src.slice(obj.start + 1, obj.end - 1);
+    if (inner.trim() !== "") return [spliceIntoTrivia(src, obj, members.map(render))];
     const newlineIndex = inner.indexOf("\n");
     if (newlineIndex === -1) {
       return [{ start: obj.start, end: obj.end, text: `{ ${inline} }` }];
@@ -140,10 +154,10 @@ function describeKind(kind: "object" | "array" | undefined): string {
   return kind === undefined ? "a single value" : `an ${kind}`;
 }
 
-// A container is written whole, never merged: it replaces a container of its own kind only.
 function replaceValue(target: JsoncNode, value: JsonValue, path: JsonPath): Result<Resolved, JsoncEditError> {
   const from = nodeKind(target);
   const to = valueKind(value);
+  // A container is written whole, never merged, so it replaces only a container of its own kind.
   if (from !== to) {
     return editError(`refusing to overwrite ${describeKind(from)} at ${formatPath(path)} with ${describeKind(to)}`, path);
   }
@@ -171,6 +185,9 @@ export function applyJsoncEdits(src: string, edits: JsoncEdit[]): Result<string,
 
     const { obj, key, value } = resolved.data;
     const group = insertions.get(obj.start) ?? { obj, members: [] };
+    if (group.members.some((member) => member.key === key)) {
+      return editError(`two edits insert the same missing key at ${formatPath(edit.path)}`, edit.path);
+    }
     group.members.push({ key, value });
     insertions.set(obj.start, group);
   }

@@ -5,7 +5,7 @@ function bound(value: number, unit: string | undefined): string {
 }
 
 /** Resolves a configured whole-number knob against its default, refused outside the range its standard allows. @internal */
-export function authLimit(operation: string, knob: string, requested: number | undefined, limit: AuthLimit): number {
+export function resolveAuthLimit(operation: string, knob: string, requested: number | undefined, limit: AuthLimit): number {
   const value = requested ?? limit.fallback;
   if (!Number.isInteger(value)) {
     throw new Error(`${operation}: ${knob} is ${value}, which is not a whole number.`);

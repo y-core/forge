@@ -1,7 +1,8 @@
 import { describe, expect, it } from "bun:test";
 
-import type { D1BackupSidecar, D1RestoreReport } from "../../../storage/backup/types";
+import type { D1BackupSidecar } from "../../../storage/backup/types";
 import { describeRestore, describeSidecar } from "./describe";
+import type { D1RestoreReport } from "./types";
 
 const SIDECAR: D1BackupSidecar = {
   key: "d1-backups/0f8c2a5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a/2026-11-02T03:00:00.000Z-B1.sql",
@@ -29,7 +30,7 @@ describe("describeSidecar()", () => {
   it("warns of each hazard and names the exact restore Time Travel still offers", () => {
     const lines = describeSidecar({ ...SIDECAR, hazards: [{ table: "users", column: "bio", kind: "escape", count: 2 }] });
     expect(lines.slice(3)).toEqual([
-      "  ! users.bio: 2 text value(s) holding a \\n or \\r escape beside a real newline or carriage return, which D1's dumper doubles",
+      "  ! users.bio: 2 text value(s) holding a real newline or carriage return beside the two characters \\n or \\r, which D1's dumper turns into a newline or carriage return too",
       "  ! the dump will not reproduce these — forge db bookmark restore --bookmark B1 restores them exactly while Time Travel keeps that bookmark",
     ]);
   });

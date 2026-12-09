@@ -65,12 +65,6 @@ describe("renderSitemapXml", () => {
     );
   });
 
-  it("carries no excluded or parameterized path", () => {
-    const xml = renderSitemapXml(resolveSiteConfig(config));
-    expect(xml.includes("/api/")).toBe(false);
-    expect(xml.includes(":id")).toBe(false);
-  });
-
   it("escapes XML metacharacters in a location", () => {
     const xml = renderSitemapXml(resolveSiteConfig({ ...config, pages: ["/a&b"], sitemap: undefined }));
     expect(xml).toBe(

@@ -9,7 +9,7 @@ import type { RegisteredRule, RuleDetector } from "../rules/types";
 import { createRatchetStep } from "../steps";
 import { checkRatchet, type RatchetBaseline, computeRatchetBaseline } from "./ratchet";
 
-const REPO = resolve(import.meta.dir, "../../..");
+const repoPath = resolve(import.meta.dir, "../../..");
 
 const roots: string[] = [];
 afterAll(() => {
@@ -28,8 +28,8 @@ function rule(id: string, detector: RuleDetector): RegisteredRule {
   };
 }
 
-const LINTED = rule("forge-a", { kind: "lint", key: "forge/a" });
-const REVIEWED = rule("forge-b", { kind: "review" });
+const linted = rule("forge-a", { kind: "lint", key: "forge/a" });
+const reviewed = rule("forge-b", { kind: "review" });
 
 const BASELINE: RatchetBaseline = { rules: { total: 2, reviewOnly: 1 } };
 
@@ -39,7 +39,7 @@ function fixture(files: Record<string, string>): string {
   return root;
 }
 
-function run(baseline: unknown, rules: readonly RegisteredRule[] = [LINTED, REVIEWED]): CheckResult {
+function run(baseline: unknown, rules: readonly RegisteredRule[] = [linted, reviewed]): CheckResult {
   const files = { "docs/A.md": "Prose.\n" };
   const root = fixture(
     baseline === undefined ? files : { ...files, "config/rules-baseline.json": typeof baseline === "string" ? baseline : JSON.stringify(baseline) },
@@ -69,7 +69,7 @@ describe("checkRatchet()", () => {
   });
 
   it("fails where the review-only share rose", () => {
-    const result = run(BASELINE, [LINTED, REVIEWED, rule("forge-c", { kind: "review" })]);
+    const result = run(BASELINE, [linted, reviewed, rule("forge-c", { kind: "review" })]);
 
     expect(messages(result)).toEqual([
       "config/rules-baseline.json: the review-only share rose to 66.7% (2/3), above the baseline's 50.0% (1/2) — give a rule a detector",
@@ -77,22 +77,22 @@ describe("checkRatchet()", () => {
   });
 
   it("leaves guidance out of the share, so adding it neither raises nor dilutes it", () => {
-    const guided = [LINTED, REVIEWED, rule("forge-c", { kind: "guidance" }), rule("forge-d", { kind: "guidance" })];
+    const guided = [linted, reviewed, rule("forge-c", { kind: "guidance" }), rule("forge-d", { kind: "guidance" })];
     const result = run(BASELINE, guided);
 
     expect(messages(result)).toEqual([]);
     expect(result.summary).toBe("2 rules, 50.0% (1/2) review-only");
-    expect(run(BASELINE, [LINTED, rule("forge-c", { kind: "guidance" }), REVIEWED, rule("forge-d", { kind: "review" })]).ok).toBe(false);
+    expect(run(BASELINE, [linted, rule("forge-c", { kind: "guidance" }), reviewed, rule("forge-d", { kind: "review" })]).ok).toBe(false);
   });
 
   it("tightens to the counted rules, guidance excluded", () => {
-    const tightened = computeRatchetBaseline(BASELINE, [LINTED, REVIEWED, rule("forge-c", { kind: "guidance" })]);
+    const tightened = computeRatchetBaseline(BASELINE, [linted, reviewed, rule("forge-c", { kind: "guidance" })]);
 
     expect(tightened.ok && tightened.data.rules).toEqual({ total: 2, reviewOnly: 1 });
   });
 
   it("holds a share that fell, even as review-only rules were added", () => {
-    const rules = [LINTED, LINTED, LINTED, REVIEWED, rule("forge-c", { kind: "review" })];
+    const rules = [linted, linted, linted, reviewed, rule("forge-c", { kind: "review" })];
 
     expect(run(BASELINE, rules).ok).toBe(true);
   });
@@ -100,24 +100,24 @@ describe("checkRatchet()", () => {
 
 describe("computeRatchetBaseline()", () => {
   it("writes the rule counts alone", () => {
-    expect(computeRatchetBaseline(BASELINE, [LINTED, REVIEWED])).toEqual({ ok: true, data: { rules: { total: 2, reviewOnly: 1 } } });
+    expect(computeRatchetBaseline(BASELINE, [linted, reviewed])).toEqual({ ok: true, data: { rules: { total: 2, reviewOnly: 1 } } });
   });
 
   it("records the rule counts where the share fell", () => {
-    const tightened = computeRatchetBaseline(BASELINE, [LINTED, LINTED, REVIEWED]);
+    const tightened = computeRatchetBaseline(BASELINE, [linted, linted, reviewed]);
 
     expect(tightened.ok && tightened.data.rules).toEqual({ total: 3, reviewOnly: 1 });
   });
 
   it("errs where the share rose, recording nothing", () => {
-    const tightened = computeRatchetBaseline(BASELINE, [REVIEWED]);
+    const tightened = computeRatchetBaseline(BASELINE, [reviewed]);
 
     expect(tightened.ok).toBe(false);
     expect(!tightened.ok && tightened.error).toContain("only tightens");
   });
 
   it("seeds a baseline from the current counts where there is none", () => {
-    expect(computeRatchetBaseline(undefined, [REVIEWED])).toEqual({ ok: true, data: { rules: { total: 1, reviewOnly: 1 } } });
+    expect(computeRatchetBaseline(undefined, [reviewed])).toEqual({ ok: true, data: { rules: { total: 1, reviewOnly: 1 } } });
   });
 });
 
@@ -138,7 +138,7 @@ describe("createRatchetStep()", () => {
     });
   }
 
-  it("is labelled warden:ratchet and carries a fixer", () => {
+  it("is labeled warden:ratchet and carries a fixer", () => {
     const built = step("/nowhere/forge-no-such-root");
 
     expect(built.label).toBe("warden:ratchet");
@@ -158,7 +158,7 @@ describe("createRatchetStep()", () => {
   });
 
   it("writes the baseline in the layout the repository's formatter leaves unchanged", async () => {
-    const oxfmt = JSON.parse(readFileSync(join(REPO, ".oxfmtrc.json"), "utf-8")) as Record<string, unknown>;
+    const oxfmt = JSON.parse(readFileSync(join(repoPath, ".oxfmtrc.json"), "utf-8")) as Record<string, unknown>;
     const { sortTailwindcss: _tailwind, ignorePatterns: _ignored, ...layout } = oxfmt;
     const root = fixture({ ...files, ".oxfmtrc.json": JSON.stringify(layout) });
     await step(root).fix?.();

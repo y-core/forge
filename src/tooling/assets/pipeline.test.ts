@@ -53,7 +53,7 @@ const immutableRule = (path: string): string => `${path}\n  Cache-Control: ${IMM
 
 const DATA_BLOCK = "const DATA: Record<string, string> = {";
 
-function stubTailwind(css = "/* built css */") {
+function createFakeTailwind(css = "/* built css */") {
   return mock((_cmd: string, args: string[], _opts: SpawnOptions): SpawnOutcome => {
     const out = args.indexOf("-o");
     if (out !== -1) writeFileSync(args[out + 1] as string, css);
@@ -266,7 +266,7 @@ describe("buildAll() — emitHeaders", () => {
           securityHeaders: {},
         },
         { minify: true, assetsPath: join(tmpDir, ".forge", "assets.ts") },
-        stubTailwind(),
+        createFakeTailwind(),
       );
 
       const [hashedCss] = readdirSync(join(publicDir, "css"));
@@ -402,6 +402,49 @@ describe("buildAll() — rasters", () => {
       expect(resizes).toEqual([{ width: 360 }]);
 
       expect(readFileSync(join(tmpDir, "public", "_headers"), "utf-8")).toBe(securityRule("/assets/*"));
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("buildAll() — the remote sprite cache", () => {
+  it("reads a pinned remote sprite from the cache under the config's root, not under the working directory", async () => {
+    const tmpDir = join(tmpdir(), `forge-pipeline-sprites-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    const publicDir = join(tmpDir, "public", "assets");
+    const svg = `<svg viewBox="0 0 16 16"><title>${tmpDir}</title><path d="M0 0h4v4H0z"/></svg>`;
+    const sha256 = createHash("sha256").update(svg).digest("hex");
+    const cache = join(tmpDir, "node_modules", ".cache", "forge-assets", "sprites");
+    mkdirSync(cache, { recursive: true });
+    writeFileSync(join(cache, `${sha256}.svg`), svg);
+
+    try {
+      await buildAll(
+        {
+          root: tmpDir,
+          paths: { sourceDir: tmpDir, publicDir, publicPrefix: "/assets" },
+          css: [],
+          js: { bundles: [], serviceWorker: null },
+          copy: [],
+          rasters: [],
+          sprites: {
+            ui: { target: "sprites/ui.svg", sources: [{ path: "https://sprites.invalid/", files: [{ key: "arrow", file: "arrow.svg", sha256 }] }] },
+          },
+          fonts: { downloads: [], subsets: [], emit: null },
+          marks: [],
+          icons: null,
+          cursors: null,
+          site: null,
+          securityHeaders: {},
+        },
+        { minify: true, assetsPath: join(tmpDir, ".forge", "assets.ts") },
+      );
+
+      const sheets = readdirSync(join(publicDir, "sprites"));
+      expect(sheets.map((sheet) => readFileSync(join(publicDir, "sprites", sheet), "utf-8"))).toEqual([
+        '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" style="display:none">\n' +
+          `  <symbol id="icon-arrow" viewBox="0 0 16 16"><title>${tmpDir}</title><path d="M0 0h4v4H0z"/></symbol>\n</svg>`,
+      ]);
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -558,11 +601,8 @@ describe("buildAll() — the service worker", () => {
       { tool: "tailwindcss", input: join(tmpDir, "app.css"), output: "css/main.css" },
     ]);
     const build = async (css: string) => {
-      const spawn = stubTailwind(css);
-      try {
-        await buildAll(config, { minify: false, assetsPath: join(tmpDir, ".forge", "assets.ts") }, spawn);
-      } finally {
-      }
+      const spawn = createFakeTailwind(css);
+      await buildAll(config, { minify: false, assetsPath: join(tmpDir, ".forge", "assets.ts") }, spawn);
       return { source: readFileSync(worker, "utf-8"), seen: runWorker(worker) };
     };
 
@@ -586,7 +626,7 @@ describe("buildAll() — the service worker", () => {
     const config = workerConfig(tmpDir, publicDir, { bundles: [], serviceWorker: { entry: join(tmpDir, "src", "sw.ts") } }, [
       { tool: "tailwindcss", input: join(tmpDir, "app.css"), output: "css/main.css" },
     ]);
-    const spawn = stubTailwind("a{color:#000}");
+    const spawn = createFakeTailwind("a{color:#000}");
 
     try {
       const builds: string[] = [];
@@ -733,7 +773,7 @@ describe("generateAssetsTypes() — no drift from the real build", () => {
     mkdirSync(svgDir, { recursive: true });
     mkdirSync(publicDir, { recursive: true });
 
-    const spawn = stubTailwind();
+    const spawn = createFakeTailwind();
     try {
       writeFileSync(join(svgDir, "arrow-right.svg"), `<svg viewBox="0 0 16 16"><path d="M0 0h4v4H0z"/></svg>`);
       writeFileSync(join(svgDir, "x-mark.svg"), `<svg viewBox="0 0 20 20"><path d="M0 0h4v4H0z"/></svg>`);
@@ -840,7 +880,7 @@ describe("generateAssetsTypes() — never clobbers a build artifact", () => {
 
   it("keeps the hashed build artifact byte-for-byte when both commands share one path", async () => {
     const { tmpDir, config, assetsPath } = scaffold("hashed");
-    const spawn = stubTailwind();
+    const spawn = createFakeTailwind();
     try {
       await buildAll(config, { minify: true, assetsPath }, spawn);
       const built = readFileSync(assetsPath, "utf-8");
@@ -853,9 +893,19 @@ describe("generateAssetsTypes() — never clobbers a build artifact", () => {
     }
   });
 
+  it("writes the default path under the config's root, not the working directory", async () => {
+    const { tmpDir, config } = scaffold("default-path");
+    try {
+      expect(await generateAssetsTypes(config)).toBe("written");
+      expect(existsSync(join(tmpDir, ".forge", "assets.ts"))).toBe(true);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   it("keeps an unhashed build artifact too", async () => {
     const { tmpDir, config, assetsPath } = scaffold("unhashed");
-    const spawn = stubTailwind();
+    const spawn = createFakeTailwind();
     try {
       await buildAll(config, { minify: false, assetsPath }, spawn);
       const built = readFileSync(assetsPath, "utf-8");
@@ -869,7 +919,7 @@ describe("generateAssetsTypes() — never clobbers a build artifact", () => {
 
   it("rewrites a build artifact whose shape no longer fits the config", async () => {
     const { tmpDir, config, assetsPath } = scaffold("stale");
-    const spawn = stubTailwind();
+    const spawn = createFakeTailwind();
     try {
       await buildAll(config, { minify: true, assetsPath }, spawn);
       writeFileSync(join(tmpDir, "src", "admin.ts"), `export const y = 2;\n`);
@@ -969,13 +1019,14 @@ describe("readEmittedManifest()", () => {
 
   it("reports a build artifact as not types-only, with its hashed values", async () => {
     const { tmpDir, config, assetsPath } = scaffold("build");
-    const spawn = stubTailwind();
+    const spawn = createFakeTailwind();
     try {
       await buildAll(config, { minify: true, assetsPath }, spawn);
       const read = readEmittedManifest(readFileSync(assetsPath, "utf-8"));
+      if (!read.ok) throw new Error(read.error);
 
-      expect(read.typesOnly).toBe(false);
-      expect(read.data?.["js/main.js"]).toMatch(/^js\/main-[A-Z0-9]+\.js$/);
+      expect(read.data.typesOnly).toBe(false);
+      expect(read.data.data?.["js/main.js"]).toMatch(/^js\/main-[A-Z0-9]+\.js$/);
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -986,17 +1037,27 @@ describe("readEmittedManifest()", () => {
     try {
       await generateAssetsTypes(config, { assetsPath });
       const read = readEmittedManifest(readFileSync(assetsPath, "utf-8"));
+      if (!read.ok) throw new Error(read.error);
 
-      expect(read.typesOnly).toBe(true);
-      expect(read.data).toEqual({ "styles.css": "styles.css", "js/main.js": "js/main.js" });
+      expect(read.data.typesOnly).toBe(true);
+      expect(read.data.data).toEqual({ "styles.css": "styles.css", "js/main.js": "js/main.js" });
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 
   it("tells a module with no DATA block apart from one whose block is empty", () => {
-    expect(readEmittedManifest(`export const assets = {};\n`).data).toBeNull();
-    expect(readEmittedManifest(`const DATA: Record<string, string> = {\n\n};\n`).data).toEqual({});
+    expect(readEmittedManifest(`export const assets = {};\n`)).toEqual({ ok: true, data: { typesOnly: false, data: null } });
+    expect(readEmittedManifest(`const DATA: Record<string, string> = {\n\n};\n`)).toEqual({ ok: true, data: { typesOnly: false, data: {} } });
+  });
+
+  it("refuses a `DATA` line that reads as no entry, rather than dropping it", () => {
+    const module = `const DATA: Record<string, string> = {\n  "a.js": "/assets/a.1.js",\n  "app.js": "/assets/app.abc.js"\n};\n`;
+
+    expect(readEmittedManifest(module)).toEqual({
+      ok: false,
+      error: 'the `DATA` line `"app.js": "/assets/app.abc.js"` is not an entry the build writes',
+    });
   });
 });
 
@@ -1178,7 +1239,6 @@ describe("generateAssetsTypes() — derives from config alone", () => {
         site: null,
         securityHeaders: {},
         cursors: {
-          target: "cursors.css",
           themes: { light: ":root", dark: ".dark" },
           sources: [{ path: missing, files: ["pointer.svg"], template: { path: missing, file: "wrapper.svg" } }],
         },
@@ -1195,6 +1255,40 @@ describe("generateAssetsTypes() — derives from config alone", () => {
       expect(source).toContain(`"dark": "",`);
 
       expect(existsSync(publicDir)).toBe(false);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("buildAll() / generateAssetsTypes() — cursors with no stylesheet", () => {
+  const REFUSAL = "[forge-assets] cursors bake against a stylesheet's tokens, and none is declared — set cursors.css, or declare a css build";
+
+  function config(tmpDir: string): ResolvedConfig {
+    return {
+      root: tmpDir,
+      paths: { sourceDir: tmpDir, publicDir: join(tmpDir, "public", "assets"), publicPrefix: "/assets" },
+      css: [],
+      js: { bundles: [], serviceWorker: null },
+      copy: [],
+      rasters: [],
+      sprites: {},
+      fonts: { downloads: [], subsets: [], emit: null },
+      marks: [],
+      icons: null,
+      cursors: { themes: { light: ":root" }, sources: [{ path: tmpDir, files: ["pointer.svg"], template: { path: tmpDir, file: "wrapper.svg" } }] },
+      site: null,
+      securityHeaders: {},
+    };
+  }
+
+  it("refuses the config in both, rather than a build that drops CURSOR_BAKES the types module declares", async () => {
+    const tmpDir = join(tmpdir(), `forge-pipeline-cursors-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    mkdirSync(tmpDir, { recursive: true });
+    try {
+      const assetsPath = join(tmpDir, ".forge", "assets.ts");
+      await expect(buildAll(config(tmpDir), { minify: false, assetsPath })).rejects.toThrow(REFUSAL);
+      await expect(generateAssetsTypes(config(tmpDir), { assetsPath })).rejects.toThrow(REFUSAL);
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -1251,7 +1345,6 @@ describe("buildAll() — the mark conversion stage", () => {
     }
   });
 
-  // The join, with no hand-written fixture on the path: what the build wrote is what the engine draws.
   it("produces an artifact the engine renders as a letterhead's mark", async () => {
     const publicDir = await build(CONFIGURED);
     try {
@@ -1323,7 +1416,6 @@ describe("buildAll() — the font subset stage", () => {
     }
   });
 
-  // The join, with no hand-written fixture on the path: what the build wrote is what the engine reads.
   it("declares the pack it builds as one the engine's reader accepts", () => {
     const fits: FontPackData extends PdfFontPackData ? true : false = true;
     expect(fits).toBe(true);
@@ -1394,8 +1486,6 @@ describe("buildAll() / generateAssetsTypes() — the emitted faces module", () =
     return root;
   }
 
-  // A face has no content hash to blank and no dependency on the built tree, so `gen types` emits
-  // the real module rather than a placeholder — which is what lets a clean checkout test against it.
   it("emits byte-identical modules from a build and from `gen types`", async () => {
     const built = tmpRoot();
     const typed = tmpRoot();
@@ -1410,6 +1500,25 @@ describe("buildAll() / generateAssetsTypes() — the emitted faces module", () =
     } finally {
       rmSync(built, { recursive: true, force: true });
       rmSync(typed, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses an emit path that leaves the root, and writes nothing there", async () => {
+    const root = tmpRoot();
+    const config = configOf(root);
+    const emit = {
+      to: "../escaped-faces.ts",
+      faces: { Oswald: { "400": "oswald", "700": "oswald-bold" } },
+      defaults: { regular: "oswald", bold: "oswald-bold" },
+    };
+    try {
+      await expect(
+        generateAssetsTypes({ ...config, fonts: { ...config.fonts, emit } }, { assetsPath: join(root, ".forge", "assets.ts") }),
+      ).rejects.toThrow(`[forge-assets] path "../escaped-faces.ts" escapes the asset root "${root}"`);
+      expect(existsSync(join(root, "..", "escaped-faces.ts"))).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+      rmSync(join(root, "..", "escaped-faces.ts"), { force: true });
     }
   });
 

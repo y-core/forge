@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 
-import { readAttributes, readClasses, findTag, diffClasses } from "../../testing/markup";
+import { readAttributes, readClasses, findElement, diffClasses, findTag, readInnerMarkup } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { Switch } from "./switch";
 
@@ -14,7 +14,7 @@ const CHECKED_TRACK = "group-has-checked/switch:";
 describe("Switch", () => {
   it("renders the whole control exactly, the label text escaped", async () => {
     expect(await render(<Switch>{`R&D's "grid" <x>`}</Switch>)).toBe(
-      '<label data-slot="switch" data-orientation="horizontal" data-label-position="after" data-size="md"' +
+      '<label data-slot="switch" data-label-placement="after" data-size="md"' +
         ' class="group/switch state-busy state-disabled inline-flex min-h-control-sm w-fit items-center gap-2 state-invalid">' +
         '<input data-slot="switch-input" type="checkbox" role="switch" class="peer sr-only">' +
         '<span data-slot="switch-track" aria-hidden="true" class="relative shrink-0 rounded-selector bg-track peer-checked:bg-primary' +
@@ -28,13 +28,8 @@ describe("Switch", () => {
   it("is a label wrapping a native checkbox in the switch role, so the whole control is the hit target", async () => {
     const html = await render(<Switch />);
 
-    expect(findTag(html).startsWith("<label ")).toBe(true);
-    expect(readAttributes(html)).toEqual({
-      "data-slot": "switch",
-      "data-orientation": "horizontal",
-      "data-label-position": "after",
-      "data-size": "md",
-    });
+    expect(findElement(html, "label")).toBe(html);
+    expect(readAttributes(html)).toEqual({ "data-slot": "switch", "data-label-placement": "after", "data-size": "md" });
     expect(readAttributes(html, INPUT)).toEqual({ "data-slot": "switch-input", type: "checkbox", role: "switch" });
   });
 
@@ -100,7 +95,9 @@ describe("Switch", () => {
   it("puts the label text after the track by default, with no reversal on the wrapper", async () => {
     const html = await render(<Switch>Snap to grid</Switch>);
 
-    expect(html.endsWith("Snap to grid</label>")).toBe(true);
+    expect(readInnerMarkup(html)).toBe(
+      `${findTag(html, 'data-slot="switch-input"')}${findElement(html, "span", 'data-slot="switch-track"')}Snap to grid`,
+    );
     expect(readClasses(html)).not.toContain("flex-row-reverse");
   });
 
@@ -110,7 +107,7 @@ describe("Switch", () => {
     expect({ added: added.toSorted(), dropped }).toEqual({ added: ["justify-center", "min-w-control-sm"], dropped: [] });
   });
 
-  it("a labelled Switch keeps its content at the start", async () => {
+  it("a labeled Switch keeps its content at the start", async () => {
     expect(readClasses(await render(<Switch>Wi-Fi</Switch>))).not.toContain("justify-center");
   });
 
@@ -122,7 +119,7 @@ describe("Switch", () => {
   it("reverses the wrapper when the label sits before the track, and says so on the attribute", async () => {
     const html = await render(<Switch labelPlacement='before' />);
 
-    expect(readAttributes(html)["data-label-position"]).toBe("before");
+    expect(readAttributes(html)["data-label-placement"]).toBe("before");
     expect(diffClasses(html, await render(<Switch />))).toEqual({ added: ["flex-row-reverse"], dropped: [] });
   });
 });

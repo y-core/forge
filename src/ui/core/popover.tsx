@@ -4,7 +4,7 @@ import type { FC, JSX, JSXNode } from "../../render/jsx/types";
 import { createNameAttrs } from "../contracts/naming";
 import { createInvokerAttrs, POPOVER_SCOPE } from "../contracts/overlay-contract";
 import { createStateAttrs } from "../contracts/state-attrs";
-import type { InvokerShape, PhysicalSide } from "../contracts/types";
+import type { Align, InvokerShape, PhysicalSide } from "../contracts/types";
 import { buttonBox } from "./button";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
@@ -12,8 +12,6 @@ import { cn } from "./utils/cn";
 interface PopoverProps extends Omit<JSX.IntrinsicElements["div"], "children"> {
   children?: JSXNode | undefined;
 }
-
-type PopoverAlign = "start" | "center" | "end";
 
 interface PopoverTriggerProps extends Omit<JSX.IntrinsicElements["button"], "children"> {
   /** id of the `Popover.Content` this trigger toggles — its `commandfor` target. */
@@ -25,11 +23,10 @@ interface PopoverTriggerProps extends Omit<JSX.IntrinsicElements["button"], "chi
 
 type PopoverContentBase = Omit<JSX.IntrinsicElements["div"], "children" | "role">;
 
-// A panel is `role="dialog"`, which is `nameFrom: author`, so a name is required rather than optional.
 type PopoverContentProps = PopoverContentBase & {
   /** Element id — the `commandfor` target named by the matching `Popover.Trigger`. */
   id: string;
-  align?: PopoverAlign | undefined;
+  align?: Align | undefined;
   side?: PhysicalSide | undefined;
   children?: JSXNode | undefined;
 } & ({ label: string; labelledby?: undefined } | { labelledby: string; label?: undefined });
@@ -47,7 +44,7 @@ const PopoverTrigger: FC<PopoverTriggerProps> = ({ for: target, shape, class: cl
     command='toggle-popover'
     commandfor={target}
     {...createInvokerAttrs(target, "dialog")}
-    class={cn(buttonBox({ size: "sm", shape }), "border-transparent", "cursor-pointer list-none", cls)}
+    class={cn(buttonBox({ size: "sm", shape }), "border-transparent", "cursor-pointer", cls)}
     {...props}>
     {children}
   </button>

@@ -12,6 +12,12 @@ import type { PasskeyMode } from "../../types";
 import type { AuthFactorKind } from "../../types";
 import type { AuthAdminPaths } from "../types";
 import type { AuthAccountPaths } from "../types";
+/** The CSRF header every auth form's props carry. @public */
+export type AuthCsrfHeaderProps = {
+  /** The header the app's CSRF policy checks the token on, when the app renamed it. */
+  readonly csrfHeader?: string | undefined;
+};
+
 /** What every auth view accepts so a host page can place it. @public */
 export interface AuthViewChrome {
   /** Composed onto the root after the view's own classes, so the caller's width or margin wins. */
@@ -21,43 +27,40 @@ export interface AuthViewChrome {
 }
 
 /** What the first-admin elevation page renders. @public */
-export type AdminElevateViewProps = AuthViewChrome & {
-  /** Admins who could still sign in; the claim is open only while this is zero. */
-  readonly adminCount: number;
-  readonly paths: AuthAdminPaths;
-  readonly csrfToken: string;
-  /** The header the app's CSRF policy checks the token on, when the app renamed it. */
-  readonly csrfHeader?: string | undefined;
-  readonly icon: ForgeIcon<"alert">;
-};
+export type AdminElevateViewProps = AuthViewChrome &
+  AuthCsrfHeaderProps & {
+    /** Admins who could still sign in; the claim is open only while this is zero. */
+    readonly adminCount: number;
+    readonly paths: AuthAdminPaths;
+    readonly csrfToken: string;
+    readonly icon: ForgeIcon<"alert">;
+  };
 
 /** What the administrator approval prompt renders. @public */
-export type ApprovalViewProps = AuthViewChrome & {
-  /** The prompt's own path, carrying the return-to the request arrived with. */
-  readonly submitPath: string;
-  readonly csrfToken: string;
-  /** The header the app's CSRF policy checks the token on, when the app renamed it. */
-  readonly csrfHeader?: string | undefined;
-  /** A refused code, in the web layer's words — a wrong code and a failed challenge read alike. */
-  readonly fieldError?: string | undefined;
-  readonly turnstile?: AuthTurnstileWidget | undefined;
-};
+export type ApprovalViewProps = AuthViewChrome &
+  AuthCsrfHeaderProps & {
+    /** The prompt's own path, carrying the return-to the request arrived with. */
+    readonly submitPath: string;
+    readonly csrfToken: string;
+    /** A refused code, in the web layer's words — a wrong code and a failed challenge read alike. */
+    readonly fieldError?: string | undefined;
+    readonly turnstile?: AuthTurnstileWidget | undefined;
+  };
 
 /** What the administrative account page renders. @public */
-export type AdminUserEditViewProps = AuthViewChrome & {
-  readonly user: AuthUser;
-  /** Whether this account is the last admin who could still sign in, read off `AdminUserStore.countAdmins`. */
-  readonly lastAdmin: boolean;
-  /** Whether the administrator reading this page *is* this account, which is what the self-lockout controls are disabled on. */
-  readonly self: boolean;
-  /** What an administrative write last reported for this account, or `null` on a plain page load. */
-  readonly outcome: AdminUserOutcome | null;
-  readonly paths: AuthAdminPaths;
-  readonly csrfToken: string;
-  /** The header the app's CSRF policy checks the token on, when the app renamed it. */
-  readonly csrfHeader?: string | undefined;
-  readonly icon: ForgeIcon<"alert">;
-};
+export type AdminUserEditViewProps = AuthViewChrome &
+  AuthCsrfHeaderProps & {
+    readonly user: AuthUser;
+    /** Whether this account is the last admin who could still sign in, read off `AdminUserStore.countAdmins`. */
+    readonly lastAdmin: boolean;
+    /** Whether the administrator reading this page *is* this account, which is what the self-lockout controls are disabled on. */
+    readonly self: boolean;
+    /** What an administrative write last reported for this account, or `null` on a plain page load. */
+    readonly outcome: AdminUserOutcome | null;
+    readonly paths: AuthAdminPaths;
+    readonly csrfToken: string;
+    readonly icon: ForgeIcon<"alert">;
+  };
 
 /** What the administrative user listing renders. @public */
 export type AdminUsersViewProps = AuthViewChrome & {
@@ -73,7 +76,7 @@ export type AdminUsersViewProps = AuthViewChrome & {
 /** Where one factor stands on an account, `always` being an implicit factor that offering alone enrolls. @public */
 export type AuthFactorState = "always" | "enrolled" | "pending" | "none";
 
-/** One offered factor as a page reports it — never the stored secret, whoever is reading. @public */
+/** One offered factor as a page reports it. @public */
 export interface AuthFactorRow {
   readonly kind: AuthFactorKind;
   readonly state: AuthFactorState;
@@ -91,12 +94,7 @@ export type AuthFactorsTriggerProps = {
 };
 
 /** A form an administrator acts on another account's factors with: the reset, or clearing its locks. @public */
-export type AuthFactorsResetForm = {
-  readonly path: string;
-  readonly csrfToken: string;
-  /** The header the app's CSRF policy checks the token on, when the app renamed it. */
-  readonly csrfHeader?: string | undefined;
-};
+export type AuthFactorsResetForm = AuthCsrfHeaderProps & { readonly path: string; readonly csrfToken: string };
 
 /** What the factors panel renders — the same shape for the account holder and for an administrator. @public */
 export type AuthFactorsViewProps = AuthViewChrome & {
@@ -118,52 +116,49 @@ export type AuthFactorsViewProps = AuthViewChrome & {
 };
 
 /** What the email-change page renders. @public */
-export type EmailChangeViewProps = AuthViewChrome & {
-  /** The address in force now, so the visitor can see what they are replacing. */
-  readonly currentEmail: string;
-  readonly submitPath: string;
-  readonly accountPath: string;
-  readonly csrfToken: string;
-  /** The header the app's CSRF policy checks the token on, when the app renamed it. */
-  readonly csrfHeader?: string | undefined;
-  /** The new address the visitor already typed, kept across a refusal. */
-  readonly email?: string | undefined;
-  readonly fieldError?: string | undefined;
-  readonly turnstile?: AuthTurnstileWidget | undefined;
-  /** A refusal about the attempt as a whole. */
-  readonly error?: string | undefined;
-  /** Set once the confirmation has gone out, so the page reports the outcome rather than repeating the form. */
-  readonly sentTo?: string | undefined;
-  readonly icon: ForgeIcon<"alert" | "mail">;
-};
+export type EmailChangeViewProps = AuthViewChrome &
+  AuthCsrfHeaderProps & {
+    /** The address in force now, so the visitor can see what they are replacing. */
+    readonly currentEmail: string;
+    readonly submitPath: string;
+    readonly accountPath: string;
+    readonly csrfToken: string;
+    /** The new address the visitor already typed, kept across a refusal. */
+    readonly email?: string | undefined;
+    readonly fieldError?: string | undefined;
+    readonly turnstile?: AuthTurnstileWidget | undefined;
+    /** A refusal about the attempt as a whole. */
+    readonly error?: string | undefined;
+    /** Set once the confirmation has gone out, so the page reports the outcome rather than repeating the form. */
+    readonly sentTo?: string | undefined;
+    readonly icon: ForgeIcon<"alert" | "mail">;
+  };
 
 /** What the email-change confirmation form renders, from what `AuthEmailChangeFlow.inspect` read off the link. @public */
-export type EmailChangeConfirmViewProps = AuthViewChrome & {
-  readonly stage: AuthEmailChangeStage;
-  /** The address the account moves to. */
-  readonly address: string;
-  /** The link's own token, posted back so `confirm` can burn it. */
-  readonly token: string;
-  readonly submitPath: string;
-  readonly csrfToken: string;
-  /** The header the app's CSRF policy checks the token on, when the app renamed it. */
-  readonly csrfHeader?: string | undefined;
-};
+export type EmailChangeConfirmViewProps = AuthViewChrome &
+  AuthCsrfHeaderProps & {
+    readonly stage: AuthEmailChangeStage;
+    /** The address the account moves to. */
+    readonly address: string;
+    /** The link's own token, posted back so `confirm` can burn it. */
+    readonly token: string;
+    readonly submitPath: string;
+    readonly csrfToken: string;
+  };
 
 /** What the passkey rename page renders. @public */
-export type PasskeyEditViewProps = AuthViewChrome & {
-  readonly credential: AuthCredential;
-  readonly renamePath: string;
-  readonly cancelPath: string;
-  readonly csrfToken: string;
-  /** The header the app's CSRF policy checks the token on, when the app renamed it. */
-  readonly csrfHeader?: string | undefined;
-  readonly fieldError?: string | undefined;
-  readonly icon: ForgeIcon<"alert">;
-};
+export type PasskeyEditViewProps = AuthViewChrome &
+  AuthCsrfHeaderProps & {
+    readonly credential: AuthCredential;
+    readonly renamePath: string;
+    readonly cancelPath: string;
+    readonly csrfToken: string;
+    readonly fieldError?: string | undefined;
+    readonly icon: ForgeIcon<"alert">;
+  };
 
 /** Everything the browser controller reads off the ceremony's scope root. @public */
-export type AuthPasskeyContract = {
+export type AuthPasskeyContract = AuthCsrfHeaderProps & {
   readonly mode: PasskeyMode;
   readonly optionsPath: string;
   readonly verifyPath: string;
@@ -171,58 +166,55 @@ export type AuthPasskeyContract = {
   readonly optionsToken: string;
   /** Minted for `verifyPath` alone, and never the same value as `optionsToken`. */
   readonly verifyToken: string;
-  /** The app's own CSRF header name, when it is not the CSRF policy's default. */
-  readonly csrfHeader?: string | undefined;
   readonly redirect?: string | undefined;
 };
 
 /** What the passkey enrollment page renders. @public */
-export type PasskeyEnrollViewProps = AuthViewChrome & {
-  readonly contract: AuthPasskeyContract;
-  /** The way off the page: a sign-out form for an owed enrollment, whose POST needs its own token, or a link back for an optional one. */
-  readonly exit: { readonly kind: "signout"; readonly path: string; readonly csrfToken: string } | { readonly kind: "back"; readonly path: string };
-  /** The header the app's CSRF policy checks the token on, when the app renamed it. */
-  readonly csrfHeader?: string | undefined;
-  /** The address the enrollment is being made for, shown so the visitor can tell whose account it is. */
-  readonly email: string;
-  /** A refusal about the attempt as a whole, in this view's own words. */
-  readonly error?: string | undefined;
-  readonly icon: ForgeIcon<"alert" | "key">;
-};
+export type PasskeyEnrollViewProps = AuthViewChrome &
+  AuthCsrfHeaderProps & {
+    readonly contract: AuthPasskeyContract;
+    /** The way off the page: a sign-out form for an owed enrollment, whose POST needs its own token, or a link back for an optional one. */
+    readonly exit:
+      | { readonly kind: "signout"; readonly path: string; readonly csrfToken: string }
+      | { readonly kind: "back"; readonly path: string };
+    /** The address the enrollment is being made for, shown so the visitor can tell whose account it is. */
+    readonly email: string;
+    /** A refusal about the attempt as a whole, in this view's own words. */
+    readonly error?: string | undefined;
+    readonly icon: ForgeIcon<"alert" | "key">;
+  };
 
 /** One registered passkey and the token authorizing the writes on it. @public */
 export type PasskeyRow = { readonly credential: AuthCredential; readonly csrfToken: string };
 
 /** What the passkey management page renders. @public */
-export type PasskeyListViewProps = AuthViewChrome & {
-  readonly rows: readonly PasskeyRow[];
-  /** Set when passkeys are mandatory and the visitor holds one, which disables removing it. */
-  readonly mandatory: boolean;
-  readonly paths: AuthAccountPaths;
-  /** Where a passkey is enrolled from the account pages — `defineAccountRoutes`' `passkeyEnroll`. */
-  readonly enrollPath: string;
-  /** Set when the visitor holds exactly one passkey, so losing that device leaves only a recovery code. */
-  readonly backupPrompt: boolean;
-  /** A refused removal, in the web layer's words. */
-  readonly error?: string | undefined;
-  /** The header the app's CSRF policy checks the token on, when the app renamed it. */
-  readonly csrfHeader?: string | undefined;
-  readonly icon: ForgeIcon<"alert">;
-};
+export type PasskeyListViewProps = AuthViewChrome &
+  AuthCsrfHeaderProps & {
+    readonly rows: readonly PasskeyRow[];
+    /** Set when passkeys are mandatory and the visitor holds one, which disables removing it. */
+    readonly mandatory: boolean;
+    readonly paths: AuthAccountPaths;
+    /** Where a passkey is enrolled from the account pages — `defineAccountRoutes`' `passkeyEnroll`. */
+    readonly enrollPath: string;
+    /** Set when the visitor holds exactly one passkey, so losing that device leaves only a recovery code. */
+    readonly backupPrompt: boolean;
+    /** A refused removal, in the web layer's words. */
+    readonly error?: string | undefined;
+    readonly icon: ForgeIcon<"alert">;
+  };
 
 /** What the session list renders: every live session, one sign-out form per other row and one for all of them. @public */
-export type SessionListViewProps = AuthViewChrome & {
-  readonly rows: readonly AuthSessionRecord[];
-  /** The public id of the session this page is being read from, which is marked and offered no sign-out. */
-  readonly currentId: string;
-  readonly revokePath: string;
-  /** One token for every row's form, since each names its session in a field rather than the path. */
-  readonly revokeToken: string;
-  readonly revokeOthersPath: string;
-  readonly revokeOthersToken: string;
-  /** The header the app's CSRF policy checks the token on, when the app renamed it. */
-  readonly csrfHeader?: string | undefined;
-};
+export type SessionListViewProps = AuthViewChrome &
+  AuthCsrfHeaderProps & {
+    readonly rows: readonly AuthSessionRecord[];
+    /** The public id of the session this page is being read from, which is marked and offered no sign-out. */
+    readonly currentId: string;
+    readonly revokePath: string;
+    /** One token for every row's form, since each names its session in a field rather than the path. */
+    readonly revokeToken: string;
+    readonly revokeOthersPath: string;
+    readonly revokeOthersToken: string;
+  };
 
 /** What the security event list renders: an account's events, in the order given. @public */
 export type SecurityEventListViewProps = AuthViewChrome & {
@@ -231,21 +223,20 @@ export type SecurityEventListViewProps = AuthViewChrome & {
 };
 
 /** What the recovery-code page renders: the codes left, and a new set shown once until one of it is typed back. @public */
-export type RecoveryCodesViewProps = AuthViewChrome & {
-  /** Unused codes of the confirmed set, or `null` where no set has been confirmed yet. */
-  readonly remaining: number | null;
-  readonly generatePath: string;
-  readonly generateToken: string;
-  /** The staged set, present only on the render that issued it. */
-  readonly issued?: readonly string[] | undefined;
-  readonly confirmPath: string;
-  readonly confirmToken: string;
-  /** The header the app's CSRF policy checks the token on, when the app renamed it. */
-  readonly csrfHeader?: string | undefined;
-  /** A refused confirmation, in the web layer's words. */
-  readonly fieldError?: string | undefined;
-  readonly icon: ForgeIcon<"alert" | "key">;
-};
+export type RecoveryCodesViewProps = AuthViewChrome &
+  AuthCsrfHeaderProps & {
+    /** Unused codes of the confirmed set, or `null` where no set has been confirmed yet. */
+    readonly remaining: number | null;
+    readonly generatePath: string;
+    readonly generateToken: string;
+    /** The staged set, present only on the render that issued it. */
+    readonly issued?: readonly string[] | undefined;
+    readonly confirmPath: string;
+    readonly confirmToken: string;
+    /** A refused confirmation, in the web layer's words. */
+    readonly fieldError?: string | undefined;
+    readonly icon: ForgeIcon<"alert" | "key">;
+  };
 
 /** One factor a visitor may pick, and the page that asks for it or enrolls it. @public */
 export type AuthFactorChoice = { readonly kind: AuthFactorKind; readonly href: string };
@@ -254,42 +245,40 @@ export type AuthFactorChoice = { readonly kind: AuthFactorKind; readonly href: s
 export type AuthTurnstileWidget = { readonly siteKey: string; readonly action: string };
 
 /** What the sign-in page renders. @public */
-export type SigninViewProps = AuthViewChrome & {
-  readonly submitPath: string;
-  readonly signupPath: string;
-  readonly csrfToken: string;
-  /** The header the app's CSRF policy checks the token on, when the app renamed it. */
-  readonly csrfHeader?: string | undefined;
-  /** The address the visitor already typed, so a refusal does not empty the field. */
-  readonly email?: string | undefined;
-  /** A refusal about the address itself, in this view's own words — `describeValidationIssue` names a field and nothing more. */
-  readonly fieldError?: string | undefined;
-  /** A refusal about the attempt as a whole: a rate limit, a refused code. */
-  readonly error?: string | undefined;
-  readonly turnstile?: AuthTurnstileWidget | undefined;
-  /** Set where an unlock link just cleared the account's emailed-code lock, so the page says a code may be asked for again. */
-  readonly unlocked?: boolean | undefined;
-  readonly icon: ForgeIcon<"alert" | "mail">;
-};
+export type SigninViewProps = AuthViewChrome &
+  AuthCsrfHeaderProps & {
+    readonly submitPath: string;
+    readonly signupPath: string;
+    readonly csrfToken: string;
+    /** The address the visitor already typed, so a refusal does not empty the field. */
+    readonly email?: string | undefined;
+    /** A refusal about the address itself, in this view's own words — `describeValidationIssue` names a field and nothing more. */
+    readonly fieldError?: string | undefined;
+    /** A refusal about the attempt as a whole: a rate limit, a refused code. */
+    readonly error?: string | undefined;
+    readonly turnstile?: AuthTurnstileWidget | undefined;
+    /** Set where an unlock link just cleared the account's emailed-code lock, so the page says a code may be asked for again. */
+    readonly unlocked?: boolean | undefined;
+    readonly icon: ForgeIcon<"alert" | "mail">;
+  };
 
 /** What the sign-up page renders. @public */
-export type SignupViewProps = AuthViewChrome & {
-  readonly submitPath: string;
-  readonly signinPath: string;
-  readonly csrfToken: string;
-  /** The header the app's CSRF policy checks the token on, when the app renamed it. */
-  readonly csrfHeader?: string | undefined;
-  readonly email?: string | undefined;
-  readonly fieldError?: string | undefined;
-  /** A refusal about the attempt as a whole. */
-  readonly error?: string | undefined;
-  /** Whether the visitor adds a second factor after confirming the address, which they do where one is required of everyone. */
-  readonly addsSecondFactor: boolean;
-  /** How long the emailed code is, read off the primary factor. Defaults to the six digits forge's own OTP uses. */
-  readonly codeDigits?: OtpLength | undefined;
-  readonly turnstile?: AuthTurnstileWidget | undefined;
-  readonly icon: ForgeIcon<"alert">;
-};
+export type SignupViewProps = AuthViewChrome &
+  AuthCsrfHeaderProps & {
+    readonly submitPath: string;
+    readonly signinPath: string;
+    readonly csrfToken: string;
+    readonly email?: string | undefined;
+    readonly fieldError?: string | undefined;
+    /** A refusal about the attempt as a whole. */
+    readonly error?: string | undefined;
+    /** Whether the visitor adds a second factor after confirming the address, which they do where one is required of everyone. */
+    readonly addsSecondFactor: boolean;
+    /** How long the emailed code is, read off the primary factor. Defaults to the six digits forge's own OTP uses. */
+    readonly codeDigits?: OtpLength | undefined;
+    readonly turnstile?: AuthTurnstileWidget | undefined;
+    readonly icon: ForgeIcon<"alert">;
+  };
 
 /** Where the owed storage clear is posted, and the token and header that authorize it. @public */
 export type AuthSiteDataProps = {
@@ -301,13 +290,11 @@ export type AuthSiteDataProps = {
 };
 
 /** What the control that ends a session needs, and the knobs a host places it with. @public */
-export type AuthSignoutProps = {
+export type AuthSignoutProps = AuthCsrfHeaderProps & {
   /** Where the form posts, from `createAuthPaths(...).auth.signout()`. */
   readonly action: string;
   /** The token authorizing that POST; without one the CSRF policy refuses it. */
   readonly csrfToken: string;
-  /** The header the app's CSRF policy checks the token on, when the app renamed it. */
-  readonly csrfHeader?: string | undefined;
   /** Overrides the button's own wording, for a host that names the action differently. */
   readonly label?: string | undefined;
   readonly tone?: ButtonProps["tone"];
@@ -320,26 +307,24 @@ export type AuthSignoutProps = {
 };
 
 /** What the sign-out confirmation page renders. @public */
-export type SignoutConfirmViewProps = AuthViewChrome & {
-  /** Where the form posts, from `createAuthPaths(...).auth.signout()`. */
-  readonly submitPath: string;
-  readonly csrfToken: string;
-  /** The header the app's CSRF policy checks the token on, when the app renamed it. */
-  readonly csrfHeader?: string | undefined;
-};
+export type SignoutConfirmViewProps = AuthViewChrome &
+  AuthCsrfHeaderProps & {
+    /** Where the form posts, from `createAuthPaths(...).auth.signout()`. */
+    readonly submitPath: string;
+    readonly csrfToken: string;
+  };
 
 /** What the page an emailed-code unlock link opens renders. @public */
-export type UnlockViewProps = AuthViewChrome & {
-  /** Where the form posts, from `createAuthPaths(...).auth.unlockSubmit()`. */
-  readonly submitPath: string;
-  readonly signinPath: string;
-  readonly csrfToken: string;
-  /** The header the app's CSRF policy checks the token on, when the app renamed it. */
-  readonly csrfHeader?: string | undefined;
-  /** The link's own token, posted back so `confirm` can burn it, or `null` where it cannot be used. */
-  readonly token: string | null;
-  readonly icon: ForgeIcon<"alert">;
-};
+export type UnlockViewProps = AuthViewChrome &
+  AuthCsrfHeaderProps & {
+    /** Where the form posts, from `createAuthPaths(...).auth.unlockSubmit()`. */
+    readonly submitPath: string;
+    readonly signinPath: string;
+    readonly csrfToken: string;
+    /** The link's own token, posted back so `confirm` can burn it, or `null` where it cannot be used. */
+    readonly token: string | null;
+    readonly icon: ForgeIcon<"alert">;
+  };
 
 /** Which authenticator-app page state is rendering; only the enrolling one carries the secret. @public */
 export type TotpEnrollState =
@@ -349,63 +334,61 @@ export type TotpEnrollState =
   | { readonly status: "enrolled"; readonly enrolledAt: number };
 
 /** What the authenticator-app page renders. @public */
-export type TotpEnrollViewProps = AuthViewChrome & {
-  readonly state: TotpEnrollState;
-  /** Where the confirmation code is posted — the replacement's own confirmation while `replacing`. */
-  readonly enrollPath: string;
-  /** Where the settled enrollment is deleted, absent where removal is not offered. */
-  readonly removePath?: string | undefined;
-  /** The page that replaces the settled enrollment's app, absent where replacing is not offered. */
-  readonly replacePath?: string | undefined;
-  readonly csrfToken: string;
-  /** The header the app's CSRF policy checks the token on, when the app renamed it. */
-  readonly csrfHeader?: string | undefined;
-  /** Set when the authenticator app is mandatory, which disables removing the settled enrollment. */
-  readonly mandatory: boolean;
-  /** How wide the code field is, read off the factor. Defaults to the six digits forge's own factor asks for. */
-  readonly codeDigits?: OtpLength | undefined;
-  /** How often the app refreshes the code, in seconds, read off the factor. Defaults to the thirty seconds forge's own factor uses. */
-  readonly codePeriodSeconds?: number | undefined;
-  /** Copy for a rejected confirmation code; the view owns the wording, since `describeValidationIssue` returns only a field name. */
-  readonly fieldError?: string | undefined;
-  /** A refused removal, or a replacement whose row went first, in the web layer's words. */
-  readonly error?: string | undefined;
-  readonly icon: ForgeIcon<"alert">;
-};
+export type TotpEnrollViewProps = AuthViewChrome &
+  AuthCsrfHeaderProps & {
+    readonly state: TotpEnrollState;
+    /** Where the confirmation code is posted — the replacement's own confirmation while `replacing`. */
+    readonly enrollPath: string;
+    /** Where the settled enrollment is deleted, absent where removal is not offered. */
+    readonly removePath?: string | undefined;
+    /** The page that replaces the settled enrollment's app, absent where replacing is not offered. */
+    readonly replacePath?: string | undefined;
+    readonly csrfToken: string;
+    /** Set when the authenticator app is mandatory, which disables removing the settled enrollment. */
+    readonly mandatory: boolean;
+    /** How wide the code field is, read off the factor. Defaults to the six digits forge's own factor asks for. */
+    readonly codeDigits?: OtpLength | undefined;
+    /** How often the app refreshes the code, in seconds, read off the factor. Defaults to the thirty seconds forge's own factor uses. */
+    readonly codePeriodSeconds?: number | undefined;
+    /** Copy for a rejected confirmation code; the view owns the wording, since `describeValidationIssue` returns only a field name. */
+    readonly fieldError?: string | undefined;
+    /** A refused removal, or a replacement whose row went first, in the web layer's words. */
+    readonly error?: string | undefined;
+    readonly icon: ForgeIcon<"alert">;
+  };
 
 /** What the verification page renders. @public */
-export type VerifyViewProps = AuthViewChrome & {
-  /** Which enrolled factor is being presented; a `passkey` step-up is a ceremony, not a code. */
-  readonly factor: AuthFactorKind;
-  /** How wide the code field is, read off the factor being presented. Defaults to the six digits forge's own OTP uses. */
-  readonly codeDigits?: OtpLength | undefined;
-  /** The ceremony contract, required when `factor` is `passkey`. */
-  readonly passkey?: AuthPasskeyContract | undefined;
-  /** Every confirmed factor this step-up may be met with, `factor` included; absent unless there is another to switch to. */
-  readonly choices?: readonly AuthFactorChoice[] | undefined;
-  readonly submitPath: string;
-  /** Where a new code is asked for, given only for an emailed code. */
-  readonly resendPath?: string | undefined;
-  readonly signinPath: string;
-  readonly csrfToken: string;
-  /** The token for `resendPath`, required whenever that path is given. */
-  readonly resendToken?: string | undefined;
-  /** Whether this render follows a press of the resend control. */
-  readonly resent?: boolean | undefined;
-  /** `false` when no code has been mailed for this step-up yet, so the page offers to send one rather than asking for it. */
-  readonly codeSent?: boolean | undefined;
-  /** How long until another code can be asked for, absent once the factor's reissue window has passed. */
-  readonly resendWaitMs?: number | undefined;
-  /** The header the app's CSRF policy checks the token on, when the app renamed it. */
-  readonly csrfHeader?: string | undefined;
-  /** The address the code went to, so the visitor can see they are watching the right inbox. */
-  readonly email?: string | undefined;
-  /** A refusal about the code itself. */
-  readonly fieldError?: string | undefined;
-  /** A refusal about the attempt as a whole: too many tries, an expired sign-in. */
-  readonly error?: string | undefined;
-  readonly turnstile?: AuthTurnstileWidget | undefined;
-  /** The challenge on the resend form, present whenever `resendPath` is. */
-  readonly resendTurnstile?: AuthTurnstileWidget | undefined;
-  readonly icon: ForgeIcon<"alert" | "key" | "mail">;
-};
+export type VerifyViewProps = AuthViewChrome &
+  AuthCsrfHeaderProps & {
+    /** Which enrolled factor is being presented; a `passkey` step-up is a ceremony, not a code. */
+    readonly factor: AuthFactorKind;
+    /** How wide the code field is, read off the factor being presented. Defaults to the six digits forge's own OTP uses. */
+    readonly codeDigits?: OtpLength | undefined;
+    /** The ceremony contract, required when `factor` is `passkey`. */
+    readonly passkey?: AuthPasskeyContract | undefined;
+    /** Every confirmed factor this step-up may be met with, `factor` included; absent unless there is another to switch to. */
+    readonly choices?: readonly AuthFactorChoice[] | undefined;
+    readonly submitPath: string;
+    /** Where a new code is asked for, given only for an emailed code. */
+    readonly resendPath?: string | undefined;
+    readonly signinPath: string;
+    readonly csrfToken: string;
+    /** The token for `resendPath`, required whenever that path is given. */
+    readonly resendToken?: string | undefined;
+    /** Whether this render follows a press of the resend control. */
+    readonly resent?: boolean | undefined;
+    /** `false` when no code has been mailed for this step-up yet, so the page offers to send one rather than asking for it. */
+    readonly codeSent?: boolean | undefined;
+    /** How long until another code can be asked for, absent once the factor's reissue window has passed. */
+    readonly resendWaitMs?: number | undefined;
+    /** The address the code went to, so the visitor can see they are watching the right inbox. */
+    readonly email?: string | undefined;
+    /** A refusal about the code itself. */
+    readonly fieldError?: string | undefined;
+    /** A refusal about the attempt as a whole: too many tries, an expired sign-in. */
+    readonly error?: string | undefined;
+    readonly turnstile?: AuthTurnstileWidget | undefined;
+    /** The challenge on the resend form, present whenever `resendPath` is. */
+    readonly resendTurnstile?: AuthTurnstileWidget | undefined;
+    readonly icon: ForgeIcon<"alert" | "key" | "mail">;
+  };

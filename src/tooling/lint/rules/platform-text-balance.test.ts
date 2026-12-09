@@ -13,7 +13,7 @@ describe("platform-text-balance", () => {
     expect(runRule(platformTextBalance, element("h1", attribute("class", literal("text-3xl font-semibold"))))).toEqual([detail("text-3xl")]);
   });
 
-  it("reports `text-8xl` and `text-9xl`, the display sizes the enumeration stopped short of", () => {
+  it("reports `text-8xl` and `text-9xl`", () => {
     for (const size of ["text-8xl", "text-9xl"]) {
       expect(runRule(platformTextBalance, element("h1", attribute("class", literal(`${size} font-semibold`))))).toEqual([detail(size)]);
     }
@@ -23,7 +23,7 @@ describe("platform-text-balance", () => {
     expect(runRule(platformTextBalance, element("h1", attribute("class", literal("text-3xl text-balance"))))).toEqual([]);
   });
 
-  it("reads the `text-balance` out of a sibling `cn()` argument — the whole reason it joins the expression", () => {
+  it("reads the `text-balance` out of a sibling `cn()` argument", () => {
     const position = attribute("class", call("cn", literal("text-4xl font-semibold"), literal("text-balance")));
 
     expect(runRule(platformTextBalance, position)).toEqual([]);

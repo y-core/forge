@@ -18,14 +18,12 @@ export function redactSigninReason(reason: AuthSigninReason): AuthSigninNotice {
   return "unrecognized";
 }
 
-// A known-but-throttled address answering `too-many-attempts` where an unknown one answers
-// `unrecognized` is an enumeration oracle; `stepUp` keeps the true reason, being already identified.
 function redactMembership(reason: AuthSigninReason): AuthSigninReason {
   const tells = reason === "too-many-attempts" || reason === "too-soon" || reason === "locked" || reason === "lock-started";
   return tells ? "unrecognized" : reason;
 }
 
-/** Builds the signin flow. It produces no `Response` and touches no `Session` — `auth/web` owns both. @public */
+/** Builds the signin flow. @public */
 export function createSigninFlow(options: AuthSigninOptions): AuthSigninFlow {
   const decoy: AuthDecoyStores = { keys: options.keys, state: options.state };
   const logger = options.logger ?? createLogger("auth/flows");
@@ -73,8 +71,6 @@ export function createSigninFlow(options: AuthSigninOptions): AuthSigninFlow {
 
   return {
     request(email, at, caller) {
-      // Nothing about the address is read before this returns, and both branches hand one promise to
-      // the same deferral, so a registered address and an unknown one differ in neither shape nor time.
       options.defer(settled(issue(email, at, caller)));
       return { kind: options.factors.primary.kind, expiresAt: at + options.factors.primary.challengeTtlMs };
     },
@@ -83,8 +79,6 @@ export function createSigninFlow(options: AuthSigninOptions): AuthSigninFlow {
       const found = await options.users.findByEmailKey(normalizeEmail(email));
       if (!found.ok) return err("unavailable");
       const user = found.data;
-      // Both refusals below cost what verifying a real code costs. Returning here on the lookup
-      // alone bins an address list by latency, which is the enumeration `request` already refuses.
       if (!user || user.deactivatedAt !== null) {
         await verifyAuthDecoy(decoy, at);
         return err(user ? "deactivated" : "unrecognized");

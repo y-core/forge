@@ -37,13 +37,12 @@ export { lintMigration, lintMigrations } from "./migrate/lint";
 export type { MigrateOptions, MigrateOutcome, RehearsalOutcome } from "./migrate/types";
 
 export { executeReset, prepareReset } from "./backup/reset";
-export type { ResetOptions, ResetOutcome, ResetPlan } from "./backup/types";
+export type { ResetOptions, ResetOutcome, ResetPlan, WritableBackupBucket } from "./backup/types";
 
 export { readSeeds } from "./seed/apply";
 export { composeSeedFixture } from "./seed/fixture";
 export { lintSeeds } from "./seed/lint";
 
-export { createStandbyHome, deriveStandbyStatePath } from "./home";
 export { runStandbyReset } from "./standby";
 
 export { checkSchemaDrift } from "./schema/check";

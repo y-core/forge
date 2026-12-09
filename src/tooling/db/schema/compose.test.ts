@@ -2,14 +2,15 @@ import { describe, expect, it } from "bun:test";
 
 import type { WranglerConfig } from "../../cf/types";
 import { CliError } from "../../cli/errors";
-import { PLAIN } from "../../term/color";
-import { fakeDbIo, schemaModelRows } from "../db.fixture";
+import { stylePlain } from "../../term/color";
+import { createFakeDbIo, schemaModelRows } from "../db.fixture";
+import type { FakeDbIo } from "../db.fixture";
 import { sha256 } from "../digest";
 import { appHome } from "../home";
 import { refuseUncomposed } from "../migrate/apply";
 import { discoverMigrations, migrationChecksum, migrationsDigest } from "../migrate/files";
 import { lintMigration } from "../migrate/lint";
-import type { DbConfig, DbHostConfig, DbRunContext, FakeDbIo } from "../types";
+import type { DbConfig, DbHostConfig, DbRunContext } from "../types";
 import { composeMigration, refuseWideTables } from "./compose";
 import { destructivePlanDigest } from "./diff";
 import { formatComposeHeader, parseMigrationHeader } from "./header";
@@ -30,7 +31,7 @@ const DROPS_NICKNAME: SchemaDiff = {
 };
 
 const NICKNAME_LINE = '-- forge:drops column "users"."nickname"';
-const NICKNAME_DIGEST = destructivePlanDigest(DROPS_NICKNAME, [], [NICKNAME_LINE]);
+const nicknameDigest = destructivePlanDigest(DROPS_NICKNAME, [], [NICKNAME_LINE]);
 
 const ROOT = "/app";
 const MIGRATIONS = `${ROOT}/config/db/migrations`;
@@ -117,10 +118,10 @@ function context(
   files: Record<string, string>,
   host: DbHostConfig = { schemas: ["schema.sql"] },
 ): { run: DbRunContext; io: FakeDbIo; out: string[] } {
-  const io = fakeDbIo(files, { now: new Date("2026-09-11T10:00:00Z") });
+  const io = createFakeDbIo(files, { now: new Date("2026-09-11T10:00:00Z") });
   const config = dbConfig();
   const out: string[] = [];
-  const run: DbRunContext = { config, home: appHome(config), io, host, json: false, yes: true, style: PLAIN, print: (line) => out.push(line) };
+  const run: DbRunContext = { config, home: appHome(config), io, host, json: false, yes: true, style: stylePlain, print: (line) => out.push(line) };
   return { run, io, out };
 }
 
@@ -421,7 +422,7 @@ describe("composeMigration()", () => {
     wire(refused.io, { baseline: [USERS_WITH_NICKNAME], desired: [USERS] });
 
     await expect(composeMigration(refused.run, OPTIONS)).rejects.toThrow(
-      `the change discards data:\n  users: drops column nickname\nthe migration carries one approval line per drop and rename:\n  ${NICKNAME_LINE}\nRead the plan above, then pass --allow-destructive ${NICKNAME_DIGEST} to compose exactly this plan.`,
+      `the change discards data:\n  users: drops column nickname\nthe migration carries one approval line per drop and rename:\n  ${NICKNAME_LINE}\nRead the plan above, then pass --allow-destructive ${nicknameDigest} to compose exactly this plan.`,
     );
     expect(refused.out).toEqual(["  drop column users.nickname"]);
     expect(refused.io.files.has(`${MIGRATIONS}/0002_schema.sql`)).toBe(false);
@@ -432,7 +433,7 @@ describe("composeMigration()", () => {
     const allowed = context(files);
     wire(allowed.io, { baseline: [USERS_WITH_NICKNAME], desired: [USERS], after: [USERS] });
 
-    const outcome = await composeMigration(allowed.run, { ...OPTIONS, allowDestructive: NICKNAME_DIGEST });
+    const outcome = await composeMigration(allowed.run, { ...OPTIONS, allowDestructive: nicknameDigest });
 
     const path = `${MIGRATIONS}/0002_schema.sql`;
     const written = allowed.io.files.get(path) ?? "";
@@ -473,7 +474,7 @@ describe("composeMigration()", () => {
     wire(stale.io, { baseline: [USERS_WITH_NICKNAME], desired: [USERS] });
 
     await expect(composeMigration(stale.run, { ...OPTIONS, allowDestructive: "000000000000" })).rejects.toThrow(
-      `--allow-destructive 000000000000 is not the plan you approved — the plan is now (${NICKNAME_DIGEST}):\nthe change discards data:\n  users: drops column nickname\nthe migration carries one approval line per drop and rename:\n  ${NICKNAME_LINE}\nRead it again, then pass --allow-destructive ${NICKNAME_DIGEST}.`,
+      `--allow-destructive 000000000000 is not the plan you approved — the plan is now (${nicknameDigest}):\nthe change discards data:\n  users: drops column nickname\nthe migration carries one approval line per drop and rename:\n  ${NICKNAME_LINE}\nRead it again, then pass --allow-destructive ${nicknameDigest}.`,
     );
     expect(stale.out).toEqual(["  drop column users.nickname"]);
     expect(stale.io.files.has(`${MIGRATIONS}/0002_schema.sql`)).toBe(false);
@@ -483,7 +484,7 @@ describe("composeMigration()", () => {
     const files = { [`${MIGRATIONS}/0001_init.sql`]: INIT, [SCHEMA]: schemaText([USERS]) };
     const allowed = context(files);
     wire(allowed.io, { baseline: [USERS_WITH_NICKNAME], desired: [USERS], after: [USERS] });
-    await composeMigration(allowed.run, { ...OPTIONS, allowDestructive: NICKNAME_DIGEST });
+    await composeMigration(allowed.run, { ...OPTIONS, allowDestructive: nicknameDigest });
     const path = `${MIGRATIONS}/0002_schema.sql`;
     const written = allowed.io.files.get(path) ?? "";
     const { body } = parseMigrationHeader(written);
@@ -700,55 +701,24 @@ describe("composeMigration()", () => {
     expect(io.files.has(`${MIGRATIONS}/0002_schema.sql`)).toBe(false);
   });
 
-  it("still calls any other lint finding over its own output a forge bug", async () => {
-    const counted: Shape = { name: "notes", columns: [["id", "INTEGER PRIMARY KEY AUTOINCREMENT"]] };
-    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: INIT, [SCHEMA]: schemaText([USERS, counted]) });
-    wire(io, { baseline: [USERS], desired: [USERS, counted] });
-
-    const caught = await composeMigration(run, OPTIONS).catch((error: unknown) => error);
-    expect((caught as CliError).message).toStartWith(
-      "the composed migration fails lint, and the file was not written:\nthis is a forge bug:\n  <composed>:",
-    );
-    expect((caught as CliError).message).toContain(" autoincrement [forge-db-no-autoincrement] — ");
-    expect((caught as CliError).message).not.toContain("blocks forge's auth deletes");
-    expect(io.files.has(`${MIGRATIONS}/0002_schema.sql`)).toBe(false);
-  });
-
-  it("puts an app key to an auth table under the app's heading and any other finding under forge's when one table carries both", async () => {
-    const mixed: Shape = {
+  it("refuses a declared AUTOINCREMENT before composing, naming the declared file and line rather than calling it a forge bug", async () => {
+    const counted: Shape = {
       name: "notes",
       columns: [
         ["id", "INTEGER PRIMARY KEY AUTOINCREMENT"],
         ["user_id", "BLOB REFERENCES auth_users (id)"],
       ],
     };
-    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: INIT, [SCHEMA]: schemaText([USERS, mixed]) });
-    wire(io, { baseline: [USERS], desired: [USERS, mixed] });
+    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: INIT, [SCHEMA]: schemaText([USERS, counted]) });
+    wire(io, { baseline: [USERS], desired: [USERS, counted] });
 
-    const caught = await composeMigration(run, OPTIONS).catch((error: unknown) => error);
-    const message = (caught as CliError).message;
-    const lines = message.split("\n");
-    expect({
-      lead: lines[0],
-      app: lines[1],
-      key: /^ {2}<composed>:\d+ auth-key-blocks-delete \[forge-db-auth-key-cascades\] — notes \(user_id\) references auth_users with no ON DELETE clause/.test(
-        lines[2] ?? "",
-      ),
-      forge: lines[3],
-      finding: /^ {2}<composed>:\d+ autoincrement \[forge-db-no-autoincrement\] — /.test(lines[4] ?? ""),
-      count: lines.length,
-      notWritten: message.split("not written").length - 1,
-      written: io.files.has(`${MIGRATIONS}/0002_schema.sql`),
-    }).toEqual({
-      lead: "the composed migration fails lint, and the file was not written:",
-      app: "a foreign key in the declared schema blocks forge's auth deletes — change it there:",
-      key: true,
-      forge: "this is a forge bug:",
-      finding: true,
-      count: 5,
-      notWritten: 1,
-      written: false,
+    await expect(composeMigration(run, OPTIONS)).rejects.toMatchObject({
+      message: [
+        "a declared schema writes AUTOINCREMENT, so nothing was composed — change it there:",
+        `  ${SCHEMA}:3 autoincrement [forge-db-no-autoincrement] — AUTOINCREMENT needs sqlite_sequence carried alongside the rows, which no backup artifact does — use INTEGER PRIMARY KEY`,
+      ].join("\n"),
     });
+    expect([io.files.has(`${MIGRATIONS}/0002_schema.sql`), io.d1Calls]).toEqual([false, []]);
   });
 
   it("numbers the next file above every one already in the migrations directory", async () => {
@@ -788,6 +758,20 @@ describe("composeMigration()", () => {
 
     expect(first).toBeGreaterThan(0);
     expect(pragmaReads(io)).toBe(first);
+  });
+
+  it("replays no baseline on the compose after one that wrote, since the proof's replay is cached as that history's baseline", async () => {
+    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: INIT, [SCHEMA]: schemaText([USERS, NOTES]) });
+    wire(io, { baseline: [USERS], desired: [USERS, NOTES], after: [USERS, NOTES] });
+    const baselineReads = () =>
+      io.d1Calls.filter((call) => call.home === "scratch:compose-baseline" && call.statements.some((statement) => statement.includes("pragma_")))
+        .length;
+
+    await composeMigration(run, OPTIONS);
+    const first = baselineReads();
+    const second = await composeMigration(run, OPTIONS);
+
+    expect({ first: first > 0, path: second.path, again: baselineReads() - first }).toEqual({ first: true, path: null, again: 0 });
   });
 
   it("reads both scratch databases again when the installed wrangler's version changes, since that wrangler built the cached models", async () => {
@@ -946,7 +930,7 @@ describe("await composeMigration() --restamp", () => {
     formatSchemaSnapshot(buildSchemaSnapshot({ desired: { "schema.sql": "old" }, declared: {}, migrationsDigest: migrationsDigestValue }));
   const restamp = (name: string, dryRun = false): ComposeOptions => ({ ...OPTIONS, restamp: name, dryRun });
 
-  it("rewrites only the stamp line of the named migration, to the history now on disk, with no wrangler call", async () => {
+  it("rewrites only the stamp's baseline, to the history now on disk, keeping the provenance it was composed from, with no wrangler call", async () => {
     const wrong = generated(NEXT_BODY, "wrong");
     const { run, io, out } = context({
       [`${MIGRATIONS}/0001_init.sql`]: INIT,
@@ -961,10 +945,10 @@ describe("await composeMigration() --restamp", () => {
     const header = parseMigrationHeader(written);
     expect(header.body).toBe(NEXT_BODY);
     expect(header.stamp).toEqual({
-      desired: { "schema.sql": sha256(desiredText) },
+      desired: { "schema.sql": "old" },
       baseline: migrationsDigest([{ name: "0001_init", sha256: migrationChecksum(INIT) }]),
       body: sha256(header.covered),
-      forge: "unknown",
+      forge: "0.0.1",
     });
     expect(written.split("\n").slice(2).join("\n")).toBe(wrong.split("\n").slice(2).join("\n"));
     expect(outcome).toEqual({
@@ -977,6 +961,7 @@ describe("await composeMigration() --restamp", () => {
       dryRun: false,
     });
     expect(out).toEqual(["restamped 0002_schema"]);
+    expect(io.d1Calls).toEqual([]);
   });
 
   it("moves no checksum: the rewritten file has the sha256 and migrations digest it had before", async () => {

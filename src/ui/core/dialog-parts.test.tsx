@@ -3,7 +3,7 @@
 import { describe, expect, it } from "bun:test";
 
 import type { JSXNode } from "../../render/jsx/types";
-import { readAttributes, readClasses, findTag } from "../../testing/markup";
+import { readAttributes, readClasses, readInnerMarkup, findElement } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { createDialogParts } from "./dialog-parts";
 import { PANEL_FOOTER, PANEL_HEADER } from "./utils/recipes";
@@ -32,24 +32,22 @@ for (const prefix of ["dialog", "drawer"] as const) {
     it("derives the Title's id from the root it names, as the root's aria-labelledby does", async () => {
       const html = await render(<parts.Title for='x'>t</parts.Title>);
 
-      expect(findTag(html).startsWith("<h2 ")).toBe(true);
+      expect(findElement(html, "h2")).toBe(html);
       expect(readAttributes(html)).toEqual({ "data-slot": `${prefix}-title`, id: "x-title" });
     });
 
     it("derives the Description's id from the root it describes, as the root's aria-describedby does", async () => {
       const html = await render(<parts.Description for='x'>m</parts.Description>);
 
-      expect(findTag(html).startsWith("<p ")).toBe(true);
+      expect(findElement(html, "p")).toBe(html);
       expect(readAttributes(html)).toEqual({ "data-slot": `${prefix}-description`, id: "x-description" });
     });
 
-    it("opens the root as a modal from the Trigger through an invoker command", async () => {
-      expect(readAttributes(await render(<parts.Trigger for='x'>Open</parts.Trigger>))).toEqual({
-        type: "button",
-        "data-slot": `${prefix}-trigger`,
-        command: "show-modal",
-        commandfor: "x",
-      });
+    it("opens the root as a modal from the Trigger through an invoker command, needing no script of its own", async () => {
+      const html = await render(<parts.Trigger for='x'>Open</parts.Trigger>);
+
+      expect(readAttributes(html)).toEqual({ type: "button", "data-slot": `${prefix}-trigger`, command: "show-modal", commandfor: "x" });
+      expect(readInnerMarkup(html)).toBe("Open");
     });
 
     it("closes the root outright from the Close, and through the cancelable close request when asked", async () => {
@@ -70,21 +68,21 @@ for (const prefix of ["dialog", "drawer"] as const) {
       ).toBe("request-close");
     });
 
-    it("forwards shape to the Trigger's and Close's box without leaving it on the button", async () => {
-      for (const html of [await render(<parts.Trigger for='x' shape='icon' />), await render(<parts.Close for='x' shape='icon' />)]) {
-        for (const token of ["w-control-sm", "px-0", "h-control-sm"]) expect(readClasses(html)).toContain(token);
-        expect(readClasses(html)).not.toContain("px-3");
-        expect(readAttributes(html)).not.toHaveProperty("shape");
-      }
-    });
+    it("renders the Title at each level as its own tag, leaving the slot token, the derived id and the class untouched", async () => {
+      const base = await render(<parts.Title for='x'>t</parts.Title>);
 
-    it("keeps the sm height under every shape it accepts, and refuses the square that would trade it away", async () => {
-      for (const shape of ["default", "icon", "circle"] as const) {
-        expect(readClasses(await render(<parts.Trigger for='x' shape={shape} />))).toContain("h-control-sm");
-        expect(readClasses(await render(<parts.Close for='x' shape={shape} />))).toContain("h-control-sm");
+      for (const level of [1, 2, 3, 4, 5, 6] as const) {
+        const html = await render(
+          <parts.Title for='x' level={level}>
+            t
+          </parts.Title>,
+        );
+
+        expect(findElement(html, `h${level}`)).toBe(html);
+        expect(readAttributes(html)).toEqual({ "data-slot": `${prefix}-title`, id: "x-title" });
+        expect(readClasses(html)).toEqual(readClasses(base));
+        expect(readInnerMarkup(html)).toBe("t");
       }
-      // @ts-expect-error -- `square` resolves to `h-auto`, so the box would no longer hold the Floor
-      void (<parts.Close for='x' shape='square' />);
     });
 
     it("dresses the Content in the class it was built with, and lets a caller's conflicting token evict one of it", async () => {

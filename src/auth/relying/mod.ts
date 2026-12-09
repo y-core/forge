@@ -14,6 +14,7 @@ export type {
 } from "../clients/types";
 export type {
   AuthBackChannelBinding,
+  AuthBackChannelFailure,
   AuthClientRoleGuardOptions,
   AuthDeletionSyncOptions,
   AuthDeletionSyncReport,
@@ -24,8 +25,9 @@ export type {
   AuthRelyingRoutes,
   AuthRelyingServices,
   AuthUserDeletion,
+  AuthUserExistsOptions,
 } from "./types";
-export { syncAuthDeletions } from "./deletions";
+export { checkAuthUserExists, syncAuthDeletions } from "./deletions";
 export { createAuthRelyingGuards } from "./guards";
 export { registerAuthRelying } from "./register";
 export { requireClientRole } from "./roles";

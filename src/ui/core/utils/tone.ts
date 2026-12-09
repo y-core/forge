@@ -1,10 +1,7 @@
 import type { Appearance, Tone } from "../../contracts/types";
-import { APPEARANCES, TONES } from "../../contracts/vocabulary";
+import { APPEARANCES } from "../../contracts/vocabulary";
 import { cva } from "./cva";
 
-export { APPEARANCES, type Appearance, type Tone, TONES };
-
-// The six properties per tone, and the recipe grid that reads them: `UI_CLASS_COMPOSITION.md` §1e.
 const TONE_VARS: Record<Tone, string> = {
   neutral:
     "[--tone:var(--color-foreground)] [--tone-fg:var(--color-background)] [--tone-text:var(--color-foreground)] " +
@@ -47,13 +44,13 @@ const APPEARANCE_HOVER: Record<Appearance, string> = {
   link: "hover:underline",
 };
 
-const APPEARANCE_RECIPES = Object.fromEntries(
+const appearanceRecipes = Object.fromEntries(
   APPEARANCES.map((appearance) => [appearance, `${APPEARANCE_PAINT[appearance]} ${APPEARANCE_HOVER[appearance]}`]),
 ) as Record<Appearance, string>;
 
 /** Resolves the `tone` × `appearance` paint every toned control composes over, its hover feedback included. @public */
 export const resolveToneClasses = cva({
-  variants: { tone: TONE_VARS, appearance: APPEARANCE_RECIPES },
+  variants: { tone: TONE_VARS, appearance: appearanceRecipes },
   defaultVariants: { tone: "neutral", appearance: "solid" },
 });
 
@@ -63,7 +60,7 @@ export const resolveToneSurfaceClasses = cva({
   defaultVariants: { tone: "neutral", appearance: "solid" },
 });
 
-/** The tone's six custom properties alone, so an element can hand them to descendants without painting itself. @internal */
+/** The tone's custom properties alone, without its paint. @internal */
 export function toneTokens(tone: Tone): string {
   return TONE_VARS[tone];
 }

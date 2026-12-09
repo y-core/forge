@@ -36,7 +36,7 @@ describe("queuesHandler.extract()", () => {
 });
 
 describe("queuesHandler.reconcile()", () => {
-  it("reports exists when queue found", async () => {
+  it("reports in-sync when the queue is found", async () => {
     const fetchFn = makeFetch([{ queue_id: "q-1", queue_name: "my-queue" }]);
     const res = await queuesHandler.reconcile([{ binding: "MY_QUEUE", queue: "my-queue" }], makeCtx({ fetch: fetchFn }));
     expect(res.results[0]?.action).toBe("in-sync");
@@ -112,7 +112,7 @@ describe("queuesHandler.reconcile() — a list that failed", () => {
   });
 
   it("names the surface it was compared against on a rejected list", async () => {
-    const res = await queuesHandler.reconcile([{ binding: "JOBS" }], makeCtx({ fetch: failing(1, 500) }));
+    const res = await queuesHandler.reconcile([{ binding: "JOBS" }], makeCtx({ fetch: failing(1, 409) }));
     expect(res.results[0]?.action).toBe("error");
     expect(res.results[0]?.detail).toBe("Queues · nope");
   });

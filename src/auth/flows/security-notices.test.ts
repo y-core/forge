@@ -42,7 +42,7 @@ describe("createSecurityNotices", () => {
   });
 
   it("logs a notifier that refuses, rejects or throws as `auth.security-notice.failed`, never naming the address and never throwing", async () => {
-    // Each failure echoes the recipient, as a provider's message routinely does, so the record proves it is dropped.
+    // Each failure echoes the recipient, as a provider's message routinely does.
     const refusal = new AuthStoreError("unavailable", "notifier.send", { cause: new Error("550 <ada@example.com>: mailbox unavailable") });
     const outage = new Error("SMTP relay refused ada@example.com");
     const senders: AuthNotifier["send"][] = [

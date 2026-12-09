@@ -17,8 +17,7 @@ import { createKVStore, createJsonCodec } from "@y-core/forge/storage/kv";
 
 ## Getting started
 
-Check the binding at app level, then resolve the store in the handler with its options. The `| null` in the resolver's return type belongs to
-`required: false` alone; under the default it throws, so the non-null assertion is correct here:
+Check the binding at app level, then resolve the store in the handler with its options:
 
 ```ts
 import { createJsonCodec, resolveKVStore, validateKVBinding } from "@y-core/forge/storage/kv";
@@ -28,7 +27,7 @@ app.use("*", validateKVBinding("SESSIONS_KV"));
 const sessions = resolveKVStore<Bindings, StoredSession>(c, {
   binding: (c) => c.env.SESSIONS_KV,
   store: { codec: createJsonCodec<StoredSession>() },
-})!;
+});
 ```
 
 Why the resolver throws on an absent binding while every read answers a `Result` is [`FORGE_ERRORS.md`][fe-5e] §5e's; the two-step lifecycle is

@@ -109,6 +109,18 @@ describe("alpha and gradients", () => {
     expect(ops).toBe(`q 0 ${PAGE_HEIGHT} m W n /Sh0 sh Q`);
   });
 
+  test("a gradient with a stroke strokes the same path after the shading, rather than dropping the outline", () => {
+    const closed = createPdfPen().move(0, 0).line(10, 0).close().commands();
+    const shading = { kind: "axial", from: [0, 0], to: [10, 0], stops: STOPS } as const;
+    expect([
+      draw(closed, { shading, paint: "fill-stroke", weight: 2 }),
+      draw(closed, { shading, paint: "fill-stroke", weight: 2, alpha: 0.5 }),
+    ]).toEqual([
+      `q 0 ${PAGE_HEIGHT} m 10 ${PAGE_HEIGHT} l W n /Sh0 sh Q 2 w 0 ${PAGE_HEIGHT} m 10 ${PAGE_HEIGHT} l h S`,
+      `q /GS0 gs 0 ${PAGE_HEIGHT} m 10 ${PAGE_HEIGHT} l W n /Sh0 sh Q q /GS0 gs 2 w 0 ${PAGE_HEIGHT} m 10 ${PAGE_HEIGHT} l h S Q`,
+    ]);
+  });
+
   test("a gradient drawn at an alpha sets the state inside the same bracket", () => {
     const shading = { kind: "axial", from: [0, 0], to: [10, 0], stops: STOPS } as const;
     expect(draw(createPdfPen().move(0, 0).commands(), { alpha: 0.25, shading })).toContain("q /GS0 gs ");

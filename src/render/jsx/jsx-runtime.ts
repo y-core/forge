@@ -9,4 +9,5 @@ export function jsx(type: string | ((...args: unknown[]) => unknown), props: Rec
   return createElement(type, props, key);
 }
 
+/** Automatic-runtime JSX factory the TypeScript transform calls for an element with static children. @public */
 export const jsxs = jsx;

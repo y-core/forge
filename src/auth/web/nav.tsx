@@ -15,7 +15,6 @@ export const AUTH_NAV_FILTERS = { anonymous: "anonymous", signedIn: "signedIn", 
 /** The key a `NavSlot` names to take the sign-out control. @public */
 export const AUTH_NAV_SIGNOUT_SLOT = "signout";
 
-// An administrator holds both tokens: the ordinary signed-in destinations are theirs too.
 function navFilters(context: AuthNavContext): string[] {
   const identity = authCtx.getOptional(context);
   if (identity === undefined) return [AUTH_NAV_FILTERS.anonymous];

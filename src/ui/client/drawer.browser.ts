@@ -6,6 +6,7 @@ import { mount } from "./browser.fixture";
 declare global {
   interface Window {
     forgeDrawer: typeof import("./drawer");
+    forgeAnnounce: typeof import("./announce");
   }
 }
 
@@ -148,4 +149,42 @@ test.describe("mountNavDrawer — a surface Escape does not close, open inside t
       expect(await page.evaluate(() => (document.querySelector("#drawer") as HTMLDetailsElement).open)).toBe(false);
     });
   }
+});
+
+const ANNOUNCER_FIXTURE = `<details id="drawer">
+  <summary>Menu</summary>
+  <div id="panel"><a id="first" href="#first">First</a></div>
+</details>
+<main id="page">page content</main>
+<div data-slot="announcer" data-scope="announcer"><div id="polite" data-slot="announcer-polite" aria-live="polite"></div><div data-slot="announcer-assertive" aria-live="assertive"></div></div>`;
+
+async function politeRegionIgnored(page: Page): Promise<boolean> {
+  const cdp = await page.context().newCDPSession(page);
+  const { result } = await cdp.send("Runtime.evaluate", { expression: "document.querySelector('#polite')" });
+  if (result.objectId === undefined) throw new Error("#polite is not in the page");
+  const { nodes } = await cdp.send("Accessibility.getPartialAXTree", { objectId: result.objectId, fetchRelatives: false });
+  return nodes[0]?.ignored ?? true;
+}
+
+test.describe("mountNavDrawer — the page's Announcer while the drawer is open", () => {
+  test("keeps the Announcer's live region in the accessibility tree, so an announcement made while it is open is exposed", async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(browserName !== "chromium", "reads the accessibility tree over CDP");
+    await mount(page, ANNOUNCER_FIXTURE, { expose: { forgeDrawer: "./ui/client/drawer", forgeAnnounce: "./ui/client/announce" } });
+    await page.evaluate(() => window.forgeDrawer.mountNavDrawer({ selector: "#drawer", query: "all" }));
+    const closed = await politeRegionIgnored(page);
+
+    await page.click("summary");
+    await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe("first");
+    await page.evaluate(() => window.forgeAnnounce.announce("Saved"));
+    await expect.poll(() => page.evaluate(() => document.querySelector("#polite")?.textContent ?? "")).toBe("Saved");
+
+    expect({
+      closed,
+      open: await politeRegionIgnored(page),
+      pageInert: await page.evaluate(() => document.querySelector<HTMLElement>("#page")?.inert),
+    }).toEqual({ closed: false, open: false, pageInert: true });
+  });
 });

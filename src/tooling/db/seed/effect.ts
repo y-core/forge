@@ -1,7 +1,11 @@
+import { isManagedObject } from "../../../storage/db/schema";
+import { INVENTORY_SELECT, toSchemaObjects } from "../../../storage/db/schema";
 import { CliError } from "../../cli/errors";
+import { queryRows } from "../d1";
 import { clearLocalState } from "../home";
 import { copyTargetSchema } from "../migrate/analysis";
 import { describeSchemaDifference, readSchemaModel } from "../schema/introspect";
+import { acquireScratchLock } from "../schema/scratch";
 import type { DbRunContext, Home, SchemaObject, Seed } from "../types";
 import { seedEnvValues } from "./files";
 
@@ -37,9 +41,8 @@ interface Refused {
   readonly detail: string;
 }
 
-// The statement as its author wrote it, never as expanded: a substituted value is whatever the environment held,
-// and this message reaches a terminal and a CI log, so a database message that repeats one is withheld too.
 async function describeRefusal(run: DbRunContext, home: Home, seed: Seed, index: number, error: unknown): Promise<Refused> {
+  // Quoted as written, never as expanded, and a database message repeating a substituted value is withheld: both reach a CI log.
   const written = (await run.io.splitD1(home, seed.sql))[index];
   const quoted = written === undefined ? `its statement ${index + 1}` : `\`${written.trim().slice(0, 200)}\``;
   const message = error instanceof Error ? error.message : String(error);
@@ -71,9 +74,25 @@ async function refuseFailingStatement(run: DbRunContext, home: Home, seed: Seed,
   );
 }
 
+async function readManagedObjects(run: DbRunContext, home: Home): Promise<Map<string, string>> {
+  const objects = toSchemaObjects(await queryRows(run.io, home, INVENTORY_SELECT)).filter((object) => isManagedObject(object.name));
+  return new Map(objects.map((object) => [`${object.type} ${object.name}`, object.sql ?? ""]));
+}
+
+function describeManagedDifference(before: ReadonlyMap<string, string>, after: ReadonlyMap<string, string>): string[] {
+  const lines: string[] = [];
+  for (const [object, sql] of before) {
+    if (!after.has(object)) lines.push(`${object}: in the schema before it, not in the schema after it`);
+    else if (after.get(object) !== sql) lines.push(`${object}: differs between the schema before it and the schema after it`);
+  }
+  for (const object of after.keys()) if (!before.has(object)) lines.push(`${object}: in the schema after it, not in the schema before it`);
+  return lines;
+}
+
 async function checkSeedsOnCopy(run: DbRunContext, home: Home, seeds: readonly Seed[], expanded: ReadonlyMap<Seed, string>): Promise<void> {
   const target = `${run.home.database} (${run.config.target.place})`;
   const before = await readSchemaModel(run.io, home);
+  const managedBefore = await readManagedObjects(run, home);
   for (const seed of seeds) {
     const statements = await run.io.splitD1(home, expanded.get(seed) ?? seed.sql);
     for (const [index, statement] of statements.entries()) {
@@ -84,7 +103,10 @@ async function checkSeedsOnCopy(run: DbRunContext, home: Home, seeds: readonly S
       }
     }
     const after = await readSchemaModel(run.io, home);
-    const changed = describeSchemaDifference(before, after, { left: "the schema before it", right: "the schema after it" });
+    const changed = [
+      ...describeSchemaDifference(before, after, { left: "the schema before it", right: "the schema after it" }),
+      ...describeManagedDifference(managedBefore, await readManagedObjects(run, home)),
+    ];
     if (changed.length === 0) continue;
     throw new CliError(
       "invalid-args",
@@ -93,7 +115,7 @@ async function checkSeedsOnCopy(run: DbRunContext, home: Home, seeds: readonly S
   }
 }
 
-/** Runs each seed, expanded, one statement at a time on a copy of the target's schema, refusing one that changes it, or fails other than on a row constraint a statement writing no schema met; the copy holds the substituted rows, so it is cleared however the check ends. @internal */
+/** Runs each expanded seed one statement at a time on a cleared copy of the target's schema, refusing one that changes the schema. @internal */
 export async function refuseSchemaChangingSeeds(
   run: DbRunContext,
   seeds: readonly Seed[],
@@ -101,10 +123,15 @@ export async function refuseSchemaChangingSeeds(
   inventory: readonly SchemaObject[],
 ): Promise<void> {
   if (seeds.length === 0) return;
-  const home = await copyTargetSchema(run, inventory, "seed");
+  const release = acquireScratchLock(run, "seed", "seed check");
   try {
-    await checkSeedsOnCopy(run, home, seeds, expanded);
+    const home = await copyTargetSchema(run, inventory, "seed");
+    try {
+      await checkSeedsOnCopy(run, home, seeds, expanded);
+    } finally {
+      await clearLocalState(run.io, home);
+    }
   } finally {
-    await clearLocalState(run.io, home);
+    release();
   }
 }

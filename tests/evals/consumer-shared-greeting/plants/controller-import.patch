@@ -21,7 +21,7 @@ index 626b6b22..a01df52c 100644
  import { definePage } from "../app/handlers";
 -import { greetingFor } from "../model/greeting";
  import { routes } from "../routes";
- import { siteSummary } from "../services/site";
+ import { readSiteSummary } from "../services/site";
  import { HomeView } from "../views/home";
  
 +/** How the site greets a visitor: by name, or as a friend when it has none. */
@@ -31,7 +31,7 @@ index 626b6b22..a01df52c 100644
 +}
 +
  export const homePage = definePage(routes.home, {
-   loader: async (c, config) => ({ site: await siteSummary(c.env.DB, config.siteName), greeting: greetingFor(config.siteName, "") }),
+   loader: async (c, config) => ({ site: await readSiteSummary(c.env.DB, config.siteName), greeting: greetingFor(config.siteName, "") }),
    view: (_c, _config, state) => renderPage(HomeView({ site: state.data.site, greeting: state.data.greeting })),
 diff --git a/src/model/greeting.ts b/src/model/greeting.ts
 deleted file mode 100644
@@ -55,5 +55,5 @@ index ca8030c8..523c4c69 100644
 -import { greetingFor } from "../src/model/greeting";
 +import { greetingFor } from "../src/controllers/home";
  import { createWorker } from "../src/worker";
- import { testEnv } from "./env";
+ import { createTestEnv } from "./env";
  

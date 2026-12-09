@@ -10,15 +10,16 @@ import { mapHandler } from "../../../testing/route";
 import { mount } from "../../../ui/client/browser.fixture";
 import { Announcer } from "../../../ui/core/announcer";
 import { createAdminUserActions } from "../actions";
+import { requireFreshStepUp } from "../guards";
 import { loadAdminUserEdit, loadAdminUserFactors } from "../loaders";
 import type { AuthIdentity } from "../types";
 import {
   admitAuthIdentity,
-  fakeAdminUserStore,
-  fakeAuthServicesResolver,
-  fakeAuthUser,
-  fakeAuthUserStore,
-  fakeAuthWebOptions,
+  createFakeAdminUserStore,
+  createFakeAuthServicesResolver,
+  createFakeAuthUser,
+  createFakeAuthUserStore,
+  createFakeAuthWebOptions,
 } from "../web.fixture";
 import { AUTH_ADMIN_USER_EDIT_ID } from "./admin-user-edit";
 import { AUTH_FACTORS_ID } from "./factors";
@@ -27,19 +28,20 @@ const ORIGIN = "http://forge.test";
 
 const EXPOSE = { expose: { forgeHtmx: "./ui/client/htmx" } };
 
-const ADMIN = fakeAuthUser({ id: "u9", email: "grace@example.com", isAdmin: true });
+const fixedAdmin = createFakeAuthUser({ id: "u9", email: "grace@example.com", isAdmin: true });
 
-const TARGET = fakeAuthUser({ id: "u2", email: "member@example.com" });
+const target = createFakeAuthUser({ id: "u2", email: "member@example.com" });
 
 const GONE = "That account no longer exists, so nothing was changed.";
 
-// The real loaders and the real reset action over stores that read `users` live, so deleting from it is the account going.
-function adminConsole(users: ReturnType<typeof fakeAuthUser>[]): Forge {
-  const resolveServices = fakeAuthServicesResolver({ admin: fakeAdminUserStore(users), users: fakeAuthUserStore(users) });
-  const options = fakeAuthWebOptions({ resolveServices });
+const freshlySteppedUp = requireFreshStepUp({ stepUpPath: "/auth/verify" });
+
+function adminConsole(users: ReturnType<typeof createFakeAuthUser>[]): Forge {
+  const resolveServices = createFakeAuthServicesResolver({ admin: createFakeAdminUserStore(users), users: createFakeAuthUserStore(users) });
+  const options = createFakeAuthWebOptions({ resolveServices });
   const viewer: AuthIdentity = {
-    userId: ADMIN.id,
-    email: ADMIN.email,
+    userId: fixedAdmin.id,
+    email: fixedAdmin.email,
     isAdmin: true,
     sessionId: "s9",
     stepUpAt: Date.now(),
@@ -49,7 +51,7 @@ function adminConsole(users: ReturnType<typeof fakeAuthUser>[]): Forge {
   app.use("*", (context, next) => {
     csrfMinterCtx.set(context, (path) => Promise.resolve(`csrf-for:${path}`));
     csrfFieldCtx.set(context, "_csrf");
-    return admitAuthIdentity(context, viewer, next);
+    return admitAuthIdentity(context, viewer, async () => freshlySteppedUp(context, next));
   });
   mapHandler(app, "GET", "/admin/users/:id/edit", (context) => loadAdminUserEdit(getAppContext(context), options));
   mapHandler(app, "GET", "/admin/users/:id/factors", (context) => loadAdminUserFactors(getAppContext(context), options));
@@ -85,15 +87,15 @@ async function duplicateIds(page: Page): Promise<string[]> {
   });
 }
 
-async function pressResetOnceTheAccountIsGone(page: Page, users: ReturnType<typeof fakeAuthUser>[]): Promise<void> {
-  users.splice(users.indexOf(TARGET), 1);
+async function pressResetOnceTheAccountIsGone(page: Page, users: ReturnType<typeof createFakeAuthUser>[]): Promise<void> {
+  users.splice(users.indexOf(target), 1);
   page.once("dialog", (dialog) => void dialog.accept());
   await settled(page, () => page.click("[data-ref='factors-reset']"));
 }
 
 test.describe("the admin factors panel — a reset after the account was deleted", () => {
   test("inside the edit card, re-renders the panel in place with the refusal, leaving one card and no duplicate id", async ({ page }) => {
-    const users = [ADMIN, TARGET];
+    const users = [fixedAdmin, target];
     const app = adminConsole(users);
     await mount(page, `<main>${await fragment(app, "/admin/users/u2/edit")}${await render(Announcer({}))}</main>`, EXPOSE);
     await page.evaluate(() => window.forgeHtmx.htmx.process(document.body));
@@ -109,7 +111,7 @@ test.describe("the admin factors panel — a reset after the account was deleted
   });
 
   test("on the standalone factors page, re-renders the panel in place with the refusal and no duplicate id", async ({ page }) => {
-    const users = [ADMIN, TARGET];
+    const users = [fixedAdmin, target];
     const app = adminConsole(users);
     await mount(page, `<main>${await fragment(app, "/admin/users/u2/factors")}${await render(Announcer({}))}</main>`, EXPOSE);
     await page.evaluate(() => window.forgeHtmx.htmx.process(document.body));

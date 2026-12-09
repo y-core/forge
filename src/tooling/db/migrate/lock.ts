@@ -8,7 +8,7 @@ import type { DbIo, Home } from "../types";
 export const APPLY_LOCK_TTL_MS = 60 * 60 * 1000;
 
 /** Where the apply lock for one home lives. @internal */
-export function applyLockPath(home: Home): string {
+export function applyLockPath(home: Pick<Home, "dir">): string {
   return join(home.dir, ".forge", "db-apply.lock");
 }
 
@@ -43,7 +43,7 @@ function heldBy(io: DbIo, path: string, fallback: number): string {
 }
 
 /** Claims the right to apply migrations against a home, returning the call that gives it back. @internal */
-export function acquireApplyLock(io: DbIo, home: Home, verb = "apply"): () => void {
+export function acquireApplyLock(io: DbIo, home: Pick<Home, "dir">, verb = "apply"): () => void {
   const path = applyLockPath(home);
   const now = io.now().getTime();
   const body = `${JSON.stringify({ pid: process.pid, startedAt: now })}\n`;
@@ -73,7 +73,7 @@ export function acquireApplyLock(io: DbIo, home: Home, verb = "apply"): () => vo
     throw heldError(verb, path, heldBy(io, path, now));
   }
   const taken = readLock(io, stale);
-  if (taken !== null && held !== null && taken.startedAt !== held.startedAt) {
+  if (taken !== null && (held === null || taken.startedAt !== held.startedAt)) {
     io.createExclusive(path, io.readText(stale));
     io.remove(stale);
     throw heldError(verb, path, `pid ${taken.pid}, since ${iso(taken.startedAt)}`);

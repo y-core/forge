@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { attribute, element, jsxElement, literal, runRule } from "../lint.fixture.ts";
+import { attribute, element, jsxElement, literal, memberElement, runRule, spread } from "../lint.fixture.ts";
 import { a11yLabelAssociation } from "./a11y-label-association.ts";
 
 describe("a11y-label-association", () => {
@@ -27,6 +27,16 @@ describe("a11y-label-association", () => {
 
   it("leaves a wrapped forge control alone", () => {
     expect(runRule(a11yLabelAssociation, jsxElement(element("label"), jsxElement(element("Switch"))))).toEqual([]);
+  });
+
+  it("leaves a wrapped file or one-time-code input alone, and a control reached through a namespace", () => {
+    for (const control of [element("FileInput"), element("OtpInput"), memberElement("Field", "Input")]) {
+      expect(runRule(a11yLabelAssociation, jsxElement(element("label"), jsxElement(control)))).toEqual([]);
+    }
+  });
+
+  it("leaves a label carrying a spread alone, since the spread may carry its `for`", () => {
+    expect(runRule(a11yLabelAssociation, jsxElement(element("label", spread("props")), literal("Name")))).toEqual([]);
   });
 
   it("leaves an element that is no label alone", () => {

@@ -32,7 +32,7 @@ export function renderMetaTags(meta: PageMeta, options: MetaOptions = {}): JSXNo
     twitter?.card === undefined ? null : <meta name='twitter:card' content={twitter.card} />,
     twitter?.title === undefined ? null : <meta name='twitter:title' content={twitter.title} />,
     twitter?.description === undefined ? null : <meta name='twitter:description' content={twitter.description} />,
-    meta.jsonLd === undefined || options.nonce === undefined ? null : (
+    meta.jsonLd === undefined ? null : (
       <script type='application/ld+json' nonce={options.nonce}>
         {serializeScriptJson(meta.jsonLd)}
       </script>
@@ -41,7 +41,6 @@ export function renderMetaTags(meta: PageMeta, options: MetaOptions = {}): JSXNo
   ];
 }
 
-// Spreading instead would drop a base `og` whole the first time a page states one field of it.
 /** Merges a page's descriptor over the site-wide one, `og` and `twitter` a level deep. @public */
 export function mergeMeta(base: PageMeta, page: Partial<PageMeta>): PageMeta {
   return {

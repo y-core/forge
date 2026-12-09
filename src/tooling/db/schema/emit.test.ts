@@ -4,6 +4,7 @@ import { diffSchemaModels, parseSchemaRename } from "./diff";
 import { emitMigrationSql, orderTablesByForeignKeys, rebuildClosure } from "./emit";
 import { assembleSchemaModel } from "./introspect";
 import { twoTableRows } from "./introspect.fixture";
+import { splitCreateTableBody } from "./normalize";
 import type { SchemaModel, SchemaTable } from "./types";
 
 const baseline = assembleSchemaModel(twoTableRows());
@@ -74,13 +75,18 @@ describe("emitMigrationSql()", () => {
     expect(emitMigrationSql(diffSchemaModels(baseline, dropped), baseline, dropped)).not.toContain("PRAGMA optimize");
   });
 
-  it("adds a column with the author's own clause and drops one by name", () => {
-    const added = {
+  const addedColumn = (name: string, clause: string): SchemaTable["columns"][number] => {
+    const parsed = splitCreateTableBody(`CREATE TABLE posts (\n  ${clause}\n)`).clauses[0];
+    return {
       ...(posts.columns[2] as SchemaTable["columns"][number]),
-      name: "title",
-      definition: "TITLE TEXT DEFAULT 'x'",
-      definitionSource: "title TEXT DEFAULT 'x' -- x",
+      name,
+      definition: parsed?.normalized ?? "",
+      definitionSource: parsed?.source ?? "",
     };
+  };
+
+  it("adds a column with the author's own clause and drops one by name", () => {
+    const added = addedColumn("title", "title TEXT DEFAULT 'x' -- x");
     const desired: SchemaModel = {
       ...baseline,
       tables: [{ ...posts, columns: [posts.columns[0], posts.columns[1], added] as SchemaTable["columns"] }, users],
@@ -89,7 +95,15 @@ describe("emitMigrationSql()", () => {
     const base = { ...baseline, triggers: [] };
     const sql = emitMigrationSql(diffSchemaModels(base, desired), base, desired);
     expect(sql).toBe(
-      `PRAGMA defer_foreign_keys = true;\n\nALTER TABLE "posts" DROP COLUMN "body";\n\nALTER TABLE "posts" ADD COLUMN title TEXT DEFAULT 'x' -- x;\n`,
+      `PRAGMA defer_foreign_keys = true;\n\nALTER TABLE "posts" DROP COLUMN "body";\n\nALTER TABLE "posts" ADD COLUMN title TEXT DEFAULT 'x';\n`,
+    );
+  });
+
+  it("adds a column whose default and quoted name hold runs of whitespace with both kept as written", () => {
+    const added = addedColumn("my  note", `"my  note" TEXT DEFAULT 'a  b\n c'`);
+    const desired: SchemaModel = { ...baseline, tables: [{ ...posts, columns: [...posts.columns, added] as SchemaTable["columns"] }, users] };
+    expect(emitMigrationSql(diffSchemaModels(baseline, desired), baseline, desired)).toBe(
+      `PRAGMA defer_foreign_keys = true;\n\nALTER TABLE "posts" ADD COLUMN "my  note" TEXT DEFAULT 'a  b\n c';\n`,
     );
   });
 
@@ -177,7 +191,7 @@ describe("emitMigrationSql()", () => {
     expect(statements.indexOf('DROP TABLE IF EXISTS "posts";')).toBeLessThan(statements.indexOf('DROP TABLE IF EXISTS "users";'));
   });
 
-  it("puts renames first, drops a table with IF EXISTS, and replaces a changed index", () => {
+  it("puts renames first, then drops each view, trigger, index and table the desired schema loses with IF EXISTS", () => {
     const desired: SchemaModel = {
       tables: [users],
       indexes: [],

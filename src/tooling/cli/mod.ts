@@ -12,7 +12,7 @@ export type { JsonPath, JsoncNode, JsoncParseError, JsonValue, Primitive } from 
 export { countComments, formatPath, parseJsoncTree, stripJsonc } from "./jsonc";
 export type { HelpOptions } from "./types";
 export { formatHelp, formatUsage } from "./help";
-export { scopeLogger } from "./log";
+export { createScopedLogger } from "./log";
 export { collectFlags, parseArgs } from "./parse";
 export { capture, captureStreams, hasTool, insertPath, isCommandRunnable, requireTools, run, runUnchecked } from "./proc";
 export { findClosestCandidate } from "./suggest";

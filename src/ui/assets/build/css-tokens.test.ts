@@ -90,14 +90,12 @@ describe("readThemeTokens() color-scheme", () => {
   });
 
   it("does not read a property that merely ends in color-scheme", () => {
-    const tokens = readThemeTokens(`:root { --x-color-scheme: dark; }`, SELECTORS);
+    const tokens = readThemeTokens(`:root { --x-color-scheme: dark; } .dark {}`, SELECTORS);
     expect(tokens.light!.has("color-scheme")).toBe(false);
     expect(tokens.light!.get("--x-color-scheme")).toBe("dark");
   });
 });
 
-// A theme's map is what its selector sets unconditionally on its own: another rule that merely contains
-// the selector text would bake one theme's color into another's cursor.
 describe("readThemeTokens() reads only the selector's own unconditional rules", () => {
   const SCOPED_CSS = [
     "/* .dark{--signal:#0000ff} */",
@@ -117,5 +115,40 @@ describe("readThemeTokens() reads only the selector's own unconditional rules", 
   it("keeps a descendant, a nested and a longer selector out of the dark map", () => {
     const dark = readThemeTokens(SCOPED_CSS, SELECTORS).dark!;
     expect([dark.get("--signal"), dark.get("--edge")]).toEqual(["#ffffff", "#222222"]);
+  });
+});
+
+describe("resolveToken() follows a fallback", () => {
+  const tokens = new Map([
+    ["--b", "#0000ff"],
+    ["--via-var", "var(--missing, var(--b))"],
+    ["--via-literal", "var(--missing, #ff0000)"],
+    ["--dead-end", "var(--missing, var(--also-missing))"],
+  ]);
+
+  it("resolves a fallback that is itself a var() to the literal it names", () => {
+    expect(resolveToken("--via-var", tokens)).toBe("#0000ff");
+  });
+
+  it("returns a literal fallback as it stands", () => {
+    expect(resolveToken("--via-literal", tokens)).toBe("#ff0000");
+  });
+
+  it("resolves to null when the fallback names a missing token with no fallback of its own", () => {
+    expect(resolveToken("--dead-end", tokens)).toBeNull();
+  });
+});
+
+describe("readThemeTokens() refuses a theme selector it cannot read", () => {
+  it("refuses a selector list, naming the theme", () => {
+    expect(() => readThemeTokens(CSS, { light: ":root", dark: ".dark, [data-theme=dark]" })).toThrow(
+      '[forge-assets] theme "dark" selector ".dark, [data-theme=dark]" is a selector list; name one selector',
+    );
+  });
+
+  it("refuses a selector that matches no rule, naming the theme", () => {
+    expect(() => readThemeTokens(CSS, { light: ":root", dark: ".drak" })).toThrow(
+      '[forge-assets] theme "dark" selector ".drak" matches no rule in the compiled CSS',
+    );
   });
 });

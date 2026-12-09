@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { createHtmlWriter } from "./html";
-import { sanitizeSvg, tokenizeSvg, writeSvg } from "./svg";
+import { deriveDrawingPrefix, sanitizeSvg, tokenizeSvg, writeSvg } from "./svg";
 import { SVG_ATTRIBUTES, SVG_TAGS } from "./svg-schema";
 import type { ElementRule, HtmlSchema } from "./types";
 import { isSafeUrl } from "./url-policy";
@@ -36,7 +36,7 @@ describe("tokenizeSvg", () => {
     });
   });
 
-  it("honours a self-closing tag, so the next element is its sibling", () => {
+  it("honors a self-closing tag, so the next element is its sibling", () => {
     expect(written("<svg><circle/><rect/></svg>")).toBe("<svg><circle></circle><rect></rect></svg>");
   });
 
@@ -120,12 +120,132 @@ describe("sanitizeSvg", () => {
     expect(written("<svg><foreignObject><div>x</div></foreignObject><text>a</text></svg>")).toBe("<svg><text>a</text></svg>");
   });
 
-  // HTML parses an element inside `<title>` or `<desc>` as HTML, where `<title>` is raw text a `</title>` in an attribute would close.
   it("keeps only the text of an element inside <title>", () => {
+    // HTML parses an element inside `<title>` or `<desc>` as HTML, where `<title>` is raw text a `</title>` in an attribute would close.
     expect(written('<svg><title>a<title><text dx="1">b</text></title>c</title></svg>')).toBe("<svg><title>abc</title></svg>");
   });
 
   it("unwraps an element outside the SVG subset, keeping its children", () => {
     expect(written('<svg><switch><text>a</text></switch><image href="https://x/a.png"></image></svg>')).toBe("<svg><text>a</text></svg>");
+  });
+});
+
+const GUARDED_SCHEMA: HtmlSchema = {
+  elements: Object.fromEntries(
+    SVG_TAGS.map((tag): [string, ElementRule] => [
+      tag === "a" ? "svgA" : tag,
+      { attributes: ["id", ...(SVG_ATTRIBUTES[tag] ?? [])], ...(tag === "a" ? { tag: "a" } : {}) },
+    ]),
+  ),
+  url: () => null,
+};
+
+function writtenGuarded(markup: string): string {
+  const clean = sanitizeSvg(markup);
+  if (!clean.ok) return clean.error;
+  const writer = createHtmlWriter(GUARDED_SCHEMA);
+  writeSvg(clean.data, writer);
+  return writer.html();
+}
+
+function guarded(markup: string): string {
+  return writtenGuarded(markup).replaceAll(deriveDrawingPrefix(markup), "§");
+}
+
+describe("sanitizeSvg's own guards, under a schema with no URL rule behind them", () => {
+  it("keeps an https link", () => {
+    expect(guarded('<svg><a href="https://x.example/"><text>a</text></a></svg>')).toBe(
+      '<svg><a href="https://x.example/"><text>a</text></a></svg>',
+    );
+  });
+
+  for (const [name, attribute] of [
+    ["a javascript: href", 'href="javascript:alert(1)"'],
+    ["a data: href", 'href="data:text/html,x"'],
+    ["a javascript: xlink:href", 'xlink:href="javascript:alert(1)"'],
+  ] as const) {
+    it(`drops ${name} on a link`, () => {
+      expect(guarded(`<svg><a ${attribute}><text>a</text></a></svg>`)).toBe("<svg><a><text>a</text></a></svg>");
+    });
+  }
+
+  it("rewrites a link's fragment to the prefixed id it targets", () => {
+    expect(guarded('<svg><a href="#x"><text>a</text></a><g id="x"></g></svg>')).toBe('<svg><a href="#§x"><text>a</text></a><g id="§x"></g></svg>');
+  });
+
+  it("rewrites a link's xlink:href fragment, and the href it supplies, to the prefixed id", () => {
+    expect(guarded('<svg><a xlink:href="#x"><text>a</text></a></svg>')).toBe('<svg><a xlink:href="#§x" href="#§x"><text>a</text></a></svg>');
+  });
+
+  it("keeps a _blank target, forcing rel to noopener noreferrer", () => {
+    expect(guarded('<svg><a href="https://x.example/" target="_BLANK" rel="opener"><text>a</text></a></svg>')).toBe(
+      '<svg><a href="https://x.example/" target="_blank" rel="noopener noreferrer"><text>a</text></a></svg>',
+    );
+  });
+
+  it("drops a target other than _blank", () => {
+    expect(guarded('<svg><a href="https://x.example/" target="_top"><text>a</text></a></svg>')).toBe(
+      '<svg><a href="https://x.example/"><text>a</text></a></svg>',
+    );
+  });
+
+  it("keeps role img on the root", () => {
+    expect(guarded('<svg role="img"></svg>')).toBe('<svg role="img"></svg>');
+  });
+
+  it("drops any other role on the root", () => {
+    expect(guarded('<svg role="button"></svg>')).toBe("<svg></svg>");
+  });
+
+  it("prefixes every id with the drawing's own prefix, gv- and a digest of its source", () => {
+    expect(guarded('<svg id="a"><g id="b"></g></svg>')).toBe('<svg id="§a"><g id="§b"></g></svg>');
+    expect(deriveDrawingPrefix('<svg id="a"><g id="b"></g></svg>')).toMatch(/^gv-[\da-z]+-$/);
+  });
+
+  it("gives two drawings that name the same id their own ids, so each reference stays inside its own drawing", () => {
+    const [one, two] = ['<svg><g id="dot"></g><use href="#dot"></use></svg>', '<svg><g id="dot" fill="red"></g><use href="#dot"></use></svg>'];
+    const page = [one, two].map(writtenGuarded).join("");
+    const ids = [...page.matchAll(/ id="([^"]+)"/g)].map((found) => found[1]);
+    const references = [...page.matchAll(/ href="#([^"]+)"/g)].map((found) => found[1]);
+
+    expect(new Set(ids).size).toBe(2);
+    expect(references).toEqual(ids);
+  });
+
+  for (const tag of ["use", "pattern"]) {
+    it(`reduces a ${tag} reference to a same-drawing fragment, prefixed`, () => {
+      expect(guarded(`<svg><${tag} xlink:href="#x"></${tag}></svg>`)).toBe(`<svg><${tag} href="#§x"></${tag}></svg>`);
+    });
+
+    it(`drops a ${tag} reference off the drawing`, () => {
+      expect(guarded(`<svg><${tag} href="https://x.example/s.svg#x"></${tag}><${tag} xlink:href="javascript:x"></${tag}></svg>`)).toBe(
+        `<svg><${tag}></${tag}><${tag}></${tag}></svg>`,
+      );
+    });
+  }
+
+  for (const attribute of ["fill", "stroke", "clip-path", "mask", "marker-start", "marker-mid", "marker-end"]) {
+    it(`rewrites ${attribute}'s url(#name) to the prefixed id and drops a url off the drawing`, () => {
+      expect(guarded(`<svg><path ${attribute}="url( '#x' )"></path><path ${attribute}="url(https://x.example/s.svg#x)"></path></svg>`)).toBe(
+        `<svg><path ${attribute}="url(#§x)"></path><path></path></svg>`,
+      );
+    });
+  }
+
+  it("keeps a color as paint and none as a resource, and drops any other resource value", () => {
+    expect(guarded('<svg><path fill="rgb(1 2 3)" stroke="red" mask="none" clip-path="inset(0)"></path></svg>')).toBe(
+      '<svg><path fill="rgb(1 2 3)" stroke="red" mask="none"></path></svg>',
+    );
+  });
+});
+
+describe("writeSvg under the README's rules, with urls on every rule", () => {
+  it("drops a drawing's link the app's URL policy refuses, though isSafeUrl admits it", () => {
+    const relativeOnly: HtmlSchema = { ...SVG_SCHEMA, url: (candidate) => (candidate.value.startsWith("/") ? candidate.value : null) };
+    const clean = sanitizeSvg('<svg><a href="https://evil.example/"><text>a</text></a><a href="/ok"><text>b</text></a></svg>');
+    if (!clean.ok) throw new Error(clean.error);
+    const writer = createHtmlWriter(relativeOnly);
+    writeSvg(clean.data, writer);
+    expect(writer.html()).toBe('<svg><a><text>a</text></a><a href="/ok"><text>b</text></a></svg>');
   });
 });

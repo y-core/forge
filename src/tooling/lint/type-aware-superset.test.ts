@@ -6,8 +6,8 @@ import { fileURLToPath } from "node:url";
 
 import { spawnSync } from "bun";
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
-const OXLINT = join(ROOT, "node_modules/.bin/oxlint");
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+const oxlintPath = join(repoRoot, "node_modules/.bin/oxlint");
 
 // One violation per plugin the config enables, each on a line of its own so a report names the plant it came from.
 const PLANTS: Record<string, string> = {
@@ -65,9 +65,9 @@ const dir = mkdtempSync(join(tmpdir(), "forge-lint-superset-"));
 for (const [name, text] of Object.entries(PLANTS)) writeFileSync(join(dir, name), text);
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-// oxlint resolves its type-aware linter from the working directory, so this runs from the root.
 function reports(...flags: string[]): string[] {
-  const run = spawnSync([OXLINT, "-c", join(ROOT, ".oxlintrc.json"), "--format", "json", ...flags, dir], { cwd: ROOT });
+  // oxlint resolves its type-aware linter from the working directory, so this runs from the root.
+  const run = spawnSync([oxlintPath, "-c", join(repoRoot, ".oxlintrc.json"), "--format", "json", ...flags, dir], { cwd: repoRoot });
   const { diagnostics } = JSON.parse(run.stdout.toString()) as { diagnostics: Diagnostic[] };
   return diagnostics.map((report) => `${report.code} ${report.filename.slice(dir.length + 1)}:${report.labels?.[0]?.span.line}`).sort();
 }

@@ -1,5 +1,4 @@
 export type {
-  ConfigContext,
   ConfigDescriptor,
   DeclaredEnv,
   DeclaredEnvName,
@@ -7,7 +6,6 @@ export type {
   EnvMapping,
   EnvRef,
   GuardAssertions,
-  InferConfig,
   KeyDomain,
   ProvidedSecretDefinition,
   RootGuard,

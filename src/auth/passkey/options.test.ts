@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { base64urlDecode } from "../../crypto/primitives/mod";
+import { base64urlDecode } from "../../crypto/primitives/base64";
 import { err, ok } from "../../result/result";
 import { generateUuidv7 } from "../../storage/db/uuid";
 import {
@@ -11,16 +11,16 @@ import {
 } from "../config";
 import { AuthStoreError } from "../errors";
 import type { AuthChallenge, AuthCredential, ChallengeStore, CredentialStore } from "../types";
-import { createPasskeyRegistrationOptions, createPasskeyRequestOptions, passkeyChallengeKey } from "./options";
+import { createPasskeyRegistrationOptions, createPasskeyRequestOptions, derivePasskeyChallengeKey } from "./options";
 import type { PasskeyCeremonyOptions } from "./types";
 
-const USER_ID = generateUuidv7();
+const fixedUserId = generateUuidv7();
 const SESSION = "sess-42";
 
 function credential(credentialId: string, transports: readonly string[] = []): AuthCredential {
   return {
     id: generateUuidv7(),
-    userId: USER_ID,
+    userId: fixedUserId,
     credentialId,
     publicKey: new Uint8Array([1]),
     algorithm: -7,
@@ -71,7 +71,7 @@ function ceremony(
   return { rpId: "example.test", rpName: "Example", credentials: credentialStore([]), ...overrides, challenges: recordingChallenges() };
 }
 
-const SUBJECT = { userId: USER_ID, userHandle: "dXNlci1oYW5kbGU", name: "aurora@example.test", displayName: "Aurora", sessionId: SESSION };
+const SUBJECT = { userId: fixedUserId, userHandle: "dXNlci1oYW5kbGU", name: "aurora@example.test", displayName: "Aurora", sessionId: SESSION };
 
 describe("createPasskeyRegistrationOptions", () => {
   it("emits the whole options object field for field", async () => {
@@ -94,7 +94,7 @@ describe("createPasskeyRegistrationOptions", () => {
     });
   });
 
-  it("demands user verification by default, and honours a consumer's own setting", async () => {
+  it("demands user verification by default, and honors a consumer's own setting", async () => {
     const byDefault = await createPasskeyRegistrationOptions(ceremony(), SUBJECT);
     expect(byDefault.ok && byDefault.data.authenticatorSelection.userVerification).toBe("required");
 
@@ -155,7 +155,7 @@ describe("createPasskeyRegistrationOptions", () => {
     expect(options.challenges.puts).toEqual([
       {
         key: `passkey:register:${SESSION}`,
-        challenge: { challenge: built.ok ? built.data.challenge : "", sessionId: SESSION, userId: USER_ID },
+        challenge: { challenge: built.ok ? built.data.challenge : "", sessionId: SESSION, userId: fixedUserId },
         ttl: 120,
       },
     ]);
@@ -183,7 +183,7 @@ describe("createPasskeyRegistrationOptions", () => {
 describe("createPasskeyRequestOptions", () => {
   it("emits the whole options object field for field", async () => {
     const options = ceremony();
-    const built = await createPasskeyRequestOptions(options, { sessionId: SESSION, userId: USER_ID });
+    const built = await createPasskeyRequestOptions(options, { sessionId: SESSION, userId: fixedUserId });
     expect(built.ok).toBe(true);
     if (!built.ok) return;
     expect(built.data).toEqual({
@@ -195,27 +195,25 @@ describe("createPasskeyRequestOptions", () => {
     });
   });
 
-  // The verifier demands user verification by default, so a ceremony that only preferred it would
-  // build assertions the browser accepts and `verifyPasskeyAuthentication` then refuses.
-  it("demands user verification by default, and honours a consumer's own setting", async () => {
-    const byDefault = await createPasskeyRequestOptions(ceremony(), { sessionId: SESSION, userId: USER_ID });
+  it("demands user verification by default, and honors a consumer's own setting", async () => {
+    const byDefault = await createPasskeyRequestOptions(ceremony(), { sessionId: SESSION, userId: fixedUserId });
     expect(byDefault.ok && byDefault.data.userVerification).toBe("required");
 
-    const relaxed = await createPasskeyRequestOptions(ceremony({ userVerification: "discouraged" }), { sessionId: SESSION, userId: USER_ID });
+    const relaxed = await createPasskeyRequestOptions(ceremony({ userVerification: "discouraged" }), { sessionId: SESSION, userId: fixedUserId });
     expect(relaxed.ok && relaxed.data.userVerification).toBe("discouraged");
   });
 
   it("allows exactly the user's credentials when a user is named", async () => {
     const options = ceremony({ credentials: credentialStore([credential("Y3JlZC1h", ["hybrid", "internal"])]) });
-    const built = await createPasskeyRequestOptions(options, { sessionId: SESSION, userId: USER_ID });
+    const built = await createPasskeyRequestOptions(options, { sessionId: SESSION, userId: fixedUserId });
     expect(built.ok && built.data.allowCredentials).toEqual([{ type: "public-key", id: "Y3JlZC1h", transports: ["hybrid", "internal"] }]);
   });
 
   it("stores under a key distinct from the registration ceremony's", async () => {
     const options = ceremony();
-    await createPasskeyRequestOptions(options, { sessionId: SESSION, userId: USER_ID });
+    await createPasskeyRequestOptions(options, { sessionId: SESSION, userId: fixedUserId });
     expect(options.challenges.puts[0]?.key).toBe(`passkey:authenticate:${SESSION}`);
-    expect(passkeyChallengeKey("authenticate", SESSION)).not.toBe(passkeyChallengeKey("register", SESSION));
+    expect(derivePasskeyChallengeKey("authenticate", SESSION)).not.toBe(derivePasskeyChallengeKey("register", SESSION));
   });
 
   it("passes a challenge-store failure straight through", async () => {
@@ -226,7 +224,7 @@ describe("createPasskeyRequestOptions", () => {
     };
     const built = await createPasskeyRequestOptions({ ...ceremony(), challenges: failing } as PasskeyCeremonyOptions, {
       sessionId: SESSION,
-      userId: USER_ID,
+      userId: fixedUserId,
     });
     expect(built.ok).toBe(false);
   });
@@ -242,13 +240,15 @@ describe("the challenge floor both builders hold", () => {
   });
 
   it("refuses an authentication ceremony configured below the floor, naming the builder that was called", async () => {
-    await expect(createPasskeyRequestOptions(ceremony({ challengeBytes: 4 }), { sessionId: SESSION, userId: USER_ID })).rejects.toThrow(REQUEST);
+    await expect(createPasskeyRequestOptions(ceremony({ challengeBytes: 4 }), { sessionId: SESSION, userId: fixedUserId })).rejects.toThrow(
+      REQUEST,
+    );
   });
 
   it("accepts the floor itself, at the byte length it was asked for", async () => {
     const built = await createPasskeyRequestOptions(ceremony({ challengeBytes: AUTH_PASSKEY_CHALLENGE_MIN_BYTES }), {
       sessionId: SESSION,
-      userId: USER_ID,
+      userId: fixedUserId,
     });
     expect(built.ok && base64urlDecode(built.data.challenge).byteLength).toBe(AUTH_PASSKEY_CHALLENGE_MIN_BYTES);
   });
@@ -258,7 +258,7 @@ describe("the challenge floor both builders hold", () => {
     await expect(createPasskeyRegistrationOptions(ceremony({ challengeBytes: over }), SUBJECT)).rejects.toThrow(
       `createPasskeyRegistrationOptions: challengeBytes is ${over}, above the 64-byte ceiling — a challenge is stored and sent on every ceremony, and no authenticator asks for more.`,
     );
-    await expect(createPasskeyRequestOptions(ceremony({ challengeBytes: over }), { sessionId: SESSION, userId: USER_ID })).rejects.toThrow(
+    await expect(createPasskeyRequestOptions(ceremony({ challengeBytes: over }), { sessionId: SESSION, userId: fixedUserId })).rejects.toThrow(
       "above the 64-byte ceiling",
     );
   });
@@ -266,7 +266,7 @@ describe("the challenge floor both builders hold", () => {
   it("accepts the ceiling itself, at the byte length it was asked for", async () => {
     const built = await createPasskeyRequestOptions(ceremony({ challengeBytes: AUTH_PASSKEY_CHALLENGE_MAX_BYTES }), {
       sessionId: SESSION,
-      userId: USER_ID,
+      userId: fixedUserId,
     });
     expect(built.ok && base64urlDecode(built.data.challenge).byteLength).toBe(AUTH_PASSKEY_CHALLENGE_MAX_BYTES);
   });
@@ -283,7 +283,9 @@ describe("the ceremony lifetime range both builders hold", () => {
   });
 
   it("refuses an authentication ceremony configured below the floor", async () => {
-    await expect(createPasskeyRequestOptions(ceremony({ ttlSeconds: 1 }), { sessionId: SESSION, userId: USER_ID })).rejects.toThrow(BELOW_REQUEST);
+    await expect(createPasskeyRequestOptions(ceremony({ ttlSeconds: 1 }), { sessionId: SESSION, userId: fixedUserId })).rejects.toThrow(
+      BELOW_REQUEST,
+    );
   });
 
   it("refuses a registration ceremony configured above the ceiling", async () => {
@@ -291,16 +293,15 @@ describe("the ceremony lifetime range both builders hold", () => {
   });
 
   it("refuses an authentication ceremony configured above the ceiling", async () => {
-    await expect(createPasskeyRequestOptions(ceremony({ ttlSeconds: 86_400 }), { sessionId: SESSION, userId: USER_ID })).rejects.toThrow(
+    await expect(createPasskeyRequestOptions(ceremony({ ttlSeconds: 86_400 }), { sessionId: SESSION, userId: fixedUserId })).rejects.toThrow(
       ABOVE_REQUEST,
     );
   });
 
-  // Both bounds themselves are usable, so the comparison is `<` and `>` and not `<=` and `>=`.
   it("accepts the floor and the ceiling themselves, spending each on the store TTL and the browser timeout", async () => {
     for (const seconds of [AUTH_PASSKEY_TTL_MIN_SECONDS, AUTH_PASSKEY_TTL_MAX_SECONDS]) {
       const options = ceremony({ ttlSeconds: seconds });
-      const built = await createPasskeyRequestOptions(options, { sessionId: SESSION, userId: USER_ID });
+      const built = await createPasskeyRequestOptions(options, { sessionId: SESSION, userId: fixedUserId });
       expect(`${seconds}: ${built.ok ? built.data.timeout : "refused"}`).toBe(`${seconds}: ${seconds * 1000}`);
       expect(options.challenges.puts[0]?.ttl).toBe(seconds);
     }

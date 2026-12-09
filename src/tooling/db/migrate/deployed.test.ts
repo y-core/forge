@@ -5,10 +5,12 @@ import { join } from "node:path";
 
 import { INVENTORY_SELECT } from "../../../storage/db/schema";
 import type { CliContext } from "../../cli/types";
-import { PLAIN } from "../../term/color";
-import { bufferedIO, cfEnvelope, composed, fakeDbIo, minimalWranglerConfig, REMOTE_AUTH } from "../db.fixture";
+import { stylePlain } from "../../term/color";
+import { bufferedIO, cfEnvelope, composed, createFakeDbIo, minimalWranglerConfig, REMOTE_AUTH } from "../db.fixture";
+import type { FakeDbIo } from "../db.fixture";
 import { formatComposeHeader } from "../schema/header";
-import type { FakeDbIo, Home } from "../types";
+import { isReadOnlyBatch } from "../sql";
+import type { Home } from "../types";
 import { RECORDED_CHECKSUM_SELECT } from "./checksum";
 import { createDeployedMigrate } from "./deployed";
 import { migrationsDigest } from "./files";
@@ -19,10 +21,10 @@ afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-const NOW = new Date("2026-09-11T10:00:00Z");
-const INIT = composed("CREATE TABLE users (id INTEGER PRIMARY KEY) STRICT;");
-const GENERATED_INIT = `${formatComposeHeader({ desired: {}, baseline: migrationsDigest([]), forge: "test" }, INIT)}${INIT}`;
-const INVENTORY = [{ type: "table", name: "users", tbl_name: "users", sql: INIT }];
+const fixedNow = new Date("2026-09-11T10:00:00Z");
+const init = composed("CREATE TABLE users (id INTEGER PRIMARY KEY) STRICT;");
+const GENERATED_INIT = `${formatComposeHeader({ desired: {}, baseline: migrationsDigest([]), forge: "test" }, init)}${init}`;
+const INVENTORY = [{ type: "table", name: "users", tbl_name: "users", sql: init }];
 const HOST = { schemas: ["schema.sql"], seeds: ["seeds"] };
 
 const REMOTE_HOME: Home = {
@@ -48,7 +50,10 @@ function appRoot(over: Record<string, unknown> = {}): string {
 }
 
 function remoteIo(root: string): FakeDbIo {
-  const io = fakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: GENERATED_INIT }, { now: NOW, homes: [REMOTE_HOME] });
+  const io = createFakeDbIo(
+    { [join(root, "config", "db", "migrations", "0001_init.sql")]: GENERATED_INIT },
+    { now: fixedNow, homes: [REMOTE_HOME] },
+  );
   io.d1Rules.push(
     {
       match: (statement) => statement === RECORDED_CHECKSUM_SELECT,
@@ -58,13 +63,16 @@ function remoteIo(root: string): FakeDbIo {
     },
     { match: (statement) => statement === INVENTORY_SELECT, reply: INVENTORY },
   );
-  io.restRules.push({ match: (url) => url.includes("/time_travel/bookmark"), reply: () => cfEnvelope({ bookmark: "bm-1" }) });
+  io.restRules.push({
+    match: (url) => url.includes("/time_travel/bookmark"),
+    reply: () => cfEnvelope({ bookmark: "00000085-0000024c-00004c6d-8e61117bf38d7ab1" }),
+  });
   return io;
 }
 
 function context(): { ctx: CliContext; out: string[] } {
   const io = bufferedIO();
-  return { ctx: { io, out: PLAIN, err: PLAIN, width: 100 }, out: io.out };
+  return { ctx: { io, out: stylePlain, err: stylePlain, width: 100 }, out: io.out };
 }
 
 describe("createDeployedMigrate", () => {
@@ -88,6 +96,15 @@ describe("createDeployedMigrate", () => {
       { kind: "planned", database: "app-db", target: "remote", pending: ["0001_init"] },
       [],
       false,
+    ]);
+    const sentToDeployed = io.restCalls.flatMap((call) => {
+      const body = JSON.parse(call.body ?? "{}") as { sql?: string; batch?: { sql: string }[] };
+      return body.batch?.map((statement) => statement.sql) ?? (body.sql === undefined ? [] : [body.sql]);
+    });
+    expect([io.d1Calls.filter((call) => call.place !== "local"), sentToDeployed.length > 0, isReadOnlyBatch(sentToDeployed)]).toEqual([
+      [],
+      true,
+      true,
     ]);
   });
 

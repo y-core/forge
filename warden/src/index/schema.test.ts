@@ -1,31 +1,29 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
 
-import { SCHEMA, SCHEMA_VERSION } from "./schema";
+import { SCHEMA } from "./schema";
 
 describe("SCHEMA", () => {
-  it("applies whole to a fresh database", () => {
+  it("creates the three tables the gate queries, and no virtual table", () => {
     const db = new Database(":memory:");
+    db.exec(SCHEMA);
 
-    expect(() => db.exec(SCHEMA)).not.toThrow();
     expect(
       db
         .query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
         .all()
         .map((row) => row.name),
-    ).toContain("chunk");
-  });
-
-  it("creates no virtual table, since nothing reads a full-text index", () => {
-    const db = new Database(":memory:");
-    db.exec(SCHEMA);
-
+    ).toEqual(["chunk", "relation", "source"]);
     expect(db.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE sql LIKE 'CREATE VIRTUAL TABLE%'").all()).toEqual([]);
   });
-});
 
-describe("versions", () => {
-  it("are plain strings, so a mismatch is a rebuild rather than a migration", () => {
-    expect(SCHEMA_VERSION).toMatch(/^\d+$/);
+  it("refuses a second chunk under an id already taken", () => {
+    const db = new Database(":memory:");
+    db.exec(SCHEMA);
+    db.run("INSERT INTO source (corpus, tree, path) VALUES ('project', NULL, 'docs/A.md')");
+    const insert = () => db.run("INSERT INTO chunk (id, source_id, section, gloss) VALUES ('project:docs/A.md#1', 1, '1', '')");
+
+    insert();
+    expect(insert).toThrow("UNIQUE constraint failed: chunk.id");
   });
 });

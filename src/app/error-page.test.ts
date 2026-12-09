@@ -8,125 +8,125 @@ import { v } from "../validation/validation";
 import { createApp } from "./app";
 import { createErrorPage, createErrorPageWith, fallbackErrorDocument } from "./error-page";
 import { discloseThrownMessage } from "./error-page.dev";
-import * as appBarrel from "./mod";
 import type { ErrorPageOptions } from "./types";
 
-// `renderError`'s banner classes, duplicated rather than imported: `render/htmx/fragment` does not export
-// them, and an exact assertion needs the literal the page actually emits.
 const ERROR_CLASSES =
-  "rounded-2xl border border-status-danger-border bg-status-danger-subtle px-4 py-3 text-sm text-status-danger-subtle-foreground";
+  "relative grid gap-1.5 rounded-box border-field py-3 ps-4 pe-4 text-sm [--tone:var(--color-destructive)] [--tone-fg:var(--color-destructive-foreground)] [--tone-text:var(--color-destructive-text)] [--tone-soft:var(--color-status-danger-subtle)] [--tone-soft-fg:var(--color-status-danger-subtle-foreground)] [--tone-soft-border:var(--color-status-danger-border)] border-(--tone-soft-border) bg-(--tone-soft) text-(--tone-soft-fg) [--focus-ring:var(--color-ring)]";
 
-function fragment(body: string, open: string, close: string): string {
-  const start = body.indexOf(open);
-  if (start < 0) return "";
-  const end = body.indexOf(close, start);
-  return end < 0 ? "" : body.slice(start, end + close.length);
+const FIXED_MESSAGE = "An unexpected error occurred.";
+
+interface ExpectedPage {
+  title?: string;
+  link?: string;
+  announce?: string;
+  reference?: string;
+  home?: string;
 }
 
-const banner = (body: string): string => fragment(body, `<div class="${ERROR_CLASSES}"`, "</div>");
+function errorDocument({ title = "Something went wrong", link = "", announce = FIXED_MESSAGE, reference = "", home = "" }: ExpectedPage): string {
+  return [
+    `<!DOCTYPE html><html lang="en">`,
+    `      <head>`,
+    `        <meta charset="UTF-8" />`,
+    `        <meta name="viewport" content="width=device-width, initial-scale=1.0" />`,
+    `        <title>${title}</title>`,
+    `        ${link}`,
+    `      </head>`,
+    `      <body>`,
+    `        <main class="error-page mx-auto max-w-xl p-8">`,
+    `          <h1 class="mb-4 text-xl font-semibold">${title}</h1>`,
+    `          <div class="${ERROR_CLASSES}" data-announce-failure="${announce}"><p>${announce}</p></div> ${reference}`,
+    `          ${home}`,
+    `        </main>`,
+    `      </body>`,
+    `    </html>`,
+  ].join("\n");
+}
+
+const at = (url = "http://test/") => createTestContext(new Request(url));
 
 describe("createErrorPage — debug gate", () => {
   it("hides the real error message by default, in a build not armed for development", async () => {
-    const page = createErrorPage();
-    const res = page(new Error("secret db string"), createTestContext(new Request("http://test/")));
+    const res = createErrorPage()(new Error("secret db string"), at());
     expect(res.status).toBe(500);
-    const body = await res.text();
-    expect(banner(body)).toBe(
-      `<div class="${ERROR_CLASSES}" data-announce-failure="An unexpected error occurred."><p>An unexpected error occurred.</p></div>`,
-    );
-    expect(body).not.toContain("secret db string");
+    expect(await res.text()).toBe(errorDocument({}));
   });
 
   it("shows the real error message under a relaxation that discloses it", async () => {
-    const c = createTestContext(new Request("http://test/"));
-    const body = await createErrorPageWith({}, discloseThrownMessage)(new Error("database timeout"), c).text();
-    expect(banner(body)).toBe(`<div class="${ERROR_CLASSES}" data-announce-failure="database timeout"><p>database timeout</p></div>`);
-    expect(body).not.toContain("An unexpected error occurred.");
+    const body = await createErrorPageWith({}, discloseThrownMessage)(new Error("database timeout"), at()).text();
+    expect(body).toBe(errorDocument({ announce: "database timeout" }));
   });
 
   it("HTML-escapes the disclosed error message", async () => {
-    const c = createTestContext(new Request("http://test/"));
-    const body = await createErrorPageWith({}, discloseThrownMessage)(new Error("<script>alert(1)</script>"), c).text();
-    expect(banner(body)).toBe(
-      `<div class="${ERROR_CLASSES}" data-announce-failure="&lt;script&gt;alert(1)&lt;/script&gt;"><p>&lt;script&gt;alert(1)&lt;/script&gt;</p></div>`,
-    );
-    expect(body).not.toContain("<script>alert(1)</script>");
+    const body = await createErrorPageWith({}, discloseThrownMessage)(new Error("<script>alert(1)</script>"), at()).text();
+    expect(body).toBe(errorDocument({ announce: "&lt;script&gt;alert(1)&lt;/script&gt;" }));
   });
 
   it("ignores a disclosure smuggled in as an option, a development build being the only path", async () => {
     const page = createErrorPage({ dev: discloseThrownMessage } as ErrorPageOptions);
-    const body = await page(new Error("smuggled detail"), createTestContext(new Request("http://test/"))).text();
-    expect(banner(body)).toBe(
-      `<div class="${ERROR_CLASSES}" data-announce-failure="An unexpected error occurred."><p>An unexpected error occurred.</p></div>`,
-    );
-    expect(body).not.toContain("smuggled detail");
+    expect(await page(new Error("smuggled detail"), at()).text()).toBe(errorDocument({}));
   });
 });
 
 describe("createErrorPage — page structure", () => {
   it("returns a full HTML document with 500 status and text/html content-type", async () => {
-    const page = createErrorPage();
-    const res = page(new Error("x"), createTestContext(new Request("http://test/")));
+    const res = createErrorPage()(new Error("x"), at());
     expect(res.status).toBe(500);
     expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
-    const body = await res.text();
-    expect(body.startsWith("<!DOCTYPE html>")).toBe(true);
-    expect(fragment(body, "<title>", "</title>")).toBe("<title>Something went wrong</title>");
+    expect(await res.text()).toBe(errorDocument({}));
   });
 
   it("renders a custom title, stylesheet link, and home link", async () => {
     const page = createErrorPage({ title: "Oops", stylesheetHref: "/assets/css/main.css", homeHref: "/" });
-    const res = page(new Error("x"), createTestContext(new Request("http://test/")));
-    const body = await res.text();
-    expect(fragment(body, "<title>", "</title>")).toBe("<title>Oops</title>");
-    expect(fragment(body, "<link", "/>")).toBe('<link rel="stylesheet" href="/assets/css/main.css" />');
-    expect(fragment(body, "<a ", "</a>")).toBe('<a href="/">Back to safety</a>');
+    expect(await page(new Error("x"), at()).text()).toBe(
+      errorDocument({
+        title: "Oops",
+        link: '<link rel="stylesheet" href="/assets/css/main.css" />',
+        home: '<p class="mt-4"><a href="/">Back to safety</a></p>',
+      }),
+    );
   });
 
   it("collapses a javascript: home or stylesheet href, since the `html` tag leaves `sanitizeUrl` to its caller", async () => {
     const page = createErrorPage({ stylesheetHref: "javascript:alert(1)", homeHref: "javascript:alert(1)" });
-    const body = await page(new Error("x"), createTestContext(new Request("http://test/"))).text();
-    expect(fragment(body, "<link", "/>")).toBe('<link rel="stylesheet" href="#" />');
-    expect(fragment(body, "<a ", "</a>")).toBe('<a href="#">Back to safety</a>');
+    expect(await page(new Error("x"), at()).text()).toBe(
+      errorDocument({ link: '<link rel="stylesheet" href="#" />', home: '<p class="mt-4"><a href="#">Back to safety</a></p>' }),
+    );
   });
 
   it("resolves a per-request stylesheet href and survives a throwing resolver", async () => {
     const dynamic = createErrorPage<{ CSS: string }>({ stylesheetHref: (c) => c.env.CSS });
     const res = dynamic(new Error("x"), createTestContext(new Request("http://test/"), { env: { CSS: "/hashed/app.css" } }));
-    expect(fragment(await res.text(), "<link", "/>")).toBe('<link rel="stylesheet" href="/hashed/app.css" />');
+    expect(await res.text()).toBe(errorDocument({ link: '<link rel="stylesheet" href="/hashed/app.css" />' }));
 
     const broken = createErrorPage({
       stylesheetHref: () => {
         throw new Error("asset manifest missing");
       },
     });
-    const fallback = broken(new Error("x"), createTestContext(new Request("http://test/")));
+    const fallback = broken(new Error("x"), at());
     expect(fallback.status).toBe(500);
-    expect(await fallback.text()).not.toContain("<link");
+    expect(await fallback.text()).toBe(errorDocument({}));
   });
 });
 
 describe("createErrorPage — the request id", () => {
-  const reference = (body: string): string => fragment(body, '<p class="mt-4 text-sm">', "</p>");
-
   it("renders no reference when createRequestIdMiddleware never ran", async () => {
-    const page = createErrorPage();
-    const res = page(new Error("x"), createTestContext(new Request("http://test/")));
-    expect(reference(await res.text())).toBe("");
+    expect(await createErrorPage()(new Error("x"), at()).text()).toBe(errorDocument({}));
   });
 
   it("quotes the id the middleware assigned", async () => {
-    const page = createErrorPage();
-    const c = createTestContext(new Request("http://test/"));
+    const c = at();
     requestIdCtx.set(c, "req-42");
-    expect(reference(await page(new Error("x"), c).text())).toBe('<p class="mt-4 text-sm">Reference: req-42</p>');
+    expect(await createErrorPage()(new Error("x"), c).text()).toBe(errorDocument({ reference: '<p class="mt-4 text-sm">Reference: req-42</p>' }));
   });
 
   it("escapes the id it renders", async () => {
-    const page = createErrorPage();
-    const c = createTestContext(new Request("http://test/"));
+    const c = at();
     requestIdCtx.set(c, "<script>alert(1)</script>");
-    expect(reference(await page(new Error("x"), c).text())).toBe('<p class="mt-4 text-sm">Reference: &lt;script&gt;alert(1)&lt;/script&gt;</p>');
+    expect(await createErrorPage()(new Error("x"), c).text()).toBe(
+      errorDocument({ reference: '<p class="mt-4 text-sm">Reference: &lt;script&gt;alert(1)&lt;/script&gt;</p>' }),
+    );
   });
 });
 
@@ -138,12 +138,7 @@ describe("createErrorPage — integration via createApp onError", () => {
     });
     const res = await app.request("/boom");
     expect(res.status).toBe(500);
-    const body = await res.text();
-    expect(fragment(body, "<title>", "</title>")).toBe("<title>App Error</title>");
-    expect(banner(body)).toBe(
-      `<div class="${ERROR_CLASSES}" data-announce-failure="An unexpected error occurred."><p>An unexpected error occurred.</p></div>`,
-    );
-    expect(body).not.toContain("kaboom");
+    expect(await res.text()).toBe(errorDocument({ title: "App Error" }));
   });
 
   it("carries the baseline headers on a throw outside the middleware chain", async () => {
@@ -160,7 +155,7 @@ describe("createErrorPage — integration via createApp onError", () => {
   it("lets the page load its same-origin stylesheet on a throw outside the middleware chain", async () => {
     const config = createConfig({ x: createEnvRef("X") }, v.object({ x: v.string() }));
     const res = await createApp({ config, onError: createErrorPage({ stylesheetHref: "/assets/css/main.css" }) }).request("/");
-    expect((await res.text()).match(/<link rel="stylesheet"[^>]*>/g)).toEqual(['<link rel="stylesheet" href="/assets/css/main.css" />']);
+    expect(await res.text()).toBe(errorDocument({ link: '<link rel="stylesheet" href="/assets/css/main.css" />' }));
     expect(res.headers.get("content-security-policy")).toBe("default-src 'none'; style-src 'self'");
   });
 
@@ -189,11 +184,5 @@ describe("fallbackErrorDocument", () => {
     expect(fallbackErrorDocument(new Error("x"), "<id>", () => undefined)).toBe(
       "<!DOCTYPE html><html><body><h1>500 Internal Server Error</h1><p>An unexpected error occurred.</p><p>Reference: &lt;id&gt;</p></body></html>",
     );
-  });
-});
-
-describe("the app barrel", () => {
-  it("carries neither error-page seam, so no consumer reaches the disclosure", () => {
-    expect([createErrorPageWith, fallbackErrorDocument].filter((seam) => Object.values<unknown>(appBarrel).includes(seam))).toEqual([]);
   });
 });

@@ -3,14 +3,13 @@ import { base64urlDecodeCanonicalOrNull, base64urlEncode } from "../../crypto/pr
 import { utf8Decode, utf8Encode } from "../../crypto/primitives/bytes";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
-import { AUTH_OTP_UNLOCK_TTL_MS } from "../config";
+import { AUTH_OTP_UNLOCK_TTL_MS, AUTH_UUID_SHAPE } from "../config";
 import { openAuthToken, sealAuthToken } from "../keys/token";
 import type { AuthOtpUnlockLink } from "./types";
 
 const PAYLOAD_TAG = "otp-unlock";
 const PAYLOAD_SEPARATOR = ".";
 const PAYLOAD_FIELDS = 3;
-const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Seals the link that unlocks `link.userId`'s emailed codes while the lock stamped `link.lockedAt` holds. @internal */
 export function encodeAuthOtpUnlockToken(keys: KeyRing, link: AuthOtpUnlockLink, at: number): Promise<string> {
@@ -27,7 +26,7 @@ function readPayload(payload: string): AuthOtpUnlockLink | undefined {
   }
   if (fields.length !== PAYLOAD_FIELDS) return undefined;
   const [tag = "", userId = "", stamp = ""] = fields;
-  if (tag !== PAYLOAD_TAG || !CANONICAL_UUID.test(userId)) return undefined;
+  if (tag !== PAYLOAD_TAG || !AUTH_UUID_SHAPE.test(userId)) return undefined;
   const lockedAt = Number(stamp);
   if (!Number.isSafeInteger(lockedAt) || String(lockedAt) !== stamp) return undefined;
   return { userId, lockedAt };

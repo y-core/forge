@@ -41,6 +41,11 @@ describe("sql-delete-authorized", () => {
     expect(lint("aliasedSql", ["DELETE FROM sessions WHERE expires_at < ", ""])).toEqual([MESSAGE]);
   });
 
+  it("reports a DELETE after another statement in the same fragment, which D1 runs as well", () => {
+    expect(lint("sql", ["SELECT 1; DELETE FROM sessions"])).toEqual([MESSAGE]);
+    expect(lint("sql", ["UPDATE t SET a = 1;\n  DELETE FROM t WHERE id = ", ""])).toEqual([MESSAGE]);
+  });
+
   it("reports a DELETE fed by a WITH clause", () => {
     expect(lint("sql", ["WITH old AS (SELECT id FROM t WHERE stale = 1) DELETE FROM t WHERE id IN (SELECT id FROM old)"])).toEqual([MESSAGE]);
   });

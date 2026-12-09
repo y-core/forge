@@ -1,7 +1,5 @@
 import type { PdfOutlineItem, PdfStructureNode } from "./types";
 
-// Read off the sections rather than off a level table of its own: the tree already nests a heading
-// under the one above it, and a second table would be free to disagree with that nesting.
 /** The outline a document's own sections describe, nested as those sections are. @internal */
 export function outlineItems(node: PdfStructureNode): readonly PdfOutlineItem[] {
   return node.children.flatMap((child) => {

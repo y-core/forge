@@ -1,7 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { CORPORA } from "../types";
-import { deriveChunkId, deriveHeadingSlug, parseCorpus, parseCorpusId, deriveSourceId } from "./ident";
+import { deriveChunkId, deriveHeadingSlug, parseCorpusId, deriveSourceId } from "./ident";
 
 describe("deriveChunkId() and deriveSourceId()", () => {
   it("names the corpus and nothing else, whichever corpus it is", () => {
@@ -38,19 +37,6 @@ describe("parseCorpusId()", () => {
     expect(parseCorpusId("canon/libs:X.md#1")).toBeUndefined();
     expect(parseCorpusId("canon-libs-X.md")).toBeUndefined();
     expect(parseCorpusId("project:#1")).toBeUndefined();
-  });
-});
-
-describe("parseCorpus()", () => {
-  it("answers for every corpus the type declares, so one added to the list cannot be missed here", () => {
-    for (const corpus of CORPORA) expect(parseCorpus(corpus)).toBe(corpus);
-  });
-
-  // A misspelling that reaches SQL matches no row, so the reader would take the empty result for a
-  // question no word of which matched, never for the typo it is.
-  it("refuses a misspelling rather than letting it reach SQL", () => {
-    expect(parseCorpus("cannon")).toBeUndefined();
-    expect(parseCorpus("")).toBeUndefined();
   });
 });
 

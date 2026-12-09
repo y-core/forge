@@ -7,18 +7,7 @@ import { render } from "../../../testing/render";
 import { createIcon } from "../../../ui/core/icon";
 import type { ForgeIcon } from "../../../ui/core/types";
 import { PASSKEY_SCOPE } from "../../passkey-contract";
-import {
-  attrOf,
-  attrsOf,
-  authFactorGrid,
-  elementOf,
-  elementsOf,
-  HOSTILE_TEXT,
-  HOSTILE_TEXT_ESCAPED,
-  tagOf,
-  textOf,
-  valuesOf,
-} from "../web.fixture";
+import { attrOf, attrsOf, elementOf, elementsOf, HOSTILE_TEXT, HOSTILE_TEXT_ESCAPED, tagOf, textOf, valuesOf } from "../web.fixture";
 import { SignupView } from "./signup";
 import type { SignupViewProps } from "./types";
 
@@ -38,8 +27,6 @@ describe("SignupView", () => {
     );
   });
 
-  // The visitor is about to search an inbox: the sign-up flow mails a code and no link,
-  // so naming a link sends them looking for the wrong thing.
   it("tells the visitor a six-digit code is coming where no length is given, which is forge's own OTP length", async () => {
     expect(textOf(await signup(), "div", 'data-slot="card-description"')).toBe("We email you a six-digit code to confirm the address.");
   });
@@ -50,7 +37,6 @@ describe("SignupView", () => {
     );
   });
 
-  // A deployment with no mandatory second factor must not promise a step its visitor is never shown.
   it("promises a second factor only where one is mandatory, without naming a kind", async () => {
     const described = async (addsSecondFactor: boolean) => textOf(await signup({ addsSecondFactor }), "div", 'data-slot="card-description"');
 
@@ -92,14 +78,11 @@ describe("SignupView", () => {
   });
 });
 
-// A passkey is enrolled against an account, so it cannot be the thing that creates one. That holds
-// in every cell of the matrix.
-describe("SignupView across the factor matrix", () => {
-  it("renders the same single-address form whatever the offering and policy are", async () => {
-    const grid = authFactorGrid();
+describe("SignupView and the second factor it may announce", () => {
+  it("renders the same single-address form whether or not a second factor follows", async () => {
     const shapes = new Set<string>();
-    for (const cell of grid) {
-      const html = await signup({ addsSecondFactor: cell.assignment.mandatory.length > 0 });
+    for (const addsSecondFactor of [false, true]) {
+      const html = await signup({ addsSecondFactor });
       shapes.add(`${valuesOf(html, "name").join(",")}|${tagOf(html, `data-scope="${PASSKEY_SCOPE}"`)}`);
     }
     expect([...shapes]).toEqual(["_csrf,email|"]);

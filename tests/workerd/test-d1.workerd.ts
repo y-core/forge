@@ -8,10 +8,11 @@ import { expect, test } from "@playwright/test";
 import { createD1Client } from "../../src/storage/db/client";
 import { classifyD1Error } from "../../src/storage/db/failure";
 import { createRowLoader } from "../../src/storage/db/loader";
-import { incomingBookmark } from "../../src/storage/db/session";
+import { readIncomingBookmark } from "../../src/storage/db/session";
 import { sql } from "../../src/storage/db/sql";
 import { convertBytesToUuid, convertUuidToBytes, generateUuidv7 } from "../../src/storage/db/uuid";
-import { explainPlan, openTestD1, hasTableScan, type TestD1, hasIndexLookup } from "../../src/testing/d1/mod";
+import { explainPlan, openTestD1, hasTableScan, hasIndexLookup } from "../../src/testing/d1/mod";
+import { type TestD1 } from "../../src/testing/d1/types";
 
 let root: string;
 let db: TestD1;
@@ -23,7 +24,7 @@ test.beforeAll(async () => {
   mkdirSync(join(root, "config", "db", "migrations"), { recursive: true });
   writeFileSync(join(root, "package.json"), '{ "type": "module" }\n');
   writeFileSync(join(root, "config", "db.config.ts"), 'export default { migrations: "config/db/migrations" };\n');
-  const write = (name: string, sql: string) => writeFileSync(join(root, "config", "db", "migrations", name), sql);
+  const write = (name: string, text: string) => writeFileSync(join(root, "config", "db", "migrations", name), text);
   // By name, `10_` sorts before `1_` and `2_`, and would index a table that does not exist yet.
   write("1_users.sql", "CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE);");
   write("2_posts.sql", "CREATE TABLE posts (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE);");
@@ -179,8 +180,8 @@ test("resumes a session from the bookmark the engine returned, read back through
   if (first === undefined) throw new Error("local D1 has no withSession");
   await first.prepare("INSERT INTO users (id, email) VALUES (41, 'session@example.com')").run();
   const sent = new Request("http://app/", { headers: { "x-d1-bookmark": first.getBookmark() ?? "" } });
-  const bookmark = incomingBookmark(sent, { header: "x-d1-bookmark" });
-  // Local D1 has no replica, so this proves the engine takes its own bookmark back, not that a replica waits for it.
+  const bookmark = readIncomingBookmark(sent, { header: "x-d1-bookmark" });
+  // Local D1 has no replica: the engine takes its own bookmark back, and no replica waits for it.
   const resumed = db.binding.withSession?.(bookmark ?? "unparsed");
   expect([bookmark, (await resumed?.prepare("SELECT id FROM users WHERE id = 41").all())?.results]).toEqual([first.getBookmark(), [{ id: 41 }]]);
 });

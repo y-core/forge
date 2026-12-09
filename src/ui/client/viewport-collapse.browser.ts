@@ -57,8 +57,8 @@ function railTransitions(page: Page): Promise<string[]> {
   );
 }
 
-// The spec coalesces a pending toggle task, so cases wait on this count, not `open`.
 function toggleCount(page: Page): Promise<number> {
+  // The spec coalesces a pending toggle task, so cases wait on this count, not `open`.
   return page.evaluate(() => window.forgeToggles);
 }
 

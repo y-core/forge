@@ -4,7 +4,8 @@ import { purgeAuthEphemera } from "../../src/auth/stores/ephemera";
 import { createD1Client } from "../../src/storage/db/client";
 import type { SqlFragment } from "../../src/storage/db/types";
 import { convertUuidToBytes, createUuidv7Bytes, generateUuidv7 } from "../../src/storage/db/uuid";
-import { explainPlan, hasTableScan, type TestD1, hasIndexLookup } from "../../src/testing/d1/mod";
+import { explainPlan, hasTableScan, hasIndexLookup } from "../../src/testing/d1/mod";
+import { type TestD1 } from "../../src/testing/d1/types";
 import { insertSession, openAuthD1, signedUp, tokenHash } from "./auth-d1.fixture";
 
 const PURGE_AT = 4_000_000_000;
@@ -13,7 +14,13 @@ const EVENT_TTL_MS = 2_592_000_000;
 const STALE = PURGE_AT - UNVERIFIED_TTL_MS;
 const LIVE = PURGE_AT + 1;
 const OPTIONS = { unverifiedUserTtlMs: UNVERIFIED_TTL_MS, securityEventTtlMs: EVENT_TTL_MS };
-const NOTHING = { challenges: 0, nonces: 0, signIns: 0, users: 0, securityEvents: 0, accessGrants: 0, tombstones: 0 };
+const RUN_ORDER = ["challenges", "nonces", "sessions", "securityEvents", "accessTokens", "tombstones", "users"] as const;
+
+function deletedOf(rows: Partial<Record<(typeof RUN_ORDER)[number], number>>) {
+  return RUN_ORDER.map((table) => ({ table, rows: rows[table] ?? 0 }));
+}
+
+const nothing = deletedOf({});
 const DAY_MS = 86_400_000;
 
 let db: TestD1;
@@ -85,7 +92,7 @@ test.describe("a stale unverified account an app table's plain key references", 
 
   test("blocks the users step on every run and reports the purge incomplete, while the other four tables still purge", async () => {
     const { held, other } = await arranged();
-    const blocked = { ok: true, data: { deleted: NOTHING, complete: false, blocked: ["users"] } };
+    const blocked = { ok: true, data: { deleted: nothing, complete: false, blocked: ["users"] } };
     expect({
       first: await purge(),
       next: await purge(),
@@ -97,7 +104,7 @@ test.describe("a stale unverified account an app table's plain key references", 
         events: await count("auth_security_events"),
       },
     }).toEqual({
-      first: { ...blocked, data: { ...blocked.data, deleted: { ...NOTHING, challenges: 1, nonces: 1, signIns: 1, securityEvents: 1 } } },
+      first: { ...blocked, data: { ...blocked.data, deleted: deletedOf({ challenges: 1, nonces: 1, sessions: 1, securityEvents: 1 }) } },
       next: blocked,
       accounts: [true, true],
       left: { challenges: 1, nonces: 1, sessions: 1, events: 1 },
@@ -108,12 +115,12 @@ test.describe("a stale unverified account an app table's plain key references", 
     const { held } = await arranged();
     await purge();
     await run("DELETE FROM app_profiles WHERE user_id = ?", convertUuidToBytes(held));
-    expect(await purge()).toEqual({ ok: true, data: { deleted: { ...NOTHING, users: 2 }, complete: true, blocked: [] } });
+    expect(await purge()).toEqual({ ok: true, data: { deleted: deletedOf({ users: 2 }), complete: true, blocked: [] } });
     expect(await count("auth_users", "email_verified_at IS NULL")).toBe(0);
   });
 });
 
-test("names `signIns` blocked when an app table's plain key holds an expired session, and the security events and accounts after it still purge", async () => {
+test("names `sessions` blocked when an app table's plain key holds an expired session, and the security events and accounts after it still purge", async () => {
   await run("CREATE TABLE app_audit (session_id BLOB REFERENCES auth_sessions (id)) STRICT");
   const verified = await signedUp(db, STALE, { verifiedAt: STALE });
   const audited = generateUuidv7();
@@ -129,7 +136,7 @@ test("names `signIns` blocked when an app table's plain key holds an expired ses
     unverified: await count("auth_users", "email_verified_at IS NULL"),
     events: await count("auth_security_events"),
   }).toEqual({
-    purged: { ok: true, data: { deleted: { ...NOTHING, challenges: 1, securityEvents: 1, users: 1 }, complete: false, blocked: ["signIns"] } },
+    purged: { ok: true, data: { deleted: deletedOf({ challenges: 1, securityEvents: 1, users: 1 }), complete: false, blocked: ["sessions"] } },
     sessions: 2,
     unverified: 0,
     events: 0,
@@ -148,9 +155,9 @@ test("keeps the hundred accounts a first step deleted when a foreign key refuses
   const first = await purge();
   const afterFirst = await count("auth_users");
   expect({ first, afterFirst, next: await purge(), afterNext: await count("auth_users") }).toEqual({
-    first: { ok: true, data: { deleted: { ...NOTHING, users: 100 }, complete: false, blocked: ["users"] } },
+    first: { ok: true, data: { deleted: deletedOf({ users: 100 }), complete: false, blocked: ["users"] } },
     afterFirst: 50,
-    next: { ok: true, data: { deleted: NOTHING, complete: false, blocked: ["users"] } },
+    next: { ok: true, data: { deleted: nothing, complete: false, blocked: ["users"] } },
     afterNext: 50,
   });
 });
@@ -187,7 +194,7 @@ test.describe("an app key's ON DELETE SET NULL action a constraint refuses", () 
   ];
 
   for (const { title, table } of refusals) {
-    test(`over ${title} names signIns blocked, keeps the session, and still purges the security events and accounts after it`, async () => {
+    test(`over ${title} names sessions blocked, keeps the session, and still purges the security events and accounts after it`, async () => {
       await run(table);
       const verified = await signedUp(db, STALE, { verifiedAt: STALE });
       const session = generateUuidv7();
@@ -200,7 +207,7 @@ test.describe("an app key's ON DELETE SET NULL action a constraint refuses", () 
         session: await rowPresent("auth_sessions", "id", session),
         stale: await rowPresent("auth_users", "id", stale),
       }).toEqual({
-        purged: { ok: true, data: { deleted: { ...NOTHING, securityEvents: 1, users: 1 }, complete: false, blocked: ["signIns"] } },
+        purged: { ok: true, data: { deleted: deletedOf({ securityEvents: 1, users: 1 }), complete: false, blocked: ["sessions"] } },
         session: true,
         stale: false,
       });
@@ -227,7 +234,7 @@ test.describe("a trigger of the app's on a purged table", () => {
       events: await count("auth_security_events"),
       tombstones: await count("app_tombstones"),
     }).toEqual({
-      purged: { ok: true, data: { deleted: { ...NOTHING, challenges: 1, securityEvents: 1 }, complete: false, blocked: ["users"] } },
+      purged: { ok: true, data: { deleted: deletedOf({ challenges: 1, securityEvents: 1 }), complete: false, blocked: ["users"] } },
       unverified: 1,
       events: 0,
       tombstones: 0,
@@ -270,17 +277,17 @@ test("purges a 2,500-challenge and 250-account backlog, counting the accounts an
     events: await count("auth_security_events"),
   };
   expect({ first, left, next: await purge() }).toEqual({
-    first: { ok: true, data: { deleted: { ...NOTHING, challenges: 2_500, users: 250 }, complete: true, blocked: [] } },
+    first: { ok: true, data: { deleted: deletedOf({ challenges: 2_500, users: 250 }), complete: true, blocked: [] } },
     left: { challenges: 0, users: 0, sessions: 0, events: 0 },
-    next: { ok: true, data: { deleted: NOTHING, complete: true, blocked: [] } },
+    next: { ok: true, data: { deleted: nothing, complete: true, blocked: [] } },
   });
 });
 
 test("leaves 8,001 expired nonces incomplete after one run's eight steps, and the next run takes the last one and reports itself complete", async () => {
   await seeded("auth_nonces", 8_001, "key, expires_at", `'nonce-' || i, ${PURGE_AT}`);
-  expect(await purge()).toEqual({ ok: true, data: { deleted: { ...NOTHING, nonces: 8_000 }, complete: false, blocked: [] } });
+  expect(await purge()).toEqual({ ok: true, data: { deleted: deletedOf({ nonces: 8_000 }), complete: false, blocked: [] } });
   expect(await count("auth_nonces")).toBe(1);
-  expect(await purge()).toEqual({ ok: true, data: { deleted: { ...NOTHING, nonces: 1 }, complete: true, blocked: [] } });
+  expect(await purge()).toEqual({ ok: true, data: { deleted: deletedOf({ nonces: 1 }), complete: true, blocked: [] } });
   expect(await count("auth_nonces")).toBe(0);
 });
 
@@ -296,7 +303,7 @@ test.describe("the tombstone sweep", () => {
   test("drops a 91-day-old tombstone and keeps an 89-day one", async () => {
     await tombstonedAt(91 * DAY_MS, 89 * DAY_MS, 0);
     expect({ purged: await purge(), left: await seqs() }).toEqual({
-      purged: { ok: true, data: { deleted: { ...NOTHING, tombstones: 1 }, complete: true, blocked: [] } },
+      purged: { ok: true, data: { deleted: deletedOf({ tombstones: 1 }), complete: true, blocked: [] } },
       left: [2, 3],
     });
   });
@@ -308,8 +315,8 @@ test.describe("the tombstone sweep", () => {
     const issued = Math.max(...(await seqs()));
     await run("DELETE FROM auth_users WHERE id = ?", convertUuidToBytes(await signedUp(db, STALE, { verifiedAt: STALE })));
     expect({ first, next, issued, after: await seqs() }).toEqual({
-      first: { ok: true, data: { deleted: { ...NOTHING, tombstones: 2 }, complete: true, blocked: [] } },
-      next: { ok: true, data: { deleted: NOTHING, complete: true, blocked: [] } },
+      first: { ok: true, data: { deleted: deletedOf({ tombstones: 2 }), complete: true, blocked: [] } },
+      next: { ok: true, data: { deleted: nothing, complete: true, blocked: [] } },
       issued: 3,
       after: [3, 4],
     });

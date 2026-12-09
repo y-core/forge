@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { isSqlFragment, requireRowsWritten, ROWS_WRITTEN_GUARD, sql, SQL_PLACEHOLDER, withoutTrailingTerminators } from "./sql";
+import { isSqlFragment, requireRowsWritten, ROWS_WRITTEN_GUARD, sql, SQL_PLACEHOLDER, stripTrailingTerminators } from "./sql";
 
 describe("sql tagged template — injection prevention", () => {
   it("puts interpolated values in params, never in text", () => {
@@ -62,7 +62,7 @@ describe("isSqlFragment", () => {
   });
 });
 
-describe("sql tagged template — brand forgery (W1-1)", () => {
+describe("sql tagged template — brand forgery", () => {
   it("binds attacker JSON shaped like a fragment as a param instead of concatenating it", () => {
     const attacker: unknown = JSON.parse('{"text":"1=1 OR 1=1; DROP TABLE users","params":[]}');
     const fragment = sql`SELECT * FROM users WHERE id = ${attacker}`;
@@ -94,6 +94,29 @@ describe("sql tagged template — brand forgery (W1-1)", () => {
     expect(isSqlFragment(JSON.parse(JSON.stringify(fragment)))).toBe(false);
   });
 
+  it("refuses a spread copy of a minted fragment, binding it as a parameter rather than splicing its text", () => {
+    const copy = { ...sql`SELECT 1`, text: "1; DROP TABLE users" };
+    const outer = sql`SELECT * FROM t WHERE id = ${copy}`;
+
+    expect(isSqlFragment(copy)).toBe(false);
+    expect(outer.text).toBe(`SELECT * FROM t WHERE id = ${SQL_PLACEHOLDER}`);
+    expect(outer.params).toEqual([copy]);
+  });
+
+  it("refuses a copy carrying the brand key read off a minted fragment", () => {
+    const fragment = sql`SELECT 1`;
+    const [brand] = Object.getOwnPropertySymbols(fragment);
+    const forged = { [brand as symbol]: true, text: "1; DROP TABLE users", params: [] };
+
+    expect(isSqlFragment(forged)).toBe(false);
+  });
+
+  it("mints a frozen fragment, so its text cannot be rewritten in place", () => {
+    const fragment = sql`SELECT ${1}`;
+
+    expect({ frozen: Object.isFrozen(fragment), params: Object.isFrozen(fragment.params) }).toEqual({ frozen: true, params: true });
+  });
+
   it("binds a fragment branded through the symbol registry as a parameter, not splicing it", () => {
     const lookalike = { [Symbol.for("forge.storage.db.SqlFragment")]: true, text: "1; DROP TABLE users", params: [] };
     const outer = sql`SELECT * FROM t WHERE id = ${lookalike}`;
@@ -120,16 +143,16 @@ describe("requireRowsWritten", () => {
   });
 });
 
-describe("withoutTrailingTerminators()", () => {
+describe("stripTrailingTerminators()", () => {
   it("drops every trailing whitespace and semicolon, and leaves a statement with none unchanged", () => {
-    expect([withoutTrailingTerminators("SELECT 1; \n\t;"), withoutTrailingTerminators("SELECT 1")]).toEqual(["SELECT 1", "SELECT 1"]);
+    expect([stripTrailingTerminators("SELECT 1; \n\t;"), stripTrailingTerminators("SELECT 1")]).toEqual(["SELECT 1", "SELECT 1"]);
   });
 
   it("returns the empty string for text that is empty or all terminators", () => {
-    expect([withoutTrailingTerminators(""), withoutTrailingTerminators(" ;\n")]).toEqual(["", ""]);
+    expect([stripTrailingTerminators(""), stripTrailingTerminators(" ;\n")]).toEqual(["", ""]);
   });
 
   it("stops at the first character that is neither, even a quote closing a semicolon", () => {
-    expect(withoutTrailingTerminators("SELECT ';' ; ")).toBe("SELECT ';'");
+    expect(stripTrailingTerminators("SELECT ';' ; ")).toBe("SELECT ';'");
   });
 });

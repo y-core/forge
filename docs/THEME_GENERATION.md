@@ -46,8 +46,9 @@ audience: consumer
 ## 1. One declaration, three consumers
 
 The theme data has three readers that cannot see each other: a customizer's Worker-side page, the browser scope that repaints it, and the
-verification gate that runs in neither. Forge ships the gate's reader and neither half of the customizer, which forge-starter carries. A value
-duplicated across them drifts silently — the page keeps rendering, the browser keeps painting, and only the number a reader is shown becomes wrong.
+verification gate that runs in neither. Forge ships the gate's reader and neither half of the customizer, which forge-starter carries with its own
+copy, scope names and DOM keys. A value duplicated across them drifts silently — the page keeps rendering, the browser keeps painting, and only the
+number a reader is shown becomes wrong.
 
 That is the argument [`STATE_ATTRIBUTES.md`][sa-1] §1 makes for state attributes, applied to a third reader. The data therefore lives in
 `ui/contracts`, which is a leaf namespace ([`NAMESPACES.md`][n-4a] §4a), and the gate reaches it by importing it into
@@ -58,8 +59,9 @@ prose here; [`SOURCE_OF_TRUTH.md`][sot-2d] §2d registers the dial contract and 
 
 ### 1a. The dial declaration and its units
 
-**A dial is declared once, in `DIALS`, and carries everything about itself.** So `formatDialQuery`, `listLeverRows` and a customizer's loader,
-sliders and browser scope all read one row, and adding a dial is a data edit rather than a change in each of them.
+**A dial is declared once, in `DIALS`, and carries its value's whole contract**: its field, query parameter, range, step, fallback and unit. So
+`formatDialQuery`, `buildTheme` and a customizer's loader, sliders and browser scope all read one row, and adding a dial is a data edit rather than
+a change in each of them. A dial's label and grouping are a customizer's copy, declared in its own app.
 
 **One unit convention is not derivable and is therefore stated: a chroma dial carries thousandths.** A dial steps in whole numbers, and
 `buildTheme` divides on the way in. A reader who assumes the dial value is the OKLCh chroma is out by three orders of magnitude, and the scheme
@@ -83,10 +85,10 @@ A shipped scheme is reproducible from two gray dials, and a preset is that pair 
 source of truth:
 
 - **The preset parameter is input-only, and an explicit dial beside it wins**, so no state can be expressed two ways at once.
-- **Picking a preset is a command, not a binding.** `PRESET_ACTION` names the scope action a pick fires, which writes both dials; the painter then
-  reacts as it does to a drag. A binding would make the picker a second holder of the scheme's state.
-- **Which preset the dials name is derived, never stored**: `matchPreset` answers `undefined` between presets and `PRESET_CUSTOM` stands for them,
-  so a picker never names `slate` beside dials that have drifted off it.
+- **Picking a preset is a command, not a binding.** A pick fires a scope action that writes both dials; the painter then reacts as it does to a
+  drag. A binding would make the picker a second holder of the scheme's state.
+- **Which preset the dials name is derived, never stored**, by matching the two gray dials against `SCHEME_PRESETS`, so a picker never names
+  `slate` beside dials that have drifted off it.
 
 **The preset values are fitted to the shipped scheme files, not transcribed from them**, and the fit is re-derived against those files by
 `src/ui/contracts/theme/color.test.ts` rather than asserted here.
@@ -144,9 +146,9 @@ _outgoing_ edges only: other namespaces can import it, and it imports from none.
 hold the shared function, which `@y-core/forge/ui/contracts/theme` publishes.
 
 **Both gamut policies exist, and only one of them is a policy of its own.** Reducing chroma at constant lightness and hue, as CSS Color 4 specifies,
-is what any emitted coordinate needs, so it lives once in `convertToSrgbGamut` beside the arithmetic; `ui/assets/build`'s `oklchToSrgb` composes
-over it and converts the mapped coordinate rather than restating the bisection. The gate's `convertOklchToPaintedHex` **clips per channel**, because
-a browser clips and a conformance measurement is valid only when it matches what is painted. That is the one separate policy.
+is what any emitted coordinate needs, so it lives once in `convertToSrgbGamut` beside the arithmetic; `ui/assets/build`'s `convertOklchToSrgb`
+composes over it and converts the mapped coordinate rather than restating the bisection. The gate's `convertOklchToPaintedHex` **clips per
+channel**, because a browser clips and a conformance measurement is valid only when it matches what is painted. That is the one separate policy.
 `src/tooling/gate/checks/color.test.ts` pins both: the two agree on the conversion, and `convertOklchToPaintedHex(0.505, 0.213, 27.518)` is asserted
 to be `#c10007` and explicitly _not_ the chroma-reduced `#bf000f`.
 
@@ -175,8 +177,7 @@ rem, each radius as an offset from `--radius`, which heads the block so the radi
 into ([`UI_CLIENT_RUNTIME.md`][ucr-2i] §2i), owned by [`UI_SSR_COMPONENTS.md`][usc-1a] §1a.
 
 **The consequence is a real constraint on that page, not an implementation detail.** Server-rendered markup carries the _structure_ of the preview
-and the _keys_ the painter writes into — `SCALE_ROW_ATTR`, `HEX_ATTR` and `deriveRatioKey` name them — and the color arrives only once the scope
-resumes.
+and the _keys_ the painter writes into, such as each live ratio's `key`, and the color arrives only once the scope resumes.
 
 ---
 

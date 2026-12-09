@@ -8,8 +8,6 @@ function head(type: string, text?: string, page = 0): PdfStructureElement {
   return { type, page, mcid: 0, ...(text === undefined ? {} : { text }) };
 }
 
-// The outline reads the sectioned tree, so a fixture is a list of leaves put through the same
-// sectioning the writer uses — a hand-nested tree would be free to disagree with it.
 function documentOf(leaves: readonly PdfStructureElement[]): PdfStructureNode {
   return { type: "Document", children: sectioned(leaves.map((leaf) => ({ ...leaf, children: [] }))) };
 }

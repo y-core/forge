@@ -1,20 +1,20 @@
 import { describe, expect, it } from "bun:test";
 
-import { fakeBackupBucket } from "../../../storage/backup/backup.fixture";
+import { createFakeBackupBucket } from "../../../storage/backup/backup.fixture";
 import { listD1Backups } from "../../../storage/backup/list";
-import { cfEnvelope, cfRefusal, fakeDbIo, r2RestRules, REMOTE_AUTH } from "../db.fixture";
+import { cfEnvelope, cfRefusal, createFakeDbIo, r2RestRules, REMOTE_AUTH } from "../db.fixture";
 import { R2_REST_PUT_MAX_BYTES, restBackupBucket, restPutRefusal } from "./rest-bucket";
 
 const OBJECTS = "https://api.cloudflare.com/client/v4/accounts/acct/r2/buckets/app-backups/objects";
 
 function remote(pageSize = 1000) {
-  const io = fakeDbIo();
-  const store = fakeBackupBucket(pageSize);
+  const io = createFakeDbIo();
+  const store = createFakeBackupBucket(pageSize);
   io.restRules.push(...r2RestRules(store));
   return { io, store, bucket: restBackupBucket(io, REMOTE_AUTH, "app-backups") };
 }
 
-const put = (store: ReturnType<typeof fakeBackupBucket>, key: string, text: string) => store.put(key, text);
+const put = (store: ReturnType<typeof createFakeBackupBucket>, key: string, text: string) => store.put(key, text);
 
 describe("restBackupBucket() — list", () => {
   it("asks for a thousand keys under the prefix, with the bearer token, and pages on is_truncated and the cursor", async () => {
@@ -38,7 +38,7 @@ describe("restBackupBucket() — list", () => {
   });
 
   it("refuses a page whose cursor an earlier page of the same listing returned", async () => {
-    const io = fakeDbIo();
+    const io = createFakeDbIo();
     io.restRules.push({
       match: () => true,
       reply: () => Response.json({ success: true, errors: [], result: [], result_info: { is_truncated: true, cursor: "same" } }),
@@ -50,17 +50,17 @@ describe("restBackupBucket() — list", () => {
   });
 
   it("reads a reply that is not truncated as the last page, whatever cursor it carries", async () => {
-    const io = fakeDbIo();
+    const io = createFakeDbIo();
     io.restRules.push({ match: () => true, reply: () => Response.json({ success: true, errors: [], result: [], result_info: { cursor: "c" } }) });
     expect(await restBackupBucket(io, REMOTE_AUTH, "b").list()).toEqual({ objects: [], truncated: false });
   });
 
   it("names the permission when Cloudflare refuses the token, and the shape when the result is not a listing", async () => {
-    const io = fakeDbIo();
+    const io = createFakeDbIo();
     io.restRules.push({ match: () => true, reply: cfRefusal(10000, "Authentication error", 403) });
-    await expect(restBackupBucket(io, REMOTE_AUTH, "b").list()).rejects.toThrow(
-      "listing b failed: Authentication error (Cloudflare error 10000, HTTP 403) — CLOUDFLARE_API_TOKEN needs Account → Workers R2 Storage → Edit",
-    );
+    await expect(restBackupBucket(io, REMOTE_AUTH, "b").list()).rejects.toMatchObject({
+      message: "listing b failed: HTTP 403, Cloudflare error 10000 — CLOUDFLARE_API_TOKEN needs Account → Workers R2 Storage → Edit",
+    });
     io.restRules.splice(0, 1, { match: () => true, reply: cfEnvelope({ objects: [] }) });
     await expect(restBackupBucket(io, REMOTE_AUTH, "b").list()).rejects.toThrow("answered an unexpected shape");
   });
@@ -89,12 +89,12 @@ describe("restBackupBucket() — get", () => {
     expect(io.restCalls).toEqual([]);
   });
 
-  it("reports a network failure as an external refusal naming the object", async () => {
-    const io = fakeDbIo();
+  it("reports a network failure as an external refusal naming the object, not quoting the transport's text", async () => {
+    const io = createFakeDbIo();
     io.fetch = () => Promise.reject(new Error("socket hang up"));
-    await expect(restBackupBucket(io, REMOTE_AUTH, "b").get("k.sql")).rejects.toThrow(
-      "reading k.sql from b failed: network error — socket hang up",
-    );
+    await expect(restBackupBucket(io, REMOTE_AUTH, "b").get("k.sql")).rejects.toMatchObject({
+      message: "reading k.sql from b failed: network error",
+    });
   });
 });
 
@@ -118,10 +118,10 @@ describe("restBackupBucket() — put", () => {
 
   it("refuses a body over 300 MiB before sending anything, naming wrangler and R2's S3 API, and cancels the stream", async () => {
     const { io, bucket } = remote();
-    let cancelled = false;
+    let canceled = false;
     const body = new ReadableStream<Uint8Array>({
       cancel() {
-        cancelled = true;
+        canceled = true;
       },
     });
     const refused = bucket.put("d1-backups/big.sql", body, { contentLength: R2_REST_PUT_MAX_BYTES + 1 });
@@ -129,27 +129,27 @@ describe("restBackupBucket() — put", () => {
       kind: "invalid-args",
       message: restPutRefusal("d1-backups/big.sql", R2_REST_PUT_MAX_BYTES + 1).message,
     });
-    expect([io.restCalls, cancelled]).toEqual([[], true]);
+    expect([io.restCalls, canceled]).toEqual([[], true]);
   });
 
   it("refuses a stream whose length is not stated before sending anything, and cancels the stream", async () => {
     const { io, store, bucket } = remote();
-    let cancelled = false;
+    let canceled = false;
     const body = new ReadableStream<Uint8Array>({
       cancel() {
-        cancelled = true;
+        canceled = true;
       },
     });
     await expect(bucket.put("k.sql", body)).rejects.toMatchObject({ kind: "invalid-args", message: restPutRefusal("k.sql", null).message });
-    expect([io.restCalls, store.objects.size, cancelled]).toEqual([[], 0, true]);
+    expect([io.restCalls, store.objects.size, canceled]).toEqual([[], 0, true]);
   });
 
-  it("reports Cloudflare's refusal of a write", async () => {
-    const io = fakeDbIo();
+  it("reports Cloudflare's refusal of a write by its status and code, not quoting its text", async () => {
+    const io = createFakeDbIo();
     io.restRules.push({ match: () => true, reply: cfRefusal(10004, "Bucket is read only", 400) });
-    await expect(restBackupBucket(io, REMOTE_AUTH, "b").put("k.sql", "x")).rejects.toThrow(
-      "writing k.sql to b failed: Bucket is read only (Cloudflare error 10004, HTTP 400)",
-    );
+    await expect(restBackupBucket(io, REMOTE_AUTH, "b").put("k.sql", "x")).rejects.toMatchObject({
+      message: "writing k.sql to b failed: HTTP 400, Cloudflare error 10004",
+    });
   });
 });
 
@@ -165,12 +165,12 @@ describe("restBackupBucket() — delete", () => {
     expect([...store.objects.keys()]).toEqual([]);
   });
 
-  it("reports Cloudflare's refusal of a delete", async () => {
-    const io = fakeDbIo();
+  it("reports Cloudflare's refusal of a delete by its status and code, not quoting its text", async () => {
+    const io = createFakeDbIo();
     io.restRules.push({ match: () => true, reply: cfRefusal(10004, "Bucket is read only", 400) });
-    await expect(restBackupBucket(io, REMOTE_AUTH, "b").delete("k.sql")).rejects.toThrow(
-      "deleting k.sql from b failed: Bucket is read only (Cloudflare error 10004, HTTP 400)",
-    );
+    await expect(restBackupBucket(io, REMOTE_AUTH, "b").delete("k.sql")).rejects.toMatchObject({
+      message: "deleting k.sql from b failed: HTTP 400, Cloudflare error 10004",
+    });
   });
 });
 
@@ -188,7 +188,7 @@ describe("restBackupBucket() — bounded waits", () => {
     });
 
   it("fails a listing and a read that Cloudflare accepts and never answers, within the request timeout", async () => {
-    const io = fakeDbIo();
+    const io = createFakeDbIo();
     io.fetch = hanging;
     const bucket = restBackupBucket(io, REMOTE_AUTH, "b", FAST);
     await expect(bucket.list()).rejects.toThrow("listing b got no answer within 0.02 s");
@@ -196,15 +196,37 @@ describe("restBackupBucket() — bounded waits", () => {
   });
 
   it("fails a write that answers nothing once its body is sent, within the request timeout", async () => {
-    const io = fakeDbIo();
+    const io = createFakeDbIo();
     io.fetch = hanging;
     await expect(restBackupBucket(io, REMOTE_AUTH, "b", FAST).put("k.sql", "x")).rejects.toThrow(
       "writing k.sql to b made no progress within 0.02 s",
     );
   });
 
+  it("completes an upload that outlasts the request timeout while every chunk arrives inside it", async () => {
+    const io = createFakeDbIo();
+    let received = 0;
+    io.fetch = async (_input, init) => {
+      const body = init?.body;
+      if (!(body instanceof ReadableStream)) throw new Error("the upload was not streamed");
+      const reader = (body as ReadableStream<Uint8Array>).getReader();
+      for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) received += chunk.value.byteLength;
+      return new Response(null, { status: 200 });
+    };
+    let sent = 0;
+    const slow = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        if (sent++ === 6) return controller.close();
+        controller.enqueue(new TextEncoder().encode("ab"));
+      },
+    });
+    await restBackupBucket(io, REMOTE_AUTH, "b", FAST).put("k.sql", slow, { contentLength: 12 });
+    expect(received).toBe(12);
+  });
+
   it("fails a body that stalls between chunks on the idle timeout, after passing what did arrive", async () => {
-    const io = fakeDbIo();
+    const io = createFakeDbIo();
     io.restRules.push({ match: () => true, reply: () => new Response(stalling()) });
     const object = await restBackupBucket(io, REMOTE_AUTH, "b", FAST).get("k.sql");
     const reader = (object?.body ?? new ReadableStream()).getReader();
@@ -213,7 +235,7 @@ describe("restBackupBucket() — bounded waits", () => {
   });
 
   it("lets a slow body through while every chunk arrives inside the idle timeout", async () => {
-    const io = fakeDbIo();
+    const io = createFakeDbIo();
     let sent = 0;
     const slow = new ReadableStream<Uint8Array>({
       async pull(controller) {
@@ -227,8 +249,40 @@ describe("restBackupBucket() — bounded waits", () => {
     expect(await object?.text()).toBe("ab".repeat(5));
   });
 
+  it("times only the source, so a body its reader takes late still arrives whole", async () => {
+    const io = createFakeDbIo();
+    let sent = 0;
+    const prompt = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        if (sent++ === 2) return controller.close();
+        controller.enqueue(new TextEncoder().encode("ab"));
+      },
+    });
+    io.restRules.push({ match: () => true, reply: () => new Response(prompt) });
+    const object = await restBackupBucket(io, REMOTE_AUTH, "b", FAST).get("k.sql");
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(await object?.text()).toBe("abab");
+  });
+
+  it("passes a cancel through to a body nothing has read yet", async () => {
+    const io = createFakeDbIo();
+    let canceled = false;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode("PRAGMA"));
+        controller.close();
+      },
+      cancel: () => void (canceled = true),
+    });
+    io.restRules.push({ match: () => true, reply: () => new Response(body) });
+    const object = await restBackupBucket(io, REMOTE_AUTH, "b", FAST).get("k.sql");
+    await object?.body.cancel();
+    expect(canceled).toBe(true);
+  });
+
   it("fails a listing whose body stalls, on the idle timeout", async () => {
-    const io = fakeDbIo();
+    const io = createFakeDbIo();
     io.restRules.push({ match: () => true, reply: () => new Response(stalling()) });
     await expect(restBackupBucket(io, REMOTE_AUTH, "b", FAST).list()).rejects.toThrow("listing b sent nothing within 0.02 s");
   });

@@ -8,13 +8,13 @@ import { createIcon } from "../../../ui/core/icon";
 import type { ForgeIcon } from "../../../ui/core/types";
 import { createAuthPaths } from "../paths";
 import { defineAccountRoutes } from "../routes";
-import { attrOf, attrsOf, elementOf, tagOf, textOf } from "../web.fixture";
+import { attrOf, attrsOf, elementOf, tagOf, textOf, valuesOf } from "../web.fixture";
 import { AUTH_TOTP_ID, TotpEnrollView } from "./totp-enroll";
 import type { TotpEnrollViewProps } from "./types";
 
 const AppIcon = createIcon("/assets/icons.svg") as ForgeIcon<"alert">;
 
-const ACCOUNT = createAuthPaths(defineAccountRoutes("/account"));
+const fixedAccount = createAuthPaths(defineAccountRoutes("/account"));
 
 const SECRET = "JBSWY3DPEHPK3PXP";
 
@@ -30,8 +30,8 @@ function totp(props: Partial<TotpEnrollViewProps> = {}) {
   return render(
     <TotpEnrollView
       state={ENROLLING}
-      enrollPath={ACCOUNT.totpEnroll()}
-      removePath={ACCOUNT.totpRemove()}
+      enrollPath={fixedAccount.totpEnroll()}
+      removePath={fixedAccount.totpRemove()}
       csrfToken='csrf-1'
       mandatory={false}
       icon={AppIcon}
@@ -41,12 +41,10 @@ function totp(props: Partial<TotpEnrollViewProps> = {}) {
 }
 
 describe("TotpEnrollView while enrolling", () => {
-  it("shows the secret, since this is the only page that will ever carry it", async () => {
+  it("shows the secret while the enrollment is unconfirmed", async () => {
     expect(textOf(await totp(), "code", 'data-ref="totp-secret"')).toBe(SECRET);
   });
 
-  // A visitor sent here after their old secret stopped opening still has the old entry in their app,
-  // and a code read from it is refused — which reads as a broken app unless the page says otherwise.
   it("tells the visitor to replace any entry their app already holds", async () => {
     expect(textOf(await totp(), "span", 'data-ref="totp-replaces"')).toBe(
       "If your app already holds an entry for this account, replace it. Codes from the old entry are no longer accepted.",
@@ -63,9 +61,9 @@ describe("TotpEnrollView while enrolling", () => {
     );
   });
 
-  it("says plainly that the secret is not shown again, because the visitor cannot recover it", async () => {
+  it("says the secret is not shown again once a code confirms it", async () => {
     expect(textOf(await totp(), "span", 'data-ref="totp-once"')).toBe(
-      "Store this secret in your app now. It is shown on this page only, and never again.",
+      "Store this secret in your app now. Once you confirm a code, it is not shown again.",
     );
   });
 
@@ -116,8 +114,6 @@ describe("TotpEnrollView while enrolling", () => {
   });
 });
 
-// The point of the view: the secret exists on the enrolling page and nowhere else. A settled
-// enrollment that still rendered it would leave it in every later page load, history entry and cache.
 describe("TotpEnrollView once enrolled", () => {
   it("does not render the secret, on the page or anywhere in the document", async () => {
     const html = await totp({ state: ENROLLED });
@@ -152,7 +148,7 @@ describe("TotpEnrollView once enrolled", () => {
   it("sends the remove's CSRF token as a header only, with no hidden field htmx would put in the DELETE's URL", async () => {
     const html = await totp({ state: ENROLLED });
     expect(attrOf(html, 'data-slot="form"', "hx-headers")).toBe("{&quot;X-CSRF-Token&quot;:&quot;csrf-1&quot;}");
-    expect(html).not.toContain('name="_csrf"');
+    expect(valuesOf(html, "name")).toEqual([]);
   });
 
   it("swaps the remove's answer over the view's own root", async () => {
@@ -180,11 +176,11 @@ describe("TotpEnrollView and a mandatory app", () => {
   });
 
   it("points the reason at replacing the app where replacing is offered", async () => {
-    const html = await totp({ state: ENROLLED, mandatory: true, replacePath: ACCOUNT.totpReplace() });
+    const html = await totp({ state: ENROLLED, mandatory: true, replacePath: fixedAccount.totpReplace() });
     expect({
       href: attrOf(html, 'data-ref="totp-mandatory-replace"', "href"),
       text: textOf(html, "a", 'data-ref="totp-mandatory-replace"'),
-    }).toEqual({ href: ACCOUNT.totpReplace(), text: "Replace it instead." });
+    }).toEqual({ href: fixedAccount.totpReplace(), text: "Replace it instead." });
   });
 
   it("leaves the remove control live and gives no reason when the app is optional", async () => {
@@ -224,8 +220,8 @@ describe("TotpEnrollView paths", () => {
 });
 
 describe("TotpEnrollView before a setup has begun", () => {
-  const UNSTARTED = { status: "unstarted", mode: "enroll", beginPath: ACCOUNT.totpBegin() } as const;
-  const REPLACE = { status: "unstarted", mode: "replace", beginPath: ACCOUNT.totpReplaceBegin() } as const;
+  const UNSTARTED = { status: "unstarted", mode: "enroll", beginPath: fixedAccount.totpBegin() } as const;
+  const REPLACE = { status: "unstarted", mode: "replace", beginPath: fixedAccount.totpReplaceBegin() } as const;
 
   it("offers one button that posts to the begin path with its token, and no secret, link, notice or code field", async () => {
     const html = await totp({ state: UNSTARTED });

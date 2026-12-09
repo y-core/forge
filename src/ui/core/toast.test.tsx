@@ -3,8 +3,8 @@ import { describe, expect, it } from "bun:test";
 import { readAttribute, readAttributes, readClasses, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { TOAST_CONTAINER_SCOPE } from "../contracts/toast-contract";
+import { TONES } from "../contracts/vocabulary";
 import { Toast } from "./toast";
-import { TONES } from "./utils/tone";
 
 const textOf = (html: string) => html.replaceAll(/<[^>]*>/g, "");
 const slotsOf = (html: string) => [...html.matchAll(/data-slot="([^"]+)"/g)].map((match) => match[1]);

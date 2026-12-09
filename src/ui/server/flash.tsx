@@ -22,7 +22,7 @@ const FlashToast: FC<{ message: FlashMessage }> = ({ message }) => (
 );
 
 /** Renders each flash message as a dismissible toast. @public */
-export const Flash: FC<{ messages?: FlashMessage[] }> = ({ messages }) => {
+export const Flash: FC<{ messages?: FlashMessage[] | undefined }> = ({ messages }) => {
   if (!messages || messages.length === 0) return null;
   return (
     <>
@@ -34,7 +34,11 @@ export const Flash: FC<{ messages?: FlashMessage[] }> = ({ messages }) => {
 };
 
 /** Renders flash messages as htmx out-of-band swaps into an existing container. @public */
-export const FlashOob: FC<{ messages?: FlashMessage[]; selector?: string; strategy?: string }> = ({ messages, selector, strategy }) => {
+export const FlashOob: FC<{ messages?: FlashMessage[] | undefined; selector?: string | undefined; strategy?: string | undefined }> = ({
+  messages,
+  selector,
+  strategy,
+}) => {
   if (!messages || messages.length === 0) return null;
   const oobAttrs = createOobSwapAttrs({ strategy: strategy ?? "beforeend", selector: selector ?? "#flash-container" });
   return (
@@ -49,7 +53,7 @@ export const FlashOob: FC<{ messages?: FlashMessage[]; selector?: string; strate
 };
 
 /** The toast container flash messages are rendered and swapped into. @public */
-export const FlashContainer: FC<{ messages?: FlashMessage[]; position?: ToastPosition }> = ({ messages, position }) => {
+export const FlashContainer: FC<{ messages?: FlashMessage[] | undefined; position?: ToastPosition | undefined }> = ({ messages, position }) => {
   const pos: ToastPosition = position ?? "bottom-right";
   return (
     <Toast.Container id='flash-container' position={pos}>

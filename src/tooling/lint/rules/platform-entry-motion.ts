@@ -21,8 +21,13 @@ function isClassListCall(node: AstNode): boolean {
   return owner.type === "MemberExpression" && nameOf((owner as MemberNode).property) === "classList";
 }
 
+const FRAME = "requestAnimationFrame";
+
 function isFrameCall(node: AstNode): boolean {
-  return node.type === "CallExpression" && nameOf((node as CallNode).callee) === "requestAnimationFrame";
+  if (node.type !== "CallExpression") return false;
+  const callee = (node as CallNode).callee;
+  if (nameOf(callee) === FRAME) return true;
+  return callee.type === "MemberExpression" && nameOf((callee as MemberNode).property) === FRAME;
 }
 
 /** A class added inside `requestAnimationFrame` to start an entry transition. */

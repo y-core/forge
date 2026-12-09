@@ -1,14 +1,14 @@
-import { existsSync, readdirSync, statSync } from "node:fs";
-import { basename, posix, relative, resolve, sep } from "node:path";
+import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
+import type { Dirent } from "node:fs";
+import { basename, isAbsolute, posix, relative, resolve, sep } from "node:path";
 
+import { worktreeIgnored } from "../../cli/worktree";
 import { createFailure } from "../finding";
 import type { Finding } from "../types";
 import type { CommentSpan, SourceLiteral } from "./types";
 
 const TEST_SUFFIXES = [".test.ts", ".test.tsx", ".browser.ts", ".browser.tsx", ".fixture.ts", ".fixture.tsx"];
 
-// None of these is deployed: a spec is not shipped, a `.browser.ts` spec runs under Playwright,
-// and `files` excludes every `*.fixture.ts`. So each is free to reach what a deployable module may not.
 /** Whether `path` is test-only, decided by its suffix alone. @public */
 export function isTestSource(path: string): boolean {
   return TEST_SUFFIXES.some((suffix) => path.endsWith(suffix));
@@ -26,16 +26,31 @@ export function resolveModuleFile(root: string, modulePath: string): string | nu
   return candidates.find((candidate) => existsSync(resolve(root, candidate))) ?? null;
 }
 
-/** Every file under `dir` matching `accept`, repo-relative to `root`, posix-separated and sorted. @public */
+function entryKind(entry: Dirent, full: string): "file" | "directory" | undefined {
+  if (entry.isDirectory()) return "directory";
+  if (entry.isFile()) return "file";
+  if (!entry.isSymbolicLink() || !existsSync(full)) return undefined;
+  const target = statSync(full);
+  return target.isDirectory() ? "directory" : target.isFile() ? "file" : undefined;
+}
+
+/** Every file under `dir` matching `accept` that git does not ignore, through symbolic links, repo-relative to `root`, posix-separated and sorted. @public */
 export function collectFiles(root: string, dir: string, accept: (name: string) => boolean): string[] {
   const base = resolve(root, dir);
   if (!existsSync(base)) return [];
+  const ignored = worktreeIgnored(root, dir) ?? new Set<string>();
   const out: string[] = [];
+  const visited = new Set<string>();
   const walk = (current: string): void => {
+    const real = realpathSync(current);
+    if (visited.has(real)) return;
+    visited.add(real);
     for (const entry of readdirSync(current, { withFileTypes: true })) {
       const full = resolve(current, entry.name);
-      if (entry.isDirectory()) walk(full);
-      else if (entry.isFile() && accept(entry.name)) out.push(relative(root, full).split(sep).join(posix.sep));
+      const path = relative(root, full).split(sep).join(posix.sep);
+      const kind = entryKind(entry, full);
+      if (kind === "directory" && !ignored.has(`${path}/`)) walk(full);
+      else if (kind === "file" && accept(entry.name) && !ignored.has(path)) out.push(path);
     }
   };
   walk(base);
@@ -63,25 +78,44 @@ export function unresolvedSourceEntries(
     );
 }
 
-/** The immediate file names under `base` matching `accept`, sorted. `base` is absolute. @public */
+function isCanonicalDir(dir: string): boolean {
+  return dir !== "." && !isAbsolute(dir) && !dir.endsWith("/") && posix.normalize(dir) === dir && !dir.split("/").includes("..");
+}
+
+/** A finding when the `field` entry `entry` is not spelled as the walk reports a path, or names neither a directory nor a file `scanned` accepts; `null` when it does. @internal */
+export function misnamedPathEntry(root: string, field: string, entry: string, scanned: (name: string) => boolean): Finding | null {
+  if (!isCanonicalDir(entry)) {
+    return createFailure(`${field} \`${entry}\` is not spelled as the walk reports it`, {
+      detail: [`a ${field} path must be root-relative, spelled as the walk reports it — no leading \`./\`, no trailing \`/\`, no \`..\``],
+    });
+  }
+  const full = resolve(root, entry);
+  const stat = existsSync(full) ? statSync(full) : null;
+  if (stat?.isDirectory() || (stat?.isFile() && scanned(entry))) return null;
+  return createFailure(`${field} \`${entry}\` names no directory or source file under the root`, {
+    detail: [`a ${field} directory or source file must exist, or the boundary it declares holds nothing`],
+  });
+}
+
+/** The immediate file names under the absolute `base` matching `accept`, sorted. @public */
 export function listFiles(base: string, accept: (name: string) => boolean): string[] {
   if (!existsSync(base)) return [];
   return readdirSync(base, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && accept(entry.name))
+    .filter((entry) => entryKind(entry, resolve(base, entry.name)) === "file" && accept(entry.name))
     .map((entry) => entry.name)
     .sort();
 }
 
-/** The immediate subdirectory names of `base`, sorted. `base` is absolute. @public */
+/** The immediate subdirectory names of the absolute `base`, sorted. @public */
 export function listDirectories(base: string): string[] {
   if (!existsSync(base)) return [];
   return readdirSync(base, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
+    .filter((entry) => entryKind(entry, resolve(base, entry.name)) === "directory")
     .map((entry) => entry.name)
     .sort();
 }
 
-/** The same, for a source that may name either a directory or a single file. @public */
+/** Every file under `source` matching `accept`, where `source` may name a directory or a single file. @public */
 export function collectSource(root: string, source: string, accept: (name: string) => boolean): string[] {
   const base = resolve(root, source);
   if (!existsSync(base)) return [];
@@ -98,7 +132,7 @@ export function isExcludedBy(file: string, prefixes: readonly string[]): boolean
   );
 }
 
-/** Every file under `sources`, honouring `!`-prefixed exclusions — deduped and sorted. Walks, judges nothing. @public */
+/** Every file under `sources`, honoring `!`-prefixed exclusions, deduped and sorted. @public */
 export function resolveSources(root: string, sources: readonly string[], accept: (name: string) => boolean): string[] {
   const excluded = sources.filter((source) => source.startsWith("!")).map((source) => source.slice(1));
   const collected = sources.filter((source) => !source.startsWith("!")).flatMap((source) => collectSource(root, source, accept));
@@ -173,8 +207,6 @@ function endOfTemplateChunk(source: string, start: number): number {
   return -1;
 }
 
-// One pass over strings, regex literals and comments together, so none can start inside another —
-// including the odd backtick inside a regex, which a regex-blind lexer reads as a template opener.
 function scan(source: string, lineComments: boolean, onLiteral?: (start: number, end: number, opener: LiteralOpener) => void): CommentSpan[] {
   const spans: CommentSpan[] = [];
   let line = 1;
@@ -186,7 +218,6 @@ function scan(source: string, lineComments: boolean, onLiteral?: (start: number,
     return line;
   };
 
-  // The last 16 code characters, which is all `OPENS_REGEX` needs and all a comment leaves untouched.
   let tail = "";
   let depth = 0;
   const resumes: number[] = [];
@@ -316,6 +347,15 @@ export function extractStringLiterals(source: string): SourceLiteral[] {
   const out: SourceLiteral[] = [];
   scan(source, true, (start, end, opener) => {
     if (opener !== "/") out.push({ line: findLineAtIndex(source, start), text: source.slice(start, end) });
+  });
+  return out;
+}
+
+/** {@link extractStringLiterals} with each literal's offset in `source`, the first character after its opening delimiter. @internal */
+export function extractPlacedStringLiterals(source: string): (SourceLiteral & { start: number })[] {
+  const out: (SourceLiteral & { start: number })[] = [];
+  scan(source, true, (start, end, opener) => {
+    if (opener !== "/") out.push({ start, line: findLineAtIndex(source, start), text: source.slice(start, end) });
   });
   return out;
 }

@@ -23,7 +23,7 @@ export function compareCodePoints(a: string, b: string): number {
 }
 
 /** The text a schema fingerprint hashes: the app's own objects, one tab-separated line each, in code-point order. @internal */
-export function schemaFingerprintInput(objects: readonly SchemaObject[]): string {
+export function buildSchemaFingerprintInput(objects: readonly SchemaObject[]): string {
   return objects
     .filter((object) => !isManagedObject(object.name))
     .sort((a, b) => compareCodePoints(a.type, b.type) || compareCodePoints(a.name, b.name))

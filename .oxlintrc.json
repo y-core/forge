@@ -6,7 +6,9 @@
   "jsPlugins": ["./src/tooling/lint/mod.ts"],
   // Every `.mjs` under `src/` is a bundle `gen:bundles` writes and a drift row holds against its source;
   // linting or formatting one would be judging esbuild's output.
-  "ignorePatterns": ["src/**/*.mjs"],
+  // `tests/evals/**` are agent worlds an eval run lints under its own config, and `workers-consumer/app/**` carries the
+  // consumer base config, which its own `.oxlintrc.json` extends.
+  "ignorePatterns": ["src/**/*.mjs", "tests/evals/**", "tests/fixtures/workers-consumer/app/**"],
   // `suspicious` stays off — see docs/FORGE_REVIEW.md
   "categories": { "correctness": "error" },
   "rules": {
@@ -16,6 +18,8 @@
     "forge/suppression-needs-reason": "error",
     // The JSX contract's ordering half, read off the AST; `docs/STATE_ATTRIBUTES.md` states the rule.
     "forge/data-slot-before-spread": "error",
+    // An icon trigger's box comes from `shape`, read across a tag's lines; `docs/UI_SSR_COMPONENTS.md` §3c states the rule.
+    "forge/icon-shape-no-size": "error",
     // The design corpus's class-string rules, read off the AST rather than line by line. Each rule
     // carries its register id, and `validate-rules` fails a register lint key no config enables.
     "forge/a11y-heading-size-by-class": "error",
@@ -87,7 +91,14 @@
       {
         "patterns": [
           {
-            "group": ["../**/mod", "!../**/validation/mod", "!../**/primitives/mod"],
+            "group": [
+              "../**/mod",
+              "./*/**/mod",
+              "!../**/validation/mod",
+              "!./*/**/validation/mod",
+              "!../**/primitives/mod",
+              "!./*/**/primitives/mod"
+            ],
             "message": "[forge-sibling-barrel-import] Import the concrete source file, not a sibling module's mod.ts barrel — barrel imports risk circular dependencies. the validation and crypto/primitives facades are exempt."
           },
           {
@@ -99,6 +110,59 @@
     ]
   },
   "overrides": [
+    {
+      // `src/testing/d1/mod.ts` declares the D1 harness itself, so a workerd spec reaching it imports the concrete module.
+      "files": ["tests/workerd/**"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["../**/mod", "./*/**/mod", "!../**/testing/d1/mod", "!./*/**/testing/d1/mod"],
+                "message": "[forge-sibling-barrel-import] Import the concrete source file, not a sibling module's mod.ts barrel — barrel imports risk circular dependencies."
+              },
+              {
+                "group": ["valibot"],
+                "message": "[forge-valibot-facade] Import `v` from the validation facade (@y-core/forge/validation, or ../validation/mod inside forge source) — never valibot directly."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      // A fixture Worker stands in for a consumer, so it imports forge's published barrels as a consumer would.
+      "files": ["tests/fixtures/**"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["valibot"],
+                "message": "[forge-valibot-facade] Import `v` from the validation facade (@y-core/forge/validation, or ../validation/mod inside forge source) — never valibot directly."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      // These consumer programs reach the shipped `testing/*.d.ts` stubs the way a consumer's own program does: by reference.
+      "files": ["tests/fixtures/testing-stubs-consumer/**", "tests/fixtures/workers-consumer/*-suite.ts"],
+      "rules": { "typescript/triple-slash-reference": "off" }
+    },
+    {
+      // The file names each global a stub must leave undeclared, `Bun` among them, under `@ts-expect-error`.
+      "files": ["tests/fixtures/testing-stubs-consumer/no-globals.ts"],
+      "rules": { "eslint/no-restricted-globals": "off" }
+    },
+    {
+      // The import list is the app's own, byte for byte, and the regression it guards is reachable through each entry.
+      "files": ["tests/fixtures/workers-consumer/main.ts"],
+      "rules": { "eslint/no-unused-vars": "off" }
+    },
     {
       // The Worker-globals ban `src/tooling/config/oxlint.base.json` ships; build-time code and the specs keep only the `Bun` ban.
       "files": ["src/**"],
@@ -152,7 +216,14 @@
                 "message": "[forge-runtime-web-apis-only] A Worker has no Bun runtime: use the Web API, and import \"bun\" only in build-time code or a spec."
               },
               {
-                "group": ["../**/mod", "!../**/validation/mod", "!../**/primitives/mod"],
+                "group": [
+                  "../**/mod",
+                  "./*/**/mod",
+                  "!../**/validation/mod",
+                  "!./*/**/validation/mod",
+                  "!../**/primitives/mod",
+                  "!./*/**/primitives/mod"
+                ],
                 "message": "[forge-sibling-barrel-import] Import the concrete source file, not a sibling module's mod.ts barrel — barrel imports risk circular dependencies. the validation and crypto/primitives facades are exempt."
               },
               {
@@ -203,7 +274,14 @@
                 "message": "[forge-runtime-web-apis-only] A Worker has no Bun runtime: use the Web API, and import \"bun\" only in build-time code or a spec."
               },
               {
-                "group": ["../**/mod", "!../**/validation/mod", "!../**/primitives/mod"],
+                "group": [
+                  "../**/mod",
+                  "./*/**/mod",
+                  "!../**/validation/mod",
+                  "!./*/**/validation/mod",
+                  "!../**/primitives/mod",
+                  "!./*/**/primitives/mod"
+                ],
                 "message": "[forge-sibling-barrel-import] Import the concrete source file, not a sibling module's mod.ts barrel — barrel imports risk circular dependencies. the validation and crypto/primitives facades are exempt."
               },
               {
@@ -246,9 +324,44 @@
           {
             "patterns": [
               {
-                "group": ["../**/mod", "!../**/validation/mod", "!../**/primitives/mod"],
+                "group": [
+                  "../**/mod",
+                  "./*/**/mod",
+                  "!../**/validation/mod",
+                  "!./*/**/validation/mod",
+                  "!../**/primitives/mod",
+                  "!./*/**/primitives/mod"
+                ],
                 "message": "[forge-sibling-barrel-import] Import the concrete source file, not a sibling module's mod.ts barrel — barrel imports risk circular dependencies. the validation and crypto/primitives facades are exempt."
               },
+              {
+                "group": ["@y-core/forge", "@y-core/forge/*", "@y-core/forge/**"],
+                "message": "[forge-no-own-specifier] Import the concrete sibling file — forge's own source never imports its published specifier."
+              },
+              {
+                "group": ["valibot"],
+                "message": "[forge-valibot-facade] Import `v` from the validation facade (@y-core/forge/validation, or ../validation/mod inside forge source) — never valibot directly."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      // A whole-surface spec enumerates what a barrel publishes, so it imports the barrel; the list is `SURFACE_SPECS` in `config/exemptions.ts`.
+      "files": [
+        "src/component-arity.test.ts",
+        "src/ui/conformance.test.tsx",
+        "src/ui/design/catalog.test.ts",
+        "src/ui/hit-target.browser.ts",
+        "src/ui/client/disposer.browser.ts",
+        "src/tooling/gate/checks/bundle.test.ts"
+      ],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
               {
                 "group": ["@y-core/forge", "@y-core/forge/*", "@y-core/forge/**"],
                 "message": "[forge-no-own-specifier] Import the concrete sibling file — forge's own source never imports its published specifier."
@@ -271,7 +384,14 @@
           {
             "patterns": [
               {
-                "group": ["../**/mod", "!../**/validation/mod", "!../**/primitives/mod"],
+                "group": [
+                  "../**/mod",
+                  "./*/**/mod",
+                  "!../**/validation/mod",
+                  "!./*/**/validation/mod",
+                  "!../**/primitives/mod",
+                  "!./*/**/primitives/mod"
+                ],
                 "message": "[forge-sibling-barrel-import] Import the concrete source file, not a sibling module's mod.ts barrel — barrel imports risk circular dependencies. the validation and crypto/primitives facades are exempt."
               },
               {
@@ -374,6 +494,7 @@
         "forge/catalog-wrong-unbound-input": "off",
         "forge/color-theme-no-raw-utility": "off",
         "forge/focus-ring": "off",
+        "forge/icon-shape-no-size": "off",
         "forge/interaction-filter-collapses": "off",
         "forge/interaction-focus-visible": "off",
         "forge/no-inline-style": "off",
@@ -414,9 +535,11 @@
         "src/ui/core/*.tsx",
         "src/ui/controls/*.tsx",
         "src/ui/chrome/*.tsx",
+        "src/ui/server/*.tsx",
         "src/ui/core/types.ts",
         "src/ui/controls/types.ts",
         "src/ui/chrome/types.ts",
+        "src/ui/server/types.ts",
         "src/render/jsx/types.ts"
       ],
       "rules": { "forge/optional-prop-undefined": "error" }
@@ -452,7 +575,14 @@
                 "message": "[forge-runtime-web-apis-only] A Worker has no Bun runtime: use the Web API, and import \"bun\" only in build-time code or a spec."
               },
               {
-                "group": ["../**/mod", "!../**/validation/mod", "!../**/primitives/mod"],
+                "group": [
+                  "../**/mod",
+                  "./*/**/mod",
+                  "!../**/validation/mod",
+                  "!./*/**/validation/mod",
+                  "!../**/primitives/mod",
+                  "!./*/**/primitives/mod"
+                ],
                 "message": "[forge-sibling-barrel-import] Import the concrete source file, not a sibling module's mod.ts barrel — barrel imports risk circular dependencies. the validation and crypto/primitives facades are exempt."
               },
               {
@@ -504,7 +634,14 @@
                 "message": "[forge-runtime-web-apis-only] A Worker has no Bun runtime: use the Web API, and import \"bun\" only in build-time code or a spec."
               },
               {
-                "group": ["../**/mod", "!../**/validation/mod", "!../**/primitives/mod"],
+                "group": [
+                  "../**/mod",
+                  "./*/**/mod",
+                  "!../**/validation/mod",
+                  "!./*/**/validation/mod",
+                  "!../**/primitives/mod",
+                  "!./*/**/primitives/mod"
+                ],
                 "message": "[forge-sibling-barrel-import] Import the concrete source file, not a sibling module's mod.ts barrel — barrel imports risk circular dependencies. the validation and crypto/primitives facades are exempt."
               },
               {
@@ -580,7 +717,14 @@
                 "message": "[forge-runtime-web-apis-only] A Worker has no Bun runtime: use the Web API, and import \"bun\" only in build-time code or a spec."
               },
               {
-                "group": ["../**/mod", "!../**/validation/mod", "!../**/primitives/mod"],
+                "group": [
+                  "../**/mod",
+                  "./*/**/mod",
+                  "!../**/validation/mod",
+                  "!./*/**/validation/mod",
+                  "!../**/primitives/mod",
+                  "!./*/**/primitives/mod"
+                ],
                 "message": "[forge-sibling-barrel-import] Import the concrete source file, not a sibling module's mod.ts barrel — barrel imports risk circular dependencies. the validation and crypto/primitives facades are exempt."
               },
               {

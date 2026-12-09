@@ -6,7 +6,7 @@ import type { FlagDef } from "../cli/types";
 import { DEPLOY_VERB_FLAGS } from "./dev/deploy";
 import type { DeployCommandVerdict, DeployScope, ForgeDeployRun, ForgeDeployVerb, PackageScripts } from "./types";
 
-const WRANGLER_BINARY = /\bwrangler(?:@\S+)?$/;
+const WRANGLER_BINARY = /\bwrangler(?:@\S+|\.[cm]?js)?$|\bwrangler-dist\/cli\.[cm]?js$/;
 const PREVIEW_WITHOUT_UPLOAD = /^(?:delete|secret|base-config)\b/;
 const leadingWord = (token: string): string | undefined => /^\w+/.exec(token)?.[0];
 
@@ -30,16 +30,10 @@ function namesUploadVerb(rest: readonly string[]): boolean {
   return false;
 }
 
-/** Whether a segment runs a wrangler upload verb, flags anywhere; fails closed, so a flag value reading as an upload counts. @internal */
-export function isWranglerUpload(segment: string): boolean {
-  return commandWords(segment).some((words) => words.some((word, at) => WRANGLER_BINARY.test(word) && namesUploadVerb(words.slice(at + 1))));
-}
-
 const FORGE_BINARY = /\bforge$/;
 
-// As wrangler's argument parser reads a boolean: the last setting wins, and `--dry-run` takes a
-// following `true` or `false` as its value.
-function setsDryRun(words: readonly string[]): boolean {
+function readsDryRun(words: readonly string[]): boolean {
+  // As wrangler's parser reads a boolean: the last setting wins, and `--dry-run` takes a following `true` or `false`.
   let dryRun = false;
   for (const [at, word] of words.entries()) {
     if (word === "--dry-run") dryRun = words[at + 1] !== "false";
@@ -49,13 +43,20 @@ function setsDryRun(words: readonly string[]): boolean {
   return dryRun;
 }
 
+/** Whether a segment runs a wrangler upload verb, flags anywhere, in a command that does not itself set `--dry-run`, judging a nested shell's commands one by one. @internal */
+export function runsWranglerUpload(segment: string): boolean {
+  // Fails closed: a flag value that reads as an upload verb counts as one.
+  return commandWords(segment).some(
+    (words) => !readsDryRun(words) && words.some((word, at) => WRANGLER_BINARY.test(word) && namesUploadVerb(words.slice(at + 1))),
+  );
+}
+
 const runsWranglerOrForge = (words: readonly string[]): boolean => words.some((word) => WRANGLER_BINARY.test(word) || FORGE_BINARY.test(word));
 
-/** Matches a command that runs wrangler or forge with `--dry-run` set, read from the words the shell hands it, so `--dry-run=false` and a value quoting the flag do not. @internal */
-export const DRY_RUN: Pick<RegExp, "test"> = {
-  test: (command) =>
-    shellSegments(command).some((segment) => commandWords(segment).some((words) => runsWranglerOrForge(words) && setsDryRun(words))),
-};
+/** Whether a command runs wrangler or forge with `--dry-run` set, read from the words the shell hands it, so `--dry-run=false` and a value quoting the flag do not. @internal */
+export function setsDryRun(command: string): boolean {
+  return shellSegments(command).some((segment) => commandWords(segment).some((words) => runsWranglerOrForge(words) && readsDryRun(words)));
+}
 
 const isForgeDeployVerb = (word: string | undefined): word is ForgeDeployVerb => word !== undefined && Object.hasOwn(DEPLOY_VERB_FLAGS, word);
 
@@ -79,7 +80,12 @@ export function findForgeDeploy(segment: string): ForgeDeployRun | undefined {
 
 const SCOPE_VERBS: Record<DeployScope, readonly ForgeDeployVerb[]> = { production: ["deploy", "apply"], preview: ["preview", "upload"] };
 
-const deploysAsRun = (run: ForgeDeployRun): boolean => run.verb !== "apply" || run.arguments.includes("--commit");
+function judgesOnly(run: ForgeDeployRun): boolean {
+  // `--check=false` reads as judging only too: the verdict fails closed rather than parse a boolean.
+  return run.arguments.some((token) => token === "--check" || token.startsWith("--check="));
+}
+
+const deploysAsRun = (run: ForgeDeployRun): boolean => (run.verb === "apply" ? run.arguments.includes("--commit") : !judgesOnly(run));
 
 const PACKAGE_SCRIPT = /^(?:npm|pnpm|yarn|bun)\s+(?:run|run-script)\s+([^\s"'&|;]+)/;
 // `yarn <name>`, `pnpm <name>` and `bun <name>` run the script of that name too. Followed only when
@@ -232,9 +238,18 @@ function shellWords(text: string): string[] {
   return words;
 }
 
+const SHELL_BINARY = /\b(?:ba|da|k|z)?sh$/;
+const SHORT_OPTIONS_WITH_C = /^-[A-Za-z]*c[A-Za-z]*$/;
+
+function takesCommandString(words: readonly string[], at: number): boolean {
+  const option = words[at - 1];
+  if (option === "-c") return true;
+  return option !== undefined && SHORT_OPTIONS_WITH_C.test(option) && words.slice(0, at - 1).some((word) => SHELL_BINARY.test(word));
+}
+
 function commandWords(segment: string): string[][] {
   const words = shellWords(segment);
-  const nested = words.flatMap((word, at) => (words[at - 1] === "-c" ? shellSegments(word).flatMap(commandWords) : []));
+  const nested = words.flatMap((word, at) => (takesCommandString(words, at) ? shellSegments(word).flatMap(commandWords) : []));
   return [words, ...nested];
 }
 
@@ -266,7 +281,7 @@ export function refusedForgeArguments(segment: string, verb: ForgeDeployVerb): s
   return refused;
 }
 
-/** Reads the scripts of a package.json, empty when the file is absent. @public */
+/** Reads the scripts of a package.json, empty when the file is absent. @internal */
 export function readPackageScripts(path: string): Result<PackageScripts, string> {
   if (!existsSync(path)) return ok({});
 
@@ -292,7 +307,7 @@ function walk(command: string, scripts: PackageScripts, via: string | undefined,
     const segment = raw.trim();
     if (segment === "") continue;
 
-    if (isWranglerUpload(segment) && !DRY_RUN.test(segment)) {
+    if (runsWranglerUpload(segment)) {
       findings.wrangler ??= via === undefined ? { segment } : { segment, script: via };
       continue;
     }
@@ -323,7 +338,7 @@ function walk(command: string, scripts: PackageScripts, via: string | undefined,
   }
 }
 
-/** Judges whether a deploy command runs only its scope's forge verbs and never wrangler's upload verbs. @public */
+/** Judges whether a deploy command runs only its scope's forge verbs and never wrangler's upload verbs. @internal */
 export function assessDeployCommand(command: string, scripts: PackageScripts, scope: DeployScope): DeployCommandVerdict {
   const findings: Findings = { scope, forge: false };
   walk(command, scripts, undefined, findings, new Set());

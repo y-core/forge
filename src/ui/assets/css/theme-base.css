@@ -169,9 +169,6 @@
 
   /* `border-field` is an `@utility` in `forge-ui.css` instead, because a `--border-width-*` token
      lands in the overloaded `border-*` namespace. */
-  --radius-field: var(--radius-field);
-  --radius-box: var(--radius-box);
-  --radius-selector: var(--radius-selector);
   --spacing-control-sm: var(--control-h-sm);
   --spacing-control-md: var(--control-h-md);
   --spacing-control-lg: var(--control-h-lg);
@@ -204,4 +201,11 @@
   --shadow-2xl:
     0 calc(25px * var(--elevation)) calc(50px * var(--elevation)) calc(-12px * var(--elevation)) var(--cast-a4),
     inset 0 0 0 calc(1px * var(--elevation)) var(--rim-a2), 0 0 calc(40px * var(--elevation)) var(--rim-a1);
+}
+
+/* Tailwind emits a non-`reference` theme key into `:root, :host`, where a key named after its own source is a cycle. */
+@theme inline reference {
+  --radius-field: var(--radius-field);
+  --radius-box: var(--radius-box);
+  --radius-selector: var(--radius-selector);
 }

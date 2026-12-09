@@ -2,9 +2,9 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import { describe, expect, it } from "bun:test";
 
-import { readAttributes, readClasses, findTag, diffClasses } from "../../testing/markup";
+import { readAttributes, readClasses, findElement, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
-import { FILTER_SCOPE } from "../contracts/toggle-contract";
+import { FILTER_SCOPE } from "../contracts/filter-contract";
 import { Button } from "./button";
 import { Filter } from "./filter";
 
@@ -34,7 +34,7 @@ describe("Filter", () => {
   it("is its own form by default, with no role competing with the group it holds", async () => {
     const html = await render(<Filter />);
 
-    expect(findTag(html).startsWith("<form ")).toBe(true);
+    expect(findElement(html, "form")).toBe(html);
     expect(readAttributes(html)).toEqual({ "data-slot": "filter", "data-scope": FILTER_SCOPE });
   });
 
@@ -44,7 +44,7 @@ describe("Filter", () => {
     void unnamed;
     const html = await render(<Filter.Group label='Category' />);
 
-    expect(findTag(html).startsWith("<div ")).toBe(true);
+    expect(findElement(html, "div")).toBe(html);
     expect(readAttributes(html)).toEqual({ role: "radiogroup", "aria-label": "Category", "data-slot": "filter-group" });
     expect(readClasses(html)).toEqual(["flex", "min-w-0", "flex-wrap", "items-center", "gap-2"]);
   });
@@ -52,7 +52,7 @@ describe("Filter", () => {
   it("an item is a label wrapping a visually hidden radio, so the chip itself is the hit target", async () => {
     const html = await item();
 
-    expect(findTag(html).startsWith("<label ")).toBe(true);
+    expect(findElement(html, "label")).toBe(html);
     expect(readAttributes(html)).toEqual({ "data-slot": "filter-item" });
     expect(readAttributes(html, 'data-slot="filter-input"')).toEqual({ "data-slot": "filter-input", type: "radio", name: "f", value: "a" });
     expect(readClasses(html, 'data-slot="filter-input"')).toEqual(["sr-only"]);
@@ -157,11 +157,10 @@ describe("Filter", () => {
         </Filter.Group>
       </Filter>,
     );
-    const group = html.slice(html.indexOf('<div role="radiogroup"'), html.lastIndexOf("</div>"));
+    const group = findElement(html, "div", 'role="radiogroup"');
 
     expect(slotsOf(html)).toEqual(["filter", "filter-reset", "filter-group", "filter-item", "filter-input", "filter-item", "filter-input"]);
     expect(textNodes(html)).toEqual(["Clear", "×", "A", "B"]);
-    expect(group).not.toContain('data-slot="filter-reset"');
     expect(slotsOf(group).filter((slot) => slot !== "filter-group")).toEqual(["filter-item", "filter-input", "filter-item", "filter-input"]);
   });
 });

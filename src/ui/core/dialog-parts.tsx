@@ -1,11 +1,14 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC, JSX, JSXNode } from "../../render/jsx/types";
+import { DIALOG_OPEN_MODAL_ATTR, DIALOG_SCOPE, createDialogNameAttrs, dialogAlertAttrs } from "../contracts/dialog-contract";
 import { deriveDescriptionId, deriveTitleId } from "../contracts/naming";
 import type { InvokerShape } from "../contracts/types";
 import { buttonBox } from "./button";
+import type { DialogRootOwnProps } from "./types";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
+import { mergeIdRefs } from "./utils/id-refs";
 import { PANEL_FOOTER, PANEL_HEADER } from "./utils/recipes";
 
 interface DialogDescriptionProps extends Omit<JSX.IntrinsicElements["p"], "children" | "id"> {
@@ -37,9 +40,31 @@ interface DialogCloseProps extends Omit<JSX.IntrinsicElements["button"], "childr
 interface DialogTitleProps extends Omit<JSX.IntrinsicElements["h2"], "children" | "id"> {
   /** id of the `<dialog>` root this heading names — the root's `aria-labelledby` target is derived from it. */
   for: string;
-  /** Heading level, from where the root sits in the document; the class is fixed. Defaults to `2`. */
+  /** Heading level, which leaves the class unchanged; defaults to `2`. */
   level?: 1 | 2 | 3 | 4 | 5 | 6 | undefined;
   children?: JSXNode | undefined;
+}
+
+type DialogRootAttrsOptions = { label?: string | undefined; labelledby?: string | undefined; titled?: true | undefined } & Pick<
+  DialogRootOwnProps,
+  "alert" | "described" | "open" | "openModal" | "aria-labelledby" | "aria-describedby"
+>;
+
+/** The naming, alerting and open-mode attributes a `<dialog>` compound's root renders for `id`. @internal */
+export function createDialogRootAttrs(id: string, options: DialogRootAttrsOptions): Record<string, unknown> {
+  const { label, labelledby, titled, alert = false, described = false, open, openModal } = options;
+  const alerting = dialogAlertAttrs(id, { alert, described });
+  const named = createDialogNameAttrs(id, { label, labelledby, titled });
+  const nonModal = open === true && !openModal;
+  return {
+    role: alerting.role,
+    ...named,
+    "aria-labelledby": mergeIdRefs(options["aria-labelledby"], [named["aria-labelledby"]]),
+    "aria-describedby": mergeIdRefs(options["aria-describedby"], [alerting["aria-describedby"]]),
+    ...(nonModal ? { open: true } : {}),
+    ...(openModal ? { "data-scope": DIALOG_SCOPE, [DIALOG_OPEN_MODAL_ATTR]: "" } : {}),
+    ...(nonModal ? {} : { closedby: alerting.closedby }),
+  };
 }
 
 /** The Trigger, Close, Title, Description, Header, Content and Footer a `<dialog>` compound names by its slot prefix. @internal */

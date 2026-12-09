@@ -44,7 +44,7 @@ mapping — is [`04-color-authoring.md`][color-authoring]'s, which also carries 
 - §7a The ownership split: why a failure panel that follows the brand stops meaning "failed"
 - §7b Why no `dark:` twin is written: a step that resolves in both modes
 - §8 Tone by intent, appearance by emphasis: what the message is, and how loudly this surface says it
-- §9 Radius is one decision, not four: one `--radius`, and the whole family computed from it
+- §9 Radius is one decision, not four: one `--radius`, and every corner step but the pill computed from it
 
 ---
 
@@ -60,7 +60,8 @@ A hover shade mixed from its own token is built on a step, not generated beside 
 tone's own color, which is `forge-ui-platform-color-mix` in [`16-platform.md`][platform]. What the rule refuses is the intermediate grey that no
 token names.
 
-<!-- rule:forge-ui-color-scale-adjacent-stops -->
+<!-- rule:forge-ui-color-scale-adjacent-stops --> Adjacent steps differ by the least lightness the scale has, which suits a hover shade or a
+hairline and leaves a text pair nothing to read by.
 
 ### 1b. Decorative lines against affordances
 
@@ -81,9 +82,9 @@ field has. Radix's own contrast guarantee is explicit about its scope: steps **1
 says nothing about 7.
 
 So the decorative token keeps Radix's step and the affordances move to steps that clear the floor. `--border` is step 6, which is what a hairline
-should be and where Radix puts it; `--input` and `--track` are step 10 and `--ring` is step 11, preserving the one-step gap that keeps
-`focus:border-ring` from being a no-op. Their rows in `src/ui/contracts/theme/contrast-pairs.ts` name those steps, and `validate-contrast`
-measures each one in both modes. Adopting step 7 because it is _called_ the UI element border puts a
+should be and where Radix puts it; `--input` and `--track` are step 10 and `--ring` is step 11, preserving the one-step gap that lets a
+focused field's ring read as a change from its own boundary. Their rows in `src/ui/contracts/theme/contrast-pairs.ts` name those steps, and
+`validate-contrast` measures each one in both modes. Adopting step 7 because it is _called_ the UI element border puts a
 text field's sole boundary back under the floor.
 
 **Steps 7 and 8 keep Radix's values**, because Radix's guarantee is about text at steps 11 and 12, stated in APCA, while 1.4.11 is a WCAG 2.x ratio
@@ -106,7 +107,8 @@ the mode, and a scrim has to darken whatever is behind it in both. `--overlay` i
 
 The `--cast-*` and `--rim-*` families in `theme-colors.css` are the sanctioned mode-swapping composition of those two ramps: each is a
 `light-dark()` that selects one absolute step against `transparent`, so a single shadow value can carry ink in light and a rim in dark. See
-`05-depth.md` for what they express; anything else built this way is held to `forge-ui-color-alpha-swap-step` in [`../floor.md`][floor] §2a.
+`05-depth.md` for what they express. Forge declares anything else built this way as a step in `theme-colors.css` too, per
+[`UI_CLASS_COMPOSITION.md`][ucc-2g] §2g.
 
 ## 2. What each semantic token is for
 
@@ -120,6 +122,7 @@ The `--cast-*` and `--rim-*` families in `theme-colors.css` are the sanctioned m
 | `--muted` / `--muted-foreground` | A recessed panel, and every line of supporting text |
 | `--accent` / `--accent-foreground` | Interactive state — hover, open, selected |
 | `--destructive` / `--destructive-foreground` / `--destructive-text` | A destructive fill and the text on it; `-text` is the tone read as text on a page. The app's color to re-point |
+| `--info` / `--info-foreground` / `--info-text` | A neutral notice, as a fill and as text. The app's color to re-point |
 | `--success` / `--success-foreground` / `--success-text` | A confirmed outcome, as a fill and as text. The app's color to re-point |
 | `--warning` / `--warning-foreground` / `--warning-text` | A caution. The fill pair inverts — dark text on yellow. The app's color to re-point |
 | `--border` | Decorative separation only — hairlines, dividers, surface edges. No contrast floor |
@@ -130,15 +133,15 @@ The `--cast-*` and `--rim-*` families in `theme-colors.css` are the sanctioned m
 
 The `--status-*` tokens are the other half of the semantic layer, and they answer a different question — see §7.
 
-<!-- rule:forge-ui-color-semantic-accent-interactive -->
+<!-- rule:forge-ui-color-semantic-accent-interactive --> A hover drawn from `--accent` is the same wash on every control, so a reader learns once
+what a pointer over something looks like.
 
-<!-- rule:forge-ui-color-semantic-pairing --> `forge-ui-foreground-pairing` is the Floor that makes this non-negotiable. This rule is the positive
-form of it, and the table is where you look up which partner is correct.
+`forge-ui-foreground-pairing`, in [`floor.md`][floor-2e] §2e, holds the pairing; the table is where you look up which partner is correct.
 
 ## 3. Color supports meaning; it never carries it
 
-<!-- rule:forge-ui-color-semantic-support-only --> A red badge means "failed" only to a reader who can see red, is not looking at the screen in
-sunlight, and already knows the convention. Everyone else needs the word.
+`forge-ui-not-color-alone`, in [`floor.md`][floor-1c] §1c, is the rule. A red badge means "failed" only to a reader who can see red, is not
+looking at the screen in sunlight, and already knows the convention. Everyone else needs the word.
 
 ### 3a. Before / after — status in a table
 
@@ -191,8 +194,7 @@ on the document element moves every one of them at once, with no recompile — t
 
 <!-- rule:forge-ui-color-theme-no-raw-utility --> This is the whole case for `forge-ui-color-token-only`: a raw utility **survives** the theme
 switch, and that is the failure. `bg-gray-100` stays light gray when the page goes dark, so the element it was applied to becomes a bright rectangle
-in the middle of a dark surface. `bg-card` moves with the theme. The rule is not stylistic tidiness — an untokenized color is a visible defect the
-moment a user flips the theme.
+in the middle of a dark surface. `bg-card` moves with the theme.
 
 The exemption is the `dark:` counterpart, not the fixed hue: a raw utility with no dark half survives the theme switch.
 
@@ -235,7 +237,7 @@ hue itself, so those ratios are the same under every scheme. Everything a gray s
 
 ### 5a. Auditing pairs, schemes and theme files
 
-<!-- rule:forge-ui-color-theme-both-modes -->
+<!-- rule:forge-ui-color-theme-both-modes --> Each mode resolves a pair to different steps, so a ratio measured in one says nothing about the other.
 
 <!-- rule:forge-ui-color-theme-muted-pair --> That pair matters disproportionately because it is where most of the text on any forge surface lands:
 `Card.Description`, `FormField.Description`, `Field`'s label span, and `FormField.Separator`'s content all sit on it.
@@ -246,17 +248,12 @@ case the exemption names.
 
 ## 6. `--destructive` pairs like every other surface token
 
-`--destructive` pairs with `--destructive-foreground`, in both modes, exactly as `--success` and `--warning` do. It reads three ways: as a fill, as
-a border and as text. As a fill, the pair supplies the foreground, so no call site has to choose one. As text, it is a **different token**:
-`--destructive-text`.
-
-`--destructive` is held across modes so a near-white foreground clears it in both; a held dark red is unreadable as text on a dark page, which is
-what `--destructive-text` exists for. The same holds for `--info`, `--success` and `--warning` ([`THEME_GENERATION.md`][tg-4] §4).
+`--destructive` reads three ways: as a fill, as a border and as text. As a fill, the pair supplies the foreground, so no call site has to choose
+one. As text, it is a **different token**, `--destructive-text`. Which foreground the fill takes and which token its text takes is Floor, argued at
+`forge-ui-color-semantic-destructive-pair` in `floor.md`. The same split holds for `--info`, `--success` and `--warning`
+([`THEME_GENERATION.md`][tg-4] §4).
 
 Which class or prop to reach for is in [`../../README.md`][readme-tone].
-
-Which foreground the destructive fill takes, and which token its text takes, is Floor: `forge-ui-color-semantic-destructive-pair`, in
-`floor.md`.
 
 ## 7. Forge owns status color, apps own fills
 
@@ -268,26 +265,21 @@ The intents — `danger`, `warning`, `success`, `info` — each carry the roles 
 | `--status-danger-strong` / `--status-danger-strong-foreground` | The chip tier, one stop in because a filled chip sits on a tinted surface rather than a panel's. No component reads it; `validate-contrast` measures it for a chip of your own |
 | `--status-danger-border` | The edge of either tier |
 
-The other intents take the same roles, spelled `--status-warning-*`, `--status-success-*` and `--status-info-*`. The info intent has no
-_solid_ pair — a saturated fill with a foreground sitting on it, the way `--destructive` and `--success` do — because no component renders one, and
-a token with no consumer is a token nobody checks.
+The other intents take the same roles, spelled `--status-warning-*`, `--status-success-*` and `--status-info-*`.
 
 ### 7a. The ownership split
 
-<!-- rule:forge-ui-color-semantic-variant-fixed --> `--destructive`, `--success` and `--warning` are **fills the application owns**: an app may
-re-point them to its brand. `--status-*` are **fixed status hues forge owns**, which no scheme swap and no brand re-point moves. No shipped scheme
-moves anything else either, since a theme file re-declares the gray steps and nothing more. So `bg-destructive text-destructive-foreground` on a
-failure panel is still the wrong reach: a panel that follows the brand stops meaning "failed". The right reach is a `--status-*` token.
+<!-- rule:forge-ui-color-semantic-variant-fixed --> `--destructive`, `--info`, `--success` and `--warning` are **fills the application owns**:
+an app may re-point them to its brand. `--status-*` are **fixed status hues forge owns**, which no scheme swap and no brand re-point moves. So
+`bg-destructive text-destructive-foreground` on a failure panel is still the wrong reach: a panel that follows the brand stops meaning "failed".
+The right reach is a `--status-*` token.
 
 ### 7b. Why no `dark:` twin is written
 
 A fixed light surface is not theme-independent under `.dark` — it is a near-white rectangle on a near-black page — so expressing one takes a
 hand-written twin. A step answers it structurally instead: `--status-danger-subtle` resolves through `--red-2`, which is
 `light-dark(red-50, red-950)`, so the panel is a tinted region in either mode and nothing at the call site says so. Forge's own
-source holds to `forge-ui-color-no-dark-utility` in [`../floor.md`][floor] §2a.
-
-The measured ratios are not written here, and are not written in the components either. The pairs they measure are contract rows in
-`src/ui/contracts/theme/contrast-pairs.ts`, and `validate-contrast` re-measures them on every gate run.
+source carries no `dark:` utility at all ([`UI_CLASS_COMPOSITION.md`][ucc-2g] §2g).
 
 `forge.css` declares the `dark:` variant itself, so a consuming app does not add it, and that declaration reconfigures the _app's_ own `dark:`
 utilities too. [`UI_CLASS_COMPOSITION.md`][ucc-2d] §2d is the ruling, and `src/ui/README.md` teaches the setup.
@@ -305,13 +297,15 @@ making.
 
 ## 9. Radius is one decision, not four
 
-There is one `--radius`. `--radius-sm`, `--radius-md`, `--radius-lg` and `--radius-xl` are all computed from it, so changing the one value moves the
-whole system together. `forge-ui-one-radius` is the Floor; the practical consequence is that a hand-typed corner radius anywhere in application
-markup is a value that will not move when the theme does.
+`forge-ui-one-radius` is the Floor, and [`floor.md`][floor] §2f says how the radius family derives from `--radius`. The practical consequence
+is that a hand-typed corner radius anywhere in application markup is a value that will not move when the theme does.
 
 [color-authoring]: ./04-color-authoring.md
-[floor]: ../floor.md
+[floor]: ../floor.md#2f-a-text-color-budget-and-one-radius
+[floor-1c]: ../floor.md#1c-status-is-never-color-alone
+[floor-2e]: ../floor.md#2e-each-surface-takes-its-paired-foreground
 [platform]: ./16-platform.md#3f-the-one-modern-answer-forge-refuses
 [readme-tone]: ../../README.md#choose-tone-appearance-and-size
 [tg-4]: ../../../../docs/THEME_GENERATION.md#4-a-status-hue-holds-its-fill
 [ucc-2d]: ../../../../docs/UI_CLASS_COMPOSITION.md#2d-the-dark-variant-follows-the-theme-class
+[ucc-2g]: ../../../../docs/UI_CLASS_COMPOSITION.md#2g-forges-own-scheme-files-and-source

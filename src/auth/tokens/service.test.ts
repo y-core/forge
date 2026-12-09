@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
-import { bytesToHex, sha256 } from "../../crypto/primitives/mod";
+import { bytesToHex } from "../../crypto/primitives/bytes";
+import { sha256 } from "../../crypto/primitives/digest";
 import { err, ok } from "../../result/result";
 import { AUTH_ACCESS_TOKEN_MAX_LIFETIME_MS, AUTH_ACCESS_TOKEN_USE_INTERVAL_MS } from "../config";
 import { AuthStoreError } from "../errors";
@@ -24,7 +25,7 @@ interface FakeTokenStore {
   readonly uses: [string, number, number][];
 }
 
-function fakeTokenStore(fail: readonly (keyof AccessTokenStore)[] = [], recordUse = true): FakeTokenStore {
+function createFakeTokenStore(fail: readonly (keyof AccessTokenStore)[] = [], recordUse = true): FakeTokenStore {
   const rows: StoredToken[] = [];
   const calls: string[] = [];
   const uses: [string, number, number][] = [];
@@ -90,7 +91,7 @@ function rewriteFirst(fake: FakeTokenStore, change: Partial<AuthAccessToken>): v
 
 describe("createAccessTokenService — construction", () => {
   const build = (options: Record<string, unknown>) => () =>
-    createAccessTokenService({ store: fakeTokenStore().store, prefix: "nt_", scopes: SCOPES, ...options } as never);
+    createAccessTokenService({ store: createFakeTokenStore().store, prefix: "nt_", scopes: SCOPES, ...options } as never);
 
   it("throws on a prefix a scanner cannot key on", () => {
     expect(build({ prefix: "NT_" })).toThrow('createAccessTokenService: prefix "NT_" must match');
@@ -113,7 +114,7 @@ describe("createAccessTokenService — construction", () => {
 
 describe("createAccessTokenService — issue", () => {
   it("returns a token in the wire shape and stores only its SHA-256", async () => {
-    const fake = fakeTokenStore();
+    const fake = createFakeTokenStore();
     const { token } = await issued(fake);
     expect(token).toMatch(/^nt_[A-Z2-7]{46}$/);
     const stored = fake.rows[0]?.input;
@@ -122,14 +123,14 @@ describe("createAccessTokenService — issue", () => {
   });
 
   it("stores the scopes deduplicated and sorted", async () => {
-    const fake = fakeTokenStore();
+    const fake = createFakeTokenStore();
     const { accessToken } = await issued(fake, ["notes:write", "notes:read", "notes:write"]);
     expect(fake.rows[0]?.input.scopes).toEqual(["notes:read", "notes:write"]);
     expect(accessToken.scopes).toEqual(["notes:read", "notes:write"]);
   });
 
   it("refuses no scope, a scope outside the configured set, and a missing expiry while one is bound", async () => {
-    const service = serviceOver(fakeTokenStore());
+    const service = serviceOver(createFakeTokenStore());
     const input = { userId: USER_ID, label: "CLI", expiresAt: AT + DAY_MS };
     expect(await service.issue({ ...input, scopes: [] }, AT)).toEqual({ ok: false, error: "no-scope" });
     expect(await service.issue({ ...input, scopes: ["admin" as "notes:read"] }, AT)).toEqual({ ok: false, error: "scope-unknown" });
@@ -137,7 +138,7 @@ describe("createAccessTokenService — issue", () => {
   });
 
   it("refuses an expiry that is not after now, past the ceiling, or not a whole number, and admits one at the ceiling", async () => {
-    const service = serviceOver(fakeTokenStore());
+    const service = serviceOver(createFakeTokenStore());
     const issueAt = (expiresAt: number) => service.issue({ userId: USER_ID, label: "CLI", scopes: ["notes:read"], expiresAt }, AT);
     for (const expiresAt of [AT, AT - 1, AT + AUTH_ACCESS_TOKEN_MAX_LIFETIME_MS + 1, Number.NaN]) {
       expect(`${expiresAt}: ${JSON.stringify(await issueAt(expiresAt))}`).toBe(`${expiresAt}: {"ok":false,"error":"expiry-out-of-range"}`);
@@ -146,7 +147,7 @@ describe("createAccessTokenService — issue", () => {
   });
 
   it("admits a token with no expiry only once the ceiling is lifted", async () => {
-    const outcome = await serviceOver(fakeTokenStore(), { maxLifetimeMs: null }).issue(
+    const outcome = await serviceOver(createFakeTokenStore(), { maxLifetimeMs: null }).issue(
       { userId: USER_ID, label: "CLI", scopes: ["notes:read"], expiresAt: null },
       AT,
     );
@@ -154,7 +155,7 @@ describe("createAccessTokenService — issue", () => {
   });
 
   it("returns the store's conflict rather than a token", async () => {
-    const outcome = await serviceOver(fakeTokenStore(["create"])).issue(
+    const outcome = await serviceOver(createFakeTokenStore(["create"])).issue(
       { userId: USER_ID, label: "CLI", scopes: ["notes:read"], expiresAt: AT + DAY_MS },
       AT,
     );
@@ -164,7 +165,7 @@ describe("createAccessTokenService — issue", () => {
 
 describe("createAccessTokenService — verify", () => {
   it("refuses a malformed or checksum-mismatched token without asking the store", async () => {
-    const fake = fakeTokenStore();
+    const fake = createFakeTokenStore();
     const service = serviceOver(fake);
     const token = formatAccessToken("nt_", new Uint8Array(24));
     const mismatched = `${token.slice(0, -1)}${token.endsWith("A") ? "B" : "A"}`;
@@ -174,43 +175,46 @@ describe("createAccessTokenService — verify", () => {
   });
 
   it("refuses a well-formed token the store does not hold as unknown", async () => {
-    expect(await serviceOver(fakeTokenStore()).verify(formatAccessToken("nt_", new Uint8Array(24)), AT)).toEqual({ ok: false, error: "unknown" });
+    expect(await serviceOver(createFakeTokenStore()).verify(formatAccessToken("nt_", new Uint8Array(24)), AT)).toEqual({
+      ok: false,
+      error: "unknown",
+    });
   });
 
   it("refuses a revoked token", async () => {
-    const fake = fakeTokenStore();
+    const fake = createFakeTokenStore();
     const { token } = await issued(fake);
     rewriteFirst(fake, { revokedAt: AT + 1 });
     expect(await serviceOver(fake).verify(token, AT + 2)).toEqual({ ok: false, error: "revoked" });
   });
 
   it("refuses a token from the instant it expires, and admits it the millisecond before", async () => {
-    const fake = fakeTokenStore();
+    const fake = createFakeTokenStore();
     const { token } = await issued(fake);
     expect(await serviceOver(fake).verify(token, AT + DAY_MS)).toEqual({ ok: false, error: "expired" });
     expect((await serviceOver(fake).verify(token, AT + DAY_MS - 1)).ok).toBe(true);
   });
 
   it("refuses a token missing a required scope, and admits one holding it", async () => {
-    const fake = fakeTokenStore();
+    const fake = createFakeTokenStore();
     const { token } = await issued(fake, ["notes:read"]);
     expect(await serviceOver(fake).verify(token, AT, ["notes:write"])).toEqual({ ok: false, error: "insufficient-scope" });
     expect((await serviceOver(fake).verify(token, AT, ["notes:read"])).ok).toBe(true);
   });
 
   it("surfaces a lookup failure and a use-stamp failure as the store's error", async () => {
-    const failing = fakeTokenStore(["findByHash"]);
+    const failing = createFakeTokenStore(["findByHash"]);
     const lookup = await serviceOver(failing).verify(formatAccessToken("nt_", new Uint8Array(24)), AT);
     expect(!lookup.ok && lookup.error).toBeInstanceOf(AuthStoreError);
 
-    const fake = fakeTokenStore(["recordUse"]);
+    const fake = createFakeTokenStore(["recordUse"]);
     const { token } = await issued(fake);
     const stamp = await serviceOver(fake).verify(token, AT);
     expect(!stamp.ok && stamp.error).toBeInstanceOf(AuthStoreError);
   });
 
   it("stamps the use with the token id, the clock and the configured interval, and admits a throttled stamp", async () => {
-    const fake = fakeTokenStore([], false);
+    const fake = createFakeTokenStore([], false);
     const { token, accessToken } = await issued(fake);
     expect((await serviceOver(fake).verify(token, AT + 5)).ok).toBe(true);
     expect((await serviceOver(fake, { useIntervalMs: 30_000 }).verify(token, AT + 6)).ok).toBe(true);
@@ -221,7 +225,7 @@ describe("createAccessTokenService — verify", () => {
   });
 
   it("drops a stored scope the service is no longer configured with", async () => {
-    const fake = fakeTokenStore();
+    const fake = createFakeTokenStore();
     const { token } = await issued(fake);
     rewriteFirst(fake, { scopes: ["notes:read", "notes:delete"] });
     const outcome = await serviceOver(fake).verify(token, AT);
@@ -229,14 +233,14 @@ describe("createAccessTokenService — verify", () => {
   });
 
   it("throws when asked to require a scope outside the configured set", async () => {
-    const service = serviceOver(fakeTokenStore());
+    const service = serviceOver(createFakeTokenStore());
     await expect(service.verify("nt_x", AT, ["admin" as "notes:read"])).rejects.toThrow('verify was asked for scope "admin"');
   });
 });
 
 describe("createAccessTokenService — list and revoke", () => {
   it("lists the owner's tokens with scopes narrowed to the configured set", async () => {
-    const fake = fakeTokenStore();
+    const fake = createFakeTokenStore();
     await issued(fake);
     rewriteFirst(fake, { scopes: ["notes:read", "notes:delete"] });
     const listed = await serviceOver(fake).list(USER_ID);
@@ -244,7 +248,7 @@ describe("createAccessTokenService — list and revoke", () => {
   });
 
   it("passes the owner through to the store's revoke", async () => {
-    const fake = fakeTokenStore();
+    const fake = createFakeTokenStore();
     expect(await serviceOver(fake).revoke("t1", USER_ID, AT)).toEqual({ ok: true, data: true });
     expect(fake.calls).toEqual([`revoke t1 ${USER_ID} ${AT}`]);
   });

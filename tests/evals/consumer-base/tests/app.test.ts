@@ -4,7 +4,7 @@ import { openBunD1 } from "@y-core/forge/testing/d1/bun";
 import type { TestD1 } from "@y-core/forge/testing/d1/bun";
 
 import { createWorker } from "../src/worker";
-import { testEnv } from "./env";
+import { createTestEnv } from "./env";
 
 let d1: TestD1;
 
@@ -18,7 +18,7 @@ afterEach(async () => {
 
 describe("the home page", () => {
   it("names the site and reports the database up", async () => {
-    const res = await createWorker({ scriptSrc: ["'self'"] }).request("/", {}, testEnv(d1));
+    const res = await createWorker({ scriptSrc: ["'self'"] }).request("/", {}, createTestEnv(d1));
 
     expect(res.status).toBe(200);
     expect((await res.text()).split(/<[^>]+>/).filter(Boolean)).toEqual(["Forge Eval", "Forge Eval", "The database is up."]);

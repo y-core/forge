@@ -2,6 +2,7 @@ import { createAutolinkLiteralScanner, mayStartAutolinkLiteral } from "./autolin
 import { MAX_LABEL_LENGTH, scanLinkDestination, scanLinkLabel, skipSpaceAndNewline } from "./definition";
 import { appendItem, createItem, isEmphasisChar, moveSiblings, processEmphasis, pushDelimiter, unlinkItem } from "./delimiter";
 import { isAsciiPunctuation, isLineEnding, isUnicodePunctuation, isUnicodeWhitespace, normalizeLabel } from "./source";
+import { CORE_SPECIAL } from "./syntax";
 import type {
   Delimiter,
   DelimiterStack,
@@ -44,8 +45,6 @@ const EMAIL_AUTOLINK =
   /<([a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*)>/y;
 
 const CONTAINER_KINDS: ReadonlySet<ItemKind> = new Set(["emphasis", "strong", "delete", "link", "image", "linkReference", "imageReference"]);
-
-const CORE_SPECIAL = "\n\r\\`*_~[]!<&";
 
 interface Bracket {
   item: Item;
@@ -719,8 +718,8 @@ function isPlainText(content: string, syntax: MarkdownSyntax): boolean {
   return true;
 }
 
-// A leaf keeps each line ending as written, as micromark does, so `\r\n` and a lone `\r` reach its text unchanged.
 function lineEndingAfter(source: string, at: number): string {
+  // micromark keeps each line ending as written, so `\r\n` and a lone `\r` reach a leaf's text unchanged.
   if (source.charCodeAt(at) === CARRIAGE_RETURN) return source.charCodeAt(at + 1) === LINE_FEED ? "\r\n" : "\r";
   return "\n";
 }

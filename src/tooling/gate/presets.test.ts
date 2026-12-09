@@ -14,9 +14,9 @@ import type { SpawnSync } from "../cli/types";
 import { CURATE_FIXTURE_MANIFEST, curateFixtureRepo, curateFixtureTemplate } from "../curate/curate.fixture";
 import { createImportBoundaryStep } from "./builders";
 import { gateFixtureRoot } from "./checks/gate.fixture";
-import type { ContrastCheckConfig } from "./checks/types";
+import type { ContrastCheckOptions } from "./checks/types";
 import { createAppContrastConfig, createCloudflareWorkerSteps, createLibrarySteps, generateRuntimeTypes } from "./presets";
-import { isCheckStep, requirementsOf, selectStepRuns } from "./steps";
+import { isCheckStep, listRequirements, selectStepRuns } from "./steps";
 import { flattenStepTiers, resolveTiers } from "./tiers";
 import { GATE_TIERS } from "./types";
 import type {
@@ -36,17 +36,16 @@ afterAll(() => {
 });
 
 // `bun test` puts no `node_modules/.bin` on PATH, as the gate runner does, so the installed CLI stands in for the bare name.
-const WRANGLER_CLI = fileURLToPath(new URL("bin/wrangler.js", import.meta.resolve("wrangler/package.json")));
+const wranglerCli = fileURLToPath(new URL("bin/wrangler.js", import.meta.resolve("wrangler/package.json")));
 
-// TMPDIR is the fixture root, which the test removes: wrangler leaves an `update-check` file in it.
 const installedWrangler: SpawnSync = (command, args, options) =>
-  spawnSync(command === "wrangler" ? WRANGLER_CLI : command, args, { ...options, env: { ...options.env, TMPDIR: options.cwd }, encoding: "utf-8" });
+  // TMPDIR is the fixture root, which the test removes, because wrangler leaves an `update-check` file in it.
+  spawnSync(command === "wrangler" ? wranglerCli : command, args, { ...options, env: { ...options.env, TMPDIR: options.cwd }, encoding: "utf-8" });
 
-// The preset refuses to guess a root (BUILD_TOOLING.md §2h), so a table built only to be inspected states the checkout.
-const CHECKOUT = join(import.meta.dir, "../../..");
+const checkoutPath = join(import.meta.dir, "../../..");
 
 function appSteps(options: CloudflareWorkerStepOptions = {}): StepTiers {
-  return createCloudflareWorkerSteps({ root: CHECKOUT, ...options });
+  return createCloudflareWorkerSteps({ root: checkoutPath, ...options });
 }
 
 function labelsOf(steps: readonly Step[]): string[] {
@@ -225,8 +224,8 @@ describe("createCloudflareWorkerSteps() — the §6c property", () => {
     const gated = workerRows({ browser: true, design: DESIGN }).filter((step) => step.requires !== undefined);
 
     expect(labelsOf(gated)).toEqual(["validate-class-tokens", "validate-css-coverage", "validate-css-tokens", "test:browser"]);
-    expect(gated.slice(0, 3).map((step) => requirementsOf(step)[0]?.tool)).toEqual(["tailwindcss", "tailwindcss", "tailwindcss"]);
-    expect(gated.flatMap(requirementsOf).at(-1)?.probe).toBeFunction();
+    expect(gated.slice(0, 3).map((step) => listRequirements(step)[0]?.tool)).toEqual(["tailwindcss", "tailwindcss", "tailwindcss"]);
+    expect(gated.flatMap(listRequirements).at(-1)?.probe).toBeFunction();
   });
 });
 
@@ -301,8 +300,6 @@ const DEV_MODULE_APP = {
 };
 
 describe("createCloudflareWorkerSteps() — the dev-boundary row", () => {
-  // Default-on: the forbidden specifiers come from forge's own installed manifest, so an app that
-  // configures nothing still fails on `@y-core/forge/testing` in a deployed module.
   it("emits validate-dev-boundary on the static tier for an app that configures nothing", () => {
     expect(entriesOf(appSteps().static).at(-4)).toBe("validate-dev-boundary");
   });
@@ -382,7 +379,7 @@ describe("createCloudflareWorkerSteps() — the browser row", () => {
 
     expect(browser?.label).toBe("test:browser");
     expect(entriesOf(tiers.scheduled)).toEqual([{ tier: "runtime" }, "validate-dev-bundle", "test:browser"]);
-    expect((browser === undefined ? [] : requirementsOf(browser))[0]?.probe).toBeFunction();
+    expect((browser === undefined ? [] : listRequirements(browser))[0]?.probe).toBeFunction();
     expect(browser !== undefined && !isCheckStep(browser) ? browser.cmd : undefined).toEqual(["playwright", "test", "--project=chromium"]);
   });
 
@@ -399,7 +396,7 @@ describe("createCloudflareWorkerSteps() — the workerd row", () => {
 
     expect(workerd?.label).toBe("test:workerd");
     expect(entriesOf(tiers.scheduled)).toEqual([{ tier: "runtime" }, "validate-dev-bundle", "test:workerd"]);
-    expect((workerd === undefined ? [] : requirementsOf(workerd))[0]?.tool).toBe("workerd");
+    expect((workerd === undefined ? [] : listRequirements(workerd))[0]?.tool).toBe("workerd");
   });
 
   it("declares no `widen`, so every run of the row is whole", () => {
@@ -437,7 +434,7 @@ describe("createCloudflareWorkerSteps() — the db rows", () => {
 
     expect(entriesOf(tiers.static).at(-1)).toBe("db:schema:digests");
     expect(entriesOf(tiers.runtime)).toEqual([{ tier: "unit" }, "db:lint", "db:schema", "db:types"]);
-    expect(rows.map((step) => [step.label, requirementsOf(step)[0]?.tool])).toEqual([
+    expect(rows.map((step) => [step.label, listRequirements(step)[0]?.tool])).toEqual([
       ["db:schema:digests", undefined],
       ["db:lint", "workerd"],
       ["db:schema", "workerd"],
@@ -447,11 +444,9 @@ describe("createCloudflareWorkerSteps() — the db rows", () => {
 
   it("runs forge db lint", () => {
     const step = workerRows({ db: true }).find((candidate) => candidate.label === "db:lint");
-    expect(step !== undefined && "cmd" in step ? step.cmd : null).toEqual(["forge", "db", "lint", "--root", process.cwd()]);
+    expect(step !== undefined && "cmd" in step ? step.cmd : null).toEqual(["forge", "db", "lint", "--root", checkoutPath]);
   });
 
-  // A fresh checkout has no local database, so a status row would read every migration as pending and fail;
-  // the replay row is what proves the migrations apply.
   it("emits no row that reads a local database's status", () => {
     expect(labelsOf(workerRows({ db: true })).filter((label) => label.includes("status"))).toEqual([]);
   });
@@ -530,7 +525,7 @@ describe("createCloudflareWorkerSteps() — the service-worker row", () => {
   function unitRun(root: string): readonly Step[] {
     const selection = selectStepRuns(resolved(appSteps({ root, assetConfig: ASSET_CONFIG })), { tier: "unit" });
     if (!selection.ok) throw new Error(selection.error);
-    return selection.steps;
+    return selection.data.steps;
   }
 
   async function runUnitRow(root: string): Promise<CheckResult> {
@@ -630,8 +625,6 @@ describe("createCloudflareWorkerSteps() — the test rows", () => {
     expect(labelsOf(steps)).not.toContain("test");
   });
 
-  // An empty array is a table with no suite in it. Nothing here refuses that — `selectStepRuns` does,
-  // and only for a run narrowed to a label the table no longer carries.
   it("emits no test row at all for an empty testSets", () => {
     const tiers = appSteps({ testSets: [] });
 
@@ -709,10 +702,10 @@ describe("createCloudflareWorkerSteps() — the opt-in check rows", () => {
       "src/showcase/mod.ts": "export const registerShowcase = () => 1;\n",
       "src/router.tsx": 'import { registerShowcase } from "./showcase/mod";\nexport const r = registerShowcase;\n',
     });
-    const rowOf = (crossings: readonly string[]) =>
+    const rowOf = (crossings: ReadonlyMap<string, string>) =>
       workerRows({ root, importBoundary: { ...IMPORT, crossings } }).find((step) => step.label === "validate-import-boundary");
-    const crossed = rowOf(["src/router.tsx"]);
-    const uncrossed = rowOf([]);
+    const crossed = rowOf(new Map([["src/router.tsx", "the composition root"]]));
+    const uncrossed = rowOf(new Map());
     if (crossed === undefined || !isCheckStep(crossed) || uncrossed === undefined || !isCheckStep(uncrossed))
       throw new Error("no import-boundary row");
 
@@ -910,7 +903,7 @@ describe("createCloudflareWorkerSteps() — the vendor-boundary row", () => {
     ]);
   });
 
-  it("still guards the vendor tree's neighbours when vendorDir ends in a slash", async () => {
+  it("still guards the vendor tree's neighbors when vendorDir ends in a slash", async () => {
     const result = await vendorResult(
       { ...VENDOR_TREE, "src/vendor/lib/mod.ts": 'import { x } from "../../app/x";\nexport const lib = x;\n' },
       "src/vendor/",
@@ -1014,15 +1007,11 @@ describe("createCloudflareWorkerSteps() — the design rows", () => {
     ]);
   });
 
-  // The step configs are captured in a closure, so the default is pinned by running the check: a
-  // spec's deliberately self-conflicting literal must be out of scope unless the app names `tests/`.
   it("defaults design.sources to src/ only, so class-order never reads a spec's fixture literal", async () => {
     const root = mkdtempSync(join(tmpdir(), "forge-preset-"));
     mkdirSync(join(root, "src"));
     mkdirSync(join(root, "tests"));
     writeFileSync(join(root, "src", "view.tsx"), 'export const view = <div class="flex p-4" />;\n');
-    // Assembled rather than written out, so forge's own `validate-class-order` — which reads this
-    // file — never sees the conflicting literal it is here to prove the preset does not read.
     const conflicting = ["p-2", "p-4"].join(" ");
     writeFileSync(join(root, "tests", "cn.test.tsx"), `export const fixture = <div class="${conflicting}" />;\n`);
 
@@ -1040,6 +1029,21 @@ async function classOrderResult(options: Parameters<typeof appSteps>[0]): Promis
 }
 
 describe("createCloudflareWorkerSteps() — the generated-type commands", () => {
+  it("stamps validate-generated-types by its verdict, so a stray file in the gitignored `.types/` changes the stamp", async () => {
+    const root = gateFixtureRoot();
+    try {
+      const row = workerRows({ root }).find((step) => step.label === "validate-generated-types");
+      const before = await row?.stamp?.(root);
+      mkdirSync(join(root, ".types"), { recursive: true });
+      writeFileSync(join(root, ".types/worker-configuration.d.ts"), "// Generated by Wrangler by running `wrangler types`\n");
+      const after = await row?.stamp?.(root);
+
+      expect([before === undefined, after === undefined, before === after]).toEqual([false, false, false]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("creates `.types/` in a root that has none, as a fresh clone does, and writes the runtime types there", () => {
     const root = gateFixtureRoot({ "wrangler.jsonc": '{ "name": "fixture", "compatibility_date": "2026-01-01" }\n' }, "forge-presets-");
     try {
@@ -1157,7 +1161,7 @@ describe("createCloudflareWorkerSteps() — the generated-type commands", () => 
       "--out",
       ".forge/assets.ts",
       "--root",
-      process.cwd(),
+      checkoutPath,
     ]);
   });
 
@@ -1174,7 +1178,7 @@ describe("createCloudflareWorkerSteps() — the generated-type commands", () => 
       "--out",
       "generated/assets.ts",
       "--root",
-      process.cwd(),
+      checkoutPath,
     ]);
   });
 
@@ -1339,7 +1343,6 @@ describe("createCloudflareWorkerSteps() — the type-aware lint row", () => {
     expect(row?.cmd?.slice(-2)).toEqual(["src/", "scripts/"]);
   });
 
-  // The row runs before anything minutes long, so a sub-second finding is not paid for with Chromium.
   it("orders lint:types ahead of the browser and workerd rows", () => {
     const labels = labelsOf(workerRows({ browser: true, workerd: true }));
 
@@ -1388,7 +1391,6 @@ describe("createCloudflareWorkerSteps() — the markdown row", () => {
 });
 
 describe("createCloudflareWorkerSteps() — the warden step", () => {
-  // The argv is published contract: a sibling's gate invokes exactly these words.
   it("emits `warden sync --check` after format, with the sync itself as its fixer", () => {
     const steps = workerRows({ warden: true });
     const warden = steps.find((step) => step.label === "warden");
@@ -1641,7 +1643,6 @@ describe("createCloudflareWorkerSteps() — the env-schema row", () => {
 });
 
 describe("createCloudflareWorkerSteps() — fixers", () => {
-  // `lint` before `format`: under `--fix` the formatter must write last and own the final layout.
   it("gives the env-schema row the only fixer that rewrites a generated file, so --fix never rewrites generated types", () => {
     const fixable = workerRows({ assetConfig: "src/assets/config.ts" }).filter((step) => step.fix !== undefined);
 
@@ -1943,11 +1944,11 @@ describe("createAppContrastConfig()", () => {
         token: "--color-placeholder",
         step: "--slate-400",
         value: { light: "#94a3b8", dark: "#64748b" },
-        measured: "2.6:1",
+        measured: { light: { "--color-background": 2.6 }, dark: { "--color-background": 2.6 } },
         reason: "placeholder text is an inactive hint, which WCAG 1.4.3 exempts",
       },
     ];
-    const raw: Omit<ContrastCheckConfig, "root"> = {
+    const raw: Omit<ContrastCheckOptions, "root"> = {
       cssDir: "src/assets",
       tokenFiles: [`${FORGE_CSS}/theme-neutral.css`, `${FORGE_CSS}/theme-colors.css`, `${FORGE_CSS}/theme-base.css`, "src/assets/tailwind.css"],
       mappingFile: "src/assets/tailwind.css",

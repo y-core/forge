@@ -1,17 +1,16 @@
-import type { Colorize } from "../term/types";
-import { SYNC_KINDS } from "./kinds/kinds";
+import { syncKinds } from "./kinds/kinds";
 import type { SyncKey } from "./kinds/types";
 
-/** Cloudflare API credentials, always supplied from the environment or from flags. */
+/** Cloudflare API credentials: the `CLOUDFLARE_API_TOKEN` variable and the account `resolveCfAuth` resolved, never a flag. @public */
 export interface CfAuth {
   readonly apiToken: string;
   readonly accountId: string;
 }
 
-/** The environment a remote command reads its Cloudflare credentials from, passed in so a test sets it. @internal */
+/** The environment a remote command reads its Cloudflare credentials from. @internal */
 export type CfCredentialEnv = Readonly<Record<string, string | undefined>>;
 
-/** What `resolveCfAuth` resolves the credentials from: the environment, the token's scope a refusal names, the config's effective `account_id`, and the fetch the account lookup goes through. @internal */
+/** What `resolveCfAuth` resolves the credentials from. @internal */
 export interface CfAuthRequest {
   readonly env: CfCredentialEnv;
   readonly scope: string;
@@ -19,9 +18,10 @@ export interface CfAuthRequest {
   readonly fetch?: typeof globalThis.fetch | undefined;
 }
 
-/** Every resource type `forge cf sync` reconciles, in sync order: the keys of the `RESOURCE_KINDS` rows with a sync part (`kinds/kinds.ts`). */
-export const RESOURCE_TYPES: readonly ResourceType[] = SYNC_KINDS.map((kind) => kind.key);
+/** Every resource type `forge cf sync` reconciles, in sync order: the keys of the `RESOURCE_KINDS` rows with a sync part (`kinds/kinds.ts`). @internal */
+export const resourceTypes: readonly ResourceType[] = syncKinds.map((kind) => kind.key);
 
+/** A resource type `forge cf sync` reconciles, keyed as in the wrangler config. @public */
 export type ResourceType = SyncKey;
 
 /** A package.json's scripts, by name. @public */
@@ -49,11 +49,13 @@ export type DeployCommandVerdict =
   | { kind: "wrong-arguments"; verb: ForgeDeployVerb; arguments: readonly string[]; script?: string }
   | { kind: "no-forge" };
 
+/** How remote resource names are prefixed: by the project name, by a custom prefix, or not at all. @public */
 export type PrefixStrategy = { kind: "project-name" } | { kind: "custom"; prefix: string } | { kind: "none" };
 
-export type ResolvedPrefix = string; // empty string = no prefix
+/** The name prefix a sync run applies, where an empty string means no prefix. @internal */
+export type ResolvedPrefix = string;
 
-/** What a handler is saying about one binding, in a vocabulary uniform across every handler. */
+/** What a handler is saying about one binding, in a vocabulary uniform across every handler. @public */
 export type SyncAction =
   | "in-sync"
   | "deploy-pushes"
@@ -73,7 +75,7 @@ export type SyncAction =
   | "would-delete"
   | "deleted";
 
-/** How each action is spelled in a table cell. */
+/** How each action is spelled in a table cell. @internal */
 export const ACTION_LABELS: Record<SyncAction, string> = {
   "in-sync": "in sync",
   "deploy-pushes": "deploy pushes",
@@ -94,6 +96,7 @@ export const ACTION_LABELS: Record<SyncAction, string> = {
   deleted: "deleted",
 };
 
+/** One binding's row in a sync report. @public */
 export interface SyncResult {
   resourceType: ResourceType;
   binding: string;
@@ -106,12 +109,13 @@ export interface SyncResult {
   remote?: boolean | undefined;
 }
 
-/** A remark about a whole resource type rather than about one binding. */
+/** A remark about a whole resource type rather than about one binding. @public */
 export interface SyncNote {
   resourceType: ResourceType;
   message: string;
 }
 
+/** A whole sync run: every row and note, the reconciled config, and whether it differs from the one read. @public */
 export interface SyncOutput {
   results: SyncResult[];
   /** Remarks about a resource type as a whole; rendered under its section. */
@@ -120,11 +124,11 @@ export interface SyncOutput {
   configChanged: boolean;
   /** The Worker script every row was compared against. */
   scriptName: string;
-  /** The resolved name prefix, so a report can state the naming convention it applied. */
   prefix: ResolvedPrefix;
 }
 
-export interface SyncConfig {
+/** What a sync run reconciles, and whether it may create, adopt or prune. @public */
+export interface SyncOptions {
   auth: CfAuth;
   scriptName?: string | undefined;
   resources?: ResourceType[] | undefined;
@@ -136,12 +140,14 @@ export interface SyncConfig {
   processEnv?: CfCredentialEnv | undefined;
 }
 
+/** A KV namespace binding as the wrangler config declares it. @internal */
 export interface KvNamespaceConfig {
   binding: string;
   id?: string;
   preview_id?: string;
 }
 
+/** A D1 database binding as the wrangler config declares it, with where its migrations live. @internal */
 export interface D1DatabaseConfig {
   binding: string;
   database_id?: string;
@@ -155,18 +161,21 @@ export interface D1DatabaseConfig {
   migrations_table?: string;
 }
 
+/** An R2 bucket binding as the wrangler config declares it. @internal */
 export interface R2BucketConfig {
   binding: string;
   bucket_name?: string;
   preview_bucket_name?: string;
 }
 
+/** A queue producer binding as the wrangler config declares it. @internal */
 export interface QueueProducerConfig {
   binding: string;
   queue?: string;
   queue_id?: string;
 }
 
+/** A queue consumer as the wrangler config declares it, with its batching and retry settings. @internal */
 export interface QueueConsumerConfig {
   queue: string;
   max_batch_size?: number;
@@ -175,12 +184,14 @@ export interface QueueConsumerConfig {
   dead_letter_queue?: string;
 }
 
+/** A rate-limit binding as the wrangler config declares it. @internal */
 export interface RateLimitConfig {
   name: string;
   namespace_id: string;
   simple?: { limit: number; period: number };
 }
 
+/** A Durable Object binding as the wrangler config declares it, naming its class and the script that hosts it. @internal */
 export interface DurableObjectConfig {
   name: string;
   class_name: string;
@@ -188,42 +199,50 @@ export interface DurableObjectConfig {
   environment?: string;
 }
 
+/** A Hyperdrive binding as the wrangler config declares it. @internal */
 export interface HyperdriveConfig {
   binding: string;
   id: string;
 }
 
+/** A Vectorize index binding as the wrangler config declares it. @internal */
 export interface VectorizeConfig {
   binding: string;
   index_name: string;
 }
 
+/** An Analytics Engine dataset binding as the wrangler config declares it. @internal */
 export interface AnalyticsEngineConfig {
   binding: string;
   dataset?: string;
 }
 
+/** A service binding to another Worker as the wrangler config declares it. @internal */
 export interface ServiceConfig {
   binding: string;
   service: string;
   environment?: string;
 }
 
+/** A send-email binding as the wrangler config declares it. @internal */
 export interface SendEmailConfig {
   name: string;
   destination_address?: string;
 }
 
+/** A Workers for Platforms dispatch namespace binding as the wrangler config declares it. @internal */
 export interface DispatchNamespaceConfig {
   binding: string;
   namespace: string;
 }
 
+/** An mTLS certificate binding as the wrangler config declares it. @internal */
 export interface MtlsCertificateConfig {
   binding: string;
   certificate_id: string;
 }
 
+/** A workflow binding as the wrangler config declares it, naming its class and the script that hosts it. @internal */
 export interface WorkflowConfig {
   binding: string;
   name: string;
@@ -231,12 +250,14 @@ export interface WorkflowConfig {
   script_name?: string;
 }
 
+/** A Pipelines binding as the wrangler config declares it. @internal */
 export interface PipelineConfig {
   binding: string;
   stream?: string;
   pipeline?: string;
 }
 
+/** A wrangler config's static assets block: the directory served, its binding, and which paths reach the Worker first. @public */
 export interface WranglerAssetsConfig {
   directory?: string;
   binding?: string;
@@ -245,9 +266,10 @@ export interface WranglerAssetsConfig {
   [key: string]: unknown;
 }
 
+/** A route a wrangler config declares: a bare pattern, or one with its zone or as a custom domain. @public */
 export type WranglerRoute = string | { pattern: string; zone_id?: string; zone_name?: string; custom_domain?: boolean };
 
-/** The keys one deployment block states, read alike from the top level and from each `env.<name>`. */
+/** The keys one deployment block states, read alike from the top level and from each `env.<name>`. @public */
 export interface WranglerEnvironmentConfig {
   name?: string;
   main?: string;
@@ -267,11 +289,12 @@ export interface WranglerEnvironmentConfig {
   [key: string]: unknown;
 }
 
+/** A wrangler config as forge reads it: the top-level deployment, its named environments, and every binding block. @public */
 export interface WranglerConfig extends WranglerEnvironmentConfig {
   name: string;
   pages_build_output_dir?: string;
   env?: Record<string, WranglerEnvironmentConfig>;
-  vars?: Record<string, string>;
+  vars?: Record<string, unknown>;
   ratelimits?: RateLimitConfig[];
   durable_objects?: { bindings?: DurableObjectConfig[] };
   hyperdrive?: HyperdriveConfig[];
@@ -288,27 +311,6 @@ export interface WranglerConfig extends WranglerEnvironmentConfig {
   [key: string]: unknown;
 }
 
-export type TableRow = Record<string, string>;
-
-/** How to render a grid: what to style it with, and what it has to fit in. */
-export interface TableOptions {
-  /** Styler for the headings. Defaults to `PLAIN`, so output carries no escape sequence unless asked. */
-  style?: Colorize;
-  /** Columns the grid must fit in; omitted, it is as wide as its content. */
-  width?: number;
-  /** Columns permitted to wrap when `width` forces a shrink; every other column is truncated instead. */
-  wrap?: readonly string[];
-}
-
-/** One heading, an optional one-line rule that governs every row under it, and the rows. */
-export interface TableSection {
-  title: string;
-  note?: string;
-  rows: TableRow[];
-  /** Lines printed under the grid — remarks about the section rather than about any binding in it. */
-  footers?: string[];
-}
-
 /** One reason a deploy would ship armed, under the register rule it breaks. @internal */
 export interface DeployHazard {
   message: string;
@@ -317,3 +319,6 @@ export interface DeployHazard {
   file?: string;
   line?: number;
 }
+
+/** How `writeFileAtomic` sets the written file's mode: owner-only after sweeping the temp files a crashed write left, or the replaced file's own. @internal */
+export type AtomicWriteMode = "owner-only" | "preserve";

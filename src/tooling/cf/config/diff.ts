@@ -1,8 +1,6 @@
 import type { JsonPath, JsonValue, Primitive } from "../../cli/types";
 import type { ConfigDiff } from "./types";
 
-export type { JsonPath, Primitive };
-
 function isPrimitive(v: unknown): v is Primitive {
   return v === null || typeof v === "string" || typeof v === "number" || typeof v === "boolean";
 }
@@ -15,9 +13,8 @@ function isPrimitiveArray(v: unknown): v is Primitive[] {
   return Array.isArray(v) && v.every(isPrimitive);
 }
 
-// A container is written whole only when no array in it holds an object: the writer has no way
-// to splice one element of such an array, so a whole one would hide which element changed.
 function isWritableWhole(v: unknown): v is JsonValue {
+  // The writer cannot splice one element of an array of objects, so writing it whole would hide which element changed.
   if (isPrimitive(v) || isPrimitiveArray(v)) return true;
   return isPlainObject(v) && Object.values(v).every(isWritableWhole);
 }
@@ -28,7 +25,7 @@ function typeName(v: unknown): string {
   return typeof v;
 }
 
-/** A general deep diff between the config as parsed and the config as the handlers left it. */
+/** A general deep diff between the config as parsed and the config as the handlers left it. @internal */
 export function diffConfig(original: unknown, updated: unknown, path: JsonPath = []): ConfigDiff[] {
   if (Object.is(original, updated)) return [];
 

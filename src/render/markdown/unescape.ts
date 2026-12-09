@@ -34,8 +34,8 @@ function isReplacedCodePoint(value: number): boolean {
   );
 }
 
-// micromark replaces controls and noncharacters as well as what CommonMark names, and the engine renders as micromark did.
 function fromNumericReference(value: number): string {
+  // micromark replaces controls and noncharacters as well as what CommonMark names, and the engine renders as micromark did.
   return isReplacedCodePoint(value) ? REPLACEMENT : String.fromCodePoint(value);
 }
 

@@ -43,6 +43,8 @@ export interface PropertyNode extends AstNode {
 export interface SqlTagTracker {
   /** Records the local name an `import { sql as … }` binds, or a namespace import's name. */
   ImportDeclaration(node: AstNode): void;
+  /** Records the name a `const q = sql` binds to the tag. */
+  VariableDeclarator(node: AstNode): void;
   /** Whether `tag` is the bare `sql`, an alias of it, or `<namespace>.sql`. */
   isSqlTag(tag: AstNode | null | undefined): boolean;
 }

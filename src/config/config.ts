@@ -28,9 +28,8 @@ export function applyMapping(source: Record<string, unknown>, map: EnvMapping): 
   return result;
 }
 
-// An unset Workers secret and an empty `.dev.vars` line both arrive as `""`, so a required key
-// holding one is unconfigured. The exact empty string only: length and format are the entry schema's.
 function absent(value: unknown): boolean {
+  // An unset Workers secret and an empty `.dev.vars` line both arrive as `""`; length and format stay the entry schema's.
   return value == null || value === "";
 }
 
@@ -87,16 +86,14 @@ export function createRequiredGroup<T extends Record<string, v.GenericSchema>>(
   return v.pipe(v.unknown(), requirePresent, v.object(entries) as v.GenericSchema<unknown, { [K in keyof T]: v.InferOutput<T[K]> }>);
 }
 
-/** Returns config from store, or an empty object cast to T when no store is registered. @public */
-export function resolveConfig<T>(store: Config<T> | undefined, bindings: object): T {
-  return (store ? store.get(bindings) : {}) as T;
+/** Returns config from `store`, or `undefined` when no store is registered. @public */
+export function resolveConfig<T>(store: Config<T> | undefined, bindings: object): T | undefined {
+  return store?.get(bindings);
 }
 
 /** Lazy config holder that resolves and caches parsed config per distinct `env`. @public */
 export class Config<ConfigData> {
-  #cache = new WeakMap<object, ConfigData>();
-  #seed: ConfigData | undefined;
-  #hasSeed = false;
+  readonly #cache = new WeakMap<object, ConfigData>();
   readonly #resolve: (bindings: object) => ConfigData;
 
   private constructor(map: EnvMapping, schema: v.BaseSchema<unknown, ConfigData, v.BaseIssue<unknown>>) {
@@ -111,25 +108,10 @@ export class Config<ConfigData> {
 
   /** Resolves config for `env`, caching the parsed result. */
   get(bindings: object): ConfigData {
-    if (this.#hasSeed) return this.#seed as ConfigData;
-    const hit = this.#cache.get(bindings);
-    if (hit) return hit;
+    if (this.#cache.has(bindings)) return this.#cache.get(bindings) as ConfigData;
     const resolved = this.#resolve(bindings);
     this.#cache.set(bindings, resolved);
     return resolved;
-  }
-
-  /** Seeds a fixed config returned by every `get()`, bypassing resolution. */
-  seed(config: ConfigData): void {
-    this.#seed = config;
-    this.#hasSeed = true;
-  }
-
-  /** Clears the seed and the per-env cache, forcing re-resolution. */
-  reset(): void {
-    this.#seed = undefined;
-    this.#hasSeed = false;
-    this.#cache = new WeakMap<object, ConfigData>();
   }
 }
 

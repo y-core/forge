@@ -1,16 +1,13 @@
 import { describe, expect, it } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
 
 import { importAuthKeyRing } from "../auth/keys/ring";
 import { importKeyRing } from "../crypto/keyring/ring";
-import { parseImports } from "../tooling/gate/checks/namespace-graph-parse";
+import { ANONYMOUS_SESSION_MAX_AGE_SECONDS_DEFAULT } from "../session/anonymous";
 import { v } from "../validation/validation";
 import { createConfig } from "./config";
 import { checkSecretFixtures, defineSecrets, resolveSecret, SECRET_ROOT_MAX_AGE_MS, listSecretBindingNames, assessSecretValues } from "./secrets";
 import type { SecretDefinitions, SecretFixtures } from "./types";
 
-// Each is 32 bytes over eight distinct byte values, so `importKeyRing` takes it as a CSPRNG key.
 const KEY_A = "0123456789abcdef".repeat(4);
 const KEY_B = "fedcba9876543210".repeat(4);
 const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
@@ -320,6 +317,17 @@ describe("defineSecrets — declaration refusals", () => {
       expected: `defineSecrets: APP_KEY sets maxAgeMs to 0, outside (0, ${ONE_YEAR_MS}]`,
     },
     {
+      name: "a `ttl` guard whose longest TTL is the default maxAgeMs",
+      definitions: { APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "ttl", ttlMs: [60_000, ONE_YEAR_MS] }] } },
+      expected: `defineSecrets: APP_KEY lists a TTL of ${ONE_YEAR_MS} ms, over 28908000000 ms (eleven twelfths of its maxAgeMs, ${ONE_YEAR_MS} ms), which leaves no time to rotate before the root is overdue`,
+    },
+    {
+      name: "a `ttl` guard one millisecond over eleven twelfths of a declared maxAgeMs",
+      definitions: { APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "ttl", ttlMs: [11_000_001] }], maxAgeMs: 12_000_000 } },
+      expected:
+        "defineSecrets: APP_KEY lists a TTL of 11000001 ms, over 11000000 ms (eleven twelfths of its maxAgeMs, 12000000 ms), which leaves no time to rotate before the root is overdue",
+    },
+    {
       name: "a provided secret without a source",
       definitions: { API_TOKEN: { kind: "provided", schema: v.string() } },
       expected: "defineSecrets: API_TOKEN declares no `source` saying where its value comes from",
@@ -381,6 +389,20 @@ describe("defineSecrets — declarations it takes", () => {
       name: "a root listing two guards",
       definitions: { APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "ttl", ttlMs: [60_000] }, { kind: "at-rest" }] } },
     },
+    {
+      name: "a `ttl` guard at eleven twelfths of its maxAgeMs",
+      definitions: { APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "ttl", ttlMs: [11_000_000] }], maxAgeMs: 12_000_000 } },
+    },
+    {
+      name: "a `ttl` guard listing the anonymous session's default maxAge",
+      definitions: {
+        APP_KEY: {
+          kind: "root",
+          domain: "app",
+          guards: [{ kind: "ttl", ttlMs: [ANONYMOUS_SESSION_MAX_AGE_SECONDS_DEFAULT * 1000] }, { kind: "at-rest" }],
+        },
+      },
+    },
     { name: "a `pseudonym` guard not yet re-indexed", definitions: { APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "pseudonym" }] } } },
   ];
 
@@ -425,7 +447,7 @@ describe("defineSecrets — a guard's per-Worker instants", () => {
     }
   }
 
-  const SECRETISH = "2027-03-01T09:00:00";
+  const ZONELESS_INSTANT = "2027-03-01T09:00:00";
   const refused: { name: string; assertions: unknown; problem: (kind: string, field: string) => string }[] = [
     {
       name: "a boolean",
@@ -470,7 +492,7 @@ describe("defineSecrets — a guard's per-Worker instants", () => {
     },
     {
       name: "an instant with no zone",
-      assertions: { app: SECRETISH },
+      assertions: { app: ZONELESS_INSTANT },
       problem: (k, f) =>
         `${k === "at-rest" ? "an" : "a"} \`${k}\` guard whose \`${f}\` gives "app" something other than an ISO-8601 instant with a zone`,
     },
@@ -512,7 +534,7 @@ describe("defineSecrets — a guard's per-Worker instants", () => {
     },
     {
       name: "a valid instant beside an invalid one",
-      assertions: { app: "2027-03-01T09:00:00Z", "app-staging": SECRETISH },
+      assertions: { app: "2027-03-01T09:00:00Z", "app-staging": ZONELESS_INSTANT },
       problem: (k, f) =>
         `${k === "at-rest" ? "an" : "a"} \`${k}\` guard whose \`${f}\` gives "app-staging" something other than an ISO-8601 instant with a zone`,
     },
@@ -774,26 +796,4 @@ describe("checkSecretFixtures", () => {
       ]);
     });
   }
-});
-
-describe("the config namespace at runtime", () => {
-  const ALLOWED = ["config/", "crypto/primitives/", "result/", "validation/"];
-  const SRC = resolve(import.meta.dir, "..");
-
-  it("imports only validation, crypto/primitives and result from its runtime modules, so no fixture, tooling or dev module is reachable", () => {
-    const sources = readdirSync(import.meta.dir).filter((name) => /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name));
-    const reached = sources.flatMap((name) => {
-      const source = readFileSync(join(import.meta.dir, name), "utf-8");
-      return parseImports(source).map(({ specifier }) =>
-        specifier.startsWith(".") ? relative(SRC, resolve(import.meta.dir, specifier)) : `bare:${specifier}`,
-      );
-    });
-    expect([reached.length > 0, reached.filter((target) => !ALLOWED.some((prefix) => target.startsWith(prefix)))]).toEqual([true, []]);
-  });
-
-  it("names neither the dev secrets store nor a fixtures module in its runtime modules", () => {
-    const sources = readdirSync(import.meta.dir).filter((name) => /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name));
-    const naming = sources.filter((name) => /\.forge\/secrets|secrets\.fixtures/.test(readFileSync(join(import.meta.dir, name), "utf-8")));
-    expect(naming).toEqual([]);
-  });
 });

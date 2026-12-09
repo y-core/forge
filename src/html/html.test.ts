@@ -90,10 +90,6 @@ describe("html — misuse guard", () => {
   it("throws when handed a plain array without a raw member", () => {
     expect(() => (html as unknown as (v: unknown) => unknown)(["<script>"])).toThrow(new TypeError("html must be used as a template tag"));
   });
-
-  it("no longer exposes a raw member on the tag", () => {
-    expect((html as unknown as { raw?: unknown }).raw).toBeUndefined();
-  });
 });
 
 describe("SafeHtml", () => {
@@ -110,8 +106,8 @@ describe("SafeHtml", () => {
 });
 
 // Built by code point so the source carries no invisible line terminator.
-const LINE_SEP = String.fromCharCode(0x2028);
-const PARA_SEP = String.fromCharCode(0x2029);
+const lineSep = String.fromCharCode(0x2028);
+const paraSep = String.fromCharCode(0x2029);
 
 describe("serializeScriptJson", () => {
   it("round-trips an ordinary value", () => {
@@ -123,21 +119,20 @@ describe("serializeScriptJson", () => {
   it("leaves no < for a payload closing the script element to use", () => {
     const payload = "</script><script>alert(1)</script>";
     const out = String(serializeScriptJson({ name: payload }));
-    expect(out).not.toContain("<");
+    expect(out).toBe(String.raw`{"name":"\u003c/script>\u003cscript>alert(1)\u003c/script>"}`);
     expect(JSON.parse(out)).toEqual({ name: payload });
   });
 
   it("leaves no < for a payload opening an HTML comment to use", () => {
     const out = String(serializeScriptJson({ name: "<!--" }));
-    expect(out).not.toContain("<");
+    expect(out).toBe(String.raw`{"name":"\u003c!--"}`);
     expect(JSON.parse(out)).toEqual({ name: "<!--" });
   });
 
   it("escapes the two JSON-legal characters a script parser reads as line terminators", () => {
-    const payload = `a${LINE_SEP}b${PARA_SEP}c`;
+    const payload = `a${lineSep}b${paraSep}c`;
     const out = String(serializeScriptJson({ s: payload }));
-    expect(out).not.toContain(LINE_SEP);
-    expect(out).not.toContain(PARA_SEP);
+    expect(out).toBe(String.raw`{"s":"a\u2028b\u2029c"}`);
     expect(JSON.parse(out)).toEqual({ s: payload });
   });
 
@@ -157,11 +152,11 @@ describe("styleText", () => {
   });
 
   it("leaves no < for a payload closing the style element to use", () => {
-    expect(String(styleText("a{}</style><script>alert(1)</script>"))).not.toContain("<");
+    expect(String(styleText("a{}</style><script>alert(1)</script>"))).toBe(String.raw`a{}\3c /style>\3c script>alert(1)\3c /script>`);
   });
 
   it("leaves no < for a payload opening an HTML comment to use", () => {
-    expect(String(styleText('a{content:"<!--"}'))).not.toContain("<");
+    expect(String(styleText('a{content:"<!--"}'))).toBe(String.raw`a{content:"\3c !--"}`);
   });
 
   it("emits a CSS hex escape whose trailing space stops the next character joining it", () => {

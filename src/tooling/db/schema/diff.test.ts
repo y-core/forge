@@ -162,7 +162,10 @@ describe("diffSchemaModels()", () => {
     expect(diffSchemaModels(strictBase, retyped).dataDependent.map(formatDataDependentStep)).toEqual([
       `t.a changes type from TEXT to INTEGER on a STRICT table — every existing value must already be INTEGER; ${rehearse}`,
     ]);
-    expect(lines(model([table("t", [id, column("a", "a INTEGER", { type: "INTEGER" })])]))).toEqual([]);
+    expect(lines(model([table("t", [id, column("a", "a INTEGER", { type: "INTEGER" })])]))).toEqual([
+      `t.a changes affinity from TEXT to INTEGER — the rebuild converts each existing value that affinity can take, so \`'007'\` under INTEGER becomes \`7\`; ${rehearse}`,
+    ]);
+    expect(lines(model([table("t", [id, column("a", "a VARCHAR(9)", { type: "VARCHAR(9)" })])]))).toEqual([]);
     expect(lines(model([table("t", [id, column("a", "a TEXT"), column("b", "b TEXT DEFAULT 'x'")])]))).toEqual([]);
     expect(lines(model([table("t", [id, column("b", "b TEXT"), column("a", "a TEXT")])]))).toEqual([]);
   });
@@ -207,6 +210,12 @@ describe("diffSchemaModels()", () => {
         from: model([table("t", [id, column("a", "a TEXT")], { strict: true })]),
         wanted: model([table("t", [id, column("a", "a INTEGER", { type: "INTEGER" })], { strict: true })]),
         expected: [{ kind: "strict-type", table: "t", column: "a", from: "TEXT", to: "INTEGER" }],
+      },
+      {
+        name: "affinity, on a table that is not STRICT",
+        from: base,
+        wanted: model([table("t", [id, column("a", "a NUMERIC", { type: "NUMERIC" })])]),
+        expected: [{ kind: "affinity", table: "t", column: "a", from: "TEXT", to: "NUMERIC" }],
       },
       {
         name: "every step one rebuild raises, in one list",
@@ -361,6 +370,15 @@ describe("diffSchemaModels()", () => {
     expect(droppedUnique.destructive).toEqual(["t: drops column code"]);
   });
 
+  it("counts a stored column made GENERATED as a drop, since the rebuild copies none of its values", () => {
+    const generated = model([
+      table("t", [column("id", "id INTEGER PRIMARY KEY", { pk: 1 }), column("a", "a TEXT GENERATED ALWAYS AS (id || 'x') VIRTUAL", { hidden: 2 })]),
+    ]);
+    const diff = diffSchemaModels(base, generated);
+    expect(diff.tables).toEqual([{ kind: "rebuild", name: "t", reasons: ["column-changed"], dropped: ["a"] }]);
+    expect(diff.destructive).toEqual(["t: drops column a"]);
+  });
+
   it("refuses a column that refuses NULL with no non-NULL DEFAULT on an existing table, by NOT NULL or by CHECK", () => {
     const wanted = model([
       table("t", [
@@ -376,6 +394,22 @@ describe("diffSchemaModels()", () => {
       `t.b refuses NULL with no non-NULL DEFAULT ${tail}`,
       `t.c refuses NULL with no non-NULL DEFAULT ${tail}`,
     ]);
+  });
+
+  it("rebuilds rather than refuses a rowid alias added to an existing table, which SQLite fills for every row", () => {
+    const keyless = model([table("t", [column("a", "a TEXT")])]);
+    const keyed = (definition: string, over: Partial<SchemaColumn> = {}) =>
+      model([table("t", [column("id", definition, { pk: 1, type: "INTEGER", ...over }), column("a", "a TEXT")])]);
+    const diff = diffSchemaModels(keyless, keyed("id INTEGER PRIMARY KEY"));
+    expect([diff.refusals, diff.tables]).toEqual([
+      [],
+      [{ kind: "rebuild", name: "t", reasons: ["reordered", "add-column-unsupported"], dropped: [] }],
+    ]);
+    const refused = [
+      "t.id refuses NULL with no non-NULL DEFAULT on a table that already exists — add it nullable or with a constant DEFAULT, fill it with a seed, then make it refuse NULL in a later compose",
+    ];
+    expect(diffSchemaModels(keyless, keyed("id INTEGER PRIMARY KEY DESC")).refusals).toEqual(refused);
+    expect(diffSchemaModels(keyless, keyed("id INT PRIMARY KEY", { type: "INT" })).refusals).toEqual(refused);
   });
 
   it("reports created, changed and dropped indexes, triggers and views by name", () => {

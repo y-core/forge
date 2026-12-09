@@ -67,7 +67,7 @@ export function getAppContext<
 export interface BindingSpec {
   /** The key the binding is reached under on `env`. */
   name: string;
-  /** Method names the binding must carry; the check is a shape check, not a presence check. */
+  /** Method names the binding must carry. */
   methods: readonly string[];
   /** How the binding is named in the failure message — `${name} must be ${label}`. */
   label: string;
@@ -75,7 +75,7 @@ export interface BindingSpec {
   optional?: boolean | undefined;
 }
 
-/** Why a chain guard refused a request, narrowed by `guard`; the reason is for the hook and the log, never the client. @public */
+/** Why a chain guard refused a request, narrowed by `guard`. @public */
 export type Refusal =
   | {
       readonly guard: "csrf";

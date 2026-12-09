@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { hexToBytes } from "../../crypto/primitives/mod";
+import { hexToBytes } from "../../crypto/primitives/bytes";
 import { createFakeR2 } from "../../testing/fakes";
 import { createR2Backend } from "./r2-backend";
 import { createObjectStore } from "./store";
@@ -14,8 +14,6 @@ import type {
   StorePutOptions,
 } from "./types";
 
-// A real `createFakeR2` whose `get` rejects — the fault path exercised through the shipped adapter
-// rather than through a hand-built double.
 function brokenR2(message: string): ReturnType<typeof createFakeR2> {
   const bucket = createFakeR2({ "doc.txt": "hello" });
   return { ...bucket, get: () => Promise.reject(new Error(message)) } as ReturnType<typeof createFakeR2>;
@@ -73,9 +71,9 @@ function makeMemoryBackend(name = "memory"): ObjectStorageBackend & { _store: Ma
   return Object.assign(backend, { _store });
 }
 
-function runStoreContract(backendA: ObjectStorageBackend, backendB: ObjectStorageBackend) {
+function runStoreContract(makeBackend: () => ObjectStorageBackend) {
   it("put returns a StoredObject", async () => {
-    const store = createObjectStore(backendA);
+    const store = createObjectStore(makeBackend());
     const res = await store.put("doc.txt", "hello");
     expect(res.ok).toBe(true);
     if (res.ok) {
@@ -85,50 +83,45 @@ function runStoreContract(backendA: ObjectStorageBackend, backendB: ObjectStorag
   });
 
   it("get returns null for missing key", async () => {
-    const store = createObjectStore(backendB);
+    const store = createObjectStore(makeBackend());
     const res = await store.get("nope.txt");
     expect(res).toEqual({ ok: true, data: null });
   });
 
   it("get returns content after put", async () => {
-    const backend = makeMemoryBackend();
-    const store = createObjectStore(backend);
+    const store = createObjectStore(makeBackend());
     await store.put("hello.txt", "world");
     const res = await store.get("hello.txt");
-    expect(res.ok).toBe(true);
-    if (res.ok && res.data) expect(await res.data.text()).toBe("world");
+    expect(res.ok && res.data !== null ? await res.data.text() : null).toBe("world");
   });
 
   it("head returns null for missing key", async () => {
-    const store = createObjectStore(backendA);
+    const store = createObjectStore(makeBackend());
     expect(await store.head("nope.txt")).toEqual({ ok: true, data: null });
   });
 
   it("delete removes the key", async () => {
-    const backend = makeMemoryBackend();
-    const store = createObjectStore(backend);
+    const store = createObjectStore(makeBackend());
     await store.put("tmp.txt", "x");
     await store.delete("tmp.txt");
     expect(await store.get("tmp.txt")).toEqual({ ok: true, data: null });
   });
 
   it("list returns stored keys", async () => {
-    const backend = makeMemoryBackend();
-    const store = createObjectStore(backend);
+    const store = createObjectStore(makeBackend());
     await store.put("a.txt", "1");
     await store.put("b.txt", "2");
     const res = await store.list();
-    expect(res.ok).toBe(true);
-    if (res.ok) expect(res.data.objects.map((o) => o.key).sort()).toEqual(["a.txt", "b.txt"]);
+    expect(res.ok ? res.data.objects.map((o) => o.key).sort() : null).toEqual(["a.txt", "b.txt"]);
   });
 }
 
-describe("createObjectStore — memoryBackend A", () => {
-  runStoreContract(makeMemoryBackend("memory-a"), makeMemoryBackend("memory-a"));
+describe("createObjectStore — over the memory backend", () => {
+  runStoreContract(() => makeMemoryBackend());
 });
 
-describe("createObjectStore — memoryBackend B (backend-swap equivalence)", () => {
-  runStoreContract(makeMemoryBackend("memory-b"), makeMemoryBackend("memory-b"));
+describe("createObjectStore — over createR2Backend(createFakeR2())", () => {
+  runStoreContract(() => createR2Backend(createFakeR2()));
 });
 
 describe("createObjectStore — prefix namespacing", () => {
@@ -145,6 +138,13 @@ describe("createObjectStore — prefix namespacing", () => {
     await store.put("logo.png", "data");
     const res = await store.get("logo.png");
     expect(res.ok && res.data?.key).toBe("logo.png");
+  });
+
+  it("refuses an empty prefix, which would silently scope the store to the whole bucket", async () => {
+    const backend = makeMemoryBackend();
+    expect(() => createObjectStore(backend, { prefix: "" })).toThrow(
+      "createObjectStore: `prefix` must not be an empty string — omit it for an unscoped store, which is what an empty string silently becomes.",
+    );
   });
 
   it("exposes the backend reference", () => {
@@ -219,14 +219,14 @@ describe("createObjectStore — serveObject", () => {
     } as unknown as ReturnType<typeof makeMemoryBackend>;
     const store = createObjectStore(backend);
     const res = await store.serveObject(new Request("https://example.com/file"), "/etc/passwd");
-    expect(res).toEqual({ ok: false, error: new Error("Object key must not start with '/': /etc/passwd") });
+    expect(res).toEqual({ ok: false, error: new Error("Object key must not start with '/'") });
     expect(backendCalled).toBe(false);
   });
 
   it("refuses a key with a '..' path segment", async () => {
     const store = createObjectStore(makeMemoryBackend());
     const res = await store.serveObject(new Request("https://example.com/file"), "../secret");
-    expect(res).toEqual({ ok: false, error: new Error("Object key must not contain '.' or '..' segments: ../secret") });
+    expect(res).toEqual({ ok: false, error: new Error("Object key must not contain '.' or '..' segments") });
   });
 
   it("names the backend fault instead of answering a bare 500", async () => {
@@ -262,8 +262,6 @@ describe("createObjectStore — content-type inference on put", () => {
     expect(obj?.contentType).toBe("application/octet-stream");
   });
 
-  // The shape the API's own default invited: a key derived from user input, no explicit type, and a
-  // direct navigation to the asset URL that used to render the upload on the app's own origin.
   it("stores a user-named upload as an inert type, whatever extension the name carries", async () => {
     const backend = makeMemoryBackend();
     const store = createObjectStore(backend);
@@ -297,7 +295,7 @@ describe("createObjectStore — content-type inference on put", () => {
     });
   }
 
-  it("still honours an explicit active content-type, and serves it as a sandboxed download", async () => {
+  it("still honors an explicit active content-type, and serves it as a sandboxed download", async () => {
     const backend = makeMemoryBackend();
     const store = createObjectStore(backend);
     await store.put("avatar.svg", "<svg/>", { contentType: "image/svg+xml" });

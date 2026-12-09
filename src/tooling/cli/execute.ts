@@ -1,5 +1,6 @@
 import process, { argv as processArgv, exit as processExit } from "node:process";
 
+import { escapeControls } from "../term/ansi";
 import { resolveColorLevel } from "../term/capability";
 import { createColorize } from "../term/color";
 import { readTerminalWidth } from "../term/terminal";
@@ -34,9 +35,19 @@ function validateArgs(command: CommandBase, args: string[]): void {
   }
 }
 
-/** Resolves the subcommand from argv, parses and validates its flags and args, runs it, and exits 1 on any error. @public */
+const COLOR_FLAG = /^--?(?:no-colors?|colors?(?:=\w+)?)$/;
+
+function splitColorFlags(argv: readonly string[]): { color: string[]; rest: string[] } {
+  const terminator = argv.indexOf("--");
+  const flagEnd = terminator === -1 ? argv.length : terminator;
+  const color = argv.slice(0, flagEnd).filter((token) => COLOR_FLAG.test(token));
+  const rest = argv.filter((token, index) => index >= flagEnd || !COLOR_FLAG.test(token));
+  return { color, rest };
+}
+
+/** Resolves the subcommand from argv, parses and validates its flags and args, runs it, and exits 1 on any error; a `--color`/`--no-color` flag anywhere before `--` sets the output's color. @public */
 export async function execute(root: CommandBase, argv?: string[], io?: CliIO): Promise<void> {
-  const tokens = argv ?? processArgv.slice(2);
+  const { color, rest: tokens } = splitColorFlags(argv ?? processArgv.slice(2));
   const resolvedIO: CliIO = io ?? {
     stdout: (msg) => console.log(msg),
     stderr: (msg) => console.error(msg),
@@ -48,8 +59,8 @@ export async function execute(root: CommandBase, argv?: string[], io?: CliIO): P
   const env = process.env;
   const ctx: CliContext = {
     io: resolvedIO,
-    out: createColorize(resolveColorLevel({ env, isTTY: process.stdout.isTTY === true, argv: tokens })),
-    err: createColorize(resolveColorLevel({ env, isTTY: process.stderr.isTTY === true, argv: tokens })),
+    out: createColorize(resolveColorLevel({ env, isTTY: process.stdout.isTTY === true, argv: color })),
+    err: createColorize(resolveColorLevel({ env, isTTY: process.stderr.isTTY === true, argv: color })),
     width: readTerminalWidth(process.stdout),
   };
 
@@ -66,8 +77,7 @@ export async function execute(root: CommandBase, argv?: string[], io?: CliIO): P
       remaining = remaining.slice(1);
     }
 
-    // Descent stopped on a non-subcommand word. Where the command takes no arguments that word can
-    // only be a mistype, so naming it beats surfacing `takes no arguments, got 1`.
+    // Where the command takes no arguments, a word that stopped the descent can only be a mistyped subcommand.
     const stopped = remaining[0];
     if (stopped !== undefined && !stopped.startsWith("-") && current.commands.length > 0 && current.args.kind === "none") {
       const alternative = findClosestCandidate(
@@ -81,7 +91,7 @@ export async function execute(root: CommandBase, argv?: string[], io?: CliIO): P
     }
 
     // Only the flag segment: past a `--` the caller has said the rest is data, and `parseArgs`
-    // already honours that — reading a flag there would disagree with what the command then gets.
+    // already honors that — reading a flag there would disagree with what the command then gets.
     const terminator = remaining.indexOf("--");
     const flagSegment = terminator === -1 ? remaining : remaining.slice(0, terminator);
     if (flagSegment.includes("--help") || flagSegment.includes("-h")) {
@@ -104,9 +114,9 @@ export async function execute(root: CommandBase, argv?: string[], io?: CliIO): P
     }
   } catch (err) {
     if (err instanceof CliError) {
-      resolvedIO.stderr(formatError(err));
+      resolvedIO.stderr(escapeControls(formatError(err)));
     } else if (err instanceof Error) {
-      resolvedIO.stderr(`Error: ${err.message}`);
+      resolvedIO.stderr(escapeControls(`Error: ${err.message}`));
     } else {
       resolvedIO.stderr("Error: unknown error");
     }

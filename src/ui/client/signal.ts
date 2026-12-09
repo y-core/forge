@@ -2,7 +2,7 @@ import type { OwnedRun, ReadonlySignal, Signal } from "./types";
 interface Source {
   version: number;
   subs: Set<Consumer>;
-  /** Optional because a writable signal cannot go stale on its own; only a derived value re-derives. */
+  /** Re-derives a derived value; a writable signal has none. */
   refresh?: () => void;
 }
 
@@ -57,8 +57,6 @@ function stale(node: Consumer): boolean {
 function flush(): void {
   if (flushing) return;
   flushing = true;
-  // Flush-scoped by construction, so there is nothing to reset — and the budget measures one drain's
-  // real work per node rather than the size of the graph it ran through.
   const runs = new Map<EffectNode, number>();
   // One node at a time, re-reading `pending` rather than draining a snapshot: a node enqueued mid-run
   // must run before the nodes behind it are re-checked, which collapses a chain to one run.
@@ -70,8 +68,6 @@ function flush(): void {
         cleanup(node);
         continue;
       }
-      // A write enqueues optimistically, because whether a derived value it feeds actually moved is
-      // only knowable here, once every computed between them has had its chance to re-derive.
       if (!stale(node)) continue;
       const count = (runs.get(node) ?? 0) + 1;
       if (count > NODE_RUN_CAP) throw new Error(`signal: node run cap of ${NODE_RUN_CAP} exceeded in one flush — the graph is cyclic`);
@@ -79,8 +75,6 @@ function flush(): void {
       node.run();
     }
   } finally {
-    // A throw abandons the rest of the queue rather than carrying it into the next write, which
-    // would run those effects against an unrelated caller's stack.
     flushing = false;
     pending.clear();
   }
@@ -103,8 +97,6 @@ export function createSignal<T>(initial: T): Signal<T> {
       return current;
     },
     set value(v: T) {
-      // Before the equality check: a write that happens to match is still a write in the wrong place,
-      // and letting it pass would make the rule depend on the value rather than on where it was made.
       if (activeNode !== null) refuseReactiveWrite();
       if (Object.is(current, v)) return;
       current = v;
@@ -125,8 +117,6 @@ export function createEffect(fn: () => void): () => void {
       cleanup(node);
       const prev = activeNode;
       activeNode = node;
-      // A throwing `fn` must not leave this node installed as the tracking target — reads outside
-      // any effect would then subscribe a dead node.
       try {
         fn();
       } finally {
@@ -162,7 +152,6 @@ export function createComputed<T>(fn: () => T): ReadonlySignal<T> {
     disposed: false,
     computing: false,
     refresh() {
-      // Pull-based evaluation makes reading a computed from its own body unbounded recursion.
       if (node.computing) throw new Error("signal: a computed read its own value — the graph is cyclic");
       if (evaluated && (node.disposed || !stale(node))) return;
       node.computing = true;
@@ -171,8 +160,6 @@ export function createComputed<T>(fn: () => T): ReadonlySignal<T> {
       try {
         cleanup(node);
         const next = fn();
-        // The version moves only on a real change, which is what lets a consumer be dropped at
-        // dequeue when the sources under this value moved but the value itself did not.
         if (!evaluated || !Object.is(value, next)) {
           value = next;
           node.version += 1;
@@ -211,7 +198,6 @@ export function withOwner<T>(fn: () => T): OwnedRun<T> {
   try {
     return { result: fn(), dispose: () => disposeAll(collected) };
   } catch (error) {
-    // A throwing `fn` never returns its disposer, so these effects are unreachable the instant it throws.
     disposeAll(collected);
     throw error;
   } finally {

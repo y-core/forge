@@ -6,7 +6,7 @@ export function createManifest(data: Record<string, string>, prefix: string): Ma
   return {
     path(key: string): string {
       const lookup = key.startsWith("/") ? key.slice(1) : key;
-      const mapped = data[lookup];
+      const mapped = Object.hasOwn(data, lookup) ? data[lookup] : undefined;
       const resolved = mapped ?? lookup;
       return `${base}/${resolved}`;
     },

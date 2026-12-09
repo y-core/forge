@@ -21,15 +21,13 @@ export interface AuthFactorCaller {
   /** The per-browser value an emailed code is bound to; `null` issues nothing and verifies nothing. */
   readonly binding: string | null;
   /** SHA-256 of the acting session's token, spared by the revocation a factor change makes; `null` before sign-in. */
-  readonly keep: Uint8Array<ArrayBuffer> | null;
+  readonly sessionTokenHash: Uint8Array<ArrayBuffer> | null;
 }
 
 interface FactorServiceBase<kind extends AuthFactorKind = AuthFactorKind> {
   readonly kind: kind;
   readonly capabilities: AuthFactorCapabilities;
-  // On the contract so that a caller reporting an expiry, a width or a period cannot state a number
-  // the factor does not enforce.
-  /** How long a challenge this factor issues lasts, in milliseconds. */
+  /** The longest a challenge this factor issues stays answerable; one may expire sooner, as a clock-bound code does at its step's end. */
   readonly challengeTtlMs: number;
   /** How many digits the code this factor asks for has, or `null` for a factor not answered by a numeric code. */
   readonly codeDigits: number | null;
@@ -43,7 +41,7 @@ interface FactorServiceBase<kind extends AuthFactorKind = AuthFactorKind> {
   listEnrollments(userId: string): Promise<AuthStoreResult<readonly AuthFactor[]>>;
 }
 
-/** @public */
+/** What `createEmailOtpFactor` needs to mail, check and unlock an emailed code. @public */
 export interface EmailOtpOptions {
   keys: KeyRing;
   state: OtpStateStore;
@@ -75,7 +73,7 @@ export interface PasskeyFactorSubject {
   readonly displayName: string;
 }
 
-/** The salts a passkey's PRF is evaluated with, so the page can derive a key the server never holds. @public */
+/** The salts a passkey's PRF is evaluated with. @public */
 export interface PasskeyPrfSalts {
   /** The salt a new credential is first evaluated with, or `null` to request no PRF for this user. */
   registration?: (userId: string) => Uint8Array<ArrayBuffer> | null | Promise<Uint8Array<ArrayBuffer> | null>;
@@ -86,7 +84,7 @@ export interface PasskeyPrfSalts {
   ) => ReadonlyMap<string, Uint8Array<ArrayBuffer>> | Promise<ReadonlyMap<string, Uint8Array<ArrayBuffer>>>;
 }
 
-/** @public */
+/** What `createPasskeyFactor` needs to run a WebAuthn ceremony for this relying party. @public */
 export interface PasskeyFactorOptions {
   rpId: string;
   rpName: string;
@@ -96,14 +94,13 @@ export interface PasskeyFactorOptions {
   factors: FactorStore;
   credentials: CredentialStore;
   challenges: ChallengeStore;
-  /** How the user is shown in the authenticator's own account picker. */
   subject: (userId: string) => PasskeyFactorSubject | Promise<PasskeyFactorSubject>;
   prf?: PasskeyPrfSalts;
   algorithms?: readonly AuthAlgorithm[];
   ttlSeconds?: number;
 }
 
-/** What a factor may be used for. Enrollment is not here — it is the service's own discriminant. @public */
+/** What a factor may be used for. @public */
 export interface AuthFactorCapabilities {
   readonly stepUp: boolean;
 }
@@ -124,7 +121,7 @@ export interface AuthFactorVerified {
   readonly guessed?: { readonly factorKind: AuthFactorKind; readonly guesses: number };
 }
 
-/** Why a factor refused. Uniform at the surface — never echoed to a client. @public */
+/** Why a factor refused. @public */
 export type AuthFactorReason =
   | "expired"
   | "consumed"
@@ -157,13 +154,13 @@ export interface EnrollableFactorService<kind extends AuthFactorKind = AuthFacto
   completeEnrollment(userId: string, presented: string, at: number, caller: AuthFactorCaller): Promise<Result<AuthFactor, AuthFactorReason>>;
 }
 
-/** One factor's whole contract. Test `service.enrollment` to reach the enrollment ceremony. @public */
+/** One factor's whole contract. @public */
 export type AuthFactorService<kind extends AuthFactorKind = AuthFactorKind> = EnrollableFactorService<kind> | ImplicitFactorService<kind>;
 
 /** A factor kind that identifies the visitor, and so may be offered as primary. @public */
 export type AuthIdentifyingFactorKind = (typeof AUTH_IDENTIFYING_FACTORS)[number];
 
-/** A factor service that can start a sign-in, because its kind identifies the visitor. @public */
+/** A factor service that can start a sign-in. @public */
 export type AuthIdentifyingFactorService = ImplicitFactorService<AuthIdentifyingFactorKind>;
 
 /** A factor kind that may be offered as a second factor. @public */
@@ -188,14 +185,14 @@ export interface AuthSecondFactorOffering {
   readonly recovery: RecoveryCodeFactorService;
 }
 
-/** @public */
+/** The identifying factor and the second factors `createFactorRegistry` is built from. @public */
 export interface AuthFactorsOptions {
   readonly primary: AuthIdentifyingFactorService;
   /** Absent, and nothing here can re-authenticate. */
   readonly second?: AuthSecondFactorOffering;
 }
 
-/** What a second factor demands of this sign-in. `enrollment-required` is an outcome, not a failure. @public */
+/** What a second factor demands of this sign-in. @public */
 export type AuthFactorResolution =
   | { readonly status: "satisfied" }
   | { readonly status: "step-up-required"; readonly kinds: readonly AuthFactorKind[] }
@@ -207,7 +204,7 @@ export type AuthFactorResolution =
       readonly stepUpKinds: readonly AuthFactorKind[];
     };
 
-/** @public */
+/** The factors a deployment offers, and the resolution of what each user owes. @public */
 export interface AuthFactorRegistry {
   readonly primary: AuthIdentifyingFactorService;
   readonly offered: readonly AuthFactorService[];
@@ -221,7 +218,7 @@ export interface AuthFactorRegistry {
   resolve(userId: string): Promise<AuthStoreResult<AuthFactorResolution>>;
 }
 
-/** @public */
+/** What `createTotpAppFactor` needs to enroll, replace and check an authenticator-app secret. @public */
 export interface TotpAppFactorOptions {
   keys: KeyRing;
   factors: FactorStore;
@@ -256,13 +253,7 @@ export interface TotpReplaceableFactorService extends TotpAppFactorService {
 /** The base32 secret an enrollment or a replacement shows, and the `otpauth://` URI carrying it — shown again only to the session that began it, until a code confirms it or it lapses. @public */
 export type TotpAppEnrollment = { readonly secret: string; readonly uri: string };
 
-/** What the constant-time primitive answered, in the order a factor asked it. @internal */
-export type TimingProbe = { compared: boolean[] };
-
-/** A probe and the restore that must run before another suite reads `crypto.subtle`. @internal */
-export type TimingProbeHandle = { probe: TimingProbe; restore: () => void };
-
-/** @public */
+/** What `createRecoveryCodeFactor` needs to issue, confirm and spend recovery codes. @public */
 export interface RecoveryCodeFactorOptions {
   factors: FactorStore;
   codes: RecoveryCodeStore;

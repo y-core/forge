@@ -11,13 +11,13 @@ import {
   findLineAtIndex,
   extractStringLiterals,
 } from "../../../src/tooling/gate/checks/source-scan";
-import { checkResult, createFailure, createEmptyScanResult } from "../../../src/tooling/gate/finding";
+import { createCheckResult, createFailure, createEmptyScanResult } from "../../../src/tooling/gate/finding";
 import type { CheckResult, Finding } from "../../../src/tooling/gate/types";
-import { CANON_ROOT } from "../paths";
+import { canonDir } from "../paths";
 import { compileDetector, detectorReaches, searchableFiles } from "../rules/check";
 import { registerTrees, listRuleDocuments } from "../rules/load";
 import { collectMarkers } from "../rules/markers";
-import { buildRegister } from "../rules/resolve";
+import { buildRegister, describeRegisterProblem } from "../rules/resolve";
 import type {
   RegisteredRule,
   RegisterProblem,
@@ -41,7 +41,7 @@ export interface RulesPlugin {
 }
 
 /** What the rules check needs to know about the project. @public */
-export interface RulesCheckConfig {
+export interface RulesCheckOptions {
   /** Repository root; every reported path is relative to it. */
   root: string;
   kind: Kind;
@@ -50,7 +50,7 @@ export interface RulesCheckConfig {
   repoSlug: string;
   /** Canon trees whose documents are scanned for markers. Defaults to `registerTrees(root, kind, canonRoot)`. */
   trees?: readonly Tree[];
-  /** Where the canon documents are read from. Defaults to `CANON_ROOT`. */
+  /** Where the canon documents are read from. Defaults to `canonDir`. */
   canonRoot?: string;
   /** Relative to `root`; a lint key is enabled when any of them turns it on. */
   oxlintConfigs: readonly string[];
@@ -67,6 +67,8 @@ export interface RulesCheckConfig {
   sourceReach?: { readonly dir: string; readonly exempt: Readonly<Record<string, string>> };
 }
 
+const DISABLED_LEVELS: ReadonlySet<unknown> = new Set(["off", "allow", 0]);
+
 /** The rules an oxlint config turns on, or `undefined` when the file could not be read. @internal */
 export function readEnabledRules(path: string): Set<string> | undefined {
   type Block = { rules?: Record<string, unknown> };
@@ -77,7 +79,7 @@ export function readEnabledRules(path: string): Set<string> | undefined {
     return undefined;
   }
   const entries = [parsed, ...(parsed.overrides ?? [])].flatMap((block) => Object.entries(block.rules ?? {}));
-  return new Set(entries.filter(([, level]) => (Array.isArray(level) ? level[0] : level) !== "off").map(([rule]) => rule));
+  return new Set(entries.filter(([, level]) => !DISABLED_LEVELS.has(Array.isArray(level) ? level[0] : level)).map(([rule]) => rule));
 }
 
 const SECTION_CITATION = /§\d/;
@@ -88,40 +90,23 @@ const OVERRIDE_CONDITION = /\bunless\b/;
 
 const RESTATED_RUN = 6;
 
-const FINDING_CALL = /(?<![\w$.])(?:fail|warn)\s*\(/g;
+const FINDING_CALL = /(?<![\w$.])(?:createFailure|createWarning)\s*\(/g;
 
 const RULE_PROPERTY = /\brule\s*:\s*(["'`])/g;
 
-function problemFinding(problem: RegisterProblem): Finding {
-  const { id, file } = problem;
-  const at = { file, ...(problem.line === undefined ? {} : { line: problem.line }) };
-  switch (problem.kind) {
-    case "no-marker":
-      return createFailure(`rule \`${id}\` has no marker — open the paragraph that argues it with \`<!-- rule:${id} -->\``, at);
-    case "no-entry":
-      return createFailure(`rule marker \`${id}\` has no register entry — declare it in a rule file`, at);
-    case "duplicate-entry":
-      return createFailure(`rule \`${id}\` is declared twice — first in ${problem.other ?? "another rule file"}`, at);
-    case "duplicate-marker":
-      return createFailure(`duplicate rule marker \`${id}\` — already at ${problem.other ?? "another marker"}`, at);
-    case "origin-mismatch":
-      return createFailure(
-        `rule marker \`${id}\` sits outside what ${problem.other ?? "its rule file"} governs — a canon file's rules are marked in the document it mirrors, a repository's in its own`,
-        at,
-      );
-    case "no-section":
-      return createFailure(`rule marker \`${id}\` sits under no numbered section, so the rule has no rationale to cite`, at);
-  }
+function createProblemFinding(problem: RegisterProblem): Finding {
+  const { file } = problem;
+  return createFailure(describeRegisterProblem(problem), { file, ...(problem.line === undefined ? {} : { line: problem.line }) });
 }
 
-function idPrefix(source: RuleSource, repoSlug: string, canonRoot: string): string {
+function deriveIdPrefix(source: RuleSource, repoSlug: string, canonRoot: string): string {
   if (source.origin === "repo" || source.doc === undefined) return `${repoSlug}-`;
   const slug = basename(source.doc, ".md").toLowerCase().replaceAll("_", "-");
   const otherTree = source.tree === "libs" ? "apps" : source.tree === "apps" ? "libs" : undefined;
   return otherTree !== undefined && existsSync(join(canonRoot, otherTree, source.doc)) ? `${source.tree}-${slug}-` : `${slug}-`;
 }
 
-function statementFault(statement: string): string | undefined {
+function findStatementFault(statement: string): string | undefined {
   if (statement.trim() === "") return "is empty";
   if (statement.includes("\n")) return "spans more than one line";
   if (!statement.endsWith(".")) return "does not end in `.`";
@@ -133,7 +118,7 @@ function statementFault(statement: string): string | undefined {
 
 const RETIRED_WORDS = /\b(?:must|needs? to|has to|have to|(?:is|are) required)\b/i;
 
-function vocabularyFault(statement: string): string | undefined {
+function findVocabularyFault(statement: string): string | undefined {
   const prose = statement.replace(/`[^`]*`/g, "``");
   const retired = RETIRED_WORDS.exec(prose);
   if (retired !== null) return `uses \`${retired[0]}\` — write \`shall\`, or \`should\` in a Default rule`;
@@ -161,7 +146,7 @@ function detectorName(detector: RuleDetector): string {
   }
 }
 
-function secondArgument(blanked: string, open: number, close: number): [number, number] | undefined {
+function findSecondArgument(blanked: string, open: number, close: number): [number, number] | undefined {
   let depth = 0;
   let start: number | undefined;
   for (let i = open + 1; i < close; i++) {
@@ -176,13 +161,13 @@ function secondArgument(blanked: string, open: number, close: number): [number, 
   return start === undefined ? undefined : [start, close];
 }
 
-function literalRuleIdsOfFindingCalls(source: string): { id: string; line: number }[] {
+function findReportedRuleIds(source: string): { id: string; line: number }[] {
   const blanked = blankSourceLiterals(source);
   const found: { id: string; line: number }[] = [];
   for (const call of blanked.matchAll(FINDING_CALL)) {
     const open = call.index + call[0].length - 1;
     const close = findClosingBracket(blanked, open);
-    const span = close === -1 ? undefined : secondArgument(blanked, open, close);
+    const span = close === -1 ? undefined : findSecondArgument(blanked, open, close);
     if (span === undefined) continue;
     for (const property of blanked.slice(span[0], span[1]).matchAll(RULE_PROPERTY)) {
       const start = span[0] + property.index + property[0].length;
@@ -194,18 +179,18 @@ function literalRuleIdsOfFindingCalls(source: string): { id: string; line: numbe
   return found;
 }
 
-function entryFindings(entry: RuleEntry, source: RuleSource, config: RulesCheckConfig, enabled: ReadonlySet<string>): Finding[] {
+function validateEntry(entry: RuleEntry, source: RuleSource, config: RulesCheckOptions, enabled: ReadonlySet<string>): Finding[] {
   const findings: Finding[] = [];
   const at = { file: source.file };
   const { id } = entry;
 
-  const prefix = idPrefix(source, config.repoSlug, config.canonRoot ?? CANON_ROOT);
+  const prefix = deriveIdPrefix(source, config.repoSlug, config.canonRoot ?? canonDir);
   if (!id.startsWith(prefix)) findings.push(createFailure(`rule \`${id}\` does not start with \`${prefix}\`, the prefix where it is declared`, at));
 
-  const fault = statementFault(entry.statement);
+  const fault = findStatementFault(entry.statement);
   if (fault !== undefined)
     findings.push(createFailure(`rule \`${id}\`'s statement ${fault} — a statement is one sentence on one line, ending in \`.\``, at));
-  const vocabulary = fault === undefined ? vocabularyFault(entry.statement) : undefined;
+  const vocabulary = fault === undefined ? findVocabularyFault(entry.statement) : undefined;
   if (vocabulary !== undefined) findings.push(createFailure(`rule \`${id}\`'s statement ${vocabulary}`, at));
   if (entry.statement.startsWith("Default:") && !OVERRIDE_CONDITION.test(entry.statement))
     findings.push(
@@ -243,7 +228,7 @@ function entryFindings(entry: RuleEntry, source: RuleSource, config: RulesCheckC
         findings.push(createFailure(`rule \`${id}\` names lint key \`${detector.key}\`, which the plugin does not register`, at));
       }
     } else if (detector.kind === "db-lint") {
-      findings.push(...dbLintFindings(id, detector.rule, config.dbLintRules, at));
+      findings.push(...validateDbLintDetector(id, detector.rule, config.dbLintRules, at));
     } else if (detector.kind === "step") {
       if (!config.stepLabels.includes(detector.label))
         findings.push(createFailure(`rule \`${id}\` names step \`${detector.label}\`, which the gate does not declare`, at));
@@ -255,7 +240,7 @@ function entryFindings(entry: RuleEntry, source: RuleSource, config: RulesCheckC
     } else if (detector.kind === "rg") {
       const compiled = compileDetector(detector);
       if (!compiled.ok) findings.push(createFailure(`rule \`${id}\`'s rg pattern ${compiled.error}`, at));
-      else findings.push(...exampleFindings(id, detector, compiled.data, at));
+      else findings.push(...validateExamples(id, detector, compiled.data, at));
       if (detector.paths.length === 0) findings.push(createFailure(`rule \`${id}\`'s rg detector searches no path — name at least \`.\``, at));
       const triaged = detector.triage !== undefined && detector.triage.trim() !== "";
       if (detector.level === "warn" && !triaged)
@@ -274,7 +259,7 @@ function entryFindings(entry: RuleEntry, source: RuleSource, config: RulesCheckC
   return findings;
 }
 
-function dbLintFindings(id: string, rule: string, rules: RulesCheckConfig["dbLintRules"], at: { file: string }): Finding[] {
+function validateDbLintDetector(id: string, rule: string, rules: RulesCheckOptions["dbLintRules"], at: { file: string }): Finding[] {
   if (rules === undefined) return [];
   const printed = rules[rule];
   if (printed === undefined) return [createFailure(`rule \`${id}\` names db-lint rule \`${rule}\`, which the migration lint does not declare`, at)];
@@ -283,7 +268,7 @@ function dbLintFindings(id: string, rule: string, rules: RulesCheckConfig["dbLin
   return [];
 }
 
-function exampleFindings(id: string, detector: RgDetector, pattern: RegExp, at: { file: string }): Finding[] {
+function validateExamples(id: string, detector: RgDetector, pattern: RegExp, at: { file: string }): Finding[] {
   const reports = ([file, line]: RgExample): boolean => detectorReaches(detector, file) && pattern.test(line);
   const { hits = [], passes = [] } = detector.examples ?? {};
   return [
@@ -328,7 +313,7 @@ function markerFindings(
   return { findings, wellFormed };
 }
 
-function words(text: string): string[] {
+function splitWords(text: string): string[] {
   return text
     .toLowerCase()
     .split(/\s+/)
@@ -336,7 +321,7 @@ function words(text: string): string[] {
     .filter((word) => word !== "");
 }
 
-function longestSharedRun(block: readonly string[], statement: readonly string[]): readonly string[] {
+function findLongestSharedRun(block: readonly string[], statement: readonly string[]): readonly string[] {
   let best: readonly string[] = [];
   let previous = Array.from({ length: statement.length + 1 }, () => 0);
   for (let i = 1; i <= block.length; i++) {
@@ -352,12 +337,12 @@ function longestSharedRun(block: readonly string[], statement: readonly string[]
   return best;
 }
 
-function restatementFindings(sites: readonly RuleMarkerSite[], declared: Declared): Finding[] {
+function findRestatements(sites: readonly RuleMarkerSite[], declared: Declared): Finding[] {
   const findings: Finding[] = [];
   for (const site of sites) {
     const statement = declared.get(site.id)?.entry.statement;
     if (statement === undefined) continue;
-    const run = longestSharedRun(words(site.block), words(statement));
+    const run = findLongestSharedRun(splitWords(site.block), splitWords(statement));
     if (run.length >= RESTATED_RUN)
       findings.push(
         createFailure(
@@ -369,7 +354,7 @@ function restatementFindings(sites: readonly RuleMarkerSite[], declared: Declare
   return findings;
 }
 
-function pluginFindings(plugin: RulesPlugin, declared: Declared): Finding[] {
+function validatePlugin(plugin: RulesPlugin, declared: Declared): Finding[] {
   const findings: Finding[] = [];
   const at = { file: plugin.file };
   for (const [name, rule] of Object.entries(plugin.rules)) {
@@ -394,7 +379,7 @@ function pluginFindings(plugin: RulesPlugin, declared: Declared): Finding[] {
   return findings;
 }
 
-function findingSourceFindings(root: string, dirs: readonly string[], declared: Declared): Finding[] {
+function validateFindingSources(root: string, dirs: readonly string[], declared: Declared): Finding[] {
   const findings: Finding[] = [];
   const files = dirs.flatMap((dir) => collectFiles(root, dir, (name) => /\.tsx?$/.test(name) && !isTestSource(name)));
   for (const file of files) {
@@ -402,18 +387,18 @@ function findingSourceFindings(root: string, dirs: readonly string[], declared: 
     for (const { line, text } of extractStringLiterals(source)) {
       if (SECTION_CITATION.test(text)) findings.push(createFailure("names its rule by section, not by id", { file, line }));
     }
-    for (const { id, line } of literalRuleIdsOfFindingCalls(source)) {
+    for (const { id, line } of findReportedRuleIds(source)) {
       if (!declared.has(id)) findings.push(createFailure(`reports under rule \`${id}\`, which no rule file declares`, { file, line }));
     }
   }
   return findings;
 }
 
-function sourceReachFindings(
+function validateSourceReach(
   root: string,
   kind: Kind,
   rules: readonly RegisteredRule[],
-  reach: NonNullable<RulesCheckConfig["sourceReach"]>,
+  reach: NonNullable<RulesCheckOptions["sourceReach"]>,
 ): Finding[] {
   const dir = reach.dir.endsWith("/") ? reach.dir : `${reach.dir}/`;
   const files = searchableFiles(root).filter((file) => file.startsWith(dir));
@@ -458,35 +443,35 @@ interface Restriction {
   readonly message: string | undefined;
 }
 
-function restrictionsOf(key: string, option: unknown): Restriction[] {
+function readRestrictions(key: string, option: unknown): Restriction[] {
   if (typeof option === "string") return [{ key, label: option, message: undefined }];
   if (option === null || typeof option !== "object") return [];
   const record = option as Record<string, unknown>;
   const lists = ["paths", "patterns", "globals"].filter((name) => Array.isArray(record[name]));
-  if (lists.length > 0) return lists.flatMap((name) => (record[name] as unknown[]).flatMap((entry) => restrictionsOf(key, entry)));
+  if (lists.length > 0) return lists.flatMap((name) => (record[name] as unknown[]).flatMap((entry) => readRestrictions(key, entry)));
   const named = record["name"] ?? record["property"] ?? record["group"] ?? record["object"];
   const label = Array.isArray(named) ? named.join(", ") : String(named ?? "?");
   return [{ key, label, message: typeof record["message"] === "string" ? record["message"] : undefined }];
 }
 
-function restrictionsIn(text: string): Restriction[] {
+function parseRestrictions(text: string): Restriction[] {
   type Block = { rules?: Record<string, unknown> };
   const parsed = JSON.parse(stripJsonc(text)) as Block & { overrides?: readonly Block[] };
   return [parsed, ...(parsed.overrides ?? [])].flatMap((block) =>
     Object.entries(block.rules ?? {})
       .filter(([key, level]) => RESTRICTED_KEYS.has(key) && Array.isArray(level))
-      .flatMap(([key, level]) => (level as unknown[]).slice(1).flatMap((option) => restrictionsOf(key, option))),
+      .flatMap(([key, level]) => (level as unknown[]).slice(1).flatMap((option) => readRestrictions(key, option))),
   );
 }
 
-function restrictedMessageFindings(root: string, configs: readonly string[], declared: Declared): Finding[] {
+function validateRestrictedMessages(root: string, configs: readonly string[], declared: Declared): Finding[] {
   const findings: Finding[] = [];
   for (const file of configs) {
     let text: string;
     let restrictions: Restriction[];
     try {
       text = readFileSync(resolve(root, file), "utf-8");
-      restrictions = restrictionsIn(text);
+      restrictions = parseRestrictions(text);
     } catch {
       continue;
     }
@@ -516,7 +501,7 @@ function restrictedMessageFindings(root: string, configs: readonly string[], dec
   return findings;
 }
 
-function enabledLintKeys(root: string, configs: readonly string[]): { enabled: Set<string>; findings: Finding[] } {
+function readEnabledLintKeys(root: string, configs: readonly string[]): { enabled: Set<string>; findings: Finding[] } {
   const enabled = new Set<string>();
   const findings: Finding[] = [];
   for (const file of configs) {
@@ -528,29 +513,29 @@ function enabledLintKeys(root: string, configs: readonly string[]): { enabled: S
 }
 
 /** Holds the rule register and the prose to each other: markers to entries, statements to their form and out of the prose, detectors and finding ids to something real. @public */
-export function checkRules(config: RulesCheckConfig): CheckResult {
+export function checkRules(config: RulesCheckOptions): CheckResult {
   const { root, kind } = config;
-  const canonRoot = config.canonRoot ?? CANON_ROOT;
+  const canonRoot = config.canonRoot ?? canonDir;
   const docs = listRuleDocuments(root, kind, config.trees ?? registerTrees(root, kind, canonRoot), canonRoot);
   if (docs.length === 0) return createEmptyScanResult("no canon or repository document was found to hold a rule marker", "rules");
 
   const { sites, split } = collectMarkers(root, docs);
   const markers = markerFindings(sites, split);
   const register = buildRegister(config.sources, markers.wellFormed, kind);
-  const lint = enabledLintKeys(root, config.oxlintConfigs);
-  const findings = [...markers.findings, ...register.problems.map(problemFinding), ...lint.findings];
+  const lint = readEnabledLintKeys(root, config.oxlintConfigs);
+  const findings = [...markers.findings, ...register.problems.map(createProblemFinding), ...lint.findings];
 
   const declared = new Map<string, { entry: RuleEntry; source: RuleSource }>();
   for (const source of config.sources) {
     for (const entry of source.entries) {
       if (!declared.has(entry.id)) declared.set(entry.id, { entry, source });
-      findings.push(...entryFindings(entry, source, config, lint.enabled));
+      findings.push(...validateEntry(entry, source, config, lint.enabled));
     }
   }
-  findings.push(...restatementFindings(markers.wellFormed, declared));
-  if (config.plugin !== undefined) findings.push(...pluginFindings(config.plugin, declared));
-  findings.push(...restrictedMessageFindings(root, config.oxlintConfigs, declared));
-  findings.push(...findingSourceFindings(root, config.findingSources ?? [], declared));
+  findings.push(...findRestatements(markers.wellFormed, declared));
+  if (config.plugin !== undefined) findings.push(...validatePlugin(config.plugin, declared));
+  findings.push(...validateRestrictedMessages(root, config.oxlintConfigs, declared));
+  findings.push(...validateFindingSources(root, config.findingSources ?? [], declared));
   for (const id of config.reportedIds ?? []) {
     if (!declared.has(id)) findings.push(createFailure(`\`${id}\` is reported under, but no rule file declares it`));
   }
@@ -558,8 +543,11 @@ export function checkRules(config: RulesCheckConfig): CheckResult {
     if (!declared.has(id)) findings.push(createFailure(`db-lint rule \`${rule}\` prints \`[${id}]\`, but no rule file declares it`));
   }
 
-  if (config.sourceReach !== undefined) findings.push(...sourceReachFindings(root, kind, register.rules, config.sourceReach));
+  if (config.sourceReach !== undefined) findings.push(...validateSourceReach(root, kind, register.rules, config.sourceReach));
 
   const pluginRules = Object.keys(config.plugin?.rules ?? {}).length;
-  return checkResult(findings, `${register.rules.length} rules, ${sites.length} markers in ${docs.length} documents, ${pluginRules} plugin rules`);
+  return createCheckResult(
+    findings,
+    `${register.rules.length} rules, ${sites.length} markers in ${docs.length} documents, ${pluginRules} plugin rules`,
+  );
 }

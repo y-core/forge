@@ -13,7 +13,7 @@ and verified inside the handler that receives them. So is the shared-secret chec
 This namespace works on the raw HTTP layer only; it knows nothing about users, sessions or application state ([`BOUNDARIES.md`][b-2] §2).
 
 ```ts
-import { createCors, createSecurityHeaders, getNonce, NONCE, createOriginProtection, createRateLimiter, createRequestIdMiddleware } from "@y-core/forge/security";
+import { createCors, createSecurityHeaders, getNonce, nonceKey, createOriginProtection, createRateLimiter, createRequestIdMiddleware } from "@y-core/forge/security";
 ```
 
 **CSRF tokens are not here.** Minting and verifying them is `@y-core/forge/form`'s work; the origin guards below are a complementary defense, not a
@@ -26,14 +26,15 @@ token mechanism. See [Combining the guards against CSRF][sec-anchor].
 A request id and the security headers belong at app level, on every route.
 
 ```ts
-import { createSecurityHeaders, NONCE, createRequestIdMiddleware } from "@y-core/forge/security";
+import { createSecurityHeaders, nonceKey, createRequestIdMiddleware } from "@y-core/forge/security";
 
 app.use("*", createRequestIdMiddleware());
-app.use("*", createSecurityHeaders({ scriptSrc: ["'self'", NONCE] }));
+app.use("*", createSecurityHeaders({ scriptSrc: ["'self'", nonceKey] }));
 ```
 
-`createSecurityHeaders` mints a fresh nonce per request, substitutes it wherever the `NONCE` placeholder appears in your directives, and queues the
-whole header set onto the response. Which headers are in that set, and why each default is what it is, are [`SECURITY_HARDENING.md`][sh-2e] §2e's.
+`createSecurityHeaders` mints a fresh nonce per request, substitutes it wherever the `nonceKey` placeholder appears in your directives, and
+queues the whole header set onto the response. Which headers are in that set, and why each default is what it is, are
+[`SECURITY_HARDENING.md`][sh-2e] §2e's.
 
 Where `createSecurityHeaders` goes relative to `createRequestIdMiddleware` and to anything that reads the nonce is
 [`ROUTING_AND_MIDDLEWARE.md`][ram-3d] §3d's.
@@ -44,10 +45,11 @@ a mutating route's origin check on a guard group, and register `createCors` afte
 
 ```ts
 import { applyMiddlewareChain } from "@y-core/forge/app";
-import { createCors, NONCE } from "@y-core/forge/security";
+import { createCors, nonceKey } from "@y-core/forge/security";
 
 applyMiddlewareChain(app, {
-  securityHeaders: { scriptSrc: ["'self'", NONCE] },
+  securityHeaders: { scriptSrc: ["'self'", nonceKey] },
+  csrf: { ring: csrfRing, subject: false },
   guards: [{ paths: ["/form/*"], origin: { allowedOrigins: config.allowedOrigins } }],
 });
 app.use("/api/*", createCors({ origins: ["https://app.example.com"] }));
@@ -69,8 +71,8 @@ export function Page(c: AppContext) {
 }
 ```
 
-Header and markup cannot disagree: the `NONCE` placeholder resolves to exactly the value `getNonce` returns. `NONCE` itself is never emitted to
-a client, so `getNonce(c)` is the only source of the request's nonce.
+Header and markup cannot disagree: the `nonceKey` placeholder resolves to exactly the value `getNonce` returns. `nonceKey` itself is never
+emitted to a client, so `getNonce(c)` is the only source of the request's nonce.
 
 A response built **outside** the middleware chain — an error page raised before the chain runs, say — was never seen by `createSecurityHeaders`.
 Mint the nonce yourself, render with it, then harden the response with that same value:
@@ -96,18 +98,18 @@ first ([`ROUTING_AND_MIDDLEWARE.md`][ram-3d] §3d).
 
 ## Widening the policy for a third-party origin
 
-A directive you pass replaces its default outright, so name `'self'` and `NONCE` again when you widen one. `scriptSrc`, `connectSrc`, `frameSrc`,
+A directive you pass replaces its default outright, so name `'self'` and `nonceKey` again when you widen one. `scriptSrc`, `connectSrc`, `frameSrc`,
 `imgSrc`, `styleSrc` and `fontSrc` all have defaults; `workerSrc` and `childSrc` have none and are emitted only when you pass them.
 
 For Cloudflare Turnstile, `TURNSTILE_CSP` is the CDN origin as a constant, so the string is never spelled out in the app:
 
 ```ts
-import { createSecurityHeaders, NONCE, TURNSTILE_CSP } from "@y-core/forge/security";
+import { createSecurityHeaders, nonceKey, TURNSTILE_CSP } from "@y-core/forge/security";
 
 app.use(
   "*",
   createSecurityHeaders({
-    scriptSrc: ["'self'", NONCE, TURNSTILE_CSP],
+    scriptSrc: ["'self'", nonceKey, TURNSTILE_CSP],
     connectSrc: ["'self'", TURNSTILE_CSP],
     frameSrc: ["'self'", TURNSTILE_CSP],
   }),
@@ -115,8 +117,8 @@ app.use(
 ```
 
 **`script-src` has a second route.** `mountTurnstile` copies the page's own nonce onto the `api.js` tag it injects, reading it off an already-nonced
-`<script>`'s `nonce` **property**, so `scriptSrc: ["'self'", NONCE, "'strict-dynamic'"]` covers Cloudflare's script and everything it loads in turn,
-with no CDN origin in `script-src`. `frameSrc` and `connectSrc` still need `TURNSTILE_CSP`: `strict-dynamic` governs script loading only, and
+`<script>`'s `nonce` **property**, so `scriptSrc: ["'self'", nonceKey, "'strict-dynamic'"]` covers Cloudflare's script and everything it loads in
+turn, with no CDN origin in `script-src`. `frameSrc` and `connectSrc` still need `TURNSTILE_CSP`: `strict-dynamic` governs script loading only, and
 the challenge itself runs in an iframe. A page that sets no nonce gets a bare tag and needs the first shape.
 
 To widen a directive on top of an options object you already have, `mergeSecurityHeaders` concatenates each source list, backfilling a directive the
@@ -144,32 +146,32 @@ The choice you are making is how much you hand back:
 
 | Import | Hands back |
 | --- | --- |
-| `WASM_UNSAFE_EVAL` | WebAssembly compilation, and no JavaScript `eval` — the narrowest, and what a Wasm consumer needs |
-| `UNSAFE_HASHES` | Hashed inline event handlers (`onclick="…"`), without admitting an inline `<script>` block |
-| `UNSAFE_EVAL` | `eval` and `new Function` — which re-opens htmx's compilation of a `js:` value and of an `hx-on` handler in `markSafeHtml` markup ([`HTMX.md`][h-7b] §7b) |
-| `UNSAFE_INLINE` | Every inline `<script>` and `<style>` — the whole nonce contract |
+| `wasmUnsafeEval` | WebAssembly compilation, and no JavaScript `eval` — the narrowest, and what a Wasm consumer needs |
+| `unsafeHashes` | Hashed inline event handlers (`onclick="…"`), without admitting an inline `<script>` block |
+| `unsafeEval` | `eval` and `new Function` — which re-opens htmx's compilation of a `js:` value and of an `hx-on` handler in `markSafeHtml` markup ([`HTMX.md`][h-7b] §7b) |
+| `unsafeInline` | Every inline `<script>` and `<style>` — the whole nonce contract |
 
 The table runs from narrowest to widest. Take the first row that covers your need, never a wider one.
 
 ```ts
-import { createSecurityHeaders, NONCE, WASM_UNSAFE_EVAL } from "@y-core/forge/security";
+import { createSecurityHeaders, nonceKey, wasmUnsafeEval } from "@y-core/forge/security";
 
 // script-src 'self' 'nonce-<base64url>' 'wasm-unsafe-eval'
-app.use("*", createSecurityHeaders({ scriptSrc: ["'self'", NONCE, WASM_UNSAFE_EVAL] }));
+app.use("*", createSecurityHeaders({ scriptSrc: ["'self'", nonceKey, wasmUnsafeEval] }));
 
-// Throws, and the message names WASM_UNSAFE_EVAL as the way to say it deliberately.
+// Throws, and the message names wasmUnsafeEval as the way to say it deliberately.
 createSecurityHeaders({ scriptSrc: ["'self'", "'wasm-unsafe-eval'"] });
 ```
 
 A symbol goes in any source list and renders as its token in that directive alone; `mergeSecurityHeaders` carries one through like any other
 source. `UnsafeCspSource` names the union type.
 
-**`UNSAFE_INLINE` beside a nonce or a hash throws.** CSP Level 3 has the browser ignore `'unsafe-inline'` in any directive that also carries a nonce
+**`unsafeInline` beside a nonce or a hash throws.** CSP Level 3 has the browser ignore `'unsafe-inline'` in any directive that also carries a nonce
 or a hash source, so that pair is an opt-out which cannot take effect; the validator refuses it at construction. State the directive without the
-nonce instead: `scriptSrc: ["'self'", UNSAFE_INLINE]`.
+nonce instead: `scriptSrc: ["'self'", unsafeInline]`.
 
-That bites through a merge too. `scriptSrc` defaults to `["'self'", NONCE]` and `mergeSecurityHeaders` backfills that default, so merging
-`{ scriptSrc: [UNSAFE_INLINE] }` onto a base that never mentioned `scriptSrc` yields `'self'`, the nonce and `UNSAFE_INLINE` together — and throws.
+That bites through a merge too. `scriptSrc` defaults to `["'self'", nonceKey]` and `mergeSecurityHeaders` backfills that default, so merging
+`{ scriptSrc: [unsafeInline] }` onto a base that never mentioned `scriptSrc` yields `'self'`, the nonce and `unsafeInline` together — and throws.
 Name the whole directive in the merge, nonce omitted, when that is the policy you want.
 
 ---
@@ -180,12 +182,12 @@ A tightened policy that breaks a page breaks it for every visitor at once. Ship 
 browser enforces nothing from it and reports every load it would have blocked. Trusted Types is the usual candidate:
 
 ```ts
-import { createSecurityHeaders, NONCE } from "@y-core/forge/security";
+import { createSecurityHeaders, nonceKey } from "@y-core/forge/security";
 
 app.use(
   "*",
   createSecurityHeaders({
-    scriptSrc: ["'self'", NONCE],
+    scriptSrc: ["'self'", nonceKey],
     reporting: { endpoint: "/csp-reports" },
     reportOnly: { trustedTypes: { policies: ["app"] } },
   }),
@@ -196,7 +198,7 @@ app.use(
 
 **`reportOnly` states only what differs from the enforced policy.** Each field you put in it replaces the enforced one for the report-only policy;
 each field you leave out is inherited. So the candidate above reports under the same `script-src` the page already enforces, plus Trusted Types.
-Stating `scriptSrc` in `reportOnly` replaces the list outright, so name `'self'` and `NONCE` again there as you would at the top level. Both
+Stating `scriptSrc` in `reportOnly` replaces the list outright, so name `'self'` and `nonceKey` again there as you would at the top level. Both
 policies share the request's nonce.
 
 **Read the reports at `endpoint`.** Give it a root-relative path, such as `/csp-reports`, and serve that route in the same app: the browser
@@ -210,10 +212,10 @@ policy too, so a real block is reported as well.
 **Promote the candidate once the reports go quiet.** Move `trustedTypes` to the top level and delete `reportOnly`:
 
 ```ts
-import { createSecurityHeaders, NONCE } from "@y-core/forge/security";
+import { createSecurityHeaders, nonceKey } from "@y-core/forge/security";
 
 createSecurityHeaders({
-  scriptSrc: ["'self'", NONCE],
+  scriptSrc: ["'self'", nonceKey],
   reporting: { endpoint: "/csp-reports" },
   trustedTypes: { policies: ["app"] },
 });
@@ -230,13 +232,13 @@ A page that loads `ui/client/htmx` under Trusted Types swaps nothing until `forg
 needs `forge-turnstile`. Import both names from `ui/contracts`, because `security` does not re-export them:
 
 ```ts
-import { createSecurityHeaders, NONCE } from "@y-core/forge/security";
+import { createSecurityHeaders, nonceKey } from "@y-core/forge/security";
 import { HTMX_TRUSTED_TYPES_POLICY, TURNSTILE_TRUSTED_TYPES_POLICY } from "@y-core/forge/ui/contracts";
 
 app.use(
   "*",
   createSecurityHeaders({
-    scriptSrc: ["'self'", NONCE],
+    scriptSrc: ["'self'", nonceKey],
     trustedTypes: { policies: [HTMX_TRUSTED_TYPES_POLICY, TURNSTILE_TRUSTED_TYPES_POLICY] },
   }),
 );
@@ -249,14 +251,14 @@ What each policy may write, how a missing name fails, and what enforcing Trusted
 
 ## Loosening the policy on one route
 
-Some routes need a source the rest of the app should not have. A Web Worker script that compiles WebAssembly needs `WASM_UNSAFE_EVAL`, and a page
+Some routes need a source the rest of the app should not have. A Web Worker script that compiles WebAssembly needs `wasmUnsafeEval`, and a page
 should not carry it. `createRouteSecurityHeaders` widens the CSP on one route only:
 
 ```ts
-import { createRouteSecurityHeaders, createSecurityHeaders, NONCE, WASM_UNSAFE_EVAL } from "@y-core/forge/security";
+import { createRouteSecurityHeaders, createSecurityHeaders, nonceKey, wasmUnsafeEval } from "@y-core/forge/security";
 
-app.use("*", createSecurityHeaders({ scriptSrc: ["'self'", NONCE] }));
-app.use("/workers/*", createRouteSecurityHeaders({ scriptSrc: [WASM_UNSAFE_EVAL] }));
+app.use("*", createSecurityHeaders({ scriptSrc: ["'self'", nonceKey] }));
+app.use("/workers/*", createRouteSecurityHeaders({ scriptSrc: [wasmUnsafeEval] }));
 // on /workers/* only: script-src 'self' 'nonce-<base64url>' 'wasm-unsafe-eval'
 ```
 
@@ -265,7 +267,7 @@ for it, and the route shares the request's nonce. It takes CSP options only, so 
 `hsts`, `referrerPolicy` and the cross-origin policies are not.
 
 **Register it after `createSecurityHeaders` on the same request.** Otherwise it throws, because it has no app policy to widen. A combination the
-validator refuses, such as `UNSAFE_INLINE` merged onto the default nonce, throws on the route's first request rather than at startup, so request
+validator refuses, such as `unsafeInline` merged onto the default nonce, throws on the route's first request rather than at startup, so request
 the route once in development after you add it.
 
 ---
@@ -316,10 +318,10 @@ A deploy bundles the strict file, so the hash never reaches production. The cont
 The default is a two-year policy with `includeSubDomains` and `preload`. `hsts` changes any part of it, and `hsts: false` drops the header:
 
 ```ts
-import { createSecurityHeaders, NONCE } from "@y-core/forge/security";
+import { createSecurityHeaders, nonceKey } from "@y-core/forge/security";
 
 // strict-transport-security: max-age=31536000; includeSubDomains
-app.use("*", createSecurityHeaders({ scriptSrc: ["'self'", NONCE], hsts: { maxAge: 31536000, preload: false } }));
+app.use("*", createSecurityHeaders({ scriptSrc: ["'self'", nonceKey], hsts: { maxAge: 31536000, preload: false } }));
 ```
 
 **Unless you mean to submit the domain to the browsers' preload list, turn `preload` off**: a listing takes months to undo. Why that is, is
@@ -354,10 +356,10 @@ By default a link to another site sends your origin, never the path. When a path
 Referer to other sites at all:
 
 ```ts
-import { createSecurityHeaders, NONCE } from "@y-core/forge/security";
+import { createSecurityHeaders, nonceKey } from "@y-core/forge/security";
 
 // referrer-policy: same-origin
-app.use("*", createSecurityHeaders({ scriptSrc: ["'self'", NONCE], referrerPolicy: "same-origin" }));
+app.use("*", createSecurityHeaders({ scriptSrc: ["'self'", nonceKey], referrerPolicy: "same-origin" }));
 ```
 
 The option only tightens the default, so a value that would leak more is a type error. `no-referrer` is refused too, and why is
@@ -377,6 +379,7 @@ import { applyMiddlewareChain } from "@y-core/forge/app";
 
 applyMiddlewareChain(app, {
   securityHeaders: {},
+  csrf: { ring: csrfRing, subject: false },
   guards: [
     { paths: ["/form/*"], origin: { allowedOrigins: config.allowedOrigins } },
     // Or resolve per request, so a config change reaches the guard without a redeploy of the route table:
@@ -406,6 +409,7 @@ import { createHtmlResponse } from "@y-core/forge/http";
 
 applyMiddlewareChain(app, {
   securityHeaders: {},
+  csrf: { ring: csrfRing, subject: false },
   guards: [
     {
       paths: ["/form/*"],
@@ -424,6 +428,7 @@ import { applyMiddlewareChain } from "@y-core/forge/app";
 
 applyMiddlewareChain(app, {
   securityHeaders: {},
+  csrf: { ring: csrfRing, subject: false, exclude: ["/mcp", "/csp-report"] },
   guards: [{ paths: ["/mcp", "/csp-report"], origin: { allowedOrigins: ["https://example.com"], missing: "allow" } }],
 });
 ```
@@ -459,6 +464,7 @@ import { applyMiddlewareChain } from "@y-core/forge/app";
 
 applyMiddlewareChain(app, {
   securityHeaders: {},
+  csrf: { ring: csrfRing, subject: false },
   upgradeOrigin: config.allowedOrigins,
 });
 ```
@@ -494,8 +500,7 @@ Register it with `app.use` after `applyMiddlewareChain`, where it works behind a
 single-label subdomain wildcard: `*` expands to one DNS label and stops at `.`, `/`, `:`, `@`, `?` and `#`, so `https://a/b.example.com` does not
 match `https://*.example.com`. `matchOrigin(origin, patterns)` is the same test, exported for custom origin logic.
 
-Where the allowlist comes from validated config, pass a resolver instead of a list. It may be sync or async, and runs once per `env` object; the
-compiled matcher is reused until the env changes, and a rejected resolution is retried on the next request.
+Where the allowlist comes from validated config, pass a resolver of `env` instead of a list. It may be sync or async.
 
 ```ts
 import { createCors } from "@y-core/forge/security";
@@ -686,6 +691,9 @@ Both sides follow [Standard Webhooks](https://www.standardwebhooks.com): three h
 `whsec_`-prefixed secrets held to [`SECURITY_HARDENING.md`][sh-8] §8's strength rule — `whsec_$(openssl rand -base64 32)` gives one, stored in a
 Worker secret.
 
+**That rule is stricter than the spec.** Standard Webhooks allows a secret of 24 to 64 bytes; forge refuses one under 32, as it refuses every
+secret under 32. A 24-to-31-byte secret issued by another sender fails at the resolver's call, so have that sender issue a 32-byte one.
+
 Both sides start from one signer per `env`. Build a resolver at module scope with `createWebhookSigningResolver`, and call it inside the handler:
 
 ```ts
@@ -697,9 +705,7 @@ const resolveWebhooks = createWebhookSigningResolver<Env>((env) => ({ secrets: p
 const webhooks = await resolveWebhooks(c);
 ```
 
-**Never call `createWebhookSigning` inside a handler** ([`NAMESPACES.md`][n-5l] §5l). The resolver keeps one signer for each `env`
-object, which every request a Worker isolate serves shares. Calls racing
-on a cold `env` share one build, and a build that throws is retried by the next request rather than cached.
+**Never call `createWebhookSigning` inside a handler** ([`NAMESPACES.md`][n-5l] §5l).
 
 **A configuration mistake rejects the resolver's call, before any request body is read** — a malformed secret, an empty `secrets` list, or a
 `toleranceSeconds` or `maxBytes` that is not a whole number of at least 1. It is a deployment defect, not a refused webhook.

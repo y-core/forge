@@ -68,7 +68,6 @@ export function createUuidv7Bytes(options?: Uuidv7Options): () => Uint8Array<Arr
       timestamp = wall;
       counter = randomCounterSeed();
     } else {
-      // Workers freezes `Date.now()` between I/O, so `rand_a` must carry a monotonic counter (RFC 9562 §6.2) or same-millisecond IDs sort randomly.
       timestamp = lastMs;
       counter += 1;
       if (counter > COUNTER_MAX) {
@@ -112,7 +111,7 @@ export function generateUuidv7Bytes(): Uint8Array<ArrayBuffer> {
   return defaultGenerator();
 }
 
-/** The least UUIDv7, as raw bytes, minted at or after Unix millisecond `ms`: `id < deriveUuidv7Floor(ms)` holds exactly for ids minted before it. @public */
+/** The least UUIDv7, as raw bytes, whose embedded timestamp is Unix millisecond `ms`: `id < deriveUuidv7Floor(ms)` holds exactly for ids whose embedded timestamp precedes it. @public */
 export function deriveUuidv7Floor(ms: number): Uint8Array<ArrayBuffer> {
   if (!Number.isSafeInteger(ms) || ms < 0 || ms > MAX_UNIX_TS_MS) {
     throw new Error(`deriveUuidv7Floor: expected a Unix millisecond value within the 48-bit unix_ts_ms field, received ${ms}`);

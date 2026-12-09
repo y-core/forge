@@ -7,7 +7,7 @@ import type { AuthStoreResult, AuthUser } from "../types";
 import type { AuthIssueOutcome } from "./types";
 import type { AuthSignupFlow, AuthSignupOptions } from "./types";
 
-/** Builds the signup flow. It produces no `Response` and touches no `Session` — `auth/web` owns both. @public */
+/** Builds the signup flow. @public */
 export function createSignupFlow(options: AuthSignupOptions): AuthSignupFlow {
   const logger = options.logger ?? createLogger("auth/flows");
 
@@ -24,8 +24,6 @@ export function createSignupFlow(options: AuthSignupOptions): AuthSignupFlow {
     const emailKey = normalizeEmail(email);
     const found = await options.users.findByEmailKey(emailKey);
     if (!found.ok) return err(found.error);
-    // An address already registered is challenged rather than refused: "that email is taken" is the
-    // enumeration answer this flow exists not to give, and a code sent to its owner is harmless.
     if (found.data) return ok(found.data);
     const created = await options.users.create({ email: email.trim(), emailKey }, at);
     if (created.ok || created.error.code !== "conflict") return created;
@@ -46,8 +44,6 @@ export function createSignupFlow(options: AuthSignupOptions): AuthSignupFlow {
 
   return {
     request(email, at, caller) {
-      // Nothing about the address is read before this returns, so the lookup, the insert and the
-      // delivery are all off the caller's clock, and the registered address and the new one are one code path.
       options.defer(settled(issue(email, at, caller)));
       return { kind: options.factors.primary.kind, expiresAt: at + options.factors.primary.challengeTtlMs };
     },

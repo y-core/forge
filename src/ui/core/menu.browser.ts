@@ -198,8 +198,6 @@ test.describe("Menu — keyboard", { tag: "@cross-engine" }, () => {
     expect(await focusedId(page)).toBe("new");
   });
 
-  // Pinned at the menu rather than only at the composite: a menu that mounted the ring with the wrong
-  // orientation would still pass every composite-level test.
   test("ArrowUp walks back up the rows and wraps to the last", async ({ page }) => {
     await mountMenu(page, ROWS);
     await page.click("[data-slot~='menu-trigger']");
@@ -530,9 +528,9 @@ test.describe("Menu — link items", { tag: "@cross-engine" }, () => {
     expect(link).toEqual({ tag: "A", role: "menuitem", href: "/docs", command: false });
   });
 
-  // A cross-document href unloads the page, so the menu goes with it; a hash link does not, and the
-  // panel would be left standing open with focus gone to the document.
   test("activating a same-document link row closes the menu, and `for={false}` leaves it open", async ({ page }) => {
+    // A cross-document href unloads the page, so the menu goes with it; a hash link does not, and the
+    // panel would be left standing open with focus gone to the document.
     const popup = Menu.Popup({
       triggered: true,
       id: "file-menu",
@@ -602,9 +600,9 @@ test.describe("Menu — submenus", { tag: "@cross-engine" }, () => {
     await expect.poll(() => focusedId(page)).toBe("new");
   }
 
-  // An open submenu's rows are visible, so they are in the parent's ring too — an unmatched key that
-  // bubbles finds a parent row and moves focus out of the panel the reader is in.
   test("a typeahead key the submenu cannot place is consumed there, not answered by the parent", async ({ page }) => {
+    // An open submenu's rows are visible, so they are in the parent's ring too — an unmatched key that
+    // bubbles finds a parent row and moves focus out of the panel the reader is in.
     await openParent(page);
     await page.click("[data-slot~='menu-submenu-trigger']");
     await expect.poll(() => focusedId(page)).toBe("r0");
@@ -1009,6 +1007,20 @@ test.describe("Menu — a submenu across a shadow boundary", { tag: "@cross-engi
 
     expect(await isOpen(page)).toBe(true);
     expect(await focusedId(page)).toBe("new");
+  });
+
+  test("a second press on a trigger inside a shadow root closes the menu it opened", async ({ page }) => {
+    await mount(page, await shadowMenuMarkup(), EXPOSE);
+    await attachAndResume(page, "#host");
+    const trigger = page.locator("#host [data-slot~='menu-trigger']");
+    const popupOpen = () =>
+      page.evaluate(() => document.querySelector("#host")?.shadowRoot?.querySelector("#file-menu")?.matches(":popover-open") ?? false);
+
+    await trigger.click();
+    await expect.poll(() => shadowFocusedId(page)).toBe("new");
+    await trigger.click();
+
+    await expect.poll(popupOpen).toBe(false);
   });
 
   test("the toward-key never closes an already-open submenu inside a shadow root", async ({ page }) => {

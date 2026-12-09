@@ -1,10 +1,10 @@
 import { classExpressionVisitor } from "../ast.ts";
+import { COLOR_ROOTS, COLOR_TOKENS } from "../data/design-scale.ts";
 import { defineLintRule } from "../report.ts";
 
-const PALETTE_HUES =
-  "red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|slate|gray|zinc|neutral|stone";
+const PALETTE_HUES = [...new Set(COLOR_TOKENS.flatMap((token) => /^([a-z]+)-\d+$/.exec(token)?.[1] ?? []))].join("|");
 
-const COLOR_UTILITIES = "bg|text|border|ring|from|via|to|fill|stroke|divide|outline|decoration|accent|caret|placeholder|shadow";
+const COLOR_UTILITIES = [...COLOR_ROOTS].sort((a, b) => b.length - a.length).join("|");
 
 const PALETTE_UTILITY = new RegExp(`(?<![\\w-])((?:[a-z][a-z0-9-]*:)*)(${COLOR_UTILITIES})-(${PALETTE_HUES})-(?:50|[1-9]00|950)(?![\\w-])`, "g");
 

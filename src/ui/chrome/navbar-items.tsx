@@ -11,7 +11,7 @@ import type { NavCollapsible, NavGroup, NavItem, NavMegaMenu, NavMenu, NavRender
 const SECTION_CLASS: Record<NavCollapsible, string> = { mobile: "flex flex-col gap-1 md:flex-row md:items-center", always: "flex flex-col gap-1" };
 
 const BAR_ITEM = "inline-flex items-center gap-1 rounded-field px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground";
-const BAR_LINK = cn(
+const barLink = cn(
   `${BAR_ITEM} cursor-pointer focus-ring aria-[current]:bg-accent aria-[current]:font-semibold aria-[current]:text-accent-foreground`,
 );
 
@@ -22,11 +22,10 @@ const MEGA_COLS = ["grid-cols-1", "grid-cols-1", "grid-cols-2", "grid-cols-3", "
 
 const DISCLOSURE_CLASS: Record<NavCollapsible, string> = { mobile: "md:hidden", always: "" };
 
-const BAR_DISCLOSURE = cn(`${BAR_LINK} w-full list-none justify-between [&::-webkit-details-marker]:hidden`);
+const barDisclosure = cn(`${barLink} w-full list-none justify-between [&::-webkit-details-marker]:hidden`);
 
 /** Stamps `data-filter` (always) and an initial server-side `hidden` (when no active token matches). @internal */
 export function filterAttrs(item: { readonly filters?: readonly string[] | undefined }, activeFilters: string[]): Record<string, unknown> {
-  // An absent list is "not filtered"; an empty one is "no token can ever match", which must hide.
   const filters = item.filters;
   if (filters === undefined) return {};
   const visible = filters.some((f) => activeFilters.includes(f));
@@ -79,7 +78,7 @@ function renderDisclosure(item: NavMenu | NavMegaMenu, ctx: NavRenderCtx): JSXNo
       class={DISCLOSURE_CLASS[ctx.collapsible]}
       {...(containsCurrent(item) ? { open: true } : {})}
       {...filterAttrs(item, ctx.activeFilters)}>
-      <summary data-slot='navbar-disclosure-trigger' class={BAR_DISCLOSURE}>
+      <summary data-slot='navbar-disclosure-trigger' class={barDisclosure}>
         <span>{item.label}</span>
         {chevron(ctx, "motion-safe:transition-transform [[open]>summary>&]:rotate-180")}
       </summary>
@@ -102,7 +101,7 @@ function renderInlineItem(item: NavItem, ctx: NavRenderCtx): JSXNode {
       href={ctx.resolveHref(item.href)}
       data-slot={slotToken("navbar-link")}
       {...createCurrentAttrs(item.current ?? false)}
-      class={BAR_LINK}
+      class={barLink}
       {...filterAttrs(item, ctx.activeFilters)}>
       {item.label}
     </a>
@@ -203,7 +202,7 @@ function renderItem(item: NavItem, depth: number, ctx: NavRenderCtx): JSXNode {
   }
 
   return (
-    <a href={href} data-slot={slotToken("navbar-link")} {...createCurrentAttrs(item.current ?? false)} class={BAR_LINK} {...fattrs}>
+    <a href={href} data-slot={slotToken("navbar-link")} {...createCurrentAttrs(item.current ?? false)} class={barLink} {...fattrs}>
       {item.label}
     </a>
   );
@@ -222,7 +221,7 @@ function renderGroup(item: NavGroup, ctx: NavRenderCtx): JSXNode {
   );
 }
 
-/** A section is a flex group of items; siblings are spread by the container's `justify-between`. @internal */
+/** Renders one section as a flex group of its items. @internal */
 export function renderSection(section: NavSection, ctx: NavRenderCtx): JSXNode {
   return (
     <div data-slot='navbar-section' class={SECTION_CLASS[ctx.collapsible]}>

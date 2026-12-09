@@ -1,20 +1,18 @@
-import { restoreReportKey } from "../../../storage/backup/list";
 import { addCommand, createCommand } from "../../cli/command";
 import { confirm } from "../../cli/confirm";
 import { CliError } from "../../cli/errors";
 import type { CliContext, CommandBase } from "../../cli/types";
 import { resolveConfirmPrinter, SHARED_DB_FLAGS, withDbRun } from "../context";
-import { isRemotePlace } from "../target";
+import { DATABASE_NAME, isRemotePlace } from "../target";
 import type { DbContextOverrides, SharedDbFlags } from "../types";
 import { listDumps, pullDump, pushDump } from "./copy";
 import { describeRestore, describeSidecar } from "./describe";
 import { openBackupPorts, resolveDumpSource } from "./dumps";
 import { describePromotion, executePromotion, preparePromotion } from "./promote";
+import { restoreReportKey } from "./report";
 import { executeReset, prepareReset } from "./reset";
 import { restoreD1Backup } from "./restore";
 import { D1PruneError, takeD1Backup } from "./run";
-
-const D1_NAME_LIMIT = 64;
 
 function readKeep(value: string | undefined): number | undefined {
   if (value === undefined) return undefined;
@@ -121,7 +119,7 @@ export function createBackupCommands(overrides: DbContextOverrides = {}): Comman
       name: "push",
       description: "Upload a pulled dump and its sidecar back to R2 under the dump's own key, checked by sha256. Never replaces an object",
       args: { kind: "exact", count: 1 },
-      flags: { ...SHARED_DB_FLAGS, ...BUCKET_FLAG },
+      flags: { ...SHARED_DB_FLAGS, ...DUMP_FLAGS },
       run: async ([file = ""], flags, ctx?: CliContext) => {
         return withDbRun(flags as unknown as SharedDbFlags, ctx, overrides, async (run) => {
           const copy = await pushDump(run, resolveDumpSource(run, flags), file);
@@ -155,10 +153,10 @@ export function createBackupCommands(overrides: DbContextOverrides = {}): Comman
           );
         }
         const into = standby === null ? { fresh: `${run.home.database}-restore-${run.io.now().getTime()}` } : { standby };
-        if ("fresh" in into && into.fresh.length > D1_NAME_LIMIT) {
+        if ("fresh" in into && !DATABASE_NAME.test(into.fresh)) {
           throw new CliError(
             "invalid-args",
-            `${run.home.database} is too long to restore fresh — ${into.fresh} would pass D1's ${D1_NAME_LIMIT}-character database name limit, so pass --into standby:<id>`,
+            `${run.home.database} is too long to restore fresh — ${into.fresh} would pass D1's 64-character database name limit, so pass --into standby:<id>`,
           );
         }
         const source = resolveDumpSource(run, flags);
@@ -166,9 +164,11 @@ export function createBackupCommands(overrides: DbContextOverrides = {}): Comman
         const report = await restoreD1Backup({ bucket: ports.bucket, key: flags.from, into, transfer: ports.transfer }).catch((error: unknown) => {
           throw rerun(error, "restore");
         });
-        await ports.bucket.put(restoreReportKey(source.prefix, source.databaseId, report.databaseId), JSON.stringify(report), {
-          httpMetadata: { contentType: "application/json" },
-        });
+        await ports.bucket.put(
+          restoreReportKey({ prefix: source.prefix, databaseId: source.databaseId, restoredId: report.databaseId }),
+          JSON.stringify(report),
+          { httpMetadata: { contentType: "application/json" } },
+        );
         if (run.json) run.print(JSON.stringify(report));
         else for (const line of describeRestore(report)) run.print(line);
         if (report.mismatches.length > 0)
@@ -207,7 +207,7 @@ export function createBackupCommands(overrides: DbContextOverrides = {}): Comman
           consequence: "Its local state files are removed and miniflare recreates it empty. Nothing here restores them.",
           yes: run.yes,
           print: resolveConfirmPrinter(run),
-          cancelMessage: "Reset cancelled; the database is unchanged.",
+          cancelMessage: "Reset canceled; the database is unchanged.",
         });
         const outcome = await executeReset(run, plan);
         if (run.json) run.print(JSON.stringify(outcome));
@@ -252,7 +252,7 @@ export function createBackupCommands(overrides: DbContextOverrides = {}): Comman
           consequence: "Once you deploy, every request reads the restored database.",
           yes: run.yes,
           print: resolveConfirmPrinter(run),
-          cancelMessage: "Promotion cancelled; the config is unchanged.",
+          cancelMessage: "Promotion canceled; the config is unchanged.",
         });
         executePromotion(run, plan);
         if (run.json) run.print(JSON.stringify({ binding: plan.binding, from: plan.from, to: plan.to }));

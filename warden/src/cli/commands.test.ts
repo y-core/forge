@@ -6,9 +6,9 @@ import { basename, join } from "node:path";
 
 import { execute } from "../../../src/tooling/cli/execute";
 import type { CliIO } from "../../../src/tooling/cli/types";
-import { CLAUDE_ROOT } from "../paths";
+import { claudeRoot } from "../paths";
 import { MUST_IGNORE } from "../sync/check";
-import { mergeLayeredTree, syncFiles, syncTrees } from "../sync/sync";
+import { mergeLayeredTree, listSyncFiles, listSyncTrees } from "../sync/sync";
 import { createWardenCommands } from "./commands";
 
 const roots: string[] = [];
@@ -70,8 +70,8 @@ async function syncedRepo(kind: "libs" | "apps" = "libs"): Promise<string> {
 
 function shipped(kind: "libs" | "apps"): string[] {
   return [
-    ...syncTrees(CLAUDE_ROOT, kind).flatMap(({ tree, from }) => [...mergeLayeredTree(from, "forge").keys()].map((file) => `${tree}/${file}`)),
-    ...syncFiles(CLAUDE_ROOT).map(({ file }) => file),
+    ...listSyncTrees(claudeRoot, kind).flatMap(({ tree, from }) => [...mergeLayeredTree(from, "forge").keys()].map((file) => `${tree}/${file}`)),
+    ...listSyncFiles(claudeRoot).map(({ file }) => file),
   ].sort();
 }
 
@@ -184,14 +184,8 @@ describe("warden — dispatch", () => {
     expect(err.join("\n")).toContain('Did you mean "sync"?');
   });
 
-  it("mounts the governance verbs alone, with no retrieval verb left", () => {
+  it("mounts its six verbs in order", () => {
     expect(createWardenCommands().commands.map((command) => command.name)).toEqual(["sync", "natives", "show", "rules", "check", "catalogue"]);
-  });
-
-  it("dispatches every removed retrieval verb as unknown", async () => {
-    for (const verb of ["serve", "search", "read", "map", "related", "impact", "index", "probe", "bench"]) {
-      expect((await warden(verb)).code).toBe(1);
-    }
   });
 
   it("declares --root once and shares it, so no verb can describe the same flag differently", () => {
@@ -200,6 +194,13 @@ describe("warden — dispatch", () => {
 
     expect(first).toBeDefined();
     expect(commands.every((command) => command.flags.root === first)).toBe(true);
+  });
+
+  it("declares --kind once and shares it across every verb that reads the canon by tree", () => {
+    const declaring = createWardenCommands().commands.filter((command) => command.flags.kind !== undefined);
+
+    expect(declaring.map((command) => command.name)).toEqual(["sync", "rules", "check"]);
+    expect(declaring.every((command) => command.flags.kind === declaring[0]?.flags.kind)).toBe(true);
   });
 
   it("gives `show` no --root, because it writes a shipped example rather than reading a repository", () => {

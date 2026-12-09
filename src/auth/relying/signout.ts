@@ -5,7 +5,7 @@ import { sessionCtx } from "../../session/session";
 import { AuthStoreError } from "../errors";
 import { clearAuthSession, NO_SESSION } from "../web/identity";
 import { createAuthRedirect } from "../web/redirect";
-import { authBackChannelClientFor, logAuthBackChannelFailure } from "./back-channel";
+import { resolveAuthBackChannelClient, logAuthBackChannelFailure } from "./back-channel";
 import type { AuthRelyingSettings } from "./types";
 
 const OPERATION = "registerAuthRelying";
@@ -18,7 +18,7 @@ export function createAuthRelyingSignoutAction<Bindings>(settings: AuthRelyingSe
   return async (context) => {
     const c = getAppContext<Bindings>(context);
     const session = sessionCtx.get(c, NO_SESSION);
-    const client = await authBackChannelClientFor(c, settings.options.services.client, OPERATION, settings.timeoutMs);
+    const client = await resolveAuthBackChannelClient(c, settings.options.services.client, OPERATION, settings.timeoutMs);
     const log = settings.logger(c);
     const revoking = {
       async remove(tokenHash: Uint8Array<ArrayBuffer>) {

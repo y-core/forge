@@ -47,7 +47,7 @@ export type {
 } from "./types";
 export { createAuthClientSessionStore } from "./stores/client-sessions";
 export { createAuthClientStore } from "./stores/clients";
-export { createAuthCodeStore } from "./stores/codes";
+export { AUTH_CODE_TTL_SECONDS, createAuthCodeStore } from "./stores/codes";
 export { createAuthClientGrantStore } from "./stores/grants";
 export { createAuthUserTombstoneStore } from "./stores/tombstones";
 export type { AuthBackChannelCall, AuthBackChannelOptions, AuthBackChannelService } from "./binding/types";

@@ -4,6 +4,7 @@ import { createCursor } from "./cursor";
 import { place } from "./elements";
 import { Field, Heading, Note, OptionGroup, SignatureRow, TickList } from "./form";
 import { COLUMN_GUTTER, MARGIN, PAGE_WIDTH, ROW_COLUMNS } from "./geometry";
+import { openPdfElement } from "./tree";
 import type { PdfBox, PdfElement, PdfNode } from "./types";
 
 const MEASURE: PdfBox = { x: MARGIN, width: PAGE_WIDTH - MARGIN * 2, height: 700 };
@@ -20,8 +21,8 @@ function runsOf(nodes: PdfNode[]): string[] {
   return nodes.filter((node) => node.kind === "text").map((node) => node.run);
 }
 
-// A tick box is the one closed path a form draws; its tick and every rule are open runs of points.
 function boxesIn(nodes: PdfNode[]): PdfNode[] {
+  // A tick box is the one closed path a form draws; its tick and every rule are open.
   return nodes.filter((node) => node.kind === "path" && node.commands.at(-1)?.op === "close");
 }
 
@@ -49,7 +50,7 @@ describe("the printed-form vocabulary", () => {
 
   test("Note sets explanatory copy and breaks a line at a time", () => {
     const long = Array.from({ length: 120 }, (_value, at) => `word${at}`).join(" ");
-    expect(Note({ children: long }).fragments(MEASURE).length).toBeGreaterThan(2);
+    expect(openPdfElement(Note({ children: long })).fragments(MEASURE).length).toBeGreaterThan(2);
   });
 
   test("TickList sets a box beside each line", () => {
@@ -86,8 +87,8 @@ describe("the printed-form vocabulary", () => {
   });
 
   test("a heading opens a section; nothing else does, so a run stays with the head it belongs to", () => {
-    expect(Heading({ children: "Part A" }).startsSection).toBe(true);
-    expect(Field({ fields: [{ label: "Surname" }] }).startsSection).toBeUndefined();
+    expect(openPdfElement(Heading({ children: "Part A" })).startsSection).toBe(true);
+    expect(openPdfElement(Field({ fields: [{ label: "Surname" }] })).startsSection).toBeUndefined();
   });
 });
 

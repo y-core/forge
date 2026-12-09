@@ -33,7 +33,6 @@ describe("checkAuthKeysRetirable", () => {
     expect(asked).toEqual({ kind: "totp-app", kid: ACTIVE });
   });
 
-  // A store outage is not an answer: reading it as "safe to drop" would retire a key on a failed read.
   it("carries a store failure rather than answering either way", async () => {
     const outage = new AuthStoreError("unavailable", "factors.countSecretsNotUnder");
     expect(await checkAuthKeysRetirable(factorsHolding(err(outage)), "totp-app", RING)).toEqual({ ok: false, error: outage });

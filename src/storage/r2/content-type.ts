@@ -43,8 +43,6 @@ export const ACTIVE_CONTENT_EXTENSIONS: ReadonlySet<string> = new Set(["htm", "h
 // The `+xml` family is a suffix rule below instead, because its membership is open-ended.
 const ACTIVE_TYPE_ALIASES = ["application/xhtml+xml", "text/xml", "text/xsl"];
 
-// The WHATWG MIME Sniffing standard's JavaScript MIME type essences: a `<script src>` runs a
-// response under any of them, whatever its disposition or sandbox says.
 const JAVASCRIPT_ESSENCES: ReadonlySet<string> = new Set([
   "application/ecmascript",
   "application/javascript",
@@ -86,18 +84,13 @@ export function isActiveContentType(contentType: string): boolean {
 }
 
 /** The MIME type the extension table maps `key`'s extension to, active types included, or `undefined` for none. @internal */
-export function extensionContentType(key: string): string | undefined {
+export function lookupExtensionContentType(key: string): string | undefined {
   const ext = key.split(".").pop()?.toLowerCase();
   return ext !== undefined && Object.hasOwn(MIME_MAP, ext) ? MIME_MAP[ext] : undefined;
 }
 
 /** Infers MIME type from the file extension in `key`, refusing to guess an active one. @public */
 export function inferContentType(key: string): string {
-  const ext = key.split(".").pop()?.toLowerCase();
-  // `hasOwn` rather than a truthiness test: `"upload.constructor"` otherwise reads `Object` off the
-  // prototype, which is not nullish, so the fallback never fires and a non-string reaches `put`.
-  if (ext === undefined || !Object.hasOwn(MIME_MAP, ext)) return CONTENT_TYPE_DEFAULT;
-  // A key is routinely user-chosen, so inferring an active type here is what turns an upload into a
-  // same-origin document; an explicit `contentType` on `put` still wins.
-  return ACTIVE_CONTENT_EXTENSIONS.has(ext) ? CONTENT_TYPE_DEFAULT : (MIME_MAP[ext] as string);
+  const type = lookupExtensionContentType(key);
+  return type === undefined || isActiveContentType(type) ? CONTENT_TYPE_DEFAULT : type;
 }

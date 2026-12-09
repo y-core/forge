@@ -6,10 +6,9 @@ audience: consumer
 
 # `@y-core/forge/auth/relying`
 
-Your app signs its visitors in at the fleet's auth host rather than holding accounts itself, central mode in [`AUTH_CENTRAL.md`][ac-1] §1. A
-sign-in starts with a PKCE pair: the app keeps the verifier and sends only its challenge to `/authorize`, then proves the code it gets back with
-the verifier. This subpath mounts the routes that do that, resolves each request's session over the `AUTH` service binding so the embedded guards
-admit it, gates a route on the grant's role, and pulls the auth host's account deletions for a cron.
+Your app signs its visitors in at the fleet's auth host rather than holding accounts itself, central mode in [`AUTH_CENTRAL.md`][ac-1] §1. This
+subpath mounts the sign-in routes, resolves each request's session over the `AUTH` service binding so the embedded guards admit it, gates a route
+on the grant's role, and pulls the auth host's account deletions for a cron.
 
 ```ts
 import { createAuthRelyingServices, syncAuthDeletions, registerAuthRelying, requireClientRole } from "@y-core/forge/auth/relying";
@@ -25,8 +24,6 @@ redirect URI, and the page a sign-out lands on as a post-logout URI. Then mount 
 
 `registerAuthRelying` generates the PKCE pair itself. `generatePkceVerifier` and `derivePkceChallenge` stay exported for an app that drives
 `/authorize` by hand; the challenge method is always `S256`, and the auth host refuses `plain` ([`AUTH_CENTRAL.md`][ac-2] §2).
-
-**`auth/web` imports nothing from this subpath, and neither does `auth`.** An embedded app never loads it ([`NAMESPACES.md`][n-5h] §5h).
 
 ## Mounting the sign-in routes
 
@@ -53,40 +50,30 @@ applyMiddlewareChain<Env>(app, {
 registerAuthRelying(app, authRoutes, { issuer: "https://auth.example.com", services });
 ```
 
-- **`GET /auth/signin`** starts a sign-in. It keeps a fresh `state`, the PKCE verifier and the sanitized `next` in a `__Host-auth-signin`
-  cookie (httpOnly, Secure, `SameSite=Lax`, 15 minutes), and sends the browser to `issuer` + `/authorize` with your `client_id`, the exact
-  `redirect_uri` (this origin and the callback path), the `state` and the `S256` challenge. No `nonce` is sent, because no ID token carries one
-  ([`AUTH_CENTRAL.md`][ac-8] §8).
-- **`GET /auth/callback`** is where the auth host returns. It refuses with 400, before the code is spent, a `state` that is not the one this
-  browser's cookie holds and an `iss` that is not `issuer` character for character ([`AUTH_CENTRAL.md`][ac-2] §2). It then mints the app's own
-  32-byte session token, as embedded auth mints one, and redeems the code with its SHA-256 over the binding, so the token never leaves the app
-  ([`AUTH_CENTRAL.md`][ac-4] §4). The token goes into your session, which your session middleware writes as `__Host-session` with the same
-  attributes as in embedded mode, and the visitor lands on the `next` the sign-in started with, sanitized to a same-origin path. A code the auth
-  host refuses answers 400, and an auth host that is down, hangs or refuses your client secret answers 503. A child this browser held before is
-  revoked.
-- **`GET /auth/step-up`** sends the browser to `/authorize` with `max_age` set to `stepUpMaxAgeMs` in whole seconds, so the auth host demands a
-  step-up on the parent session unless one already falls inside that window ([`AUTH_CENTRAL.md`][ac-5] §5). It defaults to the 15-minute window
-  `requireFreshStepUp` measures. Keep it within the window of the guard that sends visitors there, or a step-up the guard calls stale comes
-  straight back; `0` demands a fresh ceremony every time.
+- **`GET /auth/signin`** starts a sign-in: it sends the browser to `issuer` + `/authorize` with your `client_id`, the callback as `redirect_uri`
+  and a PKCE challenge ([`AUTH_CENTRAL.md`][ac-2] §2).
+- **`GET /auth/callback`** is where the auth host returns. A `state` or `iss` that does not match is refused with 400 before the code is spent
+  ([`AUTH_CENTRAL.md`][ac-2] §2). On success your session holds the app's own token, which never leaves the app ([`AUTH_CENTRAL.md`][ac-4] §4),
+  and the visitor lands on the `next` the sign-in started with. A code the auth host refuses answers 400, and an auth host that is down, hangs or
+  refuses your client secret answers 503. A browser holds one sign-in in progress, so one started in a second tab replaces the first, whose
+  callback is then refused with 400.
+- **`GET /auth/step-up`** sends the browser to `/authorize` with `stepUpMaxAgeMs` as `max_age`, so the auth host demands a step-up on the parent
+  session unless one already falls inside that window ([`AUTH_CENTRAL.md`][ac-5] §5). Keep it within the window of the guard that sends visitors
+  there, or a step-up the guard calls stale comes straight back.
 - **`POST /auth/signout`** deletes this app's child session over the binding, then clears your session and lands on `signedOutPath`. Every
   other app, and the auth host, stays signed in. With `signOut: { global: true }` it sends the browser on to the auth host's `/signout` with
   `client_id` and `post_logout_redirect_uri` set to this origin plus `signedOutPath`, which must be registered exactly. That sign-out ends the
   parent session and every app's child with it. It answers 503 and keeps the session when the auth host cannot revoke the child. Render the
   sign-out as a form posting a CSRF token minted for its path; the group refuses one without it, or from another origin, with 403.
 
-The routes reuse the `services` your guards read, the same `createAuthRelyingServices` instance: they call the auth host over its `client` and
-evict a session they revoked from its cache, so they cannot call as another client or evict from another cache. Every other option is
-[`AuthRelyingRouteOptions`](./types.ts)'s TSDoc; a value no request could be served with throws at registration.
-
-The guards contribution limits every request to these routes per IP, puts the sign-out behind the origin check and CSRF, and holds the
-session cookie to outlive `AUTH_SESSION_MAX_MS`.
+**Register the routes with the `services` instance your guards read**, so a sign-out evicts the session from the cache the guards resolve
+through. Every other option is [`AuthRelyingRouteOptions`](./types.ts)'s TSDoc; a value no request could be served with throws at registration.
 
 ## Guarding routes with the auth host's sessions
 
 `createAuthRelyingServices` builds what `requireAuth` and `resolveAuth` read, so your guards are the embedded ones, unchanged
-([`AUTH_CENTRAL.md`][ac-4] §4). Its session store sends the SHA-256 of the session cookie's token to `resolve` over the binding, with your
-client's id and secret, and the auth host answers only while the parent session lives, your client is enabled and the user
-holds a grant for it:
+([`AUTH_CENTRAL.md`][ac-4] §4). A session resolves only while its parent session lives, your client is enabled and the user holds a grant for
+it:
 
 ```ts nocheck
 import { authGrantCtx } from "@y-core/forge/auth/relying";
@@ -117,12 +104,7 @@ that served it: another isolate may serve that session until its own entry lapse
 
 **When the auth host cannot answer, the guard answers 503.** A call that rejects, a call still unsettled after `timeoutMs`, any refusal code, or
 an answer that does not parse is logged by its kind and code, never with the token or the address, and the request is neither signed out nor
-admitted on a cached session past `cacheMs`. Only a `resolve` that answers `null` signs the visitor out. Every answer is read through a schema,
-because the auth host may run a version your app was not built against.
-
-**Every back-channel call is bounded by `timeoutMs`**: 5 seconds by default, from 100 milliseconds to 10 seconds. An RPC call takes no
-`AbortSignal`, so the call is raced against the deadline. An auth host that hangs is treated as one that is down, so a request fails closed with
-503 rather than holding the visitor's page.
+admitted on a cached session past `cacheMs`. Only a `resolve` that answers `null` signs the visitor out.
 
 ## Requiring a role
 
@@ -163,21 +145,19 @@ export default {
 
 - **A page is handed over at least once.** A throw from `onDeletions`, or a run that dies before the cursor is written, hands the same page over
   on the next run, so make the removal idempotent.
-- **The report** says whether the run `caught-up`, stopped at `maxPages` with `more` to read, or `failed`, and at which stage: reading the
-  cursor, reading the feed, a `gap`, `onDeletions`, or writing the cursor. It carries the cursor as the run left it and how many pages and
-  deletions it handed over. A failure is logged by its stage and kind, never with a user id.
-- **A cursor more than 90 days behind fails at `gap`.** The auth host keeps a tombstone for 90 days, so a cursor below the oldest one it still
-  holds has missed deletions, and the run hands nothing over rather than skip them. The report carries `oldest`. Reconcile every user id your
-  tables hold against the back channel's `userExists`, remove the rows of each that does not exist, then set `last_seq` in
-  `auth_deletion_cursor` to `oldest - 1` ([`AUTH_CENTRAL.md`][ac-7] §7).
-- **`maxPages`** bounds one run, 20 pages by default, from 1 to 1000; the next run continues from the cursor. The cursor never moves backwards,
-  so two overlapping runs cannot rewind each other.
+- **Branch on the report's `status`**, and on `failedAt` for a failed run. A failure is logged by its stage and kind, never with a user id.
+- **A cursor more than 90 days behind fails at `gap`.** The auth host keeps a tombstone for 90 days, so a cursor below the oldest one it still holds
+  has missed deletions, and the run hands nothing over rather than skip them. The report carries `oldest`. Ask `checkAuthUserExists` about every
+  user id your tables hold and remove the rows of each it answers `ok(false)`. Once every id has an answer, set `last_seq` in `auth_deletion_cursor`
+  to `oldest - 1`; a failed check is an outage, not a deleted user, so retry it before you move the cursor ([`AUTH_CENTRAL.md`][ac-7] §7).
+- **`maxPages`** bounds one run, and the next run continues from the cursor. Overlapping runs cannot rewind each other's cursor.
 
 ---
 
 ## See also
 
 - [`docs/AUTH_CENTRAL.md`][ac-1] §1 — what central mode does, channel by channel
+- [`docs/NAMESPACES.md`][n-5h] §5h — why `auth` and `auth/web` never import this subpath
 - [`src/auth/issuer/README.md`][issuer-readme] — the auth host's half of central mode
 - [`src/auth/README.md`][auth-readme] — embedded mode, the default
 
@@ -187,7 +167,6 @@ export default {
 [ac-5]: ../../../docs/AUTH_CENTRAL.md#5-step-up-and-sign-out-act-on-the-parent
 [ac-6]: ../../../docs/AUTH_CENTRAL.md#6-an-app-resolves-live-and-fails-closed
 [ac-7]: ../../../docs/AUTH_CENTRAL.md#7-deletions-are-pulled-from-a-tombstone-feed
-[ac-8]: ../../../docs/AUTH_CENTRAL.md#8-central-mode-signs-no-token
 [auth-readme]: ../README.md
 [issuer-readme]: ../issuer/README.md
 [n-5h]: ../../../docs/NAMESPACES.md#5h-auth--identity-and-only-the-domain-of-it

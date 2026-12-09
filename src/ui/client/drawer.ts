@@ -1,3 +1,4 @@
+import { ANNOUNCER_SCOPE } from "../contracts/announcer-contract";
 import { NAVBAR_BACKDROP_SLOT } from "../contracts/navbar-contract";
 import {
   readActiveElement,
@@ -27,8 +28,8 @@ const CLEAR_BOTTOM_PROPERTY = "--forge-nav-drawer-clear-bottom";
 
 const mountedDrawers = new WeakMap<Element, () => void>();
 
-// The reflected `popover` normalizes case and an invalid value to `manual`, which never light-dismisses.
 function ownsEscape(panel: HTMLElement | null): boolean {
+  // The reflected `popover` normalizes case and an invalid value to `manual`, which never light-dismisses.
   return panel !== null && [...panel.querySelectorAll<HTMLElement>(OPEN_SURFACE)].some((surface) => surface.popover !== "manual");
 }
 
@@ -38,8 +39,8 @@ function transitionSpan(style: CSSStyleDeclaration): number {
   return longest(style.transitionDuration) + longest(style.transitionDelay);
 }
 
-// `defaultPrevented` is never read: a client-routed link prevents the navigation, yet the reader still left the menu.
 function followsLink(event: MouseEvent, panel: HTMLElement): boolean {
+  // `defaultPrevented` is never read: a client-routed link prevents the navigation, yet the reader still left the menu.
   if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return false;
   const link = findClosestAcross(convertToElement(readEventTarget(event)), "a[href]");
   if (link === null || !hasDescendant(panel, link)) return false;
@@ -122,17 +123,26 @@ export function mountNavDrawer(options: NavDrawerOptions = {}): () => void {
   // without `inert` a reader swipes straight past the last link into the page under the backdrop.
   let inerted: HTMLElement[] = [];
 
+  const inertAllBut = (candidate: HTMLElement, announcers: readonly HTMLElement[]) => {
+    if (announcers.includes(candidate)) return;
+    if (announcers.some((announcer) => candidate.contains(announcer))) {
+      for (const child of candidate.children) inertAllBut(child as HTMLElement, announcers);
+      return;
+    }
+    if (candidate.inert) return;
+    candidate.inert = true;
+    inerted.push(candidate);
+  };
+
   const isolate = () => {
     if (inerted.length > 0) return;
+    const announcers = [...doc.querySelectorAll<HTMLElement>(`[data-scope="${ANNOUNCER_SCOPE}"]`)];
     let node: HTMLElement = el;
     while (node !== doc.body) {
       const parent = node.parentElement;
       if (!parent) break;
       for (const sibling of parent.children) {
-        const candidate = sibling as HTMLElement;
-        if (candidate === node || candidate.inert) continue;
-        candidate.inert = true;
-        inerted.push(candidate);
+        if (sibling !== node) inertAllBut(sibling as HTMLElement, announcers);
       }
       node = parent;
     }

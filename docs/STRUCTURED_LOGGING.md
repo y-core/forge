@@ -73,7 +73,7 @@ list resolves per request. The code is in the logging README's
 ### 2e. Redaction is logger-wide and on by default
 
 <!-- rule:forge-logging-redact-by-default --> **Every logger redacts every record, with no configuration.** `createLogger` applies
-`DEFAULT_LOG_REDACTION` once inside `dispatch`, between the bindings merge and the channel fan-out. So **redaction is not a per-channel question**:
+`defaultLogRedaction` once inside `dispatch`, between the bindings merge and the channel fan-out. So **redaction is not a per-channel question**:
 every channel — built-in, third-party, or one of the loggers forge constructs internally — receives the same already-redacted record. A console
 stream cannot be dirtier than the KV store it sits beside, which is what [`BOUNDARIES.md`][b-4a] §4a requires when it bans its field classes on
 **any** channel.
@@ -84,14 +84,15 @@ and a nested `user.email` are one rule rather than five entries. Exact-key match
 masking a field a reader expected (`[redacted]` where a number was), which is the direction [`BOUNDARIES.md`][b-5] §5 (fail closed) chooses. The
 over-capture is deliberate and pinned by test — `tokenCount` and `emailVerifiedAt` are masked — and `allow` is what pays for it. **A `Map`'s
 string key is matched as a property name is**, so `new Map(request.headers)` logs `authorization` and `cookie` masked; a key of another type is
-walked as a value.
+walked as a value. **An array of `[name, value]` pairs is not a `Map`**: `[...request.headers]` is walked as nested arrays of values, so its
+`authorization` value is logged as written. Log headers as `new Map(headers)` or `Object.fromEntries(headers)`, which the key pass reaches.
 
-**The second pass matches a short stem against a whole key segment.** A stem of three characters or fewer, and `auth` and `key`, take this pass,
-because as substrings they would take ordinary words with them (`key` in `monkey`, `sig` in `design`, `auth` in `authorName`), and over-capture
-there would cost every reader rather than a few. The original key is split at camelCase humps, acronym runs, letter–digit boundaries and every
-non-alphanumeric run, then lowercased. An acronym run before a lowercase letter also counts whole, so `SSNs`, `JWTs` and `IPv4` carry `ssn`, `jwt`
-and `ip`. A segment that is the stem plus a plural `s` (`pins`, `ssns`) matches too. The split is linear in the key's length, so a long
-attacker-chosen key costs no more than reading it.
+**The second pass matches a short stem against a whole key segment.** A stem of three characters or fewer, and `auth`, `key` and `pass`, take this
+pass, because as substrings they would take ordinary words with them (`key` in `monkey`, `sig` in `design`, `auth` in `authorName`, `pass` in
+`bypass`), and over-capture there would cost every reader rather than a few. The original key is split at camelCase humps, acronym runs,
+letter–digit boundaries and every non-alphanumeric run, then lowercased. An acronym run before a lowercase letter also counts whole, so
+`SSNs`, `JWTs` and `IPv4` carry `ssn`, `jwt` and `ip`. A segment that is the stem plus a plural `s` (`pins`, `ssns`) matches too. The split is
+linear in the key's length, so a long attacker-chosen key costs no more than reading it.
 
 **A stem is classified by its own spelling.** Only a stem that splits into a single segment takes the segment pass, so `x-id` or `dOB` keeps the
 substring match and still masks the key it was copied from. `otp` is the one short stem held on the substring pass (see the default set below).
@@ -104,8 +105,9 @@ the whole of `BOUNDARIES.md` §4a, and the classes it leaves are the application
 an application to log one, so a `userid` stem would redact the affordance that section sanctions.
 
 **The set also carries the authentication material forge itself handles.** `csrf`, `recoverycode`, `sid`, `jwt`, `assertion` and `clientdatajson`
-cover the tokens, codes and WebAuthn payloads of `auth`, and `recoverycode` takes its plural by substring; `hmac` covers a keyed digest such as
-`hmacSha256`, and `sessid` a session id such as `PHPSESSID`; `ip` covers a client address, and `ipv` its lowercase `ipv4`/`ipv6` spelling;
+cover the tokens, codes and WebAuthn payloads of `auth`, and `recoverycode` takes its plural by substring; `codeverifier` covers a PKCE
+`code_verifier`; `pwd` and `pass` cover the short spellings of a password; `hmac` covers a keyed digest such as `hmacSha256`, and `sessid` a
+session id such as `PHPSESSID`; `ip` covers a client address, and `ipv` its lowercase `ipv4`/`ipv6` spelling;
 `pin`, `mac`, `sig` and `auth` cover the short spellings of a secret, a digest, a signature and a credential header. `otp` is the one short stem
 that keeps substring matching, so `smsotp`, `otpcode` and `totp` stay masked and `footprint` is masked with them. `code` is **absent**:
 applications log error codes under it, and masking every one would destroy the record's meaning. `kid`, `challenge` and `nonce` are absent
@@ -156,10 +158,9 @@ the values the pass exists to remove, and throwing would let a logging call fail
 not an `"off"` member of `mode`, because a security relaxation never shares an option with a choice between two safe behaviors. It disables the
 pass for the whole logger.
 
-**`withRedaction(channel, redact)` can only tighten.** It wraps a channel so each record passes through `redact` before `write`; `read`/`readEntry`
-pass through unchanged. It runs **after** the logger-wide floor, on a record whose masked values are already gone, so it cannot restore one — the
-configuration where console is dirtier than KV is unrepresentable, and that is the point of the ordering. Its use is a sink held to a **stricter**
-standard than the floor: a third-party destination, or dropping `body` on the persisting channel while console keeps it.
+**`withRedaction(channel, redact)` can only tighten.** It runs **after** the logger-wide floor, on a record whose masked values are already gone, so
+it cannot restore one — the configuration where console is dirtier than KV is unrepresentable, and that is the point of the ordering. Its use is a
+sink held to a **stricter** standard than the floor: a third-party destination, or dropping `body` on the persisting channel while console keeps it.
 
 Independently, `createKvLogChannel` strips every `stack` from its own clone unless `persistStack` is set, so error stacks never enter the KV
 retention window while `createConsoleChannel` keeps them.
@@ -237,13 +238,14 @@ agree is the `toJSON` rule, the `URL` rule, and §2e's redaction:
 **Every channel receives one JSON-stable clone, built before the fan-out.** Redaction clones `data` inside `dispatch`, so what reaches `write` is
 never the caller's live object: a `Date` is its ISO instant, a `Map` and a `Set` carry their tagged form, a repeated reference on its own path is
 `"[circular]"`, and a `URL` is `origin + pathname`. `createConsoleChannel` prints exactly what `createKvLogChannel` stores, and **no channel
-receives a live instance** — this is the contract, not an implementation detail.
+receives a live instance** — this is the contract, not an implementation detail. The one exception is the `"allow-unredacted-logs"` opt-out
+(§2e): with the pass off no clone is built, and every channel receives the merged bindings and call-site data as logged.
 
 **A value's own `toJSON` decides its logged form.** This is the standard "safe to log" pattern: give a domain object a `toJSON` that drops its
 secret, and the secret is absent from the console line _and_ from the KV record. `createKvLogChannel` consults `toJSON` before its own `Map`/`Set`
 forms, as `JSON.stringify` does, and then walks the result — so `persistStack: false` (§2e) still strips a `stack` the `toJSON` returned.
 
-**A `URL` narrows to `origin + pathname` — never its query or fragment.** A `URL` is the one value where honouring `toJSON` would make things worse:
+**A `URL` narrows to `origin + pathname` — never its query or fragment.** A `URL` is the one value where honoring `toJSON` would make things worse:
 `URL.prototype.toJSON` returns the full href, so `log.info("redirecting", { to: url })` would put a `?token=…` magic link into the KV retention
 window. Both channels drop everything after the path instead. [`BOUNDARIES.md`][b-4a] §4a bans a credential on **any** channel, console included, so
 this is not a persistence-only concern.

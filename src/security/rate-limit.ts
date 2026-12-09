@@ -13,7 +13,7 @@ import type { RateLimit, RateLimitCheck, RateLimitOptions, RateLimitTable, Relax
 /** The rate-limit windows the chain declared, published for every limit on the request to check its binding name against. @internal */
 export const rateLimitsCtx = createContextVar<RateLimitTable>("rateLimits");
 
-function defaultKey(c: AppContext<object>): string {
+function deriveDefaultKey(c: AppContext<object>): string {
   if (cfHeadersTrustedCtx.getOptional(c) !== true) {
     throw new Error(
       "createRateLimiter: refusing to key by CF-Connecting-IP, since no chain declared trust in Cloudflare headers. " +
@@ -80,7 +80,7 @@ export function deriveRouteKeySuffix<Bindings>(c: AppContext<Bindings>): string 
 }
 
 /** `createRateLimiter` as a route's guard-step check rather than a middleware. @internal */
-export function rateLimitCheck<Bindings = Record<string, unknown>>(options: RateLimitOptions<Bindings>): RateLimitCheck {
+export function createRateLimitCheck<Bindings = Record<string, unknown>>(options: RateLimitOptions<Bindings>): RateLimitCheck {
   return createLimitCheck(options, admitsAbsentLimiter);
 }
 
@@ -101,7 +101,7 @@ function createLimitCheck<Bindings>(options: RateLimitOptions<Bindings>, admitsA
       "createRateLimiter: `methods` cannot list HEAD, since a HEAD request reaches the chain as GET. List `GET`, which already counts HEAD requests.",
     );
   }
-  const trustedIpKey = defaultKey as (c: AppContext<Bindings>) => string;
+  const trustedIpKey = deriveDefaultKey as (c: AppContext<Bindings>) => string;
   const { keySuffix } = options;
   if (keySuffix && options.key) {
     throw new Error(

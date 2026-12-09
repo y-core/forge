@@ -32,8 +32,8 @@ document.addEventListener("htmx:before:request", () => {
   announceSpinner(document, (spinner) => spinner.closest(`.${htmx.config.requestClass}`) !== null);
 });
 
-// Not `htmx:finally:request`: htmx 4 fires it after the swap, so it would cancel a spinner the swapped content just queued.
 const clearBusy = () => announce("", { channel: ANNOUNCE_BUSY_CHANNEL, within: document });
+// Not `htmx:finally:request`: htmx 4 fires it after the swap, so it would cancel a spinner the swapped content just queued.
 document.addEventListener("htmx:after:request", clearBusy);
 document.addEventListener("htmx:error", clearBusy);
 
@@ -46,9 +46,9 @@ interface HtmxResponseContext {
 
 const readMediaType = (headers: Headers) => headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
 
-// RFC 9457's `title` is the problem's human-readable summary; the raw JSON is no sentence to speak.
 function readFailureText(text: string, headers: Headers): string {
   if (readMediaType(headers) !== "application/problem+json") return text;
+  // RFC 9457's `title` is the problem's human-readable summary; the raw JSON is no sentence to speak.
   try {
     const { title } = JSON.parse(text) as { title?: unknown };
     return typeof title === "string" ? title : "";
@@ -57,8 +57,7 @@ function readFailureText(text: string, headers: Headers): string {
   }
 }
 
-// A plain-text refusal (a CSRF 403, a 404, a 429) is a status line, not markup: swapped in, it
-// replaces the form it answers. An explicit `hx-status:` still wins, since htmx applies it after this.
+// An explicit `hx-status:` still wins, since htmx applies it after this.
 document.addEventListener("htmx:after:request", (event) => {
   const ctx = (event as CustomEvent<{ ctx?: HtmxResponseContext }>).detail?.ctx;
   if (!ctx?.response || ctx.response.status < 400 || readMediaType(ctx.response.headers) === "text/html") return;

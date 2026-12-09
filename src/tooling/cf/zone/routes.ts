@@ -19,6 +19,7 @@ function coversHost(routeHostName: string, host: string): boolean {
   return routeHostName === host || (routeHostName.startsWith("*") && host.endsWith(routeHostName.slice(1)));
 }
 
+/** Finds each route whose host the site config does not declare, and whether the origin host is served at all. @internal */
 export function checkWorkerRoutes(input: RouteCheckInput): RouteFinding[] {
   const originHost = input.originHost.toLowerCase();
   const declared = [originHost, ...input.redirectHosts.map((host) => host.toLowerCase())];

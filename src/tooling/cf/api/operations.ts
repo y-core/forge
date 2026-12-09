@@ -4,7 +4,8 @@ import type { CfListOperation, CfOperation } from "./types";
 
 const count = v.exactOptional(v.number());
 
-export const CF_ENVELOPE = v.object({
+/** The schema of the envelope every Cloudflare API reply wraps its result, errors and paging in. @internal */
+export const cfEnvelope = v.object({
   success: v.boolean(),
   errors: v.optional(v.array(v.object({ code: v.exactOptional(v.number()), message: v.string() })), []),
   result: v.unknown(),
@@ -41,6 +42,7 @@ const binding = v.object({
   type: v.string(),
   name: v.string(),
   text: v.exactOptional(v.string()),
+  json: v.exactOptional(v.unknown()),
   namespace_id: v.exactOptional(v.string()),
   simple: v.exactOptional(jsonTable(v.object({ limit: v.exactOptional(v.number()), period: v.exactOptional(v.number()) }))),
 });
@@ -105,10 +107,10 @@ const BUILD_SETTINGS = "/accounts/{account_id}/builds/workers/{external_script_i
 export const CF_OPERATIONS = {
   listAccounts: { name: "GET /accounts", paging: "page", perPage: ACCOUNT_PAGE, idempotent: true, result: v.array(account) },
   listMemberships: { name: "GET /memberships", paging: "page", perPage: ACCOUNT_PAGE, idempotent: true, result: v.array(v.object({ account })) },
-  listKvNamespaces: { name: "GET /accounts/{account_id}/storage/kv/namespaces", paging: "page", result: v.array(kvNamespace) },
+  listKvNamespaces: { name: "GET /accounts/{account_id}/storage/kv/namespaces", idempotent: true, paging: "page", result: v.array(kvNamespace) },
   createKvNamespace: { name: "POST /accounts/{account_id}/storage/kv/namespaces", result: kvNamespace },
   deleteKvNamespace: { name: "DELETE /accounts/{account_id}/storage/kv/namespaces/{namespace_id}", result: v.unknown() },
-  listD1Databases: { name: "GET /accounts/{account_id}/d1/database", paging: "page", result: v.array(d1Database) },
+  listD1Databases: { name: "GET /accounts/{account_id}/d1/database", idempotent: true, paging: "page", result: v.array(d1Database) },
   createD1Database: { name: "POST /accounts/{account_id}/d1/database", result: d1Database },
   deleteD1Database: { name: `DELETE ${D1_DATABASE}`, result: v.unknown() },
   getD1Database: { name: `GET ${D1_DATABASE}`, result: d1DatabaseDetail, idempotent: true },
@@ -125,6 +127,7 @@ export const CF_OPERATIONS = {
   },
   listR2Buckets: {
     name: "GET /accounts/{account_id}/r2/buckets",
+    idempotent: true,
     paging: "cursor",
     result: v.pipe(
       jsonTable(v.object({ buckets: v.optional(v.array(v.object({ name: v.string() })), []) })),
@@ -150,11 +153,12 @@ export const CF_OPERATIONS = {
   putR2Lifecycle: { name: "PUT /accounts/{account_id}/r2/buckets/{bucket_name}/lifecycle", result: v.unknown() },
   createR2Bucket: { name: "PUT /accounts/{account_id}/r2/buckets/{bucket_name}", result: v.unknown() },
   deleteR2Bucket: { name: "DELETE /accounts/{account_id}/r2/buckets/{bucket_name}", result: v.unknown() },
-  listQueues: { name: "GET /accounts/{account_id}/queues", paging: "page", result: v.array(queue) },
+  listQueues: { name: "GET /accounts/{account_id}/queues", idempotent: true, paging: "page", result: v.array(queue) },
   createQueue: { name: "POST /accounts/{account_id}/queues", result: queue },
   deleteQueue: { name: "DELETE /accounts/{account_id}/queues/{queue_id}", result: v.unknown() },
   getWorkerSettings: {
     name: "GET /accounts/{account_id}/workers/scripts/{script_name}/settings",
+    idempotent: true,
     result: jsonTable(v.object({ bindings: v.optional(v.array(binding), []) })),
   },
   listWorkerDeployments: {
@@ -171,7 +175,11 @@ export const CF_OPERATIONS = {
     idempotent: true,
     result: jsonTable(v.object({ id: v.string(), resources: jsonTable(v.object({ bindings: v.optional(v.array(binding), []) })) })),
   },
-  listWorkerSecrets: { name: "GET /accounts/{account_id}/workers/scripts/{script_name}/secrets", result: v.array(v.object({ name: v.string() })) },
+  listWorkerSecrets: {
+    name: "GET /accounts/{account_id}/workers/scripts/{script_name}/secrets",
+    idempotent: true,
+    result: v.array(v.object({ name: v.string() })),
+  },
   patchWorkerSecretsBulk: {
     name: "PATCH /accounts/{account_id}/workers/scripts/{script_name}/secrets-bulk",
     result: v.unknown(),
@@ -179,9 +187,14 @@ export const CF_OPERATIONS = {
   },
   putWorkerScript: { name: "PUT /accounts/{account_id}/workers/scripts/{script_name}", result: v.unknown() },
   postWorkerSubdomain: { name: "POST /accounts/{account_id}/workers/scripts/{script_name}/subdomain", result: v.unknown() },
-  listWorkerScripts: { name: "GET /accounts/{account_id}/workers/scripts", result: v.array(v.object({ id: v.string(), tag: v.string() })) },
+  listWorkerScripts: {
+    name: "GET /accounts/{account_id}/workers/scripts",
+    idempotent: true,
+    result: v.array(v.object({ id: v.string(), tag: v.string() })),
+  },
   getWorkerBuildSettings: {
     name: `GET ${BUILD_SETTINGS}`,
+    idempotent: true,
     result: jsonTable(
       v.object({
         production_settings: v.nullish(buildScope),
@@ -190,42 +203,58 @@ export const CF_OPERATIONS = {
       }),
     ),
   },
-  listWorkerPreviews: { name: `GET ${BUILD_SETTINGS}/previews`, paging: "page", result: v.array(previewSummary) },
-  getWorkerPreview: { name: `GET ${BUILD_SETTINGS}/previews/{preview_id}`, result: jsonTable(v.object({ settings: v.nullish(buildScope) })) },
+  listWorkerPreviews: { name: `GET ${BUILD_SETTINGS}/previews`, idempotent: true, paging: "page", result: v.array(previewSummary) },
+  getWorkerPreview: {
+    name: `GET ${BUILD_SETTINGS}/previews/{preview_id}`,
+    idempotent: true,
+    result: jsonTable(v.object({ settings: v.nullish(buildScope) })),
+  },
   patchWorkerBuildSettings: { name: `PATCH ${BUILD_SETTINGS}`, result: v.unknown() },
   getZoneEntrypointRuleset: {
     name: `GET ${ZONE_ENTRYPOINT}`,
+    idempotent: true,
     result: jsonTable(v.object({ description: v.exactOptional(v.string()), rules: v.optional(v.array(zoneRule), []) })),
   },
   putZoneEntrypointRuleset: { name: `PUT ${ZONE_ENTRYPOINT}`, result: v.unknown() },
   listHyperdriveConfigs: {
     name: "GET /accounts/{account_id}/hyperdrive/configs",
+    idempotent: true,
     paging: "page",
     result: v.array(v.object({ id: v.string(), name: v.string() })),
   },
   listVectorizeIndexes: {
     name: "GET /accounts/{account_id}/vectorize/v2/indexes",
+    idempotent: true,
     paging: "page",
     result: v.array(v.object({ name: v.string() })),
   },
   listDispatchNamespaces: {
     name: "GET /accounts/{account_id}/workers/dispatch/namespaces",
+    idempotent: true,
     paging: "page",
     result: v.array(v.object({ namespace_id: v.string(), namespace_name: v.string() })),
   },
   listMtlsCertificates: {
     name: "GET /accounts/{account_id}/mtls_certificates",
+    idempotent: true,
     paging: "page",
     result: v.array(v.object({ id: v.string(), name: v.nullish(v.string()) })),
   },
   listPipelineStreams: {
     name: "GET /accounts/{account_id}/pipelines/v1/streams",
+    idempotent: true,
     paging: "page",
     result: v.array(v.object({ id: v.string(), name: v.string() })),
   },
-  listWorkflows: { name: "GET /accounts/{account_id}/workflows", paging: "page", result: v.array(v.object({ id: v.string(), name: v.string() })) },
+  listWorkflows: {
+    name: "GET /accounts/{account_id}/workflows",
+    idempotent: true,
+    paging: "page",
+    result: v.array(v.object({ id: v.string(), name: v.string() })),
+  },
   listEmailAddresses: {
     name: "GET /accounts/{account_id}/email/routing/addresses",
+    idempotent: true,
     paging: "page",
     perPage: 50,
     result: v.array(v.object({ email: v.string(), verified: v.nullish(v.string()) })),

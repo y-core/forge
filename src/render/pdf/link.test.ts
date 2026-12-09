@@ -8,6 +8,7 @@ import { Path } from "./graphics";
 import { Link } from "./link";
 import { createPdfPen } from "./path";
 import { createPdfRenderer } from "./renderer";
+import { openPdfElement } from "./tree";
 import type { PdfBox, PdfDocument, PdfElement, PdfLink, PdfPage } from "./types";
 
 const MEASURE: PdfBox = { x: MARGIN, width: PAGE_WIDTH - MARGIN * 2, height: 700 };
@@ -50,11 +51,9 @@ describe("Link", () => {
 
   test("declares the children it wraps, so a drawing inside it is still reachable by an audit", () => {
     const inside = Text({ children: "The full terms" });
-    expect(Link({ to: { uri: "https://example.org" }, children: [inside] }).children).toEqual([inside]);
+    expect(openPdfElement(Link({ to: { uri: "https://example.org" }, children: [inside] })).children).toEqual([inside]);
   });
 
-  // The defect this closes: the index was taken before the draw and the annotation pushed after, so
-  // an inner link pushed first and took it, leaving the outer's nodes pointing at the inner.
   test("a link inside a link binds each run to its own annotation, not to the other's", () => {
     const inner = Link({ to: { uri: "https://example.org/inner" }, children: [Text({ children: "inner" })] });
     const outer = Link({ to: { uri: "https://example.org/outer" }, children: [Text({ children: "outer" })] });
@@ -98,7 +97,6 @@ describe("a link annotation is reachable from the tree and printable by PDF/A", 
     const text = await taggedText(LINKED);
     const key = Number(/\/StructParent (\d+)/.exec(text)?.[1]);
     expect(key).toBeGreaterThanOrEqual(1);
-    // A single reference rather than an array: an annotation has exactly one element that owns it.
     const nums = /\/Nums \[([\S\s]*?)\] >>/.exec(text)?.[1] ?? "";
     const element = Number(new RegExp(String.raw`\] ${key} (\d+) 0 R`).exec(nums)?.[1]);
     const bodies = new Map([...text.matchAll(/(\d+) 0 obj\n([\S\s]*?)\nendobj/g)].map((found) => [Number(found[1]), found[2] ?? ""]));
@@ -128,8 +126,6 @@ describe("a link annotation is reachable from the tree and printable by PDF/A", 
   });
 });
 
-// The defect this closes: a link wrapping a drawing paints no text, so an index over texted leaves
-// alone slipped by one and handed that annotation the next link's words.
 describe("a link that wraps no words takes no other link's words", () => {
   const commands = createPdfPen().move(0, 0).line(40, 0).close().commands();
 

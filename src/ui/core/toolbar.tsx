@@ -50,9 +50,9 @@ interface ToolbarSeparatorProps extends Omit<JSX.IntrinsicElements["hr"], "child
 const ROOT_BASE = "flex items-center gap-1";
 const PRESSED_CUE = "data-pressed:bg-accent data-pressed:text-accent-foreground data-pressed:inset-shadow-[0_-2px_0_0_currentColor]";
 
-// The roving-tab-stop marker is not derived from `pressed` and carries no default: several items may
-// be pressed, and `initialIndex` already falls back to the first enabled one when nothing is marked.
 function itemAttrs(pressed: boolean | undefined, disabled = false): Record<string, string> {
+  // The roving-tab-stop marker is not derived from `pressed` and carries no default: several items may
+  // be pressed, and `initialIndex` already falls back to the first enabled one when nothing is marked.
   return {
     [TOOLBAR_ITEM_ATTR]: "",
     ...(pressed === undefined ? {} : { "aria-pressed": String(pressed), ...createStateAttrs({ pressed }) }),
@@ -62,6 +62,13 @@ function itemAttrs(pressed: boolean | undefined, disabled = false): Record<strin
 
 function ariaDisabled(value: unknown): boolean {
   return value === true || value === "true";
+}
+
+function fillSeparatorAxis(children: JSXNode, orientation: Orientation): JSXNode {
+  return fillPartProps(
+    children,
+    new Map<ComponentFn, Record<string, unknown>>([[ToolbarSeparator, { orientation: orientation === "vertical" ? "horizontal" : "vertical" }]]),
+  );
 }
 
 const ToolbarRoot: FC<ToolbarRootProps> = ({
@@ -82,13 +89,7 @@ const ToolbarRoot: FC<ToolbarRootProps> = ({
     aria-orientation={orientation}
     class={cn(ROOT_BASE, orientation === "vertical" && "flex-col", cls)}
     {...rest}>
-    {fillPartProps(
-      children,
-      new Map<ComponentFn, Record<string, unknown>>([
-        [ToolbarSeparator, { orientation: orientation === "vertical" ? "horizontal" : "vertical" }],
-        [ToolbarGroup, { orientation }],
-      ]),
-    )}
+    {fillPartProps(fillSeparatorAxis(children, orientation), new Map<ComponentFn, Record<string, unknown>>([[ToolbarGroup, { orientation }]]))}
   </div>
 );
 
@@ -126,7 +127,7 @@ const ToolbarButton: FC<ToolbarButtonProps> = ({
       class: className,
       props: attrs,
       type: rest.type,
-      ...(typeof rest.disabled === "boolean" ? { disabled: rest.disabled } : {}),
+      disabled: rest.disabled,
       message:
         "Toolbar.Button with asChild requires exactly one JSX element child (e.g. <a> or <button>); received a string, number, fragment, array, or empty child instead.",
     }) as ReturnType<FC<ToolbarButtonProps>>;
@@ -187,7 +188,7 @@ const ToolbarGroup: FC<ToolbarGroupProps> = ({ orientation = "horizontal", class
     data-slot={slotToken("toolbar-group", inherited)}
     class={cn("m-0 inline-flex items-center gap-1 border-0 p-0", orientation === "vertical" && "flex-col", cls)}
     {...rest}>
-    {children}
+    {fillSeparatorAxis(children, orientation)}
   </fieldset>
 );
 

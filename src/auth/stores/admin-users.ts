@@ -9,8 +9,8 @@ import {
   adminRefusal,
   authGuardedDeleteOutcome,
   isAppKeyDeleteRefusal,
-  NO_ADMIN_YET,
-  NOT_LAST_ADMIN,
+  noAdminYet,
+  notLastAdmin,
   pageLimit,
   readMaybe,
   readRow,
@@ -67,8 +67,6 @@ export function createAdminUserStore(db: D1Client): AdminUserStore {
     },
 
     async search(query, page: AuthUserPage = {}) {
-      // Ordered on the unique `email_key`, the one index the range already seeks, so it hands rows back in
-      // page order and the LIMIT stops the walk; the cursor is the last key shown, not a user id.
       const limit = pageLimit(page.limit);
       const from = normalizeEmail(query);
       const to = upperBound(from);
@@ -88,15 +86,13 @@ export function createAdminUserStore(db: D1Client): AdminUserStore {
       return outcome.ok ? ok(outcome.data?.total ?? 0) : err(storeError("adminUsers.countAdmins", outcome.error));
     },
 
-    // One batch, so a failed rotation takes the claim down with it. The rotation's `changes()` reads the
-    // event insert, which lands only with the claim: a statement put between them rotates a refused claim.
     async claimFirstAdmin(id, at, rotation) {
       const key = uuidKey(id);
       if (!key) return ok("not-found");
       const written = await db.batch([
-        sql`UPDATE auth_users SET is_admin = 1, updated_at = ${at} WHERE id = ${key} AND ${NO_ADMIN_YET}`,
+        sql`UPDATE auth_users SET is_admin = 1, updated_at = ${at} WHERE id = ${key} AND ${noAdminYet}`,
         authSecurityEventStatement(
-          { userKey: key, type: "admin-granted", factorKind: null, keep: rotation?.replaces ?? null, adminKey: key, at },
+          { userKey: key, type: "admin-granted", factorKind: null, sessionTokenHash: rotation?.replaces ?? null, adminKey: key, at },
           sql`changes() > 0`,
         ),
         ...(rotation === undefined ? [] : authSessionRotation(rotation, undefined, sql`changes() > 0`)),
@@ -106,21 +102,17 @@ export function createAdminUserStore(db: D1Client): AdminUserStore {
       return adminRefusal(db, "adminUsers.claimFirstAdmin", key, "admin-exists");
     },
 
-    // Each role and status UPDATE matches only a row not already in the asked-for state, so the
-    // `changes()` directly after it records an event for a change that happened and none for a no-op.
-    async setAdmin(id, isAdmin, at, adminId) {
-      // Two concurrent demotions each reading "two admins remain" is the race this guard makes
-      // unexpressible: the count is evaluated by the statement that writes, not by the caller.
+    async setAdmin({ id, isAdmin, at, adminId }) {
       const key = uuidKey(id);
       const admin = uuidKey(adminId);
       if (!key || !admin) return ok("not-found");
       const fragment = isAdmin
         ? sql`UPDATE auth_users SET is_admin = 1, updated_at = ${at} WHERE id = ${key} AND is_admin = 0`
-        : sql`UPDATE auth_users SET is_admin = 0, updated_at = ${at} WHERE id = ${key} AND is_admin = 1 AND ${NOT_LAST_ADMIN}`;
+        : sql`UPDATE auth_users SET is_admin = 0, updated_at = ${at} WHERE id = ${key} AND is_admin = 1 AND ${notLastAdmin}`;
       const written = await db.batch([
         fragment,
         authSecurityEventStatement(
-          { userKey: key, type: isAdmin ? "admin-granted" : "admin-revoked", factorKind: null, keep: null, adminKey: admin, at },
+          { userKey: key, type: isAdmin ? "admin-granted" : "admin-revoked", factorKind: null, sessionTokenHash: null, adminKey: admin, at },
           sql`changes() > 0`,
         ),
       ]);
@@ -131,12 +123,19 @@ export function createAdminUserStore(db: D1Client): AdminUserStore {
         : stateRefusal(db, "adminUsers.setAdmin", key, sql`is_admin = 0`, "last-admin-demote");
     },
 
-    async setDeactivated(id, deactivated, at, adminId) {
+    async setDeactivated({ id, deactivated, at, adminId }) {
       const key = uuidKey(id);
       const admin = uuidKey(adminId);
       if (!key || !admin) return ok("not-found");
       const event = authSecurityEventStatement(
-        { userKey: key, type: deactivated ? "account-deactivated" : "account-reactivated", factorKind: null, keep: null, adminKey: admin, at },
+        {
+          userKey: key,
+          type: deactivated ? "account-deactivated" : "account-reactivated",
+          factorKind: null,
+          sessionTokenHash: null,
+          adminKey: admin,
+          at,
+        },
         sql`changes() > 0`,
       );
       if (!deactivated) {
@@ -149,7 +148,7 @@ export function createAdminUserStore(db: D1Client): AdminUserStore {
         return stateRefusal(db, "adminUsers.setDeactivated", key, sql`deactivated_at IS NULL`, "unchanged");
       }
       const outcome = await db.batch([
-        sql`UPDATE auth_users SET deactivated_at = ${at}, updated_at = ${at} WHERE id = ${key} AND deactivated_at IS NULL AND ${NOT_LAST_ADMIN}`,
+        sql`UPDATE auth_users SET deactivated_at = ${at}, updated_at = ${at} WHERE id = ${key} AND deactivated_at IS NULL AND ${notLastAdmin}`,
         event,
         authSessionRevocation(key, null, sql`user_id IN (SELECT id FROM auth_users WHERE id = ${key} AND deactivated_at IS NOT NULL)`),
       ]);
@@ -163,21 +162,21 @@ export function createAdminUserStore(db: D1Client): AdminUserStore {
       if (!key) return ok("not-found");
       const outcome = await db.batch<{ present: number; removable: number }>([
         sql`SELECT (SELECT COUNT(*) FROM auth_users WHERE id = ${key}) AS present,
-                   (SELECT COUNT(*) FROM auth_users WHERE id = ${key} AND ${NOT_LAST_ADMIN}) AS removable`,
-        sql`DELETE FROM auth_users WHERE id = ${key} AND ${NOT_LAST_ADMIN}`,
+                   (SELECT COUNT(*) FROM auth_users WHERE id = ${key} AND ${notLastAdmin}) AS removable`,
+        sql`DELETE FROM auth_users WHERE id = ${key} AND ${notLastAdmin}`,
       ]);
       if (!outcome.ok) return isAppKeyDeleteRefusal(outcome.error) ? ok("referenced") : err(storeError("adminUsers.remove", outcome.error));
       return authGuardedDeleteOutcome("adminUsers.remove", outcome.data[0]?.results[0], outcome.data.at(-1)?.rowsWritten ?? 0, "last-admin-delete");
     },
 
-    async resetFactors(id, at, adminId) {
+    async resetFactors({ id, at, adminId }) {
       const key = uuidKey(id);
       const admin = uuidKey(adminId);
       if (!key || !admin) return ok("not-found");
       const outcome = await db.batch<{ present: number }>([
         sql`SELECT COUNT(*) AS present FROM auth_users WHERE id = ${key}`,
         authSecurityEventStatement(
-          { userKey: key, type: "factors-reset", factorKind: null, keep: null, adminKey: admin, at },
+          { userKey: key, type: "factors-reset", factorKind: null, sessionTokenHash: null, adminKey: admin, at },
           sql`EXISTS (SELECT 1 FROM auth_users WHERE id = ${key})`,
         ),
         sql`DELETE FROM auth_credentials WHERE user_id = ${key}`,
@@ -192,9 +191,7 @@ export function createAdminUserStore(db: D1Client): AdminUserStore {
       return probe === undefined || probe.present === 0 ? ok("not-found") : ok("changed");
     },
 
-    // The event goes first, guarded by the predicate the UPDATEs below match on, so it is written exactly
-    // where a lock is about to be cleared and never for an account holding none.
-    async clearLocks(id, at, adminId) {
+    async clearLocks({ id, at, adminId }) {
       const key = uuidKey(id);
       const admin = uuidKey(adminId);
       if (!key || !admin) return ok("not-found");
@@ -202,7 +199,7 @@ export function createAdminUserStore(db: D1Client): AdminUserStore {
         OR EXISTS (SELECT 1 FROM auth_otp_budget WHERE user_id = ${key} AND locked_at IS NOT NULL))`;
       const outcome = await db.batch<{ present: number }>([
         sql`SELECT COUNT(*) AS present FROM auth_users WHERE id = ${key}`,
-        authSecurityEventStatement({ userKey: key, type: "locks-cleared", factorKind: null, keep: null, adminKey: admin, at }, locked),
+        authSecurityEventStatement({ userKey: key, type: "locks-cleared", factorKind: null, sessionTokenHash: null, adminKey: admin, at }, locked),
         sql`UPDATE auth_factors SET failed_total = 0, locked_at = NULL WHERE user_id = ${key} AND locked_at IS NOT NULL`,
         sql`UPDATE auth_otp_budget SET failed_total = 0, locked_at = NULL WHERE user_id = ${key} AND locked_at IS NOT NULL`,
       ]);

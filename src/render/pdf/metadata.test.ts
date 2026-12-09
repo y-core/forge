@@ -1,10 +1,15 @@
 import { describe, expect, test } from "bun:test";
 
+import { Text } from "./components";
 import { parsePdfText } from "./conform/parse.fixture";
 import { Field, Note } from "./form";
+import { Image, Path } from "./graphics";
+import { createPdfImage } from "./image";
+import { pngBytes } from "./image.fixture";
+import { Link } from "./link";
 import { fileIdentifier, infoDictionary, pdfDate, pdfWritableInfo } from "./metadata";
 import { createPdfRenderer } from "./renderer";
-import type { PdfAttachment, PdfDocument, PdfInfo } from "./types";
+import type { PdfAttachment, PdfDocument, PdfInfo, PdfRendererOptions } from "./types";
 import { xmpPacket } from "./xmp";
 
 const decoder = new TextDecoder("latin1");
@@ -57,8 +62,6 @@ describe("infoDictionary", () => {
   });
 });
 
-// The dictionary and the packet are written from one value, so what either cannot carry has to be
-// gone before both read it: a codepoint stripped from one alone is the disagreement PDF/A refuses on.
 describe("what both metadata blocks are written from", () => {
   const EVERY: Required<PdfInfo> = {
     title: "Report\u0000X",
@@ -71,8 +74,6 @@ describe("what both metadata blocks are written from", () => {
     modified: new Date(Date.UTC(2026, 8, 19)),
   };
 
-  // `pdfTextString` writes UTF-16BE hex the moment a value leaves ASCII, so the dictionary is read
-  // back through the same two forms it is written in rather than matched as text.
   function written(dictionary: string, key: string): string {
     const literal = new RegExp(`/${key} \\(((?:\\\\.|[^()\\\\])*)\\)`).exec(dictionary)?.[1];
     if (literal !== undefined) return literal.replaceAll(/\\(.)/g, "$1");
@@ -90,8 +91,6 @@ describe("what both metadata blocks are written from", () => {
     expect(clean.title).toBe("ReportX");
   });
 
-  // The defect this closes: the strip lived in the packet's own escaper, so `/Info` kept the
-  // codepoint and the dictionary carried a different string from the packet for the same property.
   test("leaves the dictionary and the packet carrying the same string for every property", () => {
     const clean = pdfWritableInfo(EVERY);
     const dictionary = infoDictionary(clean) ?? "";
@@ -209,8 +208,59 @@ describe("/ID tells apart two files that differ only in what they attach", () =>
   });
 });
 
-// A dictionary entry is a text string rather than a page run: it is written as UTF-16BE the moment
-// it leaves ASCII, so what a face can set never bounds what a document can be called.
+describe("/ID tells apart two files that differ only in an image or in info", () => {
+  const idOf = async (doc: PdfDocument, info: PdfInfo = INFO): Promise<string> => {
+    const rendered = await createPdfRenderer({ metadata: "standard", info, compress: false }).render(doc);
+    if (!rendered.ok) throw new Error(rendered.error.message);
+    return /\/ID (\[[^\]]+\])/.exec(decoder.decode(rendered.data))?.[1] ?? "";
+  };
+  const greyDocument = async (grey: number): Promise<PdfDocument> => {
+    const image = await createPdfImage(await pngBytes({ width: 1, height: 1, depth: 8, color: 0, rows: [[grey]] }));
+    if (!image.ok) throw new Error(image.error.message);
+    return { ...DOC, content: [Image({ image: image.data, width: 10 })] };
+  };
+
+  test("an image's bytes changed, and nothing else", async () => {
+    expect(await idOf(await greyDocument(0))).not.toBe(await idOf(await greyDocument(255)));
+  });
+
+  test("info.title changed, and nothing else", async () => {
+    expect(await idOf(DOC, { ...INFO, title: "One" })).not.toBe(await idOf(DOC, { ...INFO, title: "Two" }));
+  });
+});
+
+describe("/ID tells apart two files that differ only outside the page content", () => {
+  const idOf = async (doc: PdfDocument, options: PdfRendererOptions = {}): Promise<string> => {
+    const rendered = await createPdfRenderer({ metadata: "standard", info: INFO, ...options }).render(doc);
+    if (!rendered.ok) throw new Error(rendered.error.message);
+    return /\/ID (\[[^\]]+\])/.exec(decoder.decode(rendered.data))?.[1] ?? "";
+  };
+  const linked = (uri: string): PdfDocument => ({ ...DOC, content: [Link({ to: { uri }, children: [Text({ children: "Terms" })] })] });
+  const drawn = (alt: string): PdfDocument => ({
+    ...DOC,
+    content: [Path({ commands: [{ op: "rect", x: 0, y: 0, width: 4, height: 4 }], height: 4, alt })],
+  });
+
+  test("a link's target changed, and nothing else", async () => {
+    expect(await idOf(linked("https://a.example/"))).not.toBe(await idOf(linked("https://b.example/")));
+  });
+
+  test("a drawing's alt text changed, and nothing else", async () => {
+    expect(await idOf(drawn("Seal of the court"), { tagged: true })).not.toBe(await idOf(drawn("Seal of the firm"), { tagged: true }));
+  });
+
+  test("an attachment's description changed, and nothing else", async () => {
+    const attached = (description: string): PdfRendererOptions => ({
+      attachments: [{ name: "a.csv", mime: "text/csv", bytes: new Uint8Array([1]), relationship: "Data", description, modified: INFO.created }],
+    });
+    expect(await idOf(DOC, attached("Ledger"))).not.toBe(await idOf(DOC, attached("Journal")));
+  });
+
+  test("the document language changed, and nothing else", async () => {
+    expect(await idOf(DOC, { tagged: true, lang: "en-ZA" })).not.toBe(await idOf(DOC, { tagged: true, lang: "af-ZA" }));
+  });
+});
+
 describe("metadata carries what a page run cannot", () => {
   test("a title the base-14 faces cannot set still renders, rather than being refused", async () => {
     const rendered = await createPdfRenderer({ metadata: "standard", info: { title: "価" } }).render(DOC);

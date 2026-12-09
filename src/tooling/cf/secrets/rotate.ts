@@ -7,6 +7,7 @@ import { err, ok } from "../../../result/result";
 import type { Result } from "../../../result/types";
 import { CliError } from "../../cli/errors";
 import type { CliContext } from "../../cli/types";
+import { renderTable } from "../../term/table";
 import { createCfClient } from "../api/client";
 import {
   CF_ERROR_CODES,
@@ -23,16 +24,14 @@ import { loadWranglerConfig } from "../config/parse";
 import type { LoadedWranglerConfig, PreparedConfigWrite } from "../config/types";
 import { commitWranglerConfigWrite, prepareWranglerConfigWrite } from "../config/write";
 import { locateWorkerConfig } from "../dev/deploy";
-import { renderTable } from "../table";
 import type { WranglerConfig } from "../types";
-import { describeSecretsProblem, flipSelectorConfig, assessSecretsConfig } from "./config";
-import { loadSecretDeclaration } from "./declaration";
+import { describeSecretsProblem, flipSelectorConfig, assessSecretsConfig, isSelectorValue } from "./config";
 import { SECRETS_MODULE_DEFAULT } from "./fixtures";
 import { localSecretPaths, rotateGeneratedSlot } from "./local";
 import { generateSecret } from "./random";
-import { LOCAL_ENVIRONMENT, describeSecretsWriteFailure, resolveSecretsTargets, writeSecrets } from "./remote";
+import { LOCAL_ENVIRONMENT, describeSecretsWriteFailure, loadDeclaredSecrets, resolveSecretsTargets, writeSecrets } from "./remote";
 import { describeLocalSecretsProblem } from "./set";
-import { BUILD_DEPLOY_STEP } from "./status";
+import { BUILD_DEPLOY_STEP, describeSyncCommand } from "./status";
 import type {
   DeployedRootRefusal,
   DeployedRootState,
@@ -62,10 +61,6 @@ function refuse(message: string): never {
   throw new CliError("invalid-args", message);
 }
 
-function isSlot(value: unknown): value is Slot {
-  return value === "A" || value === "B";
-}
-
 function other(slot: Slot): Slot {
   return slot === "A" ? "B" : "A";
 }
@@ -80,7 +75,7 @@ function selectorOf(root: string): string {
 
 function boundSelector(bindings: readonly CfWorkerBinding[], root: string): Slot | undefined {
   const text = bindings.find((binding) => binding.type === "plain_text" && binding.name === selectorOf(root))?.text;
-  return isSlot(text) ? text : undefined;
+  return isSelectorValue(text) ? text : undefined;
 }
 
 function hasSecret(bindings: readonly CfWorkerBinding[], name: string): boolean {
@@ -134,7 +129,7 @@ async function readRootFlip(
   return ok(findSelectorFlip(samples as [SelectorSample, ...SelectorSample[]]));
 }
 
-/** The selector each root's serving deployment binds and when it last changed, read from Cloudflare's deployment history and never a secret value. @internal */
+/** The selector each root's serving deployment binds and when it last changed, read from Cloudflare's deployment history. @internal */
 export async function readDeployedRoots(
   client: CfClient,
   accountId: string,
@@ -165,7 +160,16 @@ export async function readDeployedRoots(
   return ok(states);
 }
 
-/** When the selector of `samples[0]`, the serving deployment, last changed, walking its history newest first. @public */
+async function readServingSelector(client: CfClient, accountId: string, scriptName: string, root: string): Promise<Slot | undefined> {
+  const listed = await client.list(workerDeployments(accountId, scriptName), CF_OPERATIONS.listWorkerDeployments);
+  if (!listed.ok) return undefined;
+  const serving = [...listed.data].sort((a, b) => Date.parse(b.created_on) - Date.parse(a.created_on))[0]?.versions;
+  if (serving?.length !== 1 || serving[0] === undefined) return undefined;
+  const newest = await versionReader(client, accountId, scriptName)(serving[0].version_id);
+  return newest.kind === "bindings" ? boundSelector(newest.bindings, root) : undefined;
+}
+
+/** When the selector of `samples[0]`, the serving deployment, last changed, walking its history newest first. @internal */
 export function findSelectorFlip(samples: readonly [SelectorSample, ...SelectorSample[]]): SelectorFlip {
   const [first, ...rest] = samples;
   let oldest = first;
@@ -177,7 +181,7 @@ export function findSelectorFlip(samples: readonly [SelectorSample, ...SelectorS
   return { kind: "never", since: oldest.createdOn };
 }
 
-/** How long the active slot has been live at `now`: exact from a known flip, else a lower bound from the oldest readable deployment, since a history showing no flip may be cut short. @public */
+/** How long the active slot has been live at `now`: exact from a known flip, else a lower bound from the oldest readable deployment. @internal */
 export function computeRootAge(flip: SelectorFlip, now: number): RootAge {
   return { ms: now - Date.parse(flip.kind === "never" ? flip.since : flip.at), lowerBound: flip.kind !== "flipped" };
 }
@@ -251,7 +255,7 @@ function atRestUntil(definition: RootSecretDefinition): string {
     : "the app's `deriveAtRestKeyId` sweep finds no row under the inactive key in that Worker";
 }
 
-/** Each declared guard's verdict for rotating `root` on `scriptName`, judged against the deployed flip; `force` waives an unmet `ttl` and nothing else. @public */
+/** Each declared guard's verdict for rotating `root` on `scriptName`, judged against the deployed flip; `force` waives an unmet `ttl` and nothing else. @internal */
 export function assessRootGuards(input: {
   readonly root: string;
   readonly definition: RootSecretDefinition;
@@ -289,14 +293,10 @@ export function assessRootGuards(input: {
   });
 }
 
-function syncArg(target: SecretsTarget): string {
-  return target.env === null ? "forge cf sync --commit" : `forge cf sync --env ${target.env} --commit`;
-}
-
-/** One line naming why `root` cannot be rotated on the target's deployed Worker and what settles it, never a value. @internal */
+/** One line naming why `root` cannot be rotated on the target's deployed Worker and what settles it. @internal */
 export function describeDeployedRefusal(refusal: DeployedRootRefusal, root: string, target: SecretsTarget): string {
   const { scriptName } = target;
-  const sync = syncArg(target);
+  const sync = describeSyncCommand(target.env);
   const head = `${root} cannot be rotated on ${scriptName}`;
   switch (refusal.kind) {
     case "not-deployed":
@@ -326,13 +326,7 @@ async function loadRotation(deps: SecretCommandDeps, flags: RotateFlags): Promis
   if ("message" in located) refuse([located.message, ...located.detail].join("\n"));
   const configPath = resolve(root, located.file);
   const loaded = loadWranglerConfig(configPath);
-  let definitions: SecretDefinitions | undefined;
-  try {
-    definitions = await loadSecretDeclaration(dirname(configPath), flags.secrets);
-  } catch (error) {
-    if (!(error instanceof Error)) throw error;
-    refuse(error.message);
-  }
+  const definitions = await loadDeclaredSecrets(configPath, flags.secrets);
   if (definitions === undefined)
     refuse(`no secrets declaration at ${flags.secrets ?? SECRETS_MODULE_DEFAULT} beside the config, so no key root is declared`);
   return { configPath, loaded, definitions };
@@ -388,7 +382,7 @@ function refuseCommittedProblems(
 function committedSelector(config: WranglerConfig, prefix: string, root: string): Slot | undefined {
   const block = prefix === "" ? config : config.env?.[prefix.slice("env.".length, -1)];
   const value = (block?.vars as Readonly<Record<string, unknown>> | undefined)?.[selectorOf(root)];
-  return isSlot(value) ? value : undefined;
+  return isSelectorValue(value) ? value : undefined;
 }
 
 async function readDeployedOrRefuse(
@@ -462,6 +456,13 @@ async function runRemoteRotate(name: string, flags: RotateFlags, deps: SecretCom
   const slot = `${name}_${to}`;
   const selector = selectorOf(name);
   const prepared = prepareOrRefuse(loaded, flipSelectorConfig(loaded.config, [target.prefix], selector, to));
+  const serving = await readServingSelector(client, auth.accountId, target.scriptName, name);
+  if (serving !== state.selector) {
+    const seen = serving === undefined ? "could not be read again" : `now names "${serving}"`;
+    refuse(
+      `${target.scriptName}'s deployed ${selector} ${seen} before ${slot} was written, so a deploy may have landed; nothing was written. Re-run the rotation`,
+    );
+  }
   const written = await writeSecrets(client, auth.accountId, target, { [slot]: generateSecret() }, { draft: false });
   if (!written.ok) {
     const detail = describeSecretsWriteFailure(written.error, target);
@@ -578,7 +579,7 @@ function checkArgs(args: readonly string[], flags: RotateFlags): void {
   if (!remote && flags.force) refuse("local rotation checks no guard; --force means something only for a deployed Worker");
 }
 
-/** `forge cf secret rotate ROOT`: writes a fresh value to the slot the deployed selector does not name and flips the committed selector, guarded; locally, regenerates the inactive slot unguarded; with `--check`, reports each root's age. Never reads a value. @internal */
+/** `forge cf secret rotate ROOT`: refreshes the slot the deployed selector does not name and flips the committed selector. @internal */
 export async function runSecretRotate(args: readonly string[], flags: RotateFlags, deps: SecretCommandDeps, ctx?: CliContext): Promise<void> {
   checkArgs(args, flags);
   if (flags.check) return runRotateCheck(args[0], flags, deps, ctx);

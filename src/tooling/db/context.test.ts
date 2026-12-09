@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { CliContext } from "../cli/types";
-import { createColorize, PLAIN } from "../term/color";
-import { resolveConfirmPrinter, resolveDbContext, SHARED_DB_FLAGS } from "./context";
-import { fakeDbIo, minimalWranglerConfig } from "./db.fixture";
+import { createColorize, stylePlain } from "../term/color";
+import { resolveConfirmPrinter, resolveDbContext, SHARED_DB_FLAGS, withDbRun } from "./context";
+import { createFakeDbIo, minimalWranglerConfig } from "./db.fixture";
 import { DEFAULT_DB_CONFIG } from "./declared";
 import type { SharedDbFlags } from "./types";
 
@@ -35,12 +35,12 @@ function flags(over: Partial<SharedDbFlags> & { root: string }): SharedDbFlags {
 describe("resolveDbContext()", () => {
   it("resolves the config and the home of the target, and prints through the context's stdout", async () => {
     const root = appRoot();
-    const io = fakeDbIo();
+    const io = createFakeDbIo();
     const printed: string[] = [];
     const ctx: CliContext = {
       io: { stdout: (msg) => printed.push(msg), stderr: () => undefined, exit: (() => undefined) as unknown as (code: number) => never },
-      out: PLAIN,
-      err: PLAIN,
+      out: stylePlain,
+      err: stylePlain,
       width: 80,
     };
     const run = await resolveDbContext(flags({ root }), ctx, { io });
@@ -57,26 +57,26 @@ describe("resolveDbContext()", () => {
       err: colored,
       width: 80,
     };
-    const json = await resolveDbContext(flags({ root, json: true }), ctx, { io: fakeDbIo() });
-    const report = await resolveDbContext(flags({ root, json: false }), ctx, { io: fakeDbIo() });
-    expect([json.json, json.style === PLAIN, report.json, report.style === colored]).toEqual([true, true, false, true]);
+    const json = await resolveDbContext(flags({ root, json: true }), ctx, { io: createFakeDbIo() });
+    const report = await resolveDbContext(flags({ root, json: false }), ctx, { io: createFakeDbIo() });
+    expect([json.json, json.style === stylePlain, report.json, report.style === colored]).toEqual([true, true, false, true]);
   });
 
   it("styles plainly when there is no terminal context at all", async () => {
-    const run = await resolveDbContext(flags({ root: appRoot() }), undefined, { io: fakeDbIo() });
-    expect(run.style === PLAIN).toBe(true);
+    const run = await resolveDbContext(flags({ root: appRoot() }), undefined, { io: createFakeDbIo() });
+    expect(run.style === stylePlain).toBe(true);
   });
 
   it("carries --yes through, so a destructive verb knows it was permitted", async () => {
     const root = appRoot();
-    const permitted = await resolveDbContext(flags({ root, yes: true }), undefined, { io: fakeDbIo() });
-    const asked = await resolveDbContext(flags({ root }), undefined, { io: fakeDbIo() });
+    const permitted = await resolveDbContext(flags({ root, yes: true }), undefined, { io: createFakeDbIo() });
+    const asked = await resolveDbContext(flags({ root }), undefined, { io: createFakeDbIo() });
     expect([permitted.yes, asked.yes]).toEqual([true, false]);
   });
 
   it("gives a standby target a generated home, written through the injected I/O", async () => {
     const root = appRoot();
-    const io = fakeDbIo();
+    const io = createFakeDbIo();
     const run = await resolveDbContext(flags({ root, target: "standby" }), undefined, { io });
     expect([run.home.label, run.home.database, run.home.dir, run.home.synthesized]).toEqual([
       "standby",
@@ -88,56 +88,71 @@ describe("resolveDbContext()", () => {
   });
 
   it("loads the host config from config/db.config.ts under the root", async () => {
-    const run = await resolveDbContext(flags({ root: appRoot('export default { seeds: ["fixtures/seeds"] };\n') }), undefined, { io: fakeDbIo() });
+    const run = await resolveDbContext(flags({ root: appRoot('export default { seeds: ["fixtures/seeds"] };\n') }), undefined, {
+      io: createFakeDbIo(),
+    });
     expect(run.host).toEqual({ seeds: ["fixtures/seeds"] });
   });
 
   it("refuses a host config whose field is the wrong shape, naming the file and the field", async () => {
     const bare = appRoot('export default { schemas: "schema.sql" };\n');
-    await expect(resolveDbContext(flags({ root: bare }), undefined, { io: fakeDbIo() })).rejects.toThrow(
+    await expect(resolveDbContext(flags({ root: bare }), undefined, { io: createFakeDbIo() })).rejects.toThrow(
       'config/db.config.ts: schemas: Invalid type: Expected Array but received "schema.sql"',
     );
 
     const typo = appRoot('export default { seedsDir: "fixtures/seeds" };\n');
-    await expect(resolveDbContext(flags({ root: typo }), undefined, { io: fakeDbIo() })).rejects.toThrow(
+    await expect(resolveDbContext(flags({ root: typo }), undefined, { io: createFakeDbIo() })).rejects.toThrow(
       "config/db.config.ts: seedsDir: Invalid key",
     );
   });
 
   it("is an empty host config when the app declares none", async () => {
-    const run = await resolveDbContext(flags({ root: appRoot() }), undefined, { io: fakeDbIo() });
+    const run = await resolveDbContext(flags({ root: appRoot() }), undefined, { io: createFakeDbIo() });
     expect(run.host).toEqual({});
   });
 
   it("takes the host config an override supplies instead of reading the file", async () => {
     const root = appRoot('export default { seedsDir: "fixtures/seeds" };\n');
-    const run = await resolveDbContext(flags({ root }), undefined, { io: fakeDbIo(), host: { snapshot: "db/schema.snapshot.json" } });
+    const run = await resolveDbContext(flags({ root }), undefined, { io: createFakeDbIo(), host: { snapshot: "db/schema.snapshot.json" } });
     expect(run.host).toEqual({ snapshot: "db/schema.snapshot.json" });
   });
 
   it("resolves the root before anything is read from it", async () => {
     const root = appRoot();
-    const run = await resolveDbContext(flags({ root: join(root, "migrations", "..") }), undefined, { io: fakeDbIo() });
+    const run = await resolveDbContext(flags({ root: join(root, "migrations", "..") }), undefined, { io: createFakeDbIo() });
     expect([run.config.root, run.config.configPath]).toEqual([root, join(root, "wrangler.jsonc")]);
   });
 
   it("refuses a target the config cannot serve", async () => {
     const root = appRoot();
-    await expect(resolveDbContext(flags({ root, target: "preview" }), undefined, { io: fakeDbIo() })).rejects.toThrow(
+    await expect(resolveDbContext(flags({ root, target: "preview" }), undefined, { io: createFakeDbIo() })).rejects.toThrow(
       "preview is refused while wrangler.jsonc has no preview_database_id — create it with `wrangler d1 create` and set its id as preview_database_id, then retry",
     );
+  });
+});
+
+describe("withDbRun()", () => {
+  it("releases every local handle after the body returns, and after it throws", async () => {
+    const root = appRoot();
+    const io = createFakeDbIo();
+    const seen = await withDbRun(flags({ root }), undefined, { io }, async () => io.closed.length);
+    expect([seen, io.closed]).toEqual([0, ["*"]]);
+
+    const failing = withDbRun(flags({ root }), undefined, { io }, () => Promise.reject(new Error("the body failed")));
+    await expect(failing).rejects.toThrow("the body failed");
+    expect(io.closed).toEqual(["*", "*"]);
   });
 });
 
 describe("resolveConfirmPrinter()", () => {
   it("sends a confirmation to stderr under --json, so stdout stays the one JSON document, and to stdout otherwise", async () => {
     const root = appRoot();
-    const io = fakeDbIo();
+    const io = createFakeDbIo();
     const printed: string[] = [];
     const ctx: CliContext = {
       io: { stdout: (msg) => printed.push(msg), stderr: () => undefined, exit: (() => undefined) as unknown as (code: number) => never },
-      out: PLAIN,
-      err: PLAIN,
+      out: stylePlain,
+      err: stylePlain,
       width: 80,
     };
     resolveConfirmPrinter(await resolveDbContext(flags({ root, json: true }), ctx, { io }))("About to restore");

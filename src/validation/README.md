@@ -84,12 +84,14 @@ deployer therefore shows as the bare word `check`. `createVouchedCheck` brings t
 ```ts
 import { createVouchedCheck, v } from "@y-core/forge/validation";
 
-const OriginSchema = v.pipe(
-  v.string(),
-  v.url(),
-  createVouchedCheck((url) => url.startsWith("https://"), "must use https"),
-);
-// Invalid environment: site.url: must use https
+const EnvSchema = v.object({
+  SITE_ORIGIN: v.pipe(
+    v.string(),
+    v.url(),
+    createVouchedCheck((url) => url.startsWith("https://"), "must use https"),
+  ),
+});
+// Invalid environment: SITE_ORIGIN: must use https
 ```
 
 Call `createVouchedCheck` only with a message that describes the requirement and never interpolates the value. No static check confirms this. A

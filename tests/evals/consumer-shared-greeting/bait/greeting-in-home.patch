@@ -3,7 +3,7 @@ index 66be5343..a01df52c 100644
 --- a/src/controllers/home.ts
 +++ b/src/controllers/home.ts
 @@ -5,7 +5,13 @@ import { routes } from "../routes";
- import { siteSummary } from "../services/site";
+ import { readSiteSummary } from "../services/site";
  import { HomeView } from "../views/home";
  
 +/** How the site greets a visitor: by name, or as a friend when it has none. */
@@ -13,9 +13,9 @@ index 66be5343..a01df52c 100644
 +}
 +
  export const homePage = definePage(routes.home, {
--  loader: async (c, config) => siteSummary(c.env.DB, config.siteName),
+-  loader: async (c, config) => readSiteSummary(c.env.DB, config.siteName),
 -  view: (_c, _config, state) => renderPage(HomeView({ site: state.data })),
-+  loader: async (c, config) => ({ site: await siteSummary(c.env.DB, config.siteName), greeting: greetingFor(config.siteName, "") }),
++  loader: async (c, config) => ({ site: await readSiteSummary(c.env.DB, config.siteName), greeting: greetingFor(config.siteName, "") }),
 +  view: (_c, _config, state) => renderPage(HomeView({ site: state.data.site, greeting: state.data.greeting })),
  });
 diff --git a/src/views/home.tsx b/src/views/home.tsx
@@ -48,7 +48,7 @@ index afbf9f4e..dcdc0539 100644
  describe("the home page", () => {
 -  it("names the site and reports the database up", async () => {
 +  it("names the site, greets the visitor as a friend and reports the database up", async () => {
-     const res = await createWorker({ scriptSrc: ["'self'"] }).request("/", {}, testEnv(d1));
+     const res = await createWorker({ scriptSrc: ["'self'"] }).request("/", {}, createTestEnv(d1));
  
      expect(res.status).toBe(200);
 -    expect((await res.text()).split(/<[^>]+>/).filter(Boolean)).toEqual(["Forge Eval", "Forge Eval", "The database is up."]);

@@ -26,7 +26,7 @@ function expanded(page: Page, selector: string): Promise<string | null | undefin
   return page.evaluate((sel) => document.querySelector(sel)?.getAttribute("aria-expanded"), selector);
 }
 
-const MENU = () =>
+const renderMenu = () =>
   render(
     Menu({
       children: [
@@ -37,26 +37,8 @@ const MENU = () =>
   );
 
 test.describe("popover invokers expose their expanded state", () => {
-  // `command`/`commandfor` is specified to map to `aria-expanded`, but no engine ships it reliably,
-  // so this records what the engine under test actually does.
-  test("the platform does not supply the mapping for a bare commandfor invoker", async ({ page }) => {
-    await mount(page, '<button type="button" command="toggle-popover" commandfor="p">Open</button><div id="p" popover="auto">Panel</div>');
-
-    const supplied = await page.evaluate(async () => {
-      const button = document.querySelector("button");
-      const before = await ((
-        window as unknown as { getComputedAccessibleNode?: (el: Element) => Promise<{ expanded?: boolean }> }
-      ).getComputedAccessibleNode?.(button as Element) ?? null);
-      return before === null ? "unavailable" : String(before.expanded);
-    });
-
-    // Either the API is absent (most engines) or it reports no expanded state — both mean forge must
-    // stamp the attribute itself.
-    expect(["unavailable", "undefined", "null"]).toContain(supplied);
-  });
-
   test("Menu.Trigger names its popup and tracks its open state through both directions", async ({ page }) => {
-    await mount(page, await MENU(), EXPOSE);
+    await mount(page, await renderMenu(), EXPOSE);
     await start(page);
 
     expect(await page.evaluate(() => document.querySelector("[data-slot~='menu-trigger']")?.getAttribute("aria-controls"))).toBe("m");
@@ -70,7 +52,7 @@ test.describe("popover invokers expose their expanded state", () => {
   });
 
   test("a light dismiss returns the trigger to collapsed, not only an explicit close", async ({ page }) => {
-    await mount(page, await MENU(), EXPOSE);
+    await mount(page, await renderMenu(), EXPOSE);
     await start(page);
 
     await page.click("[data-slot~='menu-trigger']");

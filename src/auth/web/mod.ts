@@ -115,7 +115,7 @@ export {
   createAuthUnlockSchema,
   createAuthVerifySchema,
 } from "./schemas";
-export type { AuthViewChrome } from "./views/types";
+export type { AuthCsrfHeaderProps, AuthViewChrome } from "./views/types";
 export type { AuthTurnstileWidget } from "./views/types";
 export type { EmailChangeConfirmViewProps, EmailChangeViewProps } from "./views/types";
 export { AUTH_EMAIL_CHANGE_ID, EmailChangeConfirmView, EmailChangeView } from "./views/email-change";

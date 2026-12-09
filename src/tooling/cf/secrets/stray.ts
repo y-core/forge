@@ -39,7 +39,7 @@ function envFileStrays(file: string, definitions: SecretDefinitions, secrets: Re
   });
 }
 
-/** Every file beside a wrangler config that is a second source of secret values — `.dev.vars*` and `.secrets.local.json` outright, a `.env*` per declared or `vars` key, each name matched in any letter case; a symlink counts as the file it resolves to, and a dangling one fails closed — naming keys, never values. @public */
+/** Every file beside a wrangler config that is a second source of secret values, by key. @public */
 export function detectStraySecretFiles(configDir: string, definitions: SecretDefinitions, config: WranglerConfig): StraySecretFile[] {
   const secrets = new Set(listSecretBindingNames(definitions).required);
   const vars = varNames(config);

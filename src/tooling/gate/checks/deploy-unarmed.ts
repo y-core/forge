@@ -1,14 +1,14 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
-import { DRY_RUN, findForgeDeploy, isWranglerUpload, listForgeVerbFlags, refusedForgeArguments, shellSegments } from "../../cf/deploy-command";
+import { findForgeDeploy, listForgeVerbFlags, refusedForgeArguments, runsWranglerUpload, setsDryRun, shellSegments } from "../../cf/deploy-command";
 import { DEV_ONLY_BINDINGS, isArmedDirectory, isArmedFile } from "../../cf/dev/armed";
 import { DEV_CONDITION, FORGE_DEV_DEFINE } from "../../cf/dev/conditions";
 import { configHazards, environmentHazards, UNARMED_DETAIL } from "../../cf/dev/unarmed";
 import type { DeployHazard, ForgeDeployRun, WranglerConfig } from "../../cf/types";
-import { checkResult, createFailure } from "../finding";
+import { createCheckResult, createFailure } from "../finding";
 import type { CheckResult, Finding } from "../types";
-import type { DeployUnarmedCheckConfig } from "./types";
+import type { DeployUnarmedCheckOptions } from "./types";
 import { readWorkerConfig } from "./worker-config";
 
 const ARMED_RULE = "forge-cf-armed-never-deployed";
@@ -55,7 +55,7 @@ function namesArmedPath(root: string, token: string): boolean {
 }
 
 function wranglerDeploys(command: string): string[] {
-  return shellSegments(command).filter((segment) => isWranglerUpload(segment) && !DRY_RUN.test(segment));
+  return shellSegments(command).filter(runsWranglerUpload);
 }
 
 function forgeDeploys(command: string): { segment: string; run: ForgeDeployRun }[] {
@@ -181,7 +181,7 @@ function workflowFindings(root: string, file: string): { findings: Finding[]; co
       return [bare(message, { file, line }, [WORKFLOW_DETAIL, UNARMED_DETAIL])];
     }
     const uncommented = shellSegments(raw).join(" ");
-    const arms = armsDeploy(root, command) || (deploys && exportsDevCondition(uncommented) && !DRY_RUN.test(uncommented));
+    const arms = armsDeploy(root, command) || (deploys && exportsDevCondition(uncommented) && !setsDryRun(uncommented));
     const armed = arms ? [refuse(deployMessage("a workflow step"), { file, line })] : [];
     return [...armed, ...wrongArguments("a workflow step", command, { file, line })];
   });
@@ -219,7 +219,7 @@ function otherConfigs(root: string, judged: string | null, named: readonly strin
 }
 
 /** Fails a deploy that would read an armed artifact or carry a development setting: from the shell, a deploy command line or the worker config. @public */
-export function checkDeployUnarmed(config: DeployUnarmedCheckConfig): CheckResult {
+export function checkDeployUnarmed(config: DeployUnarmedCheckOptions): CheckResult {
   const { root } = config;
   const lines = deployLineFindings(root);
   const findings = [...environmentHazards(root, config.env ?? process.env).map(toFinding), ...lines.findings];
@@ -229,10 +229,10 @@ export function checkDeployUnarmed(config: DeployUnarmedCheckConfig): CheckResul
     const read = readWorkerConfig(root, file, "deploy-unarmed");
     findings.push(...("config" in read ? configFindings(root, file, read.config) : read.findings));
   }
-  if (judged === null) return checkResult(findings, "nothing a deploy reads from its scripts or its shell is armed");
+  if (judged === null) return createCheckResult(findings, "nothing a deploy reads from its scripts or its shell is armed");
 
   const read = readWorkerConfig(root, judged, "deploy-unarmed");
-  if (!("config" in read)) return checkResult([...findings, ...read.findings], read.summary);
+  if (!("config" in read)) return createCheckResult([...findings, ...read.findings], read.summary);
   findings.push(...configFindings(root, judged, read.config));
-  return checkResult(findings, `nothing a deploy reads from \`${judged}\`, its scripts or its shell is armed`);
+  return createCheckResult(findings, `nothing a deploy reads from \`${judged}\`, its scripts or its shell is armed`);
 }

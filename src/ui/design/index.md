@@ -21,7 +21,7 @@ This file is the corpus's entry point in any harness, for anyone who builds or r
 - §3 The two tiers and the citation scheme: what binds absolutely, what a brief may rebut, and how a finding cites a sentence
 - §4 The working contract: load the floor before acting, run preflight before reporting done
 - §5 A worked flow through one task: the steps a build takes, and the one substitution a review makes
-- §6 Sources the corpus rests on: the texts the corpus's reasoning rests on, and what was re-derived rather than reproduced
+- §6 Sources the corpus rests on: the texts and the platform catalog the corpus rests on, and what was re-derived rather than reproduced
 
 ---
 
@@ -34,14 +34,11 @@ This file is the corpus's entry point in any harness, for anyone who builds or r
    `reference/13-marketing.md`.
 4. **[`preflight.md`][preflight] — before you declare the work done.** Run it and report the counts it asks for.
 
-Reading the whole corpus for one surface is the wrong move. It is routed, not sequential: the intended read is `floor.md`, `preflight.md` and the
-files your task names, and the routing table in §2 exists to make that read possible.
+Reading the whole corpus for one surface is the wrong move: the corpus is routed, not sequential, and §2 is the routing table.
 
 ---
 
 ## 2. Where to go
-
-This is the corpus's only routing table; nothing else carries a copy.
 
 | The question in front of you | Read |
 | --- | --- |
@@ -78,7 +75,7 @@ Each rule's statement lives in the register, `src/ui/design/rules.ts`, which `co
 list item or table cell that argues it, as a `rule:forge-ui-…` HTML comment; warden renders the statement in bold there. A finding cites the
 rule's id, and a section number cites the chunk the rule sits in.
 
-You need nothing more to read the corpus. The tiers' full definitions — the Floor's Verify/Refuse split, what makes a Default well-formed, and
+The tiers' full definitions — the Floor's Verify/Refuse split, what makes a Default well-formed, and
 the identifier scheme's rules — are in `UI_DESIGN_GUIDANCE.md` §2 and §3, in forge's own `docs/`.
 
 ---
@@ -89,8 +86,6 @@ the identifier scheme's rules — are in `UI_DESIGN_GUIDANCE.md` §2 and §3, in
 prohibitions hold throughout, on every surface and under every brief.
 
 **[`preflight.md`][preflight] runs before you finish.** Its opening sets what the report carries: countable evidence, not adjectives.
-
-Between those two, read only what the task names (§1).
 
 Part of acting is the **Design Read**, defined as `forge-ui-design-read` in [`floor.md`][floor].
 
@@ -109,7 +104,7 @@ A typical task — "add a settings screen with a notification preferences form":
    attribute.
 5. **Preflight.** Run [`preflight.md`][preflight] against what you built.
 6. **Report the counts.** State the preflight numbers and any Default you departed from, naming the brief that authorized it. A departure with no
-   brief behind it is a defect: only a written brief rebuts a Default (`UI_DESIGN_GUIDANCE.md` §2c).
+   brief behind it is a defect (`UI_DESIGN_GUIDANCE.md` §2c).
 
 When the task is a review rather than a build, replace steps 2–4 with [`reference/14-review.md`][review], which owns the audit pass and the shape of
 its findings.
@@ -118,11 +113,12 @@ its findings.
 
 ## 6. Sources the corpus rests on
 
-The design principles these rules rest on are argued in _Refactoring UI_ by Adam Wathan and Steve Schoger. Every rule in this corpus was re-derived
-against forge's own components, tokens, and utilities, and is stated in forge's terms rather than reproduced.
+The design principles these rules rest on are argued in _Refactoring UI_ by Adam Wathan and Steve Schoger. Which hand-written patterns
+[`reference/16-platform.md`][platform] names, and which platform feature replaces each one, is the selection of **CSS Radar** (`cssradar.com`) and
+**modern-css.com**, with the two reference articles they publish on the subject. Every rule in this corpus was re-derived against forge's own
+components, tokens, and utilities, and is stated in forge's terms rather than reproduced.
 
-Where a single file rests on a source of its own — a palette forge's scheme files resample, a curation it adopts — it credits it in its own
-`## Sources` footer.
+A file carries a footer of its own only on the terms of `UI_DESIGN_GUIDANCE.md` §7a.
 
 [accessibility]: ./reference/10-accessibility.md
 [catalog]: ./catalog.md

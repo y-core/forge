@@ -12,22 +12,21 @@ const MARKER = 'data-slot="steps-marker"';
 const labelOf = (html: string) => /<span data-slot="steps-label">([^<]*)</.exec(html)?.[1];
 
 describe("Steps", () => {
-  it("renders the whole trail exactly, a forwarded value escaped and the caller's state attribute winning", async () => {
-    expect(await render(<Steps data-note={`R&D's "n" <x>`} data-orientation='caller-wins' />)).toBe(
-      '<ol data-slot="steps" data-orientation="caller-wins" class="[--tone:var(--color-primary)] [--tone-fg:var(--color-primary-foreground)]' +
+  it("renders the whole trail exactly, a forwarded value escaped", async () => {
+    expect(await render(<Steps data-note={`R&D's "n" <x>`} />)).toBe(
+      '<ol data-slot="steps" class="[--tone:var(--color-primary)] [--tone-fg:var(--color-primary-foreground)]' +
         " [--tone-text:var(--color-primary-text)] [--tone-soft:var(--color-primary-soft)] [--tone-soft-fg:var(--color-primary-soft-foreground)]" +
         ' [--tone-soft-border:var(--color-primary-soft-border)] flex gap-4" data-note="R&amp;D&#39;s &quot;n&quot; &lt;x&gt;"></ol>',
     );
   });
 
-  it("lays the trail out along the inline axis and says so in the state attribute", async () => {
-    expect(readAttributes(await render(<Steps />))).toEqual({ "data-slot": "steps", "data-orientation": "horizontal" });
+  it("stamps no orientation hook, leaving the axis to its classes", async () => {
+    expect(readAttributes(await render(<Steps orientation='vertical' />))).toEqual({ "data-slot": "steps" });
   });
 
   it("stacks a vertical trail along the other axis rather than laying a second one across it", async () => {
     const vertical = await render(<Steps orientation='vertical' />);
 
-    expect(readAttribute(vertical, "data-orientation")).toBe("vertical");
     expect(diffClasses(vertical, await render(<Steps />))).toEqual({ added: ["flex-col"], dropped: [] });
   });
 

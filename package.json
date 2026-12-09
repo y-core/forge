@@ -316,6 +316,10 @@
       "types": "./src/render/pdf/fonts/mod.ts",
       "import": "./src/render/pdf/fonts/mod.ts"
     },
+    "./render/pdf/jsx-dev-runtime": {
+      "types": "./src/render/pdf/jsx-dev-runtime.ts",
+      "import": "./src/render/pdf/jsx-dev-runtime.ts"
+    },
     "./render/pdf/jsx-runtime": {
       "types": "./src/render/pdf/jsx-runtime.ts",
       "import": "./src/render/pdf/jsx-runtime.ts"
@@ -483,10 +487,6 @@
       "import": "./src/ui/assets/build/mod.ts"
     },
     "./ui/assets/css/*.css": "./src/ui/assets/css/*.css",
-    "./ui/assets/glyphs": {
-      "types": "./src/ui/assets/glyphs.ts",
-      "import": "./src/ui/assets/glyphs.ts"
-    },
     "./ui/chrome": {
       "types": "./src/ui/chrome/mod.ts",
       "import": "./src/ui/chrome/mod.ts"

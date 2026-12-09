@@ -15,9 +15,7 @@ declare global {
   interface Window {
     forgeResume: typeof import("./client/resume");
     forgeSignal: typeof import("./client/signal");
-    forgeMenu: typeof import("./client/menu");
     forgeComposite: typeof import("./client/composite");
-    forgeTabs: typeof import("./client/tabs");
     forgeBind: typeof import("./client/bind");
     forgeSignals: typeof import("./client/signal-record");
     activations: string[];
@@ -31,9 +29,7 @@ const EXPOSE = {
     forgeResume: "./ui/client/resume",
     forgeSignal: "./ui/client/signal",
     forgeCoreClient: "./ui/core/client",
-    forgeMenu: "./ui/client/menu",
     forgeComposite: "./ui/client/composite",
-    forgeTabs: "./ui/client/tabs",
     forgeBind: "./ui/client/bind",
     forgeSignals: "./ui/client/signal-record",
   },
@@ -157,21 +153,16 @@ test.describe("a trigger removed while its popup is open", { tag: "@cross-engine
     expect(state).toEqual({ connected: true, isOrphan: false });
   });
 
-  test("removing the trigger does not throw or leave the popup stuck open", async ({ page }) => {
+  test("removing the trigger leaves Escape closing the popup, with no page error", async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
     await mountMenu(page);
 
-    const error = await page.evaluate(() => {
-      try {
-        document.querySelector("[data-ref='gone-trigger']")?.remove();
-        document.querySelector<HTMLElement & { hidePopover(): void }>("#orphan-menu")?.hidePopover();
-        return null;
-      } catch (err) {
-        return String(err);
-      }
-    });
+    await page.evaluate(() => document.querySelector("[data-ref='gone-trigger']")?.remove());
+    await page.keyboard.press("Escape");
 
-    expect(error).toBeNull();
     await expect.poll(() => isPopoverOpen(page, "orphan-menu")).toBe(false);
+    expect(errors).toEqual([]);
   });
 });
 

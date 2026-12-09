@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { readAttribute, readAttributes, readClasses, readInnerMarkup, findTag, diffClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, readInnerMarkup, findElement, diffClasses, findTag } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { Avatar } from "./avatar";
 
@@ -14,7 +14,7 @@ describe("Avatar", () => {
   it("is a span at the md size, so a variant is readable without reading a class list", async () => {
     const html = await render(<Avatar />);
 
-    expect(findTag(html).startsWith("<span ")).toBe(true);
+    expect(findElement(html, "span")).toBe(html);
     expect(readAttributes(html)).toEqual({ "data-slot": "avatar", "data-size": "md" });
   });
 
@@ -44,7 +44,7 @@ describe("Avatar", () => {
     );
 
     expect([...html.matchAll(/data-slot="([^"]*)"/g)].map((match) => match[1])).toEqual(["avatar", "avatar-fallback"]);
-    expect(readInnerMarkup(html).endsWith(">AB</span>")).toBe(true);
+    expect(readInnerMarkup(html)).toBe(`${findTag(html, 'data-slot="avatar-fallback"')}AB</span>`);
   });
 
   it("composes a caller data-slot onto its own token rather than replacing it", async () => {
@@ -56,7 +56,7 @@ describe("Avatar.Image", () => {
   it("is an img carrying the src and the alt text it was given", async () => {
     const html = await render(<Avatar.Image src='/avatars/alice.jpg' alt='Alice Smith' />);
 
-    expect(findTag(html).startsWith("<img ")).toBe(true);
+    expect(findElement(html, "img")).toBe(html);
     expect(readAttributes(html)).toEqual({ "data-slot": "avatar-image", alt: "Alice Smith", src: "/avatars/alice.jpg" });
   });
 

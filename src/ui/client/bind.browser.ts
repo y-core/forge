@@ -10,6 +10,7 @@ import { mount } from "./browser.fixture";
 declare global {
   interface Window {
     forgeBind: typeof import("./bind");
+    forgeBindDisplay: typeof import("./bind-display");
     forgeResume: typeof import("./resume");
     forgeSignal: typeof import("./signal");
     forgeSignals: typeof import("./signal-record");
@@ -182,8 +183,6 @@ test.describe("bindControls, on a button group — multiple selection", () => {
 });
 
 test.describe("bindControls, on a button group — scoping", () => {
-  // Two groups over one field are two *views* of one value, so they cannot disagree. Under the old
-  // design pressed state lived in the DOM, so each group kept its own answer and they could.
   test("two groups bound to one field stay in lockstep", async ({ page }) => {
     const two = await render(
       Resumable({
@@ -368,8 +367,6 @@ test.describe("bindControls — realm and shadow safety", () => {
 });
 
 test.describe("bindControls — controls whose value setter is not a plain string", () => {
-  // The `value` setter on a file input throws `InvalidStateError` for anything but `""`, and
-  // `createEffect` rethrows on its first run, which would leave every sibling control unbound.
   test("binds the siblings of a file input rather than aborting the whole scope", async ({ page }) => {
     await mount(
       page,
@@ -446,8 +443,6 @@ test.describe("bindControls — controls whose value setter is not a plain strin
 });
 
 test.describe("bindControls — the signal is the state and the DOM is a paint of it", () => {
-  // Impossible under the old design: pressed state lived in the DOM, so a repaint that wiped the
-  // markup destroyed the only copy of it. The signal now outlives the elements.
   test("a signal-driven repaint restores aria-pressed after replaceChildren wipes it", async ({ page }) => {
     await mount(page, await groupMarkup("single", [0]), EXPOSE);
     await install(page, "alpha");
@@ -455,7 +450,6 @@ test.describe("bindControls — the signal is the state and the DOM is a paint o
     await clickItem(page, 2);
     expect(await page.evaluate(() => window.lastValue)).toBe("gamma");
 
-    // Rebuild the group from scratch, exactly as an htmx swap or a template re-render would.
     await page.evaluate(() => {
       const group = document.querySelector("[data-slot~='toggle-group']") as HTMLElement;
       group.replaceChildren(
@@ -479,11 +473,11 @@ test.describe("bindControls — the signal is the state and the DOM is a paint o
       { aria: "false", data: false },
     ]);
 
-    // Nothing re-mounts and nothing reads the DOM back: touching the signal repaints from the
-    // state, and the state still says gamma.
-    await page.evaluate(() => window.forgeSignals);
-    await page.click("#i1");
-    expect(await page.evaluate(() => window.lastValue)).toBe("beta");
+    expect(await page.evaluate(() => window.demoSignals.choice.value), "the signal outlived the wipe").toBe("gamma");
+
+    await page.evaluate(() => {
+      window.demoSignals.choice.value = "beta";
+    });
     expect(await surrogateState(page)).toEqual([
       { aria: "false", data: false },
       { aria: "true", data: true },
@@ -622,5 +616,29 @@ test.describe("bindControls — events that stay inside a shadow root", () => {
         })),
       )
       .toEqual({ input: "edited", signal: "edited" });
+  });
+});
+
+test.describe("bindAttr", () => {
+  test("reports a name the platform refuses as an attribute, and binds the elements after it", async ({ page }) => {
+    await mount(page, `<div id="root"><p id="bad" data-bind-attr="data bad:note"></p><p id="good" data-bind-attr="title:note"></p></div>`, {
+      expose: { forgeBindDisplay: "./ui/client/bind-display", forgeSignals: "./ui/client/signal-record" },
+    });
+    const outcome = await page.evaluate(() => {
+      const warnings: unknown[] = [];
+      const original = console.warn;
+      console.warn = (...args: unknown[]) => warnings.push(args[0]);
+      try {
+        const signals = window.forgeSignals.createSignalRecord({ note: "kept" });
+        window.forgeBindDisplay.bindAttr(document.querySelector("#root") as HTMLElement, signals);
+        return { threw: false, warnings, title: document.querySelector("#good")?.getAttribute("title") };
+      } catch (error) {
+        return { threw: true, warnings, title: String(error) };
+      } finally {
+        console.warn = original;
+      }
+    });
+
+    expect(outcome).toEqual({ threw: false, warnings: ['[data-bind-attr] "data bad" is not an attribute name'], title: "kept" });
   });
 });

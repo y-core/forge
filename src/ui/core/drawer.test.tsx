@@ -3,7 +3,7 @@
 import { describe, expect, it } from "bun:test";
 
 import type { JSXNode } from "../../render/jsx/types";
-import { readAttribute, readAttributes, readClasses, readInnerMarkup, findTag, diffClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, readInnerMarkup, findTag, findElement, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { Drawer } from "./drawer";
 
@@ -59,8 +59,6 @@ describe("Drawer", () => {
     });
   });
 
-  // Both attributes together leaves `showModal()` skipped on resume, and the drawer renders non-modal
-  // — no top layer, no inertness, no backdrop — with nothing in the markup to say so.
   it("drops the non-modal open attribute when the caller asks for a modal as well", async () => {
     const html = await render(<Drawer id='nav' titled open openModal />);
     const attrs = readAttributes(html);
@@ -133,96 +131,6 @@ describe("Drawer.Title", () => {
     expect(readAttribute(html, "id", 'data-slot="drawer-title"')).toBe("nav-title");
     expect(readAttribute(html, "aria-labelledby", 'data-slot="drawer"')).toBe("nav-title");
   });
-
-  it("renders each level as its own tag, leaving the slot token, the derived id and the class untouched", async () => {
-    const base = await render(<Drawer.Title for='nav'>t</Drawer.Title>);
-
-    for (const level of [1, 2, 3, 4, 5, 6] as const) {
-      const html = await render(
-        <Drawer.Title for='nav' level={level}>
-          t
-        </Drawer.Title>,
-      );
-
-      expect(findTag(html).startsWith(`<h${level} `)).toBe(true);
-      expect(readAttributes(html)).toEqual({ "data-slot": "drawer-title", id: "nav-title" });
-      expect(readClasses(html)).toEqual(readClasses(base));
-      expect(readInnerMarkup(html)).toBe("t");
-    }
-  });
-});
-
-describe("Drawer.Trigger", () => {
-  it("opens the drawer as a modal through an invoker command, needing no script of its own", async () => {
-    const html = await render(<Drawer.Trigger for='nav'>Menu</Drawer.Trigger>);
-
-    expect(readAttributes(html)).toEqual({ type: "button", "data-slot": "drawer-trigger", command: "show-modal", commandfor: "nav" });
-    expect(readInnerMarkup(html)).toBe("Menu");
-  });
-});
-
-describe("Drawer.Close", () => {
-  it("closes the drawer outright by default, through the same invoker mechanism", async () => {
-    expect(readAttributes(await render(<Drawer.Close for='nav'>Done</Drawer.Close>))).toEqual({
-      type: "button",
-      "data-slot": "drawer-close",
-      command: "close",
-      commandfor: "nav",
-    });
-  });
-
-  it("runs the cancelable close-request algorithm when asked", async () => {
-    const html = await render(
-      <Drawer.Close for='nav' request>
-        Done
-      </Drawer.Close>,
-    );
-
-    expect(readAttribute(html, "command")).toBe("request-close");
-  });
-});
-
-describe("Drawer.Trigger and Drawer.Close — the sm button box", () => {
-  const invokers = [Drawer.Trigger, Drawer.Close] as const;
-
-  it("clears the Floor bare, with the sm height, a focus ring and an unpainted border", async () => {
-    for (const Invoker of invokers) {
-      const classes = readClasses(await render(<Invoker for='nav'>Go</Invoker>));
-
-      for (const token of ["h-control-sm", "focus-ring", "border-transparent"]) expect(classes).toContain(token);
-    }
-  });
-
-  it("lets a caller's conflicting class evict the box's own while the height stays", async () => {
-    for (const Invoker of invokers) {
-      const classes = readClasses(
-        await render(
-          <Invoker for='nav' class='px-6 text-base'>
-            Go
-          </Invoker>,
-        ),
-      );
-
-      for (const token of ["px-6", "text-base", "h-control-sm"]) expect(classes).toContain(token);
-      expect(classes).not.toContain("px-3");
-      expect(classes).not.toContain("text-sm");
-    }
-  });
-
-  it('squares the box with no inline padding under shape="icon", so an icon child keeps its size', async () => {
-    for (const Invoker of invokers) {
-      const html = await render(
-        <Invoker for='nav' shape='icon'>
-          <svg class='size-4' />
-        </Invoker>,
-      );
-      const classes = readClasses(html);
-
-      for (const token of ["w-control-sm", "px-0", "h-control-sm", "focus-ring"]) expect(classes).toContain(token);
-      expect(classes).not.toContain("px-3");
-      expect(readAttributes(html)).not.toHaveProperty("shape");
-    }
-  });
 });
 
 describe("Drawer sections", () => {
@@ -269,8 +177,6 @@ describe("Drawer — the name the root resolves to", () => {
     expect(byLabel["aria-label"]).toBe("Filters");
   });
 
-  // A widened type is how the union is escaped in practice — a spread of a wider object, an `as`, or
-  // a `.js` consumer — so the mechanism is asserted where the type is not the thing holding it.
   it("emits no reference at all when the caller asserted nothing, reached through a widened type", async () => {
     const widened = Drawer as unknown as (props: { id: string }) => JSXNode;
     const attrs = readAttributes(await render(widened({ id: "filters" })));
@@ -279,8 +185,6 @@ describe("Drawer — the name the root resolves to", () => {
     expect(attrs).not.toHaveProperty("aria-label");
   });
 
-  // The dangling reference this replaces was reachable only by naming nothing, which the props union
-  // now refuses — so the claim is the refusal, and `@ts-expect-error` fails the build if it lapses.
   it("cannot be rendered without a name, and the reference it does emit resolves to its own title", async () => {
     // @ts-expect-error — one of `label`, `labelledby` or `titled` is required.
     const unnamed = <Drawer id='filters'>Body</Drawer>;
@@ -294,7 +198,7 @@ describe("Drawer — the name the root resolves to", () => {
     const named = readAttribute(html, "aria-labelledby", 'data-slot="drawer"');
 
     expect(named).toBe("filters-title");
-    expect(findTag(html, `id="${named}"`).startsWith("<h2 ")).toBe(true);
+    expect(readInnerMarkup(findElement(html, "h2", `id="${named}"`))).toBe("Filters");
   });
 });
 

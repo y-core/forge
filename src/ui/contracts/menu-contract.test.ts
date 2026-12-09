@@ -46,8 +46,6 @@ describe("createMenuItemAttrs", () => {
     expect(attrs).not.toHaveProperty("data-on-click");
   });
 
-  // The platform runs an invoker command regardless of `aria-disabled`, so a disabled row that also
-  // carried `hide-popover` would dismiss a menu it was never allowed to act in.
   it("marks a disabled row without taking it out of the navigation ring", () => {
     expect(createMenuItemAttrs({ disabled: true })["aria-disabled"]).toBe("true");
   });

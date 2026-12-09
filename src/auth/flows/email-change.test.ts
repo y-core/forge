@@ -16,8 +16,8 @@ import type { AuthMessage, AuthUser, NonceStore, UserStore } from "../types";
 import { createEmailChangeFlow } from "./email-change";
 import type { AuthEmailChangeOptions } from "./types";
 
-const USER_ID = generateUuidv7();
-const OTHER_ID = generateUuidv7();
+const userId = generateUuidv7();
+const otherId = generateUuidv7();
 const AT = 1_700_000_000_000;
 const TTL_MS = 3_600_000;
 
@@ -31,7 +31,7 @@ beforeAll(async () => {
 
 function userRow(overrides: Partial<AuthUser> = {}): AuthUser {
   return {
-    id: USER_ID,
+    id: userId,
     email: "person@example.com",
     emailKey: "person@example.com",
     emailVerifiedAt: 1_600_000_000_000,
@@ -51,7 +51,7 @@ interface EmailWrite {
   emailKey: string;
 }
 
-function fakeUsers(seed: readonly AuthUser[], options: { conflict?: boolean; unavailable?: boolean } = {}) {
+function createFakeUsers(seed: readonly AuthUser[], options: { conflict?: boolean; unavailable?: boolean } = {}) {
   const rows = [...seed];
   const writes: EmailWrite[] = [];
   const verified: string[] = [];
@@ -89,7 +89,7 @@ function fakeUsers(seed: readonly AuthUser[], options: { conflict?: boolean; una
   return { store, rows, writes, verified };
 }
 
-function fakeNonces() {
+function createFakeNonces() {
   const seen = new Set<string>();
   const store: NonceStore = {
     markConsumed: (key) => {
@@ -101,7 +101,7 @@ function fakeNonces() {
   return { store, seen };
 }
 
-function fakeNotifier() {
+function createFakeNotifier() {
   const sent: AuthMessage[] = [];
   const signals: AbortSignal[] = [];
   let release: () => void = () => {};
@@ -128,9 +128,9 @@ function scene(
   options: { conflict?: boolean; unavailable?: boolean } = {},
   overrides: Partial<AuthEmailChangeOptions> = {},
 ) {
-  const users = fakeUsers(seed, options);
-  const nonces = fakeNonces();
-  const mail = fakeNotifier();
+  const users = createFakeUsers(seed, options);
+  const nonces = createFakeNonces();
+  const mail = createFakeNotifier();
   const scheduled: Promise<unknown>[] = [];
   const flow = createEmailChangeFlow({
     keys: ring,
@@ -167,31 +167,31 @@ function tokenOf(sent: readonly AuthMessage[]): string {
   return new URL(first.url).searchParams.get("token") ?? "";
 }
 
-const STAMP = String(AT);
+const fixedStamp = String(AT);
 
 const MALFORMED_PAYLOADS = [
-  `move ${USER_ID} new@example.com`,
-  `approve ${USER_ID} new@example.com`,
-  payloadOf("move", USER_ID, "person@example.com", STAMP),
-  payloadOf("move", USER_ID, "person@example.com", STAMP, "new@example.com", "extra"),
-  payloadOf("move", USER_ID, "person@example.com", STAMP, ""),
-  payloadOf("verify", USER_ID, "person@example.com", STAMP, "new@example.com"),
-  payloadOf("move", USER_ID, "person@example.com", `0${STAMP}`, "new@example.com"),
-  payloadOf("move", USER_ID, "person@example.com", "1.5", "new@example.com"),
-  payloadOf("move", USER_ID, "person@example.com", "", "new@example.com"),
-  payloadOf("move", USER_ID, "person@example.com", "17e11", "new@example.com"),
-  payloadOf("move", USER_ID, "person@example.com", ` ${STAMP}`, "new@example.com"),
-  payloadOf("move", USER_ID, "person@example.com", "Infinity", "new@example.com"),
+  `move ${userId} new@example.com`,
+  `approve ${userId} new@example.com`,
+  payloadOf("move", userId, "person@example.com", fixedStamp),
+  payloadOf("move", userId, "person@example.com", fixedStamp, "new@example.com", "extra"),
+  payloadOf("move", userId, "person@example.com", fixedStamp, ""),
+  payloadOf("verify", userId, "person@example.com", fixedStamp, "new@example.com"),
+  payloadOf("move", userId, "person@example.com", `0${fixedStamp}`, "new@example.com"),
+  payloadOf("move", userId, "person@example.com", "1.5", "new@example.com"),
+  payloadOf("move", userId, "person@example.com", "", "new@example.com"),
+  payloadOf("move", userId, "person@example.com", "17e11", "new@example.com"),
+  payloadOf("move", userId, "person@example.com", ` ${fixedStamp}`, "new@example.com"),
+  payloadOf("move", userId, "person@example.com", "Infinity", "new@example.com"),
   // "bW92ZR" decodes to "move" but sets bits the canonical "bW92ZQ" leaves clear.
-  `bW92ZR.${payloadOf(USER_ID, "person@example.com", STAMP, "new@example.com")}`,
-  `${payloadOf("move", USER_ID, "person@example.com", STAMP)}.${base64urlEncode(utf8Encode("new@example.com"))}=`,
-  `${payloadOf("move", USER_ID, "person@example.com", STAMP)}.new@example.com`,
+  `bW92ZR.${payloadOf(userId, "person@example.com", fixedStamp, "new@example.com")}`,
+  `${payloadOf("move", userId, "person@example.com", fixedStamp)}.${base64urlEncode(utf8Encode("new@example.com"))}=`,
+  `${payloadOf("move", userId, "person@example.com", fixedStamp)}.new@example.com`,
 ];
 
 describe("createEmailChangeFlow — requesting", () => {
   it("mails the confirmation link to the address the account already holds, off the caller's clock", async () => {
     const built = scene();
-    const requested = await built.flow.request(USER_ID, "  New@Example.com  ", AT);
+    const requested = await built.flow.request(userId, "  New@Example.com  ", AT);
     expect(requested).toEqual({ ok: true, data: { expiresAt: AT + TTL_MS, sentTo: "person@example.com" } });
     expect(built.scheduled).toHaveLength(1);
     expect(await settle(built)).toEqual(["challenged"]);
@@ -202,37 +202,37 @@ describe("createEmailChangeFlow — requesting", () => {
 
   it("falls back to the new address when the account's own is unverified, and says so", async () => {
     const built = scene([userRow({ emailVerifiedAt: null })]);
-    const requested = await built.flow.request(USER_ID, "  New@Example.com  ", AT);
+    const requested = await built.flow.request(userId, "  New@Example.com  ", AT);
     expect(requested).toEqual({ ok: true, data: { expiresAt: AT + TTL_MS, sentTo: "New@Example.com" } });
     await settle(built);
     expect(built.mail.sent[0]?.to).toBe("New@Example.com");
   });
 
   it("never looks the new address up, so it cannot report one as taken", async () => {
-    const built = scene([userRow(), userRow({ id: OTHER_ID, email: "taken@example.com", emailKey: "taken@example.com" })]);
-    const requested = await built.flow.request(USER_ID, "taken@example.com", AT);
+    const built = scene([userRow(), userRow({ id: otherId, email: "taken@example.com", emailKey: "taken@example.com" })]);
+    const requested = await built.flow.request(userId, "taken@example.com", AT);
     expect(requested).toEqual({ ok: true, data: { expiresAt: AT + TTL_MS, sentTo: "person@example.com" } });
   });
 
   it("refuses the address the account already holds, in any spelling", async () => {
     const built = scene();
-    expect(await built.flow.request(USER_ID, "PERSON@example.com", AT)).toEqual({ ok: false, error: "unchanged" });
+    expect(await built.flow.request(userId, "PERSON@example.com", AT)).toEqual({ ok: false, error: "unchanged" });
     expect(built.scheduled).toHaveLength(0);
   });
 
   it("refuses a second request inside the cooldown and sends it no mail, then admits one the moment the cooldown lapses", async () => {
     const built = scene([userRow()], {}, { cooldownMs: AUTH_EMAIL_CHANGE_COOLDOWN_MS });
-    expect((await built.flow.request(USER_ID, "new@example.com", AT)).ok).toBe(true);
-    const inside = await built.flow.request(USER_ID, "other@example.com", AT + AUTH_EMAIL_CHANGE_COOLDOWN_MS - 1);
+    expect((await built.flow.request(userId, "new@example.com", AT)).ok).toBe(true);
+    const inside = await built.flow.request(userId, "other@example.com", AT + AUTH_EMAIL_CHANGE_COOLDOWN_MS - 1);
     expect({ inside, scheduled: built.scheduled.length }).toEqual({ inside: { ok: false, error: "too-soon" }, scheduled: 1 });
-    expect((await built.flow.request(USER_ID, "other@example.com", AT + AUTH_EMAIL_CHANGE_COOLDOWN_MS)).ok).toBe(true);
+    expect((await built.flow.request(userId, "other@example.com", AT + AUTH_EMAIL_CHANGE_COOLDOWN_MS)).ok).toBe(true);
     await settle(built);
     expect(built.mail.sent).toHaveLength(2);
   });
 
   it("refuses an unknown account and a deactivated one", async () => {
-    expect(await scene([]).flow.request(USER_ID, "new@example.com", AT)).toEqual({ ok: false, error: "unrecognized" });
-    expect(await scene([userRow({ deactivatedAt: 1_650_000_000_000 })]).flow.request(USER_ID, "new@example.com", AT)).toEqual({
+    expect(await scene([]).flow.request(userId, "new@example.com", AT)).toEqual({ ok: false, error: "unrecognized" });
+    expect(await scene([userRow({ deactivatedAt: 1_650_000_000_000 })]).flow.request(userId, "new@example.com", AT)).toEqual({
       ok: false,
       error: "deactivated",
     });
@@ -241,7 +241,7 @@ describe("createEmailChangeFlow — requesting", () => {
 
 describe("createEmailChangeFlow — confirming", () => {
   async function requested(built: ReturnType<typeof scene>, address = "new@example.com"): Promise<string> {
-    await built.flow.request(USER_ID, address, AT);
+    await built.flow.request(userId, address, AT);
     await settle(built);
     return tokenOf(built.mail.sent);
   }
@@ -270,7 +270,7 @@ describe("createEmailChangeFlow — confirming", () => {
     const moved = await built.flow.confirm(move, AT + 1_000);
     expect(moved.ok && moved.data.status).toBe("moved");
     expect(moved.ok && moved.data.status === "moved" && moved.data.user.emailVerifiedAt).toBe(AT + 1_000);
-    expect(built.users.writes).toEqual([{ id: USER_ID, email: "New@Example.com", emailKey: "new@example.com" }]);
+    expect(built.users.writes).toEqual([{ id: userId, email: "New@Example.com", emailKey: "new@example.com" }]);
     expect(built.users.verified).toEqual([]);
     expect(built.users.rows[0]?.emailVerifiedAt).toBe(AT + 1_000);
   });
@@ -283,7 +283,7 @@ describe("createEmailChangeFlow — confirming", () => {
     const forged = await encodeAuthToken(
       ring,
       "identity",
-      payloadOf("approve", USER_ID, "person@example.com", String(AT), "new@example.com"),
+      payloadOf("approve", userId, "person@example.com", String(AT), "new@example.com"),
       TTL_MS,
       { now: AT },
     );
@@ -302,7 +302,7 @@ describe("createEmailChangeFlow — confirming", () => {
       ["email-change", "new@example.com"],
       ["security-event", "person@example.com"],
     ]);
-    expect(built.users.writes).toEqual([{ id: USER_ID, email: "new@example.com", emailKey: "new@example.com" }]);
+    expect(built.users.writes).toEqual([{ id: userId, email: "new@example.com", emailKey: "new@example.com" }]);
   });
 
   it("refuses a padded spelling of a live token as unrecognized, never as consumed", async () => {
@@ -330,7 +330,7 @@ describe("createEmailChangeFlow — confirming", () => {
     const foreign = await encodeAuthToken(
       otherRing,
       "identity",
-      payloadOf("move", USER_ID, "person@example.com", String(AT), "evil@example.com"),
+      payloadOf("move", userId, "person@example.com", String(AT), "evil@example.com"),
       TTL_MS,
       { now: AT },
     );
@@ -339,7 +339,7 @@ describe("createEmailChangeFlow — confirming", () => {
     const wrongPurpose = await encodeAuthToken(
       ring,
       "verify",
-      payloadOf("move", USER_ID, "person@example.com", String(AT), "evil@example.com"),
+      payloadOf("move", userId, "person@example.com", String(AT), "evil@example.com"),
       TTL_MS,
       { now: AT },
     );
@@ -372,7 +372,7 @@ describe("createEmailChangeFlow — confirming", () => {
     expect({ forwarded: forwarded.ok && forwarded.data.status, writesAfterApproval, writes: built.users.writes, moved }).toEqual({
       forwarded: "forwarded",
       writesAfterApproval: [],
-      writes: [{ id: USER_ID, email: "new@example.com", emailKey: "new@example.com" }],
+      writes: [{ id: userId, email: "new@example.com", emailKey: "new@example.com" }],
       moved: {
         ok: true,
         data: {
@@ -391,17 +391,17 @@ describe("createEmailChangeFlow — confirming", () => {
   });
 
   it("names the user out of the token, so a link only ever moves the account it was issued for", async () => {
-    const built = scene([userRow({ id: OTHER_ID, email: "other@example.com", emailKey: "other@example.com", emailChangeRequestedAt: AT })]);
+    const built = scene([userRow({ id: otherId, email: "other@example.com", emailKey: "other@example.com", emailChangeRequestedAt: AT })]);
     const token = await encodeAuthToken(
       ring,
       "identity",
-      payloadOf("move", OTHER_ID, "other@example.com", String(AT), "moved@example.com"),
+      payloadOf("move", otherId, "other@example.com", String(AT), "moved@example.com"),
       TTL_MS,
       { now: AT },
     );
     const confirmed = await built.flow.confirm(token, AT + 1_000);
-    expect(confirmed.ok && confirmed.data.status === "moved" && confirmed.data.user.id).toBe(OTHER_ID);
-    expect(built.users.writes).toEqual([{ id: OTHER_ID, email: "moved@example.com", emailKey: "moved@example.com" }]);
+    expect(confirmed.ok && confirmed.data.status === "moved" && confirmed.data.user.id).toBe(otherId);
+    expect(built.users.writes).toEqual([{ id: otherId, email: "moved@example.com", emailKey: "moved@example.com" }]);
   });
 
   it("reports a collision with a registered address as the same refusal an unknown account gets", async () => {
@@ -457,7 +457,7 @@ describe("createEmailChangeFlow — links a newer request or a completed change 
 
   async function requestAt(built: ReturnType<typeof scene>, address: string, at: number): Promise<string> {
     const sent = built.mail.sent.length;
-    expect((await built.flow.request(USER_ID, address, at)).ok).toBe(true);
+    expect((await built.flow.request(userId, address, at)).ok).toBe(true);
     await settle(built);
     return linkAt(built, sent);
   }
@@ -482,7 +482,7 @@ describe("createEmailChangeFlow — links a newer request or a completed change 
     const move = await forwardedFrom(built, newer, LATER + 2);
     const moved = await built.flow.confirm(move, LATER + 3);
     expect(moved.ok && moved.data.status === "moved" && moved.data.user.email).toBe("second@example.com");
-    expect(built.users.writes).toEqual([{ id: USER_ID, email: "second@example.com", emailKey: "second@example.com" }]);
+    expect(built.users.writes).toEqual([{ id: userId, email: "second@example.com", emailKey: "second@example.com" }]);
   });
 
   it("refuses a move link from an earlier request as stale once a newer one is made, leaving the row and sending no notice", async () => {
@@ -534,7 +534,7 @@ describe("createEmailChangeFlow — links a newer request or a completed change 
     expect(built.users.rows[0]?.emailChangeRequestedAt).toBe(AT);
 
     const sealed = (stage: string) =>
-      encodeAuthToken(ring, "identity", payloadOf(stage, USER_ID, "person@example.com", STAMP, "other@example.com"), TTL_MS, { now: AT });
+      encodeAuthToken(ring, "identity", payloadOf(stage, userId, "person@example.com", fixedStamp, "other@example.com"), TTL_MS, { now: AT });
     expect(await built.flow.confirm(await sealed("approve"), AT + 3)).toEqual({ ok: false, error: "stale" });
     expect(await built.flow.confirm(await sealed("move"), AT + 4)).toEqual({ ok: false, error: "stale" });
     expect(built.users.writes.map((write) => write.email)).toEqual(["new@example.com"]);
@@ -544,7 +544,7 @@ describe("createEmailChangeFlow — links a newer request or a completed change 
     const built = scene();
     expect(built.users.rows[0]?.emailChangeRequestedAt).toBeNull();
     const sealed = (stage: string) =>
-      encodeAuthToken(ring, "identity", payloadOf(stage, USER_ID, "person@example.com", STAMP, "new@example.com"), TTL_MS, { now: AT });
+      encodeAuthToken(ring, "identity", payloadOf(stage, userId, "person@example.com", fixedStamp, "new@example.com"), TTL_MS, { now: AT });
     expect({
       approve: await built.flow.confirm(await sealed("approve"), AT + 1),
       move: await built.flow.confirm(await sealed("move"), AT + 2),
@@ -554,15 +554,15 @@ describe("createEmailChangeFlow — links a newer request or a completed change 
   });
 
   it("carries an address holding the separator, spaces and another field's encoding as one field, landing exactly that address", async () => {
-    const address = `x ${payloadOf("move", OTHER_ID)} .y@example.com`;
-    const built = scene([userRow(), userRow({ id: OTHER_ID, email: "other@example.com", emailKey: "other@example.com" })]);
+    const address = `x ${payloadOf("move", otherId)} .y@example.com`;
+    const built = scene([userRow(), userRow({ id: otherId, email: "other@example.com", emailKey: "other@example.com" })]);
     const approve = await requestAt(built, address, AT);
     expect(await built.flow.inspect(approve, AT + 1)).toEqual({ ok: true, data: { stage: "approve", address } });
 
     const move = await forwardedFrom(built, approve, AT + 2);
     expect(await built.flow.inspect(move, AT + 3)).toEqual({ ok: true, data: { stage: "move", address } });
     expect((await built.flow.confirm(move, AT + 4)).ok).toBe(true);
-    expect(built.users.writes).toEqual([{ id: USER_ID, email: address, emailKey: address.toLowerCase() }]);
+    expect(built.users.writes).toEqual([{ id: userId, email: address, emailKey: address.toLowerCase() }]);
   });
 
   it("sends the same mails as before: the approve link to the held address, the move link to the new one, the notice to the old", async () => {
@@ -588,7 +588,7 @@ describe("createEmailChangeFlow — links a newer request or a completed change 
 describe("createEmailChangeFlow — delivery", () => {
   it("hands the notifier a live abort signal at both the approve and the forward send", async () => {
     const built = scene();
-    await built.flow.request(USER_ID, "new@example.com", AT);
+    await built.flow.request(userId, "new@example.com", AT);
     await settle(built);
     await built.flow.confirm(tokenOf(built.mail.sent), AT + 500);
     await Promise.all(built.scheduled);
@@ -608,7 +608,7 @@ describe("createEmailChangeFlow — delivery", () => {
     it(`settles to unavailable and logs the error when the notifier rejects ${name}`, async () => {
       const captured = capturingLogger();
       const built = scene([seed], {}, { notifier: { send: () => Promise.reject(outage) }, logger: captured.logger });
-      expect((await built.flow.request(USER_ID, "new@example.com", AT)).ok).toBe(true);
+      expect((await built.flow.request(userId, "new@example.com", AT)).ok).toBe(true);
       expect(await Promise.all(built.scheduled)).toEqual(["unavailable"]);
       expect(captured.records).toEqual([expectedRecord]);
     });
@@ -617,7 +617,7 @@ describe("createEmailChangeFlow — delivery", () => {
   it("settles the deferred delivery only once its failure's log write has landed on an asynchronous channel", async () => {
     const late = lateLandingLogger();
     const built = scene([userRow()], {}, { notifier: { send: () => Promise.reject(outage) }, logger: late.logger });
-    await built.flow.request(USER_ID, "new@example.com", AT);
+    await built.flow.request(userId, "new@example.com", AT);
     await Promise.all(built.scheduled);
     expect(late.landed).toEqual(["auth.email-change.deliver.failed"]);
   });
@@ -626,7 +626,7 @@ describe("createEmailChangeFlow — delivery", () => {
     const captured = capturingLogger();
     const refusal = err(new AuthStoreError("unavailable", "notifier.send"));
     const built = scene([userRow()], {}, { notifier: { send: () => Promise.resolve(refusal) }, logger: captured.logger });
-    expect((await built.flow.request(USER_ID, "new@example.com", AT)).ok).toBe(true);
+    expect((await built.flow.request(userId, "new@example.com", AT)).ok).toBe(true);
     expect(await Promise.all(built.scheduled)).toEqual(["unavailable"]);
     expect(captured.records).toEqual([
       { level: "error", message: "auth.email-change.deliver.failed", data: { thrown: { type: "AuthStoreError" } } },
@@ -638,7 +638,7 @@ describe("createEmailChangeFlow — delivery", () => {
     const captured = capturingLogger();
     const echoing = new ProviderError("550 5.1.1 <person@example.com>: recipient mailbox unavailable; new address new@example.com");
     const built = scene([userRow()], {}, { notifier: { send: () => Promise.reject(echoing) }, logger: captured.logger });
-    await built.flow.request(USER_ID, "new@example.com", AT);
+    await built.flow.request(userId, "new@example.com", AT);
     expect(await Promise.all(built.scheduled)).toEqual(["unavailable"]);
     const serialized = JSON.stringify(captured.records);
     expect({
@@ -669,7 +669,7 @@ describe("createEmailChangeFlow — delivery", () => {
         logger: captured.logger,
       },
     );
-    await built.flow.request(USER_ID, "new@example.com", AT);
+    await built.flow.request(userId, "new@example.com", AT);
     expect(await Promise.all(built.scheduled)).toEqual(["challenged"]);
     expect(captured.records).toEqual([]);
 
@@ -682,7 +682,7 @@ describe("createEmailChangeFlow — delivery", () => {
 
 describe("createEmailChangeFlow — the notice a completed move sends", () => {
   async function moveLink(built: ReturnType<typeof scene>): Promise<string> {
-    await built.flow.request(USER_ID, "new@example.com", AT);
+    await built.flow.request(userId, "new@example.com", AT);
     await settle(built);
     await built.flow.confirm(tokenOf(built.mail.sent), AT + 500);
     await Promise.all(built.scheduled);
@@ -717,7 +717,7 @@ describe("createEmailChangeFlow — the notice a completed move sends", () => {
       send: (message: AuthMessage) => (message.kind === "security-event" ? Promise.reject(outage) : (sent.push(message), Promise.resolve(ok()))),
     };
     const built = scene([userRow()], {}, { notifier, logger: captured.logger });
-    await built.flow.request(USER_ID, "new@example.com", AT);
+    await built.flow.request(userId, "new@example.com", AT);
     await Promise.all(built.scheduled);
     await built.flow.confirm(tokenOf(sent), AT + 500);
     await Promise.all(built.scheduled);
@@ -732,7 +732,7 @@ describe("createEmailChangeFlow — the notice a completed move sends", () => {
 
 describe("createEmailChangeFlow — the link lifetime it holds at construction", () => {
   const FLOOR =
-    "createEmailChangeFlow: ttlMs is 1000, below the 60000-millisecond floor — the shortest expiration the nonce store accepts, below which the link outlives its own replay guard.";
+    "createEmailChangeFlow: ttlMs is 1000, below the 60000-millisecond floor — below a minute a mailed link can lapse before it arrives and is opened.";
   const CEILING =
     "createEmailChangeFlow: ttlMs is 172800000, above the 86400000-millisecond ceiling — a change-of-address link that outlives a day is a standing takeover primitive.";
 
@@ -777,18 +777,18 @@ describe("createEmailChangeFlow — the request cooldown it holds at constructio
 describe("createEmailChangeFlow — the request cooldown", () => {
   it("spaces requests five minutes apart when no cooldown is configured", async () => {
     const built = scene();
-    await built.flow.request(USER_ID, "new@example.com", AT);
+    await built.flow.request(userId, "new@example.com", AT);
     expect({
-      inside: await built.flow.request(USER_ID, "new@example.com", AT + 300_000 - 1),
-      lapsed: (await built.flow.request(USER_ID, "new@example.com", AT + 300_000)).ok,
+      inside: await built.flow.request(userId, "new@example.com", AT + 300_000 - 1),
+      lapsed: (await built.flow.request(userId, "new@example.com", AT + 300_000)).ok,
       scheduled: built.scheduled.length,
     }).toEqual({ inside: { ok: false, error: "too-soon" }, lapsed: true, scheduled: 2 });
   });
 
   it("holds an account with an unverified address to the cooldown too, mailing the new address once", async () => {
     const built = scene([userRow({ emailVerifiedAt: null })]);
-    await built.flow.request(USER_ID, "new@example.com", AT);
-    const second = await built.flow.request(USER_ID, "new@example.com", AT + 1);
+    await built.flow.request(userId, "new@example.com", AT);
+    const second = await built.flow.request(userId, "new@example.com", AT + 1);
     await settle(built);
     expect({ second, to: built.mail.sent.map((message) => message.to) }).toEqual({
       second: { ok: false, error: "too-soon" },
@@ -798,28 +798,28 @@ describe("createEmailChangeFlow — the request cooldown", () => {
 
   it("spends no cooldown on a request for the address the account already holds", async () => {
     const built = scene();
-    expect(await built.flow.request(USER_ID, "person@example.com", AT)).toEqual({ ok: false, error: "unchanged" });
-    expect((await built.flow.request(USER_ID, "new@example.com", AT)).ok).toBe(true);
+    expect(await built.flow.request(userId, "person@example.com", AT)).toEqual({ ok: false, error: "unchanged" });
+    expect((await built.flow.request(userId, "new@example.com", AT)).ok).toBe(true);
   });
 
   it("spends no cooldown on an account it does not hold or one that is deactivated", async () => {
     const claimed: string[] = [];
-    const users = fakeUsers([userRow({ deactivatedAt: 1_650_000_000_000 })]).store;
+    const users = createFakeUsers([userRow({ deactivatedAt: 1_650_000_000_000 })]).store;
     const recording: UserStore = {
       ...users,
       claimEmailChange: (id, at, cooldownMs) => (claimed.push(id), users.claimEmailChange(id, at, cooldownMs)),
     };
     const built = scene([], {}, { users: recording });
-    await built.flow.request(USER_ID, "new@example.com", AT);
-    await built.flow.request(OTHER_ID, "new@example.com", AT);
+    await built.flow.request(userId, "new@example.com", AT);
+    await built.flow.request(otherId, "new@example.com", AT);
     expect(claimed).toEqual([]);
   });
 
   it("answers unavailable and mails nothing when the cooldown cannot be claimed", async () => {
-    const users = fakeUsers([userRow()]).store;
+    const users = createFakeUsers([userRow()]).store;
     const down: UserStore = { ...users, claimEmailChange: () => Promise.resolve(err(new AuthStoreError("unavailable", "users.claimEmailChange"))) };
     const built = scene([], {}, { users: down });
-    expect({ requested: await built.flow.request(USER_ID, "new@example.com", AT), scheduled: built.scheduled.length }).toEqual({
+    expect({ requested: await built.flow.request(userId, "new@example.com", AT), scheduled: built.scheduled.length }).toEqual({
       requested: { ok: false, error: "unavailable" },
       scheduled: 0,
     });
@@ -828,7 +828,7 @@ describe("createEmailChangeFlow — the request cooldown", () => {
 
 describe("createEmailChangeFlow — inspecting a link", () => {
   async function linkFor(built: ReturnType<typeof scene>): Promise<string> {
-    await built.flow.request(USER_ID, "new@example.com", AT);
+    await built.flow.request(userId, "new@example.com", AT);
     await settle(built);
     return tokenOf(built.mail.sent);
   }
@@ -904,7 +904,7 @@ describe("createEmailChangeFlow — inspecting a link", () => {
     const token = await encodeAuthToken(
       ring,
       "identity",
-      payloadOf("approve", USER_ID, "person@example.com", String(AT), "new@example.com"),
+      payloadOf("approve", userId, "person@example.com", String(AT), "new@example.com"),
       TTL_MS,
       { now: AT },
     );
@@ -929,14 +929,14 @@ describe("createEmailChangeFlow — inspecting a link", () => {
         token: await encodeAuthToken(
           otherRing,
           "identity",
-          payloadOf("move", USER_ID, "person@example.com", String(AT), "evil@example.com"),
+          payloadOf("move", userId, "person@example.com", String(AT), "evil@example.com"),
           TTL_MS,
           { now: AT },
         ),
       },
       {
         name: "wrong purpose",
-        token: await encodeAuthToken(ring, "verify", payloadOf("move", USER_ID, "person@example.com", String(AT), "evil@example.com"), TTL_MS, {
+        token: await encodeAuthToken(ring, "verify", payloadOf("move", userId, "person@example.com", String(AT), "evil@example.com"), TTL_MS, {
           now: AT,
         }),
       },

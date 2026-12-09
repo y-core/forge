@@ -2,7 +2,6 @@ import type { SafeHtml } from "../html/html";
 
 const DOCTYPE = "<!DOCTYPE html>";
 
-// `renderPage` prepends its own DOCTYPE, so the check tolerates casing and leading whitespace.
 function withDoctype(body: string): string {
   return /^\s*<!doctype html/i.test(body) ? body : DOCTYPE + body;
 }

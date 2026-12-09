@@ -11,12 +11,10 @@ type FormProps = Omit<JSX.IntrinsicElements["form"], "children" | "method" | "hx
   children?: JSXNode | undefined;
   csrfToken?: string | undefined;
   csrfField?: string | undefined;
-  /** The header the app's CSRF policy checks the token on, when the app renamed it. Defaults to `CSRF_HEADER_DEFAULT`. */
+  /** The header the app's CSRF policy checks the token on, when the app renamed it; defaults to `CSRF_HEADER_DEFAULT`. */
   csrfHeader?: string | undefined;
 };
 
-// Every entry is kept whatever its JSON type: htmx serializes a number or a boolean into the header
-// just as it does a string.
 function parseHxHeaders(value: string): Record<string, unknown> | null {
   try {
     const parsed = JSON.parse(value) as unknown;
@@ -34,7 +32,7 @@ const HX_VERBS = ["get", "post", "put", "patch", "delete", "query"] as const;
 const URL_FIELD_METHODS = new Set(["GET", "DELETE"]);
 
 function hxAttribute(props: Record<string, unknown>, name: string): unknown {
-  return props[name] ?? props[`data-${name}`];
+  return props[name] ?? props[`data-${name}`] ?? props[`${name}:inherited`] ?? props[`data-${name}:inherited`];
 }
 
 function submitMethod(props: Record<string, unknown>, method: string): string {
@@ -42,10 +40,10 @@ function submitMethod(props: Record<string, unknown>, method: string): string {
   return String(verb ?? (hxAttribute(props, "hx-method") || method)).toUpperCase();
 }
 
-// htmx and the browser serialize a GET or DELETE form's fields into the query string, so a hidden token
-// there would reach every log that records URLs; the `hx-headers` copy is the one the CSRF policy reads.
 function sendsFieldsInUrl(props: Record<string, unknown>, method: string): boolean {
-  return URL_FIELD_METHODS.has(submitMethod(props, method));
+  // htmx and the browser serialize a GET or DELETE form's fields into the query string, so a hidden token
+  // there would reach every log that records URLs; the `hx-headers` copy is the one the CSRF policy reads.
+  return URL_FIELD_METHODS.has(method.toUpperCase()) || URL_FIELD_METHODS.has(submitMethod(props, method));
 }
 
 function resolveHxHeaders(hxHeaders: FormProps["hx-headers"], csrfHeader: string, csrfToken?: string): string | undefined {
@@ -76,7 +74,16 @@ function resolveHxHeaders(hxHeaders: FormProps["hx-headers"], csrfHeader: string
   return JSON.stringify({ [csrfHeader]: csrfToken });
 }
 
-/** A `<form>` that wires CSRF; a form htmx or the browser submits by GET or DELETE sends it as a header only, so a no-JS DELETE puts `hx-delete` and its own `hx-headers` on its button. @public */
+function takeDataHxHeaders(props: Record<string, unknown>, hxHeaders: FormProps["hx-headers"]): [FormProps["hx-headers"], Record<string, unknown>] {
+  const { "data-hx-headers": dataHxHeaders, ...rest } = props;
+  if (dataHxHeaders === undefined) return [hxHeaders, props];
+  if (hxHeaders !== undefined) {
+    throw new Error("<Form> was given both hx-headers and data-hx-headers, and htmx reads only hx-headers; pass the headers once.");
+  }
+  return [dataHxHeaders as FormProps["hx-headers"], rest];
+}
+
+/** A `<form>` that carries its CSRF token in `hx-headers` and, unless any spelling of its method or verb submits by GET or DELETE, in a hidden field. @public */
 export const Form: FC<PropsWithChildren<FormProps>> = ({
   csrfToken,
   csrfField = CSRF_FIELD_DEFAULT,
@@ -88,8 +95,8 @@ export const Form: FC<PropsWithChildren<FormProps>> = ({
   "data-slot": inherited,
   ...props
 }) => {
-  const formProps = props as Record<string, unknown>;
-  const resolvedHxHeaders = resolveHxHeaders(hxHeadersProp, csrfHeader, csrfToken);
+  const [hxHeaders, formProps] = csrfToken ? takeDataHxHeaders(props, hxHeadersProp) : [hxHeadersProp, props as Record<string, unknown>];
+  const resolvedHxHeaders = resolveHxHeaders(hxHeaders, csrfHeader, csrfToken);
   const merged = cn(cls);
   const classAttribute = merged ? { class: merged } : {};
 

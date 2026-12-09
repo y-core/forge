@@ -60,7 +60,7 @@ function signalSource(log: string[]): {
   return { signals, heard, emit, count };
 }
 
-const EURO = new TextEncoder().encode("€");
+const euro = new TextEncoder().encode("€");
 
 describe("readSecretInput — piped", () => {
   const cases: { case: string; chunks: (string | Uint8Array)[]; expected: string }[] = [
@@ -70,7 +70,7 @@ describe("readSecretInput — piped", () => {
     { case: "drops only one of two trailing newlines", chunks: ["piped-value\n\n"], expected: "piped-value\n" },
     { case: "keeps an inner newline", chunks: ["line-one\nline-two\n"], expected: "line-one\nline-two" },
     { case: "reads empty input as empty", chunks: [], expected: "" },
-    { case: "joins a character split across two chunks", chunks: [EURO.slice(0, 1), EURO.slice(1), "\n"], expected: "€" },
+    { case: "joins a character split across two chunks", chunks: [euro.slice(0, 1), euro.slice(1), "\n"], expected: "€" },
   ];
 
   for (const { case: name, chunks, expected } of cases) {
@@ -95,7 +95,7 @@ describe("readSecretInput — a terminal", () => {
     { case: "ignores a backspace with nothing typed", keys: ["\u007f\u007fv\r"], expected: "v" },
     { case: "collects keys across chunks", keys: ["va", "lu", "e", "\r"], expected: "value" },
     { case: "ignores what follows Enter in the same chunk", keys: ["value\rtrailing"], expected: "value" },
-    { case: "joins a character split across two chunks", keys: [EURO.slice(0, 2), EURO.slice(2), "\r"], expected: "€" },
+    { case: "joins a character split across two chunks", keys: [euro.slice(0, 2), euro.slice(2), "\r"], expected: "€" },
     { case: "drops Ctrl-D", keys: ["val\u0004ue\r"], expected: "value" },
     { case: "drops NUL and Tab", keys: ["va\u0000l\tue\r"], expected: "value" },
     { case: "drops a CSI arrow key", keys: ["val\u001b[Aue\r"], expected: "value" },
@@ -129,7 +129,7 @@ describe("readSecretInput — a terminal", () => {
       const error = await readSecretInput({ prompt: "KEY: ", input, output }).catch((caught: unknown) => caught);
       expect([error instanceof CliError && error.kind, (error as Error).message, modes, written]).toEqual([
         "invalid-args",
-        "Cancelled; nothing was written.",
+        "Canceled; nothing was written.",
         [true, false],
         ["KEY: ", "\n"],
       ]);
@@ -158,7 +158,7 @@ describe("readSecretInput — a terminal", () => {
       const error = await read.catch((caught: unknown) => caught);
       expect([error instanceof CliError && error.kind, (error as Error).message, log, written, count()]).toEqual([
         "invalid-args",
-        "Cancelled; nothing was written.",
+        "Canceled; nothing was written.",
         ["raw true", "raw false", `kill 4242 ${signal}`],
         ["KEY: ", "\n"],
         0,
@@ -168,7 +168,7 @@ describe("readSecretInput — a terminal", () => {
 
   const settled: { case: string; keys: string[]; outcome: string }[] = [
     { case: "Enter", keys: ["value\r"], outcome: "value" },
-    { case: "Ctrl-C", keys: ["abc\u0003"], outcome: "Cancelled; nothing was written." },
+    { case: "Ctrl-C", keys: ["abc\u0003"], outcome: "Canceled; nothing was written." },
   ];
 
   for (const { case: name, keys, outcome } of settled) {

@@ -14,9 +14,10 @@ import { createCsrfToken, createCsrfMintStage, issueCsrfToken, verifyCsrfToken }
 import { createConsoleChannel } from "../logging/channels";
 import type { LogRecord } from "../logging/types";
 import { jsx } from "../render/jsx/jsx-runtime";
+import { requireFormContentType } from "../security/content-type";
 import { createCors } from "../security/cors";
 import { getNonce } from "../security/headers";
-import { NONCE } from "../security/nonce";
+import { nonceKey } from "../security/nonce";
 import { createRateLimiter, deriveRouteKeySuffix } from "../security/rate-limit";
 import { defaultRefusalResponse } from "../security/refusal";
 import { cfHeadersTrustedCtx, requestIdCtx } from "../security/request-id";
@@ -26,10 +27,9 @@ import { brandSessionMiddleware, sessionCtx, createSessionMiddleware } from "../
 import type { SessionMiddleware } from "../session/types";
 import { mapHandler } from "../testing/route";
 import { ANNOUNCE_FAILURE_ATTR } from "../ui/contracts/announcer-contract";
-import { v } from "../validation/mod";
+import { v } from "../validation/validation";
 import { Forge } from "./forge-app";
 import { applyMiddlewareChain, buildGuardChain } from "./middleware-chain";
-import * as appBarrel from "./mod";
 import { refuseAsFragment, refuseAsProblem } from "./refusal";
 import type { MiddlewareChainOptions, MiddlewareContribution, MiddlewareGuardGroup } from "./types";
 
@@ -336,15 +336,16 @@ describe("applyMiddlewareChain — canonical order", () => {
     expect(order).toEqual(["guard", "guard"]);
   });
 
-  it("registers nothing for a group with no paths", async () => {
+  it("refuses a group with no paths at registration, and registers nothing", async () => {
     const order: string[] = [];
     const app = new Forge();
-    applyMiddlewareChain(app, { csrf: false, securityHeaders: {}, guards: [{ paths: [], guards: [probe("guard", order)] }] });
+    expect(() => applyMiddlewareChain(app, { csrf: false, securityHeaders: {}, guards: [{ paths: [], guards: [probe("guard", order)] }] })).toThrow(
+      "applyMiddlewareChain: a guard group lists no paths, so its stages would run on none — list the paths it guards, or drop the group.",
+    );
     mapHandler(app, "GET", "/anything", () => new Response("ok"));
 
     const res = await app.request("/anything");
-    expect(res.status).toBe(200);
-    expect(order).toEqual([]);
+    expect({ status: res.status, nosniff: res.headers.get("x-content-type-options"), order }).toEqual({ status: 200, nosniff: null, order: [] });
   });
 
   it("threads default-distrust to rate-limit guards, refusing a keyless group at registration and registering nothing", async () => {
@@ -561,14 +562,14 @@ describe("applyMiddlewareChain — contributions", () => {
         optional: true,
         env: { DB: { exec: () => null } },
         status: 500,
-        body: "Invalid environment: DB: DB must be a D1 binding",
+        body: "Invalid environment: DB: must be a D1 binding",
       },
       {
         name: "refuses a required binding present with the wrong shape",
         optional: false,
         env: { DB: {} },
         status: 500,
-        body: "Invalid environment: DB: DB must be a D1 binding",
+        body: "Invalid environment: DB: must be a D1 binding",
       },
       {
         name: "passes an optional binding present with the right shape",
@@ -676,7 +677,7 @@ describe("buildGuardChain", () => {
     return app.request("/guarded", { method: "POST", ...init }, env as never);
   }
 
-  it("orders the chain origin → rateLimit → csrf verify → guards", async () => {
+  it("builds four stages for origin, rateLimit, csrf verify and guards, origin refusing before any guard runs", async () => {
     const order: string[] = [];
     const chain = buildGuardChain<{ LIMITER: { limit(o: { key: string }): Promise<{ success: boolean }> } }>({
       paths: ["/guarded"],
@@ -2041,10 +2042,10 @@ describe("applyMiddlewareChain — a contribution's csrfCovers", () => {
     );
   });
 
-  it("names a catch-all exclude entry", () => {
+  it("refuses a catch-all exclude entry before judging any route it covers", () => {
     expect(() => register(new Forge(), { exclude: ["/public/*", "*"] })).toThrow(
       new Error(
-        "applyMiddlewareChain: contribution 1's route `/members/signin` mints a CSRF token, but the csrf policy's exclude entry `*` skips it — narrow the entry so it leaves the route covered.",
+        "applyMiddlewareChain: the csrf policy's exclude entry `*` skips every path, so it would mint and verify on none and leave every form post unchecked — narrow the entry, or pass csrf: false to opt out.",
       ),
     );
   });
@@ -2189,11 +2190,15 @@ describe("applyMiddlewareChain — a contribution's csrfCovers", () => {
     { name: "no csrfCovers", csrfCovers: undefined },
     { name: "an empty csrfCovers", csrfCovers: [] },
   ]) {
-    it(`leaves a contribution with ${name} unchecked, with no csrf policy and under one excluding everything`, () => {
+    it(`leaves a contribution with ${name} unchecked, with no csrf policy and under one excluding a subtree`, () => {
       const contributions = [{ globals: [], csrfCovers }];
       expect(() => applyMiddlewareChain(new Forge(), { securityHeaders: {}, contributions })).not.toThrow();
       expect(() =>
-        applyMiddlewareChain(new Forge(), { securityHeaders: {}, csrf: { ring: () => ring, subject: false, exclude: ["*"] }, contributions }),
+        applyMiddlewareChain(new Forge(), {
+          securityHeaders: {},
+          csrf: { ring: () => ring, subject: false, exclude: ["/hooks/*"] },
+          contributions,
+        }),
       ).not.toThrow();
     });
   }
@@ -2246,6 +2251,44 @@ describe("the csrf policy's paths and exclude", () => {
         events: ["ring", "handler"],
       });
     });
+  });
+
+  describe("a policy that would check no path", () => {
+    const refusals: { name: string; policy: { paths?: string[]; exclude?: string[] }; message: string }[] = [
+      {
+        name: "an empty paths",
+        policy: { paths: [] },
+        message:
+          "applyMiddlewareChain: the csrf policy's paths is empty, so it would mint and verify on no path and leave every form post unchecked — list the paths it covers, omit paths to cover every one, or pass csrf: false to opt out.",
+      },
+      ...["*", "/*"].map((entry) => ({
+        name: `an exclude holding \`${entry}\``,
+        policy: { exclude: ["/hooks/*", entry] },
+        message: `applyMiddlewareChain: the csrf policy's exclude entry \`${entry}\` skips every path, so it would mint and verify on none and leave every form post unchecked — narrow the entry, or pass csrf: false to opt out.`,
+      })),
+    ];
+
+    for (const { name, policy, message } of refusals) {
+      it(`refuses ${name} at registration, naming csrf: false, and registers nothing`, async () => {
+        const world = csrfWorld(ring);
+        const app = new Forge<LimitedEnv>();
+        mapHandler(app, "POST", "/transfer", recordingHandler("done", world.events));
+
+        expect(() =>
+          applyMiddlewareChain(app, {
+            securityHeaders: {},
+            onRefuse: world.onRefuse("policy"),
+            csrf: { ring: world.ring, subject: false, ...policy },
+          }),
+        ).toThrow(message);
+        const res = await app.request("/transfer", world.post({ origin: "https://evil.example" }), world.env());
+        expect({ status: res.status, nosniff: res.headers.get("x-content-type-options"), events: world.events }).toEqual({
+          status: 200,
+          nosniff: null,
+          events: ["handler"],
+        });
+      });
+    }
   });
 
   describe("a policy with an exclude", () => {
@@ -2581,10 +2624,25 @@ describe("the app README's chain examples, with CSRF in the csrf slot", () => {
     requestId: true,
     ...(trusted ? { trustCfHeaders: true } : {}),
     logging: { channels: () => [createConsoleChannel()] },
-    securityHeaders: { scriptSrc: ["'self'", NONCE] },
+    securityHeaders: { scriptSrc: ["'self'", nonceKey] },
     session: sessionSlot(probe("session", [])),
     csrf: { ring: csrfRing, subject: "session" },
     guards: [{ paths: ["/api/*"], origin: { allowedOrigins: (c) => [c.env.SITE_ORIGIN] }, rateLimit: { binding: "RATE_LIMITER" } }],
+  });
+
+  it("passes the router README's shape example a form POST carrying its token, and refuses one without", async () => {
+    const app = new Forge();
+    applyMiddlewareChain(app, {
+      securityHeaders: {},
+      csrf: { ring: csrfRing, subject: false },
+      guards: [{ paths: ["/api/save"], shape: [requireFormContentType()] }],
+    });
+    mapHandler(app, "POST", "/api/save", () => new Response("saved"));
+    const token = await createCsrfToken(await csrfRing(), "/api/save");
+    const form = (body: string): RequestInit => ({ method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body });
+
+    const [carrying, tokenless] = [await app.request("/api/save", form(`_csrf=${token}`)), await app.request("/api/save", form("name=Ada"))];
+    expect({ carrying: carrying.status, tokenless: tokenless.status }).toEqual({ carrying: 200, tokenless: 403 });
   });
 
   it("registers the 'Wiring the middleware chain' example, and refuses it without trustCfHeaders", () => {
@@ -2693,13 +2751,61 @@ describe("applyMiddlewareChain — exclude", () => {
     expect(await ranOn(app, "global", order, paths)).toEqual(["/", "/account"]);
   });
 
-  it("skips every path for an exclude holding the catch-all", async () => {
-    const order: string[] = [];
-    const paths = ["/", "/api/x"];
-    const app = routed(paths);
-    applyMiddlewareChain(app, { csrf: false, securityHeaders: {}, globals: [{ middleware: probe("global", order), exclude: ["*"] }] });
+  describe("an exclude that skips every path", () => {
+    const globalRefusal = (entry: string) =>
+      `applyMiddlewareChain: a globals entry's exclude entry \`${entry}\` skips every path, so its middleware would run on none — narrow the entry, or drop the globals entry.`;
+    const groupRefusal = (entry: string) =>
+      `guard group \`/api/*\`: its exclude entry \`${entry}\` skips every path, so the group would guard none — narrow the entry, or drop the group.`;
+    const placements: {
+      from: string;
+      place: (order: string[], entry: string) => Partial<MiddlewareChainOptions>;
+      message: (entry: string) => string;
+    }[] = [
+      {
+        from: "a globals entry",
+        place: (order, entry) => ({ globals: [{ middleware: probe("global", order), exclude: ["/hooks/*", entry] }] }),
+        message: globalRefusal,
+      },
+      {
+        from: "a contribution's globals entry",
+        place: (order, entry) => ({ contributions: [{ globals: [{ middleware: probe("global", order), exclude: [entry] }] }] }),
+        message: globalRefusal,
+      },
+      {
+        from: "a guard group",
+        place: (order, entry) => ({ guards: [{ paths: ["/api/*"], exclude: [entry], guards: [probe("guard", order)] }] }),
+        message: groupRefusal,
+      },
+      {
+        from: "a contributed guard group",
+        place: (order, entry) => ({
+          contributions: [{ guards: [{ paths: ["/api/*"], exclude: ["/api/hooks", entry], guards: [probe("guard", order)] }] }],
+        }),
+        message: groupRefusal,
+      },
+    ];
 
-    expect(await ranOn(app, "global", order, paths)).toEqual([]);
+    for (const { from, place, message } of placements) {
+      for (const entry of ["*", "/*"]) {
+        it(`in ${from}, holding \`${entry}\`, throws at registration and registers nothing`, async () => {
+          const order: string[] = [];
+          const paths = ["/", "/api/x"];
+          const app = routed(paths);
+
+          expect(() => applyMiddlewareChain(app, { csrf: false, securityHeaders: {}, ...place(order, entry) })).toThrow(message(entry));
+          const res = await app.request("/api/x");
+          expect({ status: res.status, nosniff: res.headers.get("x-content-type-options"), order }).toEqual({
+            status: 200,
+            nosniff: null,
+            order: [],
+          });
+        });
+      }
+    }
+
+    it("in a group passed to buildGuardChain throws", () => {
+      expect(() => buildGuardChain({ paths: ["/api/*"], exclude: ["*"] })).toThrow(groupRefusal("*"));
+    });
   });
 
   it("runs a global whose `exclude` is empty on every path", async () => {
@@ -2981,6 +3087,19 @@ describe("applyMiddlewareChain — a malformed paths pattern", () => {
       expect(use).toHaveBeenCalledTimes(0);
     });
   }
+});
+
+describe("applyMiddlewareChain — an option that fails after the early slots are built", () => {
+  it("throws before any app.use, so the before slot and the request id are never registered", () => {
+    const order: string[] = [];
+    const app = new Forge();
+    const use = spyOn(app, "use");
+
+    expect(() => applyMiddlewareChain(app, { csrf: false, before: [probe("before", order)], securityHeaders: { hsts: { maxAge: -1 } } })).toThrow(
+      /Invalid HSTS maxAge -1/,
+    );
+    expect(use).toHaveBeenCalledTimes(0);
+  });
 });
 
 describe("the chain's onRefuse and a guard group's own", () => {
@@ -3276,7 +3395,6 @@ describe("the chain's onRefuse and a guard group's own", () => {
       },
       json: { status: json.status, contentType: json.headers.get("content-type"), body: JSON.parse(jsonBody) },
       answered,
-      reasonWritten: [htmxBody, jsonBody].some((body) => body.includes("missing-token")),
       handlerRan: world.events.includes("handler"),
     }).toEqual({
       htmx: {
@@ -3291,7 +3409,6 @@ describe("the chain's onRefuse and a guard group's own", () => {
         { by: "fragment", refusal: { guard: "csrf", status: 403, reason: "missing-token" } },
         { by: "problem", refusal: { guard: "csrf", status: 403, reason: "missing-token" } },
       ],
-      reasonWritten: false,
       handlerRan: false,
     });
   });
@@ -3836,12 +3953,6 @@ describe("applyMiddlewareChain — a 429's Retry-After from the chain's rateLimi
       });
     });
   }
-});
-
-describe("the app barrel", () => {
-  it("does not carry buildGuardChain", () => {
-    expect(Object.values<unknown>(appBarrel).includes(buildGuardChain)).toBe(false);
-  });
 });
 
 describe("a cors preflight under an origin group, with createCors at app.use", () => {

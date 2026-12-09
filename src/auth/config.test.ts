@@ -9,8 +9,8 @@ describe("AUTH_KV_MIN_TTL_SECONDS", () => {
   });
 
   it("sits exactly on the 60-second minimum expirationTtl Workers KV accepts, as session storage enforces it", () => {
-    expect(() => assertKVSessionTtl("op", "ttl", AUTH_KV_MIN_TTL_SECONDS)).not.toThrow();
-    expect(() => assertKVSessionTtl("op", "ttl", AUTH_KV_MIN_TTL_SECONDS - 1)).toThrow(
+    expect(() => assertKVSessionTtl({ operation: "op", knob: "ttl", ttlSeconds: AUTH_KV_MIN_TTL_SECONDS })).not.toThrow();
+    expect(() => assertKVSessionTtl({ operation: "op", knob: "ttl", ttlSeconds: AUTH_KV_MIN_TTL_SECONDS - 1 })).toThrow(
       "op: ttl is 59, below the 60-second floor — the shortest expirationTtl Workers KV accepts, so every save would throw.",
     );
   });

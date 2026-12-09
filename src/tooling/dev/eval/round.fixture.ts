@@ -1,4 +1,4 @@
-import type { CalibrationRecord, RoundFile, RunRecord, SessionMetrics, TaskResult, TrapVerdict } from "./types";
+import type { CalibrationRecord, RoundFile, RoundHeader, RunRecord, SessionMetrics, TaskResult, TrapVerdict } from "./types";
 
 /** Author or reviewer metrics with the given prompt tokens, split across the input and cache fields, and tool calls. */
 export function metrics(promptTokens = 1000, toolCalls = 10): SessionMetrics {
@@ -8,6 +8,7 @@ export function metrics(promptTokens = 1000, toolCalls = 10): SessionMetrics {
     toolCalls,
     toolsByName: { Read: toolCalls },
     docReads: { mdFileReads: 0, mdPaths: [], bashMdReads: 0 },
+    toolSearchCalls: 0,
   };
 }
 
@@ -47,7 +48,12 @@ export function taskResult(overrides: Partial<TaskResult> = {}): TaskResult {
   };
 }
 
-/** A round holding one task, `t`, unless `tasks` says otherwise. */
+/** The header of a headless round recorded at one forge commit under one claude version. */
+export function roundHeader(round: string): RoundHeader {
+  return { round, forgeSha: "a".repeat(40), settingSources: ["user", "project"], claudeVersion: "2.1.400", mode: "print", codeMode: false };
+}
+
+/** A headless round holding one task, `t`, unless `tasks` says otherwise. */
 export function roundFile(round: string, tasks: Record<string, TaskResult> = { t: taskResult() }): RoundFile {
-  return { schema: 2, round, forgeSha: "a".repeat(40), settingSources: ["user", "project"], tasks };
+  return { schema: 2, ...roundHeader(round), tasks };
 }

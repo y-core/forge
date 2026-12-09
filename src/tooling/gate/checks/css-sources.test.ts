@@ -5,7 +5,7 @@ import { dirname, resolve } from "node:path";
 
 import { createFailure } from "../finding";
 import { checkCssSources } from "./css-sources";
-import type { CssSourcesCheckConfig } from "./types";
+import type { CssSourcesCheckOptions } from "./types";
 
 const CLASSES = 'export const cls = "flex gap-2";\n';
 
@@ -28,11 +28,11 @@ function root(tree: Record<string, string>): string {
   return dir;
 }
 
-function config(tree: Record<string, string>, extra: Partial<CssSourcesCheckConfig> = {}): CssSourcesCheckConfig {
+function config(tree: Record<string, string>, extra: Partial<CssSourcesCheckOptions> = {}): CssSourcesCheckOptions {
   return { root: root(tree), uiDir: "src/ui", cssDir: "src/css", sourceDir: "src", readme: "README.md", packageName: "pkg", exports: {}, ...extra };
 }
 
-function messages(tree: Record<string, string>, extra: Partial<CssSourcesCheckConfig> = {}): string[] {
+function messages(tree: Record<string, string>, extra: Partial<CssSourcesCheckOptions> = {}): string[] {
   return checkCssSources(config(tree, extra)).findings.map((finding) => finding.message);
 }
 
@@ -66,8 +66,6 @@ describe("checkCssSources() — pass A, where an @source path points", () => {
   });
 
   it("blames the stylesheet that declared it, and says what an outside namespace does instead", () => {
-    // `src/ui/core` is present so the walk is non-empty: without it the check refuses for vacuity
-    // and never reaches the `@source` finding this case is about.
     const result = checkCssSources(config({ "src/css/tailwind.css": '@source "../../outside";\n', "src/ui/core/button.ts": CLASSES }));
 
     expect(result.findings[0]).toEqual({
@@ -89,6 +87,16 @@ describe("checkCssSources() — pass A, where an @source path points", () => {
 });
 
 describe("checkCssSources() — pass B, whether a directory is registered", () => {
+  it("rejects a directory a `@source not` excludes from the scan that covers its parent", () => {
+    const tree = {
+      "src/css/tailwind.css": `${SCAN_ALL}@source not "../ui/widgets";\n`,
+      "src/ui/core/button.ts": CLASSES,
+      "src/ui/widgets/panel.ts": CLASSES,
+    };
+
+    expect(messages(tree)).toEqual(["no @source path in src/css/ covers it, and it is registered nowhere", AGGREGATE]);
+  });
+
   it("rejects a directory no @source path covers and no registry names", () => {
     const tree = {
       "src/css/tailwind.css": '@source "../ui/core";\n',
@@ -225,7 +233,7 @@ const SHIPPED_NS = {
 
 const NS_EXPORTS = { "./ns/sources.css": "./src/ns/sources.css" };
 
-function findings(tree: Record<string, string>, extra: Partial<CssSourcesCheckConfig> = {}) {
+function findings(tree: Record<string, string>, extra: Partial<CssSourcesCheckOptions> = {}) {
   return checkCssSources(config(tree, extra)).findings;
 }
 
@@ -311,6 +319,12 @@ describe("checkCssSources() — pass C, whether a namespace outside the componen
     ]);
   });
 
+  it("counts a file a `@source not` carves out of a covering source as uncovered", () => {
+    const tree = { ...SHIPPED_NS, "src/ns/other/panel.tsx": CLASSES, "src/ns/sources.css": '@source "./";\n@source not "./other";\n' };
+
+    expect(findings(tree, { exports: NS_EXPORTS }).map((finding) => finding.detail?.[0])).toEqual(["src/ns/other/panel.tsx", undefined]);
+  });
+
   it("rejects a sources.css package.json does not export", () => {
     expect(findings(SHIPPED_NS)).toEqual([
       {
@@ -324,7 +338,7 @@ describe("checkCssSources() — pass C, whether a namespace outside the componen
   });
 
   it("rejects an export of the subpath that points at another file, in string or object form", () => {
-    const cases: CssSourcesCheckConfig["exports"][] = [
+    const cases: CssSourcesCheckOptions["exports"][] = [
       { "./ns/sources.css": "./src/other/sources.css" },
       { "./ns/sources.css": { import: "./src/other/sources.css", types: "./src/ns/sources.css" } },
     ];

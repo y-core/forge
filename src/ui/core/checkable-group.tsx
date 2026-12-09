@@ -5,7 +5,15 @@ import { createStateAttrs } from "../contracts/state-attrs";
 import type { Orientation } from "../contracts/types";
 import type { Size } from "../contracts/types";
 import { createPresentationAttrs } from "../contracts/vocabulary";
-import { blankMessage, FIELD_ITEM_SIZE, FieldDescription, FieldError, deriveFieldDescribedBy, fieldItemId, fieldStateProps } from "./field";
+import {
+  isBlankMessage,
+  FIELD_ITEM_SIZE,
+  FieldDescription,
+  FieldError,
+  deriveFieldDescribedBy,
+  deriveFieldItemId,
+  createFieldStateProps,
+} from "./field";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
 import { fillPartProps } from "./utils/part-props";
@@ -61,8 +69,8 @@ export function createCheckableGroup(
     "aria-describedby": existing,
     ...rest
   }) => {
-    const invalid = !blankMessage(error);
-    const describedBy = deriveFieldDescribedBy(name, { ...(scope !== undefined ? { scope } : {}), description, invalid, existing });
+    const invalid = !isBlankMessage(error);
+    const describedBy = deriveFieldDescribedBy(name, { scope, description, invalid, existing });
     return (
       <fieldset
         data-slot={slotToken(`${input}-group`, inherited)}
@@ -103,7 +111,7 @@ export function createCheckableGroup(
     "data-slot": inherited,
     ...rest
   }) => {
-    const id = fieldItemId(name, value, scope);
+    const id = deriveFieldItemId(name, value, scope);
     return (
       <label data-slot={`${input}-group-item`} class={cn("inline-flex min-h-control-sm items-center gap-2 text-sm text-foreground", cls)}>
         <input
@@ -118,7 +126,7 @@ export function createCheckableGroup(
             FIELD_ITEM_SIZE[size],
           )}
           {...rest}
-          {...fieldStateProps(invalid, busy)}
+          {...createFieldStateProps(invalid, busy)}
         />
         {children}
       </label>

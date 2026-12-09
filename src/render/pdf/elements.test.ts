@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
 import { createCursor } from "./cursor";
-import { place } from "./elements";
+import { PdfOverflow, place } from "./elements";
 import { MARGIN, PAGE_WIDTH } from "./geometry";
+import { sealPdfElement } from "./tree";
 import type { PdfBox, PdfCursor, PdfElement, PdfFragment } from "./types";
 
 const MEASURE: PdfBox = { x: MARGIN, width: PAGE_WIDTH - MARGIN * 2, height: 700 };
@@ -16,7 +17,7 @@ function lines(count: number, advance: number, painted: number[]): PdfElement {
       cursor.y += advance;
     },
   }));
-  return { measure: () => ({ preferred: 0, minimum: 0, height: advance * count }), fragments: () => fragments };
+  return sealPdfElement({ measure: () => ({ preferred: 0, minimum: 0, height: advance * count }), fragments: () => fragments });
 }
 
 function pagesOf(element: PdfElement, painted: number[], limits: Parameters<typeof place>[3] = {}, height = MEASURE.height): number[] {
@@ -41,11 +42,7 @@ describe("placing an element that fits", () => {
   });
 });
 
-// Deciding the split before anything is painted is what keeps a placement final: an orphan rule
-// applied afterwards would have to undo one, and undone placements are unreproducible bugs.
 describe("placing an element that does not fit", () => {
-  // With no limit asked for, the box's height decides nothing: each fragment reserves against the
-  // cursor's own page, which is what opens a page under a run longer than the paper.
   test("breaks against the page rather than the box where no limit is asked for", () => {
     const painted: number[] = [];
     expect(pagesOf(lines(5, 10, painted), painted, {}, 25)).toEqual([1, 1, 1, 1, 1]);
@@ -58,8 +55,6 @@ describe("placing an element that does not fit", () => {
     expect(pagesOf(lines(5, 10, painted), painted, { widows: 3 }, 25)).toEqual([1, 1, 2, 2, 2]);
   });
 
-  // The whole element moves rather than leaving a single line behind. At the very top of a page
-  // there is nothing to move it off, so the rule correctly does nothing — hence the element before it.
   test("moves the whole element when the break would strand fewer than `orphans`", () => {
     const cursor = createCursor(undefined);
     cursor.newPage();
@@ -78,5 +73,36 @@ describe("placing an element that does not fit", () => {
     const stated: number[] = [];
     const omitted: number[] = [];
     expect(pagesOf(lines(5, 10, stated), stated, { orphans: 0, widows: 0 }, 25)).toEqual(pagesOf(lines(5, 10, omitted), omitted, {}, 25));
+  });
+});
+
+describe("placing a fragment no page could hold", () => {
+  function towering(): PdfElement {
+    const height = MEASURE.height + 100;
+    const fragment: PdfFragment = {
+      reserve: height,
+      advance: height,
+      paint(cursor: PdfCursor) {
+        cursor.text("x", MEASURE.x, cursor.y, "regular", 10);
+        cursor.y += height;
+      },
+    };
+    return sealPdfElement({ measure: () => ({ preferred: 0, minimum: 0, height }), fragments: () => [fragment] });
+  }
+
+  test("raises the overflow before opening a page, whatever the cursor holds", () => {
+    const cursor = createCursor(undefined);
+    cursor.newPage();
+    expect(() => place(cursor, towering(), MEASURE)).toThrow(PdfOverflow);
+    place(cursor, lines(1, 10, []), MEASURE);
+    expect(() => place(cursor, towering(), MEASURE)).toThrow(PdfOverflow);
+    expect(cursor.pages).toHaveLength(1);
+  });
+
+  test("raises it under the break limits too", () => {
+    const cursor = createCursor(undefined);
+    cursor.newPage();
+    place(cursor, lines(1, 10, []), MEASURE);
+    expect(() => place(cursor, towering(), MEASURE, { orphans: 2, widows: 2 })).toThrow(PdfOverflow);
   });
 });

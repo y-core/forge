@@ -8,8 +8,6 @@ export function isLastAdminRefusal(outcome: AdminUserOutcome): boolean {
   return LAST_ADMIN_REFUSALS.includes(outcome);
 }
 
-// No count-then-decide step in this layer, deliberately: two concurrent demotions each reading "two
-// admins remain" is how a deployment ends with none, and the store's guarded write has no such read.
 /** Builds the administrative service over the store a sign-in path is not given. @internal */
 export function createAdminUserService(options: AdminUserServiceOptions): AdminUserService {
   return {
@@ -18,12 +16,12 @@ export function createAdminUserService(options: AdminUserServiceOptions): AdminU
     view: (id) => options.users.findById(id),
     countAdmins: () => options.users.countAdmins(),
     claimFirst: (id, at, rotation) => options.users.claimFirstAdmin(id, at, rotation),
-    elevate: (id, at, adminId) => options.users.setAdmin(id, true, at, adminId),
-    demote: (id, at, adminId) => options.users.setAdmin(id, false, at, adminId),
-    deactivate: (id, at, adminId) => options.users.setDeactivated(id, true, at, adminId),
-    reactivate: (id, at, adminId) => options.users.setDeactivated(id, false, at, adminId),
+    elevate: (write) => options.users.setAdmin({ ...write, isAdmin: true }),
+    demote: (write) => options.users.setAdmin({ ...write, isAdmin: false }),
+    deactivate: (write) => options.users.setDeactivated({ ...write, deactivated: true }),
+    reactivate: (write) => options.users.setDeactivated({ ...write, deactivated: false }),
     remove: (id) => options.users.remove(id),
-    resetFactors: (id, at, adminId) => options.users.resetFactors(id, at, adminId),
-    clearLocks: (id, at, adminId) => options.users.clearLocks(id, at, adminId),
+    resetFactors: (write) => options.users.resetFactors(write),
+    clearLocks: (write) => options.users.clearLocks(write),
   };
 }

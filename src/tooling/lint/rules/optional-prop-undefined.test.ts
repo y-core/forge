@@ -52,8 +52,7 @@ describe("optional-prop-undefined", () => {
     expect(runRule(optionalPropUndefined, property("name", keyword("TSStringKeyword"), false))).toEqual([]);
   });
 
-  // `any` and `unknown` already include `undefined`, so demanding the union would be noise.
-  it("accepts any and unknown", () => {
+  it("accepts `any` and `unknown`, which already admit `undefined`", () => {
     expect(runRule(optionalPropUndefined, property("a", keyword("TSAnyKeyword")))).toEqual([]);
     expect(runRule(optionalPropUndefined, property("b", keyword("TSUnknownKeyword")))).toEqual([]);
   });

@@ -12,6 +12,4 @@ export type {
   D1BackupListOptions,
   D1BackupRecord,
   D1BackupSidecar,
-  D1RestoredDatabase,
-  D1RestoreReport,
 } from "./types";

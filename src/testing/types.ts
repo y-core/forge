@@ -39,7 +39,7 @@ export interface TestContextOptions<Bindings = Record<string, unknown>, ConfigDa
   env?: Bindings;
   /** Resolved app config exposed as `c.config` and via `ConfigKey`. */
   config?: ConfigData;
-  /** Execution context exposed as `c.executionCtx`; defaults to `createMockExecutionContext()`. */
+  /** Execution context exposed as `c.executionCtx`; defaults to `createFakeExecutionContext()`. */
   executionCtx?: ExecutionContext;
   /** Request logger installed on the context; defaults to `nullLogger`. */
   logger?: Logger;
@@ -49,9 +49,9 @@ export interface TestContextOptions<Bindings = Record<string, unknown>, ConfigDa
 export interface CollectedExecutionContext {
   /** Passed as `app.fetch`'s third argument. */
   executionCtx: ExecutionContext;
-  /** The live list of promises `waitUntil` has been handed and `drain` has not yet settled — read it to assert that work was deferred at all. */
+  /** The live list of promises `waitUntil` has been handed and `drain` has not yet settled. */
   pending: readonly Promise<unknown>[];
-  /** Settles every promise handed to `waitUntil` so far, so deferred work is assertable. */
+  /** Settles every promise handed to `waitUntil` so far, then rejects with the first failure if any failed. */
   drain: () => Promise<void>;
 }
 

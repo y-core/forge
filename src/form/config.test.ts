@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { AUTH_SESSION_IDLE_MS } from "../auth/config";
-import { v } from "../validation/mod";
+import { v } from "../validation/validation";
 import { CSRF_MAX_AGE_MS_DEFAULT, TurnstileConfigSchema } from "./config";
 
 describe("TurnstileConfigSchema", () => {

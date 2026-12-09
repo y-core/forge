@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { readAttribute, readAttributes, readClasses, findTag } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, findElement } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { createIcon, Icon } from "./icon";
 import type { ForgeIcon } from "./types";
@@ -17,7 +17,7 @@ describe("Icon component", () => {
   it("combines the sprite and the symbol into one href, which is what the browser fetches", async () => {
     const html = await render(<Icon symbol='icon-phone' sprite='/assets/svg/sprite.svg' />);
 
-    expect(findTag(html).startsWith("<svg ")).toBe(true);
+    expect(findElement(html, "svg")).toBe(html);
     expect(symbolRef(html)).toBe("/assets/svg/sprite.svg#icon-phone");
   });
 

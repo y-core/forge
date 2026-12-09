@@ -13,7 +13,8 @@ import { createUserStore } from "../../src/auth/stores/users";
 import { createD1Client } from "../../src/storage/db/client";
 import type { D1Client, SqlFragment } from "../../src/storage/db/types";
 import { generateUuidv7 } from "../../src/storage/db/uuid";
-import { explainPlan, hasTableScan, type TestD1, hasIndexLookup } from "../../src/testing/d1/mod";
+import { explainPlan, hasTableScan, hasIndexLookup } from "../../src/testing/d1/mod";
+import { type TestD1 } from "../../src/testing/d1/types";
 import { openAuthD1 } from "./auth-d1.fixture";
 
 let db: TestD1;
@@ -156,7 +157,7 @@ const lookups: { title: string; run: (client: D1Client) => Promise<unknown>; at:
   },
   {
     title: "sessions.revokeOthers reaches the owner's rows through auth_sessions_user_id",
-    run: (c) => createAuthSessionStore(c).revokeOthers(generateUuidv7(), 1, { keep: new Uint8Array(32) }),
+    run: (c) => createAuthSessionStore(c).revokeOthers(generateUuidv7(), 1, { sessionTokenHash: new Uint8Array(32) }),
     at: 0,
     index: "auth_sessions_user_id",
   },
@@ -174,7 +175,7 @@ const lookups: { title: string; run: (client: D1Client) => Promise<unknown>; at:
   },
   {
     title: "recoveryCodes.consume reaches the code through auth_recovery_codes_user_hash",
-    run: (c) => createRecoveryCodeStore(c).consume(generateUuidv7(), generateUuidv7(), new Uint8Array(32), 1, 5, { keep: null }),
+    run: (c) => createRecoveryCodeStore(c).consume(generateUuidv7(), generateUuidv7(), new Uint8Array(32), 1, 5, { sessionTokenHash: null }),
     at: 0,
     index: "auth_recovery_codes_user_hash",
   },
@@ -192,13 +193,13 @@ const lookups: { title: string; run: (client: D1Client) => Promise<unknown>; at:
   },
   {
     title: "adminUsers.setAdmin's demotion counts the remaining admins through auth_users_active_admin",
-    run: (c) => createAdminUserStore(c).setAdmin(generateUuidv7(), false, 1, generateUuidv7()),
+    run: (c) => createAdminUserStore(c).setAdmin({ id: generateUuidv7(), isAdmin: false, at: 1, adminId: generateUuidv7() }),
     at: 0,
     index: "auth_users_active_admin",
   },
   {
     title: "adminUsers.setDeactivated counts the remaining admins through auth_users_active_admin",
-    run: (c) => createAdminUserStore(c).setDeactivated(generateUuidv7(), true, 1, generateUuidv7()),
+    run: (c) => createAdminUserStore(c).setDeactivated({ id: generateUuidv7(), deactivated: true, at: 1, adminId: generateUuidv7() }),
     at: 0,
     index: "auth_users_active_admin",
   },

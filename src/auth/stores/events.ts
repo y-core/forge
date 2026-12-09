@@ -8,7 +8,7 @@ import type { AuthSecurityEventWrite, SecurityEventRow } from "./types";
 
 /** The statement recording `event`, inserting its row only where `guard` holds. @internal */
 export function authSecurityEventStatement(event: AuthSecurityEventWrite, guard: SqlFragment = sql`1`): SqlFragment {
-  const session = event.keep === null ? sql`NULL` : sql`(SELECT id FROM auth_sessions WHERE token_hash = ${event.keep})`;
+  const session = event.sessionTokenHash === null ? sql`NULL` : sql`(SELECT id FROM auth_sessions WHERE token_hash = ${event.sessionTokenHash})`;
   return sql`INSERT INTO auth_security_events (id, user_id, type, factor_kind, session_id, admin_id, at)
              SELECT ${event.id ?? generateUuidv7Bytes()}, ${event.userKey}, ${event.type}, ${event.factorKind}, ${session}, ${event.adminKey}, ${event.at}
              WHERE ${guard}`;

@@ -37,6 +37,8 @@ const SELF_DELETE_REASON = "This is your own account — ask another admin to de
 
 const SELF_REASON = "That would have locked you out of your own account, so nothing was changed.";
 
+const STALE_REASON = "This account changed since the page was loaded, so nothing was changed. Review it as it is now and try again.";
+
 const DEMOTE_REASON_ID = "admin-role-reason";
 
 const DEACTIVATE_REASON_ID = "admin-status-reason";
@@ -51,6 +53,7 @@ export const ADMIN_REFUSAL_REASON: Readonly<Partial<Record<AdminUserOutcome, str
   "not-found": NOT_FOUND_REASON,
   referenced: REFERENCED_REASON,
   self: SELF_REASON,
+  stale: STALE_REASON,
 };
 
 /** One account's role, status and deletion controls, disabled with their reasons where the last-admin guard would refuse. @public */
@@ -70,8 +73,6 @@ export const AdminUserEditView: FC<AdminUserEditViewProps> = ({
   const guarded = lastAdmin || (outcome !== null && isLastAdminRefusal(outcome));
   const active = user.deactivatedAt === null;
   const demoteGuarded = guarded && user.isAdmin;
-  // Two guards on one control, each with its own reason: the last-admin one, and the administrator
-  // asking to be locked out of the console they are standing in.
   const deactivateGuarded = (guarded && active) || (self && active);
   const deleteGuarded = guarded || self;
   const refused = outcome === null ? undefined : ADMIN_REFUSAL_REASON[outcome];
@@ -118,7 +119,7 @@ export const AdminUserEditView: FC<AdminUserEditViewProps> = ({
         <Separator />
         <Form csrfToken={csrfToken} csrfHeader={csrfHeader} {...createHxAttrs({ patch: updatePath, ...ROOT_SWAP })} class='flex flex-col gap-2'>
           <input type='hidden' name='role' value={user.isAdmin ? "member" : "admin"} />
-          <input type='hidden' name='status' value={active ? "active" : "deactivated"} />
+          <input type='hidden' name='expectedRole' value={user.isAdmin ? "admin" : "member"} />
           {demoteGuarded ? (
             <p id={DEMOTE_REASON_ID} data-ref='admin-role-reason' class='text-sm text-muted-foreground'>
               {DEMOTE_REASON}
@@ -135,8 +136,8 @@ export const AdminUserEditView: FC<AdminUserEditViewProps> = ({
         </Form>
         <Separator />
         <Form csrfToken={csrfToken} csrfHeader={csrfHeader} {...createHxAttrs({ patch: updatePath, ...ROOT_SWAP })} class='flex flex-col gap-2'>
-          <input type='hidden' name='role' value={user.isAdmin ? "admin" : "member"} />
           <input type='hidden' name='status' value={active ? "deactivated" : "active"} />
+          <input type='hidden' name='expectedStatus' value={active ? "active" : "deactivated"} />
           {deactivateGuarded ? (
             <p id={DEACTIVATE_REASON_ID} data-ref='admin-status-reason' class='text-sm text-muted-foreground'>
               {self && active ? SELF_DEACTIVATE_REASON : DEACTIVATE_REASON}

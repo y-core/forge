@@ -24,7 +24,7 @@ export function defaultRefusalResponse(refusal: Refusal): Response {
   return new Response(DEFAULT_BODY[refusal.status], { status: refusal.status });
 }
 
-function collapsingWindows(): (key: string) => number | null {
+function createCollapsingWindows(): (key: string) => number | null {
   const windows = new Map<string, { since: number; held: number }>();
   return (key) => {
     const now = Date.now();
@@ -41,7 +41,7 @@ function collapsingWindows(): (key: string) => number | null {
 // oxlint-disable-next-line typescript/no-explicit-any -- hooks of every bindings shape compose here
 const constituentsOf = new WeakMap<RefuseHook<any>, readonly RefuseHook<any>[]>();
 
-function constituents<Bindings>(hooks: readonly (RefuseHook<Bindings> | undefined)[]): RefuseHook<Bindings>[] {
+function flattenConstituents<Bindings>(hooks: readonly (RefuseHook<Bindings> | undefined)[]): RefuseHook<Bindings>[] {
   const flat = new Set<RefuseHook<Bindings>>();
   for (const hook of hooks) {
     if (hook === undefined) continue;
@@ -52,7 +52,7 @@ function constituents<Bindings>(hooks: readonly (RefuseHook<Bindings> | undefine
 
 /** A hook asking each of `hooks` in order until one answers, whose constituents `createRefusalAnswer` asks once each however many levels name them. @internal */
 export function composeRefuseHooks<Bindings>(...hooks: readonly (RefuseHook<Bindings> | undefined)[]): RefuseHook<Bindings> {
-  const parts = constituents(hooks);
+  const parts = flattenConstituents(hooks);
   const composed: RefuseHook<Bindings> = async (c, refusal) => {
     for (const hook of parts) {
       const response = await hook(c, refusal);
@@ -64,7 +64,7 @@ export function composeRefuseHooks<Bindings>(...hooks: readonly (RefuseHook<Bind
   return composed;
 }
 
-async function firstAnswer<Bindings>(
+async function findFirstAnswer<Bindings>(
   context: Parameters<RefusalAnswer>[0],
   refusal: Refusal,
   hooks: readonly (RefuseHook<Bindings> | undefined)[],
@@ -79,7 +79,7 @@ async function firstAnswer<Bindings>(
 /** One guard instance's refusal step: its own hook, else the hook the chain published, else forge's plain-text default, a declining hook passing to the next. @internal */
 export function createRefusalAnswer<Bindings = Record<string, unknown>>(own?: RefuseHook<Bindings>): RefusalAnswer {
   const fallbackLogger = createLogger("security");
-  const collapse = collapsingWindows();
+  const collapse = createCollapsingWindows();
   return async (context, refusal, cause) => {
     const reason = "reason" in refusal ? refusal.reason : null;
     const routePattern = matchedRoutePattern.getOptional(context) ?? null;
@@ -97,7 +97,7 @@ export function createRefusalAnswer<Bindings = Record<string, unknown>>(own?: Re
       });
     }
     const chain = refuseHookCtx.getOptional(context);
-    const response = await firstAnswer(context, refusal, constituents([own, chain]));
+    const response = await findFirstAnswer(context, refusal, flattenConstituents([own, chain]));
     const retryAfter = "retryAfter" in refusal ? refusal.retryAfter : undefined;
     if (retryAfter !== undefined && !response.headers.has("Retry-After")) setPendingHeader(context, "Retry-After", String(retryAfter));
     return response;

@@ -71,8 +71,7 @@ A corpus rule occupies exactly one of two tiers; a rule that fits neither is not
 ### 2a. Floor — verify and refuse
 
 <!-- rule:forge-design-floor-unhedged --> **Tier 1, the Floor, is invariant: no brief, from anyone, overrides a Floor rule.** Each is checkable by a
-reviewer against a named forge primitive (§1a), not necessarily by a command, and its statement, which the register holds (§3a), is a `shall` or
-`shall not` sentence with no hedging — no "prefer", no "consider".
+reviewer against a named forge primitive (§1a), not necessarily by a command, so a hedge in its statement would leave the reviewer nothing to check.
 
 The Floor is split into two halves, and the split is structural rather than cosmetic:
 
@@ -87,19 +86,16 @@ produces a list that serves neither.
 **Tier 2, the Defaults, are rebuttable.** They carry forge's aesthetic position, including the catalog of AI tells — the recurring output patterns
 that mark work as machine-composed rather than designed.
 
-<!-- rule:forge-design-default-form --> Every Default rule's statement, which the register holds (§3a), obeys two formal requirements:
-
-1. It opens with the literal token `Default:`, which tells a rebuttable position from an adjacent Floor rule, and which a reader asking "what
-   may I change" scans for.
-2. It ends with its **override condition** — the circumstance under which departing is correct, as an `unless …` clause. A Default with none is a
-   misfiled Floor rule or a preference with no argument behind it, a defect either way.
+<!-- rule:forge-design-default-form --> The `Default:` opener tells a rebuttable position from an adjacent Floor rule, and it is what a reader
+asking "what may I change" scans for. The **override condition** is the circumstance under which departing is correct: a Default with none is a
+misfiled Floor rule or a preference with no argument behind it, a defect either way.
 
 The prose after the marker argues the default and restates neither the opener nor the override condition. A Default with no mechanical detector
 registers as `guidance`: review weighs it, and the ratchet's review-only share omits it. A Default that carries a detector is enforced like a Floor
 rule (§4a).
 
-A tell in `src/ui/design/tells.md` names in its statement the pattern it avoids. Its prose runs in a fixed order: the pattern, the reason it reads
-as generated, then whatever of the remedy the statement does not carry.
+A tell in `src/ui/design/tells.md` names in its statement the pattern it avoids. Its prose runs in a fixed order: the pattern's concrete spelling
+where the statement does not already give it, the reason it reads as generated, then whatever of the remedy the statement does not carry.
 
 ### 2c. Override authority — the written brief
 
@@ -143,8 +139,21 @@ sequence and no hierarchy; grouping is the headings' job.
 **The corpus's section numbers carry the same obligation** that [`AGENT_GUIDE.md`][ag-2c] §2c places on every governing document's, because a
 section number is the address a citation resolves to.
 
-**Retired ids.** `forge-ui-viewport-units` is retired, and its rule was minted again as `forge-ui-no-h-screen`. The old id stays retired rather than
-reassigned: a citation that outlived it lands on nothing rather than on a different sentence.
+**Retired ids.** A retired id stays retired rather than reassigned: a citation that outlived it lands on nothing rather than on a different
+sentence.
+
+| Retired | The rule it cited now lives at |
+| --- | --- |
+| `forge-ui-viewport-units` | `forge-ui-no-h-screen` |
+| `forge-ui-catalog-skeleton-over-spinner`, `forge-ui-catalog-wrong-spinner`, `forge-ui-tell-spinner-reflex` | `forge-ui-state-skeleton-shape` |
+| `forge-ui-catalog-wrong-alert` | `forge-ui-state-success-toast` |
+| `forge-ui-catalog-wrong-toast` | `forge-ui-catalog-alert-vs-toast` |
+| `forge-ui-catalog-wrong-dialog`, `forge-ui-tell-modal-reflex` | `forge-ui-catalog-overlay-weight` |
+| `forge-ui-catalog-action-pyramid` | `forge-ui-hierarchy-one-primary` |
+| `forge-ui-form-one-barrel` | `forge-ui-control-one-barrel`, argued in [`NAMESPACES.md`][n-5b] §5b |
+| `forge-ui-color-semantic-pairing` | `forge-ui-foreground-pairing` |
+| `forge-ui-color-semantic-support-only` | `forge-ui-not-color-alone` |
+| `forge-ui-type-measure-target` | `forge-ui-measure-cap` |
 
 ### 3c. The forge-primitive admission test
 
@@ -165,9 +174,8 @@ what order, with what message — and `src/tooling/gate/checks/design-parse.ts` 
 and how it is resolved against forge's real exports. The split is the one described for the barrel and namespace-graph checks in
 [`AGENT_GUIDE.md`][ag-8] §8.
 
-**Neither the assertion list nor its failure modes are restated here.** Restating a check list in prose produces a second copy that is
-indistinguishable from an amendment the first time the two disagree. A reader asking "what exactly is checked" reads the script; this section owns
-only the contract the script exists to uphold, and the fact that the corpus is subject to it.
+A reader asking "what exactly is checked" reads the script; this section owns only the contract the script exists to uphold, and the fact that the
+corpus is subject to it.
 
 ### 4a. Gate enforcement across both tiers
 
@@ -229,9 +237,6 @@ per-file question.
 plugin rule carries the id it reports under. `validate-rules` holds the two against each other, so a detector deleted on either side fails the gate
 by id ([`SOURCE_OF_TRUTH.md`][sot-5b] §5b).
 
-**Which rules are enforced, by which mechanism, and what each matches is not restated here**, for the reason §4 gives: the register and the plugin
-own it.
-
 Some plugin rules resolve a class against the design system itself — which utility roots take a spacing value, which take a color, and what steps
 the scale offers. Those facts are generated from the compiled stylesheet into `src/tooling/lint/data/design-scale.ts` and held there by
 `validate-design-scale`, on the same drift contract `validate-class-groups` holds `cn`'s table to.
@@ -281,10 +286,7 @@ Each home for a statement about forge's UI answers a different question:
 
 The second and third homes are the hard pair to tell apart. That a component accepts a given variant is API usage. That one of those variants is the
 right choice for a destructive confirmation, and that reaching for a different one signals severity the interaction does not carry, is design
-judgment.
-
-The first row is unchanged from [`AGENT_GUIDE.md`][ag-6c] §6c — it is restated here only because the three-way split is unreadable with one row
-missing.
+judgment. The first row is [`AGENT_GUIDE.md`][ag-6c] §6c's.
 
 ### 5a. Routing rule for a new design rule
 
@@ -362,16 +364,11 @@ reference is in that position, because its subject is values forge carries rathe
 
 ## 8. Dial defaults — density, variance, motion
 
-Forge ratifies three dials, each on a 1–10 scale, and sets its app-UI defaults:
+Forge ratifies three dials — density, variance and motion — each on a 1–10 scale, and sets its app-UI defaults low on all three.
+`forge-ui-density-app-default` holds the values, and `src/ui/design/reference/12-density.md` says what each dial sets.
 
-| Dial | Default | What it sets |
-| --- | --- | --- |
-| Density | 5 | How much information occupies a given area, and how tight the spacing scale runs |
-| Variance | 4 | How much a surface departs from the plainest arrangement that works |
-| Motion | 3 | How much movement the interface carries, in the CSS transitions and animations its classes declare |
-
-These are deliberately restrained relative to the design sources the corpus credits, and the reason is a difference in target rather than a
-disagreement about taste. Most published design guidance is shaped by marketing surfaces — a page seen once, where variance earns attention and
+These defaults are deliberately restrained relative to most published design guidance, and the reason is a difference in target rather than a
+disagreement about taste. That guidance is shaped by marketing surfaces — a page seen once, where variance earns attention and
 motion rewards a scroll. **Forge's primary target is product and app UI**: surfaces seen many times a day, by a user who came to complete a task.
 There, variance costs recognition and motion costs time.
 
@@ -383,6 +380,7 @@ The dials are Defaults, not Floor — each is rebuttable per §2b, and each rebu
 [ag-2c]: ../warden/canon/shared/AGENT_GUIDE.md#2c-renumbering-is-atomic
 [ag-6c]: ../warden/canon/shared/AGENT_GUIDE.md#6c-decisions-versus-usage--the-readme-boundary
 [ag-8]: ../warden/canon/shared/AGENT_GUIDE.md#8-single-home-rule-and-the-source-of-truth-register
+[n-5b]: ./NAMESPACES.md#5b-uicore--ssr-components-only
 [pl-11a]: ../warden/canon/shared/PLAIN_LANGUAGE.md#11a-spelling-is-us-english
 [sot-5a]: ./SOURCE_OF_TRUTH.md#5a-what-an-entry-holds-and-what-it-derives
 [sot-5b]: ./SOURCE_OF_TRUTH.md#5b-the-round-trip-is-checked

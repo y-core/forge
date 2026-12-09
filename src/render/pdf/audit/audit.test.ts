@@ -27,7 +27,6 @@ import type { PdfAuditRule } from "./types";
 
 const DOC: PdfDocument = { title: "Declaration of interest", content: [] };
 
-// Bytes rather than an empty array: a face supplying none embeds nothing, which is its own finding.
 const FACE: PdfEmbeddedFont = {
   name: "body",
   postScriptName: "Body",
@@ -36,8 +35,6 @@ const FACE: PdfEmbeddedFont = {
   metrics: { unitsPerEm: 1000, ascent: 800, descent: -200, bbox: [0, 0, 1000, 1000], advances: new Map() },
 };
 
-// `lang` is spelled out rather than left to the default: a document that names no language is a
-// finding of its own, so a fixture omitting it would not be the conformant one it claims to be.
 const CONFORMANT: PdfRendererOptions = {
   tagged: true,
   lang: "en",
@@ -70,15 +67,12 @@ describe("a render aiming at conformance", () => {
     expect(rules(DOC, { ...CONFORMANT, lang: "en-ZA" })).toEqual([]);
   });
 
-  // The defect this closes: a French document that never mentions `lang` shipped declaring English,
-  // and the audit — whose whole purpose is to catch that before the file leaves — said nothing.
   test("reports a language left unset, naming the default the file will otherwise declare", () => {
     const { lang: _unset, ...silent } = CONFORMANT;
     expect(rules(DOC, silent)).toEqual(["lang-default"]);
     expect(auditPdf(DOC, silent)[0]?.message).toContain(`will declare ${DEFAULT_PDF_LANG}`);
   });
 
-  // An untagged document writes no `/Lang` at all, so there is nothing for it to be wrong about.
   test("says nothing about an unset language on a document that carries no structure tree", () => {
     const { lang: _unset, ...silent } = CONFORMANT;
     expect(rules(DOC, { ...silent, tagged: false })).not.toContain("lang-default");
@@ -94,8 +88,6 @@ describe("the title a checker reads", () => {
     expect(rules(DOC, { ...CONFORMANT, info: { title: " " } })).toContain("title");
   });
 
-  // The audit models the render, and the render writes `pdfWritableInfo(info)` — so judging the raw
-  // value names two strings a reader sees as identical and refuses a file the renderer gets right.
   const STRIPPED = "Declaration of interest\u0000";
 
   test("says nothing where the two titles differ only by what XML cannot carry", () => {
@@ -143,8 +135,6 @@ describe("what a drawing and a face declare", () => {
   });
 });
 
-// The defect this guards is a silent disagreement: the audit reporting a structure tree the render
-// did not write, or passing a render that wrote none. One options object, both answers.
 describe("the audit and the render answer the same question the same way", () => {
   const CASES: readonly PdfRendererOptions[] = [{}, { fonts: [FACE] }, { tagged: false, fonts: [FACE] }, { tagged: true }, { fonts: [] }];
 
@@ -165,7 +155,16 @@ describe("what the audit is", () => {
   });
 
   test("says what to do as well as what is wrong, so a finding is actionable on its own", () => {
-    expect(auditPdf(DOC).every((finding) => finding.message.length > finding.rule.length)).toBe(true);
+    expect(auditPdf(DOC)).toEqual([
+      {
+        rule: "tagged",
+        message: "the document carries no structure tree, so a screen reader has only the drawing order to read; set tagged: true",
+      },
+      {
+        rule: "metadata",
+        message: 'metadata is not "standard", so the file carries neither an information dictionary nor an XMP packet; set metadata to "standard"',
+      },
+    ]);
   });
 });
 
@@ -183,8 +182,16 @@ describe("the UA-1 blockers an audit can see before a render is made", () => {
     expect(rules(DOC, { ...CONFORMANT, lang: "en-Latn-ZA" })).toEqual([]);
   });
 
-  // RFC 5646 §2.1.1: the casing is a convention and not the grammar, so a tag written in any of it
-  // names the same language — and reporting one of them malformed sends a caller to fix nothing.
+  test("takes a tag carrying an extlang, a variant, an extension or a private-use part, as RFC 5646 well-forms them", () => {
+    for (const lang of ["de-CH-1996", "en-GB-oxendict", "zh-yue-HK", "en-US-x-twain", "sl-rozaj-biske", "en-a-bbb-x-a-ccc", "x-whatever"]) {
+      expect(rules(DOC, { ...CONFORMANT, lang })).toEqual([]);
+    }
+  });
+
+  test("reports a tag RFC 5646 does not well-form", () => {
+    for (const lang of ["en_ZA", "en-", "en-a", "en-x", "x", "en-ZA-", "e"]) expect(rules(DOC, { ...CONFORMANT, lang })).toEqual(["lang"]);
+  });
+
   test("takes a tag in any casing, since subtag case carries no meaning", () => {
     for (const lang of ["en-za", "EN-ZA", "En-Za", "en-ZA"]) expect(rules(DOC, { ...CONFORMANT, lang })).toEqual([]);
   });
@@ -205,8 +212,6 @@ describe("the UA-1 blockers an audit can see before a render is made", () => {
     expect(rules(described, CONFORMANT)).toEqual([]);
   });
 
-  // `convertToPdfElements` stops at a built element, so before the walk every one of these audited clean —
-  // which is the worse failure, because a clean audit is what a caller ships on.
   test("reads past a wrapper, so a Table or a drawing nested in one is reported as a bare one is", () => {
     const words = (run: string): PdfElement => Text({ children: run });
     const commands = createPdfPen().move(0, 0).line(10, 0).commands();
@@ -230,8 +235,6 @@ describe("the UA-1 blockers an audit can see before a render is made", () => {
   });
 });
 
-// A band is painted inside `furniture("pagination")` and UA-1 exempts an artifact from the structure
-// tree and from alt alike, so a finding here sends a caller to add an `alt` reaching no byte.
 describe("a running header and footer are furniture, so their contents are not the audit's to report", () => {
   const commands = createPdfPen().move(0, 0).line(10, 0).commands();
   const drawing = Path({ commands, height: 10, stroke: [0, 0, 0] });
@@ -242,9 +245,7 @@ describe("a running header and footer are furniture, so their contents are not t
     expect(rules(BANDED, CONFORMANT)).toEqual([]);
   });
 
-  // A *described* drawing, because an undescribed one produces no `/Figure` wherever it sits — so
-  // asserting on that fixture would pass with the banding deleted, which is no claim at all.
-  test("because neither reaches the structure tree at all, which is what makes silence correct", async () => {
+  test("because neither reaches the structure tree, even a drawing described with alt", async () => {
     const described = Path({ commands, height: 10, stroke: [0, 0, 0], alt: "A rule" });
     const rendered = await createPdfRenderer({ tagged: true, compress: false }).render({ ...BANDED, footer: [described] });
     expect(rendered.ok).toBe(true);
@@ -255,9 +256,7 @@ describe("a running header and footer are furniture, so their contents are not t
     expect(written).not.toContain("/S /Figure");
   });
 
-  // Both halves of the case above read as claims only while the same elements in `content` do reach
-  // the tree — the control that turns two absences into a statement about banding.
-  test("where the same two elements placed in content do reach it", async () => {
+  test("where the same two elements placed in content do reach it, so the absence is the band's", async () => {
     const described = Path({ commands, height: 10, stroke: [0, 0, 0], alt: "A rule" });
     const rendered = await createPdfRenderer({ tagged: true, compress: false }).render({ ...DOC, content: [table, described] });
     expect(rendered.ok).toBe(true);
@@ -267,8 +266,6 @@ describe("a running header and footer are furniture, so their contents are not t
     expect(written).toContain("/S /Figure");
   });
 
-  // The one piece of front matter that is content rather than furniture — it enters the tree on the
-  // page a reader first meets it — and the audit already reports it, which is the line this holds.
   test("while the letterhead's mark, which does reach the tree, is still reported", () => {
     const mark: PdfArtwork = { width: 1, height: 1, paths: [] };
     const letterhead = { name: "Meridian", tagline: "Practice", email: "a@b.example", phone: "+27 21 555 0143", mark };
@@ -276,8 +273,6 @@ describe("a running header and footer are furniture, so their contents are not t
   });
 });
 
-// The guarantee the shared table exists for, asserted rather than argued: a prohibition added to
-// `conformance.ts` that only the refusal covers makes this fail, because the audit stops matching it.
 describe("the audit reports exactly what the renderer would refuse", () => {
   const ARCHIVAL: PdfRendererOptions = { ...CONFORMANT, archival: "a-2a", info: { ...CONFORMANT.info, created: new Date(Date.UTC(2026, 8, 21)) } };
 
@@ -398,5 +393,19 @@ describe("an attachment an archive cannot keep is a finding, each fault on its o
     const broken = [{ ...INVOICE, name: "", mime: "" }];
     expect(auditWith(broken, "none").map((finding) => finding.rule)).toEqual(["attachment", "attachment"]);
     expect(auditWith(broken).map((finding) => finding.rule)).toEqual(["attachment", "attachment"]);
+  });
+});
+
+describe("a face passed with no sfnt, past the type that requires one", () => {
+  const { sfnt: _sfnt, ...metricsOnly } = FACE;
+  const options: PdfRendererOptions = { fonts: [metricsOnly as PdfEmbeddedFont] };
+  const document: PdfDocument = { title: "Declaration of interest", content: [Text({ children: "A" })] };
+
+  test("auditPdf throws a TypeError rather than answering a finding", () => {
+    expect(() => auditPdf(document, options)).toThrow(TypeError);
+  });
+
+  test("render rejects with a TypeError rather than answering a Result", async () => {
+    await expect(createPdfRenderer(options).render(document)).rejects.toThrow(TypeError);
   });
 });

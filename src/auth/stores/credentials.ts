@@ -37,8 +37,15 @@ export function createCredentialStore(db: D1Client): CredentialStore {
         sql`INSERT INTO auth_credentials (id, user_id, credential_id, public_key, algorithm, sign_count, transports, backup_eligible, backed_up, label, last_used_at, created_at, updated_at)
             VALUES (${idBytes}, ${owner}, ${input.credentialId}, ${input.publicKey}, ${input.algorithm}, ${input.signCount},
                     ${JSON.stringify(transports)}, ${input.backupEligible ? 1 : 0}, ${input.backedUp ? 1 : 0}, ${input.label ?? null}, ${null}, ${at}, ${at})`,
-        authSecurityEventStatement({ userKey: owner, type: "factor-added", factorKind: "passkey", keep: origin.keep, adminKey: null, at }),
-        authSessionRevocation(owner, origin.keep),
+        authSecurityEventStatement({
+          userKey: owner,
+          type: "factor-added",
+          factorKind: "passkey",
+          sessionTokenHash: origin.sessionTokenHash,
+          adminKey: null,
+          at,
+        }),
+        authSessionRevocation(owner, origin.sessionTokenHash),
       ]);
       if (!outcome.ok) return err(storeError("credentials.create", outcome.error));
       return ok({
@@ -59,13 +66,10 @@ export function createCredentialStore(db: D1Client): CredentialStore {
     },
 
     async recordUse(id, signCount, backedUp, at, guessFloor, origin) {
-      // The counter rule is the statement's, not the caller's: comparing in JS and writing after is
-      // a read followed by a write, and a captured assertion replayed between them lands twice.
       const key = uuidKey(id);
       if (!key) return ok({ used: false, guesses: null });
       const owner = sql`(SELECT user_id FROM auth_credentials WHERE id = ${key})`;
       const advances = sql`(sign_count < ${signCount} OR (sign_count = 0 AND ${signCount} = 0))`;
-      // The guesses are read and recorded before the write that clears them, on the same condition that write lands on.
       const guessed = authFactorGuessStatements(
         owner,
         guessFloor,
@@ -96,8 +100,6 @@ export function createCredentialStore(db: D1Client): CredentialStore {
       return outcome.ok ? ok(outcome.data.rowsWritten > 0) : err(storeError("credentials.relabel", outcome.error));
     },
 
-    // One batch, so a failed revoke leaves the credential for a retry to find. The sessions and the
-    // event go first because their guard reads the credential row the later delete removes.
     async removeForUser(id, userId, at, origin, floor) {
       const key = uuidKey(id);
       const owner = uuidKey(userId);
@@ -108,8 +110,11 @@ export function createCredentialStore(db: D1Client): CredentialStore {
       const held = sql`EXISTS (SELECT 1 FROM auth_credentials WHERE ${target}) AND ${removable}`;
       const outcome = await db.batch<{ present: number; removable: number }>([
         sql`SELECT (SELECT COUNT(*) FROM auth_credentials WHERE ${target}) AS present, ${removable} AS removable`,
-        authSessionRevocation(owner, origin.keep, held),
-        authSecurityEventStatement({ userKey: owner, type: "factor-removed", factorKind: "passkey", keep: origin.keep, adminKey: null, at }, held),
+        authSessionRevocation(owner, origin.sessionTokenHash, held),
+        authSecurityEventStatement(
+          { userKey: owner, type: "factor-removed", factorKind: "passkey", sessionTokenHash: origin.sessionTokenHash, adminKey: null, at },
+          held,
+        ),
         sql`DELETE FROM auth_credentials WHERE ${target} AND ${removable}`,
         sql`DELETE FROM auth_factors WHERE user_id = ${owner} AND kind = ${"passkey"}
             AND NOT EXISTS (SELECT 1 FROM auth_credentials WHERE user_id = ${owner})`,

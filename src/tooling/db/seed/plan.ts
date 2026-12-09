@@ -2,7 +2,7 @@ import { CliError } from "../../cli/errors";
 import { quoteSqlLiteral } from "../sql";
 import type { Place, Seed, SeedPlan, SeedRecord } from "../types";
 
-/** The key a seed is recorded and selected under: the directory that declared it and its name, never its name alone. @internal */
+/** The key a seed is recorded and selected under: the directory that declared it and its name. @internal */
 export function seedKey(source: string, name: string): string {
   return `${source}\0${name}`;
 }

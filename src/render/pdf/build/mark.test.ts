@@ -9,7 +9,7 @@ import type { MarkData } from "./types";
 
 const MARK_DATA_IS_ARTWORK: [MarkData] extends [PdfArtwork] ? true : false = true;
 
-const ROOT = resolve(import.meta.dir, "../../../..");
+const root = resolve(import.meta.dir, "../../../..");
 
 function wrapped(shapes: string): string {
   return `<svg viewBox="0 0 100 50">${shapes}</svg>`;
@@ -55,6 +55,29 @@ describe("an SVG path becomes the commands a renderer draws", () => {
     expect(smooth).toMatchObject({ op: "curve", x1: 20, y1: 30 });
   });
 
+  test("a smooth quadratic reflects the control point of the quadratic before it", () => {
+    const [, , smooth] = parseSvgPathCommands("M 0 0 Q 30 0 30 30 T 30 60");
+    expect(smooth).toEqual({ op: "curve", x1: 30, y1: 50, x2: 30, y2: 60, x: 30, y: 60 });
+  });
+
+  for (const [name, d, x1, y1] of [
+    ["a quadratic", "M 0 0 Q 30 0 30 30 S 40 40 50 50", 30, 30],
+    ["a close", "M 0 0 C 10 0 20 10 20 20 Z S 40 40 50 50", 0, 0],
+  ] as const) {
+    test(`a smooth cubic after ${name} takes the current point as its first control`, () => {
+      expect(parseSvgPathCommands(d).at(-1)).toEqual({ op: "curve", x1, y1, x2: 40, y2: 40, x: 50, y: 50 });
+    });
+  }
+
+  for (const [name, d, x1, y1, x2, y2] of [
+    ["a cubic", "M 0 0 C 10 0 20 10 30 30 T 30 60", 30, 30, 30, 40],
+    ["a close", "M 0 0 Q 30 0 30 30 Z T 30 60", 0, 0, 10, 20],
+  ] as const) {
+    test(`a smooth quadratic after ${name} takes the current point as its control`, () => {
+      expect(parseSvgPathCommands(d).at(-1)).toEqual({ op: "curve", x1, y1, x2, y2, x: 30, y: 60 });
+    });
+  }
+
   test("closes back to the last point a move opened, not to the origin", () => {
     expect(parseSvgPathCommands("M 5 5 L 9 9 Z L 7 7")).toEqual([
       { op: "move", x: 5, y: 5 },
@@ -89,6 +112,15 @@ describe("the shapes an SVG draws besides a path", () => {
       { op: "line", x: 5, y: 10 },
       { op: "line", x: 1, y: 10 },
       { op: "close" },
+    ]);
+  });
+
+  test("reads a shape's own attribute, never one whose name ends in it", () => {
+    const shapes = '<path id="logo" d="M 0 0 L 10 10 Z" /><rect rx="4" stroke="#000" stroke-width="2" x="10" y="0" width="40" height="10" />';
+    const [path, rect] = convertSvgToMark(wrapped(shapes)).paths;
+    expect([path?.commands, rect?.commands[1]]).toEqual([
+      [{ op: "move", x: 0, y: 0 }, { op: "line", x: 10, y: 10 }, { op: "close" }],
+      { op: "line", x: 50, y: 0 },
     ]);
   });
 
@@ -201,14 +233,39 @@ describe("the coordinate space the artifact is drawn out of", () => {
     expect(() => convertSvgToMark(wrapped("<title>empty</title>"))).toThrow(/no shape/);
   });
 
-  // This parser reads geometry and paint and nothing else, so a transform it silently dropped would
-  // build clean and draw the mark at the wrong place and the wrong scale.
   test("refuses a transform on a shape, rather than dropping the geometry it carries", () => {
     expect(() => convertSvgToMark(wrapped('<rect width="1" height="1" transform="translate(10 10)" />'))).toThrow(/transform is not composited/);
   });
 
   test("refuses a transform on an enclosing group, which this parser never even reads", () => {
     expect(() => convertSvgToMark(wrapped('<g transform="scale(2)"><rect width="1" height="1" /></g>'))).toThrow(/transform is not composited/);
+  });
+
+  for (const [name, element] of [
+    ["line", '<line x1="0" y1="0" x2="9" y2="9" stroke="#000" />'],
+    ["polyline", '<polyline points="0 0 9 9" />'],
+    ["use", '<use href="#a" />'],
+    ["text", "<text>Co</text>"],
+  ]) {
+    test(`refuses a <${name}>, a drawing element it would otherwise drop`, () => {
+      expect(() => convertSvgToMark(wrapped(`<rect width="1" height="1" />${element}`))).toThrow(`a <${name}> is not converted`);
+    });
+  }
+
+  test("refuses paint set in a style, which it would otherwise draw black", () => {
+    expect(() => convertSvgToMark(wrapped('<rect width="1" height="1" style="fill:#336699" />'))).toThrow("style on <rect> is not read");
+    expect(() => convertSvgToMark(wrapped('<style>rect { fill: #336699 }</style><rect width="1" height="1" />'))).toThrow(
+      /<style> is not converted/,
+    );
+  });
+
+  test("refuses an opacity, which a mark's opaque inks would otherwise drop", () => {
+    expect(() => convertSvgToMark(wrapped('<rect width="1" height="1" fill-opacity="0.5" />'))).toThrow("fill-opacity on <rect> is not read");
+  });
+
+  test("refuses paint on an enclosing group, which its shapes would otherwise not inherit", () => {
+    expect(() => convertSvgToMark(wrapped('<g fill="#336699"><rect width="1" height="1" /></g>'))).toThrow("fill on <g> is not inherited");
+    expect(() => convertSvgToMark('<svg viewBox="0 0 9 9" stroke="#000"><rect width="1" height="1" /></svg>')).toThrow("stroke on <svg>");
   });
 });
 
@@ -227,13 +284,13 @@ describe("the artifact is what the PDF engine reads", () => {
   });
 
   test("the committed artifact is what converting its own SVG produces", () => {
-    const svg = readFileSync(join(ROOT, "tests/fixtures/mark/mark.svg"), "utf-8");
-    const committed = JSON.parse(readFileSync(join(ROOT, "tests/fixtures/mark/mark.json"), "utf-8")) as MarkData;
+    const svg = readFileSync(join(root, "tests/fixtures/mark/mark.svg"), "utf-8");
+    const committed = JSON.parse(readFileSync(join(root, "tests/fixtures/mark/mark.json"), "utf-8")) as MarkData;
     expect(convertSvgToMark(svg)).toEqual(committed);
   });
 
   test("the committed artifact passes the engine's reader unchanged", () => {
-    const committed: unknown = JSON.parse(readFileSync(join(ROOT, "tests/fixtures/mark/mark.json"), "utf-8"));
+    const committed: unknown = JSON.parse(readFileSync(join(root, "tests/fixtures/mark/mark.json"), "utf-8"));
     expect(readPdfArtwork(committed)).toStrictEqual({ ok: true, data: committed });
   });
 });

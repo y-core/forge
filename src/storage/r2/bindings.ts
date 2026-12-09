@@ -11,7 +11,15 @@ export function validateR2Binding(name: string): Middleware {
   return validateBindings(createBindingSchema(name, ["get", "put"], "an R2 bucket binding"));
 }
 
-/** Resolves an ObjectStore from the current request context using an R2 backend. @public */
+/** Resolves an ObjectStore over an R2 backend from the current request context; `null` for an absent binding only under `required: false`. @public */
+export function resolveObjectStore<Bindings = Record<string, unknown>, B extends R2BucketLike = R2Bucket>(
+  c: AppContext<Bindings>,
+  opts: R2BindingOptions<Bindings, B> & { required: false },
+): ObjectStore | null;
+export function resolveObjectStore<Bindings = Record<string, unknown>, B extends R2BucketLike = R2Bucket>(
+  c: AppContext<Bindings>,
+  opts: R2BindingOptions<Bindings, B> & { required?: true },
+): ObjectStore;
 export function resolveObjectStore<Bindings = Record<string, unknown>, B extends R2BucketLike = R2Bucket>(
   c: AppContext<Bindings>,
   opts: R2BindingOptions<Bindings, B>,

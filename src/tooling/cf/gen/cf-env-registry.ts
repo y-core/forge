@@ -1,4 +1,4 @@
-import { GEN_KINDS } from "../kinds/kinds";
+import { genKinds } from "../kinds/kinds";
 import type { GenPart } from "../kinds/types";
 import type { BindingDef, GenOptions } from "./types";
 
@@ -15,4 +15,4 @@ function toBindingDef(key: string, gen: GenPart): BindingDef {
 }
 
 /** Every binding kind `forge cf gen env` types, one row each. @internal */
-export const REGISTRY: readonly BindingDef[] = GEN_KINDS.map((kind) => toBindingDef(kind.key, kind.gen));
+export const bindingRegistry: readonly BindingDef[] = genKinds.map((kind) => toBindingDef(kind.key, kind.gen));

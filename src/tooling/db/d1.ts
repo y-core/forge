@@ -1,3 +1,4 @@
+import { CfApiClientError } from "../cf/api/types";
 import { CliError } from "../cli/errors";
 import { executeDeployed, queryDeployed } from "./remote";
 import { isRemotePlace } from "./target";
@@ -18,7 +19,7 @@ async function runD1(io: DbIo, home: Home, statements: readonly string[], what: 
   }
 }
 
-/** One statement against a home, as rows. Throws on failure: every caller's next step needs the answer. @internal */
+/** One statement against a home, as rows, throwing on failure. @internal */
 export async function queryRows(io: DbIo, home: Home, statement: string): Promise<Record<string, unknown>[]> {
   return (await runD1(io, home, [statement], `query \`${statement.slice(0, 120)}\``))[0] ?? [];
 }
@@ -35,17 +36,19 @@ export async function queryBatches(io: DbIo, home: Home, statements: readonly st
   return rows;
 }
 
-/** A single-row, single-column read. @internal */
+/** The first row `statement` reads, or an empty row when there is none. @internal */
 export async function queryOne(io: DbIo, home: Home, statement: string): Promise<Record<string, unknown>> {
   return (await queryRows(io, home, statement))[0] ?? {};
 }
 
-/** Whether `statement` fails with `no such table`, which is how an unmigrated database answers. @internal */
+const NO_SUCH_TABLE = /no such table/i;
+
+/** The rows `statement` reads, or null when its table does not exist, which is how an unmigrated database answers. @internal */
 export async function queryRowsIfTable(io: DbIo, home: Home, statement: string): Promise<Record<string, unknown>[] | null> {
   try {
     return await queryRows(io, home, statement);
   } catch (error) {
-    if (error instanceof CliError && /no such table/i.test(error.message)) return null;
+    if (error instanceof CliError && NO_SUCH_TABLE.test(error.cause instanceof CfApiClientError ? error.cause.message : error.message)) return null;
     throw error;
   }
 }
@@ -61,10 +64,11 @@ export async function executeSql(io: DbIo, home: Home, statement: string): Promi
 }
 
 const COMMIT_REFUSAL = /FOREIGN KEY constraint failed|^internal error; reference = \w+$/m;
+// Always fails, so the watched migration never commits.
 const WATCH_END = "SELECT json_extract('{}', 'forge-fk none');";
 const WATCH_MARK = /forge-fk (\d+) ("(?:[^"\\]|\\.)*") ("(?:[^"\\]|\\.)*")/;
 
-/** The migration with a foreign-key check after each statement, ending in one that always fails so nothing commits. @internal */
+/** The migration with a foreign-key check after each statement, ending in one that always fails. @internal */
 export function foreignKeyWatch(statements: readonly string[]): string {
   const watch = (index: number) =>
     `SELECT json_extract('{}', 'forge-fk ${index} ' || json_quote("table") || ' ' || json_quote("parent")) FROM pragma_foreign_key_check LIMIT 1;`;
@@ -94,7 +98,7 @@ async function watchForeignKeys(io: DbIo, home: Home, sql: string, written: stri
   }
 }
 
-/** Loads a `.sql` file; locally it applies in one transaction, all or nothing. `written` is the text as its author wrote it, quoted in place of the file's own when that holds substituted values. @internal */
+/** Loads a `.sql` file, locally in one transaction, quoting `written` in a refusal in place of substituted text. @internal */
 export async function executeFile(io: DbIo, home: Home, file: string, written?: string): Promise<void> {
   if (!isRemotePlace(home.place)) {
     const sql = io.readText(file);

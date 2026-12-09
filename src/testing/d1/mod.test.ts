@@ -13,7 +13,6 @@ describe("testD1Config()", () => {
   });
 });
 
-// Each case is refused before a workerd process starts; what a started one does is `tests/workerd/test-d1.workerd.ts`'s.
 describe("openTestD1() refusals", () => {
   let root: string;
 
@@ -55,7 +54,6 @@ describe("openTestD1() refusals", () => {
   });
 });
 
-// Detail strings as local D1 answered them, so a change in its planner's wording fails here first.
 const step = (detail: string): PlanStep => ({ id: 2, parent: 0, detail });
 
 describe("hasIndexLookup()", () => {

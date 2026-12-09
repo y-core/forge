@@ -1,9 +1,11 @@
 import { describe, expect, it } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
+import process from "node:process";
 
 import { formatReleaseDate, parseChangelog, promoteUnreleased, reopenRelease } from "./changelog";
 
-// Escaped so an en dash cannot pass unnoticed in a diff.
-const EM = "—";
+const EM = "\u2014";
 
 // Deliberately carries no trailing newline, like the real `CHANGELOG.md`.
 const DOC = [
@@ -41,13 +43,34 @@ describe("parseChangelog() — structure", () => {
     if (!parsed.ok) throw new Error(`expected ok, got: ${parsed.error.join("; ")}`);
     expect(parsed.data.unreleased.line).toBe(6);
     expect(parsed.data.unreleased.body).toEqual(["", "### Added", "", "- a thing", "", "---", ""]);
-    // The body is what the section digest is taken over, so the rule between sections and the link
-    // definitions below the last one are stripped: neither is prose a release wrote.
     expect(parsed.data.versions).toEqual([
       { version: "0.0.2", date: "2026-01-02", line: 14, body: ["", "second body"] },
       { version: "0.0.1", date: "2026-01-01", line: 20, body: ["", "first body"] },
     ]);
     expect(parsed.data.linkRefs).toEqual(["0.0.2", "0.0.1"]);
+  });
+
+  it("drops an interior `---` and a version link definition from a released body, and keeps its blank lines and any other link", () => {
+    const doc = [
+      "# Changelog",
+      "",
+      "## [Unreleased]",
+      "",
+      `## [0.0.1] ${EM} 2026-01-01`,
+      "",
+      "a",
+      "---",
+      "",
+      "[x]: https://x",
+      "b",
+      "[0.0.1]: https://x/v",
+      "",
+      "",
+    ].join("\n");
+    const parsed = parseChangelog(doc);
+    if (!parsed.ok) throw new Error(`expected ok, got: ${parsed.error.join("; ")}`);
+
+    expect(parsed.data.versions[0]?.body).toEqual(["", "a", "", "[x]: https://x", "b"]);
   });
 
   it("ends the Unreleased body at the next `## ` heading, not at a `###` subsection", () => {
@@ -79,6 +102,10 @@ describe("parseChangelog() — emptiness", () => {
 
   it("treats the placeholder alongside a separator as empty", () => {
     expect(bodyOf(["", "_Nothing yet._", "", "---"])).toBe(true);
+  });
+
+  it("treats the placeholder written twice as not empty", () => {
+    expect(bodyOf(["", "_Nothing yet._", "", "_Nothing yet._"])).toBe(false);
   });
 
   it("treats one line of prose as not empty", () => {
@@ -157,6 +184,19 @@ describe("parseChangelog() — refusals", () => {
 });
 
 describe("promoteUnreleased()", () => {
+  it.each([
+    ["a leading `v`", { version: "v0.0.3", date: "2026-02-03" }, "version `v0.0.3` is not bare `X.Y.Z` semver — drop any leading `v` or suffix"],
+    [
+      "a prerelease suffix",
+      { version: "0.0.3-rc.1", date: "2026-02-03" },
+      "version `0.0.3-rc.1` is not bare `X.Y.Z` semver — drop any leading `v` or suffix",
+    ],
+    ["a non-ISO date", { version: "0.0.3", date: "Feb 3" }, "date `Feb 3` is not a real `YYYY-MM-DD` calendar date"],
+    ["a calendar-impossible date", { version: "0.0.3", date: "2026-02-30" }, "date `2026-02-30` is not a real `YYYY-MM-DD` calendar date"],
+  ])("refuses %s rather than writing a heading its own parse refuses", (_case, opts, refusal) => {
+    expect(promoteUnreleased(DOC, opts)).toEqual({ ok: false, error: [refusal] });
+  });
+
   const EXPECTED = [
     "# Changelog",
     "",
@@ -209,7 +249,7 @@ describe("promoteUnreleased()", () => {
   it("writes the heading separator as an em dash, not an en dash", () => {
     const result = promoteUnreleased(DOC, { version: "0.0.3", date: "2026-02-03" });
     if (!result.ok) throw new Error("expected ok");
-    expect(result.data.split("\n")[12]).toBe(`## [0.0.3] — 2026-02-03`);
+    expect(result.data.split("\n")[12]).toBe(`## [0.0.3] ${EM} 2026-02-03`);
   });
 
   it("neither moves nor duplicates the `---` above the section", () => {
@@ -228,7 +268,7 @@ describe("promoteUnreleased()", () => {
     expect(lines[31]).toBe("[0.0.2]: https://x/compare/v0.0.1...v0.0.2");
   });
 
-  it("honours a non-default tag prefix in the compare URL", () => {
+  it("honors a non-default tag prefix in the compare URL", () => {
     const result = promoteUnreleased(DOC, { version: "0.0.3", date: "2026-02-03", tagPrefix: "pkg-v", compareUrlBase: "https://x" });
     if (!result.ok) throw new Error("expected ok");
     expect(result.data.split("\n")[30]).toBe("[0.0.3]: https://x/compare/pkg-v0.0.2...pkg-v0.0.3");
@@ -344,9 +384,12 @@ describe("formatReleaseDate()", () => {
     expect(formatReleaseDate(new Date(2026, 8, 5))).toBe("2026-09-05");
   });
 
-  it("reads the local calendar day, not UTC — a late-evening release stamps today", () => {
-    // 23:30 local on the 31st: `toISOString()` would stamp the next month in a positive-offset zone.
-    expect(formatReleaseDate(new Date(2026, 11, 31, 23, 30))).toBe("2026-12-31");
+  it.each(["America/Los_Angeles", "Asia/Tokyo"])("reads the local calendar day, not UTC, at either end of the day in %s", (zone) => {
+    const probe = `import { formatReleaseDate } from ${JSON.stringify(join(import.meta.dir, "changelog.ts"))};
+console.log(formatReleaseDate(new Date(2026, 11, 31, 23, 30)), formatReleaseDate(new Date(2026, 0, 1, 0, 30)));`;
+    const run = spawnSync(process.execPath, ["-e", probe], { env: { ...process.env, TZ: zone }, encoding: "utf-8" });
+
+    expect(run.stdout.trim()).toBe("2026-12-31 2026-01-01");
   });
 });
 

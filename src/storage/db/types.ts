@@ -4,17 +4,17 @@ import type { AppContext, BindingSpec } from "../../context/types";
 import type { Logger } from "../../logging/types";
 import type { Result } from "../../result/types";
 import type { D1Failure } from "./failure";
-import type { SQL_FRAGMENT_BRAND } from "./sql";
+import type { sqlFragmentBrand } from "./sql";
 
 /** A parameterized SQL fragment — values are bind params, never concatenated text. @public */
 export interface SqlFragment {
-  /** Provenance brand — set only by `sql()`, unreachable from consumer code. @internal */
-  readonly [SQL_FRAGMENT_BRAND]: true;
+  /** Type-level brand, set non-enumerable on the frozen object `sql()` mints; `isSqlFragment` checks provenance, not this key. @internal */
+  readonly [sqlFragmentBrand]: true;
   readonly text: string;
   readonly params: readonly unknown[];
 }
 
-/** @public */
+/** Options for `createD1Client`: its logger, retry policy, slow-query threshold and query budget. @public */
 export interface D1ClientOptions {
   logger?: Logger;
   retry?: Partial<D1RetryPolicy>;
@@ -45,7 +45,7 @@ export interface D1RetryPolicy {
 /** What a caller of `D1Client` branches on: `transient` alone is ever retried. @public */
 export type D1FailureKind = "constraint" | "transient" | "overloaded" | "limit" | "timeout" | "guard" | "unavailable";
 
-/** @public */
+/** The kind of constraint a refused D1 write broke. @public */
 export type D1ConstraintRule = "unique" | "not-null" | "check" | "foreign-key";
 
 /** The constraint a write broke, and its name where D1 gives one — a column, an index or a CHECK expression. @public */
@@ -149,7 +149,7 @@ export interface D1BindingMount<Bindings = Record<string, unknown>> {
 }
 
 /** Options for resolving a D1 binding from context. @public */
-export interface D1BindingOptions<Bindings = Record<string, unknown>, DB extends D1DatabaseLike = D1Database> {
+export interface D1BindingOptions<Bindings = Record<string, unknown>, DB extends D1DatabaseLike = D1DatabaseLike> {
   binding: (c: AppContext<Bindings>) => DB | undefined;
   required?: boolean;
   client?: D1ClientOptions;
@@ -171,7 +171,6 @@ export type D1SessionConstraint = "first-primary" | "first-unconstrained" | (str
 
 /** Structural contract — the consumed surface of a D1 database binding. @public */
 export interface D1DatabaseLike extends D1Queryable {
-  exec(query: string): Promise<{ count: number; duration: number }>;
   withSession?(constraint: D1SessionConstraint): D1DatabaseSession;
 }
 
@@ -182,17 +181,25 @@ export interface D1SessionsOptions<Bindings = Record<string, unknown>> {
 }
 
 /** Minimal structural D1Database — type-only, erases at runtime. @public */
-export interface D1Database extends D1DatabaseLike {}
+export interface D1Database extends D1DatabaseLike {
+  prepare(query: string): D1DatabaseStatement;
+  exec(query: string): Promise<{ count: number; duration: number }>;
+}
 
-/** @public */
+/** The prepared-statement surface of a D1 binding the client drives. @public */
 export interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
-  first<T = unknown>(column?: string): Promise<T | null>;
   run(): Promise<D1Result<unknown>>;
   all<T = unknown>(): Promise<D1Result<T>>;
 }
 
-/** @public */
+/** A statement a whole `D1Database` prepares, which also reads one row or one column of it. @public */
+export interface D1DatabaseStatement extends D1PreparedStatement {
+  bind(...values: unknown[]): D1DatabaseStatement;
+  first<T = unknown>(column?: string): Promise<T | null>;
+}
+
+/** What a D1 statement answers: its rows, whether it succeeded, and D1's own metadata. @public */
 export interface D1Result<T = unknown> {
   results: T[];
   success: boolean;

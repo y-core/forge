@@ -17,8 +17,6 @@ function leaf(type: string, over: Partial<PdfStructureNode> = {}): PdfStructureN
 
 const EXTERNAL: PdfLink = { x: 10, y: 20, width: 100, height: 12, target: { uri: "https://example.org/terms" } };
 
-// PDF/A does not forbid transparency, it forbids *undeclared* transparency — so this decides
-// whether a page has to name a blending color space, not whether it may.
 describe("whether a page draws anything an archival file must declare a blend space for", () => {
   test("finds a translucent ink, a translucent image and a shaded path", () => {
     expect(pageIsTransparent(pageOf([{ kind: "ink", tag: "artwork", channel: "fill", ink: [0, 0, 0, 0.5] }]))).toBe(true);
@@ -38,8 +36,6 @@ describe("a link annotation", () => {
     expect(annotObject(EXTERNAL, HEIGHT, pageId)).toContain(`/Rect [10 ${HEIGHT - 32} 110 ${HEIGHT - 20}]`);
   });
 
-  // `/Border [0 0 0]` is what stops a viewer drawing its own rectangle over a run already set to
-  // read as a link: the annotation is the behavior, not the appearance.
   test("declares no border of its own, and the flags a reachable annotation needs", () => {
     expect(annotObject(EXTERNAL, HEIGHT, pageId)).toContain("/Border [0 0 0] /F 4");
   });
@@ -56,8 +52,6 @@ describe("a link annotation", () => {
     expect(linked("https://example.com/a%20b (c)")).toContain("/URI (https://example.com/a%20b \\(c\\))");
   });
 
-  // An `/OBJR` is a forward edge only, so the annotation names its own key — it is how a reader who
-  // tabbed to a link walks back to the element describing it.
   test("names its structure key and its contents only when it was given them", () => {
     expect(annotObject(EXTERNAL, HEIGHT, pageId, 7, "The terms")).toContain("/StructParent 7");
     expect(annotObject(EXTERNAL, HEIGHT, pageId)).not.toContain("/StructParent");
@@ -86,8 +80,6 @@ describe("the structure tree as objects", () => {
     expect(entries).toContain("/ViewerPreferences << /DisplayDocTitle true >>");
   });
 
-  // A parent names its children and a child its parent, so neither body can be written before the
-  // other — every node takes its number in one pass and is filled in a second.
   test("fills every object it reserved, leaving no placeholder body behind", () => {
     const manager = createObjectManager();
     structureTree(manager, [pageOf([])], pageId, { lang: "en" }, [[]], DOCUMENT, [[]]);
@@ -118,7 +110,6 @@ describe("the outline as objects", () => {
     expect(manager.objects()).toEqual([]);
   });
 
-  // An item names the item before and after it as well as its parent, which is what a viewer walks.
   test("links siblings both ways and leaves the ends open", () => {
     const manager = createObjectManager();
     outlineFor(manager, ITEMS, pageId);

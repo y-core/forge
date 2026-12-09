@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { call, callOn, identifier, member, nextLoc, runRule, template } from "../lint.fixture.ts";
+import { call, callOn, declarator, identifier, member, nextLoc, runRule, template } from "../lint.fixture.ts";
 import type { AstNode } from "../types.ts";
 import { sqlTagCalledDirectly } from "./sql-tag-called-directly.ts";
 
@@ -24,6 +24,13 @@ describe("sql-tag-called-directly", () => {
     ).toEqual([message]);
   });
 
+  it("reports sql called through a binding that aliases it, and through `.call`, `.apply` or `.bind`", () => {
+    expect(runRule(sqlTagCalledDirectly, program(declarator("q", identifier("sql")), call("q", identifier("text"))))).toEqual([message]);
+    for (const invoker of ["call", "apply", "bind"]) {
+      expect(runRule(sqlTagCalledDirectly, callOn(member(identifier("sql"), invoker), identifier("text")))).toEqual([message]);
+    }
+  });
+
   it("reports sql called with an array of strings", () => {
     expect(runRule(sqlTagCalledDirectly, call("sql", identifier("parts")))).toEqual([message]);
   });
@@ -36,6 +43,7 @@ describe("sql-tag-called-directly", () => {
 
   it("leaves another function and a method named sql alone", () => {
     expect(runRule(sqlTagCalledDirectly, call("sqlText", identifier("x")))).toEqual([]);
+    expect(runRule(sqlTagCalledDirectly, callOn(member(identifier("sqlText"), "call"), identifier("x")))).toEqual([]);
     expect(runRule(sqlTagCalledDirectly, callOn(member(identifier("knex"), "sql"), identifier("x")))).toEqual([]);
   });
 });

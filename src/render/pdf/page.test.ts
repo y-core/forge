@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { parsePdfText } from "./conform/parse.fixture";
 import { Field } from "./form";
 import { MARGIN, PAGE_HEIGHT, PAGE_WIDTH } from "./geometry";
-import { computePdfContentBox, PDF_PAGE_SIZES, resolvePdfPage } from "./page";
+import { computePdfContentBox, pdfPageSizes, resolvePdfPage } from "./page";
 import { createPdfRenderer } from "./renderer";
 import type { PdfDocument } from "./types";
 
@@ -19,9 +19,9 @@ async function mediaBoxOf(spec: Parameters<typeof resolvePdfPage>[0]): Promise<s
 
 describe("page geometry is data, not a branch inside the engine", () => {
   test("names every size it supports, so a new one is an entry rather than a code path", () => {
-    expect(PDF_PAGE_SIZES).toContain("a4");
-    expect(PDF_PAGE_SIZES).toContain("letter");
-    expect(new Set(PDF_PAGE_SIZES).size).toBe(PDF_PAGE_SIZES.length);
+    expect(pdfPageSizes).toContain("a4");
+    expect(pdfPageSizes).toContain("letter");
+    expect(new Set(pdfPageSizes).size).toBe(pdfPageSizes.length);
   });
 
   test("resolves a named size to points", () => {

@@ -3,7 +3,7 @@ import { CF_ERROR_CODES, WORKER_PERMISSION } from "./endpoints";
 import type { CfApiClientError } from "./types";
 import type { CfFailureKind, CfTokenPermission, DescribeCfFailureOptions } from "./types";
 
-/** Classifies a Cloudflare failure by envelope error code, falling back to HTTP status. */
+/** Classifies a Cloudflare failure by envelope error code, falling back to HTTP status. @public */
 export function classifyCfError(e: CfApiClientError): CfFailureKind {
   if (e.kind === "network") return "network";
 
@@ -18,7 +18,7 @@ export function classifyCfError(e: CfApiClientError): CfFailureKind {
   return "other";
 }
 
-/** A detail string for a failed call against the Worker `scriptName`. */
+/** A detail string for a failed call against the Worker `scriptName`. @internal */
 export function describeCfFailure(e: CfApiClientError, scriptName: string, options: DescribeCfFailureOptions = {}): string {
   const kind = classifyCfError(e);
   switch (kind) {
@@ -26,6 +26,7 @@ export function describeCfFailure(e: CfApiClientError, scriptName: string, optio
       return options.surface === undefined ? `${WORKER_SURFACE} not found: ${scriptName}` : "not found on this account";
     case "auth":
       return describeAuthFailure(e, options.permission ?? WORKER_PERMISSION);
+    // Cloudflare's rejection text and a transport's message can quote a secret the request carried.
     case "network":
       return options.redactMessage ? "network error" : `network error — ${e.message}`;
     case "other":

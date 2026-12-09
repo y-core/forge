@@ -41,7 +41,6 @@ function meteringCap(req: Request, maxBytes: number): number | null {
   return contentLength !== null && Number.isFinite(Number(contentLength)) ? maxBytes : null;
 }
 
-// The streaming count, not `Content-Length`, is what caps a chunked body whose header is absent or lying.
 async function parseWithByteLimit(req: Request, maxBytes: number): Promise<ParsedBody> {
   const contentLength = req.headers.get("content-length");
   if (contentLength !== null) {
@@ -51,6 +50,7 @@ async function parseWithByteLimit(req: Request, maxBytes: number): Promise<Parse
 
   if (!req.body) return { formData: await req.formData(), size: 0 };
 
+  // The streaming count, not `Content-Length`, is what caps a chunked body whose header is absent or lying.
   let seen = 0;
   const counter = new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
@@ -67,7 +67,7 @@ async function parseWithByteLimit(req: Request, maxBytes: number): Promise<Parse
   return { formData, size: seen };
 }
 
-/** Reads the request body as form data once per request, capped at `maxBytes` and memoized so later callers share the parse. @public */
+/** Reads the request body as form data once per request, capped at `maxBytes`. @public */
 export function parseFormData(
   // oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for form-data parsing
   context: RequestContext<any, any>,
@@ -96,8 +96,6 @@ export function parseFormData(
         if (cache.get(req) === entry) cache.delete(req);
         throw error;
       }
-      // Gated on the refusal, never on the caps alone: a body inside the strict cap parses fine and
-      // the fulfilled branch above serves it, so only an already-refused parse is unrecoverable here.
       if (refused && entry.meteredAt !== null && maxBytes > entry.meteredAt) {
         throw capConflict(entry.meteredAt, maxBytes);
       }

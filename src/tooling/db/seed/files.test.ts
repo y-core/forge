@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { CliError } from "../../cli/errors";
-import { fakeDbIo } from "../db.fixture";
+import { createFakeDbIo } from "../db.fixture";
 import { sha256 } from "../digest";
 import { discoverSeeds, expandSeedEnv, parseSeed, parseSeedPlaces, readSeedFiles, SEED_BARE_VALUE, seedVariablesIn } from "./files";
 
@@ -67,8 +67,6 @@ describe("expandSeedEnv()", () => {
     );
   });
 
-  // The message names the variable and the shape, never the value: this comes from the environment
-  // and the refusal goes to a terminal, a CI log and whatever scrapes one.
   it("refuses a value outside a literal that is neither identifier-like nor a number, without printing it", () => {
     const attack = "1); DROP TABLE t; --";
 
@@ -112,7 +110,7 @@ describe("parseSeed()", () => {
 
 describe("readSeedFiles()", () => {
   it("reads only `.sql` files, in name order, and treats an absent directory as empty", () => {
-    const io = fakeDbIo({ "/s/002_b.sql": "B", "/s/001_a.sql": "A", "/s/README.md": "x" });
+    const io = createFakeDbIo({ "/s/002_b.sql": "B", "/s/001_a.sql": "A", "/s/README.md": "x" });
     expect(readSeedFiles(io, "/s").map((f) => f.name)).toEqual(["001_a.sql", "002_b.sql"]);
     expect(readSeedFiles(io, "/absent")).toEqual([]);
   });
@@ -120,7 +118,7 @@ describe("readSeedFiles()", () => {
 
 describe("discoverSeeds()", () => {
   it("parses every file in the directory as written, an unset variable included", () => {
-    const io = fakeDbIo({ "/s/001_a.sql": "SELECT '${WHO}';", "/s/002_b.sql": "SELECT 2;" });
+    const io = createFakeDbIo({ "/s/001_a.sql": "SELECT '${WHO}';", "/s/002_b.sql": "SELECT 2;" });
     expect(discoverSeeds(io, { path: "/s", declared: "node_modules/lib/seeds" }).map((s) => [s.name, s.sql])).toEqual([
       ["001_a", "SELECT '${WHO}';"],
       ["002_b", "SELECT 2;"],
@@ -172,10 +170,10 @@ describe("parseSeed() places", () => {
 
 describe("discoverSeeds() places", () => {
   it("reads each file's places through the directory, and throws on an unknown one", () => {
-    const io = fakeDbIo({ "/s/001_a.sql": "-- forge:places local\nSELECT 1;", "/s/002_b.sql": "SELECT 2;" });
+    const io = createFakeDbIo({ "/s/001_a.sql": "-- forge:places local\nSELECT 1;", "/s/002_b.sql": "SELECT 2;" });
     expect(discoverSeeds(io, { path: "/s", declared: "config/seeds" }).map((s) => s.places)).toEqual([["local"], null]);
 
-    const bad = fakeDbIo({ "/s/001_a.sql": "-- forge:places nowhere\nSELECT 1;" });
+    const bad = createFakeDbIo({ "/s/001_a.sql": "-- forge:places nowhere\nSELECT 1;" });
     expect(() => discoverSeeds(bad, { path: "/s", declared: "config/seeds" })).toThrow("which is not a place");
   });
 });

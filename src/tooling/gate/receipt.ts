@@ -1,12 +1,15 @@
+import { createHash } from "node:crypto";
 import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 
 import { worktreeGitPath } from "../cli/worktree";
 import { GATE_TIERS } from "./types";
-import type { GateReceipt, GateTier } from "./types";
+import type { GateReceipt, GateTier, ResolvedTiers } from "./types";
 
 const RECEIPT_FILE = "forge-verify-receipt.json";
 
 const OBJECT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+
+const DIGEST = /^[0-9a-f]{64}$/;
 
 function isStamps(value: unknown): value is Readonly<Record<string, string>> {
   return typeof value === "object" && value !== null && !Array.isArray(value) && Object.values(value).every((stamp) => typeof stamp === "string");
@@ -14,10 +17,14 @@ function isStamps(value: unknown): value is Readonly<Record<string, string>> {
 
 function isReceipt(value: unknown): value is GateReceipt {
   if (typeof value !== "object" || value === null) return false;
-  const { tree, tier, base, labels, stamps } = value as Record<string, unknown>;
+  const { tree, tier, root, table, base, labels, stamps } = value as Record<string, unknown>;
   return (
     typeof tree === "string" &&
     OBJECT_ID.test(tree) &&
+    typeof root === "string" &&
+    root !== "" &&
+    typeof table === "string" &&
+    DIGEST.test(table) &&
     (base === undefined || (typeof base === "string" && OBJECT_ID.test(base))) &&
     GATE_TIERS.some((known) => known === tier) &&
     Array.isArray(labels) &&
@@ -26,11 +33,12 @@ function isReceipt(value: unknown): value is GateReceipt {
   );
 }
 
-function removeQuietly(path: string): void {
+function removeQuietly(path: string): boolean {
   try {
     rmSync(path, { force: true });
+    return true;
   } catch {
-    return;
+    return false;
   }
 }
 
@@ -52,7 +60,6 @@ function readRecord(cwd: string): unknown {
   }
 }
 
-// A withdrawn receipt leaves its stamps alone in the file, with no tree, tier or labels to vouch for.
 function isWithdrawn(value: unknown): value is { stamps: Readonly<Record<string, string>> } {
   if (typeof value !== "object" || value === null) return false;
   const keys = Object.keys(value);
@@ -71,17 +78,19 @@ export function readStamps(cwd: string): Readonly<Record<string, string>> | unde
   return isReceipt(parsed) || isWithdrawn(parsed) ? parsed.stamps : undefined;
 }
 
-function writeRecord(path: string, record: object): void {
+function writeRecord(path: string, record: object): boolean {
   const tmp = `${path}.${process.pid}.tmp`;
   try {
     writeFileSync(tmp, `${JSON.stringify(record)}\n`, "utf-8");
     renameSync(tmp, path);
+    return true;
   } catch {
     removeQuietly(tmp);
+    return false;
   }
 }
 
-function carriedForward(
+function mergeStamps(
   existing: Readonly<Record<string, string>> | undefined,
   recorded: Readonly<Record<string, string>> | undefined,
 ): Readonly<Record<string, string>> | undefined {
@@ -89,37 +98,49 @@ function carriedForward(
   return Object.keys(stamps).length === 0 ? undefined : stamps;
 }
 
-/** Records `receipt` atomically with the stamps on record, whatever tree they came from, for labels `receipt` does not stamp, unless the standing receipt names the same tree at a higher tier and holds the same value for every stamp `receipt` records; it is then kept unchanged. */
+/** Records `receipt` atomically, carrying forward the stamps on record, unless the standing receipt already covers it at a higher tier. */
 export function recordReceipt(cwd: string, receipt: GateReceipt): void {
   const path = worktreeGitPath(cwd, RECEIPT_FILE);
   if (path === undefined) return;
   const existing = readReceipt(cwd);
   if (
     existing !== undefined &&
-    existing.tree === receipt.tree &&
     rank(existing.tier) > rank(receipt.tier) &&
+    receiptCovers(existing, receipt) &&
     agreesWith(existing.stamps, receipt.stamps)
   )
     return;
-  const { tree, tier, base, labels } = receipt;
-  const stamps = carriedForward(readStamps(cwd), receipt.stamps);
-  writeRecord(path, { tree, tier, ...(base === undefined ? {} : { base }), labels, ...(stamps === undefined ? {} : { stamps }) });
+  const { tree, tier, root, table, base, labels } = receipt;
+  const stamps = mergeStamps(readStamps(cwd), receipt.stamps);
+  writeRecord(path, { tree, tier, root, table, ...(base === undefined ? {} : { base }), labels, ...(stamps === undefined ? {} : { stamps }) });
 }
 
-/** Withdraws the recorded receipt, so it vouches for no tree, while keeping its stamps on record for {@link readStamps}; with no stamps, removes it. */
-export function withdrawReceipt(cwd: string): void {
+/** Where the receipt for the work tree at `cwd` lives, as `git rev-parse --git-path` places it, or `undefined` outside a git work tree. */
+export function resolveReceiptPath(cwd: string): string | undefined {
+  return worktreeGitPath(cwd, RECEIPT_FILE);
+}
+
+/** Withdraws the recorded receipt from vouching for any tree, keeping its stamps on record for {@link readStamps} where it can and removing it otherwise; `false` when a receipt may still vouch. */
+export function withdrawReceipt(cwd: string): boolean {
   const path = worktreeGitPath(cwd, RECEIPT_FILE);
-  if (path === undefined) return;
+  if (path === undefined) return true;
   const stamps = readStamps(cwd);
-  if (stamps === undefined) removeQuietly(path);
-  else writeRecord(path, { stamps });
+  if (stamps !== undefined && writeRecord(path, { stamps })) return true;
+  return removeQuietly(path);
 }
 
-/** Answers whether `receipt` vouches for a run of `wanted.labels` at `wanted.tier` over `wanted.tree`; a `runtime` receipt also needs `wanted.base`, since its narrowing read changes against it. */
+/** Digests every tier of `tiers`, each step's functions by their source text, so a receipt names the table that ran. */
+export function stepTableDigest(tiers: ResolvedTiers): string {
+  const text = JSON.stringify(tiers, (_key, value: unknown) => (typeof value === "function" ? String(value) : value));
+  return createHash("sha256").update(text).digest("hex");
+}
+
+/** Answers whether `receipt` vouches for a run of `wanted.labels` at `wanted.tier` over `wanted.tree`, from the same root and table; a `runtime` receipt also needs `wanted.base`. */
 export function receiptCovers(
   receipt: GateReceipt,
-  wanted: { tree: string; tier: GateTier; base?: string | undefined; labels: readonly string[] },
+  wanted: { tree: string; tier: GateTier; root: string; table: string; base?: string | undefined; labels: readonly string[] },
 ): boolean {
   if (receipt.tier === "runtime" && receipt.base !== wanted.base) return false;
+  if (receipt.root !== wanted.root || receipt.table !== wanted.table) return false;
   return receipt.tree === wanted.tree && rank(receipt.tier) >= rank(wanted.tier) && wanted.labels.every((label) => receipt.labels.includes(label));
 }

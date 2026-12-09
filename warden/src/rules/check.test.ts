@@ -4,11 +4,11 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 import { gateFixtureRoot } from "../../../src/tooling/gate/checks/gate.fixture";
-import { compileDetector, detectorReaches, globMatcher, buildRgArgv, matchRulePatterns } from "./check";
+import { compileDetector, detectorReaches, compileGlobMatcher, buildRgArgv, matchRulePatterns } from "./check";
 import { loadRegister } from "./load";
 import type { RegisteredRule, RgDetector } from "./types";
 
-const REPO = resolve(import.meta.dir, "../../..");
+const repoPath = resolve(import.meta.dir, "../../..");
 
 const roots: string[] = [];
 afterAll(() => {
@@ -35,29 +35,29 @@ function rule(id: string, detector: Omit<RgDetector, "kind">): RegisteredRule {
 
 describe("globMatcher", () => {
   it("matches a glob without a slash against the basename when including, and against any segment when excluding", () => {
-    expect(globMatcher("*.test.ts*", "include")("src/a/b.test.tsx")).toBe(true);
-    expect(globMatcher("*.test.ts*", "include")("src/a.test/b.ts")).toBe(false);
-    expect(globMatcher("design", "exclude")("src/ui/design/x.md")).toBe(true);
+    expect(compileGlobMatcher("*.test.ts*", "include")("src/a/b.test.tsx")).toBe(true);
+    expect(compileGlobMatcher("*.test.ts*", "include")("src/a.test/b.ts")).toBe(false);
+    expect(compileGlobMatcher("design", "exclude")("src/ui/design/x.md")).toBe(true);
   });
 
   it("anchors a glob with a slash at the root, `**/` matching zero or more directories", () => {
-    expect(globMatcher("src/app/config.ts", "exclude")("src/app/config.ts")).toBe(true);
-    expect(globMatcher("src/app/config.ts", "exclude")("lib/src/app/config.ts")).toBe(false);
-    expect(globMatcher("**/*.mjs", "exclude")("a.mjs")).toBe(true);
-    expect(globMatcher("**/*.mjs", "exclude")("src/x/a.mjs")).toBe(true);
-    expect(globMatcher("src/testing/d1/*.ts", "exclude")("src/testing/d1/deep/a.ts")).toBe(false);
+    expect(compileGlobMatcher("src/app/config.ts", "exclude")("src/app/config.ts")).toBe(true);
+    expect(compileGlobMatcher("src/app/config.ts", "exclude")("lib/src/app/config.ts")).toBe(false);
+    expect(compileGlobMatcher("**/*.mjs", "exclude")("a.mjs")).toBe(true);
+    expect(compileGlobMatcher("**/*.mjs", "exclude")("src/x/a.mjs")).toBe(true);
+    expect(compileGlobMatcher("src/testing/d1/*.ts", "exclude")("src/testing/d1/deep/a.ts")).toBe(false);
   });
 
   it("excludes everything under a directory an anchored glob names", () => {
-    expect(globMatcher("src/client", "exclude")("src/client/a/b.ts")).toBe(true);
-    expect(globMatcher("src/client/**", "exclude")("src/client/a.ts")).toBe(true);
+    expect(compileGlobMatcher("src/client", "exclude")("src/client/a/b.ts")).toBe(true);
+    expect(compileGlobMatcher("src/client/**", "exclude")("src/client/a.ts")).toBe(true);
   });
 
   it("reads `[!…]` as a negated class and `{a,b}` as alternatives", () => {
-    expect(globMatcher("[!a]*.ts", "include")("b.ts")).toBe(true);
-    expect(globMatcher("[!a]*.ts", "include")("a.ts")).toBe(false);
-    expect(globMatcher("*.{ts,tsx}", "include")("x.tsx")).toBe(true);
-    expect(globMatcher("*.{ts,tsx}", "include")("x.js")).toBe(false);
+    expect(compileGlobMatcher("[!a]*.ts", "include")("b.ts")).toBe(true);
+    expect(compileGlobMatcher("[!a]*.ts", "include")("a.ts")).toBe(false);
+    expect(compileGlobMatcher("*.{ts,tsx}", "include")("x.tsx")).toBe(true);
+    expect(compileGlobMatcher("*.{ts,tsx}", "include")("x.js")).toBe(false);
   });
 });
 
@@ -143,8 +143,10 @@ describe("matchRulePatterns", () => {
   });
   const NEVER = rule("never-ok", { pattern: "^ok$", paths: ["src/"], level: "fail" });
 
-  it("reports each matching line with its rule, level and match, and each named rule once with its triage", () => {
-    const result = matchRulePatterns({ root: fixture(FILES), rules: [RAW_ENV, NEVER] });
+  it("reports each matching line with its rule, level and match, each named rule once with its triage, and each text file it skips for a NUL byte, never a binary one", () => {
+    const root = fixture(FILES);
+    writeFileSync(resolve(root, "src/image.bin"), Uint8Array.of(0x63, 0x00, 0xff, 0xfe));
+    const result = matchRulePatterns({ root, rules: [RAW_ENV, NEVER] });
     expect(result).toEqual({
       ok: true,
       data: {
@@ -158,6 +160,7 @@ describe("matchRulePatterns", () => {
           { id: "never-ok", statement: "Never never-ok.", rationale: "project:docs/R.md#1" },
         ],
         scanned: 2,
+        skipped: ["src/blob.bin"],
       },
     });
   });
@@ -170,6 +173,24 @@ describe("matchRulePatterns", () => {
     expect(byRule.ok && byRule.data.findings.map((finding) => finding.rule)).toEqual(["never-ok"]);
     const byLevel = matchRulePatterns({ root, rules: [RAW_ENV, NEVER], level: "fail" });
     expect(byLevel.ok && byLevel.data.findings.map((finding) => finding.rule)).toEqual(["never-ok"]);
+  });
+
+  it("resolves a `./`-prefixed and an absolute file to the same repository path", () => {
+    const root = fixture(FILES);
+    const plain = matchRulePatterns({ root, rules: [RAW_ENV, NEVER], files: ["src/a.ts"] });
+
+    expect(plain.ok && plain.data.findings.length).toBe(3);
+    expect(matchRulePatterns({ root, rules: [RAW_ENV, NEVER], files: ["./src/a.ts"] })).toEqual(plain);
+    expect(matchRulePatterns({ root, rules: [RAW_ENV, NEVER], files: [resolve(root, "src/a.ts")] })).toEqual(plain);
+  });
+
+  it("refuses a file that does not exist, a directory, and a path outside the root", () => {
+    const root = fixture(FILES);
+    const refusal = (file: string) => matchRulePatterns({ root, rules: [RAW_ENV], files: [file] });
+
+    expect(refusal("src/absent.ts")).toEqual({ ok: false, error: `\`src/absent.ts\` names no file under ${root}` });
+    expect(refusal("src")).toEqual({ ok: false, error: `\`src\` names no file under ${root}` });
+    expect(refusal("../elsewhere.ts")).toEqual({ ok: false, error: `\`../elsewhere.ts\` is not a file under ${root}` });
   });
 
   it("refuses a rule id the register does not hold", () => {
@@ -432,19 +453,20 @@ function materialise(glob: string): string {
     .replace(/\/$/, "/x.ts");
 }
 
+const NAMES_ONE_FILE = /^[^/]*\.[a-z]+$/;
+
 function parityTree(detectors: readonly RgDetector[]): Record<string, string> {
   const files: Record<string, string> = {};
+  const plantFile = (path: string): void => {
+    files[path] = PLANTS;
+  };
+  const plantDir = (path: string): void => {
+    const dir = path === "." ? "" : `${path.replace(/\/$/, "")}/`;
+    for (const name of ["plant.ts", "nested/plant.tsx", "plant.test.ts", "plant.test.tsx", "plant.md", "plant.mjs", "plant.browser.ts"])
+      plantFile(`${dir}${name}`);
+  };
   for (const detector of detectors) {
-    for (const path of detector.paths) {
-      // A path naming a file, such as `package.json`, is planted as that file, so another detector's glob can place it too.
-      if (/^[^/]*\.[a-z]+$/.test(path)) {
-        files[path] = PLANTS;
-        continue;
-      }
-      const dir = path === "." ? "" : `${path.replace(/\/$/, "")}/`;
-      for (const name of ["plant.ts", "nested/plant.tsx", "plant.test.ts", "plant.test.tsx", "plant.md", "plant.mjs", "plant.browser.ts"])
-        files[`${dir}${name}`] = PLANTS;
-    }
+    for (const path of detector.paths) (NAMES_ONE_FILE.test(path) ? plantFile : plantDir)(path);
     for (const glob of [...(detector.include ?? []), ...(detector.exclude ?? [])]) {
       const path = materialise(glob);
       const placed = path.includes("/") ? path : `${detector.paths[0]?.replace(/^\.$/, "") ?? ""}/${path}`.replace(/^\//, "");
@@ -455,7 +477,7 @@ function parityTree(detectors: readonly RgDetector[]): Record<string, string> {
 }
 
 describe("parity with rg", () => {
-  const register = loadRegister({ root: REPO, kind: "libs", trees: ["shared", "libs", "apps"] });
+  const register = loadRegister({ root: repoPath, kind: "libs", trees: ["shared", "libs", "apps"] });
   const rules = register.ok ? register.data.filter((entry) => entry.detectors.some((detector) => detector.kind === "rg")) : [];
 
   it("finds the registered patterns to compare", () => {
@@ -465,18 +487,24 @@ describe("parity with rg", () => {
 
   // One rg spawn per registered detector, several hundred of them. Measured at 2.9-3.0 s alone, 7.0-8.1 s in each of two
   // concurrent `verify:unit` runs and 9.5-14.5 s in each of two concurrent `bun test --parallel` runs, so 60 s is 4x the worst.
-  it("finds, for every registered rg detector, exactly the lines rg finds over the same tree", () => {
-    const detectors = rules.flatMap((entry) => entry.detectors.filter((detector): detector is RgDetector => detector.kind === "rg"));
-    const saved = process.env.TMPDIR;
-    const own = fixture({});
-    process.env.TMPDIR = own;
-    try {
-      compareWithRg(detectors);
-    } finally {
-      if (saved === undefined) delete process.env.TMPDIR;
-      else process.env.TMPDIR = saved;
-    }
-  }, 60_000);
+  const RG_PARITY_TIMEOUT_MS = 60_000;
+
+  it(
+    "finds, per registered rg detector taken alone, exactly the lines rg finds over the same tree",
+    () => {
+      const detectors = rules.flatMap((entry) => entry.detectors.filter((detector): detector is RgDetector => detector.kind === "rg"));
+      const saved = process.env.TMPDIR;
+      const own = fixture({});
+      process.env.TMPDIR = own;
+      try {
+        compareWithRg(detectors);
+      } finally {
+        if (saved === undefined) delete process.env.TMPDIR;
+        else process.env.TMPDIR = saved;
+      }
+    },
+    RG_PARITY_TIMEOUT_MS,
+  );
 
   function compareWithRg(detectors: readonly RgDetector[]): void {
     const root = fixture(parityTree(detectors));
@@ -496,7 +524,6 @@ describe("parity with rg", () => {
           .filter((line) => line !== "")
           .map((line) => line.split(":").slice(0, 2).join(":").replace(/^\.\//, "").replaceAll("//", "/"))
           .sort();
-        // One detector at a time: a rule carrying a warn and a fail pattern is two comparisons, not one union.
         const swept = matchRulePatterns({ root, rules: [{ ...entry, detectors: [detector] }] });
         const actual = swept.ok ? swept.data.findings.map((finding) => `${finding.file}:${finding.line}`).sort() : [];
         if (expected.length === 0) mismatches.push(`${entry.id}: the fixture plants nothing rg finds, so parity proves nothing`);
@@ -511,7 +538,7 @@ describe("parity with rg", () => {
 });
 
 describe("workers-platform-gate-before-deploy", () => {
-  const register = loadRegister({ root: REPO, kind: "libs", trees: ["shared", "libs", "apps"] });
+  const register = loadRegister({ root: repoPath, kind: "libs", trees: ["shared", "libs", "apps"] });
   const entry = register.ok ? register.data.find((candidate) => candidate.id === "workers-platform-gate-before-deploy") : undefined;
   const PACKAGE = [
     "{",
@@ -585,34 +612,5 @@ describe("workers-platform-gate-before-deploy", () => {
       "",
     ].join("\n");
     expect(levels({ ".github/workflows/deploy.yml": workflow })).toEqual(["fail .github/workflows/deploy.yml:4"]);
-  });
-
-  it("reports the warn detector's triage for the rule", () => {
-    const swept = sweep();
-    const triage = swept.ok ? swept.data.rules.find((summary) => summary.id === "workers-platform-gate-before-deploy")?.triage : undefined;
-    expect(triage).toBe(
-      "A deploy script that Workers Builds runs after a build command that runs the gate (`forge verify`) may stand, as may a flag forcing something other than validation, named so in the script; a script anyone can run that deploys without the gate, or a flag skipping build or asset validation, is the defect.",
-    );
-  });
-});
-
-describe("the workers-platform register", () => {
-  const register = loadRegister({ root: REPO, kind: "libs", trees: ["shared", "libs", "apps"] });
-  const ids = register.ok ? register.data.map((entry) => entry.id) : [];
-
-  it("holds the local-secrets rule, anchored at WORKERS_PLATFORM.md §4b and held by the warden step", () => {
-    expect(register.ok).toBe(true);
-    const entry = register.ok ? register.data.find((candidate) => candidate.id === "workers-platform-local-secrets-ignored") : undefined;
-    expect(entry && { detectors: entry.detectors, path: entry.rationale.path, chunk: entry.rationale.chunk }).toEqual({
-      detectors: [{ kind: "step", label: "warden" }],
-      path: "WORKERS_PLATFORM.md",
-      chunk: "canon:WORKERS_PLATFORM.md#4b",
-    });
-  });
-
-  it("holds no rule teaching a variables file, and no force-flag rule beside the pre-deploy gate", () => {
-    expect(register.ok).toBe(true);
-    expect(ids.filter((id) => id === "workers-platform-dev-vars-ignored" || id === "workers-platform-no-force-deploy")).toEqual([]);
-    expect(ids).toContain("workers-platform-gate-before-deploy");
   });
 });

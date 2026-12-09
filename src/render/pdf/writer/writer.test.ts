@@ -160,8 +160,6 @@ describe("a tagged document carries the tree its own display-list tags describe"
 });
 
 describe("a link is an annotation the page lists, and an element the tree reaches", () => {
-  // `link: 0` is what `cursor.linked` records: it is the index of the annotation this run sits in,
-  // and the writer binds element to annotation by it rather than by counting links as it walks.
   const linked = (target: PdfLink["target"]): PdfPage => ({
     nodes: [{ kind: "text", tag: "link", link: 0, x: 10, y: 20, run: "Terms", face: "regular", size: 10, tracking: 0 }],
     links: [{ target, x: 10, y: 10, width: 40, height: 12 }],
@@ -221,19 +219,13 @@ describe("what the metadata option writes beyond the information dictionary", ()
 
 describe("/Length counts bytes, because that is what a reader seeks by", () => {
   test("a stream carrying a multi-byte character declares its byte length, not its character count", async () => {
-    // Every byte above 0x7e is written as a three-character octal escape, so a character count
-    // equals the byte count only while the stream is ASCII — and a reader seeking by it overruns.
-    const stream = "BT /F1 10 Tf 0 Tc 56 742 Td (caf\\351) Tj ET";
-    const accented = await writePdf(
-      composePdf([pageOf([{ kind: "text", tag: "value", x: 56, y: 100, run: "café", face: "regular", size: 10, tracking: 0 }])]),
-    );
-    const declared = Number(/\/Length (\d+) >>/.exec(decoder.decode(accented))?.[1]);
-    expect(declared).toBe(new TextEncoder().encode(stream).length);
+    const xmp = "<x:xmpmeta><dc:title>Café Zürich</dc:title></x:xmpmeta>";
+    const file = decoder.decode(await writePdf(composePdf([pageOf([])]), undefined, { xmp }));
+    const declared = Number(/\/Type \/Metadata \/Subtype \/XML \/Length (\d+) >>/.exec(file)?.[1]);
+    expect([declared, xmp.length]).toEqual([new TextEncoder().encode(xmp).length, declared - 2]);
   });
 });
 
-// Addressed by position rather than by a name hash: `Face1000` and `Face3661` are the collision
-// class, and two faces on one resource name set one's runs in the other's glyphs, undisclosed.
 const faceOf = (name: string): PdfEmbeddedFont => ({
   name,
   postScriptName: `${name}-Regular`,
@@ -257,7 +249,7 @@ const faced = decoder.decode(
 );
 
 describe("an embedded face is addressed by where it sits in the document's fonts", () => {
-  test("gives each face its own resource name, where a hash of the name gave them one", () => {
+  test("gives each face its own resource name", () => {
     expect(faced).toContain("/E0 ");
     expect(faced).toContain("/E1 ");
   });
@@ -310,8 +302,6 @@ describe("a filtered file carries a cross-reference stream rather than a classic
     const file = await parsePdfObjects(compact);
     const packed = [...file.objects.values()].filter((object) => object.container !== undefined);
     expect(packed.length).toBeGreaterThan(0);
-    // The type distinction the packer trusts, asserted rather than assumed: a body carrying a stream
-    // inside an `/ObjStm` is a file that passes every `toContain` here and opens in no reader.
     for (const object of packed) expect(object.dict).not.toContain("stream");
   });
 

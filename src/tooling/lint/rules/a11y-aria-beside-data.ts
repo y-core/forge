@@ -1,8 +1,7 @@
 import { defineLintRule } from "../report.ts";
 import type { AstNode, JsxAttributeNode } from "../types.ts";
 
-// Hand-listed rather than imported: this namespace is a leaf and may not reach into `ui`
-// (NAMESPACES.md §4a). `src/ui/contracts/state-attrs.test.ts` holds the two lists together.
+// Hand-listed because this leaf may not import `ui` (NAMESPACES.md §4a); `src/ui/contracts/state-attrs.test.ts` holds the lists together.
 /** The state flags `createStateAttrs` emits as a bare presence hook, minus their `data-` prefix. */
 export const PRESENCE_STATES: readonly string[] = ["pressed", "checked", "selected", "disabled", "invalid", "busy"];
 

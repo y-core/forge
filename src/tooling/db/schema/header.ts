@@ -17,7 +17,7 @@ function stampLine(lines: readonly string[], stamp: string): number {
   return [0, 1].find((index) => (lines[index] ?? "").startsWith(stamp)) ?? -1;
 }
 
-/** What a migration file's header says about it: its compose stamp, or null when it carries none, the SQL under the header, and the text the stamp's body digest covers. @internal */
+/** What a migration file's header says about it. @internal */
 export function parseMigrationHeader(sql: string): { stamp: ComposeStamp | null; body: string; covered: string } {
   const lines = sql.split("\n");
   const composed = stampLine(lines, COMPOSE_STAMP);

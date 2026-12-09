@@ -221,7 +221,7 @@ export function findPhysicalSpacing(source: string, file: string): ModernCssFind
   return file.endsWith(".css") ? findPhysicalProperties(source, file) : [];
 }
 
-/** Every Tier A rule over one file, in rule order, then by line. @public */
+/** Every Tier A finding over one file, by line, then by rule id. @public */
 export function findModernCssViolations(source: string, file: string): ModernCssFinding[] {
   return [
     ...findAspectRatioPadding(source, file),

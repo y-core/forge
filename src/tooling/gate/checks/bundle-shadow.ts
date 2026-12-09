@@ -1,10 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
 import { posix, resolve } from "node:path";
 
-import { checkResult, createFailure, createEmptyScanResult } from "../finding";
+import { createCheckResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { maskSourceComments, collectFiles, findLineAtIndex, resolveSources, unresolvedSourceEntries } from "./source-scan";
-import type { BundleShadowCheckConfig } from "./types";
+import type { BundleShadowCheckOptions } from "./types";
 
 const RELATIVE_SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(?\s*)(["'`])(\.{1,2}\/[^"'`$]*)\1/g;
 
@@ -20,13 +20,8 @@ export function shadowCandidates(file: string, specifier: string): string[] {
   return [...SHADOWING_EXTENSIONS.map((ext) => `${target}${ext}`), ...SHADOWING_EXTENSIONS.map((ext) => `${target}/index${ext}`)];
 }
 
-/** The findings for one source file's relative imports that reach a `.mjs`, `.js` or `.cjs` under `root`. @public */
-export function validateBundleShadows(
-  root: string,
-  file: string,
-  source: string,
-  exists: (path: string) => boolean = (path) => existsSync(resolve(root, path)),
-): Finding[] {
+/** The findings for one source file's relative imports that reach a `.mjs`, `.js` or `.cjs` that `exists` reports, by repo-relative path. @public */
+export function validateBundleShadows(file: string, source: string, exists: (path: string) => boolean): Finding[] {
   const shadowOf = (match: RegExpMatchArray) => shadowCandidates(file, match[2] ?? "").find(exists);
   if (![...source.matchAll(RELATIVE_SPECIFIER)].some((match) => shadowOf(match) !== undefined)) return [];
   const findings: Finding[] = [];
@@ -62,13 +57,13 @@ function shadowingFiles(root: string): (path: string) => boolean {
 }
 
 /** Checks that no extensionless relative import in `sources` reaches a `.mjs`, `.js` or `.cjs` file. @public */
-export function checkBundleShadows(config: BundleShadowCheckConfig): CheckResult {
+export function checkBundleShadows(config: BundleShadowCheckOptions): CheckResult {
   const unresolved = unresolvedSourceEntries(config.root, config.sources);
-  if (unresolved.length > 0) return checkResult(unresolved, "");
+  if (unresolved.length > 0) return createCheckResult(unresolved, "");
   const files = resolveSources(config.root, config.sources, (name) => name.endsWith(".ts") || name.endsWith(".tsx"));
   if (files.length === 0) return createEmptyScanResult(`\`${config.sources.join("`, `")}\` matched no \`.ts\` or \`.tsx\` file`, "bundle-shadow");
 
   const exists = shadowingFiles(config.root);
-  const findings = files.flatMap((file) => validateBundleShadows(config.root, file, readFileSync(resolve(config.root, file), "utf-8"), exists));
-  return checkResult(findings, `no relative import in ${files.length} source files reaches a \`.mjs\`, \`.js\` or \`.cjs\``);
+  const findings = files.flatMap((file) => validateBundleShadows(file, readFileSync(resolve(config.root, file), "utf-8"), exists));
+  return createCheckResult(findings, `no relative import in ${files.length} source files reaches a \`.mjs\`, \`.js\` or \`.cjs\``);
 }

@@ -43,8 +43,6 @@ describe("warden catalogue --write", () => {
     expect(readFileSync(join(root, "warden/CATALOGUE.md"), "utf-8")).toBe(renderCanon());
   });
 
-  // The defect this guards: resolving against the library's own root wrote a consumer's catalogue
-  // into their dependency, and the failing gate's remedy was the command that did it.
   it("refuses a target inside node_modules rather than mutating a dependency", () => {
     const root = repoAt("node_modules", "@y-core", "forge");
 

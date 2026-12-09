@@ -3,7 +3,6 @@ import { describe, expect, it } from "bun:test";
 import { ok } from "../../../../result/result";
 import type { SyncResult } from "../../types";
 import { filterPendingRows, isRunFailing } from "../commands";
-import { UNVERIFIED_DETAIL } from "./declarative";
 import {
   dispatchNamespacesHandler,
   hyperdriveHandler,
@@ -35,7 +34,7 @@ const refused = (): Response =>
   Response.json({ success: false, errors: [{ code: 10000, message: "Authentication error" }], messages: [], result: null }, { status: 403 });
 
 const failed = (): Response =>
-  Response.json({ success: false, errors: [{ code: 1, message: "Internal error" }], messages: [], result: null }, { status: 500 });
+  Response.json({ success: false, errors: [{ code: 1, message: "Conflict" }], messages: [], result: null }, { status: 409 });
 
 function route(map: Partial<Record<Suffix, () => Response>> = {}): { fetch: typeof globalThis.fetch; calls: string[] } {
   const calls: string[] = [];
@@ -88,7 +87,7 @@ describe("hyperdrive presence", () => {
     expectSpared(await reconcile(hyperdriveHandler, [ENTRY], ctx({ fetch })), "Hyperdrive");
   });
 
-  it("keeps a server failure an error that fails the run, since only a 403 is spared", async () => {
+  it("keeps any other failure an error that fails the run, since only a 403 is spared", async () => {
     const { fetch } = route({ "/hyperdrive/configs": failed });
     const results = await reconcile(hyperdriveHandler, [ENTRY], ctx({ fetch }));
     expect(results[0]?.action).toBe("error");
@@ -387,25 +386,4 @@ describe("send_email presence", () => {
       ["B", "unavailable"],
     ]);
   });
-});
-
-describe("every presence read", () => {
-  const CASES: Array<[string, ResourceHandler<never>, unknown[]]> = [
-    ["hyperdrive", hyperdriveHandler as ResourceHandler<never>, [{ binding: "HD", id: "hd-1" }]],
-    ["vectorize", vectorizeHandler as ResourceHandler<never>, [{ binding: "VEC", index_name: "emb" }]],
-    ["services", servicesHandler as ResourceHandler<never>, [{ binding: "SVC", service: "billing" }]],
-    ["send_email", sendEmailHandler as ResourceHandler<never>, [{ name: "MAIL", destination_address: "ops@example.com" }]],
-    ["dispatch_namespaces", dispatchNamespacesHandler as ResourceHandler<never>, [{ binding: "D", namespace: "tenants" }]],
-    ["mtls_certificates", mtlsCertificatesHandler as ResourceHandler<never>, [{ binding: "M", certificate_id: "c-1" }]],
-    ["workflows", workflowsHandler as ResourceHandler<never>, [{ binding: "WF", name: "orders", class_name: "C" }]],
-    ["pipelines", pipelinesHandler as ResourceHandler<never>, [{ binding: "P", stream: "s-1" }]],
-  ];
-
-  for (const [type, handler, entries] of CASES) {
-    it(`${type} never emits the unverified note`, async () => {
-      const results = await reconcile(handler, entries as never[], ctx());
-      expect(results.length).toBeGreaterThan(0);
-      expect(results.filter((row) => row.detail === UNVERIFIED_DETAIL)).toEqual([]);
-    });
-  }
 });

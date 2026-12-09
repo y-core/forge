@@ -77,7 +77,6 @@ export const AdminUsersView: FC<AdminUsersViewProps> = ({ users, query, nextCurs
                     {user.deactivatedAt === null ? "Active" : "Deactivated"}
                   </Badge>
                 </Table.Cell>
-                {/* Only the unverified address earns color: it is the exception being scanned for. */}
                 <Table.Cell>
                   {user.emailVerifiedAt === null ? (
                     <Badge tone='warning' data-ref='admin-user-verified'>

@@ -4,7 +4,7 @@ import type { FC, JSX } from "../../render/jsx/types";
 import { applyFormat, INPUT_FORMAT_ATTR, INPUT_FORMAT_SCOPE } from "../contracts/input-format-contract";
 import type { Size } from "../contracts/types";
 import { createPresentationAttrs } from "../contracts/vocabulary";
-import { mergeFieldControlProps, fieldStateProps } from "./field";
+import { mergeFieldControlProps, createFieldStateProps } from "./field";
 import type { FieldDescriptor } from "./types";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
@@ -32,7 +32,6 @@ export const Input: FC<InputProps> = ({
   ...props
 }) => {
   const resolved = field ? mergeFieldControlProps(props, field) : props;
-  // The server paints the formatted value itself, so a no-JS render and a post-blur render agree by construction.
   const bound = props["data-field"] !== undefined;
   const painted =
     format && !bound && (typeof resolved.value === "string" || typeof resolved.value === "number")
@@ -47,7 +46,7 @@ export const Input: FC<InputProps> = ({
       {...createPresentationAttrs({ size })}
       class={cn(INPUT_BASE, FIELD_SIZE[size], cls)}
       {...painted}
-      {...fieldStateProps(invalid, busy)}
+      {...createFieldStateProps(invalid, busy)}
     />
   );
 };

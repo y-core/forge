@@ -31,7 +31,6 @@ describe("the ladder walks stretch, then style, then weight", () => {
   });
 
   test("an earlier axis rules a face out before a later one can reach it", () => {
-    // The bold is condensed; the request is normal width, so weight cannot pull the condensed face in.
     const faces = [face(400, "normal", 100), face(700, "normal", 75)];
     const found = matchFace(faces, { family: "Inter", weight: 700 });
     expect(found.ok && found.data.stretch).toBe(100);

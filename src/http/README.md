@@ -31,8 +31,6 @@ createJsonResponse({ id: 7 }, 201); // JSON.stringify + application/json; charse
 createPdfResponse(bytes); // rendered bytes + application/pdf
 ```
 
-The second argument is the status (`200` by default). The third argument is extra headers.
-
 **`createPdfResponse` takes bytes and nothing more.** The bytes can come from [`@y-core/forge/render/pdf`][pdf-readme] or from a byte array you
 built yourself. This namespace sees them only as a `BufferSource` ([`NAMESPACES.md`][n-5j] §5j). A download filename is a header, not an option
 of its own: build it with `ContentDisposition` ([Setting a header][header-section]) and pass it through `headers`.
@@ -70,8 +68,7 @@ createRedirectResponse(new URL("https://example.com/next")); // a URL is stringi
 createRedirectResponse("/dashboard", { status: 303, headers: { "cache-control": "no-store" } });
 ```
 
-If you need headers, use the `ResponseInit` form. There is no third argument, and the number form is a shorthand for the status alone. The body is
-always `null`. A `Location` header that you supply yourself is kept, not overwritten.
+A `Location` header that you supply yourself is kept, not overwritten.
 
 ---
 

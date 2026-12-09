@@ -10,7 +10,7 @@ export {
   getNonce,
   mergeSecurityHeaders,
 } from "./headers";
-export { NONCE, TURNSTILE_CSP } from "./nonce";
+export { nonceKey, TURNSTILE_CSP } from "./nonce";
 export { createOriginGuard, verifyOrigin } from "./origin";
 export { createRateLimiter, deriveRouteKeySuffix } from "./rate-limit";
 export { createRequestIdMiddleware, requestIdCtx } from "./request-id";
@@ -33,7 +33,6 @@ export type {
   PermissionsPolicyOptions,
   RateLimit,
   RateLimitOptions,
-  RequestIdContext,
   SecurityHeadersOptions,
   TrustedTypesOptions,
   UnsafeCspSource,
@@ -44,6 +43,6 @@ export type {
   WebhookSigningOptions,
   WebhookSignOptions,
 } from "./types";
-export { UNSAFE_EVAL, UNSAFE_HASHES, UNSAFE_INLINE, WASM_UNSAFE_EVAL } from "./unsafe";
+export { unsafeEval, unsafeHashes, unsafeInline, wasmUnsafeEval } from "./unsafe";
 export { BaseUrlConfigSchema, deriveAllowedOrigins, parseUrl } from "./url";
 export { createWebhookSigning, createWebhookSigningResolver } from "./webhook";

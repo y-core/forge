@@ -1,4 +1,4 @@
-import { renderTable } from "../../cf/table";
+import { renderTable } from "../../term/table";
 import type { Colorize } from "../../term/types";
 import { schemaDrift } from "../drift";
 import { formatTarget } from "../target";
@@ -40,8 +40,6 @@ export function migrationStatusExitCode(report: StatusReport): 0 | 1 {
   if (report.drift.length > 0) return 1;
   if (report.wranglerHistory.unapplied.length > 0) return 1;
   if (report.fingerprint.recorded !== null && !report.fingerprint.matches) return 1;
-  // The note this pairs with names one remedy, `forge db migrate` — so the code says outstanding too,
-  // rather than leaving a line that asks for action under an exit CI reads as nothing to do.
   if (uncertifiedSchema(report)) return 1;
   return 0;
 }

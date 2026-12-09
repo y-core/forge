@@ -2,9 +2,10 @@ import { describe, expect, it } from "bun:test";
 
 import type { WranglerConfig } from "../cf/types";
 import { CliError } from "../cli/errors";
-import { describeBookmarkUndo, captureTimeTravelBookmark, restoreTimeTravelBookmark } from "./bookmark";
-import { cfEnvelope, cfRefusal, fakeDbIo, REMOTE_AUTH } from "./db.fixture";
-import type { DbConfig, FakeDbIo, Home } from "./types";
+import { captureTimeTravelBookmark, checkTimeTravelRestore, describeBookmarkUndo, restoreTimeTravelBookmark } from "./bookmark";
+import { cfEnvelope, cfRefusal, createFakeDbIo, REMOTE_AUTH } from "./db.fixture";
+import type { FakeDbIo } from "./db.fixture";
+import type { DbConfig, Home } from "./types";
 
 const DB_ID = "0f8c2a5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a";
 
@@ -25,8 +26,8 @@ function home(over: Partial<Home> = {}): Home {
   };
 }
 
-const LOCAL = home({ label: "local", place: "local", persistTo: "/app/.wrangler/state", databaseId: null });
-const PREVIEW = home({ label: "preview", place: "preview", databaseId: "1a2b3c4d-1b2c-4d3e-8f9a-0b1c2d3e4f5a" });
+const fixedLocal = home({ label: "local", place: "local", persistTo: "/app/.wrangler/state", databaseId: null });
+const fixedPreview = home({ label: "preview", place: "preview", databaseId: "1a2b3c4d-1b2c-4d3e-8f9a-0b1c2d3e4f5a" });
 
 const BASE = `https://api.cloudflare.com/client/v4/accounts/acct/d1/database/${DB_ID}`;
 const BOOKMARK = "00000085-0000027c-00004f1e-90dbd1f2b0a54cfd";
@@ -43,7 +44,7 @@ const CONFIG: DbConfig = {
 };
 
 function ioAnswering(reply: Response): FakeDbIo {
-  const io = fakeDbIo({});
+  const io = createFakeDbIo({});
   io.restRules.push({ match: () => true, reply: () => reply.clone() });
   return io;
 }
@@ -76,7 +77,9 @@ describe("captureTimeTravelBookmark()", () => {
 
   it("asks the preview database by its own id, and offers a restore that names it", async () => {
     const io = infoReplying(BOOKMARK);
-    expect((await captureTimeTravelBookmark(io, PREVIEW)).restoreCommand).toBe(`forge db bookmark restore --target preview --bookmark ${BOOKMARK}`);
+    expect((await captureTimeTravelBookmark(io, fixedPreview)).restoreCommand).toBe(
+      `forge db bookmark restore --target preview --bookmark ${BOOKMARK}`,
+    );
     expect(io.restCalls[0]?.url).toContain("/d1/database/1a2b3c4d-1b2c-4d3e-8f9a-0b1c2d3e4f5a/time_travel/bookmark");
   });
 
@@ -120,7 +123,7 @@ describe("captureTimeTravelBookmark()", () => {
 
   it("refuses a local place, naming the local undo instead, before any request", async () => {
     const io = infoReplying(BOOKMARK);
-    expect((await capture(() => captureTimeTravelBookmark(io, LOCAL))).message).toBe(
+    expect((await capture(() => captureTimeTravelBookmark(io, fixedLocal))).message).toBe(
       "Time Travel is a property of a deployed database — --target local has none. Undo a local change with `forge db reset` and `forge db restore`.",
     );
     expect(io.restCalls).toEqual([]);
@@ -163,7 +166,7 @@ describe("captureTimeTravelBookmark()", () => {
 const AFTER_GAP = "that bookmark was read just before the restore, so an undo to it loses any write that landed in between";
 
 function restoreIo(restore: () => Response, before: () => Response = () => cfEnvelope({ bookmark: BEFORE })): FakeDbIo {
-  const io = fakeDbIo({});
+  const io = createFakeDbIo({});
   io.restRules.push({ match: (url) => new URL(url).pathname.endsWith("/time_travel/bookmark"), reply: before });
   io.restRules.push({ match: (url) => new URL(url).pathname.endsWith("/time_travel/restore"), reply: restore });
   return io;
@@ -196,7 +199,7 @@ describe("restoreTimeTravelBookmark()", () => {
 
   it("restores to a timestamp instead when that is the point given", async () => {
     const io = restoreReplying(PREVIOUS);
-    const undo = await restoreTimeTravelBookmark(io, PREVIEW, { timestamp: "2026-09-01T00:00:00Z" });
+    const undo = await restoreTimeTravelBookmark(io, fixedPreview, { timestamp: "2026-09-01T00:00:00Z" });
     expect(undo.restoreCommand).toBe(`forge db bookmark restore --target preview --bookmark ${PREVIOUS}`);
     expect(restoreCalls(io)[0]?.url).toEndWith("/time_travel/restore?timestamp=2026-09-01T00%3A00%3A00.000Z");
   });
@@ -254,7 +257,7 @@ describe("restoreTimeTravelBookmark()", () => {
         { bookmark: BOOKMARK },
       ),
     );
-    expect(refused.message).toBe("time-travel restore against remote (app-db) failed: Invalid bookmark (Cloudflare error 7400)");
+    expect(refused.message).toBe("time-travel restore against remote (app-db) failed: HTTP 400, Cloudflare error 7400");
   });
 
   it("reports an accepted restore answered with a failure envelope as one that may have restored, naming the undo read first", async () => {
@@ -308,7 +311,7 @@ describe("restoreTimeTravelBookmark()", () => {
 
   it("refuses a local place before any request", async () => {
     const io = restoreReplying(PREVIOUS);
-    expect((await capture(() => restoreTimeTravelBookmark(io, LOCAL, { bookmark: BOOKMARK }))).message).toBe(
+    expect((await capture(() => restoreTimeTravelBookmark(io, fixedLocal, { bookmark: BOOKMARK }))).message).toBe(
       "Time Travel is a property of a deployed database — --target local has none. Undo a local change with `forge db reset` and `forge db restore`.",
     );
     expect(io.restCalls).toEqual([]);
@@ -318,7 +321,7 @@ describe("restoreTimeTravelBookmark()", () => {
     const io = restoreReplying(PREVIOUS);
     for (const bookmark of ["; rm -rf /", "--preview", "book mark", "", "x".repeat(129)]) {
       expect((await capture(() => restoreTimeTravelBookmark(io, home(), { bookmark }))).message).toBe(
-        `--bookmark ${JSON.stringify(bookmark)} is not a bookmark — 1 to 128 characters of letters, digits, underscore and hyphen, starting with a letter or a digit`,
+        `--bookmark ${JSON.stringify(bookmark)} is not a bookmark — four hyphen-joined groups of hex digits, the last 16 to 64 long`,
       );
     }
     expect(io.restCalls).toEqual([]);
@@ -337,6 +340,17 @@ describe("restoreTimeTravelBookmark()", () => {
     expect(io.restCalls).toEqual([]);
   });
 
+  it("refuses a timestamp shaped as a date but naming no calendar day before any request", async () => {
+    const io = restoreReplying(PREVIOUS);
+    for (const timestamp of ["2026-02-30", "2026-13-45T00:00:00Z"]) {
+      expect(() => checkTimeTravelRestore(home(), { timestamp })).toThrow(`--timestamp ${JSON.stringify(timestamp)} is not a date-time`);
+      expect((await capture(() => restoreTimeTravelBookmark(io, home(), { timestamp }))).message).toBe(
+        `--timestamp ${JSON.stringify(timestamp)} is not a date-time`,
+      );
+    }
+    expect(io.restCalls).toEqual([]);
+  });
+
   it("accepts the ISO 8601 and Unix timestamp notations", async () => {
     for (const timestamp of ["2026-09-01", "2026-09-01T00:00:00Z", "2026-09-01T00:00:00.500+02:00", "1757980800"]) {
       expect((await restoreTimeTravelBookmark(restoreReplying(PREVIOUS), home(), { timestamp })).bookmark).toBe(PREVIOUS);
@@ -344,7 +358,7 @@ describe("restoreTimeTravelBookmark()", () => {
   });
 
   it("refuses a remote home carrying no credentials before any request", async () => {
-    const io = fakeDbIo({}, { env: { CLOUDFLARE_ACCOUNT_ID: "env-acct", CLOUDFLARE_API_TOKEN: "env-tok" } });
+    const io = createFakeDbIo({}, { env: { CLOUDFLARE_ACCOUNT_ID: "env-acct", CLOUDFLARE_API_TOKEN: "env-tok" } });
     const bare = home({ auth: null });
     expect((await capture(() => restoreTimeTravelBookmark(io, bare, { bookmark: BOOKMARK }))).message).toBe(
       "time-travel restore not sent — the bookmark to undo it with could not be read first: remote (app-db) holds no Cloudflare credentials to reach it",
@@ -353,10 +367,10 @@ describe("restoreTimeTravelBookmark()", () => {
     expect(io.restCalls).toEqual([]);
   });
 
-  it("passes D1's refusal of the restore through", async () => {
+  it("names D1's refusal of the restore by its status and code, quoting none of its text", async () => {
     const io = restoreIo(() => cfRefusal(7500, "bookmark is outside the retention window"));
     expect((await capture(() => restoreTimeTravelBookmark(io, home(), { bookmark: BOOKMARK }))).message).toBe(
-      "time-travel restore against remote (app-db) failed: bookmark is outside the retention window (Cloudflare error 7500)",
+      "time-travel restore against remote (app-db) failed: HTTP 400, Cloudflare error 7500",
     );
   });
 });

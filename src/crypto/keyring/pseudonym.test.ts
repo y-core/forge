@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
-import { bytesToHex, hexToBytes, hmacSign, utf8Encode } from "../primitives/mod";
+import { bytesToHex, hexToBytes, utf8Encode } from "../primitives/bytes";
+import { hmacSign } from "../primitives/hmac";
 import { derivePseudonym, PSEUDONYM_DOMAIN } from "./pseudonym";
 import { importKeyRing, importKeyRingUnder, KEY_RING_DOMAIN } from "./ring";
 import { resolveKeyRingKey } from "./subkey";

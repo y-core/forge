@@ -3,7 +3,7 @@ import { sql } from "../../storage/db/sql";
 import type { D1Client, SqlFragment } from "../../storage/db/types";
 import { generateUuidv7Bytes } from "../../storage/db/uuid";
 import { AUTH_SESSION_IDLE_MS, AUTH_SESSION_MAX_MS } from "../config";
-import { authLimit } from "../limits";
+import { resolveAuthLimit } from "../limits";
 import type { AuthSessionRotation, AuthSessionStepUp, AuthSessionStore, AuthStoreResult, AuthWriteOrigin } from "../types";
 import { authSecurityEventStatement } from "./events";
 import { DEFAULT_PAGE_LIMIT, readAuthSession, readAuthSessionRecord, readMaybe, readRow, storeError, unknownOwner, uuidKey } from "./rows";
@@ -19,7 +19,7 @@ const SESSION_TOUCHES_PER_IDLE_BOUND = 12;
 
 /** Resolves `options` against the defaults, throwing on a lifetime outside its range. @internal */
 export function authSessionBounds(options: AuthSessionStoreOptions = {}): AuthSessionBounds {
-  const absoluteLifetimeMs = authLimit(OPERATION, "absoluteLifetimeMs", options.absoluteLifetimeMs, {
+  const absoluteLifetimeMs = resolveAuthLimit(OPERATION, "absoluteLifetimeMs", options.absoluteLifetimeMs, {
     fallback: AUTH_SESSION_MAX_MS,
     min: MIN_SESSION_MS,
     max: AUTH_SESSION_MAX_MS,
@@ -30,7 +30,7 @@ export function authSessionBounds(options: AuthSessionStoreOptions = {}): AuthSe
   const idleTimeoutMs =
     options.idleTimeoutMs === null
       ? null
-      : authLimit(OPERATION, "idleTimeoutMs", options.idleTimeoutMs, {
+      : resolveAuthLimit(OPERATION, "idleTimeoutMs", options.idleTimeoutMs, {
           fallback: Math.min(AUTH_SESSION_IDLE_MS, absoluteLifetimeMs),
           min: MIN_SESSION_MS,
           max: absoluteLifetimeMs,
@@ -46,7 +46,7 @@ export function authSessionBounds(options: AuthSessionStoreOptions = {}): AuthSe
 }
 
 /** The owner and session columns `readAuthSession` reads, off `auth_sessions` joined to `auth_users`. @internal */
-export const AUTH_SESSION_RESOLVED_COLUMNS: SqlFragment = sql`auth_users.id, auth_users.email, auth_users.is_admin, auth_sessions.id AS session_id, auth_sessions.signed_in_at, auth_sessions.expires_at, auth_sessions.step_up_at, auth_sessions.step_up_kind, auth_sessions.last_seen_at, auth_sessions.device`;
+export const authSessionResolvedColumns: SqlFragment = sql`auth_users.id, auth_users.email, auth_users.is_admin, auth_sessions.id AS session_id, auth_sessions.signed_in_at, auth_sessions.expires_at, auth_sessions.step_up_at, auth_sessions.step_up_kind, auth_sessions.last_seen_at, auth_sessions.device`;
 
 /** The condition an `auth_sessions` row joined to its `auth_users` owner meets while it resolves at `at` under `bounds`. @internal */
 export function authSessionLive(bounds: AuthSessionBounds, at: number): SqlFragment {
@@ -71,10 +71,13 @@ export function authSessionRotation(rotation: AuthSessionRotation, stepUp?: Auth
   return [sql`UPDATE auth_sessions SET token_hash = ${rotation.tokenHash}${stamp} WHERE token_hash = ${rotation.replaces}${guarded}`];
 }
 
-/** The statement deleting every session `ownerKey` holds except the one `keep` names, run only where `guard` holds. @internal */
-export function authSessionRevocation(ownerKey: Uint8Array<ArrayBuffer>, keep: Uint8Array<ArrayBuffer> | null, guard?: SqlFragment): SqlFragment {
-  // `token_hash != NULL` matches no row, so with no session to spare the term is dropped, never bound.
-  const spared = keep === null ? sql`` : sql` AND token_hash != ${keep}`;
+/** The statement deleting every session `ownerKey` holds except the one `sessionTokenHash` names, run only where `guard` holds. @internal */
+export function authSessionRevocation(
+  ownerKey: Uint8Array<ArrayBuffer>,
+  sessionTokenHash: Uint8Array<ArrayBuffer> | null,
+  guard?: SqlFragment,
+): SqlFragment {
+  const spared = sessionTokenHash === null ? sql`` : sql` AND token_hash != ${sessionTokenHash}`;
   const guarded = guard === undefined ? sql`` : sql` AND ${guard}`;
   return sql`DELETE FROM auth_sessions WHERE user_id = ${ownerKey}${spared}${guarded}`;
 }
@@ -90,7 +93,7 @@ async function revokeSessions(
   const outcome = await db.batch([
     revocation,
     authSecurityEventStatement(
-      { userKey: ownerKey, type: "sessions-revoked", factorKind: null, keep: origin.keep, adminKey: null, at },
+      { userKey: ownerKey, type: "sessions-revoked", factorKind: null, sessionTokenHash: origin.sessionTokenHash, adminKey: null, at },
       sql`changes() > 0`,
     ),
   ]);
@@ -113,7 +116,7 @@ export function createAuthSessionStore(db: D1Client, options?: AuthSessionStoreO
           userKey: owner,
           type: "signed-in",
           factorKind: input.signedInWith,
-          keep: input.tokenHash,
+          sessionTokenHash: input.tokenHash,
           adminKey: null,
           at: input.signedInAt,
         }),
@@ -123,7 +126,7 @@ export function createAuthSessionStore(db: D1Client, options?: AuthSessionStoreO
 
     async resolve(tokenHash, at) {
       const outcome = await db.queryOne<AuthSessionRow>(
-        sql`SELECT ${AUTH_SESSION_RESOLVED_COLUMNS}
+        sql`SELECT ${authSessionResolvedColumns}
             FROM auth_sessions JOIN auth_users ON auth_users.id = auth_sessions.user_id
             WHERE auth_sessions.token_hash = ${tokenHash} AND ${authSessionLive(bounds, at)}`,
       );
@@ -145,7 +148,7 @@ export function createAuthSessionStore(db: D1Client, options?: AuthSessionStoreO
                   userKey: sql`(SELECT user_id FROM auth_sessions WHERE token_hash = ${tokenHash})`,
                   type: "stepped-up",
                   factorKind: stepUp.kind,
-                  keep: tokenHash,
+                  sessionTokenHash: tokenHash,
                   adminKey: null,
                   at: stepUp.at,
                 },
@@ -179,14 +182,21 @@ export function createAuthSessionStore(db: D1Client, options?: AuthSessionStoreO
       const owner = uuidKey(userId);
       const key = uuidKey(sessionId);
       if (!owner || !key) return ok(false);
-      const revoked = await revokeSessions(db, "sessions.revoke", owner, authSessionRevocation(owner, origin.keep, sql`id = ${key}`), at, origin);
+      const revoked = await revokeSessions(
+        db,
+        "sessions.revoke",
+        owner,
+        authSessionRevocation(owner, origin.sessionTokenHash, sql`id = ${key}`),
+        at,
+        origin,
+      );
       return revoked.ok ? ok(revoked.data > 0) : revoked;
     },
 
     async revokeOthers(userId, at, origin) {
       const owner = uuidKey(userId);
       if (!owner) return ok(0);
-      return revokeSessions(db, "sessions.revokeOthers", owner, authSessionRevocation(owner, origin.keep), at, origin);
+      return revokeSessions(db, "sessions.revokeOthers", owner, authSessionRevocation(owner, origin.sessionTokenHash), at, origin);
     },
   };
 }

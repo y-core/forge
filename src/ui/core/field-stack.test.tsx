@@ -4,6 +4,7 @@ import { readAttribute, readAttributes, readClasses, diffClasses } from "../../t
 import { render } from "../../testing/render";
 import { Field } from "./field-stack";
 import { createIcon } from "./icon";
+import { Input } from "./input";
 import { Select } from "./select";
 import { Slider } from "./slider";
 import { Switch } from "./switch";
@@ -127,6 +128,19 @@ describe("Field — the caption names the one control it wraps", () => {
     ]);
   });
 
+  it("links the caption through the control's own name when it carries neither an id nor a field descriptor", async () => {
+    const html = await render(
+      <Field label='Email'>
+        <Input name='email' />
+      </Field>,
+    );
+
+    expect([readAttribute(html, "id", CAPTION), readAttribute(html, "aria-labelledby", 'data-slot="input"')]).toEqual([
+      "field-email-label",
+      "field-email-label",
+    ]);
+  });
+
   it("wires nothing for a field name that cannot be an id token", async () => {
     const html = await render(
       <Field label='Name'>
@@ -137,6 +151,19 @@ describe("Field — the caption names the one control it wraps", () => {
     expect([readAttributes(html, CAPTION), readAttributes(html, 'data-slot="switch-input"')]).toEqual([
       { "data-slot": "field-stack-label" },
       { "data-slot": "switch-input", type: "checkbox", role: "switch", name: "first name" },
+    ]);
+  });
+
+  it("wires nothing for a caller id that is not a single id token", async () => {
+    const html = await render(
+      <Field label='Volume'>
+        <Slider id='master volume' />
+      </Field>,
+    );
+
+    expect([readAttributes(html, CAPTION), "aria-labelledby" in readAttributes(html, 'data-slot="slider"')]).toEqual([
+      { "data-slot": "field-stack-label" },
+      false,
     ]);
   });
 

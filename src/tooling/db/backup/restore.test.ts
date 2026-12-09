@@ -1,11 +1,11 @@
 import { describe, expect, it } from "bun:test";
 import { createHash } from "node:crypto";
 
-import { fakeBackupBucket } from "../../../storage/backup/backup.fixture";
+import { createFakeBackupBucket } from "../../../storage/backup/backup.fixture";
 import type { D1BackupSidecar } from "../../../storage/backup/types";
 import { CliError } from "../../cli/errors";
-import { fakeDbIo, REMOTE_AUTH } from "../db.fixture";
-import { fakeD1Rest, fakeDatabase } from "./backup.fixture";
+import { createFakeDbIo, REMOTE_AUTH } from "../db.fixture";
+import { createFakeD1Rest, createFakeDatabase } from "./backup.fixture";
 import { takeD1Census } from "./census";
 import { dumpRowCounter } from "./meter";
 import { restTransfer } from "./rest-transfer";
@@ -13,7 +13,7 @@ import { compareWithSidecar, restoreD1Backup } from "./restore";
 import { writeSidecar } from "./store";
 import type { D1RestoreOptions } from "./types";
 
-const KEY = "d1-backups/db/2026-11-02T03:00:00.000Z-B1.sql";
+const KEY = "d1-backups/db/2026-11-02T03:00:00.000Z-00000085-0000024c-00004c6d-8e61117bf38d7ad1.sql";
 
 const DUMP = [
   "PRAGMA defer_foreign_keys=TRUE;",
@@ -26,13 +26,13 @@ const DUMP = [
 ].join("\n");
 
 async function sidecarOf(dump: string): Promise<D1BackupSidecar> {
-  const source = fakeDatabase(dump);
+  const source = createFakeDatabase(dump);
   const counter = dumpRowCounter();
   counter.push(new TextEncoder().encode(dump));
   return {
     key: KEY,
     databaseId: "db",
-    bookmark: "B1",
+    bookmark: "00000085-0000024c-00004c6d-8e61117bf38d7ad1",
     takenAt: "2026-11-02T03:00:00.000Z",
     size: new TextEncoder().encode(dump).byteLength,
     md5: createHash("md5").update(dump).digest("hex"),
@@ -44,11 +44,11 @@ async function sidecarOf(dump: string): Promise<D1BackupSidecar> {
 
 const SOURCES = { unused: null };
 
-async function wire(over: Partial<D1RestoreOptions> = {}, rest = fakeD1Rest({ sources: SOURCES }), fetch = rest.fetch, dump = DUMP) {
-  const bucket = fakeBackupBucket();
+async function wire(over: Partial<D1RestoreOptions> = {}, rest = createFakeD1Rest({ sources: SOURCES }), fetch = rest.fetch, dump = DUMP) {
+  const bucket = createFakeBackupBucket();
   bucket.objects.set(KEY, { bytes: new TextEncoder().encode(dump) });
   await writeSidecar(bucket, await sidecarOf(dump));
-  const io = fakeDbIo();
+  const io = createFakeDbIo();
   io.fetch = (input, init) => fetch(String(input), init);
   const options: D1RestoreOptions = {
     bucket,
@@ -75,7 +75,7 @@ describe("restoreD1Backup()", () => {
       databaseId: "uuid-app-db-restore-1",
       name: "app-db-restore-1",
       key: KEY,
-      bookmark: "B-final",
+      bookmark: "00000085-0000024c-00004c6d-8e61117bf38d7adf",
       queries: 7,
       mismatches: [],
     });
@@ -90,26 +90,26 @@ describe("restoreD1Backup()", () => {
   });
 
   it("skips the upload when D1 already holds a file with the dump's md5", async () => {
-    const { options, rest } = await wire({}, fakeD1Rest({ uploaded: true, sources: SOURCES }));
+    const { options, rest } = await wire({}, createFakeD1Rest({ uploaded: true, sources: SOURCES }));
     await restoreD1Backup(options);
     expect(rest.calls.some((call) => call.method === "PUT")).toBe(false);
   });
 
   it("never quotes the upload URL or the uploaded file's name", async () => {
-    const { options } = await wire({}, fakeD1Rest({ etag: () => "other", sources: SOURCES }));
+    const { options } = await wire({}, createFakeD1Rest({ etag: () => "other", sources: SOURCES }));
     const error = await failure(restoreD1Backup(options));
     expect([error.kind, error.message.includes("sig=secret"), error.message.includes("secret-file")]).toEqual(["external", false, false]);
   });
 
   it("fails on an import D1 reports failed, naming the target", async () => {
-    const { options } = await wire({}, fakeD1Rest({ importError: "UNIQUE constraint failed", sources: SOURCES }));
+    const { options } = await wire({}, createFakeD1Rest({ importError: "UNIQUE constraint failed", sources: SOURCES }));
     const error = await failure(restoreD1Backup(options));
     expect([error.kind, error.message]).toEqual(["external", "D1 reported the import into app-db-restore-1 failed: UNIQUE constraint failed"]);
   });
 
   it("refuses a standby that already holds a table, before any import call", async () => {
-    const rest = fakeD1Rest({ sources: SOURCES });
-    const standby = fakeDatabase("CREATE TABLE users (id INTEGER);");
+    const rest = createFakeD1Rest({ sources: SOURCES });
+    const standby = createFakeDatabase("CREATE TABLE users (id INTEGER);");
     rest.databases.set("standby-id", standby);
     const { options } = await wire({ into: { standby: "standby-id" } }, rest);
     const error = await failure(restoreD1Backup(options));
@@ -143,7 +143,7 @@ describe("restoreD1Backup()", () => {
   });
 
   it("adopts a database of the same name a lost create reply already made", async () => {
-    const rest = fakeD1Rest({ sources: SOURCES });
+    const rest = createFakeD1Rest({ sources: SOURCES });
     const fetch = async (url: string, init?: RequestInit): Promise<Response> => {
       const path = new URL(url).pathname;
       if (path.endsWith("/d1/database") && init?.method === "POST") {
@@ -168,8 +168,8 @@ describe("restoreD1Backup()", () => {
 
 describe("compareWithSidecar()", () => {
   it("names a table whose row count, the schema digest and the migration head that differ", async () => {
-    const rest = fakeD1Rest({ sources: SOURCES });
-    const target = fakeDatabase(
+    const rest = createFakeD1Rest({ sources: SOURCES });
+    const target = createFakeDatabase(
       'CREATE TABLE "_forge_migrations" (id INTEGER PRIMARY KEY, name TEXT NOT NULL); CREATE TABLE "notes" (id INTEGER PRIMARY KEY, body TEXT);',
     );
     target.sqlite.exec("INSERT INTO notes (body) VALUES ('only one')");

@@ -32,6 +32,20 @@ describe("loadState()", () => {
     }
   });
 
+  for (const text of ["null", "42", "[]", '"state"', '{ "css/main.css": 1 }']) {
+    it(`returns an empty object, which hasChanged reads, when the state file holds ${text}`, () => {
+      const dir = makeTmpDir("shape");
+      try {
+        const statePath = join(dir, "state.json");
+        writeFileSync(statePath, text);
+        const state = loadState(statePath);
+        expect([state, hasChanged(state, "css/main.css", "abc")]).toEqual([{}, true]);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  }
+
   it("parses a previously written state file", () => {
     const dir = makeTmpDir("parse");
     try {

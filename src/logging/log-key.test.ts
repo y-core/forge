@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { logKeySegments, normalizeLogKey } from "./log-key";
-import { applyLogRedaction, DEFAULT_LOG_REDACTION } from "./redact";
+import { applyLogRedaction, defaultLogRedaction } from "./redact";
 
 describe("normalizeLogKey", () => {
   const cases: [string, string][] = [
@@ -52,7 +52,7 @@ describe("logKeySegments — linear in key length", () => {
     it(`segments and redacts ${shape} in under 50 ms`, () => {
       const started = performance.now();
       logKeySegments(key);
-      applyLogRedaction({ [key]: "v" }, DEFAULT_LOG_REDACTION);
+      applyLogRedaction({ [key]: "v" }, defaultLogRedaction);
       expect(performance.now() - started).toBeLessThan(50);
     });
   }

@@ -18,8 +18,9 @@ by where it sits.
 | Verbs — actions on the object currently open | `Toolbar` | `@y-core/forge/ui/chrome` |
 | Peer views of one object already loaded | `Tabs` | `@y-core/forge/ui/core` |
 
-`Toolbar` is exported by both `@y-core/forge/ui/chrome` (the configuration-driven rail) and `@y-core/forge/ui/core` (the `role="toolbar"`
-primitive the rail is built from). The one-barrel rule in `06-forms.md` applies to the pair — `forge-ui-form-one-barrel`.
+`Toolbar` is exported by both `@y-core/forge/ui/chrome` and `@y-core/forge/ui/core`, and [`../catalog.md`][catalog] §1g says which to reach for.
+They are two components that share a name, not a control and its bound variant, so a module that renders
+both aliases one of them at the import.
 
 ---
 
@@ -30,7 +31,7 @@ primitive the rail is built from). The one-barrel rule in `06-forms.md` applies 
 - §1b One bar, built from a definition: one per application, two or three sections, destinations only
 - §1c Menus, groups and megamenus: when a dropdown hides the list the reader came to survey
 - §1d Placement and the collapsible rail: what `collapsible="always"` resolves `placement` to, and why
-- §1e The rail's box in the layout: width and `shrink-0` on the scope root, and the height chain scrolling needs
+- §1e The rail's box in the layout: width and `shrink-0` on the wrapping box, and the height chain scrolling needs
 - §1f The collapsed rail's width: 56px, the toggle's edge, and the narrow width as an override over a wide base
 - §1g The collapsed panel below `md`: `collapsedAs="drawer"`, its dismissals, and the containing-block trap
 - §1h Label destinations in the user's words: name a destination for what the user wants, and carry visible text
@@ -75,9 +76,8 @@ spatial meaning left to claim.
 
 ### 1c. Menus, groups and megamenus
 
-<!-- rule:forge-ui-nav-menu-depth --> The renderer supports deeper nesting — on the desktop bar a submenu opens `side="inline-end"` beside its
-parent panel, and in the collapsed panel it nests as an indented disclosure — but a destination three levels deep is a destination the user will not
-find twice.
+<!-- rule:forge-ui-nav-menu-depth --> The renderer supports deeper nesting, but a destination three levels deep is a destination the user will
+not find twice.
 
 <!-- rule:forge-ui-nav-group-over-menu --> A dropdown is the wrong affordance for destinations the user is meant to survey: it costs a click to see
 anything, and it hides the very list that tells them what this surface contains. `NavGroup` keeps the same heading and spends vertical space
@@ -95,25 +95,25 @@ affordance.
 edge.
 
 <!-- rule:forge-ui-nav-rail-collapsible --> Under the default `"mobile"`, a side rail cannot be collapsed at all at the widths where it takes the
-most room — and a rail is the placement where reclaiming that room matters most. How `collapsible` resolves `placement`, and how `defaultOpen`
-behaves below `md`, is documented in the props' TSDoc.
+most room — and a rail is the placement where reclaiming that room matters most.
 
 ### 1e. The rail's box in the layout
 
-<!-- rule:forge-ui-nav-rail-flex-item --> `Resumable` takes a `class` for this reason: the scope root is the box the parent flex row lays out,
-while `Navbar`'s own `class` lands on the `<details>` two boxes further in. A width set there only _looks_ right, because every box between happens
-to size to its content — and a `shrink-0` set there guards an element the flex algorithm was never going to shrink, leaving the item that can shrink
-unguarded.
+<!-- rule:forge-ui-nav-rail-flex-item --> The wrapping box is the one the parent flex row lays out, while `Navbar`'s own `class` lands on the
+`<details>` inside the scope root and the `<nav>` that `Navbar` renders around it. A width set there only _looks_ right, because every box between
+happens to size to its content — and a `shrink-0` set there guards an element the flex algorithm was never going to shrink, leaving the item that
+can shrink unguarded.
 
-<!-- rule:forge-ui-nav-rail-persists --> That needs a **definite height on the scope root's parent**, and the reason is a cascade rule rather than a
-forge one: a percentage height resolves against the parent's height and computes to `auto` the moment one ancestor is `auto`, so a chain with a
-single gap buys nothing. Forge supplies the two links above the `<details>` — the scope root and the `<nav>` landmark both take `h-full` in rail
-mode — which leaves the consumer owning exactly one, the box the scope root is laid out in. A stretched flex item in a `flex` row is one.
+<!-- rule:forge-ui-nav-rail-persists --> That needs a **definite height on the parent of `Navbar`'s scope root**, and the reason is a cascade rule
+rather than a forge one: a percentage height resolves against the parent's height and computes to `auto` the moment one ancestor is `auto`, so a
+chain with a single gap buys nothing. Forge supplies the two links above the `<details>` — the scope root and the `<nav>` landmark both take
+`h-full` in rail mode — which leaves the consumer owning exactly one, the box the scope root is laid out in. A stretched flex item in a `flex` row
+is one.
 
 ### 1f. The collapsed rail's width
 
 <!-- rule:forge-ui-nav-rail-collapsed-width --> 56px clears `forge-ui-hit-target` for the toggle, which is the only control a collapsed rail still
-shows, and the toggle moves to the trailing edge once open, beside the panel it closes. **At `md` and above** the rail stays in the flow at both
+shows, and the open toggle sits beside the panel it closes. **At `md` and above** the rail stays in the flow at both
 widths — no floating, no absolute positioning, nothing escaping its column on overflow — so the content beside it reflows rather than being covered.
 The documented override is below `md`, where `collapsedAs="drawer"` takes the panel out of the flow deliberately (`forge-ui-nav-drawer-when`); with
 `max-md:w-auto` on the flex item, an open rail reserves no column for a panel that is not in it.
@@ -123,12 +123,11 @@ narrow one pins a strip that clips the open panel.
 
 ```tsx
 import { Navbar } from "@y-core/forge/ui/chrome";
-import { Resumable } from "@y-core/forge/ui/server";
 
 // Wrong — the layout classes land on the `<details>`, not on the box the flex row lays out.
-<Resumable name='app-rail'>
+<div>
   <Navbar config={rail} resolveHref={routes.url} icon={AppIcon} collapsible='always' defaultOpen class='w-64 shrink-0' />
-</Resumable>
+</div>
 ```
 
 Costs: the flex item has no width or `shrink-0` of its own, so the column sizes to its content, the collapsed width never applies, and the rail's
@@ -137,12 +136,11 @@ height chain starts at a box nobody stretched.
 ```tsx
 // Right — width, shrink and the collapsed override on the flex item; the parent supplies the height.
 import { Navbar } from "@y-core/forge/ui/chrome";
-import { Resumable } from "@y-core/forge/ui/server";
 
 <div class='flex min-h-dvh'>
-  <Resumable name='app-rail' class='w-64 shrink-0 border-e border-border has-[[data-slot~=navbar]:not([open])]:w-14'>
+  <div class='w-64 shrink-0 border-e border-border has-[[data-slot~=navbar]:not([open])]:w-14'>
     <Navbar config={rail} resolveHref={routes.url} icon={AppIcon} collapsible='always' defaultOpen />
-  </Resumable>
+  </div>
   <main class='flex-1 min-w-0'>…</main>
 </div>;
 ```
@@ -184,10 +182,6 @@ import { Navbar } from "@y-core/forge/ui/chrome";
 </header>
 ```
 
-The slide itself depends on the closed `<details>`'s content being rendered, which forge secures with
-`[data-slot~="navbar"]::details-content { content-visibility: visible }`. An engine without `::details-content` shows the panel without animating it
-— it still overlays correctly, and it is the same dependency the desktop bar already has.
-
 ### 1h. Label destinations in the user's words
 
 <!-- rule:forge-ui-nav-user-labels --> A `NavLink` labeled "Invoices" beats one labeled "Billing service"; "Team" beats "Identity". The label is
@@ -198,8 +192,7 @@ needs its own accessible name under `forge-ui-accessible-name` plus a target mee
 
 ### 1i. Indicating the current location
 
-A `NavLink` item takes `current`, which sets `aria-current="page"` and `data-selected` on its link and gives a bar link its current-page cue. The
-bar is rendered from configuration and does not know the request, so the app sets the flag from the route it is rendering.
+The bar is rendered from configuration and does not know the request, so the app sets each `NavLink`'s `current` from the route it is rendering.
 
 ```tsx
 import type { NavDefinition } from "@y-core/forge/ui/chrome";
@@ -237,10 +230,9 @@ const config: NavDefinition = {
 
 <!-- rule:forge-ui-nav-current-location --> Color alone does not qualify — `forge-ui-not-color-alone` — so pair it with weight or a rule.
 
-An in-page navigation has no request to read either: the URL does not change as the reader scrolls, so the marker can only be a runtime one.
-`mountScrollSpy` from `@y-core/forge/ui/client` watches the sections the fragment links point at and stamps `aria-current="location"` on the link
-for the one being read. A bar-level link styles that state itself, shifting weight as well as color, so the paired cue is already there and the app
-adds nothing to get it.
+An in-page navigation has no request to read either: the URL does not change as the reader scrolls, so the marker can only be a runtime one,
+which `mountScrollSpy` from `@y-core/forge/ui/client` sets. A bar-level link already pairs that state with a weight shift, so the app adds nothing
+to get the visible cue.
 
 Which `aria-current` value a link takes is Floor: `forge-ui-nav-current-in-page`, in `floor.md`.
 
@@ -249,20 +241,16 @@ Which `aria-current` value a link takes is Floor: `forge-ui-nav-current-in-page`
 ## 2. `Dock` for phone-width navigation
 
 <!-- rule:forge-ui-nav-dock-when --> A `Dock` is the phone-width primary navigation: a fixed bottom bar of three to five top-level destinations of
-equal weight, each a glyph over a one-word label. It hides from the `hideAbove` breakpoint up — `md` by default, or `lg` — and the `Navbar` takes
-over there, so the two are never visible at once; `hideAbove="never"` keeps it at every width.
+equal weight, each a glyph over a one-word label.
 
 ## 3. `Toolbar` for a rail of actions
-
-The chrome `Toolbar` renders a rail from a `ToolbarDefinition`: `groups`, each a `ToolbarGroup` of `ToolbarItem`s, where an item is a
-`ToolbarAction`, a `ToolbarPopover`, a `ToolbarSeparator` or a `ToolbarSlot`. A separator is emitted automatically between sibling groups.
 
 <!-- rule:forge-ui-nav-toolbar-verbs --> A destination in a toolbar reads as an action and gets clicked by accident.
 
 <!-- rule:forge-ui-nav-toolbar-groups --> Groups already separate; a separator between each item separates nothing.
 
-<!-- rule:forge-ui-nav-toolbar-popover --> A rail of twelve equally-weighted glyphs has no hierarchy. `ToolbarPopover` takes `content` and an
-optional `titleAction`, which is where the second-tier controls belong.
+<!-- rule:forge-ui-nav-toolbar-popover --> A rail of twelve equally-weighted glyphs has no hierarchy, and a popover is where the second tier
+goes.
 
 ---
 
@@ -277,8 +265,8 @@ link to, and return to, is a slide worth paging; a strip with no stable slides i
 
 ## 5. `Tabs`, unless it is a router
 
-<!-- rule:forge-ui-nav-tabs-loaded --> `Tabs` renders a tablist plus panels; an unselected `Tabs.Content` is `hidden="until-found"`, so the first
-render is correct with no JavaScript and find-in-page reaches every panel — once `mountTabs` runs, a match selects its panel's tab.
+<!-- rule:forge-ui-nav-tabs-loaded --> Panels already on the page render correctly with no JavaScript, and find-in-page reaches every one of
+them; a panel that waits on a fetch has neither.
 
 | Given | Choose |
 | --- | --- |
@@ -292,8 +280,7 @@ render is correct with no JavaScript and find-in-page reaches every panel — on
 <!-- rule:forge-ui-nav-tabs-not-router --> A tab set that changes the address bar is a router wearing a tablist's ARIA, and it breaks the back
 button in a way the roles then misdescribe. Route-addressable views are navigation.
 
-<!-- rule:forge-ui-nav-tabs-empty --> The empty-state rule in `07-states.md` — `forge-ui-state-hide-empty-controls` — covers the general case; this
-is that case for `Tabs`.
+<!-- rule:forge-ui-nav-tabs-empty --> A tablist over empty panels offers choices that all lead to nothing.
 
 How a set behaves before `mountTabs` runs is in [`../../README.md`][readme-tabs].
 
@@ -301,32 +288,27 @@ How a set behaves before `mountTabs` runs is in [`../../README.md`][readme-tabs]
 
 ## 6. Theme contract published as constants
 
-`@y-core/forge/ui/chrome` publishes the theme contract as constants so that no consumer restates it:
-
-| Constant | What it names |
-| --- | --- |
-| `THEME_STORAGE_KEY` | The `localStorage` key |
-| `THEME_ATTR` | The `<html>` attribute recording the preference |
-| `DARK_CLASS` | The class `<html>` carries when dark is active |
-| `DEFAULT_THEME_PREF` | The server-side default, resolved client-side |
-| `FOUC_SCRIPT` | The inline script that sets both before first paint |
+`@y-core/forge/ui/chrome` publishes the theme contract as constants so that no consumer restates it. [The `ui` README][readme-theme] lists them
+and wires `FOUC_SCRIPT`, the inline script that applies the stored preference before first paint.
 
 <!-- rule:forge-ui-nav-fouc-script --> Without it, a user whose stored preference is dark gets one light frame on every navigation. That is a design
 defect, not a build detail: it is visible and it is repeated.
 
 Reading the constants rather than restating them is Floor: `forge-ui-nav-theme-constants`, in `floor.md`.
 
-<!-- rule:forge-ui-nav-theme-toggle-placement --> `ThemeToggle` is one button that cycles light → dark → system. Its accessible name tracks
-the active theme with no JavaScript, because each glyph carries its own `sr-only` label.
+<!-- rule:forge-ui-nav-theme-toggle-placement --> `ThemeToggle` is one button that cycles light → dark → system, small enough to sit in a slot
+of the bar the reader already has.
 
 ```tsx
 import { Navbar, ThemeToggle } from "@y-core/forge/ui/chrome";
 import { createIcon } from "@y-core/forge/ui/core";
 
-const AppIcon = createIcon("/assets/icons.svg");
+const AppIcon = createIcon(assets.path("sprites/ui.svg"));
 
 <Navbar config={config} resolveHref={hrefFor} icon={AppIcon} slots={{ theme: <ThemeToggle icon={AppIcon} /> }} />;
 ```
 
+[catalog]: ../catalog.md#1g-the-application-shell
 [readme-nav]: ../../README.md#describe-a-navigation-bar-as-data
 [readme-tabs]: ../../README.md#open-overlays-and-tab-panels-without-javascript
+[readme-theme]: ../../README.md#add-a-flash-free-theme-toggle

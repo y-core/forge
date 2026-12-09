@@ -15,22 +15,15 @@ describe("ScrollArea", () => {
         </ScrollArea>,
       ),
     ).toBe(
-      '<div data-slot="scroll-area" data-orientation="vertical" class="relative h-48" data-note="R&amp;D&#39;s &quot;logs&quot; &lt;all&gt;">' +
+      '<div data-slot="scroll-area" class="relative h-48" data-note="R&amp;D&#39;s &quot;logs&quot; &lt;all&gt;">' +
         '<section data-slot="scroll-area-viewport" aria-label="R&amp;D&#39;s &quot;log&quot; &lt;pane&gt;" tabindex="0"' +
         ' class="h-full max-h-[inherit] w-full overflow-auto overscroll-contain rounded-[inherit] focus-ring' +
         ' [scrollbar-width:thin] [scrollbar-color:var(--color-border)_transparent]">R&amp;D&#39;s &lt;logs&gt;</section></div>',
     );
   });
 
-  it("defaults to a vertical region and says so in the state attribute", async () => {
-    expect(readAttributes(await render(<ScrollArea />))).toEqual({ "data-slot": "scroll-area", "data-orientation": "vertical" });
-  });
-
-  it("carries a horizontal orientation through without changing the containing box, which the viewport's overflow already handles", async () => {
-    const html = await render(<ScrollArea orientation='horizontal' />);
-
-    expect(readAttributes(html)).toEqual({ "data-slot": "scroll-area", "data-orientation": "horizontal" });
-    expect(diffClasses(html, await render(<ScrollArea />))).toEqual({ added: [], dropped: [] });
+  it("stamps no orientation hook, since the viewport scrolls whichever axis overflows", async () => {
+    expect(readAttributes(await render(<ScrollArea />))).toEqual({ "data-slot": "scroll-area" });
   });
 
   it("appends a caller class after its own, so a caller sizes the box the viewport scrolls inside", async () => {

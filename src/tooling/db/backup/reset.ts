@@ -6,13 +6,13 @@ import { persistRoot } from "../home";
 import { classifyTable } from "../sql";
 import { isRemotePlace } from "../target";
 import type { DbRunContext } from "../types";
-import { compareRowCounts, liveRowCounts, readLocalDump, resolveDumpSource } from "./dumps";
+import { compareRowCounts, liveRowCounts, readLocalDump, readLocalDumpBytes, resolveDumpSource } from "./dumps";
 import type { ResetOptions, ResetOutcome, ResetPlan } from "./types";
 
 /** How old a dump may be for a reset to rely on it. @internal */
 export const RESET_DUMP_MAX_AGE_MS = 24 * 60 * 60_000;
 
-/** Everything a reset checks before it asks: the target, the state directory, its rows, and the R2 dump that proves them recoverable. @public */
+/** Checks a reset before it asks, through to the R2 dump that proves its rows recoverable. @public */
 export async function prepareReset(run: DbRunContext, options: ResetOptions): Promise<ResetPlan> {
   const { io, home, config } = run;
   if (isRemotePlace(config.target.place)) {
@@ -22,8 +22,6 @@ export async function prepareReset(run: DbRunContext, options: ResetOptions): Pr
     );
   }
 
-  // Every environment's local database shares one state directory, and the miniflare filename is a
-  // hash, so one of several cannot be told from another; refusing beats guessing which to remove.
   const declared = sharedD1Databases(config.config);
   if (config.target.place === "local" && declared.length > 1) {
     throw new CliError(
@@ -54,6 +52,10 @@ export async function prepareReset(run: DbRunContext, options: ResetOptions): Pr
     if (!Number.isFinite(age) || age < 0) stale.unshift(`its takenAt ${JSON.stringify(sidecar.takenAt)} is not an instant in the past`);
     else if (age > RESET_DUMP_MAX_AGE_MS)
       stale.unshift(`it was taken ${sidecar.takenAt}, more than ${RESET_DUMP_MAX_AGE_MS / 3_600_000} hours ago`);
+    await readLocalDumpBytes(run, source, sidecar).catch((error: unknown) => {
+      if (!(error instanceof CliError)) throw error;
+      stale.unshift(error.message);
+    });
     if (stale.length > 0) {
       throw new CliError(
         "invalid-args",
@@ -68,7 +70,6 @@ export async function prepareReset(run: DbRunContext, options: ResetOptions): Pr
 
 /** Removes the state directory a prepared reset named, if any, and reports. @public */
 export async function executeReset(run: DbRunContext, plan: ResetPlan): Promise<ResetOutcome> {
-  // The handle over this state is released before the directory holding it is removed.
   if (plan.state !== null) {
     await run.io.closeD1(run.home);
     run.io.remove(plan.state);

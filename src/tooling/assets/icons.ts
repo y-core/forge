@@ -17,7 +17,7 @@ export function resolveIconTarget(config: IconsConfig, output: IconOutput): { di
   return { dir: joinWithinBase(config.outDir, prefix.slice(1)), path: `${prefix}/${output.file}` };
 }
 
-/** The head links a configured icon set needs, so the markup and the files derive from one list. @public */
+/** The head links a configured icon set needs. @public */
 export function listIconLinks(config: IconsConfig): IconLink[] {
   const links: IconLink[] = [];
   for (const output of config.outputs) {
@@ -43,18 +43,21 @@ export function listIconLinks(config: IconsConfig): IconLink[] {
 
 /** Writes every configured icon output, loading the optional `sharp` dependency only when a `png` or `ico` output is configured. @public */
 export async function buildIcons(config: IconsConfig): Promise<void> {
+  await buildIconsWith(config, rasterizer);
+}
+
+/** {@link buildIcons} with the `sharp` loader given, so a run that must not load it can be held to that. @internal */
+export async function buildIconsWith(config: IconsConfig, loadRasterizer: typeof rasterizer): Promise<void> {
   const src = readFileSync(config.src, "utf-8");
+  const faviconSvg = withIconColors(src, config);
   for (const dir of new Set(config.outputs.map((output) => resolveIconTarget(config, output).dir))) {
     mkdirSync(dir, { recursive: true });
   }
 
-  const darkRule = config.darkColor ? `@media(prefers-color-scheme:dark){path{fill:${config.darkColor}}}` : "";
-  const faviconSvg = src.replace("<path", `<style>path{fill:${config.lightColor}}${darkRule}</style><path`);
-
   const sizes = [...new Set(config.outputs.flatMap((o) => (o.kind === "png" ? [o.size] : o.kind === "ico" ? o.sizes : [])))];
   const rasters = new Map<number, Uint8Array>();
   if (sizes.length > 0) {
-    const sharp = await rasterizer("icons.outputs");
+    const sharp = await loadRasterizer("icons.outputs");
     // sharp doesn't resolve currentColor — replace with the explicit light fill
     const rasterSvg = new TextEncoder().encode(src.replaceAll("currentColor", config.lightColor));
     for (const [size, png] of await Promise.all(
@@ -89,6 +92,18 @@ export async function buildIcons(config: IconsConfig): Promise<void> {
     }
     console.log(`✓ icons: ${o.file}`);
   }
+}
+
+const SHAPES = "path,circle,ellipse,polygon,polyline,rect";
+
+function withIconColors(src: string, config: IconsConfig): string {
+  const root = /<svg\b[^>]*>/.exec(src);
+  if (root === null || root[0].endsWith("/>")) {
+    throw new Error(`[forge-assets] icons.src ${config.src} holds no \`<svg>\` root with content, so lightColor has nothing to color`);
+  }
+  const darkRule = config.darkColor ? `@media(prefers-color-scheme:dark){${SHAPES}{fill:${config.darkColor}}}` : "";
+  const at = root.index + root[0].length;
+  return `${src.slice(0, at)}<style>${SHAPES}{fill:${config.lightColor}}${darkRule}</style>${src.slice(at)}`;
 }
 
 function renderManifest(config: IconsConfig, pngs: Array<Extract<IconOutput, { kind: "png" }>>): string {

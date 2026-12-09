@@ -189,6 +189,20 @@ describe("forge auth client add", () => {
 });
 
 describe("forge auth client rotate", () => {
+  it("prints a client name read from D1 with its control characters spelled out, so an admin-set name cannot drive the operator's terminal", async () => {
+    const io = authIo(d1);
+    const host = authHostRoot();
+    const app = relyingAppRoot();
+    await runAuth(io, addArgv(host, app));
+    await d1.binding.prepare("UPDATE auth_clients SET name = ? WHERE slug = 'notes'").bind("Notes\u001B]52;c;b3duZWQ=\u0007").run();
+
+    const cli = await runAuth(io, ["client", "rotate", "notes", "--root", host, "--app", app]);
+
+    expect(cli.code).toBeNull();
+    expect(cli.out.join("\n")).not.toContain("\u001B");
+    expect(cli.out.join("\n")).toContain("\nclient notes (Notes\\u001b]52;c;b3duZWQ=\\u0007)\n");
+  });
+
   it("keeps the previous secret valid beside the new one, and sets the new one on the app without printing either", async () => {
     const io = authIo(d1);
     const host = authHostRoot();

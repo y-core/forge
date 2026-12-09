@@ -1,24 +1,24 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
-import { base64urlDecode, base64urlEncode } from "../../crypto/primitives/mod";
+import { base64urlDecode, base64urlEncode } from "../../crypto/primitives/base64";
 import { ok } from "../../result/result";
 import { generateUuidv7 } from "../../storage/db/uuid";
-import { AUTH_TOTP_MAX_ATTEMPTS } from "../config";
+import { AUTH_PASSKEY_ASSERTION_ID_MAX, AUTH_TOTP_MAX_ATTEMPTS } from "../config";
 import type { AuthAlgorithm, AuthChallenge, AuthCredential, AuthUser, ChallengeStore, CredentialStore, UserStore } from "../types";
 import { verifyPasskeyAuthentication } from "./authenticate";
-import { PASSKEY_FLAG, ceremonyCborEncode, createPasskeyKeyPair, fakeClientData, fakePasskeyAssertion } from "./passkey.fixture";
-import type { CeremonyCborValue, PasskeyAuthenticationVerifyOptions } from "./types";
-import type { PasskeyKeyPair } from "./types";
+import { PASSKEY_FLAG, ceremonyCborEncode, createPasskeyKeyPair, createFakeClientData, createFakePasskeyAssertion } from "./passkey.fixture";
+import type { CeremonyCborValue, PasskeyKeyPair } from "./passkey.fixture";
+import type { PasskeyAuthenticationVerifyOptions } from "./types";
 
 const RP_ID = "example.com";
 const ORIGIN = "https://example.com";
 const SESSION_ID = "session-1";
-const USER_ID = generateUuidv7();
-const CREDENTIAL_ROW_ID = generateUuidv7();
-const CREDENTIAL_ID = base64urlEncode(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]));
-const CHALLENGE = base64urlEncode(new Uint8Array(32).fill(3));
+const fixedUserId = generateUuidv7();
+const credentialRowId = generateUuidv7();
+const fixedCredentialId = base64urlEncode(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]));
+const fixedChallenge = base64urlEncode(new Uint8Array(32).fill(3));
 const CHALLENGE_KEY = `passkey:authenticate:${SESSION_ID}`;
-const HANDLE = new Uint8Array(64).fill(0x5a) as Uint8Array<ArrayBuffer>;
+const fixedHandle = new Uint8Array(64).fill(0x5a) as Uint8Array<ArrayBuffer>;
 const AT = 1_700_000_000_000;
 
 const KEYS: Partial<Record<AuthAlgorithm, PasskeyKeyPair>> = {};
@@ -33,9 +33,7 @@ function keyFor(algorithm: AuthAlgorithm): PasskeyKeyPair {
   return key;
 }
 
-// Bound to a subject by default — a step-up, where the session already names the account. The
-// discoverable seed, which names none, is passed explicitly by the tests that are about it.
-function fakeChallenges(seed: AuthChallenge | null = { challenge: CHALLENGE, sessionId: SESSION_ID, userId: USER_ID }) {
+function createFakeChallenges(seed: AuthChallenge | null = { challenge: fixedChallenge, sessionId: SESSION_ID, userId: fixedUserId }) {
   const entries = new Map<string, AuthChallenge>(seed ? [[CHALLENGE_KEY, seed]] : []);
   const store: ChallengeStore = {
     put: (key, challenge) => {
@@ -54,9 +52,9 @@ function fakeChallenges(seed: AuthChallenge | null = { challenge: CHALLENGE, ses
 
 function credentialRow(overrides: Partial<AuthCredential> = {}): AuthCredential {
   return {
-    id: CREDENTIAL_ROW_ID,
-    userId: USER_ID,
-    credentialId: CREDENTIAL_ID,
+    id: credentialRowId,
+    userId: fixedUserId,
+    credentialId: fixedCredentialId,
     publicKey: keyFor(-7).cosePublicKey,
     algorithm: -7,
     signCount: 0,
@@ -71,7 +69,7 @@ function credentialRow(overrides: Partial<AuthCredential> = {}): AuthCredential 
   };
 }
 
-const NO_ORIGIN = { keep: null };
+const NO_ORIGIN = { sessionTokenHash: null };
 
 interface RecordedUse {
   id: string;
@@ -80,10 +78,8 @@ interface RecordedUse {
   at: number;
 }
 
-function fakeCredentials(row: AuthCredential | null) {
+function createFakeCredentials(row: AuthCredential | null) {
   const uses: RecordedUse[] = [];
-  // The read answers from the row as it was and the write from the row as it is: two requests may
-  // both read the same stale counter, and only one of them may write.
   let stored = row;
   const store: CredentialStore = {
     listByUser: () => Promise.resolve(ok(row ? [row] : [])),
@@ -106,11 +102,11 @@ function fakeCredentials(row: AuthCredential | null) {
 
 function userRow(overrides: Partial<AuthUser> = {}): AuthUser {
   return {
-    id: USER_ID,
+    id: fixedUserId,
     email: "person@example.com",
     emailKey: "person@example.com",
     emailVerifiedAt: 1_600_000_000_000,
-    webauthnId: HANDLE,
+    webauthnId: fixedHandle,
     isAdmin: false,
     deactivatedAt: null,
     createdAt: 1,
@@ -120,7 +116,7 @@ function userRow(overrides: Partial<AuthUser> = {}): AuthUser {
   };
 }
 
-function fakeUsers(rows: readonly AuthUser[]) {
+function createFakeUsers(rows: readonly AuthUser[]) {
   const store: UserStore = {
     findById: (id) => Promise.resolve(ok(rows.find((row) => row.id === id) ?? null)),
     findByEmailKey: () => Promise.resolve(ok(null)),
@@ -144,28 +140,28 @@ function verifyOptions(
   return { rpId: RP_ID, origin: ORIGIN, challenges, credentials, users, ...overrides };
 }
 
-const base = () => ({ rpId: RP_ID, origin: ORIGIN, challenge: CHALLENGE, credentialId: CREDENTIAL_ID });
+const base = () => ({ rpId: RP_ID, origin: ORIGIN, challenge: fixedChallenge, credentialId: fixedCredentialId });
 
 describe("verifyPasskeyAuthentication — a signature per algorithm", () => {
   it("accepts an assertion signed over `authenticatorData ‖ SHA-256(clientDataJSON)` for -7 and -257", async () => {
     for (const algorithm of [-7, -257] as const) {
       const key = keyFor(algorithm);
-      const credentials = fakeCredentials(credentialRow({ publicKey: key.cosePublicKey, algorithm, signCount: 4 }));
-      const assertion = await fakePasskeyAssertion({ ...base(), key, signCount: 5 });
+      const credentials = createFakeCredentials(credentialRow({ publicKey: key.cosePublicKey, algorithm, signCount: 4 }));
+      const assertion = await createFakePasskeyAssertion({ ...base(), key, signCount: 5 });
       const outcome = await verifyPasskeyAuthentication(
-        verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow()])),
+        verifyOptions(createFakeChallenges().store, credentials.store, createFakeUsers([userRow()])),
         { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
         AT,
       );
       expect(`${algorithm}: ${outcome.ok ? "accepted" : outcome.error}`).toBe(`${algorithm}: accepted`);
-      expect(credentials.uses).toEqual([{ id: CREDENTIAL_ROW_ID, signCount: 5, backedUp: false, at: AT }]);
+      expect(credentials.uses).toEqual([{ id: credentialRowId, signCount: 5, backedUp: false, at: AT }]);
     }
   });
 
   it("records the use from the input's origin under the authenticator app's default maxAttempts, and answers the wrong codes it cleared", async () => {
     const keep = new Uint8Array(32).fill(3);
     const key = keyFor(-7);
-    const credentials = fakeCredentials(credentialRow({ publicKey: key.cosePublicKey, algorithm: -7, signCount: 4 }));
+    const credentials = createFakeCredentials(credentialRow({ publicKey: key.cosePublicKey, algorithm: -7, signCount: 4 }));
     const handed: unknown[] = [];
     const store: CredentialStore = {
       ...credentials.store,
@@ -175,28 +171,26 @@ describe("verifyPasskeyAuthentication — a signature per algorithm", () => {
         return used.ok ? ok({ ...used.data, guesses: 9 }) : used;
       },
     };
-    const assertion = await fakePasskeyAssertion({ ...base(), key, signCount: 5 });
+    const assertion = await createFakePasskeyAssertion({ ...base(), key, signCount: 5 });
     const outcome = await verifyPasskeyAuthentication(
-      verifyOptions(fakeChallenges().store, store, fakeUsers([userRow()])),
-      { sessionId: SESSION_ID, credential: assertion, origin: { keep } },
+      verifyOptions(createFakeChallenges().store, store, createFakeUsers([userRow()])),
+      { sessionId: SESSION_ID, credential: assertion, origin: { sessionTokenHash: keep } },
       AT,
     );
     expect({ guesses: outcome.ok ? outcome.data.guesses : outcome.error, handed }).toEqual({
       guesses: 9,
-      handed: [[AUTH_TOTP_MAX_ATTEMPTS, { keep }]],
+      handed: [[AUTH_TOTP_MAX_ATTEMPTS, { sessionTokenHash: keep }]],
     });
   });
 
-  // `signature.ts` can verify Ed25519 but `AUTH_SUPPORTED_ALGORITHMS` does not advertise it, and
-  // both doors judge against that set: no algorithm is enrollable by one and admissible by the other.
   it("refuses an Ed25519 assertion the default allowlist never advertised, and admits it once opted into", async () => {
     const key = keyFor(-8);
     const row = credentialRow({ publicKey: key.cosePublicKey, algorithm: -8, signCount: 4 });
     const assert = async (overrides: Partial<PasskeyAuthenticationVerifyOptions>) => {
-      const credentials = fakeCredentials(row);
-      const assertion = await fakePasskeyAssertion({ ...base(), key, signCount: 5 });
+      const credentials = createFakeCredentials(row);
+      const assertion = await createFakePasskeyAssertion({ ...base(), key, signCount: 5 });
       return verifyPasskeyAuthentication(
-        verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow()]), overrides),
+        verifyOptions(createFakeChallenges().store, credentials.store, createFakeUsers([userRow()]), overrides),
         { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
         AT,
       );
@@ -207,10 +201,10 @@ describe("verifyPasskeyAuthentication — a signature per algorithm", () => {
   });
 
   it("throws on an empty `algorithms`, naming the option, before the challenge is taken", async () => {
-    const challenges = fakeChallenges();
-    const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 5 });
+    const challenges = createFakeChallenges();
+    const assertion = await createFakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 5 });
     const outcome = verifyPasskeyAuthentication(
-      verifyOptions(challenges.store, fakeCredentials(credentialRow()).store, fakeUsers([userRow()]), { algorithms: [] }),
+      verifyOptions(challenges.store, createFakeCredentials(credentialRow()).store, createFakeUsers([userRow()]), { algorithms: [] }),
       { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
@@ -220,10 +214,10 @@ describe("verifyPasskeyAuthentication — a signature per algorithm", () => {
 
   it("refuses a stored credential whose algorithm sits outside a narrowed allowlist", async () => {
     const key = keyFor(-257);
-    const credentials = fakeCredentials(credentialRow({ publicKey: key.cosePublicKey, algorithm: -257, signCount: 4 }));
-    const assertion = await fakePasskeyAssertion({ ...base(), key, signCount: 5 });
+    const credentials = createFakeCredentials(credentialRow({ publicKey: key.cosePublicKey, algorithm: -257, signCount: 4 }));
+    const assertion = await createFakePasskeyAssertion({ ...base(), key, signCount: 5 });
     const outcome = await verifyPasskeyAuthentication(
-      verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow()]), { algorithms: [-7] }),
+      verifyOptions(createFakeChallenges().store, credentials.store, createFakeUsers([userRow()]), { algorithms: [-7] }),
       { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
@@ -233,10 +227,10 @@ describe("verifyPasskeyAuthentication — a signature per algorithm", () => {
 
   it("refuses a credential whose algorithm column disagrees with its stored key", async () => {
     const key = keyFor(-7);
-    const credentials = fakeCredentials(credentialRow({ publicKey: key.cosePublicKey, algorithm: -257, signCount: 4 }));
-    const assertion = await fakePasskeyAssertion({ ...base(), key, signCount: 5 });
+    const credentials = createFakeCredentials(credentialRow({ publicKey: key.cosePublicKey, algorithm: -257, signCount: 4 }));
+    const assertion = await createFakePasskeyAssertion({ ...base(), key, signCount: 5 });
     const outcome = await verifyPasskeyAuthentication(
-      verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow()])),
+      verifyOptions(createFakeChallenges().store, credentials.store, createFakeUsers([userRow()])),
       { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
@@ -245,10 +239,10 @@ describe("verifyPasskeyAuthentication — a signature per algorithm", () => {
   });
 
   it("refuses a signature made over anything other than that concatenation", async () => {
-    const credentials = fakeCredentials(credentialRow());
-    const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 5, signOver: new Uint8Array([1, 2, 3, 4]) });
+    const credentials = createFakeCredentials(credentialRow());
+    const assertion = await createFakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 5, signOver: new Uint8Array([1, 2, 3, 4]) });
     const outcome = await verifyPasskeyAuthentication(
-      verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow()])),
+      verifyOptions(createFakeChallenges().store, credentials.store, createFakeUsers([userRow()])),
       { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
@@ -257,11 +251,11 @@ describe("verifyPasskeyAuthentication — a signature per algorithm", () => {
   });
 
   it("refuses a signature made by another credential's key", async () => {
-    const credentials = fakeCredentials(credentialRow({ publicKey: keyFor(-7).cosePublicKey }));
+    const credentials = createFakeCredentials(credentialRow({ publicKey: keyFor(-7).cosePublicKey }));
     const stranger = await createPasskeyKeyPair(-7);
-    const assertion = await fakePasskeyAssertion({ ...base(), key: stranger, signCount: 5 });
+    const assertion = await createFakePasskeyAssertion({ ...base(), key: stranger, signCount: 5 });
     const outcome = await verifyPasskeyAuthentication(
-      verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow()])),
+      verifyOptions(createFakeChallenges().store, credentials.store, createFakeUsers([userRow()])),
       { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
@@ -271,10 +265,10 @@ describe("verifyPasskeyAuthentication — a signature per algorithm", () => {
 
 describe("verifyPasskeyAuthentication — ML-DSA, opted into", () => {
   async function signIn(algorithm: AuthAlgorithm, row: AuthCredential, overrides: Partial<PasskeyAuthenticationVerifyOptions>) {
-    const credentials = fakeCredentials(row);
-    const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(algorithm), signCount: 5 });
+    const credentials = createFakeCredentials(row);
+    const assertion = await createFakePasskeyAssertion({ ...base(), key: keyFor(algorithm), signCount: 5 });
     const outcome = await verifyPasskeyAuthentication(
-      verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow()]), overrides),
+      verifyOptions(createFakeChallenges().store, credentials.store, createFakeUsers([userRow()]), overrides),
       { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
@@ -296,7 +290,7 @@ describe("verifyPasskeyAuthentication — ML-DSA, opted into", () => {
       const row = credentialRow({ publicKey: keyFor(algorithm).cosePublicKey, algorithm, signCount: 4 });
       const { outcome, uses } = await signIn(algorithm, row, { algorithms: [-7, -257, algorithm] });
       expect(`${algorithm}: ${outcome.ok ? "accepted" : outcome.error}`).toBe(`${algorithm}: accepted`);
-      expect(uses).toEqual([{ id: CREDENTIAL_ROW_ID, signCount: 5, backedUp: false, at: AT }]);
+      expect(uses).toEqual([{ id: credentialRowId, signCount: 5, backedUp: false, at: AT }]);
     }
   });
 
@@ -329,13 +323,13 @@ describe("verifyPasskeyAuthentication — ML-DSA, opted into", () => {
   });
 
   it("refuses an ML-DSA-65 assertion whose signature has one bit flipped, writing nothing", async () => {
-    const credentials = fakeCredentials(credentialRow({ publicKey: keyFor(-49).cosePublicKey, algorithm: -49, signCount: 4 }));
-    const genuine = await fakePasskeyAssertion({ ...base(), key: keyFor(-49), signCount: 5 });
+    const credentials = createFakeCredentials(credentialRow({ publicKey: keyFor(-49).cosePublicKey, algorithm: -49, signCount: 4 }));
+    const genuine = await createFakePasskeyAssertion({ ...base(), key: keyFor(-49), signCount: 5 });
     const signature = base64urlDecode(genuine.response.signature);
     signature[100] = (signature[100] ?? 0) ^ 0x01;
     const tampered = { ...genuine, response: { ...genuine.response, signature: base64urlEncode(signature) } };
     const outcome = await verifyPasskeyAuthentication(
-      verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow()]), { algorithms: [-49] }),
+      verifyOptions(createFakeChallenges().store, credentials.store, createFakeUsers([userRow()]), { algorithms: [-49] }),
       { sessionId: SESSION_ID, credential: tampered, origin: NO_ORIGIN },
       AT,
     );
@@ -346,22 +340,22 @@ describe("verifyPasskeyAuthentication — ML-DSA, opted into", () => {
 
 describe("verifyPasskeyAuthentication — the challenge", () => {
   it("refuses an assertion whose client data carries a challenge other than the one this session was issued, spending it and writing nothing", async () => {
-    const challenges = fakeChallenges();
-    const credentials = fakeCredentials(credentialRow({ signCount: 1 }));
-    const assertion = await fakePasskeyAssertion({
+    const challenges = createFakeChallenges();
+    const credentials = createFakeCredentials(credentialRow({ signCount: 1 }));
+    const assertion = await createFakePasskeyAssertion({
       ...base(),
-      challenge: `${CHALLENGE.slice(0, -1)}${CHALLENGE.endsWith("A") ? "B" : "A"}`,
+      challenge: `${fixedChallenge.slice(0, -1)}${fixedChallenge.endsWith("A") ? "B" : "A"}`,
       key: keyFor(-7),
       signCount: 2,
     });
     const outcome = await verifyPasskeyAuthentication(
-      verifyOptions(challenges.store, credentials.store, fakeUsers([userRow()])),
+      verifyOptions(challenges.store, credentials.store, createFakeUsers([userRow()])),
       { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
     const retried = await verifyPasskeyAuthentication(
-      verifyOptions(challenges.store, credentials.store, fakeUsers([userRow()])),
-      { sessionId: SESSION_ID, credential: await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 2 }), origin: NO_ORIGIN },
+      verifyOptions(challenges.store, credentials.store, createFakeUsers([userRow()])),
+      { sessionId: SESSION_ID, credential: await createFakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 2 }), origin: NO_ORIGIN },
       AT,
     );
     expect({ outcome, retried, uses: credentials.uses }).toEqual({
@@ -372,20 +366,59 @@ describe("verifyPasskeyAuthentication — the challenge", () => {
   });
 });
 
+describe("verifyPasskeyAuthentication — the credential id an assertion may present", () => {
+  async function presenting(id: string) {
+    const challenges = createFakeChallenges();
+    const credentials = createFakeCredentials(null);
+    const lookups: string[] = [];
+    const store: CredentialStore = {
+      ...credentials.store,
+      findByCredentialId: (credentialId) => {
+        lookups.push(credentialId.slice(0, 12));
+        return credentials.store.findByCredentialId(credentialId);
+      },
+    };
+    const assertion = await createFakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 2 });
+    const outcome = await verifyPasskeyAuthentication(
+      verifyOptions(challenges.store, store, createFakeUsers([userRow()])),
+      { sessionId: SESSION_ID, credential: { ...assertion, id }, origin: NO_ORIGIN },
+      AT,
+    );
+    return { outcome: outcome.ok ? "accepted" : outcome.error, lookups, challengeLeft: challenges.entries.size };
+  }
+
+  it("refuses an empty id, one past the cap, and one outside base64url, spending the challenge and never asking the credential store", async () => {
+    for (const id of ["", "n".repeat(AUTH_PASSKEY_ASSERTION_ID_MAX + 1), "not base64url!"]) {
+      expect({ id: id.slice(0, 12), ...(await presenting(id)) }).toEqual({
+        id: id.slice(0, 12),
+        outcome: "unrecognized",
+        lookups: [],
+        challengeLeft: 0,
+      });
+    }
+  });
+
+  it("admits an id at the cap exactly to the credential lookup", async () => {
+    expect(await presenting("n".repeat(AUTH_PASSKEY_ASSERTION_ID_MAX))).toEqual({
+      outcome: "unrecognized",
+      lookups: ["nnnnnnnnnnnn"],
+      challengeLeft: 0,
+    });
+  });
+});
+
 describe("verifyPasskeyAuthentication — the surface a caller sees", () => {
-  // The falsifiable criterion for this unit: a response that distinguishes these two answers
-  // whether a given credential is registered here, to anyone who can post one.
   it("answers an unknown credential id and a bad signature with the same reason", async () => {
     const unknown = await verifyPasskeyAuthentication(
-      verifyOptions(fakeChallenges().store, fakeCredentials(null).store, fakeUsers([userRow()])),
-      { sessionId: SESSION_ID, credential: await fakePasskeyAssertion({ ...base(), key: keyFor(-7) }), origin: NO_ORIGIN },
+      verifyOptions(createFakeChallenges().store, createFakeCredentials(null).store, createFakeUsers([userRow()])),
+      { sessionId: SESSION_ID, credential: await createFakePasskeyAssertion({ ...base(), key: keyFor(-7) }), origin: NO_ORIGIN },
       AT,
     );
     const forged = await verifyPasskeyAuthentication(
-      verifyOptions(fakeChallenges().store, fakeCredentials(credentialRow()).store, fakeUsers([userRow()])),
+      verifyOptions(createFakeChallenges().store, createFakeCredentials(credentialRow()).store, createFakeUsers([userRow()])),
       {
         sessionId: SESSION_ID,
-        credential: await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signOver: new Uint8Array([9]) }),
+        credential: await createFakePasskeyAssertion({ ...base(), key: keyFor(-7), signOver: new Uint8Array([9]) }),
         origin: NO_ORIGIN,
       },
       AT,
@@ -395,14 +428,17 @@ describe("verifyPasskeyAuthentication — the surface a caller sees", () => {
   });
 
   it("answers a known and an unknown credential id alike for tampered authenticator data", async () => {
-    const genuine = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 2 });
+    const genuine = await createFakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 2 });
     const truncated = base64urlEncode(base64urlDecode(genuine.response.authenticatorData).slice(0, 20));
     const tampered = [
-      { name: "another relying party", credential: await fakePasskeyAssertion({ ...base(), key: keyFor(-7), rpId: "evil.test", signCount: 2 }) },
+      {
+        name: "another relying party",
+        credential: await createFakePasskeyAssertion({ ...base(), key: keyFor(-7), rpId: "evil.test", signCount: 2 }),
+      },
       { name: "truncated", credential: { ...genuine, response: { ...genuine.response, authenticatorData: truncated } } },
       {
         name: "backup eligibility flipped, another key",
-        credential: await fakePasskeyAssertion({
+        credential: await createFakePasskeyAssertion({
           ...base(),
           key: await createPasskeyKeyPair(-7),
           flags: PASSKEY_FLAG.up | PASSKEY_FLAG.uv | PASSKEY_FLAG.be,
@@ -414,7 +450,7 @@ describe("verifyPasskeyAuthentication — the surface a caller sees", () => {
       const reasons: string[] = [];
       for (const { name, credential } of tampered) {
         const outcome = await verifyPasskeyAuthentication(
-          verifyOptions(fakeChallenges().store, fakeCredentials(row).store, fakeUsers([userRow()])),
+          verifyOptions(createFakeChallenges().store, createFakeCredentials(row).store, createFakeUsers([userRow()])),
           { sessionId: SESSION_ID, credential, origin: NO_ORIGIN },
           AT,
         );
@@ -428,23 +464,23 @@ describe("verifyPasskeyAuthentication — the surface a caller sees", () => {
 
 describe("verifyPasskeyAuthentication — the sign count", () => {
   it("accepts a counter strictly above the stored one and records only the presented value", async () => {
-    const credentials = fakeCredentials(credentialRow({ signCount: 41 }));
-    const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 42 });
+    const credentials = createFakeCredentials(credentialRow({ signCount: 41 }));
+    const assertion = await createFakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 42 });
     const outcome = await verifyPasskeyAuthentication(
-      verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow()])),
+      verifyOptions(createFakeChallenges().store, credentials.store, createFakeUsers([userRow()])),
       { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
     expect(outcome.ok).toBe(true);
-    expect(credentials.uses).toEqual([{ id: CREDENTIAL_ROW_ID, signCount: 42, backedUp: false, at: AT }]);
+    expect(credentials.uses).toEqual([{ id: credentialRowId, signCount: 42, backedUp: false, at: AT }]);
   });
 
   it("refuses a counter equal to the stored one and one below it, writing nothing", async () => {
     for (const presented of [41, 40, 0]) {
-      const credentials = fakeCredentials(credentialRow({ signCount: 41 }));
-      const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: presented });
+      const credentials = createFakeCredentials(credentialRow({ signCount: 41 }));
+      const assertion = await createFakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: presented });
       const outcome = await verifyPasskeyAuthentication(
-        verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow()])),
+        verifyOptions(createFakeChallenges().store, credentials.store, createFakeUsers([userRow()])),
         { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
         AT,
       );
@@ -453,33 +489,29 @@ describe("verifyPasskeyAuthentication — the sign count", () => {
     }
   });
 
-  // KV's `take` is a read followed by a delete, so a captured assertion resubmitted inside the
-  // consistency window reaches the counter check against the same stale row.
   it("refuses a captured assertion replayed against the same stored row, leaving the counter as the first use left it", async () => {
-    const credentials = fakeCredentials(credentialRow({ signCount: 41 }));
-    const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 42 });
+    const credentials = createFakeCredentials(credentialRow({ signCount: 41 }));
+    const assertion = await createFakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 42 });
     const replay = () =>
       verifyPasskeyAuthentication(
-        verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow()])),
+        verifyOptions(createFakeChallenges().store, credentials.store, createFakeUsers([userRow()])),
         { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
         AT,
       );
 
     expect((await replay()).ok).toBe(true);
     expect(await replay()).toEqual({ ok: false, error: "sign-count-reused" });
-    expect(credentials.uses).toEqual([{ id: CREDENTIAL_ROW_ID, signCount: 42, backedUp: false, at: AT }]);
+    expect(credentials.uses).toEqual([{ id: credentialRowId, signCount: 42, backedUp: false, at: AT }]);
     expect(credentials.current()?.signCount).toBe(42);
   });
 
-  // The statement's other `ok(false)`: the row is gone rather than advanced, folded into one reason.
   it("answers a credential deleted between the read and the write with the same reason", async () => {
-    const present = fakeCredentials(credentialRow({ signCount: 41 }));
-    const deleted = fakeCredentials(null);
-    // The read reaches the row and the write does not: the deletion lands between them.
+    const present = createFakeCredentials(credentialRow({ signCount: 41 }));
+    const deleted = createFakeCredentials(null);
     const store: CredentialStore = { ...present.store, recordUse: deleted.store.recordUse };
-    const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 42 });
+    const assertion = await createFakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 42 });
     const outcome = await verifyPasskeyAuthentication(
-      verifyOptions(fakeChallenges().store, store, fakeUsers([userRow()])),
+      verifyOptions(createFakeChallenges().store, store, createFakeUsers([userRow()])),
       { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
@@ -489,7 +521,7 @@ describe("verifyPasskeyAuthentication — the sign count", () => {
   });
 
   it("refuses a presented zero after a stored counter above zero, never reaching the write", async () => {
-    const credentials = fakeCredentials(credentialRow({ signCount: 4 }));
+    const credentials = createFakeCredentials(credentialRow({ signCount: 4 }));
     const written: number[] = [];
     const store: CredentialStore = {
       ...credentials.store,
@@ -498,9 +530,9 @@ describe("verifyPasskeyAuthentication — the sign count", () => {
         return Promise.resolve(ok({ used: true, guesses: null }));
       },
     };
-    const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 0 });
+    const assertion = await createFakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 0 });
     const outcome = await verifyPasskeyAuthentication(
-      verifyOptions(fakeChallenges().store, store, fakeUsers([userRow()])),
+      verifyOptions(createFakeChallenges().store, store, createFakeUsers([userRow()])),
       { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
@@ -508,46 +540,46 @@ describe("verifyPasskeyAuthentication — the sign count", () => {
   });
 
   it("skips the check entirely when the stored and presented counters are both zero", async () => {
-    const credentials = fakeCredentials(credentialRow({ signCount: 0 }));
-    const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 0 });
+    const credentials = createFakeCredentials(credentialRow({ signCount: 0 }));
+    const assertion = await createFakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 0 });
     const outcome = await verifyPasskeyAuthentication(
-      verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow()])),
+      verifyOptions(createFakeChallenges().store, credentials.store, createFakeUsers([userRow()])),
       { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
     expect(outcome.ok).toBe(true);
-    expect(credentials.uses).toEqual([{ id: CREDENTIAL_ROW_ID, signCount: 0, backedUp: false, at: AT }]);
+    expect(credentials.uses).toEqual([{ id: credentialRowId, signCount: 0, backedUp: false, at: AT }]);
   });
 });
 
 describe("verifyPasskeyAuthentication — the backup flags", () => {
   it("writes the presented backup state on every success, so a synced key stops reading as local", async () => {
-    const credentials = fakeCredentials(credentialRow({ backupEligible: true, backedUp: false, signCount: 1 }));
-    const assertion = await fakePasskeyAssertion({
+    const credentials = createFakeCredentials(credentialRow({ backupEligible: true, backedUp: false, signCount: 1 }));
+    const assertion = await createFakePasskeyAssertion({
       ...base(),
       key: keyFor(-7),
       flags: PASSKEY_FLAG.up | PASSKEY_FLAG.uv | PASSKEY_FLAG.be | PASSKEY_FLAG.bs,
       signCount: 2,
     });
     const outcome = await verifyPasskeyAuthentication(
-      verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow()])),
+      verifyOptions(createFakeChallenges().store, credentials.store, createFakeUsers([userRow()])),
       { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
     expect(outcome.ok && outcome.data.backedUp).toBe(true);
-    expect(credentials.uses).toEqual([{ id: CREDENTIAL_ROW_ID, signCount: 2, backedUp: true, at: AT }]);
+    expect(credentials.uses).toEqual([{ id: credentialRowId, signCount: 2, backedUp: true, at: AT }]);
   });
 
   it("refuses an assertion whose backup eligibility differs from the enrolled credential's, writing nothing", async () => {
-    const credentials = fakeCredentials(credentialRow({ backupEligible: false, signCount: 1 }));
-    const assertion = await fakePasskeyAssertion({
+    const credentials = createFakeCredentials(credentialRow({ backupEligible: false, signCount: 1 }));
+    const assertion = await createFakePasskeyAssertion({
       ...base(),
       key: keyFor(-7),
       flags: PASSKEY_FLAG.up | PASSKEY_FLAG.uv | PASSKEY_FLAG.be,
       signCount: 2,
     });
     const outcome = await verifyPasskeyAuthentication(
-      verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow()])),
+      verifyOptions(createFakeChallenges().store, credentials.store, createFakeUsers([userRow()])),
       { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
@@ -558,11 +590,11 @@ describe("verifyPasskeyAuthentication — the backup flags", () => {
 
 describe("verifyPasskeyAuthentication — resolving the user", () => {
   it("refuses an assertion against a challenge that names no user, even one carrying the account's own handle, writing nothing", async () => {
-    const credentials = fakeCredentials(credentialRow({ signCount: 1 }));
+    const credentials = createFakeCredentials(credentialRow({ signCount: 1 }));
     const outcomes = [];
-    for (const userHandle of [undefined, base64urlEncode(HANDLE)]) {
-      const unbound = fakeChallenges({ challenge: CHALLENGE, sessionId: SESSION_ID });
-      const assertion = await fakePasskeyAssertion({
+    for (const userHandle of [undefined, base64urlEncode(fixedHandle)]) {
+      const unbound = createFakeChallenges({ challenge: fixedChallenge, sessionId: SESSION_ID });
+      const assertion = await createFakePasskeyAssertion({
         ...base(),
         key: keyFor(-7),
         signCount: 2,
@@ -570,7 +602,7 @@ describe("verifyPasskeyAuthentication — resolving the user", () => {
       });
       outcomes.push(
         await verifyPasskeyAuthentication(
-          verifyOptions(unbound.store, credentials.store, fakeUsers([userRow()])),
+          verifyOptions(unbound.store, credentials.store, createFakeUsers([userRow()])),
           { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
           AT,
         ),
@@ -585,40 +617,39 @@ describe("verifyPasskeyAuthentication — resolving the user", () => {
     });
   });
 
-  // The challenge names the subject, so no handle is owed.
   it("admits an assertion that carries no handle, which is the step-up shape", async () => {
-    const credentials = fakeCredentials(credentialRow({ signCount: 1 }));
-    const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 2 });
+    const credentials = createFakeCredentials(credentialRow({ signCount: 1 }));
+    const assertion = await createFakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 2 });
     const outcome = await verifyPasskeyAuthentication(
-      verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow()])),
+      verifyOptions(createFakeChallenges().store, credentials.store, createFakeUsers([userRow()])),
       { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
-    expect(outcome.ok && outcome.data.user.id).toBe(USER_ID);
+    expect(outcome.ok && outcome.data.user.id).toBe(fixedUserId);
   });
 
   it("resolves the account from the authenticator's own handle, decoded once before the lookup", async () => {
-    const credentials = fakeCredentials(credentialRow({ signCount: 1 }));
-    const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 2, userHandle: base64urlEncode(HANDLE) });
+    const credentials = createFakeCredentials(credentialRow({ signCount: 1 }));
+    const assertion = await createFakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 2, userHandle: base64urlEncode(fixedHandle) });
     const outcome = await verifyPasskeyAuthentication(
-      verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow()])),
+      verifyOptions(createFakeChallenges().store, credentials.store, createFakeUsers([userRow()])),
       { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
-    expect(outcome.ok && outcome.data.user.id).toBe(USER_ID);
+    expect(outcome.ok && outcome.data.user.id).toBe(fixedUserId);
   });
 
   it("refuses a handle naming an account the credential does not belong to", async () => {
     const other = userRow({ id: generateUuidv7(), webauthnId: new Uint8Array(64).fill(0x7f) as Uint8Array<ArrayBuffer> });
-    const credentials = fakeCredentials(credentialRow({ signCount: 1 }));
-    const assertion = await fakePasskeyAssertion({
+    const credentials = createFakeCredentials(credentialRow({ signCount: 1 }));
+    const assertion = await createFakePasskeyAssertion({
       ...base(),
       key: keyFor(-7),
       signCount: 2,
       userHandle: base64urlEncode(other.webauthnId ?? new Uint8Array(0)),
     });
     const outcome = await verifyPasskeyAuthentication(
-      verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow(), other])),
+      verifyOptions(createFakeChallenges().store, credentials.store, createFakeUsers([userRow(), other])),
       { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
@@ -626,10 +657,10 @@ describe("verifyPasskeyAuthentication — resolving the user", () => {
   });
 
   it("refuses an unverified account, however its credential row came to exist", async () => {
-    const credentials = fakeCredentials(credentialRow({ signCount: 1 }));
-    const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 2 });
+    const credentials = createFakeCredentials(credentialRow({ signCount: 1 }));
+    const assertion = await createFakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 2 });
     const outcome = await verifyPasskeyAuthentication(
-      verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow({ emailVerifiedAt: null })])),
+      verifyOptions(createFakeChallenges().store, credentials.store, createFakeUsers([userRow({ emailVerifiedAt: null })])),
       { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
@@ -637,13 +668,11 @@ describe("verifyPasskeyAuthentication — resolving the user", () => {
     expect(credentials.uses).toEqual([]);
   });
 
-  // Deactivation is an access-revocation control: an operator who disables an account and watches
-  // the user keep signing in has been told the control worked when it did not.
   it("refuses a deactivated account under a reason of its own, writing nothing", async () => {
-    const credentials = fakeCredentials(credentialRow({ signCount: 1 }));
-    const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 2 });
+    const credentials = createFakeCredentials(credentialRow({ signCount: 1 }));
+    const assertion = await createFakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 2 });
     const outcome = await verifyPasskeyAuthentication(
-      verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow({ deactivatedAt: 1_650_000_000_000 })])),
+      verifyOptions(createFakeChallenges().store, credentials.store, createFakeUsers([userRow({ deactivatedAt: 1_650_000_000_000 })])),
       { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
@@ -658,9 +687,9 @@ describe("verifyPasskeyAuthentication — resolving the user", () => {
       { user: userRow({ deactivatedAt: 1_650_000_000_000, emailVerifiedAt: null }), reason: "account-deactivated" },
     ];
     for (const row of rows) {
-      const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 2 });
+      const assertion = await createFakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 2 });
       const outcome = await verifyPasskeyAuthentication(
-        verifyOptions(fakeChallenges().store, fakeCredentials(credentialRow({ signCount: 1 })).store, fakeUsers([row.user])),
+        verifyOptions(createFakeChallenges().store, createFakeCredentials(credentialRow({ signCount: 1 })).store, createFakeUsers([row.user])),
         { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
         AT,
       );
@@ -669,11 +698,11 @@ describe("verifyPasskeyAuthentication — resolving the user", () => {
   });
 
   it("refuses when the challenge was bound to a different user than the ceremony resolved", async () => {
-    const credentials = fakeCredentials(credentialRow({ signCount: 1 }));
-    const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 2 });
-    const challenges = fakeChallenges({ challenge: CHALLENGE, sessionId: SESSION_ID, userId: generateUuidv7() });
+    const credentials = createFakeCredentials(credentialRow({ signCount: 1 }));
+    const assertion = await createFakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 2 });
+    const challenges = createFakeChallenges({ challenge: fixedChallenge, sessionId: SESSION_ID, userId: generateUuidv7() });
     const outcome = await verifyPasskeyAuthentication(
-      verifyOptions(challenges.store, credentials.store, fakeUsers([userRow()])),
+      verifyOptions(challenges.store, credentials.store, createFakeUsers([userRow()])),
       { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
@@ -683,30 +712,34 @@ describe("verifyPasskeyAuthentication — resolving the user", () => {
 
 describe("verifyPasskeyAuthentication — the ceremony bindings", () => {
   it("refuses a missing challenge, another session's challenge, and mismatched client data", async () => {
-    const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 2 });
+    const assertion = await createFakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 2 });
     const missing = await verifyPasskeyAuthentication(
-      verifyOptions(fakeChallenges(null).store, fakeCredentials(credentialRow()).store, fakeUsers([userRow()])),
+      verifyOptions(createFakeChallenges(null).store, createFakeCredentials(credentialRow()).store, createFakeUsers([userRow()])),
       { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
     expect(missing).toEqual({ ok: false, error: "challenge-not-found" });
 
     const foreign = await verifyPasskeyAuthentication(
-      verifyOptions(fakeChallenges({ challenge: CHALLENGE, sessionId: "other" }).store, fakeCredentials(credentialRow()).store, fakeUsers([])),
+      verifyOptions(
+        createFakeChallenges({ challenge: fixedChallenge, sessionId: "other" }).store,
+        createFakeCredentials(credentialRow()).store,
+        createFakeUsers([]),
+      ),
       { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
     expect(foreign).toEqual({ ok: false, error: "session-mismatch" });
 
     const crossOrigin = await verifyPasskeyAuthentication(
-      verifyOptions(fakeChallenges().store, fakeCredentials(credentialRow()).store, fakeUsers([userRow()])),
+      verifyOptions(createFakeChallenges().store, createFakeCredentials(credentialRow()).store, createFakeUsers([userRow()])),
       {
         sessionId: SESSION_ID,
         credential: {
           ...assertion,
           response: {
             ...assertion.response,
-            clientDataJSON: base64urlEncode(fakeClientData({ type: "webauthn.get", challenge: CHALLENGE, origin: "https://evil.test" })),
+            clientDataJSON: base64urlEncode(createFakeClientData({ type: "webauthn.get", challenge: fixedChallenge, origin: "https://evil.test" })),
           },
         },
         origin: NO_ORIGIN,
@@ -717,9 +750,9 @@ describe("verifyPasskeyAuthentication — the ceremony bindings", () => {
   });
 
   it("refuses authenticator data whose relying-party hash is another deployment's", async () => {
-    const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), rpId: "evil.test", signCount: 2 });
+    const assertion = await createFakePasskeyAssertion({ ...base(), key: keyFor(-7), rpId: "evil.test", signCount: 2 });
     const outcome = await verifyPasskeyAuthentication(
-      verifyOptions(fakeChallenges().store, fakeCredentials(credentialRow()).store, fakeUsers([userRow()])),
+      verifyOptions(createFakeChallenges().store, createFakeCredentials(credentialRow()).store, createFakeUsers([userRow()])),
       { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
@@ -727,9 +760,11 @@ describe("verifyPasskeyAuthentication — the ceremony bindings", () => {
   });
 
   it("refuses an unverified gesture when the deployment requires one", async () => {
-    const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), flags: PASSKEY_FLAG.up, signCount: 2 });
+    const assertion = await createFakePasskeyAssertion({ ...base(), key: keyFor(-7), flags: PASSKEY_FLAG.up, signCount: 2 });
     const outcome = await verifyPasskeyAuthentication(
-      verifyOptions(fakeChallenges().store, fakeCredentials(credentialRow()).store, fakeUsers([userRow()]), { requireUserVerification: true }),
+      verifyOptions(createFakeChallenges().store, createFakeCredentials(credentialRow()).store, createFakeUsers([userRow()]), {
+        requireUserVerification: true,
+      }),
       { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
@@ -737,9 +772,9 @@ describe("verifyPasskeyAuthentication — the ceremony bindings", () => {
   });
 
   it("refuses a presence-only assertion when the deployment configured nothing", async () => {
-    const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), flags: PASSKEY_FLAG.up, signCount: 2 });
+    const assertion = await createFakePasskeyAssertion({ ...base(), key: keyFor(-7), flags: PASSKEY_FLAG.up, signCount: 2 });
     const outcome = await verifyPasskeyAuthentication(
-      verifyOptions(fakeChallenges().store, fakeCredentials(credentialRow()).store, fakeUsers([userRow()])),
+      verifyOptions(createFakeChallenges().store, createFakeCredentials(credentialRow()).store, createFakeUsers([userRow()])),
       { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
@@ -747,9 +782,11 @@ describe("verifyPasskeyAuthentication — the ceremony bindings", () => {
   });
 
   it("admits a presence-only assertion only where verification is explicitly waived", async () => {
-    const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), flags: PASSKEY_FLAG.up, signCount: 2 });
+    const assertion = await createFakePasskeyAssertion({ ...base(), key: keyFor(-7), flags: PASSKEY_FLAG.up, signCount: 2 });
     const outcome = await verifyPasskeyAuthentication(
-      verifyOptions(fakeChallenges().store, fakeCredentials(credentialRow()).store, fakeUsers([userRow()]), { requireUserVerification: false }),
+      verifyOptions(createFakeChallenges().store, createFakeCredentials(credentialRow()).store, createFakeUsers([userRow()]), {
+        requireUserVerification: false,
+      }),
       { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
@@ -757,14 +794,14 @@ describe("verifyPasskeyAuthentication — the ceremony bindings", () => {
   });
 
   it("drops the challenge on the failure path, so a retry with it cannot pass", async () => {
-    const challenges = fakeChallenges();
-    const credentials = fakeCredentials(credentialRow({ signCount: 1 }));
-    const forged = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 2, signOver: new Uint8Array([0]) });
-    const valid = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 2 });
+    const challenges = createFakeChallenges();
+    const credentials = createFakeCredentials(credentialRow({ signCount: 1 }));
+    const forged = await createFakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 2, signOver: new Uint8Array([0]) });
+    const valid = await createFakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 2 });
 
     expect(
       await verifyPasskeyAuthentication(
-        verifyOptions(challenges.store, credentials.store, fakeUsers([userRow()])),
+        verifyOptions(challenges.store, credentials.store, createFakeUsers([userRow()])),
         { sessionId: SESSION_ID, credential: forged, origin: NO_ORIGIN },
         AT,
       ),
@@ -773,7 +810,7 @@ describe("verifyPasskeyAuthentication — the ceremony bindings", () => {
 
     expect(
       await verifyPasskeyAuthentication(
-        verifyOptions(challenges.store, credentials.store, fakeUsers([userRow()])),
+        verifyOptions(challenges.store, credentials.store, createFakeUsers([userRow()])),
         { sessionId: SESSION_ID, credential: valid, origin: NO_ORIGIN },
         AT,
       ),

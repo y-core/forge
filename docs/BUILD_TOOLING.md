@@ -112,7 +112,7 @@ prebuilt-JavaScript subpath is a generated copy its drift check holds to the sou
 `version` and the changelog heading. A hand-typed version is a defect §2e catches. It runs in `src/tooling/release/release.ts`'s order, under one
 rule: every guard, and for a fresh release the gate, comes before the first write. So a fresh release tags a tree that differs from the gated one
 by the files the release writes alone, and a red gate leaves nothing behind. A dry run writes nothing. **It pushes nothing**: it commits and
-tags on the current checkout and prints `git push && git push --tags` as the user's step on the host.
+tags on the current checkout, with no git hook run, and prints `git push && git push origin refs/tags/<tag>` as the user's step on the host.
 
 **A refusal throws a `ReleaseError` and never calls `exit`** (§1c), so a test reaches the guard without mocking a process. Each refusal, and the
 flag that overrides it where one exists, is in [`src/tooling/release/README.md`][release-refusals]; an override defeats exactly one guard. The
@@ -121,9 +121,9 @@ changelog verdict comes after the version is resolved and before `package.json` 
 because `checkChangelog` refuses a version with no recorded digest.
 
 **The gate is `gateCommand`, default `DEFAULT_GATE_COMMAND`** (`src/tooling/release/gate.ts`), set in `config/release.config.ts`. It runs before the
-tag because `.github/workflows/release.yml` fires on a pushed tag, where a failure leaves a public tag with no asset. **The bump is the highest any
-commit in `<latest-tag>..HEAD` asks for**: a `major:` subject prefix bumps major, `minor:` minor, otherwise patch. A positional version overrides
-the scan and is rejected unless greater than the current tag.
+tag because `.github/workflows/release.yml` fires on a pushed tag (`FORGE_STRUCTURE.md` §7a), where a failure leaves a public tag with no
+asset. **The bump is the highest any commit in `<latest-tag>..HEAD` asks for**: a `major:` subject prefix bumps major, `minor:` minor, otherwise
+patch. A positional version overrides the scan and is rejected unless greater than the current tag.
 
 **A release is open until its tag exists, and every run re-derives its state from git and the working tree.** The release files are `package.json`,
 `changelogFile` and `sectionsFile`.
@@ -140,7 +140,8 @@ the scan and is rejected unless greater than the current tag.
 does.** The run sequence is [`src/tooling/release/README.md`][release-reopen]'s.
 
 **The release commit carries only the release files that differ from HEAD**; when none differ, HEAD is tagged with no commit. Another staged path is
-committed only when the working tree changes it; any other changed path is `working-tree-dirty`. An open release still refuses:
+committed only when the working tree changes it; any other changed path is `working-tree-dirty`, an untracked one included whatever
+`status.showUntrackedFiles` says. An open release still refuses:
 
 - **`release-partial`**: `package.json` changed beyond `version`, or a released section other than `[V]` changed.
 - **`version-mismatch`**: another untagged version is written in the working tree or committed at HEAD.
@@ -148,8 +149,7 @@ committed only when the working tree changes it; any other changed path is `work
 
 **A green gate is recorded, and a later run reruns it unless the record matches.** `forge-release/<tag>.json` in the git common directory binds the
 version to the base tree, a hash of each staged file and the gate command. Forge only reads the record, never executes it; a record it cannot write
-is reported, not refused. A gate run under `--allow-dirty` with a change the release does not carry is not recorded, since nothing commits the tree
-it passed on.
+is reported, not refused. A gate run under `--allow-dirty` with a change the release does not carry is not recorded: nothing commits that tree.
 
 ### 2c. Git and manifest internals
 
@@ -180,8 +180,8 @@ on a first release, it is omitted.
 <!-- rule:forge-release-no-remote-url --> A remote's URL breaks in a clone with a renamed remote, and reading it would put a subprocess on a path
 that is otherwise pure metadata.
 
-**`src/tooling/gate/changelog.ts` returns its failures instead of throwing**, so §2e reports every malformed heading in one run; it is import-free,
-and file I/O lives in `src/tooling/release/pkg-json.ts`.
+**`src/tooling/gate/changelog.ts` returns its failures instead of throwing**, so §2e reports every malformed heading in one run; it imports
+nothing from `node:`, and file I/O lives in `src/tooling/release/pkg-json.ts`.
 
 ### 2e. Changelog gate invariants
 
@@ -203,8 +203,9 @@ version contiguity, and a trailing newline (§2d).
 
 **One runner, one table per project.** The runner is published; each repository keeps its own table as its source of truth, forge's in
 `config/steps.config.ts` ([`TESTING.md`][t-6e] §6e). `forge verify` resolves that module (or `--config`), refuses one whose default is not a
-`defineStepsConfig` table, and delegates to `createGateCommand`; the factory stays published for a table built at run time or a gate inside a larger
-CLI.
+`defineStepsConfig` table, and delegates to `createGateCommand`, which stays published for a table built at run time or a gate inside a CLI.
+**Forge's own table runs no `validate-menu-naming` row**: forge's `triggered` popups take computed ids, which `checkMenuNaming` cannot read, so the
+row would judge nothing and refuse.
 
 **The tiers are [`TESTING.md`][t-6a] §6a's, and a dependency's absence is answered by the tier, not the table.**
 
@@ -294,10 +295,10 @@ layer:
 | `format*` | pure | findings → strings. |
 
 `check*` is the consumer's entry point; the rest are test seams. `src/tooling/gate/mod.ts` is authoritative over which checks are published. **A
-fixer is a separate verb**: `checkX` only reports, `fixX` only writes, and `--fix` calls it in-process. A rule a fixer would have to guess at stays
+fixer is a separate verb**: `checkX` only reports, `fixX` only writes, and `--fix` calls it in-process. A rule a fixer would guess at stays
 report-only.
 
-<!-- rule:forge-check-ok-derived --> `checkResult(findings, summary)` computes `ok`, so a check that reports a failure and forgets to flip a flag is
+<!-- rule:forge-check-ok-derived --> `createCheckResult(findings, summary)` computes `ok`, so a check that reports a failure but forgets a flag is
 not expressible.
 
 **`summary` always carries a count, and an empty scan set fails through `createEmptyScanResult`**, read from the raw walk before exclusions and
@@ -411,8 +412,7 @@ takes its flags from source, which this check cannot see.
 ### 4a. Reports by default, writes on commit
 
 **Every `forge cf sync` verb reports and changes nothing unless `--commit` is given.** `--commit` covers both creating a resource and editing
-`wrangler.jsonc`; no other flag mutates. `--force` without `--commit` is an error. There is no `status` and no `--dry-run`: both would be the
-default.
+`wrangler.jsonc`; no other flag mutates. `--force` without `--commit` is an error. No `status` or `--dry-run` exists: each would be the default.
 
 **A report claims only what it looked at.** `in-sync` means the remote was queried, or the row says why not. `created` and `updated` describe their
 own row only. `Remote` is presence, not success. A presence read refused for a missing token permission reads `unavailable`, naming the
@@ -420,18 +420,20 @@ permission, and never fails the run.
 
 ### 4b. The verb and object grammar
 
-**The grammar is `cf · verb · object`.** `verify`, `release` and `curate` stay top-level because their object is the repository. **`account` and
-`zone` are the objects because they are Cloudflare's scopes** for both API paths and token permissions. A bare `cf sync` means `cf sync account`.
+**The `forge` tree has two kinds of command.** `verify`, `release` and `curate` are bare verbs, top-level because their object is the repository;
+`cf`, `assets`, `db` and `auth` are domain nouns, under which both the verb and its object are named. **Under `cf` the grammar is
+`cf · verb · object`**, and **`account` and `zone` are the objects because they are Cloudflare's scopes** for both API paths and token permissions.
+A bare `cf sync` means `cf sync account`.
 
 **`secret` is the one object group, named ahead of its verbs**, as in `forge cf secret status`. Its verbs act on the app's declared secrets, which
 belong to neither scope and which `cf sync` does not reconcile.
 
 **`forge cf apply` takes the whole deployment as its object.** It runs `forge cf secret status --remote --check`, `forge cf sync --commit`, `forge
 cf sync zone --commit`, `forge db migrate --target remote --yes` and `forge cf deploy`, in that order, for production alone: it takes no `--env` and
-refuses a set `CLOUDFLARE_ENV` (§4c). Each step calls that verb's runner function, never a subprocess, and `apply` adds no reconcile logic of its
-own. The zone step is skipped without a `zone` in the site config or without the default site config, the secrets step without a secrets
-declaration, and the migrate step without a D1 database. A `--site` that names no file fails the zone step, because a report claims only what it
-looked at (§4a).
+refuses a set `CLOUDFLARE_ENV` (§4c). Its sync step writes the top-level Worker's secrets alone, never another environment's Worker (§4d). Each step
+calls that verb's runner function, never a subprocess, and `apply` adds no reconcile logic of its own. The zone step is skipped without a `zone` in
+the site config or without the default site config, the secrets step without a secrets declaration, and the migrate step without a D1 database. A
+`--site` that names no file fails the zone step, because a report claims only what it looked at (§4a).
 
 **Without `--commit`, `apply` prints one combined plan anywhere** and exits 1 where `--commit` would stop; `--json` prints it as one document.
 Account rows read in the `ACTION_LABELS` vocabulary and zone and secret rows keep their own §4a labels, never Alchemy's glyphs.
@@ -440,8 +442,7 @@ Account rows read in the `ACTION_LABELS` vocabulary and zone and secret rows kee
 the bundle before the migrate step, so a refused deploy never leaves a migrated schema, and stops at the first step that fails.
 
 **The migrate step is injected, because `tooling/db` imports `tooling/cf`** and the reverse import would add a namespace edge:
-`createCfCommands({ migrate })` takes the step as a function that `tooling/root/root.ts` supplies from `tooling/db`. Without it, `apply` has no
-migrate step.
+`createCfCommands({ migrate })` takes the step as a function that `tooling/root/root.ts` supplies from `tooling/db`; without it, `apply` has none.
 
 ### 4c. The id is the binding's identity
 
@@ -530,14 +531,13 @@ pipeline runs status, then sync, then deploy, and a first deploy passes.
 its rules by them; any other ref, `forge:`-prefixed or not, is foreign. Of forge's rules, a changed one is replaced where it stands, a new one is
 appended, and one the site config does not declare is dropped. Every other rule is foreign and is written back as read, in place, with its `id` and
 `ref`; forge never reorders one, and a foreign rule never counts as drift. A phase whose forge rules already match is not written, and an existing
-ruleset keeps its own description. **Adoption is one-time:** an unmarked rule is claimed in place only when it is exactly what a forge builder
-writes for the current config — for the allow-list its description, for the redirect its description, host expression and target. More than one
-matching rule in a phase refuses the phase rather than guess. Anything else is foreign and kept. A kept rule that resembles an old forge rule is
-flagged in the report and in its `--json` row's `warning`, and is never deleted or counted as drift. A release runs zone sync, then push, then
-deploy ([`ROUTING_AND_MIDDLEWARE.md`][ram-7b] §7b); `--check` in the gate catches a forgotten sync. **An R2 lifecycle sync touches only forge's
-rule** the same way: the run reads every rule, replaces forge's by its id and writes the others back unchanged. `cf sync zone` reports Worker
-routes and never writes them, because `wrangler deploy` creates them; it reads only the top-level `routes` and `route`, the production scope of
-§4c.
+ruleset keeps its own description. **The `ref` is the only claim:** a rule without one is foreign even when it is exactly what a forge builder
+writes, because recognizing rules an earlier forge left unmarked would be a compatibility path, which forge does not ship before v1.0.0
+([`FORGE_STRUCTURE.md`][fs-7] §7). A release runs zone sync, then push, then deploy ([`ROUTING_AND_MIDDLEWARE.md`][ram-7b] §7b); `--check` in the
+gate catches a forgotten sync. **An R2 lifecycle sync touches only forge's rule** the same way: the run reads every rule, replaces forge's by its id
+and writes the others back unchanged. Both writes replace the list the run read with no precondition, so a dashboard edit between the read and the
+write is lost. `cf sync zone` reports Worker routes and never writes them, because `wrangler deploy` creates them; it reads only the top-level
+`routes` and `route`, the production scope of §4c.
 
 **Forge owns the account resources its prefix names, as it owns its marked zone rules.** A remote KV namespace, D1 database, R2 bucket or queue
 whose name carries the project prefix, and that no deployment declares, reads `remote-only`. A name is declared anywhere in `wrangler.jsonc`: the
@@ -548,8 +548,8 @@ a note says so. Under `--prefix X`, ownership follows `X`.
 
 **An orphan is deleted only under `--commit --prune-resource NAME`.** Each also needs `--prune-data`, because its delete destroys what it holds:
 a KV namespace's keys, a D1 database's rows, an R2 bucket's objects, a queue's undelivered messages. Under `IS_SANDBOX=1` that delete is refused,
-as a secret write is (§4d). An R2 bucket that still holds
-objects is refused before any write, because Cloudflare deletes only an empty bucket and `cf sync` adds no path that empties one. `--prune`
+as a secret write is (§4d), and so is a lifecycle `--commit` that sets an expiry, which deletes the objects it covers. An R2 bucket that still
+holds objects is refused before any write, because Cloudflare deletes only an empty bucket and `cf sync` adds no path that empties one. `--prune`
 stays the secrets flag.
 
 ### 4g. Config edits are surgical or refused
@@ -562,9 +562,9 @@ its own verification writes nothing, `--force` included. **A Cloudflare Pages co
 
 **The env schema is one committed module that `forge cf gen env` writes from `wrangler.jsonc`.** Its header names the regenerating command with
 every non-default flag. §2g holds what the gate checks it against. **Secret names come from the top-level `secrets.required` alone**, as
-`wrangler types` reads them once a config declares `secrets`, and a name only a named environment declares is optional. No local secrets file
-is read, because each is gitignored and differs between machines. The generator core is `@internal`: `createGenEnvCommand` is the one supported
-entry point.
+`wrangler types` reads them once a config declares `secrets`, and a name only a named environment declares is optional, a binding as well as a
+var. A var whose environments give it different types is the union of them, as `wrangler types` emits it. No local secrets file is read, because
+each is gitignored and differs between machines. The generator core is `@internal`: `createGenEnvCommand` is the one supported entry point.
 
 ### 4i. Local secrets have fixed paths and one delivery
 
@@ -718,8 +718,8 @@ tier, with no option that removes it; `forge cf build --dev` writes only under `
 
 <!-- rule:forge-cf-deploy-through-forge --> **Every committed deploy goes through forge, because only forge judges the bundle wrangler uploads.**
 Each of its deploy commands, which [`src/tooling/cf/README.md`][cf-readme] lists, refuses every setting above, then builds the Worker in a dry run
-and refuses any development module, armed file or armed banner in it before wrangler uploads anything. Wrangler run directly, or through its GitHub
-action, uploads a bundle nothing judged.
+and refuses any development module, armed file or armed banner in it before wrangler uploads anything. Wrangler uploads its own later build, so the
+judgment holds only while that build is deterministic. Wrangler run directly, or through its GitHub action, uploads a bundle nothing judged.
 
 <!-- rule:forge-cf-wrangler-args-forge-owned --> **Forge builds wrangler's arguments; it passes none of yours.** Each deploy verb takes a flag per
 use case and refuses any other, and anything after `--`, before any request or spawn, so a wrangler flag forge never judged cannot reach a deploy.
@@ -778,6 +778,7 @@ required group throws on every request and names the missing key. **A blank valu
 [curate-readme]: ../src/tooling/curate/README.md
 [fc-4c]: ../warden/canon/apps/FORGE_CONSUMPTION.md#4c-upgrading-the-library
 [fe-5e]: ./FORGE_ERRORS.md#5e-startup-invariants--env-validation-and-binding-resolvers-throw
+[fs-7]: ./FORGE_STRUCTURE.md#7-pre-10-api-evolution
 [la-1d]: ../warden/canon/libs/LIBRARY_ARCHITECTURE.md#1d-web-apis-only-in-runtime-code
 [n-3c]: ./NAMESPACES.md#3c-a-surface-node-loads-is-published-prebuilt
 [n-4a]: ./NAMESPACES.md#4a-leaf-namespace-rules

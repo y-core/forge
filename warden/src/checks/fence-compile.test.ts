@@ -5,15 +5,15 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
-  bareRelativeImports,
+  rewriteBareRelativeImports,
   compileFences,
   type FenceDiagnostic,
   type FenceSource,
   isParseDiagnostic,
-  missingRuntimeGlobal,
+  findMissingRuntimeGlobal,
   readDiagnostics,
-  unresolvedModule,
-  unresolvedName,
+  findUnresolvedModule,
+  findUnresolvedName,
 } from "./fence-compile";
 
 const fakeFences: FenceSource[] = [
@@ -125,7 +125,7 @@ describe("unresolvedName()", () => {
 
   for (const { code, message, expected } of cases) {
     it(`reads ${expected === undefined ? "no name" : `'${expected}'`} from TS${code}`, () => {
-      expect(unresolvedName(diagnostic(code, message))).toBe(expected);
+      expect(findUnresolvedName(diagnostic(code, message))).toBe(expected);
     });
   }
 });
@@ -134,13 +134,13 @@ describe("missingRuntimeGlobal() and unresolvedModule()", () => {
   const diagnostic = (code: number, message: string): FenceDiagnostic => ({ fence: 0, file: "README.md", line: 1, code, message });
 
   it("reads the global a missing-type-definitions diagnostic names", () => {
-    expect(missingRuntimeGlobal(diagnostic(2868, "Cannot find name 'Bun'. Do you need to install type definitions for Bun?"))).toBe("Bun");
-    expect(missingRuntimeGlobal(diagnostic(2304, "Cannot find name 'errors'."))).toBeUndefined();
+    expect(findMissingRuntimeGlobal(diagnostic(2868, "Cannot find name 'Bun'. Do you need to install type definitions for Bun?"))).toBe("Bun");
+    expect(findMissingRuntimeGlobal(diagnostic(2304, "Cannot find name 'errors'."))).toBeUndefined();
   });
 
   it("reads the specifier a cannot-find-module diagnostic names", () => {
-    expect(unresolvedModule(diagnostic(2307, "Cannot find module 'bun:test' or its corresponding type declarations."))).toBe("bun:test");
-    expect(unresolvedModule(diagnostic(2305, "Module '\"x\"' has no exported member 'y'."))).toBeUndefined();
+    expect(findUnresolvedModule(diagnostic(2307, "Cannot find module 'bun:test' or its corresponding type declarations."))).toBe("bun:test");
+    expect(findUnresolvedModule(diagnostic(2305, "Module '\"x\"' has no exported member 'y'."))).toBeUndefined();
   });
 });
 
@@ -154,7 +154,7 @@ describe("bareRelativeImports()", () => {
       'import { d } from "#app/d";',
     ].join("\n");
 
-    expect(bareRelativeImports(body)).toBe(
+    expect(rewriteBareRelativeImports(body)).toBe(
       [
         'import { a } from "app:./a";',
         "import 'app:./side';",

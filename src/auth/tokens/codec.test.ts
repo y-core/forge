@@ -1,6 +1,8 @@
 import { describe, expect, it } from "bun:test";
 
-import { base32Encode, crc32, randomBytes, utf8Encode } from "../../crypto/primitives/mod";
+import { base32Encode } from "../../crypto/primitives/base32";
+import { randomBytes, utf8Encode } from "../../crypto/primitives/bytes";
+import { crc32 } from "../../crypto/primitives/crc32";
 import { assertAccessTokenPrefix, checkAccessToken, formatAccessToken } from "./codec";
 
 const PREFIX = "nt_";

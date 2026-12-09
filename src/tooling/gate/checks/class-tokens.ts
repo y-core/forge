@@ -2,21 +2,24 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { utilityOf } from "../../../ui/core/utils/cn";
-import { checkResult, createFailure, createEmptyScanResult } from "../finding";
+import { createCheckResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { loadDesignSystem } from "./design-system";
-import { resolveSources, extractStringLiterals, unresolvedSourceEntries } from "./source-scan";
-import type { ClassTokensCheckConfig } from "./types";
+import {
+  blankSourceLiterals,
+  extractPlacedStringLiterals,
+  extractStringLiterals,
+  isTestSource,
+  resolveSources,
+  unresolvedSourceEntries,
+} from "./source-scan";
+import type { ClassTokensCheckOptions } from "./types";
 
-// Specs are excluded: they assert on *rendered* markup, so a class string in one is a fragment of an
-// HTML literal (`gap-4"></ol>`) or an invented fixture name — neither is a token anything renders.
-const SCANNED = (name: string): boolean => /\.tsx?$/.test(name) && !/\.(test|browser)\.tsx?$/.test(name);
+const isScannedSource = (name: string): boolean => /\.tsx?$/.test(name) && !isTestSource(name);
 
 function longestOverlap(utility: string, declared: ReadonlySet<string>): string | undefined {
   let best: string | undefined;
   for (const candidate of declared) {
-    // Both directions, so an appended character and a truncated one are both reachable. A shared
-    // prefix shorter than half the token is coincidence, not a typo.
     if (!utility.startsWith(candidate) && !candidate.startsWith(utility)) continue;
     const shared = Math.min(utility.length, candidate.length);
     if (shared * 2 < utility.length) continue;
@@ -25,8 +28,6 @@ function longestOverlap(utility: string, declared: ReadonlySet<string>): string 
   return best;
 }
 
-// A near miss, not any unknown token: a literal also holds words that were never classes. The dash walk
-// alone cannot reach a forge `@utility` — all are `<family>-<word>` and no family is itself declared.
 function nearMiss(utility: string, declared: ReadonlySet<string>): string | undefined {
   for (let i = utility.length - 1; i > 0; i -= 1) {
     if (utility[i] !== "-") continue;
@@ -39,20 +40,35 @@ function nearMiss(utility: string, declared: ReadonlySet<string>): string | unde
 /** What an unrecognized token has to look like for the literal holding it to still read as a class string. @internal */
 export const CLASS_SHAPED = /[-/[\]:@()]/;
 
-// Every literal, not only the ones in a class position: a class string can live in a module-level
-// `const` (`src/ui/core/link.tsx`), which no class-position scan reaches.
-/** Judges every class token in one file against the design system that has to produce CSS for it. @public */
-export function findUnknownTokens(file: string, source: string, known: (token: string) => boolean, declared: ReadonlySet<string>): Finding[] {
+const CLASS_ATTRIBUTE = /\bclass(?:Name)?\s*=\s*\{?\s*$/;
+
+function inClassPosition(code: string, start: number): boolean {
+  const before = code.slice(0, Math.max(0, start - 1));
+  if (CLASS_ATTRIBUTE.test(before)) return true;
+  let depth = 0;
+  for (let at = before.length - 1; at >= 0; at -= 1) {
+    const char = before[at];
+    if (char === ")" || char === "]" || char === "}") depth += 1;
+    else if (char === "(" || char === "[" || char === "{") {
+      if (depth === 0) return char === "(" && /(?<![\w$.])cn\s*$/.test(before.slice(0, at));
+      depth -= 1;
+    }
+  }
+  return false;
+}
+
+/** Reports each class token in one file that produces no CSS and near-misses a utility the design system declares; a token near no declared utility is not reported. @public */
+export function validateUnknownTokens(file: string, source: string, known: (token: string) => boolean, declared: ReadonlySet<string>): Finding[] {
   const findings: Finding[] = [];
   const seen = new Set<string>();
+  let code: string | undefined;
 
-  for (const literal of extractStringLiterals(source)) {
+  for (const literal of extractPlacedStringLiterals(source)) {
     const tokens = literal.text.split(/\s+/).filter(Boolean);
     const suspect = tokens.filter((token) => !known(token)).map((token) => [token, nearMiss(utilityOf(token), declared)] as const);
 
-    // What keeps prose out: a literal is a class string only when at least one token resolves to CSS
-    // and every token that does not is at least *shaped* like a class.
-    if (suspect.length === tokens.length || suspect.some(([token]) => !CLASS_SHAPED.test(token))) continue;
+    if (suspect.some(([token]) => !CLASS_SHAPED.test(token))) continue;
+    if (suspect.length === tokens.length && !inClassPosition((code ??= blankSourceLiterals(source)), literal.start)) continue;
 
     for (const [token, near] of suspect) {
       if (near === undefined) continue;
@@ -72,7 +88,7 @@ export function findUnknownTokens(file: string, source: string, known: (token: s
 }
 
 /** Reports every class fragment ending in a variant prefix, which only an interpolation completes. @public */
-export function findDanglingVariants(file: string, source: string, isVariantPrefix: (token: string) => boolean): Finding[] {
+export function validateDanglingVariants(file: string, source: string, isVariantPrefix: (token: string) => boolean): Finding[] {
   const findings: Finding[] = [];
   const seen = new Set<string>();
 
@@ -93,14 +109,14 @@ export function findDanglingVariants(file: string, source: string, isVariantPref
   return findings;
 }
 
-/** Walks the configured sources and reports every class token the compiled design system produces no CSS for. @public */
-export async function checkClassTokens(config: ClassTokensCheckConfig): Promise<CheckResult> {
+/** Walks the configured sources and reports each class token that produces no CSS yet near-misses a declared utility, and each class fragment ending in a variant. @public */
+export async function checkClassTokens(config: ClassTokensCheckOptions): Promise<CheckResult> {
   const { root, sources } = config;
-  const files = resolveSources(root, sources, SCANNED);
+  const files = resolveSources(root, sources, isScannedSource);
 
   if (files.length === 0) return createEmptyScanResult(`\`${sources.join("`, `")}\` matched no source`, "class-token");
   const unresolved = unresolvedSourceEntries(root, sources, "file or directory");
-  if (unresolved.length > 0) return checkResult(unresolved, "");
+  if (unresolved.length > 0) return createCheckResult(unresolved, "");
 
   const contents = new Map(files.map((file) => [file, readFileSync(resolve(root, file), "utf-8")]));
   const ds = await loadDesignSystem(resolve(root, config.stylesheet));
@@ -109,8 +125,6 @@ export async function checkClassTokens(config: ClassTokensCheckConfig): Promise<
   const candidates = [
     ...new Set([...contents.values()].flatMap((source) => extractStringLiterals(source).flatMap((literal) => literal.text.split(/\s+/)))),
   ].filter(Boolean);
-  // A candidate Tailwind cannot turn into a rule comes back as `null` or as an empty node list,
-  // depending on the version — both mean the same thing, so both count as producing no CSS.
   const probes = candidates.filter((token) => token.endsWith(":")).map((token) => `${token}block`);
   const batch = [...candidates, ...probes];
   const parsed = ds.candidatesToAst(batch);
@@ -119,13 +133,11 @@ export async function checkClassTokens(config: ClassTokensCheckConfig): Promise<
   const findings = files.flatMap((file) => {
     const source = contents.get(file) as string;
     return [
-      ...findDanglingVariants(file, source, (token) => known.has(`${token}block`)),
-      ...findUnknownTokens(file, source, (token) => known.has(token), declared),
+      ...validateDanglingVariants(file, source, (token) => known.has(`${token}block`)),
+      ...validateUnknownTokens(file, source, (token) => known.has(token), declared),
     ];
   });
-  // Not "every class string resolves to CSS": a token the design system nowhere nearly declares is
-  // dropped as prose, and an all-unknown literal is skipped entirely.
-  return checkResult(
+  return createCheckResult(
     findings,
     `${candidates.length} distinct tokens over ${files.length} files: no class token near-misses a real utility or ends in a variant`,
   );

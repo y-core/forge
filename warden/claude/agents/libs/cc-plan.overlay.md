@@ -38,16 +38,16 @@ files → co-located tests (`cc-test`) → the `unit` task check.
 | Validation failure | the validation-result alias | Any boundary validation |
 <!-- /slot -->
 
-<!-- slot:library-check -->
+<!-- slot:placement-detail -->
 Which namespace(s), and why. Leaf or integration. Confirm no tier violation.
 <!-- /slot -->
 
-<!-- slot:new-types-schemas -->
+<!-- slot:new-types -->
 ## New types and interfaces
 Every new type, interface, or error sentinel, with its full signature.
 <!-- /slot -->
 
-<!-- slot:routes-and-guards -->
+<!-- slot:surface-changes -->
 ## Barrel changes
 Which symbols are added to which barrel.
 <!-- /slot -->

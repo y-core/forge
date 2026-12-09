@@ -2,7 +2,16 @@ import { describe, expect, it } from "bun:test";
 
 import { html as safeHtml } from "../../html/html";
 import { readAttribute, findElement, readInnerMarkup } from "../../testing/markup";
+import { Alert } from "../../ui/core/alert";
+import { renderToString } from "../jsx/render-to-string";
 import { renderError, renderSuccess, renderValidationErrors } from "./fragment";
+
+async function alertClassOf(tone: "success" | "destructive"): Promise<string> {
+  return readAttribute(String(await renderToString(Alert({ tone, appearance: "soft", children: "x" }))), "class");
+}
+
+const successClass = await alertClassOf("success");
+const errorClass = await alertClassOf("destructive");
 
 const PREDEFINED_REFERENCES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 
@@ -18,16 +27,28 @@ function readBack(banner: string): { announced: string; shown: string } {
   return { announced: decoded(readAttribute(banner, "data-announce-failure")), shown: decoded(readInnerMarkup(findElement(banner, "p"))) };
 }
 
+describe("the default banners", () => {
+  it("carry exactly the classes a soft Alert of the same tone does, its radius and border width included", () => {
+    expect(readAttribute(String(renderSuccess("x")), "class")).toBe(successClass);
+    expect(readAttribute(String(renderError("x")), "class")).toBe(errorClass);
+    expect(readAttribute(String(renderValidationErrors(["x"])), "class")).toBe(errorClass);
+    expect(successClass.split(" ").filter((name) => name.startsWith("rounded") || name.startsWith("border-f"))).toEqual([
+      "rounded-box",
+      "border-field",
+    ]);
+  });
+});
+
 describe("renderSuccess", () => {
   it("produces the expected default HTML", () => {
     expect(String(renderSuccess("Thanks for reaching out."))).toBe(
-      '<div class="rounded-2xl border border-status-success-border bg-status-success-subtle px-4 py-3 text-sm text-status-success-subtle-foreground" data-success><p>Thanks for reaching out.</p></div>',
+      `<div class="${successClass}" data-success><p>Thanks for reaching out.</p></div>`,
     );
   });
 
   it("HTML-encodes the message", () => {
     expect(String(renderSuccess("It's done & <verified>"))).toBe(
-      '<div class="rounded-2xl border border-status-success-border bg-status-success-subtle px-4 py-3 text-sm text-status-success-subtle-foreground" data-success><p>It&#39;s done &amp; &lt;verified&gt;</p></div>',
+      `<div class="${successClass}" data-success><p>It&#39;s done &amp; &lt;verified&gt;</p></div>`,
     );
   });
 
@@ -38,9 +59,7 @@ describe("renderSuccess", () => {
 
   it("accepts a custom successAttr", () => {
     const html = String(renderSuccess("OK", { successAttr: "data-status" }));
-    expect(html).toBe(
-      '<div class="rounded-2xl border border-status-success-border bg-status-success-subtle px-4 py-3 text-sm text-status-success-subtle-foreground" data-status><p>OK</p></div>',
-    );
+    expect(html).toBe(`<div class="${successClass}" data-status><p>OK</p></div>`);
   });
 
   it("throws on an invalid successAttr containing special characters", () => {
@@ -61,7 +80,7 @@ describe("renderSuccess", () => {
 
   it("matches exact output consumed by worker tests", () => {
     expect(String(renderSuccess("Thanks. We'll review your note and get back to you soon."))).toBe(
-      '<div class="rounded-2xl border border-status-success-border bg-status-success-subtle px-4 py-3 text-sm text-status-success-subtle-foreground" data-success><p>Thanks. We&#39;ll review your note and get back to you soon.</p></div>',
+      `<div class="${successClass}" data-success><p>Thanks. We&#39;ll review your note and get back to you soon.</p></div>`,
     );
   });
 });
@@ -69,13 +88,13 @@ describe("renderSuccess", () => {
 describe("renderError", () => {
   it("produces the expected default HTML", () => {
     expect(String(renderError("Something went wrong."))).toBe(
-      '<div class="rounded-2xl border border-status-danger-border bg-status-danger-subtle px-4 py-3 text-sm text-status-danger-subtle-foreground" data-announce-failure="Something went wrong."><p>Something went wrong.</p></div>',
+      `<div class="${errorClass}" data-announce-failure="Something went wrong."><p>Something went wrong.</p></div>`,
     );
   });
 
   it("HTML-encodes the message", () => {
     expect(String(renderError("<b>Bad</b> input"))).toBe(
-      '<div class="rounded-2xl border border-status-danger-border bg-status-danger-subtle px-4 py-3 text-sm text-status-danger-subtle-foreground" data-announce-failure="&lt;b&gt;Bad&lt;/b&gt; input"><p>&lt;b&gt;Bad&lt;/b&gt; input</p></div>',
+      `<div class="${errorClass}" data-announce-failure="&lt;b&gt;Bad&lt;/b&gt; input"><p>&lt;b&gt;Bad&lt;/b&gt; input</p></div>`,
     );
   });
 
@@ -131,20 +150,20 @@ describe("renderError — the announced message", () => {
 describe("renderValidationErrors", () => {
   it("renders a list of errors", () => {
     expect(String(renderValidationErrors(["Name is required.", "Email is invalid."]))).toBe(
-      '<div class="rounded-2xl border border-status-danger-border bg-status-danger-subtle px-4 py-3 text-sm text-status-danger-subtle-foreground" data-announce-failure="Please correct the following fields."><p>Please correct the following fields.</p><ul class="mt-2 list-disc ps-5"><li>Name is required.</li><li>Email is invalid.</li></ul></div>',
+      `<div class="${errorClass}" data-announce-failure="Please correct the following fields."><p>Please correct the following fields.</p><ul class="mt-2 list-disc ps-5"><li>Name is required.</li><li>Email is invalid.</li></ul></div>`,
     );
   });
 
   it("HTML-encodes each error message", () => {
     expect(String(renderValidationErrors(['Field <b>x</b> is "bad"']))).toBe(
-      '<div class="rounded-2xl border border-status-danger-border bg-status-danger-subtle px-4 py-3 text-sm text-status-danger-subtle-foreground" data-announce-failure="Please correct the following fields."><p>Please correct the following fields.</p><ul class="mt-2 list-disc ps-5"><li>Field &lt;b&gt;x&lt;/b&gt; is &quot;bad&quot;</li></ul></div>',
+      `<div class="${errorClass}" data-announce-failure="Please correct the following fields."><p>Please correct the following fields.</p><ul class="mt-2 list-disc ps-5"><li>Field &lt;b&gt;x&lt;/b&gt; is &quot;bad&quot;</li></ul></div>`,
     );
   });
 
   it("renders an empty list when no errors are passed", () => {
     const html = String(renderValidationErrors([]));
     expect(html).toBe(
-      '<div class="rounded-2xl border border-status-danger-border bg-status-danger-subtle px-4 py-3 text-sm text-status-danger-subtle-foreground" data-announce-failure="Please correct the following fields."><p>Please correct the following fields.</p><ul class="mt-2 list-disc ps-5"></ul></div>',
+      `<div class="${errorClass}" data-announce-failure="Please correct the following fields."><p>Please correct the following fields.</p><ul class="mt-2 list-disc ps-5"></ul></div>`,
     );
   });
 
@@ -181,8 +200,8 @@ describe("renderValidationErrors — the announced lead", () => {
 });
 
 describe("fragment option escaping", () => {
-  // Each option value below closes the `class` attribute and opens a tag, the injection the escaping exists to stop.
   it("escapes a malicious class value in renderError", () => {
+    // Each option value below closes the `class` attribute and opens a tag.
     expect(String(renderError("oops", { class: '"><script>alert(1)</script>' }))).toBe(
       '<div class="&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;" data-announce-failure="oops"><p>oops</p></div>',
     );
@@ -196,7 +215,7 @@ describe("fragment option escaping", () => {
 
   it("escapes a malicious ulClass value in renderValidationErrors", () => {
     expect(String(renderValidationErrors(["bad"], { ulClass: '"><script>x</script>' }))).toBe(
-      '<div class="rounded-2xl border border-status-danger-border bg-status-danger-subtle px-4 py-3 text-sm text-status-danger-subtle-foreground" data-announce-failure="Please correct the following fields."><p>Please correct the following fields.</p><ul class="&quot;&gt;&lt;script&gt;x&lt;/script&gt;"><li>bad</li></ul></div>',
+      `<div class="${errorClass}" data-announce-failure="Please correct the following fields."><p>Please correct the following fields.</p><ul class="&quot;&gt;&lt;script&gt;x&lt;/script&gt;"><li>bad</li></ul></div>`,
     );
   });
 });

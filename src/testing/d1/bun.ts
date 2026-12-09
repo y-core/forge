@@ -1,8 +1,9 @@
 import { Database } from "bun:sqlite";
 import type { SQLQueryBindings } from "bun:sqlite";
 
-import type { D1Database, D1PreparedStatement, D1Result } from "../../storage/db/types";
+import type { D1Database, D1DatabaseStatement, D1PreparedStatement, D1Result } from "../../storage/db/types";
 import { cutSqlStatements } from "../../tooling/db/backup/split";
+import { assertD1BindValues } from "../bind-values";
 import { applyTestMigrations, dropAppObjects, readTestMigrations } from "./migrations";
 import type { OpenTestD1Options, TestD1 } from "./types";
 
@@ -15,8 +16,10 @@ interface Bound {
 
 const COUNTERS = "SELECT total_changes() AS total, last_insert_rowid() AS last_row_id";
 
-// D1 hands a BLOB back as an array of byte values, not a typed array.
-const asD1Value = (value: unknown): unknown => (value instanceof Uint8Array ? Array.from(value) : value);
+function asD1Value(value: unknown): unknown {
+  // D1 hands a BLOB back as an array of byte values, not a typed array.
+  return value instanceof Uint8Array ? Array.from(value) : value;
+}
 
 function asD1Row<T>(row: unknown): T {
   if (typeof row !== "object" || row === null) return row as T;
@@ -43,9 +46,12 @@ function bunD1Binding(sqlite: Database): D1Database {
     };
   };
 
-  const statement = (query: string, params: readonly unknown[]): D1PreparedStatement => {
-    const prepared: D1PreparedStatement = {
-      bind: (...values: unknown[]) => statement(query, values),
+  const statement = (query: string, params: readonly unknown[]): D1DatabaseStatement => {
+    const prepared: D1DatabaseStatement = {
+      bind: (...values: unknown[]) => {
+        assertD1BindValues(values);
+        return statement(query, values);
+      },
       all: async <T>() => execute<T>({ query, params }),
       run: async () => execute<unknown>({ query, params }),
       first: async <T>(column?: string): Promise<T | null> => {

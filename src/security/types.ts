@@ -2,14 +2,14 @@ import type { RequestContext } from "@remix-run/fetch-router";
 
 import type { AppContext, Refusal, RefuseHook } from "../context/types";
 import type { GuardResult, Result } from "../result/types";
-import type { NONCE } from "./nonce";
+import type { nonceKey } from "./nonce";
 import type { UNSAFE_CSP_SOURCES } from "./unsafe";
 
 /** A deliberate CSP weakening a caller opts into by importing it; the string spelling is refused. @public */
 export type UnsafeCspSource = (typeof UNSAFE_CSP_SOURCES)[number]["placeholder"];
 
-/** A single CSP source value — a string literal, the `NONCE` placeholder, or a deliberate unsafe opt-out. @public */
-export type CspSourceValue = string | typeof NONCE | UnsafeCspSource;
+/** A single CSP source value — a string literal, the `nonceKey` placeholder, or a deliberate unsafe opt-out. @public */
+export type CspSourceValue = string | typeof nonceKey | UnsafeCspSource;
 
 type CspValue = CspSourceValue[];
 
@@ -107,7 +107,7 @@ export interface DeriveAllowedOriginsOptions {
 /** Result of the Fetch-Metadata cross-origin check (`checkCrossOriginProtection`). @public */
 export type CrossOriginResult = GuardResult<"missing-fetch-metadata" | "cross-site" | "same-site">;
 
-/** Why `createOriginProtection` refused a request — a server diagnostic, never echoed to the sender. @public */
+/** Why `createOriginProtection` refused a request. @public */
 export type OriginRefusal = Extract<Refusal, { guard: "origin" }>["reason"];
 
 /** Options for the Origin/Referer allowlist middleware, with per-request origin resolution. @public */
@@ -116,7 +116,7 @@ export interface OriginProtectionOptions<Bindings = Record<string, unknown>> {
   allowedOrigins: string[] | ((c: AppContext<Bindings>) => string[]);
   /** Answers a refused request in place of the chain's hook, or declines with `undefined` to it; with neither answering, a bare 403 "Forbidden". */
   onRefuse?: RefuseHook<Bindings>;
-  /** `"allow"` admits a mutation carrying no `Origin`, `Referer` or `Sec-Fetch-Site`, for callers that are not browsers; defaults to `"refuse"`. */
+  /** `"allow"` admits a mutation carrying no `Origin`, `Referer` or `Sec-Fetch-Site`; defaults to `"refuse"`. */
   missing?: "refuse" | "allow";
 }
 
@@ -132,13 +132,13 @@ export type RateLimitTable = Readonly<Record<string, { readonly limit: number; r
 export type RateLimitOptions<Bindings = Record<string, unknown>> = {
   /** The binding's name on `env`, which must be a key of the chain's `rateLimits`. */
   binding: string;
-  /** The methods the limit counts, matched whatever their case; every method by default. A request by any other passes without spending. HEAD is counted under `GET`, and listing `HEAD` throws. */
+  /** The methods the limit counts, matched whatever their case and every method by default; HEAD counts under `GET`, and listing `HEAD` throws. */
   methods?: readonly string[];
   /** Answers a `429` or `503` in place of the chain's hook, or declines with `undefined` to it; with neither answering, forge's plain-text default. */
   onRefuse?: RefuseHook<Bindings>;
 } & (
   | {
-      /** Replaces the client-IP key whatever the chain's trust, for non-Cloudflare deployments; to extend the IP key, pass `keySuffix`. */
+      /** Replaces the client-IP key whatever the chain's trust. */
       key?: (c: AppContext<Bindings>) => string;
       keySuffix?: never;
     }
@@ -155,15 +155,12 @@ export interface CorsOptions<Bindings = Record<string, unknown>> {
   origins: readonly string[] | ((env: Bindings) => readonly string[] | Promise<readonly string[]>);
   methods?: string[];
   allowedHeaders?: string[];
-  /** Response headers a calling script may read; sent on allowed actual responses, never a preflight. `"*"` is refused with `credentials`. */
+  /** Response headers a calling script may read, sent on allowed actual responses and never a preflight; `"*"` is refused with `credentials`. */
   exposedHeaders?: string[];
   credentials?: boolean;
   /** Preflight cache duration in seconds. */
   maxAge?: number;
 }
-
-/** Bare variable record set by `createRequestIdMiddleware`. @public */
-export type RequestIdContext = { requestId: string };
 
 /** Secrets, limits and clock that `createWebhookSigning` fixes for every `sign` and `verify`. @public */
 export interface WebhookSigningOptions {
@@ -179,7 +176,7 @@ export interface WebhookSigningOptions {
 
 /** The message `sign` signs. @public */
 export interface WebhookSignOptions {
-  /** Unique per message and reused on every retry, so a receiver can deduplicate; must not contain ".". */
+  /** Unique per message and reused on every retry; must not contain ".". */
   readonly id: string;
   readonly body: string | Uint8Array<ArrayBuffer>;
 }
@@ -203,7 +200,7 @@ export interface VerifiedWebhook {
   readonly body: Uint8Array<ArrayBuffer>;
 }
 
-/** Why `verify` refused a request — a server diagnostic, never echoed to the sender. @public */
+/** Why `verify` refused a request. @public */
 export type WebhookRefusal =
   | "missing-header"
   | "invalid-timestamp"

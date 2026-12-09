@@ -3,9 +3,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { basename, isAbsolute, join, resolve } from "node:path";
 
 import { stripFences } from "../checks/docs";
-import { CANON_ROOT } from "../paths";
+import { canonDir } from "../paths";
 import type { CorpusFile, Divergence, SyncPlan, SyncTree } from "../types";
-import { mergeLayeredTree, render, walk } from "./sync";
+import { mergeLayeredTree, renderCorpusFile, walkSyncedTree } from "./sync";
 
 // Both link forms: under reference style the destination is not on the prose line at all, it is in
 // the definition block — which is exactly where a boundary-crossing path would now hide.
@@ -27,7 +27,6 @@ export const MUST_IGNORE: readonly string[] = [
   ".DS_Store",
 ];
 
-// The skill a code review starts at; `CLAUDE.md` names it wherever sync has written it.
 const REVIEW_SKILL = "warden-review";
 
 // `source:line:pattern<TAB>path`; a path no pattern matches prints as `::<TAB>path`.
@@ -37,7 +36,7 @@ const CHECK_IGNORE_LINE = /^(.*?):(\d*):(.*)\t(.+)$/;
 export function checkTree(repo: string, { tree, from }: SyncTree, slug: string): Divergence[] {
   const to = resolve(repo, tree);
   const expected = mergeLayeredTree(from, slug);
-  const actual = new Set(walk(to));
+  const actual = new Set(walkSyncedTree(to));
   const problems: Divergence[] = [];
   for (const [file, text] of expected) {
     if (!actual.has(file)) problems.push({ code: "missing", detail: `${tree}/${file}` });
@@ -55,7 +54,7 @@ export function checkFiles(repo: string, files: readonly CorpusFile[], slug: str
     if (!existsSync(from)) return [];
     const to = resolve(repo, file);
     if (!existsSync(to)) return [{ code: "missing", detail: file }];
-    return render(from, slug) === readFileSync(to, "utf-8") ? [] : [{ code: "modified", detail: file }];
+    return renderCorpusFile(from, slug) === readFileSync(to, "utf-8") ? [] : [{ code: "modified", detail: file }];
   });
 }
 
@@ -67,8 +66,6 @@ export function checkGit(repo: string, synced: readonly CorpusFile[]): Divergenc
   }
 
   const committed = synced.map(({ file }) => file);
-  // `--no-index` asks what the patterns say whatever is tracked; a pattern from the global excludes file or
-  // `.git/info/exclude` is one machine's, so only a `.gitignore` inside the repository counts as ignoring.
   const verdicts = new Map<string, boolean>();
   for (const line of git(["check-ignore", "--no-index", "-v", "-n", "--", ...MUST_IGNORE, ...committed]).stdout.split("\n")) {
     const match = CHECK_IGNORE_LINE.exec(line);
@@ -98,7 +95,7 @@ export function checkGit(repo: string, synced: readonly CorpusFile[]): Divergenc
 export function checkAgents(repo: string): Divergence[] {
   const claude = resolve(repo, "CLAUDE.md");
   const text = existsSync(claude) ? readFileSync(claude, "utf-8") : "";
-  const defined = walk(resolve(repo, ".claude/agents"))
+  const defined = walkSyncedTree(resolve(repo, ".claude/agents"))
     .filter((file) => file.endsWith(".md"))
     .map((file) => file.slice(0, -".md".length));
   const named = new Set([...text.matchAll(/\bcc-[a-z][a-z-]*\b/g)].map((match) => match[0] ?? ""));
@@ -120,13 +117,11 @@ export function checkAgents(repo: string): Divergence[] {
   return problems;
 }
 
-// A seed slot as `sync` writes it, `{{NAME}}` or `{{NAME: guidance}}`; `{{repo}}` is rendered before a seed is written.
 const SEED_SLOT = /\{\{([A-Za-z_]\w*)(?::[^}]*)?\}\}/g;
 
 const PLACEMENT_HEADING = /^##\s+Where new code goes\s*$/;
 
-// A pipe inside a code span or escaped with a backslash belongs to the cell, so only the others split it.
-function tableCells(row: string): string[] {
+function splitTableCells(row: string): string[] {
   const cells: string[] = [];
   let cell = "";
   let code = false;
@@ -174,9 +169,9 @@ export function checkPlacement(repo: string): Divergence[] {
     .filter(({ line }) => line.trimStart().startsWith("|") && !/^\s*\|[\s:|-]+$/.test(line));
   const [header, ...body] = rows;
   if (header === undefined) return problems;
-  const named = tableCells(header.line).findIndex((cell) => /^recipe$/i.test(cell));
+  const named = splitTableCells(header.line).findIndex((cell) => /^recipe$/i.test(cell));
   for (const { line, number } of body) {
-    const cells = tableCells(line);
+    const cells = splitTableCells(line);
     const recipe = cells[named === -1 ? cells.length - 1 : named] ?? "";
     if (!recipe.includes("§"))
       problems.push({
@@ -188,9 +183,9 @@ export function checkPlacement(repo: string): Divergence[] {
 }
 
 /** Reports any markdown link in the canon whose target reaches into a repository's own `docs/`. @public */
-export function checkBoundary(canonRoot = CANON_ROOT): Divergence[] {
+export function checkBoundary(canonRoot = canonDir): Divergence[] {
   const problems: Divergence[] = [];
-  for (const file of walk(canonRoot).filter((name) => name.endsWith(".md"))) {
+  for (const file of walkSyncedTree(canonRoot).filter((name) => name.endsWith(".md"))) {
     const source = readFileSync(resolve(canonRoot, file), "utf-8");
     for (const match of source.matchAll(DOCS_HREF)) {
       problems.push({
@@ -208,7 +203,7 @@ const BOUNDARIES_SECTION = /^##\s+boundaries\s*$/i;
 const NOT_FOR = /(?:^|[.!?]\s+|\n\s*)Not for\b/;
 const EXAMPLES = /\bExamples\b/;
 
-function frontmatterDescription(source: string): string {
+function readFrontmatterDescription(source: string): string {
   const lines = source.split("\n");
   if (lines[0] !== "---") return "";
   const end = lines.indexOf("---", 1);
@@ -224,21 +219,21 @@ function frontmatterDescription(source: string): string {
   return [inline, ...rest.slice(0, next === -1 ? undefined : next).map((line) => line.trim())].join("\n").trim();
 }
 
-function bodyLines(source: string): string[] {
+function readBodyLines(source: string): string[] {
   const lines = stripFences(source);
   if (lines[0] !== "---") return lines;
   const end = lines.indexOf("---", 1);
   return lines.map((line, index) => (index <= end ? "" : line));
 }
 
-function agentShape(file: string, source: string): string[] {
+function checkAgentShape(file: string, source: string): string[] {
   const problems: string[] = [];
-  const description = frontmatterDescription(source);
+  const description = readFrontmatterDescription(source);
   const notFor = description.search(NOT_FOR);
   if (notFor <= 0) problems.push("its description states no role followed by a `Not for` sentence");
   else if (description.slice(notFor).search(EXAMPLES) === -1) problems.push("its description gives no examples after the `Not for` sentence");
 
-  const lines = bodyLines(source);
+  const lines = readBodyLines(source);
   if (lines.some((line) => /^# \S/.test(line))) problems.push("it carries an H1 — the frontmatter names the agent");
   if ((lines.find((line) => line.trim() !== "") ?? "#").startsWith("#")) problems.push("no role paragraph opens its body");
   const sections = lines.filter((line) => line.startsWith("## "));
@@ -252,27 +247,26 @@ function agentShape(file: string, source: string): string[] {
   return problems.map((problem) => `${file} — ${problem}`);
 }
 
-function skillShape(file: string, source: string): string[] {
+function checkSkillShape(file: string, source: string): string[] {
   const problems: string[] = [];
-  if (!frontmatterDescription(source).startsWith("Use when")) problems.push("its description does not start `Use when`");
-  const titles = bodyLines(source).filter((line) => /^# \S/.test(line)).length;
+  if (!readFrontmatterDescription(source).startsWith("Use when")) problems.push("its description does not start `Use when`");
+  const titles = readBodyLines(source).filter((line) => /^# \S/.test(line)).length;
   if (titles !== 1) problems.push(`it carries ${titles === 0 ? "no H1" : "more than one H1"} — a skill has exactly one`);
   return problems.map((problem) => `${file} — ${problem}`);
 }
 
 /** Holds the rendered agents and skills to the shape `AGENT_GUIDE.md` §11 sets for them. @internal */
 export function checkShape(repo: string): Divergence[] {
-  const agents = walk(resolve(repo, ".claude/agents"))
+  const agents = walkSyncedTree(resolve(repo, ".claude/agents"))
     .filter((file) => file.endsWith(".md"))
-    .flatMap((file) => agentShape(`.claude/agents/${file}`, readFileSync(resolve(repo, ".claude/agents", file), "utf-8")));
-  const skills = walk(resolve(repo, ".claude/skills"))
+    .flatMap((file) => checkAgentShape(`.claude/agents/${file}`, readFileSync(resolve(repo, ".claude/agents", file), "utf-8")));
+  const skills = walkSyncedTree(resolve(repo, ".claude/skills"))
     .filter((file) => basename(file) === "SKILL.md")
-    .flatMap((file) => skillShape(`.claude/skills/${file}`, readFileSync(resolve(repo, ".claude/skills", file), "utf-8")));
+    .flatMap((file) => checkSkillShape(`.claude/skills/${file}`, readFileSync(resolve(repo, ".claude/skills", file), "utf-8")));
   return [...agents, ...skills].map((detail) => ({ code: "shape", detail }));
 }
 
-// Each file the trees write, at the path `sync` writes it to, its source the last layer holding it.
-function treeFiles(trees: readonly SyncTree[], slug: string): CorpusFile[] {
+function listSyncedFiles(trees: readonly SyncTree[], slug: string): CorpusFile[] {
   return trees.flatMap(({ tree, from }) =>
     [...mergeLayeredTree(from, slug).keys()].map((file) => ({
       file: `${tree}/${file}`,
@@ -282,11 +276,11 @@ function treeFiles(trees: readonly SyncTree[], slug: string): CorpusFile[] {
 }
 
 /** Every divergence between the repository and what a sync plans for it. @public */
-export function check(repo: string, { trees, files, slug }: SyncPlan, canonRoot = CANON_ROOT): Divergence[] {
+export function checkSyncDrift(repo: string, { trees, files, slug }: SyncPlan, canonRoot = canonDir): Divergence[] {
   return [
     ...trees.flatMap((tree) => checkTree(repo, tree, slug)),
     ...checkFiles(repo, files, slug),
-    ...checkGit(repo, [...files, ...treeFiles(trees, slug)]),
+    ...checkGit(repo, [...files, ...listSyncedFiles(trees, slug)]),
     ...checkAgents(repo),
     ...checkPlacement(repo),
     ...checkBoundary(canonRoot),

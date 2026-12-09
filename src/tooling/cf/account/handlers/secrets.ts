@@ -132,7 +132,7 @@ async function reconcileTarget(
   };
 }
 
-/** The secrets section: per deployed Worker, generates each missing root slot remotely and deletes each stale name `--prune` or `--prune-key` names under `--commit`, outside a workspace alone; never pushes a provided value and reads no local file. */
+/** The secrets section: per deployed Worker, generates each missing root slot and deletes each stale name the prune flags name. @internal */
 export function createSecretsHandler(options?: SecretsHandlerOptions): ResourceHandler<SecretsTarget> {
   const definitions = options?.definitions;
   const sandboxed = (options?.processEnv ?? process.env).IS_SANDBOX === "1";

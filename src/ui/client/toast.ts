@@ -15,8 +15,6 @@ function rehomeTarget(root: HTMLElement): HTMLElement | null {
 }
 
 /** Removes a toast, rehoming focus first when the toast holds it. */
-// A dismiss on a timer is the case that matters: the user did not ask for it, so silently dropping
-// their focus to `<body>` loses their place in the page with no way to tell what happened.
 export function dismissToast(root: HTMLElement): void {
   removeRehomingFocus(root, rehomeTarget);
 }

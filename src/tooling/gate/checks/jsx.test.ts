@@ -40,6 +40,20 @@ describe("validateJsxSource() — the pragma rule", () => {
     expect(findings[0]?.detail).toEqual(["missing: /** @jsxRuntime automatic */", "missing: /** @jsxImportSource @y-core/forge/render/jsx */"]);
   });
 
+  it("refuses a pragma that only a longer one, a string or a comment after the code states", () => {
+    const missing = (source: string) => validateJsxSource("src/a.tsx", source).flatMap((finding) => finding.detail ?? []);
+
+    expect(missing("/** @jsxRuntime automatic */\n/** @jsxImportSource @y-core/forge/render/jsxx */\nexport const a = 1;\n")).toEqual([
+      "missing: /** @jsxImportSource @y-core/forge/render/jsx */",
+    ]);
+    expect(missing('/** @jsxRuntime automatic */\nexport const a = "@jsxImportSource @y-core/forge/render/jsx";\n')).toEqual([
+      "missing: /** @jsxImportSource @y-core/forge/render/jsx */",
+    ]);
+    expect(missing("/** @jsxRuntime automatic */\nexport const a = 1;\n/** @jsxImportSource @y-core/forge/render/jsx */\n")).toEqual([
+      "missing: /** @jsxImportSource @y-core/forge/render/jsx */",
+    ]);
+  });
+
   it("reports only the pragma that is actually absent", () => {
     const source = "/** @jsxRuntime automatic */\nexport const A = () => <div />;";
 
@@ -50,9 +64,7 @@ describe("validateJsxSource() — the pragma rule", () => {
     expect(validateJsxSource("src/a.tsx", "/** @jsxImportSource preact */", ["@jsxImportSource preact"])).toEqual([]);
   });
 
-  // The ordering half of the JSX contract moved to `forge/data-slot-before-spread`, whose spec is
-  // `src/tooling/lint/rules/data-slot-before-spread.test.ts`.
-  it("leaves a clobberable `data-slot` to the linter, which reads it off the AST", () => {
+  it("leaves a clobberable `data-slot` to `forge/data-slot-before-spread`, which reads it off the AST", () => {
     const source = `${HEADER}export const A = (rest) => <div data-slot="card" {...rest} />;`;
 
     expect(validateJsxSource("src/a.tsx", source, PRAGMAS)).toEqual([]);

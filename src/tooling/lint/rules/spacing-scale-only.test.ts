@@ -16,6 +16,15 @@ describe("spacing-scale-only", () => {
     expect(runRule(spacingScaleOnly, attribute("class", literal("mt-[1.5rem]")))).toEqual([detail("mt-[1.5rem]", "mt-6")]);
   });
 
+  it.each([
+    ["p-[0px]", "p-0"],
+    ["mt-[0rem]", "mt-0"],
+    ["p-[1px]", "p-px"],
+    ["mt-[-1px]", "-mt-px"],
+  ])("reports `%s`, which the scale states as `%s`", (written, scale) => {
+    expect(runRule(spacingScaleOnly, attribute("class", literal(written)))).toEqual([detail(written, scale)]);
+  });
+
   it("keeps the sign, so the suggestion is the utility that would be written", () => {
     expect(runRule(spacingScaleOnly, attribute("class", literal("-ml-[4px]")))).toEqual([detail("-ml-[4px]", "-ml-1")]);
   });

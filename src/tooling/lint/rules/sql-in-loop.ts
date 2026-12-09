@@ -1,10 +1,23 @@
 import { defineLintRule } from "../report.ts";
 import type { AstNode, CallNode } from "../types.ts";
 
-const D1_CALL = new Set(["query", "queryOne", "execute"]);
+const D1_CALL = new Set(["query", "queryOne", "execute", "batch"]);
 const LOOP = new Set(["ForStatement", "ForOfStatement", "ForInStatement", "WhileStatement", "DoWhileStatement"]);
 const FUNCTION = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"]);
-const PER_ITEM = new Set(["map", "flatMap", "forEach"]);
+const PER_ITEM = new Set([
+  "map",
+  "flatMap",
+  "forEach",
+  "filter",
+  "some",
+  "every",
+  "find",
+  "findIndex",
+  "findLast",
+  "findLastIndex",
+  "reduce",
+  "reduceRight",
+]);
 
 type Named = AstNode & { name?: string; property?: AstNode & { name?: string } };
 type Loop = AstNode & { init?: AstNode | null; right?: AstNode };
@@ -14,22 +27,27 @@ function methodOf(call: AstNode): string | undefined {
   return callee?.type === "MemberExpression" ? callee.property?.name : undefined;
 }
 
+function isPerItemCallback(host: AstNode | null | undefined, fn: AstNode): boolean {
+  if (host?.type !== "CallExpression" || (host as CallNode).callee === fn) return false;
+  const method = methodOf(host);
+  if (PER_ITEM.has(method ?? "")) return true;
+  const owner = ((host as CallNode).callee as Named & { object?: Named }).object;
+  return method === "from" && owner?.name === "Array" && (host as CallNode).arguments[1] === fn;
+}
+
 function repeatingScope(call: AstNode): "loop" | "callback" | undefined {
-  const awaited = call.parent?.type === "AwaitExpression";
   for (let child = call, current = call.parent; current != null; child = current, current = current.parent) {
     if (LOOP.has(current.type)) {
       const once = child === (current as Loop).init || child === (current as Loop).right;
-      return awaited && !once ? "loop" : undefined;
+      return once ? undefined : "loop";
     }
     if (!FUNCTION.has(current.type)) continue;
-    const host = current.parent;
-    const isCallback = host?.type === "CallExpression" && (host as CallNode).callee !== child && PER_ITEM.has(methodOf(host) ?? "");
-    return isCallback ? "callback" : undefined;
+    return isPerItemCallback(current.parent, current) ? "callback" : undefined;
   }
   return undefined;
 }
 
-/** A `.query`, `.queryOne` or `.execute` call awaited inside a loop body, or run inside a `.map`/`.flatMap`/`.forEach` callback. */
+/** A `.query`, `.queryOne`, `.execute` or `.batch` call inside a loop body, awaited or gathered later, or inside a per-item array callback. */
 export const sqlInLoop = defineLintRule("forge-sql-in-loop", {
   meta: {
     type: "problem",

@@ -2,32 +2,8 @@ import { describe, expect, it } from "bun:test";
 
 import { mountNavDrawer } from "./drawer";
 import { MD_DOWN_QUERY } from "./viewport-disclosure";
-
-class FakeMediaQueryList {
-  readonly listeners = new Set<() => void>();
-
-  matches: boolean;
-
-  constructor(matches: boolean) {
-    this.matches = matches;
-  }
-
-  addEventListener(_type: string, listener: () => void, options?: { signal?: AbortSignal }): void {
-    const signal = options?.signal;
-    if (signal?.aborted) return;
-    this.listeners.add(listener);
-    signal?.addEventListener("abort", () => this.listeners.delete(listener), { once: true });
-  }
-
-  removeEventListener(_type: string, listener: () => void): void {
-    this.listeners.delete(listener);
-  }
-
-  set(matches: boolean): void {
-    this.matches = matches;
-    for (const listener of this.listeners) listener();
-  }
-}
+import { createFakeMediaQueryList } from "./viewport.fixture";
+import type { FakeMediaQueryList } from "./viewport.fixture";
 
 class FakeStyle {
   readonly properties = new Map<string, string>();
@@ -125,7 +101,11 @@ class FakeNode {
   }
 
   contains(other: FakeNode | null): boolean {
-    return other === this;
+    return other === this || this.children.some((child) => child.contains(other));
+  }
+
+  descendants(): FakeNode[] {
+    return this.children.flatMap((child) => [child, ...child.descendants()]);
   }
 }
 
@@ -268,6 +248,12 @@ class FakeDocument {
     return this.registry.count();
   }
 
+  querySelectorAll(selector: string): FakeNode[] {
+    const scope = /^\[data-scope="([^"]+)"\]$/.exec(selector)?.[1];
+    if (scope === undefined) throw new Error(`the fake answers [data-scope="…"] only, not ${selector}`);
+    return this.body.descendants().filter((node) => node.getAttribute("data-scope") === scope);
+  }
+
   fire(type: string, event: unknown): void {
     this.registry.fire(type, event);
   }
@@ -364,7 +350,7 @@ interface Fixture {
 }
 
 function fixture(matches: boolean, open = false, links = 3): Fixture {
-  const media = new FakeMediaQueryList(matches);
+  const media = createFakeMediaQueryList(matches);
   const queries: string[] = [];
   const doc = new FakeDocument(media, queries);
   const el = new FakeDetails(open, doc, links);
@@ -416,6 +402,34 @@ describe("mountNavDrawer — the page outside an open drawer", () => {
     f.el.userToggle();
 
     expect(inertness()).toEqual({ header: true, main: false, drawer: false, aside: true, footer: true });
+  });
+
+  it("leaves the Announcer out, whether it is a sibling on the chain or sits inside one", () => {
+    const f = fixture(true);
+    const [main, aside, announcer, shell, content, nested] = [
+      new FakeNode(),
+      new FakeNode(),
+      new FakeNode(),
+      new FakeNode(),
+      new FakeNode(),
+      new FakeNode(),
+    ];
+    announcer.attributes.set("data-scope", "announcer");
+    nested.attributes.set("data-scope", "announcer");
+    nest(main, f.el, aside);
+    nest(shell, content, nested);
+    nest(f.doc.body, main, announcer, shell);
+    mountNavDrawer({ element: f.element });
+
+    f.el.userToggle();
+
+    expect({ aside: aside.inert, announcer: announcer.inert, shell: shell.inert, content: content.inert, nested: nested.inert }).toEqual({
+      aside: true,
+      announcer: false,
+      shell: false,
+      content: true,
+      nested: false,
+    });
   });
 
   it("un-inerts on close only what it marked, leaving a sibling that was already inert as it was", () => {
@@ -763,7 +777,7 @@ describe("mountNavDrawer", () => {
     expect(f.doc.activeElement).toBe(elsewhere);
   });
 
-  it("uses the default `md` breakpoint query, and honours an override", () => {
+  it("uses the default `md` breakpoint query, and honors an override", () => {
     const a = fixture(true);
     mountNavDrawer({ element: a.element });
     const b = fixture(true);

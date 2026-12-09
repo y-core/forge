@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, setSystemTime } from "bun:test";
 
 import { Forge } from "../../app/forge-app";
 import { createKeyRingResolver } from "../../crypto/keyring/resolver";
@@ -120,26 +120,6 @@ describe("ring", () => {
   });
 });
 
-describe("set", () => {
-  it("writes a signed Set-Cookie header with correct attributes", async () => {
-    const flash = createFlash({ ring: () => ring });
-    const app = new Forge();
-    mapHandler(app, "GET", "/", async (c) => {
-      await flash.set(c, [{ type: "success", text: "Hello" }]);
-      return new Response("ok");
-    });
-    const res = await app.request("/");
-    const setCookie = res.headers.get("Set-Cookie");
-    expect(setCookie).not.toBeNull();
-    expect(setCookie).toContain("flash=");
-    expect(setCookie).toContain("Max-Age=60");
-    expect(setCookie).toContain("HttpOnly");
-    expect(setCookie).toContain("Secure");
-    expect(setCookie).toContain("SameSite=Lax");
-    expect(setCookie).toContain("Path=/");
-  });
-});
-
 describe("get", () => {
   it("round-trips a message array", async () => {
     const flash = createFlash({ ring: () => ring });
@@ -215,24 +195,28 @@ describe("get", () => {
     expect(getRes.headers.get("Set-Cookie") ?? "").toContain("Max-Age=0");
   });
 
-  // The clear is keyed on the cookie being present, not on its value verifying: a value the server
-  // now refuses is re-sent by the browser on every request, and would be re-refused forever.
   it("clears a cookie the signed expiry has since put out of reach", async () => {
     const flash = createFlash({ ring: () => ring, maxAge: 1 });
+    const mintedAt = Date.parse("2026-01-01T00:00:00Z");
 
-    const setApp = new Forge();
-    mapHandler(setApp, "GET", "/", async (c) => {
-      await flash.set(c, [{ type: "info", text: "stale" }]);
-      return new Response("ok");
-    });
-    const cookieValue = extractCookieValue((await setApp.request("/")).headers.get("Set-Cookie"));
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    try {
+      setSystemTime(new Date(mintedAt));
+      const setApp = new Forge();
+      mapHandler(setApp, "GET", "/", async (c) => {
+        await flash.set(c, [{ type: "info", text: "stale" }]);
+        return new Response("ok");
+      });
+      const cookieValue = extractCookieValue((await setApp.request("/")).headers.get("Set-Cookie"));
+      setSystemTime(new Date(mintedAt + 1_500));
 
-    const getApp = new Forge();
-    mapHandler(getApp, "GET", "/", async (c) => Response.json(await flash.get(c)));
-    const getRes = await getApp.request("/", { headers: { Cookie: `flash=${cookieValue}` } });
-    expect(await getRes.json()).toEqual([]);
-    expect(getRes.headers.get("Set-Cookie") ?? "").toContain("Max-Age=0");
+      const getApp = new Forge();
+      mapHandler(getApp, "GET", "/", async (c) => Response.json(await flash.get(c)));
+      const getRes = await getApp.request("/", { headers: { Cookie: `flash=${cookieValue}` } });
+      expect(await getRes.json()).toEqual([]);
+      expect(getRes.headers.get("Set-Cookie") ?? "").toContain("Max-Age=0");
+    } finally {
+      setSystemTime();
+    }
   });
 
   it("emits no clear at all where the request carried no flash cookie", async () => {
@@ -267,6 +251,12 @@ describe("shared cookie attributes", () => {
       set: ["HttpOnly", "Max-Age=60", "Path=/", "SameSite=Lax", "Secure"],
       clear: "flash=; HttpOnly; Max-Age=0; Path=/; SameSite=Lax; Secure",
     });
+  });
+
+  it("treats an option passed as undefined exactly as one left out", async () => {
+    const omitted = await setThenRead(createFlash({ ring: () => ring }));
+    const passed = await setThenRead(createFlash({ ring: () => ring, name: undefined, path: undefined, maxAge: undefined, sameSite: undefined }));
+    expect({ set: passed.set.split("; ").slice(1), clear: passed.clear }).toEqual({ set: omitted.set.split("; ").slice(1), clear: omitted.clear });
   });
 
   it("sets and clears on a custom path, keeping the shared attributes", async () => {

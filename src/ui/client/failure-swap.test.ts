@@ -2,8 +2,8 @@ import { describe, expect, it } from "bun:test";
 
 import { suppressesSwap } from "./failure-swap";
 
-const MARKED = new Headers({ "Forge-Failure-Fragment": "1" });
-const UNMARKED = new Headers({ "content-type": "text/html" });
+const fixedMarked = new Headers({ "Forge-Failure-Fragment": "1" });
+const fixedUnmarked = new Headers({ "content-type": "text/html" });
 
 describe("suppressesSwap", () => {
   const cases: Array<{ status: number; unmarked: boolean; marked: boolean }> = [
@@ -24,7 +24,7 @@ describe("suppressesSwap", () => {
 
   for (const { status, unmarked, marked } of cases) {
     it(unmarked ? `suppresses an unmarked ${status} and keeps a marked one's swap` : `keeps the swap of a ${status}, marked or not`, () => {
-      expect({ unmarked: suppressesSwap(status, UNMARKED), marked: suppressesSwap(status, MARKED) }).toEqual({ unmarked, marked });
+      expect({ unmarked: suppressesSwap(status, fixedUnmarked), marked: suppressesSwap(status, fixedMarked) }).toEqual({ unmarked, marked });
     });
   }
 

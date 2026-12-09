@@ -12,14 +12,14 @@ afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-const TAILWIND = dirname(fileURLToPath(import.meta.resolve("tailwindcss/index.css")));
+const tailwindPath = dirname(fileURLToPath(import.meta.resolve("tailwindcss/index.css")));
 
 function stylesheet(files: Record<string, string>, entry: string, { linkTailwind = true } = {}): string {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "forge-design-system-")));
   roots.push(root);
   if (linkTailwind) {
     mkdirSync(join(root, "node_modules"));
-    symlinkSync(TAILWIND, join(root, "node_modules/tailwindcss"));
+    symlinkSync(tailwindPath, join(root, "node_modules/tailwindcss"));
   }
   for (const [name, contents] of Object.entries(files)) {
     mkdirSync(dirname(join(root, name)), { recursive: true });
@@ -47,8 +47,9 @@ describe("convertFileUrlToPath()", () => {
     expect(convertFileUrlToPath("/tmp/file://weird/index.css")).toBe("/tmp/file://weird/index.css");
   });
 
-  it("returns a percent-encoded path for a URL whose directory holds a space", () => {
-    expect(convertFileUrlToPath("file:///tmp/my dir/index.css")).toBe("/tmp/my%20dir/index.css");
+  it("decodes a URL whose directory holds a space, so the path names the directory on disk", () => {
+    expect(convertFileUrlToPath("file:///tmp/my dir/index.css")).toBe("/tmp/my dir/index.css");
+    expect(convertFileUrlToPath("file:///tmp/my%20dir/index.css")).toBe("/tmp/my dir/index.css");
   });
 });
 
@@ -59,6 +60,20 @@ describe("canonicalizeModuleSource()", () => {
 
   it("drops the trailing comma before a closing bracket or brace, which is layout too", () => {
     expect(canonicalizeModuleSource("{ a: [1,], b: 2, }")).toBe("{a:[1],b:2}");
+  });
+
+  it("keeps whitespace inside a string literal, so an edit to a literal's content is drift", () => {
+    expect(canonicalizeModuleSource('const A = ["border-style@:where(& > :not(:last-child))"];')).not.toBe(
+      canonicalizeModuleSource('const A = ["border-style@:where(&>:not(:last-child))"];'),
+    );
+  });
+
+  it("keeps a literal byte for byte, a comma before a bracket and a quote of the other kind included", () => {
+    expect(canonicalizeModuleSource('const A = [ "a ,]", \'b " c\', `d\n  e`, ];')).toBe('constA=["a ,]",\'b " c\',`d\n  e`];');
+  });
+
+  it("reads a lone apostrophe in a comment as layout, never as the start of a literal", () => {
+    expect(canonicalizeModuleSource("// forge's table\nconst A = [\n  1,\n];\n")).toBe("//forge'stableconstA=[1];");
   });
 
   it("leaves a source with neither to strip untouched", () => {

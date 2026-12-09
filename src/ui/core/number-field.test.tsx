@@ -139,7 +139,7 @@ describe("NumberField.Input", () => {
     });
   });
 
-  it("keeps state-invalid when the caller supplies a ring, which once shared its conflict group", async () => {
+  it("keeps state-invalid when the caller supplies a ring", async () => {
     expect(diffClasses(await render(<NumberField.Input class='ring-primary' />), await render(<NumberField.Input />))).toEqual({
       added: ["ring-primary"],
       dropped: [],

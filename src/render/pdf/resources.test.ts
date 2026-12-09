@@ -60,6 +60,20 @@ describe("gradients", () => {
     expect(dictionary).toContain("/Encode [0 1 0 1]");
   });
 
+  test("holds the first and last stops' inks out to the ends, so a stop off 0 or 1 lands where it says", () => {
+    const resources = createPdfResources(PAGE_HEIGHT);
+    resources.shading({
+      ...AXIAL,
+      stops: [
+        { at: 0.5, ink: [1, 0, 0] },
+        { at: 0.75, ink: [0, 0, 1] },
+      ],
+    });
+    expect(resources.dictionary(FONTS)).toContain(
+      "/Functions [<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [1 0 0] /N 1 >> << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> << /FunctionType 2 /Domain [0 1] /C0 [0 0 1] /C1 [0 0 1] /N 1 >>] /Bounds [0.5 0.75]",
+    );
+  });
+
   test("orders its stops itself, so a scheme written out of order still ramps in order", () => {
     const resources = createPdfResources(PAGE_HEIGHT);
     resources.shading({ ...AXIAL, stops: [STOPS[1], STOPS[0]] });

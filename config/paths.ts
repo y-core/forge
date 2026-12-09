@@ -3,9 +3,8 @@ import { fileURLToPath } from "node:url";
 
 import { resolveAppRoot } from "../src/tooling/cli/app-root";
 
-// Derived from this file's location, never `process.cwd()`: the paths must resolve the same whichever directory the gate ran from.
-/** Repository root. */
-export const ROOT = resolveAppRoot(resolve(dirname(fileURLToPath(import.meta.url)), ".."));
+/** Resolved from this file's location, never `process.cwd()`. */
+export const repoRoot = resolveAppRoot(resolve(dirname(fileURLToPath(import.meta.url)), ".."));
 
 /** The directory every stylesheet forge ships lives in. */
 export const CSS_DIR = "src/ui/assets/css";

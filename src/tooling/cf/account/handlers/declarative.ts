@@ -8,10 +8,7 @@ function getBinding(entry: AnyEntry): string {
   return (entry.binding ?? entry.name ?? "unknown") as string;
 }
 
-/** The detail every unverified handler emits. */
-export const UNVERIFIED_DETAIL = "not verified — no read API";
-
-/** Creates a handler for bindings this tool does not provision, which must state what it checked. */
+/** Creates a handler for bindings this tool does not provision, which must state what it checked. @internal */
 export function createDeclarativeHandler(
   type: ResourceType,
   displayName: string,
@@ -28,13 +25,14 @@ export function createDeclarativeHandler(
         binding: getBinding(entry),
         action: "deploy-pushes" as const,
         local: true,
-        detail: verification.kind === "no-remote-object" ? verification.reason : UNVERIFIED_DETAIL,
+        detail: verification.reason,
       }));
       return { entries, results };
     },
   };
 }
 
+/** Reports Durable Object bindings as deployed with the script. @internal */
 export const durableObjectsHandler = createDeclarativeHandler(
   "durable_objects",
   "Durable Objects",
@@ -42,16 +40,19 @@ export const durableObjectsHandler = createDeclarativeHandler(
   { kind: "no-remote-object", reason: "bound to a class in the deployed script, with no separate resource" },
 );
 
+/** Reports the Workers AI binding as an account capability that deploy pushes, with no resource to check. @internal */
 export const aiHandler = createDeclarativeHandler("ai", "Workers AI", (c) => (c.ai ? [c.ai as AnyEntry] : []), {
   kind: "no-remote-object",
   reason: "an account-level capability, not a provisioned resource",
 });
 
+/** Reports the Browser Rendering binding as an account capability that deploy pushes, with no resource to check. @internal */
 export const browserHandler = createDeclarativeHandler("browser", "Browser Rendering", (c) => (c.browser ? [c.browser as AnyEntry] : []), {
   kind: "no-remote-object",
   reason: "an account-level capability, not a provisioned resource",
 });
 
+/** Reports Analytics Engine datasets as deployed by the script. @internal */
 export const analyticsEngineHandler = createDeclarativeHandler(
   "analytics_engine_datasets",
   "Analytics Engine",

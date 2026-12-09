@@ -1,4 +1,4 @@
-/** Cloudflare's published Turnstile testing secrets, by the outcome each forces; public, so a production bundle holding them costs nothing. @internal */
+/** Cloudflare's published Turnstile testing secrets, by the outcome each forces. @internal */
 export const TURNSTILE_TESTING_SECRETS = Object.freeze({
   pass: "1x0000000000000000000000000000000AA",
   fail: "2x0000000000000000000000000000000AA",

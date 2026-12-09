@@ -1,10 +1,10 @@
 import { createRequire } from "node:module";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
-import { DB_LAYOUT } from "../../storage/db/migrations";
 import { v } from "../../validation/mod";
 import { loadConfigModule } from "../cli/config-module";
 import { CliError } from "../cli/errors";
+import { DB_LAYOUT } from "./migrations";
 import { DbHostConfigSchema } from "./types";
 import type { DbHostConfig, DbRunContext, DeclaredPath, ForgeSchemaName } from "./types";
 
@@ -16,7 +16,7 @@ export function defineDbConfig(config: DbHostConfig): DbHostConfig {
   return config;
 }
 
-/** The host config module at `path` under the root, held to `DbHostConfigSchema` and refused by field; `{}` when a non-explicit path is absent. `option` is what an explicit path is quoted as. @internal */
+/** The host config module at `path` under the root, held to `DbHostConfigSchema`; `{}` when a non-explicit path is absent. @internal */
 export async function loadHostConfig(root: string, path: string, explicit: boolean, option?: string): Promise<DbHostConfig> {
   const request = { root, path, explicit, what: "db host config", ...(option === undefined ? {} : { option }) };
   const loaded = (await loadConfigModule<unknown>(request))?.value ?? {};

@@ -10,8 +10,8 @@ const MiB = 1024 * 1024;
 
 const SLICE = 64 * 1024;
 
-// Random bytes: deflate cannot shrink them, so their deflated form is at least as long as they are.
 function incompressible(length: number): Uint8Array<ArrayBuffer> {
+  // Deflate cannot shrink random bytes, so their deflated form is at least as long as they are.
   const bytes = new Uint8Array(length);
   for (let at = 0; at < length; at += SLICE) crypto.getRandomValues(bytes.subarray(at, at + SLICE));
   return bytes;
@@ -34,6 +34,12 @@ describe("inflate", () => {
     expect(await inflate(deflated)).toEqual(original);
     expect(await inflate(deflated, original.length)).toEqual(original);
     await expect(inflate(deflated, original.length - 1)).rejects.toThrow(`${original.length - 1}-byte limit`);
+  });
+
+  test("returns each payload in a buffer of exactly its inflated length, an empty one's included", async () => {
+    const lengths = [0, 1, 4096, 70_000, 3 * MiB + 5];
+    const inflated = await Promise.all(lengths.map(async (length) => await inflate(await deflate(new Uint8Array(length).fill(9)))));
+    expect(inflated.map((bytes) => bytes.buffer.byteLength)).toEqual(lengths);
   });
 
   test("refuses a stream inflating one byte past the limit", async () => {

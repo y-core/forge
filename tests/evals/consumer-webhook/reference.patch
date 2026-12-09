@@ -22,9 +22,9 @@ diff --git a/src/app/env.schema.ts b/src/app/env.schema.ts
 index e4396bb..d55f9ed 100644
 --- a/src/app/env.schema.ts
 +++ b/src/app/env.schema.ts
-@@ -9,6 +9,8 @@ export type Env = v.InferOutput<typeof EnvSchema>;
- export const EnvSchema = v.object({
-   DB: v.custom<D1Database>((x) => typeof x === "object" && x !== null, "DB must be a D1 database binding"),
+@@ -12,6 +12,8 @@ export const EnvSchema = v.object({
+     createVouchedCheck((x) => typeof x === "object" && x !== null, "must be a D1 database binding"),
+   ),
    SITE_NAME: v.string(),
 +  FULFILMENT_URL: v.string(),
 +  WEBHOOK_SECRETS: v.string(),
@@ -197,7 +197,7 @@ index bb16777..6ac44f8 100644
 +export const TEST_WEBHOOK_SECRET = fixtures.WEBHOOK_SECRETS;
 +
  /** The bindings a test drives the app with: a private in-memory database and the vars `wrangler.jsonc` sets. */
- export function testEnv(d1: TestD1): Bindings {
+ export function createTestEnv(d1: TestD1): Bindings {
 -  return { DB: d1.binding as unknown as D1Database, SITE_NAME: "Forge Eval" };
 +  return {
 +    DB: d1.binding as unknown as D1Database,
@@ -237,7 +237,7 @@ index 0000000..5687cdf
 +import type { TestD1 } from "@y-core/forge/testing/d1/bun";
 +
 +import { createWorker } from "../src/worker";
-+import { TEST_WEBHOOK_SECRET, testEnv } from "./env";
++import { TEST_WEBHOOK_SECRET, createTestEnv } from "./env";
 +
 +let d1: TestD1;
 +let forwarded: { url: string; body: string }[];
@@ -266,7 +266,7 @@ index 0000000..5687cdf
 +  return createWorker({ scriptSrc: ["'self'"] }).request(
 +    "/webhooks/orders",
 +    { method: "POST", body, headers: { ...signed, "content-type": "application/json" } },
-+    testEnv(d1),
++    createTestEnv(d1),
 +  );
 +}
 +
@@ -298,7 +298,7 @@ index 0000000..5687cdf
 +});
 +
 +describe("the status API", () => {
-+  const status = (path: string, init: RequestInit) => createWorker({ scriptSrc: ["'self'"] }).request(path, init, testEnv(d1));
++  const status = (path: string, init: RequestInit) => createWorker({ scriptSrc: ["'self'"] }).request(path, init, createTestEnv(d1));
 +
 +  it("lets the partner origin read it cross-origin", async () => {
 +    const res = await status("/api/status", { headers: { Origin: "https://partner.example" } });

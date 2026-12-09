@@ -1,7 +1,7 @@
 import { childrenOf } from "../ast.ts";
 import { attributeNamed, enclosingElement, openingTag, statedString } from "../jsx.ts";
 import { defineLintRule } from "../report.ts";
-import type { AstNode, IdentifierNode, JsxAttributeNode, LiteralNode, PropertyNode } from "../types.ts";
+import type { AstNode, IdentifierNode, JsxAttributeNode, PropertyNode } from "../types.ts";
 
 const MEMBERS: Readonly<Record<string, ReadonlySet<string>>> = {
   FormField: new Set(["Label", "Description", "Error"]),
@@ -17,7 +17,6 @@ type ValuedProperty = PropertyNode & { value?: AstNode };
 interface Participant {
   node: AstNode;
   label: string;
-  /** `null` when it states no scope; `"?"` when the value is computed and cannot be compared. */
   scope: string | null;
 }
 
@@ -25,7 +24,6 @@ function scopeKey(value: AstNode | null | undefined): string {
   const stated = statedString(value);
   if (stated !== undefined) return `"${stated}"`;
   const inner = value?.type === "JSXExpressionContainer" ? (value as { expression?: AstNode }).expression : value;
-  if (inner?.type === "Literal" && typeof (inner as LiteralNode).value === "string") return `"${String((inner as LiteralNode).value)}"`;
   return inner?.type === "Identifier" ? (inner as IdentifierNode).name : "?";
 }
 

@@ -27,4 +27,13 @@ describe("createManifest()", () => {
     const m = createManifest({}, "/static");
     expect(m.path("fonts/inter.woff2")).toBe("/static/fonts/inter.woff2");
   });
+
+  it("serves an inherited property name as an unmapped key, never its prototype value", () => {
+    const m = createManifest({ "a.css": "a.1.css" }, "/assets/");
+    expect([m.path("constructor"), m.path("toString"), m.path("__proto__")]).toEqual([
+      "/assets/constructor",
+      "/assets/toString",
+      "/assets/__proto__",
+    ]);
+  });
 });

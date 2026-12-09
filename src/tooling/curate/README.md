@@ -161,14 +161,12 @@ never copied. The manifest is copied unless every feature is dropped. Every othe
 skeleton differs from its demonstrator by exactly what its dropped features name. Features are chosen when a copy is made and never added to one
 afterwards; a copy that keeps the manifest can be curated in turn.
 
-The curation writes only into a target that does not exist yet or is an empty directory.
-
-When the curation refuses, it writes nothing, and it checks the whole manifest whichever features you drop ([`BUILD_TOOLING.md`][bt-6c] §6c).
-It refuses when:
+A refused curation writes nothing ([`BUILD_TOOLING.md`][bt-6c] §6c). It refuses when:
 
 - `--keep` and `--drop` are both given, even empty; `--list` is given with a target, `--keep` or `--drop`; or neither a target nor `--list` is given
 - `--keep` or `--drop` names a feature the manifest does not
-- a kept feature regenerates by removing a path that names nothing in the working tree, or the root has no `node_modules` to run it with
+- any feature, or the manifest, regenerates by removing a path that names nothing in the working tree, whichever features are dropped
+- a regeneration the copy runs finds no `node_modules` in the root to run it with
 - a directory in the manifest holds no file in the working tree
 - a seam holds no marker for its feature
 - a seam is not in the working tree, lies inside any feature's directory, is a symbolic link, or is the manifest itself

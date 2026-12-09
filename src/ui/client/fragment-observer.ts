@@ -4,7 +4,7 @@ import type { FragmentEntry, FragmentObserverConfig } from "./types";
 // Spelled out rather than read off a bare `Node` global.
 const POSITION_FOLLOWING = 4;
 
-const NOOP = (): void => {};
+const doNothing = (): void => {};
 
 /** Links paired with their targets, deduplicated and ordered by the targets' document position. @internal */
 export function resolveFragmentEntries(root: Element, selector: string): FragmentEntry[] {
@@ -26,28 +26,25 @@ export function resolveFragmentEntries(root: Element, selector: string): Fragmen
 /** Mounts a fragment-driven controller, returning its disposer, or a noop when a guard tripped. @internal */
 export function mountFragmentObserver(config: FragmentObserverConfig): () => void {
   const { root, selector, mounted } = config;
-  // Deterministic for a given call site and impossible to discover later, so it throws.
   if (!root) throw new Error(`${config.fn}: \`root\` is required — ${config.requires}`);
 
   const existing = mounted.get(root);
   if (existing) return existing;
 
   const entries = resolveFragmentEntries(root, selector);
-  // A property of the page's markup, not of the call. Reported so a mis-typed selector is not
-  // mistaken for a nav that legitimately has nothing to drive yet.
   if (entries.length === 0) {
     console.warn(`[${config.label}] no links matching "${selector}" resolve to ${config.emptyTarget} in this document; nothing to mark`);
-    return NOOP;
+    return doNothing;
   }
 
   const observerCtor = (readOwnerWindow(root) as Window & { IntersectionObserver?: typeof IntersectionObserver }).IntersectionObserver;
   if (typeof observerCtor !== "function") {
     console.warn(`[${config.label}] IntersectionObserver is unavailable in this realm; ${config.degraded}`);
-    return NOOP;
+    return doNothing;
   }
 
   const plan = config.plan(entries);
-  if (!plan) return NOOP;
+  if (!plan) return doNothing;
 
   const observer = new observerCtor((records) => plan.onRecords(records), plan.init);
   for (const entry of entries) observer.observe(entry.target);

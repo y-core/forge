@@ -17,14 +17,16 @@ export function parseClientData(bytes: Uint8Array<ArrayBuffer>): Result<ClientDa
   const candidate = value as Partial<ClientData>;
   if (typeof candidate.type !== "string" || typeof candidate.challenge !== "string" || typeof candidate.origin !== "string")
     return err("malformed");
+  if (candidate.crossOrigin !== undefined && typeof candidate.crossOrigin !== "boolean") return err("malformed");
+  if (candidate.topOrigin !== undefined && typeof candidate.topOrigin !== "string") return err("malformed");
   return ok({
     type: candidate.type,
     challenge: candidate.challenge,
     origin: candidate.origin,
-    ...(typeof candidate.crossOrigin === "boolean" ? { crossOrigin: candidate.crossOrigin } : {}),
+    ...(candidate.crossOrigin === undefined ? {} : { crossOrigin: candidate.crossOrigin }),
     // Kept rather than dropped with the other unknown keys: `verifyClientData` refuses on it, and a
     // field this parse discarded is a field no verification could ever have judged.
-    ...(typeof candidate.topOrigin === "string" ? { topOrigin: candidate.topOrigin } : {}),
+    ...(candidate.topOrigin === undefined ? {} : { topOrigin: candidate.topOrigin }),
   });
 }
 

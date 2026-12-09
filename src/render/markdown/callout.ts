@@ -61,9 +61,14 @@ function toCallout(quote: MarkdownBlock, text: string, marker: RegExp): Markdown
   };
 }
 
+/** Creates the pattern a callout's text opens with, `[!kind]` for one of `kinds` in any case, or null for no kinds. @internal */
+export function createCalloutMarker(kinds: readonly string[]): RegExp | null {
+  const alternatives = kinds.map((kind) => kind.replace(REGEX_SPECIALS, "\\$&")).join("|");
+  return kinds.length === 0 ? null : new RegExp(`^\\[!(${alternatives})\\](?=[ \\t\\r\\n]|$)`, "i");
+}
+
 /** Creates the transform replacing a blockquote that opens with `[!kind]`, for one of `kinds` in any case, by a callout titled by its first line. */
 export function createCalloutTransform(kinds: readonly string[]): BlockTransform {
-  const alternatives = kinds.map((kind) => kind.replace(REGEX_SPECIALS, "\\$&")).join("|");
-  const marker = kinds.length === 0 ? null : new RegExp(`^\\[!(${alternatives})\\](?=[ \\t\\r\\n]|$)`, "i");
+  const marker = createCalloutMarker(kinds);
   return { type: "blockquote", transform: (node, { text }) => (marker === null ? null : toCallout(node, text, marker)) };
 }

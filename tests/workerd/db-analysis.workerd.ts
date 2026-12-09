@@ -7,22 +7,22 @@ import { expect, test } from "@playwright/test";
 
 import { withDbRun } from "../../src/tooling/db/context";
 import { composed } from "../../src/tooling/db/db.fixture";
-import { analyseMigrations } from "../../src/tooling/db/migrate/analysis";
+import { analyzeMigrations } from "../../src/tooling/db/migrate/analysis";
 import { readTargetFacts } from "../../src/tooling/db/migrate/apply";
 import { discoverMigrations, readMigrations } from "../../src/tooling/db/migrate/files";
 import type { MigrationFinding } from "../../src/tooling/db/migrate/types";
 import type { DbRunContext, Migration } from "../../src/tooling/db/types";
-import { forgeDb } from "./cli";
+import { runForgeDb } from "./cli";
 import { openD1 } from "./d1";
 
-const FORGE = fileURLToPath(new URL("../..", import.meta.url));
+const forgeRoot = fileURLToPath(new URL("../..", import.meta.url));
 
 const roots: string[] = [];
 
 function freshRoot(): string {
   const root = mkdtempSync(join(tmpdir(), "forge-db-analysis-"));
   roots.push(root);
-  cpSync(join(FORGE, "tests", "fixtures", "db-compose", "wrangler.jsonc"), join(root, "wrangler.jsonc"));
+  cpSync(join(forgeRoot, "tests", "fixtures", "db-compose", "wrangler.jsonc"), join(root, "wrangler.jsonc"));
   mkdirSync(join(root, "config"));
   writeFileSync(join(root, "config", "db.config.ts"), 'export default { schemas: ["schema.sql"] };\n');
   return root;
@@ -33,11 +33,11 @@ function inRun<T>(root: string, body: (run: DbRunContext) => Promise<T>): Promis
   return withDbRun(flags, undefined, { host: { schemas: ["schema.sql"] } }, body);
 }
 
-function analysePending(root: string): Promise<MigrationFinding[]> {
+function analyzePending(root: string): Promise<MigrationFinding[]> {
   return inRun(root, async (run) => {
     const facts = await readTargetFacts(run.io, run.home);
     const recorded = new Set(facts.recorded.map((row) => row.appliedName));
-    return analyseMigrations(
+    return analyzeMigrations(
       run,
       readMigrations(run).filter((migration) => !recorded.has(migration.name)),
       facts.inventory,
@@ -45,8 +45,8 @@ function analysePending(root: string): Promise<MigrationFinding[]> {
   });
 }
 
-function analyseOne(root: string, migration: Migration): Promise<MigrationFinding[]> {
-  return inRun(root, async (run) => analyseMigrations(run, [migration], (await readTargetFacts(run.io, run.home)).inventory));
+function analyzeOne(root: string, migration: Migration): Promise<MigrationFinding[]> {
+  return inRun(root, async (run) => analyzeMigrations(run, [migration], (await readTargetFacts(run.io, run.home)).inventory));
 }
 
 function stampedMigration(name: string, body: string): Migration {
@@ -87,24 +87,24 @@ test.describe("the migration analysis against a local target", () => {
     test.setTimeout(240_000);
     root = freshRoot();
     writeFileSync(join(root, "schema.sql"), BEFORE);
-    const init = await forgeDb(root, ["migrate", "compose", "init"]);
+    const init = await runForgeDb(root, ["migrate", "compose", "init"]);
     expect(init.code, init.stderr).toBe(0);
-    const migrated = await forgeDb(root, ["migrate", "--yes"]);
+    const migrated = await runForgeDb(root, ["migrate", "--yes"]);
     expect(migrated.code, migrated.stderr).toBe(0);
   });
 
   test("a rebuild removing an indexed column is one destructive finding, and the view and trigger around it none", async () => {
     writeFileSync(join(root, "schema.sql"), REBUILT);
-    const refused = await forgeDb(root, ["migrate", "compose", "change"]);
+    const refused = await runForgeDb(root, ["migrate", "compose", "change"]);
     const digest = DIGEST.exec(refused.stderr)?.[1];
     expect(digest, refused.stderr).toBeDefined();
-    const change = await forgeDb(root, ["migrate", "compose", "change", "--allow-destructive", digest ?? ""]);
+    const change = await runForgeDb(root, ["migrate", "compose", "change", "--allow-destructive", digest ?? ""]);
     expect(change.code, change.stderr).toBe(0);
     const written = readFileSync(join(root, "config", "db", "migrations", "0002_change.sql"), "utf-8");
     expect(written).toContain("_forge_new_posts");
     expect(written).toContain('-- forge:drops column "posts"."summary"');
 
-    expect(await analysePending(root)).toEqual([
+    expect(await analyzePending(root)).toEqual([
       {
         migration: "0002_change",
         severity: "destructive",
@@ -125,18 +125,18 @@ test.describe("the migration analysis against a local target", () => {
 
   test("a drop no line approves refuses", async () => {
     const migration = stampedMigration("0002_unapproved", "DROP INDEX IF EXISTS posts_summary;\nALTER TABLE posts DROP COLUMN summary;\n");
-    await expect(analyseOne(root, migration)).rejects.toThrow(
+    await expect(analyzeOne(root, migration)).rejects.toThrow(
       '0002_unapproved does not match the lines compose wrote for it on db-compose-fixture (local), so nothing was applied:\n  drops column "posts"."summary" — no `-- forge:drops column "posts"."summary"` line approves it',
     );
   });
 
   test("an additive migration yields nothing", async () => {
-    const migrated = await forgeDb(root, ["migrate", "--yes"]);
+    const migrated = await runForgeDb(root, ["migrate", "--yes"]);
     expect(migrated.code, migrated.stderr).toBe(0);
     writeFileSync(join(root, "schema.sql"), MORE);
-    const more = await forgeDb(root, ["migrate", "compose", "more"]);
+    const more = await runForgeDb(root, ["migrate", "compose", "more"]);
     expect(more.code, more.stderr).toBe(0);
-    expect(await analysePending(root)).toEqual([]);
+    expect(await analyzePending(root)).toEqual([]);
   });
 
   test("a table renamed with a new table under its old name is one rename finding and no drop", async () => {
@@ -144,7 +144,7 @@ test.describe("the migration analysis against a local target", () => {
       "0004_rename_table",
       '-- forge:renames table "posts" "articles"\nALTER TABLE "posts" RENAME TO "articles";\nCREATE TABLE posts (id INTEGER PRIMARY KEY, name TEXT);\n',
     );
-    expect(await analyseOne(root, migration)).toEqual([
+    expect(await analyzeOne(root, migration)).toEqual([
       {
         migration: "0004_rename_table",
         severity: "incompatible",
@@ -158,7 +158,7 @@ test.describe("the migration analysis against a local target", () => {
       "0004_rename_column",
       '-- forge:renames column "posts"."title" "heading"\nALTER TABLE "posts" RENAME COLUMN "title" TO "heading";\nALTER TABLE posts ADD COLUMN title TEXT;\n',
     );
-    expect(await analyseOne(root, migration)).toEqual([
+    expect(await analyzeOne(root, migration)).toEqual([
       {
         migration: "0004_rename_column",
         severity: "incompatible",
@@ -176,7 +176,7 @@ test("lint refuses a target whose state cannot be opened, writing nothing", asyn
   mkdirSync(join(root, ".wrangler"));
   writeFileSync(join(root, ".wrangler", "state"), "not a directory\n");
 
-  const lint = await forgeDb(root, ["lint"]);
+  const lint = await runForgeDb(root, ["lint"]);
 
   expect(lint.code, lint.stdout).toBe(1);
   expect(existsSync(join(root, ".forge", "scratch", "compose", "analysis"))).toBe(false);
@@ -204,12 +204,12 @@ test.describe("every verb that applies or judges migrations, on real local D1", 
 
   for (const [name, args] of verbs) {
     test(`${name} refuses a drop no line approves, and proceeds once its line does`, async () => {
-      const refused = await forgeDb(droppingRoot(false), args);
+      const refused = await runForgeDb(droppingRoot(false), args);
       expect(refused.code, refused.stdout).toBe(1);
       expect(refused.stderr).toContain("0002_drop does not match the lines compose wrote for it on");
       expect(refused.stderr).toContain('drops table "notes" — no `-- forge:drops table "notes"` line approves it');
 
-      const approved = await forgeDb(droppingRoot(true), args);
+      const approved = await runForgeDb(droppingRoot(true), args);
       expect(approved.code, approved.stderr).toBe(0);
     });
   }

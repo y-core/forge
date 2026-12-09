@@ -2,11 +2,8 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import { describe, expect, it } from "bun:test";
 
-import { readAttributes } from "../../testing/markup";
+import { findTag, readAttributes } from "../../testing/markup";
 import { render } from "../../testing/render";
-import { CheckboxGroup as CoreCheckboxGroup } from "../core/checkbox-group";
-import { RadioGroup as CoreRadioGroup } from "../core/radio-group";
-import { ToggleGroup as CoreToggleGroup } from "../core/toggle-group";
 import { CheckboxGroup } from "./checkbox-group";
 import { createBoundCompound, createBoundControl, createBoundItem } from "./create-bound-control";
 import { RadioGroup } from "./radio-group";
@@ -14,8 +11,6 @@ import { ToggleGroup } from "./toggle-group";
 
 describe("createBoundControl", () => {
   it("adds a bind prop that becomes data-field, and forwards everything else", async () => {
-    // Spreads everything: the wrapper hands `data-field` down as a prop, so a stub that named only
-    // its own props would drop it and prove nothing.
     const Bare = (props: { id: string }) => <span {...props} />;
     const Bound = createBoundControl(Bare);
 
@@ -91,24 +86,25 @@ describe("createBoundItem", () => {
   });
 });
 
-describe("createBoundItem — every bound group's Item is the shared one", () => {
+describe("createBoundItem — every bound group's Item stamps the binding on its input", () => {
   const props = { bind: "plan", value: "free", children: "Free" };
+  const boundInput = (html: string) => findTag(html, 'data-field="plan"');
 
   it("CheckboxGroup.Item", async () => {
-    const Shared = createBoundItem(CoreCheckboxGroup.Item);
-
-    expect(await render(<CheckboxGroup.Item {...props} />)).toBe(await render(<Shared {...props} />));
+    expect(boundInput(await render(<CheckboxGroup.Item {...props} />))).toBe(
+      '<input type="checkbox" data-slot="checkbox-group-input" id="field-plan-free" name="plan" value="free" class="state-busy state-disabled shrink-0 appearance-none rounded-sm border-field state-invalid border-input bg-background focus-ring-outset checked:bg-primary size-4" data-field="plan" data-value="free">',
+    );
   });
 
   it("RadioGroup.Item", async () => {
-    const Shared = createBoundItem(CoreRadioGroup.Item);
-
-    expect(await render(<RadioGroup.Item {...props} />)).toBe(await render(<Shared {...props} />));
+    expect(boundInput(await render(<RadioGroup.Item {...props} />))).toBe(
+      '<input type="radio" data-slot="radio-group-input" id="field-plan-free" name="plan" value="free" class="state-busy state-disabled shrink-0 appearance-none rounded-full border-field state-invalid border-input bg-background focus-ring-outset checked:bg-primary size-4" data-field="plan" data-value="free">',
+    );
   });
 
   it("ToggleGroup.Item", async () => {
-    const Shared = createBoundItem(CoreToggleGroup.Item);
-
-    expect(await render(<ToggleGroup.Item {...props} />)).toBe(await render(<Shared {...props} />));
+    expect(boundInput(await render(<ToggleGroup.Item {...props} />))).toBe(
+      '<input data-slot="toggle-group-input" type="radio" name="plan" value="free" class="sr-only" data-field="plan" data-value="free">',
+    );
   });
 });

@@ -29,7 +29,7 @@ export async function confirm(options: ConfirmOptions): Promise<void> {
   try {
     const answer = await rl.question("Continue? [y/N] ");
     if (answer.trim().toLowerCase() !== "y") {
-      throw new CliError("invalid-args", options.cancelMessage ?? "Cancelled; nothing was changed.");
+      throw new CliError("invalid-args", options.cancelMessage ?? "Canceled; nothing was changed.");
     }
   } finally {
     rl.close();

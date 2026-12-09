@@ -1,5 +1,5 @@
 import { STATE_ATTRS } from "../contracts/state-attrs";
-import { TOOLTIP_MOUNTED_ATTR, TOOLTIP_SLOTS } from "../contracts/toggle-contract";
+import { TOOLTIP_MOUNTED_ATTR, TOOLTIP_SLOTS } from "../contracts/tooltip-contract";
 import { readOwnerWindow } from "./dom";
 import type { TooltipOptions } from "./types";
 
@@ -22,8 +22,8 @@ function warmthOf(win: Window): Warmth {
   return state;
 }
 
-// A popover removed while showing is hidden without a `toggle`, so `open` alone can hold a tip that is gone.
 function openTips(state: Warmth): Set<HTMLElement> {
+  // A popover removed while showing is hidden without a `toggle`, so `open` alone can hold a tip that is gone.
   for (const tip of state.open) if (!tip.isConnected || !tip.matches(":popover-open")) state.open.delete(tip);
   return state.open;
 }

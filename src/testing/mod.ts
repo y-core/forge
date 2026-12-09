@@ -1,7 +1,7 @@
 export type { FakeAuthFactor, FakeAuthUser } from "./types";
 export { createFakeAuthD1 } from "./auth-fakes";
 export type { CollectedExecutionContext, TestContextOptions } from "./types";
-export { collectExecutionContext, createTestContext, createMockExecutionContext, nullLogger } from "./context";
+export { collectExecutionContext, createTestContext, createFakeExecutionContext, nullLogger } from "./context";
 export { issueTestCsrfToken } from "./csrf";
 export { TURNSTILE_TEST_KEYS } from "../form/turnstile-keys.dev";
 export type { FakeCacheStorageOptions, FakeD1Options, FakeKVOptions } from "./types";

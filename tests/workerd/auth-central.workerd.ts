@@ -24,13 +24,13 @@ import type { IssuerEnv } from "../fixtures/auth-central/issuer/app";
 import { TURNSTILE_STAND_IN_PREFIX } from "../fixtures/turnstile-stand-in";
 import { fleetBrowser, issuerSessionCookie } from "./auth-central.fixture";
 
-const FIXTURE = new URL("../fixtures/auth-central/", import.meta.url);
+const fixture = new URL("../fixtures/auth-central/", import.meta.url);
 const ISSUER = "https://auth.devbox.test:8443";
 const NOTES = "https://notes.devbox.test:8443";
 const BOOKS = "https://books.devbox.test:8443";
 const WORKER = { issuer: "auth-central-issuer", notes: "auth-central-notes", books: "auth-central-books" } as const;
 const HOSTS = { [new URL(ISSUER).host]: WORKER.issuer, [new URL(NOTES).host]: WORKER.notes, [new URL(BOOKS).host]: WORKER.books };
-const BOOKS_SECRET = generateClientSecret();
+const booksSecret = generateClientSecret();
 
 let fleet: ServedWorker;
 let issuerDb: D1Database;
@@ -41,7 +41,7 @@ let clients: { readonly notes: string; readonly books: string };
 test.describe.configure({ mode: "serial", timeout: 180_000 });
 
 function schema(path: string): { name: string; sql: string } {
-  const url = new URL(path, FIXTURE);
+  const url = new URL(path, fixture);
   return { name: url.pathname, sql: readFileSync(url, "utf-8") };
 }
 
@@ -56,14 +56,14 @@ async function register(slug: string, origin: string, secret: string): Promise<s
 
 test.beforeAll(async () => {
   fleet = await serveWorker({
-    config: new URL("issuer/wrangler.jsonc", FIXTURE).pathname,
+    config: new URL("issuer/wrangler.jsonc", fixture).pathname,
     secretsModule: "secrets.ts",
     with: [
-      { config: new URL("notes/wrangler.jsonc", FIXTURE).pathname, secretsModule: "../app/secrets.ts" },
+      { config: new URL("notes/wrangler.jsonc", fixture).pathname, secretsModule: "../app/secrets.ts" },
       {
-        config: new URL("books/wrangler.jsonc", FIXTURE).pathname,
+        config: new URL("books/wrangler.jsonc", fixture).pathname,
         secretsModule: "../app/secrets.ts",
-        secrets: { AUTH_CLIENT_SECRET: BOOKS_SECRET },
+        secrets: { AUTH_CLIENT_SECRET: booksSecret },
       },
     ],
   });
@@ -74,7 +74,7 @@ test.beforeAll(async () => {
     const { DB } = await fleet.harness.getWorker<{ DB: D1Database }>(app).getEnv();
     await applyTestMigrations(DB, [schema("../../../src/auth/relying/schema.sql"), schema("app/schema.sql")], "auth-central");
   }
-  clients = { notes: await register("notes", NOTES, notesSecrets.AUTH_CLIENT_SECRET), books: await register("books", BOOKS, BOOKS_SECRET) };
+  clients = { notes: await register("notes", NOTES, notesSecrets.AUTH_CLIENT_SECRET), books: await register("books", BOOKS, booksSecret) };
   await fleet.setVars({ [WORKER.notes]: { AUTH_CLIENT_ID: clients.notes }, [WORKER.books]: { AUTH_CLIENT_ID: clients.books } });
   // A reload poisons every binding stub read before it, so the spec reads them again, over the storage the reload kept.
   issuerEnv = await fleet.harness.getWorker<IssuerEnv>(WORKER.issuer).getEnv();
@@ -306,8 +306,8 @@ test("a deleted account reaches the app through syncAuthDeletions, which removes
   expect([run.outcome, notes.results, cursor?.last_seq]).toEqual(["ok", [{ user_id: kept, body: "kept" }], tombstones.data[0]?.seq]);
 });
 
-// Runs after the test above, on the cursor it left: two more deletions, the older one's tombstone purged as a 90-day purge would.
 test("a cursor below a purged tombstone fails the pull at gap, and resumes at oldest - 1 once the app has reconciled", async () => {
+  // Runs on the cursor the previous case left: two more deletions, the older one's tombstone purged as a 90-day purge would.
   const [lost, seen] = [await account({ notes: "member" }), await account({ notes: "member" })];
   await notesDb.batch([
     notesDb.prepare("INSERT INTO notes (user_id, body) VALUES (?, 'lost')").bind(lost),

@@ -18,7 +18,7 @@ import type { ForgeIcon } from "../../ui/core/types";
 import type { LogLevel, LogRecord, LogRow } from "../types";
 import type { LogViewerLoaderData } from "./types";
 
-/** Stable id of the log table tbody; shared so HTMX outerHTML swaps target the node the partial returns. @internal */
+/** Stable id of the log table tbody, which the partial's `outerHTML` swap targets. @internal */
 export const LOG_TBODY_ID = "log-tbody";
 
 /** Stable id of the load-more row, which the append fragment replaces out of band. @internal */
@@ -26,8 +26,8 @@ export const LOG_LOAD_MORE_ID = "log-load-more";
 
 const LOG_COLUMNS = 5;
 
-// A log key's `|`, `:` and `.` are legal in an HTML id but meaningful in the selector `hx-target` parses.
 function detailRowId(key: string): string {
+  // A log key's `|`, `:` and `.` are legal in an HTML id but meaningful in the selector `hx-target` parses.
   return `log-detail-${key.replace(/[^A-Za-z0-9_-]/g, "-")}`;
 }
 
@@ -226,7 +226,6 @@ const LogRowPair: FC<{ row: LogRow; loadMoreAction: string }> = ({ row, loadMore
             tone='neutral'
             appearance='ghost'
             size='sm'
-            aria-expanded='false'
             aria-controls={detailId}
             {...createHxAttrs({
               get: `${loadMoreAction}?detail=${encodeURIComponent(row.key)}`,
@@ -257,7 +256,7 @@ interface LogTableBodyProps {
   level?: string | undefined;
   q?: string | undefined;
   failed?: boolean | undefined;
-  /** Whether a further page exists — the empty state says so rather than claiming no matches. */
+  /** Whether a further page exists. */
   more?: boolean | undefined;
 }
 
@@ -354,13 +353,15 @@ export const LogAppendFragment: FC<{ data: LogViewerLoaderData }> = ({ data }) =
 );
 
 /** Expanded detail row — the full stored record as pretty-printed JSON. @internal */
-export const LogDetailRow: FC<{ record: LogRecord | null; rowKey: string }> = ({ record, rowKey }) => (
+export const LogDetailRow: FC<{ record: LogRecord | null | "failed"; rowKey: string }> = ({ record, rowKey }) => (
   <tr id={detailRowId(rowKey)} class='border-b border-border'>
     <td colspan={LOG_COLUMNS} class='px-4 py-2'>
-      {record === null ? (
+      {record === "failed" ? (
+        <span class='text-sm text-muted-foreground'>Could not read this log entry.</span>
+      ) : record === null ? (
         <span class='text-sm text-muted-foreground'>Log entry not found or expired.</span>
       ) : (
-        <pre class='max-w-2xl overflow-x-auto rounded-lg bg-muted p-2 font-mono text-xs break-all whitespace-pre-wrap text-foreground'>
+        <pre class='max-w-2xl overflow-x-auto rounded-box bg-muted p-2 font-mono text-xs break-all whitespace-pre-wrap text-foreground'>
           {JSON.stringify(record, null, 2)}
         </pre>
       )}

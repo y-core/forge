@@ -31,15 +31,14 @@ const form = document.getElementById("comment");
 const dispose = form === null ? null : mountMarkdownTextarea(form, { onSubmit: (textarea) => textarea.form?.requestSubmit() });
 ```
 
-A textarea without `data-markdown` keeps its plain keys. Mounting the same element again returns the first disposer, so setup that runs twice
-does not bind the keys twice.
+A textarea without `data-markdown` keeps its plain keys. Mounting the same element again returns the first disposer and keeps the first mount's
+options, so setup that runs twice does not bind the keys twice. Dispose of the first mount to bind other options.
 
 ## Typing lists, formatting and submitting
 
-Enter at the end of a list item starts the next one, and Enter on an empty item ends the list; anywhere else it is a plain line break. The rules
-are `continueList`'s, in [Editing markdown as it is typed][editing]. Mod-B, Mod-I, Mod-E and Mod-K write `**`, `*`, a backtick or link brackets
-around the selection, or remove them where they already surround it. Mod-K selects `url` so that you can type over it. Mod is Cmd on Apple
-platforms and Ctrl elsewhere, as in the viewport, so the other key keeps its native editing.
+Enter is bound to `continueList`, and Mod-B, Mod-I, Mod-E and Mod-K to `wrapSelection`; their rules are in
+[Editing markdown as it is typed][editing]. Anywhere else, Enter is a plain line break. Mod is Cmd on Apple platforms and Ctrl elsewhere, as in
+the viewport, so the other key keeps its native editing.
 
 Mod-Enter calls `onSubmit` with the textarea and inserts nothing. If `onSubmit` is not set, the browser handles the key.
 

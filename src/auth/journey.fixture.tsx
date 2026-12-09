@@ -30,9 +30,6 @@ import { defineAccountRoutes, defineAdminRoutes, defineAuthRoutes } from "./web/
 import { createAuthRequestServices } from "./web/services";
 import type { AuthWebOptions } from "./web/types";
 
-// The real mount a deployment writes, every factor live, so `journey.browser.ts` drives what ships;
-// `web/mount.test.ts` is the same composition with the ceremonies stubbed.
-
 /** The bindings `tests/fixtures/auth-web/wrangler.jsonc` declares: the stores, and each key root's two slots and selector, served from its committed fixtures. @internal */
 export interface JourneyEnv extends Record<string, unknown> {
   readonly DB: D1DatabaseLike;
@@ -48,13 +45,13 @@ export interface JourneyEnv extends Record<string, unknown> {
 /** The path the shell loads the client bundle from, which the spec answers itself. @internal */
 export const JOURNEY_SCRIPT = "/assets/journey.js";
 
-/** Drops every table the DDL creates and applies it again, so a run never meets an earlier run's rows. @internal */
+/** Drops every table the DDL creates and applies it again. @internal */
 export const JOURNEY_RESET = "/__reset";
 
 /** The prefix every notification line starts with, followed by its JSON. @internal */
 export const JOURNEY_NOTICE = "auth.notify ";
 
-/** Writes the guesses an account has already spent, so a spec reaches a lock in a few wrong codes. @internal */
+/** Writes the guesses an account has already spent. @internal */
 export const JOURNEY_SEED = "/__seed";
 
 /** One line the journey's notifier printed, as the spec reads it back. @internal */
@@ -110,8 +107,7 @@ const resolveServices = createAuthRequestServices<JourneyEnv>({
   notifier: () => notifier,
   defer: (c) => (work) => c.executionCtx.waitUntil(work),
   confirmUrl: (c, token) => `${c.url.origin}/?token=${token}`,
-  unlockUrl: (c, token) => `${c.url.origin}/auth/unlock/${token}`,
-  // The starter's shape: the authenticator app mandatory, a passkey optional.
+  unlockUrl: (c, token) => `${c.url.origin}/auth/unlock?token=${token}`,
   secondFactors: {
     "totp-app": { issuer: "Forge journey", requirement: "mandatory" },
     passkey: { rpId: (c) => c.url.hostname, rpName: "Forge journey", origin: (c) => c.url.origin, requirement: "optional" },
@@ -215,6 +211,7 @@ export function journeyWorker(ddl: string): { fetch(request: Request, env: Journ
           settledPath: paths.account.passkeys(),
         },
         origin: { allowedOrigins: (c) => [c.url.origin] },
+        rateLimit: { auth: false, account: false, admin: false },
       }),
     ],
   });

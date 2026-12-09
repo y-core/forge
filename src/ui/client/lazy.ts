@@ -6,13 +6,25 @@ const LAZY_MAX_ATTEMPTS = 3;
 // `observe()` re-fires on the next frame, so an immediate retry burns the attempt budget.
 const LAZY_RETRY_DELAY_MS = 500;
 
-/** Defers loading a module until its anchor element enters the viewport, retrying a rejected load up to `LAZY_MAX_ATTEMPTS` times. @public */
+const registeredImports = new WeakMap<Element, () => void>();
+
+const startLoad = <T>(load: () => Promise<T>): Promise<T> => {
+  try {
+    return load();
+  } catch (error) {
+    return Promise.reject(error);
+  }
+};
+
+/** Defers loading a module until its anchor element enters the viewport, retrying a failed load at most twice. @public */
 export function registerLazyImport<T>(options: LazyImportOptions<T>): () => void {
   const el = readOwnerDocument(options.within).querySelector(`[data-ref='${CSS.escape(options.ref)}']`);
   if (!el) {
     console.warn(`[lazy] no [data-ref="${options.ref}"] in this document; "${options.ref}" will never load`);
     return () => {};
   }
+  const existing = registeredImports.get(el);
+  if (existing) return existing;
 
   const init: IntersectionObserverInit = {};
   if (options.rootMargin !== undefined) init.rootMargin = options.rootMargin;
@@ -36,10 +48,10 @@ export function registerLazyImport<T>(options: LazyImportOptions<T>): () => void
   let retryId = 0;
 
   const observer = new observerCtor((entries) => {
-    if (!entries[0]?.isIntersecting) return;
+    if (!entries.some((entry) => entry.isIntersecting)) return;
     observer.disconnect();
     attempts += 1;
-    options.load().then(
+    startLoad(options.load).then(
       (mod) => {
         if (lifetime.signal.aborted) return;
         try {
@@ -62,9 +74,12 @@ export function registerLazyImport<T>(options: LazyImportOptions<T>): () => void
   }, init);
   observer.observe(el);
 
-  return () => {
+  const dispose = () => {
+    if (registeredImports.get(el) === dispose) registeredImports.delete(el);
     lifetime.abort();
     win.clearTimeout(retryId);
     observer.disconnect();
   };
+  registeredImports.set(el, dispose);
+  return dispose;
 }

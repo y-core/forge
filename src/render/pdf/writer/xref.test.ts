@@ -16,7 +16,6 @@ describe("the cross-reference rows an /XRef stream carries", () => {
     expect(xrefRows([{ offset: 15 }, { offset: 99 }]).length).toBe(3 * XREF_ROW);
   });
 
-  // Object 0 heads the free list, and its generation is the one place 65535 is written.
   test("heads the table with the free entry every reader expects at row zero", () => {
     expect(rowAt(xrefRows([{ offset: 15 }]), 0)).toEqual({ type: 0, field: 0, generation: 0xffff });
   });
@@ -25,8 +24,6 @@ describe("the cross-reference rows an /XRef stream carries", () => {
     expect(rowAt(xrefRows([{ offset: 4096 }]), 1)).toEqual({ type: 1, field: 4096, generation: 0 });
   });
 
-  // The distinction the whole compressed path rests on: a packed object names its container and its
-  // position inside it, where a loose one names a place in the file.
   test("marks a packed object type 2, naming its container and its index within it", () => {
     expect(rowAt(xrefRows([{ container: 12, index: 3 }]), 1)).toEqual({ type: 2, field: 12, generation: 3 });
   });
@@ -50,8 +47,6 @@ describe("an /ObjStm packs the dictionaries a reader does not seek to directly",
     expect(new TextDecoder().decode(await inflate(body.bytes as Uint8Array<ArrayBuffer>))).toStartWith("4 0 9 9\n");
   });
 
-  // Every offset is an encoded byte length: one non-ASCII byte in a `/Title` or an `/Alt` otherwise
-  // desynchronizes every object after it in the container.
   test("measures each offset in bytes, not characters, so a multi-byte body does not shift the rest", async () => {
     const body = await objectStreamBody([
       { id: 1, body: "(é)" },

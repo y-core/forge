@@ -6,8 +6,8 @@ import type { AuthAlgorithm, AuthCredential } from "../types";
 import { verifyAuthData } from "./auth-data";
 import { cborDecodeFirst } from "./cbor";
 import { verifyClientData } from "./client-data";
-import { passkeyAlgorithms, passkeyChallengeKey } from "./options";
-import { passkeyKeyImportable } from "./signature";
+import { resolvePasskeyAlgorithms, derivePasskeyChallengeKey } from "./options";
+import { canImportPasskeyKey } from "./signature";
 import type { CborValue } from "./types";
 import type { PasskeyRegistrationInput, PasskeyRegistrationReason, PasskeyRegistrationVerifyOptions } from "./types";
 
@@ -53,10 +53,10 @@ export async function verifyPasskeyRegistration(
   input: PasskeyRegistrationInput,
   at: number,
 ): Promise<Result<AuthCredential, PasskeyRegistrationReason | AuthStoreError>> {
-  const allowed = passkeyAlgorithms("verifyPasskeyRegistration", options.algorithms);
+  const allowed = resolvePasskeyAlgorithms("verifyPasskeyRegistration", options.algorithms);
   // Taken before anything is judged, so every refusal below has already spent the challenge. A
   // verifier consuming it only on success leaves one challenge open to unlimited attempts.
-  const taken = await options.challenges.take(passkeyChallengeKey("register", input.sessionId));
+  const taken = await options.challenges.take(derivePasskeyChallengeKey("register", input.sessionId));
   if (!taken.ok) return err(taken.error);
   if (taken.data === null) return err("challenge-not-found");
   if (taken.data.sessionId !== input.sessionId) return err("session-mismatch");
@@ -89,7 +89,7 @@ export async function verifyPasskeyRegistration(
 
   // The import every sign-in runs, run once here: structural decoding accepts an off-curve point,
   // and discovering that at the first assertion enrolls a credential that refuses the user for ever.
-  if (!(await passkeyKeyImportable(attested.publicKey))) return err("unsupported-key");
+  if (!(await canImportPasskeyKey(attested.publicKey))) return err("unsupported-key");
 
   const label = input.label ?? null;
   if (label !== null && label.length > LABEL_MAX) return err("malformed");

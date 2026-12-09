@@ -22,8 +22,8 @@ const FIX = {
 const SCOPE = { production_settings: "production", previews_base_config: "preview" } as const;
 
 const NO_FORGE = {
-  production_settings: "runs neither `forge cf apply --commit` nor `forge cf deploy`",
-  previews_base_config: "runs neither `forge cf preview` nor `forge cf upload`",
+  production_settings: "runs neither `forge cf apply --commit` nor `forge cf deploy` without `--check`",
+  previews_base_config: "runs neither `forge cf preview` nor `forge cf upload` without `--check`",
 } as const;
 
 const WRONG_VERB = { production_settings: "which does not deploy production", previews_base_config: "which deploys production" } as const;
@@ -45,7 +45,8 @@ function commandRow(label: string, key: BuildScope["key"], raw: string | null | 
       return { ...row, action: "in-sync", detail: `${label} · ${shown}` };
     case "wrangler": {
       const through = verdict.script === undefined ? "" : ` through script "${verdict.script}"`;
-      return { ...row, action: "drift", detail: `${label} · ${shown} runs ${JSON.stringify(verdict.segment)} directly${through} — ${fix}` };
+      const subject = configured === undefined ? "unset, so Workers Builds" : shown;
+      return { ...row, action: "drift", detail: `${label} · ${subject} runs ${JSON.stringify(verdict.segment)} directly${through} — ${fix}` };
     }
     case "missing-script":
       return {
@@ -132,7 +133,7 @@ async function previewCommands(
   };
 }
 
-/** Creates the handler that reports Workers Builds deploy commands that bypass their scope's forge verb. @public */
+/** Creates the handler that reports Workers Builds deploy commands that bypass their scope's forge verb. @internal */
 export function createBuildCommandsHandler(configPath: string): ResourceHandler<LocalScripts> {
   const path = join(dirname(resolve(configPath)), "package.json");
 

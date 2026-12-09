@@ -103,7 +103,7 @@ function describeIssue(issue: v.BaseIssue<unknown>): string {
   return `${at} ${PHRASES[keys[1] ?? ""] ?? "is not valid"}`;
 }
 
-/** `.forge/settings.json` beside the config, `{}` when absent; refused when it is not JSON, breaks the schema, or lets `--tests` clear `dev`'s state. @internal */
+/** `.forge/settings.json` beside the config, `{}` when absent, refused when it cannot be used. @internal */
 export function readDevSettings(configDir: string): Result<DevSettings, DevSettingsProblem> {
   const path = join(configDir, DEV_SETTINGS_FILE);
   if (!existsSync(path)) return ok({});
@@ -126,7 +126,7 @@ export function readDevSettings(configDir: string): Result<DevSettings, DevSetti
   return ok(result.output);
 }
 
-/** A settings refusal as the lines `forge cf dev` and `readTestServer` print, naming keys and never a value. @internal */
+/** A settings refusal as the lines `forge cf dev` and `readTestServer` print, naming keys. @internal */
 export function describeDevSettingsProblem(problem: DevSettingsProblem): string {
   if (problem.kind === "unreadable") return `\`${DEV_SETTINGS_FILE}\` cannot be read as JSON: fix it, or delete it to serve forge's defaults`;
   return [
@@ -136,7 +136,7 @@ export function describeDevSettingsProblem(problem: DevSettingsProblem): string 
   ].join("\n");
 }
 
-/** The profile `forge cf dev` serves: forge's defaults for `name`, overridden key by key by that section of the settings; `origin` defaults to the served `https://ip:port`. @internal */
+/** The profile `forge cf dev` serves: forge's defaults, overridden key by key by that section of the settings. @internal */
 export function buildDevProfile(name: DevProfileName, settings: DevSettings): DevProfile {
   const section = settings[name] ?? {};
   const base = DEFAULTS[name];

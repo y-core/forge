@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { worktreeFixture } from "../../cli/worktree.fixture";
 import {
   findClosingBracket,
   maskComments,
@@ -336,6 +338,44 @@ describe("extractStringLiterals() — the literals a class check reads", () => {
       { line: 2, text: "flex" },
       { line: 3, text: "grid" },
     ]);
+  });
+});
+
+describe("collectFiles() — a gitignored path", () => {
+  it("walks no file and no directory git ignores, and still walks a tracked file a pattern matches", () => {
+    const root = worktreeFixture({ ".gitignore": "src/gen/\nsrc/*.local.ts\nsrc/kept.ts\n", "src/a.ts": "" });
+    roots.push(root);
+    writeFileSync(join(root, "src/b.local.ts"), "", "utf-8");
+    mkdirSync(join(root, "src/gen"), { recursive: true });
+    writeFileSync(join(root, "src/gen/types.ts"), "", "utf-8");
+    writeFileSync(join(root, "src/kept.ts"), "", "utf-8");
+    spawnSync("git", ["add", "-f", "src/kept.ts"], { cwd: root });
+
+    expect(collectFiles(root, "src", (name) => name.endsWith(".ts"))).toEqual(["src/a.ts", "src/kept.ts"]);
+  });
+});
+
+describe("collectFiles() — a symbolic link", () => {
+  const root = mkdtempSync(join(tmpdir(), "forge-collect-links-"));
+  roots.push(root);
+
+  beforeAll(() => {
+    mkdirSync(join(root, "shared"), { recursive: true });
+    mkdirSync(join(root, "src"), { recursive: true });
+    writeFileSync(join(root, "shared/one.ts"), "", "utf-8");
+    symlinkSync(join(root, "shared"), join(root, "src/linked"));
+    symlinkSync(join(root, "shared/one.ts"), join(root, "src/alias.ts"));
+    symlinkSync(join(root, "src"), join(root, "src/loop"));
+    symlinkSync(join(root, "missing.ts"), join(root, "src/broken.ts"));
+  });
+
+  it("walks a linked file and a linked directory under the link's own path, once around a cycle, past a broken link", () => {
+    expect(collectFiles(root, "src", (name) => name.endsWith(".ts"))).toEqual(["src/alias.ts", "src/linked/one.ts"]);
+  });
+
+  it("lists a linked file as a file and a linked directory as a directory", () => {
+    expect(listFiles(join(root, "src"), () => true)).toEqual(["alias.ts"]);
+    expect(listDirectories(join(root, "src"))).toEqual(["linked", "loop"]);
   });
 });
 

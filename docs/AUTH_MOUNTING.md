@@ -48,9 +48,8 @@ audience: consumer
 
 Every builder is optional: omit a capability by not calling its builder. `defineAuthRoutes` carries sign-in, sign-up, verification and the
 enrollment a sign-in owes; `defineAccountRoutes` carries the signed-in self-service pages, adding a passkey among them; `defineAdminRoutes` carries
-user management and the elevation bootstrap.
-`createAuthPaths` turns a built map into href builders, so no path literal is written twice — every loader, action and view reads its targets off
-that map.
+user management and the elevation bootstrap. `createAuthPaths` turns a built map into href builders, so no path literal is written twice — every
+loader, action and view reads its targets off that map.
 
 **The mount is [`src/auth/web/mount.test.ts`](../src/auth/web/mount.test.ts), and this page holds no copy of it.** It is the whole mount with every
 name defined, and it is a test: it compiles against the real signatures and drives signup → code → enrollment → step-up → a guarded page, once per
@@ -91,10 +90,11 @@ page, both land on a 404. Name a path the deployment serves, usually the account
 
 **Why that registry is per request, and whether it is the same one `resolveServices` holds.** §3 says the email-OTP and passkey factors are built
 per request because their seams read a `UserStore`; the passkey factor also takes **this request's session id**, which is what the WebAuthn
-challenge is bound to, so a registry built once at bootstrap issues challenges bound to nobody. `requireEnrollment` and `requireFreshStepUp` read
-only `resolve`, which means their registry and `resolveServices`'s **need not be the same object**. What they shall share is the `second` offering:
-which of its factors are mandatory is what decides what is owed, so two registries configured differently leave `requireEnrollment` refusing a page
-the flow believes settled. Building one registry per request and handing it to both is the cheapest way to make that true by construction.
+challenge is bound to, so a registry built once at bootstrap issues challenges bound to nobody. `requireEnrollment` reads only `resolve`, and
+`requireFreshStepUp` reads no registry at all, which means the guards' registry and `resolveServices`'s **need not be the same object**. What they
+shall share is the `second` offering: which of its factors are mandatory is what decides what is owed, so two registries configured differently
+leave `requireEnrollment` refusing a page the flow believes settled. Building one registry per request and handing it to both is the cheapest way
+to make that true by construction.
 
 <!-- rule:forge-session-single-mount --> **One `createAnonymousSession({ storage: "cookie" })` serves every path, anonymous and signed in.** The
 session carries a visitor's own state and, once they sign in, the token naming their `auth_sessions` row; the identity is the row. So a signed-in
@@ -111,12 +111,12 @@ whoever holds the cookie anyway.
 
 **Set the cookie's `maxAge` to at least the session's `absoluteLifetimeMs`.** A signed cookie expires `maxAge` after it was last written.
 Sign-in and step-up write it, but the idle touch that keeps a session alive writes only D1, so a shorter `maxAge` ends an active session before
-its row does. For the default lifetime that is 7 days, `AUTH_SESSION_MAX_MS / 1000` seconds; `createAnonymousSession`'s default of 365 days
-already clears it. The row's absolute and idle bounds then decide when a session ends. The cost is that an abandoned sign-in leaves the
+its row does. For the default lifetime that is `AUTH_SESSION_MAX_MS / 1000` seconds, which `createAnonymousSession`'s default `maxAge`
+already clears. The row's absolute and idle bounds then decide when a session ends. The cost is that an abandoned sign-in leaves the
 address in the cookie for up to `maxAge`. **The chain enforces it at build**: a `maxAge` shorter than the absolute lifetime, or none, throws at
 registration once auth is mounted, naming both values ([`ROUTING_AND_MIDDLEWARE.md`][ram-3h] §3h). The contribution `createAuthGuards`
-returns carries the lifetime, read off `services.absoluteLifetimeMs`. The 24-hour idle bound stays, and a
-bound over 20 hours is exempt from WCAG 2.2.1; one shortened below that owes the visitor a warning before expiry and a way to extend.
+returns carries the lifetime, read off `services.absoluteLifetimeMs`. The default idle bound, `AUTH_SESSION_IDLE_MS`, is over the 20 hours
+WCAG 2.2.1 exempts; one shortened below that owes the visitor a warning before expiry and a way to extend.
 
 <!-- rule:forge-session-regenerate-on-privilege --> **Sign-out deletes the row, then destroys the session.** `clearAuthSession` removes the D1 row
 and calls `destroy()`, so the next request starts a fresh session with no visitor data, which is what a shared device needs. An app that keeps
@@ -147,13 +147,12 @@ method with no allowlist behind it. The throw names the group, and it happens in
 cannot pick your origins, and an absent allowlist is not an opt-out. The alternative would be mounting the sign-in, sign-up and sign-out POSTs
 with no cross-origin defense at all and telling nobody. `admin` never reaches this check, because it is never emitted (§2).
 
-**`rateLimit` is keyed by the group's own dotted path** — the `path.join(".")` of each `AUTH_ROUTE_GROUPS` entry. Forge picks no numbers and ships
-no binding, since a window right for the sign-in POST is wrong for the admin console. Omit `rateLimit` and no group gets a limit; it stays optional
-because requiring it would break every mount shipped at v0.8.4, and Turnstile and each factor's guess budget still bound an unlimited credential
-route. Pass it and **a group with no key of its own inherits its nearest keyed ancestor's limit, keyed per route**: every options object, stacked
-ones included, gets the matched route pattern appended to its key (`deriveRouteKeySuffix`, or `${key(c)}:<pattern>` for a custom `key`), so
-`auth.verify`'s and `auth.enroll`'s routes each spend a budget of their own and never the parent's, and a request is charged once
-([`SECURITY_HARDENING.md`][sh-4e] §4e). `false` mounts a group, and every keyless group under it, with no limit. A group holding a route of its own
+**`rateLimit` is required, and keyed by the group's own dotted path** — the `path.join(".")` of each `AUTH_ROUTE_GROUPS` entry. Forge picks no
+numbers and ships no binding, since a window right for the sign-in POST is wrong for the admin console. Omitting it throws: a guess budget bounds no
+code mail ([`AUTH_FLOWS.md`][af-8] §8). **A group with no key of its own inherits its nearest keyed ancestor's limit, keyed per route**: every
+options object, stacked ones included, gets the matched route pattern appended to its key (`deriveRouteKeySuffix`, or `${key(c)}:<pattern>` for a
+custom `key`), so `auth.verify`'s and `auth.enroll`'s routes each spend a budget of their own and never the parent's, and a request is charged once
+([`SECURITY_HARDENING.md`][sh-4e] §4e). `false` opts a group, and every keyless group under it, out of any limit. A group holding a route of its own
 with no keyed ancestor throws, so a dropped key cannot leave a ceremony unlimited unnoticed. A guard-less group keyed a limit is emitted for the
 limit alone. A missing group, a key naming no group, or a key on a route-less group that no subgroup inherits, throws at construction. Matching the
 returned array by path and mutating it instead would be the second copy of the group table this design exists to prevent.
@@ -177,8 +176,9 @@ are deliberately not admin-gated" into structure rather than a comment.
 **Every map holding a route needs a group of its own, and every admin one `require-admin`.** A group's stack covers only its own map's direct
 leaves (§4), so a route a consumer adds straight into the `admin` map, or under a nested map no group names, would mount with no guard at all.
 `createAuthGuards` therefore throws at registration on the first route under `auth`, `account` or `admin` whose map no group in the table names,
-and on the first `admin` route whose group lists no `require-admin`, naming the route and the fix ([`FORGE_ERRORS.md`][fe-5f] §5f). An `admin` group
-non-administrators are meant to reach says so with `admitsNonAdmins: true`; `admin.elevate` is exempt by name, gated by `require-approval` below.
+and on the first `admin` route whose group lists neither `require-admin` nor `require-approval`, naming the route and the fix
+([`FORGE_ERRORS.md`][fe-5f] §5f). An `admin` group non-administrators are meant to reach says so with `admitsNonAdmins: true`. A group that lists
+`require-approval`, as the shipped `admin.elevate` does, needs no `require-admin`: the approval guard gates it (below).
 
 **The medium is not documentation — the guards refuse in it.** `createAuthGuards` hands each group's `medium` to the guards it wires, so an expired
 session posting to `auth.enroll.ceremony` gets `401 {"error": "Not signed in."}` rather than an HTML redirect the controller would parse as a
@@ -206,8 +206,11 @@ rate-limit key is `account.passkeyCeremony`, apart from `account`'s, so a limit 
 that carries it needs a step-up inside the window — what stands between a long-lived session and removing a second factor, moving the address, or
 changing somebody's role. A `GET` is always admitted: reading the page that offers an action is not the action. The pages that hand out a way past
 the second factor are the exception, and refuse a stale step-up in their handler even where no window was set: the authenticator-app page while an
-enrollment is pending, its replacement page, and the account passkey page with its ceremony ([`AUTH_FLOWS.md`][af-3c] §3a, §3c, §4). Omit
-`freshStepUpMaxAgeMs` and the window is `AUTH_FRESH_STEP_UP_MS`; pass `null`, which is the only opt-out, and the guard demands nothing.
+enrollment is pending, its replacement page, and the account passkey page with its ceremony ([`AUTH_FLOWS.md`][af-3c] §3a, §3c, §4). Every account
+and admin action that changes something measures the step-up in its handler too, so a route mounted under an app's own guards without
+`require-fresh-step-up` sends the visitor to verify on every write rather than admitting a stale session. Omit `freshStepUpMaxAgeMs` and the window
+is `AUTH_FRESH_STEP_UP_MS`; pass `null`, which is the only opt-out, and the guard demands nothing while the handlers still ask for a step-up in this
+session, of any age.
 
 **It asks every user, including one holding no second factor.** With the guard on, a session cookie alone cannot move the address, add a factor
 or change a role, so a user whose resolution is `satisfied` is sent to the verify page too, where the primary factor's emailed code is the
@@ -229,9 +232,9 @@ Every item here is a seam with a contract and no implementation, and the matchin
 | An `AuthNotifier` | Forge ships the delivery contract and no mailer. Nothing is emailed until you implement `send`. |
 | An `AuthDeferral` — `executionCtx.waitUntil` in a Worker | Both signup and sign-in return before the credential is issued. Doing the work inline reopens the timing oracle the decoy exists to close. |
 | The email-change **confirm route** | Forge mounts no route that calls `AuthEmailChangeFlow.confirm`; see [`AUTH_FLOWS.md`][af-5] §5. |
-| `unlockUrl` on `createAuthRequestServices` | The emailed-code unlock link ([`AUTH_FLOWS.md`][af-8] §8) is absolute, and forge does not know your origin. Forge mounts the route itself, as `defineAuthRoutes`' `unlock` and `unlockSubmit` in the `auth` group, so build the URL from `paths.auth.unlock({ token })`. |
+| `unlockUrl` on `createAuthRequestServices` | The emailed-code unlock link ([`AUTH_FLOWS.md`][af-8] §8) is absolute, and forge does not know your origin. Forge mounts the route itself, as `defineAuthRoutes`' `unlock` and `unlockSubmit` in the `auth` group, so build the URL from `paths.auth.unlock(null, { searchParams: { token } })`. |
 | A D1 binding and the applied auth schema | Every auth store — the durable ones, the signed-in sessions, and the ephemeral ceremony pair, challenges and one-shot nonces. The package publishes `src/auth/schema.sql` and no SQL that runs: the app names that file by path in its own `forge db` host config, composes it into a migration of its own with `forge db migrate compose`, then applies it with `forge db migrate`. How that database is migrated, backed up and seeded is [`DATABASE_MANAGEMENT.md`][dm]. |
-| A scheduled call to `purgeAuthEphemera` | SQLite keeps an expired row until something deletes it. Every read holds a row against the clock, so a dead one is already inert — a deployment that never purges is slower, not wrong, for those rows. Nothing else deletes an account that never verified its address or a security event past its retention. One run deletes a bounded amount, names any table an app key's constraint blocked, and answers whether it reached every lapsed row, so how often to schedule it is the app's call; [`src/auth/README.md`][auth-readme]'s "Clearing expired challenges, nonces and sessions" reads the report. |
+| A scheduled call to `purgeAuthEphemera` | SQLite keeps an expired row until something deletes it. Every read holds a row against the clock, so a dead one is already inert — a deployment that never purges is slower, not wrong, for those rows. Nothing else deletes an account that never verified its address or a security event past its retention. The purge leaves expired emailed codes in `auth_otp_state` alone: each issue first deletes the user's expired codes and holds at most `AUTH_OTP_MAX_PENDING` other browsers' codes beside its own, so the rows one user can leave behind are bounded, and deleting the user deletes them. One run deletes a bounded amount, names any table an app key's constraint blocked, and answers whether it reached every lapsed row, so how often to schedule it is the app's call; [`src/auth/README.md`][auth-readme]'s "Clearing expired challenges, nonces and sessions" reads the report. |
 | The `AUTH_KEY` root | A hex key in each of the Worker secrets `AUTH_KEY_A` and `AUTH_KEY_B`, each held to [`SECURITY_HARDENING.md`][sh-8] §8's strength rule, and the var `AUTH_KEY_ACTIVE` naming the one that signs. Rotating it is an ongoing obligation, not a one-off (§7). |
 | An `Approval` passed to `createAuthGuards` as `approval`, its `contribution` passed to `applyMiddlewareChain` and its prompt mapped with `registerApproval`, if this deployment claims its first admin through the page | The claim grants the administrator role, so it fails closed: with no approval passed, both routes under `defineAdminRoutes`' `elevate` send an anonymous visitor to sign-in and answer a signed-in one with **404** rather than offering an open endpoint — as they do when the approval's `code` reads `undefined` or `""`. `code` is a function of the request's context and is read on each request, because a Worker has no secret until a request carries bindings. |
 | `EmailOtpOptions.address` | The address a code is sent to. It is a `UserStore` read, so build the factor per request alongside the stores. |
@@ -239,7 +242,7 @@ Every item here is a seam with a contract and no implementation, and the matchin
 | Session middleware — `createAnonymousSession` from [`@y-core/forge/session`][session-readme] | An action with no session throws by design rather than writing an identity nothing can read back. Back it with **`storage: "cookie"`**: the session carries only the row token and visitor state, so an anonymous request writes nothing server-side, and deleting the row ends a sign-in under either storage (§1). |
 | A `csrf` policy on `applyMiddlewareChain`, taking [`@y-core/forge/form`][form-readme]'s `CsrfPolicyOptions` | `issueCsrfToken` has no minter without it, so every rendered form carries no token. Pass it as `csrf` on the chain, never in `globals`. |
 | `import "@y-core/forge/auth/client"` before `resume()` | Nothing registers the passkey scope otherwise, and every ceremony button renders correctly and does nothing. |
-| For `AuthWebOptions.turnstile`, which every mount sets: `import "@y-core/forge/ui/client/htmx"` before `resume()`, the `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` bindings, and a CSP that admits Cloudflare's challenge | Without that import nothing mounts the widget or holds the press, so no token reaches the server and every guarded form is refused (§8). Without either binding every guarded page answers 500 naming it. The CSP takes either `NONCE` with `'strict-dynamic'` in `scriptSrc`, or `TURNSTILE_CSP` there, and `TURNSTILE_CSP` in `frameSrc` and `connectSrc` either way — [`src/security/README.md`][security-readme] section “Widening the policy for a third-party origin”. Where Trusted Types are enforced, the `trusted-types` directive lists `TURNSTILE_TRUSTED_TYPES_POLICY` beside `HTMX_TRUSTED_TYPES_POLICY` ([`SECURITY_HARDENING.md`][sh-2g] §2g). |
+| For `AuthWebOptions.turnstile`, which every mount sets: `import "@y-core/forge/ui/client/htmx"` before `resume()`, the `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` bindings, and a CSP that admits Cloudflare's challenge | Without that import nothing mounts the widget or holds the press, so no token reaches the server and every guarded form is refused (§8). Without either binding every guarded page answers 500 naming it. The CSP takes either `nonceKey` with `'strict-dynamic'` in `scriptSrc`, or `TURNSTILE_CSP` there, and `TURNSTILE_CSP` in `frameSrc` and `connectSrc` either way — [`src/security/README.md`][security-readme] section “Widening the policy for a third-party origin”. Where Trusted Types are enforced, the `trusted-types` directive lists `TURNSTILE_TRUSTED_TYPES_POLICY` beside `HTMX_TRUSTED_TYPES_POLICY` ([`SECURITY_HARDENING.md`][sh-2g] §2g). |
 | `@import "@y-core/forge/auth/sources.css";` in your stylesheet | `forge.css` does not scan the auth views, so their utility classes are not generated in your build. The file carries the `@source` lines for `src/auth/`; [`src/auth/README.md`][auth-readme] has the detail. |
 | A `ForgeIcon<AuthIconName>` covering every name in that union | The views draw from **your** sprite, not a bundled one. Build it with `createIcon`, documented at [`src/ui/README.md`][ui-readme] section “Bind the icon sprite once”. Lucide covers the whole union, but names one glyph differently: its file is `triangle-alert.svg`, so map it to `alert` when you assemble the sprite. |
 
@@ -258,7 +261,7 @@ one reopens the race it closes. How to build and wire one is [`src/auth/README.m
 | `AuthSessionStore.resolve` | Hold the row against `expires_at > at`, the idle bound **and** a deactivated owner in the one statement that reads it, naming the owner's columns rather than selecting them all. Write `last_seen_at` back only when the row read shows the touch interval has passed, under a guard repeating that test, and resolve the identity even when that write fails. Correctness rests on the predicate, not on the purge |
 | `AuthSessionStore.create` | Insert the row with an id of its own, `last_seen_at` set to the sign-in, and an expiry from the store's lifetime, and record `signed-in`, deleting the replaced row first, in one batch |
 | `AuthSessionStore.rotate` | Move the row onto the new token with one in-place `UPDATE`, so every other column carries over, and record `stepped-up` only where that `UPDATE` moved a row |
-| `AuthSessionStore.revoke` / `revokeOthers` | Delete the user's rows except the one `origin.keep` names, and record `sessions-revoked` in the batch. With `keep: null`, drop the `token_hash != ?` term rather than binding `NULL` into it, which matches no row and so deletes nothing |
+| `AuthSessionStore.revoke` / `revokeOthers` | Delete the user's rows except the one `origin.sessionTokenHash` names, and record `sessions-revoked` in the batch. With `sessionTokenHash: null`, drop the `token_hash != ?` term rather than binding `NULL` into it, which matches no row and so deletes nothing |
 | `UserStore.changeEmail` | Move the address, mark it verified, record `email-changed`, delete every session the user holds, the current one included, and revoke their unrevoked bearer tokens, in one batch — only while the row still holds `held`'s address key and request stamp. Otherwise answer `false`, recording nothing, deleting no session and revoking no token |
 | `UserStore.claimEmailChange` | Stamp the request unless one was stamped inside `cooldownMs`, deciding in the one statement |
 | `FactorStore.listConfirmedKinds` | Select the kind alone, of confirmed rows only. A signed-in request under `requireAuth` reads it, and a sealed secret shall not ride along |
@@ -310,6 +313,11 @@ which reads the same `AUTH_ROUTE_GROUPS` table the `register*` functions cut the
 and a drifted copy is an unguarded admin page that looks guarded. `createAuthGuards` refuses a group that lists an identity-reading guard before
 `require-auth`.
 
+**The public credential POSTs fail closed without those stacks.** Each `createAuthGuards` group ends its stack with a marker, and the sign-in,
+sign-up, verify, resend and unlock POSTs `registerAuth` mounts throw, naming the route, on a request no group's stack admitted. They carry no
+identity, so the origin check and the rate limit are their only defence. An app that guards these routes itself sets `guards: false` on
+`AuthWebOptions`.
+
 **That is also why each group's stack is mounted with `app.use` on the group's own route patterns, not attached to its routes through
 fetch-router's `map(target, { middleware })`.** `createAuthGuards` gives each group the exact `pattern.source` of every direct leaf of its map — no
 path prefix, and no nested group's leaves, which carry a stack of their own. The table is wider than `register*`: a consumer passes `groups` of its
@@ -344,11 +352,11 @@ through a factory with defaults rather than as bare literals is what makes the n
 
 | Bound | Default | Set with |
 | --- | --- | --- |
-| Absolute lifetime, from sign-in | 7 days, `AUTH_SESSION_MAX_MS` | `sessionOptions.absoluteLifetimeMs` on `createAuthRequestServices` |
-| Idle bound, from the last request | 24 h, `AUTH_SESSION_IDLE_MS` | `sessionOptions.idleTimeoutMs` on `createAuthRequestServices`; `null` for none |
-| How long a step-up satisfies a second-factor demand | 24 h, `AUTH_STEP_UP_MAX_MS` | `stepUpMaxAgeMs` on the guards; `null` lasts the session |
-| How recent a step-up a state-changing request needs | 15 min, `AUTH_FRESH_STEP_UP_MS` | `freshStepUpMaxAgeMs` (§2) |
-| The session cookie, from its last write | 365 days | `maxAge` on `createAnonymousSession`; at least `AUTH_SESSION_MAX_MS / 1000` (§1) |
+| Absolute lifetime, from sign-in | `AUTH_SESSION_MAX_MS` | `sessionOptions.absoluteLifetimeMs` on `createAuthRequestServices` |
+| Idle bound, from the last request | `AUTH_SESSION_IDLE_MS` | `sessionOptions.idleTimeoutMs` on `createAuthRequestServices`; `null` for none |
+| How long a step-up satisfies a second-factor demand | `AUTH_STEP_UP_MAX_MS` | `stepUpMaxAgeMs` on the guards; `null` lasts the session |
+| How recent a step-up a state-changing request needs | `AUTH_FRESH_STEP_UP_MS` | `freshStepUpMaxAgeMs` (§2) |
+| The session cookie, from its last write | `createAnonymousSession`'s default `maxAge` | `maxAge` on `createAnonymousSession`; at least `AUTH_SESSION_MAX_MS / 1000` (§1) |
 
 The absolute lifetime is not a window activity extends: the row records its expiry at sign-in and nothing moves it, because a session an
 attacker took could otherwise be kept alive forever. NIST SP 800-63B-4 asks AAL1 to re-authenticate at least every 30 days, which the defaults
@@ -556,8 +564,9 @@ challenge fails has typed nothing wrong, and telling them to fix the field sends
 refused challenge from a malformed field, which that shape alone is built not to do; the status and the named field still match.
 
 A resend refused by the challenge answers `422` with the verify page re-rendered under the same copy, a resend whose body cannot be read answers
-it under the submission copy, and neither issues a code. Only the outcomes that depend on the account share the `resent` redirect, because a
-challenge's result depends on the client and tells nothing about the address. The check runs before the flow is called, so a refusal spends no
+it under the submission copy, and neither issues a code. On the sign-in path, only the outcomes that depend on the account share the `resent`
+redirect, because a challenge's result depends on the client and tells nothing about the address. A signed-in step-up's resend is told what its
+request met ([`AUTH_FLOWS.md`][af-2b] §2b). The check runs before the flow is called, so a refusal spends no
 verification attempt, starts no cooldown and mails nothing. The reason is logged at `warn` and is sent nowhere else.
 
 **The covered forms submit over htmx.** The widget runs with `challenge="submit"`, which holds the press at an htmx request and needs an htmx form
@@ -577,8 +586,8 @@ or for apps in different accounts, which no service binding can join. What centr
 
 **The working mount is the fixture in `tests/fixtures/auth-central/`**: an auth host in `issuer/`, and one app in `app/` served as two Workers by
 `notes/` and `books/`. `tests/workerd/auth-central.workerd.ts` drives sign-in, step-up, both sign-outs and a deletion through it, over real D1 and
-real service bindings. Copy the wiring from there. The samples below are cut from it, and how each call is made is
-[`src/auth/issuer/README.md`][issuer-readme] and [`src/auth/relying/README.md`][relying-readme].
+real service bindings. Copy the wiring from there; how each call is made is [`src/auth/issuer/README.md`][issuer-readme] and
+[`src/auth/relying/README.md`][relying-readme].
 
 ### 9a. Mounting the auth host
 
@@ -590,47 +599,8 @@ real service bindings. Copy the wiring from there. The samples below are cut fro
 4. **Serve the back channel from a named `WorkerEntrypoint` with no `fetch` handler**, each RPC method delegating to the service
    `createAuthBackChannelService` builds over §1's `createAuthRequestServices` resolver as `services`, which sets its session bounds (§5).
 
-```ts nocheck
-const issuerMap = defineAuthIssuerRoutes("/");
-const issuerAdminMap = defineAuthIssuerAdminRoutes("/admin");
-
-applyMiddlewareChain<IssuerEnv>(app, {
-  // securityHeaders, trustCfHeaders: true, rateLimits: RATELIMITS, session, csrf and globals, as §1 sets them
-  contributions: [
-    { bindings: [{ name: "LIMITER", methods: ["limit"], label: "a rate-limit binding" }] },
-    createAuthGuards<IssuerEnv>({ routes: { auth: authMap, account: accountMap, admin: adminMap }, auth, enrollment, origin, web: options }),
-    createAuthIssuerGuards<IssuerEnv>({ routes: issuerMap, auth, enrollment, origin, web: options, rateLimit: { binding: "LIMITER" } }),
-    createAuthIssuerAdminGuards<IssuerEnv>({ routes: issuerAdminMap, auth, enrollment, origin, web: options, rateLimit: { binding: "LIMITER" } }),
-  ],
-});
-registerAuth(app, authMap, options);
-registerAccount(app, accountMap, options);
-registerAdmin(app, adminMap, options);
-const stores = (c: AppContext<IssuerEnv>) => {
-  const db = createD1Client(c.env.DB);
-  return { clients: createAuthClientStore(db), grants: createAuthClientGrantStore(db), codes: createAuthCodeStore(db) };
-};
-registerAuthIssuer(app, issuerMap, { auth: options, stores });
-registerAuthIssuerAdmin(app, issuerAdminMap, { auth: options, stores });
-
-const backChannel = createAuthBackChannelService<IssuerEnv>({ db: (env) => createD1Client(env.DB), services: resolveServices });
-
-// worker.ts: the public fetch serves the pages, and only the entrypoint's RPC methods serve the back channel.
-export default { fetch: (request: Request, env: IssuerEnv, ctx: ExecutionContext) => app.fetch(request, env, ctx) };
-export class AuthBackChannel extends WorkerEntrypoint<IssuerEnv> {
-  token(input: unknown) {
-    return backChannel.token(input, this.#call());
-  }
-  // resolve, revoke, deletions and userExists delegate the same way.
-  #call() {
-    return { env: this.env, waitUntil: (work: Promise<unknown>) => this.ctx.waitUntil(work) };
-  }
-}
-```
-
-**The entrypoint shall declare no `fetch` method**, so nothing reaches it over HTTP and only a service binding can call it
-([`AUTH_CENTRAL.md`][ac-3] §3). forge imports no `cloudflare:workers`, so the class is yours: declare one method per call of the service and
-nothing else. Each app's binding names the entrypoint's class, so keep the class name once an app binds to it.
+**The entrypoint class is yours, and its name is part of every app's binding.** Declare one method per call of the service and nothing else,
+for the reason [`AUTH_CENTRAL.md`][ac-3] §3 gives, and keep the class name once an app binds to it.
 
 ### 9b. Mounting a central-mode app
 
@@ -652,57 +622,12 @@ nothing else. Each app's binding names the entrypoint's class, so keep the class
 3. **Declare `AUTH_CLIENT_SECRET` as a `provided` secret** in your secrets declaration, as `tests/fixtures/auth-central/app/secrets.ts` does. The
    auth host generates it, and `forge auth client add` sets it on the app (§9c).
 4. **Mount the sign-in routes, and guard your pages with the embedded `requireAuth`** over the services `createAuthRelyingServices` builds.
-   `registerAuthRelying` calls the auth host over those `services` and evicts from their cache. `requireClientRole` gates on the grant's role:
-
-   ```ts nocheck
-   const relying: AuthRelyingOptions<AppEnv> = {
-     binding: (c) => c.env.AUTH,
-     clientId: env.AUTH_CLIENT_ID,
-     clientSecret: (c) => config.get(c.env).clientSecret,
-   };
-   const services = createAuthRelyingServices<AppEnv>(relying);
-   const authRoutes = defineAuthRelyingRoutes("/auth");
-
-   applyMiddlewareChain<AppEnv>(app, {
-     securityHeaders: {},
-     trustCfHeaders: true,
-     rateLimits: RATELIMITS,
-     session: createAnonymousSession<AppEnv>({ ring: appRing, storage: "cookie" }),
-     csrf: { ring: appRing, subject: "session" },
-     contributions: [
-       { bindings: [{ name: "LIMITER", methods: ["limit"], label: "a rate-limit binding" }] },
-       createAuthRelyingGuards<AppEnv>({ routes: authRoutes, origin: { allowedOrigins: (c) => [c.url.origin] }, rateLimit: { binding: "LIMITER" } }),
-     ],
-   });
-   registerAuthRelying(app, authRoutes, { issuer: env.AUTH_ISSUER, services, signOut: { global: true } });
-
-   const signedIn = requireAuth<AppEnv>({ services, factors: services.factors, signinPath: authRoutes.signin.href(), stepUpPath: authRoutes.stepUp.href() });
-   app.map(pages.notes, { middleware: [signedIn], handler: showNotes });
-   app.map(pages.admin, { middleware: [signedIn, requireClientRole(["admin"])], handler: showAdmin });
-   ```
-
+   `registerAuthRelying` calls the auth host over those `services` and evicts from their cache. `requireClientRole` gates on the grant's role.
    `clientId` and `issuer` are values, not resolvers, so the fixture's `worker.ts` builds the app once per isolate from the first request's
    `env`.
 5. **Pull the deletion feed from a cron.** Add a cron trigger, and call `syncAuthDeletions` from `scheduled` with an `onDeletions` that removes
    the listed users' rows. Throw on a `failed` report, so the run reads as failed; the cursor stays where the last handled page left it
-   ([`AUTH_CENTRAL.md`][ac-7] §7):
-
-   ```ts nocheck
-   async scheduled(_controller: unknown, env: AppEnv): Promise<void> {
-     const db = createD1Client(env.DB);
-     const report = await syncAuthDeletions({
-       binding: env.AUTH,
-       clientId: env.AUTH_CLIENT_ID,
-       clientSecret: config.get(env).clientSecret,
-       db,
-       onDeletions: async (deletions) => {
-         const removed = await db.batch(deletions.map((deletion) => sql`DELETE FROM notes WHERE user_id = ${deletion.userId}`));
-         if (!removed.ok) throw removed.error;
-       },
-     });
-     if (report.status === "failed") throw new Error(`deletion pull failed at ${report.failedAt ?? "an unknown stage"}`);
-   },
-   ```
+   ([`AUTH_CENTRAL.md`][ac-7] §7).
 
 ### 9c. Registering an app with the auth host
 
@@ -736,19 +661,18 @@ client, sets `AUTH_CLIENT_ID` with `setVars`, and reads each binding again after
 
 ### 9e. Declaring the rate-limit binding every group spends
 
-**Every guard group's `rateLimit` binding shall be declared in its chain, or `applyMiddlewareChain` throws at startup.** The issuer and relying
-guards spend the binding they are given, `LIMITER` in the fixture. The chain refuses that name unless a contribution's binding specs or its
-`bindings` schema declares it, and again unless it is a key of `rateLimits`. So each chain above opens its contributions with
-`{ bindings: [{ name: "LIMITER", … }] }` and passes the generated `RATELIMITS` ([`src/app/README.md`][app-readme-chain]).
-
-**A limit with no `key` of its own counts per client IP**, which the chain reads only under `trustCfHeaders: true`, so both chains set it and a
-chain without it throws at registration.
+**Every guard group's `rateLimit` binding shall be declared in its chain, or `applyMiddlewareChain` throws at startup.** The chain refuses a binding
+name unless a contribution's binding specs or its `bindings` schema declares it, and again unless it is a key of `rateLimits`, so each chain
+opens its contributions with `{ bindings: [{ name: "LIMITER", … }] }` and passes the generated `RATELIMITS`
+([`src/app/README.md`][app-readme-chain]). **A limit with no `key` of its own counts per client IP**, which the chain reads only under
+`trustCfHeaders: true`, so a chain without it throws at registration.
 
 [ac-1]: ./AUTH_CENTRAL.md#1-central-mode-authenticates-every-app-from-one-worker
 [ac-2]: ./AUTH_CENTRAL.md#2-the-front-channel-is-a-code-with-pkce
 [ac-3]: ./AUTH_CENTRAL.md#3-the-back-channel-runs-over-a-service-binding
 [ac-7]: ./AUTH_CENTRAL.md#7-deletions-are-pulled-from-a-tombstone-feed
 [af]: ./AUTH_FLOWS.md
+[af-2b]: ./AUTH_FLOWS.md#2b-what-the-visitor-is-told
 [af-3a]: ./AUTH_FLOWS.md#3a-enrollment-covers-every-owed-factor
 [af-3c]: ./AUTH_FLOWS.md#3c-managing-passkeys-from-the-account-page
 [af-4]: ./AUTH_FLOWS.md#4-authenticator-app-totp

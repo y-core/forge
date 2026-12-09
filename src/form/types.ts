@@ -93,7 +93,7 @@ export interface CsrfPolicyOptions<Bindings = Record<string, unknown>> {
 
 /** Options for `createCsrfMintStage`: the app's CSRF policy, plus `verifiedInRoute` for a router built with `createRouter`. @public */
 export interface CsrfMintStageOptions<Bindings = Record<string, unknown>> extends CsrfPolicyOptions<Bindings> {
-  /** Arm nothing, because the route calls `verifyCsrfToken` itself; only on a router built with `createRouter`, since a forge app throws on it. */
+  /** Arm nothing and leave `verifyCsrfToken` to the route; a forge app throws on it. */
   verifiedInRoute?: boolean;
 }
 

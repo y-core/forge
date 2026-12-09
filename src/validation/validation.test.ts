@@ -22,16 +22,14 @@ describe("v (valibot facade)", () => {
   });
 });
 
-// Built by assignment, not a literal: `{ __proto__: "x" }` is prototype-setter syntax and produces no own key at all.
 function bagWithExtra(extra: string): Record<string, unknown> {
   const body: Record<string, unknown> = Object.create(null);
   body.name = "Jane";
+  // Assigned, not a literal key: `{ __proto__: "x" }` is prototype-setter syntax and makes no own key.
   body[extra] = "sent";
   return body;
 }
 
-// Forge routes every form body through `v.strictObject`, so a key valibot cannot see is a field
-// that reaches a handler undeclared. Asserted here because it is valibot's promise, not forge's.
 describe("v.strictObject — a key colliding with Object.prototype", () => {
   const Schema = v.strictObject({ name: v.string() });
   const INHERITED_NAMES = [

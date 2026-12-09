@@ -14,10 +14,10 @@ function panelFor(tab: HTMLElement): HTMLElement | null {
   return findElementInTree(tab, tab.getAttribute("aria-controls") ?? "");
 }
 
-// `until-found` keeps an unselected panel searchable but leaves it focusable, so it also leaves the tab
-// sequence; a disabled tab's panel stays plain `hidden`, which find-in-page never reveals.
 function showPanel(panel: HTMLElement, tab: HTMLElement, shown: boolean): void {
   if (shown) panel.removeAttribute("hidden");
+  // `until-found` keeps an unselected panel searchable but leaves it focusable, so it also leaves the tab
+  // sequence; a disabled tab's panel stays plain `hidden`, which find-in-page never reveals.
   else panel.setAttribute("hidden", isDisabled(tab) ? "" : "until-found");
   panel.tabIndex = shown ? 0 : -1;
 }

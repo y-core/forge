@@ -31,7 +31,7 @@ function isRendered(el: HTMLElement): boolean {
   return el.checkVisibility?.() !== false;
 }
 
-/** Whether an item may hold the ring's focus — rendered and not natively disabled, so `aria-disabled` stays in. @internal */
+/** Whether an item may hold the ring's focus: rendered and not natively disabled, `aria-disabled` included. @internal */
 export function canTakeFocus(el: HTMLElement): boolean {
   return (el as HTMLButtonElement).disabled !== true && isRendered(el);
 }
@@ -51,11 +51,11 @@ export function isNativeInput(el: EventTarget | null): el is HTMLInputElement | 
   return !NAVIGABLE_INPUT_TYPES.has((node as HTMLInputElement).type);
 }
 
-// Wider than `isNativeInput` and deliberately kept apart from it: `belongsToTextField` reads
-// `selectionStart` and `value`, which a `<select>` and an edited region do not have.
 function consumesText(el: EventTarget | null): boolean {
   const node = el as HTMLElement | null;
   if (node?.nodeType !== 1) return false;
+  // Kept apart from `isNativeInput`: `belongsToTextField` reads `selectionStart` and `value`, which a
+  // `<select>` and an edited region do not have.
   return isNativeInput(node) || node.tagName === "SELECT" || node.isContentEditable;
 }
 
@@ -151,8 +151,6 @@ export function mountRovingFocus(root: HTMLElement, options: RovingFocusOptions)
     }, typeaheadTimeout);
 
     const current = tabStopIndex(items);
-    // Search forward from the item after the current one and wrap, so repeatedly typing the same
-    // first letter cycles through the items that share it rather than sticking on the first.
     for (let offset = 1; offset <= items.length; offset += 1) {
       const index = (Math.max(current, 0) + offset) % items.length;
       const item = items[index];
@@ -173,8 +171,6 @@ export function mountRovingFocus(root: HTMLElement, options: RovingFocusOptions)
     const { key } = keyEvent;
     const modified = keyEvent.ctrlKey || keyEvent.metaKey || keyEvent.altKey;
 
-    // `listItems()` is a `querySelectorAll` plus a `checkVisibility()` per hit, each forcing style
-    // resolution — so it is deferred past every gate that can reject a key without seeing the ring.
     if (typeahead && key.length === 1 && key !== " " && !modified) {
       if (consumesText(readEventTarget(keyEvent))) return;
       const typeaheadItems = listItems();
@@ -194,8 +190,6 @@ export function mountRovingFocus(root: HTMLElement, options: RovingFocusOptions)
     const keyTarget = readEventTarget(keyEvent) as Node | null;
     if (indexOf(items, keyTarget) === NO_CURRENT && !withinNestedComposite(root, keyTarget)) return;
 
-    // The `&&` chain keeps `getComputedStyle`'s forced style recalculation off every key whose
-    // meaning direction cannot change.
     const rtl = orientation !== "vertical" && (key === ARROW_LEFT || key === ARROW_RIGHT) && isRtl(root);
     const horizontalForward = rtl ? ARROW_LEFT : ARROW_RIGHT;
     const horizontalBackward = rtl ? ARROW_RIGHT : ARROW_LEFT;
@@ -302,22 +296,16 @@ export function mountRovingFocus(root: HTMLElement, options: RovingFocusOptions)
     return true;
   }
 
-  // Removing the focused item drops focus on `<body>`, stranding a keyboard user outside the widget;
-  // this puts focus on whichever item took the removed one's place.
   const hasObserver = typeof win.MutationObserver === "function";
   if (!hasObserver) {
     console.warn("[composite] MutationObserver is unavailable in this realm; focus will not be restored when the focused item is removed");
   }
   const observer = hasObserver
     ? new win.MutationObserver((records) => {
-        // The membership test first, because the pass below costs a `checkVisibility()` per item and
-        // most of what a `{subtree: true}` observer delivers never reaches the ring at all.
         if (!touchesRing(records)) return;
         const focused = readActiveElement(root);
         const inside = focused !== null && hasDescendant(root, focused);
 
-        // Over the whole current list, because an item that arrived or was revealed since the last
-        // pass carries its own tab stop and only rewriting every item takes the ring back to one.
         const items = listItems();
         if (items.length === 0) return;
         normalizeRing(items);
@@ -343,8 +331,6 @@ export function mountRovingFocus(root: HTMLElement, options: RovingFocusOptions)
         "[composite] IntersectionObserver is unavailable in this realm; a composite with no visible items at mount gets its tab stop on first focus",
       );
     } else {
-      // An intersection change on a composite that has since been normalized is an ordinary scroll, so
-      // this goes through `normalizeRing` like every other path and leaves a standing stop where it is.
       reveal = new revealCtor(() => {
         if (normalizeVisibleRing()) {
           reveal?.disconnect();

@@ -48,9 +48,9 @@ export function assertAuthKeyId(operation: string, kid: string): void {
 
 const TOKEN_PURPOSES: ReadonlySet<string> = new Set<AuthTokenPurpose>(["identity", "verify"]);
 
-// The type alone does not hold an untyped caller off forge's own subkeys: a token sealed under one
-// would reuse the key that wraps TOTP secrets, or the nonce-store HMAC key, as a token key.
 function assertTokenPurpose(operation: string, purpose: string): void {
+  // The type alone does not hold an untyped caller off forge's own subkeys: a token sealed under one
+  // would reuse the key that wraps TOTP secrets, or the nonce-store HMAC key, as a token key.
   if (!TOKEN_PURPOSES.has(purpose)) {
     throw new Error(`${operation}: purpose "${purpose}" is not a token purpose — use "identity" or "verify"`);
   }
@@ -83,6 +83,7 @@ export async function sealAuthToken(
   if (!key) throw new Error(`encodeAuthToken: the key ring has no key for its active key id "${kid}"`);
 
   const issuedAt = options.now ?? Date.now();
+  if (!Number.isSafeInteger(issuedAt) || issuedAt < 0) throw new Error("encodeAuthToken: now must be a non-negative whole number of milliseconds");
   const frame = new Uint8Array(HEADER_BYTES);
   const view = new DataView(frame.buffer);
   frame[0] = AUTH_TOKEN_VERSION;
@@ -108,7 +109,7 @@ const STAND_IN_PAYLOAD_BYTES = 24;
 const standInCache = new WeakMap<KeyRing, Map<AuthKeyPurpose, Promise<string>>>();
 
 /** A frame to open where a cost-constant path found no stored token to open. @internal */
-export function authStandInToken(ring: KeyRing, purpose: AuthKeyPurpose): Promise<string> {
+export function sealAuthStandInToken(ring: KeyRing, purpose: AuthKeyPurpose): Promise<string> {
   let perRing = standInCache.get(ring);
   if (!perRing) {
     perRing = new Map();
@@ -137,7 +138,7 @@ function frameOf(token: string): Uint8Array<ArrayBuffer> | undefined {
 }
 
 /** Reads the key id a token names, without trusting anything else about it. @internal */
-export function tokenKeyId(token: string): string | undefined {
+export function readTokenKeyId(token: string): string | undefined {
   const bytes = frameOf(token);
   if (!bytes || bytes[0] !== AUTH_TOKEN_VERSION) return undefined;
   return base64urlEncode(bytes.subarray(1, 1 + KEY_RING_KID_BYTES));
@@ -181,14 +182,13 @@ export async function openAuthToken(
   const view = new DataView(frame.buffer);
   const issuedAt = Number(view.getBigUint64(1 + KEY_RING_KID_BYTES + AEAD_NONCE_BYTES, false));
   const expiresAt = Number(view.getBigUint64(1 + KEY_RING_KID_BYTES + AEAD_NONCE_BYTES + TIMESTAMP_BYTES, false));
-  // Authenticity first: an expiry read off an unauthenticated frame is an attacker's number.
   if ((options.now ?? Date.now()) >= expiresAt) return err("expired");
 
   return ok({ payload: utf8Decode(opened), issuedAt, expiresAt });
 }
 
 /** The nonce-store lifetime covering a token of `ttlMs`, in whole seconds. @internal */
-export function authNonceTtlSeconds(ttlMs: number): number {
+export function deriveAuthNonceTtlSeconds(ttlMs: number): number {
   return Math.max(0, Math.ceil(ttlMs / 1000));
 }
 

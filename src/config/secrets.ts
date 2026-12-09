@@ -26,7 +26,8 @@ export const SECRET_ROOT_MAX_AGE_MS = 31_536_000_000;
 const SECRET_NAME_PATTERN = /^[A-Z][A-Z0-9_]*$/;
 const SLOT_SUFFIXES = ["_A", "_B"] as const;
 const SELECTOR_SUFFIX = "_ACTIVE";
-const SLOT_REFUSAL = "must be one hex key of an even number of hex characters, at least 64, carrying at least 8 distinct byte values";
+/** Why a key root's slot value is refused, after the slot's name. @internal */
+export const SLOT_REFUSAL = "must be one hex key of an even number of hex characters, at least 64, carrying at least 8 distinct byte values";
 
 function isPositiveFinite(value: unknown): boolean {
   return typeof value === "number" && Number.isFinite(value) && value > 0;
@@ -42,8 +43,8 @@ function daysInMonth(year: number, month: number): number {
   return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0 ? 29 : 28;
 }
 
-// `Date.parse` rolls an impossible day over (2027-02-30 reads as 2 March), so each written field is held to its calendar range.
 function isIsoInstant(value: unknown): boolean {
+  // `Date.parse` rolls an impossible day over (2027-02-30 reads as 2 March), so each written field is held to its calendar range.
   const fields = typeof value === "string" ? ISO_INSTANT.exec(value) : null;
   if (fields === null) return false;
   const numbers = fields.slice(1).map((field) => Number(field ?? 0));
@@ -105,17 +106,27 @@ function domainProblem(domain: unknown): string | undefined {
   return KEY_DOMAINS.includes(domain) ? undefined : `declares an unknown domain "${String(domain)}", not "app" or "auth"`;
 }
 
+const TTL_SHARE_OF_MAX_AGE = 11 / 12;
+
+function ttlWindowProblem(guards: readonly RootGuard[], maxAgeMs: number): string | undefined {
+  const ttl = guards.find((guard) => guard.kind === "ttl");
+  if (ttl === undefined) return undefined;
+  const longest = Math.max(...ttl.ttlMs);
+  const ceiling = Math.floor(maxAgeMs * TTL_SHARE_OF_MAX_AGE);
+  if (longest <= ceiling) return undefined;
+  return `lists a TTL of ${longest} ms, over ${ceiling} ms (eleven twelfths of its maxAgeMs, ${maxAgeMs} ms), which leaves no time to rotate before the root is overdue`;
+}
+
 function rootProblem(definition: RootSecretDefinition): string | undefined {
   const domain = domainProblem(definition.domain);
   if (domain) return domain;
   const guards = guardsProblem(definition.guards);
   if (guards) return guards;
-  const { maxAgeMs } = definition;
-  if (maxAgeMs === undefined) return undefined;
+  const { maxAgeMs = SECRET_ROOT_MAX_AGE_MS } = definition;
   if (!isPositiveFinite(maxAgeMs) || maxAgeMs > SECRET_ROOT_MAX_AGE_MS) {
     return `sets maxAgeMs to ${maxAgeMs}, outside (0, ${SECRET_ROOT_MAX_AGE_MS}]`;
   }
-  return undefined;
+  return ttlWindowProblem(definition.guards, maxAgeMs);
 }
 
 const HOSTNAME_PATTERN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
@@ -186,8 +197,8 @@ export function listSecretBindingNames(definitions: SecretDefinitions): SecretBi
   return { required, selectors };
 }
 
-const SLOT_SCHEMA = v.pipe(v.string(), createVouchedCheck(isHexKey, SLOT_REFUSAL));
-const SELECTOR_SCHEMA = v.pipe(
+const slotSchema = v.pipe(v.string(), createVouchedCheck(isHexKey, SLOT_REFUSAL));
+const selectorSchema = v.pipe(
   v.string(),
   createVouchedCheck((selector: string) => selector === "A" || selector === "B", 'must be "A" or "B"'),
 );
@@ -197,7 +208,7 @@ function rootSchema(name: string): v.GenericSchema<unknown, RootSlots> {
   const selector = `${name}${SELECTOR_SUFFIX}`;
   const distinct = (input: Record<string, string>): boolean => input[slotA]?.toLowerCase() !== input[slotB]?.toLowerCase();
   return v.pipe(
-    v.object({ [slotA]: SLOT_SCHEMA, [slotB]: SLOT_SCHEMA, [selector]: SELECTOR_SCHEMA }),
+    v.object({ [slotA]: slotSchema, [slotB]: slotSchema, [selector]: selectorSchema }),
     v.forward(createVouchedCheck(distinct, `must hold a different key from ${slotA}`), [slotB]),
     v.transform((input: Record<string, string>): RootSlots => {
       const [a, b] = [input[slotA] as string, input[slotB] as string];

@@ -6,7 +6,7 @@ import { CliError } from "../cli/errors";
 import { createUndeclaredEnvError } from "./config";
 import type { DbConfig, DbIo, Home, SynthesizeOptions } from "./types";
 
-/** Where wrangler keeps a local home's state: the `--persist-to` argument's own `v3` child, which is what anything reading that state opens. @internal */
+/** Where wrangler keeps a local home's state: the `--persist-to` argument's own `v3` child. @internal */
 export function persistRoot(home: Home): string {
   return join(home.persistTo ?? home.dir, "v3");
 }
@@ -36,7 +36,7 @@ export function appHome(config: DbConfig, auth: CfAuth | null = null): Home {
   };
 }
 
-/** Writes a config derived from the app's, so a second database or a cut migration list is reachable with no second checked-in file. @internal */
+/** Writes a config derived from the app's. @internal */
 export function synthesizeHome(config: DbConfig, io: DbIo, options: SynthesizeOptions): Home {
   const read = readDeployment(config.config, config.env);
   if (!read.ok) throw createUndeclaredEnvError(String(config.env));
@@ -81,17 +81,12 @@ function standbyDatabase(config: DbConfig): { database: string; dir: string } {
   return { database, dir: join(config.root, ".forge", "standby", database) };
 }
 
-/** The second local database, under `.forge/standby/`, which nothing it does can reach the live state from. @public */
+/** The second local database, under `.forge/standby/`, which nothing it does can reach the live state from. @internal */
 export function createStandbyHome(config: DbConfig, io: DbIo): Home {
   return synthesizeHome(config, io, { label: "standby", ...standbyDatabase(config) });
 }
 
-/** The directory a standby database's state is persisted under — what `wrangler --persist-to` takes to reach it. @public */
-export function deriveStandbyStatePath(config: DbConfig): string {
-  return join(standbyDatabase(config).dir, ".wrangler", "state");
-}
-
-/** A throwaway home under `.forge/scratch/`, used to prove a restore without touching anything live. @internal */
+/** A throwaway home under `.forge/scratch/` for proving a restore. @internal */
 export function scratchHome(config: DbConfig, io: DbIo, name: string, database: string): Home {
   return synthesizeHome(config, io, { label: `scratch:${name}`, database, dir: join(config.root, ".forge", "scratch", name) });
 }
@@ -101,7 +96,7 @@ export function resolveHome(config: DbConfig, io: DbIo, auth: CfAuth | null): Ho
   return config.target.place === "standby" ? createStandbyHome(config, io) : appHome(config, auth);
 }
 
-/** Removes a generated local home's miniflare state, so the next statement starts from an empty database; the app's own home and a deployed one are refused. @internal */
+/** Removes a generated local home's miniflare state, refusing the app's own home and a deployed one. @internal */
 export async function clearLocalState(io: DbIo, home: Home): Promise<void> {
   if (home.persistTo === null) throw new CliError("invalid-args", `${home.label} is a deployed database — nothing here removes its state`);
   if (!home.synthesized)

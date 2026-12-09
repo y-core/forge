@@ -42,7 +42,6 @@ describe("renderCanon()", () => {
     expect(whole).not.toContain("apps/WORKERS_PLATFORM.md");
   });
 
-  // The header names where each tree lives on disk, since no retrieval tool is left to reach a section through.
   it("opens on a header that points each tree at its directory and names the command that regenerates it", () => {
     expect(whole.slice(0, whole.indexOf("\n## "))).toBe(
       [

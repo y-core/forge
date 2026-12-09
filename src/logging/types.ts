@@ -3,6 +3,7 @@ import type { AppContext } from "../context/types";
 /** All log levels in severity order, least to most severe. @public */
 export const LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
 
+/** One of `LOG_LEVELS`. @public */
 export type LogLevel = (typeof LOG_LEVELS)[number];
 
 const LEVEL_ORDER: Record<LogLevel, number> = { debug: 0, info: 1, warn: 2, error: 3 };
@@ -49,7 +50,7 @@ export interface LogRow {
   timestamp: string;
 }
 
-/** Query parameters for reading logs. The channel owns its prefix. @public */
+/** Query parameters for reading logs. @public */
 export interface LogQuery {
   level?: LogLevel;
   q?: string;
@@ -74,16 +75,16 @@ export interface LogChannel {
   readEntry?(key: string): Promise<LogRecord | null>;
 }
 
-/** @public */
+/** What redaction does to a matched key: `mask` replaces its value with `"[redacted]"`, `remove` drops the key. @public */
 export type LogRedactMode = "mask" | "remove";
 
-/** The whole-logger opt-out; greppable, and the only value that disables the pass. @public */
+/** The whole-logger opt-out, and the only value that disables the pass. @public */
 export type LogRedactionOff = "allow-unredacted-logs";
 
 /** What a walk does with one key: keep the value, replace it with the mask, or drop the key. @internal */
 export type LogKeyVerdict = "keep" | "mask" | "remove";
 
-/** @internal */
+/** A compiled set of key stems: a regex for substring stems, and the stems that must match a whole key segment. @internal */
 export interface LogKeyMatcher {
   readonly substring: RegExp | null;
   readonly segments: ReadonlySet<string>;
@@ -102,9 +103,9 @@ export interface LogRedactionOptions {
 /** A compiled redaction policy; build one with `defineLogRedaction`. @public */
 export interface LogRedactionPolicy {
   mode: LogRedactMode;
-  /** @internal */
+  /** The keys the policy masks or removes. @internal */
   readonly deny: LogKeyMatcher;
-  /** @internal */
+  /** The keys exempt from `deny`, or `null` when none is. @internal */
   readonly allow: LogKeyMatcher | null;
 }
 
@@ -113,9 +114,9 @@ export interface LoggerOptions {
   channels?: LogChannel[];
   bindings?: Record<string, unknown>;
   minLevel?: LogLevel;
-  /** Called when a channel write fails, with the rejection reason or thrown value. */
+  /** Called when a channel write fails or a record's data cannot be redacted, with the thrown value or rejection reason. */
   onChannelError?: (error: unknown) => void;
-  /** Omitted applies `DEFAULT_LOG_REDACTION` to every record before any channel sees it. */
+  /** Omitted applies `defaultLogRedaction` to every record before any channel sees it. */
   redact?: LogRedactionPolicy | LogRedactionOff;
 }
 
@@ -130,9 +131,6 @@ export interface Logger {
   child(bindings: Record<string, unknown>): Logger;
 }
 
-/** Bare variable record set by `createRequestLogger`. @public */
-export type LoggerContext = { logger: Logger };
-
 /** Options for the `createRequestLogger` middleware. @public */
 export interface RequestLoggerOptions<Bindings = Record<string, unknown>> {
   prefix?: string;
@@ -140,11 +138,11 @@ export interface RequestLoggerOptions<Bindings = Record<string, unknown>> {
   bindings?: (c: AppContext<Bindings>) => Record<string, unknown>;
   minLevel?: LogLevel | ((c: AppContext<Bindings>) => LogLevel | undefined);
   onChannelError?: (error: unknown) => void;
-  /** Omitted applies `DEFAULT_LOG_REDACTION` to every record before any channel sees it. */
+  /** Omitted applies `defaultLogRedaction` to every record before any channel sees it. */
   redact?: LogRedactionPolicy | LogRedactionOff;
 }
 
-/** @public */
+/** Options for `createKvLogChannel`. @public */
 export interface KvLogChannelOptions {
   prefix?: string;
   defaultTtl?: number;
@@ -158,10 +156,8 @@ export interface KvLogChannelOptions {
 /** Metadata stored alongside each KV log entry for zero-cost viewer listing. @public */
 export interface KvLogMetadata {
   level: string;
-  /** Absent only at the byte floor, where the row preview shrinks to level and timestamp. */
   prefix?: string;
   requestId?: string;
-  /** Absent only at the byte floor, where the row preview shrinks to level and timestamp. */
   message?: string;
   timestamp: string;
 }

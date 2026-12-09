@@ -38,13 +38,13 @@ describe("confirm()", () => {
 
   it("cancels with the caller's message on anything but y", async () => {
     const { input, output } = streams("no");
-    await expect(confirm({ what: "x", consequence, input, output, cancelMessage: "Reset cancelled.", print: () => {} })).rejects.toThrow(
-      "Reset cancelled.",
+    await expect(confirm({ what: "x", consequence, input, output, cancelMessage: "Reset canceled.", print: () => {} })).rejects.toThrow(
+      "Reset canceled.",
     );
   });
 
   it("cancels with a default message when the caller gave none", async () => {
     const { input, output } = streams("");
-    await expect(confirm({ what: "x", consequence, input, output, print: () => {} })).rejects.toThrow("Cancelled; nothing was changed.");
+    await expect(confirm({ what: "x", consequence, input, output, print: () => {} })).rejects.toThrow("Canceled; nothing was changed.");
   });
 });

@@ -1,6 +1,5 @@
-import type { Result } from "../../../result/types";
 import type { ZoneRule } from "../../../site/types";
-import type { WranglerConfig } from "../types";
+import type { CfCredentialEnv, WranglerConfig } from "../types";
 
 /** A rule forge writes: a site builder's output plus the `ref` that marks it as forge's. @internal */
 export type OwnedZoneRule = ZoneRule & { ref: string };
@@ -9,7 +8,7 @@ export type OwnedZoneRule = ZoneRule & { ref: string };
 export type RemoteZoneRule = ZoneRule & { id?: string; ref?: string; version?: string; last_updated?: string };
 
 /** What the run does, or did, to one rule. @internal */
-export type ZoneRuleAction = "in-sync" | "create" | "update" | "delete" | "adopt" | "keep" | "created" | "updated" | "deleted" | "adopted";
+export type ZoneRuleAction = "in-sync" | "create" | "update" | "delete" | "keep" | "created" | "updated" | "deleted";
 
 /** One rule's line in the report. @internal */
 export interface ZoneRuleRow {
@@ -18,28 +17,28 @@ export interface ZoneRuleRow {
   owner: "forge" | "foreign";
   action: ZoneRuleAction;
   description: string;
-  warning?: string;
 }
 
-/** Per forge `ref`, whether an unmarked remote rule is forge's own from before rules carried a `ref`. @internal */
-export type AdoptableRules = Readonly<Record<string, (rule: RemoteZoneRule) => boolean>>;
-
-/** Per forge `ref`, whether a foreign remote rule looks like forge's own from before rules carried a `ref`. @internal */
-export type LookalikeRules = Readonly<Record<string, (rule: RemoteZoneRule) => boolean>>;
-
 /** A phase's merge: the rule list to write, one row per rule, and whether forge's rules already match. @internal */
-export type PhaseRulesPlan = Result<{ rules: RemoteZoneRule[]; rows: ZoneRuleRow[]; inSync: boolean }, string>;
+export interface PhaseRulesPlan {
+  rules: RemoteZoneRule[];
+  rows: ZoneRuleRow[];
+  inSync: boolean;
+}
 
+/** What the route check compares: the origin host, the redirect hosts, and the wrangler config. @internal */
 export interface RouteCheckInput {
   readonly originHost: string;
   readonly redirectHosts: readonly string[];
   readonly wrangler: WranglerConfig;
 }
 
+/** One route problem: a route on an undeclared host, or an origin host no route serves. @internal */
 export type RouteFinding =
   | { readonly kind: "undeclared-host"; readonly pattern: string; readonly host: string }
   | { readonly kind: "origin-unrouted"; readonly host: string };
 
+/** The Worker routes check for one wrangler config: its findings, or why it was not checked. @internal */
 export type RouteReport =
   | { readonly wrangler: string; readonly checked: true; readonly findings: readonly RouteFinding[] }
   | { readonly wrangler: string; readonly checked: false; readonly reason: string };
@@ -50,22 +49,19 @@ export interface PhasePlan {
   name: string;
   phase: string;
   desired: OwnedZoneRule[];
-  /** Unmarked remote rules forge claims as its own, per `ref`. */
-  adoptable: AdoptableRules;
-  lookalike: LookalikeRules;
   remote: RemoteZoneRule[] | null;
   remoteDescription?: string | undefined;
-  /** Whether the entry point ruleset exists, so a write knows whether it is creating it. */
   exists?: boolean;
   /** The merged rule list a write would send. */
   rules?: RemoteZoneRule[];
   rows?: ZoneRuleRow[];
   inSync?: boolean;
   error?: string;
-  /** The upstream message, printed under the table — too long for the row, too useful to drop. */
+  /** The upstream message, printed under the table. */
   errorDetail?: string;
 }
 
+/** One zone sync: the apex, whether it committed, each phase's plan, and the routes report. @internal */
 export interface ZoneRun {
   readonly apex: string | undefined;
   readonly commit: boolean;
@@ -74,6 +70,7 @@ export interface ZoneRun {
   readonly routes: RouteReport;
 }
 
+/** One zone phase as `--json` prints it: whether it is in sync, forge's and the remote rules, and any error. @internal */
 export interface ZonePhaseReport {
   readonly phase: string;
   readonly inSync: boolean;
@@ -84,9 +81,17 @@ export interface ZonePhaseReport {
   readonly errorDetail?: string | undefined;
 }
 
+/** A zone sync as `--json` prints it: the zone, whether it committed, each phase, and the routes report. @internal */
 export interface ZoneReport {
   readonly zone: string | undefined;
   readonly committed: boolean;
   readonly phases: readonly ZonePhaseReport[];
   readonly routes: RouteReport;
+}
+
+/** What `forge cf sync zone` reaches the world through, each defaulting to the process's own. @public */
+export interface ZoneCommandDeps {
+  readonly cwd?: string;
+  readonly fetch?: typeof globalThis.fetch;
+  readonly env?: CfCredentialEnv;
 }

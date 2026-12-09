@@ -11,9 +11,9 @@ import {
   getNonce,
   mergeSecurityHeaders,
 } from "./headers";
-import { NONCE, TURNSTILE_CSP } from "./nonce";
+import { nonceKey, TURNSTILE_CSP } from "./nonce";
 import type { CspOptions, CspSourceValue, SecurityHeadersOptions } from "./types";
-import { UNSAFE_EVAL, UNSAFE_HASHES, UNSAFE_INLINE, WASM_UNSAFE_EVAL } from "./unsafe";
+import { unsafeEval, unsafeHashes, unsafeInline, wasmUnsafeEval } from "./unsafe";
 
 const tokenMessage = (name: string) =>
   `Invalid CSP directive "${name}": source entries must be single CSP source tokens (no whitespace, ';', ',' or control characters)`;
@@ -22,21 +22,21 @@ const unsafeMessage = (name: string, token: string, exportName: string) =>
   `Invalid CSP directive "${name}": ${token} is never permitted as a string — import ${exportName} from "@y-core/forge/security" to opt in deliberately`;
 
 const inertInlineMessage = (name: string) =>
-  `Invalid CSP directive "${name}": UNSAFE_INLINE has no effect beside a nonce or hash source, which CSP Level 3 has the browser ignore it next to — remove the nonce or hash from this directive, or remove UNSAFE_INLINE`;
+  `Invalid CSP directive "${name}": unsafeInline has no effect beside a nonce or hash source, which CSP Level 3 has the browser ignore it next to — remove the nonce or hash from this directive, or remove unsafeInline`;
 
 const UNSAFE_CASES: readonly { token: string; exportName: string; placeholder: CspSourceValue }[] = [
-  { token: "'unsafe-inline'", exportName: "UNSAFE_INLINE", placeholder: UNSAFE_INLINE },
-  { token: "'unsafe-eval'", exportName: "UNSAFE_EVAL", placeholder: UNSAFE_EVAL },
-  { token: "'unsafe-hashes'", exportName: "UNSAFE_HASHES", placeholder: UNSAFE_HASHES },
-  { token: "'wasm-unsafe-eval'", exportName: "WASM_UNSAFE_EVAL", placeholder: WASM_UNSAFE_EVAL },
+  { token: "'unsafe-inline'", exportName: "unsafeInline", placeholder: unsafeInline },
+  { token: "'unsafe-eval'", exportName: "unsafeEval", placeholder: unsafeEval },
+  { token: "'unsafe-hashes'", exportName: "unsafeHashes", placeholder: unsafeHashes },
+  { token: "'wasm-unsafe-eval'", exportName: "wasmUnsafeEval", placeholder: wasmUnsafeEval },
 ];
 
 const optOutSources = (placeholder: CspSourceValue): CspSourceValue[] =>
-  placeholder === UNSAFE_INLINE ? ["'self'", placeholder] : ["'self'", NONCE, placeholder];
+  placeholder === unsafeInline ? ["'self'", placeholder] : ["'self'", nonceKey, placeholder];
 
 const D = applySecurityHeaders(new Response("ok"), { nonce: "abc" }).headers.get("content-security-policy") ?? "";
 
-const D_RO = D.replace("; upgrade-insecure-requests", "");
+const dRo = D.replace("; upgrade-insecure-requests", "");
 
 const R = "https://r.example/csp";
 
@@ -218,21 +218,20 @@ describe("createSecurityHeaders — custom options", () => {
 });
 
 describe("createSecurityHeaders — directive validation", () => {
-  it("throws when a custom directive contains an empty string", () => {
-    expect(() => createSecurityHeaders({ scriptSrc: ["'self'", ""] })).toThrow();
-  });
+  const emptyEntries: ReadonlyArray<[keyof SecurityHeadersOptions, string[]]> = [
+    ["scriptSrc", ["'self'", ""]],
+    ["connectSrc", ["   "]],
+    ["styleSrc", ["'self'", ""]],
+    ["fontSrc", ["'self'", ""]],
+  ];
 
-  it("throws on a whitespace-only connect-src entry", () => {
-    expect(() => createSecurityHeaders({ connectSrc: ["   "] })).toThrow();
-  });
-
-  it("throws on an empty style-src entry", () => {
-    expect(() => createSecurityHeaders({ styleSrc: ["'self'", ""] })).toThrow();
-  });
-
-  it("throws on an empty font-src entry", () => {
-    expect(() => createSecurityHeaders({ fontSrc: ["'self'", ""] })).toThrow();
-  });
+  for (const [directive, sources] of emptyEntries) {
+    it(`refuses an empty or whitespace-only ${directive} entry by the non-empty rule`, () => {
+      expect(() => createSecurityHeaders({ [directive]: sources })).toThrow(
+        `Invalid CSP directive "${directive}": source entries must be non-empty strings`,
+      );
+    });
+  }
 
   it("names the directive and the non-empty rule for a whitespace-only entry", () => {
     expect(() => createSecurityHeaders({ styleSrc: ["   "] })).toThrow(
@@ -267,21 +266,21 @@ describe("createSecurityHeaders — directive validation", () => {
   }
 
   it("rejects 'unsafe-inline' spelled in upper case, reporting the lowercase token", () => {
-    expect(() => createSecurityHeaders({ styleSrc: ["'UNSAFE-INLINE'"] })).toThrow(unsafeMessage("styleSrc", "'unsafe-inline'", "UNSAFE_INLINE"));
+    expect(() => createSecurityHeaders({ styleSrc: ["'UNSAFE-INLINE'"] })).toThrow(unsafeMessage("styleSrc", "'unsafe-inline'", "unsafeInline"));
   });
 
   it("rejects 'unsafe-eval' spelled in upper case, reporting the lowercase token", () => {
-    expect(() => createSecurityHeaders({ scriptSrc: ["'UNSAFE-EVAL'"] })).toThrow(unsafeMessage("scriptSrc", "'unsafe-eval'", "UNSAFE_EVAL"));
+    expect(() => createSecurityHeaders({ scriptSrc: ["'UNSAFE-EVAL'"] })).toThrow(unsafeMessage("scriptSrc", "'unsafe-eval'", "unsafeEval"));
   });
 
   it("rejects 'unsafe-eval' on workerSrc, so the rule is not scriptSrc-only", () => {
     expect(() => createSecurityHeaders({ workerSrc: ["'self'", "'unsafe-eval'"] })).toThrow(
-      unsafeMessage("workerSrc", "'unsafe-eval'", "UNSAFE_EVAL"),
+      unsafeMessage("workerSrc", "'unsafe-eval'", "unsafeEval"),
     );
   });
 
-  it("accepts the NONCE placeholder, which is not a string source", () => {
-    expect(() => createSecurityHeaders({ scriptSrc: ["'self'", NONCE] })).not.toThrow();
+  it("accepts the nonceKey placeholder, which is not a string source", () => {
+    expect(() => createSecurityHeaders({ scriptSrc: ["'self'", nonceKey] })).not.toThrow();
   });
 
   for (const { token, placeholder } of UNSAFE_CASES) {
@@ -290,39 +289,39 @@ describe("createSecurityHeaders — directive validation", () => {
     });
   }
 
-  it("rejects UNSAFE_INLINE beside the nonce placeholder", () => {
-    expect(() => createSecurityHeaders({ scriptSrc: ["'self'", NONCE, UNSAFE_INLINE] })).toThrow(inertInlineMessage("scriptSrc"));
+  it("rejects unsafeInline beside the nonce placeholder", () => {
+    expect(() => createSecurityHeaders({ scriptSrc: ["'self'", nonceKey, unsafeInline] })).toThrow(inertInlineMessage("scriptSrc"));
   });
 
-  it("rejects UNSAFE_INLINE beside a hash source with no nonce present", () => {
-    expect(() => createSecurityHeaders({ scriptSrc: ["'sha256-abc='", UNSAFE_INLINE] })).toThrow(inertInlineMessage("scriptSrc"));
+  it("rejects unsafeInline beside a hash source with no nonce present", () => {
+    expect(() => createSecurityHeaders({ scriptSrc: ["'sha256-abc='", unsafeInline] })).toThrow(inertInlineMessage("scriptSrc"));
   });
 
   it("rejects the same pair through applySecurityHeaders", () => {
-    expect(() => applySecurityHeaders(new Response("ok"), { scriptSrc: ["'self'", NONCE, UNSAFE_INLINE] })).toThrow(
+    expect(() => applySecurityHeaders(new Response("ok"), { scriptSrc: ["'self'", nonceKey, unsafeInline] })).toThrow(
       inertInlineMessage("scriptSrc"),
     );
   });
 
   it("rejects a merged scriptSrc, because the merge backfills the nonce-bearing default", () => {
-    expect(() => createSecurityHeaders(mergeSecurityHeaders({}, { scriptSrc: [UNSAFE_INLINE] }))).toThrow(inertInlineMessage("scriptSrc"));
+    expect(() => createSecurityHeaders(mergeSecurityHeaders({}, { scriptSrc: [unsafeInline] }))).toThrow(inertInlineMessage("scriptSrc"));
   });
 
-  it("accepts UNSAFE_INLINE on scriptSrc stated without a nonce", () => {
-    expect(() => createSecurityHeaders({ scriptSrc: ["'self'", UNSAFE_INLINE] })).not.toThrow();
+  it("accepts unsafeInline on scriptSrc stated without a nonce", () => {
+    expect(() => createSecurityHeaders({ scriptSrc: ["'self'", unsafeInline] })).not.toThrow();
   });
 
-  it("accepts UNSAFE_INLINE on styleSrc, whose default carries no nonce", () => {
-    expect(() => createSecurityHeaders({ styleSrc: ["'self'", UNSAFE_INLINE] })).not.toThrow();
+  it("accepts unsafeInline on styleSrc, whose default carries no nonce", () => {
+    expect(() => createSecurityHeaders({ styleSrc: ["'self'", unsafeInline] })).not.toThrow();
   });
 
-  it("accepts UNSAFE_HASHES beside a nonce, which CSP does not ignore", () => {
-    expect(() => createSecurityHeaders({ scriptSrc: ["'self'", NONCE, UNSAFE_HASHES] })).not.toThrow();
+  it("accepts unsafeHashes beside a nonce, which CSP does not ignore", () => {
+    expect(() => createSecurityHeaders({ scriptSrc: ["'self'", nonceKey, unsafeHashes] })).not.toThrow();
   });
 
   it("does not treat 'wasm-unsafe-eval' as a prefix match of 'unsafe-eval'", () => {
     expect(() => createSecurityHeaders({ scriptSrc: ["'self'", "'wasm-unsafe-eval'"] })).toThrow(
-      unsafeMessage("scriptSrc", "'wasm-unsafe-eval'", "WASM_UNSAFE_EVAL"),
+      unsafeMessage("scriptSrc", "'wasm-unsafe-eval'", "wasmUnsafeEval"),
     );
   });
 });
@@ -333,24 +332,24 @@ describe("createSecurityHeaders — unsafe-source opt-outs", () => {
       const headers = await headersFor(createSecurityHeaders({ scriptSrc: optOutSources(placeholder) }));
       const csp = headers.get("content-security-policy") ?? "";
       const nonce = /'nonce-([^']+)'/.exec(csp)?.[1] ?? "";
-      const prefix = placeholder === UNSAFE_INLINE ? "script-src 'self'" : `script-src 'self' 'nonce-${nonce}'`;
+      const prefix = placeholder === unsafeInline ? "script-src 'self'" : `script-src 'self' 'nonce-${nonce}'`;
       expect(csp).toContain(`${prefix} ${token};`);
     });
 
     it(`renders ${token} through applySecurityHeaders with a fixed nonce`, () => {
       const hardened = applySecurityHeaders(new Response("ok"), { scriptSrc: optOutSources(placeholder), nonce: "fixed" });
-      const prefix = placeholder === UNSAFE_INLINE ? "script-src 'self'" : "script-src 'self' 'nonce-fixed'";
+      const prefix = placeholder === unsafeInline ? "script-src 'self'" : "script-src 'self' 'nonce-fixed'";
       expect(hardened.headers.get("content-security-policy")).toContain(`${prefix} ${token};`);
     });
   }
 
   it("renders an opt-out in a non-default directive too", async () => {
-    const headers = await headersFor(createSecurityHeaders({ workerSrc: ["'self'", WASM_UNSAFE_EVAL] }));
+    const headers = await headersFor(createSecurityHeaders({ workerSrc: ["'self'", wasmUnsafeEval] }));
     expect(headers.get("content-security-policy")).toContain("worker-src 'self' 'wasm-unsafe-eval'");
   });
 
   it("survives mergeSecurityHeaders and reaches the header", async () => {
-    const merged = mergeSecurityHeaders({ scriptSrc: ["'self'", NONCE] }, { scriptSrc: [WASM_UNSAFE_EVAL] });
+    const merged = mergeSecurityHeaders({ scriptSrc: ["'self'", nonceKey] }, { scriptSrc: [wasmUnsafeEval] });
     const headers = await headersFor(createSecurityHeaders(merged));
     const csp = headers.get("content-security-policy") ?? "";
     expect(csp).toContain("'wasm-unsafe-eval'");
@@ -423,7 +422,7 @@ describe("applySecurityHeaders", () => {
 
   it("combines header options with an explicit nonce", () => {
     const hardened = applySecurityHeaders(new Response("ok"), {
-      scriptSrc: ["'self'", NONCE, "https://cdn.example.com"],
+      scriptSrc: ["'self'", nonceKey, "https://cdn.example.com"],
       hsts: { maxAge: 31536000 },
       nonce: "fixed",
     });
@@ -465,13 +464,13 @@ describe("applySecurityHeaders", () => {
 
   it("rejects 'unsafe-inline' passed straight to the response hardener", () => {
     expect(() => applySecurityHeaders(new Response("ok"), { scriptSrc: ["'unsafe-inline'"], nonce: "n" })).toThrow(
-      unsafeMessage("scriptSrc", "'unsafe-inline'", "UNSAFE_INLINE"),
+      unsafeMessage("scriptSrc", "'unsafe-inline'", "unsafeInline"),
     );
   });
 
   it("rejects 'unsafe-eval' passed straight to the response hardener", () => {
     expect(() => applySecurityHeaders(new Response("ok"), { scriptSrc: ["'unsafe-eval'"], nonce: "n" })).toThrow(
-      unsafeMessage("scriptSrc", "'unsafe-eval'", "UNSAFE_EVAL"),
+      unsafeMessage("scriptSrc", "'unsafe-eval'", "unsafeEval"),
     );
   });
 
@@ -633,7 +632,7 @@ describe("mergeSecurityHeaders", () => {
   });
 
   it("retains 'self' and the nonce placeholder when the base omits scriptSrc", () => {
-    expect(mergeSecurityHeaders({}, { scriptSrc: ["https://cdn.example.com"] }).scriptSrc).toEqual(["'self'", NONCE, "https://cdn.example.com"]);
+    expect(mergeSecurityHeaders({}, { scriptSrc: ["https://cdn.example.com"] }).scriptSrc).toEqual(["'self'", nonceKey, "https://cdn.example.com"]);
   });
 
   it("keeps workerSrc default-free, emitting exactly the extra sources", () => {
@@ -862,12 +861,12 @@ describe("createSecurityHeaders — Trusted Types and reporting validation", () 
 
   it("rejects an unsafe string source in reportOnly, naming the reportOnly directive", () => {
     expect(() => createSecurityHeaders({ reportOnly: { scriptSrc: ["'self'", "'unsafe-eval'"] } })).toThrow(
-      unsafeMessage("reportOnly.scriptSrc", "'unsafe-eval'", "UNSAFE_EVAL"),
+      unsafeMessage("reportOnly.scriptSrc", "'unsafe-eval'", "unsafeEval"),
     );
   });
 
-  it("rejects UNSAFE_INLINE beside a nonce in reportOnly", () => {
-    expect(() => createSecurityHeaders({ reportOnly: { scriptSrc: ["'self'", NONCE, UNSAFE_INLINE] } })).toThrow(
+  it("rejects unsafeInline beside a nonce in reportOnly", () => {
+    expect(() => createSecurityHeaders({ reportOnly: { scriptSrc: ["'self'", nonceKey, unsafeInline] } })).toThrow(
       inertInlineMessage("reportOnly.scriptSrc"),
     );
   });
@@ -913,7 +912,7 @@ describe("createSecurityHeaders — Report-Only", () => {
 
   it("builds the Report-Only policy from the enforced one plus the stated fields", () => {
     const headers = hardenedWith({ reportOnly: { trustedTypes: { policies: ["forge"] } } });
-    expect(headers.get("content-security-policy-report-only")).toBe(`${D_RO}; require-trusted-types-for 'script'; trusted-types forge`);
+    expect(headers.get("content-security-policy-report-only")).toBe(`${dRo}; require-trusted-types-for 'script'; trusted-types forge`);
     expect(headers.get("content-security-policy")).toBe(D);
   });
 
@@ -938,9 +937,9 @@ describe("createSecurityHeaders — Report-Only", () => {
 
   it("replaces a stated field and inherits an unstated one", () => {
     const headers = hardenedWith({
-      scriptSrc: ["'self'", NONCE, TURNSTILE_CSP],
+      scriptSrc: ["'self'", nonceKey, TURNSTILE_CSP],
       connectSrc: ["'self'", "https://api.example"],
-      reportOnly: { scriptSrc: ["'self'", NONCE] },
+      reportOnly: { scriptSrc: ["'self'", nonceKey] },
     });
     const enforced = headers.get("content-security-policy") ?? "";
     const reportOnly = headers.get("content-security-policy-report-only") ?? "";
@@ -952,7 +951,7 @@ describe("createSecurityHeaders — Report-Only", () => {
 
   it("reports the Report-Only policy's violations to the same endpoint", () => {
     const headers = hardenedWith({ reporting: { endpoint: R }, reportOnly: { connectSrc: ["'self'"] } });
-    expect(headers.get("content-security-policy-report-only")).toBe(`${D_RO}; report-uri ${R}; report-to csp-endpoint`);
+    expect(headers.get("content-security-policy-report-only")).toBe(`${dRo}; report-uri ${R}; report-to csp-endpoint`);
   });
 });
 
@@ -988,8 +987,8 @@ describe("mergeSecurityHeaders — CSP family", () => {
   });
 
   it("keeps the base's Report-Only options when the extra states none", () => {
-    const base: SecurityHeadersOptions = { reportOnly: { scriptSrc: ["'self'", NONCE] } };
-    expect(mergeSecurityHeaders(base, { connectSrc: ["https://api.example"] }).reportOnly).toEqual({ scriptSrc: ["'self'", NONCE] });
+    const base: SecurityHeadersOptions = { reportOnly: { scriptSrc: ["'self'", nonceKey] } };
+    expect(mergeSecurityHeaders(base, { connectSrc: ["https://api.example"] }).reportOnly).toEqual({ scriptSrc: ["'self'", nonceKey] });
   });
 
   it("leaves the base's Trusted Types policies untouched", () => {
@@ -1021,20 +1020,20 @@ describe("createRouteSecurityHeaders", () => {
   }
 
   it("adds the extra sources on its route only", async () => {
-    const worker = await routeHeaders("/workers/x.js", { scriptSrc: [WASM_UNSAFE_EVAL] });
+    const worker = await routeHeaders("/workers/x.js", { scriptSrc: [wasmUnsafeEval] });
     expect(worker.res.headers.get("content-security-policy")).toContain(`script-src 'self' 'nonce-${worker.nonce}' 'wasm-unsafe-eval';`);
-    const page = await routeHeaders("/", { scriptSrc: [WASM_UNSAFE_EVAL] });
+    const page = await routeHeaders("/", { scriptSrc: [wasmUnsafeEval] });
     expect(page.res.headers.get("content-security-policy")).not.toContain("wasm-unsafe-eval");
   });
 
   it("renders the request's own nonce", async () => {
-    const { res, nonce } = await routeHeaders("/workers/x.js", { scriptSrc: [WASM_UNSAFE_EVAL] });
+    const { res, nonce } = await routeHeaders("/workers/x.js", { scriptSrc: [wasmUnsafeEval] });
     expect(nonce).not.toBe("");
     expect(nonceIn(res.headers.get("content-security-policy"))).toBe(nonce);
   });
 
   it("merges over the app's options rather than the defaults", async () => {
-    const { res, nonce } = await routeHeaders("/workers/x.js", { scriptSrc: [WASM_UNSAFE_EVAL] }, { scriptSrc: ["'self'", NONCE, TURNSTILE_CSP] });
+    const { res, nonce } = await routeHeaders("/workers/x.js", { scriptSrc: [wasmUnsafeEval] }, { scriptSrc: ["'self'", nonceKey, TURNSTILE_CSP] });
     expect(res.headers.get("content-security-policy")).toContain(`script-src 'self' 'nonce-${nonce}' ${TURNSTILE_CSP} 'wasm-unsafe-eval';`);
   });
 
@@ -1047,7 +1046,7 @@ describe("createRouteSecurityHeaders", () => {
   it("re-queues the Report-Only policy, inheriting the merged enforced list", async () => {
     const { res, nonce } = await routeHeaders(
       "/workers/x.js",
-      { scriptSrc: [WASM_UNSAFE_EVAL] },
+      { scriptSrc: [wasmUnsafeEval] },
       { reportOnly: { trustedTypes: { policies: ["forge"] } } },
     );
     const reportOnly = res.headers.get("content-security-policy-report-only") ?? "";
@@ -1057,7 +1056,7 @@ describe("createRouteSecurityHeaders", () => {
 
   it("rejects an unsafe string source at construction", () => {
     expect(() => createRouteSecurityHeaders({ scriptSrc: ["'wasm-unsafe-eval'"] })).toThrow(
-      unsafeMessage("scriptSrc", "'wasm-unsafe-eval'", "WASM_UNSAFE_EVAL"),
+      unsafeMessage("scriptSrc", "'wasm-unsafe-eval'", "wasmUnsafeEval"),
     );
   });
 
@@ -1068,7 +1067,7 @@ describe("createRouteSecurityHeaders", () => {
       error = err;
       return new Response("error", { status: 500 });
     });
-    app.use("*", createRouteSecurityHeaders({ scriptSrc: [WASM_UNSAFE_EVAL] }));
+    app.use("*", createRouteSecurityHeaders({ scriptSrc: [wasmUnsafeEval] }));
     mapHandler(app, "GET", "/", () => new Response("ok"));
 
     const res = await app.request("/");
@@ -1078,7 +1077,7 @@ describe("createRouteSecurityHeaders", () => {
   });
 
   it("fails the request when the merge produces an invalid policy", async () => {
-    const { res, error } = await routeHeaders("/workers/x.js", { scriptSrc: [UNSAFE_INLINE] });
+    const { res, error } = await routeHeaders("/workers/x.js", { scriptSrc: [unsafeInline] });
     expect(res.status).toBe(500);
     expect(error?.message).toBe(inertInlineMessage("scriptSrc"));
   });
@@ -1143,7 +1142,7 @@ describe("listAssetSecurityHeaders", () => {
 
   it("carries no document-only header, and the page CSP's sources never reach the asset CSP", () => {
     const headers = assetHeaders({
-      scriptSrc: ["'self'", NONCE, "https://cdn.example"],
+      scriptSrc: ["'self'", nonceKey, "https://cdn.example"],
       referrerPolicy: "same-origin",
       reporting: { endpoint: "/_csp-report" },
       crossOriginOpenerPolicy: "same-origin-allow-popups",

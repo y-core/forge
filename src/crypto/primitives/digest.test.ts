@@ -9,7 +9,6 @@ describe("sha256", () => {
   });
 
   it("matches the known SHA-256 digest of an empty string", async () => {
-    // SHA-256("") = e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
     const hex = bytesToHex(await sha256(""));
     expect(hex).toBe("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
   });

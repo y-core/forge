@@ -7,10 +7,10 @@ import type { D1Database } from "../../src/storage/db/types";
 import { serveWorker } from "../../src/testing/harness";
 import { expect, test } from "./harness.fixture";
 
-const CONFIG = new URL("../fixtures/workers-form/wrangler.jsonc", import.meta.url).pathname;
-const D1_CONFIG = new URL("../fixtures/auth-d1/wrangler.jsonc", import.meta.url).pathname;
-const ENTRY = new URL("../fixtures/harness-entry/worker.ts", import.meta.url).pathname;
-const RELAX = new URL("../fixtures/dev-relax/worker.ts", import.meta.url).pathname;
+const configUrl = new URL("../fixtures/workers-form/wrangler.jsonc", import.meta.url).pathname;
+const d1Config = new URL("../fixtures/auth-d1/wrangler.jsonc", import.meta.url).pathname;
+const entryUrl = new URL("../fixtures/harness-entry/worker.ts", import.meta.url).pathname;
+const relaxUrl = new URL("../fixtures/dev-relax/worker.ts", import.meta.url).pathname;
 const RELAX_VARS = { FORGE_DEV_ORIGINS: " https://preview.example , http://localhost:8787 " };
 const ARMED = {
   absentLimiter: true,
@@ -43,7 +43,7 @@ function ownWorkerd(): string[] {
 }
 
 test("starts two harnesses in one test, each answering on a port of its own, and leaves no workerd once both close", async () => {
-  const served = await Promise.all([serveWorker({ config: CONFIG }), serveWorker({ config: CONFIG })]);
+  const served = await Promise.all([serveWorker({ config: configUrl }), serveWorker({ config: configUrl })]);
   try {
     const [first, second] = served;
     const answers = await Promise.all(served.map(({ origin }) => fetch(`${origin}/api/contact`).then((res) => res.status)));
@@ -59,7 +59,7 @@ test("starts two harnesses in one test, each answering on a port of its own, and
 
 test("hands a secret holding a double quote, a backslash and a literal \\n to the Worker byte for byte", async () => {
   const tricky = 'say "hi", back\\slash, literal \\n';
-  const { harness } = await serveWorker({ config: CONFIG, secrets: { TRICKY: tricky } });
+  const { harness } = await serveWorker({ config: configUrl, secrets: { TRICKY: tricky } });
   try {
     expect((await harness.getWorker<{ TRICKY: string }>().getEnv()).TRICKY).toBe(tricky);
   } finally {
@@ -71,7 +71,7 @@ test("starts each harness on empty storage, so a table one harness wrote is gone
   const tables = async (env: { DB: D1Database }): Promise<string[]> =>
     (await env.DB.prepare("SELECT name FROM sqlite_master WHERE name = 'left_by_first'").all<{ name: string }>()).results.map((row) => row.name);
 
-  const first = await serveWorker({ config: D1_CONFIG });
+  const first = await serveWorker({ config: d1Config });
   try {
     const env = await first.harness.getWorker<{ DB: D1Database }>().getEnv();
     await env.DB.prepare("CREATE TABLE left_by_first (id INTEGER)").run();
@@ -80,7 +80,7 @@ test("starts each harness on empty storage, so a table one harness wrote is gone
     await first.harness.close();
   }
 
-  const second = await serveWorker({ config: D1_CONFIG });
+  const second = await serveWorker({ config: d1Config });
   try {
     expect(await tables(await second.harness.getWorker<{ DB: D1Database }>().getEnv())).toEqual([]);
   } finally {
@@ -89,7 +89,7 @@ test("starts each harness on empty storage, so a table one harness wrote is gone
 });
 
 test("serves an entry in place of the config's main, under the config's own D1 binding and the caller's vars", async () => {
-  const { harness, origin } = await serveWorker({ config: D1_CONFIG, entry: ENTRY, vars: { MODE: "entry" } });
+  const { harness, origin } = await serveWorker({ config: d1Config, entry: entryUrl, vars: { MODE: "entry" } });
   try {
     expect(await (await fetch(origin)).json()).toEqual({ answer: "from-entry", siteOrigin: origin, mode: "entry" });
   } finally {
@@ -98,7 +98,7 @@ test("serves an entry in place of the config's main, under the config's own D1 b
 });
 
 test("tells the Worker its served origin as SITE_ORIGIN over a caller's own, on the host siteHost names", async () => {
-  const { harness, origin } = await serveWorker({ config: CONFIG, siteHost: "localhost", vars: { SITE_ORIGIN: "https://stale.test" } });
+  const { harness, origin } = await serveWorker({ config: configUrl, siteHost: "localhost", vars: { SITE_ORIGIN: "https://stale.test" } });
   try {
     expect(new URL(origin).hostname).toBe("localhost");
     expect((await harness.getWorker<{ SITE_ORIGIN: string }>().getEnv()).SITE_ORIGIN).toBe(origin);
@@ -108,7 +108,7 @@ test("tells the Worker its served origin as SITE_ORIGIN over a caller's own, on 
 });
 
 test("serves https under protocol https, on a certificate node's fetch refuses, and reaches the Worker through harness.fetch", async () => {
-  const { harness, origin } = await serveWorker({ config: D1_CONFIG, entry: ENTRY, siteHost: "localhost", protocol: "https" });
+  const { harness, origin } = await serveWorker({ config: d1Config, entry: entryUrl, siteHost: "localhost", protocol: "https" });
   try {
     expect(new URL(origin).protocol).toBe("https:");
     const refused = await fetch(origin).then(
@@ -136,7 +136,7 @@ test("applies the config's D1 migrations under an entry, reading migrations_dir 
         d1_databases: [{ binding: "DB", database_name: "harness-migrations", database_id: "harness-migrations-local" }],
       }),
     );
-    const { harness } = await serveWorker({ config: join(root, "wrangler.jsonc"), entry: ENTRY });
+    const { harness } = await serveWorker({ config: join(root, "wrangler.jsonc"), entry: entryUrl });
     try {
       const worker = harness.getWorker<{ DB: D1Database }>();
       await worker.applyD1Migrations("DB");
@@ -161,7 +161,7 @@ function fixtureApp(): string {
     join(root, "wrangler.jsonc"),
     JSON.stringify({
       name: "harness-fixtures",
-      main: ENTRY,
+      main: entryUrl,
       compatibility_date: "2026-01-01",
       d1_databases: [{ binding: "DB", database_name: "harness-fixtures", database_id: "harness-fixtures-local" }],
       secrets: { required: ["APP_KEY_A", "APP_KEY_B"] },
@@ -204,7 +204,7 @@ interface FixtureEnv {
   DEV_VARS_ONLY?: string;
 }
 
-for (const entry of [undefined, ENTRY]) {
+for (const entry of [undefined, entryUrl]) {
   const mode = entry === undefined ? "the config's own main" : "an entry";
 
   test(`serves ${mode} each secret as its fixture and each var as the config's, though a .dev.vars and the shell set the same names`, async () => {
@@ -308,7 +308,7 @@ test("serves the derived config from a directory of its own with no .dev.vars, a
 });
 
 test("serves every relaxation armed under dev, as `forge cf dev` builds the Worker", async () => {
-  const { harness, origin } = await serveWorker({ config: CONFIG, entry: RELAX, vars: RELAX_VARS, dev: true });
+  const { harness, origin } = await serveWorker({ config: configUrl, entry: relaxUrl, vars: RELAX_VARS, dev: true });
   try {
     expect(await (await fetch(origin)).json()).toEqual(ARMED);
   } finally {
@@ -317,7 +317,7 @@ test("serves every relaxation armed under dev, as `forge cf dev` builds the Work
 });
 
 test("keeps every relaxation armed after an update rebuilds a dev Worker", async () => {
-  const { harness, origin } = await serveWorker({ config: CONFIG, entry: RELAX, vars: RELAX_VARS, dev: true });
+  const { harness, origin } = await serveWorker({ config: configUrl, entry: relaxUrl, vars: RELAX_VARS, dev: true });
   try {
     await harness.update((current) => ({
       ...current,
@@ -333,7 +333,7 @@ test("keeps every relaxation armed after an update rebuilds a dev Worker", async
 
 test("serves every relaxation strict without dev, and leaves no forge-dev condition behind a dev start", async () => {
   const before = process.env.WRANGLER_BUILD_CONDITIONS;
-  const { harness, origin } = await serveWorker({ config: CONFIG, entry: RELAX, vars: RELAX_VARS });
+  const { harness, origin } = await serveWorker({ config: configUrl, entry: relaxUrl, vars: RELAX_VARS });
   try {
     expect([await (await fetch(origin)).json(), process.env.WRANGLER_BUILD_CONDITIONS]).toEqual([STRICT, before]);
   } finally {
@@ -344,9 +344,9 @@ test("serves every relaxation strict without dev, and leaves no forge-dev condit
 test("answers armed and strict from dev and plain harnesses started together, and leaves the build conditions as it found them", async () => {
   const before = process.env.WRANGLER_BUILD_CONDITIONS;
   const served = await Promise.all([
-    serveWorker({ config: CONFIG, entry: RELAX, vars: RELAX_VARS, dev: true }),
-    serveWorker({ config: CONFIG, entry: RELAX, vars: RELAX_VARS }),
-    serveWorker({ config: CONFIG, entry: RELAX, vars: RELAX_VARS, dev: true }),
+    serveWorker({ config: configUrl, entry: relaxUrl, vars: RELAX_VARS, dev: true }),
+    serveWorker({ config: configUrl, entry: relaxUrl, vars: RELAX_VARS }),
+    serveWorker({ config: configUrl, entry: relaxUrl, vars: RELAX_VARS, dev: true }),
   ]);
   try {
     const answers = await Promise.all(served.map(({ origin }) => fetch(origin).then((res) => res.json())));

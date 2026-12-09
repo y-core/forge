@@ -2,17 +2,18 @@ import { describe, expect, it } from "bun:test";
 
 import { resolveKeyRingSubkey } from "../../crypto/keyring/subkey";
 import type { KeyRing } from "../../crypto/keyring/types";
-import { base64urlDecode, base64urlEncode, bytesToHex, hexToBytes } from "../../crypto/primitives/mod";
+import { base64urlDecode, base64urlEncode } from "../../crypto/primitives/base64";
+import { bytesToHex, hexToBytes } from "../../crypto/primitives/bytes";
 import { AUTH_KV_MIN_TTL_SECONDS } from "../config";
 import { AUTH_KEY_DOMAIN, importAuthKeyRing } from "./ring";
 import {
   AUTH_TOKEN_VERSION,
   deriveAuthNonceKey,
-  authNonceTtlSeconds,
-  authStandInToken,
+  deriveAuthNonceTtlSeconds,
+  sealAuthStandInToken,
   decodeAuthToken,
   encodeAuthToken,
-  tokenKeyId,
+  readTokenKeyId,
 } from "./token";
 import type { AuthKeyPurpose, AuthTokenPurpose } from "./types";
 
@@ -80,7 +81,7 @@ describe("encodeAuthToken and decodeAuthToken", () => {
     const ring = await ringOf(SECRET_A);
     const token = await encodeAuthToken(ring, "verify", "x", TTL, { now: NOW });
     expect(base64urlDecode(token)[0]).toBe(AUTH_TOKEN_VERSION);
-    expect(tokenKeyId(token)).toBe(ring.activeKeyId);
+    expect(readTokenKeyId(token)).toBe(ring.activeKeyId);
   });
 
   it("produces a different token each time, so two links for one address never collide", async () => {
@@ -102,6 +103,22 @@ describe("encodeAuthToken and decodeAuthToken", () => {
     const token = await encodeAuthToken(before, "verify", "x", TTL, { now: NOW });
     const after = await ringOf(SECRET_B, SECRET_A);
     expect(await decodeAuthToken(after, "verify", token, { now: NOW })).toMatchObject({ ok: true });
+  });
+
+  it("refuses a clock reading that is negative, fractional or not finite", async () => {
+    const ring = await ringOf(SECRET_A);
+    const refused: string[] = [];
+    for (const now of [-1, 0.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      refused.push(
+        await encodeAuthToken(ring, "verify", "x", TTL, { now }).then(
+          () => `${now}: sealed`,
+          (error: Error) => `${now}: ${error.message}`,
+        ),
+      );
+    }
+    expect(refused).toEqual(
+      ["-1", "0.5", "NaN", "Infinity"].map((now) => `${now}: encodeAuthToken: now must be a non-negative whole number of milliseconds`),
+    );
   });
 
   it("refuses a non-positive ttl", async () => {
@@ -182,6 +199,16 @@ describe("decodeAuthToken — refusals", () => {
       const decoded = await decodeAuthToken(ring, "verify", flip(token, offset), { now: NOW });
       expect(`${name}: ${decoded.ok ? "accepted" : decoded.error}`).toBe(`${name}: ${expected[name]}`);
     }
+  });
+
+  it("judges a forged frame not authentic even when the expiry it carries has passed", async () => {
+    const ring = await ringOf(SECRET_A);
+    const token = await encodeAuthToken(ring, "verify", "x", TTL, { now: NOW });
+    const expiryLowByte = (FIELDS.find(({ name }) => name === "ciphertext")?.offset ?? 0) - 1;
+    expect(await decodeAuthToken(ring, "verify", flip(token, expiryLowByte), { now: NOW + 2 * TTL })).toEqual({
+      ok: false,
+      error: "not-authentic",
+    });
   });
 
   it("refuses a flipped byte in the trailing tag", async () => {
@@ -339,15 +366,15 @@ describe("the imported key is cached, not just the derived bytes", () => {
   });
 });
 
-describe("authNonceTtlSeconds", () => {
+describe("deriveAuthNonceTtlSeconds", () => {
   it("rounds a lifetime up to whole seconds", () => {
-    expect(authNonceTtlSeconds(900_001)).toBe(901);
+    expect(deriveAuthNonceTtlSeconds(900_001)).toBe(901);
   });
 
   it("carries a short lifetime through rather than clamping it up to a KV floor", () => {
-    expect(authNonceTtlSeconds(1)).toBe(1);
-    expect(authNonceTtlSeconds(-5)).toBe(0);
-    expect(authNonceTtlSeconds(AUTH_KV_MIN_TTL_SECONDS * 1000)).toBe(AUTH_KV_MIN_TTL_SECONDS);
+    expect(deriveAuthNonceTtlSeconds(1)).toBe(1);
+    expect(deriveAuthNonceTtlSeconds(-5)).toBe(0);
+    expect(deriveAuthNonceTtlSeconds(AUTH_KV_MIN_TTL_SECONDS * 1000)).toBe(AUTH_KV_MIN_TTL_SECONDS);
   });
 });
 
@@ -368,20 +395,20 @@ async function withImportKeyRejectingOnce(run: () => Promise<void>): Promise<voi
   }
 }
 
-describe("authStandInToken", () => {
+describe("sealAuthStandInToken", () => {
   it("answers one ring and purpose with the same sealed frame every time", async () => {
     const ring = await ringOf(SECRET_A);
-    const first = authStandInToken(ring, "verify");
-    expect(authStandInToken(ring, "verify")).toBe(first);
+    const first = sealAuthStandInToken(ring, "verify");
+    expect(sealAuthStandInToken(ring, "verify")).toBe(first);
     expect(await decodeAuthToken(ring, "verify", await first)).toMatchObject({ ok: true });
   });
 
   it("seals a separate frame for another purpose and for another ring", async () => {
     const ring = await ringOf(SECRET_A);
     const sameSecretOtherRing = await ringOf(SECRET_A);
-    const verify = await authStandInToken(ring, "verify");
-    const identity = await authStandInToken(ring, "identity");
-    const otherRing = await authStandInToken(sameSecretOtherRing, "verify");
+    const verify = await sealAuthStandInToken(ring, "verify");
+    const identity = await sealAuthStandInToken(ring, "identity");
+    const otherRing = await sealAuthStandInToken(sameSecretOtherRing, "verify");
     expect(new Set([verify, identity, otherRing]).size).toBe(3);
     expect(await decodeAuthToken(ring, "identity", identity)).toMatchObject({ ok: true });
     expect(await decodeAuthToken(ring, "verify", identity)).toEqual({ ok: false, error: "not-authentic" });
@@ -390,11 +417,11 @@ describe("authStandInToken", () => {
   it("re-seals after a rejected seal rather than answering every later caller with the rejection", async () => {
     const ring = await ringOf(SECRET_B);
     await withImportKeyRejectingOnce(async () => {
-      await expect(authStandInToken(ring, "identity")).rejects.toThrow("transient WebCrypto failure");
+      await expect(sealAuthStandInToken(ring, "identity")).rejects.toThrow("transient WebCrypto failure");
     });
-    const resealed = authStandInToken(ring, "identity");
+    const resealed = sealAuthStandInToken(ring, "identity");
     expect(await decodeAuthToken(ring, "identity", await resealed)).toMatchObject({ ok: true });
-    expect(authStandInToken(ring, "identity")).toBe(resealed);
+    expect(sealAuthStandInToken(ring, "identity")).toBe(resealed);
   });
 });
 
@@ -419,11 +446,11 @@ describe("encodeAuthToken and decodeAuthToken — purposes reserved to forge", (
     }
   });
 
-  // A frame really sealed under the reserved subkey, so the refusal is the purpose check and not a malformed token.
   it("refuses to open under a reserved purpose an untyped caller passes, even a frame that subkey sealed", async () => {
+    // A frame really sealed under the reserved subkey.
     const ring = await ringOf(SECRET_A);
     for (const purpose of RESERVED) {
-      const frame = await authStandInToken(ring, purpose);
+      const frame = await sealAuthStandInToken(ring, purpose);
       await expect(decodeAuthToken(ring, purpose as never, frame)).rejects.toThrow(
         `decodeAuthToken: purpose "${purpose}" is not a token purpose — use "identity" or "verify"`,
       );
@@ -465,11 +492,10 @@ const SUBKEYS_A: Readonly<Record<AuthKeyPurpose, string>> = {
   verify: "6741a8b05d8f8257353ba287ee68d23e5ceb5c87fd3b433d9a61df9b76b271d0",
 };
 
-const KEY_PURPOSES = Object.keys(SUBKEYS_A) as AuthKeyPurpose[];
+const keyPurposes = Object.keys(SUBKEYS_A) as AuthKeyPurpose[];
 
 const AUTH_HEADER_BYTES = 35;
 
-// Opens a token frame with WebCrypto directly, under raw key bytes and the AAD of the purpose it claims.
 async function openFrameUnder(keyHex: string, aadPurpose: AuthKeyPurpose, token: string): Promise<string | null> {
   const bytes = base64urlDecode(token);
   const key = await crypto.subtle.importKey("raw", hexToBytes(keyHex), { name: "AES-GCM" }, false, ["decrypt"]);
@@ -486,7 +512,7 @@ describe("auth subkeys — unchanged derivation for every purpose", () => {
   it("derives the known-answer subkey for each of the five purposes", async () => {
     const ring = await ringOf(SECRET_A);
     const derived: Record<string, string> = {};
-    for (const purpose of KEY_PURPOSES) {
+    for (const purpose of keyPurposes) {
       const subkey = await resolveKeyRingSubkey(ring, { domain: AUTH_KEY_DOMAIN, kid: ring.activeKeyId, purpose });
       derived[purpose] = subkey ? bytesToHex(subkey) : "no subkey";
     }
@@ -496,10 +522,9 @@ describe("auth subkeys — unchanged derivation for every purpose", () => {
   it("seals each purpose's frame under that purpose's known-answer key", async () => {
     const ring = await ringOf(SECRET_A);
     const payloads: Record<string, string> = {};
-    for (const purpose of KEY_PURPOSES) {
-      const opened = await openFrameUnder(SUBKEYS_A[purpose], purpose, await authStandInToken(ring, purpose));
-      // The stand-in payload is 24 random bytes, base64url-encoded.
-      payloads[purpose] = opened !== null && /^[A-Za-z0-9_-]{32}$/.test(opened) ? "opened" : `refused: ${String(opened)}`;
+    for (const purpose of keyPurposes) {
+      const opened = await openFrameUnder(SUBKEYS_A[purpose], purpose, await sealAuthStandInToken(ring, purpose));
+      payloads[purpose] = opened === null ? "refused" : "opened";
     }
     expect(payloads).toEqual({ identity: "opened", nonce: "opened", totpWrap: "opened", unlock: "opened", verify: "opened" });
   });
@@ -513,15 +538,14 @@ describe("auth subkeys — unchanged derivation for every purpose", () => {
   });
 });
 
-describe("auth subkeys — cross-purpose isolation across all four purposes", () => {
-  // The AAD is held to the sealing purpose, so only the key bytes can tell one purpose from another.
+describe("auth subkeys — cross-purpose isolation across every purpose", () => {
   it("opens a frame sealed under one purpose with that purpose's key and no other", async () => {
     const ring = await ringOf(SECRET_A);
     const opened: string[] = [];
     const expected: string[] = [];
-    for (const minted of KEY_PURPOSES) {
-      const frame = await authStandInToken(ring, minted);
-      for (const keyOf of KEY_PURPOSES) {
+    for (const minted of keyPurposes) {
+      const frame = await sealAuthStandInToken(ring, minted);
+      for (const keyOf of keyPurposes) {
         const result = await openFrameUnder(SUBKEYS_A[keyOf], minted, frame);
         opened.push(`${minted} under ${keyOf} key: ${result === null ? "refused" : "opened"}`);
         expected.push(`${minted} under ${keyOf} key: ${keyOf === minted ? "opened" : "refused"}`);
@@ -534,7 +558,7 @@ describe("auth subkeys — cross-purpose isolation across all four purposes", ()
     const ring = await ringOf(SECRET_A);
     const refused: string[] = [];
     for (const minted of ["totpWrap", "nonce"] as const) {
-      const frame = await authStandInToken(ring, minted);
+      const frame = await sealAuthStandInToken(ring, minted);
       for (const read of PURPOSES) {
         const decoded = await decodeAuthToken(ring, read, frame);
         refused.push(`${minted} read as ${read}: ${decoded.ok ? "accepted" : decoded.error}`);

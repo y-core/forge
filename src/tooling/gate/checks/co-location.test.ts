@@ -1,10 +1,9 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { rmSync } from "node:fs";
 
 import { createFailure } from "../finding";
 import { checkCoLocation } from "./co-location";
+import { gateFixtureRoot } from "./gate.fixture";
 
 const roots: string[] = [];
 
@@ -13,13 +12,9 @@ afterAll(() => {
 });
 
 function fixtureRoot(...files: (string | Record<string, string>)[]): string {
-  const root = mkdtempSync(join(tmpdir(), "forge-co-location-"));
-  roots.push(root);
   const tree = Object.fromEntries(files.flatMap((entry) => (typeof entry === "string" ? [[entry, ""]] : Object.entries(entry))));
-  for (const [path, contents] of Object.entries(tree)) {
-    mkdirSync(dirname(join(root, path)), { recursive: true });
-    writeFileSync(join(root, path), contents, "utf-8");
-  }
+  const root = gateFixtureRoot(tree, "forge-co-location-");
+  roots.push(root);
   return root;
 }
 
@@ -62,6 +57,19 @@ describe("checkCoLocation()", () => {
   });
 });
 
+describe("checkCoLocation() — a browser spec", () => {
+  it("counts a `.browser.ts` spec as a module's test", () => {
+    expect(messages(fixtureRoot("src/ui/drawer.ts", "src/ui/drawer.browser.ts"))).toEqual([]);
+  });
+
+  it("fails a `.browser.tsx` spec, which no browser project matches, and does not count it as the module's test", () => {
+    expect(messages(fixtureRoot("src/ui/drawer.ts", "src/ui/drawer.browser.tsx"))).toEqual([
+      "is a browser spec no runner executes — the browser projects match `*.browser.ts`, so rename it",
+      "no co-located test",
+    ]);
+  });
+});
+
 describe("checkCoLocation() — the filename conventions", () => {
   it("fails an exemption for a module its filename convention already exempts", () => {
     expect(messages(fixtureRoot("src/ui/types.ts"), new Map([["src/ui/types.ts", "declarations only"]]))).toEqual([
@@ -91,6 +99,14 @@ describe("checkCoLocation() — the filename conventions", () => {
 
   it("says nothing of a `types.ts` that has a test anyway, callable or not", () => {
     expect(messages(fixtureRoot({ "src/ui/types.ts": "export function smuggled(): void {}\n", "src/ui/types.test.ts": "" }))).toEqual([]);
+  });
+});
+
+describe("checkCoLocation() — the summary", () => {
+  it("counts only the modules that have a test, out of those it judged", () => {
+    const result = checkCoLocation({ root: fixtureRoot("src/ui/a.ts", "src/ui/a.test.ts", "src/ui/b.ts"), sources: ["src/ui"] });
+
+    expect([result.ok, result.summary]).toEqual([false, "1 of 2 modules have a co-located test"]);
   });
 });
 

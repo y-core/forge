@@ -1,4 +1,4 @@
-/** The pressed paint every `:has(:checked)` control shares; passed as its own `cn` argument, never a token of another literal. @internal */
+/** The pressed paint every `:has(:checked)` control shares. @internal */
 export const PRESSED_PAINT = "has-[:checked]:bg-primary has-[:checked]:text-primary-foreground has-[:checked]:hover:bg-primary";
 
 /** The header band of a Card or Dialog: title column, action column, and the rule beneath. @internal */
@@ -7,7 +7,19 @@ export const PANEL_HEADER = "grid auto-rows-min grid-cols-[1fr_auto] items-start
 /** The footer band of a Card or Dialog: a row of actions above the rule. @internal */
 export const PANEL_FOOTER = "flex items-center gap-2 border-t border-border px-6 py-4";
 
-/** A separator drawn as a filled box rather than a border, so its thickness is its size. @internal */
+/** The `<summary>` row a disclosure's trigger paints: label, chevron, focus ring and hover tint. @internal */
+export const DISCLOSURE_TRIGGER =
+  "flex cursor-pointer list-none items-center gap-2 rounded-sm px-1 py-2 text-sm font-medium focus-ring select-none hover:bg-muted/40";
+
+/** The chevron a disclosure's trigger turns over while its `<details>` is open. @internal */
+export const DISCLOSURE_CHEVRON =
+  "size-4 shrink-0 text-muted-foreground motion-safe:transition-transform motion-safe:duration-200 [[open]>summary>&]:rotate-180";
+
+/** The corner button an Alert or a Toast dismisses itself with. @internal */
+export const DISMISS_BUTTON =
+  "absolute end-2 top-2 inline-flex size-8 items-center justify-center rounded-sm focus-ring hover:outline-1 hover:-outline-offset-1 hover:outline-current hover:outline-solid";
+
+/** A separator drawn as a filled box whose thickness is its size. @internal */
 export const RULE = "border-0 bg-border";
 
 /** Height per control `Size`, read from the `--control-h-*` tokens. @internal */

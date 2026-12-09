@@ -66,12 +66,10 @@ describe("suppression-needs-reason — reports", () => {
     });
   }
 
-  // A value of spaces alone names nothing, as an empty one does.
   it("reports a rule list that is only whitespace as naming no rule", () => {
     expect(messages(directive("disable-next-line", "  ", "the reason"))).toEqual([unnamed("disable-next-line")]);
   });
 
-  // A justification of spaces alone: the `--` was written and nothing followed it.
   it("reports a justification that is only whitespace", () => {
     expect(messages(directive("disable-line", "no-explicit-any", "   \t "))).toEqual([detail("disable-line", "`no-explicit-any`")]);
   });

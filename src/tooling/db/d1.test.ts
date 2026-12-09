@@ -4,11 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { CliError } from "../cli/errors";
-import { fakeDatabase } from "./backup/backup.fixture";
+import { createFakeDatabase } from "./backup/backup.fixture";
 import { describeForeignKeyWatch, executeFile, executeSql, foreignKeyWatch, queryBatches, queryOne, queryRows, queryRowsIfTable } from "./d1";
-import { cfEnvelope, cfRefusal, fakeDbIo, REMOTE_AUTH } from "./db.fixture";
+import { cfEnvelope, cfRefusal, createFakeDbIo, REMOTE_AUTH } from "./db.fixture";
+import type { FakeDbIo } from "./db.fixture";
 import { realDbIo } from "./io";
-import type { FakeDbIo } from "./types";
 import type { Home } from "./types";
 
 function home(over: Partial<Home> = {}): Home {
@@ -28,7 +28,7 @@ function home(over: Partial<Home> = {}): Home {
   };
 }
 
-const STANDBY = home({
+const fixedStandby = home({
   label: "standby",
   database: "app-db-standby",
   binding: "DB",
@@ -41,11 +41,11 @@ const STANDBY = home({
 
 const DB_ID = "0f8c2a5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a";
 const PREVIEW_ID = "1a2b3c4d-1b2c-4d3e-8f9a-0b1c2d3e4f5a";
-const REMOTE = home({ label: "remote", place: "remote", persistTo: null, databaseId: DB_ID, auth: REMOTE_AUTH });
-const PREVIEW = home({ label: "preview", place: "preview", persistTo: null, databaseId: PREVIEW_ID, auth: REMOTE_AUTH });
+const fixedRemote = home({ label: "remote", place: "remote", persistTo: null, databaseId: DB_ID, auth: REMOTE_AUTH });
+const fixedPreview = home({ label: "preview", place: "preview", persistTo: null, databaseId: PREVIEW_ID, auth: REMOTE_AUTH });
 
 function remoteIo(seed: Record<string, string> = {}): FakeDbIo {
-  return fakeDbIo(seed, { homes: [REMOTE, PREVIEW, home({ ...REMOTE, env: "staging" })] });
+  return createFakeDbIo(seed, { homes: [fixedRemote, fixedPreview, home({ ...fixedRemote, env: "staging" })] });
 }
 
 function refusingRemote(code: number, message: string, seed: Record<string, string> = {}): FakeDbIo {
@@ -57,7 +57,7 @@ function refusingRemote(code: number, message: string, seed: Record<string, stri
 const bodyOf = (io: FakeDbIo, index = 0): unknown => JSON.parse(io.restCalls[index]?.body ?? "null");
 
 function ioAnswering(rows: Record<string, unknown>[] | ((statement: string) => Record<string, unknown>[])): FakeDbIo {
-  const io = fakeDbIo();
+  const io = createFakeDbIo();
   io.d1Rules.push({ match: () => true, reply: rows });
   return io;
 }
@@ -81,14 +81,14 @@ describe("queryRows()", () => {
 
   it("puts a standby query to the generated home's own state", async () => {
     const io = ioAnswering([]);
-    await queryRows(io, STANDBY, "SELECT 1");
+    await queryRows(io, fixedStandby, "SELECT 1");
     expect(io.d1Calls[0]).toMatchObject({ home: "standby", persistTo: "/app/.forge/standby/app-db-standby/.wrangler/state/v3" });
   });
 
   it("sends a remote query to the D1 REST API in one request", async () => {
     const io = remoteIo();
     io.d1Rules.push({ match: (statement) => statement === "SELECT 1 AS n", reply: [{ n: 1 }] });
-    expect(await queryRows(io, REMOTE, "SELECT 1 AS n")).toEqual([{ n: 1 }]);
+    expect(await queryRows(io, fixedRemote, "SELECT 1 AS n")).toEqual([{ n: 1 }]);
     expect(io.restCalls.map((call) => [call.method, call.url])).toEqual([
       ["POST", `https://api.cloudflare.com/client/v4/accounts/acct/d1/database/${DB_ID}/query`],
     ]);
@@ -97,13 +97,13 @@ describe("queryRows()", () => {
 
   it("addresses a preview query to the preview database's id", async () => {
     const io = remoteIo();
-    await queryRows(io, PREVIEW, "SELECT 1");
+    await queryRows(io, fixedPreview, "SELECT 1");
     expect(io.restCalls[0]?.url).toContain(`/d1/database/${PREVIEW_ID}/query`);
   });
 
   it("addresses the home's database id whatever the wrangler environment", async () => {
     const io = remoteIo();
-    await queryRows(io, home({ ...REMOTE, env: "staging" }), "SELECT 1");
+    await queryRows(io, home({ ...fixedRemote, env: "staging" }), "SELECT 1");
     expect(io.restCalls[0]?.url).toContain(`/d1/database/${DB_ID}/query`);
   });
 
@@ -111,16 +111,16 @@ describe("queryRows()", () => {
     expect(await queryRows(ioAnswering([]), home(), "SELECT 1")).toEqual([]);
   });
 
-  it("names the home, the database and D1's error when a deployed query fails, as an external failure", async () => {
+  it("names the home, the database and the refusal's status and code when a deployed query fails, as an external failure", async () => {
     const io = refusingRemote(7500, 'near "SELEC": syntax error at offset 0: SQLITE_ERROR');
-    expect(await capture(() => queryRows(io, REMOTE, "SELEC 1"))).toMatchObject({
+    expect(await capture(() => queryRows(io, fixedRemote, "SELEC 1"))).toMatchObject({
       kind: "external",
-      message: 'query `SELEC 1` against remote (app-db) failed: near "SELEC": syntax error at offset 0: SQLITE_ERROR (Cloudflare error 7500)',
+      message: "query `SELEC 1` against remote (app-db) failed: HTTP 400, Cloudflare error 7500",
     });
   });
 
   it("names the home and the statement when the local database refuses it", async () => {
-    const io = fakeDbIo();
+    const io = createFakeDbIo();
     io.d1Rules.push({
       match: () => true,
       reply: () => {
@@ -153,19 +153,18 @@ describe("queryBatches()", () => {
     expect(io.d1Calls).toEqual([]);
   });
 
-  it("names the home and D1's error when a deployed batch fails", async () => {
+  it("names the home and the refusal's status and code when a deployed batch fails", async () => {
     const io = refusingRemote(7500, "no such table: t: SQLITE_ERROR");
-    expect(await capture(() => queryBatches(io, REMOTE, ["SELECT 1 FROM t"]))).toMatchObject({
+    expect(await capture(() => queryBatches(io, fixedRemote, ["SELECT 1 FROM t"]))).toMatchObject({
       kind: "external",
-      message: "query `SELECT 1 FROM t` against remote (app-db) failed: no such table: t: SQLITE_ERROR (Cloudflare error 7500)",
+      message: "query `SELECT 1 FROM t` against remote (app-db) failed: HTTP 400, Cloudflare error 7500",
     });
   });
 
-  // A result set per statement is what makes the answers positional; one fewer would silently shift them.
   it("refuses a deployed reply carrying a different number of result sets than it asked statements", async () => {
     const io = remoteIo();
     io.restRules.push({ match: () => true, reply: () => cfEnvelope([{ results: [{ n: 1 }] }, { results: [{ n: 2 }] }]) });
-    expect(await capture(() => queryBatches(io, REMOTE, ["SELECT 1", "SELECT 2", "SELECT 3"]))).toMatchObject({
+    expect(await capture(() => queryBatches(io, fixedRemote, ["SELECT 1", "SELECT 2", "SELECT 3"]))).toMatchObject({
       kind: "external",
       message: "the D1 REST API answered 2 result set(s) for 3 statements against remote",
     });
@@ -174,13 +173,11 @@ describe("queryBatches()", () => {
   it("sends a deployed batch as one request, answering each statement through its own rows", async () => {
     const io = remoteIo();
     io.d1Rules.push({ match: () => true, reply: (statement) => [{ n: Number(/\d+/.exec(statement)?.[0] ?? 0) }] });
-    expect(await queryBatches(io, REMOTE, ["SELECT 1 AS n", "SELECT 2 AS n", "SELECT 3 AS n"])).toEqual([[{ n: 1 }], [{ n: 2 }], [{ n: 3 }]]);
+    expect(await queryBatches(io, fixedRemote, ["SELECT 1 AS n", "SELECT 2 AS n", "SELECT 3 AS n"])).toEqual([[{ n: 1 }], [{ n: 2 }], [{ n: 3 }]]);
     expect(io.restCalls).toHaveLength(1);
     expect(bodyOf(io)).toEqual({ batch: [{ sql: "SELECT 1 AS n" }, { sql: "SELECT 2 AS n" }, { sql: "SELECT 3 AS n" }] });
   });
 
-  // The port splits each element, so an element holding two statements answers one result set too many —
-  // and locally wrangler never ran, so the message that reports it must not name wrangler.
   it("refuses a local element that holds more than one statement, naming the port that answered", async () => {
     const io = ioAnswering([]);
     expect(await capture(() => queryBatches(io, home(), ["SELECT 1; SELECT 2"]))).toMatchObject({
@@ -203,7 +200,7 @@ describe("queryRowsIfTable()", () => {
   });
 
   it("is null when the database has never been migrated", async () => {
-    const io = fakeDbIo();
+    const io = createFakeDbIo();
     io.d1Rules.push({
       match: () => true,
       reply: () => {
@@ -215,11 +212,11 @@ describe("queryRowsIfTable()", () => {
 
   it("is null when a deployed database answers no such table", async () => {
     const io = refusingRemote(7500, "no such table: d1_migrations: SQLITE_ERROR");
-    expect(await queryRowsIfTable(io, REMOTE, "SELECT name FROM d1_migrations")).toBeNull();
+    expect(await queryRowsIfTable(io, fixedRemote, "SELECT name FROM d1_migrations")).toBeNull();
   });
 
   it("throws on any other failure rather than reading it as an empty database", async () => {
-    const io = fakeDbIo();
+    const io = createFakeDbIo();
     io.d1Rules.push({
       match: () => true,
       reply: () => {
@@ -241,20 +238,20 @@ describe("executeSql()", () => {
 
   it("sends a deployed statement as one { sql } request", async () => {
     const io = remoteIo();
-    await executeSql(io, REMOTE, "DELETE FROM t");
+    await executeSql(io, fixedRemote, "DELETE FROM t");
     expect(io.restCalls).toHaveLength(1);
     expect(bodyOf(io)).toEqual({ sql: "DELETE FROM t" });
   });
 
   it("names a deployed failure as an execute", async () => {
     const io = refusingRemote(7500, "no such table: t: SQLITE_ERROR");
-    expect((await capture(() => executeSql(io, REMOTE, "DELETE FROM t"))).message).toBe(
-      "execute `DELETE FROM t` against remote (app-db) failed: no such table: t: SQLITE_ERROR (Cloudflare error 7500)",
+    expect((await capture(() => executeSql(io, fixedRemote, "DELETE FROM t"))).message).toBe(
+      "execute `DELETE FROM t` against remote (app-db) failed: HTTP 400, Cloudflare error 7500",
     );
   });
 
   it("reports a failure as an execute", async () => {
-    const io = fakeDbIo();
+    const io = createFakeDbIo();
     io.d1Rules.push({
       match: () => true,
       reply: () => {
@@ -269,8 +266,8 @@ describe("executeSql()", () => {
 
 describe("executeFile()", () => {
   it("loads a local file's text in one call, naming the file it came from", async () => {
-    const io = fakeDbIo({ "/tmp/dump.sql": "CREATE TABLE t (id INTEGER);\nINSERT INTO t VALUES (1);\n" });
-    await executeFile(io, STANDBY, "/tmp/dump.sql");
+    const io = createFakeDbIo({ "/tmp/dump.sql": "CREATE TABLE t (id INTEGER);\nINSERT INTO t VALUES (1);\n" });
+    await executeFile(io, fixedStandby, "/tmp/dump.sql");
     expect(io.d1Calls).toEqual([
       {
         home: "standby",
@@ -284,14 +281,14 @@ describe("executeFile()", () => {
 
   it("sends a deployed file's text as one { sql } request", async () => {
     const io = remoteIo({ "/tmp/dump.sql": "CREATE TABLE t (id INTEGER);\nINSERT INTO t VALUES (1);\n" });
-    await executeFile(io, REMOTE, "/tmp/dump.sql");
+    await executeFile(io, fixedRemote, "/tmp/dump.sql");
     expect(io.restCalls).toHaveLength(1);
     expect(bodyOf(io)).toEqual({ sql: "CREATE TABLE t (id INTEGER);\nINSERT INTO t VALUES (1);\n" });
     expect(io.d1Calls).toEqual([]);
   });
 
   it("names the file it could not load", async () => {
-    const io = fakeDbIo({ "/tmp/dump.sql": "CREATE TABLE t (id INTEGER);" });
+    const io = createFakeDbIo({ "/tmp/dump.sql": "CREATE TABLE t (id INTEGER);" });
     io.d1Rules.push({
       match: () => true,
       reply: () => {
@@ -308,7 +305,7 @@ describe("executeFile()", () => {
     const file = join(root, "partial.sql");
     writeFileSync(file, "INSERT INTO t VALUES (1);\nINSERT INTO missing VALUES (2);");
     writeFileSync(join(root, "wrangler.jsonc"), JSON.stringify({ name: "app", d1_databases: [{ binding: "DB", database_id: "app-db-local" }] }));
-    const db = fakeDatabase("CREATE TABLE t (id INTEGER)");
+    const db = createFakeDatabase("CREATE TABLE t (id INTEGER)");
     const io = realDbIo(
       () => {},
       async () => ({ getPlatformProxy: async () => ({ env: { DB: db }, dispose: async () => {} }) }) as never,
@@ -338,7 +335,7 @@ describe("executeFile()", () => {
     const failure = (detail: string) => `loading ${FILE} against local (app-db) failed:\n${detail}`;
 
     function refusing(refusal: unknown, watch: Error | null): { io: FakeDbIo; sent: (readonly string[])[] } {
-      const io = fakeDbIo({ [FILE]: SQL });
+      const io = createFakeDbIo({ [FILE]: SQL });
       const sent: (readonly string[])[] = [];
       const d1 = io.d1.bind(io);
       io.d1 = (target, sql) => {
@@ -415,12 +412,12 @@ describe("executeFile()", () => {
       expect(sent).toEqual([[SQL]]);
     });
 
-    it("runs no watch for a deployed load, whose refusal D1 reports as it answered it", async () => {
+    it("runs no watch for a deployed load, naming its refusal by status and code", async () => {
       const io = refusingRemote(7500, OPAQUE, { [FILE]: SQL });
 
-      expect(await capture(() => executeFile(io, REMOTE, FILE))).toMatchObject({
+      expect(await capture(() => executeFile(io, fixedRemote, FILE))).toMatchObject({
         kind: "external",
-        message: `loading ${FILE} against remote (app-db) failed: ${OPAQUE} (Cloudflare error 7500)`,
+        message: `loading ${FILE} against remote (app-db) failed: HTTP 400, Cloudflare error 7500`,
       });
       expect(io.restCalls.length).toBe(1);
       expect(io.d1Calls).toEqual([]);

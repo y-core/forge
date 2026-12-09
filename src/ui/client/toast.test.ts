@@ -2,12 +2,12 @@ import { describe, expect, it } from "bun:test";
 
 import { ANNOUNCER_REGION_SLOTS } from "../contracts/announcer-contract";
 import { announce } from "./announce";
-import { FakeEvent, fakeTree } from "./dom.fixture";
+import { FakeEvent, createFakeTree } from "./dom.fixture";
 import type { FakeDocument, FakeElement } from "./dom.fixture";
 import { dismissToast, mountToastAnnouncements, scheduleToastDismissal } from "./toast";
 
 function container(count: number) {
-  const { doc, el } = fakeTree();
+  const { doc, el } = createFakeTree();
   const region = el("SECTION", { "data-slot": "toast-container" });
   doc.root.append(region);
 
@@ -46,8 +46,7 @@ describe("dismissToast", () => {
     dismissToast(toasts[0] as never);
 
     expect(doc.activeElement).toBe(region);
-    // Programmatic-only: the region must not become a tab stop for everyone else.
-    expect(region.tabIndex).toBe(-1);
+    expect(region.tabIndex, "the region takes focus programmatically and is no tab stop").toBe(-1);
   });
 
   it("leaves focus alone when the toast that goes did not hold it", () => {
@@ -60,7 +59,7 @@ describe("dismissToast", () => {
   });
 
   it("removes a toast that is outside any container without touching focus", () => {
-    const { doc, el } = fakeTree();
+    const { doc, el } = createFakeTree();
     const loose = el("DIV", { "data-slot": "toast", id: "loose" });
     doc.root.append(loose);
     const elsewhere = el("BUTTON", { id: "elsewhere" });
@@ -75,7 +74,7 @@ describe("dismissToast", () => {
 });
 
 function announcedStack() {
-  const { doc, el } = fakeTree();
+  const { doc, el } = createFakeTree();
   const polite = el("DIV", { "data-slot": ANNOUNCER_REGION_SLOTS.polite });
   const region = el("SECTION", { "data-slot": "toast-container" });
   doc.root.append(el("DIV", { "data-slot": ANNOUNCER_REGION_SLOTS.assertive }), polite, region);
@@ -138,14 +137,18 @@ describe("mountToastAnnouncements", () => {
     expect(heldBy(polite)).toEqual(["Link copied"]);
   });
 
-  it("says nothing for an insertion that holds no toast", () => {
-    const { win, region, el } = announcedStack();
+  it("says nothing for an insertion that holds no toast, even one carrying text of its own", () => {
+    const { win, polite, region, el } = announcedStack();
     win.observeMutations();
     mountToastAnnouncements(region as never);
 
-    win.observers[0]?.deliver(el("DIV", { "data-slot": "toast-close" }));
+    const close = el("DIV", { "data-slot": "toast-close" });
+    close.textContent = "Dismiss";
+    win.observers[0]?.deliver(close);
+    const pending = win.timers.size;
+    win.flush();
 
-    expect(win.timers.size).toBe(0);
+    expect({ pending, spoken: heldBy(polite) }).toEqual({ pending: 0, spoken: [] });
   });
 
   it("announces a second identical toast, because each one is a separate event", () => {
@@ -361,8 +364,9 @@ describe("scheduleToastDismissal", () => {
 
     expect({
       present: toast.present(),
+      rootListeners: [...toast.toast.listeners.values()].flat().length,
       windowListeners: [...toast.win.listeners.values()].flat().length,
       documentListeners: [...toast.doc.listeners.values()].flat().length,
-    }).toEqual({ present: true, windowListeners: 0, documentListeners: 0 });
+    }).toEqual({ present: true, rootListeners: 0, windowListeners: 0, documentListeners: 0 });
   });
 });

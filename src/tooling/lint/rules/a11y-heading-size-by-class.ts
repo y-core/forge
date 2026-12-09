@@ -14,7 +14,7 @@ function headingTag(position: AstNode): string | undefined {
   return name.type === "JSXIdentifier" && HEADING_TAG.test(name.name) ? name.name : undefined;
 }
 
-/** An `<h1>`–`<h6>` whose size comes from the tag, which is what turns a size choice into a skip. */
+/** An `<h1>`–`<h6>` whose class names no `text-*` size, so the size it shows is whatever it inherits rather than one chosen apart from its level. */
 export const a11yHeadingSizeByClass = defineLintRule("forge-ui-a11y-heading-size-by-class", {
   meta: {
     type: "problem",
@@ -27,7 +27,7 @@ export const a11yHeadingSizeByClass = defineLintRule("forge-ui-a11y-heading-size
       const tag = headingTag(found.node);
       if (tag === undefined || TEXT_SIZE.test(found.text)) return;
       report(
-        `\`<${tag}>\` takes its size from the tag — set the size with a \`text-*\` class and the level from the section's position`,
+        `\`<${tag}>\` names no \`text-*\` size, so it inherits one — set the size with a \`text-*\` class and the level from the section's position`,
         found.loc,
       );
     });

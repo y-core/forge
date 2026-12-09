@@ -1,10 +1,10 @@
 import { describe, expect, it } from "bun:test";
 
 import { programmaticStop, removeRehomingFocus } from "./dismiss";
-import { fakeTree } from "./dom.fixture";
+import { createFakeTree } from "./dom.fixture";
 
 function tree() {
-  const { doc, el } = fakeTree();
+  const { doc, el } = createFakeTree();
   const panel = el("DIV", { id: "panel" });
   const inside = el("BUTTON", { id: "inside" });
   const elsewhere = el("BUTTON", { id: "elsewhere" });

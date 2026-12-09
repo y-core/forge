@@ -99,8 +99,8 @@ export function resolveFeatures(config: FeatureManifest["features"], selection: 
   const added = features
     .filter((feature) => selected.has(feature) && !named.includes(feature))
     .map((feature) => {
-      const neighbours = mode === "keep" ? (graph.requiredBy.get(feature) ?? []) : requirementsOf(config, feature);
-      return { feature, because: features.filter((other) => neighbours.includes(other) && selected.has(other)) };
+      const neighbors = mode === "keep" ? (graph.requiredBy.get(feature) ?? []) : requirementsOf(config, feature);
+      return { feature, because: features.filter((other) => neighbors.includes(other) && selected.has(other)) };
     });
   return { mode, kept, dropped, added };
 }

@@ -9,9 +9,7 @@ This document lists the output patterns that mark a surface as machine-composed 
 surface. None is a bug: each type-checks, renders and passes a test. Each is still recognizable at a glance to a reader who has seen generated
 interfaces before.
 
-Everything here is a Tier 2 Default (`UI_DESIGN_GUIDANCE.md` §2b), which only an explicit written brief may rebut. Where a tell is already a Floor
-violation, the entry cites the Floor id rather than restating the rule. The entry then carries only what the Floor does not: why the pattern gets
-generated, and what to reach for instead.
+Everything here is a Tier 2 Default (`UI_DESIGN_GUIDANCE.md` §2b), which only an explicit written brief may rebut.
 
 ---
 
@@ -46,8 +44,8 @@ generated, and what to reach for instead.
 - §5 Icons and motion: the tells in the glyphs and the movement
 - §5a Emoji used as icons: a different drawing on every OS, and a name nobody chose
 - §5b Hand-rolled inline SVG: path data recalled rather than drawn, disagreeing with every other glyph
-- §5c A `Spinner` where a `Skeleton` belongs: shape-agnostic, therefore always available, and a reflow
-- §5d The modal reflex: the most recognizable container becoming the answer to "put this somewhere"
+- §5c A `Spinner` where a `Skeleton` belongs: where the rule that refuses it is argued
+- §5d The modal reflex: a `Dialog` for work that blocks nothing, and where the rule that refuses it is argued
 - §5e Motion on everything: motion added per element rather than authored as a moment
 - §5f Geometry keyed on the open state: the panel is described where it is first seen, so it collapses while its exit is still fading
 
@@ -65,8 +63,7 @@ layer does not already hold, so it is applied to whichever line happened to be t
 
 <!-- rule:forge-ui-tell-neon-accent --> A saturated purple `--primary` nobody chose, with a colored `shadow` behind the hero control. It reads as
 generated because it is a default that was never a decision. The hue arrives with the output rather than with the product, and the glow is a light
-source that the rest of the page does not have. Until a brief names the brand, `--primary` keeps the muted accent that
-`src/ui/assets/css/theme-base.css` maps it to and `src/ui/assets/css/theme-neutral.css` defines.
+source that the rest of the page does not have.
 
 ### 1c. A pure black page
 
@@ -89,9 +86,8 @@ different visual language, dropped onto one element.
 
 ### 1f. `text-white/70` on a colored surface
 
-<!-- rule:forge-ui-tell-opacity-foreground --> A Floor violation — `forge-ui-foreground-pairing`. What the Floor does not say is why it keeps
-appearing. It is the shortest way to make a foreground look "secondary" without looking up which token the background pairs with. It also happens to
-look fine on the one surface it was written against.
+<!-- rule:forge-ui-tell-opacity-foreground --> The fade is the shortest way to make a foreground look "secondary" without looking up which token
+the background pairs with, and it looks fine on the one surface it was written against.
 
 ---
 
@@ -99,8 +95,8 @@ look fine on the one surface it was written against.
 
 ### 2a. Cards nested inside cards
 
-<!-- rule:forge-ui-tell-nested-card --> A Floor violation — `forge-ui-no-nested-card`. It appears because "group these things" and "this is a group"
-are the same instruction to a generator. As a result, every level of nesting in the data becomes a level of elevation in the markup.
+<!-- rule:forge-ui-tell-nested-card --> A card inside a card appears because "group these things" and "this is a group" are the same instruction
+to a generator, so every level of nesting in the data becomes a level of elevation in the markup.
 
 ### 2b. A row of exactly three equal cards
 
@@ -122,8 +118,8 @@ does not matter. Where the order is real, the numbers are content rather than de
 
 ### 2e. `h-screen` for a full window
 
-<!-- rule:forge-ui-tell-h-screen --> A Floor violation, stated in [`floor.md`][floor]. It persists because it is the obvious way to say "fill the
-window", and because it looks correct on the desktop viewport it was written against. The failure is visible only on a phone, under the browser
+<!-- rule:forge-ui-tell-h-screen --> `h-screen` persists because it is the obvious way to say "fill the window", and because it looks correct on the
+desktop viewport it was written against. The failure is visible only on a phone, under the browser
 chrome.
 
 ### 2f. Monotonous spacing at every level
@@ -140,8 +136,8 @@ re-implementation loses keyboard scrolling, the platform's overscroll behavior a
 
 ### 2h. A skipped heading level
 
-<!-- rule:forge-ui-tell-heading-skip --> A Floor violation — `forge-ui-heading-order`. It arrives one way almost every time: the heading needed to
-be smaller, so the tag was changed instead of the class.
+<!-- rule:forge-ui-tell-heading-skip --> A skipped level arrives one way almost every time: the heading needed to be smaller, so the tag was
+changed instead of the class.
 
 ---
 
@@ -178,19 +174,19 @@ reader down in exchange for nothing.
 
 ### 4a. Fabricated metrics in number slots
 
-<!-- rule:forge-ui-tell-invented-metric --> A Floor violation — `forge-ui-no-fabricated-data`. It happens because a layout has a slot the size of a
-number, and generating a plausible number is easier than reporting that there is none. "+312%" and "12,000 teams" are the shapes that fit.
+<!-- rule:forge-ui-tell-invented-metric --> "+312%" or "12,000 teams" in a slot the size of a number. A metric is invented because the layout
+has that slot, and generating a plausible number is easier than reporting that there is none.
 
 ### 4b. Placeholder names and identities
 
-<!-- rule:forge-ui-tell-placeholder-identity --> A Floor violation — `forge-ui-no-fabricated-data`: "John Doe", "Acme Inc" or "jane@example.com"
-beside a stock `Avatar`. The reflex is the same as for a fabricated metric (§4a): the row needs a name, so a name is produced.
+<!-- rule:forge-ui-tell-placeholder-identity --> "John Doe", "Acme Inc" or "jane@example.com" beside a stock `Avatar`. The reflex is the same as for
+a fabricated metric (§4a): the row needs a name, so a name is produced.
 
 ### 4c. Testimonials from invented people
 
-<!-- rule:forge-ui-tell-invented-testimonial --> A Floor violation — `forge-ui-no-fabricated-data`, and the most damaging form of it. A quote
-attributed to a named person at a named company is a factual claim about strangers. It is generated for the same reason as the rest: the section
-shape exists and the content does not.
+<!-- rule:forge-ui-tell-invented-testimonial --> A quote attributed to a named person at a named company. It is generated for the same reason as
+the rest: the section shape exists and the content does not. It is also the most damaging form of fabricated data, because it is a factual claim
+about strangers.
 
 ### 4d. Lorem ipsum shipped as copy
 
@@ -204,27 +200,24 @@ content at a glance.
 
 ### 5a. Emoji used as icons
 
-<!-- rule:forge-ui-tell-emoji-icon --> A Floor violation — `forge-ui-real-icons`. It happens because an emoji is available without a sprite, a fetch
-or a name. An emoji, however, renders in the reader's platform font, so the same glyph is a different drawing on every OS. It also carries a name in
-the accessibility tree that nobody chose. The binding to use instead is the one that `forge-ui-real-icons` names.
+<!-- rule:forge-ui-tell-emoji-icon --> An emoji stands in because it is available without a sprite, a fetch or a name. It renders in the reader's
+platform font, so the same glyph is a different drawing on every OS, and it carries a name in the accessibility tree that nobody chose.
 
 ### 5b. Hand-rolled inline SVG
 
-<!-- rule:forge-ui-tell-inline-svg --> Also `forge-ui-real-icons`. The path data is usually recalled rather than drawn, so the `viewBox`, the stroke
+<!-- rule:forge-ui-tell-inline-svg --> Hand-rolled path data is usually recalled rather than drawn, so the `viewBox`, the stroke
 width and the optical size disagree with every other glyph on the page. Each copy is also a separate thing to change when the icon set moves.
 Through the binding, the path data and the `viewBox` come from the sprite, and `Icon` sets `aria-hidden` by default.
 
 ### 5c. A `Spinner` where a `Skeleton` belongs
 
-<!-- rule:forge-ui-tell-spinner-reflex --> A centered spinner in a region whose shape is already known. It reads as generated because the spinner is
-shape-agnostic and therefore always available. It needs no thought about what is arriving, and it costs the reader a reflow when the content lands.
+A centered `Spinner` in a region whose shape is already known is `forge-ui-state-skeleton-shape`'s, argued in
+[`reference/07-states.md`][states] §1.
 
 ### 5d. The modal reflex
 
-<!-- rule:forge-ui-tell-modal-reflex --> A `Dialog` for a two-field form, a detail view or an optional filter panel. It reads as generated because
-`Dialog` is the most recognizable container in the library, so it becomes the answer to "put this somewhere". It spends the top layer and the
-reader's whole attention on something that blocks nothing. The lightest-overlay order is `forge-ui-catalog-overlay-weight`'s, and
-reserving `Dialog` for work that blocks is `forge-ui-depth-dialog-last`'s.
+A `Dialog` for a two-field form, a detail view or an optional filter panel is `forge-ui-catalog-overlay-weight`'s, argued in
+[`catalog.md`][catalog] §2c, and reserving `Dialog` for work that blocks is `forge-ui-depth-dialog-last`'s.
 
 ### 5e. Motion on everything
 
@@ -241,4 +234,5 @@ performing, and a reader who does the task ten times a day pays for all of it. T
 describes it is written there. Forge, however, keeps an overlay painted through its exit fade after that state stops matching. The panel therefore
 collapses to its closed geometry while it is still fading out. `Collapsible`'s `block-size` is a geometry change that is itself the motion.
 
-[floor]: ./floor.md
+[catalog]: ./catalog.md#2c-overlays-and-disclosure
+[states]: ./reference/07-states.md#1-loading-skeleton-or-spinner

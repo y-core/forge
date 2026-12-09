@@ -1,25 +1,19 @@
-import process from "node:process";
-
-import { restoreReportKey } from "../../../storage/backup/list";
-import { readRestoreReport } from "../../../storage/backup/report";
 import { decodeWranglerSource, validateWranglerConfig } from "../../cf/config/parse";
 import type { WranglerConfig } from "../../cf/types";
 import { CliError } from "../../cli/errors";
 import { applyJsoncEdits } from "../../cli/jsonc-edit";
 import { shellQuote } from "../../cli/proc";
 import { d1Entries } from "../config";
+import { DATABASE_ID, DATABASE_NAME } from "../target";
 import type { DbRunContext } from "../types";
 import { openDumpBucket, resolveDumpSource } from "./dumps";
+import { readRestoreReport, restoreReportKey } from "./report";
 import type { PromotionPlan, PromotionTarget } from "./types";
 
-const D1_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-const D1_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
-
 function checkedTarget(target: PromotionTarget, from: string): PromotionTarget {
-  if (!D1_ID.test(target.databaseId))
+  if (!DATABASE_ID.test(target.databaseId))
     throw new CliError("invalid-args", `${from} names database id ${JSON.stringify(target.databaseId)}, which is not a D1 id`);
-  if (!D1_NAME.test(target.name))
+  if (!DATABASE_NAME.test(target.name))
     throw new CliError("invalid-args", `${from} names database ${JSON.stringify(target.name)}, which is not a D1 database name`);
   return target;
 }
@@ -33,9 +27,9 @@ async function reportedTarget(
   restored: string,
   flags: { readonly bucket?: string | undefined; readonly prefix?: string | undefined },
 ): Promise<PromotionTarget & { readonly source: string | null }> {
-  if (!D1_ID.test(restored)) throw new CliError("invalid-args", `--restored ${JSON.stringify(restored)} is not a D1 id`);
+  if (!DATABASE_ID.test(restored)) throw new CliError("invalid-args", `--restored ${JSON.stringify(restored)} is not a D1 id`);
   const dumps = resolveDumpSource(run, flags);
-  const key = restoreReportKey(dumps.prefix, dumps.databaseId, restored);
+  const key = restoreReportKey({ prefix: dumps.prefix, databaseId: dumps.databaseId, restoredId: restored });
   const report = await readRestoreReport(await openDumpBucket(run, dumps), key);
   if (report === null) {
     throw new CliError("invalid-args", `${dumps.binding} holds no restore report at ${key} — restore with \`forge db restore --from\` first`);
@@ -50,7 +44,7 @@ async function reportedTarget(
   return { ...checkedTarget({ databaseId: report.databaseId, name: report.name }, key), source: dumpSource(report.key) };
 }
 
-/** Everything a promotion checks before it asks: a deployed target, the binding's current database, and the restore it would point at. @internal */
+/** Everything a promotion checks before it asks. @internal */
 export async function preparePromotion(
   run: DbRunContext,
   options: {
@@ -133,18 +127,16 @@ export function executePromotion(run: DbRunContext, plan: PromotionPlan): void {
       `the edit to ${plan.configPath} would not point ${plan.binding} at ${plan.to.name} (${plan.to.databaseId}), so it is left as it was`,
     );
   }
-  const staged = `${plan.configPath}.${process.pid}.promote`;
-  run.io.writeText(staged, edited.data);
-  run.io.rename(staged, plan.configPath);
+  run.io.writeTextKeepingMode(plan.configPath, edited.data);
 }
 
-/** The lines a promotion prints: what the binding names now, the database kept as the fallback with the command that swaps back to it from any directory, and the deploy that makes it live. @internal */
+/** The lines a promotion prints, ending in the deploy that makes it live. @internal */
 export function describePromotion(plan: PromotionPlan, root: string): string[] {
   const place = `--root ${shellQuote(root)} --config ${shellQuote(plan.configPath)}`;
-  const flags = `${place} --target remote --db ${plan.binding}${plan.env === null ? "" : ` -e ${plan.env}`}`;
+  const flags = `${place} --target remote --db ${shellQuote(plan.binding)}${plan.env === null ? "" : ` -e ${shellQuote(plan.env)}`}`;
   return [
     `✓ ${plan.binding} names ${plan.to.name} (${plan.to.databaseId}) in ${plan.configPath}`,
-    `  ${plan.from.name} (${plan.from.databaseId}) is kept as it was — swap back with: forge db promote ${flags} --database-id ${plan.from.databaseId} --database-name ${plan.from.name}`,
+    `  ${plan.from.name} (${plan.from.databaseId}) is kept as it was — swap back with: forge db promote ${flags} --database-id ${shellQuote(plan.from.databaseId)} --database-name ${shellQuote(plan.from.name)}`,
     "  the deployed app still reads the old database until you deploy",
   ];
 }

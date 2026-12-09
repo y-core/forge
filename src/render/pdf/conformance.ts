@@ -1,12 +1,9 @@
 import { pdfTaggingOn } from "./limits";
 import type { PdfArchival, PdfConformanceRule, PdfConformanceViolation, PdfPage, PdfRendererOptions } from "./types";
 
-// The schemes PDF/A leaves a reader able to follow. `mailto` is out: a conforming file is one an
-// archive can render on its own, and an address only a mail client resolves is not that.
 const ARCHIVAL_SCHEMES: readonly string[] = ["http", "https"];
 
-// An sRGB output intent explains a grey, an RGB and an indexed space over either. It cannot explain
-// `/DeviceCMYK`, which `image.ts` reaches for any four-component JPEG.
+// An sRGB output intent explains grey, RGB and an indexed space over either, never a four-component JPEG's `/DeviceCMYK`.
 const EXPLAINED = /^\/(DeviceGray|DeviceRGB)$|^\[\s*\/Indexed/;
 
 function needsTagging(level: PdfArchival): boolean {
@@ -42,20 +39,19 @@ export function conformanceViolations(
   if (hollow.length > 0) {
     say("font-supplied", `PDF/A embeds every face, and ${hollow.join(", ")} carries no sfnt bytes — load the face's file into sfnt`);
   }
-  // The base-14 faces are never embedded, so a run set in one is a run whose glyphs the file does not carry.
   const base14 = pages.some((page) => page.nodes.some((node) => node.kind === "text" && node.embedded === undefined));
   if (base14) {
     say("font-embedded", `PDF/A embeds every face, and a run is set in the base-14 pair — supply fonts and a defaultFont covering every run`);
   }
 
-  for (const page of pages) {
-    for (const link of page.links ?? []) {
+  for (const [pageIndex, page] of pages.entries()) {
+    for (const [linkIndex, link] of (page.links ?? []).entries()) {
       if (!("uri" in link.target)) continue;
       const scheme = /^([A-Za-z][\w+.-]*):/.exec(link.target.uri)?.[1]?.toLowerCase() ?? "";
       if (ARCHIVAL_SCHEMES.includes(scheme)) continue;
       say(
         "link-scheme",
-        `PDF/A admits only ${ARCHIVAL_SCHEMES.join(" and ")} links, and \`${link.target.uri}\` is not one — drop it or rewrite it`,
+        `PDF/A admits only ${ARCHIVAL_SCHEMES.join(" and ")} links, and link ${linkIndex + 1} on page ${pageIndex + 1} is not one — drop it or rewrite it`,
       );
     }
     for (const node of page.nodes) {

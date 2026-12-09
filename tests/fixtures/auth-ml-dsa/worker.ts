@@ -5,12 +5,12 @@ import { hexToBytes } from "../../../src/crypto/primitives/bytes";
 import { createTestContext } from "../../../src/testing/context";
 import vector from "./ml-dsa-65.vector.json";
 
-const KEY = hexToBytes("0f328854bb8d3fe151893c6bb80e0298d42b867e556a95190618a51b75d8b8e9");
+const fixedKey = hexToBytes("0f328854bb8d3fe151893c6bb80e0298d42b867e556a95190618a51b75d8b8e9");
 
 async function services(request: Request, env: Record<string, unknown>): Promise<Response> {
   try {
     const resolved = await resolveAuthServices(createTestContext(request, { env }), {
-      ring: () => ({ activeKeyId: "k1", keys: { k1: KEY } }),
+      ring: () => ({ activeKeyId: "k1", keys: { k1: fixedKey } }),
       algorithms: [-48, -49, -50],
     });
     return Response.json({ algorithms: resolved.algorithms });

@@ -13,11 +13,11 @@ import { v } from "../../validation/validation";
 import { deriveAuthKeyId, importAuthKeyRing, resolveAuthServices } from "./ring";
 import type { AuthOptions } from "./types";
 
-const KEY_1 = hexToBytes("0f328854bb8d3fe151893c6bb80e0298d42b867e556a95190618a51b75d8b8e9");
-const KEY_2 = hexToBytes("8b7680f6f106e5235091e5cdcc23ed1f2bd06cd47e14022ec96f670b87a7157d");
+const key1 = hexToBytes("0f328854bb8d3fe151893c6bb80e0298d42b867e556a95190618a51b75d8b8e9");
+const key2 = hexToBytes("8b7680f6f106e5235091e5cdcc23ed1f2bd06cd47e14022ec96f670b87a7157d");
 
 function ring(overrides: Partial<KeyRing> = {}): KeyRing {
-  return { activeKeyId: "k1", keys: { k1: KEY_1 }, ...overrides };
+  return { activeKeyId: "k1", keys: { k1: key1 }, ...overrides };
 }
 
 // oxlint-disable-next-line typescript/no-explicit-any -- the test only needs `env` off the context
@@ -60,7 +60,7 @@ describe("importAuthKeyRing — kept apart from at-rest sealing", () => {
 
 describe("deriveAuthKeyId — the known answer", () => {
   it("derives the key id pinned from this release, so a change to the auth key-id label fails here", async () => {
-    expect(await deriveAuthKeyId(KEY_1)).toBe("ELUodSJ9");
+    expect(await deriveAuthKeyId(key1)).toBe("ELUodSJ9");
   });
 });
 
@@ -68,7 +68,7 @@ describe("resolveAuthServices", () => {
   it("answers two option sets on one env with their own services, rather than the first caller's", async () => {
     const context = contextFor({ DB: {} });
     const first = { ring: () => ring() };
-    const second = { ring: () => ring({ activeKeyId: "k2", keys: { k2: KEY_2 } }) };
+    const second = { ring: () => ring({ activeKeyId: "k2", keys: { k2: key2 } }) };
 
     expect((await resolveAuthServices(context, first)).keys.activeKeyId).toBe("k1");
     expect((await resolveAuthServices(context, second)).keys.activeKeyId).toBe("k2");
@@ -158,7 +158,7 @@ describe("resolveAuthServices", () => {
     const second = {
       ring: async () => {
         calls.second++;
-        return ring({ activeKeyId: "k2", keys: { k2: KEY_2 } });
+        return ring({ activeKeyId: "k2", keys: { k2: key2 } });
       },
     };
     await Promise.all([resolveAuthServices(contextFor(env), first), resolveAuthServices(contextFor(env), second)]);
@@ -197,14 +197,14 @@ describe("resolveAuthServices", () => {
   });
 
   it("throws when any key is shorter than 32 bytes", () => {
-    const resolve = (): KeyRing => ({ activeKeyId: "k1", keys: { k1: KEY_1, k0: KEY_2.slice(0, 16) } });
+    const resolve = (): KeyRing => ({ activeKeyId: "k1", keys: { k1: key1, k0: key2.slice(0, 16) } });
     expect(resolveAuthServices(contextFor({}), { ring: resolve })).rejects.toThrow(
       'resolveAuthServices: key "k0": each secret must be at least 32 bytes (got 16)',
     );
   });
 
   it("throws when a hand-built ring carries a degenerate key that importAuthKeyRing would refuse", () => {
-    const resolve = (): KeyRing => ({ activeKeyId: "k1", keys: { k1: KEY_1, k0: new Uint8Array(32).fill(7) } });
+    const resolve = (): KeyRing => ({ activeKeyId: "k1", keys: { k1: key1, k0: new Uint8Array(32).fill(7) } });
     expect(resolveAuthServices(contextFor({}), { ring: resolve })).rejects.toThrow(
       'resolveAuthServices: key "k0": a secret whose bytes are all the same value is not a secret',
     );
@@ -279,8 +279,8 @@ describe("resolveAuthServices — the ML-DSA capability probe", () => {
   });
 });
 
-// workerd refuses these algorithms without `webcrypto_modern_algorithms`.
 function refuseImportOf(refused: (name: string) => boolean) {
+  // workerd refuses these algorithms without `webcrypto_modern_algorithms`.
   const original = crypto.subtle.importKey.bind(crypto.subtle);
   beforeAll(() => {
     // oxlint-disable-next-line typescript/no-explicit-any -- replacing a platform method for one describe block

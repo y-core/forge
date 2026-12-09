@@ -1,7 +1,7 @@
 import type { LoadedWranglerConfig } from "../config/types";
 import type { ResolvedPrefix, SyncNote, SyncOutput, SyncResult, WranglerConfig } from "../types";
 
-/** What `--json` prints: the whole run, in the vocabulary the types already define. */
+/** What `--json` prints: the whole run. @public */
 export interface SyncReport {
   scriptName: SyncOutput["scriptName"];
   prefix: ResolvedPrefix;
@@ -12,6 +12,7 @@ export interface SyncReport {
   configWrite?: { path: string; edits: number; rewritten: boolean };
 }
 
+/** One account sync, reconciled but not yet written: its report, the loaded config and the config to write back. @internal */
 export interface SyncPass {
   readonly report: SyncReport;
   readonly loaded: LoadedWranglerConfig;

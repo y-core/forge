@@ -1,12 +1,14 @@
 import type { BackupBucket } from "./types";
 
-/** An in-memory bucket recording every delete, with listing paged by `pageSize`. */
+/** An in-memory bucket that also takes the writes `forge db` makes, recording every delete, with listing paged by `pageSize`. */
 export interface FakeBackupBucket extends BackupBucket {
   readonly objects: Map<string, { bytes: Uint8Array }>;
   readonly deleted: string[][];
+  put(key: string, value: string | Uint8Array | ReadableStream<Uint8Array>, options?: unknown): Promise<unknown>;
+  delete(keys: string | string[]): Promise<void>;
 }
 
-export function fakeBackupBucket(pageSize = 1000): FakeBackupBucket {
+export function createFakeBackupBucket(pageSize = 1000): FakeBackupBucket {
   const bucket: FakeBackupBucket = {
     objects: new Map(),
     deleted: [],

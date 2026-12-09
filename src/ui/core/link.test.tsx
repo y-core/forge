@@ -42,11 +42,24 @@ describe("Link", () => {
   });
 
   it("swaps the whole tone palette rather than overlaying a second one", async () => {
-    const { added, dropped } = diffClasses(await anchor({ tone: "warning" }), await anchor());
-
-    expect(added.every((token) => token.startsWith("[--tone"))).toBe(true);
-    expect(dropped.every((token) => token.startsWith("[--tone"))).toBe(true);
-    expect(added.length).toBe(dropped.length);
+    expect(diffClasses(await anchor({ tone: "warning" }), await anchor())).toEqual({
+      added: [
+        "[--tone:var(--color-warning)]",
+        "[--tone-fg:var(--color-warning-foreground)]",
+        "[--tone-text:var(--color-warning-text)]",
+        "[--tone-soft:var(--color-status-warning-subtle)]",
+        "[--tone-soft-fg:var(--color-status-warning-subtle-foreground)]",
+        "[--tone-soft-border:var(--color-status-warning-border)]",
+      ],
+      dropped: [
+        "[--tone:var(--color-primary)]",
+        "[--tone-fg:var(--color-primary-foreground)]",
+        "[--tone-text:var(--color-primary-text)]",
+        "[--tone-soft:var(--color-primary-soft)]",
+        "[--tone-soft-fg:var(--color-primary-soft-foreground)]",
+        "[--tone-soft-border:var(--color-primary-soft-border)]",
+      ],
+    });
   });
 
   it("holds the underline back until hover rather than leaving the resting one in place", async () => {

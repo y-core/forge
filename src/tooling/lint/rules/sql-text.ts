@@ -18,10 +18,16 @@ const LEADING_NOISE = /^(?:\s+|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)+/;
 
 const isBareSql = (tag: AstNode | null | undefined): boolean => tag?.type === "Identifier" && (tag as NamedNode).name === "sql";
 
-/** A tracker that starts from the bare `sql` and learns each alias and namespace import a file declares, so a rename is no escape. @internal */
+/** A tracker that starts from the bare `sql` and learns each alias and namespace import a file declares. @internal */
 export function trackSqlTag(): SqlTagTracker {
   const aliases = new Set(["sql"]);
   const namespaces = new Set<string>();
+  const isSqlTag = (tag: AstNode | null | undefined): boolean => {
+    if (tag?.type === "Identifier") return aliases.has((tag as NamedNode).name ?? "");
+    const member = tag as unknown as { object?: NamedNode; property?: NamedNode; computed?: boolean } | null | undefined;
+    if (tag?.type !== "MemberExpression" || member?.computed === true || member?.property?.name !== "sql") return false;
+    return member.object?.type === "Identifier" && namespaces.has(member.object.name ?? "");
+  };
   return {
     ImportDeclaration(node) {
       for (const specifier of (node as unknown as { specifiers?: ImportSpecifierNode[] }).specifiers ?? []) {
@@ -32,12 +38,11 @@ export function trackSqlTag(): SqlTagTracker {
         if (specifier.type === "ImportNamespaceSpecifier") namespaces.add(local);
       }
     },
-    isSqlTag(tag) {
-      if (tag?.type === "Identifier") return aliases.has((tag as NamedNode).name ?? "");
-      const member = tag as unknown as { object?: NamedNode; property?: NamedNode; computed?: boolean } | null | undefined;
-      if (tag?.type !== "MemberExpression" || member?.computed === true || member?.property?.name !== "sql") return false;
-      return member.object?.type === "Identifier" && namespaces.has(member.object.name ?? "");
+    VariableDeclarator(node) {
+      const { id, init } = node as unknown as { id?: AstNode & NamedNode; init?: AstNode | null };
+      if (id?.type === "Identifier" && id.name !== undefined && isSqlTag(init)) aliases.add(id.name);
     },
+    isSqlTag,
   };
 }
 
@@ -79,19 +84,20 @@ export function sqlStatements(sql: string): string[] {
   return statements;
 }
 
-/** The statement's verb, reading past a `WITH` clause to the statement its common table expressions feed; strings, quoted names and comments are blanked first. @internal */
+const AFTER_CTE_PART = /^\s*(,|AS\b)/i;
+
+/** The statement's verb, reading past every common table expression of a `WITH` clause to the statement they feed; strings, quoted names and comments are blanked first. @internal */
 export function sqlStatementVerb(sql: string): string | undefined {
   const text = sql.replace(PROSE, (match) => " ".repeat(match.length));
   if (!/^WITH\b/i.test(text)) return /^(\w+)/.exec(text)?.[1]?.toUpperCase();
   let depth = 0;
   for (let i = 4; i < text.length; i += 1) {
-    const char = text[i];
-    if (char === "(") depth += 1;
-    else if (char === ")") depth -= 1;
-    else if (depth === 0 && /\w/.test(char ?? "") && !/\w/.test(text[i - 1] ?? "")) {
-      const verb = STATEMENT_KEYWORD.exec(text.slice(i))?.[1];
-      if (verb !== undefined) return verb.toUpperCase();
-    }
+    if (text[i] === "(") depth += 1;
+    if (text[i] !== ")") continue;
+    depth -= 1;
+    if (depth > 0) continue;
+    const rest = text.slice(i + 1);
+    if (!AFTER_CTE_PART.test(rest)) return STATEMENT_KEYWORD.exec(rest.trimStart())?.[1]?.toUpperCase();
   }
   return undefined;
 }

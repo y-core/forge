@@ -8,13 +8,13 @@ import { CliError } from "../../cli/errors";
 import { execute } from "../../cli/execute";
 import type { CliContext, CliIO } from "../../cli/types";
 import { gitWorkTree } from "../../cli/worktree.fixture";
-import { PLAIN } from "../../term/color";
+import { stylePlain } from "../../term/color";
 import { createSecretCommand } from "./commands";
 import { assessRootGuards, computeRootAge, runSecretRotate, findSelectorFlip } from "./rotate";
 import type { SecretCommandDeps, SelectorFlip } from "./types";
 
-const SECRETS_SOURCE = join(import.meta.dir, "../../../config/secrets.ts");
-const VALIDATION_SOURCE = join(import.meta.dir, "../../../validation/validation.ts");
+const secretsSource = join(import.meta.dir, "../../../config/secrets.ts");
+const validationSource = join(import.meta.dir, "../../../validation/validation.ts");
 
 const TOKEN = "edit-token-v4";
 const EDIT_ENV = { CLOUDFLARE_ACCOUNT_ID: "acc", CLOUDFLARE_API_TOKEN: TOKEN };
@@ -28,8 +28,8 @@ const YEAR_MS = 365 * DAY_MS;
 const FIRST_AT = "2027-02-01T00:00:00Z";
 const FLIP_AT = "2027-03-01T00:00:00Z";
 const LATEST_AT = "2027-03-10T00:00:00Z";
-const FLIP_MS = Date.parse(FLIP_AT);
-const SETTLED = FLIP_MS + 30 * DAY_MS;
+const flipMs = Date.parse(FLIP_AT);
+const SETTLED = flipMs + 30 * DAY_MS;
 
 // Each is 32 bytes over eight distinct byte values, so the local store takes it as a valid generated slot.
 const LOCAL_A = "0123456789abcdef".repeat(4);
@@ -43,8 +43,8 @@ const SANDBOX_REFUSAL =
 const TTL_ROOT = `APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "ttl", ttlMs: [60_000, 3_600_000] }] },`;
 
 function declarationSource(roots: string): string {
-  return `import { defineSecrets } from ${JSON.stringify(SECRETS_SOURCE)};
-import { v } from ${JSON.stringify(VALIDATION_SOURCE)};
+  return `import { defineSecrets } from ${JSON.stringify(secretsSource)};
+import { v } from ${JSON.stringify(validationSource)};
 
 export default defineSecrets({
   ${roots}
@@ -244,6 +244,8 @@ const STAGING_READS = [
   `GET ${SCRIPTS}/app-staging/versions/v1`,
 ];
 
+const STAGING_RECHECK = [`GET ${SCRIPTS}/app-staging/deployments?per_page=100&page=1`, `GET ${SCRIPTS}/app-staging/versions/v3`];
+
 describe("forge cf secret rotate --env — the slot it writes", () => {
   it("writes a fresh value to the slot the deployed selector does not name, in one bulk call, and flips only that environment's selector", async () => {
     const app = freshApp();
@@ -265,7 +267,7 @@ describe("forge cf secret rotate --env — the slot it writes", () => {
       [],
       ROTATED_STAGING_OUT,
       [],
-      [...STAGING_READS, `PATCH ${SCRIPTS}/app-staging/secrets-bulk`],
+      [...STAGING_READS, ...STAGING_RECHECK, `PATCH ${SCRIPTS}/app-staging/secrets-bulk`],
       ["APP_KEY_B"],
       "APP_KEY_B",
       "secret_text",
@@ -317,6 +319,8 @@ describe("forge cf secret rotate --env — the slot it writes", () => {
         `GET ${SCRIPTS}/app/versions/v3`,
         `GET ${SCRIPTS}/app/versions/v2`,
         `GET ${SCRIPTS}/app/versions/v1`,
+        `GET ${SCRIPTS}/app/deployments?per_page=100&page=1`,
+        `GET ${SCRIPTS}/app/versions/v3`,
         `PATCH ${SCRIPTS}/app/secrets-bulk`,
       ],
       ["APP_KEY_B"],
@@ -333,9 +337,38 @@ describe("forge cf secret rotate --env — the slot it writes", () => {
     expect([run.exits, written(run.sent).slots]).toEqual([[], ["APP_KEY_B"]]);
   });
 
-  it("reads each version once, even where the serving version is also the newest in the history", async () => {
+  it("reads each version once while judging the history, even where the serving version is also the newest in it", async () => {
     const run = await rotateStaging(freshApp(), DEPLOYED_A, SETTLED);
-    expect(run.sent.filter((s) => s.path.endsWith("/versions/v3")).length).toBe(1);
+    expect(requests(run.sent).slice(0, STAGING_READS.length)).toEqual(STAGING_READS);
+  });
+
+  it("refuses, writing nothing, when the serving selector has moved by the time it writes", async () => {
+    const app = freshApp();
+    const before = wranglerOf(app);
+    let listings = 0;
+    const flipped = deployment("2027-03-20T00:00:00Z", ["v4", 100]);
+    const worker: FakeWorker = {
+      deployments: () =>
+        envelope({
+          deployments: [...(listings++ === 0 ? [] : [flipped]), ...HISTORY].map((d, index) => ({
+            id: `d${index}`,
+            created_on: d.at,
+            source: "wrangler",
+            strategy: "percentage",
+            versions: d.versions.map(([version_id, percentage]) => ({ version_id, percentage })),
+          })),
+        }),
+      versions: { ...DEPLOYED_A.versions, v4: bound("B") },
+    };
+    const run = await rotateStaging(app, worker, SETTLED);
+    expect([run.exits, run.err, patches(run.sent), wranglerOf(app)]).toEqual([
+      [1],
+      [
+        'Error: app-staging\'s deployed APP_KEY_ACTIVE now names "B" before APP_KEY_B was written, so a deploy may have landed; nothing was written. Re-run the rotation',
+      ],
+      [],
+      before,
+    ]);
   });
 
   it("stops reading the history once the flip is found", async () => {
@@ -344,7 +377,7 @@ describe("forge cf secret rotate --env — the slot it writes", () => {
       versions: { ...DEPLOYED_A.versions, v0: bound("A") },
     };
     const run = await rotateStaging(freshApp(), longer, SETTLED);
-    expect(requests(run.sent)).toEqual([...STAGING_READS, `PATCH ${SCRIPTS}/app-staging/secrets-bulk`]);
+    expect(requests(run.sent)).toEqual([...STAGING_READS, ...STAGING_RECHECK, `PATCH ${SCRIPTS}/app-staging/secrets-bulk`]);
   });
 });
 
@@ -366,8 +399,6 @@ describe("forge cf secret rotate --env — the secret is written before the conf
     ]);
   });
 
-  // A write cut off in transport may have landed before its answer was lost, so it cannot be reported as
-  // not written; one Cloudflare refused outright was not.
   const MAY_HAVE_LANDED =
     "Error: APP_KEY_B may have been written to app-staging; wrangler.jsonc is unchanged: writing the secrets failed: network error. Re-run the rotation: it writes APP_KEY_B afresh and flips the selector";
   const NOT_WRITTEN = "Error: APP_KEY_B was not written to app-staging; wrangler.jsonc is unchanged: writing the secrets failed: ";
@@ -417,7 +448,7 @@ describe("forge cf secret rotate --env — the secret is written before the conf
     const run = await rotateStaging(app, { ...DEPLOYED_A, patch: () => failure(10007, 404) }, SETTLED);
     expect([run.exits, requests(run.sent), wranglerOf(app)]).toEqual([
       [1],
-      [...STAGING_READS, `PATCH ${SCRIPTS}/app-staging/secrets-bulk`],
+      [...STAGING_READS, ...STAGING_RECHECK, `PATCH ${SCRIPTS}/app-staging/secrets-bulk`],
       before,
     ]);
   });
@@ -497,7 +528,7 @@ describe("forge cf secret rotate --env — the ttl guard", () => {
 
   it("refuses before the longest TTL has passed since the deployed flip, naming what is left and --force", async () => {
     const app = freshApp();
-    const run = await rotateStaging(app, DEPLOYED_A, FLIP_MS + 30 * MINUTE_MS);
+    const run = await rotateStaging(app, DEPLOYED_A, flipMs + 30 * MINUTE_MS);
     expect([run.exits, run.err, patches(run.sent), wranglerOf(app)]).toEqual([
       [1],
       [ttlRefusal("0d 0h 30m")],
@@ -507,12 +538,12 @@ describe("forge cf secret rotate --env — the ttl guard", () => {
   });
 
   it("waits for the longest TTL, not the shortest", async () => {
-    const run = await rotateStaging(freshApp(), DEPLOYED_A, FLIP_MS + 2 * MINUTE_MS);
+    const run = await rotateStaging(freshApp(), DEPLOYED_A, flipMs + 2 * MINUTE_MS);
     expect([run.exits, run.err]).toEqual([[1], [ttlRefusal("0d 0h 58m")]]);
   });
 
   it("rotates once exactly the longest TTL has passed", async () => {
-    const run = await rotateStaging(freshApp(), DEPLOYED_A, FLIP_MS + HOUR_MS);
+    const run = await rotateStaging(freshApp(), DEPLOYED_A, flipMs + HOUR_MS);
     expect([run.exits, written(run.sent).slots]).toEqual([[], ["APP_KEY_B"]]);
   });
 
@@ -523,7 +554,7 @@ describe("forge cf secret rotate --env — the ttl guard", () => {
 
   it("waives an unmet ttl guard under --force, saying tokens under the overwritten key die", async () => {
     const app = freshApp();
-    const run = await rotateStaging(app, DEPLOYED_A, FLIP_MS + 30 * MINUTE_MS, ["--force"]);
+    const run = await rotateStaging(app, DEPLOYED_A, flipMs + 30 * MINUTE_MS, ["--force"]);
     expect([run.exits, run.out, run.err, written(run.sent).slots, wranglerOf(app)]).toEqual([
       [],
       ROTATED_STAGING_OUT,
@@ -634,8 +665,8 @@ describe("forge cf secret rotate --env — the at-rest and pseudonym guards", ()
 
   it("lists every unmet guard in one refusal, and under --force still refuses on all but the ttl guard", async () => {
     const roots = `APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "ttl", ttlMs: [3_600_000] }, { kind: "at-rest" }, { kind: "pseudonym" }] },`;
-    const plain = await rotateStaging(freshApp({ roots }), DEPLOYED_A, FLIP_MS + 30 * MINUTE_MS);
-    const forced = await rotateStaging(freshApp({ roots }), DEPLOYED_A, FLIP_MS + 30 * MINUTE_MS, ["--force"]);
+    const plain = await rotateStaging(freshApp({ roots }), DEPLOYED_A, flipMs + 30 * MINUTE_MS);
+    const forced = await rotateStaging(freshApp({ roots }), DEPLOYED_A, flipMs + 30 * MINUTE_MS, ["--force"]);
     const atRest =
       '  at-rest: no swept instant recorded for app-staging; set `swept: { "app-staging": "<ISO instant>" }` once the app\'s `deriveAtRestKeyId` sweep finds no row under the inactive key in that Worker';
     const pseudonym =
@@ -690,7 +721,7 @@ describe("forge cf secret rotate --env — reading the deployed flip from the hi
     });
   }
 
-  it("refuses instants dated before the oldest readable deployment when the history never changed the selector, since they may predate the flip (bug-261206-08)", async () => {
+  it("refuses instants dated before the oldest readable deployment when the history never changed the selector, since they may predate the flip", async () => {
     const stale = "2027-01-31T23:59:59Z";
     const run = await rotateStaging(freshApp({ roots: assertedRoots(stale) }), NEVER, SETTLED);
     expect([run.exits, run.err, patches(run.sent)]).toEqual([
@@ -744,7 +775,7 @@ describe("forge cf secret rotate --env — reading the deployed flip from the hi
   for (const { case: name, reply } of deleted) {
     it(`reads a deleted older version (${name}) as a lower bound: "at most" what is left, flipped "at or before" the oldest readable deploy`, async () => {
       const truncated: FakeWorker = { ...DEPLOYED_A, versions: { v3: bound("A"), v2: bound("A"), v1: reply } };
-      const run = await rotateStaging(freshApp(), truncated, FLIP_MS + 30 * MINUTE_MS);
+      const run = await rotateStaging(freshApp(), truncated, flipMs + 30 * MINUTE_MS);
       expect([run.exits, run.err, patches(run.sent)]).toEqual([
         [1],
         [
@@ -791,7 +822,7 @@ describe("forge cf secret rotate --env — reading the deployed flip from the hi
 
   it("dates the flip at the first deployment binding the selector when older versions bind none", async () => {
     const introduced: FakeWorker = { ...DEPLOYED_A, versions: { v3: bound("A"), v2: bound("A"), v1: version({ LOG_LEVEL: "info" }) } };
-    const run = await rotateStaging(freshApp(), introduced, FLIP_MS + 30 * MINUTE_MS);
+    const run = await rotateStaging(freshApp(), introduced, flipMs + 30 * MINUTE_MS);
     expect(run.err).toEqual([
       [
         "Error: APP_KEY cannot be rotated yet; nothing was written:",
@@ -1355,12 +1386,12 @@ describe("forge cf secret rotate --check", () => {
   const HEADER = ["root", "deployed", "committed", "pending", "age", "max age", "state"];
 
   it("exits non-zero once a root has been live one millisecond past a year, its default max age", async () => {
-    const run = await check(freshApp(), DEPLOYED_A, FLIP_MS + YEAR_MS + 1);
+    const run = await check(freshApp(), DEPLOYED_A, flipMs + YEAR_MS + 1);
     expect([run.exits, run.rows]).toEqual([[1], [HEADER, ["APP_KEY", "A", "A", "no", "365d 0h 0m", "365d 0h 0m", "overdue"]]]);
   });
 
   it("passes at exactly one year, reading only, inside a workspace", async () => {
-    const run = await check(freshApp(), DEPLOYED_A, FLIP_MS + YEAR_MS);
+    const run = await check(freshApp(), DEPLOYED_A, flipMs + YEAR_MS);
     expect([run.exits, run.rows, run.sent.filter((s) => s.method !== "GET")]).toEqual([
       [],
       [HEADER, ["APP_KEY", "A", "A", "no", "365d 0h 0m", "365d 0h 0m", "ok"]],
@@ -1370,7 +1401,7 @@ describe("forge cf secret rotate --check", () => {
 
   it("holds a root to its declared maxAgeMs", async () => {
     const roots = `APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }], maxAgeMs: ${90 * DAY_MS} },`;
-    const run = await check(freshApp({ roots }), DEPLOYED_A, FLIP_MS + 91 * DAY_MS);
+    const run = await check(freshApp({ roots }), DEPLOYED_A, flipMs + 91 * DAY_MS);
     expect([run.exits, run.rows]).toEqual([[1], [HEADER, ["APP_KEY", "A", "A", "no", "91d 0h 0m", "90d 0h 0m", "overdue"]]]);
   });
 
@@ -1385,14 +1416,14 @@ describe("forge cf secret rotate --check", () => {
     ]);
   });
 
-  it("passes a root that never flipped under the max age, marking its age as at least that from the oldest readable deployment (bug-261206-09)", async () => {
+  it("passes a root that never flipped under the max age, marking its age as at least that from the oldest readable deployment", async () => {
     const run = await checkAtWidth(200, NEVER, Date.parse(FIRST_AT) + 20 * DAY_MS);
     expect([run.exits, rows([run.out])]).toEqual([[], [HEADER, ["APP_KEY", "A", "A", "no", `≥ 20d 0h 0m ${NEVER_NOTE}`, "365d 0h 0m", "ok"]]]);
   });
 
   it("fails on a lower bound already past the max age when older history is deleted", async () => {
     const truncated: FakeWorker = { ...DEPLOYED_A, versions: { v3: bound("A"), v2: bound("A"), v1: () => failure(10009, 404) } };
-    const run = await check(freshApp(), truncated, FLIP_MS + YEAR_MS + DAY_MS);
+    const run = await check(freshApp(), truncated, flipMs + YEAR_MS + DAY_MS);
     expect([run.exits, run.rows.find((row) => row[0] === "APP_KEY")?.at(-1)]).toEqual([[1], "overdue"]);
   });
 
@@ -1402,8 +1433,8 @@ describe("forge cf secret rotate --check", () => {
     const exits: number[] = [];
     const ctx: CliContext = {
       io: { stdout: (message) => out.push(message), stderr: () => {}, exit: ((code: number) => exits.push(code)) as (code: number) => never },
-      out: PLAIN,
-      err: PLAIN,
+      out: stylePlain,
+      err: stylePlain,
       width,
     };
     const flags = { env: "staging", remote: false, force: false, check: true };
@@ -1414,7 +1445,7 @@ describe("forge cf secret rotate --check", () => {
   const TRUNCATED: FakeWorker = { ...DEPLOYED_A, versions: { v3: bound("A"), v2: bound("A"), v1: () => failure(10009, 404) } };
 
   it("passes on a lower bound under the max age, marking the age as at least that and why", async () => {
-    const run = await checkAtWidth(200, TRUNCATED, FLIP_MS + 30 * DAY_MS);
+    const run = await checkAtWidth(200, TRUNCATED, flipMs + 30 * DAY_MS);
     expect([run.exits, rows([run.out])]).toEqual([
       [],
       [HEADER, ["APP_KEY", "A", "A", "no", `≥ 30d 0h 0m (history before ${FLIP_AT} is deleted)`, "365d 0h 0m", "ok"]],
@@ -1422,11 +1453,11 @@ describe("forge cf secret rotate --check", () => {
   });
 
   const notes: { case: string; worker: FakeWorker; now: number; note: string }[] = [
-    { case: "deleted-history", worker: TRUNCATED, now: FLIP_MS + 30 * DAY_MS, note: `(history before ${FLIP_AT} is deleted)` },
+    { case: "deleted-history", worker: TRUNCATED, now: flipMs + 30 * DAY_MS, note: `(history before ${FLIP_AT} is deleted)` },
     { case: "no-flip", worker: NEVER, now: Date.parse(FIRST_AT) + 20 * DAY_MS, note: NEVER_NOTE },
   ];
   for (const { case: name, worker, now, note } of notes) {
-    it(`keeps the whole ${name} note at 80 columns, wrapping it rather than clipping it (bug-261206-05)`, async () => {
+    it(`keeps the whole ${name} note at 80 columns, wrapping it rather than clipping it`, async () => {
       const run = await checkAtWidth(80, worker, now);
       const unwrapped = run.out.replace(/[\s│─┌┐└┘├┤┬┴┼]/g, "");
       expect([run.out.includes("…"), unwrapped.includes(note.replace(/\s/g, ""))]).toEqual([false, true]);
@@ -1555,7 +1586,7 @@ describe("computeRootAge", () => {
   const cases: { case: string; flip: SelectorFlip; expected: ReturnType<typeof computeRootAge> }[] = [
     { case: "measures from a known flip", flip: { kind: "flipped", at: FLIP_AT }, expected: { ms: DAY_MS, lowerBound: false } },
     {
-      case: "marks a never-flipped root's age from its oldest deployment as a lower bound, since the history may be cut short (bug-261206-09)",
+      case: "marks a never-flipped root's age from its oldest deployment as a lower bound, since the history may be cut short",
       flip: { kind: "never", since: FLIP_AT },
       expected: { ms: DAY_MS, lowerBound: true },
     },
@@ -1567,7 +1598,7 @@ describe("computeRootAge", () => {
   ];
   for (const { case: name, flip, expected } of cases) {
     it(name, () => {
-      expect(computeRootAge(flip, FLIP_MS + DAY_MS)).toEqual(expected);
+      expect(computeRootAge(flip, flipMs + DAY_MS)).toEqual(expected);
     });
   }
 });
@@ -1579,19 +1610,19 @@ describe("assessRootGuards", () => {
     assessRootGuards({ root: "APP_KEY", definition: ttlRoot, scriptName: "app", flip, now, force });
 
   it("meets the ttl guard at exactly the longest TTL", () => {
-    expect(judgeTtl(FLIP_MS + HOUR_MS, false)).toEqual([
+    expect(judgeTtl(flipMs + HOUR_MS, false)).toEqual([
       { kind: "ttl", met: true, waived: false, detail: `the longest TTL, 0d 1h 0m, has passed since the flip deployed at ${FLIP_AT}` },
     ]);
   });
 
   it("leaves it unmet and forceable one millisecond before", () => {
-    expect(judgeTtl(FLIP_MS + HOUR_MS - 1, false)).toEqual([
+    expect(judgeTtl(flipMs + HOUR_MS - 1, false)).toEqual([
       { kind: "ttl", met: false, forceable: true, detail: `0d 0h 0m left of 0d 1h 0m since the flip deployed at ${FLIP_AT}` },
     ]);
   });
 
   it("waives it under force, keeping what was left", () => {
-    expect(judgeTtl(FLIP_MS + 30 * MINUTE_MS, true)).toEqual([
+    expect(judgeTtl(flipMs + 30 * MINUTE_MS, true)).toEqual([
       { kind: "ttl", met: true, waived: true, detail: `0d 0h 30m left of 0d 1h 0m since the flip deployed at ${FLIP_AT}` },
     ]);
   });
@@ -1599,7 +1630,7 @@ describe("assessRootGuards", () => {
   it("judges a history showing no flip as a lower bound from its oldest deployment, which force still waives", () => {
     const never: SelectorFlip = { kind: "never", since: FLIP_AT };
     const detail = `at most 0d 0h 30m left of 0d 1h 0m since the flip deployed at or before ${FLIP_AT}`;
-    expect([judgeTtl(FLIP_MS + 30 * MINUTE_MS, false, never), judgeTtl(FLIP_MS + 30 * MINUTE_MS, true, never)]).toEqual([
+    expect([judgeTtl(flipMs + 30 * MINUTE_MS, false, never), judgeTtl(flipMs + 30 * MINUTE_MS, true, never)]).toEqual([
       [{ kind: "ttl", met: false, forceable: true, detail }],
       [{ kind: "ttl", met: true, waived: true, detail }],
     ]);

@@ -7,26 +7,27 @@ import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 import { getPlatformProxy } from "wrangler";
 
-import type { BackupBucket } from "../../src/storage/backup/types";
 import { checkSchemaHealth } from "../../src/storage/db/health";
 import type { R2Bucket } from "../../src/storage/r2/types";
 import { takeD1Census } from "../../src/tooling/db/backup/census";
 import { dumpRowCounter } from "../../src/tooling/db/backup/meter";
 import { backupKey, writeSidecar } from "../../src/tooling/db/backup/store";
+import type { WritableBackupBucket } from "../../src/tooling/db/backup/types";
 import type { BackupDatabase } from "../../src/tooling/db/backup/types";
 import { formatComposeHeader } from "../../src/tooling/db/schema/header";
-import { forgeDb, wrangler } from "./cli";
+import { schemaModelSelects } from "../../src/tooling/db/schema/introspect";
+import { runForgeDb, runWrangler } from "./cli";
 import { type D1Handle, openD1, type WorkerdD1 } from "./d1";
 
-const FORGE = fileURLToPath(new URL("../..", import.meta.url));
-const FIXTURE = join(FORGE, "tests", "fixtures", "db-migrate");
+const forgeRoot = fileURLToPath(new URL("../..", import.meta.url));
+const fixturePath = join(forgeRoot, "tests", "fixtures", "db-migrate");
 
 let root: string;
 let migrations: string;
 
-// Closed before any `forge db` or `wrangler` call starts: two workerd processes on one database file can
-// meet SQLITE_BUSY, and copying a file a live handle holds open can copy it torn.
 async function withD1<T>(use: (db: D1Handle) => Promise<T>): Promise<T> {
+  // Closed before any `forge db` or `wrangler` call starts: two workerd processes on one database file can
+  // meet SQLITE_BUSY, and copying a file a live handle holds open can copy it torn.
   const db = await openD1(root);
   try {
     return await use(db);
@@ -44,14 +45,14 @@ async function seedLocalDump(): Promise<void> {
   });
   try {
     const database = proxy.env.DB as unknown as BackupDatabase;
-    const bucket = proxy.env.BACKUPS as unknown as BackupBucket;
+    const bucket = proxy.env.BACKUPS as unknown as WritableBackupBucket;
     const [statements] = await proxy.env.DB.prepare("PRAGMA miniflare_d1_export(?,?,?);").bind(0, 0).raw<string[]>();
     const dump = (statements ?? []).join("\n");
     const bytes = new TextEncoder().encode(dump);
     const counter = dumpRowCounter();
     counter.push(bytes);
     const at = new Date();
-    const key = backupKey(undefined, "db-migrate-local", at, `local-${at.getTime()}`);
+    const key = backupKey({ databaseId: "db-migrate-local", at, bookmark: `local-${at.getTime()}` });
     await proxy.env.BACKUPS.put(key, dump);
     await writeSidecar(bucket, {
       key,
@@ -75,18 +76,18 @@ test.beforeAll(async () => {
   test.setTimeout(240_000);
   root = mkdtempSync(join(tmpdir(), "forge-db-migrate-"));
   migrations = join(root, "config", "db", "migrations");
-  cpSync(join(FIXTURE, "wrangler.jsonc"), join(root, "wrangler.jsonc"));
+  cpSync(join(fixturePath, "wrangler.jsonc"), join(root, "wrangler.jsonc"));
   mkdirSync(join(root, "config"));
   writeFileSync(
     join(root, "config", "db.config.ts"),
-    `export default { schemas: ${JSON.stringify([join(FORGE, "src", "auth", "schema.sql")])} };\n`,
+    `export default { schemas: ${JSON.stringify([join(forgeRoot, "src", "auth", "schema.sql")])} };\n`,
   );
   // Exit status first: it carries the command's own error, where the output assertion reports only
   // that a string is absent and throws the diagnostic away.
-  const compose = await forgeDb(root, ["migrate", "compose", "init"]);
+  const compose = await runForgeDb(root, ["migrate", "compose", "init"]);
   expect(compose.code, `compose init failed\n${compose.stdout}\n${compose.stderr}`).toBe(0);
   expect(`${compose.stdout}\n${compose.stderr}`.includes("create table auth_users")).toBe(true);
-  const migrate = await forgeDb(root, ["migrate", "--target", "local", "--yes"]);
+  const migrate = await runForgeDb(root, ["migrate", "--target", "local", "--yes"]);
   expect(migrate.code, `migrate failed\n${migrate.stdout}\n${migrate.stderr}`).toBe(0);
   expect(`${migrate.stdout}\n${migrate.stderr}`.includes("0001_init")).toBe(true);
 });
@@ -109,21 +110,21 @@ test.describe("forge db migrate --target local against real D1", () => {
   });
 
   test("records the applied migration under its checksum, with the fingerprint it certified on the same row", async () => {
-    const migrations = await withD1((db) =>
+    const applied = await withD1((db) =>
       db.rows<{ name: string; sha256: string; applied_at: number; fingerprint: string | null }>(
         "SELECT name, sha256, applied_at, fingerprint FROM _forge_migrations ORDER BY id",
       ),
     );
-    expect(migrations.map((m) => m.name)).toEqual(["0001_init"]);
-    expect(migrations[0]?.sha256).toMatch(/^[0-9a-f]{64}$/);
-    expect(migrations[0]?.fingerprint).toMatch(/^[0-9a-f]{64}$/);
-    expect(Number.isInteger(migrations[0]?.applied_at)).toBe(true);
+    expect(applied.map((m) => m.name)).toEqual(["0001_init"]);
+    expect(applied[0]?.sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(applied[0]?.fingerprint).toMatch(/^[0-9a-f]{64}$/);
+    expect(Number.isInteger(applied[0]?.applied_at)).toBe(true);
   });
 
   test("is a no-op the second time, and status --check exits 0", async () => {
-    const again = await forgeDb(root, ["migrate", "--target", "local", "--yes"]);
+    const again = await runForgeDb(root, ["migrate", "--target", "local", "--yes"]);
     expect(again.code).toBe(0);
-    const status = await forgeDb(root, ["migrate", "status", "--check", "--target", "local"]);
+    const status = await runForgeDb(root, ["migrate", "status", "--check", "--target", "local"]);
     expect(status.stderr).toBe("");
     expect(status.code).toBe(0);
   });
@@ -136,20 +137,20 @@ test.describe("forge db migrate --target local against real D1", () => {
       composed.replace(/"baseline":"[0-9a-f]*"/, '"baseline":"0000000000000000000000000000000000000000000000000000000000000000"'),
     );
     expect(readFileSync(file, "utf-8")).not.toBe(composed);
-    const edited = await forgeDb(root, ["migrate", "status", "--check", "--target", "local"]);
+    const edited = await runForgeDb(root, ["migrate", "status", "--check", "--target", "local"]);
     expect(edited.stderr).toBe("");
     expect(edited.code).toBe(0);
 
-    const restamp = await forgeDb(root, ["migrate", "compose", "--restamp", "0001_init"]);
+    const restamp = await runForgeDb(root, ["migrate", "compose", "--restamp", "0001_init"]);
     expect(restamp.stderr).toBe("");
     expect(restamp.code).toBe(0);
     expect(readFileSync(file, "utf-8")).toBe(composed);
-    const status = await forgeDb(root, ["migrate", "status", "--check", "--target", "local"]);
+    const status = await runForgeDb(root, ["migrate", "status", "--check", "--target", "local"]);
     expect(status.stderr).toBe("");
     expect(status.code).toBe(0);
     expect(status.stdout.includes("mismatch")).toBe(false);
 
-    const migrate = await forgeDb(root, ["migrate", "--target", "local", "--yes"]);
+    const migrate = await runForgeDb(root, ["migrate", "--target", "local", "--yes"]);
     expect(migrate.stderr.includes("edited after they were applied")).toBe(false);
     expect(migrate.code).toBe(0);
   });
@@ -160,7 +161,7 @@ test.describe("forge db migrate --target local against real D1", () => {
     const file = join(tampered, "config", "db", "migrations", "0001_init.sql");
     writeFileSync(file, `${readFileSync(file, "utf-8")}\n-- edited after apply\n`);
     try {
-      const status = await forgeDb(tampered, ["migrate", "status", "--check", "--target", "local"]);
+      const status = await runForgeDb(tampered, ["migrate", "status", "--check", "--target", "local"]);
       expect(status.code).toBe(1);
       expect(`${status.stdout}\n${status.stderr}`.includes("0001_init")).toBe(true);
     } finally {
@@ -174,7 +175,7 @@ test.describe("forge db migrate --target local against real D1", () => {
     const file = join(tampered, "config", "db", "migrations", "0001_init.sql");
     writeFileSync(file, `${readFileSync(file, "utf-8")}\n-- edited after apply\n`);
     try {
-      const migrate = await forgeDb(tampered, ["migrate", "--target", "local", "--yes"]);
+      const migrate = await runForgeDb(tampered, ["migrate", "--target", "local", "--yes"]);
       expect(migrate.code).toBe(1);
       expect(
         migrate.stderr.includes(
@@ -187,11 +188,11 @@ test.describe("forge db migrate --target local against real D1", () => {
   });
 
   test("finds the composed migration to be exactly what every declared schema builds", async () => {
-    const compose = await forgeDb(root, ["migrate", "compose", "--dry-run"]);
+    const compose = await runForgeDb(root, ["migrate", "compose", "--dry-run"]);
     expect(compose.stderr).toBe("");
     expect(compose.code).toBe(0);
     expect(compose.stdout.trim()).toBe(`no changes — ${migrations} already produces every declared schema`);
-    const check = await forgeDb(root, ["schema", "check", "--replay"]);
+    const check = await runForgeDb(root, ["schema", "check", "--replay"]);
     expect(check.code).toBe(0);
   });
 
@@ -222,7 +223,7 @@ test.describe("forge db migrate --target local against real D1", () => {
     );
     let copy: D1Handle | null = null;
     try {
-      const migrate = await forgeDb(rehearsed, ["migrate", "--target", "local", "--yes", "--rehearse"]);
+      const migrate = await runForgeDb(rehearsed, ["migrate", "--target", "local", "--yes", "--rehearse"]);
       expect(migrate.code).toBe(1);
       expect(migrate.stderr.includes("the rehearsal failed on 0002_email_unique")).toBe(true);
 
@@ -249,11 +250,11 @@ test.describe("forge db migrate --target local against real D1", () => {
     );
     let copy: D1Handle | null = null;
     try {
-      const migrate = await forgeDb(orphaned, ["migrate", "--target", "local", "--yes"]);
+      const migrate = await runForgeDb(orphaned, ["migrate", "--target", "local", "--yes"]);
       expect(migrate.code, migrate.stderr).toBe(1);
       expect(migrate.stderr).toContain("FOREIGN KEY constraint failed: child first held a row with no match in parent after `INSERT INTO child");
 
-      const status = await forgeDb(orphaned, ["migrate", "status", "--check", "--target", "local"]);
+      const status = await runForgeDb(orphaned, ["migrate", "status", "--check", "--target", "local"]);
       expect(status.code).toBe(1);
       copy = await openD1(orphaned);
       expect({
@@ -289,7 +290,7 @@ test.describe("forge db migrate --target local against real D1", () => {
 
   test("reports mismatch once DDL is run by hand", async () => {
     const args = ["d1", "execute", "db-migrate-fixture", "--local", "--persist-to", join(root, ".wrangler", "state"), "--yes"];
-    const stray = await wrangler([...args, "--command", "CREATE TABLE stray (id INTEGER)"], root);
+    const stray = await runWrangler([...args, "--command", "CREATE TABLE stray (id INTEGER)"], root);
     expect(stray.code).toBe(0);
     await withD1(async (db) => {
       expect((await checkSchemaHealth(db.binding)).state).toBe("mismatch");
@@ -327,12 +328,13 @@ test.describe("forge db migrate --target local against real D1", () => {
   test("filters _forge_migrations out of the model read and leaves a decoy named xforge_decoy in it", async () => {
     await withD1(async (db) => {
       await db.exec("CREATE TABLE IF NOT EXISTS xforge_decoy (id INTEGER PRIMARY KEY) STRICT;");
+      const selects = schemaModelSelects();
 
-      const tables = await db.rows<{ tbl: string }>(
-        "SELECT m.name AS tbl FROM sqlite_master m JOIN pragma_table_xinfo(m.name) x WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND m.name NOT LIKE '\\_cf\\_%' ESCAPE '\\' AND m.name NOT LIKE '\\_forge\\_%' ESCAPE '\\' ORDER BY m.name, x.cid",
-      );
-      expect(tables.some((row) => row.tbl === "_forge_migrations")).toBe(false);
-      expect(tables.some((row) => row.tbl === "xforge_decoy")).toBe(true);
+      const read = await Promise.all(Object.values(selects).map((select) => db.rows<Record<string, unknown>>(select)));
+      const tables = (await db.rows<{ tbl: string }>(selects.columns)).map((row) => row.tbl);
+      const inventory = (await db.rows<{ name: string }>(selects.inventory)).map((row) => row.name);
+      expect([read.length, tables.includes("_forge_migrations"), tables.includes("xforge_decoy")]).toEqual([5, false, true]);
+      expect([inventory.includes("_forge_migrations"), inventory.includes("xforge_decoy")]).toEqual([false, true]);
     });
   });
 });

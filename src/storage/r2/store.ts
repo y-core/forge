@@ -6,15 +6,20 @@ import type { ListObjectsResult, ObjectBody, ObjectStorageBackend, ObjectStore, 
 const PREFIX_SEP = "/";
 
 function normalizeKey(key: string): string {
-  if (key.startsWith("/")) throw new Error(`Object key must not start with '/': ${key}`);
+  if (key.startsWith("/")) throw new Error("Object key must not start with '/'");
   for (const seg of key.split("/")) {
-    if (seg === "." || seg === "..") throw new Error(`Object key must not contain '.' or '..' segments: ${key}`);
+    if (seg === "." || seg === "..") throw new Error("Object key must not contain '.' or '..' segments");
   }
   return key;
 }
 
-/** Creates an ObjectStore wrapping any ObjectStorageBackend, with an optional key prefix. @public */
+/** Creates an ObjectStore wrapping any ObjectStorageBackend, with an optional key prefix; an empty prefix throws. @public */
 export function createObjectStore(backend: ObjectStorageBackend, options?: ObjectStoreOptions): ObjectStore {
+  if (options?.prefix === "") {
+    throw new Error(
+      "createObjectStore: `prefix` must not be an empty string — omit it for an unscoped store, which is what an empty string silently becomes.",
+    );
+  }
   const prefix = options?.prefix;
 
   function prefixKey(key: string): string {

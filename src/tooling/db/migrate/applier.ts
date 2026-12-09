@@ -2,7 +2,7 @@ import { applyRecordedSql } from "../recorded";
 import type { DbRunContext, Home, Migration } from "../types";
 import { recordMigrationSql } from "./checksum";
 
-/** Applies each migration in order, staging its body with its own history row so a local load commits both or neither. @internal */
+/** Applies each migration in order, staging its body with its own history row. @internal */
 export async function applyMigrations(
   run: DbRunContext,
   home: Home,

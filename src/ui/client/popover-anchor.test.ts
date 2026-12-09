@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
-import { fakeTree } from "./dom.fixture";
-import { axis, clamp, openPopoverAt } from "./popover-anchor";
+import { createFakeTree } from "./dom.fixture";
+import { resolveAxisOffset, clamp, openPopoverAt } from "./popover-anchor";
 
 describe("clamp", () => {
   it("passes a value already inside the range through", () => {
@@ -18,40 +18,36 @@ describe("clamp", () => {
   });
 });
 
-describe("axis", () => {
+describe("resolveAxisOffset", () => {
   it("leaves a point that fits where it is", () => {
-    expect(axis(50, 100, 500, 8, false)).toBe(50);
+    expect(resolveAxisOffset(50, 100, 500, 8, false)).toBe(50);
   });
 
   it("holds the popup off each viewport edge by the margin", () => {
-    expect(axis(2, 100, 500, 8, false)).toBe(8);
-    expect(axis(450, 100, 500, 8, false)).toBe(392);
+    expect(resolveAxisOffset(2, 100, 500, 8, false)).toBe(8);
+    expect(resolveAxisOffset(450, 100, 500, 8, false)).toBe(392);
   });
 
-  it("keeps a popup larger than the viewport at the margin, not off the opposite edge", () => {
-    // `extent - size - margin` is -208 here; without `Math.max(margin, …)` the clamp's high bound
-    // sits below its low one and the panel is placed off screen entirely.
-    expect(axis(100, 500, 300, 8, false)).toBe(8);
+  it("keeps a popup larger than the viewport at the margin, even where extent - size - margin is negative", () => {
+    expect(resolveAxisOffset(100, 500, 300, 8, false)).toBe(8);
   });
 
   it("opens away from the point when the popup would not fit after it", () => {
-    expect(axis(450, 100, 500, 8, true)).toBe(350);
+    expect(resolveAxisOffset(450, 100, 500, 8, true)).toBe(350);
   });
 
   it("declines the flip when there is no room before the point either", () => {
-    expect(axis(450, 500, 500, 8, true)).toBe(8);
+    expect(resolveAxisOffset(450, 500, 500, 8, true)).toBe(8);
   });
 
   it("clamps instead of flipping when flip is off", () => {
-    expect(axis(450, 100, 500, 8, false)).toBe(392);
+    expect(resolveAxisOffset(450, 100, 500, 8, false)).toBe(392);
   });
 });
 
-// The deferred arm is the only listener this module leaves outside the element, and it sits on the
-// document in capture phase — so a disposer that stopped removing it would leak one per right-click.
-describe("openPopoverAt — the deferred arm", () => {
+describe("openPopoverAt — the deferred arm, its one listener outside the element", () => {
   function panel() {
-    const { doc, el } = fakeTree();
+    const { doc, el } = createFakeTree();
     const popup = el("DIV", { popover: "auto" });
     doc.root.append(popup);
     return { doc, popup };

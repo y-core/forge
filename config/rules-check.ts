@@ -1,8 +1,8 @@
 import { MIGRATION_LINT_RULES } from "../src/tooling/db/migrate/lint";
 import { MODERN_CSS_CITED_RULES, MODERN_CSS_RULES } from "../src/tooling/lint/modern-css-rules";
 import { lintPlugin } from "../src/tooling/lint/plugin";
-import type { RulesStepConfig } from "../warden/src/steps";
-import { ROOT } from "./paths";
+import type { RulesStepOptions } from "../warden/src/steps";
+import { repoRoot } from "./paths";
 
 const WARDEN_SOURCE_EXEMPT: Readonly<Record<string, string>> = {
   "forge-runtime-web-apis-only": "Warden is build-time tooling run by Bun, like `src/tooling/`, so `Bun` and `node:` modules are its runtime.",
@@ -99,7 +99,6 @@ const WARDEN_SOURCE_EXEMPT: Readonly<Record<string, string>> = {
   "forge-idref-ascii-whitespace": "Warden derives no id reference.",
   "forge-navbar-details-not-drawer": "Warden renders no `Navbar`.",
   "forge-bound-control-no-data-on": "Warden ships no bound control.",
-  "forge-icon-shape-no-size": "Warden renders no trigger.",
   "forge-ui-no-h-screen": "Warden styles no surface.",
   "forge-ui-one-radius": "Warden styles no surface.",
   "forge-ui-color-alpha-swap-step": "Warden ships no stylesheet.",
@@ -128,8 +127,8 @@ const WARDEN_SOURCE_EXEMPT: Readonly<Record<string, string>> = {
   "forge-lint-plugin-ts-extensions": "The pattern reads the lint plugin's source, which warden does not hold.",
 };
 
-export const RULES_CHECK: Omit<RulesStepConfig, "stepLabels"> = {
-  root: ROOT,
+export const RULES_CHECK: Omit<RulesStepOptions, "stepLabels"> = {
+  root: repoRoot,
   kind: "libs",
   trees: ["shared", "libs", "apps"],
   repoSlug: "forge",

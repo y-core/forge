@@ -140,67 +140,71 @@ when you are building a control strip inside a surface rather than around it.
 
 ## 2. Choosing between near neighbors
 
-Each pair below is one a reader can arrive at from either side. The rule states the default. Where a sentence follows the marker, it is the
-test that separates the two.
+Each pair below is one a reader can arrive at from either side.
 
 ### 2a. Actions and confirmation
 
-<!-- rule:forge-ui-catalog-action-pyramid --> The outline and ghost appearances _are_ the pyramid: a second primary button on the
-same surface asserts two first actions, and the user reads neither as first.
+One primary per surface is `forge-ui-hierarchy-one-primary`'s, in `reference/01-hierarchy.md` §1, where the outline and ghost appearances make up
+the rest of the pyramid.
 
-<!-- rule:forge-ui-catalog-destructive-confirm -->
+<!-- rule:forge-ui-catalog-destructive-confirm --> A confirmation on an action the user can undo trains them to dismiss confirmations, and the one
+that guards a real loss is dismissed with the rest. Naming the loss and the verb is what keeps the remaining ones from reading as routine.
 
 ### 2b. Waiting and notification
 
-<!-- rule:forge-ui-catalog-skeleton-over-spinner --> A `Skeleton` holds the layout, so the load does not end in a reflow.
+`Skeleton` against `Spinner` is `forge-ui-state-skeleton-shape`'s, in `reference/07-states.md` §1: a `Skeleton` holds the layout, so the load
+does not end in a reflow.
 
 <!-- rule:forge-ui-catalog-alert-vs-toast --> The test is dismissal: a `Toast` can leave before it is read, so only a result that is safe
-to miss belongs in one.
+to miss belongs in one, and a completed result takes it per `forge-ui-state-success-toast`.
 
 ### 2c. Overlays and disclosure
 
 <!-- rule:forge-ui-catalog-overlay-weight --> `Dialog` takes the top layer and the user's whole attention; spending that on a two-field form is what
 makes an app feel heavy.
 
-<!-- rule:forge-ui-catalog-tabs-vs-accordion -->
+<!-- rule:forge-ui-catalog-tabs-vs-accordion --> `Tabs` shows one panel and hides its peers, which suits views the reader takes one at a time.
+An `Accordion` keeps every section it opens, which suits sections the reader wants open together.
 
 ### 2d. Choosing an input control
 
-<!-- rule:forge-ui-catalog-choice-count -->
+<!-- rule:forge-ui-catalog-choice-count --> Two options fit one control that flips. Up to five fit on screen, where the reader compares them without
+opening anything. Past five, the visible set costs more room than the comparison is worth.
 
-<!-- rule:forge-ui-catalog-select-rows --> `rows` sets how many options the control shows before it scrolls, which turns the popup into a listbox:
-the chevron goes, and the control fills its wrapper rather than taking a token height. Why the row count is not `size` is in
-[`../README.md`][readme-tone].
+<!-- rule:forge-ui-catalog-select-rows --> `rows` turns the popup into a listbox, which holds its room on the page whether or not the reader is
+choosing. [`../README.md`][readme-tone] says how to set it.
 
-<!-- rule:forge-ui-catalog-field-wrapper --> `FormField`'s members and the control's `field` descriptor derive the `id`, the `for` and the
-`aria-describedby` from the one `name` they share. They derive the `aria-invalid` from the descriptor's `error`. That derivation satisfies
-`forge-ui-accessible-name` and `forge-ui-not-color-alone` without hand-wiring. [`../README.md`][readme-wire] carries the worked wiring.
+<!-- rule:forge-ui-catalog-field-wrapper --> `FormField` derives the label, description and error wiring from one `name`, which satisfies
+`forge-ui-accessible-name` without hand-wiring. It does not place the icon that `forge-ui-form-invalid-triple` asks of an invalid field, and
+`forge-ui-not-color-alone` is met only once the author has. [`../README.md`][readme-wire] carries the worked wiring.
 
-<!-- rule:forge-ui-catalog-bound-controls --> The two barrels publish the same names deliberately; the `ui/controls` variant adds `bind` and
-pre-spreads the resumable-scope attributes. A module needing both variants of a name aliases the second, per `forge-ui-form-one-barrel`.
+<!-- rule:forge-ui-catalog-bound-controls --> The two barrels publish the same names deliberately; the `ui/controls` variant adds `bind`. A `bind`
+prop that nothing reads is an inert attribute, and a bound control with no `bind` does
+not compile, so the barrel follows from whether a signal reads the value.
 
 ### 2e. Containers and bounded regions
 
 <!-- rule:forge-ui-catalog-container-card --> A `Card` is an elevation, and an elevation with nothing to elevate is the shape that
 `forge-ui-no-nested-card` refuses one level down.
 
-<!-- rule:forge-ui-catalog-scroll-area -->
+<!-- rule:forge-ui-catalog-scroll-area --> A bounded list keeps the controls around it in place while it scrolls, which is worth a second scroll
+region only where the layout around it is meant to hold still.
 
 ---
 
 ## 3. Wrong tool → right tool
 
-| Reached for | When it belongs | Reach for instead |
+| Reached for | Why it is the wrong tool | Reach for instead |
 | --- | --- | --- |
-| `Spinner` in a slot whose shape is known | the shape is known, so the layout is knowable | <!-- rule:forge-ui-catalog-wrong-spinner --> |
-| `Dialog` for a small anchored form or an optional detail | nothing is blocked | <!-- rule:forge-ui-catalog-wrong-dialog --> |
-| `Alert` for the outcome of an action just completed | the condition is over | <!-- rule:forge-ui-catalog-wrong-alert --> |
-| `Toast` for a condition that is still true | it waits on the user to act | <!-- rule:forge-ui-catalog-wrong-toast --> |
-| `Badge` wired to click | it is a label, with no hit target and no focus ring | <!-- rule:forge-ui-catalog-wrong-badge --> |
-| `Tooltip` carrying text written for the user to read | a hint is not guaranteed reachable | <!-- rule:forge-ui-catalog-wrong-tooltip --> |
-| `Progress` for a value in a fixed range | nothing is progressing | <!-- rule:forge-ui-catalog-wrong-progress --> |
-| a raw `<input>`, `<select>`, `<textarea>` or `<button>` where the `ui/core` control exists | the label, the id, the error and the focus ring are not free | Floor: `forge-ui-catalog-wrong-raw-input` |
-| `ui/core` `Input` for a signal-bound control | it has no `bind` prop | Floor: `forge-ui-catalog-wrong-unbound-input` |
+| `Spinner` in a slot whose shape is known | the shape is known, so the layout is knowable | `Skeleton`, per `forge-ui-state-skeleton-shape` |
+| `Dialog` for a small anchored form or an optional detail | nothing is blocked | `Popover` or `Collapsible`, per `forge-ui-catalog-overlay-weight` |
+| `Alert` for the outcome of an action just completed | the condition is over | `Toast`, per `forge-ui-state-success-toast` |
+| `Toast` for a condition that is still true | it waits on the user to act | `Alert`, per `forge-ui-catalog-alert-vs-toast` |
+| `Badge` wired to click | <!-- rule:forge-ui-catalog-wrong-badge --> it is a label, with no hit target and no focus ring | `Button` |
+| `Tooltip` carrying text written for the user to read | <!-- rule:forge-ui-catalog-wrong-tooltip --> a hint is not guaranteed reachable | `FormField.Description` |
+| `Progress` for a value in a fixed range | <!-- rule:forge-ui-catalog-wrong-progress --> nothing is progressing | `Meter` |
+| a raw `<input>`, `<select>`, `<textarea>` or `<button>` where the `ui/core` control exists | the Floor refuses it | Floor: `forge-ui-catalog-wrong-raw-input` |
+| `ui/core` `Input` for a signal-bound control | the Floor refuses it | Floor: `forge-ui-catalog-wrong-unbound-input` |
 
 Where the wrong tool would also breach the Floor — an unfocusable clickable `Badge` breaches `forge-ui-focus-ring` and `forge-ui-hit-target` — the
 Floor decides.

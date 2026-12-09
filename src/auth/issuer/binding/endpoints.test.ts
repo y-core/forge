@@ -7,7 +7,7 @@ import {
   credentials,
   freshTokenHash,
   issuedCode,
-  memoryStores,
+  createFakeBindingStores,
   PARENT_ID,
   REDIRECT_URI,
   registeredClient,
@@ -20,7 +20,7 @@ const BOOKS_ID = "01920000-0000-7000-8000-000000000002";
 async function setup() {
   const notes = await registeredClient(NOTES_ID, "notes");
   const books = await registeredClient(BOOKS_ID, "books");
-  const memory = memoryStores([notes.client, books.client]);
+  const memory = createFakeBindingStores([notes.client, books.client]);
   return { notes, books, memory, service: bindingService(memory.stores) };
 }
 
@@ -87,6 +87,18 @@ describe("token", () => {
     const { notes, memory, service } = await setup();
     const { code, verifier } = await issuedCode(memory.codes, NOTES_ID);
     memory.state.parentLive = false;
+    const answered = await service.token(
+      { ...credentials(notes), code, codeVerifier: verifier, redirectUri: REDIRECT_URI, tokenHash: freshTokenHash() },
+      CALL,
+    );
+    expect([answered, memory.children.size]).toEqual([{ ok: false, error: "invalid_grant" }, 0]);
+  });
+
+  it("answers invalid_grant when the code's parent session resolves to a user other than the one it was issued to, removing the child", async () => {
+    const { notes, memory, service } = await setup();
+    const { code, verifier } = await issuedCode(memory.codes, NOTES_ID);
+    const grant = memory.codes.get(code);
+    if (grant !== undefined) memory.codes.set(code, { ...grant, userId: "01920000-0000-7000-8000-0000000000ff" });
     const answered = await service.token(
       { ...credentials(notes), code, codeVerifier: verifier, redirectUri: REDIRECT_URI, tokenHash: freshTokenHash() },
       CALL,

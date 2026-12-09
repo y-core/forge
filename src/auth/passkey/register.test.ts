@@ -1,21 +1,21 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
-import { base64urlEncode } from "../../crypto/primitives/mod";
+import { base64urlEncode } from "../../crypto/primitives/base64";
 import { err, ok } from "../../result/result";
 import { generateUuidv7 } from "../../storage/db/uuid";
 import { AuthStoreError } from "../errors";
 import type { AuthChallenge, AuthCredential, AuthCredentialInput, AuthWriteOrigin, ChallengeStore, CredentialStore } from "../types";
-import { PASSKEY_FLAG, ceremonyCborEncode, createPasskeyKeyPair, fakeClientData, fakePasskeyRegistration } from "./passkey.fixture";
+import { PASSKEY_FLAG, ceremonyCborEncode, createPasskeyKeyPair, createFakeClientData, createFakePasskeyRegistration } from "./passkey.fixture";
+import type { CeremonyCborValue, PasskeyKeyPair } from "./passkey.fixture";
 import { verifyPasskeyRegistration } from "./register";
-import type { CeremonyCborValue, PasskeyKeyPair } from "./types";
 import type { PasskeyRegistrationVerifyOptions } from "./types";
 
 const RP_ID = "example.com";
 const ORIGIN = "https://example.com";
 const SESSION_ID = "session-1";
-const USER_ID = generateUuidv7();
-const CHALLENGE = base64urlEncode(new Uint8Array(32).fill(9));
-const CREDENTIAL_ID = new Uint8Array([0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff, 0x00, 0x11]);
+const fixedUserId = generateUuidv7();
+const fixedChallenge = base64urlEncode(new Uint8Array(32).fill(9));
+const fixedCredentialId = new Uint8Array([0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff, 0x00, 0x11]);
 const CHALLENGE_KEY = `passkey:register:${SESSION_ID}`;
 const AT = 1_700_000_000_000;
 
@@ -27,7 +27,7 @@ beforeAll(async () => {
   RS256 = await createPasskeyKeyPair(-257);
 });
 
-function fakeChallenges(seed: AuthChallenge | null = { challenge: CHALLENGE, sessionId: SESSION_ID, userId: USER_ID }) {
+function createFakeChallenges(seed: AuthChallenge | null = { challenge: fixedChallenge, sessionId: SESSION_ID, userId: fixedUserId }) {
   const entries = new Map<string, AuthChallenge>(seed ? [[CHALLENGE_KEY, seed]] : []);
   const store: ChallengeStore = {
     put: (key, challenge) => {
@@ -62,9 +62,9 @@ function credentialRow(input: AuthCredentialInput, at: number): AuthCredential {
   };
 }
 
-const ORIGIN_OF_TEST: AuthWriteOrigin = { keep: new Uint8Array(32).fill(7) };
+const ORIGIN_OF_TEST: AuthWriteOrigin = { sessionTokenHash: new Uint8Array(32).fill(7) };
 
-function fakeCredentials(options: { conflict?: boolean } = {}) {
+function createFakeCredentials(options: { conflict?: boolean } = {}) {
   const created: AuthCredentialInput[] = [];
   const origins: AuthWriteOrigin[] = [];
   const store: CredentialStore = {
@@ -93,13 +93,13 @@ function verifyOptions(
   return { rpId: RP_ID, origin: ORIGIN, challenges, credentials, ...overrides };
 }
 
-const base = () => ({ rpId: RP_ID, origin: ORIGIN, challenge: CHALLENGE, credentialId: CREDENTIAL_ID });
+const base = () => ({ rpId: RP_ID, origin: ORIGIN, challenge: fixedChallenge, credentialId: fixedCredentialId });
 
 describe("verifyPasskeyRegistration — a ceremony that passes", () => {
   it("stores exactly the credential row the attested data describes", async () => {
-    const challenges = fakeChallenges();
-    const credentials = fakeCredentials();
-    const credential = await fakePasskeyRegistration({
+    const challenges = createFakeChallenges();
+    const credentials = createFakeCredentials();
+    const credential = await createFakePasskeyRegistration({
       ...base(),
       key: ES256,
       flags: PASSKEY_FLAG.up | PASSKEY_FLAG.uv | PASSKEY_FLAG.at | PASSKEY_FLAG.be | PASSKEY_FLAG.bs,
@@ -109,15 +109,15 @@ describe("verifyPasskeyRegistration — a ceremony that passes", () => {
 
     const outcome = await verifyPasskeyRegistration(
       verifyOptions(challenges.store, credentials.store),
-      { sessionId: SESSION_ID, userId: USER_ID, origin: ORIGIN_OF_TEST, credential, label: "Phone" },
+      { sessionId: SESSION_ID, userId: fixedUserId, origin: ORIGIN_OF_TEST, credential, label: "Phone" },
       AT,
     );
 
     expect(outcome.ok).toBe(true);
     expect(credentials.created).toEqual([
       {
-        userId: USER_ID,
-        credentialId: base64urlEncode(CREDENTIAL_ID),
+        userId: fixedUserId,
+        credentialId: base64urlEncode(fixedCredentialId),
         publicKey: ES256.cosePublicKey,
         algorithm: -7,
         signCount: 7,
@@ -131,11 +131,11 @@ describe("verifyPasskeyRegistration — a ceremony that passes", () => {
   });
 
   it("stores an RS256 credential when the algorithm list admits it", async () => {
-    const credentials = fakeCredentials();
-    const credential = await fakePasskeyRegistration({ ...base(), key: RS256 });
+    const credentials = createFakeCredentials();
+    const credential = await createFakePasskeyRegistration({ ...base(), key: RS256 });
     const outcome = await verifyPasskeyRegistration(
-      verifyOptions(fakeChallenges().store, credentials.store),
-      { sessionId: SESSION_ID, userId: USER_ID, origin: ORIGIN_OF_TEST, credential },
+      verifyOptions(createFakeChallenges().store, credentials.store),
+      { sessionId: SESSION_ID, userId: fixedUserId, origin: ORIGIN_OF_TEST, credential },
       AT,
     );
     expect(outcome.ok).toBe(true);
@@ -143,12 +143,12 @@ describe("verifyPasskeyRegistration — a ceremony that passes", () => {
   });
 
   it("refuses a client `id` that disagrees with the attested credential id, storing nothing", async () => {
-    const credentials = fakeCredentials();
-    const built = await fakePasskeyRegistration({ ...base(), key: ES256 });
+    const credentials = createFakeCredentials();
+    const built = await createFakePasskeyRegistration({ ...base(), key: ES256 });
     const presented = { ...built, id: "an-id-the-client-chose" };
     const outcome = await verifyPasskeyRegistration(
-      verifyOptions(fakeChallenges().store, credentials.store),
-      { sessionId: SESSION_ID, userId: USER_ID, origin: ORIGIN_OF_TEST, credential: presented },
+      verifyOptions(createFakeChallenges().store, credentials.store),
+      { sessionId: SESSION_ID, userId: fixedUserId, origin: ORIGIN_OF_TEST, credential: presented },
       AT,
     );
     expect(outcome).toEqual({ ok: false, error: "credential-id-mismatch" });
@@ -156,26 +156,26 @@ describe("verifyPasskeyRegistration — a ceremony that passes", () => {
   });
 
   it("enrolls the attested credential id when the client reports the same one", async () => {
-    const credentials = fakeCredentials();
-    const credential = await fakePasskeyRegistration({ ...base(), key: ES256 });
+    const credentials = createFakeCredentials();
+    const credential = await createFakePasskeyRegistration({ ...base(), key: ES256 });
     const outcome = await verifyPasskeyRegistration(
-      verifyOptions(fakeChallenges().store, credentials.store),
-      { sessionId: SESSION_ID, userId: USER_ID, origin: ORIGIN_OF_TEST, credential },
+      verifyOptions(createFakeChallenges().store, credentials.store),
+      { sessionId: SESSION_ID, userId: fixedUserId, origin: ORIGIN_OF_TEST, credential },
       AT,
     );
     expect(outcome.ok).toBe(true);
-    expect(credential.id).toBe(base64urlEncode(CREDENTIAL_ID));
-    expect(credentials.created[0]?.credentialId).toBe(base64urlEncode(CREDENTIAL_ID));
+    expect(credential.id).toBe(base64urlEncode(fixedCredentialId));
+    expect(credentials.created[0]?.credentialId).toBe(base64urlEncode(fixedCredentialId));
   });
 });
 
 describe("verifyPasskeyRegistration — the attestation format", () => {
   it("refuses every format other than the exact string `none`", async () => {
     for (const fmt of ["packed", "tpm", "android-key", "apple", "None", "none "]) {
-      const credential = await fakePasskeyRegistration({ ...base(), key: ES256, fmt });
+      const credential = await createFakePasskeyRegistration({ ...base(), key: ES256, fmt });
       const outcome = await verifyPasskeyRegistration(
-        verifyOptions(fakeChallenges().store, fakeCredentials().store),
-        { sessionId: SESSION_ID, userId: USER_ID, origin: ORIGIN_OF_TEST, credential },
+        verifyOptions(createFakeChallenges().store, createFakeCredentials().store),
+        { sessionId: SESSION_ID, userId: fixedUserId, origin: ORIGIN_OF_TEST, credential },
         AT,
       );
       expect(`${fmt}: ${outcome.ok ? "accepted" : outcome.error}`).toBe(`${fmt}: unsupported-attestation`);
@@ -183,32 +183,32 @@ describe("verifyPasskeyRegistration — the attestation format", () => {
   });
 
   it("refuses a populated attStmt under `none` rather than ignoring it", async () => {
-    const credential = await fakePasskeyRegistration({ ...base(), key: ES256, attStmt: new Map<string, number>([["alg", -7]]) as never });
+    const credential = await createFakePasskeyRegistration({ ...base(), key: ES256, attStmt: new Map<string, number>([["alg", -7]]) as never });
     const outcome = await verifyPasskeyRegistration(
-      verifyOptions(fakeChallenges().store, fakeCredentials().store),
-      { sessionId: SESSION_ID, userId: USER_ID, origin: ORIGIN_OF_TEST, credential },
+      verifyOptions(createFakeChallenges().store, createFakeCredentials().store),
+      { sessionId: SESSION_ID, userId: fixedUserId, origin: ORIGIN_OF_TEST, credential },
       AT,
     );
     expect(outcome).toEqual({ ok: false, error: "attestation-not-empty" });
   });
 
   it("refuses bytes trailing the attestation object, which no check would ever read", async () => {
-    const credential = await fakePasskeyRegistration({ ...base(), key: ES256, trailing: new Uint8Array([0x01, 0x02]) });
+    const credential = await createFakePasskeyRegistration({ ...base(), key: ES256, trailing: new Uint8Array([0x01, 0x02]) });
     const outcome = await verifyPasskeyRegistration(
-      verifyOptions(fakeChallenges().store, fakeCredentials().store),
-      { sessionId: SESSION_ID, userId: USER_ID, origin: ORIGIN_OF_TEST, credential },
+      verifyOptions(createFakeChallenges().store, createFakeCredentials().store),
+      { sessionId: SESSION_ID, userId: fixedUserId, origin: ORIGIN_OF_TEST, credential },
       AT,
     );
     expect(outcome).toEqual({ ok: false, error: "malformed" });
   });
 
   it("refuses an attestation object that is not decodable CBOR at all", async () => {
-    const built = await fakePasskeyRegistration({ ...base(), key: ES256 });
+    const built = await createFakePasskeyRegistration({ ...base(), key: ES256 });
     const outcome = await verifyPasskeyRegistration(
-      verifyOptions(fakeChallenges().store, fakeCredentials().store),
+      verifyOptions(createFakeChallenges().store, createFakeCredentials().store),
       {
         sessionId: SESSION_ID,
-        userId: USER_ID,
+        userId: fixedUserId,
         origin: ORIGIN_OF_TEST,
         credential: { ...built, response: { ...built.response, attestationObject: "ff" } },
       },
@@ -221,24 +221,24 @@ describe("verifyPasskeyRegistration — the attestation format", () => {
 describe("verifyPasskeyRegistration — authenticator extensions", () => {
   const CRED_PROTECT = new Map<CeremonyCborValue, CeremonyCborValue>([["credProtect", 2]]);
 
-  async function register(credential: Awaited<ReturnType<typeof fakePasskeyRegistration>>) {
-    const credentials = fakeCredentials();
+  async function register(credential: Awaited<ReturnType<typeof createFakePasskeyRegistration>>) {
+    const credentials = createFakeCredentials();
     const outcome = await verifyPasskeyRegistration(
-      verifyOptions(fakeChallenges().store, credentials.store),
-      { sessionId: SESSION_ID, userId: USER_ID, origin: ORIGIN_OF_TEST, credential },
+      verifyOptions(createFakeChallenges().store, credentials.store),
+      { sessionId: SESSION_ID, userId: fixedUserId, origin: ORIGIN_OF_TEST, credential },
       AT,
     );
     return { outcome, created: credentials.created };
   }
 
   it("stores a credential whose data flags and carries an extensions map, keeping the map out of the key", async () => {
-    const { outcome, created } = await register(await fakePasskeyRegistration({ ...base(), key: ES256, extensions: CRED_PROTECT }));
+    const { outcome, created } = await register(await createFakePasskeyRegistration({ ...base(), key: ES256, extensions: CRED_PROTECT }));
     expect(outcome.ok).toBe(true);
     expect(created.map((row) => row.publicKey)).toEqual([ES256.cosePublicKey]);
   });
 
   it("refuses an extensions map the ED flag does not declare, storing nothing", async () => {
-    const credential = await fakePasskeyRegistration({
+    const credential = await createFakePasskeyRegistration({
       ...base(),
       key: ES256,
       flags: PASSKEY_FLAG.up | PASSKEY_FLAG.uv | PASSKEY_FLAG.at,
@@ -248,7 +248,7 @@ describe("verifyPasskeyRegistration — authenticator extensions", () => {
   });
 
   it("refuses an ED flag with no extensions map behind it, storing nothing", async () => {
-    const credential = await fakePasskeyRegistration({
+    const credential = await createFakePasskeyRegistration({
       ...base(),
       key: ES256,
       flags: PASSKEY_FLAG.up | PASSKEY_FLAG.uv | PASSKEY_FLAG.at | PASSKEY_FLAG.ed,
@@ -259,22 +259,22 @@ describe("verifyPasskeyRegistration — authenticator extensions", () => {
 
 describe("verifyPasskeyRegistration — the algorithm list", () => {
   it("refuses an algorithm outside the configured set, whatever the key is", async () => {
-    const credential = await fakePasskeyRegistration({ ...base(), key: RS256 });
+    const credential = await createFakePasskeyRegistration({ ...base(), key: RS256 });
     const outcome = await verifyPasskeyRegistration(
-      verifyOptions(fakeChallenges().store, fakeCredentials().store, { algorithms: [-7] }),
-      { sessionId: SESSION_ID, userId: USER_ID, origin: ORIGIN_OF_TEST, credential },
+      verifyOptions(createFakeChallenges().store, createFakeCredentials().store, { algorithms: [-7] }),
+      { sessionId: SESSION_ID, userId: fixedUserId, origin: ORIGIN_OF_TEST, credential },
       AT,
     );
     expect(outcome).toEqual({ ok: false, error: "unsupported-algorithm" });
   });
 
   it("throws on an empty `algorithms`, naming the option, before the challenge is taken", async () => {
-    const challenges = fakeChallenges();
-    const credential = await fakePasskeyRegistration({ ...base(), key: RS256 });
+    const challenges = createFakeChallenges();
+    const credential = await createFakePasskeyRegistration({ ...base(), key: RS256 });
     await expect(
       verifyPasskeyRegistration(
-        verifyOptions(challenges.store, fakeCredentials().store, { algorithms: [] }),
-        { sessionId: SESSION_ID, userId: USER_ID, origin: ORIGIN_OF_TEST, credential },
+        verifyOptions(challenges.store, createFakeCredentials().store, { algorithms: [] }),
+        { sessionId: SESSION_ID, userId: fixedUserId, origin: ORIGIN_OF_TEST, credential },
         AT,
       ),
     ).rejects.toThrow("verifyPasskeyRegistration: `algorithms` is empty");
@@ -285,8 +285,13 @@ describe("verifyPasskeyRegistration — the algorithm list", () => {
 describe("verifyPasskeyRegistration — the ceremony bindings", () => {
   it("refuses a session with no stored challenge", async () => {
     const outcome = await verifyPasskeyRegistration(
-      verifyOptions(fakeChallenges(null).store, fakeCredentials().store),
-      { sessionId: SESSION_ID, userId: USER_ID, origin: ORIGIN_OF_TEST, credential: await fakePasskeyRegistration({ ...base(), key: ES256 }) },
+      verifyOptions(createFakeChallenges(null).store, createFakeCredentials().store),
+      {
+        sessionId: SESSION_ID,
+        userId: fixedUserId,
+        origin: ORIGIN_OF_TEST,
+        credential: await createFakePasskeyRegistration({ ...base(), key: ES256 }),
+      },
       AT,
     );
     expect(outcome).toEqual({ ok: false, error: "challenge-not-found" });
@@ -294,14 +299,19 @@ describe("verifyPasskeyRegistration — the ceremony bindings", () => {
 
   it("refuses a challenge issued to another session, and one issued to another user", async () => {
     const rows: readonly { seed: AuthChallenge; reason: string }[] = [
-      { seed: { challenge: CHALLENGE, sessionId: "other", userId: USER_ID }, reason: "session-mismatch" },
-      { seed: { challenge: CHALLENGE, sessionId: SESSION_ID, userId: generateUuidv7() }, reason: "subject-mismatch" },
-      { seed: { challenge: CHALLENGE, sessionId: SESSION_ID }, reason: "subject-mismatch" },
+      { seed: { challenge: fixedChallenge, sessionId: "other", userId: fixedUserId }, reason: "session-mismatch" },
+      { seed: { challenge: fixedChallenge, sessionId: SESSION_ID, userId: generateUuidv7() }, reason: "subject-mismatch" },
+      { seed: { challenge: fixedChallenge, sessionId: SESSION_ID }, reason: "subject-mismatch" },
     ];
     for (const row of rows) {
       const outcome = await verifyPasskeyRegistration(
-        verifyOptions(fakeChallenges(row.seed).store, fakeCredentials().store),
-        { sessionId: SESSION_ID, userId: USER_ID, origin: ORIGIN_OF_TEST, credential: await fakePasskeyRegistration({ ...base(), key: ES256 }) },
+        verifyOptions(createFakeChallenges(row.seed).store, createFakeCredentials().store),
+        {
+          sessionId: SESSION_ID,
+          userId: fixedUserId,
+          origin: ORIGIN_OF_TEST,
+          credential: await createFakePasskeyRegistration({ ...base(), key: ES256 }),
+        },
         AT,
       );
       expect(`${row.reason}: ${outcome.ok ? "accepted" : outcome.error}`).toBe(`${row.reason}: ${row.reason}`);
@@ -310,19 +320,19 @@ describe("verifyPasskeyRegistration — the ceremony bindings", () => {
 
   it("refuses client data from another origin, another challenge or the wrong ceremony", async () => {
     const rows: readonly { fields: { type: string; challenge: string; origin: string }; reason: string }[] = [
-      { fields: { type: "webauthn.create", challenge: CHALLENGE, origin: "https://example.com.evil.test" }, reason: "origin-mismatch" },
+      { fields: { type: "webauthn.create", challenge: fixedChallenge, origin: "https://example.com.evil.test" }, reason: "origin-mismatch" },
       { fields: { type: "webauthn.create", challenge: "another-challenge", origin: ORIGIN }, reason: "challenge-mismatch" },
-      { fields: { type: "webauthn.get", challenge: CHALLENGE, origin: ORIGIN }, reason: "type-mismatch" },
+      { fields: { type: "webauthn.get", challenge: fixedChallenge, origin: ORIGIN }, reason: "type-mismatch" },
     ];
     for (const row of rows) {
-      const built = await fakePasskeyRegistration({ ...base(), key: ES256 });
+      const built = await createFakePasskeyRegistration({ ...base(), key: ES256 });
       const outcome = await verifyPasskeyRegistration(
-        verifyOptions(fakeChallenges().store, fakeCredentials().store),
+        verifyOptions(createFakeChallenges().store, createFakeCredentials().store),
         {
           sessionId: SESSION_ID,
-          userId: USER_ID,
+          userId: fixedUserId,
           origin: ORIGIN_OF_TEST,
-          credential: { ...built, response: { ...built.response, clientDataJSON: base64urlEncode(fakeClientData(row.fields)) } },
+          credential: { ...built, response: { ...built.response, clientDataJSON: base64urlEncode(createFakeClientData(row.fields)) } },
         },
         AT,
       );
@@ -336,10 +346,10 @@ describe("verifyPasskeyRegistration — the ceremony bindings", () => {
       { fixture: { flags: PASSKEY_FLAG.at }, reason: "user-not-present" },
     ];
     for (const row of rows) {
-      const credential = await fakePasskeyRegistration({ ...base(), key: ES256, ...row.fixture });
+      const credential = await createFakePasskeyRegistration({ ...base(), key: ES256, ...row.fixture });
       const outcome = await verifyPasskeyRegistration(
-        verifyOptions(fakeChallenges().store, fakeCredentials().store),
-        { sessionId: SESSION_ID, userId: USER_ID, origin: ORIGIN_OF_TEST, credential },
+        verifyOptions(createFakeChallenges().store, createFakeCredentials().store),
+        { sessionId: SESSION_ID, userId: fixedUserId, origin: ORIGIN_OF_TEST, credential },
         AT,
       );
       expect(`${row.reason}: ${outcome.ok ? "accepted" : outcome.error}`).toBe(`${row.reason}: ${row.reason}`);
@@ -347,30 +357,30 @@ describe("verifyPasskeyRegistration — the ceremony bindings", () => {
   });
 
   it("refuses an unverified user when the deployment requires verification", async () => {
-    const credential = await fakePasskeyRegistration({ ...base(), key: ES256, flags: PASSKEY_FLAG.up | PASSKEY_FLAG.at });
+    const credential = await createFakePasskeyRegistration({ ...base(), key: ES256, flags: PASSKEY_FLAG.up | PASSKEY_FLAG.at });
     const outcome = await verifyPasskeyRegistration(
-      verifyOptions(fakeChallenges().store, fakeCredentials().store, { requireUserVerification: true }),
-      { sessionId: SESSION_ID, userId: USER_ID, origin: ORIGIN_OF_TEST, credential },
+      verifyOptions(createFakeChallenges().store, createFakeCredentials().store, { requireUserVerification: true }),
+      { sessionId: SESSION_ID, userId: fixedUserId, origin: ORIGIN_OF_TEST, credential },
       AT,
     );
     expect(outcome).toEqual({ ok: false, error: "user-not-verified" });
   });
 
   it("refuses a presence-only enrollment when the deployment configured nothing", async () => {
-    const credential = await fakePasskeyRegistration({ ...base(), key: ES256, flags: PASSKEY_FLAG.up | PASSKEY_FLAG.at });
+    const credential = await createFakePasskeyRegistration({ ...base(), key: ES256, flags: PASSKEY_FLAG.up | PASSKEY_FLAG.at });
     const outcome = await verifyPasskeyRegistration(
-      verifyOptions(fakeChallenges().store, fakeCredentials().store),
-      { sessionId: SESSION_ID, userId: USER_ID, origin: ORIGIN_OF_TEST, credential },
+      verifyOptions(createFakeChallenges().store, createFakeCredentials().store),
+      { sessionId: SESSION_ID, userId: fixedUserId, origin: ORIGIN_OF_TEST, credential },
       AT,
     );
     expect(outcome).toEqual({ ok: false, error: "user-not-verified" });
   });
 
   it("admits a presence-only enrollment only where verification is explicitly waived", async () => {
-    const credential = await fakePasskeyRegistration({ ...base(), key: ES256, flags: PASSKEY_FLAG.up | PASSKEY_FLAG.at });
+    const credential = await createFakePasskeyRegistration({ ...base(), key: ES256, flags: PASSKEY_FLAG.up | PASSKEY_FLAG.at });
     const outcome = await verifyPasskeyRegistration(
-      verifyOptions(fakeChallenges().store, fakeCredentials().store, { requireUserVerification: false }),
-      { sessionId: SESSION_ID, userId: USER_ID, origin: ORIGIN_OF_TEST, credential },
+      verifyOptions(createFakeChallenges().store, createFakeCredentials().store, { requireUserVerification: false }),
+      { sessionId: SESSION_ID, userId: fixedUserId, origin: ORIGIN_OF_TEST, credential },
       AT,
     );
     expect(outcome.ok).toBe(true);
@@ -380,8 +390,13 @@ describe("verifyPasskeyRegistration — the ceremony bindings", () => {
 describe("verifyPasskeyRegistration — a credential id already registered", () => {
   it("surfaces the store's conflict as the AuthStoreError it was", async () => {
     const outcome = await verifyPasskeyRegistration(
-      verifyOptions(fakeChallenges().store, fakeCredentials({ conflict: true }).store),
-      { sessionId: SESSION_ID, userId: USER_ID, origin: ORIGIN_OF_TEST, credential: await fakePasskeyRegistration({ ...base(), key: ES256 }) },
+      verifyOptions(createFakeChallenges().store, createFakeCredentials({ conflict: true }).store),
+      {
+        sessionId: SESSION_ID,
+        userId: fixedUserId,
+        origin: ORIGIN_OF_TEST,
+        credential: await createFakePasskeyRegistration({ ...base(), key: ES256 }),
+      },
       AT,
     );
     expect(outcome.ok).toBe(false);
@@ -393,14 +408,14 @@ describe("verifyPasskeyRegistration — a credential id already registered", () 
 
 describe("verifyPasskeyRegistration — the challenge on the failure path", () => {
   it("drops the challenge when the ceremony fails, so an immediate retry with it cannot pass", async () => {
-    const challenges = fakeChallenges();
-    const credentials = fakeCredentials();
-    const rejected = await fakePasskeyRegistration({ ...base(), key: ES256, fmt: "packed" });
-    const valid = await fakePasskeyRegistration({ ...base(), key: ES256 });
+    const challenges = createFakeChallenges();
+    const credentials = createFakeCredentials();
+    const rejected = await createFakePasskeyRegistration({ ...base(), key: ES256, fmt: "packed" });
+    const valid = await createFakePasskeyRegistration({ ...base(), key: ES256 });
 
     const first = await verifyPasskeyRegistration(
       verifyOptions(challenges.store, credentials.store),
-      { sessionId: SESSION_ID, userId: USER_ID, origin: ORIGIN_OF_TEST, credential: rejected },
+      { sessionId: SESSION_ID, userId: fixedUserId, origin: ORIGIN_OF_TEST, credential: rejected },
       AT,
     );
     expect(first).toEqual({ ok: false, error: "unsupported-attestation" });
@@ -408,7 +423,7 @@ describe("verifyPasskeyRegistration — the challenge on the failure path", () =
 
     const retry = await verifyPasskeyRegistration(
       verifyOptions(challenges.store, credentials.store),
-      { sessionId: SESSION_ID, userId: USER_ID, origin: ORIGIN_OF_TEST, credential: valid },
+      { sessionId: SESSION_ID, userId: fixedUserId, origin: ORIGIN_OF_TEST, credential: valid },
       AT,
     );
     expect(retry).toEqual({ ok: false, error: "challenge-not-found" });
@@ -416,10 +431,15 @@ describe("verifyPasskeyRegistration — the challenge on the failure path", () =
   });
 
   it("drops it on a store failure too, because the take precedes every check", async () => {
-    const challenges = fakeChallenges();
+    const challenges = createFakeChallenges();
     await verifyPasskeyRegistration(
-      verifyOptions(challenges.store, fakeCredentials({ conflict: true }).store),
-      { sessionId: SESSION_ID, userId: USER_ID, origin: ORIGIN_OF_TEST, credential: await fakePasskeyRegistration({ ...base(), key: ES256 }) },
+      verifyOptions(challenges.store, createFakeCredentials({ conflict: true }).store),
+      {
+        sessionId: SESSION_ID,
+        userId: fixedUserId,
+        origin: ORIGIN_OF_TEST,
+        credential: await createFakePasskeyRegistration({ ...base(), key: ES256 }),
+      },
       AT,
     );
     expect(challenges.entries.size).toBe(0);
@@ -455,17 +475,15 @@ describe("verifyPasskeyRegistration — a key no sign-in could ever use", () => 
   }
 
   async function registerWith(key: PasskeyKeyPair) {
-    const credentials = fakeCredentials();
+    const credentials = createFakeCredentials();
     const outcome = await verifyPasskeyRegistration(
-      verifyOptions(fakeChallenges().store, credentials.store),
-      { sessionId: SESSION_ID, userId: USER_ID, origin: ORIGIN_OF_TEST, credential: await fakePasskeyRegistration({ ...base(), key }) },
+      verifyOptions(createFakeChallenges().store, credentials.store),
+      { sessionId: SESSION_ID, userId: fixedUserId, origin: ORIGIN_OF_TEST, credential: await createFakePasskeyRegistration({ ...base(), key }) },
       AT,
     );
     return { outcome, created: credentials.created };
   }
 
-  // The whole point of holding it here: the refusal a late import produces arrives at every sign-in
-  // instead, on a credential the user cannot remove if it was the only one they enrolled.
   it("refuses a P-256 point that is not on the curve, storing nothing", async () => {
     const offCurve = keyed(coseEc2(new Uint8Array(32).fill(1), new Uint8Array(32).fill(2)));
     const { outcome, created } = await registerWith(offCurve);
@@ -482,10 +500,10 @@ describe("verifyPasskeyRegistration — a key no sign-in could ever use", () => 
 
 describe("verifyPasskeyRegistration — ML-DSA", () => {
   async function registerWith(key: PasskeyKeyPair, overrides: Partial<PasskeyRegistrationVerifyOptions>) {
-    const credentials = fakeCredentials();
+    const credentials = createFakeCredentials();
     const outcome = await verifyPasskeyRegistration(
-      verifyOptions(fakeChallenges().store, credentials.store, overrides),
-      { sessionId: SESSION_ID, userId: USER_ID, origin: ORIGIN_OF_TEST, credential: await fakePasskeyRegistration({ ...base(), key }) },
+      verifyOptions(createFakeChallenges().store, credentials.store, overrides),
+      { sessionId: SESSION_ID, userId: fixedUserId, origin: ORIGIN_OF_TEST, credential: await createFakePasskeyRegistration({ ...base(), key }) },
       AT,
     );
     return { outcome, created: credentials.created };
@@ -532,14 +550,14 @@ describe("verifyPasskeyRegistration — ML-DSA", () => {
 
 describe("verifyPasskeyRegistration — the bounds on what reaches the store", () => {
   async function register(overrides: { credentialId?: Uint8Array<ArrayBuffer>; label?: string; transports?: readonly string[] }) {
-    const credentials = fakeCredentials();
+    const credentials = createFakeCredentials();
     const outcome = await verifyPasskeyRegistration(
-      verifyOptions(fakeChallenges().store, credentials.store),
+      verifyOptions(createFakeChallenges().store, credentials.store),
       {
         sessionId: SESSION_ID,
-        userId: USER_ID,
+        userId: fixedUserId,
         origin: ORIGIN_OF_TEST,
-        credential: await fakePasskeyRegistration({
+        credential: await createFakePasskeyRegistration({
           ...base(),
           key: ES256,
           ...(overrides.credentialId ? { credentialId: overrides.credentialId } : {}),
@@ -552,7 +570,6 @@ describe("verifyPasskeyRegistration — the bounds on what reaches the store", (
     return { outcome, created: credentials.created };
   }
 
-  // WebAuthn L3 §7.1 caps the id at 1023 bytes, and a zero-length one is still a usable lookup key.
   it("refuses a credential id of zero bytes and one past 1023", async () => {
     for (const length of [0, 1024]) {
       const { outcome, created } = await register({ credentialId: new Uint8Array(length).fill(7) as Uint8Array<ArrayBuffer> });

@@ -20,7 +20,7 @@ const ITEM_SEGMENT =
 
 const ITEM_STATE = "has-[:checked]:bg-primary has-[:checked]:text-primary-foreground has-[:checked]:hover:bg-primary";
 
-const ITEM_CLASS = resolveButtonClasses({ tone: "neutral", appearance: "ghost", size: "sm", class: `${ITEM_SEGMENT} ${ITEM_STATE}` }).replaceAll(
+const itemClass = resolveButtonClasses({ tone: "neutral", appearance: "ghost", size: "sm", class: `${ITEM_SEGMENT} ${ITEM_STATE}` }).replaceAll(
   "&",
   "&amp;",
 );
@@ -39,14 +39,14 @@ describe("controls/ToggleGroup.Item", () => {
       ),
     ).toBe(
       `${GROUP_OPEN}>` +
-        `<label data-slot="toggle-group-item" class="${ITEM_CLASS}">` +
+        `<label data-slot="toggle-group-item" class="${itemClass}">` +
         '<input data-slot="toggle-group-input" type="radio" name="projection" value="perspective" class="sr-only" checked data-field="projection" data-value="perspective">Perspective</label></fieldset>',
     );
   });
 
   it("defaults the input's name to the bound field, so the two cannot drift apart", async () => {
     expect(await render(<ToggleGroup.Item bind='align' value='left' />)).toBe(
-      `<label data-slot="toggle-group-item" class="${ITEM_CLASS}">` +
+      `<label data-slot="toggle-group-item" class="${itemClass}">` +
         '<input data-slot="toggle-group-input" type="radio" name="align" value="left" class="sr-only" ' +
         'data-field="align" data-value="left"></label>',
     );
@@ -54,17 +54,9 @@ describe("controls/ToggleGroup.Item", () => {
 
   it("lets a caller name the group explicitly when it differs from the field", async () => {
     expect(await render(<ToggleGroup.Item bind='align' name='alignment' value='left' />)).toBe(
-      `<label data-slot="toggle-group-item" class="${ITEM_CLASS}">` +
+      `<label data-slot="toggle-group-item" class="${itemClass}">` +
         '<input data-slot="toggle-group-input" type="radio" name="alignment" value="left" class="sr-only" ' +
         'data-field="align" data-value="left"></label>',
-    );
-  });
-
-  it("spends bind on data-field and name, forwarding no attribute of its own", async () => {
-    expect(await render(<ToggleGroup.Item bind='projection' value='perspective' />)).toBe(
-      `<label data-slot="toggle-group-item" class="${ITEM_CLASS}">` +
-        '<input data-slot="toggle-group-input" type="radio" name="projection" value="perspective" class="sr-only" ' +
-        'data-field="projection" data-value="perspective"></label>',
     );
   });
 
@@ -76,7 +68,7 @@ describe("controls/ToggleGroup.Item", () => {
         </ToggleGroup.Item>,
       ),
     ).toBe(
-      `<label data-slot="toggle-group-item" class="${ITEM_CLASS}">` +
+      `<label data-slot="toggle-group-item" class="${itemClass}">` +
         '<input data-slot="toggle-group-input" type="radio" name="p" value="v" class="sr-only" checked ' +
         'title="Perspective" data-ref="cam-perspective" data-field="p" data-value="v">P</label>',
     );
@@ -84,7 +76,7 @@ describe("controls/ToggleGroup.Item", () => {
 
   it("forwards an arbitrary data-* attribute, HTML-escaped", async () => {
     expect(await render(<ToggleGroup.Item bind='b' value='v' data-test-hook={`R&D's "v"`} />)).toBe(
-      `<label data-slot="toggle-group-item" class="${ITEM_CLASS}">` +
+      `<label data-slot="toggle-group-item" class="${itemClass}">` +
         '<input data-slot="toggle-group-input" type="radio" name="b" value="v" class="sr-only" ' +
         'data-test-hook="R&amp;D&#39;s &quot;v&quot;" data-field="b" data-value="v"></label>',
     );
@@ -92,7 +84,7 @@ describe("controls/ToggleGroup.Item", () => {
 
   it("renders text children beside the visually hidden input", async () => {
     expect(await render(<ToggleGroup.Item bind='b' value='v'>{`R&D's <view>`}</ToggleGroup.Item>)).toBe(
-      `<label data-slot="toggle-group-item" class="${ITEM_CLASS}">` +
+      `<label data-slot="toggle-group-item" class="${itemClass}">` +
         '<input data-slot="toggle-group-input" type="radio" name="b" value="v" class="sr-only" data-field="b" data-value="v">R&amp;D&#39;s &lt;view&gt;</label>',
     );
   });

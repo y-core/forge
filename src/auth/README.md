@@ -54,7 +54,7 @@ const resolveServices = createAuthRequestServices<Env>({
   notifier: () => notifier,
   defer: (c) => (work) => c.executionCtx.waitUntil(work),
   confirmUrl: (c, token) => `${c.env.ORIGIN}/email/confirm?t=${token}`,
-  unlockUrl: (c, token) => `${c.env.ORIGIN}/auth/unlock/${token}`,
+  unlockUrl: (c, token) => `${c.env.ORIGIN}/auth/unlock?token=${token}`,
   secondFactors: {
     "totp-app": { issuer: "Example", requirement: "mandatory" },
     passkey: { rpId: "example.com", rpName: "Example", origin: "https://example.com", requirement: "optional" },
@@ -71,7 +71,8 @@ email-change flow you build yourself with `createEmailChangeFlow` and a `ttlMs` 
 
 The seams with no default are `notifier` (next section), `defer`, `confirmUrl` and `unlockUrl`. Pass `executionCtx.waitUntil` or an equivalent as
 `defer`; never run the work inline. `confirmUrl` names the confirm route you mount yourself ([`AUTH_MOUNTING.md`][am-3] §3). `unlockUrl` names
-forge's own `unlock` route, on your origin and under the path you mount `defineAuthRoutes` at.
+forge's own `unlock` route, on your origin and under the path you mount `defineAuthRoutes` at, with the token as its `token` query
+parameter.
 
 **`secondFactors` lists what a user may enroll after the emailed code**, in the order the pages list them and owed factors are enrolled in.
 Any entry brings recovery codes with it. Leave it out and every sign-in is the emailed code alone. Where the host or the env varies, `rpId`,
@@ -86,9 +87,8 @@ returns in `applyMiddlewareChain`'s `contributions`. The services set a new sess
 signed in. Both go through the one store it builds per request, so one lifetime holds everywhere. To shorten it, pass `sessionOptions: {
 absoluteLifetimeMs, idleTimeoutMs }` once; which values reach AAL2 is [`AUTH_MOUNTING.md`][am-5] §5.
 
-Every store is built over the one client `db` returns, and one `FactorStore` is handed to the registry, the `enrollments` and every second factor.
-The account pages read all of a user's factors from `enrollments` in one read. `createAuthRequestServices` is the supported way to build the
-services: the store and flow constructors it calls are exported, and their TSDoc is their only documentation.
+`createAuthRequestServices` is the supported way to build the services: the store and flow constructors it calls are exported, and their TSDoc is
+their only documentation.
 
 **Back the session with `storage: "cookie"`.** A signed-in identity lives in D1, so the session only carries that row's token beside the visitor's
 own state. Give the cookie a `maxAge` of at least the session's absolute lifetime — `createAnonymousSession`'s default `maxAge` passes, and the
@@ -102,7 +102,7 @@ answers a `Result` ([`FORGE_ERRORS.md`][fe-5e] §5e).
 ## Mounting the auth pages
 
 Build each route map once, turn the maps into href builders with `createAuthPaths`, put the guards into the middleware chain, then register the
-pages. This is the common case; [`src/auth/web/mount.test.ts`](./web/mount.test.ts) is the whole mount, driven end to end:
+pages. This is the common case:
 
 ```ts
 import { applyMiddlewareChain } from "@y-core/forge/app";
@@ -129,9 +129,13 @@ const adminMap = defineAdminRoutes("/admin");
 const paths = { auth: createAuthPaths(authMap), account: createAuthPaths(accountMap), admin: createAuthPaths(adminMap) };
 
 const options: AuthWebOptions<Env> = { resolveServices, paths, icon, turnstile: {} };
+const limit = { binding: "LIMITER" }; // a `ratelimits` binding in wrangler.jsonc, declared in EnvSchema
 
 applyMiddlewareChain<Env>(app, {
   securityHeaders: { styleSrc: ["'self'"], scriptSrc: ["'self'"] },
+  trustCfHeaders: true, // a limit with no `key` counts per client IP
+  bindings: EnvSchema,
+  rateLimits: RATELIMITS, // generated beside EnvSchema by `forge cf gen env`
   session: createAnonymousSession<Env>({ ring: (env) => importKeyRing(appKeys.get(env).appKey), storage: "cookie" }),
   csrf: { ring: csrfRing, subject: "session" },
   contributions: [
@@ -146,6 +150,7 @@ applyMiddlewareChain<Env>(app, {
         settledPath: paths.account.passkeys(),
       },
       origin: { allowedOrigins: ["https://example.com"] },
+      rateLimit: { auth: limit, account: limit, admin: limit },
     }),
   ],
 });
@@ -310,7 +315,7 @@ defers the issue, and a completion.
 ```ts
 import { redactSigninReason } from "@y-core/forge/auth";
 
-const caller = { binding: browserBinding(session), keep: null }; // the same browser must present the same binding
+const caller = { binding: browserBinding(session), sessionTokenHash: null }; // the same browser must present the same binding
 const challenge = services.signin.request(email, Date.now(), caller); // returns immediately; the code is deferred
 // …later, with what the visitor typed:
 async function complete(code: string) {
@@ -331,11 +336,9 @@ async function complete(code: string) {
 
 **Every call that issues or checks an emailed code takes `caller`, an `AuthFactorCaller`.** Its `binding` is a value only this browser holds —
 mint 32 random bytes once, keep them base64url-encoded in the visitor's session, and pass the same string on every call from that browser. The
-code is bound to it, so a code typed into any other browser does not match. A `null` binding issues nothing and verifies nothing. `keep` is the
-SHA-256 of the signed-in session's token, which a factor change spares when it signs other sessions out; it is `null` before sign-in.
-
-**`request` returns synchronously, and its unknown-address branch spends the same statements the known one spends.** That is why
-`AuthSigninOptions` takes `state` as well as the factors: it is the decoy's store.
+code is bound to it, so a code typed into any other browser does not match. A `null` binding issues nothing and verifies nothing.
+`sessionTokenHash` is the SHA-256 of the signed-in session's token, which a factor change spares when it signs other sessions out; it is `null`
+before sign-in.
 
 **A resolution that is not `satisfied` is a success, not a refusal** — a page to visit rather than a 4xx, and [`AUTH_FLOWS.md`][af-2c] §2c is
 where each one sends the visitor. **An `enrollment-required` with a non-empty `stepUpKinds` goes to step-up first**, or a mailbox alone is enough to
@@ -404,8 +407,8 @@ outcome pages, through the same document shell the auth pages use ([`ROUTING_AND
 
 ## Managing accounts from an admin page
 
-Hand `resolveServices` an **`AdminUserStore`** as its `admin`. Forge builds the `AdminUserService` over it, per request — the read-and-write
-surface the admin routes hold. The service is forge's, not yours to substitute.
+`createAuthRequestServices` resolves an **`AdminUserStore`** as `admin`, over the same D1 binding, and forge builds the `AdminUserService` over it
+per request — the read-and-write surface the admin routes hold. A resolver you write yourself returns the store, never a service of its own.
 
 **`UserStore` and `AdminUserStore` are two contracts.** A sign-in service given a `UserStore` cannot delete a user or set the admin flag, because
 neither method is on the type it was given. Build the administrative one only where an administrative route needs it.
@@ -469,9 +472,10 @@ visitor presents the code and then confirms the claim. If you leave `approval` o
 group of your own can also list `require-approval`, and it does not need `require-auth` before it.
 
 **Decide the window and the bot defense when you define the approval.** `ttlMs` is how long a presented code holds; leave it out and the window is
-`APPROVAL_TTL_MS`. `rateLimit` shall be given, because the prompt is open to anyone and answers guesses at a shared code; forge picks no numbers.
-`turnstile` shall be given too, `{}` for every default: it reads its keys and pins its token as `AuthWebOptions.turnstile` does, and takes the
-same `keys` and `verify` overrides. `view` replaces the prompt's markup with your own component, which receives `ApprovalViewProps`.
+`APPROVAL_TTL_MS`. The window runs on `Date.now`: `ApprovalOptions` takes no clock. `rateLimit` shall be given, because the prompt is open to
+anyone and answers guesses at a shared code; forge picks no numbers. `turnstile` shall be given too, `{}` for every default: it reads its keys
+and pins its token as `AuthWebOptions.turnstile` does, and takes the same `keys` and `verify` overrides. `view` replaces the prompt's markup with
+your own component, which receives `ApprovalViewProps`.
 
 **A route that answers JSON gets a 403 instead of a redirect.** Pass `requireApproval(approval, { medium: "json" })` for it.
 
@@ -534,8 +538,8 @@ visitor by name, or a page whose anonymous and signed-in renders differ. A page 
 or its own check of `authCtx.get(c).stepUpAt`.
 
 **Set the step-up window with `freshStepUpMaxAgeMs`, or pass `null` to turn `requireFreshStepUp` off.** The default window, and whom the
-guard asks, are [`AUTH_MOUNTING.md`][am-2] §2. Recovery codes are issued against the same window, and under `null` still need a step-up in the
-session ([`AUTH_FLOWS.md`][af-9c] §9c).
+guard asks, are [`AUTH_MOUNTING.md`][am-2] §2. Recovery codes, and every account and admin action that changes something, are measured in their
+handler against the same window, and under `null` still need a step-up in the session ([`AUTH_FLOWS.md`][af-9c] §9c).
 
 **Pass `medium: "json"` to a guard on a route that a browser controller posts to**, so that it refuses in JSON rather than by redirect. What each
 guard answers in that medium is [`AUTH_MOUNTING.md`][am-2] §2.
@@ -585,8 +589,9 @@ const tokensFor = (c: AppContext<Env>) =>
 ```
 
 The scope list is typed from the literal you pass, so a scope you never configured is a compile error wherever the service or its guard is
-asked for one. `prefix` is what a secret scanner keys on: a lowercase letter, then letters or digits, then one underscore. **Every token
-expires**: `maxLifetimeMs` defaults to `AUTH_ACCESS_TOKEN_MAX_LIFETIME_MS`, and passing `null` is the only way to admit a token that never does.
+asked for one. `prefix` is what a secret scanner keys on: a lowercase letter, then 1 to 15 lowercase letters or digits, then one underscore,
+such as `nt_`; any other throws. **Every token expires**: `maxLifetimeMs` defaults to `AUTH_ACCESS_TOKEN_MAX_LIFETIME_MS`, and passing `null` is
+the only way to admit a token that never does.
 
 **Show the token once.** `issue` answers the plaintext and the stored record together, and only the SHA-256 of the plaintext is kept, so a
 token the user did not copy is gone and they issue another:
@@ -645,12 +650,9 @@ options. A guard group's own `rateLimit` cannot do this: it runs before the grou
 **Restrict a token to some of your own records in your own table**, keyed by the token's `id` — a notebook allowlist, say. Forge's table holds
 only what verifying the token needs.
 
-**A token is `{prefix}{secret}{checksum}`.** The secret is `ACCESS_TOKEN_SECRET_BYTES` random bytes in base32
-([`src/auth/tokens/codec.ts`](./tokens/codec.ts)), and the checksum is the base32 of the big-endian CRC-32 of everything before it. A scanner
-matches the prefix followed by the body and checksum lengths that file derives, in the RFC 4648 base32 alphabet, and confirms a hit offline by
+**A token is `{prefix}{secret}{checksum}`**: 39 base32 characters of secret, then 7 of checksum, the base32 of the big-endian CRC-32 of
+everything before it. A scanner matches the prefix followed by 46 characters of the RFC 4648 base32 alphabet, and confirms a hit offline by
 recomputing the CRC over all but the checksum, without ever calling you.
-
-**Verifying a token uses no timing-safe compare, and none is missing** ([`AUTH_FLOWS.md`][af-10] §10).
 
 **A deactivated owner's tokens stop verifying at once** and verify again on reactivation; deleting the user removes their tokens in the same batch.
 
@@ -808,9 +810,8 @@ async function usersPanel() {
 
 **Return `view.error` as it stands.** It is a `Response`, already the refusal forge's own route would give.
 
-**`view.data` carries `name`, `props`, `node` and `status`.** `node` is `props` applied to your `views` override for that page, or to forge's
-own view where you have none, so place it as it is when forge's placement suits. `status` is `undefined` for an ordinary 200. Render a view from
-`props` yourself to place it differently, or to compose markup of your own.
+**Place `view.data.node` as it is when forge's placement suits.** It is `props` applied to your `views` override for that page, or to forge's
+own view where you have none. Render a view from `props` yourself to place it differently, or to compose markup of your own.
 
 **Place the view with `class` and `level`.** Every view accepts both. `class` is composed onto the root after the view's own classes, so your
 width or margin wins. `level` sets the heading tag from the view's place in your document, never from its size: a page with its own `<h1>` passes
@@ -913,17 +914,10 @@ them where a value has to survive a round trip through an email or a URL and sha
 A token is authenticated before it is judged expired, so a reason is trustworthy when you get one. `AuthTokenReason` is for your logs and your
 branching, never for a client.
 
-**A token's first byte is a version that marks its frame layout, and the tag covers it.** `decodeAuthToken` refuses any other version as
-`unsupported-version`. The byte names no algorithm: the key id after it does, as every key id on a ring does
-([`CRYPTOGRAPHY.md`][c-7b] §7b). The test `src/auth/keys/token.test.ts` "the auth token known answer" pins a
-token and its nonce key from this release, and `src/auth/keys/ring.test.ts` "deriveAuthKeyId — the known answer" pins the key id.
-
 **`AuthTokenPurpose` is `"identity" | "verify"`, both are taken, and `identity` in particular is not a spare** — it is the email-change
 purpose. A new use needs a purpose of its own, which is a change to this namespace rather than a call you can make. The ring's other subkeys,
 `totpWrap` for sealed TOTP secrets, `unlock` for the links that unlock emailed codes and `nonce` for `deriveAuthNonceKey`, are forge's own:
 `encodeAuthToken` and `decodeAuthToken` throw on each, so no key bytes serve two uses.
-
-`deriveAuthNonceKey(ring, token)` derives the key to spend a token against a `NonceStore`.
 
 A value you store rather than send belongs in [`@y-core/forge/crypto/keyring`][keyring-readme], not in a token with a long TTL.
 
@@ -962,19 +956,15 @@ wrangler d1 execute <DATABASE> --file node_modules/@y-core/forge/src/auth/schema
 ```
 
 The tables carry rulings that change what you write against them. **The `auth_` prefix is fixed.** And **case-insensitive addresses are a column,
-not a collation**: every write feeds `email_key` with `normalizeEmail(email)`, which trims, applies NFKC and lowercases, and a `CHECK` refuses an
-address that expands past 254 characters. Plus tags and dots in the local part are **kept** — `aurora+news@` is a different mailbox from
+not a collation**: every write feeds `email_key` with `normalizeEmail(email)`, and a `CHECK` refuses an address that expands past 254
+characters. Plus tags and dots in the local part are **kept** — `aurora+news@` is a different mailbox from
 `aurora@` everywhere except Gmail.
 
 **Declare every key of yours to an `auth_` table `ON DELETE CASCADE`, or `ON DELETE SET NULL` on a nullable column.** Forge deletes auth rows
 itself — the scheduled purge and an administrator's `remove` — and D1 refuses a delete that any other key still points at. The migration lint
-refuses such a key as `auth-key-blocks-delete`, before every apply and under `forge db lint` ([`DATABASE_MANAGEMENT.md`][dm-5] §5), so compose
-refuses to write one declared in your `schema.sql`. It counts a column as unable to hold `NULL` when it is `NOT NULL`, part of a primary key, or
-named in a table `CHECK (… IS NOT NULL)`. The lint reads each migration's SQL, so two keys get past it: `SET NULL` on a column a trigger, or a
-`CHECK` it cannot read, keeps from `NULL`, and a key in a migration your database already holds. At runtime such a key puts the table in the
-purge's `blocked` and makes `remove` answer `referenced`. Clear the rows it names, or change the key.
-
-No table carries a TTL: every read holds a row against the clock.
+refuses such a key as `auth-key-blocks-delete`, before every apply and under `forge db lint`, and [`DATABASE_MANAGEMENT.md`][dm-5] §5 names the
+keys it cannot see. At runtime such a key puts the table in the purge's `blocked` and makes `remove` answer `referenced`. Clear the rows it
+names, or change the key.
 
 ---
 
@@ -1029,9 +1019,9 @@ const totpApp = createTotpAppFactor({
 });
 ```
 
-**The pages demand a fresh step-up, and you cannot turn that off.** A user who signed in a while ago is sent to verify first and brought back. A
-user who has lost the app steps up with a recovery code or another second factor, so the replacement is also how they recover. What the flow
-guarantees, and why it is not a removal, is [`AUTH_FLOWS.md`][af-3c] §3c.
+**The pages demand a fresh step-up, unless `freshStepUpMaxAgeMs: null` turns `requireFreshStepUp` off.** A user who signed in a while ago is
+sent to verify first and brought back. A user who has lost the app steps up with a recovery code or another second factor, so the replacement is
+also how they recover. What the flow guarantees, and why it is not a removal, is [`AUTH_FLOWS.md`][af-3c] §3c.
 
 **Your notifier is sent `factor-replaced`** once the swap commits, so a renderer covering every notice type shall cover it
 ([Sending the codes and links yourself](#sending-the-codes-and-links-yourself)).
@@ -1052,12 +1042,12 @@ overwrites the key the slot held, so first check that the root's guards would le
 **Reset an account only for a user who has nothing left to step up with.** Once every second factor and every recovery code is gone, only an
 administrator can let them back in. A user who lost their authenticator app but can still step up replaces it themselves
 ([Replacing a user's authenticator app](#replacing-a-users-authenticator-app)). The admin factors page, `defineAdminRoutes`'
-`users.factors`, carries the reset control. From a route of your own the same write is `resetFactors` on the `AdminUserStore` you hand
-`resolveServices`.
+`users.factors`, carries the reset control. From a route of your own the same write is `resetFactors` on the `admin` store `resolveServices`
+answers.
 
 **Clear a lock instead of resetting, where the user still holds the factor.** An authenticator app or emailed codes that too many wrong codes
 locked come back through the same page's "Clear locks" button, which keeps every factor and tells the holder ([`AUTH_FLOWS.md`][af-9e] §9e). From
-a route of your own the same write is `clearLocks` on that `AdminUserStore`; refuse the administrator's own account there too.
+a route of your own the same write is `clearLocks` on that `admin` store; refuse the administrator's own account there too.
 
 **Confirm who is asking before you reset.** The user signs back in on their address alone, which makes the reset the one path that admits an account
 on less than it needed before ([`AUTH_FLOWS.md`][af-9e] §9e). The shipped action refuses an administrator's own account; refuse it on a route of
@@ -1086,38 +1076,26 @@ export default {
 };
 ```
 
-**A deployment that never calls it is slower, not wrong, for the expired rows.** Correctness rests on the `expires_at` predicate every read
-carries, and the same holds for a revoked or expired access token, which no lookup accepts. The other two are different: nothing else deletes
-an account that sign-up created for an address that never answered, or a security event, so without the purge both build up for good.
+**Schedule it even where expired rows do no harm.** Nothing else deletes an account that sign-up created for an address that never answered, or
+a security event, so without the purge both build up for good ([`AUTH_MOUNTING.md`][am-3] §3).
 
-**One run deletes a bounded amount, so a backlog clears over several runs.** A run sends at most `PURGE_STEPS_PER_TABLE` queries per table
-([`src/auth/stores/ephemera.ts`](./stores/ephemera.ts)), against the free plan's 50 per invocation, so leave it little company in its invocation.
-`deleted` counts each table's own rows, not what a deleted account's cascade removes. Its `signIns` counts sessions, `accessGrants` access
-tokens and `tombstones` the rows of `auth_user_tombstones`, named so the default log redaction keeps the counts.
+**One run deletes a bounded amount, so a backlog clears over several runs.** Its queries count against your plan's per-invocation query
+limit, so leave it little company in its invocation.
 
-**The newest tombstone is never deleted, however old.** A tombstone's `seq` is allocated one above the highest left, so deleting the newest would
-let the next deletion reuse a `seq` at or below an app's cursor, and that app would never see it ([`AUTH_CENTRAL.md`][ac-7] §7). The 90 days
-have no option: an app that pulls the deletion feed less often than that misses the deletions swept before its next pull.
+**The tombstones' 90 days have no option**: an app that pulls the deletion feed less often than that misses the deletions swept before its next
+pull ([`AUTH_CENTRAL.md`][ac-7] §7).
 
-**Schedule it more often while `complete` is `false`.** A table still held lapsed rows when its step ceiling ran out, or a constraint blocked
-it, and the rest waits for the next run.
+**Schedule it more often while `complete` is `false`.** The rows it did not reach wait for the next run.
 
-**`blocked` names each table a constraint stopped, in the order the run reached them.** The purge's deletes write no value, so a foreign-key,
-`NOT NULL` or `CHECK` refusal comes from a key of yours to an auth table: one that is neither `CASCADE` nor `SET NULL`, or a `SET NULL` on a
-column that cannot hold `NULL`. That table's remaining steps are skipped and the other tables still purge. Accounts go last, so their
-expired sessions and events are gone even when the accounts step is blocked. A trigger that fails the delete with one of those constraint errors
-blocks the table the same way. Clear the rows the key names, or change the key; the migration lint refuses such a key before it is applied
+**A table in `blocked` is held by a key of yours to an auth table**, or by a trigger of yours that fails the delete with a constraint error. The
+other tables still purge. Clear the rows the key names, or change the key
 ([Applying the auth schema to your database](#applying-the-auth-schema-to-your-database)).
 
 **Any other failure stops the run where it is** and answers an `AuthStoreError` whose `operation` names the table, such as `ephemera.purge.users` —
 a `UNIQUE` refusal, an outage and a trigger's `RAISE(ABORT)` included. The rows earlier steps deleted stay deleted. A retention option under its
 floor throws before any query is sent.
 
-**Choose how long each is kept with `AuthEphemeraPurgeOptions`.** `unverifiedUserTtlMs` is how long an unanswered account waits,
-`securityEventTtlMs` how long an event row is kept, and `lapsedAccessTokenTtlMs` how long an access token stays listed after its revocation, or
-its expiry where it was never revoked. Omit any of them for its `AUTH_*` default. An event's age is read from its UUIDv7 `id`, which carries the
-instant the row was written. An account's events are deleted with the account and
-survive an administrator's factor reset:
+**Choose how long each is kept with `AuthEphemeraPurgeOptions`**, omitting any for its `AUTH_*` default. Keeping security events two years:
 
 ```ts
 import { purgeAuthEphemera } from "@y-core/forge/auth";
@@ -1127,11 +1105,6 @@ async function purgeKeepingTwoYears(env: Env) {
   await purgeAuthEphemera(createD1Client(env.DB), Date.now(), { securityEventTtlMs: 2 * 31_536_000_000 });
 }
 ```
-
-`createChallengeStore(db, { prefix })` and `createNonceStore(db, { prefix })` namespace their key text inside those shared tables. Omit `prefix`
-for the default; an empty string, or one holding `||` or ending in `|`, is **refused**. `createAuthRequestServices` takes the same two as
-`prefixes: { challenge, nonce }`. **Restate the prefixes a hand-built store used when you move to it**: a nonce spent under another prefix is
-unspent under forge's, so a token spent just before the deploy can be spent once more.
 
 ### Bounding how long a key rotation waits
 
@@ -1159,16 +1132,11 @@ async function sweepStaleTotpSecrets(env: Env) {
 constant beside the `second` offering your request-time registry uses: the kinds of its `offered` list, and those of them marked
 `"mandatory"`.
 
-**`purged` counts the rows it deleted, and `kept` the stale rows it left** because their owner holds no other second factor and no unused
-recovery code — deleting those would let a mailbox enroll a new one ([`AUTH_FLOWS.md`][af-9b] §9b). A later run purges a kept row once its owner
-holds either, and their next accepted code re-seals it under the active key. **It takes the ring, not a key id**
-([`AUTH_MOUNTING.md`][am-7] §7); a ring whose `activeKeyId` is not the shape `importAuthKeyRing` derives is refused before any statement runs.
+**A stale row is `kept` while its owner has nothing else to step up with**, because deleting it would let a mailbox enroll a new one
+([`AUTH_FLOWS.md`][af-9b] §9b); a later run purges it when they hold another second factor or an unused recovery code. **Pass the ring, not a
+key id** ([`AUTH_MOUNTING.md`][am-7] §7).
 
-The window is measured from `last_verified_at` — the moment a code was last _accepted_ — or from enrollment for a row that never had one. Not from
-`updated_at`: a spent guess moves that too, so a user whose app drifted and who keeps trying wrong codes would hold their own row outside the window
-indefinitely, and they are exactly who this is for. `idleForMs` is held between a day and a year. **It throws unless `totp-app` is offered
-and mandatory**, for the reason [`AUTH_MOUNTING.md`][am-7] §7 gives, and on a kind listed twice or one that is
-not a second factor.
+**It throws unless `totp-app` is offered and mandatory**, for the reason [`AUTH_MOUNTING.md`][am-7] §7 gives.
 
 Whether the key is droppable at all is `checkAuthKeysRetirable(factors, "totp-app", ring)`.
 
@@ -1187,8 +1155,6 @@ long.
 ---
 
 ## Testing a mount
-
-[`src/auth/web/mount.test.ts`](./web/mount.test.ts) is a working mount driven end to end, and reading it is the shortest way in.
 
 **Use `createFakeAuthD1` for the durable side.** State an account in domain terms and the fake answers the user, factor and session stores' own
 statements, binding each id as its `BLOB` bytes, and holds the session rows a sign-in writes:
@@ -1235,10 +1201,8 @@ const options: AuthWebOptions<Env> = { ...rest, signoutClearsSiteData: true };
 ```
 
 The sign-out response then carries `Clear-Site-Data: "cache"`, on the `303` and on the htmx `204` alike, and the sign-in page it lands on posts to
-`auth.signoutSiteData()` for `Clear-Site-Data: "storage"`. It clears only once per sign-out: the mark it consumes is set by the sign-out, so a link
-to the endpoint wipes nothing. The sign-out destroys the session, so the mark is a short-lived `__Host-` cookie, cleared by the endpoint or by the
-next sign-in; under `signOut: { keepVisitorData: true }` it is a key on the kept session. `"storage"` also unregisters the origin's service workers,
-so the next page load registers yours afresh.
+`auth.signoutSiteData()` for `Clear-Site-Data: "storage"`. It clears only once per sign-out, so a link to the endpoint wipes nothing.
+`"storage"` also unregisters the origin's service workers, so the next page load registers yours afresh.
 
 **The `"storage"` half needs the auth pages to import `@y-core/forge/auth/client` before `resume()` and to run JavaScript**, the same import the
 passkey ceremony takes, even in an app with no passkeys. Without it nothing fails: sign-out still sends `"cache"`, but IndexedDB, `localStorage`,
@@ -1342,10 +1306,11 @@ the page offers a resend. A replacement whose forms swap a refusal into the view
 such row — `null`, `false`, or `"not-found"` — and binds no statement at all, so a crafted `?after=u9` is an empty page and not a 500. An insert
 is the one shape with no in-band answer of that kind, so a malformed owner id comes back as `reference`, the refusal the foreign key would give.
 
-**`list` and `search` clamp `limit` in the adapter.**
+**`list` and `search` answer at most 200 rows a page, 50 when `limit` is absent.** A larger `limit` is not an error: it is read as 200, and one
+below 1 as 1.
 
 **Deleting a user removes its auth rows through the schema's `ON DELETE CASCADE`.** D1 always enforces foreign keys, so the cascade needs no
-`PRAGMA`. A key of yours that is neither `CASCADE` nor `SET NULL` on a nullable column makes `remove` answer `referenced` and delete nothing.
+`PRAGMA`.
 
 **`AuthFactorService` is a union discriminated on `enrollment`, at the top level.** Write `if (service.enrollment === "explicit")` to reach
 `beginEnrollment` and `completeEnrollment`.
@@ -1403,7 +1368,6 @@ the Workers binding ([`FORGE_ERRORS.md`][fe-3e] §3e, [`AUTH_FLOWS.md`][af-8] §
 [am-8]: ../../docs/AUTH_MOUNTING.md#8-turnstile-on-the-auth-forms
 [b-2c]: ../../warden/canon/libs/BOUNDARIES.md#2c-why-identity-is-application-layer
 [c-5]: ../../docs/CRYPTOGRAPHY.md#5-passkey-signatures--the-one-exposure
-[c-7b]: ../../docs/CRYPTOGRAPHY.md#7b-a-frame-carries-no-version-byte
 [c-7c]: ../../docs/CRYPTOGRAPHY.md#7c-slotted-key-roots-retired-behind-a-guard
 [cf-dev]: ../tooling/cf/README.md#running-the-app-locally
 [config-secrets]: ../config/README.md#declaring-your-secrets

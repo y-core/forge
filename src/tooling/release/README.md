@@ -10,7 +10,12 @@ audience: consumer
 few states it guards against, promotes `CHANGELOG.md`, updates `package.json`, commits both, and creates the tag. It pushes nothing: the
 user pushes the commit and the tag from the host.
 
-It stages exactly what it wrote, so most projects configure nothing.
+It stages exactly what it wrote, so most projects configure nothing. Most use is the command line. To attach the command to a CLI of your own,
+import it:
+
+```ts
+import { createReleaseCommand } from "@y-core/forge/tooling/release";
+```
 
 **Node.js / Bun only.** This namespace shells out to `git` and reads and writes `package.json` and the changelog. Do not import it into a Cloudflare
 Worker or a client bundle.
@@ -57,7 +62,7 @@ git commit -m "fix snapping tolerance"       # → next patch, the default
 ```
 
 A range holding both a `major:` and a later `fix …` releases as a major — every subject in the range is read, not only the tip. The run prints the
-commit that won as a `because:` row beside the version, so the bump traces to one commit instead of to a rule you have to reapply by hand.
+commit that won as a `because:` row beside the version.
 
 Pass a version explicitly when the derivation would be wrong — a `1.0.0` that no subject prefix can ask for, say. An explicit version is rejected
 unless it is greater than the latest tag.
@@ -86,7 +91,7 @@ A release stays open until its tag exists. You can keep working after the first 
 working tree. This sequence is supported:
 
 1. Run `bun run release`. It runs the gate, bumps `package.json` and promotes `[Unreleased]` into `[<version>]`. When it stops before the
-   commit, because a pre-commit hook refused it for example, the release stays open.
+   commit, because signing the commit failed for example, the release stays open.
 2. Commit more work, with or without the release files.
 3. Add changelog entries, under `[Unreleased]` or straight into `[<version>]`.
 4. Run `bun run release` again. It folds every new entry into the one `[<version>]` section, writes only the files that changed, runs the gate
@@ -97,8 +102,6 @@ working tree. This sequence is supported:
 an entry written into `[<version>]` itself, takes today's date. **A release file you have already committed is not committed again**, and
 when every one of them is, the run tags HEAD with no commit. The states behind this are [`BUILD_TOOLING.md`][bt-2a] §2a's.
 
-The run commits and tags itself and prints only the push to run on the host.
-
 ---
 
 ## Getting past a refusal
@@ -107,32 +110,29 @@ Some refusals have an `--allow-*` flag and some have none. Read the ones with no
 
 | Refused because | Do instead |
 | --- | --- |
-| The working tree is dirty | Commit the changes, or have the user set them aside; `--allow-dirty` defeats the guard's only purpose |
+| The working tree changes a path the release does not carry, an untracked file included | Commit the changes, or set them aside; `--allow-dirty` defeats the guard's only purpose |
 | `[Unreleased]` is empty and commits exist | Write the entry; `--allow-empty-changelog` is for a tooling release with no entry |
 | The changelog does not parse | Fix the document — no flag reaches this one |
-| The previous tag is not an ancestor of HEAD | The user recovers the rewritten commits with `git reflog` and rebuilds HEAD on the tag — no flag reaches this one |
-| A reachable remote does not carry the previous tag | The user pushes it from the host with `git push origin refs/tags/<previous-tag>`, then releases |
-| HEAD is detached | The user checks out the branch being released; `--allow-branch` if that was meant |
-| HEAD is not on the branch the remote publishes from | The user switches branch; `--allow-branch` for a deliberate release branch |
+| The previous tag is not an ancestor of HEAD | Recover the rewritten commits with `git reflog` and rebuild HEAD on the tag — no flag reaches this one |
+| A reachable remote does not carry the previous tag | Push it from the host with `git push origin refs/tags/<previous-tag>`, then release |
+| HEAD is detached | Check out the branch being released; `--allow-branch` if that was meant |
+| HEAD is not on the branch the remote publishes from | Switch branch; `--allow-branch` for a deliberate release branch |
 | The gate failed | Fix what it reported; `--allow-unverified` tags a tree no gate has passed |
 | The gate could not be run | Name this project's gate with `gateCommand`; `--allow-unverified` releases without one |
-| The commit failed with the version already written | Fix the cause (a pre-commit hook, most often) and run the release again; it writes only what still differs |
+| The commit failed with the version already written | Fix the cause (commit signing, most often) and run the release again; it writes only what still differs |
 | `release-partial`: `package.json` changes more than its version, or the changelog edits a section that already shipped | Commit a `package.json` change of your own first, or restore the file from HEAD with `git show HEAD:./<file> > <file>` — no flag reaches this one |
 | `version-mismatch`: another version is already written, or committed and untagged | Run the release again with that version to finish it, then release the next one |
-| The release commit changed a path it never staged, or none | The user undoes it with `git reset HEAD^`, which the error names; no tag is cut — no flag reaches this one |
+| The release commit changed a path it never staged, or none | Undo it with `git reset HEAD^`, which the error names; no tag is cut — no flag reaches this one |
 
 **Run the release again after any failure**: every run re-derives the release from the working tree and never promotes the changelog twice
 ([Finishing a release over several runs](#finishing-a-release-over-several-runs)).
 
 **Every refusal except the clean-tree check, the branch check and the gate fires under `--dry` too**, so a preview never hides the refusal it
-previews. Those three are skipped because they protect writes that a dry run never makes.
-
-**A gate that could not be run is refused differently from a gate that failed**, because every package runner reports a missing script the same way
-a failing one exits. The refusal names `gateCommand` rather than telling you to fix what nothing reported.
+previews.
 
 **The branch check reports rather than refuses when the remote names no publishing branch.** `refs/remotes/origin/HEAD` is written by `git clone`
-and by `git remote set-head`, so a repository created locally and pushed has none. **A detached HEAD is refused either way**: a branch push
-would publish nothing, and the tag would name a commit no branch carries.
+and by `git remote set-head`, so a repository created locally and pushed has none until you run `git remote set-head origin --auto`. A detached
+HEAD is refused either way.
 
 The ancestry and `tag-unpushed` checks enforce the tag floor ([`BUILD_TOOLING.md`][bt-2j] §2j).
 
@@ -150,30 +150,19 @@ import { defineReleaseConfig } from "@y-core/forge/tooling/release";
 export default defineReleaseConfig({ stageFiles: ["package.json", "CHANGELOG.md", "bun.lock"] });
 ```
 
-**`stageFiles` replaces the derived list rather than adding to it**, so name the changelog yourself if you still want it staged. The one file it
-does not replace is `sectionsFile`: the section manifest is forge's own write, and it is staged on every run that promotes a changelog.
+**`stageFiles` replaces the derived list rather than adding to it**, so name the changelog yourself if you still want it staged. `sectionsFile`
+is staged on every run that promotes a changelog, whatever `stageFiles` names.
 
-`cwd` is the one field the module may not set. It comes from `--root`, else the root that `createReleaseBinCommand(root?: string)` was handed
-(the `forge` binary hands it none), else the app forge is installed into; with none of them, the command throws
-([`BUILD_TOOLING.md`][bt-2h] §2h). A `--config` naming a missing file is an error; only the unnamed default may be absent.
+**The module is held to its fields before anything is written.** An unknown field, a field of the wrong type or an empty `gateCommand` is
+refused by name. `cwd` is one such field: pass `--root`, or run from the app forge is installed into ([`BUILD_TOOLING.md`][bt-2h] §2h). A
+`--config` naming a missing file is an error; only the unnamed default may be absent.
 
 ---
 
-## Publishing the tagged tarball
+## Choosing the gate
 
-`forge release` commits and tags. Pushing the tag to the public remote is what publishes: `.github/workflows/release.yml` re-runs the gate's `unit`
-tier, packs the tag with `bun pm pack`, attests the tarball's build provenance, and attaches it to a GitHub Release. The command's last line is the
-push to run.
-
-**The job runs in the `release` environment, which protects nothing until you configure it.** Add its protection rules — required reviewers, the
-tags allowed to deploy — under the repository's Settings → Environments. A consumer checks the tarball with
-`gh attestation verify y-core-forge-<version>.tgz --repo <owner>/<repo>`.
-
-**The gate that decides the release runs here, before the tag exists.** CI's run is a backstop on a different machine: by the time it fails, the tag
-is already public with no asset attached, so a consumer pinning that version ([`FORGE_CONSUMPTION.md`][fc-4c] §4c) has nothing to install and
-no version is left to reuse.
-
-The gate is `bun run verify` unless the release config names another, so a project whose script is called something else says so once:
+**The gate that decides the release runs locally, before the tag exists** ([`BUILD_TOOLING.md`][bt-2a] §2a). The gate is `bun run verify`
+unless the release config names another, so a project whose script is called something else says so once:
 
 ```ts
 // config/release.config.ts
@@ -181,8 +170,6 @@ import { defineReleaseConfig } from "@y-core/forge/tooling/release";
 
 export default defineReleaseConfig({ gateCommand: ["bun", "run", "check"] });
 ```
-
-A consumer then depends on that tarball by URL, in the form [`FORGE_CONSUMPTION.md`][fc-4c] §4c names.
 
 ---
 
@@ -224,18 +211,22 @@ config-module lookup and the `--config` and `--root` flags.
 
 ## Gotchas
 
-**The changelog parser and the semver primitives are imported from [`@y-core/forge/tooling/gate`][gate-readme], not from here**, because the gate's
-own changelog and export-surface checks read them too.
+**Import the changelog parser and the semver primitives from [`@y-core/forge/tooling/gate`][gate-readme]**, not from here.
 
-**The git and `package.json` helpers are deliberately unpublished** ([`BUILD_TOOLING.md`][bt-2c] §2c). What forge publishes is the release command
-itself.
+**The git and `package.json` helpers are unpublished** ([`BUILD_TOOLING.md`][bt-2c] §2c).
+
+**The release commit runs no git hook.** It is written with `git commit-tree`, so a `pre-commit` or `commit-msg` hook never sees it; the gate is
+the check that runs before it.
+
+**The clean-tree check reads the same listing as the gate record**: every path the working tree changes against HEAD, and every untracked file
+`.gitignore` does not exclude, whatever `status.showUntrackedFiles` says.
 
 **A tag that fails to create after the commit landed is resumed, not cleaned up.** The message names the commit as unpushed and untagged. Run
 the release again: it finds the release commit at HEAD, writes and commits nothing, and cuts only the tag. It runs the gate again only when no
 gate record covers that commit.
 
-**The gate record lives in the repository's git directory**, as `forge-release/<tag>.json`, out of the working tree, so a resumed run reuses a gate
-an earlier one passed, and a linked worktree shares it.
+**The gate record lives in the repository's git directory**, as `forge-release/<tag>.json`, out of the working tree, so a linked worktree
+shares it.
 
 ---
 
@@ -251,5 +242,4 @@ an earlier one passed, and a linked worktree shares it.
 [bt-2h]: ../../../docs/BUILD_TOOLING.md#2h-roots-are-stated-or-derived-never-discovered
 [bt-2j]: ../../../docs/BUILD_TOOLING.md#2j-the-checkout-and-the-amend-floor
 [cli-readme]: ../cli/README.md
-[fc-4c]: ../../../warden/canon/apps/FORGE_CONSUMPTION.md#4c-upgrading-the-library
 [gate-readme]: ../gate/README.md

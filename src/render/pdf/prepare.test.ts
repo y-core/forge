@@ -1,11 +1,24 @@
 import { describe, expect, test } from "bun:test";
 
-import { PageBreak, PageNumber, Stack, Text } from "./components";
+import { Box, PageBreak, PageNumber, Row, Spacer, Stack, Text } from "./components";
 import { Field } from "./form";
+import { Image, Panel, Path } from "./graphics";
 import { DEFAULT_PDF_MAX_PAGES, LINK_SCHEMES } from "./limits";
 import { Link } from "./link";
+import { createPdfPen } from "./path";
 import { attachmentFaults, preparePdfRender } from "./prepare";
-import type { PdfAttachment, PdfAttachmentRelationship, PdfDocument, PdfElement, PdfEmbeddedFont, PdfRendererOptions } from "./types";
+import { createPdfRenderer } from "./renderer";
+import type {
+  Ink,
+  PdfAttachment,
+  PdfAttachmentRelationship,
+  PdfDocument,
+  PdfElement,
+  PdfEmbeddedFont,
+  PdfImage,
+  PdfRendererOptions,
+  PdfShadingStops,
+} from "./types";
 
 function pagesOfRows(breaks: number): PdfElement[] {
   const row = (): PdfElement => Field({ fields: [{ label: "Surname", value: "Du Toit" }] });
@@ -35,8 +48,6 @@ describe("a document and its options settle to the pages they lay out to", () =>
   });
 });
 
-// The order matters as much as the refusals do: the character check runs over the pages laid out, so
-// it wins for every character reached — a ceiling forbidding the page carrying one leaves no run.
 describe("every refusal a render answers with, in the order it meets them", () => {
   test("refuses a character the base-14 faces cannot set, by the code point itself", () => {
     const doc: PdfDocument = { title: "Declaration", content: [Field({ fields: [{ label: "Name", value: "Du Toit 価" }] })] };
@@ -125,12 +136,14 @@ describe("a link target is judged by its scheme, since a PDF annotation is what 
   }
 
   for (const uri of ["javascript:alert(1)", "file:///etc/passwd", "example.org/terms"]) {
-    test(`refuses \`${uri}\` by name rather than writing it into an annotation`, () => {
+    test(`refuses \`${uri}\`, naming the link by its place rather than quoting its target`, () => {
       const prepared = preparePdfRender(linking(uri), {});
       expect(prepared.ok).toBe(false);
       if (prepared.ok) return;
-      expect(prepared.error.kind).toBe("link");
-      expect(prepared.error.message).toContain(uri);
+      expect(prepared.error).toEqual({
+        kind: "link",
+        message: "link 1 on page 1 targets a URI outside the http, https, mailto schemes — rewrite it to one of them or drop it",
+      });
     });
   }
 
@@ -139,8 +152,10 @@ describe("a link target is judged by its scheme, since a PDF annotation is what 
       const prepared = preparePdfRender(linking(uri), {});
       expect(prepared.ok).toBe(false);
       if (prepared.ok) return;
-      expect(prepared.error.kind).toBe("link");
-      expect(prepared.error.message).toContain(JSON.stringify(uri));
+      expect(prepared.error).toEqual({
+        kind: "link",
+        message: "link 1 on page 1 targets a URI holding a control character or lone surrogate — remove it from the target",
+      });
     });
   }
 
@@ -148,8 +163,6 @@ describe("a link target is judged by its scheme, since a PDF annotation is what 
     expect(preparePdfRender(linking("https://example.com/中"), {}).ok).toBe(true);
   });
 
-  // The allowlist is published on `./render/pdf`, so anything sharing the isolate reaches it. A
-  // `const` binding would still have let a push widen the guard for every later render.
   test("cannot be widened from outside: pushing to the exported list refuses the target still", () => {
     expect(() => (LINK_SCHEMES as string[]).push("javascript")).toThrow();
     expect(LINK_SCHEMES).toEqual(["http", "https", "mailto"]);
@@ -331,4 +344,193 @@ describe("an attachment is refused where it cannot be written as a well-formed e
     if (prepared.ok) return;
     expect(prepared.error.message).toBe(found[0] ?? "");
   });
+});
+
+describe("an element that cannot break and that no page could hold is refused rather than printed past the page", () => {
+  const image = { width: 1, height: 1, bytes: new Uint8Array(), bitsPerComponent: 8, colorSpace: "/DeviceGray", filter: "FlateDecode" } as const;
+  const lines = Array.from({ length: 120 }, (_value, at) => Text({ children: `line ${at}` }));
+  const CASES: [string, PdfElement][] = [
+    ["a Panel", Panel({ children: lines })],
+    ["an Image", Image({ image, width: 100, height: 2000 })],
+    ["a Path", Path({ commands: [], height: 2000 })],
+    ["a Spacer", Spacer({ height: 2000 })],
+  ];
+
+  for (const [name, element] of CASES) {
+    test(`${name} taller than a page answers kind "overflow"`, () => {
+      const prepared = preparePdfRender({ title: "Declaration", content: [Text({ children: "before" }), element] }, {});
+      expect(prepared.ok).toBe(false);
+      if (prepared.ok) return;
+      expect(prepared.error.kind).toBe("overflow");
+      expect(prepared.error.message).toContain("cannot break");
+    });
+  }
+
+  test("a Panel a page can hold still renders", () => {
+    expect(preparePdfRender({ title: "Declaration", content: [Panel({ children: lines.slice(0, 5) })] }, {}).ok).toBe(true);
+  });
+});
+
+describe("a page whose margins leave no room is refused rather than laid out", () => {
+  for (const [name, margin] of [
+    ["left and right", { left: 400, right: 300 }],
+    ["top and bottom", { top: 500, bottom: 400 }],
+  ] as const) {
+    test(`margins past the page's ${name} answer kind "overflow"`, () => {
+      const prepared = preparePdfRender(documentOf(0), { page: { margin } });
+      expect(prepared.ok).toBe(false);
+      if (prepared.ok) return;
+      expect(prepared.error.kind).toBe("overflow");
+      expect(prepared.error.message).toContain("content box");
+    });
+  }
+
+  test("margins that leave a content box of 0 still lay out", () => {
+    expect(preparePdfRender({ title: "Declaration", content: [Text({ children: "x" })] }, { page: { margin: { left: 300, right: 295 } } }).ok).toBe(
+      true,
+    );
+  });
+});
+
+describe("a number that is not finite is refused before it reaches the file", () => {
+  const CASES: [string, PdfElement, string][] = [
+    ["a Text size", Text({ children: "x", size: Number.NaN }), ".size is NaN"],
+    ["a Text tracking", Text({ children: "x", tracking: Number.POSITIVE_INFINITY }), ".tracking is Infinity"],
+    ["a Box padding", Box({ padding: Number.NaN, children: Text({ children: "x" }) }), ".x is NaN"],
+    ["a Row track", Row({ tracks: [{ points: Number.NaN }, 1], children: [Text({ children: "a" }), Text({ children: "b" })] }), ".x is NaN"],
+    ["a Path point", Path({ commands: createPdfPen().move(0, 0).line(Number.NaN, 5).commands(), height: 10, stroke: [0, 0, 0] }), ".x is NaN"],
+  ];
+
+  for (const [name, element, field] of CASES) {
+    test(`${name} answers kind "geometry", and render resolves with it rather than rejecting`, async () => {
+      const doc: PdfDocument = { title: "Declaration", content: [element] };
+      const prepared = preparePdfRender(doc, {});
+      expect(prepared.ok).toBe(false);
+      if (prepared.ok) return;
+      expect(prepared.error.kind).toBe("geometry");
+      expect(prepared.error.message).toContain(field);
+      await expect(createPdfRenderer().render(doc)).resolves.toEqual({ ok: false, error: prepared.error });
+    });
+  }
+
+  test('a page margin that is not a number answers kind "geometry"', () => {
+    const prepared = preparePdfRender(documentOf(0), { page: { margin: { left: Number.NaN } } });
+    expect(prepared.ok ? undefined : prepared.error).toEqual({
+      kind: "geometry",
+      message: "the page.margin.left is NaN, not a finite number — pass finite widths, offsets and sizes in the document's props",
+    });
+  });
+});
+
+describe("a PdfImage carrying a dictionary string createPdfImage never writes is refused", () => {
+  const WRITTEN: PdfImage = { width: 1, height: 1, bytes: new Uint8Array(), bitsPerComponent: 8, colorSpace: "/DeviceGray", filter: "FlateDecode" };
+  const refusalOf = (image: PdfImage): string | undefined => {
+    const prepared = preparePdfRender({ title: "Declaration", content: [Image({ image, width: 10 })] }, {});
+    return prepared.ok ? undefined : `${prepared.error.kind}: ${prepared.error.message}`;
+  };
+
+  test("passes every form createPdfImage writes", () => {
+    const written: PdfImage[] = [
+      WRITTEN,
+      { ...WRITTEN, colorSpace: "/DeviceCMYK", filter: "DCTDecode", decode: "[1 0 1 0 1 0 1 0]" },
+      {
+        ...WRITTEN,
+        colorSpace: "[/Indexed /DeviceRGB 1 <ff000000ff00>]",
+        decodeParms: "<< /Predictor 15 /Colors 1 /BitsPerComponent 4 /Columns 7 >>",
+      },
+      { ...WRITTEN, colorSpace: "/DeviceRGB", mask: WRITTEN },
+    ];
+    expect(written.map(refusalOf)).toEqual(written.map(() => undefined));
+  });
+
+  for (const [field, image] of [
+    ["colorSpace", { ...WRITTEN, colorSpace: "/DeviceRGB /Interpolate true" }],
+    ["colorSpace", { ...WRITTEN, colorSpace: "[/Indexed /DeviceRGB 1 <ff0000>]" }],
+    ["decodeParms", { ...WRITTEN, decodeParms: "<< /Predictor 15 >> /Foo (x)" }],
+    ["decode", { ...WRITTEN, decode: "[0 1] /Interpolate true" }],
+    ["colorSpace", { ...WRITTEN, mask: { ...WRITTEN, colorSpace: "/Pattern" } }],
+    ["filter", { ...WRITTEN, filter: "FlateDecode /Interpolate true" as PdfImage["filter"] }],
+    ["filter", { ...WRITTEN, mask: { ...WRITTEN, filter: "LZWDecode" as PdfImage["filter"] } }],
+    ["bitsPerComponent", { ...WRITTEN, bitsPerComponent: 12 }],
+    ["bitsPerComponent", { ...WRITTEN, filter: "DCTDecode", bitsPerComponent: 16 }],
+    ["width", { ...WRITTEN, width: 1.5 }],
+    ["height", { ...WRITTEN, height: 0 }],
+  ] as const) {
+    test(`refuses a hand-built ${field} of ${JSON.stringify(image.mask?.[field] ?? image[field] ?? "")} with kind "image"`, () => {
+      expect(refusalOf(image)).toBe(`image: an image's ${field} is not one createPdfImage writes — build every PdfImage through createPdfImage`);
+    });
+  }
+});
+
+describe("an info date that holds no time is refused", () => {
+  for (const field of ["created", "modified"] as const) {
+    test(`an invalid info.${field} answers kind "metadata"`, () => {
+      const prepared = preparePdfRender(documentOf(0), { metadata: "standard", info: { title: "Declaration", [field]: new Date("garbage") } });
+      expect(prepared.ok).toBe(false);
+      if (prepared.ok) return;
+      expect(prepared.error).toEqual({
+        kind: "metadata",
+        message: `info.${field} is not a valid date — pass a Date that holds a time, or leave it unset`,
+      });
+    });
+  }
+});
+
+describe("a gradient's stops each sit at their own point from 0 to 1", () => {
+  const shaded = (stops: PdfShadingStops): PdfDocument => ({
+    title: "Declaration",
+    content: [
+      Path({ commands: createPdfPen().rect(0, 0, 10, 10).commands(), height: 10, fill: { kind: "axial", from: [0, 0], to: [10, 0], stops } }),
+    ],
+  });
+  const RED: Ink = [1, 0, 0];
+
+  test("takes stops off the ends, which hold their inks out to them", () => {
+    expect(
+      preparePdfRender(
+        shaded([
+          { at: 0.25, ink: RED },
+          { at: 0.75, ink: RED },
+        ]),
+        {},
+      ).ok,
+    ).toBe(true);
+  });
+
+  for (const [name, stops, listed] of [
+    [
+      "two stops at one point",
+      [
+        { at: 0, ink: RED },
+        { at: 0.5, ink: RED },
+        { at: 0.5, ink: RED },
+        { at: 1, ink: RED },
+      ],
+      "0, 0.5, 0.5, 1",
+    ],
+    [
+      "a stop past 1",
+      [
+        { at: 0, ink: RED },
+        { at: 1.5, ink: RED },
+      ],
+      "0, 1.5",
+    ],
+    [
+      "a stop before 0",
+      [
+        { at: -0.5, ink: RED },
+        { at: 1, ink: RED },
+      ],
+      "-0.5, 1",
+    ],
+  ] as const) {
+    test(`refuses ${name} with kind "geometry"`, () => {
+      const prepared = preparePdfRender(shaded(stops as unknown as PdfShadingStops), {});
+      expect(prepared).toEqual({
+        ok: false,
+        error: { kind: "geometry", message: `a gradient on page 1 has stops at ${listed} — place each stop at its own point from 0 to 1` },
+      });
+    });
+  }
 });

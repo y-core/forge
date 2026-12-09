@@ -2131,7 +2131,7 @@ interface RootRow {
   readonly k?: Readonly<Record<string, string>>;
 }
 
-const SETS: readonly ReadonlySet<string>[] = VALUE_SETS.map((values) => new Set(values));
+const valueSetLookups: readonly ReadonlySet<string>[] = VALUE_SETS.map((values) => new Set(values));
 
 const COLOR_FUNCTIONS = ["rgb(", "rgba(", "hsl(", "hsla(", "oklch(", "oklab(", "lab(", "lch(", "color(", "color-mix("];
 const LENGTH = /^-?[\d.]+(?:px|rem|em|ch|ex|vw|vh|vmin|vmax|pt|pc|in|cm|mm|q)$/;
@@ -2139,11 +2139,12 @@ const NUMBER = /^-?[\d.]+$/;
 const PERCENTAGE = /^-?[\d.]+%$/;
 const INTEGER = /^\d+$/;
 const GRADIENTS = ["linear-gradient(", "radial-gradient(", "conic-gradient("];
+const TYPE_HINT = /^([a-z][a-z-]*):/;
 
 function arbitraryKind(value: string): string {
   const inner = value.slice(1, -1);
-  const colon = inner.indexOf(":");
-  if (colon !== -1) return inner.slice(0, colon);
+  const hint = TYPE_HINT.exec(inner)?.[1];
+  if (hint !== undefined) return hint;
   if (inner.startsWith("#") || COLOR_FUNCTIONS.some((fn) => inner.startsWith(fn))) return "color";
   if (inner.startsWith("url(")) return "url";
   if (GRADIENTS.some((fn) => inner.startsWith(fn) || inner.startsWith(`repeating-${fn}`))) return "image";
@@ -2156,7 +2157,7 @@ function arbitraryKind(value: string): string {
 function rootGroup(row: RootRow, value: string): string | undefined {
   if (value.startsWith("[") || value.startsWith("(")) return row.k?.[arbitraryKind(value)] ?? row.a;
   if (row.i !== undefined && INTEGER.test(value)) return row.i;
-  if (row.x !== undefined && (SETS[row.x[0]] as ReadonlySet<string>).has(value)) return row.x[1];
+  if (row.x !== undefined && (valueSetLookups[row.x[0]] as ReadonlySet<string>).has(value)) return row.x[1];
   return row.n;
 }
 

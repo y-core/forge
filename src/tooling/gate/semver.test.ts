@@ -27,6 +27,10 @@ describe("parseSemVer()", () => {
     expect(parseSemVer("01.2.3")).toBeNull();
   });
 
+  it("returns null for a negative part, in any position", () => {
+    expect([parseSemVer("-1.2.3"), parseSemVer("1.-2.3"), parseSemVer("1.2.-3")]).toEqual([null, null, null]);
+  });
+
   it("returns null for empty parts", () => {
     expect(parseSemVer("1..3")).toBeNull();
   });

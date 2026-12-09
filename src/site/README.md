@@ -26,8 +26,7 @@ import { defineSiteConfig } from "@y-core/forge/site";
 import { routes } from "../src/routes";
 
 export default defineSiteConfig({
-  // A build-time artifact is generated once and uploaded, so the production origin is the correct
-  // constant — a sitemap advertising a dev host would be wrong everywhere that matters.
+  // The production origin: both files are built once and uploaded.
   origin: "https://example.com",
   pages: listRoutePaths(routes, { method: "GET" }),
   robots: { rules: [{ userAgent: "*", allow: ["/"], disallow: ["/api/"] }], sitemap: true },
@@ -88,17 +87,16 @@ const rule = buildAllowRule(
 const redirect = buildRedirectRule({ from: ["www.example.com"], apex: "example.com" });
 ```
 
-The rule matches a dynamic route by its shape: each `:param` or `*wildcard` becomes a `strict wildcard` `*`, and an optional `(…)` is allowed
-both ways. Cloudflare's `*` also matches `/`, so a route with no `*wildcard` is paired with a refusal of any path holding more `/` than it. A
-`:param` then matches within one segment, and a trailing slash the route does not write is refused. A `*wildcard` still matches across segments.
+The rule matches a dynamic route by its shape. A `:param` matches within one segment, and a trailing slash the route does not write is refused. A
+`*wildcard` matches across segments, and an optional `(…)` is allowed both ways.
 
 No path holding `//` matches a dynamic route. A route ending in a whole-segment `:param` refuses a trailing `/`, so an empty param is refused as
 the router refuses it. **A param that is part of a segment can still match empty:** `/files/:name.pdf` lets `/files/.pdf` through, since only a
 regex could refuse it.
 
 A route whose first segment is dynamic (`/:slug`, `/:a/:b`), or that the router cannot parse (`/x/:a-:b`), or that names a host or search
-part is refused with `ZonePatternError`. So is any path, prefix or file a browser would percent-encode, such as `/café/`: write it percent-encoded
-(`/caf%C3%A9/`) and it passes unchanged.
+part is refused with `ZonePatternError`. So is a prefix with no static first segment ending in `/` (`/`, `/assets`), and any path, prefix or
+file a browser would percent-encode, such as `/café/`: write it percent-encoded (`/caf%C3%A9/`) and it passes unchanged.
 
 **Start on `managed_challenge`, not `block`**, so that a path caught by mistake gets a challenge a person can pass
 ([`ROUTING_AND_MIDDLEWARE.md`][ram-7b] §7b).

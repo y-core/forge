@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
-import { bytesToHex, sha256 } from "../../crypto/primitives/mod";
+import { bytesToHex } from "../../crypto/primitives/bytes";
+import { sha256 } from "../../crypto/primitives/digest";
 import { createLogger } from "../../logging/logger";
 import type { Logger, LogRecord } from "../../logging/types";
 import { err, ok } from "../../result/result";
@@ -14,11 +15,11 @@ import type { AuthSqlite } from "../stores/schema.fixture";
 import type { AuthMessage, AuthNotifier, NonceStore, OtpState, OtpStateStore } from "../types";
 import { createEmailOtpFactor } from "./email-otp";
 import { decodeAuthOtpUnlockToken } from "./email-otp-unlock";
-import { fakeFactorCaller, installTimingProbe, lateLandingLogger } from "./factors.fixture";
-import type { TimingProbeHandle } from "./types";
+import { createFakeFactorCaller, installTimingProbe, lateLandingLogger } from "./factors.fixture";
+import type { TimingProbeHandle } from "./factors.fixture";
 
 const SECRET = "17bd3b2b6521b7cfde60fad521de43d2860704680c51641152e6e05aa786d162";
-const USER_ID = generateUuidv7();
+const fixedUserId = generateUuidv7();
 const NOW = 1_760_000_000_000;
 import {
   AUTH_OTP_COOLDOWN_MS,
@@ -32,8 +33,8 @@ import {
 
 const TTL_MS = AUTH_OTP_TTL_MS;
 const COOLDOWN_MS = 60_000;
-const BINDING_A = await sha256("browser-a");
-const UNLOCK_URL = "https://app.test/auth/unlock/";
+const bindingA = await sha256("browser-a");
+const UNLOCK_URL = "https://app.test/auth/unlock?token=";
 
 function recordingNotifier(): AuthNotifier & { sent: AuthMessage[] } {
   const sent: AuthMessage[] = [];
@@ -172,52 +173,53 @@ describe("createEmailOtpFactor — the contract", () => {
 
   it("lists no enrollments, because a verified address is the enrollment", async () => {
     const { factor } = await harness();
-    expect(await factor.listEnrollments(USER_ID)).toEqual({ ok: true, data: [] });
+    expect(await factor.listEnrollments(fixedUserId)).toEqual({ ok: true, data: [] });
   });
 });
 
 describe("createEmailOtpFactor — issuing", () => {
   it("sends a code of the configured length to the resolved address, with the expiry", async () => {
     const { factor, notifier } = await harness();
-    const issued = await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
+    const issued = await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
     expect(issued).toEqual({ ok: true, data: { kind: "email-otp", expiresAt: NOW + TTL_MS } });
     expect(notifier.sent).toEqual([{ to: "aurora@example.test", kind: "otp", code: lastCode(notifier), expiresAt: NOW + TTL_MS }]);
     expect(lastCode(notifier)).toMatch(/^\d{6}$/);
   });
 
-  it("honours a configured digit count", async () => {
+  it("honors a configured digit count", async () => {
     const { factor, notifier } = await harness({ digits: 8 });
-    await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
+    await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
     expect(lastCode(notifier)).toMatch(/^\d{8}$/);
   });
 
   it("does not store the code in the clear — only the sealed token", async () => {
     const { factor, state, notifier } = await harness();
-    await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
-    const stored = await state.read(USER_ID, NOW, BINDING_A);
+    await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
+    const stored = await state.read(fixedUserId, NOW, bindingA);
     expect(stored.ok && stored.data?.token).toBeTruthy();
     expect(JSON.stringify(stored)).not.toContain(lastCode(notifier));
   });
 
   it("spaces issues by the cooldown and lets the next one through the moment it lapses", async () => {
     const { factor } = await harness({ cooldownMs: COOLDOWN_MS });
-    expect((await factor.createChallenge(USER_ID, NOW, fakeFactorCaller())).ok).toBe(true);
-    expect(await factor.createChallenge(USER_ID, NOW + COOLDOWN_MS - 1, fakeFactorCaller())).toEqual({ ok: false, error: "too-soon" });
-    expect((await factor.createChallenge(USER_ID, NOW + COOLDOWN_MS, fakeFactorCaller())).ok).toBe(true);
+    expect((await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller())).ok).toBe(true);
+    expect(await factor.createChallenge(fixedUserId, NOW + COOLDOWN_MS - 1, createFakeFactorCaller())).toEqual({ ok: false, error: "too-soon" });
+    expect((await factor.createChallenge(fixedUserId, NOW + COOLDOWN_MS, createFakeFactorCaller())).ok).toBe(true);
   });
 
   it("never leaves an identity without a code for longer than the cooldown, however many were requested", async () => {
     const { factor, notifier } = await harness({ cooldownMs: COOLDOWN_MS });
-    for (const attacker of [NOW, NOW + COOLDOWN_MS, NOW + 2 * COOLDOWN_MS]) await factor.createChallenge(USER_ID, attacker, fakeFactorCaller());
+    for (const attacker of [NOW, NOW + COOLDOWN_MS, NOW + 2 * COOLDOWN_MS])
+      await factor.createChallenge(fixedUserId, attacker, createFakeFactorCaller());
     expect(notifier.sent).toHaveLength(3);
 
-    const victim = await factor.createChallenge(USER_ID, NOW + 3 * COOLDOWN_MS, fakeFactorCaller());
+    const victim = await factor.createChallenge(fixedUserId, NOW + 3 * COOLDOWN_MS, createFakeFactorCaller());
     expect(victim).toEqual({ ok: true, data: { kind: "email-otp", expiresAt: NOW + 3 * COOLDOWN_MS + TTL_MS } });
   });
 
   it("sends one mail between parallel requests for one identity, not one each", async () => {
     const { factor, notifier } = await harness({ cooldownMs: COOLDOWN_MS });
-    const outcomes = await Promise.all(Array.from({ length: 8 }, () => factor.createChallenge(USER_ID, NOW, fakeFactorCaller())));
+    const outcomes = await Promise.all(Array.from({ length: 8 }, () => factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller())));
     expect(outcomes.filter((outcome) => outcome.ok)).toHaveLength(1);
     expect(notifier.sent).toHaveLength(1);
   });
@@ -225,17 +227,17 @@ describe("createEmailOtpFactor — issuing", () => {
   it("spaces per identity, so one user's issue does not delay another's", async () => {
     const { factor } = await harness({ cooldownMs: COOLDOWN_MS });
     const other = generateUuidv7();
-    await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
-    expect(await factor.createChallenge(USER_ID, NOW, fakeFactorCaller())).toEqual({ ok: false, error: "too-soon" });
-    expect((await factor.createChallenge(other, NOW, fakeFactorCaller())).ok).toBe(true);
+    await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
+    expect(await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller())).toEqual({ ok: false, error: "too-soon" });
+    expect((await factor.createChallenge(other, NOW, createFakeFactorCaller())).ok).toBe(true);
   });
 
   it("gives the cooldown back when delivery fails, so a second issue is not refused as too-soon", async () => {
     const failing: AuthNotifier = { send: () => Promise.resolve({ ok: false, error: new AuthStoreError("unavailable", "notify.send") }) };
     const { factor, state } = await harness({ notifier: failing, cooldownMs: COOLDOWN_MS });
-    expect(await factor.createChallenge(USER_ID, NOW, fakeFactorCaller())).toEqual({ ok: false, error: "unavailable" });
-    expect(await state.read(USER_ID, NOW, BINDING_A)).toEqual({ ok: true, data: null });
-    expect(await factor.createChallenge(USER_ID, NOW, fakeFactorCaller())).toEqual({ ok: false, error: "unavailable" });
+    expect(await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller())).toEqual({ ok: false, error: "unavailable" });
+    expect(await state.read(fixedUserId, NOW, bindingA)).toEqual({ ok: true, data: null });
+    expect(await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller())).toEqual({ ok: false, error: "unavailable" });
   });
 
   it("hands the notifier a live abort signal with the code", async () => {
@@ -247,7 +249,7 @@ describe("createEmailOtpFactor — issuing", () => {
       },
     };
     const { factor } = await harness({ notifier });
-    expect((await factor.createChallenge(USER_ID, NOW, fakeFactorCaller())).ok).toBe(true);
+    expect((await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller())).ok).toBe(true);
     expect(signals.map((signal) => [signal instanceof AbortSignal, signal.aborted])).toEqual([[true, false]]);
   });
 
@@ -260,9 +262,9 @@ describe("createEmailOtpFactor — issuing", () => {
       },
     };
     const { factor, state } = await harness({ notifier: flaky, cooldownMs: COOLDOWN_MS });
-    expect(await factor.createChallenge(USER_ID, NOW, fakeFactorCaller())).toEqual({ ok: false, error: "unavailable" });
-    expect(await state.read(USER_ID, NOW, BINDING_A)).toEqual({ ok: true, data: null });
-    expect(await factor.createChallenge(USER_ID, NOW, fakeFactorCaller())).toEqual({
+    expect(await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller())).toEqual({ ok: false, error: "unavailable" });
+    expect(await state.read(fixedUserId, NOW, bindingA)).toEqual({ ok: true, data: null });
+    expect(await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller())).toEqual({
       ok: true,
       data: { kind: "email-otp", expiresAt: NOW + TTL_MS },
     });
@@ -285,8 +287,8 @@ describe("createEmailOtpFactor — issuing", () => {
     const failing: AuthNotifier = { send: () => Promise.resolve({ ok: false, error: new AuthStoreError("unavailable", "notify.send") }) };
     const { factor } = await harness({ notifier: failing, state });
 
-    await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
-    const issued = await inner.read(USER_ID, NOW, BINDING_A);
+    await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
+    const issued = await inner.read(fixedUserId, NOW, bindingA);
     expect(issued.ok && issued.data).toBeNull();
     expect(calls).toHaveLength(1);
     expect(calls[0]).toStartWith("discard:");
@@ -296,55 +298,58 @@ describe("createEmailOtpFactor — issuing", () => {
 describe("createEmailOtpFactor — verifying", () => {
   it("accepts the right code once, then has nothing left to verify it against", async () => {
     const { factor, notifier } = await harness();
-    await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
+    await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
     const code = lastCode(notifier);
-    expect(await factor.verifyChallenge(USER_ID, code, NOW, fakeFactorCaller())).toEqual({
+    expect(await factor.verifyChallenge(fixedUserId, code, NOW, createFakeFactorCaller())).toEqual({
       ok: true,
-      data: { kind: "email-otp", userId: USER_ID, verifiedAt: NOW },
+      data: { kind: "email-otp", userId: fixedUserId, verifiedAt: NOW },
     });
-    expect(await factor.verifyChallenge(USER_ID, code, NOW, fakeFactorCaller())).toEqual({ ok: false, error: "expired" });
+    expect(await factor.verifyChallenge(fixedUserId, code, NOW, createFakeFactorCaller())).toEqual({ ok: false, error: "expired" });
   });
 
   it("refuses a code the nonce store has already seen, even with its state row intact", async () => {
     const spent: NonceStore = { markConsumed: () => Promise.resolve(ok(false)) };
     const { factor, notifier, state } = await harness({ nonces: spent });
-    await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
-    expect(await factor.verifyChallenge(USER_ID, lastCode(notifier), NOW, fakeFactorCaller())).toEqual({ ok: false, error: "consumed" });
-    expect(await state.read(USER_ID, NOW, BINDING_A)).toMatchObject({ ok: true, data: { attempts: 1 } });
+    await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
+    expect(await factor.verifyChallenge(fixedUserId, lastCode(notifier), NOW, createFakeFactorCaller())).toEqual({ ok: false, error: "consumed" });
+    expect(await state.read(fixedUserId, NOW, bindingA)).toMatchObject({ ok: true, data: { attempts: 1 } });
   });
 
   it("refuses a code issued for one identity when presented for another", async () => {
     const { factor, notifier, state } = await harness();
-    await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
-    const stolen = await state.read(USER_ID, NOW, BINDING_A);
+    await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
+    const stolen = await state.read(fixedUserId, NOW, bindingA);
     const other = generateUuidv7();
     if (!stolen.ok || !stolen.data) throw new Error("no state");
-    await state.issue(other, stolen.data, 0, BINDING_A, AUTH_OTP_MAX_PENDING);
-    expect(await factor.verifyChallenge(other, lastCode(notifier), NOW, fakeFactorCaller())).toEqual({ ok: false, error: "unrecognized" });
+    await state.issue(other, stolen.data, 0, bindingA, AUTH_OTP_MAX_PENDING);
+    expect(await factor.verifyChallenge(other, lastCode(notifier), NOW, createFakeFactorCaller())).toEqual({ ok: false, error: "unrecognized" });
   });
 
   it("refuses once the code's own lifetime has passed, and not the instant before", async () => {
     const { factor, notifier } = await harness();
-    await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
-    expect(await factor.verifyChallenge(USER_ID, lastCode(notifier), NOW + TTL_MS, fakeFactorCaller())).toEqual({ ok: false, error: "expired" });
+    await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
+    expect(await factor.verifyChallenge(fixedUserId, lastCode(notifier), NOW + TTL_MS, createFakeFactorCaller())).toEqual({
+      ok: false,
+      error: "expired",
+    });
 
     const { factor: second, notifier: sent } = await harness();
-    await second.createChallenge(USER_ID, NOW, fakeFactorCaller());
-    expect(await second.verifyChallenge(USER_ID, lastCode(sent), NOW + TTL_MS - 1, fakeFactorCaller())).toMatchObject({ ok: true });
+    await second.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
+    expect(await second.verifyChallenge(fixedUserId, lastCode(sent), NOW + TTL_MS - 1, createFakeFactorCaller())).toMatchObject({ ok: true });
   });
 
   it("refuses when nothing was ever issued", async () => {
     const { factor } = await harness();
-    expect(await factor.verifyChallenge(USER_ID, "000000", NOW, fakeFactorCaller())).toEqual({ ok: false, error: "expired" });
+    expect(await factor.verifyChallenge(fixedUserId, "000000", NOW, createFakeFactorCaller())).toEqual({ ok: false, error: "expired" });
   });
 
   it("refuses at exactly the attempt after the limit, and not before", async () => {
     const { factor, notifier } = await harness({ maxAttempts: 3 });
-    await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
+    await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
     const wrong = lastCode(notifier) === "000000" ? "111111" : "000000";
     const outcomes: string[] = [];
     for (let ordinal = 1; ordinal <= 4; ordinal++) {
-      const attempt = await factor.verifyChallenge(USER_ID, wrong, NOW, fakeFactorCaller());
+      const attempt = await factor.verifyChallenge(fixedUserId, wrong, NOW, createFakeFactorCaller());
       outcomes.push(`${ordinal}: ${attempt.ok ? "accepted" : attempt.error}`);
     }
     expect(outcomes).toEqual(["1: unrecognized", "2: unrecognized", "3: unrecognized", "4: too-many-attempts"]);
@@ -352,10 +357,10 @@ describe("createEmailOtpFactor — verifying", () => {
 
   it("spends exactly the attempt budget under parallel guesses, however many arrive at once", async () => {
     const { factor, notifier } = await harness({ maxAttempts: 3 });
-    await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
+    await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
     const wrong = lastCode(notifier) === "000000" ? "111111" : "000000";
 
-    const outcomes = await Promise.all(Array.from({ length: 12 }, () => factor.verifyChallenge(USER_ID, wrong, NOW, fakeFactorCaller())));
+    const outcomes = await Promise.all(Array.from({ length: 12 }, () => factor.verifyChallenge(fixedUserId, wrong, NOW, createFakeFactorCaller())));
     const reasons = outcomes.map((outcome) => (outcome.ok ? "accepted" : outcome.error));
     expect(reasons.filter((reason) => reason === "unrecognized")).toHaveLength(3);
     expect(reasons.filter((reason) => reason === "too-many-attempts")).toHaveLength(9);
@@ -363,24 +368,24 @@ describe("createEmailOtpFactor — verifying", () => {
 
   it("refuses the right code once the attempt budget is spent", async () => {
     const { factor, notifier } = await harness({ maxAttempts: 2 });
-    await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
+    await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
     const code = lastCode(notifier);
     const wrong = code === "000000" ? "111111" : "000000";
-    await factor.verifyChallenge(USER_ID, wrong, NOW, fakeFactorCaller());
-    await factor.verifyChallenge(USER_ID, wrong, NOW, fakeFactorCaller());
-    expect(await factor.verifyChallenge(USER_ID, code, NOW, fakeFactorCaller())).toEqual({ ok: false, error: "too-many-attempts" });
+    await factor.verifyChallenge(fixedUserId, wrong, NOW, createFakeFactorCaller());
+    await factor.verifyChallenge(fixedUserId, wrong, NOW, createFakeFactorCaller());
+    expect(await factor.verifyChallenge(fixedUserId, code, NOW, createFakeFactorCaller())).toEqual({ ok: false, error: "too-many-attempts" });
   });
 
   it("keeps a spent budget across a reissue, refusing the right new code without spending it", async () => {
     const consumed: string[] = [];
     const nonces: NonceStore = { markConsumed: (key) => (consumed.push(key), Promise.resolve(ok(true))) };
     const { factor, notifier } = await harness({ maxAttempts: 3, nonces });
-    await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
+    await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
     const wrong = lastCode(notifier) === "000000" ? "111111" : "000000";
-    for (let ordinal = 1; ordinal <= 3; ordinal++) await factor.verifyChallenge(USER_ID, wrong, NOW, fakeFactorCaller());
+    for (let ordinal = 1; ordinal <= 3; ordinal++) await factor.verifyChallenge(fixedUserId, wrong, NOW, createFakeFactorCaller());
 
-    expect((await factor.createChallenge(USER_ID, NOW + COOLDOWN_MS, fakeFactorCaller())).ok).toBe(true);
-    expect(await factor.verifyChallenge(USER_ID, lastCode(notifier), NOW + COOLDOWN_MS, fakeFactorCaller())).toEqual({
+    expect((await factor.createChallenge(fixedUserId, NOW + COOLDOWN_MS, createFakeFactorCaller())).ok).toBe(true);
+    expect(await factor.verifyChallenge(fixedUserId, lastCode(notifier), NOW + COOLDOWN_MS, createFakeFactorCaller())).toEqual({
       ok: false,
       error: "too-many-attempts",
     });
@@ -389,76 +394,81 @@ describe("createEmailOtpFactor — verifying", () => {
 
   it("reopens a spent budget only once the guess window has run from the first guess, not the instant before", async () => {
     const { factor, notifier } = await harness({ maxAttempts: 3, guessWindowMs: AUTH_OTP_GUESS_WINDOW_MS });
-    await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
+    await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
     const wrong = lastCode(notifier) === "000000" ? "111111" : "000000";
-    for (let ordinal = 1; ordinal <= 3; ordinal++) await factor.verifyChallenge(USER_ID, wrong, NOW, fakeFactorCaller());
+    for (let ordinal = 1; ordinal <= 3; ordinal++) await factor.verifyChallenge(fixedUserId, wrong, NOW, createFakeFactorCaller());
 
     const reissuedAt = NOW + AUTH_OTP_GUESS_WINDOW_MS - COOLDOWN_MS;
-    expect((await factor.createChallenge(USER_ID, reissuedAt, fakeFactorCaller())).ok).toBe(true);
+    expect((await factor.createChallenge(fixedUserId, reissuedAt, createFakeFactorCaller())).ok).toBe(true);
     const code = lastCode(notifier);
-    const before = await factor.verifyChallenge(USER_ID, code, NOW + AUTH_OTP_GUESS_WINDOW_MS - 1, fakeFactorCaller());
-    const lapsed = await factor.verifyChallenge(USER_ID, code, NOW + AUTH_OTP_GUESS_WINDOW_MS, fakeFactorCaller());
+    const before = await factor.verifyChallenge(fixedUserId, code, NOW + AUTH_OTP_GUESS_WINDOW_MS - 1, createFakeFactorCaller());
+    const lapsed = await factor.verifyChallenge(fixedUserId, code, NOW + AUTH_OTP_GUESS_WINDOW_MS, createFakeFactorCaller());
     expect({ before, lapsed }).toEqual({
       before: { ok: false, error: "too-many-attempts" },
       lapsed: {
         ok: true,
-        data: { kind: "email-otp", userId: USER_ID, verifiedAt: NOW + AUTH_OTP_GUESS_WINDOW_MS, guessed: { factorKind: "email-otp", guesses: 3 } },
+        data: {
+          kind: "email-otp",
+          userId: fixedUserId,
+          verifiedAt: NOW + AUTH_OTP_GUESS_WINDOW_MS,
+          guessed: { factorKind: "email-otp", guesses: 3 },
+        },
       },
     });
   });
 
   it("runs the guess window fifteen minutes from the first guess when none is configured", async () => {
     const { factor, notifier } = await harness({ maxAttempts: 3 });
-    await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
+    await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
     const wrong = lastCode(notifier) === "000000" ? "111111" : "000000";
-    for (let ordinal = 1; ordinal <= 3; ordinal++) await factor.verifyChallenge(USER_ID, wrong, NOW, fakeFactorCaller());
+    for (let ordinal = 1; ordinal <= 3; ordinal++) await factor.verifyChallenge(fixedUserId, wrong, NOW, createFakeFactorCaller());
 
-    await factor.createChallenge(USER_ID, NOW + 900_000 - COOLDOWN_MS, fakeFactorCaller());
+    await factor.createChallenge(fixedUserId, NOW + 900_000 - COOLDOWN_MS, createFakeFactorCaller());
     const code = lastCode(notifier);
-    const before = await factor.verifyChallenge(USER_ID, code, NOW + 900_000 - 1, fakeFactorCaller());
-    const lapsed = await factor.verifyChallenge(USER_ID, code, NOW + 900_000, fakeFactorCaller());
+    const before = await factor.verifyChallenge(fixedUserId, code, NOW + 900_000 - 1, createFakeFactorCaller());
+    const lapsed = await factor.verifyChallenge(fixedUserId, code, NOW + 900_000, createFakeFactorCaller());
     expect({ stated: factor.attemptWindowMs, before, lapsed }).toEqual({
       stated: 900_000,
       before: { ok: false, error: "too-many-attempts" },
       lapsed: {
         ok: true,
-        data: { kind: "email-otp", userId: USER_ID, verifiedAt: NOW + 900_000, guessed: { factorKind: "email-otp", guesses: 3 } },
+        data: { kind: "email-otp", userId: fixedUserId, verifiedAt: NOW + 900_000, guessed: { factorKind: "email-otp", guesses: 3 } },
       },
     });
   });
 
   it("states its configured guess window as the attempt window, the span from the first guess that a spent budget refuses", async () => {
     const { factor, notifier } = await harness({ maxAttempts: 3, guessWindowMs: 120_000 });
-    await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
+    await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
     const code = lastCode(notifier);
     const wrong = code === "000000" ? "111111" : "000000";
-    for (let ordinal = 1; ordinal <= 3; ordinal++) await factor.verifyChallenge(USER_ID, wrong, NOW, fakeFactorCaller());
+    for (let ordinal = 1; ordinal <= 3; ordinal++) await factor.verifyChallenge(fixedUserId, wrong, NOW, createFakeFactorCaller());
 
     const stated = factor.attemptWindowMs ?? 0;
-    const before = await factor.verifyChallenge(USER_ID, code, NOW + stated - 1, fakeFactorCaller());
-    const lapsed = await factor.verifyChallenge(USER_ID, code, NOW + stated, fakeFactorCaller());
+    const before = await factor.verifyChallenge(fixedUserId, code, NOW + stated - 1, createFakeFactorCaller());
+    const lapsed = await factor.verifyChallenge(fixedUserId, code, NOW + stated, createFakeFactorCaller());
     expect({ stated, before, lapsed }).toEqual({
       stated: 120_000,
       before: { ok: false, error: "too-many-attempts" },
       lapsed: {
         ok: true,
-        data: { kind: "email-otp", userId: USER_ID, verifiedAt: NOW + 120_000, guessed: { factorKind: "email-otp", guesses: 3 } },
+        data: { kind: "email-otp", userId: fixedUserId, verifiedAt: NOW + 120_000, guessed: { factorKind: "email-otp", guesses: 3 } },
       },
     });
   });
 
   it("counts guesses spent on an earlier code against the next one, so a reissue mid-budget buys no guesses", async () => {
     const { factor, notifier } = await harness({ maxAttempts: 3 });
-    await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
+    await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
     const first = lastCode(notifier);
-    await factor.verifyChallenge(USER_ID, first === "000000" ? "111111" : "000000", NOW, fakeFactorCaller());
+    await factor.verifyChallenge(fixedUserId, first === "000000" ? "111111" : "000000", NOW, createFakeFactorCaller());
 
-    await factor.createChallenge(USER_ID, NOW + COOLDOWN_MS, fakeFactorCaller());
+    await factor.createChallenge(fixedUserId, NOW + COOLDOWN_MS, createFakeFactorCaller());
     const second = lastCode(notifier);
     const wrong = second === "000000" ? "111111" : "000000";
     const outcomes = [];
     for (const presented of [wrong, wrong, second]) {
-      const outcome = await factor.verifyChallenge(USER_ID, presented, NOW + COOLDOWN_MS, fakeFactorCaller());
+      const outcome = await factor.verifyChallenge(fixedUserId, presented, NOW + COOLDOWN_MS, createFakeFactorCaller());
       outcomes.push(outcome.ok ? "accepted" : outcome.error);
     }
     expect(outcomes).toEqual(["unrecognized", "unrecognized", "too-many-attempts"]);
@@ -476,13 +486,13 @@ describe("createEmailOtpFactor — verifying", () => {
       },
     };
     const { factor } = await harness({ maxAttempts: 3, notifier: flaky });
-    await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
+    await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
     const wrong = lastCode(recorded) === "000000" ? "111111" : "000000";
-    for (let ordinal = 1; ordinal <= 3; ordinal++) await factor.verifyChallenge(USER_ID, wrong, NOW, fakeFactorCaller());
+    for (let ordinal = 1; ordinal <= 3; ordinal++) await factor.verifyChallenge(fixedUserId, wrong, NOW, createFakeFactorCaller());
 
-    const undelivered = await factor.createChallenge(USER_ID, NOW + COOLDOWN_MS, fakeFactorCaller());
-    const redelivered = await factor.createChallenge(USER_ID, NOW + COOLDOWN_MS, fakeFactorCaller());
-    const guessed = await factor.verifyChallenge(USER_ID, lastCode(recorded), NOW + COOLDOWN_MS, fakeFactorCaller());
+    const undelivered = await factor.createChallenge(fixedUserId, NOW + COOLDOWN_MS, createFakeFactorCaller());
+    const redelivered = await factor.createChallenge(fixedUserId, NOW + COOLDOWN_MS, createFakeFactorCaller());
+    const guessed = await factor.verifyChallenge(fixedUserId, lastCode(recorded), NOW + COOLDOWN_MS, createFakeFactorCaller());
     expect({ undelivered, redelivered: redelivered.ok, guessed, mailed: recorded.sent.length }).toEqual({
       undelivered: { ok: false, error: "unavailable" },
       redelivered: true,
@@ -495,15 +505,15 @@ describe("createEmailOtpFactor — verifying", () => {
     const consumed: string[] = [];
     const nonces: NonceStore = { markConsumed: (key) => (consumed.push(key), Promise.resolve(ok(true))) };
     const { factor, notifier } = await harness({ maxAttempts: 3, nonces });
-    await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
+    await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
     const code = lastCode(notifier);
     const wrong = code === "000000" ? "111111" : "000000";
-    await factor.verifyChallenge(USER_ID, wrong, NOW, fakeFactorCaller());
-    await factor.verifyChallenge(USER_ID, wrong, NOW, fakeFactorCaller());
+    await factor.verifyChallenge(fixedUserId, wrong, NOW, createFakeFactorCaller());
+    await factor.verifyChallenge(fixedUserId, wrong, NOW, createFakeFactorCaller());
 
     const raced = await Promise.all([
-      factor.verifyChallenge(USER_ID, code, NOW, fakeFactorCaller()),
-      factor.verifyChallenge(USER_ID, code, NOW, fakeFactorCaller()),
+      factor.verifyChallenge(fixedUserId, code, NOW, createFakeFactorCaller()),
+      factor.verifyChallenge(fixedUserId, code, NOW, createFakeFactorCaller()),
     ]);
     expect({ outcomes: raced.map((outcome) => (outcome.ok ? "accepted" : outcome.error)).sort(), consumed: consumed.length }).toEqual({
       outcomes: ["accepted", "too-many-attempts"],
@@ -513,28 +523,28 @@ describe("createEmailOtpFactor — verifying", () => {
 
   it("clears the code on a success, so the next one starts on a full guess budget", async () => {
     const { factor, notifier, state } = await harness({ maxAttempts: 3 });
-    await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
+    await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
     const wrong = lastCode(notifier) === "000000" ? "111111" : "000000";
-    await factor.verifyChallenge(USER_ID, wrong, NOW, fakeFactorCaller());
-    expect(await factor.verifyChallenge(USER_ID, lastCode(notifier), NOW, fakeFactorCaller())).toMatchObject({ ok: true });
-    expect(await state.read(USER_ID, NOW, BINDING_A)).toEqual({ ok: true, data: null });
-    expect((await factor.createChallenge(USER_ID, NOW, fakeFactorCaller())).ok).toBe(true);
+    await factor.verifyChallenge(fixedUserId, wrong, NOW, createFakeFactorCaller());
+    expect(await factor.verifyChallenge(fixedUserId, lastCode(notifier), NOW, createFakeFactorCaller())).toMatchObject({ ok: true });
+    expect(await state.read(fixedUserId, NOW, bindingA)).toEqual({ ok: true, data: null });
+    expect((await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller())).ok).toBe(true);
     const second = lastCode(notifier);
     const otherWrong = second === "000000" ? "111111" : "000000";
     for (let ordinal = 1; ordinal <= 3; ordinal++) {
-      expect(`${ordinal}: ${(await factor.verifyChallenge(USER_ID, otherWrong, NOW, fakeFactorCaller())).ok}`).toBe(`${ordinal}: false`);
+      expect(`${ordinal}: ${(await factor.verifyChallenge(fixedUserId, otherWrong, NOW, createFakeFactorCaller())).ok}`).toBe(`${ordinal}: false`);
     }
   });
 
   it("separates an expired code from a wrong one at the store layer", async () => {
     const { factor, notifier } = await harness();
-    await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
+    await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
     const code = lastCode(notifier);
     const wrong = code === "000000" ? "111111" : "000000";
-    const expired = await factor.verifyChallenge(USER_ID, code, NOW + TTL_MS, fakeFactorCaller());
+    const expired = await factor.verifyChallenge(fixedUserId, code, NOW + TTL_MS, createFakeFactorCaller());
     const { factor: second } = await harness();
-    await second.createChallenge(USER_ID, NOW, fakeFactorCaller());
-    const incorrect = await second.verifyChallenge(USER_ID, wrong, NOW, fakeFactorCaller());
+    await second.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
+    const incorrect = await second.verifyChallenge(fixedUserId, wrong, NOW, createFakeFactorCaller());
     expect(expired.ok === false && expired.error).toBe("expired");
     expect(incorrect.ok === false && incorrect.error).toBe("unrecognized");
     expect(expired).not.toEqual(incorrect);
@@ -542,31 +552,31 @@ describe("createEmailOtpFactor — verifying", () => {
 });
 
 describe("createEmailOtpFactor — the requesting browser", () => {
-  const ISSUER = fakeFactorCaller("browser-a");
-  const STRANGER = fakeFactorCaller("browser-b");
+  const ISSUER = createFakeFactorCaller("browser-a");
+  const STRANGER = createFakeFactorCaller("browser-b");
 
   it("refuses another browser's guesses without spending any of the issuing browser's budget", async () => {
     const { factor, notifier } = await harness();
-    await factor.createChallenge(USER_ID, NOW, ISSUER);
+    await factor.createChallenge(fixedUserId, NOW, ISSUER);
     const code = lastCode(notifier);
     const wrong = code === "000000" ? "111111" : "000000";
 
     const foreign: string[] = [];
     for (let ordinal = 0; ordinal <= AUTH_OTP_MAX_ATTEMPTS; ordinal++) {
-      const outcome = await factor.verifyChallenge(USER_ID, code, NOW, STRANGER);
+      const outcome = await factor.verifyChallenge(fixedUserId, code, NOW, STRANGER);
       foreign.push(outcome.ok ? "accepted" : redactSigninReason(outcome.error));
     }
     const own: string[] = [];
     for (let ordinal = 1; ordinal < AUTH_OTP_MAX_ATTEMPTS; ordinal++) {
-      const outcome = await factor.verifyChallenge(USER_ID, wrong, NOW, ISSUER);
+      const outcome = await factor.verifyChallenge(fixedUserId, wrong, NOW, ISSUER);
       own.push(outcome.ok ? "accepted" : outcome.error);
     }
-    const right = await factor.verifyChallenge(USER_ID, code, NOW, ISSUER);
+    const right = await factor.verifyChallenge(fixedUserId, code, NOW, ISSUER);
 
     expect({ foreign, own, right }).toEqual({
       foreign: Array.from({ length: AUTH_OTP_MAX_ATTEMPTS + 1 }, () => "unrecognized"),
       own: Array.from({ length: AUTH_OTP_MAX_ATTEMPTS - 1 }, () => "unrecognized"),
-      right: { ok: true, data: { kind: "email-otp", userId: USER_ID, verifiedAt: NOW } },
+      right: { ok: true, data: { kind: "email-otp", userId: fixedUserId, verifiedAt: NOW } },
     });
   });
 
@@ -580,8 +590,8 @@ describe("createEmailOtpFactor — the requesting browser", () => {
       read: (...args) => (touched.push("read"), inner.read(...args)),
     };
     const { factor, notifier } = await harness({ state });
-    const issued = await factor.createChallenge(USER_ID, NOW, fakeFactorCaller(null));
-    const verified = await factor.verifyChallenge(USER_ID, "000000", NOW, fakeFactorCaller(null));
+    const issued = await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller(null));
+    const verified = await factor.verifyChallenge(fixedUserId, "000000", NOW, createFakeFactorCaller(null));
     expect({ issued, verified, touched, sent: notifier.sent }).toEqual({
       issued: { ok: false, error: "unavailable" },
       verified: { ok: false, error: "unavailable" },
@@ -592,35 +602,35 @@ describe("createEmailOtpFactor — the requesting browser", () => {
 
   it("leaves the first browser's pending code valid when another browser asks after the cooldown", async () => {
     const { factor, notifier } = await harness({ cooldownMs: COOLDOWN_MS });
-    await factor.createChallenge(USER_ID, NOW, ISSUER);
+    await factor.createChallenge(fixedUserId, NOW, ISSUER);
     const first = lastCode(notifier);
-    const asked = await factor.createChallenge(USER_ID, NOW + COOLDOWN_MS, STRANGER);
+    const asked = await factor.createChallenge(fixedUserId, NOW + COOLDOWN_MS, STRANGER);
     const second = lastCode(notifier);
 
-    const owner = await factor.verifyChallenge(USER_ID, first, NOW + COOLDOWN_MS, ISSUER);
-    const otherAfterOwnerSignedIn = await factor.verifyChallenge(USER_ID, second, NOW + COOLDOWN_MS, STRANGER);
+    const owner = await factor.verifyChallenge(fixedUserId, first, NOW + COOLDOWN_MS, ISSUER);
+    const otherAfterOwnerSignedIn = await factor.verifyChallenge(fixedUserId, second, NOW + COOLDOWN_MS, STRANGER);
     expect({ asked: asked.ok, owner, otherAfterOwnerSignedIn }).toEqual({
       asked: true,
-      owner: { ok: true, data: { kind: "email-otp", userId: USER_ID, verifiedAt: NOW + COOLDOWN_MS } },
+      owner: { ok: true, data: { kind: "email-otp", userId: fixedUserId, verifiedAt: NOW + COOLDOWN_MS } },
       otherAfterOwnerSignedIn: { ok: false, error: "expired" },
     });
   });
 
   it("refuses another browser's request inside the cooldown as too-soon, and mails nothing", async () => {
     const { factor, notifier } = await harness({ cooldownMs: COOLDOWN_MS });
-    await factor.createChallenge(USER_ID, NOW, ISSUER);
-    const refused = await factor.createChallenge(USER_ID, NOW + COOLDOWN_MS - 1, STRANGER);
+    await factor.createChallenge(fixedUserId, NOW, ISSUER);
+    const refused = await factor.createChallenge(fixedUserId, NOW + COOLDOWN_MS - 1, STRANGER);
     expect({ refused, mailed: notifier.sent.length }).toEqual({ refused: { ok: false, error: "too-soon" }, mailed: 1 });
   });
 
   it("refuses a new browser while AUTH_OTP_MAX_PENDING other browsers hold live codes, and admits a holder's own resend", async () => {
     const { factor, notifier } = await harness({ cooldownMs: 1_000, ttlMs: 600_000 });
-    const holders = Array.from({ length: AUTH_OTP_MAX_PENDING }, (_, index) => fakeFactorCaller(`holder-${index}`));
+    const holders = Array.from({ length: AUTH_OTP_MAX_PENDING }, (_, index) => createFakeFactorCaller(`holder-${index}`));
     const held = [];
-    for (const [index, holder] of holders.entries()) held.push((await factor.createChallenge(USER_ID, NOW + index * 1_000, holder)).ok);
+    for (const [index, holder] of holders.entries()) held.push((await factor.createChallenge(fixedUserId, NOW + index * 1_000, holder)).ok);
     const after = NOW + AUTH_OTP_MAX_PENDING * 1_000;
-    const newcomer = await factor.createChallenge(USER_ID, after, fakeFactorCaller("newcomer"));
-    const resend = await factor.createChallenge(USER_ID, after, holders[0] ?? ISSUER);
+    const newcomer = await factor.createChallenge(fixedUserId, after, createFakeFactorCaller("newcomer"));
+    const resend = await factor.createChallenge(fixedUserId, after, holders[0] ?? ISSUER);
     expect({ held, newcomer, resend: resend.ok, mailed: notifier.sent.length }).toEqual({
       held: holders.map(() => true),
       newcomer: { ok: false, error: "too-soon" },
@@ -633,7 +643,7 @@ describe("createEmailOtpFactor — the requesting browser", () => {
     const { factor } = await harness();
     const outcomes = [];
     for (let index = 0; index < AUTH_OTP_MAX_PENDING + 2; index++) {
-      const outcome = await factor.createChallenge(USER_ID, NOW + index * AUTH_OTP_COOLDOWN_MS, fakeFactorCaller(`browser-${index}`));
+      const outcome = await factor.createChallenge(fixedUserId, NOW + index * AUTH_OTP_COOLDOWN_MS, createFakeFactorCaller(`browser-${index}`));
       outcomes.push(outcome.ok ? "ok" : outcome.error);
     }
     expect(outcomes).toEqual(Array.from({ length: AUTH_OTP_MAX_PENDING + 2 }, () => "ok"));
@@ -641,12 +651,12 @@ describe("createEmailOtpFactor — the requesting browser", () => {
 
   it("keeps a spent budget across a reissue to another browser, which gets no budget of its own", async () => {
     const { factor, notifier } = await harness({ cooldownMs: COOLDOWN_MS });
-    await factor.createChallenge(USER_ID, NOW, ISSUER);
+    await factor.createChallenge(fixedUserId, NOW, ISSUER);
     const wrong = lastCode(notifier) === "000000" ? "111111" : "000000";
-    for (let ordinal = 1; ordinal <= AUTH_OTP_MAX_ATTEMPTS; ordinal++) await factor.verifyChallenge(USER_ID, wrong, NOW, ISSUER);
+    for (let ordinal = 1; ordinal <= AUTH_OTP_MAX_ATTEMPTS; ordinal++) await factor.verifyChallenge(fixedUserId, wrong, NOW, ISSUER);
 
-    expect((await factor.createChallenge(USER_ID, NOW + COOLDOWN_MS, STRANGER)).ok).toBe(true);
-    expect(await factor.verifyChallenge(USER_ID, lastCode(notifier), NOW + COOLDOWN_MS, STRANGER)).toEqual({
+    expect((await factor.createChallenge(fixedUserId, NOW + COOLDOWN_MS, STRANGER)).ok).toBe(true);
+    expect(await factor.verifyChallenge(fixedUserId, lastCode(notifier), NOW + COOLDOWN_MS, STRANGER)).toEqual({
       ok: false,
       error: "too-many-attempts",
     });
@@ -666,16 +676,16 @@ describe("createEmailOtpFactor — the guess budget across browsers, against SQL
 
   async function guessAcross(browsers: number): Promise<string[]> {
     await sqlite.d1.reset();
-    await sqlite.signUp(USER_ID);
+    await sqlite.signUp(fixedUserId);
     const { factor, notifier } = await harness({ state: createOtpStateStore(sqlite.client) });
-    const callers = Array.from({ length: browsers }, (_, index) => fakeFactorCaller(`browser-${index}`));
-    for (const [index, caller] of callers.entries()) await factor.createChallenge(USER_ID, NOW + index * AUTH_OTP_COOLDOWN_MS, caller);
+    const callers = Array.from({ length: browsers }, (_, index) => createFakeFactorCaller(`browser-${index}`));
+    for (const [index, caller] of callers.entries()) await factor.createChallenge(fixedUserId, NOW + index * AUTH_OTP_COOLDOWN_MS, caller);
     const sent = new Set(notifier.sent.map((message) => (message.kind === "otp" ? message.code : "")));
     const wrong = Array.from({ length: browsers + 1 }, (_, index) => String(index).repeat(6)).find((code) => !sent.has(code)) ?? "";
     const at = NOW + (browsers - 1) * AUTH_OTP_COOLDOWN_MS;
     const outcomes: string[] = [];
     for (let round = 0; round < 2 * AUTH_OTP_MAX_PENDING; round++) {
-      const outcome = await factor.verifyChallenge(USER_ID, wrong, at, callers[round % browsers] ?? fakeFactorCaller());
+      const outcome = await factor.verifyChallenge(fixedUserId, wrong, at, callers[round % browsers] ?? createFakeFactorCaller());
       outcomes.push(outcome.ok ? "accepted" : outcome.error);
     }
     return outcomes;
@@ -703,7 +713,7 @@ describe("createEmailOtpFactor — the guess ceiling and the unlock link, agains
 
   beforeEach(async () => {
     await sqlite.d1.reset();
-    await sqlite.signUp(USER_ID);
+    await sqlite.signUp(fixedUserId);
   });
 
   afterAll(async () => {
@@ -720,9 +730,9 @@ describe("createEmailOtpFactor — the guess ceiling and the unlock link, agains
     let spent = 0;
     let opened = NOW;
     while (spent < count) {
-      await scene.factor.createChallenge(USER_ID, opened, fakeFactorCaller());
+      await scene.factor.createChallenge(fixedUserId, opened, createFakeFactorCaller());
       for (let guess = 0; guess < AUTH_OTP_MAX_ATTEMPTS && spent < count; guess++, spent++) {
-        await scene.factor.verifyChallenge(USER_ID, wrongFor(lastCode(scene.notifier)), opened + guess + 1, fakeFactorCaller());
+        await scene.factor.verifyChallenge(fixedUserId, wrongFor(lastCode(scene.notifier)), opened + guess + 1, createFakeFactorCaller());
       }
       opened += AUTH_OTP_GUESS_WINDOW_MS;
     }
@@ -734,21 +744,21 @@ describe("createEmailOtpFactor — the guess ceiling and the unlock link, agains
 
   it("accepts the right code after twenty-nine wrong ones and drops the count with the budget row", async () => {
     const { factor, notifier, next } = await wrongCodes(AUTH_OTP_GUESS_CEILING - 1);
-    await factor.createChallenge(USER_ID, next, fakeFactorCaller());
-    const accepted = await factor.verifyChallenge(USER_ID, lastCode(notifier), next + 1, fakeFactorCaller());
+    await factor.createChallenge(fixedUserId, next, createFakeFactorCaller());
+    const accepted = await factor.verifyChallenge(fixedUserId, lastCode(notifier), next + 1, createFakeFactorCaller());
     expect({ accepted: accepted.ok, budget: await budgetRow() }).toEqual({ accepted: true, budget: null });
   });
 
   it("refuses the right code after thirty wrong ones as the lock's start, then as locked, and defers one unlock mail without awaiting it", async () => {
     const { factor, notifier, deferred, next } = await wrongCodes(AUTH_OTP_GUESS_CEILING);
-    await factor.createChallenge(USER_ID, next, fakeFactorCaller());
+    await factor.createChallenge(fixedUserId, next, createFakeFactorCaller());
     const code = lastCode(notifier);
     const mailedBefore = notifier.sent.length;
     const deferredBefore = deferred.length;
-    const started = await factor.verifyChallenge(USER_ID, code, next + 1, fakeFactorCaller());
+    const started = await factor.verifyChallenge(fixedUserId, code, next + 1, createFakeFactorCaller());
     const mailedOnAnswer = notifier.sent.length - mailedBefore;
     const handed = deferred.length - deferredBefore;
-    const locked = await factor.verifyChallenge(USER_ID, code, next + 2, fakeFactorCaller());
+    const locked = await factor.verifyChallenge(fixedUserId, code, next + 2, createFakeFactorCaller());
     await Promise.all(deferred);
     const mail = notifier.sent.at(-1);
     expect({ started, mailedOnAnswer, handed, locked, budget: await budgetRow(), mail: mail?.kind === "otp-unlock" && mail }).toEqual({
@@ -760,7 +770,7 @@ describe("createEmailOtpFactor — the guess ceiling and the unlock link, agains
       mail: {
         to: "aurora@example.test",
         kind: "otp-unlock",
-        url: expect.stringMatching(/^https:\/\/app\.test\/auth\/unlock\/[\w-]+$/),
+        url: expect.stringMatching(/^https:\/\/app\.test\/auth\/unlock\?token=[\w-]+$/),
         expiresAt: next + 1 + AUTH_OTP_UNLOCK_TTL_MS,
       },
     });
@@ -768,25 +778,25 @@ describe("createEmailOtpFactor — the guess ceiling and the unlock link, agains
 
   it("mints the unlock link for the account and the lock's own stamp", async () => {
     const { factor, notifier, deferred, keys, next } = await wrongCodes(AUTH_OTP_GUESS_CEILING);
-    await factor.createChallenge(USER_ID, next, fakeFactorCaller());
-    await factor.verifyChallenge(USER_ID, "000000", next + 1, fakeFactorCaller());
+    await factor.createChallenge(fixedUserId, next, createFakeFactorCaller());
+    await factor.verifyChallenge(fixedUserId, "000000", next + 1, createFakeFactorCaller());
     await Promise.all(deferred);
     const mail = notifier.sent.at(-1);
     const token = mail?.kind === "otp-unlock" ? mail.url.slice(UNLOCK_URL.length) : "";
-    expect(await decodeAuthOtpUnlockToken(keys, token, next + 1)).toEqual({ ok: true, data: { userId: USER_ID, lockedAt: next + 1 } });
+    expect(await decodeAuthOtpUnlockToken(keys, token, next + 1)).toEqual({ ok: true, data: { userId: fixedUserId, lockedAt: next + 1 } });
   });
 
   it("answers a locked account's request with the unlock link in place of a code, once per cooldown, writing no code", async () => {
     const { factor, notifier, deferred, next } = await wrongCodes(AUTH_OTP_GUESS_CEILING);
-    await factor.createChallenge(USER_ID, next, fakeFactorCaller());
-    await factor.verifyChallenge(USER_ID, "000000", next + 1, fakeFactorCaller());
+    await factor.createChallenge(fixedUserId, next, createFakeFactorCaller());
+    await factor.verifyChallenge(fixedUserId, "000000", next + 1, createFakeFactorCaller());
     await Promise.all(deferred);
     const before = notifier.sent.length;
     const later = next + AUTH_OTP_COOLDOWN_MS;
     const outcomes = [
-      await factor.createChallenge(USER_ID, later, fakeFactorCaller()),
-      await factor.createChallenge(USER_ID, later + 1, fakeFactorCaller()),
-      await factor.createChallenge(USER_ID, later + AUTH_OTP_COOLDOWN_MS, fakeFactorCaller()),
+      await factor.createChallenge(fixedUserId, later, createFakeFactorCaller()),
+      await factor.createChallenge(fixedUserId, later + 1, createFakeFactorCaller()),
+      await factor.createChallenge(fixedUserId, later + AUTH_OTP_COOLDOWN_MS, createFakeFactorCaller()),
     ];
     const codes = await sqlite.d1.binding
       .prepare("SELECT COUNT(*) AS held FROM auth_otp_state WHERE issued_at >= ?")
@@ -811,10 +821,10 @@ describe("createEmailOtpFactor — the guess ceiling and the unlock link, agains
         message.kind === "otp-unlock" ? Promise.resolve(err(new AuthStoreError("unavailable", "mail"))) : recorder.send(message, signal),
     };
     const { factor, deferred, records, next } = await wrongCodes(AUTH_OTP_GUESS_CEILING, refusing);
-    await factor.createChallenge(USER_ID, next, fakeFactorCaller());
-    await factor.verifyChallenge(USER_ID, "000000", next + 1, fakeFactorCaller());
+    await factor.createChallenge(fixedUserId, next, createFakeFactorCaller());
+    await factor.verifyChallenge(fixedUserId, "000000", next + 1, createFakeFactorCaller());
     await Promise.all(deferred);
-    const locked = await factor.createChallenge(USER_ID, next + AUTH_OTP_COOLDOWN_MS, fakeFactorCaller());
+    const locked = await factor.createChallenge(fixedUserId, next + AUTH_OTP_COOLDOWN_MS, createFakeFactorCaller());
     expect({ locked, logged: records.map((record) => record.message) }).toEqual({
       locked: { ok: false, error: "locked" },
       logged: ["auth.email-otp.unlock.failed", "auth.email-otp.unlock.failed"],
@@ -830,8 +840,8 @@ describe("createEmailOtpFactor — the guess ceiling and the unlock link, agains
         message.kind === "otp-unlock" ? Promise.resolve(err(new AuthStoreError("unavailable", "mail"))) : recorder.send(message, signal),
     };
     const { factor, deferred, next } = await wrongCodes(AUTH_OTP_GUESS_CEILING, refusing, late.logger);
-    await factor.createChallenge(USER_ID, next, fakeFactorCaller());
-    await factor.verifyChallenge(USER_ID, "000000", next + 1, fakeFactorCaller());
+    await factor.createChallenge(fixedUserId, next, createFakeFactorCaller());
+    await factor.verifyChallenge(fixedUserId, "000000", next + 1, createFakeFactorCaller());
     await Promise.all(deferred);
     expect(late.landed.filter((message) => message === "auth.email-otp.unlock.failed")).toEqual(["auth.email-otp.unlock.failed"]);
   });
@@ -846,7 +856,7 @@ describe("createEmailOtpFactor — the wrong codes before a correct one", () => 
     const state: OtpStateStore = {
       ...inner,
       clear: async (userId, at, guessFloor, origin) => {
-        cleared.push([userId, at, guessFloor, origin.keep]);
+        cleared.push([userId, at, guessFloor, origin.sessionTokenHash]);
         const outcome = await inner.clear(userId, at, guessFloor, origin);
         return answer === undefined ? outcome : ok(answer);
       },
@@ -857,19 +867,22 @@ describe("createEmailOtpFactor — the wrong codes before a correct one", () => 
   it("clears with the factor's maxAttempts and the caller's session, and answers the count clear recorded", async () => {
     const { state, cleared } = await recordingClear(7);
     const { factor, notifier } = await harness({ state, maxAttempts: 4 });
-    await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
-    const verified = await factor.verifyChallenge(USER_ID, lastCode(notifier), NOW + 1, fakeFactorCaller("browser-a", KEEP));
+    await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
+    const verified = await factor.verifyChallenge(fixedUserId, lastCode(notifier), NOW + 1, createFakeFactorCaller("browser-a", KEEP));
     expect({ verified, cleared }).toEqual({
-      verified: { ok: true, data: { kind: "email-otp", userId: USER_ID, verifiedAt: NOW + 1, guessed: { factorKind: "email-otp", guesses: 7 } } },
-      cleared: [[USER_ID, NOW + 1, 4, KEEP]],
+      verified: {
+        ok: true,
+        data: { kind: "email-otp", userId: fixedUserId, verifiedAt: NOW + 1, guessed: { factorKind: "email-otp", guesses: 7 } },
+      },
+      cleared: [[fixedUserId, NOW + 1, 4, KEEP]],
     });
   });
 
   it("answers no count, and no key for one, where clear recorded none", async () => {
     const { state } = await recordingClear(null);
     const { factor, notifier } = await harness({ state });
-    await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
-    const verified = await factor.verifyChallenge(USER_ID, lastCode(notifier), NOW + 1, fakeFactorCaller());
+    await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
+    const verified = await factor.verifyChallenge(fixedUserId, lastCode(notifier), NOW + 1, createFakeFactorCaller());
     expect(verified.ok && "guessed" in verified.data).toBe(false);
   });
 
@@ -877,12 +890,12 @@ describe("createEmailOtpFactor — the wrong codes before a correct one", () => 
     const outcomes = [];
     for (const wrongs of [2, 3]) {
       const { factor, notifier } = await harness({ maxAttempts: 3 });
-      await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
+      await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
       const code = lastCode(notifier);
       const wrong = code === "000000" ? "111111" : "000000";
-      for (let ordinal = 0; ordinal < wrongs; ordinal++) await factor.verifyChallenge(USER_ID, wrong, NOW, fakeFactorCaller());
-      await factor.createChallenge(USER_ID, NOW + AUTH_OTP_GUESS_WINDOW_MS, fakeFactorCaller());
-      const verified = await factor.verifyChallenge(USER_ID, lastCode(notifier), NOW + AUTH_OTP_GUESS_WINDOW_MS, fakeFactorCaller());
+      for (let ordinal = 0; ordinal < wrongs; ordinal++) await factor.verifyChallenge(fixedUserId, wrong, NOW, createFakeFactorCaller());
+      await factor.createChallenge(fixedUserId, NOW + AUTH_OTP_GUESS_WINDOW_MS, createFakeFactorCaller());
+      const verified = await factor.verifyChallenge(fixedUserId, lastCode(notifier), NOW + AUTH_OTP_GUESS_WINDOW_MS, createFakeFactorCaller());
       outcomes.push(verified.ok ? (verified.data.guessed ?? "none") : verified.error);
     }
     expect(outcomes).toEqual(["none", { factorKind: "email-otp", guesses: 3 }]);
@@ -897,6 +910,22 @@ describe("createEmailOtpFactor — store failures", () => {
     return { ...inner, [failing]: refuse } as OtpStateStore;
   }
 
+  it("settles a failed issue only once the failure's log write has landed on an asynchronous channel", async () => {
+    const landed: string[][] = [];
+    const failing = {
+      address: { address: () => err(new AuthStoreError("unavailable", "users.findById")) },
+      issue: { state: brokenState("issue") },
+      deliver: { notifier: { sent: [], send: () => Promise.resolve(err(new AuthStoreError("unavailable", "mail"))) } },
+    };
+    for (const overrides of Object.values(failing)) {
+      const late = lateLandingLogger();
+      const { factor } = await harness({ ...overrides, logger: late.logger });
+      await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
+      landed.push([...late.landed]);
+    }
+    expect(landed).toEqual([["auth.email-otp.address.failed"], ["auth.email-otp.issue.failed"], ["auth.email-otp.deliver.failed"]]);
+  });
+
   const failingAddresses = [
     { label: "synchronously", address: () => err(new AuthStoreError("unavailable", "users.findById")) },
     { label: "asynchronously", address: () => Promise.resolve(err(new AuthStoreError("unavailable", "users.findById"))) },
@@ -906,17 +935,17 @@ describe("createEmailOtpFactor — store failures", () => {
     it(`answers an address lookup that fails ${label} as unavailable, sending nothing and storing no code`, async () => {
       const state = memoryOtpState();
       const { factor, notifier } = await harness({ state, address, cooldownMs: COOLDOWN_MS });
-      expect(await factor.createChallenge(USER_ID, NOW, fakeFactorCaller())).toEqual({ ok: false, error: "unavailable" });
+      expect(await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller())).toEqual({ ok: false, error: "unavailable" });
       expect(notifier.sent).toEqual([]);
-      expect(await state.read(USER_ID, NOW, BINDING_A)).toEqual({ ok: true, data: null });
+      expect(await state.read(fixedUserId, NOW, bindingA)).toEqual({ ok: true, data: null });
     });
 
     it(`claims no cooldown on an address lookup that fails ${label}, so an issue at the same instant goes through`, async () => {
       const state = memoryOtpState();
       const { factor: failing } = await harness({ state, address, cooldownMs: COOLDOWN_MS });
-      await failing.createChallenge(USER_ID, NOW, fakeFactorCaller());
+      await failing.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
       const { factor: working, notifier } = await harness({ state, cooldownMs: COOLDOWN_MS });
-      expect(await working.createChallenge(USER_ID, NOW, fakeFactorCaller())).toEqual({
+      expect(await working.createChallenge(fixedUserId, NOW, createFakeFactorCaller())).toEqual({
         ok: true,
         data: { kind: "email-otp", expiresAt: NOW + TTL_MS },
       });
@@ -935,16 +964,16 @@ describe("createEmailOtpFactor — store failures", () => {
       },
     };
     const { factor } = await harness({ state, address: () => err(new AuthStoreError("unavailable", "users.findById")) });
-    await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
+    await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
     expect(issued).toEqual([]);
   });
 
   it("rejects when the address resolver throws, without sending or claiming the cooldown", async () => {
     const state = memoryOtpState();
     const { factor, notifier } = await harness({ state, address: () => Promise.reject(new Error("users table offline")), cooldownMs: COOLDOWN_MS });
-    await expect(factor.createChallenge(USER_ID, NOW, fakeFactorCaller())).rejects.toThrow("users table offline");
+    await expect(factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller())).rejects.toThrow("users table offline");
     expect(notifier.sent).toEqual([]);
-    expect(await state.read(USER_ID, NOW, BINDING_A)).toEqual({ ok: true, data: null });
+    expect(await state.read(fixedUserId, NOW, bindingA)).toEqual({ ok: true, data: null });
   });
 
   it("resolves the address for the identity the code is issued to", async () => {
@@ -955,18 +984,18 @@ describe("createEmailOtpFactor — store failures", () => {
         return ok("aurora@example.test");
       },
     });
-    await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
-    expect(asked).toEqual([USER_ID]);
+    await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
+    expect(asked).toEqual([fixedUserId]);
   });
 
   it("reports a failure to spend the guess as unavailable rather than as a wrong code", async () => {
     const { factor } = await harness({ state: brokenState("countAttempt") });
-    expect(await factor.verifyChallenge(USER_ID, "000000", NOW, fakeFactorCaller())).toEqual({ ok: false, error: "unavailable" });
+    expect(await factor.verifyChallenge(fixedUserId, "000000", NOW, createFakeFactorCaller())).toEqual({ ok: false, error: "unavailable" });
   });
 
   it("reports a failure to claim the cooldown as unavailable, and sends nothing", async () => {
     const { factor, notifier } = await harness({ state: brokenState("issue") });
-    expect(await factor.createChallenge(USER_ID, NOW, fakeFactorCaller())).toEqual({ ok: false, error: "unavailable" });
+    expect(await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller())).toEqual({ ok: false, error: "unavailable" });
     expect(notifier.sent).toEqual([]);
   });
 
@@ -977,13 +1006,16 @@ describe("createEmailOtpFactor — store failures", () => {
       read: () => Promise.resolve({ ok: false as const, error: new AuthStoreError("unavailable", "otpState.read") }),
     };
     const { factor } = await harness({ state });
-    expect(await factor.verifyChallenge(USER_ID, "000000", NOW, fakeFactorCaller())).toEqual({ ok: false, error: "unavailable" });
+    expect(await factor.verifyChallenge(fixedUserId, "000000", NOW, createFakeFactorCaller())).toEqual({ ok: false, error: "unavailable" });
   });
 
   it("reports a failure to clear on success as unavailable, rather than reporting a success it did not record", async () => {
     const { factor, notifier } = await harness({ state: brokenState("clear") });
-    await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
-    expect(await factor.verifyChallenge(USER_ID, lastCode(notifier), NOW, fakeFactorCaller())).toEqual({ ok: false, error: "unavailable" });
+    await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
+    expect(await factor.verifyChallenge(fixedUserId, lastCode(notifier), NOW, createFakeFactorCaller())).toEqual({
+      ok: false,
+      error: "unavailable",
+    });
   });
 });
 
@@ -1000,27 +1032,27 @@ describe("createEmailOtpFactor — failure logs", () => {
 
   it("logs the store error when the address read fails", async () => {
     const { factor, records } = await harness({ address: () => err(outage) });
-    await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
+    await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
     expect(records).toEqual(logged("auth.email-otp.address.failed", outage));
   });
 
   it("logs the store error when claiming the cooldown fails", async () => {
     const { factor, records } = await harness({ state: failingOtpState("issue") });
-    await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
+    await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
     expect(records).toEqual(logged("auth.email-otp.issue.failed", outage));
   });
 
   it("logs the notifier's error when delivery is refused", async () => {
     const refused = new AuthStoreError("unavailable", "notify.send");
     const { factor, records } = await harness({ notifier: { send: () => Promise.resolve(err(refused)) } });
-    await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
+    await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
     expect(records).toEqual(logged("auth.email-otp.deliver.failed", refused));
   });
 
   it("logs the thrown error when the notifier rejects", async () => {
     const thrown = new Error("SMTP relay timed out");
     const { factor, records } = await harness({ notifier: { send: () => Promise.reject(thrown) } });
-    await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
+    await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
     expect(records).toEqual(logged("auth.email-otp.deliver.failed", thrown));
   });
 
@@ -1051,7 +1083,7 @@ describe("createEmailOtpFactor — failure logs", () => {
   ] satisfies { name: string; overrides: Partial<Parameters<typeof createEmailOtpFactor>[0]>; event: string; type: string }[]) {
     it(`logs ${name} with an error naming the recipient by event and type alone, the address nowhere in the record`, async () => {
       const { factor, records } = await harness(overrides);
-      expect(await factor.createChallenge(USER_ID, NOW, fakeFactorCaller())).toEqual({ ok: false, error: "unavailable" });
+      expect(await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller())).toEqual({ ok: false, error: "unavailable" });
       expect({ records, addressed: JSON.stringify(records).includes(RECIPIENT) }).toEqual({
         records: [{ level: "error", message: event, data: { thrown: { type } } }],
         addressed: false,
@@ -1062,40 +1094,40 @@ describe("createEmailOtpFactor — failure logs", () => {
   it("logs the delivery failure, then the store error, when rolling back an undelivered code fails", async () => {
     const refused = new AuthStoreError("unavailable", "notify.send");
     const { factor, records } = await harness({ notifier: { send: () => Promise.resolve(err(refused)) }, state: failingOtpState("discard") });
-    expect(await factor.createChallenge(USER_ID, NOW, fakeFactorCaller())).toEqual({ ok: false, error: "unavailable" });
+    expect(await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller())).toEqual({ ok: false, error: "unavailable" });
     expect(records).toEqual([...logged("auth.email-otp.deliver.failed", refused), ...logged("auth.email-otp.discard.failed", outage)]);
   });
 
   it("logs the store error when spending a guess fails", async () => {
     const { factor, records } = await harness({ state: failingOtpState("countAttempt") });
-    await factor.verifyChallenge(USER_ID, "000000", NOW, fakeFactorCaller());
+    await factor.verifyChallenge(fixedUserId, "000000", NOW, createFakeFactorCaller());
     expect(records).toEqual(logged("auth.email-otp.count.failed", outage));
   });
 
   it("logs the store error when reading the live code fails", async () => {
     const { factor, records } = await harness({ state: failingOtpState("read") });
-    await factor.verifyChallenge(USER_ID, "000000", NOW, fakeFactorCaller());
+    await factor.verifyChallenge(fixedUserId, "000000", NOW, createFakeFactorCaller());
     expect(records).toEqual(logged("auth.email-otp.read.failed", outage));
   });
 
   it("logs the store error when consuming the nonce fails", async () => {
     const { factor, notifier, records } = await harness({ nonces: { markConsumed: () => Promise.resolve(err(outage)) } });
-    await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
-    await factor.verifyChallenge(USER_ID, lastCode(notifier), NOW, fakeFactorCaller());
+    await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
+    await factor.verifyChallenge(fixedUserId, lastCode(notifier), NOW, createFakeFactorCaller());
     expect(records).toEqual(logged("auth.email-otp.consume.failed", outage));
   });
 
   it("logs the store error when clearing a verified code fails", async () => {
     const { factor, notifier, records } = await harness({ state: failingOtpState("clear") });
-    await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
-    await factor.verifyChallenge(USER_ID, lastCode(notifier), NOW, fakeFactorCaller());
+    await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
+    await factor.verifyChallenge(fixedUserId, lastCode(notifier), NOW, createFakeFactorCaller());
     expect(records).toEqual(logged("auth.email-otp.clear.failed", outage));
   });
 
   it("logs nothing on an issue and a verification that succeed", async () => {
     const { factor, notifier, records } = await harness();
-    await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
-    await factor.verifyChallenge(USER_ID, lastCode(notifier), NOW, fakeFactorCaller());
+    await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
+    await factor.verifyChallenge(fixedUserId, lastCode(notifier), NOW, createFakeFactorCaller());
     expect(records).toEqual([]);
   });
 });
@@ -1135,7 +1167,7 @@ describe("createEmailOtpFactor — the ranges it holds at construction", () => {
 
   it("refuses a code lifetime below the nonce store's own floor", async () => {
     expect(await factory({ ttlMs: 1_000 })).toThrow(
-      "createEmailOtpFactor: ttlMs is 1000, below the 60000-millisecond floor — the shortest expiration the nonce store accepts, below which a code outlives its own replay guard.",
+      "createEmailOtpFactor: ttlMs is 1000, below the 60000-millisecond floor — below a minute a mailed code can lapse before it arrives and is typed.",
     );
   });
 
@@ -1223,16 +1255,16 @@ describe("createEmailOtpFactor — the code comparison is constant-time", () => 
 
   it("asks the constant-time primitive, and is told no, for a wrong code", async () => {
     const { factor, notifier } = await harness();
-    await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
+    await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
     const wrong = lastCode(notifier) === "000000" ? "111111" : "000000";
-    const outcome = await factor.verifyChallenge(USER_ID, wrong, NOW, fakeFactorCaller());
+    const outcome = await factor.verifyChallenge(fixedUserId, wrong, NOW, createFakeFactorCaller());
     expect({ compared: handle.probe.compared, outcome }).toEqual({ compared: [false], outcome: { ok: false, error: "unrecognized" } });
   });
 
   it("asks the constant-time primitive, and is told yes, for the right code", async () => {
     const { factor, notifier } = await harness();
-    await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
-    const outcome = await factor.verifyChallenge(USER_ID, lastCode(notifier), NOW, fakeFactorCaller());
+    await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
+    const outcome = await factor.verifyChallenge(fixedUserId, lastCode(notifier), NOW, createFakeFactorCaller());
     expect({ compared: handle.probe.compared, accepted: outcome.ok }).toEqual({ compared: [true], accepted: true });
   });
 });

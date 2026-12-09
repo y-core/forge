@@ -11,9 +11,9 @@ import {
   checkSchemaHealth,
   createSchemaHealthMemo,
   createSchemaHealthCheck,
-  schemaHealthCheckFrom,
+  buildSchemaHealthCheck,
   createSchemaHealthMonitor,
-  schemaHealthMonitorFrom,
+  buildSchemaHealthMonitor,
 } from "./health";
 import { INVENTORY_SELECT, RECORDED_FINGERPRINT_SELECT } from "./schema";
 import type { D1DatabaseLike } from "./types";
@@ -363,14 +363,14 @@ describe("createSchemaHealthMemo()", () => {
   });
 });
 
-describe("schemaHealthCheckFrom() and schemaHealthMonitorFrom() over one memo", () => {
+describe("buildSchemaHealthCheck() and buildSchemaHealthMonitor() over one memo", () => {
   function shared(now: () => number) {
     const { logger, records } = capturingLogger();
     const memo = createSchemaHealthMemo(100);
     const forge = new Forge<Env>();
-    forge.use("*", schemaHealthMonitorFrom<Env>({ binding: (c) => c.env.DB, logger, now, recheckMs: 100 }, memo));
+    forge.use("*", buildSchemaHealthMonitor<Env>({ binding: (c) => c.env.DB, logger, now, recheckMs: 100 }, memo));
     mapHandler(forge, "GET", "/", () => new Response("ok"));
-    return { forge, records, check: schemaHealthCheckFrom<Env>((c) => c.env.DB, memo, now) };
+    return { forge, records, check: buildSchemaHealthCheck<Env>((c) => c.env.DB, memo, now) };
   }
 
   it("answers the check from the monitor's read, timed by the clock each caller read", async () => {
@@ -459,8 +459,6 @@ describe("createSchemaHealthMonitor()", () => {
     expect(records).toHaveLength(2);
   });
 
-  // The observation writes nothing and gates nothing, so it rides `waitUntil` rather than the
-  // request: a first request whose reads have not answered yet is served all the same.
   it("serves the first request of an isolate without waiting on the reads", async () => {
     const { logger, records } = capturingLogger();
     let answer = (): void => {};
@@ -476,7 +474,7 @@ describe("createSchemaHealthMonitor()", () => {
       },
     };
 
-    // `request()` drains `waitUntil` before it returns, which is what this test must not do.
+    // `request()` drains `waitUntil` before it returns, so it is not used here.
     const { executionCtx, pending: deferred, drain } = collectExecutionContext();
 
     const res = await app(logger).fetch(new Request("http://localhost/"), { DB: slow }, executionCtx);
@@ -506,8 +504,6 @@ describe("createSchemaHealthMonitor()", () => {
     ]);
   });
 
-  // The monitor's whole product is one record per isolate, and it rides `waitUntil`. A channel that
-  // writes asynchronously loses that record unless `observe()` waits for it.
   it("holds waitUntil open until an asynchronous channel has written the record", async () => {
     const records: LogRecord[] = [];
     const logger = createLogger("storage/db", {

@@ -1,10 +1,10 @@
 import { describe, expect, it } from "bun:test";
 
-import { checkResult } from "./finding";
+import { createCheckResult } from "./finding";
 import { flattenStepTiers, defineStepsConfig, isStepsConfig, mergeTiers, resolveTiers, createTierRef } from "./tiers";
 import type { ResolvedTiers, Step, StepTiers } from "./types";
 
-const row = (label: string): Step => ({ label, run: () => checkResult([], label) });
+const row = (label: string): Step => ({ label, run: () => createCheckResult([], label) });
 
 const command = (label: string): Step => ({ label, tail: 10, cmd: [label] });
 

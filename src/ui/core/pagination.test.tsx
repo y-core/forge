@@ -198,7 +198,7 @@ describe("Pagination.Previous and Pagination.Next", () => {
     );
 
     expect(readAttributes(html, PREVIOUS)).toEqual({ "data-slot": "pagination-previous", href: "/0" });
-    expect(readInnerMarkup(findElement(html, "a"))).toBe(`${LEFT}Prev<span class="sr-only">Previous page</span>`);
+    expect(readInnerMarkup(findElement(html, "a"))).toBe(`${LEFT}<span aria-hidden="true">Prev</span><span class="sr-only">Previous page</span>`);
   });
 
   it("puts the glyph after the visible text on the next link, the direction it points", async () => {
@@ -209,7 +209,7 @@ describe("Pagination.Previous and Pagination.Next", () => {
     );
 
     expect(readAttributes(html, NEXT)).toEqual({ "data-slot": "pagination-next", href: "/2" });
-    expect(readInnerMarkup(findElement(html, "a"))).toBe(`Next<span class="sr-only">Next page</span>${RIGHT}`);
+    expect(readInnerMarkup(findElement(html, "a"))).toBe(`<span aria-hidden="true">Next</span><span class="sr-only">Next page</span>${RIGHT}`);
   });
 
   it("merges the previous-link chrome onto a single element child under asChild", async () => {
@@ -229,6 +229,16 @@ describe("Pagination.Previous and Pagination.Next", () => {
 // `Icon` is `aria-hidden` by default and `children` is optional, so without a required `label` an
 // icon-only step link would carry no accessible name at all.
 describe("Pagination.Previous and Pagination.Next — the name is unavoidable", () => {
+  it("names a step link once, from its label, hiding the visible text a reader would otherwise hear twice", async () => {
+    const html = await render(
+      <Pagination.Next icon={icon} label='Next page' asChild>
+        <a href='/n'>Next</a>
+      </Pagination.Next>,
+    );
+
+    expect(readInnerMarkup(findElement(html, "a"))).toBe(`<span class="sr-only">Next page</span><span aria-hidden="true">Next</span>${RIGHT}`);
+  });
+
   it("names an icon-only step link even with no visible text", async () => {
     expect([
       readInnerMarkup(findElement(await render(<Pagination.Previous icon={icon} label='Previous page' href='/0' />), "a")),
@@ -283,8 +293,6 @@ describe("Pagination — the whole control", () => {
     expect(readAttributes(html, CURRENT)).toEqual({ "data-slot": "pagination-item", "aria-current": "page", "data-selected": "", href: "/2" });
   });
 
-  // The icon is a required prop and used to render only on the non-asChild branch, so an `asChild`
-  // Previous or Next came out with its visible text and no chevron at all.
   it("renders the required icon on an asChild Previous, before the child's own children", async () => {
     const html = await render(
       <Pagination.Previous icon={icon} label='Previous page' asChild rel='prev'>
@@ -293,7 +301,9 @@ describe("Pagination — the whole control", () => {
     );
 
     expect(readAttributes(html, PREVIOUS)).toEqual({ href: "/p/1", rel: "prev", "data-slot": "pagination-previous" });
-    expect(readInnerMarkup(findElement(html, "a"))).toBe(`${LEFT}Previous<span class="sr-only">Previous page</span>`);
+    expect(readInnerMarkup(findElement(html, "a"))).toBe(
+      `${LEFT}<span aria-hidden="true">Previous</span><span class="sr-only">Previous page</span>`,
+    );
   });
 
   it("renders the required icon on an asChild Next, after the child's own children", async () => {
@@ -304,6 +314,6 @@ describe("Pagination — the whole control", () => {
     );
 
     expect(readAttributes(html, NEXT)).toEqual({ href: "/p/3", rel: "next", "data-slot": "pagination-next" });
-    expect(readInnerMarkup(findElement(html, "a"))).toBe(`<span class="sr-only">Next page</span>Next${RIGHT}`);
+    expect(readInnerMarkup(findElement(html, "a"))).toBe(`<span class="sr-only">Next page</span><span aria-hidden="true">Next</span>${RIGHT}`);
   });
 });

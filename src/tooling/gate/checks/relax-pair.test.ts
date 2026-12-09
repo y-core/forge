@@ -5,7 +5,7 @@ import { checkDevBoundary } from "./dev-boundary";
 import { gateFixtureRoot } from "./gate.fixture";
 import { relaxPair } from "./relax-pair";
 
-const MANIFEST = JSON.stringify({
+const fixedManifest = JSON.stringify({
   name: "app",
   imports: { "#app/relax": { "forge-dev": "./src/app/relax.dev.ts", default: "./src/app/relax.strict.ts" } },
 });
@@ -27,7 +27,7 @@ afterAll(() => {
 });
 
 function findings(files: Record<string, string>): [string | undefined, number | undefined, string][] {
-  const root = gateFixtureRoot({ "package.json": MANIFEST, "src/app/relax.strict.ts": STRICT, ...files }, "forge-relax-");
+  const root = gateFixtureRoot({ "package.json": fixedManifest, "src/app/relax.strict.ts": STRICT, ...files }, "forge-relax-");
   roots.push(root);
   return checkDevBoundary({ root, sources: ["src"], workerConfig: null, relaxAlias: "#app/relax" }).findings.map((finding) => [
     finding.file,
@@ -38,7 +38,7 @@ function findings(files: Record<string, string>): [string | undefined, number | 
 
 describe("relaxPair", () => {
   it("reads the strict file from the deploy target and the dev file from `forge-dev`", () => {
-    expect(relaxPair(JSON.parse(MANIFEST).imports, "#app/relax")).toEqual({
+    expect(relaxPair(JSON.parse(fixedManifest).imports, "#app/relax")).toEqual({
       alias: "#app/relax",
       strict: "src/app/relax.strict.ts",
       dev: "src/app/relax.dev.ts",

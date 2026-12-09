@@ -1,3 +1,4 @@
+import { INVENTORY_SELECT, toSchemaObjects } from "../../../storage/db/schema";
 import { D1_WRITE_PERMISSION } from "../../cf/api/endpoints";
 import { classifyCfError } from "../../cf/api/errors";
 import { CfApiClientError } from "../../cf/api/types";
@@ -11,10 +12,10 @@ import { composesRelyingAuth, declaredAppSchemas } from "../declared";
 import { refuseSchemaDrift, schemaDrift } from "../drift";
 import { readDesiredState } from "../schema/desired";
 import { sqlIdentifierEquals } from "../schema/normalize";
-import { INVENTORY_SELECT, quoteSqlIdentifier, toSchemaObjects } from "../sql";
+import { quoteSqlIdentifier } from "../sql";
 import { isRemotePlace } from "../target";
 import type { ApplyPlan, Bookmark, DbIo, DbRunContext, Home, LintFinding, Migration, WranglerHistory } from "../types";
-import { analyseMigrations, formatMigrationChange } from "./analysis";
+import { analyzeMigrations, formatMigrationChange } from "./analysis";
 import { applyMigrations } from "./applier";
 import { certifyFingerprintSql, compareChecksums, RECORDED_CHECKSUM_SELECT, toRecordedChecksums } from "./checksum";
 import { ensureCompanionTables } from "./companions";
@@ -26,7 +27,7 @@ import { planApply } from "./plan";
 import { rehearseMigrations } from "./rehearse";
 import type { MigrateOptions, MigrateOutcome, MigrationFinding, PendingLintOutcome, RehearsalOutcome, TargetFacts } from "./types";
 
-function enforceLint(run: DbRunContext, findings: readonly LintFinding[]): void {
+function enforceLint(findings: readonly LintFinding[]): void {
   if (findings.length === 0) return;
   throw new CliError(
     "invalid-args",
@@ -59,7 +60,7 @@ async function confirmApply(run: DbRunContext, plan: ApplyPlan, bookmarked: bool
     consequence: `Migrations are forward-only; the undo is ${undo}.`,
     yes: run.yes,
     print: resolveConfirmPrinter(run),
-    cancelMessage: "Migration cancelled; the database is unchanged.",
+    cancelMessage: "Migration canceled; the database is unchanged.",
   });
 }
 
@@ -122,7 +123,7 @@ function checkStamps(run: DbRunContext, discovered: readonly Migration[], pendin
   );
 }
 
-/** Reads what the target records about itself, one tolerant read each, so a database forge has never migrated answers too. @internal */
+/** Reads what the target records about itself: forge's history rows and the live inventory. @internal */
 export async function readTargetFacts(io: DbIo, home: Home): Promise<TargetFacts> {
   return {
     recorded: toRecordedChecksums((await queryRowsIfTable(io, home, RECORDED_CHECKSUM_SELECT)) ?? []),
@@ -148,21 +149,19 @@ export async function lintPendingMigrations(run: DbRunContext): Promise<PendingL
   const pending = plan.pending.map((migration) => migration.name);
   const findings = lintAppMigrations(run, plan.pending);
   if (findings.length > 0) return { pending, findings, approved: [] };
-  return { pending, findings: [], approved: await analyseMigrations(run, plan.pending, facts.inventory) };
+  return { pending, findings: [], approved: await analyzeMigrations(run, plan.pending, facts.inventory) };
 }
 
 /** Checks the history against what forge recorded and applies every pending migration under a lock, each with its own history row. @public */
 export async function runMigrate(run: DbRunContext, options: MigrateOptions): Promise<MigrateOutcome> {
   const { config, home, io } = run;
   const remote = isRemotePlace(config.target.place);
-  const say = (line: string) => {
-    if (!run.json) run.print(line);
-  };
+  const say = run.json ? (line: string) => io.log(line) : run.print;
 
   const discovered = readMigrations(run);
 
   // Taken before the first read and against this database's own home, because `lock.ts` keys on
-  // `home.dir` and a lock under `.forge/scratch/` would exclude nothing. A dry run takes none.
+  // `home.dir` and a lock under `.forge/scratch/` would exclude nothing.
   const release = options.dryRun ? () => {} : acquireApplyLock(io, home);
   try {
     const facts = await readTargetFacts(io, home);
@@ -177,14 +176,12 @@ export async function runMigrate(run: DbRunContext, options: MigrateOptions): Pr
     refuseSchemaDrift(run, drift);
     checkStamps(run, discovered, plan.pending, new Set(applied));
 
-    enforceLint(run, lintAppMigrations(run, plan.pending));
-    const findings = await analyseMigrations(run, plan.pending, facts.inventory);
+    enforceLint(lintAppMigrations(run, plan.pending));
+    const findings = await analyzeMigrations(run, plan.pending, facts.inventory);
 
     const skipped = plan.skipped.map((m) => m.name);
     const names = plan.pending.map((m) => m.name);
 
-    // Before the confirmation: a rehearsal that fails leaves the target untouched, and there is
-    // nothing to ask about until the migrations are known to apply to rows like its own.
     let rehearsed: RehearsalOutcome | undefined;
     if (options.rehearse && plan.pending.length > 0 && !options.dryRun) {
       rehearsed = await rehearseMigrations(run, plan.pending, options, applied);

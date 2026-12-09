@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { FakeElement, FakeEvent, fakeTree } from "../client/dom.fixture";
+import { FakeElement, FakeEvent, createFakeTree } from "../client/dom.fixture";
 import { resume, resumeScope } from "../client/resume";
 import { createEffect } from "../client/signal";
 import { ISLAND_STATE_ATTR } from "../contracts/island-contract";
@@ -282,14 +282,14 @@ describe("theme scope — one preference per document", () => {
     dispose();
   });
 
-  it("reports no second-scope conflict, because there is none to report", () => {
+  it("logs no warning when a second theme scope resumes", () => {
     const doc = new FakeDocument({ stored: "light" });
     doc.addTheme();
     doc.addTheme();
 
     const { result: dispose, warnings } = captureWarnings(() => resume(asDocument(doc)));
 
-    expect(warnings.filter((warning) => /second theme scope/.test(warning))).toEqual([]);
+    expect(warnings).toEqual([]);
 
     dispose();
   });
@@ -404,7 +404,7 @@ class FakeMql {
 }
 
 function navbarTree(options: { drawer?: boolean; filters?: string[] } = {}) {
-  const { doc, el } = fakeTree();
+  const { doc, el } = createFakeTree();
   (doc.defaultView as unknown as { matchMedia: () => FakeMql }).matchMedia = () => new FakeMql();
 
   const root = el("DIV", { "data-scope": NAVBAR_SCOPE, [ISLAND_STATE_ATTR]: JSON.stringify({ filters: options.filters ?? [] }) });
@@ -422,7 +422,7 @@ function navbarTree(options: { drawer?: boolean; filters?: string[] } = {}) {
   return { doc, root, bar, anyone, hiddenByFilter };
 }
 
-describe("navbar scope — auth filters", () => {
+describe("navbar scope — visibility filters", () => {
   it("hides every filtered element the hydrated token list does not name, and nothing unfiltered", () => {
     const tree = navbarTree({ filters: ["member"] });
 
@@ -432,8 +432,6 @@ describe("navbar scope — auth filters", () => {
     release();
   });
 
-  // The listener count, not "nothing moved after release": disposing the effect owner already makes
-  // a leaked listener invisible, so the outcome would hold with the removal deleted (TESTING.md §3d).
   it("re-syncs on the filters event while resumed and takes its root and document listeners off on release", () => {
     const tree = navbarTree({ filters: ["member"] });
     const listening = () => ({
@@ -467,7 +465,7 @@ describe("navbar scope — auth filters", () => {
 });
 
 function twoNavbarTree() {
-  const { doc, el } = fakeTree();
+  const { doc, el } = createFakeTree();
   (doc.defaultView as unknown as { matchMedia: () => FakeMql }).matchMedia = () => new FakeMql();
 
   const navbar = () => {
@@ -576,7 +574,6 @@ describe("theme scope — the cycle", () => {
 
     const cycle = ["dark", "system", "light"];
     for (const [step, expected] of cycle.entries()) {
-      // Alternating roots is the regression: each used to advance its own signal from a stale value.
       doc.click(doc.roots[step % 2] as FakeScopeRoot);
       expect(doc.documentElement.getAttribute(THEME_ATTR)).toBe(expected);
     }

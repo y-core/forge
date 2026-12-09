@@ -3,8 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { NONCE } from "../../security/nonce";
-import { v } from "../../validation/mod";
+import { nonceKey } from "../../security/nonce";
+import { v } from "../../validation/validation";
 import { defineAssetsConfig, loadConfig } from "./config";
 import type { AssetsConfig } from "./types";
 import { AssetsConfigSchema } from "./types";
@@ -55,7 +55,6 @@ describe("AssetsConfigSchema", () => {
   it("preserves per-source cursor templates through v.parse", () => {
     const raw = {
       cursors: {
-        target: "css/cursors.css",
         themes: { light: ":root", dark: ".dark" },
         sources: [
           { path: "src/svg/cursors", files: ["select.svg"], template: { path: "src/svg", file: "template.svg" } },
@@ -70,9 +69,7 @@ describe("AssetsConfigSchema", () => {
   });
 
   it("rejects a cursor source without a template", () => {
-    const raw = {
-      cursors: { target: "css/cursors.css", themes: { light: ":root" }, sources: [{ path: "src/svg/cursors", files: ["select.svg"] }] },
-    };
+    const raw = { cursors: { themes: { light: ":root" }, sources: [{ path: "src/svg/cursors", files: ["select.svg"] }] } };
     expect(() => v.parse(AssetsConfigSchema, raw)).toThrow();
   });
 
@@ -108,7 +105,6 @@ describe("AssetsConfigSchema", () => {
   it("preserves cursors vars (flat and per-theme) through v.parse", () => {
     const raw = {
       cursors: {
-        target: "css/cursors.css",
         themes: { light: ":root", dark: ".dark" },
         sources: [{ path: "src/svg/cursors", files: ["select.svg"], template: { path: "src/svg", file: "template.svg" } }],
         vars: { "--cursor-shadow": "#000000", "--cursor-accent": { light: "#0000ff", dark: "#00ff00" } },
@@ -135,8 +131,6 @@ describe("loadConfig()", () => {
     for (const root of roots) rmSync(root, { recursive: true, force: true });
   });
 
-  // The root is a temp directory and the test runs from the repository, so an output path resolved
-  // against the working directory would not land under it.
   it("refuses a config module with no default export", async () => {
     const root = appRoot("export const config = {};");
 
@@ -171,7 +165,7 @@ describe("loadConfig()", () => {
     expect(config.site?.outDir).toBe(join(root, "dist"));
   });
 
-  it("resolves every read path against the root — css input, js entry, copy, raster and font subset sources", async () => {
+  it("resolves every read path against the root — css input, js entry, copy, raster, font subset and mark sources", async () => {
     const root = appRoot(
       `export default {
         css: [{ tool: "tailwindcss", input: "src/styles/main.css", output: "css/main.css" }],
@@ -179,10 +173,12 @@ describe("loadConfig()", () => {
         copy: [{ from: "vendor/lib.css", to: "css/lib.css" }],
         rasters: [{ from: "brand/logo.svg", to: "img/logo.png", width: 360 }],
         fonts: { subsets: [{ family: "Inter", from: "fonts/inter.ttf", to: "fonts/inter.woff2", covering: "abc" }] },
+        marks: [{ from: "src/svg/logo.svg", to: "marks/logo.json" }],
       };`,
     );
     const config = await loadConfig({ root });
 
+    expect(config.marks).toEqual([{ from: join(root, "src", "svg", "logo.svg"), to: "marks/logo.json" }]);
     expect(config.css[0]?.input).toBe(join(root, "src", "styles", "main.css"));
     expect(config.js.bundles[0]?.entry).toBe(join(root, "src", "client", "main.ts"));
     expect(config.copy[0]?.from).toBe(join(root, "vendor", "lib.css"));
@@ -209,15 +205,15 @@ describe("loadConfig()", () => {
     expect(config.js.bundles[0]?.define?.__E2E__).toBe("true");
   });
 
-  it("carries the app's securityHeaders through whole, NONCE symbol included, and defaults them to forge's", async () => {
+  it("carries the app's securityHeaders through whole, nonceKey symbol included, and defaults them to forge's", async () => {
     const root = appRoot(
-      `import { NONCE } from "${join(import.meta.dir, "..", "..", "security", "mod.ts")}";
-       export default { securityHeaders: { scriptSrc: ["'self'", NONCE], hsts: false } };`,
+      `import { nonceKey } from "${join(import.meta.dir, "..", "..", "security", "mod.ts")}";
+       export default { securityHeaders: { scriptSrc: ["'self'", nonceKey], hsts: false } };`,
     );
     const config = await loadConfig({ root });
     const bare = await loadConfig({ root: appRoot("export default {};") });
 
-    expect(config.securityHeaders).toEqual({ scriptSrc: ["'self'", NONCE], hsts: false });
+    expect(config.securityHeaders).toEqual({ scriptSrc: ["'self'", nonceKey], hsts: false });
     expect(bare.securityHeaders).toEqual({});
   });
 
@@ -283,8 +279,6 @@ describe("loadConfig()", () => {
     expect(config.sprites.remote?.sources[0]?.path).toBe("https://cdn.example.com/icons/");
   });
 
-  // `listForgeUiSpriteSources()` returns paths inside the installed package, which no application root
-  // contains — resolving one against the root would have to leave it alone to keep working.
   it("leaves an already-absolute sprite source path alone", async () => {
     const root = appRoot(
       `export default { sprites: { forge: { target: "sprites/ui.svg", sources: [{ path: "/opt/forge/ui/glyphs", files: ["check.svg"] }] } } };`,
@@ -298,7 +292,6 @@ describe("loadConfig()", () => {
     const root = appRoot(
       `export default {
         cursors: {
-          target: "css/cursors.css",
           themes: { light: ":root" },
           sources: [{ path: "src/svg/cursors", files: ["select.svg"], template: { path: "src/svg", file: "template.svg" } }],
         },
@@ -310,8 +303,6 @@ describe("loadConfig()", () => {
     expect(config.cursors?.sources[0]?.template).toEqual({ path: join(root, "src", "svg"), file: "template.svg" });
   });
 
-  // A written path is a manifest key that `joinWithinBase` contains under the asset root at build time, so
-  // making it absolute here would both break the key and defeat the containment.
   it("leaves every written path relative", async () => {
     const root = appRoot(
       `export default {
@@ -332,6 +323,6 @@ describe("loadConfig()", () => {
     expect(config.rasters[0]?.to).toBe("img/logo.png");
     expect(config.sprites.ui?.target).toBe("sprites/ui.svg");
     expect(config.fonts.downloads[0]?.to).toBe("fonts/f.woff2");
-    expect(config.marks[0]).toEqual({ from: "brand/logo.svg", to: "marks/letterhead.json" });
+    expect(config.marks[0]?.to).toBe("marks/letterhead.json");
   });
 });

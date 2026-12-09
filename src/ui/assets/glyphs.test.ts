@@ -2,11 +2,11 @@ import { describe, expect, it, spyOn } from "bun:test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { FORGE_UI_ICON_NAMES, FORGE_UI_SPRITE_FILES, loadSpriteGlyphs, parseSpriteGlyphs } from "./glyphs";
+import { forgeUiIconNames, FORGE_UI_SPRITE_FILES, loadSpriteGlyphs, parseSpriteGlyphs } from "./glyphs";
 
-describe("FORGE_UI_ICON_NAMES", () => {
+describe("forgeUiIconNames", () => {
   it("is every name in every group, in declaration order", () => {
-    expect(FORGE_UI_ICON_NAMES).toEqual([
+    expect(forgeUiIconNames).toEqual([
       "spinner",
       "chevron-down",
       "chevron-left",
@@ -26,8 +26,6 @@ describe("FORGE_UI_ICON_NAMES", () => {
     expect(Object.keys(FORGE_UI_SPRITE_FILES)).toEqual(["core", "theme"]);
   });
 
-  // `sprites.ts` reaches `node:path` at module scope, and `esbuild --platform=neutral` resolves
-  // before it tree-shakes, so a consumer bundling only the names could not build.
   it("is reachable from a module that imports nothing from node", () => {
     expect(/from "node:/.test(readFileSync(fileURLToPath(new URL("./glyphs.ts", import.meta.url)), "utf-8"))).toBe(false);
   });
@@ -106,8 +104,6 @@ describe("loadSpriteGlyphs()", () => {
     }
   });
 
-  // A root-relative path fails the same way on every request, so degrading to `{}` hid a deploy
-  // defect behind a fetch retried forever.
   it("rejects a URL that is not absolute, before any fetch", async () => {
     const fetchSpy = spyOn(globalThis, "fetch");
     try {
@@ -142,11 +138,9 @@ describe("loadSpriteGlyphs()", () => {
     }
   });
 
-  // The sprite is immutable per deploy, so a handler calling this per request would otherwise pay a
-  // subrequest and a full parse every time.
-  it("reads a sprite once per isolate, however many callers ask for it", async () => {
+  it("shares no in-flight read between callers, and serves the first settled map to every caller after it", async () => {
     const svg = `<svg><symbol id="icon-sun" viewBox="0 0 24 24"><circle/></symbol></svg>`;
-    const fetchSpy = spyOn(globalThis, "fetch").mockResolvedValue(new Response(svg, { status: 200 }));
+    const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(async () => new Response(svg, { status: 200 }));
     try {
       const [first, second] = await Promise.all([
         loadSpriteGlyphs("https://example.com/memo.svg"),
@@ -155,7 +149,7 @@ describe("loadSpriteGlyphs()", () => {
       const third = await loadSpriteGlyphs("https://example.com/memo.svg");
 
       expect({ fetches: fetchSpy.mock.calls.length, sun: third.sun !== undefined, shared: first === second && second === third }).toEqual({
-        fetches: 1,
+        fetches: 2,
         sun: true,
         shared: true,
       });
@@ -178,6 +172,36 @@ describe("loadSpriteGlyphs()", () => {
       });
     } finally {
       fetchSpy.mockRestore();
+    }
+  });
+
+  it("gives the fetch 5 s, resolves a timed-out read empty, and reads again on the next call", async () => {
+    const svg = `<svg><symbol id="icon-sun" viewBox="0 0 24 24"><circle/></symbol></svg>`;
+    const expiry = new AbortController();
+    const timeoutSpy = spyOn(AbortSignal, "timeout").mockReturnValue(expiry.signal);
+    let reads = 0;
+    const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((_input: unknown, init?: RequestInit) => {
+      reads += 1;
+      if (reads > 1) return Promise.resolve(new Response(svg, { status: 200 }));
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(new DOMException("timed out", "TimeoutError")));
+      });
+    });
+    try {
+      const pending = loadSpriteGlyphs("https://example.com/slow.svg");
+      expiry.abort();
+      const timedOut = await pending;
+      const retried = await loadSpriteGlyphs("https://example.com/slow.svg");
+
+      expect({ timeouts: timeoutSpy.mock.calls, timedOut, retried: retried.sun !== undefined, fetches: fetchSpy.mock.calls.length }).toEqual({
+        timeouts: [[5_000], [5_000]],
+        timedOut: {},
+        retried: true,
+        fetches: 2,
+      });
+    } finally {
+      fetchSpy.mockRestore();
+      timeoutSpy.mockRestore();
     }
   });
 

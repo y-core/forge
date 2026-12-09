@@ -1,10 +1,10 @@
-import { BORDERS } from "../term/border";
-import { PLAIN } from "../term/color";
-import { renderGrid } from "../term/grid";
-import type { Colorize } from "../term/types";
-import type { GridColumn } from "../term/types";
-import { wrapLines } from "../term/wrap";
+import { BORDERS } from "./border";
+import { stylePlain } from "./color";
+import { renderGrid } from "./grid";
+import type { Colorize } from "./types";
+import type { GridColumn } from "./types";
 import type { TableOptions, TableRow, TableSection } from "./types";
+import { wrapLines } from "./wrap";
 
 const BORDER = BORDERS.single;
 
@@ -17,36 +17,32 @@ function heading(section: TableSection, style: Colorize, width: number | undefin
   return [title, ...lines.map((line) => `${INDENT}${style.gray(line)}`)];
 }
 
-function columnsOf(rows: readonly TableRow[], wrap: readonly string[]): GridColumn[] {
+function deriveColumns(rows: readonly TableRow[], wrap: readonly string[]): GridColumn[] {
   return Object.keys(rows[0] ?? {}).map((key) => (wrap.includes(key) ? { key, wrap: true } : { key }));
 }
 
-/** Renders one grid on its own, with no heading above it. */
+/** Renders one grid on its own, with no heading above it. @internal */
 export function renderTable(rows: TableRow[], options: TableOptions = {}): string {
   return renderGrid(rows, {
     border: BORDER,
-    columns: columnsOf(rows, options.wrap ?? []),
+    columns: deriveColumns(rows, options.wrap ?? []),
     ...(options.width === undefined ? {} : { maxWidth: options.width }),
   }).join("\n");
 }
 
-/** Renders several grids, each under its own heading and with its own column widths. */
+/** Renders several grids, each under its own heading and with its own column widths. @internal */
 export function renderSections(sections: TableSection[], options: TableOptions = {}): string {
-  const style = options.style ?? PLAIN;
+  const style = options.style ?? stylePlain;
   const blocks: string[] = [];
 
   for (const section of sections) {
     const lines = renderGrid(section.rows, {
       border: BORDER,
-      columns: columnsOf(section.rows, options.wrap ?? []),
+      columns: deriveColumns(section.rows, options.wrap ?? []),
       indent: 2,
-      // The indent is inside the width the grid is given, so a section shrinks to the window
-      // rather than to the window plus two.
       ...(options.width === undefined ? {} : { maxWidth: options.width }),
     });
     const footers = (section.footers ?? []).map((line) => `${INDENT}${line}`);
-    // A section with only a footer still prints: "we looked and found nothing" is the
-    // one thing an omitted section cannot say.
     if (lines.length === 0 && footers.length === 0) continue;
 
     blocks.push([...heading(section, style, options.width), ...lines, ...footers].join("\n"));

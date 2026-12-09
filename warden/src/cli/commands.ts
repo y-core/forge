@@ -1,14 +1,14 @@
 import { addCommand, createCommand } from "../../../src/tooling/cli/command";
 import { CliError } from "../../../src/tooling/cli/errors";
 import type { CommandBase } from "../../../src/tooling/cli/types";
-import { CLAUDE_ROOT, resolveRepoRoot } from "../paths";
-import { check } from "../sync/check";
+import { claudeRoot, resolveRepoRoot } from "../paths";
+import { checkSyncDrift } from "../sync/check";
 import { resolveKindSource } from "../sync/kind";
-import { seed, seedFiles } from "../sync/seed";
-import { sync, syncPlan } from "../sync/sync";
+import { writeSeedFiles, listSeedFiles } from "../sync/seed";
+import { applySyncPlan, buildSyncPlan } from "../sync/sync";
 import { createCatalogueCommand } from "./catalogue";
 import { createCheckCommand } from "./check";
-import { ROOT_FLAG } from "./flags";
+import { KIND_FLAG, ROOT_FLAG } from "./flags";
 import { DEFAULT_ARCH, installNativeBindings } from "./natives";
 import { createRulesCommand } from "./rules";
 import { printExample, SUBJECTS, type Subject } from "./show";
@@ -25,13 +25,13 @@ export function createWardenCommands(): CommandBase {
       flags: {
         check: { type: "boolean", description: "Report drift and exit 1 if any, writing nothing" },
         init: { type: "boolean", description: "Also seed CLAUDE.md and AGENTS.md if absent" },
-        kind: { type: "string", description: "Select the tree (libs|apps), overriding package.json's `warden.kind`" },
+        kind: KIND_FLAG,
         root: ROOT_FLAG,
       },
       run: (_args, flags) => {
         const repo = resolveRepoRoot(flags.root);
         const { kind, source } = resolveKindSource(repo, flags.kind);
-        const plan = syncPlan(CLAUDE_ROOT, kind, repo);
+        const plan = buildSyncPlan(claudeRoot, kind, repo);
         // A sync replaces `.claude/agents/` wholesale, so a libs repository that dropped its
         // declaration would silently be given the apps definitions; naming the default shows it.
         if (source === "default") {
@@ -39,7 +39,7 @@ export function createWardenCommands(): CommandBase {
         }
 
         if (flags.check) {
-          const problems = check(repo, plan);
+          const problems = checkSyncDrift(repo, plan);
           if (problems.length === 0) {
             console.log(`✓ warden in sync — ${kind}`);
             return;
@@ -53,9 +53,10 @@ export function createWardenCommands(): CommandBase {
           throw new CliError("invalid-args", "warden drift");
         }
 
-        for (const path of sync(repo, plan)) console.log(`synced    ${path}`);
+        for (const path of applySyncPlan(repo, plan)) console.log(`synced    ${path}`);
         if (flags.init)
-          for (const { file, outcome } of seed(repo, seedFiles(CLAUDE_ROOT, kind), plan.slug)) console.log(`${outcome.padEnd(9)} ${file}`);
+          for (const { file, outcome } of writeSeedFiles(repo, listSeedFiles(claudeRoot, kind), plan.slug))
+            console.log(`${outcome.padEnd(9)} ${file}`);
         console.log(`✓ warden synced — ${kind}`);
       },
     }),

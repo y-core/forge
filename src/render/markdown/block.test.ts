@@ -118,10 +118,10 @@ function documentSkeleton(document: MarkdownDocument): string[] {
   return out;
 }
 
-const BLOCK_EXAMPLES = spec.examples.filter(({ markdown }) => !hasHtmlBlockStart(markdown));
+const blockExamples = spec.examples.filter(({ markdown }) => !hasHtmlBlockStart(markdown));
 
 describe("scanBlocks against the CommonMark spec", () => {
-  for (const { example, section, markdown, html } of BLOCK_EXAMPLES) {
+  for (const { example, section, markdown, html } of blockExamples) {
     test(`example ${example} (${section}) has the expected block structure`, () => {
       expect(documentSkeleton(scanBlocks(markdown))).toEqual(expectedSkeleton(html));
     });

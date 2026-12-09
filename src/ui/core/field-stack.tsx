@@ -3,16 +3,15 @@
 import { cloneElement, isValidElement } from "../../render/jsx/element";
 import type { FC, JSX, JSXNode, PropsWithChildren } from "../../render/jsx/types";
 import { createStateAttrs } from "../contracts/state-attrs";
-import { fieldControlId } from "./field";
+import type { Orientation } from "../contracts/types";
+import { canDeriveFieldId, deriveFieldId, deriveFieldControlId } from "./field";
 import type { FieldDescriptor } from "./types";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
 
-type FieldOrientation = "vertical" | "horizontal";
+type FieldProps = Omit<JSX.IntrinsicElements["div"], "children"> & { label: JSXNode; orientation?: Orientation | undefined };
 
-type FieldProps = Omit<JSX.IntrinsicElements["div"], "children"> & { label: JSXNode; orientation?: FieldOrientation | undefined };
-
-const FIELD_LAYOUT: Record<FieldOrientation, string> = { vertical: "flex flex-col gap-1", horizontal: "flex items-center gap-2" };
+const FIELD_LAYOUT: Record<Orientation, string> = { vertical: "flex flex-col gap-1", horizontal: "flex items-center gap-2" };
 
 const NAMING_PROPS = ["aria-label", "aria-labelledby"] as const;
 
@@ -24,12 +23,13 @@ function captionIdOf(child: JSXNode): string | undefined {
   if (!isValidElement(child) || NAMING_PROPS.some((prop) => child.props[prop] !== undefined)) {
     return undefined;
   }
-  const { id, field } = child.props;
-  const controlId = fieldControlId(typeof id === "string" ? id : undefined, isDescriptor(field) ? field : undefined);
-  return controlId === undefined ? undefined : `${controlId}-label`;
+  const { id, field, name } = child.props;
+  const controlId = deriveFieldControlId(typeof id === "string" ? id : undefined, isDescriptor(field) ? field : undefined);
+  if (controlId !== undefined) return canDeriveFieldId(controlId) ? `${controlId}-label` : undefined;
+  return typeof name === "string" && canDeriveFieldId(name) ? `${deriveFieldId(name)}-label` : undefined;
 }
 
-/** A lightweight labelled row whose caption names the one control it wraps, with no form semantics. @public */
+/** A lightweight labeled row whose caption names the one control it wraps, with no form semantics. @public */
 export const Field: FC<PropsWithChildren<FieldProps>> = ({
   label,
   orientation = "vertical",

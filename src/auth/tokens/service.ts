@@ -1,7 +1,7 @@
 import { randomBytes, sha256 } from "../../crypto/primitives/mod";
 import { err, ok } from "../../result/result";
 import { AUTH_ACCESS_TOKEN_MAX_LIFETIME_MS, AUTH_ACCESS_TOKEN_USE_INTERVAL_MS } from "../config";
-import { authLimit } from "../limits";
+import { resolveAuthLimit } from "../limits";
 import type { AuthAccessToken } from "../types";
 import { ACCESS_TOKEN_SECRET_BYTES, assertAccessTokenPrefix, checkAccessToken, formatAccessToken } from "./codec";
 import type { AccessTokenService, AccessTokenServiceOptions } from "./types";
@@ -33,13 +33,13 @@ export function createAccessTokenService<const Scope extends string>(options: Ac
   const maxLifetimeMs =
     options.maxLifetimeMs === null
       ? null
-      : authLimit(OPERATION, "maxLifetimeMs", options.maxLifetimeMs, {
+      : resolveAuthLimit(OPERATION, "maxLifetimeMs", options.maxLifetimeMs, {
           fallback: AUTH_ACCESS_TOKEN_MAX_LIFETIME_MS,
           min: 60_000,
           unit: "millisecond",
           floor: "a token that lapses inside a minute cannot reach the client that needs it",
         });
-  const useIntervalMs = authLimit(OPERATION, "useIntervalMs", options.useIntervalMs, {
+  const useIntervalMs = resolveAuthLimit(OPERATION, "useIntervalMs", options.useIntervalMs, {
     fallback: AUTH_ACCESS_TOKEN_USE_INTERVAL_MS,
     min: 0,
     unit: "millisecond",

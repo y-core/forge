@@ -11,6 +11,7 @@ import type { PanelAppearance } from "./types";
 import type { ToastPosition } from "./types";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
+import { DISMISS_BUTTON } from "./utils/recipes";
 import { resolveToneSurfaceClasses } from "./utils/tone";
 
 type ToastContainerProps = JSX.IntrinsicElements["section"] & {
@@ -48,7 +49,7 @@ const ToastContainer: FC<ToastContainerProps> = ({
   <section
     data-slot={slotToken(TOAST_SLOTS.container, inherited)}
     data-scope={TOAST_CONTAINER_SCOPE}
-    data-position={position}
+    {...createPresentationAttrs({ position })}
     aria-label={label}
     class={cn("pointer-events-none fixed z-50 flex max-h-dvh w-full max-w-sm flex-col gap-2 p-4", POSITION_CLASSES[position], cls)}
     {...rest}>
@@ -89,7 +90,7 @@ const ToastRoot: FC<ToastProps> = ({
           data-slot={TOAST_SLOTS.close}
           aria-label={dismissLabel}
           {...createScopeAttrs<"dismiss">({ onClick: "dismiss" })}
-          class='absolute end-2 top-2 inline-flex size-8 items-center justify-center rounded-sm focus-ring hover:outline-1 hover:-outline-offset-1 hover:outline-current hover:outline-solid'>
+          class={DISMISS_BUTTON}>
           <span aria-hidden='true' class='text-sm leading-none'>
             ×
           </span>

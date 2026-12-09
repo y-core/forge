@@ -12,7 +12,7 @@ describe("parseTarget()", () => {
     ]);
   });
 
-  it("refuses an unknown place, an empty name, and a name wrangler would read as a flag", () => {
+  it("refuses an unknown place, an empty name, a name opening on a hyphen, and a name with a space", () => {
     expect(["prod", "local:-c", "local:", "remote:a b", ""].map(parseTarget)).toEqual([null, null, null, null, null]);
   });
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 
-import { oklchToSrgb, convertRgbToHex } from "../../assets/build/color";
+import { convertOklchToSrgb, convertRgbToHex } from "../../assets/build/color";
 import {
   CHROMA_MAX,
   computeContrastRatio,
@@ -85,7 +85,7 @@ function sample(): { l: number; c: number; h: number }[] {
 describe("agreement with src/ui/assets/build/color.ts", () => {
   it("produces the identical hex for every point of an oklch grid", () => {
     const disagreements = sample()
-      .map((p) => ({ p, mine: convertOklchToHex(p.l, p.c, p.h), theirs: convertRgbToHex(oklchToSrgb(p.l, p.c, p.h)) }))
+      .map((p) => ({ p, mine: convertOklchToHex(p.l, p.c, p.h), theirs: convertRgbToHex(convertOklchToSrgb(p.l, p.c, p.h)) }))
       .filter(({ mine, theirs }) => mine !== theirs);
 
     expect(disagreements.map(({ p, mine, theirs }) => `oklch(${p.l} ${p.c} ${p.h}) — contracts ${mine}, build ${theirs}`)).toEqual([]);
@@ -93,7 +93,7 @@ describe("agreement with src/ui/assets/build/color.ts", () => {
 
   it("agrees on the out-of-gamut colors, where the two gamut mappings could diverge", () => {
     for (const h of [0, 60, 120, 180, 240, 300]) {
-      expect(convertOklchToHex(0.5, 0.4, h)).toBe(convertRgbToHex(oklchToSrgb(0.5, 0.4, h)));
+      expect(convertOklchToHex(0.5, 0.4, h)).toBe(convertRgbToHex(convertOklchToSrgb(0.5, 0.4, h)));
     }
   });
 });
@@ -377,10 +377,16 @@ describe("a per-mode contrast side", () => {
   });
 });
 
-// `--accent-contrast` is `--gray-1` in light but the darker `--gray-12` in dark, so the dark side
-// has the smaller headroom at any given step 9.
 describe("the accent dials against the --primary-foreground floor", () => {
+  const lows = new Map<Mode, { ratio: number; hue: number; chroma: number }>();
   const worst = (mode: Mode) => {
+    const known = lows.get(mode);
+    if (known !== undefined) return known;
+    const low = sweep(mode);
+    lows.set(mode, low);
+    return low;
+  };
+  const sweep = (mode: Mode) => {
     let low = { ratio: Number.POSITIVE_INFINITY, hue: 0, chroma: 0 };
     for (let hue = 0; hue < 360; hue += 2) {
       for (let chroma = 0; chroma <= CHROMA_MAX.accent + 1e-9; chroma += 0.01) {
@@ -399,12 +405,16 @@ describe("the accent dials against the --primary-foreground floor", () => {
     expect(low.ratio).toBeCloseTo(4.85, 1);
   });
 
-  it("holds the 4.5 floor in dark too, with the band of greens that once broke it bottoming out around 4.65", () => {
+  it("holds the 4.5 floor in dark too, bottoming out around 4.65 in a band of greens", () => {
     const low = worst("dark");
     expect(low.ratio).toBeGreaterThan(4.5);
     expect(low.ratio).toBeCloseTo(4.65, 1);
     expect(low.hue).toBeGreaterThan(120);
     expect(low.hue).toBeLessThan(170);
+  });
+
+  it("leaves dark less headroom than light, since its --accent-contrast is the darker --gray-12", () => {
+    expect(worst("dark").ratio).toBeLessThan(worst("light").ratio);
   });
 
   it("is safe at the shipped defaults, in both modes", () => {

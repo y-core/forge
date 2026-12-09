@@ -142,6 +142,21 @@ describe("listWorkingTree()", () => {
     }
   });
 
+  it("leaves out a symlinked node_modules, which a directory-only ignore rule such as `node_modules/` does not match", () => {
+    const root = repo();
+    const real = tracked(mkdtempSync(join(tmpdir(), "forge-curate-modules-")));
+    rmSync(join(root, "node_modules"), { recursive: true });
+    symlinkSync(real, join(root, "node_modules"), "dir");
+
+    const target = freshTarget();
+    copyCuratedTree({ root, target, config: CURATE_FIXTURE_FEATURES, selection: { drop: [] } });
+
+    expect([listWorkingTree(root).filter((path) => path.startsWith("node_modules")), existsSync(join(target, "node_modules"))]).toEqual([
+      [],
+      false,
+    ]);
+  });
+
   it("refuses a directory that is not a git working tree as an external failure", () => {
     const plain = tracked(mkdtempSync(join(tmpdir(), "forge-curate-plain-")));
     const error = refusal(() => listWorkingTree(plain));
@@ -1071,6 +1086,22 @@ describe("copyCuratedTree() — regeneration", () => {
     expect(error.message).toBe("feature `showcase` regenerates by removing `config/migrations/`, which names nothing in the working tree");
     expect(existsSync(target)).toBe(false);
     expect(calls).toEqual([]);
+  });
+
+  it("refuses a removal naming nothing in the working tree when the copy drops nothing, or drops the feature declaring it", () => {
+    const config = withFeature("showcase", { ...SHOWCASE, regenerate: { remove: ["config/migrations/"], run: COMPOSE } });
+    for (const drop of [[], ["showcase"]]) {
+      const { run, calls } = composer();
+      const target = freshTarget();
+      const error = refusal(() => copyCuratedTree({ root: repo(), target, config, selection: { drop } }, listWorkingTree, run));
+
+      expect([error.kind, error.message, existsSync(target), calls]).toEqual([
+        "invalid-args",
+        "feature `showcase` regenerates by removing `config/migrations/`, which names nothing in the working tree",
+        false,
+        [],
+      ]);
+    }
   });
 
   it("refuses a regeneration when the root has no node_modules, before writing or running anything", () => {

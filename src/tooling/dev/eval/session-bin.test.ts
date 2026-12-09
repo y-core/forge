@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { SESSION_BIN } from "./run";
+import { sessionBin } from "./run";
 import type { SessionRequest } from "./types";
 
 const roots: string[] = [];
@@ -13,7 +13,7 @@ afterAll(() => {
 });
 
 function driver(input: string): { status: number | null; stdout: string; stderr: string } {
-  const run = spawnSync("bun", [SESSION_BIN], { input, encoding: "utf-8", timeout: 30_000 });
+  const run = spawnSync("bun", [sessionBin], { input, encoding: "utf-8", timeout: 30_000 });
   return { status: run.status, stdout: run.stdout, stderr: run.stderr };
 }
 

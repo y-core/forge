@@ -6,10 +6,12 @@ import { mixedMarkdown, structuredMarkdown } from "./arbitraries.fixture";
 import { scanBlocks } from "./block";
 import { parseDialect } from "./dialect.fixture";
 import { createUnitCache, parseMarkdown } from "./document";
-import { COMMONMARK } from "./syntax";
+import { renderMarkdownHtml } from "./html";
+import { MARKDOWN_ELEMENTS } from "./html-schema";
+import { commonmark } from "./syntax";
 import { shapeOf } from "./tree.fixture";
-import type { UnitCache } from "./types";
-import { walkMarkdown } from "./walk";
+import type { HtmlSchema, UnitCache } from "./types";
+import { isSafeUrl } from "./url-policy";
 
 const SEED = 261003;
 const RUNS = 2000;
@@ -94,8 +96,8 @@ describe("a unit opened on a line that interrupts a paragraph", () => {
       ["a\n>2) x\n", ">2) x\n"],
     ] as const) {
       const cache = createUnitCache();
-      parseMarkdown(first, COMMONMARK, cache);
-      expect(parseMarkdown(second, COMMONMARK, cache)).toEqual(parseMarkdown(second));
+      parseMarkdown(first, commonmark, cache);
+      expect(parseMarkdown(second, commonmark, cache)).toEqual(parseMarkdown(second));
     }
   });
 });
@@ -107,8 +109,8 @@ describe("parseMarkdown with a unit cache", () => {
       ["x\n\n\u{feff}# a\n", "\u{feff}# a\n"],
     ] as const) {
       const cache = createUnitCache();
-      parseMarkdown(first, COMMONMARK, cache);
-      expect(parseMarkdown(second, COMMONMARK, cache)).toEqual(parseMarkdown(second));
+      parseMarkdown(first, commonmark, cache);
+      expect(parseMarkdown(second, commonmark, cache)).toEqual(parseMarkdown(second));
     }
   });
 
@@ -116,9 +118,9 @@ describe("parseMarkdown with a unit cache", () => {
     fc.assert(
       fc.property(markdown, edit, (before, change) => {
         const cache = createUnitCache();
-        parseMarkdown(before, COMMONMARK, cache);
+        parseMarkdown(before, commonmark, cache);
         const after = applyEdit(before, change);
-        expect(parseMarkdown(after, COMMONMARK, cache)).toEqual(parseMarkdown(after));
+        expect(parseMarkdown(after, commonmark, cache)).toEqual(parseMarkdown(after));
       }),
       { seed: SEED, numRuns: RUNS },
     );
@@ -126,35 +128,35 @@ describe("parseMarkdown with a unit cache", () => {
 
   test("is not reused from a list item's entry for the same text left of a paragraph once its definitions were taken", () => {
     const cache = createUnitCache();
-    parseMarkdown("1. x\n2) a\n", COMMONMARK, cache);
-    expect(parseMarkdown("[a]: /u\n2) a\n", COMMONMARK, cache)).toEqual(parseMarkdown("[a]: /u\n2) a\n"));
+    parseMarkdown("1. x\n2) a\n", commonmark, cache);
+    expect(parseMarkdown("[a]: /u\n2) a\n", commonmark, cache)).toEqual(parseMarkdown("[a]: /u\n2) a\n"));
   });
 
   test("starts a table at its header's first character whether the header opened a paragraph or continued one", () => {
     const cache = createUnitCache();
-    parseMarkdown("p\n a | b |\n|---|---|\n", COMMONMARK, cache);
-    expect(parseMarkdown("- x\n\n a | b |\n|---|---|\n", COMMONMARK, cache)).toEqual(parseMarkdown("- x\n\n a | b |\n|---|---|\n"));
+    parseMarkdown("p\n a | b |\n|---|---|\n", commonmark, cache);
+    expect(parseMarkdown("- x\n\n a | b |\n|---|---|\n", commonmark, cache)).toEqual(parseMarkdown("- x\n\n a | b |\n|---|---|\n"));
   });
 
   test("re-parses exactly the units whose link or footnote lookups a new definition changes", () => {
     const { cache, parsed } = createLoggingCache();
     const before = "[a] here\n\n[b] there\n\nx[^n]\n\nplain\n";
-    parseMarkdown(before, COMMONMARK, cache);
+    parseMarkdown(before, commonmark, cache);
     parsed.length = 0;
-    parseMarkdown(before + "\n[a]: /u\n\n[^n]: note\n", COMMONMARK, cache);
+    parseMarkdown(before + "\n[a]: /u\n\n[^n]: note\n", commonmark, cache);
     expect(parsed).toEqual(["[a] here\n\n", "x[^n]\n\n", "plain\n\n", "[a]: /u\n\n", "[^n]: note\n"]);
   });
 
   test("reuses a hit's node itself, so a caller can key per-unit data by node", () => {
     const cache = createUnitCache();
-    const first = parseMarkdown("# a\n\nb\n", COMMONMARK, cache);
-    const second = parseMarkdown("intro\n\n# a\n\nb\n", COMMONMARK, cache);
+    const first = parseMarkdown("# a\n\nb\n", commonmark, cache);
+    const second = parseMarkdown("intro\n\n# a\n\nb\n", commonmark, cache);
     expect(second.units[1]?.node).toBe(first.units[0]?.node);
   });
 
   test("evicts the oldest entry past its limit", () => {
     const cache = createUnitCache(2);
-    parseMarkdown("a\n\nb\n\nc\n", COMMONMARK, cache);
+    parseMarkdown("a\n\nb\n\nc\n", commonmark, cache);
     expect(["a\n\n", "b\n\n", "c\n"].map((text) => cache.get(text) !== undefined)).toEqual([false, true, true]);
   });
 });
@@ -167,15 +169,6 @@ function dialectInlines(md: string) {
   const [first] = dialectBlocks(md);
   if (first?.type !== "paragraph") throw new Error(`expected a paragraph, got ${first?.type}`);
   return first.children;
-}
-
-function nodeTypes(md: string): string[] {
-  const types: string[] = [];
-  walkMarkdown(parseDialect(md), (node) => {
-    types.push(node.type);
-    return undefined;
-  });
-  return types;
 }
 
 describe("parseMarkdown — CommonMark and GFM", () => {
@@ -261,9 +254,12 @@ describe("parseMarkdown — raw HTML is text", () => {
     ]);
   });
 
-  test("never yields an html node from arbitrary markdown", () => {
+  test("writes raw HTML in arbitrary markdown as text, so every tag written is one of the engine's own elements", () => {
+    const schema: HtmlSchema = { elements: MARKDOWN_ELEMENTS, url: (candidate) => (isSafeUrl(candidate) ? candidate.value : null) };
+    const writtenTags = (md: string): string[] =>
+      [...renderMarkdownHtml(parseMarkdown(md), { schema }).matchAll(/<\/?([^\s/>]+)/g)].map((match) => match[1] ?? "");
     fc.assert(
-      fc.property(mixedMarkdown, (md) => !nodeTypes(md).includes("html")),
+      fc.property(mixedMarkdown, (md) => writtenTags(md).every((tag) => Object.hasOwn(MARKDOWN_ELEMENTS, tag))),
       { numRuns: 2000 },
     );
   });

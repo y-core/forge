@@ -9,7 +9,7 @@ export {
   base64urlDecodeOrNull,
   base64urlEncode,
 } from "./base64";
-export { bytesToHex, concatBytes, hexToBytes, randomBytes, TEXT_DECODER, TEXT_ENCODER, utf8Decode, utf8Encode } from "./bytes";
+export { bytesToHex, concatBytes, hexToBytes, randomBytes, utf8Decode, utf8Encode } from "./bytes";
 export { crc32 } from "./crc32";
 export { sha256 } from "./digest";
 export { hkdfExpand, hkdfExtract } from "./hkdf";

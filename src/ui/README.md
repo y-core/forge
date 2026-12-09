@@ -21,7 +21,6 @@ To choose a component, read [the design corpus](#choose-components-with-the-desi
 | [`ui/contracts/theme`](#generate-and-audit-a-color-scheme) | Color-scheme generation and the audited contrast pairs |
 | [`ui/assets`](#supply-forges-icon-glyphs) | Forge's self-owned icon asset manifest |
 | [`ui/assets/build`](#build-sprites-and-cursors-ahead-of-time) | The build-time computation behind those assets |
-| [`ui/assets/glyphs`](#parse-sprite-glyphs-at-runtime) | Browser-safe sprite glyph parser |
 | [`ui/assets/css/*.css`](#style-pages-with-forges-stylesheets) | The entry stylesheet, the optional themes and the markdown sheet (a subpath **pattern**) |
 | [`ui/client`](#run-controllers-in-the-browser) | Browser controllers, signals, and the island runtime |
 | [`ui/client/htmx`](#load-htmx-in-the-browser) | The pinned htmx bundle (side-effect import) |
@@ -74,8 +73,8 @@ Each step has its own section: [the stylesheet](#import-forges-stylesheet-one-wa
 
 These files sit under `@y-core/forge/ui/assets/css/*.css`.
 
-The stylesheet forge's components are painted by, the scheme and shape files that re-point their colors, and the sheet that styles rendered
-markdown. Every file here is CSS a consuming stylesheet `@import`s; nothing is imported from TypeScript.
+`@import` these from your own stylesheet: the sheet that paints forge's components, the scheme and shape files that re-point its colors, and the
+sheet that styles rendered markdown. None of them is imported from TypeScript.
 
 ### Import forge's stylesheet one way only
 
@@ -86,9 +85,8 @@ emit. One import supplies both:
 @import "@y-core/forge/ui/assets/css/tailwind.css";
 ```
 
-That file is `@import "tailwindcss" source(none)` followed by `forge.css`, and it is the one place forge states that composition — the app's
-stylesheet, its Tailwind build, and the class sorter in `.oxfmtrc.json` all read it. Import it from anywhere in the tree: `@import "tailwindcss"`
-resolves from the file's own location, which reaches forge's peer dependency under pnpm's strict layout and the app's own copy under a hoisted one.
+That file is `@import "tailwindcss" source(none)` followed by `forge.css`. Import it from anywhere in the tree: `@import "tailwindcss"` resolves
+from the file's own location, which reaches forge's peer dependency under pnpm's strict layout and the app's own copy under a hoisted one.
 
 **Take the second path only if you pass Tailwind import options of your own** — a prefix — since an option cannot be added to an import
 nested inside a file you do not control:
@@ -257,8 +255,8 @@ Nothing above wires the toggle itself; that is [`ui/chrome`](#render-the-navigat
 
 ## Choose components with the design corpus
 
-A pure-markdown **design corpus**, shipped inside this package at `src/ui/design/` and reachable file by file through the `./ui/design/*.md`
-subpath.
+Read the **design corpus** before you choose a component. It is pure markdown, shipped inside this package at `src/ui/design/` and reachable file
+by file through the `./ui/design/*.md` subpath.
 
 It is already sitting in `node_modules`, so read `src/ui/design/index.md` — the corpus's entry point in any harness, carrying the routing table that
 sends a question to the one file answering it. **Load `src/ui/design/floor.md` before any UI work** — it is the only unconditional file;
@@ -271,8 +269,8 @@ sends a question to the one file answering it. **Load `src/ui/design/floor.md` b
 
 Import from `@y-core/forge/ui/core`.
 
-Server-rendered JSX components. They emit markup and nothing else: no component here reaches `document`, and a component that needs a keyboard is
-inert until [`ui/core/client`](#activate-components-in-the-browser) is imported.
+Render these JSX components on the server. They emit markup and nothing else: no component here reaches `document`, and a component that needs
+a keyboard is inert until [`ui/core/client`](#activate-components-in-the-browser) is imported.
 
 ### Build a form
 
@@ -296,8 +294,12 @@ Render trees inside a route handler with `renderToString` (`@y-core/forge/render
 the app's CSRF policy renamed the header, because on some forms the header is the only copy that arrives.
 
 **A form htmx or the browser submits by GET or DELETE gets no hidden field**, only the header. Those verbs send the form's fields in the URL,
-and a token in a URL reaches every log that records one. A DELETE form that also works without JavaScript keeps the plain form and moves the
-verb onto its button. A button reads no `hx-headers` from its form, so give it the header too:
+and a token in a URL reaches every log that records one. `Form` reads the verb from `method` and from every spelling htmx 4 reads on the form
+itself (`hx-get`, `data-hx-get`, `hx-get:inherited`, and `hx-method` beside `hx-action`). A submit button's `formmethod` is out of its sight,
+so a form with a GET submit button shall not take `csrfToken`. A `data-hx-headers` is merged like `hx-headers`, and passing both throws.
+
+A DELETE form that also works without JavaScript keeps the plain form and moves the verb onto its button. A button reads no `hx-headers` from
+its form, so give it the header too:
 
 ```tsx
 import { Button, Form } from "@y-core/forge/ui/core";
@@ -317,13 +319,13 @@ sends the DELETE, which carries none of the form's fields. Both requests go to o
 `FormField.Label`, `.Description` and `.Error` derive `for` and `id` from a `name`, and the control derives its `id` and `aria-describedby` from the
 same `name` in its `field` descriptor, so **pass one `name` to every member and to the control's `field`** and the wiring happens. Reach for `Field`
 instead when the row is a settings control rather than a validated form field: it is a label-and-control layout with no form semantics. Its caption
-names the one control it wraps through `aria-labelledby`, so give that control an `id` or a `field` and no `Label` of its own.
+names the one control it wraps through `aria-labelledby`, keyed on that control's `id`, its `field`, or else its `name`, so give it one of them
+and no `Label` of its own.
 
 The decisions below are yours, and both default to the quiet answer:
 
-- **`scope`** separates two fields that share a `name` on one page. It is caller-opt-in because deriving one automatically would need module-level
-  mutable state ([`CODE_RULES.md`][cr-1] §1). Repeat it on every member, and on every `.Item` of a `CheckboxGroup` or `RadioGroup` — each item
-  derives its own id from `name`, `scope` and its `value`.
+- **`scope`** separates two fields that share a `name` on one page. Repeat it on every member, and on every `.Item` of a `CheckboxGroup` or
+  `RadioGroup` — each item derives its own id from `name`, `scope` and its `value`.
 - **`description`** declares that a description element renders, and defaults to `false`, so `aria-describedby` is emitted only when
   something describes the field.
 
@@ -369,7 +371,8 @@ unreadable:
 **`loading` marks a button unavailable as well as busy** — `aria-busy` and `aria-disabled` together, which keeps the reader's focus where it is
 where a native `disabled` would drop it, and refuses the button's own scope action. **On a `type="submit"` button, pair it with `disabled`**:
 `aria-disabled` is advisory, and the platform submits the form on Enter regardless, so a second press during the request dispatches a second submit.
-The `challenge="submit"` controller already does both to the submitter it holds.
+The `challenge="submit"` controller sets only `aria-disabled` and `aria-busy` on the submitter it holds: a second press there is
+refused by the inert-click guard, and a press of another control is held in its place, so neither sends a second request.
 
 ### Set a shared prop on the root
 
@@ -396,10 +399,9 @@ yourself.
 ### Attach your own `data-*` and `aria-*` attributes
 
 Every component forwards **unrecognized props** onto its root (or designated inner) element, so a client-side binding convention attaches without
-re-wrapping anything. The renderer applies its own rules ([`src/render/jsx/render-to-string.ts`](../render/jsx/render-to-string.ts)): values are
-HTML-escaped and URL-bearing attributes additionally scheme-sanitized via `sanitizeUrl`; `style` is **dropped**, because forge's CSP carries no
-`style-src 'unsafe-inline'` ([`UI_SSR_COMPONENTS.md`][usc-1a] §1a). Anything you position or color at runtime is therefore a class or a
-custom property written through CSSOM, never a generated `style` string.
+re-wrapping anything. The renderer escapes every value and scheme-sanitizes URL-bearing attributes, and it **drops `style`**
+([`UI_SSR_COMPONENTS.md`][usc-1a] §1a). Anything you position or color at runtime is therefore a class or a custom property written through CSSOM,
+never a generated `style` string.
 
 ### Open overlays and tab panels without JavaScript
 
@@ -695,14 +697,16 @@ The choices below are worth making deliberately; everything else has a default t
 - **When the script loads.** `load` is `"eager"` by default. Choose `"focus"` for a form incidental to its page, and the fetch waits for the first
   `focusin` inside it.
 - **When the challenge runs.** `challenge` is `"render"` by default. Choose `"submit"` for a form that takes longer to fill than the 300-second
-  token lives, and exactly one challenge runs at the press. It needs an htmx submission on the form or a descendant; without one the controller
-  reports it and falls back to `"render"`. Cloudflare's documented pairing for it is `appearance="interaction-only"`, which is an independent axis.
+  token lives, and exactly one challenge runs at the press. It needs an htmx request on the form or on one of its submit controls; without one
+  the controller reports it and falls back to `"render"`. Cloudflare's documented pairing for it is `appearance="interaction-only"`, which is an
+  independent axis.
 - **What the token is scoped to.** `action` and `cData` are what make `verifyTurnstile({ expectedAction })` and `{ expectedCData }` usable on the
   server, and `cData` is the only way to tie a challenge to an app-side record. Each has a Cloudflare charset; a value outside it is reported and
   **still forwarded**, leaving the server the one enforcement point.
 - **More than one widget in one form.** `responseFieldName` renames the hidden token input, and pairs with the server's `tokenField` option.
 
-Under `challenge="submit"` the submitter is `disabled` and `aria-busy` while the press is held, and is re-enabled before
+Under `challenge="submit"` the submitter is `aria-disabled` and `aria-busy` while a non-interactive challenge holds the press, and is
+re-enabled before
 `TURNSTILE_ABANDONED_EVENT` fires. How the hold ends, and which presses it holds at all, is [`UI_CLIENT_RUNTIME.md`][ucr-2g] §2g's.
 
 **Every hold that ends without a request tells the page.** Listen for it when the page should react — refocusing the submitter, or surfacing your
@@ -742,7 +746,7 @@ One import registers every scope `ui/core` markup names; `src/ui/core/client.ts`
 [`UI_CLIENT_RUNTIME.md`][ucr-2] §2's.
 
 A `Toast` you render yourself carries its auto-dismiss delay as island state under the key `ui/contracts` publishes; a positive value schedules
-removal on the toast's own realm clock. A timed toast waits while it is hovered, while it holds keyboard focus, or while its page is hidden.
+its removal. A timed toast waits while it is hovered, while it holds keyboard focus, or while its page is hidden.
 
 ---
 
@@ -750,9 +754,10 @@ removal on the toast's own realm clock. A timed toast waits while it is hovered,
 
 Import from `@y-core/forge/ui/controls`.
 
-Pre-bound wrappers over the `ui/core` primitives — the "bound decoration" layer. Each mirrors its `ui/core` sibling in name and prop shape, so alias
-on import when a bound control and its primitive are both in scope. This static barrel is the **only** bound-control API; there is no runtime
-factory ([`UI_SSR_COMPONENTS.md`][usc-2c] §2c).
+Use these pre-bound wrappers over the `ui/core` primitives — the "bound decoration" layer — to tie a control to a signal. Each mirrors its `ui/core`
+sibling in name and prop shape, so take each control name from one barrel per module: from `ui/core` or from `ui/controls`, never from both
+([`NAMESPACES.md`][n-5b] §5b). This static barrel is the **only** bound-control API; there is no runtime factory
+([`UI_SSR_COMPONENTS.md`][usc-2c] §2c).
 
 ### Bind a control to a signal
 
@@ -794,11 +799,8 @@ Import from `@y-core/forge/ui/contracts`.
 
 **Runtime-neutral.** Pure data and pure functions — no DOM, no Node built-ins, no side effects.
 
-The names forge's SSR components and its browser controllers **both** write, declared once so they cannot drift — and published, because an app
-consuming forge's components addresses the same DOM.
-
-**Import the modules, not the barrel, in code you bundle** — forge's own components import each module directly, so a bundle retains one table
-rather than every table.
+Address the DOM forge's components render through these names. Forge's SSR components and its browser controllers **both** write them, from one
+declaration so they cannot drift.
 
 ### Name a popover panel
 
@@ -854,7 +856,7 @@ WAI-ARIA requires it ([`STATE_ATTRIBUTES.md`][sa-1a] §1a and §1b). Assert the 
 state, and the platform's own `[open]` / `:popover-open` for anything native, since forge publishes no open state of its own.
 
 The full table of state names, `data-state` among them, and the presentational enums (`data-tone`, `data-appearance`, `data-size`) that sit
-beside them, are declared in this subpath rather than restated anywhere — a component emitting a state outside the table fails a conformance test.
+beside them, are declared in this subpath.
 
 ### Build controller-ready markup in the browser
 
@@ -883,9 +885,9 @@ Import from `@y-core/forge/ui/contracts/theme`.
 
 **Runtime-neutral.** Pure data and pure functions — safe in a Worker, a browser bundle, or a build script.
 
-The color model a forge scheme is generated from, and the contrast audit the gate, a customizer page and the scheme files share. Forge ships the
-generator and no customizer page; the demonstrator, forge-starter, carries the customizer that consumes it. The generation pipeline is
-[`THEME_GENERATION.md`][tg]'s.
+Generate a forge scheme from this color model, and audit it with the contrast check the gate, a customizer page and the scheme files share.
+Forge ships the generator and no customizer page; the demonstrator, forge-starter, carries the customizer that consumes it. The generation
+pipeline is [`THEME_GENERATION.md`][tg]'s.
 
 ### Generate a scheme file from dials
 
@@ -934,9 +936,8 @@ export default defineAssetsConfig({
 ```
 
 `listForgeUiSpriteSources` comes from [`ui/assets/build`](#build-sprites-and-cursors-ahead-of-time), never from this barrel — it resolves absolute paths and is
-therefore build-time only. This barrel re-exports the glyph names and the runtime parser from
-[`ui/assets/glyphs`](#parse-sprite-glyphs-at-runtime); in client code import them from that subpath directly, which is the one that states nothing behind
-it reaches a Node built-in.
+therefore build-time only. This barrel carries the glyph names and the [runtime parser](#parse-sprite-glyphs-at-runtime), and nothing behind it
+reaches a Node built-in.
 
 Every glyph forge's own chrome needs ships in `listForgeUiSpriteSources()`, so a `ForgeIcon` bound to the resulting sprite satisfies `Navbar`,
 `Dock`, `Toolbar`, `ThemeToggle`, `Select` and `Spinner` without further work.
@@ -949,7 +950,7 @@ Import from `@y-core/forge/ui/assets/build`.
 
 **Build-time only.** Reaches `node:fs`, `node:path` and `node:url`; never import it from a Worker-executed file.
 
-The build-time computation behind the artifacts `ui/assets` owns. Why it lives beside the artifact rather than in the asset pipeline is
+Call these from a build script to compute the artifacts `ui/assets` owns. Why they live beside the artifact rather than in the asset pipeline is
 [`ASSET_PIPELINE.md`][ap-2c] §2c's.
 
 ### Assemble a sprite or bake a cursor
@@ -964,7 +965,7 @@ literal, and `buildCursors` turns each cursor × theme into a CSS `cursor` value
 
 ## Parse sprite glyphs at runtime
 
-Import from `@y-core/forge/ui/assets/glyphs`.
+Import from `@y-core/forge/ui/assets`.
 
 **Runtime-neutral.** No DOM and no Node built-ins; `loadSpriteGlyphs` needs a `fetch`.
 
@@ -986,8 +987,10 @@ defaulting to `"icon-"`, and key the result by the bare name.
 absolute rejects with a `TypeError`** before any fetch, because it fails identically on every request — a programming error, not a condition to
 degrade around.
 
-**`loadSpriteGlyphs` is a boot-time read**: a success is memoized per URL and prefix for the isolate's life, so only the first request pays, and a
-failure is never memoized.
+**`loadSpriteGlyphs` is a boot-time read**: a success is memoized per URL and prefix for the isolate's life, so only the requests that arrive
+before the first read settles pay, each with a read of its own, and a failure is never memoized. **Point it only at a sprite you build and
+serve**: it reads the whole body with no size cap and keeps each symbol's markup as sent, which is sound for your own build artifact and is no
+sanitizer for markup from a third party.
 
 The name tuple published here is the one to narrow or validate against when a glyph name arrives from outside your code.
 
@@ -1010,9 +1013,8 @@ import { resume } from "@y-core/forge/ui/client";
 resume(); // install the delegated island listener, and hydrate every eager scope
 ```
 
-`resume(within?)` installs the delegated listeners once per document — refcounted across calls — and returns a disposer for the scopes _this_ call
-resumed. Call it after every `registerScope` and after every scope-registering side-effect import, since the eager pass only hydrates what is
-registered by then.
+`resume(within?)` installs the delegated listeners once per document and returns a disposer for the scopes _this_ call resumed. Call it after
+every `registerScope` and after every scope-registering side-effect import, since the eager pass only hydrates what is registered by then.
 
 **Call `resume(shadowRoot)` for a shadow root you attach after `resume()` ran.** Without it, a click or an input inside it still reaches its
 handler, but a `change`, `submit`, `reset` or `command` does not ([`UI_CLIENT_RUNTIME.md`][ucr-3c] §3c).
@@ -1045,10 +1047,8 @@ you, so do not repeat them. Without an `<Announcer />` the call does nothing and
 `createSignal` is the cell, `createComputed` the derived read-only view, and `createEffect` the subscription that returns a disposer. Reading
 `.value` inside a `createComputed` or a `createEffect` is what subscribes.
 
-A write flushes the graph before it returns, so every dependent has already observed the settled value on the next line. A `createComputed` derives
-on **read**, never on write: its body never runs if nothing reads it, and no reader can observe a derived value assembled before one of its sources
-moved. A `createComputed` created in a scope's `setup` is released with the scope, as an effect is, and from then on reads its last value without
-following its sources. The guarantees and what they cost are [`UI_CLIENT_RUNTIME.md`][ucr-3a] §3a.
+A write has flushed every dependent by the time it returns, and a `createComputed` derives on read. Those guarantees, and what they cost, are
+[`UI_CLIENT_RUNTIME.md`][ucr-3a] §3a.
 
 `createSignalRecord(initial)` is the shape the island runtime and `bindControls` both speak: one independent signal per key, with `writeSignal` as
 the typed per-key writer.
@@ -1077,11 +1077,8 @@ registerScope("counter", {
 resume(); // returns a disposer for the scopes this call resumed
 ```
 
-**The effect above needs no disposer, and that is the contract, not an omission.** Every effect and `createComputed` created while a `setup` runs is
-owned by the runtime and disposed with the scope; a `setup` returns a disposer only for what the runtime cannot see — listeners, observers, timers,
-controller handles — and it runs _after_ the scope's effects are disposed. An effect created in an `on` handler, or after an `await`, belongs to
-whoever created it.
-`setup` also receives a `signal`, aborted when the scope is disposed: hand it to `fetch` and to `addEventListener`, and neither needs a disposer.
+**The effect above needs no disposer**: the runtime disposes what a `setup` creates, and aborts the `signal` it hands `setup`. What a `setup`
+returns, and what it covers, is [`UI_CLIENT_RUNTIME.md`][ucr-2d] §2d.
 
 Set `eager: true` when the markup carries no `data-on-*` action at all, since nothing would otherwise trigger a lazy resume. When to reach for
 `Resumable` and when to hand-render the scope root is [`UI_CLIENT_RUNTIME.md`][ucr-2a] §2a.
@@ -1094,7 +1091,7 @@ Pair the SSR `createFieldAttr` helper (from [`ui/server`](#render-flash-messages
 DOM → signal resolves the nearest `[data-field]` across shadow boundaries, absorbing a click that landed on an inner `<svg>`, and **infers the
 value's type from what the signal currently holds**: `boolean` reads `checked`, `number` goes through `Number()`, a `string[]` toggles membership of
 the item's value, anything else is the string. So seed the record with the type you want back. Signal → DOM paints `checked` / `value` and the
-pressed state, guarded by a differs-check so a paint never fights a drag in progress. A form reset, whether scripted or from a reset button, and
+pressed state. A form reset, whether scripted or from a reset button, and
 whether the form sits inside the root or wraps it, repaints every bound control from its signal, because the signal is the state. Inside a shadow
 root, `change` and `reset` are heard only in one that was open under the root when `bindControls` ran.
 
@@ -1107,17 +1104,11 @@ or `"no"`, and `autocapitalize` is written `"on"` or `"off"`, as the renderer wr
 `false`.
 
 **`bindAttr` sanitizes at least as strictly as the renderer does**, because a signal is seeded from `data-island-state` and so is as reachable as a
-request parameter. A value bound to `href`, `src`, `data` or any other URL attribute has a scheme outside http/https/mailto/tel collapsed to `"#"`,
-and so does a `to`, `from` or each `values` entry on a `<set>` or `<animate>` that animates `href`, as the renderer judges them. These are refused
-outright, reported and skipped:
-
-- a bare `on*` name or any `hx-on` spelling, which the renderer drops too;
-- `hx-vals`, `hx-headers`, `hx-confirm` or `hx-trigger` in either prefix, which htmx evaluates as script ([`HTMX.md`][h-7b] §7b);
-- `hx-target`, `hx-swap`, `hx-select`, `hx-select-oob`, `hx-swap-oob`, `hx-include`, `hx-indicator`, `hx-disable` or `hx-sync` in either
-  prefix, whose selector no value from request-reachable state may choose — `hx-swap` carries one in its `show:` and `scroll:` modifiers
-  ([`HTMX.md`][h-7] §7);
-- `attributeName` on a `<set>` or `<animate>`, which would retarget an animation the renderer already judged;
-- `srcdoc`, and `style`, which the renderer drops under the shipped `style-src 'self'`.
+request parameter. A value bound to a URL attribute, or animated into `href` by a `<set>` or `<animate>`, has a scheme outside
+http/https/mailto/tel collapsed to `"#"`. An event-handler name, an htmx attribute that htmx evaluates as script or reads as a selector
+([`HTMX.md`][h-7b] §7b, [§7][h-7]) under any modifier separator htmx's `metaCharacter` sets, `attributeName` on a `<set>` or `<animate>`,
+`srcdoc` and `style` are refused outright, reported and skipped. `isBindAttrRefused` from `ui/contracts` answers for one name before you bind
+it. A name the browser refuses as an attribute is reported and skipped too, so one malformed binding leaves the rest of the root bound.
 
 `bindAttrAttr` from `ui/contracts`, which stamps the binding at render time, throws on those names instead, except `attributeName`: it is not
 told the element. A value bound to `hx-action` or a request verb such as `hx-get` that begins `js:` or `javascript:` removes the attribute, with
@@ -1133,7 +1124,7 @@ invisible in the common case and total in the uncommon one:
 | bare `document` / `window` | they name the **top-level** realm — a controller mounted in an iframe installs its listeners on a document its element is not in, and reads its platform constructors off a realm that need not have them |
 | `event.target` | retargeted at a shadow boundary: for an event that crossed one it reports the **host**, not the element hit |
 | `document.activeElement` | the same problem in reverse — it stops at the host and never reports the focused item inside an open shadow root |
-| `instanceof HTMLElement` | `false` for an element from another realm, because every realm has its own constructor. It compiles, it type-narrows, and it rejects a valid element |
+| `instanceof HTMLElement` | `false` for an element from another realm, because every realm has its own constructor. It compiles, it type-narrows, and it rejects a valid element ([`UI_CLIENT_RUNTIME.md`][ucr-2l] §2l) |
 | `document.getElementById` | searches the document only, and an id inside a shadow root is not in it — a `commandfor` or `aria-controls` naming a sibling in the same shadow tree resolves to `null` |
 | bare `getComputedStyle` | the top-level window's again, and a _global_ direction read cannot see that one subtree of an LTR page is RTL |
 
@@ -1142,9 +1133,7 @@ The node-resolved replacements are `readOwnerDocument` / `readOwnerWindow`, `rea
 `localStorage`, which a private-mode `getItem` throws from even though the property is present — only a real access answers, so the helper returns
 the store or `null`.
 
-**Every controller returns a disposer, and that is a contract** ([`UI_CLIENT_RUNTIME.md`][ucr-2d] §2d). Return it from a scope's `setup` and
-`resume()`'s teardown runs it. The runtime owns effects and computeds, not listeners, so a `setup`'s own disposer covers the controllers and
-listeners it installed and never the effects or computeds it created.
+**Every controller returns a disposer**; return it from a scope's `setup` ([`UI_CLIENT_RUNTIME.md`][ucr-2d] §2d).
 
 **A platform constructor is read off the resolved window too**, which doubles as the feature check, so a realm without it gets a no-op disposer; and
 nothing a realm minted is held past that realm's teardown. **Direction is resolved where it is consumed, never cached at mount**, and **an id
@@ -1173,30 +1162,26 @@ mountViewportCollapse({ selector: "#app-rail" }); // width-driven disclosure
 mountRovingFocus(rail, { items: "[data-slot~='rail-item']", orientation: "vertical" });
 ```
 
-Each option type's fields and defaults are declared beside its controller under [`client/`](./client/).
+Each option type's fields and defaults are declared in [`client/types.ts`](./client/types.ts).
 
-`mountScrollSpy` stamps `aria-current="location"` — never `"page"`, since the page did not change — on exactly one link, and emits no `data-*`
-state, so the visible cue is the stylesheet's alone. `mountCarouselDots` marks the current dot the same way, for the same reason: a dot is a
-fragment link within the page it sits on. `Pagination` proper keeps `"page"`, which is what its links change.
-**Entries are ordered by the targets' document position, not by link order**, because a nav may list its links in any order while "which section am
-I reading" is a question about the page.
+`mountScrollSpy` stamps `aria-current="location"` on the link for the section in view and emits no `data-*` state, so the visible cue is your
+stylesheet's. `mountCarouselDots` marks the current dot the same way, because a dot is a fragment link within its page; `Pagination` proper keeps
+`"page"`. The rulings are [`UI_CLIENT_RUNTIME.md`][ucr-2k] §2k and [§2j][ucr-2j].
 
-`mountCarouselDots` observes the slides **against the strip**, not the viewport, and moves the dot row's server-rendered selected class onto the dot
-for the most-visible slide — the highlight follows a swipe as well as a press. It **keeps the last marking** while no slide clears a threshold,
-rather than blanking the row mid-flick, and adds **no autoplay**: the strip is scrolled by the reader and the platform alone.
+`mountCarouselDots` moves the dot row's server-rendered selected class onto the dot for the most-visible slide, so the highlight follows a swipe as
+well as a press. A dot is a fragment link, so pressing one scrolls the page as well as the strip: under fixed chrome, give the items a
+`scroll-margin-top` as tall as that chrome.
 
-`mountViewportCollapse` wants the `<details>` rendered **open** — with scripting unavailable the navigation is visible, which is the safe state —
-and **stops driving it the moment the user toggles it themselves**, per mount and not persisted. It **throws** when the element it was told to drive
-is absent or is not a disclosure, and **reports** when the realm has no `matchMedia`. `mountNavDrawer` is its off-canvas sibling: it gives an open
-`<details>` its modal behavior — Escape, scroll lock, focus trap — for as long as its media query matches. On open it moves focus to the panel's
-first focusable control, waiting out the disclosure's open transition (`::details-content` as well as the panel's own). **A plain link click inside
+`mountViewportCollapse` wants the `<details>` rendered **open**, and **stops driving it the moment the user toggles it themselves**
+([`UI_CLIENT_RUNTIME.md`][ucr-2l] §2l). It **throws** when the element it was told to drive is absent or is not a disclosure, and **reports** when
+the realm has no `matchMedia`. `mountNavDrawer` is its off-canvas sibling: it gives an open `<details>` its modal behavior — Escape, scroll lock,
+focus trap — for as long as its media query matches, and on open moves focus to the panel's first focusable control. **A plain link click inside
 the panel closes it** — a primary-button click with no modifier on an `a[href]` that opens in the same tab and is neither a `download` nor a
 `role="button"` — even when a client router prevents the navigation. While open it writes `--forge-nav-drawer-clear-top` and
-`--forge-nav-drawer-clear-bottom` on the panel, how far the toggle reaches in from each viewport edge, re-measured on resize, and clears them once
-the panel's exit transition ends. **The panel is the first
-child of the `<details>` that holds a focusable control**, skipping the `<summary>` and a `navbar-backdrop` slot, so an unmarked backdrop placed
-before the panel is passed over; pass `panelSelector` when your panel is not a direct child. When nothing focusable resolves, it **warns** rather
-than throws, since a menu with no links is valid markup and the chrome mounts drawers itself.
+`--forge-nav-drawer-clear-bottom` on the panel, how far the toggle reaches in from each viewport edge, and clears them once the panel has closed.
+**The panel is the first child of the `<details>` that holds a focusable control**, skipping the `<summary>` and a `navbar-backdrop` slot, so an
+unmarked backdrop placed before the panel is passed over; pass `panelSelector` when your panel is not a direct child. When nothing focusable
+resolves, it **warns** rather than throws, since a menu with no links is valid markup and the chrome mounts drawers itself.
 
 `mountRovingFocus` makes a composite you render one tab stop, and resolves its **items live on every interaction**, so a composite whose items are
 swapped, filtered or reordered needs no re-registration. The ring's rules: arrow keys inside a text field belong to the caret until its edge;
@@ -1212,7 +1197,7 @@ registerLazyImport({ ref: "map-section", load: () => import("./map"), init: (mod
 ```
 
 `ref` names a `data-ref` anchor in the markup; the import is issued the first time that anchor approaches the viewport, and `init` receives the
-module and the element. Options and defaults are in [`client/lazy.ts`](./client/lazy.ts).
+module and the element. Options and defaults are in [`client/types.ts`](./client/types.ts).
 
 It retries a rejected `load()` a bounded number of times, and a rejection with no `onError`, a throwing `init`, a missing anchor and a realm with no
 `IntersectionObserver` all **report**, because a module that never loads is otherwise indistinguishable from one that was never scheduled
@@ -1240,13 +1225,13 @@ The entry creates a Trusted Types policy for htmx under the name `HTMX_TRUSTED_T
 `TURNSTILE_TRUSTED_TYPES_POLICY` that admits only Cloudflare's script URL. List both names in your CSP:
 
 ```ts
-import { createSecurityHeaders, NONCE } from "@y-core/forge/security";
+import { createSecurityHeaders, nonceKey } from "@y-core/forge/security";
 import { HTMX_TRUSTED_TYPES_POLICY, TURNSTILE_TRUSTED_TYPES_POLICY } from "@y-core/forge/ui/contracts";
 
 app.use(
   "*",
   createSecurityHeaders({
-    scriptSrc: ["'self'", NONCE],
+    scriptSrc: ["'self'", nonceKey],
     trustedTypes: { policies: [HTMX_TRUSTED_TYPES_POLICY, TURNSTILE_TRUSTED_TYPES_POLICY] },
   }),
 );
@@ -1331,6 +1316,10 @@ inside one scope that names an element in another runs the other scope's handler
 ## Render the navigation bar and toolbar
 
 **SSR-only.** Their interactive halves are scopes registered by [`ui/chrome/client`](#activate-the-theme-toggle-and-navbar).
+
+**Name each bar when a page renders more than one.** A bar's generated menu, group and flyout ids are minted from its `id`, or else from its
+`placement` keyed by its name: a `Navbar`'s `aria-label` or `aria-labelledby`, a `Toolbar`'s `config.label`. Bars on one placement that share a
+name, or have none, mint the same ids, and the later bar's trigger toggles the earlier bar's popup; give them distinct `id`s.
 
 ```tsx
 import { Navbar, ThemeToggle, Toolbar, type NavDefinition } from "@y-core/forge/ui/chrome";
@@ -1477,9 +1466,6 @@ at resume, and reopens on widening unless the reader toggled it. A `collapsedAs=
 menu from the other side, so the two never share an edge. A rail takes no `drawerEdge`: its toggle shows at every width, so its panel slides
 from the edge `placement` names.
 
-**`id` namespaces the generated menu ids** on both `Navbar` and `Toolbar`, falling back to the placement each renders at. Supply a distinct value
-when two bars share a placement, or both mint the same id and the second bar's trigger toggles the first bar's popup.
-
 For a left rail, set `collapsible="always"` and put the layout classes on the wrapping box the parent lays out — not on `Navbar` — with that box's
 parent supplying the definite height the `h-full` chain inside resolves against; write the collapsed width as an override on a `w-64` base so a
 browser without `:has()` keeps the full column. The rulings are `forge-ui-nav-rail-flex-item`, `forge-ui-nav-rail-persists` and
@@ -1522,14 +1508,15 @@ shared with the `icon` prop — so a typo in either is a compile error rather th
 
 **An action item dispatches one of two ways, and both land in the same `on` table.** The default routes through the scope's `data-on-click`.
 `dispatch: "command"` routes through the native Invoker `CommandEvent` bridge instead, emitting `command="--action"` against the `commandTarget`
-element id — which is what you want when the handler lives on a scope the rail is not inside.
+element id — which is what you want when the handler lives on a scope the rail is not inside. `Toolbar` throws on a command action when no
+`commandTarget` is set, which would otherwise render a button that does nothing.
 
 The whole rail is **one tab stop**: every action and popover trigger carries the toolbar item marker, and roving focus reads the root's orientation
 — vertical for a `left` or `right` rail, horizontal for `top` or `bottom`. Separators are `<hr>` whose axis is _across_ the rail.
 
 **`Navbar` is not a `role="menubar"`, and a flyout's title action is not a rail stop** — both rulings, not omissions
-([`UI_SSR_COMPONENTS.md`][usc-1l] §1l). The rail carrying a scope means an app action fired inside it passes through a scope on its way up, which is
-safe: action routing continues to the enclosing scope when the inner table lacks the action.
+([`UI_SSR_COMPONENTS.md`][usc-1l] §1l). An app action fired inside the rail still reaches the enclosing scope, because routing passes over a
+scope whose table lacks the action.
 
 ### Add a flash-free theme toggle
 
@@ -1539,10 +1526,8 @@ In this order:
    without runtime auth filtering and `ThemeToggle` does nothing on click.
 2. **Stamp `FOUC_SCRIPT` into `<head>`** — `<script>{markSafeHtml(FOUC_SCRIPT)}</script>` — so the stored preference applies before first paint, and
    add its hash to the CSP `script-src`; it is inline and carries no nonce.
-3. **Ship the theme CSS.** `ThemeToggle` renders its icons inside `theme-light-icon`, `theme-dark-icon` and `theme-system-icon` spans, and
-   which is visible is decided by CSS keyed off the theme attribute in `src/ui/assets/css/forge-ui.css`. Those class names are a contract — rename
-   one and the toggle renders all three glyphs at once. The same mechanism supplies the accessible name: each span carries an `sr-only` label, and
-   `display: none` removes the other two from the accessible-name computation.
+3. **Ship the theme CSS.** forge's stylesheet shows one of the toggle's three icons, and with it the one label read as its name, by the theme
+   attribute; without it the toggle renders all three glyphs at once.
 
 The attribute, the storage key, the `<html>` class and the server default are all exported beside `FOUC_SCRIPT`, so a page that reads or seeds
 the preference does so by name, never by literal. Why the pre-paint script is earned here and nowhere else is [`UI_CLIENT_RUNTIME.md`][ucr-2b] §2b.
@@ -1573,13 +1558,12 @@ import { createEffect } from "@y-core/forge/ui/client";
 createEffect(() => renderer.setBackground(isDark.value ? "#111" : "#fff"));
 ```
 
-`isDark` is a `ReadonlySignal<boolean>` and a **stable binding** — a fixed object whose `.value` getter delegates to whichever signal is currently
-live — so it is safe to capture before `resume()` runs. It reads `false` until a theme scope resumes, and an effect that read it earlier re-runs
-then.
+`isDark` is a `ReadonlySignal<boolean>` that is safe to capture before `resume()` runs. It reads `false` until a theme scope resumes, and an
+effect that read it earlier re-runs then.
 
 **The preference belongs to the document, not to a toggle**, so a navbar toggle beside a settings one is a supported composition
 ([`UI_CLIENT_RUNTIME.md`][ucr-2b] §2b).
-**`resume()` owns teardown** for every scope, so there is nothing for the caller to unmount and no handle to hold.
+**The chrome scopes need no teardown of their own.**
 
 ---
 
@@ -1596,7 +1580,6 @@ then.
 [ap-2c]: ../../docs/ASSET_PIPELINE.md#2c-the-namespace-orchestrates-builders-and-is-not-one
 [assets-generated]: ../tooling/assets/README.md#using-the-generated-module
 [assets-trust]: ../tooling/assets/README.md#choosing-which-svgs-to-trust
-[cr-1]: ../../warden/canon/shared/CODE_RULES.md#1-zero-global-state-rule
 [floor]: ./design/floor.md#1f-hit-target-and-reduced-motion
 [gate-presets]: ../tooling/gate/README.md#starting-from-a-preset
 [h-7]: ../../docs/HTMX.md#7-trust-posture--developers-supply-selectors-and-json-values
@@ -1604,6 +1587,7 @@ then.
 [h-7b]: ../../docs/HTMX.md#7b-evaluated-htmx-attributes-run-as-script
 [jsx-readme]: ../render/jsx/README.md
 [markdown-readme]: ../render/markdown/README.md
+[n-5b]: ../../docs/NAMESPACES.md#5b-uicore--ssr-components-only
 [navigation]: ./design/reference/08-navigation.md
 [ram-3g]: ../../docs/ROUTING_AND_MIDDLEWARE.md#3g-a-slice-exports-its-contribution-as-data
 [sa-1a]: ../../docs/STATE_ATTRIBUTES.md#1a-presence-not-value
@@ -1627,6 +1611,9 @@ then.
 [ucr-2d]: ../../docs/UI_CLIENT_RUNTIME.md#2d-the-disposer-contract
 [ucr-2g]: ../../docs/UI_CLIENT_RUNTIME.md#2g-turnstile--submit-mode-holds-the-press
 [ucr-2i]: ../../docs/UI_CLIENT_RUNTIME.md#2i-openpopoverat--coordinate-placement
+[ucr-2j]: ../../docs/UI_CLIENT_RUNTIME.md#2j-mountcarouseldots--strip-driven-dot-marker
+[ucr-2k]: ../../docs/UI_CLIENT_RUNTIME.md#2k-mountscrollspy--fragment-nav-current-marker
+[ucr-2l]: ../../docs/UI_CLIENT_RUNTIME.md#2l-mountviewportcollapse--width-driven-disclosure
 [ucr-2m]: ../../docs/UI_CLIENT_RUNTIME.md#2m-announce--the-pages-one-voice
 [ucr-3a]: ../../docs/UI_CLIENT_RUNTIME.md#3a-signals--reactive-state
 [ucr-3b]: ../../docs/UI_CLIENT_RUNTIME.md#3b-registerlazyimport-loads-a-module-on-intersection

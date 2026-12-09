@@ -1,7 +1,8 @@
-// harfbuzzjs exposes no name table, so `name` is walked directly: ID 6 is the PostScript
-// name, which is what a font descriptor and a `/BaseFont` are written as.
-/** The face's own PostScript name, read from `name` ID 6 rather than spelled a second time. @public */
+const MACINTOSH = 1;
+
+/** The face's own PostScript name, read from `name` ID 6. @public */
 export function readPostScriptName(sfnt: Uint8Array): string {
+  // harfbuzzjs exposes no name table, so the sfnt's `name` table is walked directly.
   const view = new DataView(sfnt.buffer as ArrayBuffer, sfnt.byteOffset, sfnt.byteLength);
   const tables = view.getUint16(4);
   for (let at = 0; at < tables; at += 1) {
@@ -15,8 +16,7 @@ export function readPostScriptName(sfnt: Uint8Array): string {
       if (view.getUint16(at6 + 6) !== 6) continue;
       const [length, offset] = [view.getUint16(at6 + 8), view.getUint16(at6 + 10)];
       const bytes = sfnt.slice(strings + offset, strings + offset + length);
-      // Platform 3 writes UTF-16BE, platform 1 a single byte per character; both spell ASCII here.
-      const text = view.getUint16(at6) === 3 ? new TextDecoder("utf-16be").decode(bytes) : String.fromCharCode(...bytes);
+      const text = view.getUint16(at6) === MACINTOSH ? String.fromCharCode(...bytes) : new TextDecoder("utf-16be").decode(bytes);
       if (text !== "") return text;
     }
   }

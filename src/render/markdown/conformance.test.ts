@@ -12,8 +12,8 @@ import { SPEC_SCHEMA } from "./spec-schema.fixture";
 
 const BOOLEAN_ATTRIBUTE = / (checked|disabled)=""/g;
 
-// The engine serializes as hast-util-to-html does — `>` and `"` raw in text, boolean attributes bare — and cmark's spellings are the same HTML.
 function comparable(html: string): string {
+  // The engine serializes as hast-util-to-html does, and cmark's spellings of `>`, `"` and a bare boolean attribute are the same HTML.
   return normalizeHtml(html).replaceAll("&gt;", ">").replaceAll("&quot;", '"').replace(BOOLEAN_ATTRIBUTE, " $1");
 }
 
@@ -36,19 +36,19 @@ const MICROMARK_FTP: Readonly<Record<number, (html: string) => string>> = {
 
 const GFM_SECTIONS = new Set(["Tables (extension)", "Strikethrough (extension)", "Autolinks (extension)", "Task list items (extension)"]);
 
-const RAW_HTML = spec.examples.filter(({ markdown }) => hasRawHtml(markdown));
-const MARKDOWN = spec.examples.filter(({ markdown, example }) => !hasRawHtml(markdown) && GFM_AUTOLINKED[example] === undefined);
-const GFM_EXAMPLES = gfm.examples.filter(({ section, markdown }) => GFM_SECTIONS.has(section) && !hasRawHtml(markdown));
+const rawHtml = spec.examples.filter(({ markdown }) => hasRawHtml(markdown));
+const fixedMarkdown = spec.examples.filter(({ markdown, example }) => !hasRawHtml(markdown) && GFM_AUTOLINKED[example] === undefined);
+const gfmExamples = gfm.examples.filter(({ section, markdown }) => GFM_SECTIONS.has(section) && !hasRawHtml(markdown));
 
 describe("the CommonMark 0.31.2 spec", () => {
-  for (const { example, section, markdown, html } of MARKDOWN) {
+  for (const { example, section, markdown, html } of fixedMarkdown) {
     test(`example ${example} (${section})`, () => {
       expect(comparable(render(markdown))).toBe(comparable(html));
     });
   }
 
   test("excludes only the examples holding raw HTML, which the engine renders as text", () => {
-    expect(RAW_HTML).toHaveLength(78);
+    expect(rawHtml).toHaveLength(78);
   });
 
   for (const [example, html] of Object.entries(GFM_AUTOLINKED)) {
@@ -60,7 +60,7 @@ describe("the CommonMark 0.31.2 spec", () => {
 });
 
 describe("the GFM 0.29.0.gfm.13 extensions", () => {
-  for (const { example, section, markdown, html } of GFM_EXAMPLES) {
+  for (const { example, section, markdown, html } of gfmExamples) {
     test(`example ${example} (${section})`, () => {
       const expected = MICROMARK_FTP[example]?.(html) ?? html;
       expect(comparable(render(markdown))).toBe(comparable(expected));
@@ -74,7 +74,7 @@ describe("the GFM 0.29.0.gfm.13 extensions", () => {
   }
 
   test("covers every table, strikethrough and extended autolink example", () => {
-    expect(GFM_EXAMPLES.map(({ example }) => example)).toEqual([
+    expect(gfmExamples.map(({ example }) => example)).toEqual([
       198, 199, 200, 201, 202, 203, 204, 205, 491, 492, 621, 622, 623, 624, 625, 626, 627, 628, 629, 630, 631,
     ]);
   });

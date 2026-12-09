@@ -104,7 +104,7 @@ export const MODERN_CSS_RULES: Readonly<Record<ModernCssRuleId, ModernCssRule>> 
     tier: "B",
     severity: "warn",
     replacement: "scroll-behavior with scroll-margin",
-    verify: "scroll-behavior is honoured for user-initiated scrolls too, which a per-call option was not",
+    verify: "scroll-behavior is honored for user-initiated scrolls too, which a per-call option was not",
   },
   "forge-ui-platform-ticker": {
     tier: "B",

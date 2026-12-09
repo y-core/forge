@@ -53,8 +53,6 @@ describe("a layout is where every drawing of a document landed", () => {
   });
 });
 
-// A palette makes `paginate` emit ink nodes, so an identical description under one is the strongest
-// available statement that a change of paint cannot move a line of a committed fixture.
 describe("paint state is not a drawing", () => {
   test("describes a document under a palette exactly as it describes it without one", () => {
     const palette = createPdfPalette({ heading: "#123456", rule: "#654321", letterhead: "#abcdef", intro: "#010203" });
@@ -93,8 +91,6 @@ describe("a placeholder is resolved to the words the file actually carries", () 
   });
 });
 
-// The whole error rather than its `kind`, so the message a caller reads stays shared too: a
-// description that succeeded for a document the renderer refuses would be worse than no description.
 describe("a description is refused exactly where a render is", () => {
   const CASES: readonly { name: string; doc: PdfDocument; options: PdfRendererOptions }[] = [
     { name: "font", doc: documentOf(0), options: { defaultFont: { regular: "Unshipped", bold: "Unshipped" } } },
@@ -140,8 +136,6 @@ describe("the format puts one drawing on one line", () => {
     expect(linesOf(doc).join("\n")).toContain(String.raw`text="a \"quoted\" answer"`);
   });
 
-  // Unnormalized, one drawing writes two different lines depending on the sign of a rounding error —
-  // the churn the fixed-width scheme exists to stop, and the one line of the formatter it costs.
   test("normalizes a value that rounds to negative zero, rather than writing -0.000", () => {
     const doc: PdfDocument = { title: "Declaration", content: [Text({ children: "Du Toit", tracking: -0.0001 })] };
     const drawn = linesOf(doc).find((line) => line.includes('text="Du Toit"'));
@@ -164,8 +158,6 @@ describe("the format puts one drawing on one line", () => {
   });
 });
 
-// The precision claim this exists for: a wording change is one token on one line, and a geometry
-// change is every line's geometry with its shape untouched.
 describe("a change of one value moves one token of one line", () => {
   test("changes only what follows text= on the line that carries the value", () => {
     const before = linesOf(documentOf(0, "Du Toit"));
@@ -186,11 +178,7 @@ describe("a change of one value moves one token of one line", () => {
   });
 });
 
-// The claim `src/testing/README.md` makes about this pair, held rather than stated: the formatter's
-// output is what a fixture commits, and a geometry change arrives as a diff nobody had to write.
 describe("a formatted layout is the text a committed fixture holds", () => {
-  // Not `CI`, which this gate never sets: wiring it that way would regenerate a deleted fixture
-  // green on every machine the gate is actually run on, which is the one thing a fixture stops.
   const UPDATING = process.env.SNAPSHOT_UPDATE === "1";
   const FIXTURE = resolve(import.meta.dir, "../../../tests/fixtures/pdf-layout/layout.txt");
 

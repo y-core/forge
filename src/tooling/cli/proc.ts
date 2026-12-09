@@ -11,7 +11,7 @@ function spawnDeadline(timeoutMs: number | undefined): { timeout: number; killSi
   return timeoutMs === undefined ? {} : { timeout: timeoutMs, killSignal: "SIGKILL" };
 }
 
-/** Quotes a value for a POSIX shell, so a path holding a space or a quote survives being pasted back. @internal */
+/** Quotes a value for a POSIX shell. @internal */
 export function shellQuote(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`;
 }

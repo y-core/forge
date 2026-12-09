@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { CliError } from "../../cli/errors";
-import { changedCells, fakeDatabase, stubDatabase } from "./backup.fixture";
+import { changedCells, createFakeDatabase, createFakeAnsweringDatabase } from "./backup.fixture";
 import { BASELINE_DUMP, BASELINE_VIRTUAL_REFUSAL } from "./baseline-dump.fixture";
 import { BASELINE_SEED, BASELINE_VIRTUAL_SEED } from "./baseline-seed.fixture";
 import { hasRealAffinity, hazardSelect, isAppObject, readSchemaRow, SCHEMA_SELECT, schemaDigest, takeD1Census } from "./census";
@@ -11,7 +11,7 @@ import { splitDumpStatements } from "./split";
 const MIGRATIONS = "CREATE TABLE _forge_migrations (id INTEGER PRIMARY KEY, name TEXT NOT NULL);";
 
 async function digestOf(schema: string): Promise<string> {
-  const db = fakeDatabase(schema);
+  const db = createFakeDatabase(schema);
   return schemaDigest((await db.prepare(SCHEMA_SELECT).all()).results.map(readSchemaRow));
 }
 
@@ -80,17 +80,17 @@ describe("schemaDigest()", () => {
 
 describe("takeD1Census()", () => {
   it("reads the migration head as the last recorded migration", async () => {
-    const db = fakeDatabase(`${MIGRATIONS} INSERT INTO _forge_migrations (name) VALUES ('0001_init.sql'), ('0002_users.sql');`);
+    const db = createFakeDatabase(`${MIGRATIONS} INSERT INTO _forge_migrations (name) VALUES ('0001_init.sql'), ('0002_users.sql');`);
     expect((await takeD1Census(db)).migrationHead).toBe("0002_users.sql");
   });
 
   it("answers no migration head without the table or with it empty", async () => {
-    expect((await takeD1Census(fakeDatabase("CREATE TABLE t (a);"))).migrationHead).toBeNull();
-    expect((await takeD1Census(fakeDatabase(MIGRATIONS))).migrationHead).toBeNull();
+    expect((await takeD1Census(createFakeDatabase("CREATE TABLE t (a);"))).migrationHead).toBeNull();
+    expect((await takeD1Census(createFakeDatabase(MIGRATIONS))).migrationHead).toBeNull();
   });
 
   it("counts each value D1's dumper would not reproduce, by table, column and kind", async () => {
-    const db = fakeDatabase(
+    const db = createFakeDatabase(
       "CREATE TABLE notes (body TEXT, n INTEGER, x); INSERT INTO notes VALUES ('a' || char(10) || 'b\\n', 9007199254740993, 2.0), ('plain', 1, 2.5);",
     );
     expect((await takeD1Census(db)).hazards).toEqual([
@@ -101,7 +101,7 @@ describe("takeD1Census()", () => {
   });
 
   it("records a table it could not scan as unscanned, rather than failing the backup", async () => {
-    const db = fakeDatabase("CREATE TABLE t (a);");
+    const db = createFakeDatabase("CREATE TABLE t (a);");
     const failing = {
       batch: db.batch,
       prepare: (query: string) =>
@@ -111,7 +111,7 @@ describe("takeD1Census()", () => {
   });
 
   it("scans every table at once, keeping schema order and marking only the failing table unscanned", async () => {
-    const db = fakeDatabase(
+    const db = createFakeDatabase(
       "CREATE TABLE a (n INTEGER); CREATE TABLE b (n INTEGER); CREATE TABLE c (n INTEGER); INSERT INTO a VALUES (9007199254740993); INSERT INTO c VALUES (9007199254740993), (-9007199254740993);",
     );
     let lastStarted: () => void = () => {};
@@ -134,20 +134,20 @@ describe("takeD1Census()", () => {
   });
 
   it("refuses a virtual table, naming it", async () => {
-    const db = stubDatabase([{ type: "table", name: "docs", tbl_name: "docs", sql: "CREATE VIRTUAL TABLE docs USING fts5(b)" }]);
+    const db = createFakeAnsweringDatabase([{ type: "table", name: "docs", tbl_name: "docs", sql: "CREATE VIRTUAL TABLE docs USING fts5(b)" }]);
     const error = (await takeD1Census(db).catch((thrown: unknown) => thrown)) as CliError;
     expect([error instanceof CliError, error.kind, error.message.endsWith("docs")]).toEqual([true, "invalid-args", true]);
   });
 });
 
 describe("the census against miniflare's baseline dump", () => {
-  const seeded = () => fakeDatabase(BASELINE_SEED.join(";\n"));
+  const seeded = () => createFakeDatabase(BASELINE_SEED.join(";\n"));
 
   it("names exactly the values miniflare's dump will not reproduce", async () => {
     expect(await takeD1Census(seeded())).toMatchObject({
       migrationHead: "0001_baseline.sql",
       hazards: [
-        { table: "cases", column: "body", kind: "escape", count: 1 },
+        { table: "cases", column: "body", kind: "escape", count: 2 },
         { table: "cases", column: "wide", kind: "integer", count: 1 },
         { table: "cases", column: "loose", kind: "real", count: 1 },
       ],
@@ -163,16 +163,16 @@ describe("the census against miniflare's baseline dump", () => {
     const seedInserts = (table: string) => BASELINE_SEED.filter((sql) => sql.startsWith(`INSERT INTO ${table} `)).length;
 
     expect([whole.finish(), byByte.finish()]).toEqual([
-      { _forge_migrations: 1, cases: 6 },
-      { _forge_migrations: 1, cases: 6 },
+      { _forge_migrations: 1, cases: 7 },
+      { _forge_migrations: 1, cases: 7 },
     ]);
-    expect([seedInserts("_forge_migrations"), seedInserts("cases")]).toEqual([1, 6]);
-    expect(BASELINE_DUMP.split("\n").filter((line) => line.startsWith('INSERT INTO "cases" ')).length).toBe(6);
+    expect([seedInserts("_forge_migrations"), seedInserts("cases")]).toEqual([1, 7]);
+    expect(BASELINE_DUMP.split("\n").filter((line) => line.startsWith('INSERT INTO "cases" ')).length).toBe(7);
   });
 
   it("differs from the seed in exactly the rows the census names", async () => {
     const seed = seeded();
-    const restored = fakeDatabase();
+    const restored = createFakeDatabase();
     for (const statement of splitDumpStatements(BASELINE_DUMP)) restored.sqlite.exec(statement);
     const named = Object.fromEntries((await takeD1Census(seed)).hazards.map((hazard) => [hazard.column, hazard.count]));
 
@@ -181,7 +181,7 @@ describe("the census against miniflare's baseline dump", () => {
   });
 
   it("refuses a virtual table before export, as miniflare's own export does", async () => {
-    const db = stubDatabase([{ type: "table", name: "docs", tbl_name: "docs", sql: BASELINE_VIRTUAL_SEED[0] }]);
+    const db = createFakeAnsweringDatabase([{ type: "table", name: "docs", tbl_name: "docs", sql: BASELINE_VIRTUAL_SEED[0] }]);
     const error = (await takeD1Census(db).catch((thrown: unknown) => thrown)) as CliError;
 
     expect([error instanceof CliError, error.kind, error.message.endsWith(": docs")]).toEqual([true, "invalid-args", true]);

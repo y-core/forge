@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { ANSI_PATTERN, CSI, ESC, hasAnsi, RE_ANSI, RESET, SGR_PATTERN, stripAnsi } from "./ansi";
+import { CSI, ESC, escapeControls, hasAnsi, RESET, SGR_PATTERN, stripAnsi } from "./ansi";
 
 const BEL = "\u0007";
 const ST = "\u001B\\";
@@ -16,10 +16,6 @@ describe("ansi constants", () => {
 
   it("RESET closes every open style", () => {
     expect(RESET).toBe("\u001B[0m");
-  });
-
-  it("RE_ANSI compiles ANSI_PATTERN and carries `g`, which is what makes stripAnsi replace every occurrence", () => {
-    expect([RE_ANSI.source, RE_ANSI.flags]).toEqual([ANSI_PATTERN, "g"]);
   });
 });
 
@@ -100,5 +96,11 @@ describe("stripAnsi", () => {
   it("gives the same answer on a repeated call, so `g` leaves no lastIndex behind", () => {
     const input = `${ESC}[31ma${ESC}[39m${ESC}[32mb${ESC}[39m`;
     expect([stripAnsi(input), stripAnsi(input)]).toEqual(["ab", "ab"]);
+  });
+});
+
+describe("escapeControls()", () => {
+  it("spells ESC, BEL, CR, DEL and a C1 byte as \\uXXXX, keeping tab, newline and printable text", () => {
+    expect(escapeControls(`a${ESC}]52;c;eA==${BEL}b\r\u007f${CSI}\tc\nd`)).toBe("a\\u001b]52;c;eA==\\u0007b\\u000d\\u007f\\u009b\tc\nd");
   });
 });

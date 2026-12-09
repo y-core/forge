@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { CursorsConfig } from "../../../tooling/assets/types";
 import { splitLightDark } from "../../contracts/theme/theme-contract";
 import { parseColor, convertRgbToHex } from "./color";
-import { readThemeTokens, resolveToken } from "./css-tokens";
+import { readThemeTokens, resolveToken, resolveValue } from "./css-tokens";
 import { extractRootAttrs, splitSvgRoot, wrapRootAttrs } from "./svg-symbols";
 
 const MAX_COLOR_HOPS = 20;
@@ -51,10 +51,8 @@ function resolveColor(name: string, tokens: Map<string, string>, dark: boolean):
   let value = resolveToken(name, tokens);
   for (let hops = 0; value !== null && hops < MAX_COLOR_HOPS; hops++) {
     const branches = splitLightDark(value);
-    const picked = branches === undefined ? value : branches[dark ? 1 : 0];
-    const ref = picked.match(/^var\(\s*(--[a-zA-Z0-9-]+)\s*(?:,\s*([\s\S]+))?\)$/);
-    if (!ref?.[1]) return picked;
-    value = tokens.has(ref[1]) ? resolveToken(ref[1], tokens) : (ref[2]?.trim() ?? null);
+    if (branches === undefined) return value;
+    value = resolveValue(branches[dark ? 1 : 0], tokens);
   }
   return null;
 }
@@ -106,7 +104,7 @@ export function buildCursors(config: CursorsConfig, cssText: string): Record<str
       const entry = typeof rawEntry === "string" ? { key: rawEntry.replace(/\.svg$/, ""), file: rawEntry } : rawEntry;
       const cursorContent = readFileSync(join(source.path, entry.file), "utf-8");
       const meta = parseCursorSvg(cursorContent);
-      if (!meta) continue;
+      if (!meta) throw new Error(`[forge-assets] cursor "${entry.key}" (${entry.file}) has no root <svg>`);
       const hotspot = (meta.hotspot ?? "0 0").match(CURSOR_HOTSPOT);
       if (!hotspot) {
         throw new Error(

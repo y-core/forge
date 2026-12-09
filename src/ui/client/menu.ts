@@ -19,9 +19,9 @@ const MENU_POPUP_SELECTOR = `[data-slot~="${MENU_SLOTS.popup}"]`;
 
 const LINK_ROW_SELECTOR = "a[role='menuitem']";
 
-// The cap is the whole point: `commandfor` may name a panel from an invoker inside that same panel,
-// which makes the chain a cycle, and an uncapped walk over it hangs the tab it was serving.
 function* chainOut<T>(from: T | null, next: (at: T) => T | null): Generator<T> {
+  // `commandfor` may name a panel from an invoker inside that same panel, which makes the chain a
+  // cycle, and an uncapped walk over it hangs the tab.
   for (let at = from, hop = 0; at && hop < 16; at = next(at), hop += 1) yield at;
 }
 
@@ -98,7 +98,6 @@ export function mountMenu(popup: HTMLElement, options: MenuOptions = {}): () => 
     const { key } = keyEvent;
     if (key !== "ArrowLeft" && key !== "ArrowRight") return;
 
-    // Read behind the key test because `getComputedStyle` forces a style recalculation.
     const towardSubmenu = isRtl(popup) ? "ArrowLeft" : "ArrowRight";
 
     if (key === towardSubmenu) {
@@ -120,7 +119,9 @@ export function mountMenu(popup: HTMLElement, options: MenuOptions = {}): () => 
 
   function openerOf(panel: HTMLElement): HTMLElement | null {
     if (!panel.id) return null;
-    return readOwnerDocument(popup).querySelector<HTMLElement>(`[commandfor="${CSS.escape(panel.id)}"]`);
+    const root = panel.getRootNode() as Partial<ParentNode>;
+    const tree = typeof root.querySelector === "function" ? (root as ParentNode) : readOwnerDocument(panel);
+    return tree.querySelector<HTMLElement>(`[commandfor="${CSS.escape(panel.id)}"]`);
   }
 
   function parentPanelOf(panel: HTMLElement): HTMLElement | null {

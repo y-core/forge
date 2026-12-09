@@ -22,15 +22,6 @@ Each renderer's README teaches its use. To send what a renderer produced, use [`
 
 ---
 
-## Gotchas
-
-**The htmx status banners render Tailwind classes that `forge.css` does not scan.** If you keep the default classes and import
-nothing, the banners render without forge's status-token styling. To keep the defaults, import `@y-core/forge/render/htmx/sources.css` into your
-own stylesheet: its `@source` lines cover those classes. To skip the import, pass your own `class` and `ulClass`.
-[`src/render/htmx/README.md`][htmx-styling] shows both.
-
----
-
 ## See also
 
 - [`docs/NAMESPACES.md`][n-5j] §5j — why every renderer is a child of this container, and the bare-component carve-out that `render/pdf`
@@ -40,7 +31,6 @@ own stylesheet: its `@source` lines cover those classes. To skip the import, pas
 
 [html-readme]: ../html/README.md
 [htmx-readme]: ./htmx/README.md
-[htmx-styling]: ./htmx/README.md#choosing-how-the-banners-are-styled
 [http-readme]: ../http/README.md
 [jsx-readme]: ./jsx/README.md
 [markdown-dialect]: ./markdown/README.md#composing-a-dialect

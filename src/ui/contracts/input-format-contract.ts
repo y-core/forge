@@ -48,7 +48,6 @@ export function applyFormat(template: string, value: string): string {
       filled += 1;
       continue;
     }
-    // A literal is only earned once a further slot will still be filled, so a partial value grows no trailing separator.
     if (filled < significant.length) formatted += char;
   }
   return formatted;

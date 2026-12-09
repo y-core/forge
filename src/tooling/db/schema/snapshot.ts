@@ -2,7 +2,7 @@ import { CliError } from "../../cli/errors";
 import type { DbIo } from "../types";
 import type { SchemaModel, SchemaSnapshot } from "./types";
 
-/** Bumped when the snapshot's fields change, so one written under another shape is recomposed rather than misread. @internal */
+/** Bumped when the snapshot's fields change. @internal */
 export const SCHEMA_SNAPSHOT_VERSION = 6;
 
 /** True when parsed JSON carries the object lists a schema model is made of, which a half-written scratch cache may not. @internal */

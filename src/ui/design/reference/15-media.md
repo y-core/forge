@@ -10,13 +10,13 @@ controls, and both defeat the rules the rest of this corpus relies on in the sam
 glyph is a shape whose size is not the size of the box it was put in.
 
 Forge ships no image component and no aspect-ratio primitive. The one image element it owns is `Avatar.Image`:
-`aspect-square size-full object-cover` inside a root that is `overflow-hidden rounded-full bg-muted`. Its prop type makes `alt` required, not
-optional. Every rule in §1 generalizes that composition.
+`aspect-square size-full object-cover` inside a root that is `overflow-hidden rounded-full bg-muted`. Every rule in §1 generalizes that
+composition.
 
 ## 0. Quick Reference
 
 - §1 Images on a surface: putting a token surface back under text, and boxing an image you do not control
-- §1a Scrims and treated images: why the pair is token against token again
+- §1a Plates and treated images: why the pair is token against token again
 - §1b Fixed boxes, clipped corners and `alt`: what `Avatar.Image` already composes, generalized
 - §1c Before / after — a caption over a hero image: contrast the gate cannot compute, and the fix
 - §2 A carousel is the last resort: same-kind media the reader chooses between, never content to read
@@ -32,11 +32,12 @@ sees. `forge-ui-contrast-floor` is a Floor rule, and this is the one composition
 token, and no ratio exists between `--foreground` and a photograph. The fix is not a color that works over the picture. The fix is a surface back
 under the text, so that the gate can measure the pair again.
 
-### 1a. Scrims and treated images
+### 1a. Plates and treated images
 
-<!-- rule:forge-ui-media-text-scrim --> The opacity in this rule is the exception that `forge-ui-color-scale-no-adhoc-tint` already names. A scrim
-is translucent so that the content under it stays visible. That is the one case where an opacity modifier is the correct instrument, and not a faked
-intermediate shade.
+<!-- rule:forge-ui-media-text-scrim --> The plate is opaque because anything translucent composites against the photograph, and the color that
+paints is then a mix of the token and whatever the image holds at that point, which no audit can name. Opaque, the plate is `--background` wherever
+it sits, so the caption's pair is one `validate-contrast` already measures in both modes. The plate covers the caption's box, not the image, so the
+photograph stays visible around it.
 
 <!-- rule:forge-ui-media-no-text-shadow --> This rule refuses the usual answer elsewhere: a wide shadow with no offset behind the text. Here that
 answer fails because a large soft halo is the opposite of the tight, low shadow that `forge-ui-depth-soft-shadow` describes. A treated image keeps
@@ -47,7 +48,8 @@ the decision in the layer that caused the problem.
 <!-- rule:forge-ui-media-fixed-crop --> A row of cards fed by uploads shows why. Without a fixed box, each card in the row has a different height,
 and the grid reads as broken, not as varied.
 
-<!-- rule:forge-ui-media-container-clip -->
+<!-- rule:forge-ui-media-container-clip --> A radius on the image rounds the picture alone, so the container's border or background still shows
+square corners behind it.
 
 Whether an image carries an `alt` is a Floor rule: `forge-ui-media-alt-required`, in [`../floor.md`][floor].
 
@@ -67,8 +69,7 @@ length. The image also renders at the ratio of the file, so the height of the bl
 ```tsx
 <div class='relative aspect-video overflow-hidden rounded-lg'>
   <img src={hero.url} alt='' class='size-full object-cover' />
-  <div class='absolute inset-0 bg-background/70'></div>
-  <p class='absolute bottom-6 left-6 text-lg text-foreground'>Deployed in 40 seconds</p>
+  <p class='absolute bottom-6 left-6 rounded-lg bg-background px-3 py-2 text-lg text-foreground'>Deployed in 40 seconds</p>
 </div>
 ```
 
@@ -102,9 +103,9 @@ rebut it.
 ```tsx
 import { createIcon } from "@y-core/forge/ui/core";
 
-const AppIcon = createIcon("/assets/icons.svg");
+const AppIcon = createIcon(assets.path("sprites/ui.svg"));
 
-<AppIcon name='inbox' class='size-16 text-muted-foreground' aria-hidden='true' />;
+<AppIcon name='inbox' class='size-12 text-muted-foreground' aria-hidden='true' />;
 ```
 
 This version costs the mark its weight: the stroke is the thinnest line on the surface, and the glyph reads as a low-resolution image beside crisp
@@ -113,14 +114,13 @@ type.
 ```tsx
 import { createIcon } from "@y-core/forge/ui/core";
 
-const AppIcon = createIcon("/assets/icons.svg");
+const AppIcon = createIcon(assets.path("sprites/ui.svg"));
 
 <div class='flex size-12 items-center justify-center rounded-full bg-muted'>
   <AppIcon name='inbox' class='size-5 text-muted-foreground' aria-hidden='true' />
 </div>;
 ```
 
-The slot is the same size in both versions. The enclosure carries the size, the glyph keeps its stroke, and the shape is a `--radius` decision, not
-a scaling decision.
+The slot is the same size in both versions. The enclosure carries the size, and the glyph keeps its stroke.
 
 [floor]: ../floor.md

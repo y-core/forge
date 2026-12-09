@@ -1,8 +1,6 @@
-import { withoutTrailingTerminators } from "../../storage/db/sql";
+import { stripTrailingTerminators } from "../../storage/db/sql";
 import { maskSqlProse } from "./schema/normalize";
 import type { ColumnInfo, SqlAffinity, TableClass } from "./types";
-
-export { INVENTORY_SELECT, toSchemaObjects } from "../../storage/db/schema";
 
 /** Quotes a value as a SQL literal, doubling single quotes and refusing a NUL byte. @internal */
 export function quoteSqlLiteral(value: string | number): string {
@@ -46,11 +44,6 @@ export function tableInfoSelect(table: string): string {
   return `SELECT cid, name, type, "notnull", dflt_value, pk FROM pragma_table_info(${quoteSqlLiteral(table)}) ORDER BY cid`;
 }
 
-/** The statement that reads one table's own `CREATE TABLE` text, under the column name `sql`. @internal */
-export function tableSqlSelect(table: string): string {
-  return `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ${quoteSqlLiteral(table)}`;
-}
-
 /** Reads `tableInfoSelect` rows into column descriptions. @internal */
 export function toColumnInfo(rows: readonly Record<string, unknown>[]): ColumnInfo[] {
   return rows.map((row) => ({
@@ -82,7 +75,7 @@ const READ_PRAGMAS = new Set([
 ]);
 
 function isReadOnlyStatement(statement: string): boolean {
-  const words = withoutTrailingTerminators(maskSqlProse(statement, { identifiers: true }))
+  const words = stripTrailingTerminators(maskSqlProse(statement, { identifiers: true }))
     .trim()
     .toUpperCase();
   if (words.includes(";")) return false;

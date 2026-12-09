@@ -20,8 +20,6 @@ export function createCfCommands(deps: CfCommandDeps = {}): CommandBase {
     description: "Reconcile, generate and run against Cloudflare — account bindings, zone rules, the env schema, and the local dev server",
   });
 
-  // The bare `cf sync` is `cf sync account`, built from the same flags and runner rather than a
-  // second copy.
   const sync = createCommand({
     name: "sync",
     description: `${SYNC_ACCOUNT_DESCRIPTION}. Defaults to the account scope; name a scope to be explicit`,

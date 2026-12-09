@@ -1,5 +1,5 @@
 import type { DesignSystem } from "./types";
-import type { DesignScale, DesignScaleCheckConfig } from "./types";
+import type { DesignScale, DesignScaleCheckOptions } from "./types";
 
 const SPACING_MULTIPLE = /^\d+(?:\.\d+)?$/;
 
@@ -22,8 +22,6 @@ export function deriveDesignScale(ds: DesignSystem): DesignScale {
     const value = candidate.value;
     if (value === undefined || value === null || value.kind !== "named") continue;
 
-    // Asked of the compiled CSS, not guessed from the root's name: it is Tailwind that decides
-    // whether `size-4` reads `--spacing` and whether `divide-red-500` reads a color.
     if (css.includes("var(--spacing)") && SPACING_MULTIPLE.test(value.value)) {
       spacingRoots.add(bare(candidate.root));
       spacingSteps.add(value.value);
@@ -38,8 +36,6 @@ export function deriveDesignScale(ds: DesignSystem): DesignScale {
     else if (name.startsWith("--color-")) tokens.push(name.slice("--color-".length));
   }
 
-  // `forge/spacing-scale-only` divides by this. An empty unit makes every comparison against `NaN`
-  // false, so the rule reports nothing and the gate stays green with the rule silently disabled.
   if (spacingUnit === "") {
     throw new Error(
       "deriveDesignScale: the design system declares no --spacing, so forge/spacing-scale-only would have no unit to measure against",
@@ -61,7 +57,7 @@ const list = (name: string, doc: string, values: readonly string[]): string =>
   [`/** ${doc} */`, `export const ${name}: readonly string[] = [`, `${values.map((value) => `  ${quote(value)}`).join(",\n")},`, "];"].join("\n");
 
 /** Renders the derived scale as the committed, dependency-free module. @public */
-export function renderDesignScale(scale: DesignScale, module: Pick<DesignScaleCheckConfig, "table" | "fixer">): string {
+export function renderDesignScale(scale: DesignScale, module: Pick<DesignScaleCheckOptions, "table" | "fixer">): string {
   return [
     `/** ${module.table.slice(module.table.lastIndexOf("/") + 1)} — GENERATED — do not edit; run \`${module.fixer}\`. */`,
     "",

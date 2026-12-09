@@ -2,8 +2,9 @@ import { basename, dirname, relative, resolve } from "node:path";
 
 import { assessSecretValues } from "../../../config/secrets";
 import type { ProvidedSecretDefinition, SecretDefinitions } from "../../../config/types";
-import { renderTable } from "../table";
-import type { TableOptions, TableRow, TableSection, WranglerConfig } from "../types";
+import { renderTable } from "../../term/table";
+import type { TableOptions, TableRow, TableSection } from "../../term/types";
+import type { WranglerConfig } from "../types";
 import { describeSecretsProblem, assessSecretsConfig } from "./config";
 import { localSecretPaths, localSecretsExposure, readDeclaredProvided, readGenerated, readProvided } from "./local";
 import { detectStraySecretFiles } from "./stray";
@@ -32,7 +33,8 @@ export function secretSetCommand(name: string, env?: string | null): string {
   return env === undefined ? `forge cf secret set ${name}` : `forge cf secret set ${name} ${targetFlag(env)}`;
 }
 
-function syncCommand(env: string | null): string {
+/** The `forge cf sync --commit` that settles one environment's Worker. @internal */
+export function describeSyncCommand(env: string | null): string {
   return env === null ? "forge cf sync --commit" : `forge cf sync --env ${env} --commit`;
 }
 
@@ -124,14 +126,13 @@ function uniqueProblems(problems: readonly LocalSecretsProblem[]): LocalSecretsP
   });
 }
 
-/** One row per declared secret binding, each local secrets file at fault and each stray secret file beside the config, with the steps left; never a value. @public */
+/** One row per declared secret binding, each local secrets file at fault and each stray secret file beside the config, with the steps left. @internal */
 export function assessLocalSecrets(input: { configPath: string; definitions: SecretDefinitions; config: WranglerConfig }): SecretStatusReport {
   const { configPath, definitions, config } = input;
   const appDir = dirname(resolve(configPath));
   const at: StatusPaths = { appDir, provided: relative(appDir, localSecretPaths(configPath).provided) };
   const generated = readGenerated(configPath);
   const provided = readProvided(configPath, definitions);
-  // An undeclared key refuses the run, but the declared values beside it are still known, so each is judged as it stands.
   const providedValues = provided.ok ? provided.data : readDeclaredProvided(configPath, definitions);
   const values = { ...(generated.ok ? generated.data : {}), ...providedValues };
   const states = assessSecretValues(definitions, values);
@@ -154,7 +155,7 @@ export function assessLocalSecrets(input: { configPath: string; definitions: Sec
 }
 
 function planRows(row: SecretsPlanRow, definitions: SecretDefinitions, env: string | null): SecretStatusRow[] {
-  const sync = `run \`${syncCommand(env)}\``;
+  const sync = `run \`${describeSyncCommand(env)}\``;
   switch (row.kind) {
     case "root":
       return [`${row.name}_A`, `${row.name}_B`].map((slot): SecretStatusRow => {
@@ -181,7 +182,7 @@ function planRows(row: SecretsPlanRow, definitions: SecretDefinitions, env: stri
           root: null,
           state: "stale",
           next: [
-            `kept: no declaration holds it; once nothing reads it, run \`${syncCommand(env)} ${pruneFlag(row.name)} ${row.name}\`, which deletes it`,
+            `kept: no declaration holds it; once nothing reads it, run \`${describeSyncCommand(env)} ${pruneFlag(row.name)} ${row.name}\`, which deletes it`,
           ],
         },
       ];
@@ -204,7 +205,8 @@ function problemName(problem: SecretsConfigProblem): string {
 }
 
 function driftRow(problem: SecretsConfigProblem, env: string | null): SecretStatusRow {
-  const fix = problem.kind === "var-shadows-secret" ? `remove ${problem.name} from \`vars\`` : `run \`${syncCommand(env)}\`, which rewrites it`;
+  const fix =
+    problem.kind === "var-shadows-secret" ? `remove ${problem.name} from \`vars\`` : `run \`${describeSyncCommand(env)}\`, which rewrites it`;
   return { name: problemName(problem), kind: "config", root: null, state: "drift", next: [describeSecretsProblem(problem), fix] };
 }
 
@@ -217,10 +219,10 @@ function remoteSteps(plan: SecretsPlan, drift: readonly SecretsConfigProblem[], 
     return [`${row.name} — source: ${source}; then run \`${secretSetCommand(row.name, env)}\` ${HOST_ONLY}${drafts}`];
   });
   const syncs = plan.generate.length > 0 || plan.remove.length > 0 || drift.some((problem) => problem.kind !== "var-shadows-secret");
-  return [...provided, ...(syncs ? [`run \`${syncCommand(env)}\``] : []), `deploy it: ${BUILD_DEPLOY_STEP}`];
+  return [...provided, ...(syncs ? [`run \`${describeSyncCommand(env)}\``] : []), `deploy it: ${BUILD_DEPLOY_STEP}`];
 }
 
-/** One row per declared slot and provided secret of a deployed Worker, each stale name and each config drift in its block, and the ordered steps that make it ready to deploy; never a value. @public */
+/** One row per declared slot and provided secret of a deployed Worker, each stale name and each config drift in its block, and the ordered steps that make it ready to deploy. @internal */
 export function assessRemoteSecrets(input: { plan: SecretsPlan; definitions: SecretDefinitions; config: WranglerConfig }): SecretStatusReport {
   const { plan, definitions, config } = input;
   const { env, prefix, scriptName } = plan.target;
@@ -243,6 +245,7 @@ function statusRows(report: SecretStatusReport): TableRow[] {
   return report.rows.map((row) => ({ Name: row.name, Kind: kindCell(row), State: row.state.replaceAll("-", " "), Next: row.next.join("; ") }));
 }
 
+/** Renders a secret status report as one titled table section, its verdict as the footers. @internal */
 export function describeSecretStatus(report: SecretStatusReport): TableSection {
   const title = report.target.kind === "remote" ? `Deployed secrets — ${report.target.scriptName}` : "Local secrets";
   const rows = statusRows(report);
@@ -252,7 +255,7 @@ export function describeSecretStatus(report: SecretStatusReport): TableSection {
   return { title, rows, footers: rows.length === 0 ? ["no secret is declared", ...verdict] : verdict };
 }
 
-/** The status report as one table and a closing verdict line: ready, or how many steps remain. @public */
+/** The status report as one table and a closing verdict line: ready, or how many steps remain. @internal */
 export function renderSecretStatus(report: SecretStatusReport, options: TableOptions = {}): string {
   const rows = statusRows(report);
   const table = rows.length === 0 ? "no secret is declared" : renderTable(rows, { ...options, wrap: ["Next"] });

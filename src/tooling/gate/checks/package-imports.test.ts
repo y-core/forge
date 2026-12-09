@@ -23,23 +23,42 @@ describe("readPackageImports()", () => {
     const root = manifestRoot({ "package.json": JSON.stringify({ name: "app", imports }) });
 
     expect(readPackageImports(root)).toEqual({
-      "#relax/*": { "forge-dev": "./src/relax/*.dev.ts", default: "./src/relax/*.ts" },
-      "#app/x": "./src/x.ts",
+      ok: true,
+      data: { "#relax/*": { "forge-dev": "./src/relax/*.dev.ts", default: "./src/relax/*.ts" }, "#app/x": "./src/x.ts" },
     });
   });
 
   const empty: { label: string; files: Record<string, string> }[] = [
     { label: "a root with no manifest", files: { "src/a.ts": "" } },
-    { label: "a manifest that is not JSON", files: { "package.json": "{ imports: " } },
-    { label: "a manifest that is a JSON array", files: { "package.json": "[]" } },
     { label: "a manifest declaring no `imports`", files: { "package.json": '{ "name": "app" }' } },
-    { label: "an `imports` that is an array", files: { "package.json": '{ "imports": ["./src/a.ts"] }' } },
-    { label: "an `imports` that is a string", files: { "package.json": '{ "imports": "./src/a.ts" }' } },
   ];
 
   for (const { label, files } of empty) {
     it(`returns an empty map for ${label}`, () => {
-      expect(readPackageImports(manifestRoot(files))).toEqual({});
+      expect(readPackageImports(manifestRoot(files))).toEqual({ ok: true, data: {} });
+    });
+  }
+
+  const unreadable: { label: string; files: Record<string, string>; error: string }[] = [
+    { label: "a manifest that is not JSON", files: { "package.json": "{ imports: " }, error: "`package.json` does not parse as JSON" },
+    { label: "a manifest that is a JSON array", files: { "package.json": "[]" }, error: "`package.json` is not a JSON object" },
+    {
+      label: "an `imports` that is an array",
+      files: { "package.json": '{ "imports": ["./src/a.ts"] }' },
+      error: "`package.json` declares an `imports`",
+    },
+    {
+      label: "an `imports` that is a string",
+      files: { "package.json": '{ "imports": "./src/a.ts" }' },
+      error: "`package.json` declares an `imports`",
+    },
+  ];
+
+  for (const { label, files, error } of unreadable) {
+    it(`refuses ${label}, rather than reading it as a manifest with no \`imports\``, () => {
+      const read = readPackageImports(manifestRoot(files));
+
+      expect([read.ok, read.ok ? "" : read.error.startsWith(error)]).toEqual([false, true]);
     });
   }
 });
@@ -153,6 +172,19 @@ describe("importTargets() — every condition's target", () => {
     expect(importTargets({ "#a": { workerd: "./src/a.ts", default: "./src/a.ts" } }, "#a")).toEqual(["src/a.ts"]);
   });
 
+  it("returns every target of a fallback array, at the top or under a condition", () => {
+    const imports = { "#a": ["./src/a.ts", "./src/b.ts"], "#c": { workerd: ["./src/c.dev.ts"], default: "./src/c.ts" } };
+
+    expect([importTargets(imports, "#a"), importTargets(imports, "#c")]).toEqual([
+      ["src/a.ts", "src/b.ts"],
+      ["src/c.dev.ts", "src/c.ts"],
+    ]);
+  });
+
+  it("returns nothing for a `null` target, which excludes the specifier", () => {
+    expect(importTargets({ "#a/*": "./src/*.ts", "#a/private/*": null }, "#a/private/x")).toEqual([]);
+  });
+
   it("drops a target outside the repository root's `./` form", () => {
     const imports = { "#a": { node: "lodash", worker: "../sibling/a.ts", browser: "/abs/a.ts", default: "./src/a.ts" } };
 
@@ -206,6 +238,13 @@ describe("deployTarget() — the first condition the deployed bundle sets, in wr
     },
     { label: "nothing when no condition is set", value: { "forge-dev": "./src/a.dev.ts", node: "./src/a.node.ts" }, expected: null },
     { label: "nothing when the set condition's target is not `./`", value: { default: "lodash" }, expected: null },
+    { label: "the first `./` entry of a fallback array", value: ["lodash", "./src/a.ts", "./src/b.ts"], expected: "src/a.ts" },
+    { label: "a fallback array under a set condition", value: { workerd: ["./src/a.dev.ts"], default: "./src/a.ts" }, expected: "src/a.dev.ts" },
+    {
+      label: "nothing when a set condition's target is `null`, which stops resolution",
+      value: { workerd: null, default: "./src/a.ts" },
+      expected: null,
+    },
   ];
 
   for (const { label, value, expected } of cases) {
@@ -241,6 +280,10 @@ describe("importsCondition() — whether an entry names a condition", () => {
     expect(importsCondition(imports, "#app/nested", "forge-dev")).toBe(true);
   });
 
+  it("finds a condition inside a fallback array", () => {
+    expect(importsCondition({ "#app/fallback": [{ "forge-dev": "./src/a.dev.ts" }, "./src/a.ts"] }, "#app/fallback", "forge-dev")).toBe(true);
+  });
+
   it("finds none in a string target, which names no condition", () => {
     expect(importsCondition(imports, "#app/plain", "forge-dev")).toBe(false);
   });
@@ -259,6 +302,10 @@ describe("conditionTarget() — the target one condition selects", () => {
 
     expect(conditionTarget(imports, "#app/relax", "forge-dev")).toBe("src/app/relax.dev.ts");
     expect(conditionTarget(imports, "#app/x", "forge-dev")).toBe("x.dev.ts");
+  });
+
+  it("reads the first target of a fallback array under the condition", () => {
+    expect(conditionTarget({ "#app/relax": { "forge-dev": ["./src/relax.dev.ts"] } }, "#app/relax", "forge-dev")).toBe("src/relax.dev.ts");
   });
 
   it("returns null for an absent key, or one that does not name the condition", () => {

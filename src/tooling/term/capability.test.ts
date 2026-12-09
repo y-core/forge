@@ -3,8 +3,6 @@ import { describe, expect, it } from "bun:test";
 import { resolveColorLevel } from "./capability";
 import type { CapabilityInput, ColorLevel } from "./types";
 
-// One row per precedence rule. Table-driven and pure: not one of these mutates `process.env`, so
-// the order below is asserted rather than hoped for.
 const CASES: readonly [string, CapabilityInput, ColorLevel][] = [
   ["nothing set at all", { env: {} }, 0],
   ["FORCE_COLOR=0 beats every enabling signal", { env: { FORCE_COLOR: "0", COLORTERM: "truecolor" }, isTTY: true }, 0],

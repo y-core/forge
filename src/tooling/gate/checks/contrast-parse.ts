@@ -4,8 +4,14 @@ import type { Finding } from "../types";
 import { maskComments, findLineAtIndex } from "./source-scan";
 import type { AcceptedRow, Declaration, Mode, ParsedTheme } from "./types";
 
-/** How a mode is named in a finding, both modes now being declared in one `:root` block. */
-export const MODE_LABEL: Readonly<Record<Mode, string>> = { light: "light", dark: "dark" };
+function describeMeasured(measured: AcceptedRow["measured"]): string {
+  return (["light", "dark"] as const)
+    .map((mode) => {
+      const ratios = Object.entries(measured[mode]).map(([background, ratio]) => `${ratio.toFixed(2)} on ${background}`);
+      return `${ratios.join(", ")} in ${mode}`;
+    })
+    .join("; ");
+}
 
 function blockBodies(css: string, selector: string): { body: string; offset: number }[] {
   const re = new RegExp(`(?:^|\\})\\s*${selector.replace(/[.*+?^$()[\]{}|\\]/g, "\\$&")}\\s*\\{`, "gm");
@@ -29,8 +35,6 @@ function blockBodies(css: string, selector: string): { body: string; offset: num
   return out;
 }
 
-// The light and dark maps are derived from one block rather than from two: a `light-dark()` value splits into
-// them, and a mode-free value lands in `light` alone, which `resolveRoleStepDeclaration` already falls back to.
 /** Every custom-property declaration in the `:root` block of a stylesheet, split per mode. */
 export function parseThemeDeclarations(css: string): ParsedTheme {
   const source = maskComments(css);
@@ -100,6 +104,7 @@ export function mergeThemes(parts: readonly { file: string; parsed: ParsedTheme 
     for (const mode of ["light", "dark"] as const) {
       for (const [property, declared] of part.parsed[mode]) merged[mode].set(property, { ...declared, file: part.file });
     }
+    for (const property of part.parsed.light.keys()) if (!part.parsed.dark.has(property)) merged.dark.delete(property);
   }
   return merged;
 }
@@ -116,7 +121,7 @@ export function isRoleStep(property: string): boolean {
 }
 
 /** Fails every per-mode declaration that is not itself a role step. */
-export function checkDarkModeDeclarations(parsed: ParsedTheme, file: string): Finding[] {
+export function validateDarkModeDeclarations(parsed: ParsedTheme, file: string): Finding[] {
   const findings: Finding[] = [];
   for (const [property, declared] of parsed.dark) {
     if (isRoleStep(property)) continue;
@@ -132,7 +137,7 @@ export function checkDarkModeDeclarations(parsed: ParsedTheme, file: string): Fi
 }
 
 /** Checks the accepted-exemption table against itself and against the parsed theme. */
-export function checkAccepted(parsed: ParsedTheme, accepted: readonly AcceptedRow[], file: string): Finding[] {
+export function validateAcceptedRows(parsed: ParsedTheme, accepted: readonly AcceptedRow[], file: string): Finding[] {
   const findings: Finding[] = [];
 
   for (const row of accepted) {
@@ -145,7 +150,6 @@ export function checkAccepted(parsed: ParsedTheme, accepted: readonly AcceptedRo
 
     for (const mode of ["light", "dark"] as const) {
       const declared = resolveRoleStepDeclaration(parsed, mode, row.step);
-      const label = MODE_LABEL[mode];
       if (declared === undefined) {
         findings.push(
           finding(
@@ -161,7 +165,7 @@ export function checkAccepted(parsed: ParsedTheme, accepted: readonly AcceptedRo
           finding(
             at(declared, file),
             declared.line,
-            `\`${row.step}\` (${label}) is \`${declared.value}\` but the exemption records \`${row.value[mode]}\` for \`${row.token}\` — the exemption states what this measures (${row.measured}), so a changed value invalidates it`,
+            `\`${row.step}\` (${mode}) is \`${declared.value}\` but the exemption records \`${row.value[mode]}\` for \`${row.token}\` — the exemption states what this measures (${describeMeasured(row.measured)}), so a changed value invalidates it`,
           ),
         );
       }

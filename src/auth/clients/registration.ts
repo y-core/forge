@@ -4,8 +4,14 @@ import { v } from "../../validation/validation";
 import { checkClientRedirectUri } from "./redirect";
 import type { ClientNameReason, ClientUrisRefusal } from "./types";
 
+/** The longest slug a client registers. */
+export const CLIENT_SLUG_MAX = 64;
+
 // A slug names the app in a URL, a log line and a CLI argument, so it is held to what all three carry unescaped.
-const CLIENT_SLUG_SHAPE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
+const CLIENT_SLUG_SHAPE = new RegExp(`^[a-z0-9](?:[a-z0-9-]{0,${CLIENT_SLUG_MAX - 2}}[a-z0-9])?$`);
+
+/** The length of a client id, the UUID the auth host issued it. */
+export const CLIENT_ID_LENGTH = 36;
 
 /** The longest display name a client registers. */
 export const CLIENT_NAME_MAX = 100;
@@ -16,7 +22,7 @@ export const CLIENT_URIS_MAX = 10;
 /** RFC 9110 §4.1 recommends at least 8000 octets; a registered URI is shorter by far, and fits what browsers carry. */
 export const CLIENT_URI_MAX = 2048;
 
-/** Whether `slug` is 1 to 64 lowercase letters, digits and hyphens, opening and closing on a letter or digit. */
+/** Whether `slug` is 1 to `CLIENT_SLUG_MAX` lowercase letters, digits and hyphens, opening and closing on a letter or digit. */
 export function isClientSlug(slug: string): boolean {
   return CLIENT_SLUG_SHAPE.test(slug);
 }
@@ -38,6 +44,11 @@ export function checkClientUris(uris: readonly string[], required: boolean): Gua
     if (uris.indexOf(uri) !== index) return err({ reason: "repeated", uri });
   }
   return ok();
+}
+
+/** A string of 1 to `max` characters. @internal */
+export function createBoundedTextSchema(max: number) {
+  return v.pipe(v.string(), v.minLength(1), v.maxLength(max));
 }
 
 /** A client slug, held to `isClientSlug`. */

@@ -6,6 +6,7 @@ import { kernedArray } from "./embed";
 import { readPdfEmbeddedFonts } from "./fonts/embedded";
 import { embeddedWidth } from "./measure";
 import { createPdfRenderer } from "./renderer";
+import { openPdfElement } from "./tree";
 import type { PdfDocument, PdfEmbeddedFont } from "./types";
 
 const decoder = new TextDecoder("latin1");
@@ -24,7 +25,6 @@ const FONT: PdfEmbeddedFont = read.data[0]!;
 
 const codePoints = [...new Set([...CORPUS].map((character) => character.codePointAt(0) ?? 0))];
 
-// The glyph ids the subset actually assigned — read off the built face, never guessed from order.
 const glyphs = FONT.glyphs;
 
 function idsOf(stream: string): string {
@@ -83,7 +83,6 @@ describe("a document set in an embedded face", () => {
 
 describe("a code point the embedded face cannot set", () => {
   test("falls back to the base-14 faces where they can set it, rather than failing the document", async () => {
-    // The subset covers no "ü"; WinAnsi does, so the run splits and the one character sets in Helvetica.
     const doc: PdfDocument = { title: "Declaration", content: [Text({ children: "Zürich", font: FONT })] };
     const rendered = await createPdfRenderer({ compress: false, fonts: [FONT] }).render(doc);
     expect(rendered.ok).toBe(true);
@@ -102,8 +101,20 @@ describe("a code point the embedded face cannot set", () => {
   });
 });
 
+describe("a run set in a face the renderer was not given", () => {
+  test("is refused with kind font, naming the face and the option to pass it in", async () => {
+    const rendered = await createPdfRenderer({}).render(documentOf(FONT));
+    expect(rendered).toEqual({
+      ok: false,
+      error: {
+        kind: "font",
+        message: `a run is set in \`${FONT.name}\`, which \`fonts\` does not carry — pass that face in createPdfRenderer's fonts`,
+      },
+    });
+  });
+});
+
 describe("a run mixing two faces is split at the code point", () => {
-  // A second face covering exactly what the first does not, so the split is forced rather than incidental.
   const OTHER: PdfEmbeddedFont = {
     ...FONT,
     name: "other",
@@ -130,9 +141,8 @@ describe("a run mixing two faces is split at the code point", () => {
     expect(new Set(resources).size).toBe(2);
   });
 
-  test("keeps a neighbour on its own face rather than dragging it across", async () => {
+  test("keeps a neighbor on its own face rather than dragging it across", async () => {
     const out = await streamOf("DüD");
-    // Three runs: the first face, the second, then the first again — the middle point falls back alone.
     expect([...out.matchAll(/BT \/E\d+/g)]).toHaveLength(3);
   });
 
@@ -144,8 +154,10 @@ describe("a run mixing two faces is split at the code point", () => {
 
 describe("kerning reaches measurement, not only the artifact", () => {
   test("a kerned pair measures narrower in the embedded face than its advances alone", () => {
-    const kerned = Text({ children: "AV", font: FONT }).measure(1000).preferred;
-    const unkerned = Text({ children: "AV", font: { ...FONT, metrics: { ...FONT.metrics, kerning: new Map() } } }).measure(1000).preferred;
+    const kerned = openPdfElement(Text({ children: "AV", font: FONT })).measure(1000).preferred;
+    const unkerned = openPdfElement(Text({ children: "AV", font: { ...FONT, metrics: { ...FONT.metrics, kerning: new Map() } } })).measure(
+      1000,
+    ).preferred;
     expect(FONT.metrics.kerning?.get("65,86")).toBeLessThan(0);
     expect(kerned).toBeLessThan(unkerned);
   });
@@ -173,8 +185,6 @@ describe("the glyph ids are the subset's own", () => {
 });
 
 describe("what the stream commits to is what measurement reserved", () => {
-  // The width a viewer lays a `TJ` array out to: each glyph's `/W` advance, less every adjustment
-  // in the array. Deriving it from the emitted stream is what stops layout and output drifting.
   function streamWidth(array: string, size: number, font: PdfEmbeddedFont): number {
     const advances = new Map([...font.metrics.advances].map(([code, advance]) => [font.glyphs.get(code) ?? 0, advance]));
     let units = 0;
@@ -213,12 +223,12 @@ describe("breakWord reaches an embedded face too", () => {
   const NARROW = 30;
 
   test("an over-long word overflows by default, as it does in the base-14 faces", () => {
-    const lines = Text({ children: LONG, font: FONT }).fragments({ x: 0, width: NARROW, height: 700 });
+    const lines = openPdfElement(Text({ children: LONG, font: FONT })).fragments({ x: 0, width: NARROW, height: 700 });
     expect(lines).toHaveLength(1);
   });
 
   test("and is cut where the caller asks, which the embedded path used to ignore", () => {
-    const lines = Text({ children: LONG, font: FONT, breakWord: true }).fragments({ x: 0, width: NARROW, height: 700 });
+    const lines = openPdfElement(Text({ children: LONG, font: FONT, breakWord: true })).fragments({ x: 0, width: NARROW, height: 700 });
     expect(lines.length).toBeGreaterThan(1);
   });
 

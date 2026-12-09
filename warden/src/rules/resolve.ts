@@ -17,6 +17,25 @@ function markedWhereDeclared(site: RuleMarkerSite, source: RuleSource): boolean 
   return site.corpus === "canon" && site.tree === source.tree && site.path === source.doc;
 }
 
+/** The sentence a register problem is reported with, naming the fix. @internal */
+export function describeRegisterProblem(problem: RegisterProblem): string {
+  const { id } = problem;
+  switch (problem.kind) {
+    case "no-marker":
+      return `rule \`${id}\` has no marker — open the paragraph that argues it with \`<!-- rule:${id} -->\``;
+    case "no-entry":
+      return `rule marker \`${id}\` has no register entry — declare it in a rule file`;
+    case "duplicate-entry":
+      return `rule \`${id}\` is declared twice — first in ${problem.other ?? "another rule file"}`;
+    case "duplicate-marker":
+      return `duplicate rule marker \`${id}\` — already at ${problem.other ?? "another marker"}`;
+    case "origin-mismatch":
+      return `rule marker \`${id}\` sits outside what ${problem.other ?? "its rule file"} governs — a canon file's rules are marked in the document it mirrors, a repository's in its own`;
+    case "no-section":
+      return `rule marker \`${id}\` sits under no numbered section, so the rule has no rationale to cite`;
+  }
+}
+
 /** Joins every entry to its marker, deriving origin, scope and rationale, and reports each that does not join. @public */
 export function buildRegister(
   sources: readonly RuleSource[],

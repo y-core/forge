@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
-import { base64urlDecode, base64urlEncode, hexToBytes, utf8Encode } from "../primitives/mod";
+import { base64urlDecode, base64urlEncode } from "../primitives/base64";
+import { hexToBytes, utf8Encode } from "../primitives/bytes";
 import { importKeyRing, importKeyRingUnder } from "./ring";
 import { signWithKeyRing, verifyWithKeyRing } from "./sign";
 import { signKeyRingValue, verifyKeyRingValue } from "./signature";

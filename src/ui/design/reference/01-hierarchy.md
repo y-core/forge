@@ -32,13 +32,14 @@ from `@y-core/forge/ui/core`.
 | Secondary | `tone='neutral' appearance='outline'` | The real alternative a user might take instead | Zero or one, usually |
 | Tertiary | `tone='neutral' appearance='ghost'` | Everything else — cancel, dismiss, back, row-level affordances | As many as the surface honestly has |
 
-<!-- rule:forge-ui-hierarchy-one-primary -->
+<!-- rule:forge-ui-hierarchy-one-primary --> Two filled buttons each claim to be what the surface exists for, and the reader settles which claim
+is true before acting on either.
 
-<!-- rule:forge-ui-hierarchy-secondary-alternative -->
+<!-- rule:forge-ui-hierarchy-secondary-alternative --> An outline button promises a real alternative. Spent on the second-loudest action, it
+tells the reader there is a choice to weigh where there is only a cancel.
 
-<!-- rule:forge-ui-hierarchy-ghost-remainder --> The paints make the case. The primary button fills with `--primary`. The outline
-button draws a border from `--input` and has no fill. The ghost button is text with a hover wash of `--accent`. These are three levels of ink, in
-descending order.
+<!-- rule:forge-ui-hierarchy-ghost-remainder --> The paints make the case: the primary button is filled, the outline button is a border with no
+fill, and the ghost button is text with a hover wash. These are three levels of ink, in descending order.
 
 ### 1a. Before / after — the three-primary dialog
 
@@ -74,7 +75,8 @@ import { Button, Card } from "@y-core/forge/ui/core";
 <!-- rule:forge-ui-hierarchy-deemphasize-first --> When something does not stand out, the instinct is to make it louder. The cheaper move is to make
 its neighbors quieter. A surface has a fixed budget of attention, so lowering three things raises the fourth for free.
 
-<!-- rule:forge-ui-hierarchy-badge-outline-first -->
+<!-- rule:forge-ui-hierarchy-badge-outline-first --> A filled badge spends ink on a label that signals nothing, and it competes with the
+badges that do signal.
 
 The text-color budget is the Floor rule `forge-ui-text-color-budget`, in [`floor.md`][floor-2f] §2f. `Card.Title` and `Card.Description` are
 already built as the pair it allows, so copy their relationship rather than inventing a new one.
@@ -91,7 +93,8 @@ square box that the size scale drives. `shape='square'` is a _relationship_: ful
 | An icon action beside `lg` controls | `shape='icon' size='lg'` | A square of `--control-h-lg` |
 | An icon action in a rail whose width the app owns | `shape='square'` | Takes the parent's width and stays square, so the rail's token stays the single source |
 
-<!-- rule:forge-ui-hierarchy-square-needs-width -->
+<!-- rule:forge-ui-hierarchy-square-needs-width --> `shape='square'` takes its size from the parent's width, so a parent that sizes to its
+content gives it nothing to take.
 
 An icon-only button's accessible name is the Floor rule `forge-ui-accessible-name`, in [`floor.md`][floor-1h] §1h. A `Tooltip` whose trigger is
 `kind='label'` is that name. A description tooltip is not a substitute for one.
@@ -110,7 +113,8 @@ ignore the component.
 | An operation failed, or data will be lost | `destructive` | Reserve it; spending it on validation noise devalues it |
 | A neutral fact worth a color of its own | `info` | Rarely earns its place over `neutral` |
 
-<!-- rule:forge-ui-hierarchy-destructive-reserve -->
+<!-- rule:forge-ui-hierarchy-destructive-reserve --> Red earns a reader's alarm only while it means loss. In a prompt or beside a field, it
+teaches them that it does not.
 
 The same ladder governs `Badge`, whose own default is `tone='neutral' appearance='soft'`. A badge with `tone='primary' appearance='solid'` fills
 with `--primary` and is the loudest thing a badge can be. A list where every row carries a filled primary badge is a list with no signal in it.
@@ -124,14 +128,17 @@ usual way to satisfy it.
 label is noise that competes with the value it introduces. An email address, a timestamp and a currency amount in a column headed with its currency
 are self-evident values.
 
-<!-- rule:forge-ui-hierarchy-hidden-section-title --> When a value does need a label, spend as little on it as possible:
+When a value does need a label, spend as little on it as possible:
 
 | Situation | Reach for |
 | --- | --- |
 | A read-only detail row | `Field` with `orientation='horizontal'` — label and value on one line, label already muted |
 | A stacked read-only detail | `Field` with the default `orientation='vertical'` |
-| A real form control | `FormField.Label`, or a `Label` carrying `FIELD_LABEL_CLASSES` |
+| A real form control | `FormField.Label`, or a `Label` carrying `fieldLabelClasses` |
 | A group heading a sighted user reads from layout | a visually hidden heading, so `forge-ui-heading-order` still holds |
+
+<!-- rule:forge-ui-hierarchy-hidden-section-title --> A visible heading over a section whose purpose the layout already shows is one more label
+competing with the content. A screen-reader user has no layout to read it from, so the heading stays in the outline, hidden from sight.
 
 ### 5a. Before / after — a labeled detail block
 
@@ -140,34 +147,34 @@ import { Card, Label } from "@y-core/forge/ui/core";
 
 <Card.Content>
   <Label>Email address</Label>
-  <p class='text-base font-semibold text-foreground'>ada@example.com</p>
+  <p class='text-base font-semibold text-foreground'>{user.email}</p>
   <Label>Created</Label>
-  <p class='text-base font-semibold text-foreground'>12 March</p>
+  <p class='text-base font-semibold text-foreground'>{user.createdAt}</p>
 </Card.Content>;
 ```
 
-This block loses its hierarchy. `Label` carries `FIELD_LABEL_CLASSES` (`src/ui/core/field.tsx`), which draws the caption in the color of the
-value, so the captions compete with the values instead of introducing them. A `<label>` with no control is also the wrong element.
+This block loses its hierarchy. `Label` carries `fieldLabelClasses`, which draws the caption in the color of the value, so the captions compete
+with the values instead of introducing them. A `<label>` with no control is also the wrong element.
 
 ```tsx
 import { Card, Field } from "@y-core/forge/ui/core";
 
 <Card.Content class='flex flex-col gap-3'>
   <Field label='Email' orientation='horizontal'>
-    <span class='text-sm text-foreground'>ada@example.com</span>
+    <span class='text-sm text-foreground'>{user.email}</span>
   </Field>
   <Field label='Created' orientation='horizontal'>
-    <span class='text-sm text-foreground'>12 March</span>
+    <span class='text-sm text-foreground'>{user.createdAt}</span>
   </Field>
 </Card.Content>;
 ```
 
-`Field` renders its label as a muted `<span>` (`src/ui/core/field-stack.tsx`), so the label is quieter than the value by construction.
+`Field` renders its label as a muted `<span>`, so the label is quieter than the value by construction.
 
 ## 6. Where the primary action lives
 
-<!-- rule:forge-ui-hierarchy-card-action-placement --> `Card.Action` is grid-positioned into the header's second column and spans both header rows,
-so a `ghost` icon button placed there aligns against the title and description without any manual positioning.
+<!-- rule:forge-ui-hierarchy-card-action-placement --> `Card.Action` sits in the header beside the title and description, so a `ghost` icon button
+placed there aligns against them without any manual positioning.
 
 [floor-1c]: ../floor.md#1c-status-is-never-color-alone
 [floor-1h]: ../floor.md#1h-accessible-names-and-label-association

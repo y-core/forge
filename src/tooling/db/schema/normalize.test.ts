@@ -8,8 +8,10 @@ import {
   mentionsSqlIdentifier,
   normalizeDdlText,
   normalizeSqlIdentifier,
+  readQualifiedObjectName,
   scanSql,
   splitCreateTableBody,
+  sqlIdentifierEquals,
   stripSqlComments,
   unquoteSqlIdentifier,
 } from "./normalize";
@@ -120,6 +122,13 @@ describe("identifiers", () => {
     expect(normalizeSqlIdentifier("two words")).toBe('"TWO WORDS"');
   });
 
+  it("folds ASCII case only, as SQLite does, so two names differing in a non-ASCII letter's case stay two", () => {
+    expect(sqlIdentifierEquals("Café", "CAFé")).toBe(true);
+    expect(sqlIdentifierEquals("café", "cafÉ")).toBe(false);
+    expect(normalizeSqlIdentifier("cafÉ")).not.toBe(normalizeSqlIdentifier("café"));
+    expect(normalizeSqlIdentifier("straße")).toBe('"STRAßE"');
+  });
+
   it("finds a name only as a whole identifier, bare or quoted in any case", () => {
     expect(mentionsSqlIdentifier("CREATE INDEX I ON T(USER_ID) WHERE ID > 0", "id")).toBe(true);
     expect(mentionsSqlIdentifier("CREATE INDEX I ON T(USER_ID)", "id")).toBe(false);
@@ -132,6 +141,10 @@ describe("identifiers", () => {
 describe("stripSqlComments()", () => {
   it("removes comments and collapses whitespace, and leaves the author's text alone", () => {
     expect(stripSqlComments("-- lead\n  email_key   TEXT NOT NULL /* x */")).toBe("email_key TEXT NOT NULL");
+  });
+
+  it("keeps whitespace inside a string literal and a quoted name byte for byte", () => {
+    expect(stripSqlComments(`"my  note"   TEXT DEFAULT 'a  b\n c' -- x`)).toBe(`"my  note" TEXT DEFAULT 'a  b\n c'`);
   });
 });
 
@@ -174,6 +187,22 @@ describe("declaredObjectNames()", () => {
       { type: "index", name: "i" },
       { type: "trigger", name: "t r" },
       { type: "view", name: "v" },
+    ]);
+  });
+});
+
+describe("readQualifiedObjectName()", () => {
+  const read = (sql: string) =>
+    readQualifiedObjectName(
+      scanSql(sql).filter((token) => token.kind !== "space" && token.kind !== "comment"),
+      0,
+    );
+
+  it("reads the object a schema-qualified name denotes in each of its three spellings, spanning the whole name", () => {
+    expect(["main.users x", 'main."users" x', '"main".users x'].map(read)).toEqual([
+      { name: "users", start: 0, end: 10 },
+      { name: "users", start: 0, end: 12 },
+      { name: "users", start: 0, end: 12 },
     ]);
   });
 });

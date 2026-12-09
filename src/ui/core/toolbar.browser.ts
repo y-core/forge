@@ -140,8 +140,6 @@ test.describe("Toolbar — an aria-disabled item is focusable but inert", () => 
     expect(await page.evaluate(() => document.body.hasAttribute("data-ran"))).toBe(false);
   });
 
-  // An inert anchor renders `tabindex="0"` so it stays arrowable, which is the one item in a toolbar
-  // whose markup carries the attribute — it must not be mistaken for the entry point the ring chose.
   test("is never the Tab entry point, even though its markup carries tabindex=0", async ({ page }) => {
     const toolbar = await render(
       Toolbar({

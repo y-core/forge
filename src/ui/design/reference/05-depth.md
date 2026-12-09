@@ -47,12 +47,12 @@ bordered surface at once. A divider that took it would thicken with them, and a 
 The shadow token switches between the modes, so a component does not. In light mode a level is a cast shadow. In dark mode, black ink over a
 near-black surface would render nothing. The same shadow value therefore drops the cast layers and carries the level with a 1px inset rim plus a
 soft outer falloff whose blur grows with the level. The result is a clean edge transition, not a glow, and for that reason the falloff is the
-fainter of the two. Both spellings come from the `--cast-*` and `--rim-*` families in `src/ui/assets/css/theme-colors.css`; the geometry is
-Tailwind's, unchanged, in `src/ui/assets/css/theme-base.css`. The choice of level is the same in both modes.
+fainter of the two. The choice of level is the same in both modes.
 
 ### 1b. Claiming a level
 
-<!-- rule:forge-ui-depth-primitive-first -->
+<!-- rule:forge-ui-depth-primitive-first --> Each primitive's shadow is its level, so a shadow added to a lower primitive claims a level the markup
+does not show, and drifts when that level's shadow moves.
 
 <!-- rule:forge-ui-depth-earn-raise --> A surface is closer when it covers content, when a user can dismiss it, or when it is a discrete object
 among peers. A region that is only _important_ is not closer; it takes weight or spacing instead.
@@ -86,8 +86,6 @@ pairs the same two tokens (`forge-ui-foreground-pairing`).
 
 <!-- rule:forge-ui-depth-soft-shadow --> A shadow in forge is soft and offset downward, because it stands in for a light above the interface. A hard
 shadow with no blur is not a smaller version of a soft shadow. It is a second shape, and it reads as a graphic border, not as height.
-
-Forge uses `shadow-sm`, `shadow-md` and `shadow-lg`. Under a flat, illustrative brief, the offset shadow is the aesthetic.
 
 <!-- rule:forge-ui-depth-no-shadow-stack --> `<Card class="shadow-lg">` is a `Card` claiming a `Dialog`'s distance while sitting in the page flow.
 
@@ -125,8 +123,7 @@ import { Card } from "@y-core/forge/ui/core";
 
 ## 4. Nesting without a nested card
 
-`forge-ui-no-nested-card` forbids a `Card` inside `Card.Content` outright: the nesting gives one object two borders and two shadows. The rule leaves
-open what to do instead, and there are exactly two answers.
+`forge-ui-no-nested-card` refuses the nested card and leaves open what to do instead. There are exactly two answers.
 
 ```tsx
 // Wrong — inner regions promoted to their own elevation.
@@ -168,10 +165,10 @@ that holds a `Popover` that holds a bordered panel.
 
 ## 5. Take radius steps by role
 
-<!-- rule:forge-ui-depth-radius-role --> Forge has one radius, `--radius`, declared in `src/ui/assets/css/theme-base.css`. `--radius-field`,
-`--radius-box` and the `--radius-sm` to `--radius-xl` steps are computed from it, and `--radius-selector` is the pill. `forge-ui-one-radius`
-holds while each component takes a step from this family, not an arbitrary value. Taking the step by role is what lets a theme set a squarer
-field or a rounder box once, rather than in every component.
+<!-- rule:forge-ui-depth-radius-role --> `--radius-field` and `--radius-box` are role steps computed from the one `--radius` that
+`forge-ui-one-radius` holds. `--radius-selector`, the pill, is a role step too, but a fixed `9999px` rather than one computed from `--radius`, so a
+selector stays round whatever the theme sets. Taking the step by role is what lets a theme set a squarer field or a rounder box once, rather than in
+every component.
 
 <!-- rule:forge-ui-depth-radius-tracks-level --> Level 2 and above take the box step (`Card`, `Dialog` and `Menu.Popup` are `rounded-box`); controls
 inside them take the field step (`Button` and `Input` are `rounded-field`).

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { createCalloutTransform } from "./callout";
-import { DIALECT_HANDLERS, DIALECT_SYNTAX } from "./dialect.fixture";
+import { DIALECT_HANDLERS, dialectSyntax } from "./dialect.fixture";
 import { createUnitCache, parseMarkdown } from "./document";
 import { GFM_TASK_LISTS } from "./gfm-task-lists.fixture";
 import { renderMarkdownHtml } from "./html";
@@ -10,7 +10,7 @@ import { defineMarkdownSyntax } from "./syntax";
 import { listTasks, readListItemTask, setTasks } from "./task-list";
 import type { HtmlSchema, MarkdownDocument, MarkdownNodeHandlers } from "./types";
 
-const TASK_FORGE_MIXED = "- [ ] a\n```\n- [x] b\n```\n| h |\n- [x] c -- d\n\n- [x] e\n  - [ ] f";
+const MIXED_FENCE_AND_HEADER_ROW = "- [ ] a\n```\n- [x] b\n```\n| h |\n- [x] c -- d\n\n- [x] e\n  - [ ] f";
 
 function tasksOf(source: string) {
   return listTasks(parseMarkdown(source)).map(({ line, offset, checked }) => ({ line, offset, checked }));
@@ -38,7 +38,7 @@ describe("listTasks", () => {
     ]);
   });
 
-  test("lists a box on an ordered item (task-forge: lists nothing)", () => {
+  test("lists a box on an ordered item", () => {
     expect(tasksOf("- a\n1. [x] b\nplain [ ] text")).toEqual([{ line: 2, offset: 7, checked: true }]);
   });
 
@@ -53,7 +53,7 @@ describe("listTasks", () => {
     ]);
   });
 
-  test("lists a box on the line after a lone table header row, which GFM reads as no table (task-forge: skips it)", () => {
+  test("lists a box on the line after a lone table header row, which GFM reads as no table", () => {
     expect(linesOf("| h |\n- [x] a -- b\n\n- [ ] c")).toEqual([
       { line: 2, checked: true },
       { line: 4, checked: false },
@@ -64,13 +64,13 @@ describe("listTasks", () => {
     expect(tasksOf("intro\r\n\r\n- [x] a")).toEqual([{ line: 3, offset: 11, checked: true }]);
   });
 
-  test("lists exactly the boxes the renderer shows in task-forge's mixed source (task-forge: skips the box after the header row)", () => {
-    const document = parseMarkdown(TASK_FORGE_MIXED);
+  test("lists exactly the boxes the renderer shows in a source mixing a fence and a lone header row", () => {
+    const document = parseMarkdown(MIXED_FENCE_AND_HEADER_ROW);
     const rendered = [...renderMarkdownHtml(document, { schema: SPEC_SCHEMA }).matchAll(/<input type="checkbox"( checked)?/g)].map(
       ([, checked]) => checked !== undefined,
     );
 
-    expect(linesOf(TASK_FORGE_MIXED)).toEqual([
+    expect(linesOf(MIXED_FENCE_AND_HEADER_ROW)).toEqual([
       { line: 1, checked: false },
       { line: 6, checked: true },
       { line: 8, checked: true },
@@ -110,11 +110,7 @@ describe("a tally over listTasks", () => {
     { name: "counts none for an empty source", source: "", expected: { done: 0, total: 0 } },
     { name: "counts none for a source with no boxes", source: "plain", expected: { done: 0, total: 0 } },
     { name: "leaves out a box inside a fence", source: "```\n- [x] a\n```\n- [ ] b", expected: { done: 0, total: 1 } },
-    {
-      name: "counts a box on the line after a lone table header row (task-forge: 1/1)",
-      source: "| h |\n- [x] a -- b\n\n- [x] c",
-      expected: { done: 2, total: 2 },
-    },
+    { name: "counts a box on the line after a lone table header row", source: "| h |\n- [x] a -- b\n\n- [x] c", expected: { done: 2, total: 2 } },
   ];
 
   for (const { name, source, expected } of cases) {
@@ -134,23 +130,18 @@ describe("setTasks", () => {
     { name: "ticks an indented box, keeping its indent and spacing", source: "- p\n  -   [ ]   a", lines: [2], expected: "- p\n  -   [x]   a" },
     { name: "ticks a box whose label holds brackets of its own", source: "- [ ] [ ] a", lines: [1], expected: "- [x] [ ] a" },
     {
-      name: "ticks a box on an ordered item (task-forge: ignores the line)",
+      name: "ticks a box on an ordered item",
       source: "plain [ ] text\n- [ ] a\n1. [ ] b",
       lines: [3],
       expected: "plain [ ] text\n- [ ] a\n1. [x] b",
     },
     {
-      name: "ticks boxes on the line after a lone table header row (task-forge: leaves it)",
+      name: "ticks boxes on the line after a lone table header row",
       source: "| h |\n- [ ] a -- b\n\n- [ ] c",
       lines: [2, 4],
       expected: "| h |\n- [x] a -- b\n\n- [x] c",
     },
-    {
-      name: "unticks a box on the line after a lone table header row (task-forge: leaves it)",
-      source: "| h |\n- [x] a -- b",
-      lines: [],
-      expected: "| h |\n- [ ] a -- b",
-    },
+    { name: "unticks a box on the line after a lone table header row", source: "| h |\n- [x] a -- b", lines: [], expected: "| h |\n- [ ] a -- b" },
     { name: "keeps a source's CRLF terminators", source: "- [ ] a\r\n- [ ] b\r\n", lines: [2], expected: "- [ ] a\r\n- [x] b\r\n" },
     { name: "ticks a box written with a tab between its brackets", source: "- [\t] a", lines: [1], expected: "- [x] a" },
     { name: "ticks and unticks boxes in nested blockquotes", source: "> - [ ] q\n> > 1. [x] r", lines: [1], expected: "> - [x] q\n> > 1. [ ] r" },
@@ -176,13 +167,8 @@ describe("setTasks", () => {
   }
 
   const refusals: readonly { name: string; source: string; lines: readonly number[]; expected: readonly number[] }[] = [
-    {
-      name: "refuses a given line that holds no box (task-forge: ignores it)",
-      source: "plain [ ] text\n- [ ] a\n1. [ ] b",
-      lines: [1, 3],
-      expected: [1],
-    },
-    { name: "refuses a given line past the end of the source (task-forge: ignores it)", source: "- [ ] a", lines: [6], expected: [6] },
+    { name: "refuses a given line that holds no box", source: "plain [ ] text\n- [ ] a\n1. [ ] b", lines: [1, 3], expected: [1] },
+    { name: "refuses a given line past the end of the source", source: "- [ ] a", lines: [6], expected: [6] },
     { name: "refuses a line whose box sits inside a fence", source: "```\n- [ ] a\n- [x] b\n```", lines: [2], expected: [2] },
     {
       name: "refuses every line that is not a box, in the order given",
@@ -235,7 +221,7 @@ const AGREEMENT_SOURCES: readonly string[] = [
   "- [x]joined",
   "- [ ]\n- [x]",
   "- [ ]\n  e",
-  TASK_FORGE_MIXED,
+  MIXED_FENCE_AND_HEADER_ROW,
 ];
 
 describe("listTasks against the renderer", () => {
@@ -296,7 +282,7 @@ describe("rendered task values against listTasks", () => {
   }
 
   const sources: readonly { name: string; source: string; expected: readonly number[] }[] = [
-    { name: "task-forge's mixed source", source: TASK_FORGE_MIXED, expected: [1, 6, 8, 9] },
+    { name: "a source mixing a fence and a lone header row", source: MIXED_FENCE_AND_HEADER_ROW, expected: [1, 6, 8, 9] },
     { name: "a blockquote and an ordered list", source: "> - [x] q\n\n1. [ ] o\n", expected: [1, 3] },
     { name: "three levels of nesting", source: "- [x] a\n  - [ ] b\n    - [x] c\n", expected: [1, 2, 3] },
     { name: "CRLF terminators", source: "intro\r\n\r\n- [x] a\r\n  - [ ] b", expected: [3, 4] },
@@ -311,7 +297,7 @@ describe("rendered task values against listTasks", () => {
   }
 
   test("writes each box's listTasks line as its value inside a callout", () => {
-    const document = parseMarkdown("> [!note] T\n> - [x] a\n> - [ ] b", DIALECT_SYNTAX);
+    const document = parseMarkdown("> [!note] T\n> - [x] a\n> - [ ] b", dialectSyntax);
     expect(renderedValues(document, DIALECT_HANDLERS)).toEqual([2, 3]);
     expect(listTasks(document).map(({ line }) => line)).toEqual([2, 3]);
   });

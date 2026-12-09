@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { basename, dirname, join, resolve } from "node:path";
 
-import { listD1Backups, sidecarKey } from "../../../storage/backup/list";
+import { listD1Backups, deriveSidecarKey } from "../../../storage/backup/list";
 import { parseSidecar, readSidecarValue } from "../../../storage/backup/sidecar";
 import type { D1BackupRecord, D1BackupSidecar } from "../../../storage/backup/types";
 import { CliError } from "../../cli/errors";
@@ -41,10 +41,10 @@ export async function pullDump(run: DbRunContext, source: DumpSource, key: strin
   const bucket = await openDumpBucket(run, source);
   const dir = resolve(out);
   const path = join(dir, basename(key));
-  const sidecarPath = join(dir, basename(sidecarKey(key)));
+  const sidecarPath = join(dir, basename(deriveSidecarKey(key)));
   for (const target of [path, sidecarPath]) if (run.io.exists(target)) throw new CliError("invalid-args", `${target} already exists`);
 
-  const sidecarObject = await bucket.get(sidecarKey(key));
+  const sidecarObject = await bucket.get(deriveSidecarKey(key));
   if (sidecarObject === null) throw new CliError("invalid-args", `${key} has no sidecar in ${source.binding}, so its backup never finished`);
   const sidecarText = await sidecarObject.text();
   const sidecar = parseSidecar(sidecarText, key);
@@ -70,7 +70,7 @@ export async function pullDump(run: DbRunContext, source: DumpSource, key: strin
 
 function readSidecarBeside(run: DbRunContext, path: string): { sidecar: D1BackupSidecar; text: string; path: string } {
   if (!path.endsWith(".sql")) throw new CliError("invalid-args", `${path} is not a dump — a dump's file name ends in .sql`);
-  const sidecarPath = join(dirname(path), basename(sidecarKey(path)));
+  const sidecarPath = join(dirname(path), basename(deriveSidecarKey(path)));
   if (!run.io.exists(path)) throw new CliError("invalid-args", `${path} does not exist`);
   if (!run.io.exists(sidecarPath)) throw new CliError("invalid-args", `${path} has no sidecar beside it — push needs ${sidecarPath}`);
   const text = run.io.readText(sidecarPath);
@@ -109,14 +109,13 @@ export async function pushDump(run: DbRunContext, source: DumpSource, file: stri
   assertDumpBelongs(source, sidecar, beside.path);
 
   const bucket = await openDumpBucket(run, source);
-  for (const key of [sidecar.key, sidecarKey(sidecar.key)]) {
+  for (const key of [sidecar.key, deriveSidecarKey(sidecar.key)]) {
     const held = await bucket.get(key);
     if (held === null) continue;
     await held.body.cancel();
     throw new CliError("invalid-args", `${source.binding} already holds ${key} — push never replaces an object`);
   }
 
-  // The dev session's binding needs a body of known length, and a local database is dev-sized.
   if (run.home.persistTo !== null) {
     const bytes = await new Response(run.io.readStream(path)).bytes();
     const differs = mismatch(sidecar, { sha256: sha256(bytes), size: bytes.byteLength });
@@ -131,6 +130,6 @@ export async function pushDump(run: DbRunContext, source: DumpSource, file: stri
       throw new CliError("invalid-args", `${path} is ${differs} — nothing was kept`);
     }
   }
-  await bucket.put(sidecarKey(sidecar.key), beside.text, { httpMetadata: { contentType: "application/json" } });
+  await bucket.put(deriveSidecarKey(sidecar.key), beside.text, { httpMetadata: { contentType: "application/json" } });
   return { key: sidecar.key, path, sidecar: beside.path, size: sidecar.size, sha256: sidecar.sha256 };
 }

@@ -12,15 +12,12 @@ declared, as a complete class list.
 
 The subpath also exports the modern-CSS catalog: plain data on each platform rule that the gate detects in a stylesheet.
 
-**A leaf namespace.** It imports nothing from another forge namespace and imports no Node built-in. oxlint loads the plugin, and the catalog is
-data.
-
 ```ts
 import { lintPlugin, getModernCssRule } from "@y-core/forge/tooling/lint";
 ```
 
 [`UI_DESIGN_GUIDANCE.md`][udg-3] §3 owns every rule id and its permanence. The register owns which mechanism detects each rule
-([`SOURCE_OF_TRUTH.md`][sot-5] §5). This file teaches use.
+([`SOURCE_OF_TRUTH.md`][sot-5] §5).
 
 ---
 
@@ -42,14 +39,14 @@ That subpath is the whole installation: you run no bundling step and no `esbuild
 can load. Both `@y-core/forge/tooling/lint` and `@y-core/forge/tooling/lint/plugin` export the plugin as `lintPlugin` and as the default export.
 oxlint reads the default.
 
-**Every rule is off until you name it.** The plugin registers the rules, and your config decides which ones run and at what severity. The
-`forge/` prefix comes from `meta.name`, which is `"forge"`.
+**Every rule is off until you name it.** The plugin registers the rules, and your config decides which ones run and at what severity.
 
 ---
 
 ## Choosing which rules to turn on
 
-Each rule is a file under `src/tooling/lint/rules/`, named for its key, and its `meta.docs.description` says what it reports. A rule whose id starts
+Each rule is a file under `src/tooling/lint/rules/`, named for its key, and its `meta.docs.description` says what it reports, save
+`sql-text.ts`, which reads a `sql` template for the SQL rules, and `control-barrel.ts`, which names the bound controls. A rule whose id starts
 with `forge-ui-` enforces a design-corpus rule (see [Reading the rule behind a finding](#reading-the-rule-behind-a-finding)). The other rules carry
 rulings from elsewhere in forge's governance:
 
@@ -59,12 +56,19 @@ rulings from elsewhere in forge's governance:
 | `sql-explicit-transaction` | [`STORAGE_BINDINGS.md`][sb-1g] §1g, for runtime code |
 | `type-import-external`, `type-import-separation` | The two halves of [`FORGE_STRUCTURE.md`][fs-8] §8 |
 | `data-slot-before-spread` | The ordering half of the `data-slot` contract in [`UI_SSR_COMPONENTS.md`][usc-1c] §1c |
+| `icon-shape-no-size` | [`UI_SSR_COMPONENTS.md`][usc-3c] §3c, for forge's own triggers |
+| `sql-tag-called-directly` | [`STORAGE_BINDINGS.md`][sb-1b] §1b |
+| `sql-in-loop` | [`STORAGE_BINDINGS.md`][sb-1h] §1h |
+| `sql-delete-authorized` | [`STORAGE_BINDINGS.md`][sb-1g] §1g, for an app's runtime source (see [Scoping a rule](#scoping-a-rule-to-part-of-the-tree)) |
+| `loader-no-header-mutation` | [`ROUTING_AND_MIDDLEWARE.md`][ram-5a] §5a |
+| `vouched-message-env-key` | [`INPUT_VALIDATION.md`][iv-1b] §1b |
+| `suite-nesting` | [`TESTING.md`][t-1a] §1a |
 | `suppression-needs-reason` | Every rule, not only the design rules: it asks a live suppression to say why it is one |
 
 The gate's `lint:types` row already fails a stale suppression, through `--report-unused-disable-directives-severity error`.
 
-`color-token-only` and `spacing-scale-only` read their vocabularies from `src/tooling/lint/data/design-scale.ts`, a generated file. Regenerate it
-with `bun run gen:design-scale`. If the file drifts from the compiled stylesheet, the gate's `validate-design-scale` step fails.
+`color-token-only` and `spacing-scale-only` read forge's own design scale, which ships with the plugin, so they hold your classes to the tokens
+forge's stylesheet defines ([`SOURCE_OF_TRUTH.md`][sot-2d] §2d).
 
 ---
 
@@ -78,12 +82,10 @@ Some rules apply to one part of the tree only. To scope a rule to that part, add
 
 Forge's own `.oxlintrc.json` is a worked example of this scoping.
 
-`sql-delete-authorized` is opt-in, and forge does not turn it on for itself. To make every row removal in an app name who authorized it, enable the
-rule over the app's runtime source. Then annotate each `DELETE` on the line before its `sql` fragment:
-
-```jsonc
-{ "overrides": [{ "files": ["src/**/*.ts"], "rules": { "forge/sql-delete-authorized": "error" } }] }
-```
+`sql-delete-authorized` makes every `DELETE` in an app name who authorized it. It reads no `REPLACE` and no `DROP`, though each removes rows
+too. The shipped `@y-core/forge/tooling/oxlint.base.json` turns it on over `src/**/*.ts` and `src/**/*.tsx`, the app's runtime source, and off
+again for a test, browser spec or fixture there. Forge does not turn it on for itself. Annotate each `DELETE` on the line before its `sql`
+fragment:
 
 ```ts
 import { sql } from "@y-core/forge/storage/db";
@@ -92,7 +94,8 @@ import { sql } from "@y-core/forge/storage/db";
 await db.execute(sql`DELETE FROM sessions WHERE expires_at < ${now}`);
 ```
 
-The rule reads past a `WITH` clause to the statement that the clause feeds. An empty annotation does not satisfy the rule.
+The rule reads past a `WITH` clause to the statement that the clause feeds, and it reads every `;`-separated statement in a fragment, because D1
+runs each of them. An empty annotation does not satisfy the rule.
 
 ---
 
@@ -104,9 +107,7 @@ The rule reads past a `WITH` clause to the statement that the clause feeds. An e
 // oxlint-disable-next-line forge/color-token-only -- brand lockup, fixed by the trademark guidelines
 ```
 
-Name the rule rather than suppressing everything: the register rule `forge-suppression-needs-reason` asks for both the rule names and the reason.
-The lint rule reports a directive that names no rule, and separately reports a directive that gives no reason. A
-blanket directive reads as an exemption that nobody can judge later.
+Name the rule rather than suppressing everything: the lint rule reports a directive that names no rule, and separately one that gives no reason.
 
 ---
 
@@ -119,17 +120,13 @@ it, run `warden rules`. It prints every registered id with its rationale section
 
 ## Reading a platform-CSS rule
 
-For each rule, the modern-CSS catalog records what the check knows beyond detection: how detectable the rule is, whether it blocks, the platform
-feature that replaces the pattern, and what a human confirms before taking the replacement:
+Look a rule up by the id a finding names; its fields are documented on `ModernCssRule` in [`types.ts`](types.ts). A `fail` severity blocks the
+gate, and a `warn` survives a passing step.
 
 ```ts
 import { getModernCssRule } from "@y-core/forge/tooling/lint";
 
 const rule = getModernCssRule("forge-ui-platform-aspect-ratio");
-rule.tier; // "A" — textual detection; "B" and "C" need rendered behavior
-rule.severity; // "fail" blocks the gate, "warn" survives a passing step
-rule.replacement; // "aspect-ratio"
-rule.verify; // what to confirm by hand before taking it
 ```
 
 `getModernCssRule` resolves an id from either table: **a pattern the corpus already names is reported under the id it already has**, never under a
@@ -145,8 +142,15 @@ second one minted here. `MODERN_CSS_RULES` holds the minted ids, and `MODERN_CSS
 
 [fs-8]: ../../../docs/FORGE_STRUCTURE.md#8-type-declarations-live-in-typests
 [gate-readme]: ../gate/README.md
+[iv-1b]: ../../../docs/INPUT_VALIDATION.md#1b-vsafeparse-with-abortearly
+[ram-5a]: ../../../docs/ROUTING_AND_MIDDLEWARE.md#5a-loader--definepage-get-data-source
+[sb-1b]: ../../../docs/STORAGE_BINDINGS.md#1b-sql-tagged-template-for-queries
 [sb-1g]: ../../../docs/STORAGE_BINDINGS.md#1g-transactions--batch-is-the-boundary
+[sb-1h]: ../../../docs/STORAGE_BINDINGS.md#1h-d1s-limits-and-long-lists
+[sot-2d]: ../../../docs/SOURCE_OF_TRUTH.md#2d-ui-contracts-and-data-tables
 [sot-5]: ../../../docs/SOURCE_OF_TRUTH.md#5-the-rule-register
+[t-1a]: ../../../warden/canon/libs/TESTING.md#1a-use-the-runners-own-primitives
 [tr-3e]: ../../../docs/TEST_RUNNERS.md#3e-forgeexact-markup-assertion--the-enforced-form
 [udg-3]: ../../../docs/UI_DESIGN_GUIDANCE.md#3-rule-identifier-scheme
 [usc-1c]: ../../../docs/UI_SSR_COMPONENTS.md#1c-button-and-the-aschild-invariant
+[usc-3c]: ../../../docs/UI_SSR_COMPONENTS.md#3c-trigger-and-close-primitives-sm-button-box

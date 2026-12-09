@@ -7,9 +7,9 @@ import { EditorView, keymap } from "@codemirror/view";
 import { viewportDraft, viewportKeymap } from "./commands";
 import { viewportDialect } from "./dialect";
 import { createHtmlSurface } from "./html";
-import { hybridRendering, revealActiveLines } from "./hybrid";
-import { markdownSyntax } from "./syntax";
-import { textChanges } from "./text-changes";
+import { createHybridRendering, revealActiveLines } from "./hybrid";
+import { createMarkdownSyntax } from "./syntax";
+import { computeTextChanges } from "./text-changes";
 import { editorTheme } from "./theme";
 import type {
   HtmlSurface,
@@ -22,9 +22,9 @@ import type {
   ViewportReplaceOptions,
 } from "./types";
 
-const MODE = new Compartment();
-const RENDERING = new Compartment();
-const REPLACED = Annotation.define<true>();
+const modeCompartment = new Compartment();
+const renderingCompartment = new Compartment();
+const replaced = Annotation.define<true>();
 const PLACEMENT_FRAMES = 60;
 const PARSE_BUDGET_MS = 50;
 const READER_POINTER_EVENTS = ["wheel", "touchstart", "pointerdown"] as const;
@@ -50,7 +50,7 @@ function modeExtension(mode: ViewportMode): Extension {
 }
 
 function renderingExtension(rendering: ViewportRendering): Extension {
-  return rendering === "styled" ? hybridRendering() : [];
+  return rendering === "styled" ? createHybridRendering() : [];
 }
 
 function effectiveMode(mode: ViewportMode, rendering: ViewportRendering): ViewportMode {
@@ -63,16 +63,19 @@ function dialectHtml(dialect: ViewportDialect | undefined): (markdown: string) =
 }
 
 /** Answers the effects that reconfigure a viewport state to the given mode and rendering, read-only whatever the mode while it is `html`. @internal */
-export function viewportEffects(mode: ViewportMode, rendering: ViewportRendering): StateEffect<unknown>[] {
-  return [MODE.reconfigure(modeExtension(effectiveMode(mode, rendering))), RENDERING.reconfigure(renderingExtension(rendering))];
+export function createViewportEffects(mode: ViewportMode, rendering: ViewportRendering): StateEffect<unknown>[] {
+  return [
+    modeCompartment.reconfigure(modeExtension(effectiveMode(mode, rendering))),
+    renderingCompartment.reconfigure(renderingExtension(rendering)),
+  ];
 }
 
 /** Answers the one transaction that turns the viewport's text into `markdown`, changing only the lines that differ. @internal */
-export function replaceTransaction(state: EditorState, markdown: string, options: ViewportReplaceOptions = {}): TransactionSpec {
+export function createReplaceTransaction(state: EditorState, markdown: string, options: ViewportReplaceOptions = {}): TransactionSpec {
   return {
-    changes: textChanges(state.doc.toString(), markdown),
+    changes: computeTextChanges(state.doc.toString(), markdown),
     ...(options.preserveSelection === true ? {} : { selection: EditorSelection.cursor(0) }),
-    annotations: [Transaction.addToHistory.of(false), REPLACED.of(true)],
+    annotations: [Transaction.addToHistory.of(false), replaced.of(true)],
   };
 }
 
@@ -83,18 +86,18 @@ export function createViewportState(options: ViewportStateOptions): EditorState 
   return EditorState.create({
     doc: options.markdown,
     extensions: [
-      markdownSyntax(),
+      createMarkdownSyntax(),
       viewportDraft,
       history(),
       keymap.of([...viewportKeymap, { key: "Enter", run: insertNewline }, ...historyKeymap, ...defaultKeymap]),
       EditorView.lineWrapping,
       editorTheme,
-      options.dialect === undefined ? [] : [viewportDialect.of(options.dialect), Prec.high(options.dialect.theme ?? [])],
+      options.dialect === undefined ? [] : [viewportDialect.of(options.dialect), Prec.high(EditorView.theme(options.dialect.theme ?? {}))],
       EditorView.contentAttributes.of({ "aria-label": options.label, "aria-multiline": "true" }),
-      MODE.of(modeExtension(effectiveMode(options.mode, options.rendering))),
-      RENDERING.of(renderingExtension(options.rendering)),
+      modeCompartment.of(modeExtension(effectiveMode(options.mode, options.rendering))),
+      renderingCompartment.of(renderingExtension(options.rendering)),
       EditorView.updateListener.of((update) => {
-        if (update.transactions.some((tr) => tr.docChanged && tr.annotation(REPLACED) === undefined)) onChange?.();
+        if (update.transactions.some((tr) => tr.docChanged && tr.annotation(replaced) === undefined)) onChange?.();
       }),
     ],
   });
@@ -185,15 +188,14 @@ export function mountMarkdownViewport(host: HTMLElement, options: ViewportOption
     placeAnchor(anchor, placement, PLACEMENT_FRAMES);
   };
 
-  // The anchor is read off the surface shown before the switch and placed on the one shown after it.
   const reconfigure = (nextMode: ViewportMode, nextRendering: ViewportRendering): void => {
-    const anchor = isLaidOut() ? topAnchor() : null;
+    const anchorBeforeSwitch = isLaidOut() ? topAnchor() : null;
     mode = nextMode;
     rendering = nextRendering;
-    view.dispatch({ effects: viewportEffects(mode, rendering) });
+    view.dispatch({ effects: createViewportEffects(mode, rendering) });
     showRendering();
-    if (anchor === null) cancelPlacement();
-    else scrollTo(anchor);
+    if (anchorBeforeSwitch === null) cancelPlacement();
+    else scrollTo(anchorBeforeSwitch);
   };
 
   showRendering();
@@ -213,7 +215,7 @@ export function mountMarkdownViewport(host: HTMLElement, options: ViewportOption
     scrollTo,
     getMarkdown: () => view.state.doc.toString(),
     replace: (markdown, replaceOptions) => {
-      view.dispatch(replaceTransaction(view.state, markdown, replaceOptions));
+      view.dispatch(createReplaceTransaction(view.state, markdown, replaceOptions));
       showingHtml()?.render(view.state.doc.toString());
     },
     destroy: () => {

@@ -1,7 +1,7 @@
-import { isD1Bookmark } from "../../storage/backup/bookmark";
+import { isD1Bookmark } from "../../storage/db/bookmark";
 import { CliError } from "../cli/errors";
 import { shellQuote } from "../cli/proc";
-import { readDeployedBookmark, restoreDeployedBookmark } from "./remote";
+import { convertTimestampToIso, readDeployedBookmark, restoreDeployedBookmark } from "./remote";
 import type { Bookmark, BookmarkUndo, DbConfig, DbIo, Home } from "./types";
 
 function undoFlags(config: DbConfig | undefined): string {
@@ -17,7 +17,7 @@ function checkPoint(point: { bookmark: string } | { timestamp: string }): void {
     if (!isD1Bookmark(point.bookmark)) {
       throw new CliError(
         "invalid-args",
-        `--bookmark ${JSON.stringify(point.bookmark)} is not a bookmark — 1 to 128 characters of letters, digits, underscore and hyphen, starting with a letter or a digit`,
+        `--bookmark ${JSON.stringify(point.bookmark)} is not a bookmark — four hyphen-joined groups of hex digits, the last 16 to 64 long`,
       );
     }
     return;
@@ -28,6 +28,7 @@ function checkPoint(point: { bookmark: string } | { timestamp: string }): void {
       `--timestamp ${JSON.stringify(point.timestamp)} is not a timestamp — an ISO 8601 date-time, or seconds since the epoch`,
     );
   }
+  convertTimestampToIso(point.timestamp);
 }
 
 function refuseLocalPlace(home: Home): void {
@@ -37,6 +38,12 @@ function refuseLocalPlace(home: Home): void {
       `Time Travel is a property of a deployed database — --target ${home.place} has none. Undo a local change with \`forge db reset\` and \`forge db restore\`.`,
     );
   }
+}
+
+/** Refuses a restore point that is not one, or a place with no Time Travel, before anything asks or is sent. @internal */
+export function checkTimeTravelRestore(home: Home, point: { bookmark: string } | { timestamp: string }): void {
+  checkPoint(point);
+  refuseLocalPlace(home);
 }
 
 function restoreCommandFor(home: Home, bookmark: string, config: DbConfig | undefined): string {
@@ -67,15 +74,14 @@ async function readBookmarkBeforeRestore(io: DbIo, home: Home, config: DbConfig 
   }
 }
 
-/** Restores the deployed database to a bookmark or a timestamp, answering the undo that returns it to where it was. The confirmation is the caller's. @public */
+/** Restores the deployed database to a bookmark or a timestamp, answering the undo that returns it to where it was. @public */
 export async function restoreTimeTravelBookmark(
   io: DbIo,
   home: Home,
   point: { bookmark: string } | { timestamp: string },
   config?: DbConfig,
 ): Promise<BookmarkUndo> {
-  checkPoint(point);
-  refuseLocalPlace(home);
+  checkTimeTravelRestore(home, point);
   const before = await readBookmarkBeforeRestore(io, home, config);
   const answer = await restoreDeployedBookmark(io, home, point);
   if (answer.kind === "unknown") {

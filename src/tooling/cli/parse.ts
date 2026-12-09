@@ -7,11 +7,11 @@ import type { CommandBase, FlagDef, FlagDefs, ResolvedFlags } from "./types";
 const TRUE_VALUES = new Set(["true", "1", "yes", "on"]);
 const FALSE_VALUES = new Set(["false", "0", "no", "off"]);
 
-// A boolean such as `--yes` guards a confirmation, so a value it cannot read is refused rather than taken as true.
 function readBooleanValue(flagName: string, value: string): boolean {
   const spelled = value.toLowerCase();
   if (TRUE_VALUES.has(spelled)) return true;
   if (FALSE_VALUES.has(spelled)) return false;
+  // A boolean such as `--yes` guards a confirmation, so a value it cannot read is refused rather than taken as true.
   throw new CliError("invalid-args", `Flag --${flagName} takes true, 1, yes or on, or false, 0, no or off — not "${value}".`);
 }
 
@@ -50,18 +50,16 @@ function readValue(name: string, token: ArgToken, tokens: readonly ArgToken[], p
   if (token.value !== undefined) return token.value;
 
   const next = tokens[position + 1];
-  // A `-`-leading element is refused rather than swallowed: `forge cf sync --config --commit` must not
-  // silently take `--commit` as a path. The tokenizer's digit guard still admits `--limit -5`.
+  // Refused rather than swallowed, so `forge cf sync --config --commit` never takes `--commit` as a path.
   if (next === undefined || next.kind !== "positional" || next.index !== token.index + 1 || next.value === "-" || next.value === undefined) {
     throw new CliError("missing-value", `Flag --${name} requires a value`);
   }
   return next.value;
 }
 
-// A near-miss is offered for a long name only. With a one-letter short flag every other short is
-// one edit away, so naming one would be a guess dressed up as help.
 function unknownFlag(token: ArgToken, known: readonly string[]): never {
   const long = token.raw?.startsWith("--") === true;
+  // A long name only: every other one-letter short flag is one edit away, so naming one would be a guess.
   const alternative = long ? findClosestCandidate(token.name ?? "", known) : undefined;
   const hint = alternative === undefined ? "" : ` Did you mean --${alternative}?`;
   throw new CliError("unknown-flag", `Unknown flag: ${long ? "--" : "-"}${token.name}.${hint}`);
@@ -96,6 +94,7 @@ export function parseArgs<F extends FlagDefs>(argv: string[], flagDefs: F): { ar
     const [flagName, flagDef] = entry;
 
     if (flagDef.type === "boolean") {
+      if (collected.has(flagName)) throw new CliError("invalid-args", `Flag --${flagName} was given more than once, but is a single switch.`);
       collected.set(flagName, token.value === undefined ? true : readBooleanValue(flagName, token.value));
       continue;
     }

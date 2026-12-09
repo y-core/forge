@@ -21,7 +21,7 @@ export function cva<V extends VariantConfig>(config: CVADefinition<V>) {
       const value = (props?.[key] ?? defaultVariants[key]) as string | undefined;
       if (value === undefined) continue;
       resolved[key] = value;
-      if (variantMap[value]) parts.push(variantMap[value]);
+      if (Object.hasOwn(variantMap, value) && variantMap[value]) parts.push(variantMap[value]);
     }
 
     for (const { cls, conditions } of compoundRules) {

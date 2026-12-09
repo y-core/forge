@@ -26,8 +26,8 @@ function importPasskeyKey(key: CosePublicKey): Promise<CryptoKey> {
   return importMlDsaPublicKey(key.name, key.pub);
 }
 
-/** Whether WebCrypto accepts a decoded COSE key at all, so registration can refuse what no sign-in could use. @internal */
-export async function passkeyKeyImportable(key: CosePublicKey): Promise<boolean> {
+/** Whether WebCrypto accepts a decoded COSE key at all. @internal */
+export async function canImportPasskeyKey(key: CosePublicKey): Promise<boolean> {
   try {
     await importPasskeyKey(key);
     return true;

@@ -7,7 +7,7 @@ import { runSecretSet } from "../cf/secrets/set";
 import { CliError } from "../cli/errors";
 import type { CliContext } from "../cli/types";
 import type { DbRunContext } from "../db/types";
-import { PLAIN } from "../term/color";
+import { stylePlain } from "../term/color";
 import type { ClientSecretDelivery } from "./types";
 
 function refuse(message: string): never {
@@ -45,8 +45,8 @@ export async function deliverClientSecret(secret: string, delivery: ClientSecret
       stderr: (line) => run.io.log(line),
       exit: (code) => refuse(`forge cf secret set exited with ${code}`),
     },
-    out: PLAIN,
-    err: PLAIN,
+    out: stylePlain,
+    err: stylePlain,
     width: 80,
   };
   const flags = {

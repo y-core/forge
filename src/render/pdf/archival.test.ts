@@ -50,7 +50,6 @@ describe("an archival render declares the one output intent PDF/A requires", () 
     expect([...text.matchAll(/\/Type \/OutputIntent/g)]).toHaveLength(1);
   });
 
-  // The same posture as `tagged`: a document asking for nothing pays for nothing.
   test("a render asking for no level carries neither the intent nor the profile", async () => {
     const text = await textOf({ ...ARCHIVAL, archival: undefined });
     expect(text).not.toContain("OutputIntent");
@@ -64,12 +63,12 @@ describe("an archival render declares the one output intent PDF/A requires", () 
   });
 });
 
-const PEN = createPdfPen().move(0, 0).line(40, 0).line(40, 20).close();
+const pen = createPdfPen().move(0, 0).line(40, 0).line(40, 20).close();
 const SHADED: PdfDocument = {
   title: "Declaration",
   content: [
     Path({
-      commands: PEN.commands(),
+      commands: pen.commands(),
       height: 20,
       fill: {
         kind: "axial",

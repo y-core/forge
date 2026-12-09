@@ -1,14 +1,16 @@
 import { describe, expect, it } from "bun:test";
+import { createHash } from "node:crypto";
 
-import { fakeBackupBucket } from "../../../storage/backup/backup.fixture";
+import { createFakeBackupBucket } from "../../../storage/backup/backup.fixture";
 import type { D1BackupSidecar } from "../../../storage/backup/types";
 import type { WranglerConfig } from "../../cf/types";
 import { CliError } from "../../cli/errors";
-import { PLAIN } from "../../term/color";
-import { fakeDbIo, r2RestRules, REMOTE_AUTH } from "../db.fixture";
+import { stylePlain } from "../../term/color";
+import { createFakeDbIo, r2RestRules, REMOTE_AUTH } from "../db.fixture";
+import type { FakeDbIo } from "../db.fixture";
 import { appHome, createStandbyHome } from "../home";
-import type { DbConfig, DbRunContext, FakeDbIo, Home } from "../types";
-import { exportReply, fakeDatabase } from "./backup.fixture";
+import type { DbConfig, DbRunContext, Home } from "../types";
+import { exportReply, createFakeDatabase } from "./backup.fixture";
 import { compareRowCounts, dumpHome, loadLocalDump, openBackupPorts, readLocalDump, resolveDumpSource } from "./dumps";
 
 function config(r2: unknown[] | undefined, env: string | null = null, envR2?: unknown[], databaseId: string | null = "db-id"): DbConfig {
@@ -133,27 +135,27 @@ describe("openBackupPorts()", () => {
       target: { place, database: null },
     } as DbConfig;
     const home = appHome(declared, REMOTE_AUTH);
-    const io = fakeDbIo({}, { homes: [home] });
+    const io = createFakeDbIo({}, { homes: [home] });
     const reachedLocally: string[] = [];
     const localBucket = io.bucket.bind(io);
     const localDatabase = io.database.bind(io);
     io.bucket = (reached, binding) => (reachedLocally.push(`bucket ${binding}`), localBucket(reached, binding));
     io.database = (reached, binding) => (reachedLocally.push(`database ${binding}`), localDatabase(reached, binding));
-    return { run: { config: declared, home, io, host: {}, json: false, yes: true, style: PLAIN, print: () => {} }, io, reachedLocally };
+    return { run: { config: declared, home, io, host: {}, json: false, yes: true, style: stylePlain, print: () => {} }, io, reachedLocally };
   }
 
   it("goes over REST for a remote target: the deployed bucket, D1's query for the census, D1's export, and a streamed upload", async () => {
     const { run, io, reachedLocally } = ported("remote");
-    io.restRules.push(...r2RestRules(fakeBackupBucket()), {
+    io.restRules.push(...r2RestRules(createFakeBackupBucket()), {
       match: (url) => url.endsWith("/export"),
-      reply: () => exportReply({ status: "active", at_bookmark: "B-1" }),
+      reply: () => exportReply({ status: "active", at_bookmark: "00000085-0000024c-00004c6d-8e61117bf38d7ad3" }),
     });
     io.d1Rules.push({ match: (statement) => statement === "SELECT 7 AS n", reply: [{ n: 7 }] });
     const ports = await openBackupPorts(run, resolveDumpSource(run, {}));
 
     expect(await ports.bucket.list({ prefix: "d1-backups/" })).toEqual({ objects: [], truncated: false });
     expect(await ports.database.prepare("SELECT 7 AS n").all()).toEqual({ results: [{ n: 7 }] });
-    expect(await ports.transfer.startExport(AT)).toBe("B-1");
+    expect(await ports.transfer.startExport(AT)).toBe("00000085-0000024c-00004c6d-8e61117bf38d7ad3");
     expect(ports.upload).toBe("stream");
     expect(io.restCalls.map((call) => [call.method, call.url.split("?")[0], call.body === null ? null : JSON.parse(call.body)])).toEqual([
       ["GET", `${ACCOUNT}/r2/buckets/app-backups/objects`, null],
@@ -165,9 +167,9 @@ describe("openBackupPorts()", () => {
 
   it("goes through the dev session's own bindings for a local target, uploading the dump whole and sending nothing to Cloudflare", async () => {
     const { run, io, reachedLocally } = ported("local");
-    const backups = fakeBackupBucket();
-    const source = fakeDatabase();
-    const standby = fakeDatabase("CREATE TABLE marker (n INTEGER); INSERT INTO marker VALUES (7);");
+    const backups = createFakeBackupBucket();
+    const source = createFakeDatabase();
+    const standby = createFakeDatabase("CREATE TABLE marker (n INTEGER); INSERT INTO marker VALUES (7);");
     io.buckets.set("BACKUPS", backups);
     io.databases.set("DB", source);
     io.databases.set("STANDBY", standby);
@@ -205,11 +207,11 @@ describe("the dump bucket on a standby target", () => {
       root: "/app",
       target: { place, database: null },
     } as DbConfig;
-    const io = fakeDbIo();
-    io.buckets.set("BACKUPS", fakeBackupBucket());
-    io.databases.set("DB", fakeDatabase());
+    const io = createFakeDbIo();
+    io.buckets.set("BACKUPS", createFakeBackupBucket());
+    io.databases.set("DB", createFakeDatabase());
     const home = place === "standby" ? createStandbyHome(declared, io) : appHome(declared);
-    return { run: { config: declared, home, io, host: {}, json: false, yes: true, style: PLAIN, print: () => {} }, io };
+    return { run: { config: declared, home, io, host: {}, json: false, yes: true, style: stylePlain, print: () => {} }, io };
   }
 
   it("opens the bucket through the app's own config, whose r2_buckets the standby's generated config lacks, and the database through the standby's", async () => {
@@ -245,12 +247,15 @@ describe("the dump bucket on a standby target", () => {
 
   it("loads a dump from the app's bucket into the standby home", async () => {
     const { run, io } = placed("standby");
-    await (io.buckets.get("BACKUPS") as ReturnType<typeof fakeBackupBucket>).put(
-      KEY,
-      "CREATE TABLE notes (id INTEGER);\nINSERT INTO notes VALUES (1);",
-    );
+    const dump = "CREATE TABLE notes (id INTEGER);\nINSERT INTO notes VALUES (1);";
+    await (io.buckets.get("BACKUPS") as ReturnType<typeof createFakeBackupBucket>).put(KEY, dump);
 
-    await loadLocalDump(run, resolveDumpSource(run, {}), { key: KEY } as D1BackupSidecar, run.home);
+    await loadLocalDump(
+      run,
+      resolveDumpSource(run, {}),
+      { key: KEY, size: dump.length, md5: createHash("md5").update(dump).digest("hex") } as D1BackupSidecar,
+      run.home,
+    );
 
     expect(io.bindingCalls).toEqual([{ kind: "bucket", binding: "BACKUPS", home: "standby", configPath: APP_CONFIG }]);
     expect(io.d1Calls.map((call) => [call.home, call.statements])).toEqual([

@@ -56,6 +56,9 @@ audience: consumer
 `defineAuthRoutes`' `signupSubmit` takes one field: an address. The address is normalized, and the response is a 303 to `verify.show` with the
 address kept in the session — never in the URL, which lands in history, `Referer` and proxy logs.
 
+**The sign-up form has a schema of its own.** `createAuthSignupSchema` reads the same single field as `createAuthSigninSchema` today. It stays
+separate so that sign-up can take a field sign-in does not, without changing the sign-in form.
+
 **An address that already has an account is challenged, not refused.** "That email is taken" is the account-enumeration answer this flow exists not
 to give, and a code delivered to the address's real owner is harmless. So both branches issue a real challenge, both render the same page, and the
 timing is the same because the issue is deferred either way.
@@ -80,15 +83,16 @@ challenges, nonces and sessions").
 
 Sign-in is a request and a verification, and they are separate requests. `defineAuthRoutes`' `signinSubmit` defers the issue and redirects to
 `verify.show`; `verify.submit` completes it. **An address with no account gets a decoy** — the same token work, the same shape of response, nothing
-delivered — so the two cases cannot be told apart by timing or by what comes back.
+delivered — so the two cases cannot be told apart by timing or by what comes back. The delivery is the one step the decoy does not match,
+because matching it would mean mailing an address nobody asked about.
 
 **The decoy's write fails, and nothing at the default log level says so.** `auth_otp_state.user_id` references `auth_users`, and the decoy's user
 id names no row, so where D1 enforces foreign keys its batch is refused. The sign-in flow logs only a thrown issue, and the D1 client records a
 failed statement as `d1.query` at `debug`, below the `warn` its default logger keeps. A deployment that keeps `debug` for `storage/db` sees one
 failed `d1.query` per unknown-address sign-in and none for a known one, so keep that level off in production.
 
-Completion refuses a deactivated user at the same point it refuses an unknown one, and on success resolves the offered factors before deciding where
-the visitor goes.
+A request for a deactivated account is still challenged, so its owner is mailed a code that completion will refuse. Completion refuses a
+deactivated user at the same point it refuses an unknown one, and on success resolves the offered factors before deciding where the visitor goes.
 
 ### 2a. What each requirement demands
 
@@ -150,6 +154,12 @@ the membership answer as much as the copy is, so the primary path's folded throt
 reported throttle answers `429` with the same re-rendered page and `Retry-After` set from the factor's `attemptWindowMs` ([`FORGE_ERRORS.md`][fe-3e]
 §3e): an emailed code's `guessWindowMs`, which a new code does not reopen, or an authenticator app's or recovery code's `lockoutMs`.
 
+**A step-up's resend reports what its request met; a sign-in's does not.** A signed-in visitor asking for another code is told they are throttled
+at `429`. `Retry-After` comes from the factor's `reissueAfterMs` for a cooldown (`too-soon`), and from its `attemptWindowMs` otherwise. Any other
+refusal re-renders the page at `422` with its notice. A store outage answers `503` and logs `auth.resend.unavailable` at warn with the factor's
+kind. Locked emailed codes still get the usual redirect, as above. A resend on the sign-in path answers every outcome with that redirect, because
+only a real account can be inside the reissue window.
+
 ### 2c. Where a resolution sends the visitor
 
 A resolution that is not `satisfied` is **a successful outcome of a correct sign-in**, not a refusal of one, so it is a page to visit rather than a
@@ -199,6 +209,11 @@ visitor who owes one, or holds a factor they have not passed (§9b), is sent to 
 The ceremony posts to `enroll.ceremony.begin` for options and `enroll.ceremony.finish` with the credential. Registration excludes the credentials
 the user already has, so re-enrolling one authenticator is refused by the browser, not by a later database conflict. `finish` writes no session
 state: enrollment does not sign anyone in.
+
+**Registration offers only what the deployment can verify.** Its `pubKeyCredParams` are the configured algorithms, so a browser never enrolls a key
+the account could then not sign in with. It asks for `none` attestation, because every other format is a verification path forge does not implement.
+It requires user verification unless the deployment sets `userVerification`, matching `verifyPasskeyRegistration`'s default: a ceremony that only
+prefers it can produce a presence-only credential the verifier then refuses.
 
 **A settled user adds a passkey through the account, never through `enroll.passkey`.** `defineAccountRoutes`' `passkeyEnroll` page runs the same
 ceremony against `passkeyCeremony.begin` and `passkeyCeremony.finish`, behind the `account` guards instead of the pending-enrollment one
@@ -355,8 +370,8 @@ not a redirect, because nothing has changed yet.
 minutes. The cooldown is the one bound on how much mail an account can have sent to an address it names.
 
 **The first link goes to the address the account already holds**, whenever that address is verified, so the move is authorized by whoever owns the
-current mailbox rather than by whoever holds the session Otherwise a stolen cookie moves the account to the thief's inbox and, with email-OTP as the
-primary factor, locks the owner out for good. An unverified address has proved nothing, so the new address gets the link instead.
+current mailbox rather than by whoever holds the session. Otherwise a stolen cookie moves the account to the thief's inbox and, with email-OTP as
+the primary factor, locks the owner out for good. An unverified address has proved nothing, so the new address gets the link instead.
 
 **The token carries a stage, and only a `move` token changes the row.** A link mailed to the address the account already holds carries `approve`:
 answering it writes nothing and instead forwards a second link, carrying `move`, to the new address. Answering _that_ one moves the account. An
@@ -381,7 +396,8 @@ address, the address key the account held and the `email_change_requested_at` st
 so no value can shift another. An `approve` token is refused as `stale` unless the account still holds both, and the `move` stage's `changeEmail`
 writes only `WHERE email_key = ? AND email_change_requested_at = ?`, so a row that has moved on changes nothing and answers `stale` too. A newer
 request rewrites the stamp, and a completed move rewrites the key; either one retires every link minted before it, with the same mails and the same
-clicks. Like every reason, `stale` is internal: the confirm page tells the visitor to use the latest email.
+clicks. A completed move also drops every sign-in code still pending for the account, so a code mailed to the old address signs nobody in. Like
+every reason, `stale` is internal: the confirm page tells the visitor to use the latest email.
 
 **Forge renders the form, and the pages around it are yours.** `EmailChangeConfirmView` is the `POST` form for the stage `inspect` read. The
 pages around it render in the app's own document shell, because that shell belongs to the app rather than to the mount
@@ -508,9 +524,9 @@ read of the table, or of a backup of it, opens no session.
 
 ## 8. Limits in this release
 
-**Rate limiting is yours to configure, and forge ships no numbers.** The seam exists — `AuthGuardChainOptions.rateLimit`, keyed by group path,
-[`AUTH_MOUNTING.md`][am-1] §1 — and nothing is mounted until you fill it. The OTP and TOTP attempt budgets bound the guesses against one identity
-and say nothing about how often a caller may ask across identities, so outbound email is triggerable by anyone until you attach a limit.
+**Rate limiting is yours to configure, and forge ships no numbers.** `AuthGuardChainOptions.rateLimit` is required and keyed by group path
+([`AUTH_MOUNTING.md`][am-1] §1). The OTP and TOTP attempt budgets bound the guesses against one identity and say nothing about how often a caller
+may ask across identities, so a group set to `false` leaves its outbound email triggerable by anyone.
 
 **No mutation is held across a re-authentication.** When `requireFreshStepUp` refuses a state-changing request, the visitor steps up, lands on the
 settled page and repeats the action — forge keeps no pending write to replay for them.
@@ -528,18 +544,19 @@ credential outright is right for a high-assurance tenant and wrong for a consume
 public OIDC relying party or OAuth2 provider ([`AUTH_CENTRAL.md`][ac-8] §8).
 
 **Anyone who knows an address can spend its emailed-code guesses.** A code is bound to the browser that asked for it (§1), but the attempt budget
-belongs to the account: `AUTH_OTP_MAX_ATTEMPTS` (3) guesses per `AUTH_OTP_GUESS_WINDOW_MS` (15 minutes), whichever browser guesses, and a new code
-does not reopen it. So an attacker can ask for a code for someone else's address, which binds it to the attacker's browser, and spend the
+belongs to the account: `AUTH_OTP_MAX_ATTEMPTS` guesses per `AUTH_OTP_GUESS_WINDOW_MS`, whichever browser guesses, and a new code does not reopen
+it. So an attacker can ask for a code for someone else's address, which binds it to the attacker's browser, and spend the
 account's guesses there. Until the window reopens, the owner's own code is refused, and sign-in tells them only that it did not match (§2b).
 
-**Wrong codes also add up across windows, and the account's emailed codes lock at `AUTH_OTP_GUESS_CEILING` (30).** Each admitted guess adds one to
-`failed_total` in `auth_otp_budget`, across windows and new codes, so the ceiling takes at least 10 windows, 2.5 hours. A guess matches a code of
-`AUTH_OTP_DIGITS` (6) digits with a chance of one in a million, so an attacker's chance of success per lock cycle is at most 30 × 10⁻⁶. Only a
+**Wrong codes also add up across windows, and the account's emailed codes lock at `AUTH_OTP_GUESS_CEILING`.** Each admitted guess adds one to
+`failed_total` in `auth_otp_budget`, across windows and new codes, so the ceiling takes at least `AUTH_OTP_GUESS_CEILING / AUTH_OTP_MAX_ATTEMPTS`
+windows. A guess matches a code of `AUTH_OTP_DIGITS` digits with a chance of one in 10 to that power, so an attacker's chance of success per lock
+cycle is at most the ceiling times that chance. Only a
 correct code, the unlock link, and the administrator's clear-lock or reset (§9e) clear the count; withdrawing a code whose mail failed does not. A
 correct code after at least the email factor's `maxAttempts` wrong ones also records `factor-guesses` (§7). The ceiling is a constant, not an
 option.
 
-**The lock starts on the first guess refused at the ceiling**, as an authenticator app's does (§4), so an account at exactly 30 failures can still
+**The lock starts on the first guess refused at the ceiling**, as an authenticator app's does (§4), so an account exactly at the ceiling can still
 be mailed one code. That refusal stamps `locked_at`, writes one `otp-locked` event (§7) and mails the owner a single-use unlock link, valid for
 `AUTH_OTP_UNLOCK_TTL_MS` and bound to that lock. While the codes are locked, every guess is refused, a correct one too, and the lock does not lapse.
 A sign-in or step-up request mails the link again in place of a code, at most once per cooldown, and looks like any other request (§2b).
@@ -547,17 +564,18 @@ A sign-in or step-up request mails the link again in place of a code, at most on
 **The unlock link opens a page, and only its button unlocks.** `defineAuthRoutes`' `unlock` page reads the link and spends nothing, because a mail
 scanner opens a link before its owner does (§5). Its `POST` to `unlockSubmit` spends the link, clears `failed_total` and `locked_at`, writes one
 `locks-cleared` event and tells the owner where it cleared a lock, and sends the visitor to sign-in to ask for a code. It signs nobody in. A link
-from an earlier lock clears nothing. The unlock does not reopen a spent guess window, so an owner who unlocks within one window of the last guess
-can meet that throttle once.
+from an earlier lock clears nothing. The link carries its token as the `token` query parameter, never in the path, because a request log records the
+path. The unlock does not reopen a spent guess window, so an owner who unlocks within one window of the last guess can meet that throttle once.
 
 **A passkey step-up or a spent recovery code measures the authenticator app's wrong codes against the default budget.** Each clears the app's
 count (§4), and records `factor-guesses` (§7) where the count reached `AUTH_TOTP_MAX_ATTEMPTS` (`src/auth/config.ts`), the factor's default
 `maxAttempts`. Neither path holds the options the authenticator-app factor was built with. So where that factor is built with another
 `maxAttempts`, a code the factor accepts is measured against that value, and these two paths against the default.
 
-**The ceiling trades an unbounded guessing attack for a lock an attacker can force.** Anyone who knows an address can lock its codes with 30
-wrong guesses, each behind its own Turnstile solve, and can lock them again after every unlock. The owner is mailed each time and is one click from
-recovery. An attacker's chance of success is therefore bounded by how often the owner unlocks, not by how long the attack runs.
+**The ceiling trades an unbounded guessing attack for a lock an attacker can force.** Anyone who knows an address can lock its codes with
+`AUTH_OTP_GUESS_CEILING` wrong guesses, each behind its own Turnstile solve, and can lock them again after every unlock. The owner is mailed each
+time and is one click from recovery. An attacker's chance of success is therefore bounded by how often the owner unlocks, not by how long the attack
+runs.
 
 **One account's codes share one cooldown and one cap, whichever browser asks.** A request inside the cooldown (`AUTH_OTP_COOLDOWN_MS` by default)
 of the account's last code is refused from every browser, so no number of sessions sends more mail than one. A request from a new browser is also
@@ -622,10 +640,10 @@ user's factor; stamped on a merely spent guess, it reaches no one.
 
 **The enrollment pages take only an owed kind, and only on a fresh proof.** Every `/auth/enroll/*` page, begin and confirmation, the passkey
 ceremony included, checks both in the handler. A kind the account does not owe is a 404, or a refusal in the ceremony's JSON. A user holding a
-factor must have stepped up inside the window `require-fresh-step-up` measures the account pages with, 15 minutes by default. A user holding none
-has no step-up to give, so their sign-in must fall inside that window instead. `require-pending-enrollment` records the window, so both mounts use
-the same one. A stale proof is sent to verify, or to sign in for a user holding no factor, and brought back to the page. Without this, a stolen
-cookie could enroll the thief's own passkey or app while an enrollment is owed.
+factor must have stepped up inside the window `require-fresh-step-up` measures the account pages with, `AUTH_FRESH_STEP_UP_MS` by default. A user
+holding none has no step-up to give, so their sign-in must fall inside that window instead. `require-pending-enrollment` records the window, so both
+mounts use the same one. A stale proof is sent to verify, or to sign in for a user holding no factor, and brought back to the page. Without this, a
+stolen cookie could enroll the thief's own passkey or app while an enrollment is owed.
 
 ### 9c. Recovery codes sit beside second factors
 
@@ -648,7 +666,7 @@ until the confirmation, so a set the user never saved costs them nothing.
 
 **Wrong confirming codes spend the new set's own budget**, `maxAttempts`, held in the challenge store beside it, and never the live codes'. As with
 an app replacement (§3c), a run of typos cannot lock the user out of the codes they still hold. The confirmation that reaches the limit drops the
-new set, and so does an hour without one. The user then generates a set again.
+new set, and so does the lifetime `src/auth/factors/recovery-code.ts` gives a staged set running out. The user then generates a set again.
 
 <!-- rule:forge-auth-recovery-codes-no-file --> **A set is shown once, laid out for copying.** The codes page presents a new set in one block the
 user can copy whole, and tells them to keep it somewhere safe now, because it will not be shown again. Only the SHA-256 of each code is stored, and

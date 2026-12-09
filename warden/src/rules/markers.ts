@@ -18,8 +18,8 @@ function blankCodeSpans(lines: readonly string[], fill: string): string[] {
   return lines.map((line) => line.replace(CODE_SPAN, (span) => fill.repeat(span.length)));
 }
 
-/** A document's lines with fenced, indented and inline code blanked, so a quoted marker is never read as one. @internal */
-export function proseLines(source: string): string[] {
+/** A document's lines with fenced, indented and inline code blanked. @internal */
+export function listProseLines(source: string): string[] {
   return blankCodeSpans(stripFences(source), " ");
 }
 
@@ -34,7 +34,7 @@ function opensBlock(lines: readonly string[], index: number, column: number): bo
   return previous === undefined || previous.trim() === "" || BLOCK_BOUNDARY.test(previous);
 }
 
-function blockAfter(unfenced: readonly string[], judged: readonly string[], index: number, column: number): string {
+function readBlockAfter(unfenced: readonly string[], judged: readonly string[], index: number, column: number): string {
   const line = judged[index] ?? "";
   const markerEnd = line.indexOf("-->", column) + 3;
   const inTable = line.trimStart().startsWith("|");
@@ -48,7 +48,7 @@ function blockAfter(unfenced: readonly string[], judged: readonly string[], inde
   return parts.join(" ").replace(ANY_MARKER, "").replaceAll("`", "").replace(/\s+/g, " ").trim();
 }
 
-function columnOf(line: string, id: string, from: number): number {
+function findMarkerColumn(line: string, id: string, from: number): number {
   const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const match = new RegExp(`<!--\\s*rule:\\s*${escaped}\\s*-->`, "g");
   match.lastIndex = from;
@@ -71,7 +71,7 @@ export function collectMarkers(root: string, docs: readonly SourceDoc[]): RuleMa
     const cursor = new Map<number, number>();
     for (const { line, id } of findRuleMarkers(prose)) {
       const text = lines[line - 1] ?? "";
-      const column = columnOf(text, id, cursor.get(line) ?? 0);
+      const column = findMarkerColumn(text, id, cursor.get(line) ?? 0);
       cursor.set(line, column + 1);
       const section = sections.findLast((candidate) => candidate.line < line)?.number;
       sites.push({
@@ -83,7 +83,7 @@ export function collectMarkers(root: string, docs: readonly SourceDoc[]): RuleMa
         line,
         section,
         opensBlock: opensBlock(judged, line - 1, column),
-        block: blockAfter(unfenced, judged, line - 1, column),
+        block: readBlockAfter(unfenced, judged, line - 1, column),
       });
     }
   }

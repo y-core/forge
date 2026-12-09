@@ -2,12 +2,12 @@ import { base32Encode, randomBytes, sha256 } from "../../crypto/primitives/mod";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
 import { AUTH_RECOVERY_CODE_BYTES, AUTH_RECOVERY_CODE_COUNT, AUTH_TOTP_LOCKOUT_MS, AUTH_TOTP_MAX_ATTEMPTS } from "../config";
-import { authLimit } from "../limits";
+import { resolveAuthLimit } from "../limits";
 import type { AuthChallenge, AuthFactor, AuthStoreResult } from "../types";
 import type { AuthFactorCaller, AuthFactorChallenge, AuthFactorReason, AuthFactorVerified } from "./types";
 import type { RecoveryCodeFactorOptions, RecoveryCodeFactorService } from "./types";
 
-const CODE_LENGTH = Math.ceil((AUTH_RECOVERY_CODE_BYTES * 8) / 5);
+const codeLength = Math.ceil((AUTH_RECOVERY_CODE_BYTES * 8) / 5);
 const GROUP_LENGTH = 4;
 const BASE32_CODE = /^[A-Z2-7]+$/;
 const DEFAULT_MAX_ATTEMPTS = 5;
@@ -16,7 +16,6 @@ const MAX_MAX_ATTEMPTS = 20;
 const MIN_LOCKOUT_MS = 60_000;
 const MAX_LOCKOUT_MS = 86_400_000;
 const STAGED_KEY_PREFIX = "recovery-stage:";
-// Long enough to save a set and type one code back; a set left longer is generated again.
 const STAGED_SET_TTL_MS = 3_600_000;
 
 interface StagedBudget {
@@ -38,7 +37,7 @@ function readStagedBudget(record: AuthChallenge, userId: string): StagedBudget |
 /** A presented code with its separators and case folded away, or `null` when it cannot be a recovery code. @internal */
 export function normalizeRecoveryCode(presented: string): string | null {
   const folded = presented.replace(/[\s-]/g, "").toUpperCase();
-  return folded.length === CODE_LENGTH && BASE32_CODE.test(folded) ? folded : null;
+  return folded.length === codeLength && BASE32_CODE.test(folded) ? folded : null;
 }
 
 function mintRecoveryCode(): string {
@@ -48,7 +47,7 @@ function mintRecoveryCode(): string {
 
 /** Verifies a single-use recovery code, issued as a set the user confirms before it replaces the last. @public */
 export function createRecoveryCodeFactor(options: RecoveryCodeFactorOptions): RecoveryCodeFactorService {
-  const maxAttempts = authLimit("createRecoveryCodeFactor", "maxAttempts", options.maxAttempts, {
+  const maxAttempts = resolveAuthLimit("createRecoveryCodeFactor", "maxAttempts", options.maxAttempts, {
     fallback: DEFAULT_MAX_ATTEMPTS,
     min: MIN_MAX_ATTEMPTS,
     max: MAX_MAX_ATTEMPTS,
@@ -56,7 +55,7 @@ export function createRecoveryCodeFactor(options: RecoveryCodeFactorOptions): Re
     floor: "a single mistyped character would otherwise lock the factor out",
     ceiling: "beyond it a spent budget stops slowing anyone who is guessing",
   });
-  const lockoutMs = authLimit("createRecoveryCodeFactor", "lockoutMs", options.lockoutMs, {
+  const lockoutMs = resolveAuthLimit("createRecoveryCodeFactor", "lockoutMs", options.lockoutMs, {
     fallback: AUTH_TOTP_LOCKOUT_MS,
     min: MIN_LOCKOUT_MS,
     max: MAX_LOCKOUT_MS,
@@ -67,7 +66,7 @@ export function createRecoveryCodeFactor(options: RecoveryCodeFactorOptions): Re
 
   async function spendAttempt(userId: string, at: number, caller: AuthFactorCaller): Promise<Result<AuthFactor, AuthFactorReason>> {
     const budget = { maxAttempts, lockoutMs, ceiling: null };
-    const spent = await options.factors.countAttempt(userId, "recovery-code", at, budget, { keep: caller.keep });
+    const spent = await options.factors.countAttempt(userId, "recovery-code", at, budget, { sessionTokenHash: caller.sessionTokenHash });
     if (!spent.ok) return err("unavailable");
     if (spent.data.factor) return ok(spent.data.factor);
     const found = await options.factors.find(userId, "recovery-code");
@@ -88,13 +87,10 @@ export function createRecoveryCodeFactor(options: RecoveryCodeFactorOptions): Re
     return ok(budget !== null && at < budget.expiresAt ? budget : null);
   }
 
-  // A wrong confirming code spends the issued set's own guesses, never the live codes', so a run of
-  // typos cannot lock the user out of the codes they still hold; the last one drops the set.
   async function spendStagedGuess(userId: string, budget: StagedBudget, at: number): Promise<Result<never, AuthFactorReason>> {
     const attempts = budget.attempts + 1;
     if (attempts >= maxAttempts) {
-      await options.codes.stage(userId, [], at);
-      return err("too-many-attempts");
+      return (await options.codes.stage(userId, [], at)).ok ? err("too-many-attempts") : err("unavailable");
     }
     return (await holdStagedBudget(userId, { ...budget, attempts }, at)) ? err("unrecognized") : err("unavailable");
   }
@@ -117,7 +113,9 @@ export function createRecoveryCodeFactor(options: RecoveryCodeFactorOptions): Re
     if (spent.data.confirmedAt === null) return err("not-enrolled");
     const code = normalizeRecoveryCode(presented);
     if (code === null) return err("unrecognized");
-    const consumed = await options.codes.consume(userId, spent.data.id, await sha256(code), at, AUTH_TOTP_MAX_ATTEMPTS, { keep: caller.keep });
+    const consumed = await options.codes.consume(userId, spent.data.id, await sha256(code), at, AUTH_TOTP_MAX_ATTEMPTS, {
+      sessionTokenHash: caller.sessionTokenHash,
+    });
     if (!consumed.ok) return err("unavailable");
     if (!consumed.data.consumed) return err("unrecognized");
     const { guesses } = consumed.data;
@@ -163,7 +161,7 @@ export function createRecoveryCodeFactor(options: RecoveryCodeFactorOptions): Re
       return err("unavailable");
     }
     if (!held.data) return spendStagedGuess(userId, budget, at);
-    const committed = await options.codes.commit(userId, found.data.id, hash, at, { keep: caller.keep });
+    const committed = await options.codes.commit(userId, found.data.id, hash, at, { sessionTokenHash: caller.sessionTokenHash });
     if (!committed.ok) {
       await holdStagedBudget(userId, budget, at);
       return err("unavailable");

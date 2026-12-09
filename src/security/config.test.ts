@@ -3,7 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { validateEnv } from "../context/env-validation";
 import { base64Encode } from "../crypto/primitives/base64";
 import { randomBytes, utf8Encode } from "../crypto/primitives/bytes";
-import { v } from "../validation/mod";
+import { v } from "../validation/validation";
 import { parseWebhookSecrets, WebhookSecretSchema } from "./config";
 import { createWebhookSigning } from "./webhook";
 
@@ -13,7 +13,7 @@ const OLDER_SECRET = `whsec_${base64Encode(randomBytes(48))}`;
 const SHORT_SECRET = `whsec_${base64Encode(randomBytes(31))}`;
 const STRANGER_SECRET = `whsec_${base64Encode(randomBytes(32))}`;
 // 33 bytes of 0xfb 0xff 0xbf encode to "+/+/" repeated, so the base64url form is "-_-_" repeated.
-const PLUS_SLASH_PAYLOAD = base64Encode(new Uint8Array(33).map((_, i) => [0xfb, 0xff, 0xbf][i % 3] ?? 0));
+const plusSlashPayload = base64Encode(new Uint8Array(33).map((_, i) => [0xfb, 0xff, 0xbf][i % 3] ?? 0));
 const NOW = 1_700_000_000_000;
 const now = () => NOW;
 const ENDPOINT = "https://receiver.example.com/webhooks";
@@ -85,7 +85,7 @@ describe("WebhookSecretSchema", () => {
   });
 
   it("accepts standard base64 carrying + and /", () => {
-    expect(v.safeParse(WebhookSecretSchema, `whsec_${PLUS_SLASH_PAYLOAD}`).success).toBe(true);
+    expect(v.safeParse(WebhookSecretSchema, `whsec_${plusSlashPayload}`).success).toBe(true);
   });
 
   const refused = [
@@ -101,7 +101,7 @@ describe("WebhookSecretSchema", () => {
     `WHSEC_${NEWER_SECRET.slice("whsec_".length)}`,
     `Whsec_${NEWER_SECRET.slice("whsec_".length)}`,
     `whsec${NEWER_SECRET.slice("whsec_".length)}`,
-    `whsec_${PLUS_SLASH_PAYLOAD.replaceAll("+", "-").replaceAll("/", "_")}`,
+    `whsec_${plusSlashPayload.replaceAll("+", "-").replaceAll("/", "_")}`,
     `,${NEWER_SECRET}`,
     `${NEWER_SECRET}, ,${OLDER_SECRET}`,
     "   ",

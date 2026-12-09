@@ -76,7 +76,7 @@ The plan is an agent-to-agent artifact, so its shape stays rigid; a summary to a
 Why this change is needed; what problem it solves.
 
 ## Placement
-{{slot:library-check}}
+{{slot:placement-detail}}
 
 ## Files to modify or create
 | Action | File | What changes |
@@ -84,9 +84,9 @@ Why this change is needed; what problem it solves.
 ## Implementation steps
 Numbered, ordered. Each step names a specific file and function.
 
-{{slot:new-types-schemas}}
+{{slot:new-types}}
 
-{{slot:routes-and-guards}}
+{{slot:surface-changes}}
 
 ## Test plan
 What cc-test must verify: happy path, every failure case, and both directions

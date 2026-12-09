@@ -4,7 +4,7 @@ import { sqlStatements, sqlTemplateText, trackSqlTag } from "./sql-text.ts";
 
 const TRANSACTION_KEYWORD = /^(BEGIN|COMMIT|ROLLBACK|END|SAVEPOINT|RELEASE)\b/i;
 
-/** A `sql` fragment any of whose statements is `BEGIN`, `COMMIT`, `ROLLBACK`, `END`, `SAVEPOINT` or `RELEASE`, since D1 runs each one. */
+/** A `sql` fragment any of whose statements is `BEGIN`, `COMMIT`, `ROLLBACK`, `END`, `SAVEPOINT` or `RELEASE`. */
 export const sqlExplicitTransaction = defineLintRule("forge-sql-explicit-transaction", {
   meta: {
     type: "problem",
@@ -17,6 +17,7 @@ export const sqlExplicitTransaction = defineLintRule("forge-sql-explicit-transac
     const tag = trackSqlTag();
     return {
       ImportDeclaration: tag.ImportDeclaration,
+      VariableDeclarator: tag.VariableDeclarator,
       TaggedTemplateExpression(node: AstNode) {
         const text = sqlTemplateText(node, tag.isSqlTag);
         const keyword = sqlStatements(text ?? "")

@@ -11,11 +11,11 @@ export const ARMED_MARKER = ".forge-armed";
 export const ARMED_MARKER_TEXT =
   "Written by `forge cf build --dev`: an armed Worker bundle. forge cf deploy and validate-deploy-unarmed refuse to deploy it.\n";
 
-/** The line `forge cf build --dev` writes into every module of an armed bundle, as a `//!` legal comment that survives a re-bundle. @public */
+/** The line `forge cf build --dev` writes into every module of an armed bundle, as a `//!` legal comment that survives a re-bundle. @internal */
 export const ARMED_BANNER = "//! forge:armed — written by forge cf build --dev; forge cf deploy and validate-deploy-unarmed refuse to deploy it";
 
-/** The armed banner at the start of a line, in its legal-comment form or the plain `//` form an older build wrote. @internal */
-export const ARMED_BANNER_PATTERN = /^\/\/!? forge:armed\b/m;
+/** The armed banner's `//!` legal comment at the start of a line. @internal */
+export const ARMED_BANNER_PATTERN = /^\/\/! forge:armed\b/m;
 
 /** The bindings only an armed build reads, which no deployed Worker may carry. @internal */
 export const DEV_ONLY_BINDINGS: readonly string[] = ["FORGE_DEV_ORIGINS"];
@@ -35,7 +35,7 @@ export function hasArmedBanner(source: string): boolean {
   return ARMED_BANNER_PATTERN.test(source);
 }
 
-/** `source` with `ARMED_BANNER` as a line of its own, kept above a trailing source-map line so no mapped line moves. @internal */
+/** `source` with `ARMED_BANNER` as a line of its own, above any trailing source-map line. @internal */
 export function withArmedBanner(source: string): string {
   if (hasArmedBanner(source)) return source;
   const lines = source.split("\n");
@@ -44,7 +44,7 @@ export function withArmedBanner(source: string): string {
   return [...lines.slice(0, mapLine), ARMED_BANNER, ...lines.slice(mapLine)].join("\n");
 }
 
-/** Writes the armed marker into `outdir` and the armed banner into every module under it, returning those modules relative to `outdir`, sorted. @public */
+/** Writes the armed marker into `outdir` and the armed banner into every module under it, returning those modules relative to `outdir`, sorted. @internal */
 export function markArmedOutput(outdir: string): string[] {
   writeFileSync(join(outdir, ARMED_MARKER), ARMED_MARKER_TEXT);
   const modules = readdirSync(outdir, { recursive: true })

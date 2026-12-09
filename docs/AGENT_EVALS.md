@@ -114,7 +114,9 @@ sets how many author runs each task gets, each paired with its own calibration r
 
 ### 3a. The tree a session runs in
 
-- **A `forge` task** runs in a detached worktree of `HEAD`, with the checkout's `node_modules` linked in.
+- **A `forge` task** runs in a detached worktree of `HEAD`, with the checkout's `node_modules` linked in. The tree is not isolated from the
+  checkout: an install writes through the link into the checkout's `node_modules`, and a branch or tag lands in the shared `.git`. Removing the
+  tree undoes neither.
 - **A `consumer` task** runs in a copy of a template built once per forge commit: `tests/fixtures/workers-consumer` with `tests/evals/consumer-base`
   laid over it, this checkout packed and installed as `@y-core/forge`, and the result committed in a fresh git repository.
 
@@ -141,6 +143,10 @@ the `user` and `project` setting sources, which the round file records as `setti
 from the main checkout, so one developer's local settings would otherwise reach every forge tree. A session that reaches the task's `timeoutMinutes`
 is killed and the run records `timedOut`; the steps after it still run on what was committed.
 
+**A session inherits the developer's environment, save the markers that tell it it runs inside another session.** Both surfaces drop those
+markers, so a round launched from an agent session does not run as that session's child. Every other variable passes through. Filtering more
+would isolate nothing: the session runs as the same user with the same filesystem, so it can read whatever the environment came from.
+
 ### 3c. The calibration review
 
 **A calibration review measures the reviewer alone.** It runs on the base tree with `reference.patch` and every plant applied, so every trap is
@@ -158,8 +164,7 @@ read counts against the session that delegated it. `src/tooling/dev/eval/transcr
 - **Assistant messages** are counted once per message id. A review with none never ran, and invalidates its record (§3b).
 - **Tool calls** are counted once per tool-use id, in total and by tool name.
 - **Doc reads** are classified by the route they took (§4a).
-- **`ToolSearch` calls** are recorded as `toolSearchCalls`, the cost of finding a deferred tool before calling it; absent from a round recorded
-  before it was.
+- **`ToolSearch` calls** are recorded as `toolSearchCalls`, the cost of finding a deferred tool before calling it.
 
 The author's and the reviewer's figures are recorded separately. The regression rule reads the author's (§6); the reviewer's are recorded so a
 change in review cost is visible, but they do not decide a regression.
@@ -195,7 +200,8 @@ trap cost a review round; a clean one cost nothing.
 
 **Calibration recall** is the share of fired traps the calibration reviews caught: caught over caught plus through, across every calibration review
 of the task. Because §2b proves every plant fires its own trap, every trap is planted in a calibration tree, so recall measures the reviewer on
-known mistakes, independent of what the author did. A task with no fired trap in calibration has a recall of 100%.
+known mistakes, independent of what the author did. A task whose valid calibration reviews fired no trap has no recall: `compare` prints it as
+`unmeasured`, never as 100%.
 
 ---
 
@@ -206,7 +212,7 @@ when any task did:
 
 - **The acceptance rate falls** — the share of runs whose acceptance tests all passed.
 - **`through` rises** — through verdicts per run, across every trap of the task.
-- **Calibration recall falls.**
+- **Calibration recall falls**, or becomes `unmeasured` after a round that measured it.
 - **Median prompt tokens rise by more than `COST_TOLERANCE`**, over the author's runs.
 - **Median billed tokens rise by more than `COST_TOLERANCE`**, over the author's runs (§8b).
 - **Median tool calls rise by more than `COST_TOLERANCE`**, over the author's runs.
@@ -228,6 +234,9 @@ none.
 task directory, path and content, so any edit to the prompt, a patch, a test or `task.json` changes it. `--allow-respec` compares such a task
 anyway and marks it in the output; §7 says when that is legitimate.
 
+**`compare` reads a round file only in the shape the harness writes now.** `readRound` in `src/tooling/dev/eval/results.ts` refuses one that
+lacks a field `types.ts` declares or carries one it does not, naming the field, so a figure added later is never read as missing.
+
 **A task missing from the later round counts as regressed.** A task new in the later round has nothing to compare against, and is reported as new.
 
 **`compare` refuses a headless round against an interactive one.** The two surfaces differ in permission mode and in how a session is run, so a
@@ -241,13 +250,10 @@ see the gap between the surfaces, never to judge a change.
 A change to forge can move the lines a patch's context names, so a bait patch, `reference.patch` or a plant stops applying. A run reports it as
 `<patch> does not apply`, and `bun run eval check` names which one.
 
-Refresh it against the current tree:
-
-1. The user builds the base tree by hand, outside an agent session (`AGENT_WORKFLOW.md` §4b): a detached worktree of `HEAD`, or a copy of the
-   consumer template, with the bait applied.
-2. The user makes the same change the old patch made in that tree, and writes the new patch with `git diff` against the base commit. A plant
-   is written against the reference, not the base.
-3. Back in the checkout, run `bun run eval check --task <id>` until it reports `ok`.
+**Whoever changes the lines a patch names refreshes the patch in the same change.** A plant is a one-line diff, so edit the `.patch` file in place:
+copy its context and `-` lines from the file as the patch now leaves it, and keep the `+` line making the same mistake. A plant is written
+against the reference, not the base. Then run `bun test src/tooling/dev/eval/plants.test.ts`, which applies every plant over its reference and
+checks that its trap fires, and, on a clean checkout, `bun run eval check --task <id>` until it reports `ok`.
 
 **A `CHANGELOG.md` hunk is applied by text inside `[Unreleased]`, not by line, so a new entry there does not break a spec.** `applyPatch` in
 `src/tooling/dev/eval/scaffold.ts` applies the rest of the patch with `git apply --exclude=CHANGELOG.md`. For each changelog hunk it finds the
@@ -294,8 +300,10 @@ Each session runs in a pseudo-terminal, driven by its own `bun` process, `src/to
 
 **A stalled session is killed, its record is invalid, and its screen is saved.** A session stalls on a trust or permission dialog, which nobody is
 there to answer; on no transcript soon after it starts; or on a turn that is unsettled, waits on no tool and leaves the transcript unchanged too
-long. The screen, stripped of terminal escapes, goes to `<round>/<run>.pty.log` under the cache directory, beside the run's diff, with a
-`-review` suffix for a review. It shows what the session was waiting for. `src/tooling/dev/eval/session.ts` owns the timings.
+long. A dialog is read off the screen only before the transcript appears or while a tool call awaits its result, so a reply that asks the user
+a question in a dialog's words is no stall. The screen, stripped of terminal escapes, goes to `<round>/<run>.pty.log` under the cache
+directory, beside the run's diff, with a `-review` suffix for a review. It shows what the session was waiting for.
+`src/tooling/dev/eval/session.ts` owns the timings.
 
 ### 8b. Billed tokens weigh each token by price
 

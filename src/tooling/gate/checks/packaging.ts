@@ -1,61 +1,30 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
-import { checkResult, createFailure, createEmptyScanResult } from "../finding";
+import { createCheckResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
-import { resolveNamespaces } from "./namespace-graph";
-import { parseStaticImports } from "./namespace-graph-parse";
-import { importTargets, readPackageImports } from "./package-imports";
+import { isPublished } from "./exports";
+import { findNamespaces } from "./namespace-graph";
+import { parseImports, parseSpecifierPath, parseStaticImports } from "./namespace-graph-parse";
+import { importTargets, readPackageImports, unreadableImports } from "./package-imports";
 import { collectFiles, isTestSource, unresolvedSourceEntries } from "./source-scan";
-import type { PackagingCheckConfig } from "./types";
+import type { PackageImports, PackagingCheckOptions } from "./types";
 
 const MODULE_EXTENSIONS = [".ts", ".tsx"] as const;
 
-const RELATIVE_SPECIFIER = /(?:from\s+|import\s*\(\s*|\bimport\s+)["'](\.[^"']*)["']/g;
-
-function toMatcher(pattern: string): (file: string) => boolean {
-  const source = pattern
-    .split("**/")
-    .map((part) => part.replaceAll(/[.+^${}()|[\]\\]/g, String.raw`\$&`).replaceAll("*", "[^/]*"))
-    .join("(?:.*/)?");
-  const expression = new RegExp(`^${source}$`);
-  return (file) => expression.test(file);
-}
-
-function isPacked(file: string, patterns: readonly string[]): boolean {
-  let packed = false;
-  for (const pattern of patterns) {
-    const negated = pattern.startsWith("!");
-    const body = negated ? pattern.slice(1) : pattern;
-    const matches = body.endsWith("/") ? file.startsWith(body) : toMatcher(body)(file);
-    if (matches) packed = !negated;
-  }
-  return packed;
-}
-
-function resolveSpecifier(from: string, specifier: string, present: ReadonlySet<string>): string | undefined {
-  const stack: string[] = [];
-  for (const part of `${from.slice(0, from.lastIndexOf("/"))}/${specifier}`.split("/")) {
-    if (part === "." || part === "") continue;
-    if (part === "..") stack.pop();
-    else stack.push(part);
-  }
-  const base = stack.join("/");
-  return [base, ...MODULE_EXTENSIONS.map((ext) => `${base}${ext}`), `${base}/mod.ts`].find((candidate) => present.has(candidate));
-}
-
-/** Every walked module a relative specifier in `file` names. @public */
+/** Every walked module a relative specifier in `file`'s code names, static or dynamic — never one inside a comment or string. @public */
 export function listModuleImports(root: string, file: string, present: ReadonlySet<string>): string[] {
-  const source = readFileSync(resolve(root, file), "utf-8");
   const out: string[] = [];
-  for (const match of source.matchAll(RELATIVE_SPECIFIER)) {
-    const resolved = resolveSpecifier(file, match[1] ?? "", present);
-    if (resolved !== undefined) out.push(resolved);
+  for (const { specifier } of parseImports(readFileSync(resolve(root, file), "utf-8"))) {
+    const base = parseSpecifierPath(file, specifier);
+    if (base === null) continue;
+    const target = [base, ...MODULE_EXTENSIONS.map((ext) => `${base}${ext}`), `${base}/mod.ts`].find((candidate) => present.has(candidate));
+    if (target !== undefined) out.push(target);
   }
   return out;
 }
 
-function entryModules(config: PackagingCheckConfig, present: ReadonlySet<string>): string[] {
+function entryModules(config: PackagingCheckOptions, present: ReadonlySet<string>, imports: PackageImports): string[] {
   const out: string[] = [];
   for (const value of Object.values(config.exports)) {
     const targets = typeof value === "string" ? [value] : [value.import, value.types];
@@ -64,7 +33,6 @@ function entryModules(config: PackagingCheckConfig, present: ReadonlySet<string>
       if (file !== undefined && present.has(file) && !out.includes(file)) out.push(file);
     }
   }
-  const imports = readPackageImports(config.root);
   for (const file of Object.keys(imports).flatMap((key) => importTargets(imports, key))) {
     if (present.has(file) && !out.includes(file)) out.push(file);
   }
@@ -97,7 +65,6 @@ function singleFileNegations(files: readonly string[]): Finding[] {
     );
 }
 
-// A release gate or a consumer's install would otherwise depend on a sibling checkout the tarball cannot carry.
 function outsideScripts(scripts: Readonly<Record<string, string>>): Finding[] {
   return Object.entries(scripts)
     .filter(([, command]) => command.includes("../"))
@@ -126,18 +93,18 @@ function bunFloor(packageManager: string | undefined, engines: Readonly<Record<s
   ];
 }
 
-function missingRequired(config: PackagingCheckConfig): Finding[] {
+function missingRequired(config: PackagingCheckOptions): Finding[] {
   return (config.required ?? []).flatMap((file) => {
     if (!existsSync(resolve(config.root, file))) return [createFailure("a file the tarball must carry does not exist", { file })];
-    if (!isPacked(file, config.files))
+    if (!isPublished(file, config.files))
       return [createFailure("a file the tarball must carry is left out by the `files` array", { file, detail: [`add \`${file}\` to \`files\``] })];
     return [];
   });
 }
 
-function missingNamespaceReadmes(config: PackagingCheckConfig): Finding[] {
+function missingNamespaceReadmes(config: PackagingCheckOptions): Finding[] {
   return (config.sources ?? ["src"]).flatMap((dir) =>
-    resolveNamespaces(config.exports, [], dir).flatMap((ns) => {
+    findNamespaces(config.exports, [], dir).flatMap((ns) => {
       const readme = namespaceReadmeCandidates(dir, ns).find((file) => existsSync(resolve(config.root, file)));
       if (readme === undefined)
         return [
@@ -146,7 +113,7 @@ function missingNamespaceReadmes(config: PackagingCheckConfig): Finding[] {
             { file: `${dir}/${ns}/mod.ts` },
           ),
         ];
-      if (!isPacked(readme, config.files))
+      if (!isPublished(readme, config.files))
         return [
           createFailure("the README a published namespace resolves to is left out by the `files` array", {
             file: readme,
@@ -195,7 +162,7 @@ function closureOf(entry: string, imports: ReadonlyMap<string, readonly string[]
   return reached;
 }
 
-function eagerPeerImports(config: PackagingCheckConfig, present: ReadonlySet<string>, imports: ReadonlyMap<string, readonly string[]>): Finding[] {
+function eagerPeerImports(config: PackagingCheckOptions, present: ReadonlySet<string>, imports: ReadonlyMap<string, readonly string[]>): Finding[] {
   const peers = new Set(config.optionalPeers ?? []);
   if (peers.size === 0) return [];
   const exempt = new Set(config.peerSubpaths ?? []);
@@ -242,18 +209,21 @@ function eagerPeerImports(config: PackagingCheckConfig, present: ReadonlySet<str
 }
 
 /** Reports every test source a published subpath reaches, every module only a test reaches that the published tarball would still carry, every required file or namespace README it would lack, every `files` negation naming a single file, every script reaching outside the checkout, and a Bun floor off the pinned Bun. @public */
-export function checkPackaging(config: PackagingCheckConfig): CheckResult {
+export function checkPackaging(config: PackagingCheckOptions): CheckResult {
   const sources = config.sources ?? ["src"];
   const walked = sources.flatMap((dir) => collectFiles(config.root, dir, (name) => MODULE_EXTENSIONS.some((ext) => name.endsWith(ext))));
   if (walked.length === 0) return createEmptyScanResult(`\`${sources.join("`, `")}\` matched no module`, "packaging");
   const unresolved = unresolvedSourceEntries(config.root, sources);
-  if (unresolved.length > 0) return checkResult(unresolved, "");
+  if (unresolved.length > 0) return createCheckResult(unresolved, "");
+
+  const manifestImports = readPackageImports(config.root);
+  if (!manifestImports.ok) return createCheckResult([unreadableImports(manifestImports.error, "leave a published module out of the tarball")], "");
 
   const present = new Set(walked);
   const imports = new Map(walked.map((file) => [file, listModuleImports(config.root, file, present)]));
 
   const reachable = new Set<string>();
-  const queue = entryModules(config, present);
+  const queue = entryModules(config, present, manifestImports.data);
   for (let file = queue.pop(); file !== undefined; file = queue.pop()) {
     if (reachable.has(file)) continue;
     reachable.add(file);
@@ -275,7 +245,7 @@ export function checkPackaging(config: PackagingCheckConfig): CheckResult {
     ...eagerPeerImports(config, present, imports),
     ...walked
       .filter((file) => !isTestSource(file) && !reachable.has(file) && (importers.get(file) ?? []).length > 0)
-      .filter((file) => isPacked(file, config.files))
+      .filter((file) => isPublished(file, config.files))
       .map((file) =>
         createFailure("no published subpath reaches this module — only a test does, and the tarball still carries it", {
           file,
@@ -287,5 +257,5 @@ export function checkPackaging(config: PackagingCheckConfig): CheckResult {
       ),
   ];
 
-  return checkResult(findings, `${reachable.size} of ${walked.length} modules are reachable from a published subpath`);
+  return createCheckResult(findings, `${reachable.size} of ${walked.length} modules are reachable from a published subpath`);
 }

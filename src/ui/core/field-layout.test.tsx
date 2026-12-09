@@ -1,10 +1,10 @@
 import { describe, expect, it } from "bun:test";
 
-import { readAttribute, readAttributes, readClasses, findElement, readInnerMarkup, findTag, diffClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, findElement, readInnerMarkup, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { FormField } from "./field-layout";
 
-describe("Field.Set", () => {
+describe("FormField.Set", () => {
   it("is a real fieldset, so the grouping survives without CSS", async () => {
     const html = await render(
       <FormField.Set>
@@ -12,7 +12,7 @@ describe("Field.Set", () => {
       </FormField.Set>,
     );
 
-    expect(findTag(html).startsWith("<fieldset ")).toBe(true);
+    expect(findElement(html, "fieldset")).toBe(html);
     expect(readAttributes(html)).toEqual({ "data-slot": "field-set" });
     expect(readInnerMarkup(html)).toBe("<span>inner</span>");
   });
@@ -22,11 +22,11 @@ describe("Field.Set", () => {
   });
 });
 
-describe("Field.Legend", () => {
+describe("FormField.Legend", () => {
   it("is a real legend naming its group, wearing the legend type scale by default", async () => {
     const html = await render(<FormField.Legend>Legend text</FormField.Legend>);
 
-    expect(findTag(html).startsWith("<legend ")).toBe(true);
+    expect(findElement(html, "legend")).toBe(html);
     expect(readAttributes(html)).toEqual({ "data-slot": "field-legend", "data-as": "legend" });
     expect(readInnerMarkup(html)).toBe("Legend text");
   });
@@ -42,7 +42,7 @@ describe("Field.Legend", () => {
   });
 });
 
-describe("Field.Group", () => {
+describe("FormField.Group", () => {
   it("wraps its children in a container-query scope of its own", async () => {
     const html = await render(
       <FormField.Group>
@@ -56,7 +56,7 @@ describe("Field.Group", () => {
   });
 });
 
-describe("Field.Content", () => {
+describe("FormField.Content", () => {
   it("carries the children it was given under its own slot token", async () => {
     const html = await render(
       <FormField.Content>
@@ -69,7 +69,7 @@ describe("Field.Content", () => {
   });
 });
 
-describe("Field.Title", () => {
+describe("FormField.Title", () => {
   it("carries the title it was given under its own slot token", async () => {
     const html = await render(<FormField.Title>My Title</FormField.Title>);
 
@@ -78,17 +78,17 @@ describe("Field.Title", () => {
   });
 });
 
-describe("Field.Separator", () => {
-  it("renders the whole labelled rule exactly, the caption escaped", async () => {
+describe("FormField.Separator", () => {
+  it("renders the whole labeled rule exactly, the caption escaped", async () => {
     expect(await render(<FormField.Separator>{`R&D's "or" <x>`}</FormField.Separator>)).toBe(
-      '<div data-content="true" data-slot="field-separator" class="relative h-5 text-sm">' +
+      '<div data-slot="field-separator" class="relative h-5 text-sm">' +
         '<hr data-slot="separator" aria-orientation="horizontal" class="h-px w-full border-0 bg-border absolute inset-0 top-1/2">' +
         '<span data-slot="field-separator-content" class="relative mx-auto block w-fit bg-background px-2 text-muted-foreground">' +
         "R&amp;D&#39;s &quot;or&quot; &lt;x&gt;</span></div>",
     );
   });
 
-  it("marks itself as captioned only when it has a caption, so the bare rule needs no cut-out", async () => {
+  it("renders a bare rule with no caption span when it has no caption", async () => {
     const html = await render(<FormField.Separator />);
 
     expect(readAttributes(html)).toEqual({ "data-slot": "field-separator" });

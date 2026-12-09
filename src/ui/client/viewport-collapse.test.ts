@@ -2,29 +2,8 @@ import { describe, expect, it } from "bun:test";
 
 import { mountViewportCollapse } from "./viewport-collapse";
 import { MD_DOWN_QUERY } from "./viewport-disclosure";
-
-class FakeMediaQueryList {
-  readonly listeners = new Set<() => void>();
-
-  matches: boolean;
-
-  constructor(matches: boolean) {
-    this.matches = matches;
-  }
-
-  addEventListener(_type: string, listener: () => void): void {
-    this.listeners.add(listener);
-  }
-
-  removeEventListener(_type: string, listener: () => void): void {
-    this.listeners.delete(listener);
-  }
-
-  set(matches: boolean): void {
-    this.matches = matches;
-    for (const listener of this.listeners) listener();
-  }
-}
+import { createFakeMediaQueryList } from "./viewport.fixture";
+import type { FakeMediaQueryList } from "./viewport.fixture";
 
 class FakeAnimation {
   finished = 0;
@@ -48,6 +27,8 @@ class FakeDetails {
   readonly ownerDocument: { nodeType: number; defaultView: { matchMedia: (q: string) => FakeMediaQueryList } };
   private readonly listeners = new Map<string, Set<() => void>>();
   private isOpen: boolean;
+  private toggleQueued = false;
+  coalesce = false;
   queries: string[] = [];
   animations: FakeAnimation[] = [];
   animationQueries: unknown[] = [];
@@ -79,11 +60,19 @@ class FakeDetails {
   set open(value: boolean) {
     if (this.isOpen === value) return;
     this.isOpen = value;
+    this.toggleQueued = true;
+    if (!this.coalesce) this.fireToggle();
+  }
+
+  fireToggle(): void {
+    if (!this.toggleQueued) return;
+    this.toggleQueued = false;
     for (const listener of this.listeners.get("toggle") ?? []) listener();
   }
 
   userToggle(): void {
     this.open = !this.isOpen;
+    this.fireToggle();
   }
 
   addEventListener(type: string, listener: () => void): void {
@@ -102,7 +91,7 @@ class FakeDetails {
 }
 
 function fixture(matches: boolean, open = true): { el: FakeDetails; media: FakeMediaQueryList; element: Element } {
-  const media = new FakeMediaQueryList(matches);
+  const media = createFakeMediaQueryList(matches);
   const el = new FakeDetails(open, media);
   return { el, media, element: el as unknown as Element };
 }
@@ -204,15 +193,33 @@ describe("mountViewportCollapse", () => {
     const f = fixture(true);
     mountViewportCollapse({ element: f.element });
 
-    f.el.userToggle(); // open
-    f.el.userToggle(); // closed again — same state the controller wrote, still the user's decision
+    f.el.userToggle();
+    f.el.userToggle();
 
     f.media.set(false);
 
     expect(f.el.open).toBe(false);
   });
 
-  it("uses the default `md` breakpoint query, and honours an override", () => {
+  it("still sees the user take over after two of its own writes were reported by one coalesced toggle", () => {
+    const f = fixture(false);
+    f.el.coalesce = true;
+    mountViewportCollapse({ element: f.element });
+
+    f.media.set(true);
+    f.media.set(false);
+    f.el.fireToggle();
+    f.media.set(true);
+    f.el.fireToggle();
+    f.el.userToggle();
+    f.media.set(false);
+    f.media.set(true);
+    f.el.fireToggle();
+
+    expect(f.el.open).toBe(true);
+  });
+
+  it("uses the default `md` breakpoint query, and honors an override", () => {
     const a = fixture(true);
     mountViewportCollapse({ element: a.element });
     const b = fixture(true);
@@ -273,9 +280,7 @@ describe("mountViewportCollapse", () => {
     expect(second).not.toBe(first);
   });
 
-  // A target the call named and that did not resolve is deterministic for that call site, so it
-  // throws rather than returning a disposer that quietly does nothing.
-  it("throws when there is no element", () => {
+  it("throws, rather than returning a disposer that does nothing, when there is no element", () => {
     expect(() => mountViewportCollapse({ element: null })).toThrow("did not resolve to a disclosure");
   });
 

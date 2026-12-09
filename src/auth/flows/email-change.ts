@@ -5,8 +5,8 @@ import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
 import { AUTH_EMAIL_CHANGE_COOLDOWN_MS, AUTH_NOTIFY_TIMEOUT_MS } from "../config";
 import { summarizeAuthFailure } from "../errors";
-import { deriveAuthNonceKey, authNonceTtlSeconds, decodeAuthToken, encodeAuthToken } from "../keys/token";
-import { authLimit } from "../limits";
+import { deriveAuthNonceKey, deriveAuthNonceTtlSeconds, decodeAuthToken, encodeAuthToken } from "../keys/token";
+import { resolveAuthLimit } from "../limits";
 import { normalizeEmail } from "../stores/email";
 import { deliverAuthSecurityNotice } from "./security-notices";
 import type { AuthEmailChangeConfirm, AuthEmailChangeReason, AuthEmailChangeStage, AuthIssueOutcome } from "./types";
@@ -23,15 +23,11 @@ const PAYLOAD_FIELDS = 5;
 interface EmailChangeLink {
   readonly stage: AuthEmailChangeStage;
   readonly userId: string;
-  /** The address key the account held when the request was made. */
   readonly heldKey: string;
-  /** The request's stamp, which a newer request overwrites. */
   readonly requestedAt: number;
   readonly address: string;
 }
 
-// Each field is base64url, whose alphabet holds no separator, so no value can carry one and shift
-// the fields after it.
 function writePayload(link: EmailChangeLink): string {
   return [link.stage, link.userId, link.heldKey, String(link.requestedAt), link.address]
     .map((field) => base64urlEncode(utf8Encode(field)))
@@ -54,17 +50,17 @@ function readPayload(payload: string): EmailChangeLink | undefined {
   return { stage, userId, heldKey, requestedAt, address };
 }
 
-/** Builds the email-change flow. It produces no `Response` and touches no `Session` — `auth/web` owns both. @public */
+/** Builds the email-change flow. @public */
 export function createEmailChangeFlow(options: AuthEmailChangeOptions): AuthEmailChangeFlow {
-  const ttlMs = authLimit("createEmailChangeFlow", "ttlMs", options.ttlMs, {
+  const ttlMs = resolveAuthLimit("createEmailChangeFlow", "ttlMs", options.ttlMs, {
     fallback: DEFAULT_TTL_MS,
     min: MIN_TTL_MS,
     max: MAX_TTL_MS,
     unit: "millisecond",
-    floor: "the shortest expiration the nonce store accepts, below which the link outlives its own replay guard",
+    floor: "below a minute a mailed link can lapse before it arrives and is opened",
     ceiling: "a change-of-address link that outlives a day is a standing takeover primitive",
   });
-  const cooldownMs = authLimit("createEmailChangeFlow", "cooldownMs", options.cooldownMs, {
+  const cooldownMs = resolveAuthLimit("createEmailChangeFlow", "cooldownMs", options.cooldownMs, {
     fallback: AUTH_EMAIL_CHANGE_COOLDOWN_MS,
     min: MIN_COOLDOWN_MS,
     max: MAX_COOLDOWN_MS,
@@ -115,8 +111,6 @@ export function createEmailChangeFlow(options: AuthEmailChangeOptions): AuthEmai
       emailKey: link.heldKey,
       requestedAt: link.requestedAt,
     });
-    // The unique index catching the address in the meantime is the enumeration answer `request`
-    // withheld, so it is folded into the same refusal an unknown account gets.
     if (!changed.ok) return err(changed.error.code === "conflict" ? "unrecognized" : "unavailable");
     if (!changed.data) return err("stale");
 
@@ -150,8 +144,6 @@ export function createEmailChangeFlow(options: AuthEmailChangeOptions): AuthEmai
       const link: EmailChangeLink = { stage: "approve", userId, heldKey: found.data.emailKey, requestedAt: at, address };
       if (found.data.emailVerifiedAt === null) return ok(await forward(link, at));
 
-      // The first link goes to the address the account already holds, so a stolen cookie cannot move
-      // the account to the thief's inbox; answering it only forwards a second link to the new one.
       const token = await mint(link, at);
       const expiresAt = at + ttlMs;
       options.defer(settled(deliver(found.data.email, token, expiresAt)));
@@ -171,7 +163,7 @@ export function createEmailChangeFlow(options: AuthEmailChangeOptions): AuthEmai
 
       const nonce = await deriveAuthNonceKey(options.keys, token);
       if (!nonce.ok) return err("unrecognized");
-      const fresh = await options.nonces.markConsumed(nonce.data, authNonceTtlSeconds(ttlMs));
+      const fresh = await options.nonces.markConsumed(nonce.data, deriveAuthNonceTtlSeconds(ttlMs));
       if (!fresh.ok) return err("unavailable");
       if (!fresh.data) return err("consumed");
 

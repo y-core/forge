@@ -549,7 +549,7 @@ test.describe("resume — shadow-root discovery", () => {
   async function nest(page: Page, html: string, depth: number, mode: ShadowRootMode = "open"): Promise<void> {
     await mount(page, `<div id="host"></div><template id="source">${html}</template>`, EXPOSE);
     await page.evaluate(
-      // oxlint-disable-next-line eslint/no-shadow -- the callback runs in the browser realm and cannot close over the Node-side binding; the matching name is what documents the marshalled argument
+      // oxlint-disable-next-line eslint/no-shadow -- the callback runs in the browser realm and cannot close over the Node-side binding; the matching name is what documents the marshaled argument
       ({ depth, mode }) => {
         const template = document.querySelector<HTMLTemplateElement>("#source");
         let host = document.querySelector<HTMLElement>("#host");
@@ -774,9 +774,7 @@ test.describe("resume — Invoker Commands bridge", { tag: "@cross-engine" }, ()
   });
 });
 
-// An `aria-disabled` element is announced as unavailable and styled `pointer-events-none`, which
-// blocks the mouse and nothing else — the keyboard still synthesizes a click on it.
-test.describe("resume — an inert element's action never runs", () => {
+test.describe("resume — an aria-disabled element's action never runs, even on a keyboard-synthesized click", () => {
   test("refuses the data-on-* route", async ({ page }) => {
     const html = await render(
       Resumable({

@@ -1,5 +1,5 @@
 import type { CssNode, DesignSystem } from "./types";
-import type { ClassGroupsCheckConfig, ClassGroupTable, RootRow } from "./types";
+import type { ClassGroupsCheckOptions, ClassGroupTable, RootRow } from "./types";
 
 const box = (property: string, suffix: string): [string, string[]][] => [
   [
@@ -215,8 +215,6 @@ function deriveOverrides(groups: readonly string[]): Map<string, readonly string
   return out;
 }
 
-// A namespaced key is a slot no Tailwind utility can reach: a state recipe's compiled signature is
-// var-only, so it collides with a plain `ring-*` and last-wins `cn` would drop the state hook.
 const stateRecipeGroup = (name: string): string => `forge:${name}`;
 
 /** Reads every utility the design system knows and returns the conflict table `cn` resolves against. @public */
@@ -239,6 +237,7 @@ export function deriveClassGroups(ds: DesignSystem, stateRecipes: readonly strin
   const staticSignatures = signatures(staticRoots);
   for (let i = 0; i < staticRoots.length; i += 1) {
     const name = staticRoots[i] as string;
+    // A state recipe's var-only signature would collide with a plain `ring-*`, so it takes a key no Tailwind utility reaches.
     const group = conditional.has(bare(name)) ? stateRecipeGroup(bare(name)) : staticSignatures[i];
     if (group !== undefined) claim(name, group);
   }
@@ -335,8 +334,6 @@ export function deriveClassGroups(ds: DesignSystem, stateRecipes: readonly strin
     roots.set(SCALE_ROOT, arbitrary === undefined ? { named: fontSize } : { named: fontSize, arbitrary });
   }
 
-  // The same reservation, for the same trap one root over: `font` is modally weight, so a consumer's
-  // `--font-display` reads as weight and `cn("font-display", "font-semibold")` drops the face.
   const fontRow = roots.get("font");
   const fontFamily = fontRow?.exceptions?.group;
   if (fontFamily !== undefined && !roots.has(FACE_ROOT)) {
@@ -397,7 +394,7 @@ const RESOLVER = `interface RootRow {
   readonly k?: Readonly<Record<string, string>>;
 }
 
-const SETS: readonly ReadonlySet<string>[] = VALUE_SETS.map((values) => new Set(values));
+const valueSetLookups: readonly ReadonlySet<string>[] = VALUE_SETS.map((values) => new Set(values));
 
 const COLOR_FUNCTIONS = ["rgb(", "rgba(", "hsl(", "hsla(", "oklch(", "oklab(", "lab(", "lch(", "color(", "color-mix("];
 const LENGTH = /^-?[\\d.]+(?:px|rem|em|ch|ex|vw|vh|vmin|vmax|pt|pc|in|cm|mm|q)$/;
@@ -405,11 +402,12 @@ const NUMBER = /^-?[\\d.]+$/;
 const PERCENTAGE = /^-?[\\d.]+%$/;
 const INTEGER = /^\\d+$/;
 const GRADIENTS = ["linear-gradient(", "radial-gradient(", "conic-gradient("];
+const TYPE_HINT = /^([a-z][a-z-]*):/;
 
 function arbitraryKind(value: string): string {
   const inner = value.slice(1, -1);
-  const colon = inner.indexOf(":");
-  if (colon !== -1) return inner.slice(0, colon);
+  const hint = TYPE_HINT.exec(inner)?.[1];
+  if (hint !== undefined) return hint;
   if (inner.startsWith("#") || COLOR_FUNCTIONS.some((fn) => inner.startsWith(fn))) return "color";
   if (inner.startsWith("url(")) return "url";
   if (GRADIENTS.some((fn) => inner.startsWith(fn) || inner.startsWith(\`repeating-\${fn}\`))) return "image";
@@ -422,7 +420,7 @@ function arbitraryKind(value: string): string {
 function rootGroup(row: RootRow, value: string): string | undefined {
   if (value.startsWith("[") || value.startsWith("(")) return row.k?.[arbitraryKind(value)] ?? row.a;
   if (row.i !== undefined && INTEGER.test(value)) return row.i;
-  if (row.x !== undefined && (SETS[row.x[0]] as ReadonlySet<string>).has(value)) return row.x[1];
+  if (row.x !== undefined && (valueSetLookups[row.x[0]] as ReadonlySet<string>).has(value)) return row.x[1];
   return row.n;
 }
 
@@ -451,7 +449,7 @@ export function classGroup(utility: string): string | undefined {
 }`;
 
 /** Renders the derived table as the `class-groups.ts` module source, banner and resolver included. @public */
-export function renderClassGroups(table: ClassGroupTable, module: Pick<ClassGroupsCheckConfig, "table" | "fixer">): string {
+export function renderClassGroups(table: ClassGroupTable, module: Pick<ClassGroupsCheckOptions, "table" | "fixer">): string {
   const statics = [...table.statics]
     .sort((a, b) => (a[0] < b[0] ? -1 : 1))
     .map(([name, group]) => `  [${quote(name)}, ${quote(group)}]`)

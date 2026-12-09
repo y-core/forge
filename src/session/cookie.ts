@@ -20,14 +20,14 @@ const EXPIRY_LIMIT = 9_999_999_999;
 
 const SIGNED_COOKIE_PURPOSE = "signed-cookie";
 
-// The type already keeps `"None"` out; this holds the line against an `as any` or a plain-JS caller,
-// whose cross-site cookie would otherwise ride every request the CSRF policy was not looking at.
 function refuseCrossSiteSameSite(caller: string, name: string, sameSite: string | undefined): void {
+  // The type keeps `"None"` out; this holds against an `as any` or plain-JS caller, whose cross-site cookie
+  // would otherwise ride every request the CSRF policy was not looking at.
   if (sameSite === "Strict" || sameSite === "Lax") return;
   throw new Error(`${caller}: "${name}" is a signed cookie, so its sameSite must be "Strict" or "Lax" (got ${String(sameSite)})`);
 }
 
-function expiryOf(attributes: ResolvedAttributes, lifetime: number | undefined): number | null {
+function computeExpiry(attributes: ResolvedAttributes, lifetime: number | undefined): number | null {
   const now = Math.floor(Date.now() / 1000);
   let at: number;
   if (attributes.maxAge !== undefined) {
@@ -59,7 +59,7 @@ export function createSignedCookie(name: string, options: SignedCookieOptions): 
     throw new Error(
       `createSignedCookie: "${name}" takes exactly one of maxAge, expires or lifetime, so every value it signs carries an expiry (got ${given.length === 0 ? "none" : given.join(" and ")})`,
     );
-  const { ring, sameSite, lifetime, ...rest } = options;
+  const { ring, path, sameSite, lifetime, ...rest } = options;
   if (lifetime !== undefined && !Number.isFinite(lifetime))
     throw new Error(`createSignedCookie: lifetime is ${lifetime}, which is not a finite number.`);
   if (lifetime !== undefined && lifetime < 1)
@@ -69,8 +69,8 @@ export function createSignedCookie(name: string, options: SignedCookieOptions): 
   // `secure` is hardcoded, not an option: development is https at every hop, so it is correct there
   // by construction (`WORKERS_PLATFORM.md` §4e), and relaxing it ships a cookie readable in transit.
   const defaults: CookieAttributes = {
-    path: COOKIE_ATTRIBUTES_DEFAULT.path,
     ...rest,
+    path: path ?? COOKIE_ATTRIBUTES_DEFAULT.path,
     sameSite: sameSite ?? COOKIE_ATTRIBUTES_DEFAULT.sameSite,
     httpOnly: COOKIE_ATTRIBUTES_DEFAULT.httpOnly,
     secure: COOKIE_ATTRIBUTES_DEFAULT.secure,
@@ -78,7 +78,7 @@ export function createSignedCookie(name: string, options: SignedCookieOptions): 
   refuseCrossSiteSameSite("createSignedCookie", name, defaults.sameSite);
   refuseHostPrefixScope("createSignedCookie", name, defaults);
   refuseInsecurePrefix("createSignedCookie", name, defaults);
-  if (expiryOf(mergeAttributes(defaults, undefined), lifetime) === null)
+  if (computeExpiry(mergeAttributes(defaults, undefined), lifetime) === null)
     throw new Error(
       rest.maxAge !== undefined && rest.maxAge > 0
         ? `createSignedCookie: maxAge is ${rest.maxAge}, below the 1-second floor — a value signed under it would expire as it is minted.`
@@ -143,9 +143,8 @@ export function createSignedCookie(name: string, options: SignedCookieOptions): 
       refuseCrossSiteSameSite("serialize", name, merged.sameSite);
       refuseHostPrefixScope("serialize", name, merged);
       refuseInsecurePrefix("serialize", name, merged);
-      // `""` short-circuits both directions: the destroy path costs no encode and no HMAC.
       if (value === "") return setCookie(name, "", merged);
-      const expiry = expiryOf(merged, lifetime);
+      const expiry = computeExpiry(merged, lifetime);
       if (expiry === null)
         throw new Error(`serialize: "${name}" carries a lifetime, so a non-empty value needs a positive maxAge or a future expires`);
       return setCookie(name, await sign("serialize", encodePayload(value), expiry), merged);

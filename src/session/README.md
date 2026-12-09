@@ -130,9 +130,8 @@ a user object in a cookie, and nothing a visitor may not read: the payload is si
 §9a).
 
 `createKVSessionStorage` is also exported standalone for use with `createSessionMiddleware` directly, and takes a `prefix` and a `ttlSeconds`
-option. `prefix` defaults to
-`session`, and an empty string is refused because it would key every session under a bare `:id`. A `ttlSeconds` below 60 throws at
-construction, here and in `createAnonymousSession`, because Workers KV refuses a shorter `expirationTtl` and every save would fail.
+option. `prefix` defaults to `session`, and an empty string is refused because it would key every session under a bare `:id`. A `ttlSeconds` below
+60 throws at construction, here and in `createAnonymousSession`, because Workers KV refuses a shorter `expirationTtl` and every save would fail.
 
 **A validly signed id with no KV record is restored as an empty session under the same id**, not replaced.
 
@@ -207,32 +206,33 @@ nothing.
 
 ## Backing sessions with your own store
 
-Any object implementing `SessionStorage` can back `createSessionMiddleware`. If your store is KV, use `createKVSessionStorage`: the example below
-only illustrates the contract, and it leaves out the shipped storage's key prefix, TTL and empty-session handling. The contract is two methods:
-`read(cookie)` returns a `Session` for the incoming value, or a fresh one when `cookie` is `null`; `save(session)` deletes the record
-`session.deleteId` names, if any, and returns the cookie value to serialize, `""` when destroyed, or `null` to write no cookie.
+Any object implementing `SessionStorage` can back `createSessionMiddleware`; for KV, `createKVSessionStorage` is that object already. The
+contract is two methods: `read(cookie)` returns a `Session` for the incoming value, or a fresh one when `cookie` is `null`; `save(session)`
+deletes the record `session.deleteId` names, if any, and returns the cookie value to serialize, `""` when destroyed, or `null` to write no
+cookie. The sketch below keeps sessions in a D1 table `sessions(id TEXT PRIMARY KEY, data TEXT NOT NULL)`, and leaves expiry to you.
 
 ```ts
 import { createSession, type SessionStorage } from "@y-core/forge/session";
-import type { KVNamespace } from "@y-core/forge/storage/kv";
+import type { D1Database } from "@y-core/forge/storage/db";
 
 type SessionData = NonNullable<Parameters<typeof createSession>[1]>;
 
-function createKvSessionStorage(kv: KVNamespace): SessionStorage {
+function createD1SessionStorage(db: D1Database): SessionStorage {
   return {
     async read(id) {
       if (!id) return createSession();
-      const data = await kv.get<SessionData>(id, "json");
-      return createSession(id, data ?? undefined);
+      const { results } = await db.prepare("SELECT data FROM sessions WHERE id = ?").bind(id).all<{ data: string }>();
+      return createSession(id, results[0] ? (JSON.parse(results[0].data) as SessionData) : undefined);
     },
     async save(session) {
-      if (session.deleteId) await kv.delete(session.deleteId); // the id regenerateId(true) replaced
+      if (session.deleteId) await db.prepare("DELETE FROM sessions WHERE id = ?").bind(session.deleteId).run();
       if (session.destroyed) {
-        await kv.delete(session.id);
+        await db.prepare("DELETE FROM sessions WHERE id = ?").bind(session.id).run();
         return "";
       }
       if (!session.dirty) return null;
-      await kv.put(session.id, JSON.stringify(session.data));
+      const data = JSON.stringify(session.data);
+      await db.prepare("INSERT INTO sessions (id, data) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET data = excluded.data").bind(session.id, data).run();
       return session.id;
     },
   };
@@ -267,9 +267,9 @@ either, `createFlash` keeps messages in a signed cookie of their own, cleared on
 
 ## Gotchas
 
-**If you pair `createSessionMiddleware` with `createCookieSessionStorage`, every `regenerateId(true)` logs a `console.warn`**, and every `auth`
-sign-in calls it. The upstream cookie storage has no record to delete, so it can only warn about the old id. Use
-`createAnonymousSession({ storage: "cookie" })` instead, which keeps the session in the cookie without the warning.
+**Import `createCookieSessionStorage` from `@y-core/forge/session`, not from `@remix-run/session/cookie-storage`.** The upstream storage has
+no record to delete, so on every `regenerateId(true)`, which every `auth` sign-in calls, it logs the old session id with `console.warn`.
+Forge's storage of the same name logs nothing.
 
 **During a rotation, a cookie still naming the old key is re-issued on any request it makes**, including one that touches nothing in the
 session ([`SECURITY_HARDENING.md`][sh-9d] §9d).

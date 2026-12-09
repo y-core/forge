@@ -7,10 +7,11 @@ import { join, resolve } from "node:path";
 import { execute } from "../../cli/execute";
 import { OXLINT_BASE } from "../../gate/checks/config-files";
 import { createDbCommands } from "../commands";
-import { bufferedIO, fakeDbIo, minimalWranglerConfig, schemaModelRows } from "../db.fixture";
+import { bufferedIO, createFakeDbIo, minimalWranglerConfig, schemaModelRows } from "../db.fixture";
+import type { FakeDbIo } from "../db.fixture";
 import { sha256 } from "../digest";
 import { migrationsDigest } from "../migrate/files";
-import type { DbHostConfig, FakeDbIo } from "../types";
+import type { DbHostConfig } from "../types";
 import { buildSchemaSnapshot, formatSchemaSnapshot } from "./snapshot";
 
 const roots: string[] = [];
@@ -19,7 +20,7 @@ afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-const NOW = new Date("2026-09-11T10:00:00Z");
+const fixedNow = new Date("2026-09-11T10:00:00Z");
 
 const USERS_DDL = "CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL) STRICT";
 const APP_MIGRATION = `${USERS_DDL};\n`;
@@ -58,13 +59,13 @@ function twoSchemaFiles(root: string): Record<string, string> {
   };
 }
 
-const LIB_DECLARED = join("node_modules", "acme-lib", "schema.sql");
-const HOST: DbHostConfig = { schemas: [LIB_DECLARED, "schema.sql"] };
+const libDeclared = join("node_modules", "acme-lib", "schema.sql");
+const HOST: DbHostConfig = { schemas: [libDeclared, "schema.sql"] };
 
 function snapshotFile(desiredText: string, migrations: readonly { name: string; sql: string }[]): string {
   return formatSchemaSnapshot(
     buildSchemaSnapshot({
-      desired: { [LIB_DECLARED]: sha256(LIB_SCHEMA_TEXT), "schema.sql": sha256(desiredText) },
+      desired: { [libDeclared]: sha256(LIB_SCHEMA_TEXT), "schema.sql": sha256(desiredText) },
       declared: {},
       migrationsDigest: migrationsDigest(migrations.map((m) => ({ name: m.name, sha256: sha256(m.sql) }))),
     }),
@@ -82,34 +83,44 @@ async function drive(io: FakeDbIo, argv: string[], host: DbHostConfig = HOST): P
 }
 
 describe("forge db schema", () => {
-  it("mounts check under schema, which the bare verb runs too", () => {
+  it("mounts check under schema, which the bare verb runs too", async () => {
     const schema = createDbCommands().commands.find((c) => c.name === "schema");
     expect(schema?.commands.map((c) => c.name)).toEqual(["check"]);
+
+    const p = paths(appRoot());
+    const files = {
+      ...twoSchemaFiles(p.root),
+      [p.schema]: SCHEMA_TEXT,
+      [p.snapshot]: snapshotFile(SCHEMA_TEXT, [{ name: "0001_init", sql: APP_MIGRATION }]),
+    };
+    const bare = await drive(createFakeDbIo(files, { now: fixedNow }), ["schema", "--root", p.root]);
+    expect(bare).toEqual(await drive(createFakeDbIo(files, { now: fixedNow }), ["schema", "check", "--root", p.root]));
+    expect(bare.out).toEqual([`${libDeclared}, schema.sql match ${p.snapshot}`]);
   });
 
-  it("exits 0 under --check when every declared schema is in step with the snapshot", async () => {
+  it("exits 0 when every declared schema is in step with the snapshot", async () => {
     const p = paths(appRoot());
-    const io = fakeDbIo(
+    const io = createFakeDbIo(
       { ...twoSchemaFiles(p.root), [p.schema]: SCHEMA_TEXT, [p.snapshot]: snapshotFile(SCHEMA_TEXT, [{ name: "0001_init", sql: APP_MIGRATION }]) },
-      { now: NOW },
+      { now: fixedNow },
     );
 
     const result = await drive(io, ["schema", "check", "--root", p.root]);
 
-    expect(result.out).toEqual([`${LIB_DECLARED}, schema.sql match ${p.snapshot}`]);
+    expect(result.out).toEqual([`${libDeclared}, schema.sql match ${p.snapshot}`]);
     expect(result.err).toEqual([]);
     expect(result.code).toBe(null);
   });
 
-  it("exits 1 under --check when a declared schema was edited after the last compose", async () => {
+  it("exits 1 when a declared schema was edited after the last compose", async () => {
     const p = paths(appRoot());
-    const io = fakeDbIo(
+    const io = createFakeDbIo(
       {
         ...twoSchemaFiles(p.root),
         [p.schema]: `${SCHEMA_TEXT}\nCREATE TABLE notes (id INTEGER PRIMARY KEY) STRICT;\n`,
         [p.snapshot]: snapshotFile(SCHEMA_TEXT, [{ name: "0001_init", sql: APP_MIGRATION }]),
       },
-      { now: NOW },
+      { now: fixedNow },
     );
 
     const result = await drive(io, ["schema", "check", "--root", p.root]);
@@ -119,17 +130,17 @@ describe("forge db schema", () => {
     expect(result.code).toBe(1);
   });
 
-  it("prints the report as one JSON document under --check --json", async () => {
+  it("prints the report as one JSON document under --json", async () => {
     const p = paths(appRoot());
-    const io = fakeDbIo(
+    const io = createFakeDbIo(
       { ...twoSchemaFiles(p.root), [p.schema]: SCHEMA_TEXT, [p.snapshot]: snapshotFile(SCHEMA_TEXT, [{ name: "0001_init", sql: APP_MIGRATION }]) },
-      { now: NOW },
+      { now: fixedNow },
     );
 
     const result = await drive(io, ["schema", "check", "--root", p.root, "--json"]);
 
     expect(result.out.length).toBe(1);
-    expect(JSON.parse(result.out[0] ?? "")).toEqual({ snapshotPath: p.snapshot, schemas: [LIB_DECLARED, "schema.sql"], problems: [] });
+    expect(JSON.parse(result.out[0] ?? "")).toEqual({ snapshotPath: p.snapshot, schemas: [libDeclared, "schema.sql"], problems: [] });
     expect(result.code).toBe(null);
   });
 });
@@ -158,7 +169,7 @@ describe("forge db types", () => {
   ].join("\n");
 
   function typesIo(root: string, files: Record<string, string> = {}): FakeDbIo {
-    const io = fakeDbIo({ [join(root, "schema.sql")]: SCHEMA_TEXT, ...files }, { now: NOW });
+    const io = createFakeDbIo({ [join(root, "schema.sql")]: SCHEMA_TEXT, ...files }, { now: fixedNow });
     io.d1Rules.unshift({
       match: (_statement, home) => home.label === "scratch:compose-desired",
       reply: (statement) => schemaModelRows(statement, USERS_ROWS),
@@ -215,7 +226,7 @@ describe("forge db types", () => {
   it("exits 0 under --check when config/db.config.ts names no schemas", async () => {
     const root = appRoot();
 
-    const result = await drive(fakeDbIo({}, { now: NOW }), ["types", "--check", "--root", root], {});
+    const result = await drive(createFakeDbIo({}, { now: fixedNow }), ["types", "--check", "--root", root], {});
 
     expect(result.out).toEqual(["config/db.config.ts names no `schemas` — no row types to generate"]);
     expect(result.code).toBe(null);
@@ -230,7 +241,7 @@ describe("forge db types", () => {
     ].join("\n");
 
     function emptyIo(root: string): FakeDbIo {
-      const io = fakeDbIo({ [join(root, "schema.sql")]: "" }, { now: NOW });
+      const io = createFakeDbIo({ [join(root, "schema.sql")]: "" }, { now: fixedNow });
       io.d1Rules.unshift({
         match: (_statement, home) => home.label === "scratch:compose-desired",
         reply: (statement) => schemaModelRows(statement, {}),

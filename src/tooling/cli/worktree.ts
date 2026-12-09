@@ -15,15 +15,17 @@ const GIT_LOCATION_VARIABLES = [
   "GIT_COMMON_DIR",
 ];
 
-/** The process environment without git's repository-location variables, so a spawned `git` finds its repository from `cwd` alone. */
+/** The process environment without git's repository-location variables. */
 export function worktreeGitEnv(): Record<string, string | undefined> {
   const env: Record<string, string | undefined> = { ...process.env };
   for (const name of GIT_LOCATION_VARIABLES) delete env[name];
   return env;
 }
 
+const GIT_LISTING_MAX_BYTES = 256 * 1024 * 1024;
+
 function git(cwd: string, args: string[], env?: Record<string, string | undefined>): { ok: boolean; out: string } {
-  const result = captureStreams("git", args, { cwd, env: env ?? worktreeGitEnv() });
+  const result = captureStreams("git", args, { cwd, env: env ?? worktreeGitEnv(), maxBuffer: GIT_LISTING_MAX_BYTES });
   return { ok: result.code === 0, out: result.stdout };
 }
 
@@ -33,7 +35,20 @@ export function worktreeGitPath(cwd: string, name: string): string | undefined {
   return result.ok ? resolve(cwd, result.out.trim()) : undefined;
 }
 
-/** Hashes the working tree at `cwd` as `git write-tree` would after `git add -A`, leaving the real index untouched. */
+// A lowercase tag is assume-unchanged and `S` is skip-worktree, and `git add -A` reads neither entry from disk.
+const HIDDEN_ENTRY = /^(?:[a-z]|S) /;
+
+function unhideIndexEntries(cwd: string, env: Record<string, string | undefined>): boolean {
+  const listing = git(cwd, ["ls-files", "-v", "-z"], env);
+  if (!listing.ok) return false;
+  const hidden = paths(listing.out)
+    .filter((entry) => HIDDEN_ENTRY.test(entry))
+    .map((entry) => entry.slice(2));
+  if (hidden.length === 0) return true;
+  return ["--no-assume-unchanged", "--no-skip-worktree"].every((flag) => git(cwd, ["update-index", flag, "--", ...hidden], env).ok);
+}
+
+/** Hashes the working tree at `cwd` byte for byte, as `git write-tree` would after `git add -A` with no attributes, leaving the real index untouched. */
 export function worktreeHash(cwd: string): string | undefined {
   const index = worktreeGitPath(cwd, "index");
   if (index === undefined) return undefined;
@@ -41,7 +56,11 @@ export function worktreeHash(cwd: string): string | undefined {
   try {
     if (existsSync(index)) copyFileSync(index, join(dir, "index"));
     const env = { ...worktreeGitEnv(), GIT_INDEX_FILE: join(dir, "index") };
-    if (!git(cwd, ["add", "-A"], env).ok) return undefined;
+    if (!unhideIndexEntries(cwd, env)) return undefined;
+    const emptyTree = git(cwd, ["hash-object", "-t", "tree", "/dev/null"], env);
+    if (!emptyTree.ok) return undefined;
+    const verbatim = [`--attr-source=${emptyTree.out.trim()}`, "-c", "core.autocrlf=false", "-c", "core.safecrlf=false"];
+    if (!git(cwd, [...verbatim, "add", "-A"], env).ok) return undefined;
     const written = git(cwd, ["write-tree"], env);
     return written.ok ? written.out.trim() : undefined;
   } finally {
@@ -85,8 +104,8 @@ export function worktreeChanges(cwd: string): readonly string[] | undefined {
   return [...new Set(relative)].sort();
 }
 
-// Read from the filesystem rather than from git's message, so a broken repository is never mistaken for none.
 function underGitCheckout(cwd: string): boolean {
+  // Read from the filesystem rather than from git's message, so a broken repository is never mistaken for none.
   for (let dir = resolve(cwd); ; dir = dirname(dir)) {
     if (existsSync(join(dir, ".git"))) return true;
     if (dirname(dir) === dir) return false;
@@ -110,4 +129,10 @@ export function worktreeUnignored(cwd: string, candidates: readonly string[]): s
     if (result.code === 1) unignored.push(candidate);
   }
   return unignored;
+}
+
+/** The untracked paths under `pathspec` that git ignores, relative to `cwd`, an ignored directory as one entry ending in `/`; `undefined` outside a work tree. */
+export function worktreeIgnored(cwd: string, pathspec: string): ReadonlySet<string> | undefined {
+  const listing = git(cwd, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory", "--", pathspec]);
+  return listing.ok ? new Set(listing.out.split("\0").filter((path) => path !== "")) : undefined;
 }

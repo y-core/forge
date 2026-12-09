@@ -30,8 +30,6 @@ describe("the y-up conversion happens in the writer and nowhere else", () => {
   });
 });
 
-// A band is laid out once, so the page it lands on is only settled when the file is emitted — which
-// is the one thing the writer knows that layout did not.
 describe("a placeholder resolves against the page it landed on", () => {
   test("sets a page number as its one-based position, and a count as the total", () => {
     const at = { index: 2, count: 9 };
@@ -44,8 +42,6 @@ describe("a placeholder resolves against the page it landed on", () => {
   });
 });
 
-// A hash of the face's own name collides, and the loser's runs then draw in the winner's glyphs
-// with nothing in the file disclosing it.
 describe("an embedded face is addressed by where it sits in the document's fonts", () => {
   test("names each position distinctly, so no two faces can share a resource", () => {
     expect([fontResource(0), fontResource(1), fontResource(2)]).toEqual(["E0", "E1", "E2"]);

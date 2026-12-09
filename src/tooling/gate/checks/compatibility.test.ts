@@ -95,7 +95,7 @@ describe("checkCompatibility", () => {
     ]);
   });
 
-  it("names a contradiction even when the required flag sits beside it, since workerd cannot honour both", async () => {
+  it("names a contradiction even when the required flag sits beside it, since workerd cannot honor both", async () => {
     writeWorkerConfig('  "compatibility_flags": ["nodejs_compat", "no_nodejs_compat", "no_nodejs_compat_v2", "new_module_registry"]');
     const result = await run();
     expect(result.ok).toBe(false);

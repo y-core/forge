@@ -1,14 +1,14 @@
 import { describe, expect, it } from "bun:test";
 
 import { LOG_REDACTED } from "./log-clone";
-import { applyLogRedaction, DEFAULT_LOG_REDACTION, defineLogRedaction } from "./redact";
+import { applyLogRedaction, defaultLogRedaction, defineLogRedaction } from "./redact";
 import { serializeError } from "./serialize-error";
 
 function masked(data: Record<string, unknown>): Record<string, unknown> {
-  return applyLogRedaction(data, DEFAULT_LOG_REDACTION);
+  return applyLogRedaction(data, defaultLogRedaction);
 }
 
-describe("DEFAULT_LOG_REDACTION — one case per BOUNDARIES.md §4a field class", () => {
+describe("defaultLogRedaction — one case per BOUNDARIES.md §4a field class", () => {
   const cases: [string, string][] = [
     ["email addresses", "email"],
     ["display names", "displayName"],
@@ -29,7 +29,7 @@ describe("DEFAULT_LOG_REDACTION — one case per BOUNDARIES.md §4a field class"
   }
 });
 
-describe("DEFAULT_LOG_REDACTION — a long stem matches by substring over a normalized key", () => {
+describe("defaultLogRedaction — a long stem matches by substring over a normalized key", () => {
   const spellings = ["email", "emailAddress", "user_email", "USER-EMAIL", "userEmail", "EmailAddress"];
 
   for (const key of spellings) {
@@ -47,7 +47,7 @@ describe("DEFAULT_LOG_REDACTION — a long stem matches by substring over a norm
   });
 });
 
-describe("DEFAULT_LOG_REDACTION — the stems deliberately absent from the set", () => {
+describe("defaultLogRedaction — the stems deliberately absent from the set", () => {
   it("keeps `hostname` and `filename`, which a bare `name` stem would have taken with it", () => {
     expect(masked({ hostname: "app.example.com", filename: "a.ts" })).toStrictEqual({ hostname: "app.example.com", filename: "a.ts" });
   });
@@ -89,7 +89,7 @@ describe("DEFAULT_LOG_REDACTION — the stems deliberately absent from the set",
   });
 });
 
-describe("DEFAULT_LOG_REDACTION — D-3: the secret-bearing keys a caller may log", () => {
+describe("defaultLogRedaction — D-3: the secret-bearing keys a caller may log", () => {
   const sensitive = [
     "_csrf",
     "csrf",
@@ -123,6 +123,14 @@ describe("DEFAULT_LOG_REDACTION — D-3: the secret-bearing keys a caller may lo
     });
   }
 
+  it("masks the short password spellings `pwd` and `pass` and a PKCE `code_verifier`, and keeps `bypass` and `passage`", () => {
+    const masks = ["pwd", "pass", "dbPass", "user_pwd", "code_verifier", "codeVerifier", "pkceCodeVerifier"];
+    const keeps = ["bypass", "passage", "compass"];
+    expect(masked(Object.fromEntries([...masks, ...keeps].map((key) => [key, "v"])))).toStrictEqual(
+      Object.fromEntries([...masks.map((key) => [key, LOG_REDACTED]), ...keeps.map((key) => [key, "v"])]),
+    );
+  });
+
   it("keeps `code`, under which applications log error codes", () => {
     expect(masked({ code: "E_RATE_LIMITED" })).toStrictEqual({ code: "E_RATE_LIMITED" });
   });
@@ -151,7 +159,7 @@ describe("DEFAULT_LOG_REDACTION — D-3: the secret-bearing keys a caller may lo
   });
 });
 
-describe("DEFAULT_LOG_REDACTION — a short stem matches a whole key segment", () => {
+describe("defaultLogRedaction — a short stem matches a whole key segment", () => {
   const ipSpellings = ["ip", "clientIp", "client_ip", "cf-connecting-ip", "IPAddress", "userIP", "client.ip"];
 
   for (const key of ipSpellings) {
@@ -273,7 +281,7 @@ describe("an application's `also` over its own `name` and `message` fields", () 
   });
 });
 
-describe("DEFAULT_LOG_REDACTION — the mask never derives from its value", () => {
+describe("defaultLogRedaction — the mask never derives from its value", () => {
   it("produces the same output for a 1-character and a 64-character value", () => {
     const short = masked({ password: "a" });
     const long = masked({ password: "a".repeat(64) });

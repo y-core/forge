@@ -30,7 +30,6 @@ import { authSessionBounds } from "../stores/sessions";
 import type { AuthSessionStoreOptions } from "../stores/types";
 import type {
   AdminUserStore,
-  AuthChallenge,
   AuthCredential,
   AuthFactor,
   AuthFactorKind,
@@ -38,7 +37,6 @@ import type {
   AuthSessionRecord,
   AuthSessionStore,
   AuthUser,
-  ChallengeStore,
   CredentialStore,
   FactorStore,
   RecoveryCodeStore,
@@ -60,7 +58,35 @@ import type {
   AuthWebOptions,
   AuthWebPaths,
 } from "./types";
-import type { AuthFactorAssignment, AuthFactorCell, AuthFactorChoices, AuthIdentity } from "./types";
+import type { AuthIdentity } from "./types";
+
+/** One mandatory/optional assignment the factor matrix crosses an offering with. @internal */
+export interface AuthFactorAssignment {
+  /** How the assignment reads in a cell label, e.g. `mandatory:totp-app`. */
+  readonly label: string;
+  /** The offered kinds made mandatory; the rest are optional. */
+  readonly mandatory: readonly AuthSecondFactorKind[];
+}
+
+/** One cell of the factor matrix: a second-factor offering crossed with a mandatory/optional assignment. @internal */
+export interface AuthFactorCell {
+  /** How the cell reads in a failure message, e.g. `passkey+totp-app / mandatory:totp-app`. */
+  readonly label: string;
+  /** The second factors offered, in listing order; empty for a deployment offering none. */
+  readonly kinds: readonly AuthSecondFactorKind[];
+  readonly assignment: AuthFactorAssignment;
+  readonly registry: AuthFactorRegistry;
+}
+
+/** What a view is told about the factors, read off the registry. @internal */
+export interface AuthFactorChoices {
+  /** The one factor that starts a sign-in. Never `totp-app`. */
+  readonly primary: AuthFactorKind;
+  /** Factors that can satisfy a step-up, in offered order. */
+  readonly stepUp: readonly AuthFactorKind[];
+  /** Factors a user enrolls in deliberately, in offered order. */
+  readonly enrollable: readonly AuthFactorKind[];
+}
 
 function rx(literal: string): string {
   return literal.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -85,11 +111,9 @@ export function attrsOf(html: string, selector: string): Record<string, string> 
   return attrs;
 }
 
-// Depth-counted rather than a non-greedy match: `<div>…<div>…</div></div>` is the shape every
-// `Card` and `Alert` renders, and a lazy regex stops at the first `</div>` and returns half of it.
 /** Every whole `tag` element whose attributes include `selector`, nesting included, in document order. @internal */
 export function elementsOf(html: string, tag: string, selector: string): string[] {
-  const opening = new RegExp(`<${tag}[^>]*\\s${rx(selector)}(?=[\\s>=])[^>]*>`, "g");
+  const opening = new RegExp(`<${tag}(?=[\\s>])[^>]*\\s${rx(selector)}(?=[\\s>=])[^>]*>`, "g");
   const found: string[] = [];
 
   for (const start of [...html.matchAll(opening)]) {
@@ -137,7 +161,7 @@ export const fakeWebRing = await importKeyRing(["3e8f0241998536b82050a9b2cdb21c4
 /** The session cookie every web unit mounts `createSessionMiddleware` with. @internal */
 export const fakeSessionCookie = createSignedCookie("__session", { path: "/", ring: fakeWebRing, lifetime: 31_536_000 });
 
-/** Which kinds carry an enrollment row; email-OTP's enrollment is a verified email, so it has none. @internal */
+/** Which kinds carry an enrollment row. @internal */
 export const AUTH_EXPLICIT_FACTORS: readonly AuthFactorKind[] = ["passkey", "recovery-code", "totp-app"];
 
 /** Every second-factor offering the factor matrix crosses, in listing order; empty is a deployment offering none. @internal */
@@ -150,11 +174,11 @@ export function authFactorAssignments(kinds: readonly AuthSecondFactorKind[]): A
 }
 
 /** A factor service standing in for `kind`, carrying that kind's real capabilities and enrollment style. @internal */
-export function fakeFactorService(kind: "email-otp"): AuthIdentifyingFactorService;
-export function fakeFactorService(kind: "totp-app"): TotpAppFactorService;
-export function fakeFactorService<kind extends AuthSecondFactorKind | "recovery-code">(kind: kind): EnrollableFactorService<kind>;
-export function fakeFactorService(kind: AuthFactorKind): AuthFactorService;
-export function fakeFactorService(kind: AuthFactorKind): AuthFactorService {
+export function createFakeFactorService(kind: "email-otp"): AuthIdentifyingFactorService;
+export function createFakeFactorService(kind: "totp-app"): TotpAppFactorService;
+export function createFakeFactorService<kind extends AuthSecondFactorKind | "recovery-code">(kind: kind): EnrollableFactorService<kind>;
+export function createFakeFactorService(kind: AuthFactorKind): AuthFactorService;
+export function createFakeFactorService(kind: AuthFactorKind): AuthFactorService {
   const base = {
     kind,
     capabilities: { stepUp: true },
@@ -176,11 +200,9 @@ export function fakeFactorService(kind: AuthFactorKind): AuthFactorService {
   };
 }
 
-// Typed as the real factor so it can stand in an offering, but without `remaining`: a confirmed set
-// then reads `remaining: null`, as it does behind a factor that cannot count its codes.
 /** The recovery-code factor with no code count behind it. @internal */
-export function fakeRecoveryCodeService(): RecoveryCodeFactorService {
-  return fakeFactorService("recovery-code") as RecoveryCodeFactorService;
+export function createFakeRecoveryCodeService(): RecoveryCodeFactorService {
+  return createFakeFactorService("recovery-code") as RecoveryCodeFactorService;
 }
 
 interface FakeFactorEnrollment {
@@ -201,7 +223,7 @@ interface FakeFactorStoreOptions {
 }
 
 /** A factor store holding `enrolled` and nothing else. @internal */
-export function fakeFactorStore(
+export function createFakeFactorStore(
   enrolled: readonly (AuthFactorKind | FakeFactorEnrollment)[],
   { down = false, onRead = () => {} }: FakeFactorStoreOptions = {},
 ): FactorStore {
@@ -250,7 +272,7 @@ interface FakeRecoveryCode {
 }
 
 /** A recovery-code store held in memory, whose staging, commit and single-use consumption behave as the real one's. @internal */
-export function fakeRecoveryCodeStore(): RecoveryCodeStore {
+export function createFakeRecoveryCodeStore(): RecoveryCodeStore {
   let codes: FakeRecoveryCode[] = [];
   const hex = (hash: Uint8Array<ArrayBuffer>) => [...hash].map((byte) => byte.toString(16).padStart(2, "0")).join("");
   return {
@@ -278,19 +300,14 @@ export function fakeRecoveryCodeStore(): RecoveryCodeStore {
   };
 }
 
-/** A challenge store that keeps nothing, for a fixture that only has to be built. @internal */
-export function fakeChallengeStore(): ChallengeStore {
-  return { put: async () => ok(undefined), take: async () => ok(null as AuthChallenge | null), peek: async () => ok(null as AuthChallenge | null) };
-}
-
 /** A second-factor offering of `offered`, those of `mandatory` kind mandatory and the rest optional, with `recovery` beside it; an empty `offered` throws. @internal */
-export function fakeSecondFactorOffering(
+export function createFakeSecondFactorOffering(
   offered: readonly (AuthSecondFactorKind | AuthSecondFactorService)[],
   mandatory: readonly AuthSecondFactorKind[] = [],
-  recovery: RecoveryCodeFactorService = fakeRecoveryCodeService(),
+  recovery: RecoveryCodeFactorService = createFakeRecoveryCodeService(),
 ): AuthSecondFactorOffering {
   const [first, ...rest] = offered.map((entry) => {
-    const service = typeof entry === "string" ? fakeFactorService(entry) : entry;
+    const service = typeof entry === "string" ? createFakeFactorService(entry) : entry;
     return { service, requirement: mandatory.includes(service.kind) ? ("mandatory" as const) : ("optional" as const) };
   });
   if (first === undefined) throw new Error("fakeSecondFactorOffering: offer at least one second factor");
@@ -298,24 +315,24 @@ export function fakeSecondFactorOffering(
 }
 
 /** A registry offering email-OTP as primary and `kinds` as second factors, those in `mandatory` mandatory, with `recovery-code` beside them. @internal */
-export function fakeFactorRegistry(
+export function createFakeFactorRegistry(
   kinds: readonly AuthSecondFactorKind[],
   mandatory: readonly AuthSecondFactorKind[] = [],
-  store: FactorStore = fakeFactorStore([]),
+  store: FactorStore = createFakeFactorStore([]),
 ): AuthFactorRegistry {
-  const primary = fakeFactorService("email-otp");
-  return createFactorRegistry(store, kinds.length === 0 ? { primary } : { primary, second: fakeSecondFactorOffering(kinds, mandatory) });
+  const primary = createFakeFactorService("email-otp");
+  return createFactorRegistry(store, kinds.length === 0 ? { primary } : { primary, second: createFakeSecondFactorOffering(kinds, mandatory) });
 }
 
 /** Every second-factor offering crossed with each of its mandatory/optional assignments, in a stable order, resolving against `enrolled`. @internal */
 export function authFactorGrid(enrolled: readonly AuthFactorKind[] = []): AuthFactorCell[] {
-  const store = fakeFactorStore(enrolled);
+  const store = createFakeFactorStore(enrolled);
   return AUTH_FACTOR_SETS.flatMap((kinds) =>
     authFactorAssignments(kinds).map((assignment) => ({
       label: `${kinds.length === 0 ? "none" : kinds.join("+")} / ${assignment.label}`,
       kinds,
       assignment,
-      registry: fakeFactorRegistry(kinds, assignment.mandatory, store),
+      registry: createFakeFactorRegistry(kinds, assignment.mandatory, store),
     })),
   );
 }
@@ -334,7 +351,7 @@ export async function factorDemand(cell: AuthFactorCell): Promise<AuthFactorReso
 }
 
 /** One user row, with every field a store would have filled in. @internal */
-export function fakeAuthUser(overrides: Partial<AuthUser> = {}): AuthUser {
+export function createFakeAuthUser(overrides: Partial<AuthUser> = {}): AuthUser {
   return {
     id: "u1",
     email: "ada@example.com",
@@ -351,7 +368,7 @@ export function fakeAuthUser(overrides: Partial<AuthUser> = {}): AuthUser {
 }
 
 /** One registered credential row. @internal */
-export function fakeAuthCredential(overrides: Partial<AuthCredential> = {}): AuthCredential {
+export function createFakeAuthCredential(overrides: Partial<AuthCredential> = {}): AuthCredential {
   return {
     id: "c1",
     userId: "u1",
@@ -370,8 +387,8 @@ export function fakeAuthCredential(overrides: Partial<AuthCredential> = {}): Aut
   };
 }
 
-/** A user store reading `users` and refusing every write it is not given. @internal */
-export function fakeAuthUserStore(users: readonly AuthUser[]): UserStore {
+/** A user store reading `users`, accepting every write but `create`, which it refuses. @internal */
+export function createFakeAuthUserStore(users: readonly AuthUser[]): UserStore {
   const find = (predicate: (user: AuthUser) => boolean) => users.find(predicate) ?? null;
   return {
     findById: async (id) => ok(find((user) => user.id === id)),
@@ -388,7 +405,7 @@ export function fakeAuthUserStore(users: readonly AuthUser[]): UserStore {
 type FakeAuthSessionRow = AuthSessionRecord & { readonly userId: string };
 
 /** An in-memory session store holding rows by token hash, refusing nothing, and holding them to `options`' lifetimes as the real store does. @internal */
-export function fakeAuthSessionStore(
+export function createFakeAuthSessionStore(
   users: readonly AuthUser[],
   rows: Map<string, FakeAuthSessionRow> = new Map(),
   options?: AuthSessionStoreOptions,
@@ -436,12 +453,12 @@ export function fakeAuthSessionStore(
           .map(({ userId: _owner, ...session }) => session),
       ),
     revoke: async (userId, sessionId, _at, origin) => {
-      const spared = origin.keep === null ? null : bytesToHex(origin.keep);
+      const spared = origin.sessionTokenHash === null ? null : bytesToHex(origin.sessionTokenHash);
       const doomed = [...rows].find(([key, row]) => row.userId === userId && row.id === sessionId && key !== spared);
       return ok(doomed !== undefined && rows.delete(doomed[0]));
     },
     revokeOthers: async (userId, _at, origin) => {
-      const spared = origin.keep === null ? null : bytesToHex(origin.keep);
+      const spared = origin.sessionTokenHash === null ? null : bytesToHex(origin.sessionTokenHash);
       const doomed = [...rows].filter(([key, row]) => row.userId === userId && key !== spared).map(([key]) => key);
       for (const key of doomed) rows.delete(key);
       return ok(doomed.length);
@@ -464,12 +481,10 @@ export function signedInSession(sessions: AuthSessionStore, userId: string, step
   };
 }
 
-// `clearsStepUp`, so the identity is admitted as the fixture seeded it: a `requireAuth` reads no
-// session once `authCtx` holds one, and judging a step-up here would be the fixture's own policy.
 const admitSeeded = requireAuth({
-  services: fakeAuthServicesResolver({ sessions: fakeAuthSessionStore([]) }),
+  services: createFakeAuthServicesResolver({ sessions: createFakeAuthSessionStore([]) }),
   signinPath: "/auth/signin",
-  factors: () => fakeFactorRegistry([]),
+  factors: () => createFakeFactorRegistry([]),
   stepUpPath: "/auth/verify",
   clearsStepUp: true,
 });
@@ -493,8 +508,8 @@ export async function admitSignedInIdentity(
   return admitAuthIdentity(context, identity, next);
 }
 
-/** A credential store reading `credentials`, whose writes report success. @internal */
-export function fakeAuthCredentialStore(credentials: readonly AuthCredential[]): CredentialStore {
+/** A credential store reading `credentials`: it records every use, relabels or removes only a row `credentials` holds, and refuses `create`. @internal */
+export function createFakeAuthCredentialStore(credentials: readonly AuthCredential[]): CredentialStore {
   return {
     listByUser: async (userId) => ok(credentials.filter((credential) => credential.userId === userId)),
     findByCredentialId: async (credentialId) => ok(credentials.find((credential) => credential.credentialId === credentialId) ?? null),
@@ -506,7 +521,7 @@ export function fakeAuthCredentialStore(credentials: readonly AuthCredential[]):
 }
 
 /** An administrative store over `users`, with every write reporting `changed`. @internal */
-export function fakeAdminUserStore(users: readonly AuthUser[], overrides: Partial<AdminUserStore> = {}): AdminUserStore {
+export function createFakeAdminUserStore(users: readonly AuthUser[], overrides: Partial<AdminUserStore> = {}): AdminUserStore {
   return {
     list: async () => ok(users),
     search: async (query) => ok(users.filter((user) => user.email.startsWith(query))),
@@ -524,8 +539,8 @@ export function fakeAdminUserStore(users: readonly AuthUser[], overrides: Partia
   };
 }
 
-/** A sign-in flow refusing everything, so a test states only the outcome it is about. @internal */
-export function fakeAuthSigninFlow(overrides: Partial<AuthSigninFlow> = {}): AuthSigninFlow {
+/** A sign-in flow refusing everything. @internal */
+export function createFakeAuthSigninFlow(overrides: Partial<AuthSigninFlow> = {}): AuthSigninFlow {
   return {
     request: (_email, at) => ({ kind: "email-otp", expiresAt: at }),
     complete: async () => err("unrecognized" as const),
@@ -536,12 +551,12 @@ export function fakeAuthSigninFlow(overrides: Partial<AuthSigninFlow> = {}): Aut
 }
 
 /** A sign-up flow that answers every address alike. @internal */
-export function fakeAuthSignupFlow(overrides: Partial<AuthSignupFlow> = {}): AuthSignupFlow {
+export function createFakeAuthSignupFlow(overrides: Partial<AuthSignupFlow> = {}): AuthSignupFlow {
   return { request: (_email, at) => ({ kind: "email-otp", expiresAt: at }), ...overrides };
 }
 
 /** An email-change flow refusing everything until a test says otherwise. @internal */
-export function fakeAuthEmailChangeFlow(overrides: Partial<AuthEmailChangeFlow> = {}): AuthEmailChangeFlow {
+export function createFakeAuthEmailChangeFlow(overrides: Partial<AuthEmailChangeFlow> = {}): AuthEmailChangeFlow {
   return {
     request: async () => err("unavailable" as const),
     inspect: async () => err("unavailable" as const),
@@ -551,18 +566,20 @@ export function fakeAuthEmailChangeFlow(overrides: Partial<AuthEmailChangeFlow> 
 }
 
 /** An emailed-code unlock flow refusing every link until a test says otherwise. @internal */
-export function fakeOtpUnlockFlow(overrides: Partial<AuthOtpUnlockFlow> = {}): AuthOtpUnlockFlow {
+export function createFakeOtpUnlockFlow(overrides: Partial<AuthOtpUnlockFlow> = {}): AuthOtpUnlockFlow {
   return { inspect: async () => err("unrecognized" as const), confirm: async () => err("unrecognized" as const), ...overrides };
 }
 
 /** A notice hook recording every notice it is handed, addressed, in the order sent. @internal */
-export function fakeSecurityNotices(): AuthSecurityNotices & { readonly sent: { readonly to: string; readonly notice: AuthSecurityNotice }[] } {
+export function createFakeSecurityNotices(): AuthSecurityNotices & {
+  readonly sent: { readonly to: string; readonly notice: AuthSecurityNotice }[];
+} {
   const sent: { readonly to: string; readonly notice: AuthSecurityNotice }[] = [];
   return { sent, send: (to, notice) => void sent.push({ to, notice }) };
 }
 
 /** Every href map the loaders read, built from the route builders at their default mounts. @internal */
-export function fakeAuthWebPaths(): AuthWebPaths {
+export function createFakeAuthWebPaths(): AuthWebPaths {
   return {
     auth: createAuthPaths(defineAuthRoutes("/auth")),
     account: createAuthPaths(defineAccountRoutes("/account")),
@@ -570,33 +587,35 @@ export function fakeAuthWebPaths(): AuthWebPaths {
   };
 }
 
-/** An icon component that renders nothing, so a page's markup is the page's and not the sprite's. @internal */
-export const fakeAuthIcon: ForgeIcon<AuthIconName> = () => null;
+/** Creates an icon component that renders nothing. @internal */
+export function createFakeAuthIcon(): ForgeIcon<AuthIconName> {
+  return () => null;
+}
 
 /** This request's services, defaulted to the smallest deployment a page can render against. @internal */
-export function fakeAuthServices(overrides: Partial<AuthRequestServices> = {}): AuthRequestServices {
-  const users = [fakeAuthUser()];
+export function createFakeAuthServices(overrides: Partial<AuthRequestServices> = {}): AuthRequestServices {
+  const users = [createFakeAuthUser()];
   return {
-    users: fakeAuthUserStore(users),
-    sessions: fakeAuthSessionStore(users),
-    credentials: fakeAuthCredentialStore([]),
-    factors: fakeFactorRegistry([]),
-    enrollments: fakeFactorStore([]),
-    signin: fakeAuthSigninFlow(),
-    signup: fakeAuthSignupFlow(),
-    emailChange: fakeAuthEmailChangeFlow(),
-    otpUnlock: fakeOtpUnlockFlow(),
-    notices: fakeSecurityNotices(),
-    admin: fakeAdminUserStore(users),
+    users: createFakeAuthUserStore(users),
+    sessions: createFakeAuthSessionStore(users),
+    credentials: createFakeAuthCredentialStore([]),
+    factors: createFakeFactorRegistry([]),
+    enrollments: createFakeFactorStore([]),
+    signin: createFakeAuthSigninFlow(),
+    signup: createFakeAuthSignupFlow(),
+    emailChange: createFakeAuthEmailChangeFlow(),
+    otpUnlock: createFakeOtpUnlockFlow(),
+    notices: createFakeSecurityNotices(),
+    admin: createFakeAdminUserStore(users),
     ...overrides,
   };
 }
 
 /** `fakeAuthServices(overrides)` as the per-request resolver the guards take, every call answering the same services. @internal */
-export function fakeAuthServicesResolver<Bindings = Record<string, unknown>>(
+export function createFakeAuthServicesResolver<Bindings = Record<string, unknown>>(
   overrides: Partial<AuthRequestServices> = {},
 ): AuthRequestServicesResolver<Bindings> {
-  const services = fakeAuthServices(overrides);
+  const services = createFakeAuthServices(overrides);
   return Object.assign(async () => services, {
     sessions: async () => services.sessions,
     absoluteLifetimeMs: AUTH_SESSION_MAX_MS,
@@ -609,7 +628,7 @@ export const FAKE_TESTING_TURNSTILE: AuthTurnstileOptions = Object.freeze({
   keys: () => ({ siteKey: TURNSTILE_TEST_KEYS.site.pass, secretKey: TURNSTILE_TEST_KEYS.secret.pass }),
 });
 
-/** Ordinary keys a test posting a guarded form verifies under, since the unit tier's strict build grants a testing secret no relaxation. @internal */
+/** Ordinary keys a test posting a guarded form verifies under. @internal */
 export const FAKE_TURNSTILE_KEYS = Object.freeze({ siteKey: "site-key", secretKey: "secret-key" });
 
 /** `turnstile` reading `FAKE_TURNSTILE_KEYS`, for a test that posts a guarded form against a stubbed siteverify. @internal */
@@ -620,8 +639,8 @@ export const SOLVED_TURNSTILE_FIELD = Object.freeze({ [TURNSTILE_FIELD_DEFAULT]:
 
 let realFetch: typeof globalThis.fetch | undefined;
 
-/** Answers siteverify with `answer`, or rejects as an unreachable network would; hands back every body it was sent. `restoreAuthSiteverify` undoes it. @internal */
-export function fakeAuthSiteverify(answer: Record<string, unknown> | "unreachable"): unknown[] {
+/** Answers siteverify with `answer`, or rejects as an unreachable network would; hands back every body it was sent. @internal */
+export function createFakeAuthSiteverify(answer: Record<string, unknown> | "unreachable"): unknown[] {
   const sent: unknown[] = [];
   realFetch ??= globalThis.fetch;
   globalThis.fetch = (async (_url: URL | RequestInfo, init?: RequestInit) => {
@@ -642,12 +661,12 @@ export function restoreAuthSiteverify(): void {
 export const solvedTurnstile = (action: string, hostname = "localhost") => ({ success: true, hostname, action });
 
 /** The options every loader, action factory and `register*` is called with in a test. @internal */
-export function fakeAuthWebOptions(overrides: Partial<AuthWebOptions> = {}): AuthWebOptions {
-  const services = fakeAuthServices();
+export function createFakeAuthWebOptions(overrides: Partial<AuthWebOptions> = {}): AuthWebOptions {
+  const services = createFakeAuthServices();
   return {
     resolveServices: () => services,
-    paths: fakeAuthWebPaths(),
-    icon: fakeAuthIcon,
+    paths: createFakeAuthWebPaths(),
+    icon: createFakeAuthIcon(),
     now: () => 1_000,
     turnstile: FAKE_TESTING_TURNSTILE,
     ...overrides,
@@ -670,7 +689,7 @@ export const FAKE_UNLIMITED_GROUPS = {
   "admin.elevate": false,
 } as const;
 
-/** Declares the `LIMITER` binding every fake rate limit names as optional, so a request without one answers `503` rather than failing the chain. @internal */
+/** Declares the `LIMITER` binding every fake rate limit names as optional. @internal */
 export const fakeLimiterContribution: MiddlewareContribution = {
   bindings: [{ name: "LIMITER", methods: ["limit"], label: "a rate-limit binding", optional: true }],
 };
@@ -679,7 +698,7 @@ export const fakeLimiterContribution: MiddlewareContribution = {
 export const FAKE_APPROVAL_CODE = "administrator-code";
 
 /** An approval at `/approve` reading `FAKE_APPROVAL_CODE` under `fakeWebRing`, admitting `https://app.example` and every request its limit counts. @internal */
-export function fakeApproval(overrides: Partial<ApprovalOptions> = {}): Approval {
+export function createFakeApproval(overrides: Partial<ApprovalOptions> = {}): Approval {
   return defineApproval({
     path: "/approve",
     code: () => FAKE_APPROVAL_CODE,
@@ -700,22 +719,23 @@ export function approvedSession(at?: number, code: string = FAKE_APPROVAL_CODE):
 }
 
 /** The `require-auth`, `require-admin` stack `createAuthGuards` wires from `onRefuse`, over an identity a test has already set. @internal */
-export function fakeAdminGuardChain(onRefuse?: AuthAdminGuardOptions["onRefuse"]): Middleware[] {
+export function createFakeAdminGuardChain(onRefuse?: AuthAdminGuardOptions["onRefuse"]): Middleware[] {
   const {
     guards: [group],
   } = createAuthGuards({
     routes: { admin: { users: defineAdminRoutes("/admin").users } },
-    auth: { services: fakeAuthServicesResolver({ sessions: fakeAuthSessionStore([]) }), signinPath: "/auth/signin" },
-    enrollment: { factors: () => fakeFactorRegistry([]), enrollmentPaths: { kinds: {} }, stepUpPath: "/auth/verify", settledPath: "/" },
+    auth: { services: createFakeAuthServicesResolver({ sessions: createFakeAuthSessionStore([]) }), signinPath: "/auth/signin" },
+    enrollment: { factors: () => createFakeFactorRegistry([]), enrollmentPaths: { kinds: {} }, stepUpPath: "/auth/verify", settledPath: "/" },
     web: {},
     origin: { allowedOrigins: ["https://app.example"] },
+    rateLimit: { "admin.users": false },
     groups: [{ path: ["admin", "users"], guards: ["require-auth", "require-admin"], medium: "html", clearsStepUp: true }],
     onRefuse,
   });
   return [...(group?.guards ?? [])];
 }
 
-/** Middleware revoking the administrator role from the identity on the request, so a handler's own role check is reached past the fake guard chain. @internal */
+/** Middleware revoking the administrator role from the identity on the request. @internal */
 export const demoteAuthIdentity: Middleware = (context, next) => {
   authCtx.set(context, { ...authCtx.get(context), isAdmin: false });
   return next();

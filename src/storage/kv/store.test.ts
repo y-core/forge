@@ -12,7 +12,7 @@ function copyOut(value: string | ArrayBuffer): string | ArrayBuffer {
   return typeof value === "string" ? value : value.slice(0);
 }
 
-function makeKVStub(): KVNamespace & { _store: Map<string, { value: string | ArrayBuffer; metadata?: unknown }> } {
+function createFakeCopyingKV(): KVNamespace & { _store: Map<string, { value: string | ArrayBuffer; metadata?: unknown }> } {
   const _store = new Map<string, { value: string | ArrayBuffer; metadata?: unknown }>();
 
   const ns = {
@@ -48,13 +48,13 @@ function makeKVStub(): KVNamespace & { _store: Map<string, { value: string | Arr
 
 describe("createKVStore — basic get/set/delete", () => {
   it("returns null for a missing key", async () => {
-    const store = createKVStore(makeKVStub());
+    const store = createKVStore(createFakeCopyingKV());
     const res = await store.get("missing");
     expect(res).toEqual({ ok: true, data: null });
   });
 
   it("stores and retrieves a JSON value", async () => {
-    const stub = makeKVStub();
+    const stub = createFakeCopyingKV();
     const store = createKVStore<{ name: string }>(stub);
     await store.set("u1", { name: "Alice" });
     const res = await store.get("u1");
@@ -62,7 +62,7 @@ describe("createKVStore — basic get/set/delete", () => {
   });
 
   it("deletes a key", async () => {
-    const stub = makeKVStub();
+    const stub = createFakeCopyingKV();
     const store = createKVStore(stub);
     await store.set("k", "v");
     await store.delete("k");
@@ -73,34 +73,29 @@ describe("createKVStore — basic get/set/delete", () => {
 
 describe("createKVStore — prefix round-trip", () => {
   it("prepends prefix to stored keys", async () => {
-    const stub = makeKVStub();
+    const stub = createFakeCopyingKV();
     const store = createKVStore(stub, { prefix: "sess" });
     await store.set("abc", "data");
     expect(stub._store.has("sess||abc")).toBe(true);
   });
 
   it("refuses an empty prefix, which would silently write bare keys into a shared keyspace", () => {
-    expect(() => createKVStore(makeKVStub(), { prefix: "" })).toThrow("createKVStore: `prefix` must not be an empty string");
+    expect(() => createKVStore(createFakeCopyingKV(), { prefix: "" })).toThrow("createKVStore: `prefix` must not be an empty string");
   });
 
   it("strips prefix from list results", async () => {
-    const stub = makeKVStub();
+    const stub = createFakeCopyingKV();
     const store = createKVStore(stub, { prefix: "sess" });
     await store.set("a", "1");
     await store.set("b", "2");
     const res = await store.list();
-    expect(res.ok).toBe(true);
-    if (!res.ok) return;
-    const names = res.data.keys.map((k) => k.name);
-    expect(names).toContain("a");
-    expect(names).toContain("b");
-    expect(names.every((n) => !n.startsWith("sess:"))).toBe(true);
+    expect(res.ok ? res.data.keys.map((k) => k.name).sort() : null).toEqual(["a", "b"]);
   });
 });
 
 describe("createKVStore — getOrSet (cache-aside)", () => {
   it("calls factory only on a miss, not on a hit", async () => {
-    const stub = makeKVStub();
+    const stub = createFakeCopyingKV();
     const store = createKVStore<number>(stub);
     let calls = 0;
     const factory = async () => {
@@ -118,9 +113,71 @@ describe("createKVStore — getOrSet (cache-aside)", () => {
   });
 });
 
+describe("createKVStore — expiry and metadata reach the binding", () => {
+  const START_MS = 1_800_000_000_000;
+
+  function clockedStore(options?: { defaultTtl?: number }): { store: KVStore<string>; advance: (seconds: number) => void } {
+    let now = START_MS;
+    const store = createKVStore<string>(createFakeKV(undefined, { now: () => now }), { prefix: "app", ...options });
+    return { store, advance: (seconds) => (now += seconds * 1000) };
+  }
+
+  async function readAt(seconds: number, options: { defaultTtl?: number }, write: (store: KVStore<string>) => Promise<unknown>) {
+    const { store, advance } = clockedStore(options);
+    await write(store);
+    advance(seconds - 1);
+    const before = await store.get("k");
+    advance(1);
+    return { before, after: await store.get("k") };
+  }
+
+  it("expires a write after its ttl", async () => {
+    expect(await readAt(120, {}, (store) => store.set("k", "v", { ttl: 120 }))).toEqual({
+      before: { ok: true, data: "v" },
+      after: { ok: true, data: null },
+    });
+  });
+
+  it("expires a write that names no ttl after the store's defaultTtl", async () => {
+    expect(await readAt(300, { defaultTtl: 300 }, (store) => store.set("k", "v"))).toEqual({
+      before: { ok: true, data: "v" },
+      after: { ok: true, data: null },
+    });
+  });
+
+  it("lets a write's own ttl win over the store's defaultTtl", async () => {
+    expect(await readAt(90, { defaultTtl: 3600 }, (store) => store.set("k", "v", { ttl: 90 }))).toEqual({
+      before: { ok: true, data: "v" },
+      after: { ok: true, data: null },
+    });
+  });
+
+  it("expires a write at its absolute expiration", async () => {
+    const expiration = START_MS / 1000 + 600;
+    expect(await readAt(600, {}, (store) => store.set("k", "v", { expiration }))).toEqual({
+      before: { ok: true, data: "v" },
+      after: { ok: true, data: null },
+    });
+  });
+
+  it("expires a getOrSet fill after its ttl", async () => {
+    expect(await readAt(75, {}, (store) => store.getOrSet("k", () => "v", { ttl: 75 }))).toEqual({
+      before: { ok: true, data: "v" },
+      after: { ok: true, data: null },
+    });
+  });
+
+  it("stores a write's metadata beside its value", async () => {
+    const { store } = clockedStore();
+    await store.set("k", "v", { metadata: { source: "admin" } });
+
+    expect(await store.getWithMeta<{ source: string }>("k")).toEqual({ ok: true, data: { value: "v", metadata: { source: "admin" } } });
+  });
+});
+
 describe("createKVStore — session use-case smoke test", () => {
   it("sets, reads, and deletes a session entry", async () => {
-    const stub = makeKVStub();
+    const stub = createFakeCopyingKV();
     const store = createKVStore<{ userId: string }>(stub, { prefix: "session" });
 
     await store.set("sid-1", { userId: "u42" }, { ttl: 3600 });
@@ -135,7 +192,7 @@ describe("createKVStore — session use-case smoke test", () => {
 
 describe("createKVStore — log-sink write smoke test", () => {
   it("appends a log entry as a text-codec value", async () => {
-    const stub = makeKVStub();
+    const stub = createFakeCopyingKV();
     const store = createKVStore<string>(stub, { codec: createTextCodec() });
     await store.set("log:2026-01-01", "event happened");
     const res = await store.get("log:2026-01-01");
@@ -163,7 +220,7 @@ describe("createKVStore — createBytesCodec round-trip", () => {
   });
 
   for (const [label, makeNs] of [
-    ["makeKVStub", makeKVStub],
+    ["makeKVStub", createFakeCopyingKV],
     ["createFakeKV", createFakeKV],
   ] as const) {
     it(`${label}: mutating a retrieved value does not change what the next read returns`, async () => {
@@ -185,13 +242,13 @@ describe("createKVStore — createBytesCodec round-trip", () => {
 
 describe("createKVStore — || key rejection", () => {
   it("get with a valid key does not throw", async () => {
-    const store = createKVStore(makeKVStub());
+    const store = createKVStore(createFakeCopyingKV());
     const res = await store.get("valid-key");
     expect(res.ok).toBe(true);
   });
 
   it("get with a key containing || returns ok:false with a message referencing ||", async () => {
-    const store = createKVStore(makeKVStub());
+    const store = createKVStore(createFakeCopyingKV());
     const res = await store.get("prefix||suffix");
     expect(res.ok).toBe(false);
     if (res.ok) return;
@@ -199,7 +256,7 @@ describe("createKVStore — || key rejection", () => {
   });
 
   it("set with a key containing || returns ok:false with a message referencing ||", async () => {
-    const store = createKVStore(makeKVStub());
+    const store = createKVStore(createFakeCopyingKV());
     const res = await store.set("prefix||suffix", "value");
     expect(res.ok).toBe(false);
     if (res.ok) return;
@@ -207,7 +264,7 @@ describe("createKVStore — || key rejection", () => {
   });
 
   it("delete with a key containing || returns ok:false with a message referencing ||", async () => {
-    const store = createKVStore(makeKVStub());
+    const store = createKVStore(createFakeCopyingKV());
     const res = await store.delete("prefix||suffix");
     expect(res.ok).toBe(false);
     if (res.ok) return;
@@ -219,7 +276,7 @@ describe("createKVStore() logging", () => {
   it("keeps the debug miss off the console when no logger is passed", async () => {
     const written = spyOn(console, "log").mockImplementation(() => {});
     try {
-      const store = createKVStore(makeKVStub());
+      const store = createKVStore(createFakeCopyingKV());
       await store.getOrSet("absent", () => "value");
       expect(written).not.toHaveBeenCalled();
     } finally {
@@ -230,7 +287,7 @@ describe("createKVStore() logging", () => {
   it("writes a decode failure to the console at warn when no logger is passed", async () => {
     const written = spyOn(console, "log").mockImplementation(() => {});
     try {
-      const kv = makeKVStub();
+      const kv = createFakeCopyingKV();
       await kv.put("broken", "{not json");
       await createKVStore(kv).get("broken");
       const lines = written.mock.calls.map(([line]) => JSON.parse(String(line)) as Record<string, unknown>);
@@ -245,7 +302,7 @@ describe("createKVStore() logging", () => {
   it("records the miss on a logger the caller passes", async () => {
     const records: LogRecord[] = [];
     const logger = createLogger("storage/kv", { channels: [{ write: (record) => void records.push(record) }] });
-    const store = createKVStore(makeKVStub(), { logger });
+    const store = createKVStore(createFakeCopyingKV(), { logger });
 
     await store.getOrSet("absent", () => "value");
 
@@ -255,7 +312,7 @@ describe("createKVStore() logging", () => {
   it("records a decode failure by the error's name alone", async () => {
     const records: LogRecord[] = [];
     const logger = createLogger("storage/kv", { channels: [{ write: (record) => void records.push(record) }] });
-    const kv = makeKVStub();
+    const kv = createFakeCopyingKV();
     await kv.put("broken", "{not json");
     const store = createKVStore(kv, { logger });
 
@@ -270,7 +327,7 @@ describe("createKVStore() logging", () => {
     const storedValue = "{secret-token-QX81";
     const records: LogRecord[] = [];
     const logger = createLogger("storage/kv", { channels: [{ write: (record) => void records.push(record) }] });
-    const kv = makeKVStub();
+    const kv = createFakeCopyingKV();
     // Quotes its input in the error message, as V8's JSON.parse does and Bun's does not.
     const quotingCodec: KvCodec<string> = {
       type: "text",
@@ -294,7 +351,7 @@ describe("createKVStore() logging", () => {
 });
 
 describe("createKVStore — a key and a prefix cannot meet across the || separator", () => {
-  const leadingPipe = (key: string) => `KV key must not start with "|": ${key}`;
+  const leadingPipe = 'KV key must not start with "|"';
   const badPrefix = (prefix: string) => `createKVStore: \`prefix\` must not contain "||" or end with "|": ${prefix}`;
 
   async function storedNames(kv: KVNamespace): Promise<string[]> {
@@ -309,7 +366,7 @@ describe("createKVStore — a key and a prefix cannot meet across the || separat
     const read = await outer.get("|x");
     expect(read.ok).toBe(false);
     if (read.ok) return;
-    expect(read.error.message).toBe(leadingPipe("|x"));
+    expect(read.error.message).toBe(leadingPipe);
   });
 
   const REFUSED_PREFIXES: { prefix: string; shape: string }[] = [
@@ -358,7 +415,7 @@ describe("createKVStore — a key and a prefix cannot meet across the || separat
         const res = await run(createKVStore<string>(kv, prefix ? { prefix } : undefined));
         expect(res.ok).toBe(false);
         if (res.ok) return;
-        expect(res.error.message).toBe(leadingPipe("|x"));
+        expect(res.error.message).toBe(leadingPipe);
         expect(await storedNames(kv)).toEqual(["a||keep", "keep"]);
       });
     }
@@ -385,9 +442,9 @@ describe("createKVStore — a key and a prefix cannot meet across the || separat
   });
 
   const REFUSED_LIST_PREFIXES: { listPrefix: string; message: string }[] = [
-    { listPrefix: "|x", message: leadingPipe("|x") },
-    { listPrefix: "|", message: leadingPipe("|") },
-    { listPrefix: "x||y", message: 'KV key must not contain "||": x||y' },
+    { listPrefix: "|x", message: leadingPipe },
+    { listPrefix: "|", message: leadingPipe },
+    { listPrefix: "x||y", message: 'KV key must not contain "||"' },
   ];
 
   for (const { listPrefix, message } of REFUSED_LIST_PREFIXES) {

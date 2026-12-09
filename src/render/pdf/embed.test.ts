@@ -107,7 +107,7 @@ describe("a run is split at the code point, not dragged onto one face", () => {
     ]);
   });
 
-  test("leaves a code point no face covers on its own, without moving its neighbours", () => {
+  test("leaves a code point no face covers on its own, without moving its neighbors", () => {
     expect(splitByFace("a価b", [latin])).toEqual([
       { face: "Oswald", run: "a" },
       { face: undefined, run: "価" },
@@ -167,8 +167,6 @@ describe("a PostScript name reaches the file as a name object rather than as it 
   });
 });
 
-// The descriptor states every metric in glyph space, so the box has to be scaled where the ascent
-// is. 2048 units per em is the ordinary TrueType value, which makes this the common case.
 describe("a face measuring in other than 1000 units per em", () => {
   test("declares its bounding box in the same space as its ascent, not in its own units", () => {
     const font = fontOf("A");

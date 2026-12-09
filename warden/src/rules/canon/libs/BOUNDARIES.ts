@@ -7,13 +7,26 @@ export default defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`\b(?:log|logger)\.(?:debug|info|warn|error)\(.*\b(?:email|password|token|secret|ip)\s*:`,
+        pattern: String.raw`\b(?:log|logger)\.(?:debug|info|warn|error)\(.*(?:(?:\b|_)(?:email|password|token|secret|ip)|[a-z](?:Email|Password|Token|Secret|Ip))\s*[:,}]`,
         paths: ["."],
         include: ["*.ts", "*.tsx"],
         exclude: ["*.test.*", "*.browser.*", "*.workerd.*"],
         level: "warn",
         triage:
           "A field carrying a hash, a boolean or a redacted form of the value is fine; one carrying the raw address, credential or IP is the defect.",
+        examples: {
+          hits: [
+            ["src/auth.ts", 'logger.info("signed in", { email: user.email });'],
+            ["src/auth.ts", 'logger.info("signed in", { email });'],
+            ["src/auth.ts", 'log.warn("refused", { id, password });'],
+            ["src/auth.ts", 'logger.debug("lookup", { userEmail: address });'],
+            ["src/auth.ts", 'logger.error("rotate", { user_token: value });'],
+          ],
+          passes: [
+            ["src/auth.ts", 'logger.info("signed in", { userId: user.id });'],
+            ["src/auth.ts", 'logger.info("skipped", { skip, count });'],
+          ],
+        },
       },
     ],
   },

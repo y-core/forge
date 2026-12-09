@@ -49,15 +49,15 @@ not with the markup.
 | A mobile-first surface | 4 | 3 | 2 | Density drops because targets cannot — see §3 |
 | A surface with no stated audience | 5 | 4 | 3 | Take the default and ask, rather than guessing high |
 
-<!-- rule:forge-ui-density-conflicting-signals -->
+<!-- rule:forge-ui-density-conflicting-signals --> The table is where the reader scans many rows and the wizard around it is read once, so each
+takes the setting of its own reading.
 
 ## 2. What raised density changes
 
 Density does not scale everything by one factor. It moves the specific things below, and each one ends in a forge primitive.
 
-<!-- rule:forge-ui-density-button-size --> **Control size.** `src/ui/core/button.tsx` owns the `Button` sizes, and `shape` decides the
-footprint at each size. `md` is the default row. At density 7 and above, `sm` is the row, and an icon-only control is `shape='icon'` at that
-same `sm`.
+<!-- rule:forge-ui-density-button-size --> **Control size.** `md` is the default row. A dense surface moves the whole row down one step together,
+icon-only controls included, so the controls in it still line up.
 
 <!-- rule:forge-ui-density-gap-scale --> **Gap steps.** Density moves you down the spacing scale, never off it: an arbitrary value is not a
 density decision.
@@ -134,13 +134,15 @@ import { Badge, Button, Card, ScrollArea, Separator } from "@y-core/forge/ui/cor
 ## 3. What density never changes
 
 <!-- rule:forge-ui-density-floor-holds --> Density is the standing excuse for shrinking a control past the point where it can be used. **The Floor
-does not have a density setting.** At density 10, on the densest table forge can render, all of the following hold exactly as they hold at density
+does not have a density setting**, so the content is fitted by another means once the controls reach `sm`. At density 10, on the densest table forge
+can render, all of the following hold exactly as they hold at density
 3:
 
 - **`forge-ui-hit-target`** — a dense layout that does not fit gives way; the control does not shrink.
 - **`forge-ui-contrast-floor`** — the ratios hold in both themes at every density. Small text needs _more_ contrast, not less, so a dense
   surface is where `--muted-foreground` on `--card` most needs checking rather than assuming.
-- **`forge-ui-focus-ring`** — a ring that would overlap a neighbor is a spacing problem: step up the gap scale.
+- **`forge-ui-focus-ring`** — `focus-ring` draws the ring inside the control, so a tight gap never covers it, and density is no reason to drop
+  it.
 
 These Floor rules also hold on a dense surface, which tends to break them. `forge-ui-text-color-budget` still caps a surface at two text colors.
 `forge-ui-measure-cap` still holds on any body copy that survives into the dense layout: a description does not become full-bleed because the rows
@@ -153,8 +155,8 @@ second surface of a kind copies the first: the same `Card` compound in the same 
 appearance. Raising it is what a marketing brief buys.
 
 <!-- rule:forge-ui-density-motion-budget --> Motion at 3 means transitions exist to explain a change of state and nothing else: a popup opening, a
-panel collapsing, a toast arriving. Every one of those is a state the platform already exposes to a selector — `:popover-open`, `[open]` — and the
-`@starting-style` at-rule sets the style an element enters from, so the stylesheet animates against the element's own state with no controller in
-between.
+panel collapsing, a toast arriving. How each is authored is [`09-interaction.md`][interaction] §4a's.
 
 Every motion decision remains subject to `forge-ui-reduced-motion`, at every setting of the dial.
+
+[interaction]: ./09-interaction.md#4a-declarative-entry-and-exit

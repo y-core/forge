@@ -1,6 +1,6 @@
 import { createConsoleChannel } from "./channels";
 import { LOG_REDACTION_FAILED } from "./log-clone";
-import { applyLogRedaction, DEFAULT_LOG_REDACTION } from "./redact";
+import { applyLogRedaction, defaultLogRedaction } from "./redact";
 import { serializeError } from "./serialize-error";
 import type { LogChannel, Logger, LoggerOptions, LogLevel, LogRecord, LogRedactionOff, LogRedactionPolicy } from "./types";
 import { isLevelAtLeast } from "./types";
@@ -8,23 +8,17 @@ import { isLevelAtLeast } from "./types";
 const PENDING_CAP = 1000;
 const REDACTION_OFF: LogRedactionOff = "allow-unredacted-logs";
 
+type LoggerFailure = "log channel write failed" | "log record redaction failed";
+
 interface LoggerCore {
   channels: LogChannel[];
   pending: Promise<void>[];
-  onChannelError: (error: unknown) => void;
+  onChannelError: ((error: unknown) => void) | undefined;
   redact: LogRedactionPolicy | null;
 }
 
-function reportChannelError(error: unknown): void {
-  console.error(
-    JSON.stringify({
-      thrown: serializeError(error),
-      level: "error",
-      prefix: "logger",
-      message: "log channel write failed",
-      timestamp: new Date().toISOString(),
-    }),
-  );
+function reportLoggerFailure(error: unknown, message: LoggerFailure): void {
+  console.error(JSON.stringify({ thrown: serializeError(error), level: "error", prefix: "logger", message, timestamp: new Date().toISOString() }));
 }
 
 /** Creates a structured logger that dispatches log records to one or more channels. @public */
@@ -32,8 +26,8 @@ export function createLogger(prefix: string, options?: LoggerOptions): Logger {
   const core: LoggerCore = {
     channels: options?.channels ?? [createConsoleChannel()],
     pending: [],
-    onChannelError: options?.onChannelError ?? reportChannelError,
-    redact: options?.redact === REDACTION_OFF ? null : (options?.redact ?? DEFAULT_LOG_REDACTION),
+    onChannelError: options?.onChannelError,
+    redact: options?.redact === REDACTION_OFF ? null : (options?.redact ?? defaultLogRedaction),
   };
   return makeLogger(prefix, options?.bindings ?? {}, core, options?.minLevel);
 }
@@ -42,8 +36,13 @@ function makeLogger(prefix: string, bindings: Record<string, unknown>, core: Log
   const { channels, pending } = core;
 
   function notifyChannelError(error: unknown): void {
+    notifyFailure(error, "log channel write failed");
+  }
+
+  function notifyFailure(error: unknown, message: LoggerFailure): void {
     try {
-      core.onChannelError(error);
+      if (core.onChannelError === undefined) reportLoggerFailure(error, message);
+      else core.onChannelError(error);
     } catch {
       // A failing report must not become a second failure on the request path.
     }
@@ -59,7 +58,7 @@ function makeLogger(prefix: string, bindings: Record<string, unknown>, core: Log
       // dirtier than another and a `withRedaction` wrapper downstream can only redact further.
       return { data: core.redact === null ? merged : applyLogRedaction(merged, core.redact) };
     } catch (error) {
-      notifyChannelError(error);
+      notifyFailure(error, "log record redaction failed");
       return { data: { [LOG_REDACTION_FAILED]: true } };
     }
   }
@@ -89,7 +88,6 @@ function makeLogger(prefix: string, bindings: Record<string, unknown>, core: Log
     info: (message, data) => dispatch("info", message, data),
     warn: (message, data) => dispatch("warn", message, data),
     error: (message, data) => dispatch("error", message, data),
-    /** Awaits all writes currently tracked as pending and returns once they settle. */
     async flush(): Promise<void> {
       const toAwait = pending.splice(0);
       await Promise.allSettled(toAwait);

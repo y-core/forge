@@ -4,29 +4,26 @@ import { pdfWritableInfo } from "../metadata";
 import { resolvePdfPage } from "../page";
 import { paginateWithin } from "../paginate";
 import { attachmentFaults } from "../prepare";
-import { convertToPdfElements } from "../tree";
-import type { PdfDocument, PdfElement, PdfRendererOptions } from "../types";
+import { convertToPdfElements, openPdfElement } from "../tree";
+import type { PdfBlock, PdfDocument, PdfElement, PdfRendererOptions } from "../types";
 import { resolveTypesetting } from "../typesetting";
 import type { PdfAuditFinding } from "./types";
 
-// A subset of BCP 47 rather than the whole grammar: the registry itself is not something to ship.
-// The classes spell the conventional casing; `i` admits the rest, as RFC 5646 §2.1.1 gives case no meaning.
-const LANGUAGE = /^[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|\d{3}))?$/i;
+// RFC 5646 §2.1's langtag and privateuse, case-blind as §2.1.1 says; no language subtag of 4 to 8 letters is registered.
+const LANGUAGE =
+  /^(?:[a-z]{2,3}(?:-[a-z]{3}){0,3}(?:-[a-z]{4})?(?:-(?:[a-z]{2}|\d{3}))?(?:-(?:[a-z\d]{5,8}|\d[a-z\d]{3}))*(?:-[a-wyz\d](?:-[a-z\d]{2,8})+)*(?:-x(?:-[a-z\d]{1,8})+)?|x(?:-[a-z\d]{1,8})+)$/i;
 
-// The audit reads what a render is *configured* to produce rather than the bytes it produced: it
-// takes the engine's types and its declared defaults.
 /** Every way a render's options and front matter fall short of a conformant document. @public */
 export function auditPdf(document: PdfDocument, options: PdfRendererOptions = {}): readonly PdfAuditFinding[] {
   const findings: PdfAuditFinding[] = [];
-  // The `info` the render will write rather than the one the caller passed: comparing against the
-  // raw value reports a title disagreement between two strings the file holds identically.
   const title = pdfWritableInfo(options.info ?? {}).title;
 
   if (!pdfTaggingOn(options)) {
-    findings.push({ rule: "tagged", message: "the document carries no structure tree, so a screen reader has only the drawing order to read" });
+    findings.push({
+      rule: "tagged",
+      message: "the document carries no structure tree, so a screen reader has only the drawing order to read; set tagged: true",
+    });
   }
-  // Its own rule and not `lang`: "you named no language" is an omission with a different remedy to
-  // "your tag is malformed", and only a tagged document writes a `/Lang` to be wrong about.
   if (pdfTaggingOn(options) && options.lang === undefined) {
     findings.push({
       rule: "lang-default",
@@ -43,7 +40,7 @@ export function auditPdf(document: PdfDocument, options: PdfRendererOptions = {}
   if (options.metadata !== "standard") {
     findings.push({
       rule: "metadata",
-      message: 'metadata is not "standard", so the file carries neither an information dictionary nor an XMP packet',
+      message: 'metadata is not "standard", so the file carries neither an information dictionary nor an XMP packet; set metadata to "standard"',
     });
   } else if (title === undefined || title.trim() === "") {
     findings.push({ rule: "title", message: "info.title is empty, so a viewer asked to show the title has none to show" });
@@ -53,13 +50,9 @@ export function auditPdf(document: PdfDocument, options: PdfRendererOptions = {}
   if (document.letterhead?.mark !== undefined && document.letterhead.mark.alt === undefined) {
     findings.push({ rule: "alt", message: "the letterhead's mark carries no alt, so it is drawn as decoration rather than announced" });
   }
-  // The base-14 faces are not embedded, so a tagged document set in them is conformant only as far
-  // as whatever face the viewer substitutes — which is not a property of the file.
   if (pdfTaggingOn(options) && (options.fonts ?? []).length === 0) {
     findings.push({ rule: "fonts", message: "a tagged document set in the base-14 faces relies on a font the file does not carry; embed one" });
   }
-  // A face supplied with no bytes embeds nothing, so the file is in the same place as one supplying
-  // no face at all — and the `fonts` rule above reports a non-empty list as satisfied.
   const hollow = (options.fonts ?? []).filter((face) => face.sfnt.length === 0).map((face) => face.name);
   if (pdfTaggingOn(options) && hollow.length > 0) {
     findings.push({
@@ -73,8 +66,6 @@ export function auditPdf(document: PdfDocument, options: PdfRendererOptions = {}
   return findings;
 }
 
-// Laid out here rather than judged from the options alone, because three of the prohibitions — a
-// base-14 run, a link scheme, an image's color space — are only visible once the pages exist.
 function archivalFindings(document: PdfDocument, options: PdfRendererOptions): PdfAuditFinding[] {
   if (options.archival === undefined) return [];
   const { pages } = paginateWithin(
@@ -88,17 +79,14 @@ function archivalFindings(document: PdfDocument, options: PdfRendererOptions): P
   return conformanceViolations(pages, options, options.archival).map((broken) => ({ rule: broken.rule, message: broken.message }));
 }
 
-// `convertToPdfElements` stops at the first built element, so a container's children are reachable only
-// through what it declares — and a Table inside a Stack is otherwise audited as if it were not there.
-function* walk(of: readonly PdfElement[]): Generator<PdfElement> {
+function* walk(of: readonly PdfElement[]): Generator<PdfBlock> {
   for (const element of of) {
-    yield element;
-    yield* walk(element.children ?? []);
+    const block = openPdfElement(element);
+    yield block;
+    yield* walk(block.children ?? []);
   }
 }
 
-// No heading-skip finding: `Heading` admits levels 1 and 2 and a title is always an H1, so a gap is
-// not expressible here. `conformPdf` holds that rule over the bytes, where a broken file reaches it.
 function structuralFindings(document: PdfDocument, options: PdfRendererOptions): PdfAuditFinding[] {
   if (!pdfTaggingOn(options)) return [];
   const findings: PdfAuditFinding[] = [];

@@ -6,7 +6,7 @@ import { restPutRefusal } from "./rest-bucket";
 import { backupKey, pruneD1Backups, writeSidecar } from "./store";
 import type { D1BackupOptions } from "./types";
 
-/** A backup that stored its dump and sidecar, then failed to prune past `keep`, so running it again would take a second dump. @internal */
+/** A backup that stored its dump and sidecar, then failed to prune past `keep`. @internal */
 export class D1PruneError extends CliError {
   constructor(message: string, options?: ErrorOptions) {
     super("external", message, options);
@@ -25,7 +25,7 @@ function checkOptions(options: D1BackupOptions): void {
 }
 
 async function exportAndStore(options: D1BackupOptions, bookmark: string, census: D1BackupCensus): Promise<D1BackupSidecar> {
-  const key = backupKey(options.prefix, options.databaseId, options.at, bookmark);
+  const key = backupKey({ prefix: options.prefix, databaseId: options.databaseId, at: options.at, bookmark });
   const dump = await options.transfer.openExport(bookmark);
   const meter = meterDump(dump.body, options.idleTimeoutMs ?? 60_000);
   const httpMetadata = { contentType: "application/sql" };

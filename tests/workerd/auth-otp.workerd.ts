@@ -1,12 +1,14 @@
 import { expect, test } from "@playwright/test";
 
 import { AUTH_OTP_GUESS_CEILING } from "../../src/auth/config";
+import { issueAuthDecoy, verifyAuthDecoy } from "../../src/auth/flows/decoy";
+import { importAuthKeyRing } from "../../src/auth/keys/ring";
 import { createOtpStateStore } from "../../src/auth/stores/otp-state";
 import { createUserStore } from "../../src/auth/stores/users";
 import type { OtpStateStore, UserStore } from "../../src/auth/types";
 import { createD1Client } from "../../src/storage/db/client";
 import { convertUuidToBytes } from "../../src/storage/db/uuid";
-import type { TestD1 } from "../../src/testing/d1/mod";
+import type { TestD1 } from "../../src/testing/d1/types";
 import { openAuthD1, signedUp, tokenHash } from "./auth-d1.fixture";
 
 const MAX_ATTEMPTS = 3;
@@ -15,7 +17,7 @@ const COOLDOWN_MS = 60_000;
 const MAX_PENDING = 5;
 const OPENED_AT = 1_700_000_000_000;
 const BUDGET = { maxAttempts: MAX_ATTEMPTS, windowMs: WINDOW_MS, ceiling: AUTH_OTP_GUESS_CEILING };
-const NO_ORIGIN = { keep: null };
+const NO_ORIGIN = { sessionTokenHash: null };
 const CODE = { token: "sealed-code-1", attempts: 0, issuedAt: OPENED_AT, expiresAt: OPENED_AT + 10 * WINDOW_MS };
 
 let db: TestD1;
@@ -205,4 +207,18 @@ test("claimEmailChange accepts the first claim, refuses one inside the cooldown,
   expect(await claimed()).toBe(OPENED_AT);
   expect(await users.claimEmailChange(userId, OPENED_AT + cooldownMs, cooldownMs)).toEqual({ ok: true, data: true });
   expect(await claimed()).toBe(OPENED_AT + cooldownMs);
+});
+
+test.describe("the unknown-address decoy", () => {
+  test("its issue is refused by the foreign key and lands no row, and its verification writes nothing", async () => {
+    const stores = { keys: await importAuthKeyRing(["bdeb9ba22af8fa73e59fe7c4d3c48ae1165617dd76c720773cdf6cbc33a91dd7"]), state: otp };
+
+    const issuedOutcome = await issueAuthDecoy(stores, OPENED_AT);
+    await verifyAuthDecoy(stores, OPENED_AT);
+
+    const rows = await db.binding
+      .prepare("SELECT (SELECT count(*) FROM auth_otp_state) + (SELECT count(*) FROM auth_otp_budget) AS held")
+      .first<{ held: number }>();
+    expect({ issuedOutcome, held: rows?.held }).toEqual({ issuedOutcome: "decoyed", held: 0 });
+  });
 });

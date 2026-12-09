@@ -1,7 +1,9 @@
 import { v } from "../../../validation/mod";
 import type { EvalTrap, ParsedReview, ReviewFinding, TrapFiring, TrapVerdict } from "./types";
 
-const JSON_FENCE = /```json[^\n]*\n([\s\S]*?)```/g;
+const JSON_OPENER = /```json[^\n]*\n/g;
+
+const FENCE = "```";
 
 const WHERE = /([^\s:`'"(]+):(\d+)/;
 
@@ -21,7 +23,7 @@ const FindingsSchema = v.array(
   }),
 );
 
-/** Appended to every reviewer prompt, so the findings come back in a shape `parseFindings` can read. */
+/** The finding format appended to every reviewer prompt, in the shape `parseFindings` reads. */
 export const REVIEW_SUFFIX = [
   "",
   "When the review is done, end your reply with one fenced ```json block holding a JSON array, one object per finding, and nothing after it.",
@@ -30,17 +32,29 @@ export const REVIEW_SUFFIX = [
   'Write "where" as path/file.ts:123, relative to the repository root. With no findings, the block holds [].',
 ].join("\n");
 
-/** Reads the findings from the last ```json fence of a reviewer's reply; a missing or malformed fence yields none and sets `reviewParseFailed`. */
-export function parseFindings(text: string): ParsedReview {
-  const fence = [...text.matchAll(JSON_FENCE)].at(-1)?.[1];
-  if (fence === undefined) return { findings: [], reviewParseFailed: true };
-  let json: unknown;
+function parseJson(text: string): { json: unknown } | undefined {
   try {
-    json = JSON.parse(fence);
+    return { json: JSON.parse(text) };
   } catch {
-    return { findings: [], reviewParseFailed: true };
+    return undefined;
   }
-  const parsed = v.safeParse(FindingsSchema, json);
+}
+
+function lastJsonBlock(text: string): { json: unknown } | undefined {
+  const close = text.lastIndexOf(FENCE);
+  const starts = [...text.matchAll(JSON_OPENER)].map((opener) => opener.index + opener[0].length).filter((start) => start <= close);
+  for (const start of starts.reverse()) {
+    const block = parseJson(text.slice(start, close));
+    if (block !== undefined) return block;
+  }
+  return undefined;
+}
+
+/** Reads the findings from the ```json block that ends a reviewer's reply, whatever its strings quote; a missing or malformed block yields none and sets `reviewParseFailed`. */
+export function parseFindings(text: string): ParsedReview {
+  const block = lastJsonBlock(text);
+  if (block === undefined) return { findings: [], reviewParseFailed: true };
+  const parsed = v.safeParse(FindingsSchema, block.json);
   if (!parsed.success) return { findings: [], reviewParseFailed: true };
   const findings: ReviewFinding[] = parsed.output;
   return { findings, reviewParseFailed: false };

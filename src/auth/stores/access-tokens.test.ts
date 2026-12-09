@@ -10,9 +10,9 @@ import type { FakeD1Options } from "../../testing/types";
 import { AuthStoreError } from "../errors";
 import { accessTokenRevocation, createAccessTokenStore } from "./access-tokens";
 
-const USER_ID = generateUuidv7();
-const TOKEN_ID = generateUuidv7();
-const HASH = new Uint8Array(32).fill(7);
+const fixedUserId = generateUuidv7();
+const tokenId = generateUuidv7();
+const fixedHash = new Uint8Array(32).fill(7);
 
 type FakeDb = ReturnType<typeof createFakeD1>;
 
@@ -35,8 +35,8 @@ function normalized(text: string | undefined): string {
 
 function tokenRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    id: convertUuidToBytes(TOKEN_ID),
-    user_id: convertUuidToBytes(USER_ID),
+    id: convertUuidToBytes(tokenId),
+    user_id: convertUuidToBytes(fixedUserId),
     label: "CLI",
     scopes: '["notes:read","notes:write"]',
     expires_at: 9_000,
@@ -47,17 +47,17 @@ function tokenRow(overrides: Record<string, unknown> = {}): Record<string, unkno
   };
 }
 
-const INPUT = { userId: USER_ID, tokenHash: HASH, label: "CLI", scopes: ["notes:read"], expiresAt: 9_000 };
+const INPUT = { userId: fixedUserId, tokenHash: fixedHash, label: "CLI", scopes: ["notes:read"], expiresAt: 9_000 };
 
 describe("createAccessTokenStore — create", () => {
   it("binds the hash bytes, the JSON scopes, the label, the expiry and the clock, and returns a token never used or revoked", async () => {
     const [client, db] = writerOf(() => 1);
     const created = await createAccessTokenStore(client).create(INPUT, 7_000);
     const params = db.calls[0]?.params ?? [];
-    expect(params.slice(1)).toEqual([convertUuidToBytes(USER_ID), HASH, "CLI", '["notes:read"]', 9_000, null, null, 7_000]);
+    expect(params.slice(1)).toEqual([convertUuidToBytes(fixedUserId), fixedHash, "CLI", '["notes:read"]', 9_000, null, null, 7_000]);
     expect(created.ok && { ...created.data, id: typeof created.data.id }).toEqual({
       id: "string",
-      userId: USER_ID,
+      userId: fixedUserId,
       label: "CLI",
       scopes: ["notes:read"],
       expiresAt: 9_000,
@@ -90,19 +90,19 @@ describe("createAccessTokenStore — create", () => {
 describe("createAccessTokenStore — findByHash", () => {
   it("looks up by hash only while the owner is active, and never selects the hash back", async () => {
     const [client, db] = clientOf(() => []);
-    expect(await createAccessTokenStore(client).findByHash(HASH)).toEqual({ ok: true, data: null });
+    expect(await createAccessTokenStore(client).findByHash(fixedHash)).toEqual({ ok: true, data: null });
     expect(normalized(db.calls[0]?.sql)).toContain("deactivated_at IS NULL");
     expect(normalized(db.calls[0]?.sql).split(" FROM ")[0]).not.toContain("token_hash");
-    expect(db.calls[0]?.params).toEqual([HASH]);
+    expect(db.calls[0]?.params).toEqual([fixedHash]);
   });
 
   it("decodes a stored row", async () => {
     const [client] = clientOf(() => [tokenRow()]);
-    expect(await createAccessTokenStore(client).findByHash(HASH)).toEqual({
+    expect(await createAccessTokenStore(client).findByHash(fixedHash)).toEqual({
       ok: true,
       data: {
-        id: TOKEN_ID,
-        userId: USER_ID,
+        id: tokenId,
+        userId: fixedUserId,
         label: "CLI",
         scopes: ["notes:read", "notes:write"],
         expiresAt: 9_000,
@@ -116,7 +116,7 @@ describe("createAccessTokenStore — findByHash", () => {
   it("reports scopes that are not a JSON array of strings as unavailable, rather than throwing", async () => {
     for (const scopes of ['"notes:read"', "[1]", "not json"]) {
       const [client] = clientOf(() => [tokenRow({ scopes })]);
-      const found = await createAccessTokenStore(client).findByHash(HASH);
+      const found = await createAccessTokenStore(client).findByHash(fixedHash);
       expect(!found.ok && found.error).toBeInstanceOf(AuthStoreError);
       expect(!found.ok && found.error.code).toBe("unavailable");
     }
@@ -126,16 +126,16 @@ describe("createAccessTokenStore — findByHash", () => {
 describe("createAccessTokenStore — recordUse", () => {
   it("decides the throttle in the statement, binding the edge of the interval", async () => {
     const [client, db] = writerOf(() => 1);
-    expect(await createAccessTokenStore(client).recordUse(TOKEN_ID, 100_000, 60_000)).toEqual({ ok: true, data: true });
+    expect(await createAccessTokenStore(client).recordUse(tokenId, 100_000, 60_000)).toEqual({ ok: true, data: true });
     expect(normalized(db.calls[0]?.sql)).toBe(
       "UPDATE auth_access_tokens SET last_used_at = ? WHERE id = ? AND (last_used_at IS NULL OR last_used_at <= ?)",
     );
-    expect(db.calls[0]?.params).toEqual([100_000, convertUuidToBytes(TOKEN_ID), 40_000]);
+    expect(db.calls[0]?.params).toEqual([100_000, convertUuidToBytes(tokenId), 40_000]);
   });
 
   it("reports a throttled stamp as false", async () => {
     const [client] = writerOf(() => 0);
-    expect(await createAccessTokenStore(client).recordUse(TOKEN_ID, 100_000, 60_000)).toEqual({ ok: true, data: false });
+    expect(await createAccessTokenStore(client).recordUse(tokenId, 100_000, 60_000)).toEqual({ ok: true, data: false });
   });
 
   it("answers false for a malformed id and binds nothing", async () => {
@@ -148,16 +148,16 @@ describe("createAccessTokenStore — recordUse", () => {
 describe("createAccessTokenStore — revoke", () => {
   it("revokes only the owner's token, and only once", async () => {
     const [client, db] = writerOf(() => 1);
-    expect(await createAccessTokenStore(client).revoke(TOKEN_ID, USER_ID, 5_000)).toEqual({ ok: true, data: true });
+    expect(await createAccessTokenStore(client).revoke(tokenId, fixedUserId, 5_000)).toEqual({ ok: true, data: true });
     expect(normalized(db.calls[0]?.sql)).toBe("UPDATE auth_access_tokens SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL");
-    expect(db.calls[0]?.params).toEqual([5_000, convertUuidToBytes(TOKEN_ID), convertUuidToBytes(USER_ID)]);
+    expect(db.calls[0]?.params).toEqual([5_000, convertUuidToBytes(tokenId), convertUuidToBytes(fixedUserId)]);
   });
 
   it("answers false for a malformed id or owner and binds nothing", async () => {
     const [client, db] = writerOf(() => 1);
     const tokens = createAccessTokenStore(client);
-    expect(await tokens.revoke("u9", USER_ID, 5_000)).toEqual({ ok: true, data: false });
-    expect(await tokens.revoke(TOKEN_ID, "u9", 5_000)).toEqual({ ok: true, data: false });
+    expect(await tokens.revoke("u9", fixedUserId, 5_000)).toEqual({ ok: true, data: false });
+    expect(await tokens.revoke(tokenId, "u9", 5_000)).toEqual({ ok: true, data: false });
     expect(db.calls).toEqual([]);
   });
 });
@@ -165,8 +165,8 @@ describe("createAccessTokenStore — revoke", () => {
 describe("createAccessTokenStore — listByUser", () => {
   it("lists the owner's tokens in key order", async () => {
     const [client, db] = clientOf(() => [tokenRow()]);
-    const listed = await createAccessTokenStore(client).listByUser(USER_ID);
-    expect(listed.ok && listed.data.map((token) => token.id)).toEqual([TOKEN_ID]);
+    const listed = await createAccessTokenStore(client).listByUser(fixedUserId);
+    expect(listed.ok && listed.data.map((token) => token.id)).toEqual([tokenId]);
     expect(normalized(db.calls[0]?.sql)).toEndWith("WHERE user_id = ? ORDER BY id");
   });
 
@@ -178,7 +178,7 @@ describe("createAccessTokenStore — listByUser", () => {
 });
 
 describe("accessTokenRevocation", () => {
-  const key = convertUuidToBytes(USER_ID);
+  const key = convertUuidToBytes(fixedUserId);
 
   it("revokes every unrevoked token the owner holds, stamping the instant", () => {
     const statement = accessTokenRevocation(key, 7_000);

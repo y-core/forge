@@ -3,7 +3,7 @@
 import { describe, expect, it } from "bun:test";
 
 import type { FC, JSX } from "../../render/jsx/types";
-import { readAttribute, readAttributes, readClasses, diffClasses } from "../../testing/markup";
+import { findTag, readAttribute, readAttributes, readClasses, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { Button } from "./button";
 import { Link } from "./link";
@@ -95,8 +95,6 @@ describe("Toolbar.Button", () => {
     expect(readClasses(await render(<Toolbar.Button class='my-item'>B</Toolbar.Button>)).at(-1)).toBe("my-item");
   });
 
-  // Pressed is not the tab stop: several items may be pressed, and `composite.ts` takes the first
-  // marked item and ignores the rest.
   it("stamps the pressed pair and claims no tab stop", async () => {
     expect(readAttributes(await render(<Toolbar.Button pressed>Bold</Toolbar.Button>))).toEqual({
       type: "button",
@@ -425,6 +423,27 @@ describe("Toolbar — a group stacks along the toolbar's own axis", () => {
   it("keeps a group the caller set horizontal as a row, inside a vertical toolbar", async () => {
     const html = await inToolbar("vertical", <Toolbar.Group orientation='horizontal'>x</Toolbar.Group>);
     expect(readClasses(html, group)).not.toContain("flex-col");
+  });
+
+  it("lays a separator inside a caller-horizontal group upright, across that row rather than the toolbar's column", async () => {
+    const html = await inToolbar(
+      "vertical",
+      <Toolbar.Group orientation='horizontal'>
+        <Toolbar.Button>Bold</Toolbar.Button>
+        <Toolbar.Separator />
+      </Toolbar.Group>,
+    );
+    expect(findTag(html, 'data-slot="toolbar-separator"')).toBe(findTag(await render(<Toolbar.Separator orientation='vertical' />)));
+  });
+
+  it("keeps a separator's own orientation over the group's", async () => {
+    const html = await inToolbar(
+      "vertical",
+      <Toolbar.Group orientation='horizontal'>
+        <Toolbar.Separator orientation='horizontal' />
+      </Toolbar.Group>,
+    );
+    expect(readAttribute(html, "aria-orientation", 'data-slot="toolbar-separator"')).toBe("horizontal");
   });
 
   it("leaves a horizontal toolbar's group a row", async () => {

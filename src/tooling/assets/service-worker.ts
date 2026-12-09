@@ -9,8 +9,7 @@ import { assetUrlBase } from "./paths";
 import { bundler } from "./peers";
 import type { EsbuildBuildOptions, EsbuildPlugin, ResolvedServiceWorkerBuild, ServiceWorkerRecord } from "./types";
 
-// At the deploy root, so it is served from `/sw.js` and its default scope is the whole origin.
-/** The worker's filename in the deploy root. @internal */
+/** The worker's filename in the deploy root, where its default scope is the whole origin. @internal */
 export const SERVICE_WORKER_FILE = "sw.js";
 /** The file beside the generated assets module that records what the last build read for the worker and wrote. @internal */
 export const SERVICE_WORKER_RECORD = "sw.inputs.json";
@@ -39,7 +38,7 @@ function listFilesSorted(dir: string): string[] {
     });
 }
 
-/** Digests the relative path and bytes of every file under `publicDir` but the absolute paths in `exclude`, so any change to what is deployed changes it. @internal */
+/** Digests the relative path and bytes of every file under `publicDir` but the absolute paths in `exclude`. @internal */
 export function precacheVersion(publicDir: string, exclude: Iterable<string>): string {
   const excluded = new Set([...exclude].map((path) => resolve(path)));
   const hash = createHash("sha256");

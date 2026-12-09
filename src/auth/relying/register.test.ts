@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { Forge } from "../../app/forge-app";
 import { registerAuthRelying } from "./register";
-import { CLIENT_ID, mountRelying, RELYING_ROUTES, relyingBrowser, relyingRouteOptions, stubIssuer } from "./relying.fixture";
+import { CLIENT_ID, mountRelying, relyingRoutes, relyingBrowser, relyingRouteOptions, createFakeIssuer } from "./relying.fixture";
 import type { RelyingEnv } from "./relying.fixture";
 
 describe("registerAuthRelying", () => {
@@ -13,20 +13,20 @@ describe("registerAuthRelying", () => {
   });
 
   it("checks its options once, at registration", () => {
-    const options = relyingRouteOptions(stubIssuer().binding, { issuer: "https://auth.example.test/" });
-    expect(() => registerAuthRelying(new Forge<RelyingEnv>(), RELYING_ROUTES, options)).toThrow(/`issuer` must be/);
+    const options = relyingRouteOptions(createFakeIssuer().binding, { issuer: "https://auth.example.test/" });
+    expect(() => registerAuthRelying(new Forge<RelyingEnv>(), relyingRoutes, options)).toThrow(/`issuer` must be/);
   });
 
   it("takes no binding, client id or secret of its own", () => {
-    const { issuer, services } = relyingRouteOptions(stubIssuer().binding);
+    const { issuer, services } = relyingRouteOptions(createFakeIssuer().binding);
     const app = new Forge<RelyingEnv>();
     const mounts = [
       // @ts-expect-error — the routes reach the auth host only over `services.client`
-      () => registerAuthRelying(app, RELYING_ROUTES, { issuer, services, binding: () => stubIssuer().binding }),
+      () => registerAuthRelying(app, relyingRoutes, { issuer, services, binding: () => createFakeIssuer().binding }),
       // @ts-expect-error — the routes reach the auth host only over `services.client`
-      () => registerAuthRelying(app, RELYING_ROUTES, { issuer, services, clientId: CLIENT_ID }),
+      () => registerAuthRelying(app, relyingRoutes, { issuer, services, clientId: CLIENT_ID }),
       // @ts-expect-error — the routes reach the auth host only over `services.client`
-      () => registerAuthRelying(app, RELYING_ROUTES, { issuer, services, clientSecret: () => "secret" }),
+      () => registerAuthRelying(app, relyingRoutes, { issuer, services, clientSecret: () => "secret" }),
     ];
     expect(mounts).toHaveLength(3);
   });

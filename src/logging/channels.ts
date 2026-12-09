@@ -2,12 +2,11 @@ import { urlNarrowing } from "./log-value";
 import type { LogChannel, LogLevel, LogRecord } from "./types";
 import { isLevelAtLeast } from "./types";
 
-/** Emits structured JSON to console: `{ level, prefix, message, timestamp, ...data }`. */
+/** Emits each record to the console as one JSON line, its reserved fields winning over `data`. @public */
 export function createConsoleChannel(): LogChannel {
   return {
     write(record: LogRecord): void {
       const { data, ...rest } = record;
-      // reserved fields win — caller data cannot forge level/message/timestamp
       // `urlNarrowing` is redundant for a record from `dispatch` and kept for a hand-built one.
       console.log(JSON.stringify({ ...data, ...rest }, urlNarrowing));
     },
@@ -39,8 +38,6 @@ export function withLevels(channel: LogChannel, levels: readonly LogLevel[]): Lo
   };
 }
 
-// It runs after the logger-wide floor, on a record whose masked values are already gone, so it can
-// only tighten — holding one sink to a stricter standard than the rest, never relaxing any.
 /** Wraps a channel so each record passes through `redact` before being written; reads pass through unchanged. @public */
 export function withRedaction(channel: LogChannel, redact: (record: LogRecord) => LogRecord): LogChannel {
   return {

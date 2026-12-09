@@ -17,7 +17,7 @@ export { Dialog } from "./dialog";
 export { Drawer } from "./drawer";
 export { EmptyState } from "./empty-state";
 export {
-  FIELD_LABEL_CLASSES,
+  fieldLabelClasses,
   mergeFieldControlProps,
   deriveFieldDescribedBy,
   deriveFieldDescriptionId,

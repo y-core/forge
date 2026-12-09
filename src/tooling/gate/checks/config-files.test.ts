@@ -2,11 +2,11 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
-import { DB_LAYOUT } from "../../../storage/db/migrations";
+import { DB_LAYOUT } from "../../db/migrations";
 import type { CheckResult } from "../types";
-import { checkConfigFiles, OXLINT_BASE, TSCONFIG_BASE } from "./config-files";
+import { checkConfigBaseline, checkConfigFiles, OXLINT_BASE, TSCONFIG_BASE } from "./config-files";
 import { gateFixtureRoot } from "./gate.fixture";
-import type { ConfigFileCheckConfig } from "./types";
+import type { ConfigFileCheckOptions } from "./types";
 
 const roots: string[] = [];
 
@@ -14,7 +14,7 @@ afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-function check(files: Record<string, string>, options: Omit<ConfigFileCheckConfig, "root"> = {}): CheckResult {
+function check(files: Record<string, string>, options: Omit<ConfigFileCheckOptions, "root"> = {}): CheckResult {
   const root = gateFixtureRoot(files, "forge-config-files-");
   roots.push(root);
   return checkConfigFiles({ root, ...options });
@@ -238,7 +238,7 @@ describe("checkConfigFiles() — what `config/` holds", () => {
   const ENTRY = 'import { A } from "./data";\nimport { defineX } from "x";\n\nexport default defineX({ A });\n';
   const DATA = 'import { B } from "./more.ts";\n\nexport const A = B;\n';
   const TREE = { "config/x.config.ts": ENTRY, "config/data.ts": DATA, "config/more.ts": "export const B = 1;\n" };
-  const found = (files: Record<string, string>, options: Omit<ConfigFileCheckConfig, "root"> = {}) =>
+  const found = (files: Record<string, string>, options: Omit<ConfigFileCheckOptions, "root"> = {}) =>
     check({ ...TREE, ...files }, options).findings.map((finding) => [finding.file, finding.message]);
 
   it("passes the entry points, the modules they import directly or through another, and the default state files", () => {
@@ -259,6 +259,10 @@ describe("checkConfigFiles() — what `config/` holds", () => {
         finding.message,
       ]),
     ).toEqual([["config/data.ts", 4, "runs code when executed directly (`import.meta.main`) — a script belongs beside the code it serves"]]);
+  });
+
+  it("passes the comment budget's baseline at its documented path, as a default state file", () => {
+    expect(found({ "config/comment-budget-baseline.json": '{"helperSummaries":{}}' })).toEqual([]);
   });
 
   it("fails a `.ts` nothing imports", () => {
@@ -389,11 +393,18 @@ describe("checkConfigFiles() — baseline", () => {
     return checkConfigFiles({ root, baseline: true }).findings.map((finding) => [finding.file, finding.message]);
   }
 
+  it("answers the baseline alone as a check result whose summary counts the tool configs it held", () => {
+    const root = gateFixtureRoot(CONFORMING, "forge-config-baseline-");
+    roots.push(root);
+
+    expect(checkConfigBaseline(root)).toEqual({ ok: true, findings: [], summary: "4 tool configs held to forge's bases" });
+  });
+
   it("passes three configs that extend their bases and only add to them", () => {
     const oxlint = {
       extends: [OXLINT_BASE],
       ignorePatterns: [".forge/**", ".types/**", "src/vendor/**"],
-      rules: { "forge/catalog-wrong-raw-input": "error" },
+      rules: { "forge/a11y-state-attrs-source": "error" },
     };
     const oxfmt = { ...JSON.parse(OXFMT), ignorePatterns: [...JSON.parse(OXFMT).ignorePatterns, "**/*.md"] };
     const tsconfig = { extends: TSCONFIG_BASE, compilerOptions: { resolveJsonModule: true } };
@@ -432,7 +443,7 @@ describe("checkConfigFiles() — baseline", () => {
     const oxlint = {
       extends: [OXLINT_BASE],
       ignorePatterns: [".forge/**", ".types/**"],
-      overrides: [{ files: ["**/*"], rules: { [rule]: "off", "forge/catalog-wrong-raw-input": "error" } }],
+      overrides: [{ files: ["**/*"], rules: { [rule]: "off", "forge/a11y-state-attrs-source": "error" } }],
     };
 
     expect(baseline({ ".oxlintrc.json": JSON.stringify(oxlint) })).toEqual([
@@ -451,14 +462,12 @@ describe("checkConfigFiles() — baseline", () => {
     ]);
   });
 
-  // oxlint does not inherit `ignorePatterns` through `extends`, so each repository states the generated trees itself.
   it("names a lint ignore list that leaves a generated tree out", () => {
     expect(baseline({ ".oxlintrc.json": JSON.stringify({ extends: [OXLINT_BASE], ignorePatterns: [".types/**"] }) })).toEqual([
       [".oxlintrc.json", "`ignorePatterns` leaves out `.forge/**`"],
     ]);
   });
 
-  // `bun fmt` ignores `extends`, so the formatter's copy is compared key by key.
   it("names a formatter option that differs from the base and an ignore it dropped", () => {
     const oxfmt = { ...JSON.parse(OXFMT), printWidth: 100, ignorePatterns: [".claude"] };
 
@@ -517,7 +526,7 @@ describe("checkConfigFiles() — the node program", () => {
 
   type Row = [string | undefined, number | undefined, string];
 
-  function findingsAt(root: string, options: Omit<ConfigFileCheckConfig, "root">): Row[] {
+  function findingsAt(root: string, options: Omit<ConfigFileCheckOptions, "root">): Row[] {
     return checkConfigFiles({ root, ...options }).findings.map((finding) => [finding.file, finding.line, finding.message]);
   }
 

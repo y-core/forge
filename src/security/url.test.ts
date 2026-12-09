@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
-import { v } from "../validation/mod";
 import { parseEnv } from "../validation/parse-env";
+import { v } from "../validation/validation";
 import { BaseUrlConfigSchema, deriveAllowedOrigins, parseUrl } from "./url";
 
 describe("parseUrl", () => {
@@ -67,8 +67,8 @@ describe("deriveAllowedOrigins", () => {
   });
 
   it("preserves protocol in the www variant", () => {
-    const parsed = parseUrl("https://example.com");
-    expect(deriveAllowedOrigins(parsed, { includeWww: true })).toContain("https://www.example.com");
+    const parsed = parseUrl("http://example.com");
+    expect(deriveAllowedOrigins(parsed, { includeWww: true })).toEqual(["http://example.com", "http://www.example.com"]);
   });
 
   it("takes no `dev` option, so extra origins are admitted by the origin guards alone", () => {

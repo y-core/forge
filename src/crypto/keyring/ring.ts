@@ -20,7 +20,7 @@ export function lookupKeyRingKey(ring: KeyRing, kid: string): Uint8Array<ArrayBu
   return Object.hasOwn(ring.keys, kid) ? ring.keys[kid] : undefined;
 }
 
-/** Derives the id a key is known by under one domain — a fingerprint, so a consumer never types one. @internal */
+/** Derives the fingerprint a key is known by under one domain. @internal */
 export async function keyRingKeyId(domain: KeyRingDomain, key: Uint8Array<ArrayBuffer>): Promise<string> {
   return base64urlEncode(await sha256(concatBytes(utf8Encode(domain.keyIdLabel), key))).slice(0, KEY_RING_KEY_ID_LENGTH);
 }
@@ -36,7 +36,7 @@ function isAppKeyRing(ring: KeyRing): Promise<boolean> {
   return verdict;
 }
 
-/** Throws, naming `operation`, unless `importKeyRing` built the ring — so the auth key ring is refused. @internal */
+/** Throws, naming `operation`, unless `importKeyRing` built the ring. @internal */
 export async function assertAppKeyRing(operation: string, ring: KeyRing): Promise<void> {
   if (await isAppKeyRing(ring)) return;
   throw new Error(

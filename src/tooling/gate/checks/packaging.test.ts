@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { checkPackaging, deriveFixtureName, listModuleImports } from "./packaging";
-import type { ExportsMap, PackagingCheckConfig } from "./types";
+import type { ExportsMap, PackagingCheckOptions } from "./types";
 
 const roots: string[] = [];
 
@@ -26,10 +26,10 @@ const EXPORTS: ExportsMap = { "./ui": { import: "./src/ui/mod.ts", types: "./src
 
 const FILES = ["src/ui/", "!**/*.test.ts"];
 
-const run = (tree: Record<string, string>, overrides: Partial<PackagingCheckConfig> = {}) =>
+const run = (tree: Record<string, string>, overrides: Partial<PackagingCheckOptions> = {}) =>
   checkPackaging({ root: fixtureRoot({ "src/ui/README.md": "# ui\n", ...tree }), sources: ["src"], files: FILES, exports: EXPORTS, ...overrides });
 
-const files = (tree: Record<string, string>, overrides: Partial<PackagingCheckConfig> = {}) =>
+const files = (tree: Record<string, string>, overrides: Partial<PackagingCheckOptions> = {}) =>
   run(tree, overrides).findings.map((finding) => finding.file);
 
 describe("checkPackaging()", () => {
@@ -205,7 +205,7 @@ describe("checkPackaging()", () => {
 
   describe("the manifest's scripts and Bun floor", () => {
     const TREE = { "src/ui/mod.ts": "export const nothing = 1;" };
-    const messages = (overrides: Partial<PackagingCheckConfig>) => run(TREE, overrides).findings.map((finding) => finding.message);
+    const messages = (overrides: Partial<PackagingCheckOptions>) => run(TREE, overrides).findings.map((finding) => finding.message);
 
     it("fails a script reaching outside the checkout, and passes one that stays inside", () => {
       expect(messages({ scripts: { sync: "bun run ../forge/src/tooling/dev/sync.ts", test: "bun test ./src" } })).toEqual([
@@ -256,7 +256,7 @@ describe("checkPackaging()", () => {
 describe("checkPackaging() — namespace READMEs", () => {
   const BARREL = "export const m = 1;";
 
-  const bare = (tree: Record<string, string>, overrides: Partial<PackagingCheckConfig> = {}) =>
+  const bare = (tree: Record<string, string>, overrides: Partial<PackagingCheckOptions> = {}) =>
     checkPackaging({ root: fixtureRoot(tree), sources: ["src"], files: FILES, exports: EXPORTS, ...overrides });
 
   it("passes a namespace with a README in its own directory", () => {
@@ -312,7 +312,7 @@ describe("checkPackaging() — optional peers", () => {
     "./ui": { import: "./src/ui/mod.ts", types: "./src/ui/mod.ts" },
     "./ui/editor": { types: "./src/ui/editor/mod.ts", node: "./src/ui/editor/mod.node.mjs" },
   };
-  const peers = (tree: Record<string, string>, overrides: Partial<PackagingCheckConfig> = {}) =>
+  const peers = (tree: Record<string, string>, overrides: Partial<PackagingCheckOptions> = {}) =>
     run(
       { "src/ui/editor/mod.ts": 'import { EditorView } from "@codemirror/view";\nexport const view = EditorView;\n', ...tree },
       { exports: PEER_EXPORTS, optionalPeers: ["@codemirror/view", "esbuild"], peerSubpaths: ["./ui/editor"], ...overrides },
@@ -359,6 +359,16 @@ describe("listModuleImports()", () => {
   it("follows a side-effect import, which loads its module as surely as a named one", () => {
     const root = fixtureRoot({ "src/ui/mod.ts": `import "./setup.fixture";\nexport const ui = 1;\n`, "src/ui/setup.fixture.ts": "export {};" });
     expect(listModuleImports(root, "src/ui/mod.ts", new Set(["src/ui/mod.ts", "src/ui/setup.fixture.ts"]))).toEqual(["src/ui/setup.fixture.ts"]);
+  });
+
+  it("reads no import out of a comment or a string, so a commented-out import keeps nothing reachable", () => {
+    const root = fixtureRoot({ "src/ui/mod.ts": `// import "./setup.fixture";\nconst s = 'import "./setup.fixture"';\nexport const ui = s;\n` });
+    expect(listModuleImports(root, "src/ui/mod.ts", new Set(["src/ui/mod.ts", "src/ui/setup.fixture.ts"]))).toEqual([]);
+  });
+
+  it("follows a dynamic import", () => {
+    const root = fixtureRoot({ "src/ui/mod.ts": `export const load = () => import("./lazy");\n` });
+    expect(listModuleImports(root, "src/ui/mod.ts", new Set(["src/ui/mod.ts", "src/ui/lazy.ts"]))).toEqual(["src/ui/lazy.ts"]);
   });
 
   it("drops a bare specifier, which no walked module answers", () => {

@@ -6,11 +6,11 @@ import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 
 import type { DbRunContext } from "../../src/tooling/db/types";
-import { type CliRun, forgeDb } from "./cli";
+import { type CliRun, runForgeDb } from "./cli";
 import { type D1Handle, openD1 } from "./d1";
 
-const FORGE = fileURLToPath(new URL("../..", import.meta.url));
-const FIXTURE = join(FORGE, "tests", "fixtures", "db-compose");
+const forgeRoot = fileURLToPath(new URL("../..", import.meta.url));
+const fixture = join(forgeRoot, "tests", "fixtures", "db-compose");
 
 interface Case {
   lib?: string;
@@ -29,7 +29,7 @@ interface Case {
 
 function freshRoot(): string {
   const root = mkdtempSync(join(tmpdir(), "forge-db-compose-"));
-  cpSync(join(FIXTURE, "wrangler.jsonc"), join(root, "wrangler.jsonc"));
+  cpSync(join(fixture, "wrangler.jsonc"), join(root, "wrangler.jsonc"));
   mkdirSync(join(root, "config"));
   declare(root, ["schema.sql"]);
   return root;
@@ -83,9 +83,9 @@ async function runCase(dir: string, spec: Case): Promise<Observed> {
       writeFileSync(join(root, "lib.sql"), spec.lib);
       declare(root, ["lib.sql", "schema.sql"]);
     }
-    const first = await forgeDb(root, ["migrate", "compose", "init"]);
+    const first = await runForgeDb(root, ["migrate", "compose", "init"]);
     const firstWritten = existsSync(join(root, "config", "db", "migrations", "0001_init.sql"));
-    const migratedFirst = await forgeDb(root, ["migrate", "--yes"]);
+    const migratedFirst = await runForgeDb(root, ["migrate", "--yes"]);
     db = await openD1(root);
     await db.exec(spec.seed);
 
@@ -93,9 +93,9 @@ async function runCase(dir: string, spec: Case): Promise<Observed> {
     writeFileSync(join(root, "schema.sql"), readFileSync(join(dir, "after.sql")));
     if (spec.lib !== undefined) declare(root, ["schema.sql"]);
     const refused =
-      spec.refusedWithout === undefined ? null : await forgeDb(root, ["migrate", "compose", "change", ...withoutApproval(spec.args ?? [])]);
+      spec.refusedWithout === undefined ? null : await runForgeDb(root, ["migrate", "compose", "change", ...withoutApproval(spec.args ?? [])]);
     const refusedWritten = existsSync(changeFile);
-    const second = await forgeDb(root, ["migrate", "compose", "change", ...composeArgs(spec, refused)]);
+    const second = await runForgeDb(root, ["migrate", "compose", "change", ...composeArgs(spec, refused)]);
     const written = existsSync(changeFile) ? readFileSync(changeFile, "utf-8") : "";
     if (spec.composeRefused !== undefined) {
       return {
@@ -113,12 +113,12 @@ async function runCase(dir: string, spec: Case): Promise<Observed> {
         rows: await db.rows(spec.query),
       };
     }
-    const migratedSecond = await forgeDb(root, ["migrate", "--yes"]);
+    const migratedSecond = await runForgeDb(root, ["migrate", "--yes"]);
     if (spec.after !== undefined) await db.exec(spec.after);
 
-    const check = await forgeDb(root, ["schema", "check", "--replay"]);
-    const status = await forgeDb(root, ["migrate", "status", "--check"]);
-    const again = await forgeDb(root, ["migrate", "compose", "again", "--dry-run"]);
+    const check = await runForgeDb(root, ["schema", "check", "--replay"]);
+    const status = await runForgeDb(root, ["migrate", "status", "--check"]);
+    const again = await runForgeDb(root, ["migrate", "compose", "again", "--dry-run"]);
     const againWritten = existsSync(join(root, "config", "db", "migrations", numbered(3, "again")));
     const read = await db.rows(spec.query);
     return {
@@ -142,14 +142,14 @@ async function runCase(dir: string, spec: Case): Promise<Observed> {
   }
 }
 
-const cases = readdirSync(join(FIXTURE, "cases")).sort();
-const specs = new Map(cases.map((name) => [name, JSON.parse(readFileSync(join(FIXTURE, "cases", name, "case.json"), "utf-8")) as Case]));
+const cases = readdirSync(join(fixture, "cases")).sort();
+const specs = new Map(cases.map((name) => [name, JSON.parse(readFileSync(join(fixture, "cases", name, "case.json"), "utf-8")) as Case]));
 const observed = new Map<string, Observed>();
 
 const CASE_CONCURRENCY = 4;
 
 async function pooled<T, R>(items: readonly T[], limit: number, work: (item: T) => Promise<R>): Promise<R[]> {
-  const results: R[] = new Array<R>(items.length);
+  const results: R[] = Array.from<R>({ length: items.length });
   let next = 0;
   const worker = async (): Promise<void> => {
     while (next < items.length) {
@@ -163,7 +163,7 @@ async function pooled<T, R>(items: readonly T[], limit: number, work: (item: T) 
 
 test.beforeAll(async () => {
   test.setTimeout(900_000);
-  const results = await pooled(cases, CASE_CONCURRENCY, (name) => runCase(join(FIXTURE, "cases", name), specs.get(name) as Case));
+  const results = await pooled(cases, CASE_CONCURRENCY, (name) => runCase(join(fixture, "cases", name), specs.get(name) as Case));
   for (const [i, name] of cases.entries()) observed.set(name, results[i] as Observed);
 });
 

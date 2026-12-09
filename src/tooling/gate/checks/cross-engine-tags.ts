@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { posix, resolve } from "node:path";
 
-import { checkResult, createFailure, createEmptyScanResult } from "../finding";
+import { createCheckResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import {
   maskSourceComments,
@@ -12,12 +12,12 @@ import {
   resolveModuleFile,
   unresolvedSourceEntries,
 } from "./source-scan";
-import type { CrossEngineTagsCheckConfig, CrossEngineUnit } from "./types";
+import type { CrossEngineTagsCheckOptions, CrossEngineUnit } from "./types";
 
 const ENGINE_READS: readonly (readonly [read: string, pattern: RegExp])[] = [
   ["computed style", /\bgetComputedStyle\b/],
   ["Playwright computed style", /\.toHaveCSS\(/],
-  ["layout box", /\bgetBoundingClientRect\b|\bgetClientRects\b|\.boundingBox\(/],
+  ["layout box", /\bgetBoundingClientRect\b|\bgetClientRects\b|\.boundingBox\(|\.toBeInViewport\(/],
   ["layout metric", /\b(?:offset(?:Width|Height|Top|Left)|client(?:Width|Height|Top|Left)|scroll(?:Width|Height|Left|Top))\b/],
   ["hit test", /\belementsFromPoint\b|\belementFromPoint\b/],
   ["top layer", /\b(?:showPopover|hidePopover|togglePopover|showModal)\b|:popover-open\b|:modal\b/],
@@ -25,6 +25,8 @@ const ENGINE_READS: readonly (readonly [read: string, pattern: RegExp])[] = [
   ["running animations", /\bgetAnimations\b/],
   ["visibility", /\bcheckVisibility\b/],
   ["media query", /\bmatchMedia\b/],
+  ["forced-colors emulation", /\bemulateMedia\s*\(\s*\{[^}]*\bforcedColors\b/],
+  ["rendered pixels", /\.toHaveScreenshot\(/],
 ];
 
 // A modifier keeps the block a block; the title lookahead tells a `test.skip(…)` block from a file-level skip.
@@ -33,7 +35,8 @@ const HOOK_CALL = /^test\.(?:beforeEach|beforeAll|afterEach|afterAll)\s*\(/;
 const LOOP_HEAD = /^for\s*\(/;
 const TAG_ARGUMENT = /^\s*,\s*(\{ tag: "@cross-engine" \})\s*,/;
 const DECLARATION = /^(?:export\s+)?(?:async\s+)?(?:function\s*\*?|const|let)\s+([A-Za-z_$][\w$]*)/;
-const FIXTURE_IMPORT = /^import\s+\{([^}]*)\}\s+from\s+"(\.{1,2}\/[^"]*\.fixture)"/gm;
+const FIXTURE_IMPORT = /^import\s+(?!type\s)([\w$\s,{}*]*?)\s*from\s+(["'])(\.{1,2}\/[^"']*\.fixture)\2/gm;
+const WHOLE_MODULE_BINDING = /^(?:\*\s+as\s+([A-Za-z_$][\w$]*)|([A-Za-z_$][\w$]*))\s*(?:,|$)/;
 const REGEX_AFTER = new Set(["(", ",", "=", ":", "[", "!", "&", "|", "?", "{", "}", ";", "+", "-", "*", "%", "<", ">", "~", "^"]);
 const REGEX_AFTER_WORD = /(?<![\w$])(?:return|typeof|case|do|else|in|of|new|delete|void|throw|yield|await)$/;
 const OPENERS = new Set(["(", "[", "{"]);
@@ -179,7 +182,6 @@ export function validateCrossEngineTags(file: string, source: string, imported: 
   const readers = readersIn(code, imported);
   if (units === null || readers === null) return [createFailure("the spec cannot be lexed, so none of its blocks is judged", { file })];
 
-  // A top-level hook runs inside every block of the file, so what it reads, each block reads.
   const starts = statementStarts(code, 0, code.length, 0) ?? [];
   const hooked = starts
     .map((start, k) => code.slice(start, starts[k + 1] ?? code.length))
@@ -233,37 +235,55 @@ export function validateEngineSkips(file: string, source: string): Finding[] {
   return findings;
 }
 
-/** The local names a spec imports from a relative `*.fixture.ts` module that read an engine-computed value. @public */
-export function resolveFixtureReaders(root: string, file: string, source: string): { readers: Set<string>; findings: Finding[] } {
+function listFixtureBindings(clause: string, fixtureReaders: ReadonlySet<string>): string[] {
+  const trimmed = clause.trim();
+  const whole = WHOLE_MODULE_BINDING.exec(trimmed);
+  const wholeBinding = whole?.[1] ?? whole?.[2];
+  const named = (/\{([^}]*)\}/.exec(trimmed)?.[1] ?? "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== "" && !/^type\s/.test(entry))
+    .map((entry) => entry.split(/\s+as\s+/))
+    .flatMap(([imported = "", local = imported]) => (fixtureReaders.has(imported) ? [local] : []));
+  return wholeBinding !== undefined && fixtureReaders.size > 0 ? [wholeBinding, ...named] : named;
+}
+
+function collectFixtureReaders(
+  root: string,
+  file: string,
+  source: string,
+  ancestors: ReadonlySet<string>,
+): { readers: Set<string>; findings: Finding[] } {
   const readers = new Set<string>();
   const findings: Finding[] = [];
-  for (const [, specifiers = "", specifier = ""] of maskSourceComments(source).matchAll(FIXTURE_IMPORT)) {
+  for (const [, clause = "", , specifier = ""] of maskSourceComments(source).matchAll(FIXTURE_IMPORT)) {
     const fixture = resolveModuleFile(root, posix.join(posix.dirname(file), specifier));
-    if (fixture === null || !fixture.endsWith(".fixture.ts")) continue;
-    const fixtureReaders = findEngineReaders(readFileSync(resolve(root, fixture), "utf-8"));
+    if (fixture === null || !fixture.endsWith(".fixture.ts") || ancestors.has(fixture)) continue;
+    const fixtureSource = readFileSync(resolve(root, fixture), "utf-8");
+    const reached = collectFixtureReaders(root, fixture, fixtureSource, new Set([...ancestors, fixture]));
+    findings.push(...reached.findings);
+    const fixtureReaders = findEngineReaders(fixtureSource, reached.readers);
     if (fixtureReaders === null) {
       findings.push(createFailure("the fixture cannot be lexed, so readers through it are unseen", { file: fixture }));
       continue;
     }
-    const bindings = specifiers
-      .split(",")
-      .map((entry) => entry.trim())
-      .filter((entry) => entry !== "" && !/^type\s/.test(entry))
-      .map((entry) => entry.split(/\s+as\s+/));
-    for (const [imported = "", local = imported] of bindings) {
-      if (fixtureReaders.has(imported)) readers.add(local);
-    }
+    for (const local of listFixtureBindings(clause, fixtureReaders)) readers.add(local);
   }
   return { readers, findings };
 }
 
+/** The local names a spec imports from a relative `*.fixture.ts` module, directly or through another fixture, that read an engine-computed value. @public */
+export function resolveFixtureReaders(root: string, file: string, source: string): { readers: Set<string>; findings: Finding[] } {
+  return collectFixtureReaders(root, file, source, new Set([file]));
+}
+
 /** Walk the configured sources and judge every browser spec's `@cross-engine` tags. @public */
-export function checkCrossEngineTags(config: CrossEngineTagsCheckConfig): CheckResult {
+export function checkCrossEngineTags(config: CrossEngineTagsCheckOptions): CheckResult {
   const sources = config.sources ?? ["src"];
   const files = sources.flatMap((dir) => collectFiles(config.root, dir, (name) => name.endsWith(".browser.ts")));
   if (files.length === 0) return createEmptyScanResult(`\`${sources.join("`, `")}\` matched no browser spec`, "cross-engine-tags");
   const unresolved = unresolvedSourceEntries(config.root, sources);
-  if (unresolved.length > 0) return checkResult(unresolved, "");
+  if (unresolved.length > 0) return createCheckResult(unresolved, "");
 
   const skips: Finding[] = [];
   const findings = files.flatMap((file) => {
@@ -286,7 +306,7 @@ export function checkCrossEngineTags(config: CrossEngineTagsCheckConfig): CheckR
     );
   }
 
-  return checkResult(
+  return createCheckResult(
     [...findings, ...skips],
     `${files.length} browser specs tag every top-level block that reads what the engine computes, and skip an engine only on a case's first line.`,
   );

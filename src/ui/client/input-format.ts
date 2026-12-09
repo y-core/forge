@@ -34,14 +34,16 @@ export function mountInputFormat(root: HTMLElement): () => void {
     if (!el || !hasDescendant(root, el)) return;
     if (typeof el.value !== "string") return;
 
-    const next = applyFormat(template, el.value);
+    const typed = el.value;
+    const next = applyFormat(template, typed);
     // Assigning a value the field already holds resets an in-flight interaction for no gain.
-    if (el.value === next) return;
+    if (typed === next) return;
     el.value = next;
 
-    // A sanitizing input type — `type="number"` above all — silently refuses a value carrying
-    // separators, so the write is read back rather than fought on every blur.
+    // A sanitizing input type — `type="number"` above all — replaces a value carrying separators with
+    // `""`, so the write is read back, and what the reader typed is put back before retiring.
     if (el.value !== next) {
+      el.value = typed;
       console.warn("[input-format] this control's type refuses a formatted value; formatting is disabled for it");
       dispose();
     }

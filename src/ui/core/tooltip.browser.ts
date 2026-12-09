@@ -42,7 +42,7 @@ test.describe("Tooltip", { tag: "@cross-engine" }, () => {
     return page.evaluate(() => document.querySelector("#save-tip")?.matches(":popover-open") ?? false);
   }
 
-  test("describes its trigger rather than labelling it", async ({ page }) => {
+  test("describes its trigger rather than labeling it", async ({ page }) => {
     await mount(page, await markup(), EXPOSE);
 
     const wiring = await page.evaluate(() => {

@@ -2,7 +2,7 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import { describe, expect, it } from "bun:test";
 
-import { readAttribute, readAttributes, readClasses, findTag, diffClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, findTag, findElement, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { Breadcrumbs } from "./breadcrumbs";
 import { createIcon } from "./icon";
@@ -58,7 +58,7 @@ describe("Breadcrumbs.Link", () => {
   it("renders an anchor, so the trail is navigable rather than merely legible", async () => {
     const html = await render(<Breadcrumbs.Link href='/'>Home</Breadcrumbs.Link>);
 
-    expect(findTag(html).startsWith("<a ")).toBe(true);
+    expect(findElement(html, "a")).toBe(html);
     expect(readAttributes(html)).toEqual({ "data-slot": "breadcrumbs-link", href: "/" });
   });
 

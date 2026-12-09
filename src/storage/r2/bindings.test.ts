@@ -6,7 +6,7 @@ import { mapHandler } from "../../testing/route";
 import { resolveObjectStore, validateR2Binding } from "./bindings";
 import type { R2BindingOptions, R2Bucket, R2BucketLike, R2Object } from "./types";
 
-function makeR2Stub(): R2Bucket {
+function createFakeR2(): R2Bucket {
   const obj: R2Object = { key: "test", version: "v1", size: 0, etag: "abc", httpEtag: '"abc"', uploaded: new Date() };
   return {
     put: async () => obj,
@@ -18,14 +18,14 @@ function makeR2Stub(): R2Bucket {
 }
 
 describe("resolveObjectStore", () => {
-  it("returns an ObjectStore when the binding is present", async () => {
+  it("returns an ObjectStore, typed non-null under the default, when the binding is present", async () => {
     const app = new Forge<{ BUCKET: R2Bucket }>();
     mapHandler(app, "GET", "/", (c) => {
       const ctx = c as AppContext<{ BUCKET: R2Bucket }>;
       const store = resolveObjectStore(ctx, { binding: (appCtx) => (appCtx.env as { BUCKET?: R2Bucket }).BUCKET });
-      return Response.json({ hasStore: store !== null });
+      return Response.json({ hasStore: typeof store.get === "function" });
     });
-    const res = await app.request("/", {}, { BUCKET: makeR2Stub() });
+    const res = await app.request("/", {}, { BUCKET: createFakeR2() });
     expect(await res.json()).toEqual({ hasStore: true });
   });
 
@@ -135,7 +135,7 @@ describe("validateR2Binding", () => {
     const app = new Forge<{ MY_BUCKET: R2Bucket }>();
     app.use("*", validateR2Binding("MY_BUCKET"));
     mapHandler(app, "GET", "/", () => new Response("ok"));
-    const res = await app.request("/", {}, { MY_BUCKET: makeR2Stub() });
+    const res = await app.request("/", {}, { MY_BUCKET: createFakeR2() });
     expect(res.status).toBe(200);
   });
 

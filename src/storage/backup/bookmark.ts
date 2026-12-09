@@ -1,9 +1,4 @@
-/** D1's Time Travel bookmark grammar, unanchored, as every reader of one in forge checks it. @internal */
-export const D1_BOOKMARK_PATTERN = "[A-Za-z0-9][A-Za-z0-9_-]{0,127}";
+import { D1_BOOKMARK_PATTERN } from "../db/bookmark";
 
-const BOOKMARK = new RegExp(`^${D1_BOOKMARK_PATTERN}$`);
-
-/** Whether `value` is a D1 bookmark, and so safe to put in an object key or a URL. @internal */
-export function isD1Bookmark(value: string): boolean {
-  return BOOKMARK.test(value);
-}
+/** The bookmark a dump's name carries, unanchored: D1's own, or `local-<epoch ms>` for a dump of local D1, which keeps none. @internal */
+export const BACKUP_BOOKMARK_PATTERN = `(?:${D1_BOOKMARK_PATTERN}|local-\\d+)`;

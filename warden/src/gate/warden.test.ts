@@ -1,9 +1,8 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { openDatabase } from "../index/db";
 import { checkWarden } from "./warden";
 
 const roots: string[] = [];
@@ -22,6 +21,7 @@ Shared in \`warden/canon/shared/\`.
 
 Generated — run \`warden catalogue --write\` after adding, removing or re-describing a document.
 
+
 ## Applications
 
 - \`WORKERS_PLATFORM.md\` — Rules: Six rules.
@@ -39,8 +39,6 @@ function repo(prefix: string, options: { catalogue?: string; docA?: string } = {
     ["docs/A.md", options.docA ?? DOC],
     ["warden/canon/shared/CODE_RULES.md", DOC],
     ["warden/canon/shared/AGENT_GUIDE.md", DOC],
-    // The apps tree is not indexed in a libs repository, and the committed catalogue carries it
-    // anyway — that is the whole reason the file is rendered off disk rather than out of the index.
     ["warden/canon/apps/WORKERS_PLATFORM.md", DOC],
     ...(options.catalogue === undefined ? [] : [["warden/CATALOGUE.md", options.catalogue] as const]),
   ] as const) {
@@ -51,8 +49,7 @@ function repo(prefix: string, options: { catalogue?: string; docA?: string } = {
   return root;
 }
 
-const run = (root: string) =>
-  checkWarden({ root, kind: "libs", indexPath: ":memory:", canonRoot: join(root, "warden/canon"), catalogue: "warden/CATALOGUE.md" });
+const run = (root: string) => checkWarden({ root, kind: "libs", canonRoot: join(root, "warden/canon"), catalogue: "warden/CATALOGUE.md" });
 
 describe("checkWarden()", () => {
   it("passes a corpus whose catalogue is in step", () => {
@@ -68,14 +65,10 @@ describe("checkWarden()", () => {
     expect(run(repo("warden-gate-apps-", { catalogue: withoutApps })).ok).toBe(false);
   });
 
-  // A misconfigured corpus root discovers nothing, and nothing is indistinguishable from a feature
-  // switched off: every check still passes and the documents it was added to reach are just absent.
-  it("counts the documents per corpus, which is what a silently empty corpus shows up in", () => {
+  it("counts the documents per corpus, so a corpus root that discovered nothing shows as a zero", () => {
     expect(run(repo("warden-gate-counts-", { catalogue: CATALOGUE })).summary).toContain("3 documents (2 canon, 1 project)");
   });
 
-  // A gate may only fail a repository for a file that repository can edit, and a dependency
-  // document under `node_modules` is named by a path that does not exist in the consumer's tree.
   it("indexes the installed library without holding it to this repository's own checks", () => {
     const library = repo("warden-gate-library-");
     writeFileSync(
@@ -86,15 +79,13 @@ describe("checkWarden()", () => {
     writeFileSync(join(library, "package.json"), '{ "name": "@y-core/forge" }', "utf-8");
 
     const root = repo("warden-gate-scoped-", { catalogue: CATALOGUE });
-    const result = checkWarden({ root, kind: "libs", indexPath: ":memory:", canonRoot: join(root, "warden/canon"), dependencyRoot: library });
+    const result = checkWarden({ root, kind: "libs", canonRoot: join(root, "warden/canon"), dependencyRoot: library });
 
     expect(result.summary).toContain("4 documents (2 canon, 1 project, 1 dependency)");
     expect(result.findings.filter((finding) => finding.level !== "warn")).toEqual([]);
     expect(result.findings.map((finding) => finding.file)).not.toContain("forge/CONSUMER.md");
   });
 
-  // A README has slugged headings rather than numbered ones, an export table nothing indexes, and a
-  // name the consumer may carry too — none of which is this repository's to answer for.
   it("holds no finding against a namespace README of the installed library", () => {
     const library = repo("warden-gate-readme-library-");
     writeFileSync(join(library, "package.json"), '{ "name": "@y-core/forge" }', "utf-8");
@@ -106,7 +97,7 @@ describe("checkWarden()", () => {
     );
 
     const root = repo("warden-gate-readme-", { catalogue: CATALOGUE });
-    const result = checkWarden({ root, kind: "libs", indexPath: ":memory:", canonRoot: join(root, "warden/canon"), dependencyRoot: library });
+    const result = checkWarden({ root, kind: "libs", canonRoot: join(root, "warden/canon"), dependencyRoot: library });
 
     expect(result.summary).toContain("4 documents (2 canon, 1 project, 1 dependency)");
     expect(result.findings.map((finding) => finding.message).join("\n")).not.toContain("README.md");
@@ -118,8 +109,6 @@ describe("checkWarden()", () => {
       '---\ntitle: Rules\ndescription: "Six rules."\n---\n\n## 0. Quick Reference\n\n- §1 One: the comment budget\n\n## 1. One\n\nBody.\n\n## 1. One Again\n\nBody.\n';
     const result = run(repo("warden-gate-duplicate-", { catalogue: CATALOGUE, docA: duplicated }));
 
-    // The id is disambiguated rather than colliding, so `validate-docs` is left to name the
-    // duplicate and the gate still gets to run every other check.
     expect(result.summary).toContain("3 documents");
     expect(result.findings.map((finding) => finding.message).join("\n")).not.toContain("the index could not be built");
   });
@@ -130,15 +119,15 @@ describe("checkWarden()", () => {
     expect(result.findings.map((finding) => finding.message)).toContain("is out of step with the corpus — run `warden catalogue --write`");
   });
 
-  it("fails a catalogue still carrying the header that sent a reader to the retrieval tools", () => {
-    const [map, search] = ["map", "search"].map((verb) => ["knowledge", verb].join("_"));
-    const stale = CATALOGUE.replace(
-      "A document\nlisted under Applications is in `warden/canon/apps/`, under Libraries in `warden/canon/libs/`, and under\nShared in `warden/canon/shared/`.",
-      `This\nis the map an agent is handed before it asks anything: pick a document here, then reach its sections\nwith \`${map}\`, \`${search}\` or \`warden map <path>\`.`,
-    );
+  it.each([
+    ["two list items merged onto one line", (catalogue: string) => catalogue.replace(".\n- `CODE_RULES.md`", ". - `CODE_RULES.md`")],
+    ["two words run together", (catalogue: string) => catalogue.replace("Six rules.\n- `CODE", "Sixrules.\n- `CODE")],
+    ["a trailing blank line", (catalogue: string) => `${catalogue}\n`],
+  ])("fails a catalogue that differs from the rendered one only by %s", (_, edit) => {
+    const edited = edit(CATALOGUE);
 
-    expect(stale).not.toBe(CATALOGUE);
-    expect(run(repo("warden-gate-stale-header-", { catalogue: stale })).findings).toEqual([
+    expect(edited).not.toBe(CATALOGUE);
+    expect(run(repo("warden-gate-whitespace-", { catalogue: edited })).findings).toEqual([
       { level: "fail", message: "is out of step with the corpus — run `warden catalogue --write`", file: "warden/CATALOGUE.md" },
     ]);
   });
@@ -149,10 +138,9 @@ describe("checkWarden()", () => {
     );
   });
 
-  // The rendered catalogue is canon-scoped, so only the canon's home repository has one to commit.
   it("skips the catalogue assertion entirely when no catalogue is configured", () => {
     const root = repo("warden-gate-uncatalogued-");
-    const result = checkWarden({ root, kind: "libs", indexPath: ":memory:", canonRoot: join(root, "warden/canon") });
+    const result = checkWarden({ root, kind: "libs", canonRoot: join(root, "warden/canon") });
 
     expect(result.ok).toBe(true);
     expect(result.findings.map((finding) => finding.message).join("\n")).not.toContain("warden catalogue --write");
@@ -183,20 +171,16 @@ describe("checkWarden()", () => {
     );
   });
 
-  it("builds into the database it was given, never a developer's working one", () => {
+  it("leaves no index file behind in the repository", () => {
     const root = repo("warden-gate-isolated-", { catalogue: CATALOGUE });
-    const path = join(root, "gate.sqlite");
 
-    checkWarden({ root, kind: "libs", indexPath: path, canonRoot: join(root, "warden/canon") });
+    checkWarden({ root, kind: "libs", canonRoot: join(root, "warden/canon") });
 
-    const db = openDatabase(path);
-    expect(db.query<{ c: number }, []>("SELECT count(*) AS c FROM source").get()?.c).toBe(3);
-    db.close();
+    expect(existsSync(join(root, ".forge"))).toBe(false);
   });
 });
 
 describe("checkWarden() — the filename rule", () => {
-  // The fixture repository's own document is `docs/A.md`, so a canon `A.md` is the collision.
   function colliding(prefix: string, options: { canonHome?: boolean } = {}): ReturnType<typeof checkWarden> {
     const root = repo(prefix);
     mkdirSync(join(root, "warden/canon/libs"), { recursive: true });
@@ -204,7 +188,6 @@ describe("checkWarden() — the filename rule", () => {
     return checkWarden({
       root,
       kind: "libs",
-      indexPath: ":memory:",
       canonRoot: join(root, "warden/canon"),
       ...(options.canonHome === undefined ? {} : { canonHome: options.canonHome }),
     });
@@ -220,8 +203,6 @@ describe("checkWarden() — the filename rule", () => {
     );
   });
 
-  // The specializing side renames, never the canon: a finding against the canon document would ask
-  // every other repository's citation to move.
   it("never fails the canon document for a collision with a repository's own", () => {
     const files = colliding("warden-gate-collide-side-").findings.map((finding) => finding.file);
 
@@ -232,36 +213,32 @@ describe("checkWarden() — the filename rule", () => {
     expect(run(repo("warden-gate-distinct-", { catalogue: CATALOGUE })).ok).toBe(true);
   });
 
-  // A repository takes one kind or the other, so the two are never in one index.
   it("exempts a libs/apps canon pair even in the canon's home, where both trees are read", () => {
     const root = repo("warden-gate-crosskind-");
     mkdirSync(join(root, "warden/canon/libs"), { recursive: true });
     writeFileSync(join(root, "warden/canon/libs/WORKERS_PLATFORM.md"), DOC, "utf-8");
-    const result = checkWarden({ root, kind: "libs", indexPath: ":memory:", canonRoot: join(root, "warden/canon"), canonHome: true });
+    const result = checkWarden({ root, kind: "libs", canonRoot: join(root, "warden/canon"), canonHome: true });
 
     expect(result.findings.filter((finding) => finding.message.includes("is already the name of"))).toEqual([]);
   });
 
-  // Without the flag the `canon/apps` tree is invisible here, and in an app neither side is a
-  // `project` document — so the pair would be caught nowhere at all.
   it("reaches the canon tree this repository is not subject to, but only in the canon's home", () => {
     const root = repo("warden-gate-apps-index-");
     writeFileSync(join(root, "docs/WORKERS_PLATFORM.md"), DOC, "utf-8");
-    const config = { root, kind: "libs" as const, indexPath: ":memory:", canonRoot: join(root, "warden/canon") };
+    const config = { root, kind: "libs" as const, canonRoot: join(root, "warden/canon") };
     const named = (result: ReturnType<typeof checkWarden>) => result.findings.filter((f) => f.message.includes("is already the name of")).length;
 
     expect(named(checkWarden(config))).toBe(0);
     expect(named(checkWarden({ ...config, canonHome: true }))).toBe(1);
   });
 
-  // Every namespace has one, and a citation of a README always carries its path.
   it("ignores a README, which is addressed by path rather than by name", () => {
     const root = repo("warden-gate-readme-");
     mkdirSync(join(root, "src/one"), { recursive: true });
     mkdirSync(join(root, "src/two"), { recursive: true });
     writeFileSync(join(root, "src/one/README.md"), DOC, "utf-8");
     writeFileSync(join(root, "src/two/README.md"), DOC, "utf-8");
-    const result = checkWarden({ root, kind: "libs", indexPath: ":memory:", canonRoot: join(root, "warden/canon") });
+    const result = checkWarden({ root, kind: "libs", canonRoot: join(root, "warden/canon") });
 
     expect(result.findings.filter((finding) => finding.message.includes("is already the name of"))).toEqual([]);
   });

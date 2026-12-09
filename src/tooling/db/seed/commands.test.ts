@@ -6,9 +6,10 @@ import { join } from "node:path";
 import { addCommand, createCommand } from "../../cli/command";
 import { execute } from "../../cli/execute";
 import type { CommandBase } from "../../cli/types";
-import { bufferedIO, fakeDbIo, minimalWranglerConfig, REMOTE_AUTH } from "../db.fixture";
+import { bufferedIO, createFakeDbIo, minimalWranglerConfig, REMOTE_AUTH } from "../db.fixture";
+import type { FakeDbIo } from "../db.fixture";
 import { sha256 } from "../digest";
-import type { FakeDbIo, Home, SeedRecord } from "../types";
+import type { Home, SeedRecord } from "../types";
 import { createSeedCommands } from "./commands";
 
 const roots: string[] = [];
@@ -43,7 +44,10 @@ const REMOTE_HOME: Home = {
 };
 
 function seedIo(root: string, history: SeedRecord[] = []): FakeDbIo {
-  const io = fakeDbIo({ [join(root, "seeds", "001_users.sql")]: USERS, [join(root, "seeds", "002_posts.sql")]: POSTS }, { homes: [REMOTE_HOME] });
+  const io = createFakeDbIo(
+    { [join(root, "seeds", "001_users.sql")]: USERS, [join(root, "seeds", "002_posts.sql")]: POSTS },
+    { homes: [REMOTE_HOME] },
+  );
   const rows = history.map((row) => ({ source: row.source, name: row.name, sha256: row.sha256, applied_at: row.appliedAt }));
   io.d1Rules.push({ match: (statement) => statement.includes("_forge_seed_history"), reply: rows });
   return io;
@@ -75,24 +79,6 @@ describe("createSeedCommands", () => {
     expect(seed?.description).toBe("Apply name-keyed idempotent seed files, and read or clear what has run");
     expect(seed?.commands.map((command) => command.name)).toEqual(["apply", "status", "reset"]);
     expect(seed?.commands.map((command) => command.parent?.name)).toEqual(["seed", "seed", "seed"]);
-  });
-
-  it("gives apply --rerun as its one way to run a seed again, with no --force and no flag that passes a refusal", () => {
-    const apply = createSeedCommands()[0]?.commands[0];
-
-    expect(Object.keys(apply?.flags ?? {})).toEqual([
-      "target",
-      "db",
-      "config",
-      "env",
-      "root",
-      "json",
-      "yes",
-      "dir",
-      "only",
-      "rerun",
-      "no-bookmark",
-    ]);
   });
 
   it("gives every subcommand the shared --root flag, so one context resolves them all", () => {

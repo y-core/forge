@@ -9,16 +9,16 @@ const SLOT = /^\{\{slot:([a-z0-9-]+)\}\}$/;
 const SLOT_OPEN = /^<!-- slot:([a-z0-9-]+) -->$/;
 const SLOT_CLOSE = "<!-- /slot -->";
 
-/** The trees a sync replaces wholesale; the canon is read from the installed package, never copied. @public */
-export function syncTrees(claudeRoot: string, kind: Kind): SyncTree[] {
+/** The trees a sync replaces wholesale. @public */
+export function listSyncTrees(claudeRoot: string, kind: Kind): SyncTree[] {
   return [
     { tree: ".claude/agents", from: [join(claudeRoot, "agents", "shared"), join(claudeRoot, "agents", kind)] },
     { tree: ".claude/skills", from: [join(claudeRoot, "skills", "shared"), join(claudeRoot, "skills", kind)] },
   ];
 }
 
-/** The single files a sync overwrites: the fleet's harness policy and the Codex example. A repository's own additions go in `settings.local.json`. @public */
-export function syncFiles(claudeRoot: string): CorpusFile[] {
+/** The single files a sync overwrites: the fleet's harness policy and the Codex example. @public */
+export function listSyncFiles(claudeRoot: string): CorpusFile[] {
   return [
     { file: ".claude/settings.json", from: join(claudeRoot, "settings.json") },
     { file: ".codex/config.toml.example", from: join(claudeRoot, "codex", "config.toml.example") },
@@ -26,27 +26,27 @@ export function syncFiles(claudeRoot: string): CorpusFile[] {
 }
 
 /** Everything a sync writes into `repo`, its slug the checkout's directory name, never the manifest's. @public */
-export function syncPlan(claudeRoot: string, kind: Kind, repo: string): SyncPlan {
-  return { trees: syncTrees(claudeRoot, kind), files: syncFiles(claudeRoot), slug: basename(resolve(repo)) };
+export function buildSyncPlan(claudeRoot: string, kind: Kind, repo: string): SyncPlan {
+  return { trees: listSyncTrees(claudeRoot, kind), files: listSyncFiles(claudeRoot), slug: basename(resolve(repo)) };
 }
 
 /** A corpus file's text with `{{repo}}` replaced by the repository's slug. @public */
-export function render(source: string, slug: string): string {
+export function renderCorpusFile(source: string, slug: string): string {
   return readFileSync(source, "utf-8").replace(REPO, slug);
 }
 
 /** Every file under `dir`, as paths relative to it, sorted. @public */
-export function walk(dir: string, base = dir): string[] {
+export function walkSyncedTree(dir: string, base = dir): string[] {
   if (!existsSync(dir)) return [];
   return readdirSync(dir, { withFileTypes: true })
     .flatMap((entry) => {
       const full = join(dir, entry.name);
-      return entry.isDirectory() ? walk(full, base) : [relative(base, full)];
+      return entry.isDirectory() ? walkSyncedTree(full, base) : [relative(base, full)];
     })
     .sort();
 }
 
-function overlayBlocks(overlay: string, file: string): Map<string, string> {
+function parseOverlayBlocks(overlay: string, file: string): Map<string, string> {
   const blocks = new Map<string, string>();
   let open: { name: string; lines: string[] } | undefined;
   for (const line of overlay.split("\n")) {
@@ -67,7 +67,7 @@ function overlayBlocks(overlay: string, file: string): Map<string, string> {
 
 /** A shared body with each `{{slot:name}}` line replaced by the overlay's block of that name; a slot left empty or a block left unused is refused. @public */
 export function mergeOverlay(body: string, overlay: string, file: string): string {
-  const blocks = overlayBlocks(overlay, file);
+  const blocks = parseOverlayBlocks(overlay, file);
   const used = new Set<string>();
   const merged = body.split("\n").flatMap((line) => {
     const name = SLOT.exec(line)?.[1];
@@ -86,15 +86,15 @@ export function mergeOverlay(body: string, overlay: string, file: string): strin
 export function mergeLayeredTree(from: readonly string[], slug: string): Map<string, string> {
   const files = new Map<string, string>();
   for (const source of from) {
-    for (const file of walk(source)) {
+    for (const file of walkSyncedTree(source)) {
       if (!file.endsWith(OVERLAY)) {
-        files.set(file, render(join(source, file), slug));
+        files.set(file, renderCorpusFile(join(source, file), slug));
         continue;
       }
       const base = `${file.slice(0, -OVERLAY.length)}.md`;
       const body = files.get(base);
       if (body === undefined) throw new Error(`${join(source, file)} overlays ${base}, which no earlier source holds`);
-      files.set(base, mergeOverlay(body, render(join(source, file), slug), join(source, file)));
+      files.set(base, mergeOverlay(body, renderCorpusFile(join(source, file), slug), join(source, file)));
     }
   }
   for (const [file, text] of files) {
@@ -114,7 +114,7 @@ export function writeTree(to: string, files: ReadonlyMap<string, string>): void 
 }
 
 /** Replaces each synced tree wholesale and overwrites each synced file, returning the destinations written. @public */
-export function sync(repo: string, { trees, files, slug }: SyncPlan): string[] {
+export function applySyncPlan(repo: string, { trees, files, slug }: SyncPlan): string[] {
   const written: string[] = [];
   for (const { tree, from } of trees) {
     const sources = from.filter((source) => existsSync(source));
@@ -138,7 +138,7 @@ export function sync(repo: string, { trees, files, slug }: SyncPlan): string[] {
     if (!existsSync(from)) continue;
     const to = resolve(repo, file);
     mkdirSync(dirname(to), { recursive: true });
-    writeFileSync(to, render(from, slug));
+    writeFileSync(to, renderCorpusFile(from, slug));
     written.push(file);
   }
   return written;

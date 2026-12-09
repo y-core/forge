@@ -185,8 +185,6 @@ describe("checkChangelog()", () => {
   });
 });
 
-// The defect this closes: a whole engine was documented under a released heading and the gate
-// stayed green, because nothing here had ever read a released section's body.
 describe("a released section is not a place to write", () => {
   function rootWith(source: string, record: (doc: ChangelogDocument) => Record<string, string>, released = source): string {
     const dir = root(source);
@@ -217,7 +215,6 @@ describe("a released section is not a place to write", () => {
     expect(findingsFor(VALID.replace("_Nothing yet._", "- Snuck in."), "1.2.0", VALID)).toEqual([]);
   });
 
-  // A section a release never recorded is one a hand wrote, so a dated heading with no digest is refused.
   it("refuses a dated heading the release command never recorded", () => {
     const dir = rootWith(VALID, (doc) => {
       const all = recorded(doc);
@@ -240,7 +237,6 @@ describe("a released section is not a place to write", () => {
     ).toContain("recorded for `9.9.9`, which the changelog no longer carries");
   });
 
-  // The trap the task names: a check that fails every release is a check that gets bypassed.
   it("passes a `bun run release` promotion, with the manifest that release writes beside it", () => {
     const promoted = promoteUnreleased(VALID.replace("_Nothing yet._", "- A real entry."), {
       version: "1.3.0",
@@ -252,19 +248,27 @@ describe("a released section is not a place to write", () => {
     expect(findingsFor(promoted.data, "1.3.0")).toEqual([]);
   });
 
-  // Neither is prose a release wrote, so neither may move a digest.
-  it("ignores the rule between sections and the link definitions below them", () => {
-    const parsed = parseChangelog(VALID);
-    expect(parsed.ok).toBe(true);
-    if (!parsed.ok) return;
-    expect(parsed.data.versions.map((heading) => heading.body)).toEqual([
-      ["", "Bodies are prose."],
-      ["", "Bodies are prose."],
-    ]);
-  });
-
   it("says nothing at all where the project keeps no manifest, so adopting it is a choice", () => {
     expect(messages(VALID)).toEqual([]);
+  });
+
+  it.each([
+    ["unparseable JSON", "{"],
+    ["null", "null"],
+    ["an array", "[]"],
+    ["a non-string digest", '{"1.2.0": 7}'],
+  ])("refuses a manifest holding %s, naming the manifest", (_, manifest) => {
+    const dir = root(VALID);
+    mkdirSync(resolve(dir, "config"), { recursive: true });
+    writeFileSync(resolve(dir, "config/changelog-sections.json"), manifest, "utf-8");
+
+    expect(checkChangelog({ root: dir, packageVersion: "1.2.0" }).findings).toEqual([
+      {
+        level: "fail",
+        message: "not a section-digest manifest — expected a JSON object mapping each version to its digest string",
+        file: "config/changelog-sections.json",
+      },
+    ]);
   });
 });
 

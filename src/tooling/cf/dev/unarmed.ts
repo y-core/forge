@@ -11,9 +11,11 @@ export const UNARMED_DETAIL = "no deploy may carry a development setting or an a
 
 const ARMED_RULE = "forge-cf-armed-never-deployed";
 const AMBIENT_RULE = "forge-cf-no-ambient-dev-condition";
+const SELECTOR_RULE = "forge-cf-wrangler-args-forge-owned";
 
 const ENV_FILE = /^\.env(?:\..+)?$/;
 const ENV_FILE_CONDITIONS = /^\s*(?:export\s+)?WRANGLER_BUILD_CONDITIONS\s*=(.*)$/;
+const ENV_FILE_SELECTOR = /^\s*(?:export\s+)?(CLOUDFLARE_ENV|WRANGLER_CI_OVERRIDE_NAME)\s*=(.*)$/;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -65,7 +67,27 @@ function envFileHazards(root: string, file: string): DeployHazard[] {
   });
 }
 
-/** Rule E: `forge-dev` in `WRANGLER_BUILD_CONDITIONS`, from the shell or from any env file wrangler loads into a deploy. @internal */
+/** An env file that sets `CLOUDFLARE_ENV` or `WRANGLER_CI_OVERRIDE_NAME`, which wrangler reads and forge's checks do not. @internal */
+export function envFileSelectorHazards(root: string): DeployHazard[] {
+  return envFilePaths(root).flatMap((file) => {
+    const rel = relative(root, file);
+    return (readText(file) ?? "").split("\n").flatMap((line, at) => {
+      const match = ENV_FILE_SELECTOR.exec(line);
+      if (match === null || (match[2] ?? "").trim().replace(/^["']|["']$/g, "") === "") return [];
+      return [
+        {
+          message: `\`${rel}\` sets \`${match[1]}\`, which selects the Worker wrangler uploads without forge's checks reading it`,
+          file: rel,
+          line: at + 1,
+          rule: SELECTOR_RULE,
+          detail: [`drop it from \`${rel}\`, and set it in the shell, where forge's checks read it`],
+        },
+      ];
+    });
+  });
+}
+
+/** The `forge-cf-no-ambient-dev-condition` hazards: `forge-dev` in `WRANGLER_BUILD_CONDITIONS`, from the shell or any env file wrangler loads into a deploy. @internal */
 export function environmentHazards(root: string, env: Readonly<Record<string, string | undefined>>): DeployHazard[] {
   const shell: DeployHazard[] = listsDevCondition(env.WRANGLER_BUILD_CONDITIONS ?? "")
     ? [
@@ -139,7 +161,7 @@ function previewsMessages(config: WranglerConfig): string[] {
   });
 }
 
-/** Rules F, G, H, J and K over one worker config, `file` relative to `root`. @internal */
+/** The `forge-cf-armed-never-deployed` hazards in one worker config, `file` relative to `root`: an armed define, alias, build, main, assets, var or preview. @internal */
 export function configHazards(root: string, file: string, config: WranglerConfig): DeployHazard[] {
   const configDir = dirname(resolve(root, file));
   const messages = [

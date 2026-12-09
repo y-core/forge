@@ -1,4 +1,4 @@
-/** Builds a `Request` for handler tests from a path plus one of `formData`, `json`, or raw `body`. @public */
+/** Builds a `Request` for handler tests from a path plus one of `formData`, `json`, or raw `body`; passing more than one throws. @public */
 export function buildRequest(
   path: string,
   opts?: {
@@ -10,10 +10,14 @@ export function buildRequest(
     baseUrl?: string;
     /** Bun-only: a browser's `Request` constructor refuses `"navigate"`, which Bun keeps. */
     mode?: RequestMode;
-    /** Bun-only: Bun's `Request` reports `"include"` whatever it is given, so the value is pinned on the returned instance. */
+    /** Bun-only; pinned on the returned instance. */
     credentials?: RequestCredentials;
   },
 ): Request {
+  const helpers = (["formData", "json", "body"] as const).filter((helper) => opts?.[helper] !== undefined);
+  if (helpers.length > 1) {
+    throw new Error(`buildRequest: pass one body helper, not ${helpers.join(" and ")} — the request carries a single body.`);
+  }
   const url = new URL(path, opts?.baseUrl ?? "http://test");
   const headers = new Headers(opts?.headers);
 

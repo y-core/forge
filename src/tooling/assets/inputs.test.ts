@@ -9,7 +9,7 @@ import { listAssetInputs } from "./inputs";
 import { buildJS } from "./js";
 import { buildServiceWorker } from "./service-worker";
 
-const TAILWIND = dirname(fileURLToPath(import.meta.resolve("tailwindcss/index.css")));
+const tailwind = dirname(fileURLToPath(import.meta.resolve("tailwindcss/index.css")));
 
 const roots: string[] = [];
 
@@ -21,7 +21,7 @@ function fixtureRoot(files: Record<string, string>): string {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "forge-asset-inputs-")));
   roots.push(root);
   mkdirSync(join(root, "node_modules"));
-  symlinkSync(TAILWIND, join(root, "node_modules/tailwindcss"));
+  symlinkSync(tailwind, join(root, "node_modules/tailwindcss"));
   for (const [path, contents] of Object.entries(files)) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), contents);

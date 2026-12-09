@@ -13,8 +13,6 @@ type TableProps = JSX.IntrinsicElements["table"] & {
   size?: Size | undefined;
   zebra?: boolean | undefined;
   pinRows?: boolean | undefined;
-  // Required: the scroll wrapper is an unconditional tab stop, and the name is what gives it a role
-  // to announce — the same contract `ScrollArea.Viewport` carries.
   /** Accessible name for the scrollable region the table sits in. */
   label: string;
 };
@@ -45,8 +43,6 @@ const TableRoot: FC<TableProps> = ({
   "data-slot": inherited,
   ...rest
 }) => (
-  // The same shape `ScrollArea.Viewport` has, for the same reason: a browser makes an overflowing
-  // scroller focusable only when it holds nothing focusable, and Safari not at all.
   <section
     data-slot='table-scroll'
     aria-label={label}
@@ -86,8 +82,8 @@ const TableFooter: FC<JSX.IntrinsicElements["tfoot"]> = ({ class: cls, children,
   </tfoot>
 );
 
-// `selected` paints and does not announce: `aria-selected` is meaningful only inside a `grid`, and a
-// `<tr>` in a plain `<table>` is a `row` in a `table`, which has no selection model to report it to.
+const SELECTED_CUE = "bg-primary-soft *:first:inset-shadow-[2px_0_0_0_currentColor] rtl:*:first:inset-shadow-[-2px_0_0_0_currentColor]";
+
 const TableRow: FC<TableRowProps> = ({ tone, selected, class: cls, children, "data-slot": inherited, ...rest }) => (
   <tr
     data-slot={slotToken("table-row", inherited)}
@@ -96,7 +92,7 @@ const TableRow: FC<TableRowProps> = ({ tone, selected, class: cls, children, "da
     class={cn(
       "border-b border-border last:border-b-0",
       tone ? resolveToneSurfaceClasses({ tone, appearance: "soft" }) : "",
-      selected && "bg-primary-soft",
+      selected && SELECTED_CUE,
       cls,
     )}
     {...rest}>

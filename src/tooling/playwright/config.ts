@@ -10,15 +10,23 @@ export type { BrowserProject, CompatConnect, PlaywrightEnv, PlaywrightServers, P
 /** The project names `createBrowserStep`, `createCrossEngineStep` and `createWorkerdStep` pass to `--project`. @public */
 export const PROJECTS = { chromium: "chromium", firefox: "firefox", webkit: "webkit", workerd: "workerd" } as const;
 
+function parseJson(raw: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+}
+
 function parseHeaders(raw: string): Record<string, string> {
-  const parsed: unknown = JSON.parse(raw);
+  const parsed = parseJson(raw);
   const valid =
     typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) && Object.values(parsed).every((value) => typeof value === "string");
   if (!valid) throw new Error("PW_TEST_CONNECT_HEADERS must be a JSON object of header names to string values");
   return parsed as Record<string, string>;
 }
 
-/** Reads the primary and compat Playwright servers off `env`, throwing when the primary is unnamed, its client limit is not a positive integer, or a compat server is named with a `PW_TEST_CONNECT_HEADERS` that is not a JSON object of string values. @public */
+/** Reads the primary and compat Playwright servers off `env`, throwing on a setting Playwright could not connect with. @public */
 export function readPlaywrightServers(env: PlaywrightEnv): PlaywrightServers {
   if (!env["PW_TEST_CONNECT_WS_ENDPOINT"]) {
     throw new Error("PW_TEST_CONNECT_WS_ENDPOINT is unset; set it to the Playwright container's ws:// URL");
@@ -30,14 +38,13 @@ export function readPlaywrightServers(env: PlaywrightEnv): PlaywrightServers {
 
   const wsEndpoint = env["PLAYWRIGHT_COMPAT_WS_ENDPOINT"];
   if (!wsEndpoint) return { maxClients, compat: undefined };
-  // A project's `connectOptions` replaces Playwright's own connection whole, so it restates the exposed network and the headers.
   const exposeNetwork = env["PW_TEST_CONNECT_EXPOSE_NETWORK"];
   const headers = env["PW_TEST_CONNECT_HEADERS"];
   const compat: CompatConnect = { wsEndpoint, ...(exposeNetwork ? { exposeNetwork } : {}), ...(headers ? { headers: parseHeaders(headers) } : {}) };
   return { maxClients, compat };
 }
 
-/** The Chromium project: `Desktop Chrome` on the full browser, never the headless shell, which resolves no CSS anchor positioning. @public */
+/** The Chromium project: `Desktop Chrome` on the full browser. @public */
 export function createChromiumProject(use: ProjectUse = {}, fields: ProjectFields = {}): BrowserProject {
   return { name: PROJECTS.chromium, ...fields, use: { ...devices["Desktop Chrome"], channel: "chromium", ...use } };
 }
@@ -56,12 +63,18 @@ export function createWorkerdProject(fields: ProjectFields = {}): BrowserProject
   return { name: PROJECTS.workerd, testDir: "tests/workerd", testMatch: "**/*.workerd.ts", fullyParallel: false, ...fields };
 }
 
-/** Whether `argv` selects the workerd project and nothing else, so a config can skip the dev server only that run has no use for. @public */
+function readProjectValues(argv: readonly string[], index: number): string[] {
+  const arg = argv[index] ?? "";
+  if (arg.startsWith("--project=")) return [arg.slice("--project=".length)];
+  if (arg !== "--project") return [];
+  const end = argv.findIndex((next, at) => at > index && next.startsWith("-"));
+  const values = argv.slice(index + 1, end === -1 ? argv.length : end);
+  return values.length === 0 ? [""] : values;
+}
+
+/** Whether `argv` selects the workerd project and nothing else, reading every value Playwright's variadic `--project` takes. @public */
 export function isWorkerdOnlyRun(argv: readonly string[]): boolean {
-  const named = argv.flatMap((arg, index) => {
-    if (arg.startsWith("--project=")) return [arg.slice("--project=".length)];
-    return arg === "--project" ? [argv[index + 1] ?? ""] : [];
-  });
+  const named = argv.flatMap((_arg, index) => readProjectValues(argv, index));
   return named.length > 0 && named.every((name) => name === PROJECTS.workerd);
 }
 

@@ -190,7 +190,7 @@ describe("renderMarkdownHtml heading offset", () => {
       expect(() => renderMarkdownHtml(ALL, { schema, headingOffset })).toThrow("renderMarkdownHtml: headingOffset needs an integer from 0 to 5.");
   });
 
-  test("an override falling back to the default heading handler honours the offset", () => {
+  test("an override falling back to the default heading handler honors the offset", () => {
     const heading: MarkdownNodeHandler = {
       enter: (node, context) => DEFAULT_MARKDOWN_HANDLERS.heading?.enter(node, context),
       leave: (node, context) => DEFAULT_MARKDOWN_HANDLERS.heading?.leave?.(node, context),
@@ -262,7 +262,7 @@ describe("renderMarkdownHtml breaks", () => {
     expect(rendered("- a\n  b\n- c\n", true)).toBe("<ul>\n<li>a<br>\nb</li>\n<li>c</li>\n</ul>");
   });
 
-  test("writes a soft break inside a blockquote paragraph as <br> (task-forge: joins blockquote lines with a space)", () => {
+  test("writes a soft break inside a blockquote paragraph as <br>", () => {
     expect(rendered("> a\n> b\n", true)).toBe("<blockquote>\n<p>a<br>\nb</p>\n</blockquote>");
   });
 
@@ -536,10 +536,16 @@ describe("the default handlers write no inline style", () => {
     };
     const html = renderMarkdownHtml(parseMarkdown("---\n"), { schema: STYLED, handlers: { thematicBreak } });
 
-    expect({ html, attribute: STYLE_ATTRIBUTE.test(html), element: STYLE_ELEMENT.test(html) }).toEqual({
-      html: '<hr style="x"><style></style>',
-      attribute: true,
-      element: true,
-    });
+    expect(html).toBe('<hr style="x"><style></style>');
+    expect(['<hr style="x">', "<style></style>", "<hr>"].filter(styled)).toEqual(['<hr style="x">', "<style></style>"]);
+  });
+});
+
+describe("renderMarkdownHtml handlers", () => {
+  test("refuses a listItem handler, which the engine would never call", () => {
+    const listItem: MarkdownNodeHandler = { enter: (_node, { writer }) => writer.text("custom") };
+    expect(() => renderMarkdownHtml(parseMarkdown("- a\n"), { schema: SCHEMA, handlers: { listItem } })).toThrow(
+      "renderMarkdownHtml: a list item is rendered by the engine, so `handlers.listItem` is refused; override `list` or `paragraph`.",
+    );
   });
 });

@@ -3,10 +3,10 @@ import { describe, expect, it, spyOn } from "bun:test";
 import { HMAC_DOMAIN, importKeyRing, importKeyRingUnder } from "../crypto/keyring/ring";
 import { resolveKeyRingKey } from "../crypto/keyring/subkey";
 import type { KeyRing } from "../crypto/keyring/types";
-import { base64DecodeOrNull, base64Encode, hmacSign } from "../crypto/primitives/mod";
+import { base64DecodeOrNull, base64Encode } from "../crypto/primitives/base64";
+import { hmacSign } from "../crypto/primitives/hmac";
 import { createUnsignedCookie } from "../http/cookie";
 import { createSignedCookie } from "./cookie";
-import * as sessionBarrel from "./mod";
 import type { SignedCookie, SignedCookieOptions } from "./types";
 
 const SECRET = "b256a7d7b96e6d3a4b0af43f66e603b82cbc9099daf2fa5ea155af03f0f26fd6";
@@ -27,7 +27,6 @@ async function signatureUnder(under: KeyRing, name: string, kid: string, signed:
   return base64Encode(await hmacSign(await key, signed)).replace(/=+$/, "");
 }
 
-// Signed verbatim — the only way to reach a segment `serialize` would never emit.
 async function forgeWire(covered: string, kid: string = ring.activeKeyId, under: KeyRing = ring): Promise<string> {
   return `c=${covered}.${kid}.${await signatureUnder(under, "c", kid, `${covered}.${kid}`)}`;
 }
@@ -92,8 +91,6 @@ describe("wire format — golden vectors", () => {
     expect(header).toBe(`${GOLDEN.hello.signed}; HttpOnly; Max-Age=600; Path=/; SameSite=Lax; Secure`);
   });
 
-  // The base64url alphabet would spell these `-`, `_` and no padding — a slip that breaks a
-  // fraction of live sessions while a round-trip-only test still passes.
   it("uses the standard alphabet, padding retained", async () => {
     const payload = back(await createUnsignedCookie("c").serialize("a+b/c=d")).slice(2);
     expect(payload).toBe("YStiL2M9ZA==");
@@ -389,9 +386,8 @@ describe("createSignedCookie — the signed expiry", () => {
     expect(await bounded.parse(await forgeWire("4102444800.aGVsbG8="))).toBe("hello");
   });
 
-  // Every one of these is a second spelling of an instant that `Number` would accept, and therefore
-  // a second wire form for one expiry.
   it("answers null for a signed but non-decimal expiry segment", async () => {
+    // Each is a second spelling of an instant `Number` would accept, so a second wire form for one expiry.
     for (const spelling of ["0x7fffffff", "1e12", "+1789000000", " 1789000000 ", "Infinity", "17890000000000"]) {
       expect(await bounded.parse(await forgeWire(`${spelling}.aGVsbG8=`))).toBeNull();
     }
@@ -403,15 +399,13 @@ describe("createSignedCookie — the signed expiry", () => {
     expect(embedded - Math.floor(Date.now() / 1000)).toBeLessThanOrEqual(1);
   });
 
-  it("honours expires where no maxAge is given", async () => {
+  it("honors expires where no maxAge is given", async () => {
     const future = createSignedCookie("c", { ring, expires: new Date(Date.now() + 60_000) });
     const wire = back(await future.serialize("hello")).slice(2);
     expect(wire.slice(0, wire.indexOf("."))).toMatch(/^\d{10}$/);
     expect(await future.parse(`c=${wire}`)).toBe("hello");
   });
 
-  // The segment count, not `parse`: a cookie that silently lost its expiry parses its own output
-  // perfectly well, and every value it ever signed then verifies forever.
   it("puts an expiry segment on the wire under each of maxAge, expires and lifetime", async () => {
     const cookies = [
       bounded,
@@ -448,8 +442,6 @@ describe("createSignedCookie — the signed expiry", () => {
     expect(() => createSignedCookie("c", { ring, expires: new Date("nonsense") })).toThrow("must be a valid date");
   });
 
-  // A year in milliseconds is the slip this catches: the expiry would overflow ten digits, every
-  // value minted under it would fail its own format check, and nothing would say why.
   it("refuses a maxAge whose expiry would not fit the segment", async () => {
     expect(() => createSignedCookie("c", { ring, maxAge: 60 * 60 * 24 * 365 * 1000 })).toThrow("at most 9999999999 epoch seconds");
     const brief = createSignedCookie("c", { ring, maxAge: 60 });
@@ -610,8 +602,6 @@ describe("createSignedCookie — returned cookie", () => {
     expect(await createSignedCookie("session", { ring, lifetime: 600 }).serialize("value")).toContain("HttpOnly");
   });
 
-  // Hardcoded, with no option to relax it: development is https at every hop, so `Secure` is
-  // correct there by construction (`WORKERS_PLATFORM.md` §4e).
   it("always sets Secure, and takes no option that could drop it", async () => {
     expect(await createSignedCookie("session", { ring, lifetime: 600 }).serialize("value")).toContain("Secure");
     // @ts-expect-error -- `secure` is not part of SignedCookieOptions
@@ -619,8 +609,6 @@ describe("createSignedCookie — returned cookie", () => {
     expect(await relaxed.serialize("value")).toContain("Secure");
   });
 
-  // The per-call override wins everywhere else in the merge, so without the re-force a decorated
-  // `serialize` — or one line of consumer code — drops `httpOnly` and `secure` back off.
   it("re-forces HttpOnly and Secure over a serialize-time override that drops them", async () => {
     const cookie = createSignedCookie("session", { ring, lifetime: 600 });
     // @ts-expect-error -- neither is part of SignedCookieAttributes; this is the untyped caller
@@ -638,15 +626,6 @@ describe("createSignedCookie — the shared attributes", () => {
       "SameSite=Lax",
       "Secure",
     ]);
-  });
-});
-
-describe("session barrel", () => {
-  it("exports createSignedCookie and no longer exports createUnsignedCookie, which moved to http", () => {
-    expect({ signed: "createSignedCookie" in sessionBarrel, unsigned: "createUnsignedCookie" in sessionBarrel }).toEqual({
-      signed: true,
-      unsigned: false,
-    });
   });
 });
 
@@ -672,7 +651,6 @@ describe("createSignedCookie — the construction-time maxAge", () => {
 });
 
 describe("serialize — the browser's size cap", () => {
-  // Found by bisection because each attempt costs an HMAC.
   async function largestFitting(cookie: SignedCookie): Promise<string> {
     let low = 0;
     let high = 4096;
@@ -711,8 +689,6 @@ describe("serialize — the browser's size cap", () => {
     await expect(cookie.serialize("x".repeat(4096))).rejects.toThrow("must be at most 4096 bytes");
   });
 
-  // The clearing header is a name and a handful of attributes, so no session can be large enough to
-  // leave its own holder unable to sign out.
   it("never trips on the destroy path, however large the value it replaces", async () => {
     const cookie = createSignedCookie("session", { ring, maxAge: 600 });
     expect(await cookie.serialize("", { maxAge: 0 })).toContain("Max-Age=0");
@@ -721,7 +697,6 @@ describe("serialize — the browser's size cap", () => {
 
 describe("construction guards", () => {
   it("throws on an empty name", () => {
-    // An empty name is the one path to `SetCookie.toString()` returning `""`, i.e. an empty header.
     expect(() => createSignedCookie("", { ring, lifetime: 600 })).toThrow("must not be empty");
     expect(() => createUnsignedCookie("")).toThrow("must not be empty");
   });
@@ -813,5 +788,15 @@ describe("key cache", () => {
     const concurrent = createSignedCookie("c", { ring: await importKeyRing([SPARE]), lifetime: 600 });
     const calls = await countImports(() => Promise.all([concurrent.serialize("a"), concurrent.serialize("b"), concurrent.serialize("c")]));
     expect(calls).toBe(once);
+  });
+});
+
+describe("createSignedCookie — an attribute passed as undefined", () => {
+  it("serializes path and sameSite given as undefined exactly as left out, keeping the defaults", async () => {
+    const attributesOf = (header: string): string => header.slice(header.indexOf(";"));
+    const omitted = createSignedCookie("pref", { ring, maxAge: 60 });
+    const undefinedGiven = createSignedCookie("pref", { ring, maxAge: 60, path: undefined, sameSite: undefined });
+    expect(attributesOf(await undefinedGiven.serialize("v"))).toBe(attributesOf(await omitted.serialize("v")));
+    expect(attributesOf(await undefinedGiven.serialize("v"))).toBe("; HttpOnly; Max-Age=60; Path=/; SameSite=Lax; Secure");
   });
 });

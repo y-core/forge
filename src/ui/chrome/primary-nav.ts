@@ -108,12 +108,12 @@ function mergeMegaMenu(existing: NavMegaMenu, incoming: NavMegaMenu): NavMegaMen
 }
 
 function mergeKeyed(key: string, existing: NavMenu | NavMegaMenu, incoming: NavMenu | NavMegaMenu): NavMenu | NavMegaMenu {
-  if (isMenu(existing) && isMenu(incoming)) return mergeLabelled(key, existing, incoming, mergeMenu);
-  if (isMegaMenu(existing) && isMegaMenu(incoming)) return mergeLabelled(key, existing, incoming, mergeMegaMenu);
+  if (isMenu(existing) && isMenu(incoming)) return mergeLabeled(key, existing, incoming, mergeMenu);
+  if (isMegaMenu(existing) && isMegaMenu(incoming)) return mergeLabeled(key, existing, incoming, mergeMegaMenu);
   throw new Error(`createPrimaryNav: the menu "${incoming.label}" shares the key "${key}" with a menu of another kind.`);
 }
 
-function mergeLabelled<M extends NavMenu | NavMegaMenu>(key: string, existing: M, incoming: M, merge: (existing: M, incoming: M) => M): M {
+function mergeLabeled<M extends NavMenu | NavMegaMenu>(key: string, existing: M, incoming: M, merge: (existing: M, incoming: M) => M): M {
   if (incoming.label !== existing.label) {
     throw new Error(
       `createPrimaryNav: the menu "${incoming.label}" shares the key "${key}" with the menu "${existing.label}", under another label.`,

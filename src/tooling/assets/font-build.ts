@@ -6,10 +6,9 @@ import { file } from "bun";
 import { readPostScriptName } from "../../render/pdf/build/font-name";
 import { joinWithinBase } from "./paths";
 import { shaper, subsetWasm } from "./peers";
-import type { FontBuild, FontMetricsData, FontPackData, FontSubset, HarfbuzzFace, HarfbuzzFont, HarfbuzzModule, SubsetRequest } from "./types";
+import type { FontMetricsData, FontPackData, FontSubset, HarfbuzzFace, HarfbuzzFont, HarfbuzzModule, SubsetRequest } from "./types";
 
-// The subset API is HarfBuzz's C surface, which harfbuzzjs does not wrap, so the module is
-// instantiated directly. Build-time only: no Worker ever loads this, and no runtime dependency.
+// The subset API is HarfBuzz's C surface, which harfbuzzjs does not wrap, so the module is instantiated directly.
 interface SubsetExports {
   memory: WebAssembly.Memory;
   malloc(size: number): number;
@@ -69,8 +68,7 @@ export async function subsetFont(request: SubsetRequest): Promise<Uint8Array> {
     hb.hb_blob_destroy(out);
     return bytes;
   } finally {
-    // Every allocation is freed on the way out, whichever way out it is — a refusal above leaves the
-    // same five handles behind that success does.
+    // A refusal above leaves the same handles behind that success does.
     if (subset !== 0) hb.hb_face_destroy(subset);
     if (input !== 0) hb.hb_subset_input_destroy(input);
     hb.hb_face_destroy(face);
@@ -79,16 +77,15 @@ export async function subsetFont(request: SubsetRequest): Promise<Uint8Array> {
   }
 }
 
-// harfbuzzjs exposes ascender, descender and line gap and no bounding box at all, so the one table
-// carrying it is read directly: `head` holds xMin, yMin, xMax and yMax as int16s from byte 36.
 function boundingBox(face: HarfbuzzFace): [number, number, number, number] {
+  // harfbuzzjs exposes no bounding box, so `head` is read directly: xMin, yMin, xMax and yMax as int16s from byte 36.
   const head = face.referenceTable("head") ?? new Uint8Array();
   const view = new DataView(head.buffer as ArrayBuffer, head.byteOffset, head.byteLength);
   const at = (offset: number): number => (head.byteLength >= offset + 2 ? view.getInt16(offset) : 0);
   return [at(36), at(38), at(40), at(42)];
 }
 
-/** The advances and vertical metrics a face sets at, read once so the Worker never parses a font. @public */
+/** The advances and vertical metrics a face sets at. @public */
 export async function extractFontMetrics(sfnt: Uint8Array, codePoints: Iterable<number>): Promise<FontMetricsData> {
   const hb = await shaper("fonts.subsets");
   const face = new hb.Face(new hb.Blob(sfnt), 0);
@@ -115,8 +112,6 @@ export async function extractFontMetrics(sfnt: Uint8Array, codePoints: Iterable<
   };
 }
 
-// Shaping the pair is what reads GPOS, so the adjustment is whatever HarfBuzz would apply — rather
-// than a second parser of the table that could disagree with the one that laid the text out.
 function extractKerning(hb: HarfbuzzModule, font: HarfbuzzFont, codePoints: Iterable<number>): Record<string, number> {
   const points = [...codePoints];
   const pairs: Record<string, number> = {};
@@ -142,13 +137,11 @@ function advanceOf(hb: HarfbuzzModule, font: HarfbuzzFont, run: string): number 
 }
 
 /** Builds the artifacts `render/pdf/fonts` ships: a subset face and the metrics beside it. @public */
-export async function buildFont(build: FontBuild): Promise<{ sfnt: Uint8Array; metrics: FontMetricsData }> {
+export async function buildFont(build: SubsetRequest): Promise<{ sfnt: Uint8Array; metrics: FontMetricsData }> {
   const sfnt = await subsetFont({ sfnt: build.sfnt, codePoints: build.codePoints, wasm: build.wasm });
   return { sfnt, metrics: await extractFontMetrics(sfnt, build.codePoints) };
 }
 
-// Kept separate from the write below because the faces module is emitted from a config and
-// `node_modules` alone — `gen types` needs the bytes without a `public/` tree to read them back out.
 /** Subsets every configured face in memory, returning the pack the engine reads and the bytes it names. @public */
 export async function buildFontPacks(
   subsets: readonly FontSubset[],

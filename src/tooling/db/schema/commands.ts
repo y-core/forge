@@ -10,7 +10,7 @@ const CACHE_FLAG = { "no-cache": { type: "boolean" as const, description: "Repla
 
 const CHECK_FLAGS = {
   ...SHARED_DB_FLAGS,
-  replay: { type: "boolean" as const, description: "Also replay the migrations and load the declared schemas, and compare both to the snapshot" },
+  replay: { type: "boolean" as const, description: "Also compare the replayed migrations to the loaded declarations" },
   ...CACHE_FLAG,
 };
 

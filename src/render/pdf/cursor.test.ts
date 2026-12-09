@@ -7,8 +7,6 @@ import type { PdfArtwork, PdfLetterhead, PdfPathCommand } from "./types";
 
 const MARK: PdfLetterhead = { name: "Meridian", tagline: "Practice", email: "a@b.example", phone: "+27 21 555 0143" };
 
-// A square in a hundred-unit space, so a scale is legible as a coordinate rather than arithmetic.
-// Three paths over two inks, the third repeating the second's, so coalescing is visible.
 const SHAPE: readonly PdfPathCommand[] = [{ op: "move", x: 0, y: 0 }, { op: "line", x: 50, y: 0 }, { op: "close" }];
 const ARTWORK: PdfArtwork = {
   width: 100,

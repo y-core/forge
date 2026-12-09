@@ -2,15 +2,17 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+import { v } from "../../validation/validation";
 import { resolveAppRoot } from "../cli/app-root";
 import { createCommand } from "../cli/command";
 import { loadConfigModule } from "../cli/config-module";
+import { CliError } from "../cli/errors";
 import type { Command } from "../cli/types";
 import { worktreeChanges } from "../cli/worktree";
 import { deriveChangelogSectionDigest, formatReleaseDate, parseChangelog, promoteUnreleased, reopenRelease } from "../gate/changelog";
 import { isGreaterThan, parseSemVer } from "../gate/semver";
 import type { ChangelogParse } from "../gate/types";
-import { stripAnsi } from "../term/ansi";
+import { escapeControls, stripAnsi } from "../term/ansi";
 import { renderDefinitionList } from "../term/grid";
 import { DEFAULT_GATE_COMMAND, runGate } from "./gate";
 import {
@@ -21,7 +23,6 @@ import {
   defaultBranch,
   getLastCommitMessage,
   gitCommonDir,
-  isWorkingTreeClean,
   readFileAtRef,
   remoteTags,
   resolveTree,
@@ -38,7 +39,7 @@ import {
   writeChangelogSections,
 } from "./pkg-json";
 import type { BumpEvidence, GateRecord, ReleaseCommandConfig, ReleaseDeps } from "./types";
-import { ReleaseError } from "./types";
+import { ReleaseConfigSchema, ReleaseError } from "./types";
 import { resolveVersion } from "./version";
 
 const RELEASE_FLAGS = {
@@ -49,14 +50,7 @@ const RELEASE_FLAGS = {
   "allow-unverified": { type: "boolean" as const, description: "Release without running the verification gate first" },
 };
 
-const isControl = (char: string): boolean => {
-  const code = char.codePointAt(0) ?? 0;
-  return code < 0x20 || (code >= 0x7f && code <= 0x9f);
-};
-
-// A subject is whatever a commit's author wrote, so it reaches the terminal as text only: no sequence
-// in it retitles the window, writes the clipboard or moves the cursor.
-const printableSubject = (subject: string): string => [...stripAnsi(subject)].filter((char) => !isControl(char)).join("");
+const printableSubject = (subject: string): string => escapeControls(stripAnsi(subject));
 
 function becauseRow(evidence: BumpEvidence, previous: string | null): string {
   if (evidence.commit) return `${evidence.commit.sha} ${printableSubject(evidence.commit.subject)}`;
@@ -75,14 +69,10 @@ interface HeadRelease {
 
 interface ReleaseTarget {
   state: ReleaseState;
-  /** Whether the release carries a changelog promotion, and so its sections manifest. */
   promotes: boolean;
-  /** The date on the `[V]` heading the release carries, or `null` when it has none. */
   date: string | null;
   wasEmpty: boolean;
-  /** What each release file must hold, by path; empty for a committed release, which writes nothing. */
   targets: Map<string, string>;
-  /** What each release file holds in the working tree now. */
   current: Map<string, string | null>;
 }
 
@@ -200,7 +190,6 @@ function writeGateRecord(cwd: string, tag: string, record: GateRecord): void {
 export function createReleaseCommand(
   config: ReleaseCommandConfig,
   deps: ReleaseDeps = {
-    isWorkingTreeClean,
     resolveVersion,
     updatePackageVersion,
     commit,
@@ -237,8 +226,6 @@ export function createReleaseCommand(
 
   const releaseFiles = [...new Set(["package.json", changelogFile, sectionsFile])];
 
-  // Default to exactly what this command wrote: `commit` runs `git add`, so naming a changelog
-  // that was never promoted would fail on a project that has none. The manifest is forge's own.
   function stagedFor(promotes: boolean): string[] {
     const derived = promotes ? ["package.json", changelogFile] : ["package.json"];
     return [...new Set([...(stageFiles ?? derived), ...(promotes ? [sectionsFile] : [])])];
@@ -295,7 +282,7 @@ export function createReleaseCommand(
     const workPkg = deps.readWorkingFile(cwd, "package.json");
     const workVersion = versionOf(workPkg);
     if (workPkg === null || workVersion === null)
-      throw new ReleaseError("pkg-update", "package.json is missing, does not parse, or names no version.");
+      throw new ReleaseError("manifest-malformed", "package.json is missing, does not parse, or names no version.");
     if (workVersion !== head.version && workVersion !== version)
       refuseUntagged(
         workVersion,
@@ -377,8 +364,6 @@ export function createReleaseCommand(
 
       const result = deps.resolveVersion({ ...(explicit !== undefined ? { explicit } : {}), cwd, tagPrefix });
 
-      // The amend floor (BUILD_TOOLING §2j) is otherwise a habit: both invariants are properties of
-      // the commit that publishes a release, so this is the last point either can still be answered.
       let published: string[] | null | undefined;
       if (result.previous !== null) {
         const previous = result.previous;
@@ -447,19 +432,11 @@ export function createReleaseCommand(
 
       const releaseOwned = new Set([...releaseFiles, ...(stageFiles ?? [])]);
       const uncarried = working.filter((path) => !releaseOwned.has(path));
-      if (!dry && !allowDirty && !deps.isWorkingTreeClean(cwd)) {
-        if (working.length === 0) {
-          throw new ReleaseError(
-            "working-tree-dirty",
-            "Working tree is not clean. Commit the changes or have the user set them aside, or run the release with --allow-dirty.",
-          );
-        }
-        if (uncarried.length > 0) {
-          throw new ReleaseError(
-            "working-tree-dirty",
-            `Working tree changes ${uncarried.join(", ")}, which the ${version} release does not carry. Commit them or have the user set them aside, or run the release with --allow-dirty.`,
-          );
-        }
+      if (!dry && !allowDirty && uncarried.length > 0) {
+        throw new ReleaseError(
+          "working-tree-dirty",
+          `Working tree changes ${uncarried.join(", ")}, which the ${version} release does not carry. Commit them or have the user set them aside, or run the release with --allow-dirty.`,
+        );
       }
 
       const target = committedTarget ?? deriveRelease(version, previousVersion, head, allowEmptyChangelog, result.previous ?? "the initial commit");
@@ -482,8 +459,6 @@ export function createReleaseCommand(
           changelogNote = `[${version}] — ${target.date ?? ""}  (${toWrite.length === 0 ? "already written" : `rewrites ${toWrite.join(", ")}`})${allowed}`;
       }
 
-      // One definition list rather than four literals whose alignment lived inside the label
-      // strings, where renaming one silently misaligned the other three.
       for (const line of renderDefinitionList(
         [
           { term: "previous:", description: result.previous ?? "(none)" },
@@ -502,11 +477,8 @@ export function createReleaseCommand(
         return;
       }
 
-      // The tag is the publish trigger and CI runs the gate only after it is public, so a red gate
-      // there leaves a fetchable tag with no asset and a version that cannot be reused.
       if (!allowBranch) {
         const branch = deps.currentBranch(cwd);
-        // Answered without the remote, so it is answered whether or not the remote answers its own.
         if (branch === null) {
           throw new ReleaseError(
             "wrong-branch",
@@ -545,7 +517,7 @@ export function createReleaseCommand(
 
       const write = (): void => {
         try {
-          if (toWrite.includes("package.json")) deps.updatePackageVersion(version, cwd);
+          if (toWrite.includes("package.json")) deps.updatePackageVersion(cwd, version);
           const changelog = target.targets.get(changelogFile);
           if (changelog !== undefined && toWrite.includes(changelogFile)) deps.writeChangelog(cwd, changelogFile, changelog);
           if (changelog !== undefined && toWrite.includes(sectionsFile)) deps.writeChangelogSections(cwd, sectionsFile, changelog);
@@ -554,8 +526,6 @@ export function createReleaseCommand(
         }
       };
 
-      // A fresh release gates before it writes, so a red gate leaves nothing behind; any other
-      // writes first, so the gate runs over the bytes the release commits.
       if (state === "open") write();
 
       let gatePassed = false;
@@ -588,8 +558,6 @@ export function createReleaseCommand(
 
       if (state === "fresh") write();
 
-      // A gate run over changes the release does not carry passed on a tree nothing commits, so it
-      // vouches for no later run, whose tree may have set them aside.
       if (gatePassed && uncarried.length > 0) {
         console.log(`  (the gate ran with ${uncarried.join(", ")} changed, which the release does not carry, so it is not recorded)`);
       } else if (gatePassed) {
@@ -632,7 +600,7 @@ export function createReleaseCommand(
       }
 
       console.log(`\nTagged ${tag}. Push from the host:`);
-      console.log(`  git push && git push --tags`);
+      console.log(`  git push && git push origin refs/tags/${tag}`);
     },
   });
 }
@@ -663,14 +631,15 @@ export function createReleaseBinCommand(root?: string): Command<typeof RELEASE_B
     args: { kind: "range", min: 0, max: 1 },
     async run(args, flags, ctx) {
       const cwd = resolveAppRoot(flags.root ?? root);
-      const loaded = await loadConfigModule<Omit<ReleaseCommandConfig, "cwd">>({
-        root: cwd,
-        path: flags.config ?? DEFAULT_RELEASE_CONFIG,
-        explicit: flags.config !== undefined,
-        what: "release config",
-      });
+      const path = flags.config ?? DEFAULT_RELEASE_CONFIG;
+      const loaded = await loadConfigModule<unknown>({ root: cwd, path, explicit: flags.config !== undefined, what: "release config" });
+      const parsed = v.safeParse(ReleaseConfigSchema, loaded?.value ?? {});
+      if (!parsed.success) {
+        const detail = parsed.issues.map((issue) => `${v.getDotPath(issue) ?? "(root)"}: ${issue.message}`).join("; ");
+        throw new CliError("invalid-args", `${path}: ${detail}`);
+      }
 
-      await createReleaseCommand({ cwd, ...loaded?.value }).run?.(args, flags, ctx);
+      await createReleaseCommand({ ...parsed.output, cwd }).run?.(args, flags, ctx);
     },
   });
 }

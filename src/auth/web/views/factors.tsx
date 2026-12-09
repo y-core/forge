@@ -16,7 +16,7 @@ import { nestedHeadingLevel } from "./heading";
 import { AuthTimestamp } from "./timestamp";
 import type { AuthFactorRow, AuthFactorsTriggerProps, AuthFactorsViewProps } from "./types";
 
-/** What each factor is called on a page, so no surface spells a stored `kind` at a reader. @internal */
+/** What each factor is called on a page. @internal */
 export const FACTOR_LABEL: Readonly<Record<AuthFactorKind, string>> = {
   "email-otp": "Emailed code",
   passkey: "Passkey",
@@ -55,8 +55,6 @@ const STATE_BADGE: Readonly<Record<AuthFactorRow["state"], { readonly tone: "suc
   none: { tone: "neutral", label: "Not enrolled" },
 };
 
-// A link and not a `type='button'`: htmx swaps the panel in place where it is running, and where it
-// is not the same href is a page of its own.
 /** The control that fetches the panel, replacing itself with what comes back. @public */
 export const AuthFactorsTrigger: FC<AuthFactorsTriggerProps> = ({ loadPath, label, class: cls }) => (
   <Button asChild tone='neutral' appearance='outline' size='sm' class={cn("self-start", cls)}>

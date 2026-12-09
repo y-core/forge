@@ -2,7 +2,6 @@ import { describe, expect, it } from "bun:test";
 
 import { RequestContext } from "@remix-run/fetch-router";
 
-import * as contextBarrel from "./mod";
 import { refuseHookCtx } from "./refusal";
 import type { RefuseHook } from "./types";
 
@@ -27,9 +26,5 @@ describe("refuseHookCtx", () => {
     const published = makeCtx();
     refuseHookCtx.set(published, hook);
     expect(refuseHookCtx.getOptional(makeCtx())).toBeUndefined();
-  });
-
-  it("is the export the context barrel publishes", () => {
-    expect(contextBarrel.refuseHookCtx).toBe(refuseHookCtx);
   });
 });

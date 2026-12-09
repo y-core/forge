@@ -28,17 +28,17 @@ const base = { slot: "probe", class: "probe-class", props: {}, message: MESSAGE 
 const ghostItem = (overrides: Parameters<typeof resolveButtonClasses>[0] = {}): string =>
   resolveButtonClasses({ tone: "neutral", appearance: "ghost", size: "sm", ...overrides });
 
-const TOOLBAR_ITEM_CLASS = ghostItem();
-const BUTTON_ICON_CLASS = ghostItem({ shape: "icon" });
-const BUTTON_DEFAULT_CLASS = resolveButtonClasses();
+const toolbarItemClass = ghostItem();
+const buttonIconClass = ghostItem({ shape: "icon" });
+const buttonDefaultClass = resolveButtonClasses();
 
 const TOOLTIP_TRIGGER_CLASS = "cursor-default focus-ring";
-const TRIGGER_BOX_CLASS = cn(buttonBox({ size: "sm" }), "border-transparent");
-const MENU_WITH_TOOLTIP_CLASS = cn(TRIGGER_BOX_CLASS, "cursor-pointer", TOOLTIP_TRIGGER_CLASS);
-const POPOVER_WITH_TOOLTIP_CLASS = cn(TRIGGER_BOX_CLASS, "cursor-pointer list-none", TOOLTIP_TRIGGER_CLASS);
-const TOOLBAR_ITEM_WITH_TOOLTIP_CLASS = cn(TOOLBAR_ITEM_CLASS, TOOLTIP_TRIGGER_CLASS);
-const MENU_ITEM_WITH_TOOLTIP_CLASS = cn(MENU_ITEM_CLASS, TOOLTIP_TRIGGER_CLASS);
-const MENU_WITH_TOOLBAR_WITH_TOOLTIP_CLASS = TOOLBAR_ITEM_WITH_TOOLTIP_CLASS;
+const triggerBoxClass = cn(buttonBox({ size: "sm" }), "border-transparent");
+const menuWithTooltipClass = cn(triggerBoxClass, "cursor-pointer", TOOLTIP_TRIGGER_CLASS);
+const popoverWithTooltipClass = cn(triggerBoxClass, "cursor-pointer", TOOLTIP_TRIGGER_CLASS);
+const toolbarItemWithTooltipClass = cn(toolbarItemClass, TOOLTIP_TRIGGER_CLASS);
+const menuItemWithTooltipClass = cn(MENU_ITEM_CLASS, TOOLTIP_TRIGGER_CLASS);
+const MENU_WITH_TOOLBAR_WITH_TOOLTIP_CLASS = toolbarItemWithTooltipClass;
 
 describe("cloneAsChild — button options the compound never set", () => {
   it("leaves a child button's own type alone when no type option is given", async () => {
@@ -242,6 +242,7 @@ describe("cloneAsChild — a component child carrying an href is a link", () => 
       "aria-busy": "true",
       "aria-disabled": "true",
       "data-busy": "",
+      "data-disabled": "",
       role: "link",
       tabindex: "0",
     });
@@ -351,7 +352,7 @@ describe("data-slot composition through an unrendered component child", () => {
       ),
     ).toBe(
       '<button type="button" data-slot="menu-trigger tooltip-trigger" command="toggle-popover" commandfor="file-menu" ' +
-        `aria-controls="file-menu" aria-expanded="false" aria-haspopup="menu" class="${MENU_WITH_TOOLTIP_CLASS}" aria-describedby="tip" id="file-menu-trigger">File</button>`,
+        `aria-controls="file-menu" aria-expanded="false" aria-haspopup="menu" class="${menuWithTooltipClass}" aria-describedby="tip" id="file-menu-trigger">File</button>`,
     );
   });
 
@@ -365,7 +366,7 @@ describe("data-slot composition through an unrendered component child", () => {
     ).toBe(
       '<button type="button" data-slot="popover-trigger tooltip-trigger" command="toggle-popover" commandfor="panel" ' +
         'aria-controls="panel" aria-expanded="false" aria-haspopup="dialog" ' +
-        `class="${POPOVER_WITH_TOOLTIP_CLASS}" aria-describedby="tip">Panel</button>`,
+        `class="${popoverWithTooltipClass}" aria-describedby="tip">Panel</button>`,
     );
   });
 
@@ -380,7 +381,7 @@ describe("data-slot composition through an unrendered component child", () => {
       ),
     ).toBe(
       '<button type="button" data-slot="toolbar-button toolbar-trigger tooltip-trigger" ' +
-        `class="${TOOLBAR_ITEM_WITH_TOOLTIP_CLASS}" data-toolbar-item="" command="toggle-popover" ` +
+        `class="${toolbarItemWithTooltipClass}" data-toolbar-item="" command="toggle-popover" ` +
         'commandfor="flyout" aria-describedby="tip">B</button>',
     );
   });
@@ -394,7 +395,7 @@ describe("data-slot composition through an unrendered component child", () => {
       ),
     ).toBe(
       '<button type="button" data-slot="toolbar-button tooltip-trigger" ' +
-        `class="${TOOLBAR_ITEM_WITH_TOOLTIP_CLASS}" data-toolbar-item="" aria-describedby="tip">B</button>`,
+        `class="${toolbarItemWithTooltipClass}" data-toolbar-item="" aria-describedby="tip">B</button>`,
     );
   });
 
@@ -407,7 +408,7 @@ describe("data-slot composition through an unrendered component child", () => {
       ),
     ).toBe(
       '<button type="button" role="menuitem" data-slot="menu-submenu-trigger tooltip-trigger" command="toggle-popover" ' +
-        `commandfor="more" aria-controls="more" aria-expanded="false" aria-haspopup="menu" class="${escapeHtml(MENU_ITEM_WITH_TOOLTIP_CLASS)}" aria-describedby="tip" id="more-trigger">More</button>`,
+        `commandfor="more" aria-controls="more" aria-expanded="false" aria-haspopup="menu" class="${escapeHtml(menuItemWithTooltipClass)}" aria-describedby="tip" id="more-trigger">More</button>`,
     );
   });
 
@@ -436,7 +437,7 @@ describe("data-slot composition through an unrendered component child", () => {
       ),
     ).toBe(
       '<button type="button" data-slot="menu-trigger tooltip-trigger" command="toggle-popover" commandfor="file-menu" ' +
-        `aria-controls="file-menu" aria-expanded="false" aria-haspopup="menu" class="${MENU_WITH_TOOLTIP_CLASS}" aria-describedby="tip" id="file-menu-trigger">File</button>`,
+        `aria-controls="file-menu" aria-expanded="false" aria-haspopup="menu" class="${menuWithTooltipClass}" aria-describedby="tip" id="file-menu-trigger">File</button>`,
     );
   });
 });
@@ -449,7 +450,7 @@ describe("a caller's own data-slot on an asChild compound", () => {
           <a href='/x'>Go</a>
         </Toolbar.Button>,
       ),
-    ).toBe(`<a href="/x" data-toolbar-item="" class="${TOOLBAR_ITEM_CLASS}" data-slot="toolbar-button rail-tool">Go</a>`);
+    ).toBe(`<a href="/x" data-toolbar-item="" class="${toolbarItemClass}" data-slot="toolbar-button rail-tool">Go</a>`);
   });
 
   it("survives on Button — the shape chrome/Toolbar's flyout title action renders", async () => {
@@ -459,7 +460,7 @@ describe("a caller's own data-slot on an asChild compound", () => {
           <a href='/x'>Go</a>
         </Button>,
       ),
-    ).toBe(`<a href="/x" class="${BUTTON_ICON_CLASS}" data-slot="button toolbar-title-action">Go</a>`);
+    ).toBe(`<a href="/x" class="${buttonIconClass}" data-slot="button toolbar-title-action">Go</a>`);
   });
 
   it("stacks behind the child's own token when the child declares one too", async () => {
@@ -471,7 +472,7 @@ describe("a caller's own data-slot on an asChild compound", () => {
           </button>
         </Button>,
       ),
-    ).toBe('<button type="button" data-slot="inner button caller" ' + `class="${BUTTON_DEFAULT_CLASS}">Go</button>`);
+    ).toBe('<button type="button" data-slot="inner button caller" ' + `class="${buttonDefaultClass}">Go</button>`);
   });
 });
 

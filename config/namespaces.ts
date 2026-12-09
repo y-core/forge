@@ -16,7 +16,6 @@ export const LEAF: readonly string[] = [
   "result",
   "router",
   "site",
-  "storage/backup",
   "tooling/lint",
   "tooling/term",
   "ui/contracts",
@@ -101,6 +100,7 @@ export const EDGES: Record<string, Record<string, EdgeKind>> = {
   "render/pdf/fonts": { "render/pdf": "type" },
   security: { http: "value", logging: "value", relax: "value" },
   session: { "crypto/keyring": "value", http: "value" },
+  "storage/backup": { "storage/db": "value" },
   "storage/db": { http: "value", logging: "value" },
   "storage/kv": { logging: "value" },
   "storage/r2": { "crypto/keyring": "value", http: "value", logging: "value" },
@@ -117,7 +117,7 @@ export const EDGES: Record<string, Record<string, EdgeKind>> = {
     "storage/r2": "value",
     "tooling/cf": "value",
   },
-  "testing/d1": { "storage/db": "value", "tooling/db": "value" },
+  "testing/d1": { "storage/db": "value", testing: "value", "tooling/db": "value" },
   "testing/coverage": { "ui/chrome": "value", "ui/controls": "value", "ui/core": "value", "ui/server": "value" },
   "tooling/assets": {
     assets: "type",
@@ -173,6 +173,9 @@ export const EDGE_MODULES: Record<string, Record<string, readonly string[]>> = {
       "src/auth/types.ts",
     ],
   },
-  "render/markdown/editor/client": { "render/markdown": ["src/render/markdown/editing.ts", "src/render/markdown/trusted-types.ts"] },
+  "render/markdown/editor/client": {
+    "render/markdown": ["src/render/markdown/callout.ts", "src/render/markdown/editing.ts", "src/render/markdown/trusted-types.ts"],
+  },
   "render/markdown/editor/textarea/client": { "render/markdown": ["src/render/markdown/editing.ts"], "ui/client": ["src/ui/client/dom.ts"] },
+  "testing/d1": { testing: ["src/testing/bind-values.ts"] },
 };

@@ -28,22 +28,27 @@ function endedAt(from: number, to: number): MarkdownEdit {
   return { from, to, insert: "", selection: { from, to: from } };
 }
 
-function withoutSegments(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(withoutSegments);
-  if (value === null || typeof value !== "object") return value;
-  return Object.fromEntries(Object.entries(value).flatMap(([key, field]) => (key === "segments" ? [] : [[key, withoutSegments(field)]])));
-}
-
 const CORPUS = [...spec.examples, ...gfm.examples].map(({ markdown }) => markdown);
 
-describe("scanBlocks() over one unit alone — what a command parses instead of the document", () => {
-  it("answers exactly the node the whole document holds, for every unit of the CommonMark and GFM examples", () => {
-    const alone = CORPUS.map((source) =>
-      scanBlocks(source).units.map((unit) => scanBlocks(source.slice(unit.start, unit.end)).units.map(({ node }) => withoutSegments(node))),
-    );
-    const inDocument = CORPUS.map((source) => scanBlocks(source).units.map(({ node }) => [withoutSegments(node)]));
-    expect(alone).toEqual(inDocument);
+const SCANS_DIFFERENTLY_ALONE = ["a\n>2) [ ] x\n", "a\n\n\u{feff}- [ ] x\n"];
+
+describe("the editing commands read a unit as the document holding it does", () => {
+  it("find exactly the boxes listTasks finds, over the CommonMark and GFM examples and each unit that scans differently alone", () => {
+    const sources = [...CORPUS, ...SCANS_DIFFERENTLY_ALONE];
+    const boxed = sources.map((source) => {
+      const draft = createMarkdownDraft(source);
+      return draft.units.flatMap((unit) => (unit.start < source.length ? unitTaskBoxes(draft, unit.start) : []));
+    });
+    expect(boxed).toEqual(sources.map((source) => listTasks(parseMarkdown(source)).map((task) => task.offset)));
   });
+
+  for (const source of SCANS_DIFFERENTLY_ALONE) {
+    it(`neither toggles nor continues ${JSON.stringify(source)}, which the renderer shows as no list`, () => {
+      const draft = createMarkdownDraft(source);
+      const caret = source.length - 1;
+      expect([toggleTask(draft, source.indexOf("[")), continueList(draft, { from: caret, to: caret })]).toEqual([null, null]);
+    });
+  }
 });
 
 describe("createMarkdownDraft() — a text and its unit bounds", () => {
@@ -83,7 +88,7 @@ describe("reviseMarkdownDraft() — a draft kept current", () => {
   });
 });
 
-describe("continueList() — a command that parses only the draft's unit", () => {
+describe("continueList() — a command that trusts the draft's own bounds", () => {
   it("continues an item the draft's bounds isolate from a fence opened in the unit before", () => {
     const draft: MarkdownDraft = {
       text: "```\n- a",
@@ -96,11 +101,11 @@ describe("continueList() — a command that parses only the draft's unit", () =>
   });
 });
 
-describe("continueList() — task-forge's nextListPrefix continuations, caret after the new marker", () => {
+describe("continueList() — continuations, caret after the new marker", () => {
   const cases: readonly { name: string; text: string; insert: string }[] = [
     { name: "a dash bullet with a dash", text: "- one", insert: "\n- " },
     { name: "a star bullet with a star", text: "* one", insert: "\n* " },
-    { name: "a plus bullet with a plus (task-forge: not an item)", text: "+ one", insert: "\n+ " },
+    { name: "a plus bullet with a plus", text: "+ one", insert: "\n+ " },
     { name: "an indented bullet at its indent", text: "  - one", insert: "\n  - " },
     { name: "a dotted item with the next ordinal", text: "1. one", insert: "\n2. " },
     { name: "a parenthesized item keeping its delimiter", text: "9) one", insert: "\n10) " },
@@ -128,14 +133,14 @@ describe("continueList() — task-forge's nextListPrefix continuations, caret af
   });
 });
 
-describe("continueList() — task-forge's parseListLine lines, read by forge's parser", () => {
+describe("continueList() — which lines continue, end or leave the list", () => {
   const continues: readonly { name: string; line: string; insert: string }[] = [
     { name: "a bullet keeping inner spacing", line: "- a  b", insert: "\n- " },
     { name: "a parenthesized ordered item", line: "12) one", insert: "\n13) " },
     { name: "a box ticked in capitals", line: "- [X] done", insert: "\n- [ ] " },
     { name: "a box on a star bullet", line: "* [ ] todo", insert: "\n* [ ] " },
     { name: "an indented box", line: "  - [x] done", insert: "\n  - [ ] " },
-    { name: "a box on an ordered item, as a task (task-forge: text)", line: "1. [x] done", insert: "\n2. [ ] " },
+    { name: "a box on an ordered item, as a task", line: "1. [x] done", insert: "\n2. [ ] " },
     { name: "a box with no space before its label, as a plain item", line: "- [x]done", insert: "\n- " },
     { name: "a box holding another character, as a plain item", line: "- [y] maybe", insert: "\n- " },
     { name: "a box with two spaces inside, as a plain item", line: "- [  ] todo", insert: "\n- " },
@@ -150,7 +155,7 @@ describe("continueList() — task-forge's parseListLine lines, read by forge's p
   const ends: readonly { name: string; line: string }[] = [
     { name: "a bullet with nothing after its space", line: "- " },
     { name: "a box with no label", line: "- [ ]" },
-    { name: "a marker alone (task-forge: not an item)", line: "-" },
+    { name: "a marker alone", line: "-" },
   ];
 
   for (const { name, line } of ends) {
@@ -160,7 +165,7 @@ describe("continueList() — task-forge's parseListLine lines, read by forge's p
   }
 
   const nonItems: readonly { name: string; line: string }[] = [
-    { name: "a bullet indented by a tab, which is indented code (task-forge: an item)", line: "\t- one" },
+    { name: "a bullet indented by a tab, which is indented code", line: "\t- one" },
     { name: "a paragraph line", line: "plain" },
     { name: "an empty line", line: "" },
     { name: "a marker with no space after it", line: "-one" },

@@ -4,8 +4,6 @@ import { mountFragmentObserver } from "./fragment-observer";
 import type { FragmentEntry } from "./types";
 import type { CarouselDotsOptions } from "./types";
 
-// `location`, never `page`: the reader moved within a page that never navigated, which is the same
-// ruling `scroll-spy.ts` follows for a spied section.
 const CURRENT_ATTR = "aria-current";
 const CURRENT_VALUE = "location";
 
@@ -36,8 +34,6 @@ export function mountCarouselDots(options: CarouselDotsOptions): () => void {
         return null;
       }
 
-      // `Pagination.Item`'s variants bake the selected look into utility classes, so both spellings
-      // are lifted off the server-rendered row rather than written a second time here.
       const on = entries.find((entry) => entry.link.hasAttribute(STATE_ATTRS.selected))?.link.getAttribute("class");
       const off = entries.find((entry) => !entry.link.hasAttribute(STATE_ATTRS.selected))?.link.getAttribute("class");
       // `Carousel.Dots` clamps `current`, so a row with no marked dot is markup this controller did
@@ -70,8 +66,6 @@ export function mountCarouselDots(options: CarouselDotsOptions): () => void {
             best = entry;
           }
         }
-        // Mid-flick every slide can be below the first threshold; the last marking is the truthful one to
-        // keep, and blanking the row would flicker the highlight off on every scroll.
         if (!best) return;
         for (const entry of entries) mark(entry, entry === best);
       };

@@ -45,8 +45,8 @@ const parseStrikethrough: InlineParse = (cx, next, pos) => {
 // Lezer's GFM parser opens on the last two tildes of a longer run; micromark reads any run past two as text.
 const STRIKETHROUGH: MarkdownConfig = { parseInline: [{ name: "Strikethrough", parse: parseStrikethrough }] };
 
-/** Creates the markdown language with a `\n`-only line separator, so a typed `\r` stays content. @internal */
-export function markdownSyntax(): Extension {
+/** Creates the markdown language with a `\n`-only line separator. @internal */
+export function createMarkdownSyntax(): Extension {
   return [
     markdown({
       base: markdownLanguage,
@@ -55,6 +55,7 @@ export function markdownSyntax(): Extension {
       completeHTMLTags: false,
       pasteURLAsLink: false,
     }).language,
+    // Only `\n` separates lines, so a typed `\r` stays content, as the renderer reads it.
     EditorState.lineSeparator.of("\n"),
   ];
 }

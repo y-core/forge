@@ -9,8 +9,8 @@ import { Toast } from "./toast";
 
 const W_80 = 320;
 
-// Reduced motion is what lets a placement assertion read a settled rect on the frame it opens.
 async function open(page: Page, side: PhysicalSide = "left", motion = false): Promise<void> {
+  // Reduced motion is what lets a placement assertion read a settled rect on the frame it opens.
   if (!motion) await page.emulateMedia({ reducedMotion: "reduce" });
   const html = await render([
     Drawer.Trigger({ for: "nav", id: "open-it", children: "Menu" }),
@@ -120,7 +120,7 @@ test.describe("Drawer", { tag: "@cross-engine" }, () => {
     expect(sliding, "no translate transition ran on open").toBe(true);
 
     // The one case that must not opt out of motion: `@starting-style` puts the panel a full width
-    // off-screen, and this is what proves it arrives — polled, because it arrives over `--forge-motion-enter`.
+    // off-screen, and it arrives over `--forge-motion-enter`, so its position is polled.
     await expect.poll(() => box(page).then((rect) => rect.left)).toBe(0);
   });
 

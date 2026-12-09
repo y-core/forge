@@ -1,7 +1,7 @@
 import { basename, dirname, relative, resolve } from "node:path";
 import process from "node:process";
 
-import { assessSecretValues } from "../../../config/secrets";
+import { assessSecretValues, SLOT_REFUSAL } from "../../../config/secrets";
 import type { ProvidedSecretDefinition, RootSecretDefinition, SecretDefinitions } from "../../../config/types";
 import { isTurnstileTestingSecret } from "../../../form/turnstile-testing-secrets";
 import { CliError } from "../../cli/errors";
@@ -13,7 +13,6 @@ import { describeCfFailure } from "../api/errors";
 import { resolveCfAuth } from "../auth";
 import { locateWorkerConfig } from "../dev/deploy";
 import type { CfAuth, WranglerConfig } from "../types";
-import { loadSecretDeclaration } from "./declaration";
 import { loadSecretFixtures, SECRETS_MODULE_DEFAULT } from "./fixtures";
 import {
   adoptGeneratedSlot,
@@ -24,7 +23,14 @@ import {
   readProvided,
   writeProvided,
 } from "./local";
-import { LOCAL_ENVIRONMENT, describeSecretsWriteFailure, readRemoteSecretNames, resolveSecretsTargets, writeSecrets } from "./remote";
+import {
+  LOCAL_ENVIRONMENT,
+  describeSecretsWriteFailure,
+  loadDeclaredSecrets,
+  readRemoteSecretNames,
+  resolveSecretsTargets,
+  writeSecrets,
+} from "./remote";
 import type { LocalSecretsProblem, SecretCommandDeps, SecretsTarget } from "./types";
 
 type SetTarget = { readonly kind: "local" } | { readonly kind: "remote"; readonly target: SecretsTarget; readonly auth: CfAuth };
@@ -45,13 +51,7 @@ function refuse(message: string): never {
 }
 
 async function loadDefinitions(configPath: string, module: string | undefined): Promise<SecretDefinitions> {
-  let definitions: SecretDefinitions | undefined;
-  try {
-    definitions = await loadSecretDeclaration(dirname(configPath), module);
-  } catch (error) {
-    if (!(error instanceof Error)) throw error;
-    refuse(error.message);
-  }
+  const definitions = await loadDeclaredSecrets(configPath, module);
   return (
     definitions ?? refuse(`no secrets declaration at ${module ?? SECRETS_MODULE_DEFAULT} beside the config, so no provided secret is declared`)
   );
@@ -76,7 +76,7 @@ function providedDefinition(name: string, definitions: SecretDefinitions): Provi
   return refuse(`${name} is not a provided secret the declaration holds; it declares ${provided.length === 0 ? "none" : provided.join(", ")}`);
 }
 
-/** One line naming a local secrets file's problem and its fix, relative to `appDir`, never a value. @internal */
+/** One line naming a local secrets file's problem and its fix, relative to `appDir`. @internal */
 export function describeLocalSecretsProblem(problem: LocalSecretsProblem, appDir: string): string {
   const file = relative(appDir, problem.path);
   switch (problem.kind) {
@@ -199,10 +199,7 @@ function adoptedKey(value: string, adopt: AdoptSlot): string {
   }
   const state = assessSecretValues({ [root]: adopt.definition }, { [slot]: value }).get(slot);
   if (state === "missing") refuse(`${slot} was given no value; nothing was written`);
-  if (state === "invalid")
-    refuse(
-      `${slot} must be one hex key of an even number of hex characters, at least 64, carrying at least 8 distinct byte values; nothing was written`,
-    );
+  if (state === "invalid") refuse(`${slot} ${SLOT_REFUSAL}; nothing was written`);
   return value;
 }
 
@@ -251,7 +248,12 @@ async function refuseUnadoptable(adopt: AdoptSlot, target: SetTarget, configPath
   await refuseRemotePresent(adopt, target.target, target.auth, fetch);
 }
 
-async function refuseRemotePresent(adopt: AdoptSlot, target: SecretsTarget, auth: CfAuth, fetch: SecretCommandDeps["fetch"]): Promise<void> {
+async function refuseRemotePresent(
+  adopt: AdoptSlot,
+  target: SecretsTarget,
+  auth: CfAuth,
+  fetch: SecretCommandDeps["fetch"],
+): Promise<readonly string[] | null> {
   const { scriptName } = target;
   const names = await readRemoteSecretNames(createCfClient(auth, fetch), auth.accountId, scriptName);
   if (!names.ok) {
@@ -261,15 +263,18 @@ async function refuseRemotePresent(adopt: AdoptSlot, target: SecretsTarget, auth
     );
   }
   if (names.data?.includes(adopt.slot)) refusePresent(adopt.slot, `exists on ${scriptName}`);
+  return names.data;
 }
 
-// Re-reads first, so a slot generated while the prompt waited is never overwritten.
 async function adoptRemote(adopt: AdoptSlot, key: string, target: SecretsTarget, auth: CfAuth, fetch: SecretCommandDeps["fetch"]): Promise<string> {
-  await refuseRemotePresent(adopt, target, auth, fetch);
+  // Re-read, so a slot generated while the prompt waited is never overwritten.
+  const names = await refuseRemotePresent(adopt, target, auth, fetch);
   const written = await writeSecrets(createCfClient(auth, fetch), auth.accountId, target, { [adopt.slot]: key });
   if (!written.ok)
     throw new CliError("external", `${adopt.slot} was not adopted on ${target.scriptName}: ${describeSecretsWriteFailure(written.error, target)}`);
-  return `adopted ${adopt.slot} on ${target.scriptName}${written.data.drafted ? DRAFTED : ""}`;
+  const adopted = `adopted ${adopt.slot} on ${target.scriptName}${written.data.drafted ? DRAFTED : ""}`;
+  if (!names?.includes(adopt.sibling)) return adopted;
+  return `${adopted}\n${adopt.sibling} is already set there, and Cloudflare never returns a secret's value, so the two were not compared: if they hold one key, every request that resolves ${adopt.root} fails until one is replaced`;
 }
 
 async function runAdopt(
@@ -295,7 +300,7 @@ async function runAdopt(
   return target.kind === "local" ? adoptLocal(adopt, key, configPath) : adoptRemote(adopt, key, target.target, target.auth, deps.fetch);
 }
 
-/** `forge cf secret set NAME`: reads a provided value from stdin, validates it, then writes it to `provided.json` or, under `--env`/`--remote`, to that Worker; under `--adopt`, fills an absent root slot with an existing key instead; never echoes a value. @internal */
+/** `forge cf secret set NAME`: writes a provided value read from stdin locally or to a deployed Worker. @internal */
 export async function runSecretSet(args: readonly string[], flags: SetFlags, deps: SecretCommandDeps, ctx?: CliContext): Promise<void> {
   if (args.length > 1) refuse("`forge cf secret set` takes the value on stdin only, never as an argument: pipe it in, or type it at the prompt");
   const name = args[0] ?? refuse("name the provided secret to set");

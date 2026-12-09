@@ -35,9 +35,10 @@ export const DEFAULT_PAGE_LIMIT = 50;
 /** The most rows one page may ask for. @internal */
 export const MAX_PAGE_LIMIT = 200;
 
-/** Clamps a caller's page size into the range a statement may bind — SQLite reads `LIMIT -1` as no limit. @internal */
+/** Clamps a caller's page size into the range a statement may bind. @internal */
 export function pageLimit(limit: number | undefined): number {
   if (limit === undefined || !Number.isFinite(limit)) return DEFAULT_PAGE_LIMIT;
+  // Never below 1: SQLite reads `LIMIT -1` as no limit.
   return Math.min(MAX_PAGE_LIMIT, Math.max(1, Math.trunc(limit)));
 }
 
@@ -48,7 +49,7 @@ export function blobBytes(value: unknown): Uint8Array<ArrayBuffer> {
   if (value instanceof Uint8Array) return value as Uint8Array<ArrayBuffer>;
   if (value instanceof ArrayBuffer) return new Uint8Array(value);
   if (Array.isArray(value)) return new Uint8Array(value as number[]);
-  throw new TypeError("user store: expected a BLOB column to read back as bytes");
+  throw new TypeError("auth store: expected a BLOB column to read back as bytes");
 }
 
 // `convertUuidToBytes` throws, and every call site binds it as an argument to the query — in the caller's
@@ -63,7 +64,7 @@ export function uuidKey(id: string): Uint8Array<ArrayBuffer> | null {
   }
 }
 
-/** Runs a row decode inside the `Result` boundary, so a corrupt column is `unavailable` and not a throw. @internal */
+/** Runs a row decode inside the `Result` boundary, answering a corrupt column as `unavailable`. @internal */
 export function readRow<T>(operation: string, read: () => T): AuthStoreResult<T> {
   try {
     return ok(read());
@@ -74,7 +75,7 @@ export function readRow<T>(operation: string, read: () => T): AuthStoreResult<T>
 
 // An insert is the one shape with no in-band "no such row". A foreign key pointing at a malformed
 // id is what the constraint would have refused, so the caller sees the failure the backend gives.
-/** The failure an insert reports when the owner id it must reference is not a canonical UUID — the one the foreign key gives. @internal */
+/** The failure an insert reports when the owner id it must reference is not a canonical UUID. @internal */
 export function unknownOwner(operation: string): AuthStoreError {
   return new AuthStoreError("reference", operation);
 }
@@ -90,7 +91,7 @@ function toUuid(value: unknown): string {
 
 const APP_KEY_REFUSAL_RULES: ReadonlySet<D1ConstraintRule> = new Set(["foreign-key", "not-null", "check"]);
 
-/** Whether a forge DELETE's failure is a foreign-key, NOT NULL or CHECK refusal; the DELETE writes no value itself, so only an app key's ON DELETE action raises one. @internal */
+/** Whether a forge DELETE's failure is a foreign-key, NOT NULL or CHECK refusal. @internal */
 export function isAppKeyDeleteRefusal(cause: unknown): boolean {
   const rule = classifyD1Error(cause).constraint?.rule;
   return rule !== undefined && APP_KEY_REFUSAL_RULES.has(rule);
@@ -113,7 +114,7 @@ function flag(value: number): boolean {
   return value !== 0;
 }
 
-/** @internal */
+/** Reads an `auth_users` row into an `AuthUser`. @internal */
 export function readUser(row: UserRow): AuthUser {
   return {
     id: toUuid(row.id),
@@ -129,7 +130,7 @@ export function readUser(row: UserRow): AuthUser {
   };
 }
 
-/** @internal */
+/** Reads an `auth_sessions` row into an `AuthSessionRecord`. @internal */
 export function readAuthSessionRecord(row: AuthSessionRecordRow): AuthSessionRecord {
   return {
     id: toUuid(row.session_id),
@@ -142,7 +143,7 @@ export function readAuthSessionRecord(row: AuthSessionRecordRow): AuthSessionRec
   };
 }
 
-/** @internal */
+/** Reads a session row joined to its owner into an `AuthSessionResolved`. @internal */
 export function readAuthSession(row: AuthSessionRow): AuthSessionResolved {
   return { user: { id: toUuid(row.id), email: row.email, isAdmin: flag(row.is_admin) }, session: readAuthSessionRecord(row) };
 }
@@ -151,7 +152,7 @@ function toUuidOrNull(value: unknown): string | null {
   return value === null || value === undefined ? null : toUuid(value);
 }
 
-/** @internal */
+/** Reads an `auth_security_events` row into an `AuthSecurityEvent`. @internal */
 export function readSecurityEvent(row: SecurityEventRow): AuthSecurityEvent {
   return {
     id: toUuid(row.id),
@@ -164,7 +165,7 @@ export function readSecurityEvent(row: SecurityEventRow): AuthSecurityEvent {
   };
 }
 
-/** @internal */
+/** Reads an `auth_factors` row into an `AuthFactor`. @internal */
 export function readFactor(row: FactorRow): AuthFactor {
   return {
     id: toUuid(row.id),
@@ -188,7 +189,7 @@ function readTransports(value: string | null): string[] {
   return Array.isArray(parsed) ? (parsed as string[]) : [];
 }
 
-/** @internal */
+/** Reads an `auth_credentials` row into an `AuthCredential`. @internal */
 export function readCredential(row: CredentialRow): AuthCredential {
   return {
     id: toUuid(row.id),
@@ -207,7 +208,7 @@ export function readCredential(row: CredentialRow): AuthCredential {
   };
 }
 
-/** @internal */
+/** Reads an `auth_identity_links` row into an `AuthIdentityLink`. @internal */
 export function readIdentityLink(row: IdentityLinkRow): AuthIdentityLink {
   return {
     id: toUuid(row.id),
@@ -227,7 +228,7 @@ function readScopes(value: string): string[] {
   return parsed as string[];
 }
 
-/** @internal */
+/** Reads an `auth_access_tokens` row into an `AuthAccessToken`. @internal */
 export function readAccessToken(row: AccessTokenRow): AuthAccessToken {
   return {
     id: toUuid(row.id),
@@ -241,11 +242,11 @@ export function readAccessToken(row: AccessTokenRow): AuthAccessToken {
   };
 }
 
-/** Matches a row unless it is the only admin who could still sign in — a deactivated one cannot recover a deployment. @internal */
-export const NOT_LAST_ADMIN: SqlFragment = sql`(is_admin = 0 OR deactivated_at IS NOT NULL OR (SELECT COUNT(*) FROM auth_users WHERE is_admin = 1 AND deactivated_at IS NULL) > 1)`;
+/** Matches a row unless it is the only admin who could still sign in. @internal */
+export const notLastAdmin: SqlFragment = sql`(is_admin = 0 OR deactivated_at IS NOT NULL OR (SELECT COUNT(*) FROM auth_users WHERE is_admin = 1 AND deactivated_at IS NULL) > 1)`;
 
 /** Matches only while the deployment has no admin who could sign in — the same predicate `countAdmins` reads. @internal */
-export const NO_ADMIN_YET: SqlFragment = sql`NOT EXISTS (SELECT 1 FROM auth_users WHERE is_admin = 1 AND deactivated_at IS NULL)`;
+export const noAdminYet: SqlFragment = sql`NOT EXISTS (SELECT 1 FROM auth_users WHERE is_admin = 1 AND deactivated_at IS NULL)`;
 
 /** Names what a guarded delete batch did from its probe row and the rows its delete wrote. @internal */
 export function authGuardedDeleteOutcome<Refusal extends string>(

@@ -13,10 +13,11 @@ import { createAuthSessionStore } from "../../src/auth/stores/sessions";
 import { createUserStore } from "../../src/auth/stores/users";
 import type { AuthFactorKind, AuthSecurityEventType, AuthUserPage } from "../../src/auth/types";
 import type { KeyRing } from "../../src/crypto/keyring/types";
-import { base32Decode, hotpCode, totpCounter } from "../../src/crypto/primitives/mod";
+import { base32Decode } from "../../src/crypto/primitives/base32";
+import { hotpCode, totpCounter } from "../../src/crypto/primitives/hotp";
 import { createD1Client } from "../../src/storage/db/client";
 import { convertUuidToBytes, createUuidv7, generateUuidv7 } from "../../src/storage/db/uuid";
-import type { TestD1 } from "../../src/testing/d1/mod";
+import type { TestD1 } from "../../src/testing/d1/types";
 import { claimedEmailChange, insertSession, openAuthD1, securityEvents, sessionCount, signedUp, tokenHash } from "./auth-d1.fixture";
 
 const AT = 2_000_000;
@@ -90,7 +91,7 @@ async function passkey(userId: string): Promise<string> {
   const created = await stores.credentials.create(
     { userId, credentialId: `credential-${generateUuidv7()}`, publicKey: new Uint8Array(65), algorithm: -7, signCount: 0 },
     ARRANGED_AT,
-    { keep: null },
+    { sessionTokenHash: null },
   );
   if (!created.ok) throw created.error;
   return created.data.id;
@@ -106,7 +107,9 @@ async function stagedCodes(userId: string): Promise<{ factorId: string; hashes: 
 
 async function committedCodes(userId: string): Promise<{ factorId: string; hashes: Uint8Array<ArrayBuffer>[] }> {
   const codes = await stagedCodes(userId);
-  const committed = await stores.recovery.commit(userId, codes.factorId, codes.hashes[0] as Uint8Array<ArrayBuffer>, ARRANGED_AT, { keep: null });
+  const committed = await stores.recovery.commit(userId, codes.factorId, codes.hashes[0] as Uint8Array<ArrayBuffer>, ARRANGED_AT, {
+    sessionTokenHash: null,
+  });
   if (!committed.ok) throw committed.error;
   return codes;
 }
@@ -114,7 +117,7 @@ async function committedCodes(userId: string): Promise<{ factorId: string; hashe
 interface Scene {
   owner: string;
   actor: string;
-  keep: Uint8Array<ArrayBuffer>;
+  sessionTokenHash: Uint8Array<ArrayBuffer>;
 }
 
 interface EventCase {
@@ -133,7 +136,7 @@ const cases: EventCase[] = [
         await stores.credentials.create(
           { userId: scene.owner, credentialId: `credential-${generateUuidv7()}`, publicKey: new Uint8Array(65), algorithm: -7, signCount: 0 },
           AT,
-          { keep: scene.keep },
+          { sessionTokenHash: scene.sessionTokenHash },
         )
       ).ok,
     outcome: true,
@@ -144,7 +147,7 @@ const cases: EventCase[] = [
     title: "credentials.removeForUser records factor-removed for a passkey and revokes the owner's other sessions",
     prepare: async (owner) => {
       const id = await passkey(owner);
-      return (scene) => stores.credentials.removeForUser(id, scene.owner, AT, { keep: scene.keep }, []);
+      return (scene) => stores.credentials.removeForUser(id, scene.owner, AT, { sessionTokenHash: scene.sessionTokenHash }, []);
     },
     outcome: { ok: true, data: "changed" },
     event: { type: "factor-removed", factorKind: "passkey", session: "keep", admin: null },
@@ -154,7 +157,7 @@ const cases: EventCase[] = [
     title: "factors.confirm records factor-added for the confirmed kind and revokes the owner's other sessions",
     prepare: async (owner) => {
       const id = await enrolled(owner, "totp-app");
-      return (scene) => stores.factors.confirm(id, scene.owner, AT, { keep: scene.keep });
+      return (scene) => stores.factors.confirm({ id, userId: scene.owner, at: AT, origin: { sessionTokenHash: scene.sessionTokenHash } });
     },
     outcome: { ok: true, data: true },
     event: { type: "factor-added", factorKind: "totp-app", session: "keep", admin: null },
@@ -164,7 +167,7 @@ const cases: EventCase[] = [
     title: "factors.confirm of a passkey row records nothing and revokes nothing, since its credential did both",
     prepare: async (owner) => {
       const id = await enrolled(owner, "passkey");
-      return (scene) => stores.factors.confirm(id, scene.owner, AT, { keep: scene.keep });
+      return (scene) => stores.factors.confirm({ id, userId: scene.owner, at: AT, origin: { sessionTokenHash: scene.sessionTokenHash } });
     },
     outcome: { ok: true, data: true },
     event: null,
@@ -174,7 +177,7 @@ const cases: EventCase[] = [
     title: "factors.confirm of a factor already confirmed records nothing and revokes nothing",
     prepare: async (owner) => {
       const id = await enrolled(owner, "totp-app", ARRANGED_AT);
-      return (scene) => stores.factors.confirm(id, scene.owner, AT, { keep: scene.keep });
+      return (scene) => stores.factors.confirm({ id, userId: scene.owner, at: AT, origin: { sessionTokenHash: scene.sessionTokenHash } });
     },
     outcome: { ok: true, data: false },
     event: null,
@@ -184,7 +187,15 @@ const cases: EventCase[] = [
     title: "factors.replaceSecret of a confirmed app records factor-replaced and revokes the owner's other sessions",
     prepare: async (owner) => {
       const id = await enrolled(owner, "totp-app", ARRANGED_AT);
-      return (scene) => stores.factors.replaceSecret(id, scene.owner, new Uint8Array([5]), 77, AT, { keep: scene.keep });
+      return (scene) =>
+        stores.factors.replaceSecret({
+          id,
+          userId: scene.owner,
+          secret: new Uint8Array([5]),
+          counter: 77,
+          at: AT,
+          origin: { sessionTokenHash: scene.sessionTokenHash },
+        });
     },
     outcome: { ok: true, data: true },
     event: { type: "factor-replaced", factorKind: "totp-app", session: "keep", admin: null },
@@ -194,7 +205,15 @@ const cases: EventCase[] = [
     title: "factors.replaceSecret of an unconfirmed app records nothing and revokes nothing",
     prepare: async (owner) => {
       const id = await enrolled(owner, "totp-app");
-      return (scene) => stores.factors.replaceSecret(id, scene.owner, new Uint8Array([5]), 77, AT, { keep: scene.keep });
+      return (scene) =>
+        stores.factors.replaceSecret({
+          id,
+          userId: scene.owner,
+          secret: new Uint8Array([5]),
+          counter: 77,
+          at: AT,
+          origin: { sessionTokenHash: scene.sessionTokenHash },
+        });
     },
     outcome: { ok: true, data: false },
     event: null,
@@ -204,7 +223,7 @@ const cases: EventCase[] = [
     title: "factors.remove of a confirmed factor records factor-removed for its kind and revokes the owner's other sessions",
     prepare: async (owner) => {
       const id = await enrolled(owner, "totp-app", ARRANGED_AT);
-      return (scene) => stores.factors.remove(id, scene.owner, AT, { keep: scene.keep }, []);
+      return (scene) => stores.factors.remove({ id, userId: scene.owner, at: AT, origin: { sessionTokenHash: scene.sessionTokenHash }, floor: [] });
     },
     outcome: { ok: true, data: "changed" },
     event: { type: "factor-removed", factorKind: "totp-app", session: "keep", admin: null },
@@ -214,7 +233,7 @@ const cases: EventCase[] = [
     title: "factors.remove of an unconfirmed factor deletes it but records nothing and revokes nothing",
     prepare: async (owner) => {
       const id = await enrolled(owner, "totp-app");
-      return (scene) => stores.factors.remove(id, scene.owner, AT, { keep: scene.keep }, []);
+      return (scene) => stores.factors.remove({ id, userId: scene.owner, at: AT, origin: { sessionTokenHash: scene.sessionTokenHash }, floor: [] });
     },
     outcome: { ok: true, data: "changed" },
     event: null,
@@ -224,7 +243,8 @@ const cases: EventCase[] = [
     title: "recoveryCodes.commit of a staged set records recovery-codes-issued and revokes the owner's other sessions",
     prepare: async (owner) => {
       const { factorId, hashes } = await stagedCodes(owner);
-      return (scene) => stores.recovery.commit(scene.owner, factorId, hashes[0] as Uint8Array<ArrayBuffer>, AT, { keep: scene.keep });
+      return (scene) =>
+        stores.recovery.commit(scene.owner, factorId, hashes[0] as Uint8Array<ArrayBuffer>, AT, { sessionTokenHash: scene.sessionTokenHash });
     },
     outcome: { ok: true, data: true },
     event: { type: "recovery-codes-issued", factorKind: "recovery-code", session: "keep", admin: null },
@@ -234,7 +254,7 @@ const cases: EventCase[] = [
     title: "recoveryCodes.commit with nothing staged records nothing and revokes nothing",
     prepare: async (owner) => {
       const factorId = await enrolled(owner, "recovery-code");
-      return (scene) => stores.recovery.commit(scene.owner, factorId, tokenHash(), AT, { keep: scene.keep });
+      return (scene) => stores.recovery.commit(scene.owner, factorId, tokenHash(), AT, { sessionTokenHash: scene.sessionTokenHash });
     },
     outcome: { ok: true, data: false },
     event: null,
@@ -244,7 +264,8 @@ const cases: EventCase[] = [
     title: "recoveryCodes.consume of a live code records recovery-code-used and revokes the owner's other sessions",
     prepare: async (owner) => {
       const { factorId, hashes } = await committedCodes(owner);
-      return (scene) => stores.recovery.consume(scene.owner, factorId, hashes[0] as Uint8Array<ArrayBuffer>, AT, 5, { keep: scene.keep });
+      return (scene) =>
+        stores.recovery.consume(scene.owner, factorId, hashes[0] as Uint8Array<ArrayBuffer>, AT, 5, { sessionTokenHash: scene.sessionTokenHash });
     },
     outcome: { ok: true, data: { consumed: true, guesses: null } },
     event: { type: "recovery-code-used", factorKind: "recovery-code", session: "keep", admin: null },
@@ -254,7 +275,7 @@ const cases: EventCase[] = [
     title: "recoveryCodes.consume of a code the owner never held records nothing and revokes nothing",
     prepare: async (owner) => {
       const { factorId } = await committedCodes(owner);
-      return (scene) => stores.recovery.consume(scene.owner, factorId, tokenHash(), AT, 5, { keep: scene.keep });
+      return (scene) => stores.recovery.consume(scene.owner, factorId, tokenHash(), AT, 5, { sessionTokenHash: scene.sessionTokenHash });
     },
     outcome: { ok: true, data: { consumed: false, guesses: null } },
     event: null,
@@ -282,7 +303,7 @@ const cases: EventCase[] = [
   },
   {
     title: "adminUsers.setAdmin granting records admin-granted by the acting administrator",
-    prepare: async () => (scene) => stores.admin.setAdmin(scene.owner, true, AT, scene.actor),
+    prepare: async () => (scene) => stores.admin.setAdmin({ id: scene.owner, isAdmin: true, at: AT, adminId: scene.actor }),
     outcome: { ok: true, data: "changed" },
     event: { type: "admin-granted", factorKind: null, session: null, admin: "actor" },
     sessions: "all",
@@ -292,7 +313,7 @@ const cases: EventCase[] = [
     prepare: async (owner) => {
       await setColumn(owner, "is_admin", 1);
       await verifiedAccount({ isAdmin: true });
-      return (scene) => stores.admin.setAdmin(scene.owner, false, AT, scene.actor);
+      return (scene) => stores.admin.setAdmin({ id: scene.owner, isAdmin: false, at: AT, adminId: scene.actor });
     },
     outcome: { ok: true, data: "changed" },
     event: { type: "admin-revoked", factorKind: null, session: null, admin: "actor" },
@@ -302,7 +323,7 @@ const cases: EventCase[] = [
     title: "adminUsers.setAdmin granting an administrator records nothing",
     prepare: async (owner) => {
       await setColumn(owner, "is_admin", 1);
-      return (scene) => stores.admin.setAdmin(scene.owner, true, AT, scene.actor);
+      return (scene) => stores.admin.setAdmin({ id: scene.owner, isAdmin: true, at: AT, adminId: scene.actor });
     },
     outcome: { ok: true, data: "unchanged" },
     event: null,
@@ -310,7 +331,7 @@ const cases: EventCase[] = [
   },
   {
     title: "adminUsers.setAdmin revoking from a non-administrator records nothing",
-    prepare: async () => (scene) => stores.admin.setAdmin(scene.owner, false, AT, scene.actor),
+    prepare: async () => (scene) => stores.admin.setAdmin({ id: scene.owner, isAdmin: false, at: AT, adminId: scene.actor }),
     outcome: { ok: true, data: "unchanged" },
     event: null,
     sessions: "all",
@@ -319,7 +340,7 @@ const cases: EventCase[] = [
     title: "adminUsers.setAdmin refusing to demote the last administrator records nothing",
     prepare: async (owner) => {
       await setColumn(owner, "is_admin", 1);
-      return (scene) => stores.admin.setAdmin(scene.owner, false, AT, scene.actor);
+      return (scene) => stores.admin.setAdmin({ id: scene.owner, isAdmin: false, at: AT, adminId: scene.actor });
     },
     outcome: { ok: true, data: "last-admin-demote" },
     event: null,
@@ -327,7 +348,7 @@ const cases: EventCase[] = [
   },
   {
     title: "adminUsers.setDeactivated(true) records account-deactivated by the acting administrator and revokes every session",
-    prepare: async () => (scene) => stores.admin.setDeactivated(scene.owner, true, AT, scene.actor),
+    prepare: async () => (scene) => stores.admin.setDeactivated({ id: scene.owner, deactivated: true, at: AT, adminId: scene.actor }),
     outcome: { ok: true, data: "changed" },
     event: { type: "account-deactivated", factorKind: null, session: null, admin: "actor" },
     sessions: "none",
@@ -336,7 +357,7 @@ const cases: EventCase[] = [
     title: "adminUsers.setDeactivated(true) of a deactivated account records nothing",
     prepare: async (owner) => {
       await setColumn(owner, "deactivated_at", ARRANGED_AT);
-      return (scene) => stores.admin.setDeactivated(scene.owner, true, AT, scene.actor);
+      return (scene) => stores.admin.setDeactivated({ id: scene.owner, deactivated: true, at: AT, adminId: scene.actor });
     },
     outcome: { ok: true, data: "unchanged" },
     event: null,
@@ -345,7 +366,7 @@ const cases: EventCase[] = [
     title: "adminUsers.setDeactivated(false) records account-reactivated by the acting administrator",
     prepare: async (owner) => {
       await setColumn(owner, "deactivated_at", ARRANGED_AT);
-      return (scene) => stores.admin.setDeactivated(scene.owner, false, AT, scene.actor);
+      return (scene) => stores.admin.setDeactivated({ id: scene.owner, deactivated: false, at: AT, adminId: scene.actor });
     },
     outcome: { ok: true, data: "changed" },
     event: { type: "account-reactivated", factorKind: null, session: null, admin: "actor" },
@@ -353,14 +374,14 @@ const cases: EventCase[] = [
   },
   {
     title: "adminUsers.setDeactivated(false) of an active account records nothing",
-    prepare: async () => (scene) => stores.admin.setDeactivated(scene.owner, false, AT, scene.actor),
+    prepare: async () => (scene) => stores.admin.setDeactivated({ id: scene.owner, deactivated: false, at: AT, adminId: scene.actor }),
     outcome: { ok: true, data: "unchanged" },
     event: null,
     sessions: "all",
   },
   {
     title: "adminUsers.resetFactors records factors-reset by the acting administrator and revokes every session",
-    prepare: async () => (scene) => stores.admin.resetFactors(scene.owner, AT, scene.actor),
+    prepare: async () => (scene) => stores.admin.resetFactors({ id: scene.owner, at: AT, adminId: scene.actor }),
     outcome: { ok: true, data: "changed" },
     event: { type: "factors-reset", factorKind: null, session: null, admin: "actor" },
     sessions: "none",
@@ -373,15 +394,15 @@ for (const { title, prepare, outcome, event, sessions } of cases) {
     const bystander = await verifiedAccount();
     const actor = generateUuidv7();
     const act = await prepare(owner);
-    const keep = tokenHash();
+    const sessionTokenHash = tokenHash();
     const [keepId, firstId, secondId] = [generateUuidv7(), generateUuidv7(), generateUuidv7()];
-    await insertSession(db, { tokenHash: keep, userId: owner, id: keepId, ...SESSION });
+    await insertSession(db, { tokenHash: sessionTokenHash, userId: owner, id: keepId, ...SESSION });
     await insertSession(db, { tokenHash: tokenHash(), userId: owner, id: firstId, ...SESSION });
     await insertSession(db, { tokenHash: tokenHash(), userId: owner, id: secondId, ...SESSION });
     await insertSession(db, { tokenHash: tokenHash(), userId: bystander, ...SESSION });
     const before = await securityEvents(db, owner);
 
-    expect(await act({ owner, actor, keep })).toEqual(outcome);
+    expect(await act({ owner, actor, sessionTokenHash })).toEqual(outcome);
     const admins = { actor, owner };
     const landed =
       event === null
@@ -467,7 +488,7 @@ test.describe("a mid-batch failure", () => {
         "CREATE TRIGGER auth_security_events_refuse BEFORE INSERT ON auth_security_events BEGIN SELECT RAISE(ABORT, 'refused by the test'); END",
       )
       .run();
-    expect((await stores.admin.setAdmin(owner, true, AT, generateUuidv7())).ok).toBe(false);
+    expect((await stores.admin.setAdmin({ id: owner, isAdmin: true, at: AT, adminId: generateUuidv7() })).ok).toBe(false);
     const found = await stores.users.findById(owner);
     expect(found.ok && found.data?.isAdmin).toBe(false);
   });
@@ -534,7 +555,10 @@ test.describe("credentials.removeForUser on the passkey factor and the recovery 
     const ids: string[] = [];
     for (let i = 0; i < credentials; i++) ids.push(await passkey(owner));
     await committedCodes(owner);
-    expect(await stores.credentials.removeForUser(ids[0] as string, owner, AT, { keep: null }, [])).toEqual({ ok: true, data: "changed" });
+    expect(await stores.credentials.removeForUser(ids[0] as string, owner, AT, { sessionTokenHash: null }, [])).toEqual({
+      ok: true,
+      data: "changed",
+    });
     return recoveryHeld(owner);
   }
 
@@ -571,7 +595,10 @@ test.describe("credentials.removeForUser on the passkey factor and the recovery 
     const credential = await passkey(holder);
     await committedCodes(holder);
     const intruder = await verifiedAccount();
-    expect(await stores.credentials.removeForUser(credential, intruder, AT, { keep: null }, [])).toEqual({ ok: true, data: "not-found" });
+    expect(await stores.credentials.removeForUser(credential, intruder, AT, { sessionTokenHash: null }, [])).toEqual({
+      ok: true,
+      data: "not-found",
+    });
     const kinds = await stores.factors.listConfirmedKinds(holder, ["passkey", "totp-app"]);
     expect({ kinds: kinds.ok ? kinds.data : kinds.error, codes: await recoveryCodeCount(holder) }).toEqual({ kinds: ["passkey"], codes: 2 });
   });
@@ -639,36 +666,41 @@ test.describe("replacing an authenticator app's secret", () => {
 
   async function enrolledApp(owner: string, keys: KeyRing = ring, at = AT): Promise<Uint8Array<ArrayBuffer>> {
     const factor = factorOver(keys);
-    const keep = tokenHash();
-    const begun = await factor.beginEnrollment(owner, at, { binding: null, keep });
+    const sessionTokenHash = tokenHash();
+    const begun = await factor.beginEnrollment(owner, at, { binding: null, sessionTokenHash });
     if (!begun.ok) throw new Error(begun.error);
     const secret = secretOf(begun.data);
-    const confirmed = await factor.completeEnrollment(owner, await codeAt(secret, at), at, { binding: null, keep });
+    const confirmed = await factor.completeEnrollment(owner, await codeAt(secret, at), at, { binding: null, sessionTokenHash });
     if (!confirmed.ok) throw new Error(confirmed.error);
     return secret;
   }
 
-  async function replacement(owner: string, keep: Uint8Array<ArrayBuffer>, at: number, keys: KeyRing = ring): Promise<Uint8Array<ArrayBuffer>> {
-    const begun = await factorOver(keys).beginReplacement(owner, at, { binding: null, keep });
+  async function replacement(
+    owner: string,
+    sessionTokenHash: Uint8Array<ArrayBuffer>,
+    at: number,
+    keys: KeyRing = ring,
+  ): Promise<Uint8Array<ArrayBuffer>> {
+    const begun = await factorOver(keys).beginReplacement(owner, at, { binding: null, sessionTokenHash });
     if (!begun.ok) throw new Error(begun.error);
     return secretOf(begun.data);
   }
 
   const verifies = async (owner: string, secret: Uint8Array<ArrayBuffer>, at: number) =>
-    (await factorOver().verifyChallenge(owner, await codeAt(secret, at), at, { binding: null, keep: null })).ok;
+    (await factorOver().verifyChallenge(owner, await codeAt(secret, at), at, { binding: null, sessionTokenHash: null })).ok;
 
   test("a commit batch failing mid-way leaves the old secret, writes no event, keeps every session and keeps the pending one", async () => {
     const owner = await verifiedAccount();
     const live = await enrolledApp(owner);
-    const keep = tokenHash();
-    await insertSession(db, { tokenHash: keep, userId: owner, id: generateUuidv7(), ...SESSION });
+    const sessionTokenHash = tokenHash();
+    await insertSession(db, { tokenHash: sessionTokenHash, userId: owner, id: generateUuidv7(), ...SESSION });
     await insertSession(db, { tokenHash: tokenHash(), userId: owner, id: generateUuidv7(), ...SESSION });
-    const next = await replacement(owner, keep, AT + STEP);
+    const next = await replacement(owner, sessionTokenHash, AT + STEP);
     const before = await securityEvents(db, owner);
     await db.binding
       .prepare("CREATE TRIGGER auth_sessions_refuse_delete BEFORE DELETE ON auth_sessions BEGIN SELECT RAISE(ABORT, 'refused by the test'); END")
       .run();
-    const failed = await factorOver().completeReplacement(owner, await codeAt(next, AT + STEP), AT + STEP, { binding: null, keep });
+    const failed = await factorOver().completeReplacement(owner, await codeAt(next, AT + STEP), AT + STEP, { binding: null, sessionTokenHash });
     await db.binding.prepare("DROP TRIGGER auth_sessions_refuse_delete").run();
 
     expect({
@@ -677,16 +709,19 @@ test.describe("replacing an authenticator app's secret", () => {
       sessions: await sessionCount(db, owner),
       old: await verifies(owner, live, AT + 2 * STEP),
     }).toEqual({ failed: { ok: false, error: "unavailable" }, events: before, sessions: 2, old: true });
-    const retried = await factorOver().completeReplacement(owner, await codeAt(next, AT + 3 * STEP), AT + 3 * STEP, { binding: null, keep });
+    const retried = await factorOver().completeReplacement(owner, await codeAt(next, AT + 3 * STEP), AT + 3 * STEP, {
+      binding: null,
+      sessionTokenHash,
+    });
     expect(retried.ok).toBe(true);
   });
 
   test("an abandoned replacement leaves the old secret verifying, and its pending secret lapses", async () => {
     const owner = await verifiedAccount();
     const live = await enrolledApp(owner);
-    const keep = tokenHash();
+    const sessionTokenHash = tokenHash();
     const beganAt = Date.now();
-    const next = await replacement(owner, keep, AT + STEP);
+    const next = await replacement(owner, sessionTokenHash, AT + STEP);
     const pending = await db.rows<{ expires_at: number }>("SELECT expires_at FROM auth_challenges WHERE key LIKE '%totp-replace:%'");
     expect(await verifies(owner, live, AT + 2 * STEP)).toBe(true);
     expect(pending).toHaveLength(1);
@@ -694,7 +729,7 @@ test.describe("replacing an authenticator app's secret", () => {
     expect(expiresAt > beganAt && expiresAt <= Date.now() + 15 * 60_000).toBe(true);
 
     const lapsedAt = AT + STEP + 15 * 60_000;
-    const lapsed = await factorOver().completeReplacement(owner, await codeAt(next, lapsedAt), lapsedAt, { binding: null, keep });
+    const lapsed = await factorOver().completeReplacement(owner, await codeAt(next, lapsedAt), lapsedAt, { binding: null, sessionTokenHash });
     expect(lapsed).toEqual({ ok: false, error: "expired" });
     expect(await verifies(owner, live, lapsedAt + STEP)).toBe(true);
   });
@@ -711,8 +746,8 @@ test.describe("replacing an authenticator app's secret", () => {
       const id = await enrolled(owner, "totp-app", ARRANGED_AT);
       const secret = new Uint8Array([5, 5, 5]);
       const [replaced, removed] = await raced(
-        () => stores.factors.replaceSecret(id, owner, secret, 77, AT, { keep: null }),
-        () => stores.factors.remove(id, owner, AT, { keep: null }, FLOOR),
+        () => stores.factors.replaceSecret({ id, userId: owner, secret, counter: 77, at: AT, origin: { sessionTokenHash: null } }),
+        () => stores.factors.remove({ id, userId: owner, at: AT, origin: { sessionTokenHash: null }, floor: FLOOR }),
         replaceFirst,
       );
       const row = await stores.factors.find(owner, "totp-app");
@@ -733,8 +768,9 @@ test.describe("replacing an authenticator app's secret", () => {
       const owner = await verifiedAccount();
       const id = await enrolled(owner, "totp-app", ARRANGED_AT);
       const [replaced, removed] = await raced(
-        () => stores.factors.replaceSecret(id, owner, new Uint8Array([5]), 77, AT, { keep: null }),
-        () => stores.factors.remove(id, owner, AT, { keep: null }, []),
+        () =>
+          stores.factors.replaceSecret({ id, userId: owner, secret: new Uint8Array([5]), counter: 77, at: AT, origin: { sessionTokenHash: null } }),
+        () => stores.factors.remove({ id, userId: owner, at: AT, origin: { sessionTokenHash: null }, floor: [] }),
         replaceFirst,
       );
       const types = (await securityEvents(db, owner)).map((event) => event.type).sort();
@@ -753,8 +789,26 @@ test.describe("replacing an authenticator app's secret", () => {
       if (!created.ok) throw created.error;
       const fresh = new Uint8Array([2, 2, 2]);
       await raced(
-        () => stores.factors.replaceSecret(created.data.id, owner, fresh, 70, AT, { keep: null }),
-        () => stores.factors.recordVerification(created.data.id, owner, 71, AT, old, null, { keep: null }, new Uint8Array([3, 3, 3])),
+        () =>
+          stores.factors.replaceSecret({
+            id: created.data.id,
+            userId: owner,
+            secret: fresh,
+            counter: 70,
+            at: AT,
+            origin: { sessionTokenHash: null },
+          }),
+        () =>
+          stores.factors.recordVerification({
+            id: created.data.id,
+            userId: owner,
+            counter: 71,
+            at: AT,
+            frame: old,
+            guesses: null,
+            origin: { sessionTokenHash: null },
+            resealed: new Uint8Array([3, 3, 3]),
+          }),
         replaceFirst,
       );
       const row = await stores.factors.find(owner, "totp-app");
@@ -770,9 +824,12 @@ test.describe("replacing an authenticator app's secret", () => {
     const before = await purge(AT + 2 * DAY);
 
     const replacedAt = AT + 2 * DAY;
-    const keep = tokenHash();
-    const next = await replacement(owner, keep, replacedAt, rotated);
-    const replaced = await factorOver(rotated).completeReplacement(owner, await codeAt(next, replacedAt), replacedAt, { binding: null, keep });
+    const sessionTokenHash = tokenHash();
+    const next = await replacement(owner, sessionTokenHash, replacedAt, rotated);
+    const replaced = await factorOver(rotated).completeReplacement(owner, await codeAt(next, replacedAt), replacedAt, {
+      binding: null,
+      sessionTokenHash,
+    });
     // Idle again by the second run, so only the key it is sealed under can be what spares it.
     const after = await purge(replacedAt + 2 * DAY);
     const row = await stores.factors.find(owner, "totp-app");

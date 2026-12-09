@@ -6,8 +6,8 @@ description: "Focus, keyboard, control state and motion — how a surface respon
 # Interaction
 
 This document sets how a surface responds to focus, keyboard, control state and motion. Its reader is an author or agent composing a forge
-surface. Everything here is Tier 2 — a written brief may rebut any of it. A brief shall not rebut the Floor rules it leans on
-(`forge-ui-focus-ring`, `forge-ui-hit-target`, `forge-ui-reduced-motion`); see [`../floor.md`][floor].
+surface. Everything here is Tier 2 — a written brief may rebut any of it. The Floor rules it leans on (`forge-ui-focus-ring`,
+`forge-ui-hit-target`, `forge-ui-reduced-motion`) are not rebuttable; see [`../floor.md`][floor].
 
 The through-line: **forge already implements the interaction models.** Almost every rule below is "call the controller forge ships" rather than
 "write this behavior".
@@ -20,6 +20,7 @@ The through-line: **forge already implements the interaction models.** Almost ev
 - §1a The ring token and where it is drawn: why `--ring` is a solid step, and the outset exception
 - §1b `focus-visible`, never bare `focus`: the ring that flashes on every mouse press
 - §1c Fixing an undersized target: move up the size scale rather than padding a smaller control
+- §1d Focus when a notification leaves on its own: hand it to the next toast's close, never to `<body>`
 - §2 Adopt forge's composite keyboard models: adopt the shipped composite models rather than writing a second one
 - §2a `mountRovingFocus` and the radio exception: what the controller supplies, and where the platform already does
 - §2b The initial tab stop: `ACTIVE_COMPOSITE_ITEM`, and why `Toolbar` does not derive it
@@ -36,8 +37,8 @@ The through-line: **forge already implements the interaction models.** Almost ev
 
 ### 1a. The ring token and where it is drawn
 
-<!-- rule:forge-ui-interaction-ring-token --> The ring color is `--ring`, declared once in `src/ui/assets/css/theme-base.css` and resolving through
-`--gray-11`, whose value the scheme file supplies per mode — so the same class is legible in both. It is a **solid step in both modes**, one step
+<!-- rule:forge-ui-interaction-ring-token --> `--ring` resolves through a scale step, so the same class is legible in both modes. It is a **solid
+step in both modes**, one step
 beyond `--input`: a mix carrying alpha composites against whatever is behind it, so the value measured is not the value that paints. A focus
 indicator is non-text contrast under WCAG 1.4.11 and has a 3:1 floor of its own, so it cannot be expressed as a tint. Visibility itself is the Floor
 (`forge-ui-focus-ring`); this rule is about not inventing a second treatment beside it. That is also why `forge-ui-platform-color-mix` in
@@ -48,16 +49,14 @@ edge with a neighbor — inside a `Join` it cuts the group's silhouette in two �
 
 Inset, the ring is read against the element's **own** surface rather than the page, and `--ring` is a gray step that all but vanishes against
 `--primary` and `--destructive` in light. So a solid fill rings in the same foreground it paints its own label with — already audited at 4.5:1
-against that fill — and every other appearance rings in `--ring`, which the audit holds to the 3:1 non-text floor. The audited pairs and their
-floors are `CONTRAST_PAIRS` and `CRITERION` in `src/ui/contracts/theme/contrast-pairs.ts`. The choice is one custom property, set per appearance
-in `src/ui/core/utils/tone.ts`.
+against that fill — and every other appearance rings in `--ring`, which the audit holds to the 3:1 non-text floor.
 
 There is one exception, `focus-ring-outset`: a control whose box **is** its content has no interior to spend two pixels of. An inline `Link`'s ring
 would cross its own glyphs and a 16px checkbox or radio would lose the indicator to it — and neither shares an edge with a neighbor, which is what
 the inset default exists for. `Switch` is the same exception, spelled `peer-focus-visible:` because its track is the input's sibling.
 
-Your own elements carry no tone tokens, so the rule's default classes, `focus-visible:ring-2 focus-visible:ring-ring`, stay the right choice for
-them. Use `focus-ring` when you are composing forge's controls.
+An element of your own names no ring color of its own, so `focus-ring` falls back to `--ring` there, and the one utility serves your elements and
+forge's controls alike.
 
 ### 1b. `focus-visible`, never bare `focus`
 
@@ -67,12 +66,12 @@ heuristic written at the call site.
 
 The one exception is WebKit, which does not count an arrow- or script-focused radio as `:focus-visible`, so a chip built on a visually hidden
 radio would lose its ring there. `focus-ring` therefore also matches `:has(:focus)` on WebKit alone, behind an `@supports` engine test, at the cost
-of a ring after a pointer press on WebKit. A ring on every engine and a script keyboard-modality flag were both rejected.
+of a ring after a pointer press on WebKit.
 
 ### 1c. Fixing an undersized target
 
-<!-- rule:forge-ui-interaction-size-from-button --> 28px (`h-7`) is the Floor, which every shipped shape's `sm` clears (`forge-ui-hit-target`).
-Which size an icon-only control takes is [`01-hierarchy.md`][hierarchy]'s (`forge-ui-hierarchy-icon-button-size`), and how the scale shifts under
+<!-- rule:forge-ui-interaction-size-from-button --> Which size an icon-only control takes is [`01-hierarchy.md`][hierarchy]'s
+(`forge-ui-hierarchy-icon-button-size`), and how the scale shifts under
 density is [`12-density.md`][density]'s (`forge-ui-density-button-size`); this rule is only about the remedy. Ad-hoc padding produces a row of
 controls whose boxes disagree by two or three pixels each — visible as a ragged edge, and untraceable to any one line.
 
@@ -88,6 +87,12 @@ import { Button } from "@y-core/forge/ui/core";
 <Button tone="neutral" appearance="outline" size="sm">Retry</Button>;
 ```
 
+### 1d. Focus when a notification leaves on its own
+
+<!-- rule:forge-ui-interaction-rehome-dismissed-focus --> A dismissal on a timer is the case that matters: the reader did not ask for it, so focus
+dropped to `<body>` loses their place with nothing to say what happened. `Toast` already hands it to the next toast's close button, or to the
+container. A notification built outside `Toast` owes the same.
+
 ---
 
 ## 2. Adopt forge's composite keyboard models
@@ -97,9 +102,8 @@ different things, depending on where the reader is.
 
 ### 2a. `mountRovingFocus` and the radio exception
 
-<!-- rule:forge-ui-interaction-adopt-composite --> `mountRovingFocus` takes the composite's root and a `RovingFocusOptions` object
-(`src/ui/client/types.ts`). It resolves items live from the DOM on every interaction, skips disabled items, reads direction from the element so
-an RTL island navigates as RTL, and returns a disposer.
+<!-- rule:forge-ui-interaction-adopt-composite --> The controller already resolves items live from the DOM, skips disabled items and reads
+direction from the element, so a hand-written handler re-derives each of those and drifts from it.
 
 <!-- rule:forge-ui-interaction-no-roving-radio --> The platform already supplies the whole roving-tabindex contract for radios sharing a `name`: one
 tab stop, arrow keys that move _and_ check, Home/End. Mounting the controller beside it gives arrow keys two handlers, and the second one moves

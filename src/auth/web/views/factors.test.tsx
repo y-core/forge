@@ -16,7 +16,7 @@ import type { AuthFactorRow, AuthFactorsViewProps } from "./types";
 
 const AppIcon = createIcon("/assets/icons.svg") as ForgeIcon<"key">;
 
-const ACCOUNT = createAuthPaths(defineAccountRoutes("/account"));
+const fixedAccount = createAuthPaths(defineAccountRoutes("/account"));
 
 const CONFIRMED_AT = 1735689600000;
 
@@ -90,13 +90,13 @@ describe("AuthFactorsView", () => {
   });
 
   it("offers a management link for each factor with a page, once a holder's paths are given", async () => {
-    const html = await panel({ manage: ACCOUNT });
+    const html = await panel({ manage: fixedAccount });
     expect(hrefs(elementsOf(html, "a", 'data-ref="factor-manage"'))).toEqual(["/account/passkeys", "/account/totp"]);
   });
 
   it("links the holder to their session list, once a holder's paths are given", async () => {
-    const html = await panel({ manage: ACCOUNT });
-    expect(hrefs(elementsOf(html, "a", 'data-ref="factors-sessions"'))).toEqual([ACCOUNT.sessions()]);
+    const html = await panel({ manage: fixedAccount });
+    expect(hrefs(elementsOf(html, "a", 'data-ref="factors-sessions"'))).toEqual([fixedAccount.sessions()]);
   });
 
   it("offers no session link when no holder's paths are given", async () => {
@@ -192,7 +192,7 @@ describe("AuthFactorsView's administrative reset", () => {
   });
 
   it("offers no reset on a panel given none, which is what the account holder reads", async () => {
-    expect(tagOf(await panel({ manage: ACCOUNT }), 'data-ref="factors-reset"')).toBe("");
+    expect(tagOf(await panel({ manage: fixedAccount }), 'data-ref="factors-reset"')).toBe("");
   });
 });
 
@@ -220,7 +220,7 @@ describe("AuthFactorsView's administrative lock clearing", () => {
   });
 
   it("offers no lock clearing on a panel given none, which is what the account holder reads", async () => {
-    const html = await panel({ manage: ACCOUNT });
+    const html = await panel({ manage: fixedAccount });
     expect({
       form: elementsOf(html, "form", 'action="/admin/users/u2/factors/unlock"'),
       button: tagOf(html, 'data-ref="factors-clear-locks"'),
@@ -231,6 +231,8 @@ describe("AuthFactorsView's administrative lock clearing", () => {
 describe("AuthFactorsTrigger", () => {
   it("fetches the panel and replaces itself with it", async () => {
     const html = await render(<AuthFactorsTrigger loadPath='/account/factors' />);
+    expect(elementsOf(html, "a", 'data-ref="factors-trigger"')).toHaveLength(1);
+    expect(attrOf(html, 'data-ref="factors-trigger"', "href")).toBe("/account/factors");
     expect(attrOf(html, 'data-ref="factors-trigger"', "hx-get")).toBe("/account/factors");
     expect(attrOf(html, 'data-ref="factors-trigger"', "hx-swap")).toBe("outerHTML");
     expect(words(elementOf(html, "a", 'data-ref="factors-trigger"'))).toBe("Show factors");

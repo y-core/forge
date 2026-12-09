@@ -9,7 +9,7 @@ import type { D1Database } from "../../src/storage/db/types";
 import { executeFile } from "../../src/tooling/db/d1";
 import { realDbIo } from "../../src/tooling/db/io";
 import type { Home } from "../../src/tooling/db/types";
-import { forgeDb } from "./cli";
+import { runForgeDb } from "./cli";
 
 const LOCAL_DB = ["--db", "DB", "--target", "local"];
 const DATABASE = "db-backup-fixture";
@@ -81,10 +81,10 @@ test.afterAll(() => {
 
 test.describe("forge db backup, then restore --into standby, against real local D1 and R2", () => {
   test.beforeAll(async () => {
-    const backup = await forgeDb(root, ["backup", "--json", ...LOCAL_DB]);
+    const backup = await runForgeDb(root, ["backup", "--json", ...LOCAL_DB]);
     expect(backup.code, `backup failed\n${backup.stdout}\n${backup.stderr}`).toBe(0);
     const { key } = JSON.parse(backup.stdout) as { key: string };
-    const restore = await forgeDb(root, ["restore", "--from", key, "--into", "standby:STANDBY", "--json", ...LOCAL_DB]);
+    const restore = await runForgeDb(root, ["restore", "--from", key, "--into", "standby:STANDBY", "--json", ...LOCAL_DB]);
     expect(restore.code, `restore failed\n${restore.stdout}\n${restore.stderr}`).toBe(0);
     report = JSON.parse(restore.stdout) as typeof report;
   });

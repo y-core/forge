@@ -3,9 +3,12 @@ import {
   TURNSTILE,
   TURNSTILE_ABANDONED_EVENT,
   TURNSTILE_ACTION_PATTERN,
+  TURNSTILE_ATTRS,
   TURNSTILE_CDATA_PATTERN,
+  TURNSTILE_CHALLENGE_ON_SUBMIT,
   TURNSTILE_EXECUTE_TIMEOUT_MS,
   TURNSTILE_INTERACTIVE_TIMEOUT_MS,
+  TURNSTILE_LOAD_ON_FOCUS,
   TURNSTILE_SCRIPT_SRC,
   TURNSTILE_SCRIPT_TIMEOUT_MS,
   TURNSTILE_SCRIPT_URL,
@@ -106,8 +109,15 @@ export function findWidget(root: HTMLElement): HTMLElement | null {
 // `window.turnstile`, which would answer truthy.
 export const hasTurnstileApi = (win: Window): win is Window & { turnstile: TurnstileAPI } => typeof win.turnstile?.render === "function";
 
-/** Whether the form submits through htmx, which is what `challenge="submit"` defers on. @internal */
-export const hasHtmxSubmission = (form: Element): boolean => form.matches(HTMX_SUBMISSION) || form.querySelector(HTMX_SUBMISSION) !== null;
+const isSubmitControl = (el: Element): boolean => {
+  const type = el.getAttribute("type")?.toLowerCase();
+  if (el.tagName === "BUTTON") return type === undefined || type === "submit";
+  return el.tagName === "INPUT" && (type === "submit" || type === "image");
+};
+
+/** Whether the form submits through htmx: the form itself, or one of its submit controls, carries the request. @internal */
+export const hasHtmxSubmission = (form: Element): boolean =>
+  form.matches(HTMX_SUBMISSION) || Array.from(form.querySelectorAll(HTMX_SUBMISSION)).some(isSubmitControl);
 
 /** How long after the render a stolen focus is still put back. @internal */
 export const TURNSTILE_FOCUS_GUARD_MS = 5_000;
@@ -125,12 +135,12 @@ export function restoreFocus(container: HTMLElement, previous: Element | null): 
   return true;
 }
 
-// A synthetic `submit` never submits natively, and htmx cancels the native submission a `click` would start.
 function replaySubmission(elt: HTMLElement, pressed: HTMLElement): void {
   if (elt.tagName !== "FORM") {
     elt.click();
     return;
   }
+  // A synthetic `submit` never submits natively, and htmx cancels the native submission a `click` would start.
   const { SubmitEvent } = readOwnerWindow(elt) as Window & typeof globalThis;
   elt.dispatchEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter: pressed === elt ? null : pressed }));
 }
@@ -158,16 +168,16 @@ export function mountTurnstile(root: HTMLElement): () => void {
   if (existing) return existing;
 
   const win = readOwnerWindow(container);
-  const sitekey = container.getAttribute("data-sitekey") ?? "";
-  const size = container.getAttribute("data-size") ?? "normal";
-  const action = container.getAttribute("data-action");
-  const cdata = container.getAttribute("data-cdata");
-  const responseFieldName = container.getAttribute("data-response-field-name");
-  const appearance = container.getAttribute("data-appearance");
-  const language = container.getAttribute("data-language");
-  const tabindex = container.getAttribute("data-tabindex");
-  const eager = container.getAttribute("data-load") !== "focus";
-  let submitMode = container.getAttribute("data-challenge") === "submit";
+  const sitekey = container.getAttribute(TURNSTILE_ATTRS.sitekey) ?? "";
+  const size = container.getAttribute(TURNSTILE_ATTRS.size) ?? "normal";
+  const action = container.getAttribute(TURNSTILE_ATTRS.action);
+  const cdata = container.getAttribute(TURNSTILE_ATTRS.cData);
+  const responseFieldName = container.getAttribute(TURNSTILE_ATTRS.responseFieldName);
+  const appearance = container.getAttribute(TURNSTILE_ATTRS.appearance);
+  const language = container.getAttribute(TURNSTILE_ATTRS.language);
+  const tabindex = container.getAttribute(TURNSTILE_ATTRS.tabindex);
+  const eager = container.getAttribute(TURNSTILE_ATTRS.load) !== TURNSTILE_LOAD_ON_FOCUS;
+  let submitMode = container.getAttribute(TURNSTILE_ATTRS.challenge) === TURNSTILE_CHALLENGE_ON_SUBMIT;
   if (submitMode && !hasHtmxSubmission(form)) {
     console.warn('[turnstile] challenge="submit" needs an htmx submission on the form; falling back to challenge="render"');
     submitMode = false;
@@ -192,6 +202,7 @@ export function mountTurnstile(root: HTMLElement): () => void {
   let guardWindowId = 0;
   let guardSettleId = 0;
   let executeTimeoutId = 0;
+  let replayId = 0;
   let held: Hold | null = null;
   let interactive = false;
   let tokenIssued = false;
@@ -222,8 +233,6 @@ export function mountTurnstile(root: HTMLElement): () => void {
     if (widgetId !== undefined) win.turnstile?.reset(widgetId);
   };
 
-  // Guarded, so a `remove` that throws on an id whose container an htmx swap already took cannot
-  // skip the rest of a teardown and leave a stale `mounted` entry a later mount would be handed.
   const removeWidget = () => {
     if (widgetId === undefined) return;
     try {
@@ -241,9 +250,10 @@ export function mountTurnstile(root: HTMLElement): () => void {
   // is held the button would otherwise look dead.
   const setBusy = (el: HTMLElement | null, busy: boolean) => {
     if (!el) return;
-    (el as HTMLButtonElement).disabled = busy;
-    if (busy) el.setAttribute("aria-busy", "true");
-    else el.removeAttribute("aria-busy");
+    for (const attr of ["aria-disabled", "aria-busy"]) {
+      if (busy) el.setAttribute(attr, "true");
+      else el.removeAttribute(attr);
+    }
   };
 
   const clearExecuteTimeout = () => {
@@ -360,9 +370,7 @@ export function mountTurnstile(root: HTMLElement): () => void {
     const Observer = (win as { MutationObserver?: typeof MutationObserver }).MutationObserver;
     if (themeObserver || typeof Observer !== "function") return;
     const observer = new Observer(() => {
-      // A solved token is never discarded to re-theme the widget: the visitor would pay for a
-      // second challenge to look at a color, and in submit mode lose the one they just passed.
-      if (lifetime.signal.aborted || tokenIssued || state !== "ready" || renderedTheme === currentTheme()) return;
+      if (lifetime.signal.aborted || tokenIssued || held !== null || state !== "ready" || renderedTheme === currentTheme()) return;
       removeWidget();
       renderWidget();
     });
@@ -371,16 +379,12 @@ export function mountTurnstile(root: HTMLElement): () => void {
   };
 
   const renderWidget = () => {
-    // A late script `load` or poll hit must not render into a container the app has already swapped
-    // out; the widget would mount on a detached node nothing can reach to remove it again.
     if (lifetime.signal.aborted) return;
     if (!hasTurnstileApi(win)) {
       showFallback();
       return;
     }
     const theme = currentTheme();
-    // `render` grabs focus before it returns, so the user's own position is held first; an eager
-    // render answers page entry, where the body holds it and there is nothing of theirs to protect.
     const previous = readActiveElement(container);
     const heldFocus = previous !== null && previous !== doc.body ? previous : null;
     const params: Record<string, unknown> = {
@@ -393,8 +397,6 @@ export function mountTurnstile(root: HTMLElement): () => void {
       "before-interactive-callback": onBeforeInteractive,
       "after-interactive-callback": onAfterInteractive,
     };
-    // No `expired-callback` or `timeout-callback`: `refresh-expired` and `refresh-timeout` default
-    // to `auto`, so Cloudflare refreshes the token itself and a `reset()` here would spend another.
     if (submitMode) {
       params.execution = "execute";
     }
@@ -453,8 +455,6 @@ export function mountTurnstile(root: HTMLElement): () => void {
       return;
     }
     script.async = true;
-    // Read off the property, because the browser empties the `nonce` content attribute to stop
-    // CSS-selector exfiltration; written back with `setAttribute`, which some engines need.
     const nonce = doc.querySelector<HTMLScriptElement>("script[nonce]")?.nonce ?? "";
     if (nonce) script.setAttribute("nonce", nonce);
     scriptTimeoutId = win.setTimeout(showFallback, TURNSTILE_SCRIPT_TIMEOUT_MS);
@@ -479,19 +479,14 @@ export function mountTurnstile(root: HTMLElement): () => void {
     doc.head.appendChild(script);
   };
 
-  // `focusin`, not `focus`, so one delegated listener covers every field in the form. Retained
-  // under `load="eager"`, where `loadStarted` has already made it a no-op.
   form.addEventListener("focusin", loadScript, { once: true, signal: lifetime.signal });
   if (eager) loadScript();
 
-  // By the issuing element, not the answered URL: a descendant field's own htmx request bubbles to
-  // the form and would otherwise burn the single-use token.
   const formDeclaresSubmission = form.matches(HTMX_SUBMISSION);
-  const isSubmitControl = (el: Element): boolean => el.matches("button:not([type]),button[type='submit'],input[type='submit'],input[type='image']");
   const isOwnSubmission = (elt: Element | null): boolean => {
     if (elt === null) return false;
     if (formDeclaresSubmission) return elt === form;
-    return form.contains(elt) && elt.closest(HTMX_SUBMISSION) === elt && isSubmitControl(elt);
+    return form.contains(elt) && elt.matches(HTMX_SUBMISSION) && isSubmitControl(elt);
   };
 
   const onFinallyRequest = (event: Event) => {
@@ -517,9 +512,7 @@ export function mountTurnstile(root: HTMLElement): () => void {
     // On a task of its own: a token answered inside `execute()` would otherwise replay inside the
     // dispatch it is replaying, and Firefox sends nothing for a submission dispatched there.
     const release = () => {
-      win.setTimeout(() => {
-        if (!lifetime.signal.aborted) replaySubmission(elt, pressed);
-      }, 0);
+      replayId = win.setTimeout(() => replaySubmission(elt, pressed), 0);
     };
     takeHold({ release, submitter: pressed });
   };
@@ -528,8 +521,7 @@ export function mountTurnstile(root: HTMLElement): () => void {
   const cleanup = () => {
     lifetime.abort();
     clearTimers();
-    // Silently: teardown normally runs mid-swap, and an abandonment dispatched from a form htmx is
-    // removing would reach a listener whose page is already gone.
+    win.clearTimeout(replayId);
     interactive = false;
     releaseHeld();
     disarmGuard();

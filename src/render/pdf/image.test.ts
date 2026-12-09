@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { inflatedDuring } from "./attachments/inflate.fixture";
-import { collectPdfImages, createPdfImage, imageObject } from "./image";
+import { collectPdfImages, createPdfImage, imageObject, unwrittenImageField } from "./image";
 import { ADOBE_APP14, jpegBytes, pngBytes, pngDeclaringLength, pngRawIdat } from "./image.fixture";
 import { MAX_PDF_IMAGE_PIXELS } from "./limits";
 import type { PdfImage, PdfPage, PdfResult } from "./types";
@@ -53,6 +53,16 @@ describe("a JPEG goes in as it stands", () => {
   test("declines a progressive frame by name rather than writing a stream a reader may not open", async () => {
     expect(refusal(await createPdfImage(jpegBytes(8, 8, 3, 0xc2)))).toContain("progressive");
   });
+
+  test("declines a 12-bit extended sequential frame by name, since DCTDecode carries 8-bit samples", async () => {
+    expect(refusal(await createPdfImage(jpegBytes(8, 8, 3, 0xc1, [], 12)))).toBe(
+      "jpeg: a frame of 12-bit samples is not one DCTDecode carries — re-save the JPEG with 8-bit samples",
+    );
+  });
+
+  test("embeds an 8-bit extended sequential frame at 8 bits per component", async () => {
+    expect(embedded(await createPdfImage(jpegBytes(8, 8, 3, 0xc1))).bitsPerComponent).toBe(8);
+  });
 });
 
 describe("an opaque PNG goes in as it stands too, because its filtering is PDF's predictor", () => {
@@ -73,6 +83,27 @@ describe("an opaque PNG goes in as it stands too, because its filtering is PDF's
     const image = embedded(await createPdfImage(file));
     expect(image.colorSpace).toBe("/DeviceGray");
     expect(image.decodeParms).toContain("/Colors 1");
+  });
+});
+
+describe("unwrittenImageField", () => {
+  test("passes every form createPdfImage writes, across PNG color types and depths and the JPEG spaces", async () => {
+    const full = (width: number, bytesPerPixel: number): number[] => Array.from({ length: width * bytesPerPixel }, (_unused, at) => at % 2);
+    const pngs = [
+      { depth: 1, color: 0, row: [0x80] },
+      { depth: 16, color: 0, row: full(1, 2) },
+      { depth: 8, color: 2, row: full(1, 3) },
+      { depth: 8, color: 4, row: full(1, 2) },
+      { depth: 16, color: 6, row: full(1, 8) },
+      { depth: 2, color: 3, row: [0x40], palette: Array.from({ length: 256 * 3 }, (_unused, at) => at % 256) },
+    ];
+    const files = [
+      ...(await Promise.all(pngs.map(({ depth, color, row, palette }) => pngBytes({ width: 1, height: 1, depth, color, rows: [row], palette })))),
+      ...[1, 3, 4].map((components) => jpegBytes(2, 2, components, 0xc0, components === 4 ? ADOBE_APP14 : [])),
+    ];
+    const images = await Promise.all(files.map(async (file) => embedded(await createPdfImage(file))));
+    expect(images.map(unwrittenImageField)).toEqual(images.map(() => undefined));
+    expect(images.some((image) => image.decode !== undefined)).toBe(true);
   });
 });
 
@@ -98,8 +129,6 @@ describe("a palette PNG stays a palette", () => {
 });
 
 describe("color-key transparency is refused wherever it is declared, not only on a palette", () => {
-  // A grayscale or truecolor PNG takes the passthrough, which reads the header and the pixel run
-  // and nothing else — so a `tRNS` chunk there would embed its key solid rather than clear.
   for (const [description, color, rows, transparency] of [
     ["a grayscale PNG", 0, [[10, 20]], [0, 10]],
     ["a truecolor PNG", 2, [[255, 0, 0, 0, 0, 255]], [0, 255, 0, 0, 0, 0]],
@@ -131,8 +160,6 @@ describe("alpha is the one channel PDF cannot carry interleaved", () => {
   });
 
   test("undoes the row filters first, so a predicted row splits on its true samples", async () => {
-    // The second row is stored as its difference from the first, which is PNG's `Up` filter: split
-    // without undoing it and the mask would carry the difference rather than the alpha.
     const file = await pngBytes({
       width: 1,
       height: 2,
@@ -155,8 +182,6 @@ describe("alpha is the one channel PDF cannot carry interleaved", () => {
   });
 });
 
-// A PNG is untrusted input, and every number a decode is sized by comes out of its own header — so
-// the claim is that each of these leaves as a refusal rather than a hang, a throw or an allocation.
 describe("a crafted PNG is refused rather than acted on", () => {
   test("a chunk declaring a length past the end of the file is refused, not walked forever", async () => {
     expect(refusal(await createPdfImage(pngDeclaringLength(0xfffffff4)))).toContain("past the end of the file");
@@ -215,9 +240,8 @@ describe("a crafted PNG is refused rather than acted on", () => {
   });
 });
 
-// One 16-bit RGBA row is a filter byte and eight bytes a pixel, so 2000×2000 declares 2000 × (1 + 2000 × 8) bytes, nearly
-// twice what a 16 MiB decode admits; Paeth rows of zero deflate to almost nothing, which is what makes the file small.
 async function zeroRowsPng(width: number, height: number, depth: number): Promise<Uint8Array> {
+  // Paeth rows of zero deflate to almost nothing, so a file declaring a huge image stays small.
   const stride = 1 + width * 4 * (depth / 8);
   const rows = new Uint8Array(stride * height);
   for (let row = 0; row < height; row += 1) rows[row * stride] = 4;
@@ -258,8 +282,6 @@ describe("a PNG is refused by the bytes it decodes to, not only by its pixels", 
     }).toEqual({ width, height, color, mask: new Uint8Array(width * height).fill(40) });
   });
 
-  // 16-bit RGBA declares height × (1 + 8 × width) bytes against 16 MiB = 16777216. The IDAT is empty, so a header the
-  // ceiling admits reaches the decompressor, which finds no rows and refuses the file as corrupt instead.
   const CORRUPT = "png: the IDAT data does not inflate to the rows the header declares — the file is truncated or corrupt";
   for (const { name, width, height, message, opened } of [
     {
@@ -287,8 +309,6 @@ describe("a PNG is refused by the bytes it decodes to, not only by its pixels", 
   }
 });
 
-// PNG's filters as the specification defines them, run forward: each byte is stored as its difference from a prediction
-// made from the left, above and upper-left samples, which the decoder has to rebuild from rows it has already decoded.
 function predict(filter: number, left: number, above: number, corner: number): number {
   if (filter === 1) return left;
   if (filter === 2) return above;
@@ -416,5 +436,70 @@ describe("the objects an embedded image becomes", () => {
       letterheadNodes: 0,
     });
     expect(collectPdfImages([page([image, image]), page([other])])).toEqual([image, other]);
+  });
+});
+
+describe("an image that could not be drawn is refused at the boundary", () => {
+  test("a JPEG whose frame declares no pixels is refused", async () => {
+    for (const [width, height] of [
+      [0, 0],
+      [0, 4],
+      [4, 0],
+    ] as const) {
+      expect(refusal(await createPdfImage(jpegBytes(width, height, 3)))).toContain("at least one pixel");
+    }
+  });
+
+  test("a PNG depth its color type does not allow is refused, on the passthrough as well as the alpha path", async () => {
+    for (const [depth, color] of [
+      [7, 2],
+      [3, 0],
+      [16, 3],
+      [4, 2],
+    ] as const) {
+      const file = pngRawIdat({ width: 1, height: 1, depth, color, data: [] });
+      expect(refusal(await createPdfImage(file))).toContain(`at ${depth} bits is not a PNG`);
+    }
+  });
+
+  test("a PLTE that is not whole RGB entries, or holds more than 256, is refused", async () => {
+    for (const palette of [[255, 0, 0, 0], Array.from({ length: 257 * 3 }, () => 0)]) {
+      const file = await pngBytes({ width: 1, height: 1, depth: 8, color: 3, rows: [[0]], palette });
+      expect(refusal(await createPdfImage(file))).toContain("PLTE");
+    }
+  });
+
+  test("a row naming a filter type past 4 is refused, whether the rows are passed through or unfiltered", async () => {
+    const cases = [
+      { width: 1, height: 1, depth: 8, color: 6, rows: [[1, 2, 3, 255]] },
+      {
+        width: 1,
+        height: 2,
+        depth: 8,
+        color: 2,
+        rows: [
+          [1, 2, 3],
+          [4, 5, 6],
+        ],
+      },
+      { width: 2, height: 1, depth: 8, color: 3, rows: [[0, 1]], palette: [255, 0, 0, 0, 0, 255] },
+    ];
+    for (const options of cases) {
+      const file = await pngBytes({ ...options, filters: options.rows.map((_row, index) => (index === options.rows.length - 1 ? 9 : 0)) });
+      expect(refusal(await createPdfImage(file))).toContain("filter type 9");
+    }
+  });
+
+  test("IDAT data shorter than the header declares is refused, whether the rows are passed through or unfiltered", async () => {
+    for (const color of [6, 2]) {
+      const sample = color === 6 ? [1, 2, 3, 255, 4, 5, 6, 255] : [1, 2, 3, 4, 5, 6];
+      const file = await pngBytes({ width: 2, height: 4, depth: 8, color, rows: [sample] });
+      expect(refusal(await createPdfImage(file))).toContain("short of the");
+    }
+  });
+
+  test("passed-through IDAT data longer than the header declares is refused", async () => {
+    const file = await pngBytes({ width: 1, height: 1, depth: 8, color: 0, rows: [[1], [2]] });
+    expect(refusal(await createPdfImage(file))).toContain("inflates past");
   });
 });

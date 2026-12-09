@@ -150,8 +150,15 @@ function buildDevProfile(name, settings) {
 
 // src/tooling/playwright/config.ts
 var PROJECTS = { chromium: "chromium", firefox: "firefox", webkit: "webkit", workerd: "workerd" };
+function parseJson(raw) {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return void 0;
+  }
+}
 function parseHeaders(raw) {
-  const parsed = JSON.parse(raw);
+  const parsed = parseJson(raw);
   const valid = typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) && Object.values(parsed).every((value) => typeof value === "string");
   if (!valid) throw new Error("PW_TEST_CONNECT_HEADERS must be a JSON object of header names to string values");
   return parsed;
@@ -184,11 +191,16 @@ function createCrossEngineProjects(compat, use = {}, fields = {}) {
 function createWorkerdProject(fields = {}) {
   return { name: PROJECTS.workerd, testDir: "tests/workerd", testMatch: "**/*.workerd.ts", fullyParallel: false, ...fields };
 }
+function readProjectValues(argv, index) {
+  const arg = argv[index] ?? "";
+  if (arg.startsWith("--project=")) return [arg.slice("--project=".length)];
+  if (arg !== "--project") return [];
+  const end = argv.findIndex((next, at) => at > index && next.startsWith("-"));
+  const values = argv.slice(index + 1, end === -1 ? argv.length : end);
+  return values.length === 0 ? [""] : values;
+}
 function isWorkerdOnlyRun(argv) {
-  const named = argv.flatMap((arg, index) => {
-    if (arg.startsWith("--project=")) return [arg.slice("--project=".length)];
-    return arg === "--project" ? [argv[index + 1] ?? ""] : [];
-  });
+  const named = argv.flatMap((_arg, index) => readProjectValues(argv, index));
   return named.length > 0 && named.every((name) => name === PROJECTS.workerd);
 }
 var TEST_SERVER_COMMAND = "forge cf dev --tests";

@@ -15,10 +15,10 @@ afterEach(() => {
 
 const MISMATCH_BODY = "Playwright version mismatch:\n  - server version: v1.64\n  - client version: v1.60\n";
 
-// Node hands every request carrying `Upgrade` to the `upgrade` event, so each answer is written raw there.
 function listen(answer: "upgrade" | number, seen: IncomingHttpHeaders[] = []): Promise<string> {
   const listening = createServer();
   server = listening;
+  // Node hands every request carrying `Upgrade` to the `upgrade` event, so each answer is written raw there.
   listening.on("upgrade", (req, socket) => {
     seen.push(req.headers);
     if (answer === "upgrade") {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { readAttribute, readAttributes, readClasses, findTag, diffClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, findElement, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { Button, buttonBox } from "./button";
 import { Toggle } from "./toggle";
@@ -24,7 +24,7 @@ describe("Toggle", () => {
   it("is a label wrapping a real checkbox, naming no scope and no action: nothing is left for a controller to keep", async () => {
     const html = await render(<Toggle>Bold</Toggle>);
 
-    expect(findTag(html).startsWith("<label ")).toBe(true);
+    expect(findElement(html, "label")).toBe(html);
     expect(readAttributes(html)).toEqual({ "data-slot": "toggle", "data-size": "md" });
     expect(readAttributes(html, INPUT)).toEqual({ "data-slot": "toggle-input", type: "checkbox" });
     expect(textNodes(html)).toEqual(["Bold"]);

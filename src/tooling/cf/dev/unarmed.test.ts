@@ -103,7 +103,7 @@ describe("environmentHazards — the env files wrangler loads", () => {
 const judge = (keys: object, files: Record<string, string> = {}): DeployHazard[] =>
   configHazards(fixture(files), "wrangler.jsonc", { name: "app", main: "src/index.ts", ...keys } as WranglerConfig);
 
-describe("configHazards — F, the `__FORGE_DEV__` define", () => {
+describe("configHazards — the `__FORGE_DEV__` define", () => {
   for (const value of ["true", "false"]) {
     it(`refuses \`__FORGE_DEV__\` defined as ${value}, at the top level and under an environment`, () => {
       expect(messages(judge({ define: { __FORGE_DEV__: value }, env: { staging: { define: { __FORGE_DEV__: value } } } }))).toEqual([
@@ -118,7 +118,7 @@ describe("configHazards — F, the `__FORGE_DEV__` define", () => {
   });
 });
 
-describe("configHazards — G, a development alias", () => {
+describe("configHazards — a development alias", () => {
   it("refuses an alias to a `*.dev.ts` module, once", () => {
     expect(messages(judge({ alias: { x: "./src/x.dev.ts" }, env: { staging: {} } }))).toEqual([
       "`alias.x` substitutes the development module `./src/x.dev.ts`",
@@ -136,7 +136,7 @@ describe("configHazards — G, a development alias", () => {
   });
 });
 
-describe("configHazards — J, an armed build command", () => {
+describe("configHazards — an armed build command", () => {
   it("refuses a `build.command` that builds armed", () => {
     expect(messages(judge({ build: { command: "forge cf build --dev --outdir .forge/p" } }))).toEqual(["`build.command` builds the Worker armed"]);
   });
@@ -146,7 +146,7 @@ describe("configHazards — J, an armed build command", () => {
   });
 });
 
-describe("configHazards — H, an armed artifact a deploy reads", () => {
+describe("configHazards — an armed artifact a deploy reads", () => {
   const failing: { name: string; keys: object; files?: Record<string, string>; message: string }[] = [
     {
       name: "a `main` under `.forge/`",
@@ -213,7 +213,7 @@ describe("configHazards — H, an armed artifact a deploy reads", () => {
   });
 });
 
-describe("configHazards — K, a development-only binding as a var", () => {
+describe("configHazards — a development-only binding as a var", () => {
   it("refuses `FORGE_DEV_ORIGINS` in the top-level vars and in an environment's", () => {
     expect(messages(judge({ vars: { FORGE_DEV_ORIGINS: "x" }, env: { prod: { vars: { FORGE_DEV_ORIGINS: "y" } } } }))).toEqual([
       "`vars.FORGE_DEV_ORIGINS` deploys the development-only binding `FORGE_DEV_ORIGINS`",

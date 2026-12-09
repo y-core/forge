@@ -20,6 +20,14 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Breaking Changes
 
+- **`definePage` throws at registration, naming the page, when it declares a `schema` and no `action`.** Such a page ran none of its
+  submission guards, so a `turnstile`, `rateLimit` or `maxBytes` stated beside the schema guarded nothing. v0.8.4 built it and ran the pipeline
+  only behind an `action` (`git show v0.8.4:src/app/page.ts`, line 113) (`ROUTING_AND_MIDDLEWARE.md` §2a). Migration step 72.
+- **A CSRF `subject` resolver that answers `""` is refused as `unbound-subject` and warned about, as `undefined` is.** A path-only token carries
+  the empty subject, so v0.8.4 bound to `""` and accepted the token any visitor can mint (`git show v0.8.4:src/form/csrf.ts`, lines 163–186)
+  (`INPUT_VALIDATION.md` §3a). Migration step 73.
+- **`FormField.Separator` renders no `data-content` attribute.** It stamped `data-content="true"` when it held a caption, and nothing in
+  forge read it. Migration: key a captioned separator's style on `[data-slot~="field-separator"]:has([data-slot="field-separator-content"])`.
 - **`RecoveryCodeFactorOptions` requires `challenges`, and confirming a new set no longer spends the live codes' budget.** The guesses a
   confirmation spends are counted in that `ChallengeStore`, under the factor's `maxAttempts`. The confirmation at the limit drops the new set,
   and the codes already held keep working throughout. A set left unconfirmed for an hour, or generated before this release, is generated
@@ -40,9 +48,11 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   before calling siteverify, where it used to verify it in full. A guarded form under a testing secret now answers `500`, where the always-fails
   secret answered the bot refusal's `422`; a test verifying under one, or asserting that `422`, switches to ordinary keys and a stubbed siteverify.
 - **`applyMiddlewareChain` refuses a cross-origin WebSocket upgrade by default**, on every route, not only inside a guard group with `origin`.
-  An upgrade with a cross-site or same-site `Sec-Fetch-Site`, or a missing `Origin` or one other than the request's own, answers `403`
-  (`security.origin.refused`). An app accepting upgrades from another origin passes them in the new chain option
-  `upgradeOrigin: false | string[] | (c) => string[]`; `false` drops the check.
+  An upgrade from an `Origin` other than the request's own, or with none, answers `403` (`security.origin.refused`). An app accepting upgrades
+  from another origin passes them in the new chain option `upgradeOrigin: false | string[] | (c) => string[]`; `false` drops the check. On an
+  upgrade, `createOriginProtection`, and so a guard group's `origin`, now admits an `Origin` its `allowedOrigins` lists before the
+  `Sec-Fetch-Site` check, which a browser's handshake from another origin always fails. At v0.8.4 that check ran first and refused every such
+  handshake as `cross-site` (`git show v0.8.4:src/security/cop.ts`, line 58).
 - **`forge cf deploy`, `forge cf upload` and `forge cf preview` upload only under Workers Builds**, which injects `WORKERS_CI=1`, and refuse
   anywhere else before any request or spawn: a laptop, an agent workspace or another CI, GitHub Actions included. `--check` still runs anywhere and
   uploads nothing. No forge message names a deploy command as a fix: a refusal that needs a deploy names a push to the connected branch, a
@@ -128,13 +138,11 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **`forge cf sync zone --commit` owns only the two rules it marks, and writes every other rule back unchanged and in place.** Forge's rules
   carry exactly the `ref` `forge:firewall:allow` or `forge:redirect:apex`, and forge creates, updates and deletes them. Every other rule is
   foreign, one with another `forge:*` ref included: it keeps its `id`, `ref` and position and never counts as drift for `--check`. A phase holding
-  only foreign rules is not written, and an existing ruleset keeps its description. The first sync adopts in place an unmarked rule forge wrote
-  before it marked its rules: an allow-list rule whose description is `Allow-list: <apex> served surface` or the configured one, and a redirect
-  whose description, expression and target all equal forge's. More than one matching rule in a phase refuses that phase. A kept rule that looks
-  like an old forge rule carries a warning in its Detail cell and a footer; forge never deletes it, and `--commit` and `--check` ignore the
-  warning. The table is one row per rule, `Phase | Rule | Owner | Action | Detail`, and each `--json` phase gains
-  `rules: [{ ref, owner, action, description, warning? }]` (`BUILD_TOOLING.md` §4f). Migration step 10.
-- **`@y-core/forge/tooling/cf` drops `rulesInSync`; `planZoneRules` returns `desired[].ref`, `adoptable` and `lookalike`.**
+  only foreign rules is not written, and an existing ruleset keeps its description. A rule an earlier forge wrote carries no `ref`, so it is
+  foreign too: the first `--commit` keeps it and appends forge's marked rule after it, and nothing flags it. The table is one row per rule,
+  `Phase | Rule | Owner | Action | Detail`, and each `--json` phase gains `rules: [{ ref, owner, action, description }]`
+  (`BUILD_TOOLING.md` §4f). Migration step 10.
+- **`@y-core/forge/tooling/cf` drops `rulesInSync`; `planZoneRules` returns `desired[].ref`.**
   `forge cf sync zone --check` replaces a positional `rulesInSync(desired, remote)` comparison, and fails only on forge's own rules.
 - **The canon refuses a deploy that bypasses forge.** `workers-platform-gate-before-deploy` fails a `package.json` or `.github/workflows/` line
   that runs `wrangler deploy`, `wrangler versions upload` or `wrangler preview` without `--dry-run`, uses `cloudflare/wrangler-action`, or passes
@@ -163,7 +171,9 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   - Newly masked: `csrf`, `recoverycode`, `hmac`, `sessid`, `sid`, `jwt`, `assertion`, `clientdatajson`, `ip`, `ipv`, `pin`, `mac`, `sig` and
     `auth` keys (e.g. `clientIp`, `x-auth`, `userPin`, `clientIPv4`, `recoveryCode`, `hmacSha256`, `PHPSESSID`). A bare `key` stays unmasked;
     add `also: ["key"]` to mask it.
-  - A stem of three characters or fewer, or `auth` or `key`, in the built-in set, `also` or `allow`, matches a key segment split at camelCase,
+  - Also newly masked: `pwd`, `pass` and `codeverifier` keys (e.g. `dbPass`, `user_pwd`, `code_verifier`, `codeVerifier`); `pass` matches
+    only a whole segment, so `bypass` and `passage` stay unmasked. None is in the v0.8.4 set (`git show v0.8.4:src/logging/redact.ts`).
+  - A stem of three characters or fewer, or `auth`, `key` or `pass`, in the built-in set, `also` or `allow`, matches a key segment split at camelCase,
     acronym, digit and punctuation boundaries rather than a substring, when the stem is itself a single segment (`otp` excepted). `also: ["ssn"]`
     no longer masks `userssn`; it does mask `user_ssn`, `userSsn` and `userSSNs` (an acronym run before a lowercase letter counts whole). A
     stem spelled across segments (`x-id`) still matches by substring.
@@ -208,8 +218,9 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **`createAuthGuards` throws at registration on a route no group guards.** A group's stack covers only its own map's direct routes, and the
   shipped `admin` group carries no guard, so a route added straight into the `admin` map, or under a nested map no group names, mounted with no
   guard at all. It now throws on the first route under `auth`, `account` or `admin` whose map no group in the table names, and on the first
-  `admin` route whose group lists no `require-admin`, naming the route and the fix. `AuthRouteGroup` gains `admitsNonAdmins?: boolean` for an
-  `admin` group non-administrators are meant to reach; `admin.elevate` stays exempt, gated by `require-approval` (`AUTH_MOUNTING.md` §2).
+  `admin` route whose group lists neither `require-admin` nor `require-approval`, naming the route and the fix. `AuthRouteGroup` gains
+  `admitsNonAdmins?: boolean` for an `admin` group non-administrators are meant to reach. A group listing `require-approval`, such as
+  `admin.elevate`, needs no `require-admin` (`AUTH_MOUNTING.md` §2).
   Migration step 16.
 - **An email-change link dies once a newer request is made or a change completes.** The token now carries the account's address key and its
   `email_change_requested_at` stamp, each field base64url-encoded. Confirming an `approve` link checks both against the account. The `move`
@@ -430,7 +441,6 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   | `ownerDocument` | `readOwnerDocument` | `ui/client` |
   | `ownerWindow` | `readOwnerWindow` | `ui/client` |
   | `safeStorage` | `readLocalStorage` | `ui/client` |
-  | `shadowTrees` | `findShadowTrees` | `ui/client` |
   | `signalRecord` | `createSignalRecord` | `ui/client` |
   | `applyStateAttrs` | `applyStateToElement` | `ui/contracts` |
   | `currentAttrs` | `createCurrentAttrs` | `ui/contracts` |
@@ -483,8 +493,8 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **Every function the `testing`, `relax` and `tooling` barrels publish is named for what it does, as the runtime barrels' are.** The `*Step`
   builders become `create*Step`, and a step's `label` is unchanged, so gate output, `verify --list` and `--only <step>` do not move. A thrown
   message names the new function, as `matchesAllowExpression:` and `deriveTotpCodes:` do. `tooling/gate`'s own `contrastRatio` and
-  `relativeLuminance` are removed: it re-exports `ui/contracts/theme`'s `computeContrastRatio` and `computeRelativeLuminance`, which compute the
-  same WCAG figures, 0.03928 threshold included. A predicate keeps a name that ends in a made thing's suffix, so `isCheckStep`, `isRoleStep` and
+  `relativeLuminance` are removed, and it does not re-export their replacements: import `computeContrastRatio` and `computeRelativeLuminance`
+  from `ui/contracts/theme`, which compute the same WCAG figures, 0.03928 threshold included. A predicate keeps a name that ends in a made thing's suffix, so `isCheckStep`, `isRoleStep` and
   `isValidRuleId` are unchanged; `confirm`, `subsetFont` and `promoteUnreleased` keep theirs too. `./testing/bun` and `./testing/node` mirror
   their runners and keep every name. A function first added in this release is listed under Added by its new name only. Migration step 21.
 
@@ -506,7 +516,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   | `fakeD1` | `createFakeD1` | `testing` |
   | `fakeKV` | `createFakeKV` | `testing` |
   | `fakeR2` | `createFakeR2` | `testing` |
-  | `mockExecutionContext` | `createMockExecutionContext` | `testing` |
+  | `mockExecutionContext` | `createFakeExecutionContext` | `testing` |
   | `quietChannel` | `createQuietChannel` | `testing` |
   | `mintTestCsrfToken` | `issueTestCsrfToken` | `testing`, `testing/form` |
   | `totpCodes` | `deriveTotpCodes` | `testing`, `testing/totp` |
@@ -522,15 +532,6 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   | `iconLinks` | `listIconLinks` | `tooling/assets` |
   | `iconTarget` | `resolveIconTarget` | `tooling/assets` |
   | `safeJoin` | `joinWithinBase` | `tooling/assets` |
-  | `dnsName` | `deriveDnsName` | `tooling/cf` |
-  | `prefixedName` | `derivePrefixedName` | `tooling/cf` |
-  | `failsRun` | `isRunFailing` | `tooling/cf` |
-  | `failureRows` | `createFailureRows` | `tooling/cf` |
-  | `judgeDeployCommand` | `assessDeployCommand` | `tooling/cf` |
-  | `pendingRows` | `filterPendingRows` | `tooling/cf` |
-  | `randomSecret` | `generateSecret` | `tooling/cf` |
-  | `staleIdDetail` | `describeStaleId` | `tooling/cf` |
-  | `summariseCommit` | `summarizeCommit` | `tooling/cf` |
   | `installedAppRoot` | `findInstalledAppRoot` | `tooling/cli` |
   | `probeOk` | `isCommandRunnable` | `tooling/cli` |
   | `suggest` | `findClosestCandidate` | `tooling/cli` |
@@ -538,8 +539,6 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   | `checkSchema` | `checkSchemaDrift` | `tooling/db` |
   | `forgeSchema` | `deriveForgeSchemaSpecifier` | `tooling/db`, `tooling/db/host` |
   | `confirmPrinter` | `resolveConfirmPrinter` | `tooling/db` |
-  | `standbyHome` | `createStandbyHome` | `tooling/db` |
-  | `standbyStatePath` | `deriveStandbyStatePath` | `tooling/db` |
   | `timeTravelInfo` | `captureTimeTravelBookmark` | `tooling/db` |
   | `timeTravelRestore` | `restoreTimeTravelBookmark` | `tooling/db` |
   | `modernCssRule` | `getModernCssRule` | `tooling/lint`, `tooling/lint/plugin` |
@@ -582,7 +581,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   | `exposureStep` | `createExposureStep` | `tooling/gate` |
   | `fadedTextStep` | `createFadedTextStep` | `tooling/gate` |
   | `formatStep` | `createFormatStep` | `tooling/gate` |
-  | `iccProfileStep` | `createIccProfileStep` | `tooling/gate` |
+  | `iccProfileStep` | removed from the barrel, as the ICC entry below records | `tooling/gate` |
   | `importBoundaryStep` | `createImportBoundaryStep` | `tooling/gate` |
   | `jsxStep` | `createJsxStep` | `tooling/gate` |
   | `lintStep` | `createLintStep` | `tooling/gate` |
@@ -609,7 +608,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   | `selectSteps` | `selectStepRuns` | `tooling/gate` |
   | `tier` | `createTierRef` | `tooling/gate` |
   | `resolveStep` | `resolveRoleStepDeclaration` | `tooling/gate` |
-  | `checkDarkHoldsOnlySteps` | `checkDarkModeDeclarations` | `tooling/gate` |
+  | `checkDarkHoldsOnlySteps` | `validateDarkModeDeclarations` | `tooling/gate` |
   | `warn` | `createWarning` | `tooling/gate` |
   | `fail` | `createFailure` | `tooling/gate` |
   | `scannedNothing` | `createEmptyScanResult` | `tooling/gate` |
@@ -624,11 +623,11 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   | `clientSubpaths` | `listClientSubpaths` | `tooling/gate` |
   | `guardedSubpaths` | `listGuardedSubpaths` | `tooling/gate` |
   | `compositeOver` | `computeCompositeColor` | `tooling/gate` |
-  | `danglingVariants` | `findDanglingVariants` | `tooling/gate` |
+  | `danglingVariants` | `validateDanglingVariants` | `tooling/gate` |
   | `droppedToken` | `findDroppedToken` | `tooling/gate` |
   | `fadedText` | `findFadedText` | `tooling/gate` |
   | `overloadedRoots` | `findOverloadedRoots` | `tooling/gate` |
-  | `unknownTokens` | `findUnknownTokens` | `tooling/gate` |
+  | `unknownTokens` | `validateUnknownTokens` | `tooling/gate` |
   | `triggerTargets` | `findTriggerTargets` | `tooling/gate` |
   | `triggeredPopupIds` | `findTriggeredPopupIds` | `tooling/gate` |
   | `declaredByName` | `isDeclaredByName` | `tooling/gate` |
@@ -636,21 +635,21 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   | `declaredStubGlobals` | `findDeclaredStubGlobals` | `tooling/gate` |
   | `devOnlySpecifiers` | `readDevOnlySpecifiers` | `tooling/gate` |
   | `fileURLToPathish` | `convertFileUrlToPath` | `tooling/gate` |
-  | `fixMarkdown` | `repairMarkdown` | `tooling/gate` |
   | `fixtureName` | `deriveFixtureName` | `tooling/gate` |
   | `githubSlug` | `deriveGithubSlug` | `tooling/gate` |
   | `lineAt` | `findLineAtIndex` | `tooling/gate` |
   | `moduleImports` | `listModuleImports` | `tooling/gate` |
   | `nodeBundles` | `listNodeBundles` | `tooling/gate` |
-  | `namespaceOf` | `resolveOwningNamespace` | `tooling/gate` |
+  | `namespaceOf` | `findOwningNamespace` | `tooling/gate` |
+  | `resolveSpecifier` | `parseSpecifierPath` | `tooling/gate` |
   | `oklchToPaintedHex` | `convertOklchToPaintedHex` | `tooling/gate` |
   | `reach` | `expandGroupProperties` | `tooling/gate` |
   | `signature` | `deriveUtilitySignature` | `tooling/gate` |
   | `stringLiterals` | `extractStringLiterals` | `tooling/gate` |
   | `suppressedBy` | `createSuppressionReader` | `tooling/gate` |
-  | `workerMainClosure` | `resolveWorkerMainClosure` | `tooling/gate` |
-  | `contrastRatio` | `computeContrastRatio`, re-exported from `ui/contracts/theme` | `tooling/gate` |
-  | `relativeLuminance` | `computeRelativeLuminance`, re-exported from `ui/contracts/theme` | `tooling/gate` |
+  | `workerMainClosure` | removed, as `resolveWorkerMainClosure` below records | `tooling/gate` |
+  | `contrastRatio` | `computeContrastRatio`, imported from `ui/contracts/theme` | `tooling/gate` |
+  | `relativeLuminance` | `computeRelativeLuminance`, imported from `ui/contracts/theme` | `tooling/gate` |
 
 - **Every function the `warden`, `warden/steps` and `warden/checks` barrels publish is named for what it does, as every other barrel's is.**
   The `*Step` builders become `create*Step` and `wardenAppSteps` becomes `createWardenAppSteps`; a step's `label` is unchanged, so gate output,
@@ -664,9 +663,9 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   | `audienceOf` | `readAudience` | `warden` |
   | `bindings` | `listNativeBindings` | `warden` |
   | `canonSources` | `listCanonSources` | `warden` |
-  | `canonVersion` | `readCanonVersion` | `warden` |
+  | `canonVersion` | removed; nothing read it | `warden` |
   | `chunkId` | `deriveChunkId` | `warden` |
-  | `citationTarget` | `resolveCitationTarget` | `warden` |
+  | `citationTarget` | removed; use `resolveDoc` | `warden` |
   | `declaredVersion` | `readDeclaredVersion` | `warden` |
   | `dependencyRootOf` | `resolveDependencyRoot` | `warden` |
   | `detectorClass` | `classifyRuleDetectors` | `warden` |
@@ -674,7 +673,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   | `executables` | `listNativeExecutables` | `warden` |
   | `fnv1a` | `hashFnv1a` | `warden` |
   | `frontmatter` | `parseFrontmatter` | `warden` |
-  | `gateIndexPath` | `deriveGateIndexPath` | `warden` |
+  | `gateIndexPath` | removed; the gate index is built in memory | `warden` |
   | `headerOf` | `readHeaderBlock` | `warden` |
   | `headings` | `parseHeadings` | `warden` |
   | `headingSlug` | `deriveHeadingSlug` | `warden` |
@@ -697,7 +696,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   | `ruleStats` | `computeRuleStats` | `warden` |
   | `show` | `printExample` | `warden` |
   | `sourceId` | `deriveSourceId` | `warden` |
-  | `stampSchemaVersion` | `writeSchemaVersion` | `warden` |
+  | `stampSchemaVersion` | removed; the gate index is built in memory | `warden` |
   | `sweepRules` | `matchRulePatterns` | `warden` |
   | `tightenRatchet` | `computeRatchetBaseline` | `warden`, `warden/checks` |
   | `unresolved` | `listUnresolvedRelations` | `warden` |
@@ -728,7 +727,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   home, is now the only barrel that exports them (`docs/ROUTING_AND_MIDDLEWARE.md` §4). Migration step 25.
 
 - **Every name spelled the British way is renamed to its US spelling** (`PLAIN_LANGUAGE.md` §11a): `enrol` becomes `enroll`, `enrolment`
-  becomes `enrollment`, `-ise` becomes `-ize`, `licence` becomes `license` and `customise` becomes `customize`. The rename reaches exports,
+  becomes `enrollment`, `-ise` becomes `-ize` and `licence` becomes `license`. The rename reaches exports,
   members, route keys, URL paths, guard names, reason values, markup hooks and the lint rule. A thrown message names the new spelling.
   Database tables, columns and cookie names keep theirs, since none carries a British spelling. Migration step 26.
 
@@ -768,8 +767,6 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   | reason `"unrecognised"` | `"unrecognized"` | `auth` |
   | resolution `"enrolment-required"` | `"enrollment-required"` | `auth` |
   | store operation `"factors.enrol"` | `"factors.enroll"` | `auth` |
-  | `CUSTOMISE_SCOPE` | `CUSTOMIZE_SCOPE` | `ui/contracts/theme` |
-  | scope values `"customise"`, `"customise-copy"` | `"customize"`, `"customize-copy"` | `ui/contracts/theme` |
   | `licences` (`createCommentBudgetStep`'s option) | `licenses` | `tooling/gate` |
   | lint rule `forge/sql-delete-authorised` | `forge/sql-delete-authorized` | `tooling/lint` |
   | directive `// row-removal-authorised-by:` | `// row-removal-authorized-by:` | `tooling/lint` |
@@ -807,7 +804,8 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **The passkey list's "requires a passkey" reason has an id per row**, `passkey-mandatory-{id}`, where every row shared `passkey-mandatory`,
   so a list of several repeated an id. Each remove control's `aria-describedby` names its own row's reason. Migration step 32.
 - **`createCommentBudgetStep` refuses a TSDoc block that is not on an exported symbol**, in source and in tests alike. A top-level block
-  must sit on an exported declaration. A member's block needs a holder that is exported or that an export reaches, and a block on a local
+  must sit on an exported declaration. A member's block needs a holder that is exported or that an exported signature reaches through a
+  parameter, return or annotation, never through a function body alone, and a block on a local
   declaration is refused. A `.d.ts`, a `declare global` and a `declare module` are exempt. Delete such a block, or keep a why the budget
   permits as a one-line `//`. `forge cf gen env` now heads the schema module with a `// GENERATED` line, so rerun it once to clear the
   drift.
@@ -847,8 +845,8 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **A PDF `Link` whose `to.page` names no laid-out page refuses the render with kind `"link"`.** The index is 0-based and must be an integer
   from 0 to the last page. At v0.8.4 an index past the last page, a negative one or a fraction rendered `ok`, with a `/Dest` pointing at no
   object or at a font (`git show v0.8.4:src/render/pdf/prepare.ts`, line 57, which skipped every page target). Migration step 40.
-- **`PdfRenderError.kind` no longer lists `"compress"` or `"metadata"`**, which no render produced. Both were in the union at v0.8.4
-  (`git show v0.8.4:src/render/pdf/types.ts`, lines 107 and 110), so a `case` arm naming either no longer compiles. Migration step 46.
+- **`PdfRenderError.kind` no longer lists `"compress"`**, which no render produced. It was in the union at v0.8.4
+  (`git show v0.8.4:src/render/pdf/types.ts`, line 107), so a `case` arm naming it no longer compiles. Migration step 46.
 - **A standby's dumps are kept under `standby:<name>`, not under the live database's id.** The standby's generated config carries the app's
   binding and id, so at v0.8.4 both databases' dumps shared one key (`git show v0.8.4:src/tooling/db/backup/dumps.ts`, line 25), and
   `forge db reset --target local` took a standby dump as proof that the live rows were recoverable. On `--target standby`, `backup`,
@@ -902,17 +900,551 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   an omitted policy minted and verified nothing, so every mutation went through unchecked
   (`git show v0.8.4:src/app/middleware-chain.ts:322`, `git show v0.8.4:src/app/types.ts:360`). A forge app wired with `app.use` and no chain
   is unchanged ([`ROUTING_AND_MIDDLEWARE.md`](docs/ROUTING_AND_MIDDLEWARE.md) §3f). Migration step 50.
+- **`createAuthGuards` requires `rateLimit`, and throws without one.** `false` on a group is the explicit opt-out. At v0.8.4 the option was
+  optional and an omitted one mounted sign-in, sign-up, verification and the passkey ceremonies with no limit
+  (`git show v0.8.4:src/auth/web/types.ts`, line 146), so a mount that passes none no longer type-checks or starts
+  ([`AUTH_MOUNTING.md`](docs/AUTH_MOUNTING.md) §1). Migration step 52.
+- **`purgeAuthEphemera` reports `deleted` as one `{ table, rows }` entry per table, under the names of what each counts.** `signIns` is now
+  `sessions` and `accessGrants` is `accessTokens`, in `deleted` and `blocked` alike. The names stood in for what they counted so the default log
+  redaction, which masks a key holding `session` or `token`, would keep the counts; as values, no name needs to dodge it. At v0.8.4 `deleted` was
+  an object keyed by table with `signIns` among its keys (`git show v0.8.4:src/auth/stores/types.ts`, lines 30-33). Migration step 55.
+- **`verifyCsrfToken` refuses a subject-bound token when no `subject` is passed.** A token minted with a `subject` verifies only against that
+  subject, and a call that omits one answers `subject-mismatch`. At v0.8.4 an omitted subject skipped the comparison, so a route verifying by
+  hand accepted a token minted for any other session (`git show v0.8.4:src/form/csrf.ts`, line 76). The chain's `csrf` policy always passed the
+  subject and is unchanged. Migration step 53.
+- **`createAnonymousSession`'s default `maxAge` is 180 days, down from 365**, and `ANONYMOUS_SESSION_MAX_AGE_SECONDS_DEFAULT` holds it. A cookie
+  written without a `maxAge` now expires 180 days after its last write. At v0.8.4 the default was 365 days
+  (`git show v0.8.4:src/session/anonymous.ts`, line 13), a key root's whole default `maxAgeMs`, so a root whose `ttl` guard listed it could not
+  rotate without `--force` ([`CRYPTOGRAPHY.md`](docs/CRYPTOGRAPHY.md) §7c).
+- **The testing doubles refuse what the platform refuses.** `createFakeD1` and `openBunD1` throw D1's `D1_TYPE_ERROR` at `bind` on `undefined`,
+  a plain object or any other value a real D1 refuses. `createFakeR2`'s `list` returns `httpMetadata` and `customMetadata` only where `include`
+  names them, and a `get` whose range lies wholly outside the object rejects with R2's own error, which `createR2Backend` turns into
+  `UnsatisfiableRangeError`, rather than with that error itself. At v0.8.4 each was lenient (`git show v0.8.4:src/testing/fakes.ts`, lines 402,
+  356 and 246; `git show v0.8.4:src/testing/d1/bun.ts`, line 48). Migration step 54.
+- **`createHxAttrs` drops a `confirm` that begins `js:` or `javascript:` and any `trigger` that contains `[`**, since htmx evaluates both as
+  script. The scheme is matched in any casing after trimming, and a bracketed `from:` selector in a trigger goes with a filter. **The JSX
+  renderer drops such an `hx-confirm` too**, in either prefix and with any modifier suffix, under any `metaCharacter`, **and an `hx-boost`
+  or `hx-config` whose value carries such a string** wherever htmx's config parser reads one, such as `confirm:"js:…"` or `action:"js:…"`.
+  At v0.8.4 each was emitted as given (`git show v0.8.4:src/render/htmx/htmx-attrs.ts`, lines 24 and 29), and so were the pattern helpers'
+  `trigger` overrides, which pass through it. Migration: write a trigger filter you author as a literal `hx-trigger` attribute, and a
+  scripted confirmation inside `markSafeHtml` markup ([`HTMX.md`](docs/HTMX.md) §7b).
+- **`PdfRenderError.kind` gains `"overflow"`, and `"metadata"` now has a producer.** An element that cannot break and that no page could hold
+  — a `Panel`, or an `Image`, `Path` or `Spacer` taller than a page — refuses the render with kind `"overflow"`. At v0.8.4 it printed past the
+  bottom margin after a blank page and the render answered `ok`. An `info.created` or `info.modified` that holds no time refuses it with kind
+  `"metadata"`, where `render` rejected with a `RangeError` (`git show v0.8.4:src/render/pdf/xmp.ts`, line 12). A `switch` over the kind that
+  was exhaustive at v0.8.4 no longer compiles. Migration step 59.
+- **`PdfElement` is opaque.** A component's result exposes no `measure`, `fragments`, `startsSection`, `audit` or `children`, so it is passed
+  on and never read. At v0.8.4 it was an interface carrying all five (`git show v0.8.4:src/render/pdf/types.ts`, line 698). **Removed:**
+  the `PdfElementAudit` export. **Added:** the `Ink` type export, which `Panel`, `Path`, `PdfPalette` and `PdfArtworkPath` already took.
+  Migration step 60.
+- **`createPdfImage` refuses an image it could not embed whole.** A JPEG frame of zero width or height, a PNG depth its color type does not
+  allow, a `PLTE` that is not 1 to 256 whole RGB entries, a row naming a filter type past 4, and IDAT data shorter or, when passed through,
+  longer than the header declares are each refused with kind `"image"`. Every PNG's rows are now inflated once to be checked. At v0.8.4 each
+  was accepted and drew `NaN` operators or garbage (`git show v0.8.4:src/render/pdf/image.ts`, lines 66, 143, 160, 181 and 199).
+- **`readPdfFontPack` refuses a glyph id that is not an integer from 0 to 65535**, the range a two-byte `Identity-H` code addresses, with kind
+  `"font-pack"`. At v0.8.4 any finite number was accepted (`git show v0.8.4:src/render/pdf/fonts/pack.ts`, line 36).
+- **`readPdfAttachments` refuses a file that lists more `/EmbeddedFiles` entries than the new `maxAttachments` limit, 1,000 by default**,
+  counting an entry that names a file another entry names. At v0.8.4 the entries were unbounded
+  (`git show v0.8.4:src/render/pdf/attachments/read.ts`, line 142), so a 3.6 MB file listing one specification 450,000 times exhausted a
+  128 MB isolate. Migration: pass `maxAttachments` in `limits` to read a file that lists more.
+- **A PDF render whose page margins together pass the page's width or height is refused with kind `"overflow"`.** At v0.8.4 it answered
+  `ok`, its content laid out at a negative width (`git show v0.8.4:src/render/pdf/prepare.ts`, line 135). Inside a page, a `Box` padded past
+  half its width and a `Row` track squeezed below 0 now resolve to a width of 0, so a `breakWord` text in either ends.
+- **`PdfRenderError.kind` gains `"geometry"`.** A width, offset or size that is not a finite number, from a margin or any prop, refuses the
+  render with kind `"geometry"`, naming the field, before anything is written, so `render` never rejects on one. At v0.8.4 such a number was
+  written into the content stream as `NaN` and the render answered `ok` (`git show v0.8.4:src/render/pdf/text.ts`, line 147), and the union
+  ended at `"artwork"` (`git show v0.8.4:src/render/pdf/types.ts`, line 117). Migration: add a case arm for `"geometry"` to any exhaustive
+  `switch` on the kind, and pass finite numbers to the field it names.
+- **`<textarea>`'s JSX attributes no longer type `value`**, which HTML's `textarea` has no attribute for, so the renderer emitted one the
+  browser ignores. At v0.8.4 `TextareaAttributes` typed it (`git show v0.8.4:src/render/jsx/types.ts`, line 205). `ui/core`'s `Textarea` keeps
+  its own `value` prop. Migration: put the text in the element's children.
+- **A D1 bookmark is D1's own four hex groups everywhere forge reads one.** `forge db bookmark restore --bookmark` refuses any other value, a
+  bookmark D1 answers outside that form is refused, and `listD1Backups` no longer lists a dump whose name carries one; a dump of local D1, named
+  with its `local-<epoch ms>` marker, is listed as before. At v0.8.4 a bookmark was any 1 to 128 letters, digits, underscores and hyphens
+  (`git show v0.8.4:src/storage/backup/bookmark.ts`, line 2). Migration step 56.
+- **`@y-core/forge/tooling/cf` publishes only its commands and the helpers another namespace or a README uses.** These v0.8.4 exports are
+  gone from the barrel (`git show v0.8.4:src/tooling/cf/mod.ts`): `ACTION_LABELS`, `ARMED_BANNER`, `RESOURCE_TYPES`, `UNVERIFIED_DETAIL`,
+  `buildHandlers`, `createBuildCommand`, `createBuildCommandsHandler`, `createBuildVarsHandler`, `createDeclarativeHandler`,
+  `createDeployCommand`, `createPreviewCommand`, `createSecretsHandler`, `createSyncLifecycleCommand`, `createUploadCommand`,
+  `createVarsHandler`, `defaultHandlers`, `describeCfFailure`, `diffConfig`, `dnsName`, `failsRun`, `failureRows`, `findHandler`,
+  `judgeDeployCommand`, `loadOptions`, `markArmedOutput`, `parseResources`, `pendingRows`, `planZoneRules`, `prefixedName`,
+  `printResults`, `randomSecret`, `rateLimitsHandler`, `readPackageScripts`, `refusePagesConfig`, `renderSections`, `sanitizeName`,
+  `styleAction`, `summariseCommit`, `syncBindings` and `writeWranglerConfig`. The reconciliation engine is `@internal`, reached through
+  `createCfCommands` and the `create*Command` the README lists (`src/tooling/cf/README.md` "Driving it without the CLI"). Migration step 57.
+- **`SyncConfig` is renamed `SyncOptions`** in `@y-core/forge/tooling/cf`, since its fields are behavior knobs, not config
+  (`git show v0.8.4:src/tooling/cf/types.ts`, line 122). Migration step 58.
+
+- **`forge cf sync`, `forge cf sync lifecycle`, `forge cf gen env` and `forge cf sync zone` find the wrangler config as wrangler does**:
+  `wrangler.json`, else `wrangler.jsonc`, refusing a `wrangler.toml`, the lookup the deploy verbs already used. At v0.8.4 the first three defaulted to
+  `wrangler.jsonc` (`git show v0.8.4:src/tooling/cf/account/commands.ts`, line 34; `lifecycle/commands.ts`, line 66; `gen/cf-env-command.ts`,
+  line 24), so where both files exist they now read `wrangler.json`. `--config`, or `--wrangler` on `gen env` and `sync zone`, still names a
+  file (`src/tooling/cf/README.md` "Getting started"). Migration step 61.
+- **Every gate check's options type takes the `Options` suffix**, since its fields are behavior knobs a builder is handed, not a validated data
+  shape (`NAMESPACE_DESIGN.md` §4b). Each `*CheckConfig` the `tooling/gate` and `tooling/gate/types` barrels publish is now `*CheckOptions`, and
+  `GateCommandConfig` is `GateCommandOptions`; `StepsConfig` is unchanged. All shipped at v0.8.4 under the old names
+  (`git show v0.8.4:src/tooling/gate/mod.ts`). Migration step 62.
+- **`resolveWorkerMainClosure` is removed from `@y-core/forge/tooling/gate`.** Nothing called it, and no README taught it. It shipped at v0.8.4
+  as `workerMainClosure` (`git show v0.8.4:src/tooling/gate/mod.ts`, line 263). Migration step 63.
+- **The shipped `oxlint.base.json` turns on `forge/catalog-wrong-raw-input` and `forge/interaction-filter-group-required`** for every file but
+  a spec, as the two Floor rules that cite them promise. The v0.8.4 base left both off (`git show v0.8.4:src/tooling/config/oxlint.base.json`), so an
+  app's raw `<input>`, `<button>` or loose `Filter.Item` is now a finding, and an app's own entry naming either is refused by
+  `validate-config-files` as a change to a base rule. Migration step 64.
+- **`validate-comment-budget` refuses a `//` run directly above an unexported function**, as it already refused TSDoc there, and a field gloss
+  that adds only a restatement of the field's type or an expansion of its name (`/** The query-string parameter. */ param: string`). The step
+  shipped at v0.8.4 as `commentBudgetStep` (`git show v0.8.4:src/tooling/gate/mod.ts`). A tree that holds many such comments adopts the rule
+  through the new `baseline` option, which the step's fixer writes and only ever lowers. Migration step 65.
+- **`validate-comment-budget` refuses a test-intent comment in a test** (`*.test.ts(x)`, `*.browser.ts`, `*.workerd.ts`, `*.accept.ts`): a `//`
+  run directly above an `it` or `test` case, a note trailing an `expect` line, and a note inside a case that names the test's own claim
+  (`this test`, `proves`, `pins`, `asserts`) ([`CODE_RULES.md`](warden/canon/shared/CODE_RULES.md) §5d). v0.8.4 judged a test's comments as
+  any other source's (`git show v0.8.4:src/tooling/gate/checks/comment-budget-parse.ts`, line 297). The baseline does not hold these.
+  Migration step 172.
+- **`forge assets sprites --minify` is refused, and `build css`, `build js` and `sprites` refuse to run over a hashed build.** Each would
+  delete the hashed files that the generated module and `_headers` name, and only `forge assets build --minify` writes those again. At v0.8.4
+  `sprites --minify` hashed the sheet and left the module naming the old one (`git show v0.8.4:src/tooling/assets/commands.ts`, line 143).
+  Migration step 66.
+- **The admin user-edit form submits one change and the value it replaces, and a stale one is refused with 409.** Each control on
+  `AdminUserEditView` posts `role` with `expectedRole`, or `status` with `expectedStatus`, and `createAuthAdminUserSchema` takes exactly one of
+  the two pairs. `createAdminUserActions().update` writes only that field, and answers `409` with the account re-rendered and the new
+  `AdminUserOutcome` `"stale"` when the account no longer holds the expected value. At v0.8.4 each form posted both `role` and `status`, frozen at
+  render time, and the action wrote whichever differed from the row, so a stale page reactivated an account another admin had deactivated, or
+  re-granted a role another admin had revoked (`git show v0.8.4:src/auth/web/views/admin-user-edit.tsx`, lines 121-122 and 139-140;
+  `git show v0.8.4:src/auth/web/schemas.ts`, line 80). A body carrying both fields is now refused with `422`, and a role change and a status
+  change are never written by one request. Migration step 67.
+- **`registerAuth`'s sign-in, sign-up, verify, resend and unlock POSTs throw, naming the route, on a request no `createAuthGuards` group
+  admitted.** Each group `createAuthGuards` builds now ends its `guards` with a marker, so a guard-less group carries one middleware where it
+  carried none. These POSTs carry no identity, so the group's origin check and rate limit are their only defence. At v0.8.4 `registerAuth` mapped
+  them whether or not any guard ran (`git show v0.8.4:src/auth/web/register.ts`, lines 68-73). The new `AuthWebOptions.guards: false` mounts
+  them without the check, for an app that guards them itself ([`AUTH_MOUNTING.md`](docs/AUTH_MOUNTING.md) §4). Migration step 74.
+- **`createReleaseCommand`'s injected dependencies no longer take `isWorkingTreeClean`.** The clean-tree check reads the one listing
+  `worktreeChanges` answers, which the gate record is judged by, so `status.showUntrackedFiles=no` no longer hides an untracked file from it. The
+  member shipped at v0.8.4 (`git show v0.8.4:src/tooling/release/types.ts`, line 80). Migration step 68.
+- **`Toolbar` throws on a `dispatch: "command"` action when no `commandTarget` is set.** At v0.8.4 it rendered the action as a button that sent
+  nothing (`git show v0.8.4:src/ui/chrome/toolbar.tsx`, line 52). Migration step 69.
+- **`Progress` requires a name: `label`, `aria-label` or `aria-labelledby`.** A `progressbar` takes no name from its contents, so a nameless one
+  is now a compile error, as `Popover.Content` and `Toolbar` already are. At v0.8.4 `label` was optional and no name was required
+  (`git show v0.8.4:src/ui/core/progress.tsx`, line 9). Migration step 70.
+- **A named `Navbar` or `Toolbar` without an `id` mints its menu, group and flyout ids from its placement keyed by its accessible name**, so two
+  bars of one placement no longer emit the same ids and cross-wire their triggers. A `Navbar` is keyed by `aria-labelledby` or `aria-label`, a
+  `Toolbar` by `config.label`; an unnamed `Navbar` and any bar given an `id` keep the ids they had. At v0.8.4 both used the bare placement
+  (`git show v0.8.4:src/ui/chrome/navbar.tsx`, line 151; `git show v0.8.4:src/ui/chrome/toolbar.tsx`, line 145), so a selector written
+  against a generated id such as `#toolbar-flyout-left-0` stops matching. Migration step 71.
+- **Gate rows that passed a respelled violation at v0.8.4 now refuse it.** Each change below fails input the v0.8.4 row passed:
+  - **`validate-comment-budget`** joins a comment run across blank lines and through stacked `/* */` lines, and reports it as `<n> comment
+    lines in one run`. Only `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck` and `@ts-check` are read as directives, so any other `// @ts-…`
+    comment is judged as prose. It also fails a `TODO` in a directive's reason, and no longer lets a comma excuse a gloss that spells the field
+    name back (`git show v0.8.4:src/tooling/gate/checks/comment-budget-parse.ts`, lines 16, 192, 267 and 305).
+  - **`validate-ssr-boundary`** fails an empty `clientDirs` and an entry that names nothing under the root. `validate-dev-boundary` does the
+    same for `devOnlyDirs`, and `validate-css-coverage` for `sources`.
+  - **`validate-jsx`** needs each pragma as a block comment of its own among the comments that open the file, where a substring anywhere
+    passed (`git show v0.8.4:src/tooling/gate/checks/jsx.ts`, line 20).
+  - **`validate-contrast`** reads a mode block spelled `:root:where(.dark)`, `[data-theme="dark"]` or `@media (prefers-color-scheme: dark)` as
+    it reads `.dark` (`git show v0.8.4:src/tooling/gate/checks/contrast.ts`, line 113).
+  - **`validate-class-tokens`** reports a class string every token of which misspells a utility, where it sits in a `class` or `className`
+    attribute or a `cn()` call (`git show v0.8.4:src/tooling/gate/checks/class-tokens.ts`, line 56).
+  - **`validate-cross-engine-tags`** counts `toBeInViewport`, `emulateMedia({ forcedColors })` and `toHaveScreenshot` as reads of what the
+    engine computes (`git show v0.8.4:src/tooling/gate/checks/cross-engine-tags.ts`, line 19).
+  - **`validate-asset-manifest`** fails a `DATA` line the reader cannot parse, where the module read as an empty manifest
+    (`git show v0.8.4:src/tooling/gate/checks/asset-manifest.ts`, line 49).
+  - **`validate-css-sources`** honors `@source not`, in the component stylesheet and in a namespace's `sources.css`
+    (`git show v0.8.4:src/tooling/gate/checks/css-sources.ts`, line 65).
+  - **`validate-menu-naming`** refuses a run whose sources hold no `triggered` popup to judge, where it reported every module green
+    (`git show v0.8.4:src/tooling/gate/checks/menu-naming.ts`, line 79). Forge's own table drops the row, since
+    forge's `triggered` popups take computed ids, which the check cannot read.
+  - **`validate-icc-profile`** compares the whole module the generator writes, not only its base64 payload
+    (`git show v0.8.4:src/tooling/gate/checks/icc-profile.ts`, line 53).
+  - **The export-star ban** catches `export*from"x"`, written with no spaces (`git show v0.8.4:src/tooling/gate/checks/barrel-parse.ts`, line 3).
+  - **Every row that reads the `imports` map** fails a `package.json` that does not parse, is not an object, or declares an `imports` that is
+    not one. That covers the boundary rows, `validate-namespace-graph` and `validate-packaging`; at v0.8.4 each read such a manifest as
+    declaring no `imports` (`git show v0.8.4:src/tooling/gate/checks/package-imports.ts`, lines 24 and 27).
+  - **`validate-comment-budget`** fails a method gloss that spells its name back, a member gloss whose words only restate the declared type,
+    a `//` run directly above a member's TSDoc gloss, and TSDoc on a re-export of more than one symbol, which v0.8.4 read only on a property
+    signature and only against the field's name (`git show v0.8.4:src/tooling/gate/checks/comment-budget-parse.ts`, line 189).
+  - **The `warden` docs check** reads `honour`, `favour`, `neighbour` and the other `-our` forms, and `cancelled`, `labelled`, `modelled`,
+    `signalled` and the other doubled-`l` forms, as British spelling (`git show v0.8.4:warden/src/checks/docs-style.ts`, line 135);
+    `aria-labelledby` is the platform's name and passes.
+
+  Migration step 75.
+- **Three lint rules report a respelling they passed at v0.8.4.**
+  - **`forge/sql-tag-called-directly`** reports `sql` called through a `const` alias, and through `.call`, `.apply` or `.bind`.
+  - **`forge/color-token-only`** reports `oklab(`, `lab(`, `lch(`, `hwb(` and `color(`. It also reports a CSS named color in an arbitrary value
+    on a color utility, or under a `color:` hint on any utility (`git show v0.8.4:src/tooling/lint/rules/color-token-only.ts`, line 18).
+  - **`forge/loader-no-header-mutation`** reports a mutation in a loader bound to a name and passed to `definePage` by it
+    (`git show v0.8.4:src/tooling/lint/rules/loader-no-header-mutation.ts`, line 25).
+
+  Migration step 76.
+- **`DbIo` takes a required `writeTextKeepingMode(path, text)`**, an atomic replace that keeps the replaced file's mode, which `forge db
+  promote` now writes `wrangler.jsonc` through. Promote used to stage the file with `writeText`, which writes 0600, so a 0644 config came back
+  owner-only and a failed rename left a stray `.promote` file. A `DbIo` written by hand against v0.8.4 lacks the member
+  (`git show v0.8.4:src/tooling/db/types.ts`, line 42). Migration step 77.
+- **`@y-core/forge/ui/assets/glyphs` is unpublished.** It exported the same glyph names and sprite parser as `@y-core/forge/ui/assets`, whose
+  barrel re-exports them and reaches no Node built-in either (`git show v0.8.4:package.json`, line 476). Migration step 78.
+- **`queryTrees` and `shadowTrees` leave the `ui/client` barrel**, and `shadowTrees` is not republished as `findShadowTrees`. Neither had a
+  consumer task that `queryAcross` does not answer (`git show v0.8.4:src/ui/client/mod.ts`, lines 22 and 24). Migration step 79.
+- **`forge release` holds `config/release.config.ts` to its fields before it writes anything.** An unknown field, a field of the wrong type
+  or an empty `gateCommand` is refused by name as `invalid-args`, and so is `cwd`. v0.8.4 spread the module unchecked after `cwd`, so a `cwd`
+  there released another repository than `--root`, and a mistyped field threw only after `package.json` was rewritten
+  (`git show v0.8.4:src/tooling/release/release.ts`, lines 653–660) (`src/tooling/release/README.md`). Migration step 80.
+- **Four `tooling/gate` exports take the `validate*` or `check*` name their shape calls for** (`BUILD_TOOLING.md` §2i). `checkAccepted`
+  becomes `validateAcceptedRows`, `compareClassGroups` becomes `checkClassGroupsAgainst`, and `scanCssTokens` becomes `checkCssTokensAgainst`
+  (`git show v0.8.4:src/tooling/gate/mod.ts`, lines 77, 101 and 116). `checkConfigBaseline(root)` keeps its name and returns a `CheckResult`
+  whose summary counts the tool configs, where v0.8.4 returned a bare `Finding[]` (`git show v0.8.4:src/tooling/gate/checks/config-files.ts`,
+  line 406). Migration step 81.
+- **The ICC profile check leaves the `tooling/gate` barrel.** `checkIccProfile`, `renderIccModule`, `iccProfileStep` and
+  `IccProfileCheckConfig` regenerate and judge forge's own `src/render/pdf/icc.ts`, and their hint names forge's `bun run gen:icc`
+  (`git show v0.8.4:src/tooling/gate/mod.ts`, lines 38, 162 and 166). Migration step 82.
+- **`inlineValidation` is renamed `createInlineValidationAttrs`** (`render/htmx`), matching its sibling `create…Attrs` builders
+  (`git show v0.8.4:src/render/htmx/htmx-patterns.ts`, line 74). Migration step 83.
+- **`renderMarkdownHtml` throws when `handlers` holds a `listItem`.** The engine renders a list item itself, so v0.8.4 accepted the handler and
+  never called it (`git show v0.8.4:src/render/markdown/html.ts`, line 510). Migration step 84.
+- **An svg fence's link fragment is rewritten to the drawing's prefixed id.** `sanitizeSvg` prefixed every `id` with `gv-` but left a link's
+  `href="#name"` as written, so it missed its target (`git show v0.8.4:src/render/markdown/svg.ts`, lines 191–202). A link's `href` and
+  `xlink:href` fragment now read `#gv-name`, as a `use`'s already did. Migration step 85.
+- **A CSRF policy that would check no path throws at registration, and so do a guard group and an `app.use` with no paths.**
+  `applyMiddlewareChain` refuses a `csrf` policy whose `paths` is `[]`, or whose `exclude` holds `*` or `/*`, naming `csrf: false` as the
+  opt-out; v0.8.4 registered no mint stage and, since a policy was given, no `no-policy` refusal either, so every form post went unchecked
+  (`git show v0.8.4:src/app/middleware-chain.ts`, line 115). A guard group with `paths: []` and `Forge.use([])` throw too, where v0.8.4
+  registered nothing (`git show v0.8.4:src/app/forge-app.ts`, line 198). A guard group's or a `globals` entry's own `exclude` holding `*` or
+  `/*` throws as well, where v0.8.4 silently skipped the group or the middleware everywhere (`git show v0.8.4:src/app/middleware-chain.ts`,
+  lines 51 and 331) (`ROUTING_AND_MIDDLEWARE.md` §3f). Migration step 86.
+- **`InferConfig`, `ConfigContext`, `LoggerContext` and `RequestIdContext` are removed.** They described an `AppEnv.Variables` injection forge
+  no longer has, and nothing produced or read them (`git show v0.8.4:src/config/types.ts`, lines 4 and 7; `git show v0.8.4:src/logging/types.ts`,
+  line 128; `git show v0.8.4:src/security/types.ts`, line 166). Migration step 87.
+- **`AppOptions.config` takes a `Config` store, and the app reads it through `retrieveConfig(app)` alone.** v0.8.4 typed it `object`, so a
+  non-store compiled and answered every request `500`, and attached it twice, through `registerConfig` and an `as any` field
+  (`git show v0.8.4:src/app/types.ts`, line 25; `git show v0.8.4:src/app/app.ts`, line 13). A store registered on the app later with
+  `registerConfig` is now the one it resolves. Migration step 88.
+- **`createObjectStore` throws on `prefix: ""`.** v0.8.4 treated it as no prefix, so a store meant to be scoped reached the whole bucket
+  (`git show v0.8.4:src/storage/r2/store.ts`, line 19), where `createKVStore` already refused it. Migration step 89.
+- **`buildRequest` throws when given more than one of `formData`, `json` and `body`.** v0.8.4 kept the first and dropped the rest silently
+  (`git show v0.8.4:src/testing/request.ts`, line 21). Migration step 90.
+- **`isSqlFragment` passes only the frozen object `sql` minted.** v0.8.4 stamped an enumerable symbol brand, so a spread copy such as
+  `{ ...fragment, text }` stayed branded and was spliced as statement text (`git show v0.8.4:src/storage/db/sql.ts`, lines 24 and 45). A
+  fragment is now frozen, and a copy is bound as a parameter (`STORAGE_BINDINGS.md` §1b). Migration step 91.
+- **`WranglerConfig.vars` is typed `Record<string, unknown>`, and `forge cf sync` compares a non-string var with its `json` binding.** v0.8.4
+  typed every var a string (`git show v0.8.4:src/tooling/cf/types.ts`, line 259), while wrangler deploys a number, boolean or object var as a
+  `json` binding that sync never read, so `sync --check` reported it `deploy-pushes` forever. Migration step 92.
+- **`tooling/cf` no longer publishes the resource-handler surface**: `ResourceHandler`, `HandlerContext`, `ReconcileResult`, `ConfigPass`,
+  `Verification`, `HandlerBuildOptions`, `RowIdentity` and `FailureRowOptions`, shipped at v0.8.4 (`git show v0.8.4:src/tooling/cf/mod.ts`,
+  lines 12, 30, 34 and 37), and `OrphanContext` and `describeStaleId`, added since. No published entry point accepts a handler, so nothing a
+  consumer could build with them reached a sync. Migration step 93.
+- **`forge assets` refuses three configs it built past at v0.8.4.** A `cursors` block with no `cursors.css` and no `css` build throws in
+  `buildAll` and `generateAssetsTypes` alike, where `buildAll` dropped `CURSOR_BAKES` that `gen types` declared
+  (`git show v0.8.4:src/tooling/assets/pipeline.ts`, line 95). A `fonts.emit.to` that leaves the root throws, where it was written with a plain
+  `join` (same file, line 136). And `loadConfig` resolves each `marks[].from` against the root, so `ResolvedConfig.marks[].from` is absolute,
+  as every other read path is (`git show v0.8.4:src/tooling/assets/config.ts`, line 108). Migration step 94.
+- **`tooling/cli` refuses a repeated boolean flag and a `-=value` that names no flag.** v0.8.4 let the last boolean win, so `--yes --yes=false`
+  read `false`, and dropped a `-=x` element silently (`git show v0.8.4:src/tooling/cli/parse.ts`, lines 88–89;
+  `git show v0.8.4:src/tooling/cli/tokenize.ts`, lines 17–20). Migration step 95.
+- **`forge curate` checks every declared `regenerate.remove` path, whichever features are dropped.** v0.8.4 checked only the regenerations a
+  copy would run (`git show v0.8.4:src/tooling/curate/commands.ts`, lines 324–332), against `BUILD_TOOLING.md` §6c's whole-manifest check.
+  Migration step 96.
+- **`CursorsConfig` has no `target`.** Nothing read it, and its gloss promised a cursor stylesheet forge never wrote; the bake's only product
+  is `CURSOR_BAKES` (`git show v0.8.4:src/tooling/assets/types.ts`, line 143). A config still setting it parses with the field dropped, while
+  a `CursorsConfig` literal that sets it no longer type-checks. Migration step 97.
+- **`D1Client` reads a write's `rowsWritten` from D1's `changes` alone, and as `0` where `meta` carries none.** It fell back to
+  `rows_written`, which counts index rows too, so a binding or stub reporting only `rows_written` read an unmatched guarded write as matched
+  (`git show v0.8.4:src/storage/db/client.ts`, line 27). workerd's D1 always reports `changes`. Migration step 98.
+- **`resolveD1Client`, `resolveKVStore` and `resolveObjectStore` return a non-null client unless `required: false` is passed as a literal.**
+  v0.8.4 typed every call `… | null` (`git show v0.8.4:src/storage/db/bindings.ts`, line 41; `required?: boolean` at
+  `git show v0.8.4:src/storage/db/types.ts`, line 154), so a caller asserted it non-null. A `required` typed `boolean` no longer type-checks.
+  Migration step 99.
+- **`captureResult` takes no failure type parameter, and types its failure channel `Error`.** A thrown or rejected value is always converted
+  to an `Error`, so `captureResult<T, "timeout">(…)` typed an `error` the runtime never produced. v0.8.4 shipped it as `result<T, E = Error>`
+  (`git show v0.8.4:src/result/result.ts`, lines 21–25). Migration step 100.
+- **`buildAllowExpression` and `buildAllowRule` refuse a prefix with no static first segment ending in `/`** with a `ZonePatternError` of
+  reason `catch-all`. A `zone.allow.prefixes` entry of `/` or `""` made the allow-list match every path, so the rule actioned nothing; v0.8.4
+  admitted any prefix (`git show v0.8.4:src/site/zone.ts`, line 194). Migration step 101.
+- **`resume(element)` resumes only the eager scopes at or below that element**, and its disposer owns only those. An element selected its
+  document, so the call resumed and took ownership of every eager scope in the page; a document or shadow root still scans what it names,
+  and an omitted root the whole document. v0.8.4 narrowed the pass for a fragment or document alone (`git show v0.8.4:src/ui/client/resume.ts`,
+  line 139) ([`UI_CLIENT_RUNTIME.md`](docs/UI_CLIENT_RUNTIME.md) §3c). Migration step 102.
+- **`buildTheme` reads an absent or non-finite dial as its `DIALS` fallback**, as `formatDialQuery` and `listShapeVars` already did, so a
+  partial `DialValues` paints the shipped accent (hue 267, chroma 115) rather than a gray one, and "Copy CSS" and "Copy link" describe one
+  scheme. v0.8.4 read an absent hue or chroma as `0` (`git show v0.8.4:src/ui/contracts/theme/theme-contract.ts`, lines 215–216).
+  Migration step 103.
+- **`warden check` and the `warden:check` step fail on a text file a detector reaches that holds a NUL byte.** `rg` reads such a file as
+  binary, so no pattern, `fail` ones included, ever checked it, and v0.8.4 skipped it without a word
+  (`git show v0.8.4:warden/src/rules/check.ts`, line 192). `CheckReport` from `@y-core/forge/warden` gains `skipped`, naming each, and the CLI
+  prints each and exits 1. A file that is not UTF-8, such as an image, is still skipped silently. Migration step 104.
+- **`Config` has no `seed` or `reset`.** A store resolves only through `get(env)`, so no Worker module can pin every request in its isolate to
+  an unvalidated config. v0.8.4 published both on the store (`git show v0.8.4:src/config/config.ts`, lines 121 and 127) (`src/config/README.md`,
+  "Testing against config"). Migration step 105.
+- **`resolveConfig` answers `undefined` when no store is registered, and so does an app's config without one.** v0.8.4 answered `{}` cast to
+  the config type (`git show v0.8.4:src/config/config.ts`, line 89), which `Forge` handed to every handler as `config` and `c.config`
+  (`git show v0.8.4:src/app/forge-app.ts`, line 339), so a missing store read as a typed config whose every field was absent. Migration step 106.
+- **`@y-core/forge/testing/coverage` publishes `coverageComponents`, not `COVERAGE_COMPONENTS`.** The set is built by a call over the UI
+  barrels, so it is cased as a value rather than as a setting (`CODE_RULES.md` §7e); v0.8.4 published it as `COVERAGE_COMPONENTS`
+  (`git show v0.8.4:src/testing/coverage/mod.ts`, line 2). Migration step 107.
+- **`checkImportBoundary`'s `crossings` maps each path to the reason it may cross**, a `ReadonlyMap<string, string>`, and a blank reason fails
+  the check. v0.8.4 took a bare `readonly string[]` (`git show v0.8.4:src/tooling/gate/checks/types.ts`, line 96), so why a file may import a
+  guarded tree at value lived in a comment nothing checked. Migration step 108.
+- **`validateBundleShadows(file, source, exists)` takes no root and no default `exists`**, so the `validate*` layer reads no disk; v0.8.4 took
+  `(root, file, source, exists?)` and defaulted to `existsSync` (`git show v0.8.4:src/tooling/gate/checks/bundle-shadow.ts`, lines 24-29).
+  Migration step 109.
+- **`@y-core/forge/tooling/gate` no longer publishes `validateSsrBoundary`.** It judged a file's direct imports alone, so it passed a `.tsx`
+  that loads the browser runtime through a registration entry point, which `checkSsrBoundary` fails; v0.8.4 published it
+  (`git show v0.8.4:src/tooling/gate/mod.ts`, line 255). Migration step 110.
+- **`Progress`, `Steps` and `Switch` no longer stamp `data-orientation`, and `ScrollArea` no longer takes `orientation`.** No stylesheet or
+  controller read the attribute, and `ScrollArea`'s prop changed nothing else, since its viewport scrolls whichever axis overflows
+  (`STATE_ATTRIBUTES.md` §1b). v0.8.4 stamped it (`git show v0.8.4:src/ui/core/progress.tsx`, line 24; `steps.tsx`, line 32; `switch.tsx`,
+  line 56; `scroll-area.tsx`, lines 10 and 23). Migration step 111.
+- **`readThemeTokens`, and so `buildCursors`, throws on a theme selector that is a selector list or that heads no rule**, naming the theme.
+  v0.8.4 read only a list's first selector and baked an unmatched theme in `:root`'s colors
+  (`git show v0.8.4:src/ui/assets/build/css-tokens.ts`, lines 48-57). Migration step 112.
+- **`convertSvgToSymbol` throws on an SVG holding a nested `<symbol>`**, naming the symbol, since `parseSpriteGlyphs` ends a glyph at its first
+  `</symbol>` and the glyph loaded cut short. v0.8.4's `svgToSymbol` wrote it (`git show v0.8.4:src/ui/assets/build/svg-symbols.ts`,
+  line 672). Migration step 113.
+- **`AdminUserServiceOptions` is no longer exported from `@y-core/forge/auth`.** Its one reader, `createAdminUserService`, is internal, so the
+  type described a factory no consumer can call. v0.8.4 exported it (`git show v0.8.4:src/auth/mod.ts`, line 33). Migration step 114.
+- **`encodeAuthToken` throws on a `now` that is negative, fractional or not finite**, naming `now`. v0.8.4 sealed whatever it was handed, so a
+  negative `now` minted a token `decodeAuthToken` accepted forever (`git show v0.8.4:src/auth/keys/token.ts`, line 62). Migration step 115.
+- **`createAuthTotpEnrollSchema` admits a code of exactly `digits`, the factor's own width, which defaults to `AUTH_TOTP_DIGITS`.** v0.8.4's
+  `authTotpEnrolSchema` admitted 6 to 8 digits whatever width the factor was built with, so a six-digit deployment took an eight-digit code as
+  a wrong code rather than a malformed one (`git show v0.8.4:src/auth/web/schemas.ts`, lines 74–75). Forge's own enrollment and replacement
+  actions pass the factor's `codeDigits`. Migration step 116.
+- **`forge cf sync --resources` no longer takes `commit`.** It named the `secrets` and `provision` sections together, the grouping the report had
+  before it split them; `--resources secrets,provision` names the same types. The flag's help lists every category: `deploy`, `secrets`,
+  `provision`, `build` and `ci`. v0.8.4 kept `commit` as an alias (`git show v0.8.4:src/tooling/cf/account/commands.ts`, line 75). Migration
+  step 117.
+- **`FontBuild` is no longer exported from `@y-core/forge/tooling/assets`**: it was a second name for `SubsetRequest`, which `buildFont` now
+  takes (`git show v0.8.4:src/tooling/assets/mod.ts`, line 32). Migration step 118.
+- **A sprite group's `target` must end in `.svg`**, in the config schema and in `buildSprites`. v0.8.4 took any target, and a hashed build of
+  `sprites/ui` wrote `sprites/u.<hash>.svg`, a copy no later build cleaned (`git show v0.8.4:src/tooling/assets/types.ts`, line 136).
+  Migration step 119.
+- **`forge cf gen env` refuses a `--config` it was given that does not exist**, `config/env.config.ts` included, rather than writing a schema
+  without the host policy; only the unnamed default may be absent. `createCloudflareWorkerSteps`' `envSchema.config` is a named path too, so
+  `validate-env-schema` fails on one that does not exist. v0.8.4 fell back to the defaults silently
+  (`git show v0.8.4:src/tooling/cf/gen/cf-env-command.ts`, lines 77–78). Migration step 120.
+- **`forge cf preview` refuses an environment the wrangler config does not declare**, from `--env` or `CLOUDFLARE_ENV`, naming it. v0.8.4 judged
+  the top level's `previews` block for it (`git show v0.8.4:src/tooling/cf/dev/deploy.ts`, line 384). Migration step 121.
+- **`forge cf deploy`, `forge cf upload` and `forge cf preview` refuse a `.env*` file that sets `CLOUDFLARE_ENV` or `WRANGLER_CI_OVERRIDE_NAME`.**
+  wrangler reads either from the file and uploads the Worker it selects, while the secrets, `previews` and override checks read the shell alone.
+  v0.8.4 read an env file only for `WRANGLER_BUILD_CONDITIONS` (`git show v0.8.4:src/tooling/cf/dev/deploy.ts`, line 329). Migration step 122.
+- **`inlinePlainText` is renamed `readInlineText`** in `@y-core/forge/render/markdown`, beside `readCodeBlockText`; there is no alias
+  (`git show v0.8.4:src/render/markdown/mod.ts`, line 5). Migration step 123.
+- **`ViewportDialect.theme` takes CSS declarations by selector, not a CodeMirror `Extension`.** The viewport builds the `EditorView.theme`
+  itself, so a dialect can no longer pass keymaps, state fields or plugins in at high precedence, and the public type no longer names
+  `@codemirror/state` (`git show v0.8.4:src/render/markdown/editor/client/types.ts`, line 57). Migration step 124.
+- **`defineMarkdownSyntax` throws on a delimiter it cannot honor**: one on a line ending or a character CommonMark gives meaning to (`` \ ` * _ ~ [ ] ! < & ``),
+  on no single code unit (`NaN`, a fraction, a negative or a value past `0xFFFF`), on a character an inline construct already triggers on, or
+  whose `type` names a core node type. v0.8.4 refused only `*`, `_`, `~` and a repeat, and silently disabled links or crashed the render on the
+  rest (`git show v0.8.4:src/render/markdown/syntax.ts`, line 30). Migration step 125.
+- **A PDF `Row` or `Table` with more cells in a row than `tracks` throws a `RangeError`** naming both counts. v0.8.4 measured the extra cells
+  and painted none of them, and the render answered `ok` (`git show v0.8.4:src/render/pdf/table.ts`, line 30;
+  `git show v0.8.4:src/render/pdf/components.ts`, line 166). Migration step 126.
+- **`readPdfAttachments` refuses a limit that is not a finite number of 0 or more** as a failed `Result`, `Infinity` included. A `NaN` limit,
+  such as `Number.parseInt` of an unset variable, turned its ceiling off (`git show v0.8.4:src/render/pdf/attachments/read.ts`, line 179).
+  Migration step 127.
+- **A PDF run set in a face that `fonts` does not carry is refused with kind `"font"`**, naming the face and the `fonts` option. v0.8.4 refused
+  it with kind `"encoding"` and told the caller to embed a font covering its first character
+  (`git show v0.8.4:src/render/pdf/prepare.ts`, line 89). Migration step 128.
+- **A PDF gradient refuses stops that do not each sit at their own point from 0 to 1**, with kind `"geometry"`, and holds its first and last
+  inks out to 0 and 1. v0.8.4 drew `at: 0.5` as `at: 0` and wrote a repeated stop into `/Bounds`
+  (`git show v0.8.4:src/render/pdf/resources.ts`, line 15). Migration step 129.
+
+- **`standbyHome` and `standbyStatePath` leave `@y-core/forge/tooling/db`** rather than being renamed: no consumer task or README section used
+  either. v0.8.4 exported both (`git show v0.8.4:src/tooling/db/mod.ts`, line 45). Migration step 130.
+- **`forge db types` types an INTEGER column of a table that is not `STRICT` as `number | string`, and a BLOB column of one as
+  `number | string | number[]`**, since SQLite stores there whatever it is given. v0.8.4 typed them `number` and `number[]`
+  (`git show v0.8.4:src/tooling/db/schema/row-types.ts`, lines 14 and 16). Migration step 131.
+- **`forge release` raises a `package.json` that is missing, does not parse or names no version as `manifest-malformed`**, the kind declared
+  for it. v0.8.4 raised it as `pkg-update` (`git show v0.8.4:src/tooling/release/release.ts`, line 289). Migration step 132.
+- **Seed lint refuses `INSERT OR ABORT`, `OR FAIL` and `OR ROLLBACK` as `seed-insert-not-idempotent`**, as it refuses a bare `INSERT`. v0.8.4
+  matched `INSERT INTO` alone (`git show v0.8.4:src/tooling/db/seed/lint.ts`, line 12). Migration step 133.
+- **`composeSeedFixture` refuses a path in a subdirectory of a seeds directory**, where no seed is ever read
+  ([`DATABASE_MANAGEMENT.md`](docs/DATABASE_MANAGEMENT.md) §7b). v0.8.4 accepted any path under one
+  (`git show v0.8.4:src/tooling/db/seed/fixture.ts`, line 18). Migration step 134.
+- **`--db` refuses a name that is one entry's binding and another's `database_name`**, naming both. v0.8.4 took the first
+  (`git show v0.8.4:src/tooling/db/config.ts`, line 70). Migration step 135.
+- **`D1DatabaseLike` no longer requires `exec`, and `D1PreparedStatement` no longer requires `first`**, since no forge code calls either, so a
+  stub of the consumed surface type-checks without them ([`STORAGE_BINDINGS.md`](docs/STORAGE_BINDINGS.md) §4c). The neutral `D1Database` keeps
+  both: its `prepare` answers the new `D1DatabaseStatement`, which adds `first`. `createFakeD1` from `@y-core/forge/testing` drops `exec` and
+  `first` with them, and `resolveD1Client` and `D1BindingOptions` default their binding type to `D1DatabaseLike`. v0.8.4 required both
+  (`git show v0.8.4:src/storage/db/types.ts`, lines 174 and 190) and its `fakeD1` answered both (`git show v0.8.4:src/testing/fakes.ts`,
+  lines 411 and 456). Migration step 136.
+- **`AuthFactorCaller.keep` and `AuthWriteOrigin.keep` are renamed `sessionTokenHash`**, the SHA-256 of the acting session's token that a
+  factor change spares and an event row names. v0.8.4 spelled both `keep` (`git show v0.8.4:src/auth/factors/types.ts`, line 23;
+  `git show v0.8.4:src/auth/types.ts`, line 143). Migration step 137.
+- **Every auth write naming both an account and its actor, or a factor and its owner, takes one named object**, so a call that swaps the two
+  no longer type-checks. `AdminUserStore`'s `setAdmin`, `setDeactivated`, `resetFactors` and `clearLocks`, and `AdminUserService`'s
+  `elevate`, `demote`, `deactivate`, `reactivate`, `resetFactors` and `clearLocks`, take the new `AdminUserWrite` (`id`, `adminId`, `at`),
+  with `isAdmin` or `deactivated` where the store needs it. `FactorStore`'s `confirm` takes the new `AuthFactorWrite` (`id`, `userId`, `at`,
+  `origin`), `replaceSecret` adds `secret` and `counter` to it, `remove` adds `floor`, and `recordVerification` takes the new
+  `AuthFactorVerification`, which extends it. All three types are exported from `@y-core/forge/auth`. v0.8.4 took positional ids
+  (`git show v0.8.4:src/auth/types.ts`, lines 237, 239, 242, 253, 263, 272 and 283; `git show v0.8.4:src/auth/admin/types.ts`, lines 22–25
+  and 28). Migration step 138.
+- **`@y-core/forge/storage/backup` keeps only what reads a dump.** `D1RestoredDatabase` and `D1RestoreReport` are no longer exported, and
+  `BackupBucket` types only `get` and `list`. The writes `forge db` makes go through the new `WritableBackupBucket` from
+  `@y-core/forge/tooling/db`, which `DbIo.bucket` now answers ([`DATABASE_BACKUPS.md`](docs/DATABASE_BACKUPS.md) §3). v0.8.4 published the
+  restore types and a `BackupBucket` with `put` and `delete` (`git show v0.8.4:src/storage/backup/mod.ts`, lines 15–16;
+  `git show v0.8.4:src/storage/backup/types.ts`, lines 23 and 34). Migration step 139.
+- **`ui/contracts/theme` no longer publishes a customizer's copy, scope names or DOM keys.** `CUSTOMIZE_SCOPE`, `COPY_SCOPE`, `COPY_ACTION`,
+  `COPY_TARGET_ATTR`, `COPY_LABEL_ATTR`, `COPY_CONFIRM_MS`, `COPY_TARGETS`, `PRESET_PARAM`, `PRESET_ACTION`, `PRESET_CUSTOM`, `SCALE_ROW_ATTR`,
+  `HEX_ATTR`, `SCALE_ROWS`, `STEP_SEGMENTS`, `deriveRatioKey`, `listLeverRows`, `matchPreset`, `PRESET_FIELDS` and the `CopyTarget` type are
+  removed, and a `Dial` in `DIALS` no longer carries `label`, `group` or `short`: they are the copy and wiring of a page forge does not ship.
+  The barrel keeps what the gate and a generator read: the dials' values, the ramps and pairs, `buildTheme`, `formatSchemeCss` and
+  `formatDialQuery` ([`THEME_GENERATION.md`](docs/THEME_GENERATION.md) §1). v0.8.4 published them, the scope as `CUSTOMISE_SCOPE`, the four
+  functions and constant as `ratioKey`, `leverRows`, `matchPreset` and `PRESET_FIELDS` (`git show v0.8.4:src/ui/contracts/theme/mod.ts`,
+  lines 23–48 and 55), and the dial labels on `Dial` (`git show v0.8.4:src/ui/contracts/theme/types.ts`, lines 82–86). Migration step 140.
+- **`AcceptedContrastRow.measured` (`ui/contracts/theme`) and `AcceptedRow.measured` (`tooling/gate`) are a ratio per mode, keyed by
+  background token**, such as `{ light: { "--background": 1.34 }, dark: { … } }`, where both were prose a test had to parse.
+  `ACCEPTED_CONTRAST` states every background `--border` is measured on, not only the worst. v0.8.4 typed both `string`
+  (`git show v0.8.4:src/ui/contracts/theme/types.ts`, line 32; `git show v0.8.4:src/tooling/gate/checks/types.ts`, line 284). Migration
+  step 141.
+- **`forge/spacing-scale-only` reports `p-[0px]`, `p-[1px]` and their negatives**, suggesting `p-0` and `p-px`, which state the same lengths on
+  the scale. v0.8.4 passed both (`git show v0.8.4:src/tooling/lint/rules/spacing-scale-only.ts`, line 27). Migration step 142.
+- **Three more `tooling` functions are named for the layer they sit in**: `checkResult` becomes `createCheckResult` and `resolveNamespaces`
+  becomes `findNamespaces` in `@y-core/forge/tooling/gate`, since neither reads the disk a `check*` or `resolve*` function does
+  ([`BUILD_TOOLING.md`](docs/BUILD_TOOLING.md) §2i), and `scopeLogger` becomes `createScopedLogger` in `@y-core/forge/tooling/cli`. There is
+  no alias. v0.8.4 exported them under the old names (`git show v0.8.4:src/tooling/gate/mod.ts`, lines 217 and 260;
+  `git show v0.8.4:src/tooling/cli/mod.ts`, line 13). Migration step 143.
+- **`renderTable` and `TableSection` are no longer published**, from `@y-core/forge/tooling/cf` or anywhere else: both are `@internal` in
+  `tooling/term`, beside the grid they draw with (`NAMESPACES.md` §5g: terminal output is `tooling/term`), since the function taking
+  `TableSection` is internal and `renderTable`'s option and row types were never published. v0.8.4 exported both from `tooling/cf`
+  (`git show v0.8.4:src/tooling/cf/mod.ts`, lines 58–59). Migration step 144.
+- **Every `*CheckConfig` and `*StepConfig` type the `warden`, `warden/checks` and `warden/steps` barrels publish takes the `Options`
+  suffix**, as the gate's do (`NAMESPACE_DESIGN.md` §4b). `ChangelogCheckConfig`, `DesignCheckConfig`, `DocFencesCheckConfig`,
+  `DocsCheckConfig`, `DuplicateCheckConfig`, `RatchetCheckConfig`, `RulesCheckConfig` and `WardenCheckConfig` become
+  `*CheckOptions`; `DesignStepConfig`, `PatternStepConfig`, `RatchetStepConfig` and `RulesStepConfig` become `*StepOptions`. v0.8.4 published
+  them under the old names (`git show v0.8.4:warden/src/mod.ts`, lines 15, 19, 28 and 30; `git show v0.8.4:warden/src/checks/mod.ts`,
+  lines 1–9; `git show v0.8.4:warden/src/steps.ts`, lines 37, 64, 91 and 144). Migration step 145.
+- **Every published constant built by a call is camelCase** (`CODE_RULES.md` §7e: SCREAMING_SNAKE names a literal setting). v0.8.4
+  published these under SCREAMING_SNAKE names: `security`'s `NONCE`, `UNSAFE_INLINE`, `UNSAFE_EVAL`, `UNSAFE_HASHES` and `WASM_UNSAFE_EVAL`
+  (`git show v0.8.4:src/security/mod.ts`, lines 13 and 46), now `nonceKey`, `unsafeInline`, `unsafeEval`, `unsafeHashes` and `wasmUnsafeEval`;
+  `logging`'s `DEFAULT_LOG_REDACTION` (`src/logging/mod.ts`, line 5), now `defaultLogRedaction`; `ui/core`'s `FIELD_LABEL_CLASSES` (line 19),
+  now `fieldLabelClasses`; `ui/assets`' `FORGE_UI_ICON_NAMES` (line 2), now `forgeUiIconNames`; `ui/contracts`' `ISLAND_STATE_KEY` (line
+  30), now `islandStateKey`; `render/pdf`'s `PDF_PAGE_SIZES`, `PDF_INK_NAMES` and `WIN_ANSI_CHARACTERS` (lines 10-13), now `pdfPageSizes`,
+  `pdfInkNames` and `winAnsiCharacters`; `tooling/term`'s `PLAIN` (line 9), now `stylePlain`; `tooling/assets`' `SITE_OUTPUTS` and
+  `SPRITE_CACHE_DIR` (lines 22 and 56), now `siteOutputs` and `spriteCacheDir`; and `warden`'s `WARDEN_ROOT`, `CANON_ROOT`,
+  `RULES_CANON_ROOT` and `CLAUDE_ROOT` (`git show v0.8.4:warden/src/mod.ts`, line 27), now `wardenRoot`, `canonDir`, `rulesCanonRoot` and
+  `claudeRoot`. Migration step 146.
+- **`createFakeCacheStorage`'s `addAll` rejects a list naming one URL twice**, with an `InvalidStateError`, and stores nothing, as a real
+  `Cache.addAll` does. v0.8.4 stored the last response for the URL (`git show v0.8.4:src/testing/fakes.ts`, line 140), so a service worker
+  that precaches a URL twice passed against the fake and failed its `install` in a browser. Migration step 147.
+- **Every account and admin action that changes something measures the fresh step-up in its handler.** A passkey rename or removal, the
+  authenticator app's removal, signing one session or every other one out, an address-change request, an administrator's account update,
+  removal, factor reset or lock clearing, and the first-admin claim send a request to verify when its step-up is outside the
+  `require-fresh-step-up` window, or when no `requireFreshStepUp` ran ahead of it, as the authenticator-app replacement and recovery-code
+  `POST`s already did. v0.8.4 left these to the group guard alone (`git show v0.8.4:src/auth/web/actions.ts`, lines 723 and 839), so an app
+  that mounted them under its own `requireAuth` let a stale session cookie remove a second factor ([`AUTH_MOUNTING.md`](docs/AUTH_MOUNTING.md)
+  §2). Migration step 148.
+- **`requireFreshStepUp` takes only `stepUpPath`, `freshStepUpMaxAgeMs`, `medium` and `now`, and has no `Bindings` type parameter.** It never
+  read the factor registry, `enrollmentPaths` or `settledPath` that v0.8.4 required of it (`git show v0.8.4:src/auth/web/guards.ts`, line
+  448), so a call that passes them in an object literal no longer type-checks. Migration step 171.
+
+- **`RE_ANSI` is no longer published from `@y-core/forge/tooling/term`.** A shared `g`-flagged RegExp carries one `lastIndex` for every
+  importer, so one caller's `test` or `exec` moved the next caller's match. `stripAnsi` and `hasAnsi` cover what it was for. v0.8.4 exported it
+  (`git show v0.8.4:src/tooling/term/mod.ts`, line 1). Migration step 149.
+- **`BORDERS` is frozen all the way down, and `BorderSlot`'s and `BorderStyle`'s fields are `readonly`.** A write such as
+  `BORDERS.single.topLeft.char = "x"` type-checked and redrew every grid the process rendered; it is now a type error and throws at runtime.
+  v0.8.4 froze only the preset record (`git show v0.8.4:src/tooling/term/border.ts`, line 18; `src/tooling/term/types.ts`, lines 2–5).
+  Migration step 150.
+- **`forge cf sync` reads a Workers Builds deploy command whose only forge deploy run carries `--check` as running no forge deploy, and
+  wrangler run through its JS entry as wrangler.** `forge cf deploy --check` judges and uploads nothing, and
+  `node node_modules/wrangler/bin/wrangler.js deploy` or `wrangler-dist/cli.js` uploads a bundle nothing judged; v0.8.4 counted any scope verb as deploying and matched only a word ending
+  `wrangler` (`git show v0.8.4:src/tooling/cf/deploy-command.ts`, lines 10 and 92), so `forge cf sync --check` passed both. Migration step 151.
+- **`forge cf sync lifecycle` refuses an empty `--prefix`, and refuses `--commit` of an `--expire-days` rule under `IS_SANDBOX=1`.** An empty
+  prefix wrote a rule covering every object in the bucket, and an expiry is a delayed delete of what it covers, which a workspace never makes.
+  v0.8.4 kept `""` as the prefix and read no `IS_SANDBOX` (`git show v0.8.4:src/tooling/cf/lifecycle/plan.ts`, line 27). Migration step 152.
+- **`Switch` publishes its label side as `data-label-placement`, the name of its `labelPlacement` prop.** v0.8.4 wrote
+  `data-label-position` (`git show v0.8.4:src/ui/core/switch.tsx`, line 57), the one attribute in `ui/core` not named after its prop
+  (`UI_SSR_COMPONENTS.md` §1i). Migration step 153.
+- **`Form` given a `csrfToken` throws when it is also given both `hx-headers` and `data-hx-headers`.** It writes the merged `hx-headers`, which
+  htmx reads ahead of `data-hx-headers`, so v0.8.4 dropped the caller's `data-hx-headers` silently (`git show v0.8.4:src/ui/core/form.tsx`,
+  line 95). Migration step 154.
+- **A `Path` or `Panel` gradient's `from` and `to` are in the shape's own coordinates, from the top-left of its box.** v0.8.4 passed them to
+  the page unchanged (`git show v0.8.4:src/render/pdf/graphics.ts`, line 21), so a placed gradient painted one flat end color unless its
+  points were given in page coordinates. Migration step 155.
+- **`convertSvgToMark` refuses what it would otherwise draw wrong:** a `line`, `polyline`, `use`, `text`, `image`, `foreignObject` or `style`
+  element, a `style` or opacity attribute, and a `fill`, `stroke` or `stroke-width` on a group or on the root. v0.8.4's `svgToMark` read only
+  the five shape elements and their own `fill` (`git show v0.8.4:src/render/pdf/build/mark.ts`, lines 6 and 186), dropping the rest or
+  drawing it black. Migration step 156.
+- **`sanitizeSvg` prefixes a drawing's ids and `#name` references with `gv-` and a digest of the drawing's source**, so two drawings on one
+  page neither collide nor reach into each other. v0.8.4 wrote `gv-name` for every drawing (`git show v0.8.4:src/render/markdown/svg.ts`,
+  line 233). Migration step 157.
+- **`@y-core/forge/tooling/gate` no longer publishes `MODE_LABEL`.** It mapped each contrast mode to its own name, so every read of it equalled
+  the mode (`git show v0.8.4:src/tooling/gate/mod.ts`, line 104). Migration step 158.
+- **`selectStepRuns` answers a `Result<SelectionPlan, string>`, and the `Selection` type is gone.** The plan's `steps`, `reach`, `total` and
+  `scoped` are on `data`, as `resolveTiers`'s are; v0.8.4 spread them beside `ok` in a union of its own (`git show
+  v0.8.4:src/tooling/gate/types.ts`, line 423). Migration step 159.
+- **`readKind` and `warden sync` read the tree from `warden.kind` alone.** A manifest carrying only `governance.kind` now resolves to `apps`, and
+  `warden sync` says it defaulted; v0.8.4 still honored the renamed key (`git show v0.8.4:warden/src/sync/kind.ts`, line 10). Migration step 160.
+- **`validate-rules` holds every `createFailure` and `createWarning` call in a finding source to a declared rule id, and counts a lint key set to
+  `"allow"` or `0` as disabled.** v0.8.4 matched only bare `fail(` and `warn(` calls, which no finding source makes, so an undeclared id passed
+  (`git show v0.8.4:warden/src/checks/rules.ts`, line 91), and it read only `"off"` as disabled (line 80). Migration step 161.
+- **`warden check`, the `warden:check` row and `warden rules` refuse a register whose entry and marker do not join, naming each.** v0.8.4 dropped
+  such a rule from the register without a word (`git show v0.8.4:warden/src/rules/load.ts`, line 88), so a mistyped or misplaced marker switched a
+  `fail` rule off in an application, whose step set runs no `validate-rules`. Migration step 162.
+- **`warden check --files` resolves each entry against the root and refuses one that names no file, or a path outside the root.** v0.8.4 matched
+  each entry literally, so `./src/a.ts` and a missing file each scanned nothing and passed (`git show v0.8.4:warden/src/rules/check.ts`, line
+  223). Migration step 163.
+- **`validate-docs` refuses a blank `title`, `description` or required frontmatter key, a block-scalar `title` or `description`, and a `###`
+  number that only opens with its parent's digits.** v0.8.4 read the next line as a blank key's value, measured `>` as a folded description (`git
+  show v0.8.4:warden/src/checks/docs.ts`, line 447) and passed `### 10a.` under `## 1.` (line 279). Migration step 164.
+- **Three application rules and both log rules match more of the shapes their statements refuse.** `app-architecture-worker-factory` fails a
+  module-scope `createApp(` call under any binding, `config-baseline-caret-outside-toolchain` fails any range that does not open with `^`, and
+  `apps-boundaries-log-pii` and `libs-boundaries-log-pii` warn on a shorthand field and a camel-case or snake-case key. v0.8.4 matched only a
+  binding named `app`, a `~` or a bare version, and a `key:` field (`git show v0.8.4:warden/src/rules/canon/apps/APP_ARCHITECTURE.ts`, line 11;
+  `CONFIG_BASELINE.ts`, line 98; `git show v0.8.4:warden/src/rules/canon/libs/BOUNDARIES.ts`, line 10). Migration step 165.
+- **The gate's index is built in memory on every run, and the persistence API is gone.** `openDatabase()` takes no path;
+  `WardenCheckOptions.indexPath`, `readMeta`, `writeMeta`, `SCHEMA_VERSION` and the `meta` table are removed, and the schema holds only the
+  columns the checks query. v0.8.4 wrote `.forge/warden/gate.sqlite` and kept an unstamped index of an older shape (`git show
+  v0.8.4:warden/src/index/db.ts`, line 13; `git show v0.8.4:warden/src/gate/warden.ts`, line 30). Migration step 166.
+- **A `Chunk` names what the duplicates check reads: `searchBody` is `prose` and `searchable` is `comparable`, and `headingPath`, `ordinal`,
+  `line` and `endLine` are gone.** `extractProse` and `extractRuleClauses` keep sentence punctuation, which only the removed tokenizer needed
+  stripped (`git show v0.8.4:warden/src/types.ts`, lines 65–79; `git show v0.8.4:warden/src/corpus/chunk.ts`, line 14). Migration step 167.
+- **`DuplicatePair.klass` is `category`, a `DuplicateCategory` name**: `"docs-against-canon"`, `"readme-against-document"`, `"other"` or
+  `"against-dependency"`, in the order the check reports them. v0.8.4 carried a bare number whose documented range omitted the fourth class (`git
+  show v0.8.4:warden/src/gate/duplicates.ts`, line 57). Migration step 168.
+- **`DesignCheckOptions` has no `sourceDir`, and `validate-design` no longer refuses a tree with no `.tsx` source.** The check walked it only to
+  refuse an empty walk and to count it in its summary, which now reads `N corpus files agree on M rules` (`git show
+  v0.8.4:warden/src/checks/design.ts`, line 43). Migration step 169.
+- **The `warden` and `warden/checks` barrels rename the functions that shipped without a domain word or a leading verb, and drop three
+  exports.** `checkRules`, `checkRatchet` and `computeRatchetBaseline` are published on `warden/checks` alone, and `parseCorpus` is removed, as
+  nothing called it (`git show v0.8.4:warden/src/mod.ts`, lines 9, 29 and 31; `check` and `syncPlan` at lines 57 and 60). Migration step 170.
+
+  | Old | New | Barrel |
+  | --- | --- | --- |
+  | `build` | `buildCorpusIndex` | `warden` |
+  | `check` | `checkSyncDrift` | `warden` |
+  | `discover` | `discoverCorpusSources` | `warden` |
+  | `load` | `loadCorpusDocuments` | `warden` |
+  | `render` | `renderCorpusFile` | `warden` |
+  | `seed` | `writeSeedFiles` | `warden` |
+  | `seedFiles` | `listSeedFiles` | `warden` |
+  | `sync` | `applySyncPlan` | `warden` |
+  | `syncPlan` | `buildSyncPlan` | `warden` |
+  | `syncFiles` | `listSyncFiles` | `warden` |
+  | `syncTrees` | `listSyncTrees` | `warden` |
+  | `walk` | `walkSyncedTree` | `warden` |
+  | `linkDefinitions` | `readLinkDefinitions` | `warden/checks` |
 
 ### Added
 
+- **`validate-test-imports`, `validate-constant-casing` and `validate-fake-names`**, published from `@y-core/forge/tooling/gate` as
+  `checkTestImports`, `checkConstantCasing` and `checkFakeNames` with their `create*Step` builders, and run on forge's own tree. The first
+  fails a spec that takes a re-exported name through a `mod` or `index` barrel other than its own; the second fails a module-level
+  SCREAMING_SNAKE `const` holding a function or a value built by a call; the third fails a fake, mock or stub factory in a spec or fixture
+  not named `createFake*`. No preset runs them.
+- **`forge cf apply` runs a production deployment as one command**: `forge cf secret status --remote --check`, `forge cf sync --commit`,
+  `forge cf sync zone --commit`, `forge db migrate --target remote --yes` and `forge cf deploy`, in that order, each through its verb's runner.
+  It takes no `--env`, refuses a set `CLOUDFLARE_ENV`, and its sync step writes the top-level Worker's secrets alone. Without `--commit` it
+  prints one combined plan and exits 1 where `--commit` would stop; `--json` prints that plan as one document. `--commit` runs only inside
+  Workers Builds, judges the bundle before the migrate step, and stops at the first step that fails. The zone, secrets and migrate steps are
+  skipped without a `zone`, a secrets declaration or a D1 database. `createCfCommands({ migrate })` takes the migrate step from `tooling/db`;
+  without one, the migrate step fails a config that declares a D1 database rather than deploy past it (`BUILD_TOOLING.md` §4b,
+  `src/tooling/cf/README.md` "Running the checks in the deploy pipeline").
+- **`AuthCsrfHeaderProps` (`auth/web`) carries the `csrfHeader` field every auth form's props share**, so the field and its gloss are stated
+  once; each view prop type that took `csrfHeader` now extends it, with the same optional field.
 - **`ui/contracts` publishes the `data-slot` names its client and server halves share:** `NUMBER_FIELD_STEPPER_SLOTS`, `TOAST_SLOTS`
   (container, body, close) and `SLIDER_OUTPUT_SLOT`. `NumberField`, `Toast` and `Slider` render them, and their controllers find them, through these constants.
 - **`@y-core/forge/auth/issuer` and `@y-core/forge/auth/relying`, the two halves of central auth** (`docs/AUTH_CENTRAL.md` §1). The issuer
   subpath ships the client, grant, one-time code, child-session and tombstone stores (`createAuthClientStore`, `createAuthClientGrantStore`,
   `createAuthCodeStore`, `createAuthClientSessionStore`, `createAuthUserTombstoneStore`) and the client core they rest on: exact redirect-URI
   matching, PKCE `S256` verification, two-slot client secrets and the `/authorize` query schema. A child session resolves only for its own
-  client, under a live parent session, an enabled client and a held grant. `createAuthClientSessionStore` requires the `AuthSessionStoreOptions`
-  the host's session store holds parents to, so a child never defaults to a looser idle bound. The relying subpath ships `generatePkceVerifier` and
+  client, under a live parent session, an enabled client and a held grant. `createAuthClientSessionStore` requires both bounds it
+  holds parents to, `absoluteLifetimeMs` and `idleTimeoutMs`, and `createAuthBackChannelService` passes the resolver's own; a code lives
+  `AUTH_CODE_TTL_SECONDS`, which a hand-built `AuthCodeStore` holds its codes to. The relying subpath ships `generatePkceVerifier` and
   `derivePkceChallenge`. Their routes follow; an embedded app imports neither.
 - **`@y-core/forge/auth/issuer` mounts the auth host's two channels.** `defineAuthIssuerRoutes`, `createAuthIssuerGuards` and
   `registerAuthIssuer` serve `/authorize` behind `requireAuth`, `requireEnrollment` and a per-IP limit (`createAuthIssuerGuards` takes `auth`,
@@ -936,13 +1468,15 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   (binding, client id and secret), and a sign-out or re-sign-in evicts the session it revoked from their cache.
   `syncAuthDeletions` pages the auth host's deletion feed from a cron and advances its cursor only after the app's handler succeeds; a
   cursor below the oldest tombstone the feed still holds fails at `gap`, carrying `oldest`, rather than report caught up past purged deletions,
-  and the app recovers with a full reconcile against `userExists` (`docs/AUTH_CENTRAL.md` §7). Central
+  and the app recovers with a full reconcile through `checkAuthUserExists`, which answers `false` only on the auth host's word and an
+  `AuthBackChannelFailure` for an outage, a refusal or an unreadable answer (`docs/AUTH_CENTRAL.md` §7). Central
   mode is opt-in: an embedded app changes nothing, and an app adopting it follows `docs/AUTH_MOUNTING.md` §9b.
 - **Auth-host admin pages for apps and their access.** `defineAuthIssuerAdminRoutes`, `createAuthIssuerAdminGuards` and
   `registerAuthIssuerAdmin` (from `@y-core/forge/auth/issuer`) mount, beside the embedded admin map and behind the same `requireAdmin` and
   fresh step-up: register an app (its secret shown once), edit its return addresses, rotate and retire its secret (a new secret is refused while the previous one still works), disable
   and enable it,
-  and grant a user access by email, change the role or revoke it.
+  and grant a user access by email, change the role or revoke it. Disabling an app deletes every session it holds, so enabling it again
+  revives none.
 - **`forge auth client add|rotate|disable`** registers an app on the auth host's D1, locally or with `--target remote`, and sets the app's
   client secret through `forge cf secret set` without ever printing it; `rotate` keeps the previous secret valid until
   `rotate --retire-previous`, and that and `disable` ask first. It and the admin pages check one set of registration rules: a slug of lowercase letters, digits and
@@ -980,7 +1514,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   an old `*_KEY_RING` still open. It reads the key from stdin and writes `.forge/secrets/generated.json`, or the Worker `--env X` or `--remote`
   names. It refuses a slot the target holds, checking before the prompt and, on a Worker, again just before the write. It also refuses a key
   ring, a key that fails the slot check, a committed fixture's value, and a local key equal to the other slot. Rule
-  `forge-cf-adopt-absent-slot-only` is added (`src/config/README.md` "Carrying a key from before the migration").
+  `forge-cf-adopt-absent-slot-only` is added (`src/tooling/cf/README.md` "Carrying an existing key into a slot").
 - **`forge cf secret rotate ROOT` rotates a key root without reading a value.** With `--env X` or `--remote` it writes a fresh value to the
   slot the deployed `{ROOT}_ACTIVE` does not name, in one write, and flips the selector in `wrangler.jsonc` for the next deploy. It needs a
   Workers Scripts Edit token and is refused under `IS_SANDBOX=1`. It first checks the root's guards from the deployed flip, read from
@@ -993,11 +1527,10 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   (`src/tooling/cf/README.md` "Rotating a key root", `CRYPTOGRAPHY.md` §7c).
 - **`readSecretInput` restores the terminal on `SIGTERM` and `SIGHUP`**, then re-raises the signal, and drops control bytes and escape
   sequences from the value.
-- **Exports:** `loadFixtureEnv`, `loadSecretFixtures`, `assessLocalSecrets`, `renderSecretStatus`, `createSecretCommand`, `planSecrets`,
-  `resolveSecretsTargets`, `assessRemoteSecrets` and the types `StraySecretFile` (a union on `reason`), `SecretsPlan`, `SecretsPlanRow`, `SecretsTarget`,
-  `SecretsHandlerOptions` and `SecretCommandDeps` (`tooling/cf`); `readSecretInput` and the types `SecretInputOptions` and `SecretInputSignals`
-  (`tooling/cli`); `readTestServer` and the type `TestServer` (`tooling/playwright`); `listSecretBindingNames`, `assessSecretValues` and `GuardAssertions` (`config`); `assessRootGuards`,
-  `computeRootAge`, `findSelectorFlip` and the types `GuardVerdict`, `RootAge` and `SelectorFlip` (`tooling/cf`). `createSecretCommand` takes
+- **Exports:** `loadFixtureEnv`, `loadSecretFixtures`, `createSecretCommand` and the types `StraySecretFile` (a union on `reason`), `SecretsPlan`,
+  `SecretsPlanRow`, `SecretsTarget`, `SecretsHandlerOptions`, and `SecretCommandDeps` (`tooling/cf`);
+  `readSecretInput` and the types `SecretInputOptions` and `SecretInputSignals` (`tooling/cli`); `readTestServer` and the type `TestServer`
+  (`tooling/playwright`); `listSecretBindingNames`, `assessSecretValues` and `GuardAssertions` (`config`). `createSecretCommand` takes
   `SecretCommandDeps`, which takes an optional `now`; `SecretStatusReport` carries `target`, `steps` and `blocking`; and `SecretInputOptions`
   takes an optional `signals`.
 - **An optional `.forge/settings.json` overrides either `forge cf dev` profile**, in the sections `dev` and `tests`, by `env`, `port`, `ip`,
@@ -1023,7 +1556,8 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   slot, a bad selector, equal slots, and a slot that is not one hex key of at least 64 characters carrying at least eight distinct byte values.
   A root lists its rotation `guards`: `ttl`, `at-rest` with an optional `swept` map and `pseudonym` with an optional `reindexed` map, each map
   keyed by a deployed Worker's script name with the ISO-8601 instant, with a zone, at which the app finished its sweep or re-index there
-  (`src/config/README.md` "Declaring your secrets").
+  (`src/config/README.md` "Declaring your secrets"). A `ttl` guard's longest lifetime may be at most eleven twelfths of the root's `maxAgeMs`,
+  leaving the last twelfth to rotate in without `--force` ([`CRYPTOGRAPHY.md`](docs/CRYPTOGRAPHY.md) §7c).
 - **An authenticator app locks after `AUTH_FACTOR_GUESS_CEILING` (30) guesses without a success.** The count spans lockout windows. Only an
   accepted code, a replacement, a step-up by passkey or recovery code, or the administrator's clear-lock or reset clears it. The first guess
   refused at the ceiling locks the factor, records one `factor-locked` security event and sends the account holder a `security-event` notice.
@@ -1036,17 +1570,82 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   administrator's clear-lock or reset clears it; `discard` does not. The first guess refused at the ceiling locks the codes, records one
   `otp-locked` security event, and mails the `AuthMessage` kind `otp-unlock`, whose single-use link lasts `AUTH_OTP_UNLOCK_TTL_MS` (1 h). While
   the codes are locked, every guess is refused, a correct one too, and a sign-in or step-up request mails the link again under the cooldown and
-  issues no code; its page is unchanged. The link opens the `defineAuthRoutes` routes `unlock` (`GET /unlock/:token`) and `unlockSubmit`
-  (`POST /unlock`), which `registerAuth` mounts; the `POST` clears the lock, records `locks-cleared`, signs nobody in and lands on sign-in. On a
+  issues no code; its page is unchanged. The link opens the `defineAuthRoutes` routes `unlock` (`GET /unlock?token=…`, so the request log's
+  `path` never holds the token) and `unlockSubmit` (`POST /unlock`), which `registerAuth` mounts; the `POST` clears the lock, records `locks-cleared`, signs nobody in and lands on sign-in. On a
   step-up, verify answers 422 with a notice specific to emailed codes.
 - **A code accepted after at least the factor's `maxAttempts` wrong ones since its last success records one `factor-guesses` security event,
   and sends the account holder a `security-event` notice that counts them.** This covers an authenticator-app code, an emailed code, and a
   passkey step-up or a spent recovery code that clears the authenticator app's count, which those two measure against its default
   `maxAttempts` (`docs/AUTH_FLOWS.md` §7, §8). Fewer wrong codes record nothing, the count still resets on the success, and the event row holds
   no count.
+- **`createCommentBudgetStep` takes a `baseline`**: a JSON file of how many `//` summaries on unexported helpers each file may still carry. A file
+  over its entry fails, and the step's fixer writes the measured counts, never raising one. `CONFIG_STATE_FILES` lists
+  `config/comment-budget-baseline.json`, so `validate-config-files` accepts it at that path.
+- **`@y-core/forge/render/pdf/jsx-dev-runtime`**, so a `.tsx` file whose pragma names `render/pdf` builds under the development JSX
+  transform (`react-jsxdev`), which v0.8.4 failed with module-not-found.
+- **`fetchURL`, `buildFonts` and `buildSprites` take a `fetch` option** (`tooling/assets`), the global `fetch` by default, so a caller or a
+  test hands the download its own.
+- **`escapeControls` is published from `tooling/term`**, for passing outside text into a grid cell after `stripAnsi`
+  (`src/tooling/term/README.md` "Gotchas").
+
+- **`createSyncZoneCommand` takes `ZoneCommandDeps`** (`cwd`, `fetch`, `env`, each the process's own by default), as `createSecretCommand`
+  takes `SecretCommandDeps`, and prints through the CLI context's output.
+- **`forge/icon-shape-no-size`** in `@y-core/forge/tooling/lint` reports a `size-` or padding class beside `shape="icon"`, whatever line each
+  attribute is on (`UI_SSR_COMPONENTS.md` §3c). Like every plugin rule, it is off until named.
+- **`TURNSTILE_ATTRS`, `TURNSTILE_LOAD_ON_FOCUS` and `TURNSTILE_CHALLENGE_ON_SUBMIT`** in `@y-core/forge/ui/contracts` name the
+  `data-*` attribute each `Turnstile` prop is written to and the two deferring values; `Turnstile` and `mountTurnstile` both read them, so the
+  two halves cannot drift.
 
 ### Changed
 
+- **`verify --fix` runs the formatter's fixer last**, wherever the table lists `format`, so a fixer that rewrites source after it no longer
+  leaves its write unformatted.
+- **Under `challenge="submit"`, Turnstile holds the pressed submitter with `aria-disabled` and `aria-busy`, no longer native `disabled`**, which
+  dropped a keyboard reader's focus to the page. A second press of the held submitter is refused by `resume()`'s inert-click guard, and a press
+  of another control rides the challenge in flight, as before. At v0.8.4 the submitter was natively disabled
+  (`git show v0.8.4:src/ui/client/turnstile.ts`, line 244); a stylesheet keyed on `:disabled` for the hold keys on `[aria-disabled="true"]`.
+- **`Carousel`'s strip is named `LABEL_DEFAULTS.carouselStrip` when `stripLabel` is absent, never the root's `label`**, so a named carousel no
+  longer announces one name twice on the way in (`git show v0.8.4:src/ui/core/carousel.tsx`, line 54).
+- **A `Menu.Group` takes its name from the `Menu.GroupLabel` it holds**: `aria-labelledby` the label's `id`, else `aria-label` its text, unless
+  the group carries a name of its own.
+- **`Pagination.Previous` and `Pagination.Next` hide their visible text from the accessible name**, which is the `label` alone, so a reader
+  hears "Previous page" rather than "Prev Previous page".
+- **`Field` names a control that has neither an `id` nor a `field` descriptor through its `name`**, so `<Field label><Input name /></Field>`
+  is no longer unnamed.
+- **A `Navbar` drawer's backdrop paints `var(--overlay)`**, which darkens the page in both schemes, where `bg-foreground/40` lightened it in
+  the dark one; its panel takes the level-4 `shadow-lg` that `Drawer` carries.
+- **`PRESENTATION_ATTRS` and `createPresentationAttrs` declare every styling hook only CSS reads**: `placement` (`data-placement`), `position`
+  (`data-position`), `labelPlacement` (`data-label-placement`), `decoration` (`data-decoration`), `as` (`data-as`) and the `responsive` flag
+  (`data-responsive`). `Indicator.Item`, `Stack`, `Toast.Container`, `Switch`, `Link`, `FormField.Legend` and `Field` emit them through the
+  helper; the markup each renders is unchanged.
+- **A `createBindingSchema` or `createBindingSetSchema` shape failure names the binding once**, and so does a contribution's binding under
+  `applyMiddlewareChain`: `Invalid environment: LOGS_KV: must be a KV namespace binding`, where it read
+  `LOGS_KV: LOGS_KV must be …`. Update a test that pins the old text.
+- **The KV and object-store key errors no longer echo the key**, which may carry user data into a log: `KV key must not contain "||"`,
+  `KV key must not start with "|"`, `Object key must not start with '/'`, `Object key must not contain '.' or '..' segments` and
+  `UnsatisfiableRangeError`'s `Range not satisfiable`. `UnsatisfiableRangeError.key` still carries it.
+- **The htmx success and error banners carry a soft `Alert`'s classes**, `rounded-box border-field` and the success or destructive tone
+  surface, so they take the theme's radius where they set a fixed `rounded-2xl`. `fragment.test.ts` holds them equal to `Alert`'s.
+- **A loading `Button` carries `data-disabled` beside the `aria-disabled` it already had**, as every other component writes the two halves
+  together (`docs/STATE_ATTRIBUTES.md` §1b). A `[data-disabled]` style now also paints a busy button.
+- **`Turnstile` renders no `data-load` at its `eager` default**, as it already renders no `data-challenge` or `data-appearance` at theirs.
+  The controller reads a missing `data-load` as `eager`, so the widget loads as before.
+- **The armed banner is the `//! forge:armed` line alone.** `forge cf deploy`, `forge cf upload`, `forge cf preview` and
+  `validate-deploy-unarmed` no longer read a plain `// forge:armed` line as one, a form no `forge cf build --dev` ever wrote
+  (`BUILD_TOOLING.md` §8b).
+- **`forge db migrate compose` names a column type change on a table that is not `STRICT` when it moves the column's affinity**, such as
+  `TEXT` to `INTEGER`: the rebuild converts each value that affinity can take, so `'007'` becomes `7`, and the advisory says to rehearse it.
+- **Design-corpus rule ids that duplicated another rule are retired into it.** `forge-ui-catalog-skeleton-over-spinner`,
+  `forge-ui-catalog-wrong-spinner` and `forge-ui-tell-spinner-reflex` cite `forge-ui-state-skeleton-shape`; `forge-ui-catalog-wrong-alert` cites
+  `forge-ui-state-success-toast`; `forge-ui-catalog-wrong-toast` cites `forge-ui-catalog-alert-vs-toast`; `forge-ui-catalog-wrong-dialog` and
+  `forge-ui-tell-modal-reflex` cite `forge-ui-catalog-overlay-weight`; `forge-ui-catalog-action-pyramid` cites `forge-ui-hierarchy-one-primary`;
+  `forge-ui-form-one-barrel` gives way to the lint rule `forge-ui-control-one-barrel`. A known shape alone now picks `Skeleton` over `Spinner`:
+  `forge-ui-state-spinner-scope` no longer exempts a short wait. The retired ids stay retired ([`UI_DESIGN_GUIDANCE.md`](docs/UI_DESIGN_GUIDANCE.md)
+  §3b).
+- **The consumer Floor no longer holds rules on forge's own source.** `forge-ui-color-scale-gray-complete`, `forge-ui-color-alpha-swap-step` and
+  `forge-ui-color-no-dark-utility` keep their ids and move to [`UI_CLASS_COMPOSITION.md`](docs/UI_CLASS_COMPOSITION.md) §2g.
+- **`forge-ui-color-scale-no-adhoc-tint` refuses only an opacity tint of a scale color** — a `/NN` modifier or an `opacity-*` utility. A shade
+  mixed from its token with `color-mix()`, as forge's own tone hovers are, is the rule's sanctioned alternative beside a step along the scale.
 - **A refused admin reset or clear-locks answers with the factors panel, swapped over itself.** Both forms now target the panel's root,
   `AUTH_FACTORS_ID` (exported from `@y-core/forge/auth/web`), with an `outerHTML` swap. A 404 for an account deleted since the panel loaded,
   or a 409, re-renders the panel with the reason in its new `AuthFactorsViewProps.error`, where it answered a plain-text 404 or the account's
@@ -1086,11 +1685,259 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **A `definePage` `cache` also marks the page `Vary: HX-Request, HX-Request-Type`**, `"no-store"` included, merged into the response's own
   `Vary`, since one URL answers both a page and a fragment. A response that sets its own `Cache-Control` gets neither. A test asserting a page's
   exact headers adds the `Vary`.
+- **`PackageImports` admits a `null` target and a fallback array**, as `package.json` does, and the boundary checks read them: a fallback
+  array's every target is checked, and a `null` under a condition the deployed bundle sets stops resolution there.
+- **`forge release` ends by printing `git push && git push origin refs/tags/<tag>`**, naming the one tag it cut, where `git push --tags` pushed
+  every local tag (`BUILD_TOOLING.md` §2a).
+- **The shipped `oxlint.base.json` turns `forge/sql-delete-authorized` on over `src/**/*.tsx` as well as `src/**/*.ts`**, and off again for a
+  test, browser spec or fixture under `src/`.
+- **No source check judges a file git ignores.** `collectFiles` skips an untracked file or directory a `.gitignore` names, so a gitignored file
+  under `src/`, which a `--reuse` receipt never covered, no longer fails a row. A tracked file a pattern matches is still judged.
+- **`forge cf gen env` emits each binding as `v.pipe(v.custom<T>(() => true), createVouchedCheck(check, "must be …"))`**, so `validateBindings`
+  refuses a wrong-shaped binding as `DB: must be a D1 database binding`, where it printed `DB: custom`; a missing one still reads `DB: missing`.
+  The module imports `createVouchedCheck` only when it holds a binding. A committed `env.schema.ts` changes when you regenerate it, and
+  `validate-env-schema` fails until you do.
+- **`src/tooling/release/bin.ts` is deleted.** Nothing ran it: the package's `bin` names `forge`, whose `release` verb is the same command, and
+  the file had no export-map entry.
+- **`issueCsrfToken` takes its action `path` as a required argument.** It was optional in the type and threw at run time without one.
+- **`forge cf` retries every Cloudflare `GET` on a 429, a 5xx or a transport failure**, as it did only a few reads before, so one transient
+  answer no longer fails `sync` or `apply --commit`.
+- **Forge's messages, lint rule text and docs are spelled the US way**: `honored`, `canceled`, `labeled`, `modeled`, `neighbor`. A script
+  matching a message such as `Cancelled; nothing was written.` or `Cancelled; nothing was changed.` matches `Canceled; …` instead.
+- **`Popover.Trigger` no longer carries `list-none`**, a residue of its `<summary>` form that does nothing on a `<button>`.
+- **`cn` resolves a joined class string over a length cap without storing it in its memo**, so no cached entry grows with request data
+  (`UI_CLASS_COMPOSITION.md` §1a).
+- **A PDF's `/ID` covers every image and the `info` dictionary**, as well as the pages and the attachments, so two renders differing only in an
+  image's bytes or in `info` no longer share one identifier. A document carrying an image or `info` gets a different `/ID` from v0.8.4's.
+- **A PDF link refusal names the link by its place, not its target.** Kind `"link"` and the archival `link-scheme` finding say "link 1 on page
+  2" where they quoted the URI, which could carry an email address into a log. The README's render sample logs `kind` only.
+- **`auditPdf` takes every RFC 5646 well-formed language tag** (extlang, variants, extensions, private use) where it took a language, script
+  and region only, and its `tagged` and `metadata` findings now say what to set.
+
+- **`forge db migrate --json` prints `pending`**, the migrations a `--dry-run` would apply, where it dropped the field.
+- **An R2 REST bucket refusal names the HTTP status and the Cloudflare error code alone**, as the D1 transport's do, and a network failure says
+  `network error`: Cloudflare's text and the transport's can echo the API token ([`BOUNDARIES.md`](warden/canon/libs/BOUNDARIES.md) §4a).
+- **`forge db migrate compose --restamp` keeps the stamp's `desired` and `forge`**, rewriting `baseline` alone, so the provenance a reviewer
+  reads stays the declaration the body was composed from ([`SCHEMA_COMPOSITION.md`](docs/SCHEMA_COMPOSITION.md) §6).
+- **An `AUTOINCREMENT` in a declared schema is refused before compose replays anything**, naming the file and line, where it was reported as a
+  forge bug.
+- **`forge db bookmark restore` and `forge db standby reset` refuse a malformed point or a wrong place before they ask to confirm.**
+- **A seed apply takes the apply lock before its first read of the target**, so its pending-migration, drift and effect checks run under it
+  ([`DATABASE_MANAGEMENT.md`](docs/DATABASE_MANAGEMENT.md) §6a).
+- **A failed D1 REST call names the HTTP status and the Cloudflare error code alone, and a network failure says `network error`**, as the R2
+  bucket and the D1 transfer already did: Cloudflare's text and the transport's can echo the API token
+  ([`BOUNDARIES.md`](warden/canon/libs/BOUNDARIES.md) §4a). A refused query, seed, migration or Time Travel restore against a deployed
+  database reads `HTTP 400, Cloudflare error 7500` where it quoted SQLite's error: D1's own message, such as `no such table` or
+  `Invalid bookmark`, is no longer printed.
+- **The authenticator-app setup page says the secret is not shown again once a code confirms it**, not that it is shown on that page only:
+  a reload before the confirmation shows the same secret (`git show v0.8.4:src/auth/web/views/totp-enrol.tsx`, line 123).
+- **`createEmailOtpFactor` and `createEmailChangeFlow` give the reason a mailed code or link may not live under a minute** when they refuse a
+  shorter `ttlMs`. The refusal named a nonce-store minimum that no store holds any more (`git show v0.8.4:src/auth/factors/email-otp.ts`,
+  line 58).
+- **A selected `Table.Row` draws a 2px bar on its leading cell beside its tint**, so the state is not carried by color alone
+  (`forge-ui-not-color-alone`, `UI_SSR_COMPONENTS.md` §3j).
+- **`loadSpriteGlyphs` memoizes only a settled glyph map**, never a read still in flight, so no request awaits another request's read; the
+  requests that arrive before the first read settles each read the sprite themselves.
+- **`render/pdf`'s `/ID` is the digest of the whole file the render writes uncompressed, `/ID` aside**, so two files that differ in a link,
+  alt text, the language or an attachment's details no longer share one. Every document's `/ID` changes once.
+- **`readPdfAttachments` names a refused attachment by its place in the list** (`attachment entry 2 …`), never by the name the hostile file
+  gives it, so a refusal's message is bounded and safe to log.
+- **`warden check` prints each hit with its own level, heads a rule whose detectors differ in level with both, and prints every `rg` detector's
+  command.** It labeled a rule with its first hit's level and printed only its first pattern, so a `fail` hit of `plain-language-us-spelling-code`
+  could sit under a `warn` header.
+- **The synced `cc-test` and `cc-tester` descriptions put the `Not for…` sentence second**, as `AGENT_GUIDE.md` §11a shapes every agent; the
+  sentences they moved are in each agent's body. Run `warden sync` to take them.
+- **`plain-language-us-spelling-code`'s triage names the carve-out `PLAIN_LANGUAGE.md` §11a makes** for a name the fleet's tooling spells the
+  British way, such as `warden catalogue`.
 
 ### Fixed
 
+- **An unknown-address sign-in's deferred issue settles as `"decoyed"` over D1**, not `"unavailable"`. The decoy's write is refused by the
+  `auth_users` foreign key by design, and v0.8.4 counted that refusal as an outage (`git show v0.8.4:src/auth/flows/decoy.ts`, line 42); a
+  store that is down still settles as `"unavailable"`.
+- **`forge cf sync` holds a top-level D1 `preview_database_id` to the account when the config declares no `env` block.** A stale id was read
+  as in sync, and `--commit` never wrote back the `<name>-preview` database's id, unless an environment was also declared.
+- **`forge cf sync` names the untouched zone scope for a site config whose `zone` is declared in shorthand**, reading the config module as
+  `forge cf apply`'s zone step does rather than matching the text `zone:`; a site config that does not load is named as unknown, not absent.
+- **`forge assets` reports an optional peer that is installed but fails to load with its load error**, not as missing with an install command
+  that cannot help.
+- **`forge db bookmark restore --timestamp` refuses a date that names no calendar day before it asks or sends anything.** `2026-02-30`
+  passed the shape check, so the confirmation was shown and the pre-read sent before the refusal
+  (`git show v0.8.4:src/tooling/db/bookmark.ts`, line 13).
+- **`forge db promote` shell-quotes the old database's id and name in the swap-back command it prints**, as it quotes the binding and the
+  environment (`git show v0.8.4:src/tooling/db/backup/promote.ts`, line 147).
+- **`forge db reset` relies on a dump only when its object holds the size and md5 its sidecar recorded.** A sidecar whose dump was deleted or
+  truncated was taken as proof that the rows were recoverable (`git show v0.8.4:src/tooling/db/backup/reset.ts`, line 49)
+  ([`DATABASE_BACKUPS.md`](docs/DATABASE_BACKUPS.md) §5). `--rehearse` now refuses a dump of the wrong size as well.
+- **`forge db migrate compose` refuses an empty name**, which wrote `NNNN_.sql`, a file no verb reads as a migration
+  (`git show v0.8.4:src/tooling/db/migrate/files.ts`, line 61).
+- **`composeSeedFixture` refuses an empty `places`, and a place that is not one**, where an empty list wrote a bare `-- forge:places` line
+  that the reader takes as none, so the fixture ran on local and standby (`git show v0.8.4:src/tooling/db/seed/fixture.ts`, line 71).
+- **`forge db types` types an `INTEGER PRIMARY KEY DESC` column as nullable**, since SQLite does not make it the rowid alias
+  (`git show v0.8.4:src/tooling/db/schema/row-types.ts`, line 26).
+- **The migration analysis and the seed check each lock their scratch copy while they read it.** A concurrent `forge db lint`, or a migrate
+  against another place, cleared and reloaded the shared copy mid-analysis, so an unapproved drop could pass
+  (`git show v0.8.4:src/tooling/db/migrate/analysis.ts`, line 242) ([`DATABASE_MANAGEMENT.md`](docs/DATABASE_MANAGEMENT.md) §6a).
+- **`measureStringWidth` counts an ideograph outside the Basic Multilingual Plane two columns**, as a terminal draws it
+  (`git show v0.8.4:src/tooling/term/width.ts`, line 77).
+- **`captureResult` and `convertToError` turn a thrown value `String()` refuses into an `Error`.** A thrown null-prototype object, or one whose
+  `toString` throws, escaped `captureResult` as a `TypeError` (`git show v0.8.4:src/result/result.ts`, line 5); it now becomes a failed
+  `Result` whose `Error` carries the value as its `cause`.
+- **`serveObject`'s `304` carries the `Cache-Control` the `200` would**, the `cacheControl` option else the stored value, as RFC 9110
+  section 15.4.5 requires (`git show v0.8.4:src/storage/r2/serve.ts`, line 96) ([`STORAGE_BINDINGS.md`](docs/STORAGE_BINDINGS.md) §3b).
+- **`createSignedObjectGuard` logs its refusal to the console under the `storage` prefix when no request logger is installed**, where it
+  logged nothing (`git show v0.8.4:src/storage/r2/link.ts`, line 18).
+- **`createSignedCookie` treats `path` or `sameSite` passed as `undefined` as left out.** A spread `path: undefined` replaced the `/`
+  default, so the cookie was set without `Path`. `SignedCookieOptions.path` and `.sameSite` now accept `undefined`
+  (`git show v0.8.4:src/session/cookie.ts`, line 66).
+- **`createLibrarySteps` passes a library other than forge.** `validate-exports` resolved every consumer specifier from forge's own install,
+  so each value-exporting subpath of any other package failed as "Cannot find package"; it now resolves from the checked root.
+- **The gate's checks judge what they claim to.** `validate-dev-bundle` forbids a dev-only subpath published under any condition, so forge's
+  own `./relax` is forbidden; `validate-menu-naming` reads a tag past an arrow-function or `>`-bearing prop; `validate-packaging` and every
+  import-graph check read no import out of a comment or string and still see a dynamic import after a JSX closing tag;
+  `validate-secrets-boundary` refuses a `sources` entry that names nothing; `validate-asset-root` asks for an exclusion only where the Worker
+  runs first, and fails `run_worker_first: true`; `validate-cross-engine-tags` follows a single-quoted fixture import; co-location's
+  callable check sees a generic arrow exported through an export list.
+- **Gate output says what is true.** `verify --fix` on an inherited tier names a runnable command; a malformed `PW_TEST_CONNECT_HEADERS` is
+  blamed on the variable, not the sidecar; `bun run fix` rewrites emphasis and tabs inside a table row; the co-location summary counts only
+  the modules with a test; a scheme's `light-dark()` override is named once; the bundle, class-groups, secrets-config and stray-secret-files
+  summaries carry a count. A lower-tier green is recorded whenever the standing receipt could not vouch for it.
+- **`forge/color-theme-no-raw-utility` reads its hues and utility roots from the generated design scale.** It held its own lists, which
+  had drifted, so `bg-mauve-500`, `border-t-red-500`, `ring-offset-red-500` and `inset-ring-red-500` with no `dark:` pair passed
+  (`git show v0.8.4:src/tooling/lint/rules/color-theme-no-raw-utility.ts`, lines 4–7).
+- **`forge/reduced-motion` reports an `animate-*` utility unless an `animate-*` beside it is gated.** Any `motion-safe:` or `motion-reduce:`
+  token excused the whole class expression, so `animate-bounce motion-safe:opacity-50` passed
+  (`git show v0.8.4:src/tooling/lint/rules/reduced-motion.ts`, line 20). A `transition*` utility is still excused by any gate.
+- **`forge/control-one-barrel` reads a `./` import inside `ui/controls` or `ui/core` as that barrel**, so a module importing a control from
+  `../core/x` and `./x` is reported (`git show v0.8.4:src/tooling/lint/rules/control-barrel.ts`, line 20).
+- **`forge/sql-delete-authorized` reads the verb after a `WITH` clause's last common table expression.** A CTE named with a verb, as in
+  `WITH replace AS (…) DELETE FROM t …`, was read as that verb, so the `DELETE` asked for no authorization
+  (`git show v0.8.4:src/tooling/lint/rules/sql-text.ts`, line 26).
+- **`isWorkerdOnlyRun` from `@y-core/forge/tooling/playwright` reads every project a `--project` names**, so `--project workerd chromium`
+  keeps the `webServer` the Chromium project needs. It read only the first (`git show v0.8.4:src/tooling/playwright/config.ts`, line 60).
+- **`createCookieSessionStorage` from `@y-core/forge/session` logs nothing on `regenerateId(true)`.** The barrel re-exported the upstream
+  storage, which `console.warn`s the old session id on every `auth` sign-in, step-up and approval
+  (`git show v0.8.4:src/session/mod.ts`, line 3); it now publishes the storage `createAnonymousSession({ storage: "cookie" })` already used.
+- **The log viewer answers a `readEntry` rejection with the detail row's failure state, `no-store` included.** The rejection reached the
+  app's error boundary as a 500 without the viewer's `Cache-Control: no-store` (`git show v0.8.4:src/logging/viewer/route.tsx`, line 38).
+- **The log viewer's message trigger carries no `aria-expanded`.** It announced `false` before and after the detail loaded
+  (`git show v0.8.4:src/logging/viewer/components.tsx`, line 229).
+- **The default logger report names a redaction failure `log record redaction failed`**, not `log channel write failed`; the write itself
+  succeeded (`git show v0.8.4:src/logging/logger.ts`, line 63). A custom `onChannelError` still receives both.
+- **A request's `d1.request.budget` counts every statement its D1 clients send, a retry included.** It counted one per call however many
+  times an idempotent write was retried, so the warning before D1's per-invocation query cap came late or never
+  (`git show v0.8.4:src/storage/db/client.ts`, `call`).
+- **A signed-in step-up resend answers what its request met.** It discarded `requestStepUp`'s `Result` and always redirected as if a code
+  were sent (`git show v0.8.4:src/auth/web/actions.ts`, line 443). A store outage now answers `503` and logs `auth.resend.unavailable` at
+  warn; a cooldown or spent budget re-renders the verify page at `429` with `Retry-After`; any other refusal re-renders it at `422`. Locked
+  emailed codes and every sign-in-path resend keep the `resent` redirect ([`AUTH_FLOWS.md`](docs/AUTH_FLOWS.md) §2b).
+- **The administrator's account page mints its CSRF token for the stored id its form posts to.** It minted for the raw `:id`, so on a
+  mixed-case URL every write on the page was refused (`git show v0.8.4:src/auth/web/resolve.tsx`, line 831).
+- **A `challenge="submit"` Turnstile whose only htmx request sits on a field or a `type="button"` control falls back to `challenge="render"`.**
+  The fallback counted any htmx descendant, while the hold takes only the form or a submit control, so such a form rendered for an `execute()`
+  nothing ran and every press posted an empty token (`UI_CLIENT_RUNTIME.md` §2h).
+- **`registerLazyImport` reports a `load()` that throws synchronously to `onError` and retries it**, as it does a rejection. The throw escaped
+  the observer callback and the module never loaded (`UI_CLIENT_RUNTIME.md` §3b).
+- **The `bindAttr` refusal strips an htmx modifier after any separator**, so `hx-vals-inherited` under a non-default `metaCharacter` is
+  refused as `hx-vals:inherited` is, and a script URL on `hx-get-inherited` is caught.
+- **A `Menu` inside an open shadow root keeps its invoker-press guard.** Its opener was looked up in the document, so a second press on the
+  trigger closed the menu and reopened it at once; it is now resolved in the panel's own tree.
+- **A `verify --reuse` receipt answers only for the gate root and step table that recorded it.** In a repository holding two apps, the second
+  app's `--reuse` answered from the first app's green, since both share one receipt and one tree hash. The receipt now records the root and
+  a digest of the whole step table, so a receipt written before this release reads as none and the next `--reuse` runs the gate once
+  (`TESTING.md` §6d).
+- **`validate-generated-types` is stamped by its verdict**, so `--reuse` and `--affected` rerun it when the gitignored `.types/` it reads
+  changes.
+- **`forge/a11y-heading-size-by-class` says a heading with no `text-*` class inherits its size**, where it said the size came from the tag.
+  `forge/a11y-label-association` no longer reports a `<label>` that carries a spread or wraps a `FileInput`, an `OtpInput` or a control reached
+  through a namespace such as `Field.Input`.
+- **`parseJsoncTree` refuses a bare token that is no JSON number, `true`, `false` or `null`**, at the token's offset, where it read any such
+  token as a number.
+- **A `data-field`, `data-bind-text` or `data-on-*` naming an `Object.prototype` key no longer reaches the prototype.** `bindControls` wrote a
+  `data-field="__proto__"` control's value onto `Object.prototype`, `bindText` bound `constructor`, an action named `constructor` ran
+  `Object` instead of reaching the enclosing scope, and a `__proto__` key in `data-island-state` replaced the state record's prototype. Each
+  lookup now reads own properties only.
+- **`bindControls` and Turnstile's submit mode clear the timer they queue when disposed**, rather than leave it to fire and check an abort.
+- **`mountViewportCollapse` sees the user take over after two of its own writes in one task.** The platform reports both with one coalesced
+  `toggle`, so the per-write counter ran ahead and spent the user's next toggle as the controller's own echo.
+- **A symbol id `convertSvgToSymbol` writes is escaped**, so a sprite key carrying a quote cannot close the attribute.
+- **`serveObject` never serves bytes from a version its preconditions were not judged on.** `If-Match`, `If-Range` and the other
+  preconditions are judged on a `head`, and the bytes come from a separate `get`; when the two ETags differ, the body is canceled and the
+  request is judged again, and a second race answers `503` with `Retry-After: 1`. Before, an overwrite in between could answer a `206` from
+  the new version to an `If-Range` that named the old one.
+- **`serveObject` drops a stored `Content-Encoding`, `Content-Language` or `Cache-Control` outside printable ASCII**, as it already dropped
+  such a `Content-Disposition`, where `Headers.set` threw and the object answered `500` on every request.
+- **`serveObject` answers `HEAD` from one `head`**, with the headers and `Content-Length` a `GET` sends, and no longer reads the object.
+- **`createManifest().path` and `createSpriteRegistry().get` read only own entries.** `path("constructor")` returned a path built from
+  `Object`'s source text, and `get("toString")` resolved instead of throwing `Unknown sprite group`.
+- **`applyMiddlewareChain` registers nothing when an option throws**, as its README states. An invalid `securityHeaders`, `logging` or
+  binding schema threw after the `before` slot and the request-id middleware were already on the app.
+- **`collectExecutionContext().drain()` waits for every deferred promise before it rejects with the first failure**, where it rejected at the
+  first failure while the rest still ran.
+- **A passkey enrollment whose credential id is already registered answers `already-enrolled`**, as the lost race on the factor row does,
+  where `createPasskeyFactor().completeEnrollment` answered `unavailable` and the web layer a `503`.
+- **`readPdfAttachments` holds only the bytes it decodes.** Each inflated stream sat in a buffer of at least 64 KiB, which a returned
+  attachment kept alive, so 2,000 empty compressed streams in a 326 KB file held 125 MB under the default limits. A stream now comes back in a
+  buffer of exactly its length.
+- **A PDF render refuses a hand-built `PdfImage` whose `colorSpace`, `decodeParms` or `decode` is not a form `createPdfImage` writes**, with
+  kind `"image"`, where each string was written into the image dictionary as it stood.
+- **The JSX renderer awaits a non-Promise thenable that settles after its `then` returns**, as `render/jsx`'s README says, where it rendered
+  `undefined` in its place.
+- **`forge-ui-interaction-ring-token` names the `focus-ring` utility**, or `focus-ring-outset` on a control whose box is its content, where it
+  named `focus-visible:ring-2 focus-visible:ring-ring`, a ring that all but vanishes on a solid `--primary` or `--destructive` fill. The design
+  corpus's Floor, preflight and review sample prescribe the same utility.
+- **`forge-ui-media-text-scrim` sets a caption over a photograph on an opaque `bg-background` plate**, where it prescribed a translucent
+  `bg-background/70` or `bg-foreground/60` scrim. A translucent layer composites with the image, so the gate could not measure the pair; an opaque
+  plate is token against token. The id is unchanged.
+- **`forge-ui-nav-rail-flex-item` puts a rail's width and `shrink-0` on a plain box wrapping `Navbar`**, where it named a `Resumable` scope root.
+  The corpus example registered no client scope for it, so `resume()` warned on every page.
+- **A PDF field row, option group, tick row, signature row, heading or subheading taller than a page breaks across pages**, a line at a time,
+  where it printed past the bottom margin after a blank page and the render still answered `ok`. **So does a `Table` row**: its cells are set one
+  after another in their own columns, and the header is not repeated on a page the row continues onto. Content that fits lays out as before.
+- **A PDF operand that is not a finite number throws** rather than writing `NaN` or `Infinity` into a content stream.
+- **A PDF title or `Heading` keeps a `µ` or `ƒ` as it stands when set in capitals**, where it refused the render on the Greek or Latin capital
+  that WinAnsi cannot carry.
+- **`breakWord` measures only the piece of a word it is cutting**, so breaking a word of 80,000 characters takes milliseconds rather than more
+  than a second of CPU.
+- **`readPdfAttachments` refuses an attachment whose `/Filter` reaches `/FlateDecode` only through a reference**, where it returned the stream's
+  still-compressed bytes as the file.
+- **A column made `GENERATED` is a drop.** `forge db migrate compose` counts an existing stored column that the schema now declares
+  `GENERATED ALWAYS AS (…)` as dropping it, since the rebuild copies none of its values: the plan lists it as destructive, the file carries its
+  `-- forge:drops` line, and `forge db migrate` refuses a pending migration that makes the change without one (`DATABASE_MANAGEMENT.md` §9b).
+- **`forge db migrate compose` adds an `INTEGER PRIMARY KEY` rowid alias to an existing table by rebuilding it**, where it refused the column as
+  one that refuses NULL with no DEFAULT. SQLite gives each copied row a fresh key.
+- **SQL identifiers fold ASCII case only, as SQLite does.** Compose, `schema check` and the migration analysis keyed names with full Unicode case
+  folding, so two names differing only in a non-ASCII letter's case read as one object.
+- **A seed that creates, drops or changes a `_forge_` table is refused**, as one that changes an app table is. The check compared only the app's
+  own objects, so a seed could rewrite forge's migration history unnoticed (`DATABASE_MANAGEMENT.md` §7a).
+- **`forge db lint` flags an `UPDATE` or `DELETE` whose only `WHERE` sits in a subquery.** `unbounded-update` and `unbounded-delete` accepted a
+  `WHERE` at any depth, so `UPDATE t SET a = (SELECT b FROM u WHERE …)` passed while rewriting every row.
+- **`forge cf build --dev` hands each forwarded value to wrangler bound to its flag**, as `--alias=<value>`, `--config=<value>`,
+  `--env=<value>` and `--outdir=<value>`. A value spelled as a flag, such as `--alias=--outdir=dist`, reached wrangler as a second `--outdir`
+  past the `.forge/` guard.
+- **The design corpus no longer teaches importing one control from both `ui/core` and `ui/controls` under an alias.** The shipped lint base's
+  `forge/control-one-barrel` refuses that pair, so `forge-ui-catalog-bound-controls` drops the alias exception, `forge-ui-form-one-barrel` is
+  retired, and `reference/06-forms.md` §4 drops its example of one.
+- **The design corpus's worked examples follow forge's own rules.** Every sprite binding is `createIcon(assets.path("sprites/ui.svg"))`, as the
+  `ui` README requires, never the literal `"/assets/icons.svg"` that a `--minify` build hashes away. The field samples in `06-forms.md` §3 and
+  `10-accessibility.md` §3a draw the error glyph only beside a message, so a valid field renders no error paragraph, and both now carry the
+  whole `forge-ui-form-invalid-triple`. Body copy capped at `max-w-prose` carries `text-pretty`, `15-media.md` §3a's enclosure is the `size-12`
+  its rule states, `04-color.md` lists the `--info` trio and counts `--info` among the app-owned fills, `07-states.md` §3 limits the
+  `--status-*` claim to the soft appearance, and `14-review.md` grades a filled neutral `Badge` instead of a `Badge default` forge never had.
+- **`forge-ui-no-h-screen` names the height utilities only.** It matched `w-screen` too, and sent it to a `dvh` unit, which is a height.
+- **`preflight.md` item 14 greps with `forge-ui-no-h-screen`'s own pattern**, so it no longer fails a `w-screen` or `max-h-screen` the rule
+  passes.
+- **`forge-ui-label-classes-spelled-once` skips `*.fixture.ts`**, as the sibling rules do, so a test's expected label markup is not reported.
+- **Two design rules' override conditions name a real case.** `forge-ui-interaction-focus-visible` excuses bare `focus` only for a visually
+  hidden radio on WebKit, which `focus-ring` covers. `forge-ui-icon-button-label` names the visually hidden span by its rule,
+  `forge-ui-a11y-icon-plus-text`, where it pointed at "the span above".
 - **`purgeAuthEphemera` never deletes an administrator.** Its unverified-account step skips `is_admin = 1`, so promoting an account that had not
   verified its address, then demoting every other admin, no longer ends with the purge leaving the deployment with none.
+- **A completed email change drops every sign-in code pending for the account.** `UserStore.changeEmail` deletes the account's
+  `auth_otp_state` rows in the batch that moves the address, so a code mailed to the old address no longer signs in for the rest of its
+  5 minutes ([`AUTH_FLOWS.md`](docs/AUTH_FLOWS.md) §5).
+- **`verifyClientData` refuses a mistyped `crossOrigin` or `topOrigin` as `malformed`.** A `crossOrigin` that is not a boolean, or a
+  `topOrigin` that is not a string, was dropped unread, so `crossOrigin: "true"` passed the cross-origin check.
 - **An email-change link the notifier refused, rather than threw on, is logged.** `auth.email-change.deliver.failed` is now written for a
   returned error as for a thrown one, so a confirmation or forward that never went out leaves a record.
 - **A deferred auth failure's log line survives an asynchronous log channel.** The promise each auth flow hands `defer` now flushes the flow's
@@ -1196,7 +2043,28 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   not allow; a `416` with a known size still carries `bytes */<size>`.
 - **A row that sets `disabled={false}` in a disabled `Menu.Group` activates, and the group's `Menu.LinkItem` rows are inert.** The group carried
   `aria-disabled`, which the client's inert-click guard reads on every ancestor, so it swallowed the row that opted out; it is now set on each
-  row instead, a link row's as `aria-disabled="true"`.
+  row instead, a link row's as `aria-disabled="true"`. A `Menu.LinkItem` carrying `aria-disabled="true"`, from the group or its own prop,
+  renders no `href` and carries `data-disabled`, so Enter, a middle click or a page without script no longer follows it.
+- **A `<Form method="get">` whose htmx verb is a POST renders no hidden CSRF field**, only the `hx-headers` copy. Submitted without script,
+  the browser sends it by GET, which put the token in the URL.
+- **`Field` names its control only through an id that is a single id token.** A caller `id` holding whitespace no longer gives the caption
+  an `id` and the control an `aria-labelledby` that resolves to nothing (`docs/UI_SSR_COMPONENTS.md` §1j).
+- **`bindAttr` skips a binding whose attribute name the browser refuses**, with a warning, and binds the rest of the root. Before, the
+  browser's `InvalidCharacterError` stopped every later binding and stranded the effects already made.
+- **A theme flip during a held `challenge="submit"` press keeps the challenge.** The widget was removed and rendered again in the new theme,
+  which discarded the running challenge and left the press waiting on a token that never came (`docs/UI_CLIENT_RUNTIME.md` §2f).
+- **`parseColor` reads a `color-mix()` with two percentages as CSS does.** Percentages that do not sum to 100% are scaled to their share of
+  the sum, a sum below 100% scales the alpha, and a pair summing to 0% or one above 100% returns `null`. The second percentage was ignored.
+- **`convertSvgToSymbol` throws on a root `viewBox` that is not four numbers with a positive size**, naming the symbol, where it wrote
+  `NaN` into the sprite. `buildCursors` throws on a cursor source with no root `<svg>`, naming the cursor and its file, where it dropped the
+  cursor silently.
+- **An announcement made while a nav drawer is open is heard.** `mountNavDrawer` inerted every sibling on the path to `<body>`, the
+  `<Announcer />` included, which took its live regions out of the accessibility tree; the Announcer is now left out of the `inert`
+  (`docs/UI_CLIENT_RUNTIME.md` §2m).
+- **`loadSpriteGlyphs` gives up on a sprite fetch after 5 seconds**, resolving `{}` as for any other fetch failure, and the next call fetches
+  again. A fetch that never answered held every render that awaited it.
+- **`ACCEPTED_CONTRAST` states the ratios the shipped tokens measure**: `--status-warning-border` measures 1.27 on its strong fill in dark, and
+  `--status-success-border` 1.99 and 1.26 in dark. A unit test now recomputes every row.
 - **`Menu.Popup` merges its `labelledby` with a caller's own `aria-labelledby`**, as `Dialog` does, where the second replaced the first.
 - **One swapped-in scope whose `setup` throws no longer stops the rest of the swap.** `ui/client/htmx` reports it and goes on to the next scope,
   then to the swap's field-error, failure and spinner announcements.
@@ -1268,6 +2136,240 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `node:` builtins in Worker source, `issue?.message`, a scheme-less font host in the CSP and an array-form `use(["*"], …)`. Also a lowercase
   `"sha-1"`, an `importKey` of a classical curve, a typed `createKVStore<T>(…)`, an upper-case `…_SECRET` literal, a JSX
   `siteKey="…"` and a `[data-slot='…']` selector.
+- **`serveObject` sends an object stored with a `Content-Encoding` compressed once.** workerd compressed the stored bytes again to the encoding
+  the response named, so a gzip-stored object reached the client gzipped twice; the response now carries them as stored.
+- **`createFakeAuthD1` rolls a failed batch back**, on the binding and on a session, as D1 does. A write ahead of the failing statement used to
+  stay applied.
+- **forge's lint rules catch the spellings they missed.** `exact-markup-assertion` reports `.startsWith`, `.endsWith`, `RegExp.test`, an
+  `.indexOf`, `.lastIndexOf` or `.search` compared `>= 0`, a `.match` or `RegExp.exec` asserted only to exist, and markup bound by
+  destructuring. `sql-in-loop` reports a `.batch`, a call gathered later rather than awaited, an optional call, and every per-item array
+  callback. `sql-delete-authorized` reads every statement in a fragment, since D1 runs each of them in one `prepare`. `loader-no-header-mutation`
+  follows an aliased `headers` and a quoted `loader` key, `platform-entry-motion` a `window.requestAnimationFrame`, `type-import-external` a
+  local type exported through `export type { … }`, `vouched-message-env-key` an aliased or namespaced `createVouchedCheck`, the `sql` rules a
+  `const` bound to `sql`, and the `aria-live` rules a template literal.
+- **`--reuse` notices an edit git hides from `git add`**: a file marked skip-worktree or assume-unchanged, and a line-ending change the
+  repository's attributes would normalize. **`--affected` selects a row whose `stamp` changed**, though no changed path touches its
+  `watches`.
+- **The gate's checks read what they skipped.** `validate-contrast` drops an earlier stylesheet's dark value when a later one restates the step
+  as one value. `validate-dev-boundary` resolves a tsconfig `paths` alias, and the boundary checks see a `require()`. Every source walker follows
+  a symbolic link. `validate-exports` honors a `!` negation in `files`. `validate-comment-budget` holds a block that opens with a directive and
+  runs on to the budget, `validate-markdown` reads emphasis past an unclosed backtick, `validate-class-tokens` skips a fixture, and
+  `forge-ui-platform-selector-list` reports, and honors an allow comment at, the list's own line.
+- **`generateAssetsTypes` writes its default `.forge/assets.ts` under the config's root**, not the working directory, and a sprite source
+  that parses to no symbol fails the build naming the glyph, where it was dropped from the sheet.
+- **Every `forge` command accepts `--no-color` and `--color=<when>`**, which set the output's color and never reach the command's flags, and
+  an error prints a control character from its input as an escape.
+- **`forge release` refuses an untracked file the release does not carry, whatever `status.showUntrackedFiles` says.** The guard asked
+  `git status --porcelain`, which that setting silences, so the gate ran and the tag was cut over a file the commit did not hold
+  (`BUILD_TOOLING.md` §2a).
+- **Every `forge release` git call ignores an inherited `GIT_DIR` and `GIT_INDEX_FILE`**, as the release commit already did, and the remote tag
+  check gives up after 30 seconds with git's credential prompt off, reading the remote as unreachable rather than hanging.
+- **`forge curate` never copies a symlinked `node_modules`**, which a `node_modules/` ignore rule does not match (`src/tooling/curate/README.md`).
+- **`forge assets build` caches remote sprite sources under the config's root**, not the working directory, so a build run with `--root`
+  reads and fills its own app's cache.
+- **`forge cf gen env` types a binding only a named environment declares, optional, and a var an environment gives another type as the union of
+  them**, as `wrangler types` does. The binding went untyped and unvalidated, and the var failed validation in that environment
+  (`BUILD_TOOLING.md` §4h).
+- **A local `forge db restore` refuses a dump whose bytes do not hash to its sidecar's md5**, as the deployed import does
+  (`DATABASE_BACKUPS.md` §4b).
+- **`forge db migrate --json` writes its progress to stderr**, where it dropped it. A deployed run now names the Time Travel undo there, before it
+  applies and again when a migration fails part way (`src/tooling/db/README.md`).
+- **`forge db backup push` takes `--prefix`**, so a dump taken under a prefix other than `d1-backups` can be pushed back; it was refused as an
+  unknown flag, and the prefix check then required `d1-backups` (`DATABASE_BACKUPS.md` §1).
+- **A deployed backup or restore fails a D1 export download or import upload that stalls**, as every other request it makes does. The download
+  waits at most the request timeout for an answer and 60 s between chunks; the upload fails once its body is taken no further for the request
+  timeout. An R2 object body is now timed per read, so a body its reader takes late is not failed, and a cancel reaches a body nothing has read.
+- **`forge release` writes compare links only to an `https:` base.** An scp-like ssh, `ssh://`, `git://` or npm shorthand `repository` is
+  rewritten to its `https:` form; any other form, `http:` included, writes no compare link, where it was used as written.
+- **`createNoBuildStep` declares no `watches`, so a consumer's table holding it selects.** Its default watched `src/tooling/gate/**`, forge's
+  own source path, and `forge verify` refuses a table whose glob names no directory in the tree.
+- **A red `forge verify` run that cannot withdraw the receipt says so.** A stamped receipt it cannot rewrite is removed, and one it can neither
+  rewrite nor remove prints a line naming the file, since `--reuse` could otherwise answer from the earlier green run.
+- **`PW_TEST_CONNECT_HEADERS` that is not JSON throws forge's fixed message**, where `readPlaywrightServers` threw the raw `SyntaxError`,
+  which quoted part of the value, such as an `Authorization` fragment, into the log.
+- **`validate-contrast` says a mapping file declares a property "with `light-dark()`"**, the form it reads, where it said "under `.dark`".
+- **`validate-node-exports` counts the `forge.node` exports in its summary**, and `forge/ui-platform-smooth-scroll` writes "honored".
+- **Gate glosses state what the check does.** `JsxCheckOptions.pragmas` is matched exactly, one block comment each among those opening the
+  file, not as substrings. `validate-class-tokens` reports a token that near-misses a declared utility, not every token without CSS.
+  `lintPlugin` loads from `@y-core/forge/tooling/lint/plugin`. The `db` preset option emits `db:types` too, and the `tooling/gate` README
+  lists `validate-compatibility` with its `compatibility` option and names the one check config type `tooling/gate/types` carries.
+- **A PDF of user-sized input answers its refusal under V8 instead of throwing.** A `Table` of about 120k rows, a container or `Table` row
+  of that many children, or a run of about 130k words spread its sizes into `Math.max` and threw `RangeError: Maximum call stack size
+  exceeded` from `render`, where it should answer `max-pages`. Every such maximum is now a fold.
+- **A forge-built answer inside the chain carries the consumer's CSP alone.** An `onError` page with no CSP of its own, the fallback `500`,
+  the default `404` and the `405` filled in the baseline `default-src 'none'`, and `mergePendingHeaders` then appended it after the queued
+  policy, so both were enforced and the page's stylesheet, images and nonced scripts were blocked. Each baseline name the chain has queued is
+  now left off (`FORGE_ERRORS.md` §5b).
+- **`createPageShell` and the bare floor render `meta.jsonLd`.** They never passed `renderMetaTags` a nonce, so the structured data was dropped
+  silently; they now pass `getNonce(c)` (`ROUTING_AND_MIDDLEWARE.md` §6d).
+- **Core-runtime glosses state what the code does.** `PageMeta.title` no longer claims to default `og:title` and `twitter:title`;
+  `SignedCookie.rotating` reports only that the ring holds more than one key; the `testing` README says a bare `createD1Client` counts no
+  query budget; the `router` README's guard-group example carries the `csrf` policy it needs to pass a form post; and every option type in
+  `storage/kv`, `storage/db` and `storage/r2` carries a summary.
+- **`forge cf sync zone --commit` reports a refused write as `could not write the phase`**, where it said `could not read the phase`.
+- **A sprite group key that cannot name an export is refused by the config schema**: one not starting with a letter, such as `24px`, or two
+  that yield the same export, such as `ui-x` and `ui_x`. Each wrote a generated assets module that did not compile.
+- **`copyAssets` refuses a directory, naming the entry**, where it threw a bare `EISDIR`; a copy entry names one file.
+- **A sprite build fails when it cannot remove a stale sheet**, where it swallowed the error and left the stale hashed file beside the new one.
+- **`applyJsoncEdits` refuses two edits inserting the same missing key**, which it wrote twice, as it already refused two replacing one value.
+- **`bindControls` is idempotent per root**: a second call on a bound root returns the first disposer and adds no listener, as
+  [`UI_CLIENT_RUNTIME.md`](docs/UI_CLIENT_RUNTIME.md) §2 promises. A second binding made every press on a multiple-selection button group
+  toggle twice, so the press did nothing (`git show v0.8.4:src/ui/client/bind.ts`, line 92).
+- **`registerLazyImport` is idempotent per element, and loads on any intersecting entry of a delivered batch.** A second registration ran
+  `init` twice on one element, and a batch whose first entry was a stale not-intersecting one left the module unloaded until the element
+  left and re-entered the viewport (`git show v0.8.4:src/ui/client/lazy.ts`, line 39) (§3b).
+- **A malformed `data-island-state` is reported by its length or JSON type, never its content.** `hydrateState` echoed the whole payload
+  into the error `resume` logs, and carried the parse error that quotes it again (`git show v0.8.4:src/ui/client/resume.ts`, line 259).
+- **`splitLightDark` answers `undefined` for a value that only starts with a `light-dark()` call**, such as `light-dark(a, b) var(--x)` or
+  `light-dark(a, b))`, as its TSDoc says, rather than a malformed branch (`git show v0.8.4:src/ui/contracts/theme/theme-contract.ts`,
+  line 173).
+- **`matchPreset` names `neutral` at zero gray tint whatever the gray hue**, since the hue then changes no byte of the scheme; it answered
+  "custom" (`git show v0.8.4:src/ui/contracts/theme/theme-contract.ts`, line 112).
+- **`createFlash` treats an option passed as `undefined` as one left out**, so `path: undefined` keeps `Path=/`; it dropped the attribute
+  (`git show v0.8.4:src/ui/server/flash-cookie.ts`, line 26). `FlashCookieOptions`, `FlashMessage.title` and the optional props of `Flash`,
+  `FlashOob` and `FlashContainer` accept `undefined` under `exactOptionalPropertyTypes`.
+- **`renderMetaTags` renders `meta.jsonLd` without a nonce where it is handed none**, rather than dropping it. An `application/ld+json`
+  element is a data block, which CSP's `script-src` never governs, so the drop cost a page its structured data for nothing
+  (`git show v0.8.4:src/app/meta.tsx`, line 37) ([`ROUTING_AND_MIDDLEWARE.md`](docs/ROUTING_AND_MIDDLEWARE.md) §6d).
+- **The `testing` markup helpers match a selector only where an attribute starts**, so `findTag(html, "hidden")` no longer answers an element
+  whose `class` holds the word `hidden`. A selector whose quote is left open, such as `class="lead`, still matches the start of that value
+  (`git show v0.8.4:src/testing/markup.ts`, line 11).
+- **A `Config` store whose schema resolves to `null`, or another falsy value, resolves once per `env`**, as any other does; it was re-parsed on
+  every `get` (`git show v0.8.4:src/config/config.ts`, line 114).
+- **`resolveToken` follows a `var()` fallback that is itself a `var()`** to its literal; it returned the inner `var()` unresolved, so a cursor
+  color behind one failed to parse (`git show v0.8.4:src/ui/assets/build/css-tokens.ts`, line 85).
+- **`cn` keeps both of two variant stacks that differ in order around a pseudo-element, `*`, `**` or an arbitrary variant**, since each styles a
+  different element; `cn("hover:before:h-4", "before:hover:h-5")` dropped the first (`git show v0.8.4:src/ui/core/utils/cn.ts`, line 71).
+- **A `cva` variant value naming an inherited `Object.prototype` key resolves to no class**, where `"constructor"` wrote
+  `function Object() { [native code] }` into the class attribute (`git show v0.8.4:src/ui/core/utils/cva.ts`, line 24).
+- **`rounded-field`, `rounded-box` and `rounded-selector` keep their radius inside a shadow root**: the compiled theme no longer declares
+  `--radius-field: var(--radius-field)` on `:host` (`git show v0.8.4:src/ui/assets/css/theme-base.css`, line 172).
+- **A `Toolbar.Separator` inside a `Toolbar.Group` runs across the group's own axis**, so a horizontal group in a vertical toolbar draws an
+  upright rule; it took the toolbar's (`git show v0.8.4:src/ui/core/toolbar.tsx`, line 90).
+- **The email-code factor flushes its logger before a failed issue settles**, so an `auth.email-otp.address.failed`, `.issue.failed` or
+  `.deliver.failed` written inside a deferred sign-in or sign-up lands before the isolate can suspend, whichever logger the flow holds
+  (`git show v0.8.4:src/auth/factors/email-otp.ts`, line 116).
+- **`checkAuthKeysRetirable` refuses a ring whose active key id is not the shape `importAuthKeyRing` derives**, naming it, as
+  `purgeStaleTotpSecrets` does. A short id counted every secret as sealed under another key (`git show v0.8.4:src/auth/stores/factors.ts`,
+  line 242).
+- **The verify page rounds a resend wait up**: it says "1 second" where it said "0 seconds" or "1 seconds" beside a held control, and never names
+  a shorter wait than the factor enforces (`git show v0.8.4:src/auth/web/views/verify.tsx`, line 30).
+
+- **`forge cf sync` refuses a Cloudflare Pages config before any request without `--commit` too**; it listed the token's accounts first.
+- **`forge cf sync` reads `IS_SANDBOX` from the environment it was given**, as it reads the credentials, so an embedder's or `forge cf apply`'s
+  injected `IS_SANDBOX=1` refuses a secret write or a data-destroying delete (`git show v0.8.4:src/tooling/cf/account/commands.ts`, line 434).
+- **An unset Workers Builds deploy command reads as one sentence**: `unset, so Workers Builds runs "npx wrangler deploy" directly`, where it
+  named the command twice.
+- **A `package.json` whose top level is not an object is refused as "not a JSON object"**, where `forge cf sync` called it invalid JSON or, for
+  an array, read no Bun pin at all.
+- **A cursor listing marked truncated with no cursor is refused** as incomplete, where it read as the whole account.
+- **The Workers Builds deploy-command check judges a dry run per command**, so `sh -c 'wrangler deploy --dry-run; wrangler deploy'` no longer
+  excuses its real upload, and reads a shell's combined option such as `bash -lc` as `-c` (`forge cf sync`'s `ci` section).
+- **`forge cf secret rotate` reads the serving selector again just before it writes**, refusing if a deploy moved it since the guards were
+  judged (`src/tooling/cf/README.md` "When a rotation is refused").
+- **`forge cf secret set --adopt` on a deployed Worker says when the other slot is already set**: Cloudflare never returns a value, so the two
+  keys were not compared.
+- **`forge assets sprites` caches a remote source under the app root**, as `forge assets build` does, not under the working directory.
+- **The CSS and JS stages fail when a stale output cannot be removed**, as the sprite stage does; each swallowed the error and left the stale
+  file in the deploy tree.
+- **`favicon.svg` takes `lightColor` and `darkColor` on every path, circle, ellipse, polygon, polyline and rect**, its style the root's first
+  child, and a master with no `<svg>` root holding content is refused. Only `<path>` elements were colored, and only when the master had one.
+- **`marks` reads a source outside the app root**, as every other local read does; it refused one as escaping "the asset root".
+- **An output named `..well-known.txt` or `..foo.css` stays inside the asset root**; `joinWithinBase` refused any name starting with `..`.
+- **`loadState` returns an empty state for a state file that is not an object of strings**, where `hasChanged` then threw.
+- **A remote sprite source spelled `HTTPS://` is fetched**, as the schema reads it; the build read it as a local path.
+- **`createPdfRenderer().render` rejects the promise it returned** when a component throws while JSX is lowered, where it threw from the call.
+- **`createPdfImage` refuses a 12-bit JPEG by name**, which it embedded as `/BitsPerComponent 12` under `/DCTDecode`, a depth PDF does not
+  admit. A hand-built `PdfImage` whose `filter`, `bitsPerComponent`, `width` or `height` is not one `createPdfImage` writes is refused with kind
+  `"image"`, so `filter` can no longer carry dictionary entries into the file.
+- **A PDF `Path` or `Panel` with a gradient fill and a stroke draws its stroke**, which the shading's clip dropped.
+- **`convertSvgToMark` reads a shape's own attribute**, not one whose name ends in it (`id` as `d`, `stroke-width` as `width`, `rx` as `x`), and
+  reflects an `S` or `T` control point only after a curve of the same kind. `readPostScriptName` decodes a Unicode-platform name as UTF-16BE.
+- **`readPdfAttachments` names a `/FlateDecode` stream that does not inflate** rather than passing the runtime's decompressor message through.
+- **The markdown viewport's task checkbox** ticks on the primary button only, so a right-click no longer edits the document, and is named by its
+  task's text rather than an English "Task done". A callout opened with a tab after `>` is decorated as the page renders it.
+- **The viewport's `html` rendering renders the same text again after a render of it threw**, where it kept the old HTML. A `replace` of a long
+  text whose line diff would cost more than two million comparisons is applied as one change.
+- **The markdown README's SVG-fence rules give every rule `urls`**, so the app's URL policy judges a drawing's links; the PDF attachments
+  example sends a fixed 422 body and logs the reason.
+
+- **The `unbounded-update` lint reads only an `UPDATE` statement**, so a foreign key's `ON UPDATE CASCADE ON DELETE SET NULL` no longer stops
+  compose as a forge bug.
+- **Compose adds a column whose `DEFAULT` or quoted name holds a run of whitespace as written**, where it collapsed the run.
+- **A recorded load ends an unterminated last statement on a line of its own**, so a trailing `-- note` no longer swallows forge's history row.
+- **A stale-lock takeover puts back a fresh lock written over an unreadable stale one**, and refuses, rather than displacing it.
+- **`forge db migrate --rehearse` holds a local dump to its sidecar's md5 before loading it**, as a restore does
+  ([`DATABASE_BACKUPS.md`](docs/DATABASE_BACKUPS.md) §5).
+- **The backup census names a carriage return beside the two characters `\r`** in [`DATABASE_BACKUPS.md`](docs/DATABASE_BACKUPS.md) §2 and
+  in its warning; miniflare's dump changes it as it changes `\n`.
+- **`forge release` writes the new version into `package.json` and changes no other byte**, where it re-serialized the whole manifest.
+- **`forge` names `config/commands.config.ts` when its default export is not an array of commands**, where every invocation failed with a
+  bare `TypeError`.
+- **A JSONC edit that inserts into an empty object keeps the comments inside it**, and the parser refuses an unterminated string.
+- **A git listing over a mebibyte is read whole**, so a large work tree is no longer reported as outside one.
+- **A grid header is truncated to its shrunk column**, a hard-broken styled word keeps its style on every line, and `wrapLines` reads each
+  parameter of a compound SGR such as `ESC[0;31m`.
+- **`cn` keeps a background color beside a `bg-[url(…)]` whose URL carries a scheme**, such as `https:` or `data:`. It read the scheme's colon
+  as a type hint, so the image took the color's group and deleted it (`git show v0.8.4:src/ui/core/utils/class-groups.ts`, line 2145)
+  ([`UI_CLASS_COMPOSITION.md`](docs/UI_CLASS_COMPOSITION.md) §1c).
+- **`verifyPasskeyAuthentication` refuses an empty credential id, one past `AUTH_PASSKEY_ASSERTION_ID_MAX` and one outside
+  `AUTH_PASSKEY_ASSERTION_ID_SHAPE` as `unrecognized`**, spending the challenge and never asking the credential store. Only the passkey factor
+  checked the id, so a direct caller sent an id of any length to `findByCredentialId` (`git show v0.8.4:src/auth/passkey/authenticate.ts`,
+  line 60).
+- **`resolveAuthView` sends an anonymous request to sign-in with the return-to `requireAuth` carries**, under the options' `returnParam`, so a
+  host embedding a `require-auth` view returns the visitor to the page asked for (`git show v0.8.4:src/auth/web/resolve.tsx`, line 918)
+  ([`AUTH_MOUNTING.md`](docs/AUTH_MOUNTING.md) §6).
+- **Two `AuthWebOptions` with different `resolveServices` on one request each get their own services.** The per-request memo held one
+  value for the process's every option set, so the second was served the first's (`git show v0.8.4:src/auth/web/options.ts`, line 17).
+- **`bindControls` and `bindText` treat a `null` or `undefined` signal as unset**: the control is painted empty and the text written empty,
+  as `bindAttr` removes the attribute. A control seeded with `null` showed and submitted the text "null", and a group item tagged "null" was
+  chosen.
+- **`Input`'s `format` puts back what the reader typed when a sanitizing type (`type="number"`) refuses the formatted value**, then retires.
+  The first blur left the field empty.
+- **The narrow-viewport query is `(width < 48rem)`, the exact complement of Tailwind's `md`.** `(max-width: 47.99rem)` left a band of
+  fractional widths where the CSS laid out the drawer and no controller armed it.
+- **`Form` renders no hidden CSRF field for a GET or DELETE verb spelled `hx-get:inherited` or `data-hx-get:inherited`, or for an
+  `hx-method:inherited`**, which htmx 4 reads on the form itself, and merges its token into a caller's `data-hx-headers`. The token went into
+  the query string, and the caller's headers were dropped.
+- **The dialog scope's `close` listener ends with the scope**, and a scope resumed again over a dialog still open re-arms it, so the open-modal
+  marker is still dropped on close.
+- **A live ratio's text truncates to two places**, so a ratio just under its floor never reads as the floor beside a ✗.
+- **A PDF running header under `defaultFont` wraps in the default face**, as the footer does; it was wrapped at Helvetica widths and drawn
+  in the default face, so its painted height differed from the room reserved for it.
+- **A letterhead mark's translucent ink stays on its own path.** An ink's alpha was set outside any `q`/`Q`, so an opaque path after it, the
+  letterhead wording and the rest of the document drew translucent.
+- **A PDF line never breaks at a no-break space** (U+00A0, U+2007, U+202F), and keeps it as written rather than as an ASCII space.
+- **A task due date in the years 0001 to 0099 is kept**; `Date.UTC` read those years as 1900 to 1999, so each was refused as no date.
+- **`toggleTask`, `unitTaskBoxes` and `continueList` read a unit as the document holding it does.** A unit that scans differently alone, one
+  opened on a line interrupting a paragraph or opening with U+FEFF, was toggled or continued where the renderer shows plain text.
+- **`checkNamespaceGraph` attributes files under its `sourceDir`.** Any root but `src` attributed no file to a namespace, so the gate passed
+  every undeclared and leaf edge; `findOwningNamespace`, `buildGraph` and `diffEdgeModules` take an optional trailing `sourceDir`.
+- **`checkImportBoundary` holds a feature slice to the `guarded` trees**, as it holds the core. A slice importing a guarded tree that no feature
+  owns passed; a slice that itself sits inside a guarded tree still may.
+- **`checkDevBoundary` judges a `#` entry whose deployed target is a bare specifier** against the `forge.devOnly` list, `*` substituted, so
+  `"#fakes": "@y-core/forge/testing"` no longer carries a dev-only subpath into production.
+- **`resolveFixtureReaders` follows a namespace or default import of a fixture, and a fixture reaching another fixture's reader**, so
+  `validate-cross-engine-tags` sees an engine read made through either.
+- **`checkAssetManifest` fails a manifest value that resolves outside `publicDir`**, even where the file it names exists.
+- **`canonicalizeModuleSource` keeps every string literal byte for byte**, so `validate-class-groups` and `validate-design-scale` report a
+  whitespace edit inside a generated group or scale value as drift.
+- **`checkMenuNaming` reads `id`, never a `data-id` before it, and stops a popup's props only at a `children` prop**, not at the word inside an
+  earlier prop's value.
+- **`fixMarkdown` leaves trailing whitespace inside a fence, an indented code block and frontmatter alone**, which the check already calls clean.
+- **`checkModernCss` applies a deferral to a Tier B or C rule too**, where it reported the violation and called the entry stale.
+- **A runtime run whose every selected row is untouched is green and records its receipt**, where it exited 1 saying every step was skipped.
+- **The stuck-receipt line names the receipt where `git rev-parse --git-path` puts it**, not `.git/forge-verify-receipt.json`.
+- **`promoteUnreleased` refuses a `version` that is not bare `X.Y.Z` and a `date` that is not a real `YYYY-MM-DD`**, where it wrote a heading
+  its own `parseChangelog` refuses.
+- **`forge/platform-text-pretty` leaves a display heading to `forge/platform-text-balance`**, so `max-w-prose text-3xl text-balance` passes
+  both rules.
+- **`checkChangelog` refuses a section-digest manifest that is not a JSON object of digest strings**, naming the manifest, where it threw on
+  unparseable JSON or `null` and reported a non-string digest as an edited section.
+- **`warden natives` names an unparseable `package.json`** rather than dying on a bare `SyntaxError`, as `warden sync` already did.
+- **A `warden:duplicates` warning names the repository's own side of the pair, repository-relative**, where it named the first side's
+  canon-relative path, which no file in the repository opens.
+- **`createWardenStep`'s catalogue check compares `CATALOGUE.md` byte for byte**, where a comparison that erased whitespace passed merged list
+  items and run-together words.
 
 ### Migration
 
@@ -1286,7 +2388,7 @@ Take these steps in order.
 5. **Carry each existing key into its slot** before the first `forge cf sync --commit` or `forge cf dev` generates one: pipe the ring's first
    key into `forge cf secret set APP_KEY_A --adopt`, and a second key into `APP_KEY_B` in its own run. Do it locally, and on the host with
    `--env X` or `--remote` for each deployed Worker; in Workers Builds, before you push the migration commit. Repeat for `AUTH_KEY`
-   (`src/config/README.md` "Carrying a key from before the migration"). Where one root replaces several old secrets, as `APP_KEY` can replace a
+   (`src/tooling/cf/README.md` "Carrying an existing key into a slot"). Where one root replaces several old secrets, as `APP_KEY` can replace a
    signed-URL ring, `CSRF_SECRET` and `SESSION_SECRET`, adopt the key whose tokens matter most, such as the signed-URL ring's first key into
    `APP_KEY_A`; `--adopt` refuses a value that is not a valid slot key. The cut-over invalidates every token under the other folded secrets:
    CSRF tokens and sessions in flight.
@@ -1307,9 +2409,11 @@ Take these steps in order.
    (`src/tooling/cf/README.md` "Running the checks in the deploy pipeline").
 9. **Run `warden sync`, then `forge verify`.** Where a boundary row fails on a tsconfig `paths` or `baseUrl` alias, import the module from a
    side of the boundary that may reach it, or move it; where `tsconfig.json` does not parse, fix it.
-10. **Dry-run `forge cf sync` and `forge cf sync zone`**, without `--commit`. Confirm that every foreign zone rule reads `kept` and that no
-    kept rule warns that it looks like forge's old one; delete such a rule in the dashboard if forge wrote it. Read each `stale` secret row:
-    nothing deletes it until you name it.
+10. **Before the first `forge cf sync zone --commit`, delete in the dashboard each zone rule an earlier forge wrote**: the firewall rule
+    described `Allow-list: <apex> served surface`, or your `allow.description`, and the redirect described `Redirect <hosts> to <apex>`. Left in
+    place, each stays as a foreign rule beside forge's new one, and a stale allow-list keeps challenging every path you allow later. Then
+    dry-run `forge cf sync` and `forge cf sync zone`, without `--commit`, and confirm that every foreign zone rule reads `kept` and none is
+    forge's. Read each `stale` secret row: nothing deletes it until you name it.
 11. **Once the new Worker serves and nothing reads the old secrets, delete each by name**: `--prune-key` for each `*_KEY_RING` or slot, as in
     `forge cf sync --env X --commit --prune-key APP_KEY_RING`, and `--prune` for each plain secret a root replaced, such as
     `--prune CSRF_SECRET,SESSION_SECRET`. Each flag refuses the other's names, and each `stale` row names the flag that deletes it.
@@ -1422,7 +2526,7 @@ Take these steps in order.
     and a content check `readInnerMarkup`. Give an aliased `sql` `DELETE` its `row-removal-authorized-by` line.
 45. **Set `origin` in `config/site.config.ts` to the bare origin**, as `new URL(origin).origin` prints it: drop any path, query or fragment,
     lowercase the host, and drop a `:443` or `:80`. A site served under a path lists that path in `pages` instead.
-46. **Drop the case arms for `"compress"` and `"metadata"`** from any `switch` or comparison on a `PdfRenderError`'s `kind`.
+46. **Drop the case arm for `"compress"`** from any `switch` or comparison on a `PdfRenderError`'s `kind`.
 47. **Rename any nav entry that shares your `Navbar`'s `toggleLabel`**, and move a test that expected `createPrimaryNav` to refuse an entry
     named "Menu" to a render of the `Navbar`.
 48. **Mount a method override ahead of the chain's `csrf` policy**, or rewrite the method in the Worker's `fetch` export: one that runs after the
@@ -1434,8 +2538,218 @@ Take these steps in order.
     case.
 51. **Spell a boolean flag's inline value as `true`, `1`, `yes` or `on`, or `false`, `0`, `no` or `off`**, in each script and CI line that
     passes one: any other value now stops the command.
+52. **Pass `createAuthGuards` a `rateLimit`**, keyed by group path, such as `{ auth: limit, account: limit, admin: limit }` over a `ratelimits`
+    binding your chain declares with `trustCfHeaders: true`. Set a group to `false` only where you limit its routes some other way.
+53. **Pass every `verifyCsrfToken` call the `subject` you passed `createCsrfToken`**, and none where you minted without one.
+54. **Fix each test the stricter doubles now fail.** Bind `null` where a test bound `undefined` to `createFakeD1` or `openBunD1`, pass
+    `include: ["httpMetadata", "customMetadata"]` to a `createFakeR2` `list` whose metadata a test reads, and expect an out-of-range `get` on the
+    fake bucket to reject with R2's error, or read it through `createR2Backend`, which throws `UnsatisfiableRangeError`.
+55. **Read `purgeAuthEphemera`'s `deleted` as a list of `{ table, rows }`**: find a count by its `table` rather than reading a key, read
+    `sessions` where you read `signIns` and `accessTokens` where you read `accessGrants`, in `deleted` and in `blocked` alike.
+56. **Pass `--bookmark` a bookmark as `forge db bookmark` prints it**, four hyphen-joined groups of hex digits, and give a test double that
+    answers a remote bookmark one of that form.
+57. **Replace each import of a removed `@y-core/forge/tooling/cf` export** with the `forge cf` verb it served: drive a reconciliation, a
+    build, a deploy or a lifecycle sync through `createCfCommands`, or run the verb itself, such as `forge cf sync lifecycle`.
+58. **Rename each `SyncConfig` you import from `@y-core/forge/tooling/cf` to `SyncOptions`.**
+59. **Add a case arm for `"overflow"`** to any exhaustive `switch` on a `PdfRenderError`'s `kind`, and split or shorten a `Panel`, `Image`,
+    `Path` or `Spacer` that it names: a long panel becomes several, and a tall image takes a `height` a page can hold.
+60. **Stop reading a `PdfElement`'s members**, and drop any import of `PdfElementAudit`. Compose a document from forge's components; an
+    element written by hand as an object literal is no longer a `PdfElement`.
+61. **Keep one wrangler config per Worker**: delete whichever of `wrangler.json` and `wrangler.jsonc` you do not deploy, or pass `--config` (or
+    `--wrangler`) naming it on each `forge cf sync`, `sync lifecycle`, `sync zone` and `gen env` line.
+62. **Rename each `*CheckConfig` you import from `@y-core/forge/tooling/gate` or `tooling/gate/types` to `*CheckOptions`**, and
+    `GateCommandConfig` to `GateCommandOptions`.
+63. **Replace a call to `resolveWorkerMainClosure`** with `importClosure` from `@y-core/forge/tooling/assets`, handed the `main` your wrangler
+    config names.
+64. **Delete any `forge/catalog-wrong-raw-input` or `forge/interaction-filter-group-required` entry from your `.oxlintrc.json`**, then compose
+    each raw `<input>` or `<button>` it reports from `ui/core`, and put each loose `Filter.Item` in a `Filter.Group`.
+65. **Move each `//` summary off an unexported helper**: delete it, or move a why the budget permits into the body beside the line it explains.
+    To adopt the rule on a tree that holds many, pass `baseline: "config/comment-budget-baseline.json"` to `createCommentBudgetStep` and run
+    `forge verify --only validate-comment-budget --fix` once.
+66. **Rebuild with `forge assets build --minify`** wherever a script ran `forge assets sprites --minify`, or a single stage after a hashed build.
+67. **Post one change per admin user-edit submission**: `role` with `expectedRole`, or `status` with `expectedStatus`, from any form or script
+    you wrote against `createAdminUserActions().update`, and add a case arm for `"stale"` to any exhaustive `switch` on `AdminUserOutcome`.
+68. **Drop `isWorkingTreeClean` from a dependencies object you pass `createReleaseCommand`.** To fake a dirty tree, answer the changed path
+    from `worktreeChanges`.
+69. **Pass `commandTarget` to every `Toolbar` with a `dispatch: "command"` action**, or drop `dispatch: "command"` so the action routes through
+    the scope's `data-on-click`.
+70. **Name every `Progress`** with `label`, or with `aria-labelledby` pointing at the visible caption it reports on.
+71. **Select a bar's menus and flyouts by `data-slot` or `data-ref`, not by a generated id**, or give the bar an `id`, which still prefixes every
+    id it mints.
+72. **Give every `definePage` that declares a `schema` an `action`**, or drop the `schema` and the submission guards that came with it.
+73. **Return the subject from your CSRF `subject` resolver, never `""`.** A visitor with no session to bind to posts to a path you list in
+    `unboundPaths`, or the policy takes `subject: false`.
+74. **Pass `createAuthGuards`' contribution to `applyMiddlewareChain` wherever you call `registerAuth`**, or, where the app guards the sign-in,
+    sign-up, verify and unlock POSTs itself, set `guards: false` on the `AuthWebOptions` you pass it.
+75. **Clear what the stricter gate rows report.** Cut a comment run to two lines. Write each JSX pragma as its own block comment at the top of
+    the file, and declare a dark value with `light-dark()` in `:root`. Correct a misspelled class, and tag `@cross-engine` a spec that reads the
+    viewport, forced colors or a screenshot. Regenerate a hand-edited assets or ICC module, repair a `package.json` that does not parse, and
+    correct a `clientDirs`, `devOnlyDirs` or `sources` entry that names nothing. Drop `createMenuNamingStep` from a table whose sources hold
+    no `triggered` popup with a literal id the check can read. Delete a member gloss that restates only its name or type, keep one gloss
+    per member, drop TSDoc from a re-export list, and write `honor`, `canceled` and `labeled` in prose.
+76. **Clear what the three lint rules now report.** Write a statement as a `sql` template rather than calling `sql` through an alias, and
+    resolve each color through a token. Declare a header a named loader set in the page's `headers` or `cache`, or in `app.use` middleware.
+77. **Add `writeTextKeepingMode(path, text)` to a `DbIo` you wrote by hand**: write a temp file beside the target, give it the target's mode,
+    rename it into place, and remove the temp file when the write fails.
+78. **Import the glyph names, `parseSpriteGlyphs` and `loadSpriteGlyphs` from `@y-core/forge/ui/assets`** in place of
+    `@y-core/forge/ui/assets/glyphs`.
+79. **Replace `queryTrees(shadowTrees(root), selector)` with `queryAcross(root, selector)`** from `@y-core/forge/ui/client`.
+80. **Hold `config/release.config.ts` to its fields**: delete a `cwd` from it and pass `--root` instead, and remove or correct any field `forge
+    release` now names as refused.
+81. **Rename `checkAccepted`, `compareClassGroups` and `scanCssTokens`** to `validateAcceptedRows`, `checkClassGroupsAgainst` and
+    `checkCssTokensAgainst`, and read `.findings` off what `checkConfigBaseline(root)` returns.
+82. **Drop any `iccProfileStep` row, or `checkIccProfile` call, from your step table.** It judged forge's own PDF profile module, so a
+    consumer has nothing for it to check.
+83. **Rename each `inlineValidation` import and call** from `@y-core/forge/render/htmx` to `createInlineValidationAttrs`; its props and
+    output are unchanged.
+84. **Delete a `listItem` entry from the `handlers` you pass `renderMarkdownHtml`.** The engine never called it; override `list` or
+    `paragraph` for the markup around and inside an item.
+85. **Move a link to the page out of a drawing.** Inside an ` ```svg ` fence, `href="#name"` now targets the drawing's own `#gv-name`.
+86. **Give a computed CSRF `paths` list a non-empty fallback, or pass `csrf: false`.** Where a list can come back empty, omit `paths` to
+    cover every path; drop an `exclude` entry of `*` or `/*` from the policy, a guard group or a `globals` entry, and drop the group or entry
+    it was switching off; drop a guard group, or an `app.use` call, whose path list is empty.
+87. **Drop imports of `InferConfig`, `ConfigContext`, `LoggerContext` and `RequestIdContext`.** Read config with `resolveConfig`, the
+    request logger with `requestLog`, and the request id with `requestIdCtx`.
+88. **Pass `createApp` the store `createConfig` returns as `config`**, not a plain object; read the app's store with `retrieveConfig(app)`.
+89. **Omit an empty `prefix` from `createObjectStore`**, or pass the scope you meant.
+90. **Pass `buildRequest` one body helper.**
+91. **Build every fragment with `sql`**, composing one into another by interpolation, never by copying or mutating one.
+92. **Narrow a var you read from `WranglerConfig.vars`** with a `typeof` check before using it as a string.
+93. **Delete any import of `ResourceHandler`, `HandlerContext`, `ReconcileResult`, `ConfigPass`, `Verification`, `HandlerBuildOptions`,
+    `RowIdentity`, `FailureRowOptions`, `OrphanContext` or `describeStaleId`** from `@y-core/forge/tooling/cf`; none has a replacement.
+94. **Give a `cursors` block a stylesheet** with `cursors.css` or a `css` build, **move a `fonts.emit.to` under the root**, and **read
+    `ResolvedConfig.marks[].from` as absolute** rather than joining it to the root again.
+95. **Pass each boolean flag once**, and drop an argument written `-=value`.
+96. **Correct or delete each `regenerate.remove` path that names nothing in the working tree**, in every feature and the manifest.
+97. **Delete `target` from your `cursors` block** in `assets.config.ts`, and from any `CursorsConfig` you build by hand.
+98. **Report `changes` from any D1 stub or adapter you hand `createD1Client`**; one reporting only `rows_written` now reads as no row written.
+99. **Drop the `!` or cast after `resolveD1Client`, `resolveKVStore` and `resolveObjectStore`**, and pass `required` as a literal `false` or not at
+    all.
+100. **Drop the failure type argument from every `captureResult<T, E>` call**, and narrow its `error` as an `Error`.
+101. **End every `zone.allow.prefixes` entry with `/` after a static first segment** (`/assets/`, not `/assets`), and drop a `/` or `""` entry
+     in favor of the paths it was standing in for.
+102. **Call `resume()` with no argument, or with the document, where you passed an element to resume the whole page**; keep the element
+     only where you meant its subtree alone.
+103. **Pass `accentHue: 0, accentChroma: 0` to `buildTheme`** where you relied on an absent accent dial painting a gray accent.
+104. **Write each raw NUL byte in a text source as an escape (`\0` or `\u0000`)**, so `warden check` can read the file; read
+     `CheckReport.skipped` where you consume `matchRulePatterns` yourself.
+105. **Replace each `Config.seed(value)` in a test with `store.get(env)` over a fixture `env`** that holds the variables the store maps, and
+     drop each `reset()`: a different `env` object resolves afresh.
+106. **Handle an `undefined` config where no store is registered**: check `resolveConfig`'s answer, and the `config` argument or `c.config` of
+     an app built without `config`, instead of reading fields off an empty object.
+107. **Import `coverageComponents` from `@y-core/forge/testing/coverage`** where you imported `COVERAGE_COMPONENTS`.
+108. **Pass `checkImportBoundary` and `createImportBoundaryStep` a `Map` of crossing path to reason** where you passed an array of paths.
+109. **Call `validateBundleShadows(file, source, exists)`**, dropping the root and passing an `exists` that answers for a repo-relative path.
+110. **Call `checkSsrBoundary` (or `createSsrBoundaryStep`) where you called `validateSsrBoundary`**, which judges what each import loads too.
+111. **Key a style on the prop or the class, not on `data-orientation`,** for `Progress`, `Steps` and `Switch`, and drop `orientation` from each
+     `ScrollArea`.
+112. **Give each cursor theme one selector that heads a rule in the compiled CSS**: split a selector list into one theme per selector, and
+     correct a selector the error names.
+113. **Flatten or remove a nested `<symbol>`** in each sprite source the build now refuses.
+114. **Drop `AdminUserServiceOptions` from your imports of `@y-core/forge/auth`**, and type the service you are handed as `AdminUserService`.
+115. **Pass `encodeAuthToken` a `now` that is a whole, non-negative number of milliseconds**, truncating an injected clock's reading with
+     `Math.trunc`.
+116. **Pass `createAuthTotpEnrollSchema` the factor's `codeDigits`** wherever you build the authenticator-app enrollment schema yourself for a
+     factor configured with other than six digits.
+117. **Replace `--resources commit` (or `-r commit`) with `--resources secrets,provision`** in every script and CI step.
+118. **Import `SubsetRequest` where you imported `FontBuild`** from `@y-core/forge/tooling/assets`.
+119. **End each sprite group's `target` in `.svg`**, and delete any `<stem>.<hash>.svg` a hashed build left beside it under a shortened name.
+120. **Point `forge cf gen env --config`, and `createCloudflareWorkerSteps`' `envSchema.config`, at a module that exists**, or drop it where you
+     meant the default `config/env.config.ts`: naming that default is refused too while the file is absent.
+121. **Run `forge cf preview` only with an `--env` or `CLOUDFLARE_ENV` the wrangler config declares** under `env`.
+122. **Move `CLOUDFLARE_ENV` and `WRANGLER_CI_OVERRIDE_NAME` out of every `.env*` file** beside the wrangler config, into the shell or the
+     Workers Builds environment.
+123. **Rename each `inlinePlainText` call to `readInlineText`.**
+124. **Pass `ViewportDialect.theme` the object you passed `EditorView.theme`**, and drop its `@codemirror/view` import.
+125. **Move a markdown delimiter off a character CommonMark uses, or off an inline construct's trigger, and give it an extension `type`.**
+126. **Give each PDF `Row` and `Table` one track per cell**, or leave `tracks` unset for equal shares.
+127. **Pass `readPdfAttachments` finite limits**: replace `Infinity` with the largest bound you will hold, and default a limit read from
+     configuration rather than passing `NaN`.
+128. **Handle kind `"font"` for a PDF run whose face you did not pass in `fonts`**, and pass that face.
+129. **Place each PDF gradient stop at its own point from 0 to 1.**
 
 ---
+130. **Stop importing `standbyHome` and `standbyStatePath` from `@y-core/forge/tooling/db`.** Reach a standby database through
+    `--target standby` and `forge db standby reset`.
+131. **Run `forge db types` again and handle the text a non-`STRICT` INTEGER or BLOB column can hold**, or declare the table `STRICT`, where
+    those columns stay `number` and `number[]`.
+132. **Branch on `manifest-malformed`, not `pkg-update`, for a `package.json` with no readable version.** `pkg-update` still names a failed
+    read or write.
+133. **Rewrite each seed `INSERT OR ABORT`, `OR FAIL` or `OR ROLLBACK`** as `INSERT OR IGNORE`, `INSERT OR REPLACE` or an `ON CONFLICT`
+    clause.
+134. **Write a composed seed fixture directly into a seeds directory `config/db.config.ts` names**, not into a subdirectory of one.
+135. **Pass `--db` the field only one entry carries** where one entry's binding is another's `database_name`.
+136. **Drop `exec` and `first` from a stub typed `D1DatabaseLike` or `D1PreparedStatement`**, or keep them: both still type-check. Code that
+    calls `first` on a statement typed `D1PreparedStatement`, or on one `createFakeD1` prepared, reads `(await statement.all()).results[0]`
+    instead; a statement a whole `D1Database` prepares keeps `first`, typed `D1DatabaseStatement`.
+137. **Rename `keep` to `sessionTokenHash`** in every `AuthFactorCaller` and `AuthWriteOrigin` you build or read, such as
+    `{ binding, sessionTokenHash: null }` before sign-in, and in a store of your own that reads `origin.keep`.
+138. **Pass one object to the admin writes and to the factor writes**: `setAdmin({ id, isAdmin, at, adminId })`,
+    `setDeactivated({ id, deactivated, at, adminId })`, `resetFactors({ id, at, adminId })` and `clearLocks({ id, at, adminId })` on the store;
+    `elevate`, `demote`, `deactivate`, `reactivate`, `resetFactors` and `clearLocks({ id, at, adminId })` on `AdminUserService`;
+    `confirm({ id, userId, at, origin })`, `replaceSecret({ id, userId, secret, counter, at, origin })`,
+    `remove({ id, userId, at, origin, floor })` and `recordVerification({ id, userId, counter, at, frame, guesses, origin, resealed })` on
+    `FactorStore`. A store or service of your own destructures the same object.
+139. **Stop importing `D1RestoredDatabase` and `D1RestoreReport` from `@y-core/forge/storage/backup`**; a restore report is `forge db`'s own.
+    A bucket you type for `forge db`'s writes, such as a `DbIo` of your own, is a `WritableBackupBucket` from `@y-core/forge/tooling/db`, and a
+    Worker that only lists or reads dumps keeps `BackupBucket`.
+140. **Declare the theme customizer's copy, scope names and DOM keys in your own app**: the copy-button labels and messages, the two scope names,
+    the `data-copy-target`, `data-copy-label`, `data-scale-row`, `data-hex` and `data-ratio` attributes, the preset parameter, action and
+    "custom" option value, the preview rows and step bands, the preset fields and preset matching, the lever rows, and each dial's `label`,
+    `group` and `short`, keyed by its `field`. Copy each value from `git show v0.8.4:src/ui/contracts/theme/theme-contract.ts` into a module
+    the customizer's page and its browser scope both import, as forge-starter does. A live ratio's `key` still carries the cell's
+    `data-ratio` value.
+141. **Rewrite each `accepted` row's `measured` as a map per mode** from each background token to its ratio, to two places, as
+    `ACCEPTED_CONTRAST` now does.
+142. **Write `p-0` for `p-[0px]` and `p-px` for `p-[1px]`**, in every spacing utility and its negative, where `forge/spacing-scale-only` now
+    reports them.
+143. **Rename each import of `checkResult`, `resolveNamespaces` and `scopeLogger`** to `createCheckResult`, `findNamespaces` and
+    `createScopedLogger`; their signatures are unchanged.
+144. **Draw a table with `renderGrid` and `BORDERS.single` from `@y-core/forge/tooling/term`** where you imported `renderTable` from
+    `tooling/cf`, and declare the row shape a `TableSection` gave you in your own module.
+145. **Rename each `*CheckConfig` or `*StepConfig` you import from `@y-core/forge/warden`, `warden/checks` or `warden/steps`** to
+    `*CheckOptions` or `*StepOptions`, such as `RulesStepConfig` to `RulesStepOptions`. `config/steps.config.ts` is where most are imported.
+146. **Rename each import of a renamed constant**: `NONCE` to `nonceKey`, `UNSAFE_*` and `WASM_UNSAFE_EVAL` to their camelCase spellings,
+     `DEFAULT_LOG_REDACTION`, `FIELD_LABEL_CLASSES`, `FORGE_UI_ICON_NAMES`, `ISLAND_STATE_KEY`, `PDF_PAGE_SIZES`, `PDF_INK_NAMES`,
+     `WIN_ANSI_CHARACTERS`, `SITE_OUTPUTS` and `SPRITE_CACHE_DIR` to the same words in camelCase, `PLAIN` to `stylePlain`, and the warden
+     roots to `wardenRoot`, `canonDir`, `rulesCanonRoot` and `claudeRoot`.
+147. **Drop the duplicate from each `addAll` list a test hands `createFakeCacheStorage`**, or expect the `InvalidStateError` a browser
+     raises for it.
+148. **Run `requireFreshStepUp` ahead of every account and admin action you mount under guards of your own**, or mount them through
+     `createAuthGuards`, whose table already does; with `freshStepUpMaxAgeMs: null` the handlers still ask for one step-up in the session.
+
+149. **Call `stripAnsi` or `hasAnsi`** where you used `RE_ANSI` from `@y-core/forge/tooling/term`, or compile your own pattern.
+150. **Build a new `BorderStyle` object** where you wrote into a `BORDERS` preset or one of its slots, and pass it as the grid's `border`.
+151. **Make each Workers Builds deploy command run a forge deploy verb without `--check`**, such as `forge cf deploy --check && forge cf
+   deploy`, and call wrangler only through forge, not through `wrangler.js` or `cli.js`.
+152. **Pass `--prefix` the backup prefix `forge cf sync lifecycle` covers**, never `""`, and run an expiry's `--commit` on the host.
+153. **Key a style or a test on `data-label-placement`** where it keyed on a `Switch`'s `data-label-position`.
+154. **Pass a `Form` that takes `csrfToken` its extra headers once**, as `hx-headers` or as `data-hx-headers`, not both.
+155. **Give a `Path` or `Panel` gradient's `from` and `to` from the top-left of its box**, where you gave them in page coordinates.
+156. **Redraw a mark `convertSvgToMark` now refuses** with path, circle, ellipse, rect and polygon elements, each carrying its own opaque
+   `fill` and `stroke`.
+157. **Select a drawing's element by a class or by `[id$="-name"]`**, not by `#gv-name`, and do not link into a drawing from outside it.
+158. **Interpolate the mode itself** where you read `MODE_LABEL[mode]` from `@y-core/forge/tooling/gate`.
+159. **Read a `selectStepRuns` plan from `.data`**, as in `selection.data.steps`, and import `SelectionPlan` where you imported `Selection`.
+160. **Move `"governance": { "kind": … }` to `"warden": { "kind": … }`** in `package.json`.
+161. **Declare each rule id a finding source reports under in a rule file, or correct the id**, and enable with `"warn"` or `"error"` every lint
+   key a rule names as its detector.
+162. **Fix each register problem the refusal names**: put a rule's marker under a numbered section of the document it governs, and give every
+   marker an entry and every entry a marker.
+163. **Pass `--files` paths that exist under the repository root.**
+164. **Write each frontmatter value on its key's line**, and number a subsection with its parent's number and a letter.
+165. **Build the app inside the exported factory, give `wrangler`, `tailwindcss` and `esbuild` a caret range**, and triage each new log-field hit
+   against the rule's triage.
+166. **Drop `indexPath` from `createWardenStep`, call `openDatabase()` with no argument**, and delete `.forge/warden/gate.sqlite`.
+167. **Read `chunk.prose` and `chunk.comparable`** where you read `searchBody` and `searchable`, and stop reading the four removed fields.
+168. **Read `pair.category`** where you read `pair.klass`, mapping `0` to `"docs-against-canon"`, `1` to `"readme-against-document"`, `2` to
+   `"other"` and `3` to `"against-dependency"`.
+169. **Drop `sourceDir` from `createDesignStep` and `checkDesign`.**
+170. **Rename each import as the table under the barrel entry says**, import `checkRules`, `checkRatchet` and `computeRatchetBaseline` from
+   `@y-core/forge/warden/checks`, and compare against `CORPORA` where you called `parseCorpus`.
+171. **Drop `factors`, `enrollmentPaths` and `settledPath` from each `requireFreshStepUp` call**, and the type argument where you gave one.
+172. **Fold each test-intent comment `validate-comment-budget` names into the test's name, or delete it**, and move a note on an adversarial
+   fixture into the case, onto the fixture it describes.
 
 ## [0.8.4] — 2026-12-05
 

@@ -55,8 +55,11 @@ such as `requireFormContentType()` goes on a guard group's `shape` instead ([§3
 import { applyMiddlewareChain } from "@y-core/forge/app";
 import { requireFormContentType } from "@y-core/forge/security";
 
+import { csrfRing } from "./keys"; // the `APP_KEY` ring resolver, as the form README builds it
+
 applyMiddlewareChain(app, {
   securityHeaders: {},
+  csrf: { ring: csrfRing, subject: false }, // without a policy the chain refuses every POST
   guards: [{ paths: ["/api/save"], shape: [requireFormContentType()] }],
 });
 ```

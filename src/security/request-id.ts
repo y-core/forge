@@ -14,9 +14,8 @@ export function createRequestIdMiddleware(options?: { trustCfHeaders?: boolean }
   const trustCfHeaders = options?.trustCfHeaders === true;
   return (context, next) => {
     const forwarded = trustCfHeaders ? context.request.headers.get("CF-Ray") : null;
-    // Blank is treated as absent, not adopted: `??` alone would let a client-supplied empty
-    // `CF-Ray` become the request id. A non-blank value is used as sent, never trimmed.
-    const id = forwarded?.trim() ? forwarded : crypto.randomUUID();
+    // `||`, not `??`: an empty `CF-Ray` is absent, never adopted as the request id.
+    const id = forwarded || crypto.randomUUID();
     requestIdCtx.set(context, id);
     setPendingHeader(context, "x-request-id", id);
     return next();

@@ -98,7 +98,7 @@ describe("wiki links — interaction with CommonMark", () => {
     ]);
   });
 
-  test("keeps a labelled link in one table cell when its pipe is escaped", () => {
+  test("keeps a labeled link in one table cell when its pipe is escaped", () => {
     expect(shapeOf(parseDialect(`| [[abc\\|L]] |\n|---|`)).children).toEqual([
       {
         type: "table",
@@ -108,7 +108,7 @@ describe("wiki links — interaction with CommonMark", () => {
     ]);
   });
 
-  test("splits a labelled link across two table cells when its pipe is bare", () => {
+  test("splits a labeled link across two table cells when its pipe is bare", () => {
     expect(shapeOf(parseDialect(`| [[abc|L]] |\n|---|---|`)).children).toEqual([
       {
         type: "table",

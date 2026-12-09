@@ -10,8 +10,6 @@ import { requestIdCtx } from "../../security/request-id";
 import { createFakeD1 } from "../../testing/fakes";
 import { captureLogs, createQuietChannel } from "../../testing/logs";
 import { mapHandler } from "../../testing/route";
-import { createD1Client } from "./client";
-import type * as DbModule from "./mod";
 import { defineD1Binding } from "./mount";
 import { INVENTORY_SELECT, RECORDED_FINGERPRINT_SELECT } from "./schema";
 import { sql } from "./sql";
@@ -109,11 +107,11 @@ function fromDb(records: readonly LogRecord[]) {
     .map((record) => ({ level: record.level, message: record.message, sameRequest: record.data?.requestId === completed?.data?.requestId }));
 }
 
-async function silently<T>(run: () => Promise<T>): Promise<{ result: T; consoleLines: number }> {
+async function silently<T>(run: () => Promise<T>): Promise<{ result: T; consoleLines: unknown[][] }> {
   const written = spyOn(console, "log").mockImplementation(() => {});
   try {
     const result = await run();
-    return { result, consoleLines: written.mock.calls.length };
+    return { result, consoleLines: [...written.mock.calls] };
   } finally {
     written.mockRestore();
   }
@@ -186,19 +184,6 @@ function byRequest(records: readonly LogRecord[]): { orphans: string[]; requests
     ),
   };
 }
-
-async function nodeBundle(): Promise<typeof DbModule> {
-  return (await import(new URL("./mod.node.mjs", import.meta.url).href)) as typeof DbModule;
-}
-
-function failures(records: readonly LogRecord[]): string[] {
-  return records
-    .filter((record) => record.message === "Unhandled error")
-    .map((record) => record.data?.thrown as { type: string; detail: string })
-    .map(({ type, detail }) => `${type}: ${detail.split(",")[0] ?? ""}`);
-}
-
-const REQUEST_FREE = "RequestFreeBundleError: forge's `node` export condition loads a request-free bundle";
 
 async function health(app: Forge, env: Record<string, unknown>) {
   const res = await app.request("/health", {}, env);
@@ -331,7 +316,7 @@ describe("defineD1Binding()", () => {
         channels: [{ write: (record: LogRecord) => void top.push(`${record.level} ${record.message}`) }],
       });
       await elevenRuns(defineD1Binding({ name: "DB", logger }));
-      expect([top.filter((line) => line.startsWith("warn")), written.mock.calls.length]).toEqual([["warn d1.request.budget"], 0]);
+      expect([top.filter((line) => line.startsWith("warn")), written.mock.calls]).toEqual([["warn d1.request.budget"], []]);
     } finally {
       written.mockRestore();
     }
@@ -360,7 +345,7 @@ describe("defineD1Binding()", () => {
         { level: "warn", message: "d1.request.budget", sameRequest: true },
         { level: "info", message: "d1.schema.health", sameRequest: true },
       ],
-      0,
+      [],
     ]);
     expect(result.find((record) => record.message === "request.completed")?.data?.requestId).toEqual(expect.any(String));
   });
@@ -524,23 +509,6 @@ describe("defineD1Binding() declared with no logger, under the chain's request l
     ]);
   });
 
-  it("refuses the node bundle's client against a request, naming the node condition as request-free", async () => {
-    const bundled = await nodeBundle();
-    const { app, records } = capturedChain([{ db: { ...bundled.defineD1Binding({ name: "DB" }), globals: [] }, statement: users }]);
-    const { result: status, lines } = await quietConsole(
-      async () => (await app.request("/users", {}, { DB: database(() => USERS_FINGERPRINT) })).status,
-    );
-    expect([status, lines, byRequest(records), failures(records)]).toEqual([500, [], { orphans: [], requests: [[]] }, [REQUEST_FREE]]);
-  });
-
-  it("refuses a request at the node bundle's monitor, naming the node condition as request-free", async () => {
-    const bundled = await nodeBundle();
-    const db = bundled.defineD1Binding({ name: "DB" });
-    const { app, records } = capturedChain([{ db, statement: () => sql`SELECT 1` }]);
-    const { result: status } = await quietConsole(async () => (await app.request("/users", {}, { DB: database(() => USERS_FINGERPRINT) })).status);
-    expect([status, byRequest(records), failures(records)]).toEqual([500, { orphans: [], requests: [] }, [REQUEST_FREE]]);
-  });
-
   it("logs each binding's verdict once per window, on the request that started its read, and again on the request after the window", async () => {
     let clock = 1_000;
     const window = { now: () => clock, recheckMs: 60_000 };
@@ -562,15 +530,5 @@ describe("defineD1Binding() declared with no logger, under the chain's request l
       ["info d1.schema.health match", "warn d1.schema.health mismatch"],
       [],
     ]);
-  });
-});
-
-describe("the node bundle of storage/db, with no request", () => {
-  it("answers a query built by its own sql as the source's client does", async () => {
-    const bundled = await nodeBundle();
-    const rows = () => createFakeD1((text) => (text.startsWith("SELECT id FROM users WHERE id = ?") ? [{ id: 7 }] : []));
-    const fromBundle = await bundled.createD1Client(rows()).queryOne(bundled.sql`SELECT id FROM users WHERE id = ${7}`);
-    const fromSource = await createD1Client(rows()).queryOne(sql`SELECT id FROM users WHERE id = ${7}`);
-    expect([fromBundle.ok && fromBundle.data, fromSource.ok && fromSource.data]).toEqual([{ id: 7 }, { id: 7 }]);
   });
 });

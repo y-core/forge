@@ -7,8 +7,8 @@ audience: consumer
 # `@y-core/forge/render/markdown/editor/client`
 
 You give a browser page a markdown viewport for one document, and drive it through one controller. Mount the viewport on a host element once.
-Then switch it between editing and viewing, and between raw markdown, styled markdown and your dialect's HTML. Apart from a dialect's `theme`,
-nothing else on the page imports CodeMirror.
+Then switch it between editing and viewing, and between raw markdown, styled markdown and your dialect's HTML. Nothing else on the page
+imports CodeMirror.
 
 ```ts
 import { createAutosave, mountMarkdownViewport } from "@y-core/forge/render/markdown/editor/client";
@@ -50,7 +50,8 @@ With no `dialect`, the viewport decorates CommonMark and GFM alone. To draw your
   `chip` is replaced by an atomic chip showing its label; one without is marked unresolved. An `embed` becomes a chip showing its alt text,
   and a `tag`, `highlight` or `due` is marked. Nothing the viewport would otherwise decorate inside a span is decorated.
 - `calloutKinds` names the kinds a `> [!kind]` blockquote may open with; each line of one gets `cm-md-callout cm-md-callout-<kind>`.
-- `theme` is a CodeMirror extension for styling those classes per kind. Where it and the viewport's own theme style the same thing, yours wins.
+- `theme` holds CSS declarations by selector, in `EditorView.theme`'s form, for styling those classes per kind. Where it and the viewport's
+  own theme style the same thing, yours wins.
 - `html(markdown)` returns the whole document as HTML, for the `html` rendering. See [Showing the HTML](#showing-the-html).
 
 Build `spans` on the same constructs you parse with, so the editor and your rendered page agree:
@@ -58,7 +59,6 @@ Build `spans` on the same constructs you parse with, so the editor and your rend
 ```ts
 import { parseMarkdown, walkMarkdown } from "@y-core/forge/render/markdown";
 import type { DialectSpan, ViewportDialect } from "@y-core/forge/render/markdown/editor/client";
-import { EditorView } from "@codemirror/view";
 
 export const APP_DIALECT: ViewportDialect = {
   spans: (text) => {
@@ -70,7 +70,7 @@ export const APP_DIALECT: ViewportDialect = {
     return spans;
   },
   calloutKinds: ["note", "warning"],
-  theme: EditorView.theme({ ".cm-md-callout-warning": { borderInlineStartColor: "var(--foreground)" } }),
+  theme: { ".cm-md-callout-warning": { borderInlineStartColor: "var(--foreground)" } },
 };
 ```
 
@@ -103,7 +103,7 @@ const APP_DIALECT: ViewportDialect = {
 };
 ```
 
-The viewport never imports the renderer. A page that never shows `html` never loads it, so keep `html` in a module you load lazily.
+The viewport never imports the renderer, so keep `html` in a module you load lazily, and a page that never shows `html` never loads it.
 
 The HTML is one whole document, written into `<div class="markdown" data-viewport-html>`. That element is a light-DOM child of the host,
 slotted beside the editor, so your page's stylesheets and event delegation reach it. The viewport writes it when `html` is first shown.
@@ -116,13 +116,9 @@ Under Trusted Types, the write goes through a policy named `forge-markdown`, exp
 
 ## Typing lists and formatting
 
-Enter at the end of a list item starts the next one, numbered on, with the same bullet or delimiter, any `>` and indentation, and `[ ]` after a
-task. Enter on an empty item ends the list. Anywhere else, Enter is a plain line break.
-
-Mod-B, Mod-I, Mod-E and Mod-K write `**`, `*`, a backtick or link brackets around the selection. When a key wraps the selection, it keeps the
-selection selected, except Mod-K, which selects `url`, ready to type over. If the key's markers already surround the selection, the key removes
-them and keeps the selection selected, Mod-K included. To unwrap a link, select its label, not its `url`.
-These keys read lists and markers with [the parser the renderer uses][editing], and do nothing in view mode or while an input method is composing.
+Enter is bound to `continueList`, and Mod-B, Mod-I, Mod-E and Mod-K to `wrapSelection`; their rules are in
+[Editing markdown as it is typed][editing]. Anywhere else, Enter is a plain line break. These keys do nothing in view mode or while an input
+method is composing.
 
 A task's checkbox ticks the task in an editable viewport wherever the renderer reads a box, and is disabled in a read-only one.
 

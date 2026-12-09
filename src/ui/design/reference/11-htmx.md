@@ -5,9 +5,8 @@ description: "The design consequences of swapping fragments: what a partial upda
 
 # HTMX surfaces
 
-This page states the _design_ consequences of swapping fragments, for an author who designs a swap target. The API — `createHxAttrs`,
-`createHxHeaders`, the pattern helpers, `isPartial` for choosing between a page and a fragment, the trust posture on selector-valued attributes —
-belongs to [`HTMX.md`][h] and `src/render/htmx/README.md`, and is not restated here.
+This page states the _design_ consequences of swapping fragments, for an author who designs a swap target. The API belongs to [`HTMX.md`][h] and
+`src/render/htmx/README.md`.
 
 The one idea everything below follows from: **a swapped region is a surface, not a hole.** It is rendered by its own handler, it can be requested
 directly, and it arrives in a page that was laid out before its content was known. Each of those facts is a design obligation.
@@ -38,7 +37,7 @@ two. A fragment's error path is a _response body_, not an exception that the pag
 <!-- rule:forge-ui-htmx-empty-fragment --> A zero-row response that swaps in nothing leaves the previous contents or an empty box in place, and the
 reader cannot tell which one they see.
 
-<!-- rule:forge-ui-htmx-swap-granularity --> `SWAP` names the strategies. A coarse strategy destroys and rebuilds everything inside the target,
+<!-- rule:forge-ui-htmx-swap-granularity --> A coarse strategy destroys and rebuilds everything inside the target,
 including scroll position, selection and focus.
 
 ---
@@ -54,22 +53,30 @@ Which placeholder a wait takes, and that it occupies the box the result will, ar
 and a reader who is clicking on something below it hits the wrong target. The placeholder gives the region a height before any request goes out.
 
 ```tsx
-import { createLiveSearchAttrs } from "@y-core/forge/render/htmx";
-import { Input, Skeleton } from "@y-core/forge/ui/core";
+import { createHxAttrs, createLiveSearchAttrs } from "@y-core/forge/render/htmx";
+import { Input, Skeleton, Spinner } from "@y-core/forge/ui/core";
 
 // Wrong — the target empties on request, so the page jumps twice per search keystroke.
 <Input name="q" {...createLiveSearchAttrs({ get: "/search", target: "#results" })} />;
 <div id="results" />;
 
 // Costs: every debounced keystroke reflows the page below the results, and a reader who cannot see
-// the spinner has no signal at all.
+// the page move has no signal at all.
 
-// Right — the box is held open at the shape of what is coming, and the wait is announced once.
-<Input name="q" {...createLiveSearchAttrs({ get: "/search", target: "#results" })} />;
-<div id="results" class="min-h-48 space-y-2" aria-busy="false">
-  <Skeleton class="h-16 w-full" />
-  <Skeleton class="h-16 w-full" />
-  <Skeleton class="h-16 w-full" />
+// Right — an empty box sized to the results holds the space, and the skeleton shows only while a request is in flight.
+<Input
+  name="q"
+  {...createLiveSearchAttrs({ get: "/search", target: "#results" })}
+  {...createHxAttrs({ indicator: "#results-loading" })}
+/>;
+<div class="relative min-h-48">
+  <div id="results" />
+  <div id="results-loading" class="htmx-indicator absolute inset-0 space-y-2">
+    <Spinner icon={AppIcon} label="Loading results" class="sr-only" />
+    <Skeleton class="h-16 w-full" />
+    <Skeleton class="h-16 w-full" />
+    <Skeleton class="h-16 w-full" />
+  </div>
 </div>;
 ```
 
@@ -80,10 +87,8 @@ import { Input, Skeleton } from "@y-core/forge/ui/core";
 <!-- rule:forge-ui-htmx-indicator-on-control --> The reader looks at the control they clicked. A spinner two hundred pixels away, in a region they
 are not looking at, does not reach them.
 
-<!-- rule:forge-ui-htmx-disable-inflight --> `createFormSubmitAttrs` writes `hx-sync="this:drop"`, so an HTMX form built with it drops a second
-submit while the first is in flight. Its `disable` default, `"this"`, disables nothing on a `<form>`, which has no disabled state. To show the busy
-state on the submitting `Button` as well, pass `disable: "find [type=submit]"`. A form built by hand without `hx-sync` is the common cause of two
-records from one submit.
+<!-- rule:forge-ui-htmx-disable-inflight --> A `<form>` has no disabled state, which is why the helper's default disables nothing there. A form
+built by hand without `hx-sync` is the common cause of two records from one submit.
 
 | The wait is for… | Indicator goes on | Placeholder |
 | --- | --- | --- |
@@ -110,9 +115,8 @@ target as it was ([`UI_CLIENT_RUNTIME.md`][ucr-4a] §4a), so a refusal the reade
 <!-- rule:forge-ui-htmx-oob-scoped --> An out-of-band selector picks its target in the browser. Handlers that write the same id therefore create
 an undeclared order dependency.
 
-<!-- rule:forge-ui-htmx-append-not-replace --> `createInfiniteScrollAttrs` defaults to a `beforeend` swap, so the next page adds rows after the ones
-on screen. A re-render of the whole collection rebuilds the rows that the reader already has, and their scroll position and focus go with them. A
-changed sort or filter moves every row, so there the whole list is the region that changed.
+<!-- rule:forge-ui-htmx-append-not-replace --> A re-render of the whole collection rebuilds the rows that the reader already has, and their
+scroll position and focus go with them.
 
 ---
 

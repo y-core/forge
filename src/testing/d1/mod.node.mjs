@@ -12,28 +12,6 @@ import { existsSync as existsSync2, readdirSync, readFileSync } from "node:fs";
 import { join as join2, resolve as resolve3 } from "node:path";
 import process from "node:process";
 
-// src/storage/db/migrations.ts
-var DB_LAYOUT = { migrations: "config/db/migrations", snapshot: "config/db/schema.snapshot.json", types: "config/db/tables.ts" };
-var MIGRATION_FILE = /^(\d+)_(.+)\.sql$/;
-function isMigrationFileName(name) {
-  return MIGRATION_FILE.test(name);
-}
-function inMigrationOrder(files) {
-  const numbered = files.map((file) => {
-    const match = MIGRATION_FILE.exec(file.name);
-    if (match === null) throw new Error(`${file.name} is not a migration file name \u2014 wrangler applies <NNNN>_<name>.sql and nothing else`);
-    return { file, version: Number(match[1]), digits: match[1] ?? "" };
-  });
-  numbered.sort((a, b) => a.version - b.version || (a.file.name < b.file.name ? -1 : a.file.name > b.file.name ? 1 : 0));
-  const seen = /* @__PURE__ */ new Map();
-  return numbered.map(({ file, version, digits }) => {
-    const other = seen.get(version);
-    if (other !== void 0) throw new Error(`${file.name} and ${other} share the number ${digits} \u2014 renumber one so they apply in one order`);
-    seen.set(version, file.name);
-    return { ...file, version };
-  });
-}
-
 // src/storage/db/schema.ts
 var INVENTORY_SELECT = "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\' ORDER BY type, name";
 
@@ -144,6 +122,28 @@ var CliError = class extends Error {
   }
 };
 
+// src/tooling/db/migrations.ts
+var DB_LAYOUT = { migrations: "config/db/migrations", snapshot: "config/db/schema.snapshot.json", types: "config/db/tables.ts" };
+var MIGRATION_FILE = /^(\d+)_(.+)\.sql$/;
+function isMigrationFileName(name) {
+  return MIGRATION_FILE.test(name);
+}
+function inMigrationOrder(files) {
+  const numbered = files.map((file) => {
+    const match = MIGRATION_FILE.exec(file.name);
+    if (match === null) throw new Error(`${file.name} is not a migration file name \u2014 wrangler applies <NNNN>_<name>.sql and nothing else`);
+    return { file, version: Number(match[1]), digits: match[1] ?? "" };
+  });
+  numbered.sort((a, b) => a.version - b.version || (a.file.name < b.file.name ? -1 : a.file.name > b.file.name ? 1 : 0));
+  const seen = /* @__PURE__ */ new Map();
+  return numbered.map(({ file, version, digits }) => {
+    const other = seen.get(version);
+    if (other !== void 0) throw new Error(`${file.name} and ${other} share the number ${digits} \u2014 renumber one so they apply in one order`);
+    seen.set(version, file.name);
+    return { ...file, version };
+  });
+}
+
 // src/tooling/db/types.ts
 var DbHostConfigSchema = v.strictObject({
   schemas: v.optional(v.array(v.string())),
@@ -237,6 +237,12 @@ async function dropAppObjects(db) {
   if (drops.length > 0) await db.batch(["PRAGMA defer_foreign_keys = true", ...drops].map((statement) => db.prepare(statement)));
 }
 
+// src/testing/d1/signal.ts
+var SIGNAL_NUMBERS = { SIGHUP: 1, SIGINT: 2, SIGTERM: 15 };
+function signalExitStatus(signal) {
+  return 128 + SIGNAL_NUMBERS[signal];
+}
+
 // src/testing/d1/mod.ts
 async function openPlatformD1(configPath, persistPath) {
   const proxy = await getPlatformProxy({ configPath, persist: { path: persistPath }, remoteBindings: false, envFiles: [] });
@@ -258,7 +264,7 @@ function sweepOnSignal() {
   bound = true;
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
     process2.once(signal, () => {
-      void Promise.allSettled([...live].map((dispose) => dispose())).then(() => process2.exit(130));
+      void Promise.allSettled([...live].map((dispose) => dispose())).then(() => process2.exit(signalExitStatus(signal)));
     });
   }
 }

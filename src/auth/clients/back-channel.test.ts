@@ -11,8 +11,8 @@ import {
   createUserExistsInputSchema,
 } from "./back-channel";
 
-const HASH = new Uint8Array(32).fill(7);
-const TOKEN = { code: "c0de", codeVerifier: "v".repeat(43), redirectUri: "https://notes.example.test/cb", tokenHash: HASH };
+const fixedHash = new Uint8Array(32).fill(7);
+const TOKEN = { code: "c0de", codeVerifier: "v".repeat(43), redirectUri: "https://notes.example.test/cb", tokenHash: fixedHash };
 
 describe("createCredentialsSchema", () => {
   it("reads the client id and secret, and refuses an empty or overlong secret", () => {
@@ -34,7 +34,7 @@ describe("createTokenInputSchema", () => {
     ["an overlong redirect URI", { redirectUri: `https://a.test/${"p".repeat(2048)}` }],
     ["a 31-byte hash", { tokenHash: new Uint8Array(31) }],
     ["a hash as text", { tokenHash: "B".repeat(43) }],
-    ["a hash as a plain array", { tokenHash: Array.from(HASH) }],
+    ["a hash as a plain array", { tokenHash: Array.from(fixedHash) }],
   ])("refuses %s", (_label, change) => {
     expect(v.safeParse(createTokenInputSchema(), { ...TOKEN, ...change }).success).toBe(false);
   });
@@ -42,7 +42,7 @@ describe("createTokenInputSchema", () => {
 
 describe("createSessionInputSchema", () => {
   it("reads the hash as its bytes", () => {
-    expect(v.parse(createSessionInputSchema(), { tokenHash: HASH })).toEqual({ tokenHash: HASH });
+    expect(v.parse(createSessionInputSchema(), { tokenHash: fixedHash })).toEqual({ tokenHash: fixedHash });
   });
 });
 

@@ -1,13 +1,11 @@
 import type { Database } from "bun:sqlite";
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 
-import { linkDefinitions, stripFences } from "../checks/docs";
-import { chunkDocument, parseFrontmatter, opening } from "../corpus/chunk";
-import { hashFnv1a } from "../corpus/hash";
+import { readLinkDefinitions, stripFences } from "../checks/docs";
+import { chunkDocument } from "../corpus/chunk";
 import { readHeaderBlock, extractRelations } from "../corpus/relate";
 import { renderStatements } from "../rules/render";
 import type { Chunk, Relation, SourceDoc } from "../types";
-import { writeSchemaVersion } from "./db";
 
 /** What one build did, for a caller reporting it. @public */
 export interface BuildReport {
@@ -21,89 +19,52 @@ export interface BuildReport {
 
 interface Loaded {
   doc: SourceDoc;
-  title: string;
-  description: string;
   chunks: Chunk[];
   relations: Relation[];
-  size: number;
-  mtime: number;
-  hash: string;
 }
 
-function destinations(source: string): Map<string, string> {
-  return new Map([...linkDefinitions(stripFences(source))].map(([id, definition]) => [id, definition.destination]));
+function readLinkDestinations(source: string): Map<string, string> {
+  return new Map([...readLinkDefinitions(stripFences(source))].map(([id, definition]) => [id, definition.destination]));
 }
 
 /** Reads and parses every document with each rule marker's statement rendered, resolving relations against the whole set. @public */
-export function load(sources: readonly SourceDoc[], packageName?: string, statements: ReadonlyMap<string, string> = new Map()): Loaded[] {
+export function loadCorpusDocuments(
+  sources: readonly SourceDoc[],
+  packageName?: string,
+  statements: ReadonlyMap<string, string> = new Map(),
+): Loaded[] {
   return sources.map((doc) => {
-    const raw = readFileSync(doc.file, "utf-8");
-    const source = renderStatements(raw, statements);
-    const stat = statSync(doc.file) as { size: number; mtimeMs?: number };
-    const declared = parseFrontmatter(source);
-    const { title, description } = declared.title === "" && declared.description === "" ? opening(source) : declared;
+    const source = renderStatements(readFileSync(doc.file, "utf-8"), statements);
     const chunks = chunkDocument(doc, source);
-    return {
-      doc,
-      title: title === "" ? doc.path : title,
-      description,
-      chunks,
-      relations: extractRelations(doc, chunks, readHeaderBlock(source), sources, packageName, destinations(source)),
-      size: stat.size,
-      mtime: stat.mtimeMs ?? 0,
-      hash: hashFnv1a(raw),
-    };
+    return { doc, chunks, relations: extractRelations(doc, chunks, readHeaderBlock(source), sources, packageName, readLinkDestinations(source)) };
   });
 }
 
 /** Replaces the whole index from `sources`, in one transaction. @public */
-export function build(
+export function buildCorpusIndex(
   db: Database,
   sources: readonly SourceDoc[],
   packageName?: string,
   statements: ReadonlyMap<string, string> = new Map(),
 ): BuildReport {
-  const loaded = load(sources, packageName, statements);
+  const loaded = loadCorpusDocuments(sources, packageName, statements);
 
   const write = db.transaction(() => {
     db.run("DELETE FROM relation");
     db.run("DELETE FROM chunk");
     db.run("DELETE FROM source");
 
-    const insertSource = db.prepare(
-      "INSERT INTO source (corpus, tree, path, title, description, size, mtime, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
-    );
-    const insertChunk = db.prepare(
-      "INSERT INTO chunk (id, source_id, section, title, heading_path, gloss, rules, body, ordinal, searchable, line, end_line) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    );
+    const insertSource = db.prepare("INSERT INTO source (corpus, tree, path) VALUES (?, ?, ?) RETURNING id");
+    const insertChunk = db.prepare("INSERT INTO chunk (id, source_id, section, gloss) VALUES (?, ?, ?, ?)");
     const insertRelation = db.prepare("INSERT INTO relation (from_id, kind, to_id, raw) VALUES (?, ?, ?, ?)");
 
     for (const entry of loaded) {
       const { doc } = entry;
-      const row = insertSource.get(doc.corpus, doc.tree ?? null, doc.path, entry.title, entry.description, entry.size, entry.mtime, entry.hash) as {
-        id: number;
-      } | null;
+      const row = insertSource.get(doc.corpus, doc.tree ?? null, doc.path) as { id: number } | null;
       const sourceId = row?.id ?? 0;
-      for (const chunk of entry.chunks) {
-        insertChunk.run(
-          chunk.id,
-          sourceId,
-          chunk.section,
-          chunk.title,
-          chunk.headingPath,
-          chunk.gloss,
-          chunk.rules,
-          chunk.body,
-          chunk.ordinal,
-          chunk.searchable ? 1 : 0,
-          chunk.line,
-          chunk.endLine,
-        );
-      }
+      for (const chunk of entry.chunks) insertChunk.run(chunk.id, sourceId, chunk.section, chunk.gloss);
       for (const relation of entry.relations) insertRelation.run(relation.from, relation.kind, relation.to ?? null, relation.raw);
     }
-
-    writeSchemaVersion(db);
   });
 
   write();

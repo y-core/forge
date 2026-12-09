@@ -6,8 +6,6 @@ import { parsePdfObjects } from "./parse.fixture";
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-// The fixtures are hand-built rather than rendered: a parser tested against the writer it reads can
-// only agree with it, including where both are wrong about the format.
 function concat(parts: readonly (string | Uint8Array<ArrayBuffer>)[]): Uint8Array<ArrayBuffer> {
   const bytes = parts.map((part) => (typeof part === "string" ? encoder.encode(part) : part));
   const out = new Uint8Array(bytes.reduce((total, part) => total + part.length, 0));

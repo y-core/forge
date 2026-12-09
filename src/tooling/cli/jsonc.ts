@@ -132,6 +132,15 @@ class ParseFailure extends Error {
   }
 }
 
+const JSON_NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
+
+function closesString(src: string, open: number, end: number): boolean {
+  if (end > src.length || end - 1 <= open || src[end - 1] !== '"') return false;
+  let backslashes = 0;
+  while (src[end - 2 - backslashes] === "\\" && end - 2 - backslashes > open) backslashes++;
+  return backslashes % 2 === 0;
+}
+
 function parseValue(src: string, i: number): { node: JsoncNode; next: number } {
   i = skipTrivia(src, i);
   const ch = src[i];
@@ -141,6 +150,7 @@ function parseValue(src: string, i: number): { node: JsoncNode; next: number } {
   if (ch === "[") return parseArray(src, i);
   if (ch === '"') {
     const end = scanString(src, i);
+    if (!closesString(src, i, end)) throw new ParseFailure("unterminated string", i);
     return { node: { kind: "string", start: i, end }, next: end };
   }
 
@@ -153,8 +163,10 @@ function parseValue(src: string, i: number): { node: JsoncNode; next: number } {
   if (i === start) throw new ParseFailure(`unexpected character ${JSON.stringify(ch)}`, i);
 
   const raw = src.slice(start, i);
-  const kind = raw === "true" || raw === "false" ? "boolean" : raw === "null" ? "null" : "number";
-  return { node: { kind, start, end: i }, next: i };
+  if (raw === "true" || raw === "false") return { node: { kind: "boolean", start, end: i }, next: i };
+  if (raw === "null") return { node: { kind: "null", start, end: i }, next: i };
+  if (!JSON_NUMBER.test(raw)) throw new ParseFailure(`unexpected token ${JSON.stringify(raw)}`, start);
+  return { node: { kind: "number", start, end: i }, next: i };
 }
 
 function parseObject(src: string, i: number): { node: JsoncNode; next: number } {

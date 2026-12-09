@@ -72,11 +72,12 @@ A logger the app builds for itself, such as `createD1Client`'s, takes `capture.l
 the same sink as a bare `LogChannel`, for `createRequestLogger({ channels: () => [capture.channel] })`.
 
 Pass `executionCtx` when the assertion is about `waitUntil`: `collectExecutionContext()` keeps each deferred promise in `pending` and awaits
-them through `drain()`. `createMockExecutionContext()` drops them, so pass it only when the test ignores deferred work.
+them through `drain()`, which waits for every one to settle before it rejects with the first failure. `createFakeExecutionContext()` drops
+them, so pass it only when the test ignores deferred work.
 
 `buildRequest` exists so that no test writes `new Request(…)` or hardcodes an origin. A relative path resolves against `http://test`,
-the method is inferred from whether there is a body, and `formData`/`json` set their own content-type. Supply exactly one body helper. If you
-pass more than one, `formData` wins over `json` and `json` over `body`, and nothing tells you the others were dropped.
+the method is inferred from whether there is a body, and `formData`/`json` set their own content-type. Supply at most one body helper: passing
+more than one throws, naming them.
 
 `mode` and `credentials` are set only when you pass them, and they are for a suite under Bun only. A service-worker test makes a navigation with
 `buildRequest("/settings", { mode: "navigate" })`, which a browser's `Request` constructor refuses. Bun reports `"include"` for any `credentials`,
@@ -112,14 +113,14 @@ A spec that goes through the app's composition root logs through the request log
 ```ts
 import { applyMiddlewareChain, createApp } from "@y-core/forge/app";
 import { createConsoleChannel, type LogChannel } from "@y-core/forge/logging";
-import { NONCE } from "@y-core/forge/security";
+import { nonceKey } from "@y-core/forge/security";
 
 export function buildApp(logChannels: () => LogChannel[] = () => [createConsoleChannel()]) {
   return createApp<Bindings>({
     middleware: (app) =>
       applyMiddlewareChain(app, {
         logging: { channels: logChannels },
-        securityHeaders: { scriptSrc: ["'self'", NONCE] },
+        securityHeaders: { scriptSrc: ["'self'", nonceKey] },
       }),
     routes: registerRoutes,
   });
@@ -206,8 +207,9 @@ const db = createFakeD1(() => [], { rowsWritten: (text) => (text.startsWith("UPD
 ```
 
 **These fakes refuse what the real binding refuses** — a too-short TTL, a KV key over 512 bytes, a list limit over 1,000, a range wholly outside
-an object, a column the row does not carry. When a test fails against one of those, the fake shows what production would do.
-[`TEST_RUNNERS.md`][tr-7b] §7b has the list and the reasoning, and [`TESTING.md`][t-4] §4 has the standing ban on mock libraries.
+an object, a bound value D1 cannot store, and a cache list naming one request twice. When a test fails against one of those, the fake shows what
+production would do.
+[`TEST_RUNNERS.md`][tr-7b] §7b has the reasoning, and [`TESTING.md`][t-4] §4 has the standing ban on mock libraries.
 
 ---
 
@@ -404,9 +406,10 @@ expect(readAttribute(findElement(html, "form"), "action")).toBe("/auth/signout")
 ```
 
 `findElement` is the whole first element of the tag it is given, children included. Given a selector, it is the first element whose opening
-tag carries that attribute spelled exactly as rendered. A void element such as `<meta>` is its opening tag. Children run to the closing tag that
-matches the opening one, so an element nested inside another of its own kind is read whole within the outer one. An element whose closing tag never
-comes answers `""`.
+tag carries that attribute spelled exactly as rendered, matched only where an attribute starts, never inside another attribute's value. A
+selector whose quote is left open, such as `class="lead`, matches the start of that attribute's value. A void element such as `<meta>` is
+its opening tag. Children run to the closing tag that matches the opening one, so an element nested inside another of its own kind is read
+whole within the outer one. An element whose closing tag never comes answers `""`.
 
 Use `readInnerMarkup` when the case is about an element's children. Use `readAttribute`, `readAttributes` or `readClasses` when it is about one
 attribute, every attribute or the class list. Use `diffClasses` when it is about which class tokens one render added and dropped against another.
@@ -600,17 +603,17 @@ counts, which is how you tell the two apart. Every line in the report is quoted,
 
 ## Checking that every component is demonstrated
 
-`@y-core/forge/testing/coverage` publishes `COVERAGE_COMPONENTS`: every component that forge's UI barrels export, each with a `key` of the form
+`@y-core/forge/testing/coverage` publishes `coverageComponents`: every component that forge's UI barrels export, each with a `key` of the form
 `core/Button`. Compare your catalog's own list against it. A component that a forge upgrade adds then fails the test until you demonstrate it
 ([`TEST_RUNNERS.md`][tr-7i] §7i).
 
 ```ts
 import { expect, test } from "bun:test";
-import { COVERAGE_COMPONENTS } from "@y-core/forge/testing/coverage";
+import { coverageComponents } from "@y-core/forge/testing/coverage";
 
 test("the catalog demonstrates every forge component", () => {
   const demonstrated = new Set(CATALOG_DEMOS.map((demo) => `${demo.barrel}/${demo.name}`));
-  expect(COVERAGE_COMPONENTS.filter((entry) => !demonstrated.has(entry.key)).map((entry) => entry.key)).toEqual([]);
+  expect(coverageComponents.filter((entry) => !demonstrated.has(entry.key)).map((entry) => entry.key)).toEqual([]);
 });
 ```
 
@@ -654,17 +657,18 @@ module` only. Keep a local stub for a module that neither declares. A call that 
 
 **`app.request` takes a `RequestInit`, not a `Request`.** Pass a `buildRequest` result to `createTestContext`, or to `app.fetch(request, env, ctx)`
 when you want the whole chain. If you pass it as the second argument of `app.request`, the body is silently lost. `app.fetch` takes an execution
-context: pass `createMockExecutionContext()`, or `collectExecutionContext()` when the assertion is about the deferred work itself. Its `pending`
+context: pass `createFakeExecutionContext()`, or `collectExecutionContext()` when the assertion is about the deferred work itself. Its `pending`
 shows that work was handed over, and `drain()` lets the work finish, so a test can assert the in-between state that `app.request` never exposes.
 
 **`createFakeD1.calls` records at `bind`, not at `prepare`.** Everything that `createD1Client` issues binds. This affects only a test that drives
 `db.prepare(…)` by hand, or one that asserts on an `exec()` that was never a prepared statement.
 
-**`createD1Client` logs slow statements and query-budget trips at warn** through a logger of its own unless you pass one. Pass
-`captureLogs().logger` to assert on them, or `nullLogger` to drop them.
+**`createD1Client` logs slow statements at warn** through a logger of its own unless you pass one. Pass `captureLogs().logger` to assert on
+them, or `nullLogger` to drop them. A bare `createD1Client` counts no query budget; only a client `resolveD1Client` or `defineD1Binding` builds
+writes `d1.request.budget` ([`src/storage/db/README.md`][db-querying]).
 
 **A statement that `createFakeAuthD1` does not model answers no rows** rather than throwing, which reads as "absent", not "failed". If a test needs
-a value to survive a round trip through an unmodelled table, hand the code a store of the test's own ([`src/auth/README.md`][auth-readme]).
+a value to survive a round trip through an unmodeled table, hand the code a store of the test's own ([`src/auth/README.md`][auth-readme]).
 
 ---
 
@@ -680,6 +684,7 @@ a value to survive a round trip through an unmodelled table, hand the code a sto
 [cb-1]: ../../warden/canon/apps/CONFIG_BASELINE.md#1-the-tsconfig-base
 [config-fixtures]: ../config/README.md#giving-tests-a-value-for-each-secret
 [db-host-config]: ../tooling/db/README.md#declaring-what-forge-reads
+[db-querying]: ../storage/db/README.md#querying-d1
 [sl-3d]: ../../docs/STRUCTURED_LOGGING.md#3d-forges-own-records-follow-the-request-logger
 [storage-readme]: ../storage/README.md
 [t-3a]: ../../warden/canon/libs/TESTING.md#3a-assert-the-escaped-form

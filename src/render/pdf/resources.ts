@@ -9,10 +9,15 @@ function ramp(from: PdfShadingStop, to: PdfShadingStop): string {
   return `<< /FunctionType 2 /Domain [0 1] /C0 [${components(from.ink)}] /C1 [${components(to.ink)}] /N 1 >>`;
 }
 
-// PDF interpolates between two inks and no more, so a third stop is a stitching function over a
-// ramp per interval, each ramp re-encoded onto its own zero-to-one domain.
 function gradient(stops: readonly PdfShadingStop[]): string {
-  const ordered = [...stops].sort((one, other) => one.at - other.at);
+  // A PDF ramp interpolates between two inks only, so more stops stitch one ramp per interval, each on its own 0–1 domain.
+  const sorted = [...stops].sort((one, other) => one.at - other.at);
+  const [first, last] = [sorted[0], sorted.at(-1)];
+  const ordered = [
+    ...(first !== undefined && first.at > 0 ? [{ at: 0, ink: first.ink }] : []),
+    ...sorted,
+    ...(last !== undefined && last.at < 1 ? [{ at: 1, ink: last.ink }] : []),
+  ];
   const ramps = ordered.slice(1).map((stop, index) => ramp(ordered[index] ?? stop, stop));
   const [only] = ramps;
   if (only !== undefined && ramps.length === 1) return only;

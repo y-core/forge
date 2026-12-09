@@ -1,23 +1,19 @@
 import type { AssetsFetcher } from "../app/types";
 import type { CacheLike, CacheStorageLike } from "../assets/client/types";
-import { bytesToHex } from "../crypto/primitives/mod";
+import { bytesToHex, utf8Decode, utf8Encode } from "../crypto/primitives/bytes";
 import { ROWS_WRITTEN_GUARD } from "../storage/db/sql";
 import type { D1DatabaseLike, D1DatabaseSession, D1PreparedStatement, D1Result } from "../storage/db/types";
 import type { KVListOptions, KVListResult, KVNamespace, KVPutOptions } from "../storage/kv/types";
-import { CONTENT_TYPE_DEFAULT, extensionContentType } from "../storage/r2/content-type";
-import { UnsatisfiableRangeError } from "../storage/r2/errors";
+import { CONTENT_TYPE_DEFAULT, lookupExtensionContentType } from "../storage/r2/content-type";
 import type { R2BucketLike, R2ListLike, R2ObjectBodyLike, R2ObjectLike, R2PutLike } from "../storage/r2/types";
+import { assertD1BindValues } from "./bind-values";
 import type { FakeCacheStorageOptions, FakeD1Options, FakeKVOptions } from "./types";
 
-// The floor a real KV binding enforces on `expirationTtl` (STORAGE_BINDINGS §2c).
 const KV_EXPIRATION_TTL_MIN = 60;
 const KV_KEY_BYTES_MAX = 512;
 const KV_METADATA_BYTES_MAX = 1024;
 const KV_LIST_LIMIT_MAX = 1000;
 const R2_LIST_LIMIT_MAX = 1000;
-
-const TEXT_ENCODER = new TextEncoder();
-const TEXT_DECODER = new TextDecoder();
 
 interface StoredEntry {
   bytes: Uint8Array;
@@ -36,7 +32,7 @@ function resolveExpiration(now: number, options?: KVPutOptions): number | undefi
 function assertKVKey(operation: string, key: string): void {
   if (key === "") throw new Error(`KV ${operation}: key names must not be empty`);
   if (key === "." || key === "..") throw new Error(`KV ${operation}: illegal key name "${key}"`);
-  const bytes = TEXT_ENCODER.encode(key).byteLength;
+  const bytes = utf8Encode(key).byteLength;
   if (bytes > KV_KEY_BYTES_MAX) {
     throw new Error(`KV ${operation}: UTF-8 encoded length of ${bytes} exceeds key length limit of ${KV_KEY_BYTES_MAX}`);
   }
@@ -50,7 +46,7 @@ function assertKVPutOptions(nowSeconds: number, options?: KVPutOptions): void {
     throw new Error(`KV put: expiration must be at least ${KV_EXPIRATION_TTL_MIN} seconds in the future, received ${options.expiration}`);
   }
   if (options?.metadata !== undefined) {
-    const bytes = TEXT_ENCODER.encode(JSON.stringify(options.metadata)).byteLength;
+    const bytes = utf8Encode(JSON.stringify(options.metadata)).byteLength;
     if (bytes > KV_METADATA_BYTES_MAX) throw new Error(`KV put: metadata length of ${bytes} exceeds limit of ${KV_METADATA_BYTES_MAX}`);
   }
 }
@@ -62,14 +58,12 @@ function assertListLimit(binding: string, limit: number | undefined, max: number
   }
 }
 
-/** In-memory `KVNamespace` fake backed by a per-instance `Map` of raw bytes, honouring `expirationTtl` and `expiration` against an injectable clock. @public */
+/** In-memory `KVNamespace` fake backed by a per-instance `Map` of raw bytes, honoring `expirationTtl` and `expiration` against an injectable clock. @public */
 export function createFakeKV(seed?: Record<string, string>, { now }: FakeKVOptions = {}): KVNamespace {
-  const data = new Map<string, StoredEntry>(Object.entries(seed ?? {}).map(([k, v]) => [k, { bytes: TEXT_ENCODER.encode(v) }]));
+  const data = new Map<string, StoredEntry>(Object.entries(seed ?? {}).map(([k, v]) => [k, { bytes: utf8Encode(v) }]));
   const clock = now ?? Date.now;
   const seconds = (): number => Math.floor(clock() / 1000);
 
-  // An expired key is gone from a real KV, not merely unreadable — dropping it here keeps `list`
-  // and every read agreeing on that without a second expiry check per operation.
   function live(key: string): StoredEntry | undefined {
     const entry = data.get(key);
     if (!entry) return undefined;
@@ -86,7 +80,7 @@ export function createFakeKV(seed?: Record<string, string>, { now }: FakeKVOptio
     const type = (typeof options === "string" ? options : options?.type) ?? "text";
     if (type === "arrayBuffer") return entry.bytes.slice().buffer as ArrayBuffer;
     if (type === "stream") return new Response(entry.bytes.slice()).body;
-    const text = TEXT_DECODER.decode(entry.bytes);
+    const text = utf8Decode(entry.bytes);
     return type === "json" ? JSON.parse(text) : text;
   }
 
@@ -154,7 +148,7 @@ export function createFakeAssetsFetcher(files: Record<string, FakeAsset>): Asset
       const asset = files[path];
       if (asset === undefined) return new Response("Not Found", { status: 404 });
       const { body, type } = typeof asset === "string" || asset instanceof Uint8Array ? { body: asset, type: undefined } : asset;
-      const headers = { "content-type": type ?? extensionContentType(path) ?? CONTENT_TYPE_DEFAULT };
+      const headers = { "content-type": type ?? lookupExtensionContentType(path) ?? CONTENT_TYPE_DEFAULT };
       if (method.toUpperCase() === "HEAD") return new Response(null, { status: 200, headers });
       return new Response(typeof body === "string" ? body : new Uint8Array(body), { status: 200, headers });
     },
@@ -179,6 +173,7 @@ export function createFakeCacheStorage({ fetch, baseUrl = "http://test" }: FakeC
         const responses = await Promise.all(fetched.map((request) => network(request)));
         const failed = responses.find((response) => !response.ok);
         if (failed !== undefined) throw new TypeError(`Cache.addAll: a request answered ${failed.status}`);
+        if (new Set(hrefs).size !== hrefs.length) throw new DOMException("Cache.addAll: the list names one request twice", "InvalidStateError");
         hrefs.forEach((href, index) => entries.set(href, responses[index] as Response));
       },
       match: async (request: Request | string): Promise<Response | undefined> => {
@@ -215,7 +210,7 @@ function hashBytes(bytes: Uint8Array): string {
 
 async function toBytes(value: ReadableStream | ArrayBuffer | ArrayBufferView | string | null | Blob): Promise<Uint8Array> {
   if (value === null) return new Uint8Array();
-  if (typeof value === "string") return TEXT_ENCODER.encode(value);
+  if (typeof value === "string") return utf8Encode(value);
   if (value instanceof ArrayBuffer) return new Uint8Array(value);
   if (value instanceof Blob) return new Uint8Array(await value.arrayBuffer());
   if (value instanceof ReadableStream) {
@@ -272,12 +267,14 @@ interface R2GetLike {
   range?: { offset?: number; length?: number; suffix?: number };
 }
 
-function resolveRange(key: string, size: number, range?: R2GetLike["range"]): { start: number; end: number } {
+const R2_INVALID_RANGE = "get: The requested range is not satisfiable (10039)";
+
+function resolveRange(size: number, range?: R2GetLike["range"]): { start: number; end: number } {
   if (!range) return { start: 0, end: size };
   if (range.suffix !== undefined) return { start: Math.max(0, size - range.suffix), end: size };
   const offset = Math.max(range.offset ?? 0, 0);
   // A range wholly outside the object is what R2 refuses; an overrun is what it clamps.
-  if (offset >= size && !(offset === 0 && size === 0)) throw new UnsatisfiableRangeError(key, { size });
+  if (offset >= size && !(offset === 0 && size === 0)) throw new Error(R2_INVALID_RANGE);
   const start = Math.min(offset, size);
   const end = range.length !== undefined ? Math.min(start + range.length, size) : size;
   return { start, end: Math.max(start, end) };
@@ -287,7 +284,7 @@ function resolveRange(key: string, size: number, range?: R2GetLike["range"]): { 
 export function createFakeR2(seed?: Record<string, string>): R2BucketLike {
   const data = new Map<string, StoredR2Entry>(
     Object.entries(seed ?? {}).map(([k, v]) => {
-      const bytes = TEXT_ENCODER.encode(v);
+      const bytes = utf8Encode(v);
       return [k, { bytes, etag: hashBytes(bytes), uploaded: new Date() }];
     }),
   );
@@ -313,7 +310,7 @@ export function createFakeR2(seed?: Record<string, string>): R2BucketLike {
     get: async (key: string, options?: R2GetLike): Promise<R2ObjectBodyLike | null> => {
       const entry = data.get(key);
       if (!entry) return null;
-      const { start, end } = resolveRange(key, entry.bytes.byteLength, options?.range);
+      const { start, end } = resolveRange(entry.bytes.byteLength, options?.range);
       const bytes = entry.bytes.subarray(start, end);
       let used = false;
       return {
@@ -338,7 +335,7 @@ export function createFakeR2(seed?: Record<string, string>): R2BucketLike {
         },
         text: async (): Promise<string> => {
           used = true;
-          return TEXT_DECODER.decode(bytes);
+          return utf8Decode(bytes);
         },
         blob: async (): Promise<Blob> => {
           used = true;
@@ -388,7 +385,7 @@ export function createFakeR2(seed?: Record<string, string>): R2BucketLike {
       const next = start + page.length;
       const truncated = next < entries.length;
 
-      const include = options?.include ?? ["httpMetadata", "customMetadata"];
+      const include = options?.include ?? [];
       const objects = page
         .filter((entry) => !entry.isPrefix)
         .map((entry) => {
@@ -410,6 +407,11 @@ export function createFakeR2(seed?: Record<string, string>): R2BucketLike {
 }
 
 const D1_WRITE = /^\s*(insert|update|delete|replace)\b/i;
+
+/** Whether `sql` is a statement D1 counts in `meta.changes`. @internal */
+export function isD1Write(sql: string): boolean {
+  return D1_WRITE.test(sql);
+}
 
 interface FakeD1Statement extends D1PreparedStatement {
   readonly sql: string;
@@ -434,6 +436,7 @@ export function createFakeD1(
       sql,
       params,
       bind: (...values: unknown[]): D1PreparedStatement => {
+        assertD1BindValues(values);
         calls.push({ sql, params: values });
         return statement(sql, values);
       },
@@ -441,18 +444,6 @@ export function createFakeD1(
         failIfInjected(sql, params);
         const results = query(sql, params) as T[];
         return { results, success: true, meta: { duration: 0, rows_read: results.length } };
-      },
-      first: async <T = unknown>(column?: string): Promise<T | null> => {
-        failIfInjected(sql, params);
-        const row = query(sql, params)[0];
-        if (row === undefined || row === null) return null;
-        if (column === undefined) return row as T;
-        // A real D1 rejects an unknown column; returning `undefined` would be doubly wrong, since
-        // the declared return is `T | null`.
-        if (typeof row !== "object" || !Object.hasOwn(row as object, column)) {
-          throw new Error(`D1_ERROR: no such column: ${column}`);
-        }
-        return (row as Record<string, unknown>)[column] as T;
       },
       run: async (): Promise<D1Result<unknown>> => {
         failIfInjected(sql, params);
@@ -472,7 +463,7 @@ export function createFakeD1(
       failIfInjected(fs.sql, fs.params);
       if (fs.sql === ROWS_WRITTEN_GUARD && changed === 0) throw new Error("D1_ERROR: integer overflow");
       const written = options?.rowsWritten?.(fs.sql, fs.params) ?? 0;
-      if (D1_WRITE.test(fs.sql)) changed = written;
+      if (isD1Write(fs.sql)) changed = written;
       return { results: query(fs.sql, fs.params) as T[], success: true, meta: { duration: 0, rows_written: written, changes: written } };
     });
   };
@@ -486,10 +477,6 @@ export function createFakeD1(
       sessions.push(constraint);
       const bookmark = `00000000-${sessions.length.toString(16).padStart(8, "0")}-00000000-${"0".repeat(32)}`;
       return { prepare, batch, getBookmark: () => bookmark };
-    },
-    exec: async (sql: string): Promise<{ count: number; duration: number }> => {
-      failIfInjected(sql, []);
-      return { count: 0, duration: 0 };
     },
   };
 }

@@ -3,9 +3,9 @@ import { rmSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { gateFixtureRoot } from "../../../src/tooling/gate/checks/gate.fixture";
-import { renderStatements, ruleStatements } from "./render";
+import { renderStatements, readRuleStatements } from "./render";
 
-const DEFINE = resolve(import.meta.dir, "define.ts");
+const definePath = resolve(import.meta.dir, "define.ts");
 
 const STATEMENTS = new Map([["forge-x", "Never do x."]]);
 
@@ -15,7 +15,7 @@ afterAll(() => {
 });
 
 function ruleFile(id: string, statement: string): string {
-  return `import { defineRules } from ${JSON.stringify(DEFINE)};\nexport default defineRules([{ id: "${id}", statement: "${statement}", detectors: [{ kind: "review" }] }]);\n`;
+  return `import { defineRules } from ${JSON.stringify(definePath)};\nexport default defineRules([{ id: "${id}", statement: "${statement}", detectors: [{ kind: "review" }] }]);\n`;
 }
 
 describe("renderStatements()", () => {
@@ -46,7 +46,7 @@ describe("ruleStatements()", () => {
     const library = gateFixtureRoot({ "config/rules.config.ts": ruleFile("forge-y", "Never do y.") }, "warden-render-lib-");
     roots.push(root, library);
 
-    const statements = ruleStatements({ root, kind: "apps", trees: [], dependencyRoot: library });
+    const statements = readRuleStatements({ root, kind: "apps", trees: [], dependencyRoot: library });
 
     expect(statements.get("app-x")).toBe("Never do x.");
     expect(statements.get("forge-y")).toBe("Never do y.");
@@ -56,6 +56,6 @@ describe("ruleStatements()", () => {
     const root = gateFixtureRoot({ "config/rules.config.ts": "export default 1;\n" }, "warden-render-bad-");
     roots.push(root);
 
-    expect(() => ruleStatements({ root, kind: "libs", trees: [] })).toThrow("default export is not an array");
+    expect(() => readRuleStatements({ root, kind: "libs", trees: [] })).toThrow("default export is not an array");
   });
 });

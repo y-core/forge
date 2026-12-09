@@ -26,7 +26,7 @@ export function assertClientSlug(slug: string): void {
     refuse(`${JSON.stringify(slug)} is not a client slug: lowercase letters, digits and inner hyphens, at most 64 characters`);
 }
 
-/** Refuses a URI list that is empty when `required`, longer than `CLIENT_URIS_MAX`, repeats a URI, or holds one longer than `CLIENT_URI_MAX` or not absolute https without fragment or userinfo. @internal */
+/** Refuses a URI list that is empty when `required` or breaks a client URI limit. @internal */
 export function assertClientUris(flag: string, uris: readonly string[], required: boolean): void {
   const checked = checkClientUris(uris, required);
   if (checked.ok) return;
@@ -143,7 +143,7 @@ export async function rotateClient(
   }
 }
 
-/** Empties the client's previous secret slot, so only the current secret is accepted. @internal */
+/** Empties the client's previous secret slot. @internal */
 export async function retirePreviousSecret(run: DbRunContext, slug: string): Promise<ClientReport> {
   assertClientSlug(slug);
   const store = await openAuthClientStore(run);
@@ -153,7 +153,7 @@ export async function retirePreviousSecret(run: DbRunContext, slug: string): Pro
   return reportClient({ ...client, previousSecretHash: null });
 }
 
-/** Stamps the client disabled, so the auth host refuses it at `/authorize` and on the back channel. @internal */
+/** Stamps the client disabled. @internal */
 export async function disableClient(run: DbRunContext, slug: string): Promise<ClientReport> {
   assertClientSlug(slug);
   const store = await openAuthClientStore(run);

@@ -3,7 +3,6 @@ import type { DisableDirective } from "../types.ts";
 
 const named = (directive: DisableDirective): string => (directive.value === "" ? "every rule" : `\`${directive.value}\``);
 
-// A blanket `oxlint-enable` only restores what was switched off, so naming rules is required of the disable forms alone.
 const suppresses = (directive: DisableDirective): boolean => directive.type.startsWith("disable");
 
 /** Reports any lint suppression that names no rule, or that is written without a reason. */
@@ -19,6 +18,7 @@ export const suppressionNeedsReason = defineLintRule("forge-suppression-needs-re
     return {
       Program(): void {
         for (const directive of context.sourceCode.getDisableDirectives().directives) {
+          // A blanket `oxlint-enable` only restores what was switched off, so only the disable forms need to name rules.
           if (suppresses(directive) && directive.value.trim() === "") {
             report(
               `\`oxlint-${directive.type}\` names no rule, so it suppresses every rule — name the rules it is for, so nothing else is silenced with them.`,

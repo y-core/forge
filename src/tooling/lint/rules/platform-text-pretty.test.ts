@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { attribute, call, element, literal, other, runRule } from "../lint.fixture.ts";
+import { platformTextBalance } from "./platform-text-balance.ts";
 import { platformTextPretty } from "./platform-text-pretty.ts";
 
 const PREFIX = "[forge-ui-platform-text-pretty] ";
@@ -22,11 +23,23 @@ describe("platform-text-pretty", () => {
     expect(runRule(platformTextPretty, element("p", attribute("class", literal("max-w-prose text-pretty"))))).toEqual([]);
   });
 
+  it("stands down on a capped display heading, which passes both text-wrap rules with `text-balance` alone", () => {
+    const hero = element("h1", attribute("class", literal("max-w-prose text-3xl font-semibold text-balance")));
+
+    expect([runRule(platformTextPretty, hero), runRule(platformTextBalance, hero)]).toEqual([[], []]);
+  });
+
+  it("leaves a capped display heading with no `text-balance` to the balance rule alone", () => {
+    const hero = element("h1", attribute("class", literal("max-w-prose text-4xl")));
+
+    expect([runRule(platformTextPretty, hero), runRule(platformTextBalance, hero).length]).toEqual([[], 1]);
+  });
+
   it("reads the `text-pretty` out of a sibling `cn()` argument", () => {
     expect(runRule(platformTextPretty, attribute("class", call("cn", literal("prose"), literal("text-pretty"))))).toEqual([]);
   });
 
-  it("leaves the word `prose` in an ordinary sentence alone — the false positive that dominated the line scan", () => {
+  it("leaves the word `prose` in an ordinary sentence alone", () => {
     expect(runRule(platformTextPretty, other("CallExpression", literal("the intro prose reads well")))).toEqual([]);
   });
 });

@@ -58,7 +58,7 @@ const BARE_URL = /https?:\/\/\S/;
 const INLINE_DOC_LINK = /\]\([^)]*\.md(?:#[^)]*)?\)/;
 const INLINE_LINK = /\[([^\]]*)\]\([^)]*\)/g;
 
-/** GitHub's heading anchor for `heading`, so a `#fragment` can be checked against the live title. @public */
+/** GitHub's heading anchor for `heading`. @public */
 export function deriveGithubSlug(heading: string): string {
   // `github-slugger`'s rule exactly: punctuation drops in place and the hyphen runs that leaves are
   // kept, because a browser anchors `Renderers — the http one` at `renderers--the-http-one`.
@@ -83,8 +83,6 @@ export function splitTableRow(line: string): string[] {
       i++;
       continue;
     }
-    // An unclosed run is literal text, not a span that swallows the rest of the row — otherwise a
-    // cell holding a lone backtick would hide every separator after it.
     if (char === "`") ticks = ticks === 0 ? (trimmed.indexOf("`", i + 1) === -1 ? 0 : 1) : 0;
     if (char === "|" && ticks === 0) {
       cells.push(current);
@@ -94,7 +92,6 @@ export function splitTableRow(line: string): string[] {
     current += char;
   }
   cells.push(current);
-  // A leading and a trailing pipe each open an empty cell that is punctuation, not data.
   if (cells.length > 1 && cells[0]?.trim() === "") cells.shift();
   if (cells.length > 1 && cells.at(-1)?.trim() === "") cells.pop();
   return cells.map((cell) => cell.trim());
@@ -218,8 +215,6 @@ export function parseMarkdown(source: string): MarkdownDoc {
       continue;
     }
 
-    // A `=` rule under a paragraph is a setext heading and is reported rather than rewritten; a `-`
-    // or `*` rule after a blank line is a thematic break.
     if (SETEXT.test(line) && !afterBlank && kinds[i - 1] === "paragraph") {
       kinds[i] = "setext-underline";
       const text = lines[i - 1] ?? "";
@@ -302,7 +297,6 @@ export function parseMarkdown(source: string): MarkdownDoc {
     afterBlank = false;
   }
 
-  // An item runs to the last line that is blank or indented past its marker, trailing blanks dropped.
   for (const entry of flatItems) {
     let end = entry.line;
     let previousBlank = false;
@@ -345,27 +339,33 @@ export function parseMarkdown(source: string): MarkdownDoc {
 
 function mapOutsideCode(text: string, transform: (part: string) => string): string {
   let out = "";
+  let pending = "";
   let i = 0;
   while (i < text.length) {
     const tick = text.indexOf("`", i);
-    if (tick === -1) return out + transform(text.slice(i));
-    out += transform(text.slice(i, tick));
+    if (tick === -1) {
+      pending += text.slice(i);
+      break;
+    }
     let width = 0;
     while (text[tick + width] === "`") width++;
     const run = "`".repeat(width);
     const close = text.indexOf(run, tick + width);
-    // An unclosed run is literal text, so what follows it is still prose.
-    if (close === -1) return out + text.slice(tick);
-    out += text.slice(tick, close + width);
+    if (close === -1) {
+      pending += text.slice(i, tick + width);
+      i = tick + width;
+      continue;
+    }
+    out += transform(pending + text.slice(i, tick)) + text.slice(tick, close + width);
+    pending = "";
     i = close + width;
   }
-  return out;
+  return out + transform(pending);
 }
 
 function normalizeEmphasis(text: string, rule: EmphasisRule): string {
   return mapOutsideCode(text, (part) => {
     const held: string[] = [];
-    // Strong spans are held aside so the single-delimiter pass cannot reach inside one.
     const strong = part.replace(STRONG, (_match, _delim: string, inner: string) => {
       held.push(`${rule.strong}${inner}${rule.strong}`);
       return `\uE000${held.length - 1}\uE000`;
@@ -452,7 +452,6 @@ function hasEscapedBacktick(text: string): boolean {
     }
     let width = 0;
     while (text[i + width] === "`") width++;
-    // A code span closes on the next run of exactly its width; an unclosed run is literal text, so what follows it is still prose.
     let close = -1;
     for (let j = i + width; j < text.length;) {
       if (text[j] !== "`") {
@@ -545,7 +544,6 @@ export function validateMarkdown(file: string, doc: MarkdownDoc, rules: Markdown
 
     if (resolved.hardTabs === "forbid" && line.includes("\t")) findings.push(createFailure("hard tab — indent with spaces", at));
 
-    // Compared against the tab-expanded line, so a tab is reported once — by the rule that owns it.
     const expanded = resolved.hardTabs === "forbid" ? line.replace(/\t/g, "  ") : line;
     const rewritten = rewriteLine(expanded, kind, resolved);
     if (rewritten !== expanded) {
@@ -568,8 +566,6 @@ export function validateMarkdown(file: string, doc: MarkdownDoc, rules: Markdown
       }
     }
 
-    // Only a document link converts: an external URL is named once and carries its own meaning, where
-    // a path is repeated and is the thing a definition block exists to state once.
     if (resolved.linkStyle === "reference" && !fenceLines.has(index + 1) && INLINE_DOC_LINK.test(prose(line))) {
       findings.push(createFailure("inline link to a document — write it as `[text][id]` with a definition", at));
     }
@@ -656,20 +652,18 @@ export function renderMarkdown(doc: MarkdownDoc, rules: MarkdownRules = {}): str
 
   for (const [index, line] of out.entries()) {
     const kind = doc.kinds[index] ?? "paragraph";
-    if (isLiteral(kind) || kind === "table") continue;
+    if (isLiteral(kind)) continue;
     out[index] = rewriteLine(line, kind, resolved);
   }
 
   if (resolved.tables === "compact") {
     for (const table of doc.tables) {
-      for (const row of table.rows) out[row.line - 1] = renderTableRow(row, table.indent);
+      for (const row of table.rows) out[row.line - 1] = renderTableRow({ ...row, cells: splitTableRow(out[row.line - 1] ?? "") }, table.indent);
     }
   }
 
   if (resolved.listIndent === "content-column") {
     const desired = desiredIndents(doc.lists, undefined, new Map());
-    // Parent first, and a child's own lines withheld from its parent's shift: each item's shift is
-    // absolute, so applying both would move a nested item twice.
     for (const item of flattenListItems(doc.lists)) {
       const shift = (desired.get(item.line) ?? item.indent) - item.indent;
       if (shift === 0) continue;
@@ -685,27 +679,33 @@ export function renderMarkdown(doc: MarkdownDoc, rules: MarkdownRules = {}): str
     }
   }
 
-  const spaced = resolved.blankLineAround === "off" ? out : insertBlankLines(out, doc, resolved.blankLineAround);
+  const placed = out.map((text, index) => ({ text, literal: isLiteral(doc.kinds[index]) }));
+  const spaced = resolved.blankLineAround === "off" ? placed : insertBlankLines(placed, doc, resolved.blankLineAround);
 
-  const trimmed = spaced.map((line, index) => trimTrailing(line, spaced[index + 1], resolved));
+  const trimmed = spaced.map(({ text, literal }, index) => (literal ? text : trimTrailing(text, spaced[index + 1]?.text, resolved)));
   while (trimmed.length > 0 && trimmed.at(-1)?.trim() === "") trimmed.pop();
   return `${trimmed.join("\n")}\n`;
 }
 
-function insertBlankLines(lines: readonly string[], doc: MarkdownDoc, kinds: readonly BlockSpan["kind"][]): string[] {
+interface PlacedLine {
+  text: string;
+  literal: boolean;
+}
+
+const BLANK: PlacedLine = { text: "", literal: false };
+
+function insertBlankLines(lines: readonly PlacedLine[], doc: MarkdownDoc, kinds: readonly BlockSpan["kind"][]): PlacedLine[] {
   const before = new Set<number>();
   const after = new Set<number>();
   for (const { block, side } of missingBlankLines(doc, kinds)) {
     if (side === "before") before.add(block.start);
     else after.add(block.end);
   }
-  const out: string[] = [];
+  const out: PlacedLine[] = [];
   for (const [index, line] of lines.entries()) {
-    // One blank fills the gap even when the block above asked for one after it and this one asked
-    // for one before it — otherwise a fence followed by a list would gain two.
-    if (before.has(index + 1) && out.at(-1) !== "") out.push("");
+    if (before.has(index + 1) && out.at(-1)?.text !== "") out.push(BLANK);
     out.push(line);
-    if (after.has(index + 1)) out.push("");
+    if (after.has(index + 1)) out.push(BLANK);
   }
   return out;
 }

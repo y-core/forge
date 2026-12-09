@@ -1,10 +1,58 @@
-import { base64urlDecode, base64urlEncode, sha256, utf8Encode } from "../../crypto/primitives/mod";
+import { base64urlDecode, base64urlEncode } from "../../crypto/primitives/base64";
+import { utf8Encode } from "../../crypto/primitives/bytes";
+import { sha256 } from "../../crypto/primitives/digest";
 import type { AuthAlgorithm } from "../types";
 import { COSE_ML_DSA, isCoseMlDsaAlgorithm } from "./cose";
 import type { RawPublicSubtleCrypto } from "./types";
 import type { PasskeyAssertionCredential } from "./types";
 import type { PasskeyRegistrationCredential } from "./types";
-import type { AuthenticatorDataFixture, CeremonyCborValue, PasskeyAssertionFixture, PasskeyKeyPair, PasskeyRegistrationFixture } from "./types";
+
+/** Anything this fixture's CBOR encoder writes. @internal */
+export type CeremonyCborValue = number | string | Uint8Array<ArrayBuffer> | Map<CeremonyCborValue, CeremonyCborValue>;
+
+/** A generated credential key pair, with the COSE encoding of its public half. @internal */
+export interface PasskeyKeyPair {
+  readonly algorithm: AuthAlgorithm;
+  readonly cosePublicKey: Uint8Array<ArrayBuffer>;
+  sign(data: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>>;
+}
+
+/** What one authenticator-data blob declares. @internal */
+export interface AuthenticatorDataFixture {
+  readonly rpId: string;
+  readonly flags: number;
+  readonly signCount?: number;
+  readonly credentialId?: Uint8Array<ArrayBuffer>;
+  readonly cosePublicKey?: Uint8Array<ArrayBuffer>;
+}
+
+/** What one registration ceremony fixture declares. @internal */
+export interface PasskeyRegistrationFixture {
+  readonly key: PasskeyKeyPair;
+  readonly rpId: string;
+  readonly origin: string;
+  readonly challenge: string;
+  readonly credentialId: Uint8Array<ArrayBuffer>;
+  readonly flags?: number;
+  readonly signCount?: number;
+  readonly fmt?: string;
+  readonly attStmt?: Map<CeremonyCborValue, CeremonyCborValue>;
+  readonly transports?: readonly string[];
+  readonly trailing?: Uint8Array<ArrayBuffer>;
+}
+
+/** What one authentication ceremony fixture declares. @internal */
+export interface PasskeyAssertionFixture {
+  readonly key: PasskeyKeyPair;
+  readonly rpId: string;
+  readonly origin: string;
+  readonly challenge: string;
+  readonly credentialId: string;
+  readonly flags?: number;
+  readonly signCount?: number;
+  readonly userHandle?: string;
+  readonly signOver?: Uint8Array<ArrayBuffer>;
+}
 
 /** The authenticator-data flag bits, by the name the specification gives each. @internal */
 export const PASSKEY_FLAG = { up: 0x01, uv: 0x04, be: 0x08, bs: 0x10, at: 0x40, ed: 0x80 } as const;
@@ -16,7 +64,7 @@ function head(major: number, value: number): number[] {
   return [(major << 5) | 26, (value >>> 24) & 0xff, (value >>> 16) & 0xff, (value >>> 8) & 0xff, value & 0xff];
 }
 
-/** Encodes the CTAP2 CBOR subset a ceremony carries, so a fixture is bytes and not a mocked parser. @internal */
+/** Encodes the CTAP2 CBOR subset a ceremony carries. @internal */
 export function ceremonyCborEncode(value: CeremonyCborValue): Uint8Array<ArrayBuffer> {
   if (typeof value === "number") return new Uint8Array(value >= 0 ? head(0, value) : head(1, -1 - value));
   if (typeof value === "string") {
@@ -116,7 +164,7 @@ export async function createPasskeyKeyPair(algorithm: AuthAlgorithm): Promise<Pa
 type WithExtensions = { readonly extensions?: Map<CeremonyCborValue, CeremonyCborValue> };
 
 /** Builds one authenticator-data blob, the attested segment and then the extensions map each when supplied. @internal */
-export async function fakeAuthenticatorData(fixture: AuthenticatorDataFixture & WithExtensions): Promise<Uint8Array<ArrayBuffer>> {
+export async function createFakeAuthenticatorData(fixture: AuthenticatorDataFixture & WithExtensions): Promise<Uint8Array<ArrayBuffer>> {
   const header = [...(await sha256(fixture.rpId)), fixture.flags];
   const counter = new Uint8Array(4);
   new DataView(counter.buffer).setUint32(0, fixture.signCount ?? 0, false);
@@ -137,13 +185,13 @@ export async function fakeAuthenticatorData(fixture: AuthenticatorDataFixture & 
 }
 
 /** Builds one `clientDataJSON` blob, exactly as the browser would serialize it. @internal */
-export function fakeClientData(fields: { type: string; challenge: string; origin: string; crossOrigin?: boolean }): Uint8Array<ArrayBuffer> {
+export function createFakeClientData(fields: { type: string; challenge: string; origin: string; crossOrigin?: boolean }): Uint8Array<ArrayBuffer> {
   return utf8Encode(JSON.stringify(fields));
 }
 
 /** Builds the registration credential a browser would post for one ceremony. @internal */
-export async function fakePasskeyRegistration(fixture: PasskeyRegistrationFixture & WithExtensions): Promise<PasskeyRegistrationCredential> {
-  const authData = await fakeAuthenticatorData({
+export async function createFakePasskeyRegistration(fixture: PasskeyRegistrationFixture & WithExtensions): Promise<PasskeyRegistrationCredential> {
+  const authData = await createFakeAuthenticatorData({
     rpId: fixture.rpId,
     flags: fixture.flags ?? PASSKEY_FLAG.up | PASSKEY_FLAG.uv | PASSKEY_FLAG.at | (fixture.extensions ? PASSKEY_FLAG.ed : 0),
     ...(fixture.signCount === undefined ? {} : { signCount: fixture.signCount }),
@@ -163,7 +211,7 @@ export async function fakePasskeyRegistration(fixture: PasskeyRegistrationFixtur
   return {
     id: base64urlEncode(fixture.credentialId),
     response: {
-      clientDataJSON: base64urlEncode(fakeClientData({ type: "webauthn.create", challenge: fixture.challenge, origin: fixture.origin })),
+      clientDataJSON: base64urlEncode(createFakeClientData({ type: "webauthn.create", challenge: fixture.challenge, origin: fixture.origin })),
       attestationObject: base64urlEncode(object),
       ...(fixture.transports ? { transports: fixture.transports } : {}),
     },
@@ -171,13 +219,13 @@ export async function fakePasskeyRegistration(fixture: PasskeyRegistrationFixtur
 }
 
 /** Builds the assertion a browser would post, signed over `authenticatorData ‖ SHA-256(clientDataJSON)`. @internal */
-export async function fakePasskeyAssertion(fixture: PasskeyAssertionFixture): Promise<PasskeyAssertionCredential> {
-  const authenticatorData = await fakeAuthenticatorData({
+export async function createFakePasskeyAssertion(fixture: PasskeyAssertionFixture): Promise<PasskeyAssertionCredential> {
+  const authenticatorData = await createFakeAuthenticatorData({
     rpId: fixture.rpId,
     flags: fixture.flags ?? PASSKEY_FLAG.up | PASSKEY_FLAG.uv,
     ...(fixture.signCount === undefined ? {} : { signCount: fixture.signCount }),
   });
-  const clientData = fakeClientData({ type: "webauthn.get", challenge: fixture.challenge, origin: fixture.origin });
+  const clientData = createFakeClientData({ type: "webauthn.get", challenge: fixture.challenge, origin: fixture.origin });
   const hash = await sha256(clientData);
   const signed = fixture.signOver ?? new Uint8Array([...authenticatorData, ...hash]);
 

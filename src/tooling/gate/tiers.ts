@@ -17,13 +17,13 @@ function isTierRef(entry: Step | TierRef): entry is TierRef {
   return !("label" in entry);
 }
 
-function entriesOf<K extends GateTier>(tiers: StepTiers, key: K): readonly (Step | TierRef)[] | undefined {
+function readTierEntries<K extends GateTier>(tiers: StepTiers, key: K): readonly (Step | TierRef)[] | undefined {
   return tiers[key];
 }
 
 /** Every step a table declares directly, its tiers walked in ascending order and each tier's order kept. @public */
 export function flattenStepTiers(tiers: StepTiers): readonly Step[] {
-  return GATE_TIERS.flatMap((key) => (entriesOf(tiers, key) ?? []).filter((entry): entry is Step => !isTierRef(entry)));
+  return GATE_TIERS.flatMap((key) => (readTierEntries(tiers, key) ?? []).filter((entry): entry is Step => !isTierRef(entry)));
 }
 
 /** Whether a loaded module default is a `defineStepsConfig` table. @public */
@@ -44,12 +44,12 @@ export function mergeTiers(a: StepTiers, b: StepTiers): StepTiers {
   return Object.fromEntries(GATE_TIERS.flatMap((key) => mergeKey(key))) as StepTiers;
 }
 
-function duplicateLabels(steps: readonly Step[]): readonly string[] {
+function findDuplicateLabels(steps: readonly Step[]): readonly string[] {
   const labels = steps.map((step) => step.label);
   return [...new Set(labels.filter((label, index) => labels.indexOf(label) !== index))];
 }
 
-function nearestBelow(resolved: Partial<Record<GateTier, ResolvedTier>>, key: GateTier): [GateTier, ResolvedTier] | undefined {
+function findNearestTierBelow(resolved: Partial<Record<GateTier, ResolvedTier>>, key: GateTier): [GateTier, ResolvedTier] | undefined {
   for (let index = GATE_TIERS.indexOf(key) - 1; index >= 0; index--) {
     const below = GATE_TIERS[index];
     const found = below === undefined ? undefined : resolved[below];
@@ -63,9 +63,9 @@ export function resolveTiers(tiers: StepTiers): Result<ResolvedTiers, string> {
   const resolved: Partial<Record<GateTier, ResolvedTier>> = {};
 
   for (const key of GATE_TIERS) {
-    const entries = entriesOf(tiers, key);
+    const entries = readTierEntries(tiers, key);
     if (entries === undefined) {
-      const below = nearestBelow(resolved, key);
+      const below = findNearestTierBelow(resolved, key);
       if (below !== undefined) resolved[key] = { steps: below[1].steps, home: below[1].home, from: below[1].from ?? below[0] };
       continue;
     }
@@ -92,7 +92,7 @@ export function resolveTiers(tiers: StepTiers): Result<ResolvedTiers, string> {
       Object.assign(home, included.home);
     }
 
-    const duplicated = duplicateLabels(steps);
+    const duplicated = findDuplicateLabels(steps);
     if (duplicated.length > 0) {
       return err(
         `Duplicate step label in the ${key} tier: ${duplicated.join(", ")}. A label is the \`--only\` token and the name reported on failure, so it must name exactly one step.`,

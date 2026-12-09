@@ -9,8 +9,6 @@ import { createPdfPen } from "./path";
 import { createPdfRenderer } from "./renderer";
 import type { PdfDocument } from "./types";
 
-// Read back through the conformance parser rather than by regex over the bytes, because the
-// compressed leg packs every one of these dictionaries into an `/ObjStm` where no regex reaches it.
 const decoder = new TextDecoder("latin1");
 
 interface Extracted {
@@ -60,8 +58,6 @@ async function extract(bytes: Uint8Array<ArrayBuffer>): Promise<Extracted> {
   );
   const rootKids = [...(/\/K \[([^\]]*)\]/.exec(root)?.[1] ?? "").matchAll(/(\d+) 0 R/g)].map((found) => Number(found[1]));
 
-  // A leaf is an element marking content; a container's `/K` is nothing but references to its
-  // children, so the walk stops where `/K` names a marked-content id rather than an object.
   const leaves: number[] = [];
   const walk = (id: number): void => {
     const element = objects.get(id) ?? "";
@@ -76,8 +72,6 @@ async function extract(bytes: Uint8Array<ArrayBuffer>): Promise<Extracted> {
 }
 
 function markOf(element: string): number | undefined {
-  // A link's kids are `[n << /Type /OBJR … >>]` and everything else's are a bare `n`, so a pattern
-  // written for one shape silently skips the other — and the link leg is the one that drifts.
   const found = /\/K \[?(\d+)/.exec(element)?.[1];
   return found === undefined ? undefined : Number(found);
 }
@@ -93,8 +87,6 @@ function closureFailures(found: Extracted): string[] {
     }
     const listed = found.nums.get(key) ?? [];
     for (const mcid of found.mcids.get(page) ?? []) {
-      // The invariant is positional: a reader finds the element for `/MCID n` at offset n of the
-      // array its page's key resolves to. An existence check passes straight through a transposition.
       const id = listed[mcid];
       if (id === undefined) {
         failures.push(`page ${page}: /MCID ${mcid} has no element at offset ${mcid} of /Nums ${key}`);
@@ -114,8 +106,6 @@ function closureFailures(found: Extracted): string[] {
 
 const pen = createPdfPen().move(0, 0).line(40, 0).line(40, 20).close();
 
-// More than one page, because a single page cannot exhibit the index drift this closes; and one of
-// each leg that indexes separately — a link, an artifact, and a drawing a reader announces.
 const DOC: PdfDocument = {
   title: "Declaration of interest",
   content: [
@@ -138,8 +128,6 @@ async function renderedDocument(compress = false): Promise<Uint8Array<ArrayBuffe
   return rendered.data;
 }
 
-// Both legs, because the compressed one is where a packing bug would land: every element moves into
-// a container, and a tree that resolved by file offset would resolve to nothing there.
 const LEGS = [false, true];
 
 describe("a marked run and the element that owns it point at each other", () => {
@@ -176,8 +164,6 @@ describe("a marked run and the element that owns it point at each other", () => 
   });
 });
 
-// Without this the assertion above is an aspiration: a helper that never rejects anything passes a
-// drifted file as happily as a sound one. Mutating as text keeps these on the uncompressed leg.
 describe("the closure check rejects a tree whose order has been transposed", () => {
   test("swapping two element numbers inside one page's /Nums array is caught", async () => {
     const file = decoder.decode(await renderedDocument());
@@ -207,7 +193,6 @@ describe("the tree is rooted and nested as UA-1 requires", () => {
       const found = await extract(await renderedDocument(compress));
       expect(found.rootKids).toHaveLength(1);
       expect(found.objects.get(found.rootKids[0] ?? 0)).toContain("/S /Document");
-      // Past every key issued, which is more than one per page once an annotation takes one too.
       const declared = Number(/\/ParentTreeNextKey (\d+)/.exec([...found.objects.values()].join("\n"))?.[1]);
       expect(declared).toBeGreaterThanOrEqual(found.pages.length);
     }
@@ -217,8 +202,6 @@ describe("the tree is rooted and nested as UA-1 requires", () => {
     const found = await extract(await renderedDocument());
     const sects = [...found.objects.values()].filter((object) => object.includes("/S /Sect"));
     expect(sects.length).toBeGreaterThan(1);
-    // The fixture's second heading opens on page two, so a leaf's `/Pg` is its own page and never
-    // the one its section began on — which is the claim a container spanning pages has to honour.
     for (const page of found.pages) {
       for (const mcid of found.mcids.get(page) ?? []) {
         expect(found.objects.get(found.nums.get(found.parents.get(page) ?? 0)?.[mcid] ?? 0)).toContain(`/Pg ${page} 0 R`);
@@ -226,8 +209,6 @@ describe("the tree is rooted and nested as UA-1 requires", () => {
     }
   });
 
-  // Nesting is the one change that could reorder what a reader hears while leaving every other
-  // assertion here green, so the flattened tree is held against the stream that painted it.
   test("the flattened reading order is the paint order of the display list", async () => {
     for (const compress of LEGS) {
       const found = await extract(await renderedDocument(compress));

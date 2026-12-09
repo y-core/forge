@@ -2,7 +2,9 @@ import { describe, expect, it } from "bun:test";
 
 import { CSRF_FIELD_DEFAULT } from "../../../form/constants";
 import { readAttribute } from "../../../testing/markup";
-import { authorizeUrl, fakeIssuerStores, issuerBrowser, mountIssuer, NOTES, tokenIn } from "./front.fixture";
+import type { AuthSessionStore } from "../../types";
+import { authorizeUrl, createFakeIssuerStores, issuerBrowser, mountIssuer, NOTES, tokenIn } from "./front.fixture";
+import type { IssuerMountOptions } from "./front.fixture";
 
 const POST_LOGOUT = NOTES.postLogoutUris[0] ?? "";
 
@@ -10,10 +12,10 @@ function signoutUrl(fields: Record<string, string>): string {
   return `/signout?${new URLSearchParams(fields).toString()}`;
 }
 
-const TO_NOTES = signoutUrl({ client_id: NOTES.id, post_logout_redirect_uri: POST_LOGOUT });
+const toNotes = signoutUrl({ client_id: NOTES.id, post_logout_redirect_uri: POST_LOGOUT });
 
-async function signedIn(stores = fakeIssuerStores()) {
-  const mounted = mountIssuer({ stores });
+async function signedIn(stores = createFakeIssuerStores(), web: IssuerMountOptions<AuthSessionStore>["web"] = {}) {
+  const mounted = mountIssuer({ stores, web });
   const browser = issuerBrowser(mounted.app);
   expect((await browser.signIn()).status).toBe(204);
   expect(mounted.sessions.rows.size).toBe(1);
@@ -27,8 +29,8 @@ function formOf(html: string): [string, boolean] {
 describe("/signout — the confirm page", () => {
   it("posts back to the sign-out path with a token, carrying the app's query", async () => {
     const { browser } = await signedIn();
-    const res = await browser.get(TO_NOTES);
-    expect([res.status, formOf(await res.text())]).toEqual([200, [TO_NOTES, true]]);
+    const res = await browser.get(toNotes);
+    expect([res.status, formOf(await res.text())]).toEqual([200, [toNotes, true]]);
   });
 
   it("serves a visitor the auth host holds no session for, rather than sending them to sign in", async () => {
@@ -41,7 +43,7 @@ describe("/signout — the confirm page", () => {
     ["a post-logout URI with no client", signoutUrl({ post_logout_redirect_uri: POST_LOGOUT })],
     ["a client with no post-logout URI", signoutUrl({ client_id: NOTES.id })],
     ["an unknown client", signoutUrl({ client_id: "01920000-0000-7000-8000-0000000000ff", post_logout_redirect_uri: POST_LOGOUT })],
-    ["a repeated parameter", `${TO_NOTES}&client_id=${NOTES.id}`],
+    ["a repeated parameter", `${toNotes}&client_id=${NOTES.id}`],
   ])("refuses %s on its own page, redirecting nowhere", async (_name, url) => {
     const { browser } = await signedIn();
     const res = await browser.get(url);
@@ -56,7 +58,7 @@ describe("/signout — the confirm page", () => {
 describe("/signout — the submission", () => {
   it("deletes the parent session and lands on the exact registered post-logout URI", async () => {
     const { browser, sessions } = await signedIn();
-    const res = await browser.submit(TO_NOTES);
+    const res = await browser.submit(toNotes);
     expect([res.status, res.headers.get("location"), sessions.rows.size]).toEqual([303, POST_LOGOUT, 0]);
   });
 
@@ -93,8 +95,26 @@ describe("/signout — the submission", () => {
   });
 
   it("answers 503 and keeps the session when the client store is down", async () => {
-    const { browser, sessions } = await signedIn(fakeIssuerStores(undefined, undefined, "clients"));
-    const res = await browser.post(TO_NOTES, { [CSRF_FIELD_DEFAULT]: await browser.token() });
+    const { browser, sessions } = await signedIn(createFakeIssuerStores(undefined, undefined, "clients"));
+    const res = await browser.post(toNotes, { [CSRF_FIELD_DEFAULT]: await browser.token() });
     expect([res.status, res.headers.get("location"), sessions.rows.size]).toEqual([503, null, 1]);
+  });
+
+  it("keeps options.auth.signOut: with keepVisitorData the session cookie is rotated, not cleared", async () => {
+    const sessionCookie = (res: Response) => res.headers.getSetCookie().find((value) => value.startsWith("__Host-session=")) ?? "";
+    const cleared = sessionCookie(await (await signedIn()).browser.submit("/signout"));
+    const kept = sessionCookie(await (await signedIn(createFakeIssuerStores(), { signOut: { keepVisitorData: true } })).browser.submit("/signout"));
+    const [keptPair = "", ...keptAttributes] = kept.split("; ");
+    expect({ cleared, keptValue: keptPair !== "__Host-session=", keptAttributes }).toEqual({
+      cleared: "__Host-session=; HttpOnly; Max-Age=0; Path=/; SameSite=Lax; Secure",
+      keptValue: true,
+      keptAttributes: ["HttpOnly", "Max-Age=15552000", "Path=/", "SameSite=Lax", "Secure"],
+    });
+  });
+
+  it("sends no Clear-Site-Data, though options.auth.signoutClearsSiteData is set", async () => {
+    const { browser } = await signedIn(createFakeIssuerStores(), { signoutClearsSiteData: true });
+    const res = await browser.submit("/signout");
+    expect([res.status, res.headers.get("clear-site-data")]).toEqual([303, null]);
   });
 });

@@ -1,7 +1,20 @@
 import { describe, expect, it } from "bun:test";
 
 import { attributeNamed, containsTag, enclosingElement, openingTag, spreadName, statedString, tagName } from "./jsx.ts";
-import { attribute, container, element, identifier, jsxElement, literal, memberElement, other, runRule, spread } from "./lint.fixture.ts";
+import {
+  attribute,
+  container,
+  element,
+  identifier,
+  interpolated,
+  jsxElement,
+  literal,
+  memberElement,
+  other,
+  runRule,
+  spread,
+  template,
+} from "./lint.fixture.ts";
 import type { AstNode, LintRule } from "./types.ts";
 
 function readAt(root: AstNode, type: string, read: (node: AstNode) => string): string[] {
@@ -48,6 +61,11 @@ describe("statedString()", () => {
 
   it("reads nothing from a value resolved at render time", () => {
     expect(statedString(container(identifier("politeness")))).toBeUndefined();
+    expect(statedString(container(interpolated(["", ""], [identifier("politeness")])))).toBeUndefined();
+  });
+
+  it("reads a template literal with no interpolation, which states its value as plainly as a quote", () => {
+    expect(statedString(container(template("assertive")))).toBe("assertive");
   });
 
   it("reads nothing from an absent value, which is a bare boolean attribute", () => {

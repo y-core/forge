@@ -7,11 +7,10 @@ import { refuseHookCtx } from "../context/refusal";
 import { matchedRoutePattern } from "../context/route-pattern";
 import type { Refusal, RefuseHook } from "../context/types";
 import { requestLog } from "../logging/request-logger";
-import { createTestContext, createMockExecutionContext } from "../testing/context";
+import { createTestContext, createFakeExecutionContext } from "../testing/context";
 import { captureLogs } from "../testing/logs";
 import { mapHandler } from "../testing/route";
-import * as securityBarrel from "./mod";
-import { limitRequests, createRateLimiter, rateLimitCheck, rateLimitsCtx, deriveRouteKeySuffix } from "./rate-limit";
+import { limitRequests, createRateLimiter, createRateLimitCheck, rateLimitsCtx, deriveRouteKeySuffix } from "./rate-limit";
 import { cfHeadersTrustedCtx } from "./request-id";
 import type { RateLimit, RateLimitTable } from "./types";
 
@@ -521,10 +520,10 @@ describe("createRateLimiter — logging through the request's logger", () => {
         { LIMITER: { limit: () => Promise.reject(new Error("rate limiter unreachable")) } },
       );
 
-      expect({ status: res.status, logged: recorded(capture), console: consoleLog.mock.calls.length }).toEqual({
+      expect({ status: res.status, logged: recorded(capture), console: consoleLog.mock.calls }).toEqual({
         status: 503,
         logged: [{ level: "error", message: "security.rate-limit.refused", source: "security", detail: "rate limiter unreachable" }],
-        console: 0,
+        console: [],
       });
     } finally {
       consoleLog.mockRestore();
@@ -869,7 +868,7 @@ describe("createRateLimiter — the methods it counts", () => {
       },
     };
     const request = new AsWrittenMethodRequest("http://localhost/test", "patch");
-    const res = await methodApp(["PATCH"]).fetch(request, { LIMITER: exhausted }, createMockExecutionContext());
+    const res = await methodApp(["PATCH"]).fetch(request, { LIMITER: exhausted }, createFakeExecutionContext());
     expect({ method: request.method, status: res.status, body: await res.text(), spent }).toEqual({
       method: "patch",
       status: 429,
@@ -1048,13 +1047,7 @@ describe("createRateLimiter — the 429's Retry-After", () => {
   });
 });
 
-describe("limitRequests", () => {
-  it("stays off the security barrel, so no consumer reaches the relaxation", () => {
-    expect(Object.values<unknown>(securityBarrel).includes(limitRequests)).toBe(false);
-  });
-});
-
-describe("rateLimitCheck", () => {
+describe("createRateLimitCheck", () => {
   function recording(spent: string[], success: boolean): RateLimit {
     return {
       limit: async ({ key }) => {
@@ -1066,7 +1059,7 @@ describe("rateLimitCheck", () => {
 
   async function check(env: Env, { method = "POST", methods }: { method?: string; methods?: readonly string[] } = {}) {
     const c = createTestContext<Env>(new AsWrittenMethodRequest("http://test/notes", method), { env });
-    const answer = await rateLimitCheck<Env>({ binding: "LIMITER", key: () => "user-7", ...(methods ? { methods } : {}) })(c);
+    const answer = await createRateLimitCheck<Env>({ binding: "LIMITER", key: () => "user-7", ...(methods ? { methods } : {}) })(c);
     return answer === undefined ? undefined : { status: answer.status, body: await answer.text() };
   }
 
@@ -1104,13 +1097,9 @@ describe("rateLimitCheck", () => {
   });
 
   it("refuses `methods` listing HEAD at construction", () => {
-    expect(() => rateLimitCheck<Env>({ binding: "LIMITER", methods: ["head"] })).toThrow(
+    expect(() => createRateLimitCheck<Env>({ binding: "LIMITER", methods: ["head"] })).toThrow(
       "createRateLimiter: `methods` cannot list HEAD, since a HEAD request reaches the chain as GET. List `GET`, which already counts HEAD requests.",
     );
-  });
-
-  it("stays off the security barrel", () => {
-    expect(Object.values<unknown>(securityBarrel).includes(rateLimitCheck)).toBe(false);
   });
 });
 
@@ -1146,9 +1135,5 @@ describe("deriveRouteKeySuffix", () => {
     }
 
     expect(keys).toStrictEqual(["1.2.3.4:/items/:id", "1.2.3.4:/items/:id", "1.2.3.4:<unmatched>"]);
-  });
-
-  it("is the export the security barrel publishes", () => {
-    expect(securityBarrel.deriveRouteKeySuffix).toBe(deriveRouteKeySuffix);
   });
 });

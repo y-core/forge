@@ -8,7 +8,7 @@ import { localTransfer } from "../db/backup/local-transfer";
 import { realDbIo } from "../db/io";
 import type { DbIo, Home } from "../db/types";
 
-const FIXTURE = join(dirname(fileURLToPath(import.meta.url)), "../db/backup/baseline-dump.fixture.ts");
+const baselineDumpPath = join(dirname(fileURLToPath(import.meta.url)), "../db/backup/baseline-dump.fixture.ts");
 
 const EXPORT_REFUSAL = /D1 Export error: [^\n]*/;
 
@@ -74,8 +74,8 @@ if (import.meta.main) {
       auth: null,
       synthesized: true,
     };
-    writeFileSync(FIXTURE, renderD1Baseline(await captureD1Baseline(io, home)));
-    console.log(`wrote ${FIXTURE}`);
+    writeFileSync(baselineDumpPath, renderD1Baseline(await captureD1Baseline(io, home)));
+    console.log(`wrote ${baselineDumpPath}`);
   } finally {
     await io.closeD1(null);
     rmSync(dir, { recursive: true, force: true });

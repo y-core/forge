@@ -18,7 +18,6 @@ import type { ForgeIcon } from "../../ui/core/types";
 import type { v } from "../../validation/validation";
 import type { AdminUserService } from "../admin/types";
 import type { AuthFactorRegistry, AuthFactorResolution } from "../factors/types";
-import type { AuthSecondFactorKind } from "../factors/types";
 import type { AuthSecondFactorRequirement } from "../factors/types";
 import type { AuthDeferral } from "../flows/types";
 import type { AuthEmailChangeFlow } from "../flows/types";
@@ -79,8 +78,6 @@ export interface AuthGuardOptions<Bindings = Record<string, unknown>> {
   readonly services: AuthGuardServices<Bindings>;
   /** Where an anonymous request is sent — read off `createAuthPaths`, never written as a literal. */
   readonly signinPath: string;
-  // Required, not optional: a session that owes a second factor is a session that has not finished
-  // signing in, and an option that could be left out is a deployment that silently admits one.
   /** Built per request, as the user store is; `requireAuth` asks it whether this identity still owes a factor. */
   readonly factors: AuthGuardResolver<Bindings, Pick<AuthFactorRegistry, "resolve">>;
   /** Where a session owing a step-up is sent to clear it — read off `createAuthPaths`. */
@@ -132,7 +129,7 @@ export interface AccessTokenGuardOptions<Scope extends string, Bindings = Record
   readonly now?: () => number;
 }
 
-/** The built route maps a guard chain attaches to; a builder that was never called is simply absent. @public */
+/** The built route maps a guard chain attaches to; a builder that was never called is absent. @public */
 export interface AuthRouteMaps {
   readonly auth?: RouteMap;
   readonly account?: RouteMap;
@@ -156,8 +153,8 @@ export interface AuthGuardChainOptions<Bindings = Record<string, unknown>> {
   readonly groups?: readonly AuthRouteGroup[];
   /** Origin/Referer allowlist for every group carrying a mutating leaf; forge cannot pick your origins, so omitting it throws rather than mounting one unchecked. */
   readonly origin: NonNullable<MiddlewareGuardGroup<Bindings>["origin"]>;
-  /** Rate limits per group, keyed by `path.join(".")` — `"auth"`, `"auth.verify"`, `"account"`. A keyless group inherits its nearest keyed ancestor's limit, keyed per route, and `false` mounts a group and its keyless subgroups with no limit; once passed, a group holding a route with no keyed ancestor, a missing group, a key naming no group, or a key no group holds or inherits throws. Omit it to mount no limit at all. Forge picks no numbers. */
-  readonly rateLimit?: Readonly<Record<string, NonNullable<MiddlewareGuardGroup<Bindings>["rateLimit"]> | false>>;
+  /** Rate limits keyed by a group's `path.join(".")`, inherited per route by its keyless subgroups; `false` mounts a group with no limit. */
+  readonly rateLimit: Readonly<Record<string, NonNullable<MiddlewareGuardGroup<Bindings>["rateLimit"]> | false>>;
   /** What a group listing `require-approval` holds its requests to; without it every such group answers 404. */
   readonly approval?: Approval<Bindings> | undefined;
   /** The refusal hook every HTML group answers its origin, rate-limit, CSRF and `require-admin` refusals through after the sign-out recovery, declining with `undefined` to the chain's; the JSON groups always answer problem+json. */
@@ -206,16 +203,14 @@ export interface AuthIdentity {
   readonly isAdmin: boolean;
   /** The handle a session list or an event names this session by, never its token. */
   readonly sessionId: string;
-  /** When this session completed a step-up verification, or `null` when it has not. */
   readonly stepUpAt: number | null;
-  /** The factor that step-up verified with, or `null` when there was none. */
   readonly stepUpKind: AuthFactorKind | null;
 }
 
 /** The sprite symbols forge's own auth pages draw from. @public */
 export type AuthIconName = "alert" | "chevron-right" | "key" | "mail";
 
-/** The domain services one auth request runs against, built per request because a ceremony is bound to its session. @public */
+/** The domain services one auth request runs against, built per request. @public */
 export interface AuthRequestServices {
   readonly users: UserStore;
   readonly sessions: AuthSessionStore;
@@ -229,8 +224,6 @@ export interface AuthRequestServices {
   readonly otpUnlock: AuthOtpUnlockFlow;
   /** Where an action that changed an account's security tells its holder; build it with `createSecurityNotices`. */
   readonly notices: AuthSecurityNotices;
-  // The store, not the service forge builds from it: the service is the administrative surface, and
-  // handing one in leaves the consumer able to substitute a surface the write path never authorized.
   /** The administrative store; forge builds `AdminUserService` over it, per request. */
   readonly admin: AdminUserStore;
 }
@@ -276,7 +269,7 @@ export interface AuthRequestServicesOptions<Bindings = Record<string, unknown>> 
   readonly defer: (c: AppContext<Bindings>) => AuthDeferral;
   /** The link an email-change confirmation carries, given the token that authorizes it. */
   readonly confirmUrl: (c: AppContext<Bindings>, token: string) => string;
-  /** The absolute link an emailed-code unlock mail carries, given its token — forge's own `auth.unlock` route on your origin. */
+  /** The absolute link an emailed-code unlock mail carries, given its token — forge's own `auth.unlock` route on your origin, with the token as its `token` query parameter. */
   readonly unlockUrl: (c: AppContext<Bindings>, token: string) => string;
   /** Absent, and nothing here can re-authenticate. */
   readonly secondFactors?: AuthSecondFactorOffers<Bindings> | undefined;
@@ -286,7 +279,7 @@ export interface AuthRequestServicesOptions<Bindings = Record<string, unknown>> 
   readonly address?: ((userId: string, users: UserStore) => AuthStoreResult<string> | Promise<AuthStoreResult<string>>) | undefined;
   /** Where the email-code factor, the flows and the notices log. Defaults to the request logger, or the console without one. */
   readonly logger?: ((c: AppContext<Bindings>) => Logger) | undefined;
-  /** The key prefixes of the challenge and nonce stores. Each defaults to `auth:challenge` or `auth:nonce`; an empty string, or one holding `||` or ending in `|`, is refused. Restate the ones a hand-built store used, or a nonce it spent is unspent here. */
+  /** The key prefixes of the challenge and nonce stores, defaulting to `auth:challenge` and `auth:nonce`; restate a hand-built store's, or a nonce it spent is unspent here. */
   readonly prefixes?: { readonly challenge?: string | undefined; readonly nonce?: string | undefined } | undefined;
 }
 
@@ -299,7 +292,7 @@ export interface AuthRequestServicesResolver<Bindings = Record<string, unknown>>
   readonly idleTimeoutMs: number | null;
 }
 
-/** The href maps every loader and action reads its targets off, so no path literal is written twice. @public */
+/** The href maps every loader and action reads its targets off. @public */
 export interface AuthWebPaths {
   readonly auth: AuthEntryPaths;
   readonly account: AuthAccountPaths;
@@ -325,6 +318,8 @@ export interface AuthWebOptions<Bindings = Record<string, unknown>> {
   /** Sign-out destroys the session; `keepVisitorData` drops only the auth keys and rotates the id instead. */
   readonly signOut?: { readonly keepVisitorData?: true | undefined } | undefined;
   readonly turnstile: AuthTurnstileOptions<Bindings>;
+  /** `false` lets `registerAuth` serve the sign-in, sign-up, verify and unlock POSTs that no `createAuthGuards` group covers, for an app that guards them itself. */
+  readonly guards?: false | undefined;
 }
 
 /** An auth form a Turnstile widget guards; `resend` is the verify page's ask for another code. @internal */
@@ -372,13 +367,13 @@ export type AuthPathMap<routes extends RouteMap> = {
       : never;
 };
 
-/** The href readers `defineAuthRoutes` produces, named so a loader can take them as one prop. @public */
+/** The href readers `defineAuthRoutes` produces. @public */
 export type AuthEntryPaths<base extends string = string> = AuthPathMap<ReturnType<typeof defineAuthRoutes<base>>>;
 
-/** The href readers `defineAccountRoutes` produces, named so a view can take them as one prop. @public */
+/** The href readers `defineAccountRoutes` produces. @public */
 export type AuthAccountPaths<base extends string = string> = AuthPathMap<ReturnType<typeof defineAccountRoutes<base>>>;
 
-/** The href readers `defineAdminRoutes` produces, named so a view can take them as one prop. @public */
+/** The href readers `defineAdminRoutes` produces. @public */
 export type AuthAdminPaths<base extends string = string> = AuthPathMap<ReturnType<typeof defineAdminRoutes<base>>>;
 
 /** The props each page name's view receives — what a `views` override is held to. @public */
@@ -476,7 +471,7 @@ export interface AuthViewRequest<Name extends AuthViewName> {
 /** The body a route group answers with. @public */
 export type AuthMedium = "html" | "json";
 
-/** Why an owed enrollment of one kind is refused this request: the kind is not owed, or the proof behind the session is not fresh. @internal */
+/** Why an owed enrollment of one kind is refused this request. @internal */
 export type AuthOnboardingRefusal = "unavailable" | "not-owed" | "step-up" | "signin";
 
 /** A guard carried by a route group's middleware stack. @public */
@@ -501,35 +496,7 @@ export interface AuthRouteGroup {
   readonly admitsNonAdmins?: boolean;
 }
 
-/** One mandatory/optional assignment the factor matrix crosses an offering with. @internal */
-export interface AuthFactorAssignment {
-  /** How the assignment reads in a cell label, e.g. `mandatory:totp-app`. */
-  readonly label: string;
-  /** The offered kinds made mandatory; the rest are optional. */
-  readonly mandatory: readonly AuthSecondFactorKind[];
-}
-
-/** One cell of the factor matrix: a second-factor offering crossed with a mandatory/optional assignment. @internal */
-export interface AuthFactorCell {
-  /** How the cell reads in a failure message, e.g. `passkey+totp-app / mandatory:totp-app`. */
-  readonly label: string;
-  /** The second factors offered, in listing order; empty for a deployment offering none. */
-  readonly kinds: readonly AuthSecondFactorKind[];
-  readonly assignment: AuthFactorAssignment;
-  readonly registry: AuthFactorRegistry;
-}
-
-/** What a view is told about the factors, read off the registry rather than restated. @internal */
-export interface AuthFactorChoices {
-  /** The one factor that starts a sign-in. Never `totp-app`. */
-  readonly primary: AuthFactorKind;
-  /** Factors that can satisfy a step-up, in offered order. */
-  readonly stepUp: readonly AuthFactorKind[];
-  /** Factors a user enrolls in deliberately, in offered order. */
-  readonly enrollable: readonly AuthFactorKind[];
-}
-
-/** Any request context: what a navbar renders off is the identity, never the bindings. @public */
+/** Any request context a navbar renders off, whatever its bindings. @public */
 // oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant to navbar rendering
 export type AuthNavContext = RequestContext<any, any>;
 

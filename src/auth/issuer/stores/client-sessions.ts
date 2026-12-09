@@ -3,12 +3,12 @@ import { sql } from "../../../storage/db/sql";
 import type { D1Client, SqlFragment } from "../../../storage/db/types";
 import { convertBytesToUuid, generateUuidv7Bytes } from "../../../storage/db/uuid";
 import { blobBytes, readAuthSession, readMaybe, storeError, unknownOwner, uuidKey } from "../../stores/rows";
-import { AUTH_SESSION_RESOLVED_COLUMNS, authSessionBounds, authSessionLive, authSessionTouch, isAuthSessionTouchDue } from "../../stores/sessions";
+import { authSessionResolvedColumns, authSessionBounds, authSessionLive, authSessionTouch, isAuthSessionTouchDue } from "../../stores/sessions";
 import type { AuthSessionStoreOptions, ClientSessionResolvedRow } from "../../stores/types";
 import type { AuthClientSessionResolved, AuthClientSessionStore } from "../types";
 
 /** The statement deleting every child session the user `userKey` names holds for the client `clientKey` names. @internal */
-export function authClientSessionSweep(userKey: Uint8Array<ArrayBuffer>, clientKey: Uint8Array<ArrayBuffer>): SqlFragment {
+export function buildAuthClientSessionSweep(userKey: Uint8Array<ArrayBuffer>, clientKey: Uint8Array<ArrayBuffer>): SqlFragment {
   return sql`DELETE FROM auth_client_sessions
              WHERE client_id = ${clientKey} AND parent_id IN (SELECT id FROM auth_sessions WHERE user_id = ${userKey})`;
 }
@@ -25,8 +25,8 @@ function readClientSessionResolved(row: ClientSessionResolvedRow): AuthClientSes
   };
 }
 
-/** Creates the `AuthClientSessionStore` over a SQL database, holding each parent to the bounds `options` gives; pass the options of the `AuthSessionStore` over the same rows, since an omitted field takes its default. @public */
-export function createAuthClientSessionStore(db: D1Client, options: AuthSessionStoreOptions): AuthClientSessionStore {
+/** Creates the `AuthClientSessionStore` over a SQL database, holding each parent to the bounds `options` gives. @public */
+export function createAuthClientSessionStore(db: D1Client, options: Required<AuthSessionStoreOptions>): AuthClientSessionStore {
   const bounds = authSessionBounds(options);
   return {
     async create(input) {
@@ -44,7 +44,7 @@ export function createAuthClientSessionStore(db: D1Client, options: AuthSessionS
       const clientKey = uuidKey(clientId);
       if (!clientKey) return ok(null);
       const outcome = await db.queryOne<ClientSessionResolvedRow>(
-        sql`SELECT ${AUTH_SESSION_RESOLVED_COLUMNS}, auth_client_sessions.id AS client_session_id, auth_client_sessions.signed_in_at AS client_signed_in_at,
+        sql`SELECT ${authSessionResolvedColumns}, auth_client_sessions.id AS client_session_id, auth_client_sessions.signed_in_at AS client_signed_in_at,
                    auth_client_sessions.last_seen_at AS client_last_seen_at, auth_client_grants.role
             FROM auth_client_sessions
             JOIN auth_sessions ON auth_sessions.id = auth_client_sessions.parent_id
@@ -79,7 +79,7 @@ export function createAuthClientSessionStore(db: D1Client, options: AuthSessionS
       const userKey = uuidKey(member.userId);
       const clientKey = uuidKey(member.clientId);
       if (!userKey || !clientKey) return ok(0);
-      const outcome = await db.execute(authClientSessionSweep(userKey, clientKey));
+      const outcome = await db.execute(buildAuthClientSessionSweep(userKey, clientKey));
       return outcome.ok ? ok(outcome.data.rowsWritten) : err(storeError("clientSessions.removeForClient", outcome.error));
     },
   };

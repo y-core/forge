@@ -85,21 +85,18 @@ describe("rateLimitsHandler — worker script", () => {
     ]);
   });
 
-  it("never claims in-sync without having queried", async () => {
-    let calls = 0;
-    const fetchFn: typeof globalThis.fetch = async () => {
-      calls++;
-      return new Response(
-        JSON.stringify({
-          success: true,
-          errors: [],
-          messages: [],
-          result: { bindings: [{ type: "ratelimit", name: "MAIN_LIMITER", namespace_id: "1001", simple: { limit: 60, period: 60 } }] },
-        }),
-      );
+  it("earns in-sync from a read of the deployed Worker's settings", async () => {
+    const sent: string[] = [];
+    const fetchFn: typeof globalThis.fetch = async (input, init) => {
+      sent.push(`${init?.method ?? "GET"} ${new URL(String(input)).pathname}`);
+      return Response.json({
+        success: true,
+        errors: [],
+        messages: [],
+        result: { bindings: [{ type: "ratelimit", name: "MAIN_LIMITER", namespace_id: "1001", simple: { limit: 60, period: 60 } }] },
+      });
     };
     const res = await rateLimitsHandler.reconcile([MAIN_LIMITER], makeCtx({ fetch: fetchFn }));
-    expect(res.results[0]?.action).toBe("in-sync");
-    expect(calls).toBeGreaterThan(0);
+    expect([res.results[0]?.action, sent]).toEqual(["in-sync", ["GET /client/v4/accounts/acc/workers/scripts/ratelimit-fixture/settings"]]);
   });
 });

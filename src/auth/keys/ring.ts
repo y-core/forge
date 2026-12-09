@@ -7,7 +7,7 @@ import { importKeyRingUnder, keyRingKeyId, lookupKeyRingKey } from "../../crypto
 import type { KeyRing, KeyRingDomain } from "../../crypto/keyring/types";
 import { assertSecretStrength } from "../../crypto/primitives/strength";
 import { COSE_ML_DSA, isCoseMlDsaAlgorithm } from "../passkey/cose";
-import { passkeyAlgorithms } from "../passkey/options";
+import { resolvePasskeyAlgorithms } from "../passkey/options";
 import { importMlDsaPublicKey } from "../passkey/signature";
 import type { AuthAlgorithm } from "../types";
 import type { AuthOptions, AuthServices } from "./types";
@@ -19,7 +19,7 @@ export const AUTH_KEY_DOMAIN: KeyRingDomain = { keyIdLabel: "y-core/forge/auth/k
 // `AuthOptions` share one key ring — a token minted under one secret and read under another's.
 const servicesCache = new WeakMap<object, WeakMap<object, Promise<AuthServices>>>();
 
-/** Derives the id a key is known by — a fingerprint, so a consumer never types one. @public */
+/** Derives the id a key is known by from its material. @public */
 export function deriveAuthKeyId(key: Uint8Array<ArrayBuffer>): Promise<string> {
   return keyRingKeyId(AUTH_KEY_DOMAIN, key);
 }
@@ -65,14 +65,14 @@ function assertRingUsable(ring: KeyRing): void {
 
 // oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant to key resolution
 async function buildAuthServices<Bindings>(context: RequestContext<any, any>, options: AuthOptions<Bindings>): Promise<AuthServices> {
-  const algorithms = passkeyAlgorithms("resolveAuthServices", options.algorithms);
+  const algorithms = resolvePasskeyAlgorithms("resolveAuthServices", options.algorithms);
   await assertAlgorithmsAvailable(algorithms);
   const keys = await Promise.resolve(options.ring(context.get(EnvKey) as Bindings));
   assertRingUsable(keys);
   return { algorithms, keys };
 }
 
-/** Resolves the auth capabilities for this request, caching them per `env` and failing closed on an unusable configuration. @public */
+/** Resolves the auth capabilities for this request, caching them per `env` and options set, and failing closed on an unusable configuration. @public */
 export async function resolveAuthServices<Bindings = Record<string, unknown>>(
   // oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant to key resolution
   context: RequestContext<any, any>,

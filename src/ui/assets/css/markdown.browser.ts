@@ -9,17 +9,17 @@ import { renderMarkdownHtml } from "../../../render/markdown/html";
 import { MARKDOWN_ELEMENTS } from "../../../render/markdown/html-schema";
 import { mount } from "../../client/browser.fixture";
 
-const SHEET = readFileSync(fileURLToPath(new URL("./markdown.css", import.meta.url)), "utf-8");
+const fixedSheet = readFileSync(fileURLToPath(new URL("./markdown.css", import.meta.url)), "utf-8");
 
 const SOURCE = "- [ ] a\n- [x] b\n\n| l | r |\n|---|--:|\n| 1 | 2 |\n\n---\n\nNote[^1].\n\n[^1]: Text.\n";
 
-const BODY = renderMarkdownHtml(parseMarkdown(SOURCE), {
+const body = renderMarkdownHtml(parseMarkdown(SOURCE), {
   schema: { elements: MARKDOWN_ELEMENTS, url: ({ value }) => value },
   tasks: { name: "task" },
 });
 
 async function mountMarkdown(page: Page, appRule = ""): Promise<void> {
-  await mount(page, `<style>${appRule}</style><style>${SHEET}</style><div class="markdown" id="in">${BODY}</div><div id="out">${BODY}</div>`);
+  await mount(page, `<style>${appRule}</style><style>${fixedSheet}</style><div class="markdown" id="in">${body}</div><div id="out">${body}</div>`);
 }
 
 function computed(page: Page, reads: Record<string, [selector: string, property: string]>): Promise<Record<string, string>> {

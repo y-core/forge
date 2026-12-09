@@ -9,9 +9,10 @@ import type {
   WranglerRoute,
 } from "../types";
 
+/** One change write-back makes to a wrangler config: a value set at a path, or one it cannot splice and why. @public */
 export type ConfigDiff = { kind: "set"; path: JsonPath; value: JsonValue } | { kind: "unsupported"; path: JsonPath; reason: string };
 
-/** A config together with the exact bytes it was parsed from, which write-back splices its offsets against. */
+/** A config together with the exact bytes it was parsed from, which write-back splices its offsets against. @public */
 export interface LoadedWranglerConfig {
   path: string;
   source: string;
@@ -25,11 +26,11 @@ export interface PreparedConfigWrite {
   readonly edits: number;
 }
 
+/** What writing a wrangler config back did. @public */
 export interface WriteOutcome {
   path: string;
   /** False when the config was already up to date — in which case no write was attempted. */
   written: boolean;
-  /** How many values were spliced in. */
   edits: number;
   /** Set only on a `--force` rewrite: what that rewrite destroyed. */
   lost?: { comments: number; unsupported: string[] };
@@ -54,12 +55,14 @@ export interface WranglerDeployment {
   d1_databases?: D1DatabaseConfig[];
   r2_buckets?: R2BucketConfig[];
   workflows?: WorkflowConfig[];
-  vars?: Record<string, string>;
+  vars?: Record<string, unknown>;
   secrets?: { required?: string[] };
 }
 
+/** A deployment key forge reads from a wrangler config. @internal */
 export type DeploymentKey = keyof WranglerDeployment;
 
+/** How wrangler carries a top-level key into an `env.<name>` block: inherited, not inherited, suffixed, or top-level only. @internal */
 export type EnvironmentInheritance = "inherited" | "not-inherited" | "suffixed" | "top-level";
 
 /** One deployment: the block as written, the keys wrangler builds from it, and which of those it took from the top level. @internal */

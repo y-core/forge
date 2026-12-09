@@ -25,7 +25,7 @@ export function readHead(checkout: string, spawn: SpawnSync): CheckoutHead {
 
 const RESULTS_PREFIX = "tests/evals/results/";
 
-/** Refuses a checkout that had any change against HEAD when it was read, a round's result aside, since a run measures a commit and the tree it starts from is built from HEAD. */
+/** Refuses a checkout that had any change against HEAD when it was read, a round's result aside. */
 export function assertCleanCheckout(head: CheckoutHead): void {
   const changes = head.changes
     .split("\n")
@@ -79,7 +79,7 @@ export function verifyUnit(tree: string, spawn: SpawnSync): boolean {
   return capture("bun", ["run", "verify:unit"], { cwd: tree }, spawn).code === 0;
 }
 
-/** Builds the consumer template for a forge commit once: the fixture, the eval overlay, and this checkout packed and installed; a head read from a dirty checkout is refused, since its pack is not the commit. */
+/** Builds the consumer template for a forge commit once: the fixture, the eval overlay, and this checkout packed and installed, refusing a dirty checkout. */
 export function consumerTemplate(env: EvalEnv, head: CheckoutHead): string {
   const template = join(env.cacheDir, `consumer-${head.sha}`);
   if (existsSync(template)) return template;

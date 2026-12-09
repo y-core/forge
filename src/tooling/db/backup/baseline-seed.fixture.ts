@@ -6,6 +6,7 @@ export const BASELINE_SEED: readonly string[] = [
   "INSERT INTO cases (label, body) VALUES ('real newline', 'two' || char(10) || 'lines')",
   "INSERT INTO cases (label, body) VALUES ('literal escape', 'four\\nliteral')",
   "INSERT INTO cases (label, body) VALUES ('escape beside a newline', 'a\\nb' || char(10) || 'c')",
+  "INSERT INTO cases (label, body) VALUES ('escape beside a carriage return', 'a\\rb' || char(13) || 'c')",
   "INSERT INTO cases (label, body) VALUES ('multi-line string', 'one' || char(10) || 'two;' || char(10) || 'INSERT INTO \"cases\" x')",
   "INSERT INTO cases (label, wide) VALUES ('integer past 2^53', 9007199254740993)",
   "INSERT INTO cases (label, loose) VALUES ('integral real', 2.0)",

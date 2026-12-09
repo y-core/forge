@@ -35,7 +35,7 @@ function readBunPin(path: string): BunPin | null {
   } catch {
     return invalid;
   }
-  if (typeof parsed !== "object" || parsed === null) return invalid;
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return { kind: "refused", detail: `${path} is not a JSON object` };
 
   const raw = (parsed as { packageManager?: unknown }).packageManager;
   if (typeof raw !== "string" || !raw.startsWith("bun@")) return null;
@@ -112,7 +112,7 @@ async function reconcileBuildVars(pin: Extract<BunPin, { kind: "exact" }>, ctx: 
   return results;
 }
 
-/** Creates the handler that sets the Workers Builds `BUN_VERSION` from the `packageManager` of the `package.json` beside the given config. */
+/** Creates the handler that sets the Workers Builds `BUN_VERSION` from the `packageManager` of the `package.json` beside the given config. @internal */
 export function createBuildVarsHandler(configPath: string): ResourceHandler<BunPin> {
   const path = join(dirname(resolve(configPath)), "package.json");
 

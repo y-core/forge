@@ -38,7 +38,6 @@ export function splitSqlStatements(sql: string): SqlStatement[] {
 
 const ALTER_TABLE = /\bALTER\s+TABLE\b/i;
 const ADD_COLUMN = /\bADD\s+(COLUMN\s+)?/i;
-const WHERE = /\bWHERE\b/i;
 
 interface LintContext {
   statement: SqlStatement;
@@ -69,11 +68,45 @@ function checkHits(check: Check | DetailedCheck, context: LintContext): readonly
   return at === -1 ? [] : [{ at, message: check.message }];
 }
 
+function hasTopLevelWhere(masked: string, from: number): boolean {
+  const pattern = /[()]|\bWHERE\b/gi;
+  pattern.lastIndex = from;
+  let depth = 0;
+  for (let match = pattern.exec(masked); match !== null; match = pattern.exec(masked)) {
+    if (match[0] === "(") depth += 1;
+    else if (match[0] === ")") depth -= 1;
+    else if (depth === 0) return true;
+  }
+  return false;
+}
+
 function unboundedAt(masked: string, verb: RegExp): number {
   if (CREATE_TRIGGER.test(masked)) return -1;
   const at = masked.search(verb);
   if (at === -1) return -1;
-  return WHERE.test(masked.slice(at)) ? -1 : at;
+  return hasTopLevelWhere(masked, at) ? -1 : at;
+}
+
+function statementVerbAt(masked: string): number {
+  const leading = /^\s*([A-Za-z]+)/.exec(masked);
+  if (leading?.[1] === undefined) return -1;
+  const start = leading[0].length - leading[1].length;
+  if (leading[1].toUpperCase() !== "WITH") return start;
+  const pattern = /[()]|\b(?:SELECT|INSERT|REPLACE|UPDATE|DELETE)\b/gi;
+  pattern.lastIndex = leading[0].length;
+  let depth = 0;
+  for (let match = pattern.exec(masked); match !== null; match = pattern.exec(masked)) {
+    if (match[0] === "(") depth += 1;
+    else if (match[0] === ")") depth -= 1;
+    else if (depth === 0) return match.index;
+  }
+  return -1;
+}
+
+function unboundedUpdateAt(masked: string): number {
+  const at = statementVerbAt(masked);
+  if (at === -1 || !/^UPDATE\b/i.test(masked.slice(at))) return -1;
+  return hasTopLevelWhere(masked, at) ? -1 : at;
 }
 
 function leadingKeywordAt(statement: string, pattern: RegExp): number {
@@ -86,7 +119,7 @@ function namedTable(raw: string, pattern: RegExp): string | null {
   const match = pattern.exec(raw);
   const token = match?.[1];
   if (token === undefined) return null;
-  return token.replace(/^["`[]|["`\]]$/g, "").toLowerCase();
+  return sqlIdentifierKey(token.replace(/^["`[]|["`\]]$/g, ""));
 }
 
 function createdTables(statements: readonly SqlStatement[]): Set<string> {
@@ -190,7 +223,6 @@ function constraintRefusesNull(tokens: readonly SqlToken[]): string[] {
   return sqlCheckNullRefusals(tokens);
 }
 
-// The tokens of the column an `ALTER TABLE … ADD [COLUMN]` adds, or `null` when the statement adds none.
 function addedColumn(tokens: readonly SqlToken[]): SqlToken[] | null {
   const table = tokens.findIndex((token) => isSqlWord(token, "TABLE"));
   const add = tokens.findIndex((token, i) => i > table + 1 && isSqlWord(token, "ADD"));
@@ -307,8 +339,7 @@ const CHECKS: readonly (Check | DetailedCheck)[] = [
   {
     rule: "unbounded-update",
     message: "UPDATE with no WHERE rewrites every row in the table",
-    // An upsert's `DO UPDATE SET` is bounded by the conflicting row, and is the idiom a seed is told to write.
-    find: ({ statement }) => unboundedAt(statement.masked, /(?<!\bDO\s+)\bUPDATE\b(?=[\s\S]*\bSET\b)/i),
+    find: ({ statement }) => unboundedUpdateAt(statement.masked),
   },
   {
     rule: "unbounded-delete",
@@ -460,7 +491,7 @@ export function lintCentralSchema(file: string, sql: string): LintFinding[] {
   return lintEachStatement(file, sql, ["auth-key-without-auth-schema"], true);
 }
 
-/** Runs a named subset of the migration rules over any SQL, so a seed is held to the ones it can break without the migration-only ones. @internal */
+/** Runs a named subset of the migration rules over any SQL. @internal */
 export function lintStatements(file: string, sql: string, rules: readonly LintRule[]): LintFinding[] {
   return lintEachStatement(file, sql, rules, false);
 }

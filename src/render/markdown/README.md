@@ -51,10 +51,10 @@ What the writer does with a schema:
 - every attribute in `urls` passes through `schema.url`, which returns the value to write or `null` to drop it;
 - an element missing any attribute in `requires` is unwrapped, so a link whose URL was refused becomes its text.
 
-Text is escaped with hexadecimal references: `&#x26;` and `&#x3C;`, plus `&#x22;`, `&#x27;`, `&#x60;`, `&#x3c;` and `&#x3e;` in attributes. URLs
-are percent-encoded before the policy sees them. `isSafeUrl` is a ready policy: relative URLs, `https`, and `mailto` on a link, never a
-protocol-relative URL or a scheme hidden behind control characters. [Allowing other URL schemes](#allowing-other-url-schemes) builds another
-policy.
+Text is escaped with hexadecimal references: `&#x26;` and `&#x3C;`, plus `&#x22;`, `&#x27;`, `&#x60;`, `&#x3c;` and `&#x3e;` in attributes. The
+built-in link and image handlers percent-encode a URL before the policy sees it; a handler of your own passes the URL on as it writes it.
+`isSafeUrl` is a ready policy: relative URLs, `https`, and `mailto` on a link, never a protocol-relative URL or a scheme hidden behind control
+characters. [Allowing other URL schemes](#allowing-other-url-schemes) builds another policy.
 
 The link and image references of one render expand to at most 65,536 UTF-16 code units of URL and title text, or twice the source's length
 if that is larger; past that, a reference renders as its text. Footnote calls are held to a budget of the same size, each spending 256 plus twice
@@ -79,6 +79,7 @@ label's tag, or the writer drops them.
 
 A handler can fall back to the frozen `DEFAULT_MARKDOWN_HANDLERS`. It has no `table`, `linkReference`, `imageReference` or
 `footnoteReference` handler, because those keep state across one render; leave such a type out of `handlers` to keep its default.
+A `listItem` is rendered by the engine itself, around its task box and tight paragraphs, so a `handlers.listItem` throws.
 
 To write markup of your own under the same rules, open the writer directly:
 
@@ -175,7 +176,7 @@ walkMarkdown(parseMarkdown(source), (node) => {
 Return `false` from the visitor to skip a node's children. `readMarkdownChildren` answers the children `walkMarkdown` would visit: a callout's
 title before its body, and none for an image, whose description is its alt text. A leaf block keeps its source lines as `segments` rather
 than a copy of the text: `readCodeBlockText(document.source, unit.start, node.segments)` reads a code block's content back, and
-`inlinePlainText(nodes)` the text of inline nodes. `findLineAtOffset(document.lineStarts, offset)` answers the 1-based line an offset is on.
+`readInlineText(nodes)` the text of inline nodes. `findLineAtOffset(document.lineStarts, offset)` answers the 1-based line an offset is on.
 
 ## Reading and ticking tasks
 
@@ -303,9 +304,25 @@ const svgCode: MarkdownNodeHandler = {
 };
 ```
 
-Scripts, `foreignObject`, `style`, event handlers and links that fail `isSafeUrl` are stripped. Every `id` is prefixed with `gv-`, and a
-reference to one inside the same drawing is rewritten to match. Your schema decides what survives the write: give it a rule for each tag in
-`SVG_TAGS` allowing `id` and that tag's `SVG_ATTRIBUTES`, with the drawing's links under the rule name `svgA` written as tag `a`.
+Scripts, `foreignObject`, `style`, event handlers and links that fail `isSafeUrl` are stripped. Every `id` is prefixed with the drawing's own
+prefix, `gv-` and a digest of its source, and every `#name` reference is rewritten to that prefix: a link's, a `use`'s or `pattern`'s, and a
+`url(#name)` paint, clip, mask or marker. So a drawing's link points into the drawing, never at the page around it or at another drawing on it,
+and a `use` or `pattern` reference or a `url(…)` naming anything else is dropped. Only two drawings with the same source share ids.
+A link's `target` survives only as `_blank`, with `rel="noopener noreferrer"` forced. Your schema decides what survives the write: give it a
+rule for each tag in `SVG_TAGS` allowing `id` and that tag's `SVG_ATTRIBUTES`, with the drawing's links under the rule name `svgA` written as
+tag `a`. Give every rule `urls: ["href", "xlink:href"]` too, or your URL policy never sees a drawing's links and any link `isSafeUrl`
+admits is published.
+
+```ts
+import { SVG_ATTRIBUTES, SVG_TAGS } from "@y-core/forge/render/markdown";
+
+const svgRules = Object.fromEntries(
+  SVG_TAGS.map((tag) => [
+    tag === "a" ? "svgA" : tag,
+    { attributes: ["id", ...(SVG_ATTRIBUTES[tag] ?? [])], urls: ["href", "xlink:href"], ...(tag === "a" ? { tag: "a" } : {}) },
+  ]),
+);
+```
 
 ## Re-parsing as a document is edited
 
@@ -321,6 +338,9 @@ const document = parseMarkdown(draft, SYNTAX, cache);
 
 An entry is reused only while every link and footnote label its unit looked up still resolves the same way. A hit hands back the cached node
 itself, so you can keep per-unit data in a `WeakMap` keyed by node.
+
+A `UnitCache` of your own keys each entry by the unit's exact text. A hit is trusted without comparing text, so a key that two texts can share,
+such as a hash, hands one unit's parse to another.
 
 ## Splitting a document into blocks
 
@@ -338,8 +358,7 @@ Each item of a top-level list is a unit of its own, and every item of that list 
 ### Re-splitting after an edit
 
 When an edit replaced `[changedStart, changedEnd)` of the previous source, `rescanUnitBounds` returns the bounds `scanBlocks` would give the new
-source. It scans only from the last unit before the edit that opens with no block left open to the first unit after it where both scans agree.
-Keep each unit's `start`, `end` and `neutral` from the earlier scan or rescan; nothing else is needed.
+source. Keep each unit's `start`, `end` and `neutral` from the earlier scan or rescan; nothing else is needed.
 
 ```ts
 import { rescanUnitBounds, scanBlocks } from "@y-core/forge/render/markdown";
@@ -378,8 +397,8 @@ textarea.addEventListener("keydown", (event) => {
 });
 ```
 
-A draft is the text with its block units. `reviseMarkdownDraft` rescans only around what changed, and a command parses only the unit holding the
-selection, so no keystroke re-parses the document. Call `createMarkdownDraft` when the text is loaded or replaced wholesale.
+A draft is the text with its block units, so no keystroke re-parses the whole document. Call `createMarkdownDraft` when the text is loaded
+or replaced wholesale.
 
 Enter continues a list only when the caret is at the end of an item, trailing spaces allowed; the edit drops them. The new item keeps the bullet or
 the `.` or `)`, numbers one past the item, starts with `[ ]` after a task, and repeats the `>` and indentation before it. Enter on an item holding
@@ -397,7 +416,8 @@ brackets as `setTasks` does. It answers `null` wherever `listTasks` sees no box.
 
 ## See also
 
-- [`docs/NAMESPACES.md`][n-5j] §5j — what `render/markdown` holds, what it leaves to an app, and why it keeps its own escaper
+- [`docs/NAMESPACES.md`][n-5j] §5j — what `render/markdown` holds and what it leaves to an app
+- [`docs/NAMESPACES.md`][n-5m] §5m — why `render/markdown` keeps its own escaper and URL policy
 - [`docs/SECURITY_HARDENING.md`][sh-2g] §2g — the `forge-markdown` Trusted Types policy and what it may write
 - [`src/render/markdown/editor/client/README.md`][client-editor] — the CodeMirror viewport for the same markdown
 - [`src/render/markdown/editor/textarea/client/README.md`][client-textarea] — the same editing keys on a plain `<textarea>`
@@ -406,5 +426,6 @@ brackets as `setTasks` does. It answers `null` wherever `listTasks` sees no box.
 [client-editor]: ./editor/client/README.md
 [client-textarea]: ./editor/textarea/client/README.md
 [n-5j]: ../../../docs/NAMESPACES.md#5j-render--one-namespace-per-renderer
+[n-5m]: ../../../docs/NAMESPACES.md#5m-html--safe-markup-primitives
 [sh-2g]: ../../../docs/SECURITY_HARDENING.md#2g-trusted-types-and-htmx--the-forge-htmx-policy
 [ui-markdown-css]: ../../ui/README.md#style-rendered-markdown

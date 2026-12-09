@@ -2,6 +2,7 @@ import type { Middleware, RequestContext, RequestHandler } from "@remix-run/fetc
 import type { Route } from "@remix-run/fetch-router/routes";
 import type { Matcher, MultiMatcher } from "@remix-run/route-pattern/match";
 
+import type { Config } from "../config/config";
 import type { AppContext, BindingSpec, Refusal, RefuseHook } from "../context/types";
 import type { CsrfPolicyOptions, TurnstileFailure, TurnstileVerifyOptions } from "../form/types";
 import type { Logger } from "../logging/types";
@@ -22,7 +23,8 @@ export type MethodMismatch = "notFound" | "advertise";
 
 /** Options for `createApp`; the wiring hooks run in the order they are numbered. @public */
 export interface AppOptions<Bindings = Record<string, unknown>> {
-  config?: object;
+  /** The store `createApp` registers on the app with `registerConfig`, which `fetch` resolves against each request's env. */
+  config?: Config<unknown>;
   onError?: (error: Error, c: AppContext<Bindings>) => Response | Promise<Response>;
   /** Takes the error handler's records where no request logger is on the context; a function gets that request's env. */
   logger?: Logger | ((env: Bindings) => Logger);
@@ -36,9 +38,9 @@ export interface AppOptions<Bindings = Record<string, unknown>> {
   notFound?: (c: AppContext<Bindings>, config: unknown) => Response | Promise<Response>;
   /** Answers a URL a pattern matched but no route's method did; defaults to `"notFound"`. */
   methodMismatch?: MethodMismatch;
-  /** Wiring step 3 — late registrations that must precede the asset catch-all. */
+  /** Wiring step 3 — late registrations, made before the asset catch-all. */
   finalize?: (app: Forge<Bindings & object>) => void;
-  /** Wiring step 4 — registers the static-asset catch-all last. */
+  /** Wiring step 4 — registers the static-asset catch-all. */
   assets?: boolean;
 }
 
@@ -155,7 +157,6 @@ export interface ActionDefinition<
   Params extends Record<string, string | undefined> = Record<string, string | undefined>,
   ConfigData = unknown,
 > {
-  /** The body schema; prefer `v.strictObject`, which refuses an undeclared field rather than dropping it. */
   schema: S;
   handle: (data: v.InferOutput<S>, c: AppContext<Bindings, Params>, config: ConfigData) => Response | Promise<Response>;
   /** Limits keyed by identity or route params, spent in order ahead of Turnstile; one refusal ends the submission. */
@@ -267,10 +268,10 @@ export type OgType = "website" | "article" | "profile";
 
 /** What one page says about itself in `<head>`. @public */
 export interface PageMeta {
-  /** The `<title>`, and the default for `og:title` and `twitter:title`. */
+  /** The `<title>` alone: `og:title` and `twitter:title` render only from `og.title` and `twitter.title`. */
   readonly title: string;
   readonly description?: string;
-  /** Absolute and never derived — behind a proxy `c.url` is not the public URL. Dropped under a `noindex` `robots`, never one in `extra`. */
+  /** Absolute, and never derived from `c.url`; dropped under a `noindex` in `robots`, not one in `extra`. */
   readonly canonical?: string;
   readonly robots?: RobotsDirective | readonly RobotsDirective[];
   readonly og?: {
@@ -282,7 +283,7 @@ export interface PageMeta {
     readonly url?: string;
   };
   readonly twitter?: { readonly card?: "summary" | "summary_large_image"; readonly title?: string; readonly description?: string };
-  /** Structured data, serialized into a nonce-bearing `application/ld+json` script. */
+  /** Structured data, serialized into an `application/ld+json` data block that carries the nonce where one is given. */
   readonly jsonLd?: unknown;
   /** Appended verbatim, in order, after every tag above — never deduplicated against them. */
   readonly extra?: readonly MetaTag[];
@@ -290,15 +291,15 @@ export interface PageMeta {
 
 /** What `renderMetaTags` needs from the request. @public */
 export interface MetaOptions {
-  /** This request's CSP nonce, from `getNonce(c)`; without it `jsonLd` renders no script. */
+  /** This request's CSP nonce, from `getNonce(c)`, stamped on the `jsonLd` data block. */
   readonly nonce?: string;
 }
 
 /** One per-path guard group in `MiddlewareChainOptions.guards`. @public */
 export interface MiddlewareGuardGroup<Bindings = Record<string, unknown>> {
-  /** Path patterns, as accepted by `app.use`, the group applies to. */
+  /** Path patterns, as accepted by `app.use`, the group applies to; an empty list throws at registration. */
   paths: readonly string[];
-  /** Path patterns, in the same syntax, the group skips even where `paths` matches. */
+  /** Path patterns, in the same syntax, the group skips even where `paths` matches; a `*` or `/*` entry throws at registration. */
   exclude?: readonly string[];
   /** Request-shape guards — method, content type — run ahead of `origin`. */
   shape?: Middleware[];
@@ -308,9 +309,9 @@ export interface MiddlewareGuardGroup<Bindings = Record<string, unknown>> {
   rateLimit?: RateLimitOptions<Bindings> | readonly RateLimitOptions<Bindings>[];
   /** Prebuilt guards, chained after `origin`, `rateLimit` and the verification a chain `csrf` policy armed. */
   guards?: Middleware[];
-  /** Answers this group's origin and rate-limit refusals a stage's own hook declines or lacks, and the CSRF refusal of a request it is the last-registered verifying group to match, declining with `undefined` to the chain's `onRefuse`. */
+  /** Answers this group's origin and rate-limit refusals a stage's own hook declines or lacks, and the CSRF refusal of a request it is the last-registered verifying group with a hook to match, declining with `undefined` to the chain's `onRefuse`. */
   onRefuse?: RefuseHook<Bindings>;
-  /** Sample URLs, one per route this group's owner mints a CSRF token on; the chain refuses them at registration as it does a contribution's `csrfCovers`, so they survive a spread of the group into another contribution. */
+  /** Sample URLs, one per route this group's owner mints a CSRF token on; the chain refuses them at registration as it does a contribution's `csrfCovers`. */
   csrfCovers?: readonly string[];
 }
 
@@ -322,7 +323,7 @@ export interface RefusalPanel {
 
 /** What `refuseAsFragment` swaps a refusal into, and how it renders the panel. @public */
 export interface RefuseAsFragmentOptions<Bindings = Record<string, unknown>> {
-  /** The CSS selector sent as `HX-Retarget`, since the request's own target is the form it submitted. */
+  /** The CSS selector sent as `HX-Retarget`. */
   readonly target: string;
   /** Sent as `HX-Reswap`; defaults to `innerHTML`. */
   readonly swap?: string;
@@ -332,15 +333,15 @@ export interface RefuseAsFragmentOptions<Bindings = Record<string, unknown>> {
 /** A `globals` entry that skips every request one of its `exclude` patterns matches. @public */
 export interface MiddlewareGlobal {
   middleware: Middleware;
-  /** Path patterns, as accepted by `app.use`. */
+  /** Path patterns, as accepted by `app.use`; a `*` or `/*` entry throws at registration. */
   exclude: readonly string[];
 }
 
 /** The app's one CSRF policy: minted on every request its `paths` match outside its `exclude`, verified after that request's origin check and rate limit. @public */
 export interface MiddlewareCsrfPolicy<Bindings = Record<string, unknown>> extends CsrfPolicyOptions<Bindings> {
-  /** Path patterns, as accepted by `app.use`, the policy mints on. Defaults to `["*"]`. */
+  /** Path patterns, as accepted by `app.use`, the policy mints on; defaults to `["*"]`, and an empty list throws at registration. */
   readonly paths?: readonly string[];
-  /** Path patterns, in the same syntax, the policy skips even where `paths` matches: nothing is minted or verified there. */
+  /** Path patterns, in the same syntax, the policy skips even where `paths` matches: nothing is minted or verified there; a `*` or `/*` entry throws at registration. */
   readonly exclude?: readonly string[];
   /** Path patterns, in the same syntax, whose tokens carry no subject: decided by the token's target path, at mint and at verify. */
   readonly unboundPaths?: readonly string[];
@@ -386,7 +387,7 @@ export interface MiddlewareContribution<Bindings = Record<string, unknown>> {
   sessionMaxAgeAtLeastMs?: number | undefined;
   /** Sample URLs, one per route this owner mints a CSRF token on; the chain refuses at registration a CSRF policy whose `paths` miss one or whose `exclude` matches one, and no CSRF policy at all. */
   csrfCovers?: readonly string[] | undefined;
-  /** Refused: the app root owns the CSRF policy, so it goes on `MiddlewareChainOptions.csrf`. */
+  /** Refused; the CSRF policy goes on `MiddlewareChainOptions.csrf`. */
   readonly csrf?: never;
 }
 
@@ -411,7 +412,7 @@ export type SubmissionPipeline<
   ConfigData = unknown,
 > = (c: AppContext<Bindings, Params>, config: ConfigData) => Promise<Result<v.InferOutput<S>, Response>>;
 
-/** Which mount and page a shell is wrapping, so one shell can vary its chrome. @public */
+/** Which mount and page a shell is wrapping. @public */
 export interface ShellSlot {
   /** The mountable rendering this page — `auth`, `logs`, or a consumer's own. */
   readonly mount: string;
@@ -430,11 +431,11 @@ export type PageShell<Bindings = Record<string, unknown>> = (
 
 /** The chrome `createPageShell` renders around a mount's content. @public */
 export interface ShellDocument {
-  /** Stylesheets to link; without one the page renders unstyled, since forge ships no URL it could guess. */
+  /** Stylesheets to link; without one the page renders unstyled. */
   readonly stylesheet?: string | readonly string[];
-  /** Scripts to load as modules from `<head>`; a module script is deferred, so it runs after the document parses. */
+  /** Scripts to load as modules from `<head>`. */
   readonly script?: string | readonly string[];
-  /** `<html lang>`. Defaults to `en`. */
+  /** `<html lang>`; defaults to `en`. */
   readonly lang?: string;
 }
 

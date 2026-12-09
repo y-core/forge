@@ -3,11 +3,11 @@ import { dirname, posix, relative, resolve, sep } from "node:path";
 
 import { cssSourceMatches, isCssSourceCovered, readCssDeclaration } from "../../assets/css-declaration";
 import { worktreeFiles } from "../../cli/worktree";
-import { checkResult, createFailure, createEmptyScanResult, createWarning } from "../finding";
+import { createCheckResult, createFailure, createEmptyScanResult, createWarning } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { findClassDeclarations } from "./css-parse";
-import { isExcludedBy, isTestSource } from "./source-scan";
-import type { CssCoverageCheckConfig } from "./types";
+import { isExcludedBy, isTestSource, unresolvedSourceEntries } from "./source-scan";
+import type { CssCoverageCheckOptions } from "./types";
 
 const isScannedSource = (path: string): boolean => /\.tsx?$/.test(path) && !isTestSource(path);
 
@@ -28,15 +28,20 @@ function suggestedSource(entryDir: string, file: string): string {
 }
 
 /** Fails automatic source detection and every class-declaring source file no `@source` covers; warns on a classless scanned directory. @public */
-export async function checkCssCoverage(config: CssCoverageCheckConfig): Promise<CheckResult> {
+export async function checkCssCoverage(config: CssCoverageCheckOptions): Promise<CheckResult> {
   const { root, stylesheet, sources } = config;
   const files = worktreeFiles(root);
   if (files === undefined) {
-    return checkResult([createFailure("is not inside a git work tree, so there is no file list to match `@source` against", { file: "." })], "");
+    return createCheckResult(
+      [createFailure("is not inside a git work tree, so there is no file list to match `@source` against", { file: "." })],
+      "",
+    );
   }
 
   const candidates = files.filter((file) => isScannedSource(file) && withinSources(file, sources));
   if (candidates.length === 0) return createEmptyScanResult(`\`${sources.join("`, `")}\` matched no source`, "css-coverage");
+  const unresolved = unresolvedSourceEntries(root, sources, "file or directory");
+  if (unresolved.length > 0) return createCheckResult(unresolved, "");
 
   const entry = resolve(root, stylesheet);
   const declaration = await readCssDeclaration(entry);
@@ -85,5 +90,5 @@ export async function checkCssCoverage(config: CssCoverageCheckConfig): Promise<
 
   const scope = `${candidates.length} source files against ${declaration.sources.length} \`@source\` declarations`;
   const failed = findings.some((finding) => finding.level === "fail");
-  return checkResult(findings, failed ? scope : `${scope}: automatic detection is off and every class-declaring file is covered`);
+  return createCheckResult(findings, failed ? scope : `${scope}: automatic detection is off and every class-declaring file is covered`);
 }

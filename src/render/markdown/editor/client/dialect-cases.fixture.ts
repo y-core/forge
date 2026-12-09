@@ -73,7 +73,7 @@ export const DIALECT_CASES: readonly DialectCase[] = [
   none("a highlight in inline code", "`==hi==`"),
 
   one("a page link", `[[${PAGE}]]`, "wikilink"),
-  one("a labelled page link", `[[${PAGE}|Budget]]`, "wikilink"),
+  one("a labeled page link", `[[${PAGE}|Budget]]`, "wikilink"),
   one("a heading link", `[[${PAGE}#q3-goals|Goals]]`, "wikilink"),
   one("a section link", `[[s:${PAGE}|Clients]]`, "wikilink"),
   one("a notebook link", `[[NB:${PAGE}]]`, "wikilink"),

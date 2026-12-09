@@ -237,13 +237,12 @@ describe("createSignedObjectUrl / verifySignedObjectUrl", () => {
     expect(await verifySignedObjectUrl(ring, url)).toEqual({ ok: true, data: "weird|name|with|pipes.txt" });
   });
 
-  it("does not accept a signature minted for a different key/exp split (delimiter ambiguity)", async () => {
+  it("refuses an unexpired signature over the same fields joined without their length prefixes", async () => {
     const ring = await ringOf(SECRET_A);
-    const parsed = new URL(await createSignedObjectUrl(ring, "https://x.com/", "a|100"));
-    parsed.searchParams.set("key", "a");
-    parsed.searchParams.set("exp", "100");
-    const result = await verifySignedObjectUrl(ring, parsed.toString());
-    expect(result.ok).toBe(false);
+    const parsed = new URL(await createSignedObjectUrl(ring, "https://x.com/", "a|b"));
+    const joined = `${ring.activeKeyId}|a|b|${parsed.searchParams.get("exp")}|path:/`;
+    parsed.searchParams.set("sig", base64urlEncode(await hmacSign(await purposeKey(ring, "signed-url"), joined)));
+    expect(await verifySignedObjectUrl(ring, parsed.toString())).toEqual({ ok: false, error: "invalid-signature" });
   });
 });
 

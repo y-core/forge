@@ -4,7 +4,7 @@ import type { MenuItemAttrs, MenuItemAttrsOptions } from "./types";
 /** Resumable-scope name the Menu popup stamps and the client scope registers. @public */
 export const MENU_SCOPE = "menu";
 
-/** Menu items, identified by their ARIA roles rather than by a forge-specific marker. @public */
+/** Menu items, selected by their ARIA roles. @public */
 export const MENU_ITEM_SELECTOR = "[role='menuitem'],[role='menuitemcheckbox'],[role='menuitemradio']";
 
 /** Radio rows, whose selection the client scope makes exclusive within their group. @public */
@@ -29,15 +29,12 @@ export const MENU_ITEM_CLASS =
   "data-checked:before:rotate-45 rtl:data-checked:before:-scale-x-100 data-checked:before:border-e-2 data-checked:before:border-b-2 " +
   "state-disabled";
 
-// `data-checked` beside `aria-checked` and never without it (`STATE_ATTRIBUTES.md` §1b): a row
-// emitting only the ARIA half styles nothing the CSS hooks paint from.
 function checkableAttrs(
   role: MenuItemAttrsOptions["role"],
   checked: boolean,
   disabled: boolean,
 ): Pick<MenuItemAttrs, "aria-checked" | "data-checked" | "data-on-click"> {
   if (role !== "menuitemcheckbox" && role !== "menuitemradio") return {};
-  // The state is still announced when disabled; only the invoker that would change it is withheld.
   const action: Pick<MenuItemAttrs, "data-on-click"> = disabled ? {} : { "data-on-click": role === "menuitemcheckbox" ? "check" : "select" };
   return { "aria-checked": checked ? "true" : "false", ...createStateAttrs({ checked }), ...action };
 }

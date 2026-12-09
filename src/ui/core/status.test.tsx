@@ -30,11 +30,24 @@ describe("Status", () => {
   });
 
   it("swaps the whole tone palette rather than overlaying a second one", async () => {
-    const { added, dropped } = diffClasses(await dot({ tone: "success" }), await dot());
-
-    expect(added.every((token) => token.startsWith("[--tone"))).toBe(true);
-    expect(dropped.every((token) => token.startsWith("[--tone"))).toBe(true);
-    expect(added.length).toBe(dropped.length);
+    expect(diffClasses(await dot({ tone: "success" }), await dot())).toEqual({
+      added: [
+        "[--tone:var(--color-success)]",
+        "[--tone-fg:var(--color-success-foreground)]",
+        "[--tone-text:var(--color-success-text)]",
+        "[--tone-soft:var(--color-status-success-subtle)]",
+        "[--tone-soft-fg:var(--color-status-success-subtle-foreground)]",
+        "[--tone-soft-border:var(--color-status-success-border)]",
+      ],
+      dropped: [
+        "[--tone:var(--color-foreground)]",
+        "[--tone-fg:var(--color-background)]",
+        "[--tone-text:var(--color-foreground)]",
+        "[--tone-soft:var(--color-muted)]",
+        "[--tone-soft-fg:var(--color-foreground)]",
+        "[--tone-soft-border:var(--color-border)]",
+      ],
+    });
   });
 
   it("exchanges one size class at lg rather than stacking a second diameter", async () => {

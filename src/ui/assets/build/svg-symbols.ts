@@ -15,8 +15,6 @@ export function extractViewBoxes(spriteContent: string): Record<string, string> 
   return meta;
 }
 
-// Copied rather than imported from `html/escape`: `ui/assets/build` declares no edge to `html`, so
-// the import that would share this class fails `validate-namespace-graph`.
 // oxlint-disable-next-line eslint/no-control-regex -- deliberately matching C0/C1 control chars
 const URL_NOISE = /[\u0000-\u0020\u007f-\u009f]/g;
 
@@ -196,7 +194,6 @@ interface SvgAttr {
   value: string;
 }
 
-// Anything outside this set is dropped rather than re-emitted.
 type SvgToken =
   | { kind: "text"; text: string }
   | { kind: "start"; name: string; attrs: readonly SvgAttr[]; selfClosing: boolean; duplicated: boolean }
@@ -496,7 +493,6 @@ function escapeSvgText(text: string): string {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
-// Double-quoted, so no `<`, `>` or quote in a value reads as markup.
 function serializeAttr(name: string, value: string): string {
   return `${name}="${value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;")}"`;
 }
@@ -522,7 +518,7 @@ export function sanitizeSpriteSvg(content: string): string {
 }
 
 /** Sanitizes as `sanitizeSpriteSvg` does, adding each token admitted, and each step of the admit loop and each element read from its stacks, to `counter`. @internal */
-export function sanitizeSVGCountingSteps(content: string, counter: { tokens: number; steps: number }): string {
+export function sanitizeSpriteSvgCountingSteps(content: string, counter: { tokens: number; steps: number }): string {
   return serialize(tokenize(content, counter));
 }
 
@@ -557,7 +553,7 @@ export function extractRootAttrs(svgTag: string): RootPresentationAttrs {
   return pickRootAttrs(readAttrs(svgTag, 0).attrs);
 }
 
-/** Wraps inner markup in one `<g>` carrying the transform and the root presentation attributes, so SVG inheritance resolves nested overrides. @internal */
+/** Wraps inner markup in one `<g>` carrying the transform and the root presentation attributes. @internal */
 export function wrapRootAttrs(inner: string, rootAttrs: Partial<Record<string, string>>, transform?: string): string {
   const attrs: string[] = [];
   if (transform !== undefined) attrs.push(`transform="${transform}"`);
@@ -628,24 +624,38 @@ function prefixIds(tokens: readonly SvgToken[], symbolId: string): SvgToken[] {
   });
 }
 
-/** Converts an SVG document into a sanitized `<symbol>` with a zero-origin viewBox, or null when it has no root `<svg>`. @public */
+function readViewBox(raw: string, id: string): number[] {
+  const numbers = raw
+    .trim()
+    .split(/[\s,]+/)
+    .map(Number);
+  const [, , width = 0, height = 0] = numbers;
+  if (numbers.length !== 4 || !numbers.every(Number.isFinite) || width <= 0 || height <= 0) {
+    throw new Error(
+      `[forge-assets] symbol "${id}" has an invalid viewBox "${raw}": expected "<min-x> <min-y> <width> <height>" with a positive size`,
+    );
+  }
+  return numbers;
+}
+
+/** Converts an SVG document into a sanitized `<symbol>` with a zero-origin viewBox, or null when it has no root `<svg>`; throws on a malformed viewBox or a nested `<symbol>`. @public */
 export function convertSvgToSymbol(svgContent: string, key: string, prefix: string): { id: string; symbol: string } | null {
   const read = readSvgRoot(tokenize(svgContent));
   if (read === null) return null;
 
   const id = `${prefix}${key}`;
+  if (read.children.some((token) => token.kind === "start" && token.name.toLowerCase() === "symbol")) {
+    throw new Error(`[forge-assets] symbol "${id}" holds a nested <symbol>; parseSpriteGlyphs ends a glyph at its first </symbol>`);
+  }
   const [root, ...children] = prefixIds([read.root, ...read.children], id);
   const rootAttrs = root?.kind === "start" ? root.attrs : [];
 
   const rawViewBox = rootAttrs.find((attr) => attr.name.toLowerCase() === "viewbox" && attr.value.trim() !== "")?.value ?? "0 0 24 24";
   // `<use>` renders at (0,0), so a non-zero viewBox origin must be zeroed and translated back.
-  const [minX = 0, minY = 0, w = 24, h = 24] = rawViewBox
-    .trim()
-    .split(/[\s,]+/)
-    .map(Number);
+  const [minX = 0, minY = 0, w = 24, h = 24] = readViewBox(rawViewBox, id);
   const hasOffset = minX !== 0 || minY !== 0;
   const viewBox = `0 0 ${w} ${h}`;
 
   const inner = wrapRootAttrs(serialize(children).trim(), pickRootAttrs(rootAttrs), hasOffset ? `translate(${-minX} ${-minY})` : undefined);
-  return { id, symbol: `  <symbol id="${id}" viewBox="${viewBox}">${inner}</symbol>` };
+  return { id, symbol: `  <symbol ${serializeAttr("id", id)} viewBox="${viewBox}">${inner}</symbol>` };
 }

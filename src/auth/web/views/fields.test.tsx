@@ -55,7 +55,7 @@ const CREDENTIAL: AuthCredential = {
   updatedAt: CREATED_AT,
 };
 
-const ADMIN = createAuthPaths(defineAdminRoutes("/admin"));
+const fixedAdmin = createAuthPaths(defineAdminRoutes("/admin"));
 
 const USER: AuthUser = {
   id: "u1",
@@ -86,8 +86,6 @@ const TOTP_ENROLLING = {
   uri: "otpauth://totp/Forge:ada@example.com?secret=JBSWY3DPEHPK3PXP",
 } as const;
 
-// `admin-users` submits a GET query and carries no CSRF field, `passkey-list` parses against no
-// schema, and `passkey-enroll`'s nickname sits outside any form — it travels in the WebAuthn JSON.
 const SUBMITTING_VIEWS = [
   {
     view: "SigninView",
@@ -151,14 +149,14 @@ const SUBMITTING_VIEWS = [
   {
     view: "AdminElevateView",
     schema: createAuthAdminElevateSchema(),
-    html: () => render(<AdminElevateView adminCount={0} paths={ADMIN} csrfToken='csrf-1' icon={AppIcon} />),
+    html: () => render(<AdminElevateView adminCount={0} paths={fixedAdmin} csrfToken='csrf-1' icon={AppIcon} />),
   },
   { view: "ApprovalView", schema: createApprovalSchema(), html: () => render(<ApprovalView submitPath='/approve' csrfToken='csrf-1' />) },
   {
     view: "AdminUserEditView",
     schema: createAuthAdminUserSchema(),
     html: () =>
-      render(<AdminUserEditView user={USER} lastAdmin={false} self={false} outcome={null} paths={ADMIN} csrfToken='csrf-1' icon={AppIcon} />),
+      render(<AdminUserEditView user={USER} lastAdmin={false} self={false} outcome={null} paths={fixedAdmin} csrfToken='csrf-1' icon={AppIcon} />),
   },
   {
     view: "UnlockView",
@@ -185,7 +183,8 @@ const SUBMITTING_VIEWS = [
 describe("every auth view submits exactly the fields its schema declares", () => {
   for (const { view, schema, html } of SUBMITTING_VIEWS) {
     it(`${view} submits its schema's fields and the CSRF token, and nothing besides`, async () => {
-      const declared = [...Object.keys(schema.entries), "_csrf"].sort();
+      const options = "options" in schema ? schema.options : [schema];
+      const declared = [...new Set([...options.flatMap((option) => Object.keys(option.entries)), "_csrf"])].sort();
       expect([...new Set(valuesOf(await html(), "name"))].sort()).toEqual(declared);
     });
   }

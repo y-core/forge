@@ -4,14 +4,14 @@ import { resolve } from "node:path";
 import { CliError } from "../../../src/tooling/cli/errors";
 import type { Kind } from "../types";
 
-/** Reads the declared tree from a parsed manifest, `governance.kind` included. @public */
+/** Reads the declared tree from a parsed manifest's `warden.kind`. @public */
 export function readKind(manifest: unknown): Kind | undefined {
-  const pkg = manifest as { warden?: { kind?: unknown }; governance?: { kind?: unknown } } | null;
-  const declared = pkg?.warden?.kind ?? pkg?.governance?.kind;
+  const declared = (manifest as { warden?: { kind?: unknown } } | null)?.warden?.kind;
   return declared === "libs" || declared === "apps" ? declared : undefined;
 }
 
-function parseManifest(file: string): unknown {
+/** Parses `file` as JSON, a parse failure reported against the file rather than raised as a `SyntaxError`. */
+export function parseManifest(file: string): unknown {
   try {
     return JSON.parse(readFileSync(file, "utf-8"));
   } catch (error) {

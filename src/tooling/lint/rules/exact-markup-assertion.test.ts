@@ -30,11 +30,19 @@ function linkParents(node: AstNode): AstNode {
   return node;
 }
 
+function boundNames(id: unknown): unknown[] {
+  const pattern = id as { name?: unknown; properties?: { value?: unknown }[]; elements?: unknown[] } | undefined;
+  if (pattern?.properties !== undefined) return pattern.properties.flatMap((entry) => boundNames(entry.value));
+  if (pattern?.elements !== undefined) return pattern.elements.flatMap(boundNames);
+  return [pattern?.name];
+}
+
 function declaredIn(scope: AstNode, node: AstNode = scope, set = new Map<string, ScopeVariable>()): Map<string, ScopeVariable> {
   for (const child of childrenOf(node)) {
-    const name = (child as unknown as { id?: { name?: unknown } }).id?.name;
-    if ((child.type === "VariableDeclarator" || child.type === "FunctionDeclaration") && typeof name === "string") {
-      set.set(name, { defs: [{ node: child }] });
+    for (const name of boundNames((child as unknown as { id?: unknown }).id)) {
+      if ((child.type === "VariableDeclarator" || child.type === "FunctionDeclaration") && typeof name === "string") {
+        set.set(name, { defs: [{ node: child }] });
+      }
     }
     if (!SCOPE_NODES.has(child.type)) declaredIn(scope, child, set);
   }
@@ -538,5 +546,67 @@ describe("exact-markup-assertion", () => {
 
     expect(found).toHaveLength(1);
     expect(found[0]).toContain("`toContain` on rendered markup");
+  });
+});
+
+describe("exact-markup-assertion — every string-search form", () => {
+  const minusOne = (): AstNode =>
+    ({ type: "UnaryExpression", loc: undefined, operator: "-", argument: literal(1), children: [literal(1)] }) as unknown as AstNode;
+  const compare = (left: AstNode, operator: string, right: AstNode): AstNode =>
+    ({ type: "BinaryExpression", loc: left.loc, operator, left, right, children: [left, right] }) as unknown as AstNode;
+  const search = (method: string): AstNode => callOn(member(identifier("out"), method), literal("x"));
+  const regexOn = (method: string): AstNode => callOn(member(literal(/x/), method), identifier("out"));
+  const expected = (subject: AstNode, matcher: string, negated = false, ...args: AstNode[]): AstNode => {
+    const asserted = callOn(identifier("expect"), subject);
+    return callOn(member(negated ? member(asserted, "not") : asserted, matcher), ...args);
+  };
+  const reported = (...statements: AstNode[]): string[] => lint(program(rendered(), ...statements)).map((finding) => finding.message);
+
+  it("reports `.startsWith` and `.endsWith` as substring claims, and leaves one asserted false alone", () => {
+    expect(reported(expected(search("startsWith"), "toBe", false, literal(true)))[0]).toContain("`.startsWith` on rendered markup");
+    expect(reported(search("endsWith"))[0]).toContain("`.endsWith` on rendered markup");
+    expect(reported(expected(search("endsWith"), "toBe", false, literal(false)))).toEqual([]);
+  });
+
+  it("reports a `RegExp.test` on markup, and leaves one asserted false or falsy alone", () => {
+    expect(reported(expected(regexOn("test"), "toBe", false, literal(true)))[0]).toContain("`RegExp.test` on rendered markup");
+    expect(reported(expected(regexOn("test"), "toBeTruthy"))).toHaveLength(1);
+    expect([reported(expected(regexOn("test"), "toBe", false, literal(false))), reported(expected(regexOn("test"), "toBeFalsy"))]).toEqual([
+      [],
+      [],
+    ]);
+  });
+
+  it("reports `.lastIndexOf` and `.search` compared for presence, `>= 0` and a mirrored `-1 <` included", () => {
+    expect(reported(compare(search("lastIndexOf"), "!==", minusOne()))[0]).toContain("`.lastIndexOf` on rendered markup");
+    expect(reported(compare(search("search"), ">=", literal(0)))[0]).toContain("`.search` on rendered markup");
+    expect(reported(compare(search("indexOf"), ">=", literal(0)))).toHaveLength(1);
+    expect(reported(compare(minusOne(), "<", search("indexOf")))).toHaveLength(1);
+    expect(reported(expected(search("indexOf"), "toBeGreaterThan", false, minusOne()))).toHaveLength(1);
+    expect(reported(expected(search("search"), "toBeGreaterThanOrEqual", false, literal(0)))).toHaveLength(1);
+  });
+
+  it("leaves a position that orders elements alone", () => {
+    expect([reported(compare(search("indexOf"), "<", search("lastIndexOf"))), reported(compare(search("search"), ">=", literal(3)))]).toEqual([
+      [],
+      [],
+    ]);
+  });
+
+  it("reports a `.match` or `RegExp.exec` asserted only to exist, and leaves the extracted fragment alone", () => {
+    expect(reported(expected(search("match"), "toBeNull", true))[0]).toContain("`.match` on rendered markup");
+    expect(reported(compare(regexOn("exec"), "!==", literal(null)))[0]).toContain("`RegExp.exec` on rendered markup");
+    expect(reported(expected(regexOn("exec"), "toBeTruthy"))).toHaveLength(1);
+    expect([reported(member(search("match"), "0")), reported(expected(search("match"), "toBeNull"))]).toEqual([[], []]);
+  });
+
+  it("traces a render result bound through a destructuring pattern", () => {
+    const html = identifier("html");
+    const pattern = { type: "ObjectPattern", loc: html.loc, properties: [{ type: "Property", key: html, value: html, shorthand: true }] };
+    const init = call("render", literal("<b />"));
+    const destructured = declaration({ type: "VariableDeclarator", loc: html.loc, id: pattern, init, children: [init] } as unknown as AstNode);
+
+    expect(lint(program(destructured, assertion(identifier("html"), "toContain")))).toHaveLength(1);
+    expect(lint(program(destructured, callOn(member(identifier("html"), "endsWith"), literal("x"))))).toHaveLength(1);
   });
 });

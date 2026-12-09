@@ -13,11 +13,9 @@ export type MenuAction = "check" | "select";
 /** The action the navbar's drawer backdrop names in `data-on-click`. @public */
 export type NavbarAction = "closeNav";
 
-/** What {@link createMenuItemAttrs} needs to know about the row it is describing. */
+/** What {@link createMenuItemAttrs} needs to know about the row it is describing. @public */
 export interface MenuItemAttrsOptions {
-  // Omit for a disabled row or a submenu header: the platform runs an invoker command regardless
-  // of `aria-disabled`, so such a row would dismiss a menu that must stay open.
-  /** id of the enclosing menu popup, which emits the `hide-popover` invoker command. */
+  /** id of the enclosing menu popup, which emits the `hide-popover` invoker command; omit it on a disabled row or a submenu header. */
   readonly closes?: string | false | undefined;
   /** `menuitemcheckbox` / `menuitemradio` instead of a plain `menuitem`; defaults to `"menuitem"`. */
   readonly role?: "menuitem" | "menuitemcheckbox" | "menuitemradio";
@@ -39,7 +37,7 @@ export interface MenuItemAttrs {
   readonly commandfor?: string;
 }
 
-/** How a `<dialog>` root is named. `dialog` takes no name from its contents, so one of these is required. @public */
+/** How a `<dialog>` root is named. @public */
 export type DialogNaming =
   /** Literal accessible name, for a root that renders no `.Title`. */
   | { readonly label: string; readonly labelledby?: never; readonly titled?: never }
@@ -50,20 +48,20 @@ export type DialogNaming =
 
 /** The flags that make a `<dialog>` root an alert dialog, a described one, or both. @internal */
 export interface DialogAlertFlags {
-  /** Announce as an alert dialog — a message interrupting the reader's work, which APG asks be described. */
+  /** Announce as an alert dialog, a message interrupting the reader's work. */
   alert?: boolean | undefined;
   /** This root renders a `.Description` whose `for` is its own id, and points `aria-describedby` at it. */
   described?: boolean | undefined;
 }
 
-/** How a container role — `toolbar`, `region` — is named. It takes no name from its contents, so one of these is required. @public */
+/** How a container role — `toolbar`, `region` — is named. @public */
 export type ContainerNaming =
   /** Literal accessible name. */
   | { readonly label: string; readonly labelledby?: never }
   /** id of an element elsewhere on the page that names this container. */
   | { readonly labelledby: string; readonly label?: never };
 
-/** How a `role="menu"` popup is named. It takes no name from its rows, so one of these is required. @public */
+/** How a `role="menu"` popup is named. @public */
 export type MenuPopupNaming =
   /** A forge `Menu.Trigger` or `Menu.SubmenuTrigger` targets this popup, and is what names it. */
   | { readonly triggered: true; readonly label?: never; readonly labelledby?: never }
@@ -145,4 +143,10 @@ export interface PresentationAttrsProps {
   tone?: Tone | undefined;
   appearance?: Appearance | undefined;
   size?: Size | undefined;
+  placement?: string | undefined;
+  position?: string | undefined;
+  labelPlacement?: string | undefined;
+  decoration?: string | undefined;
+  as?: string | undefined;
+  responsive?: boolean | undefined;
 }

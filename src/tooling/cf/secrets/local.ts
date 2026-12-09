@@ -1,6 +1,5 @@
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, relative, resolve } from "node:path";
-import process from "node:process";
+import { existsSync, lstatSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 
 import { assessSecretValues } from "../../../config/secrets";
 import type { SecretDefinitions } from "../../../config/types";
@@ -8,11 +7,11 @@ import { err, ok } from "../../../result/result";
 import type { Result } from "../../../result/types";
 import { CliError } from "../../cli/errors";
 import { worktreeTracked, worktreeUnignored } from "../../cli/worktree";
+import { writeFileAtomic } from "../write-atomic";
 import { generateSecret } from "./random";
 import type { GeneratedSync, LocalAdoptRefusal, LocalSecretsProblem } from "./types";
 
 const OWNER_ONLY_DIR = 0o700;
-const OWNER_ONLY_FILE = 0o600;
 const SECRETS_SEGMENTS = [".forge", "secrets"] as const;
 
 /** The fixed local secrets paths beside a wrangler config; nothing relocates them. @internal */
@@ -29,7 +28,7 @@ function refuseLink(path: string, kind: "folder" | "file"): void {
   }
 }
 
-/** Refuses a symbolic link at each folder from `appDir` down through `segments`, naming the first, and returns the deepest folder's absolute path; creates nothing. @internal */
+/** The deepest folder of `segments` under `appDir`, refused at the first symbolic link; creates nothing. @internal */
 export function localFolder(appDir: string, segments: readonly string[]): string {
   const base = resolve(appDir);
   for (let depth = 1; depth <= segments.length; depth++) refuseLink(join(base, ...segments.slice(0, depth)), "folder");
@@ -67,53 +66,9 @@ function readStrings(path: string): Result<Record<string, string> | undefined, L
   return ok(parsed as Record<string, string>);
 }
 
-function processGone(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return false;
-  } catch (error) {
-    return (error as { code?: string }).code === "ESRCH";
-  }
-}
-
-function sweepStaleTemps(path: string): void {
-  const dir = dirname(path);
-  const prefix = `.${basename(path)}.forge-`;
-  let entries: string[];
-  try {
-    entries = readdirSync(dir);
-  } catch {
-    return;
-  }
-  for (const entry of entries) {
-    if (!entry.startsWith(prefix) || !entry.endsWith(".tmp")) continue;
-    const pid = entry.slice(prefix.length, -".tmp".length);
-    if (!/^\d+$/.test(pid) || Number(pid) === process.pid || !processGone(Number(pid))) continue;
-    try {
-      rmSync(join(dir, entry), { force: true });
-    } catch {
-      // Another sweep may hold or have removed it; the write goes ahead regardless.
-    }
-  }
-}
-
-/** Writes through an owner-only temp file renamed into place, so a value is never briefly readable by anyone else; first sweeps the temp files a crashed write left. @internal */
-export function writeAtomic(path: string, content: string): void {
-  sweepStaleTemps(path);
-  const temp = join(dirname(path), `.${basename(path)}.forge-${process.pid}.tmp`);
-  try {
-    rmSync(temp, { force: true });
-    writeFileSync(temp, content, { encoding: "utf-8", mode: OWNER_ONLY_FILE });
-    renameSync(temp, path);
-  } catch (error) {
-    rmSync(temp, { force: true });
-    throw error;
-  }
-}
-
 function writeJson(dir: string, path: string, values: Readonly<Record<string, string>>): void {
   mkdirSync(dir, { recursive: true, mode: OWNER_ONLY_DIR });
-  writeAtomic(path, `${JSON.stringify(values, null, 2)}\n`);
+  writeFileAtomic(path, `${JSON.stringify(values, null, 2)}\n`, "owner-only");
 }
 
 /** The files under `.forge/secrets` git tracks, then the value files it does not ignore; empty outside a git work tree, and `git-failed` where git cannot answer inside one. @internal */
@@ -150,7 +105,7 @@ export function writeGenerated(configPath: string, values: Readonly<Record<strin
   writeJson(dir, generated, values);
 }
 
-/** Writes `value` into the absent `slot` of `generated.json`, refusing a slot that holds a key, a value equal to `sibling`'s, loose permissions, a file git could commit and a malformed file. @internal */
+/** Writes `value` into the absent `slot` of `generated.json`, or answers why it cannot. @internal */
 export function adoptGeneratedSlot(configPath: string, slot: string, sibling: string, value: string): Result<void, LocalAdoptRefusal> {
   const { dir, generated } = guardedSecretPaths(configPath);
   const loose = looseProblems([dir, generated]);
@@ -170,7 +125,7 @@ function rootSlotNames(definitions: SecretDefinitions): string[] {
   return Object.entries(definitions).flatMap(([name, definition]) => (definition.kind === "root" ? [`${name}_A`, `${name}_B`] : []));
 }
 
-/** Brings `generated.json` in step with the declared roots: a missing or invalid slot is generated, an undeclared key pruned; refused, writing nothing, on loose permissions, a malformed file, or while git could commit a file there. @internal */
+/** Brings `generated.json` in step with the declared roots, writing nothing when a local file is at fault. @internal */
 export function syncGenerated(configPath: string, definitions: SecretDefinitions): Result<GeneratedSync, LocalSecretsProblem[]> {
   const { dir, generated: path } = guardedSecretPaths(configPath);
   const loose = looseProblems([dir, path]);
@@ -232,7 +187,7 @@ export function readProvided(configPath: string, definitions: SecretDefinitions)
   return undeclared.length > 0 ? err(undeclared) : ok(values);
 }
 
-/** The declared values `provided.json` holds, ignoring undeclared keys; empty when the file is absent, loose or malformed. For a report only: a run reads through `readProvided`, which refuses an undeclared key. @internal */
+/** The declared values `provided.json` holds for a report, ignoring undeclared keys and any fault. @internal */
 export function readDeclaredProvided(configPath: string, definitions: SecretDefinitions): Readonly<Record<string, string>> {
   const { dir, provided } = guardedSecretPaths(configPath);
   if (looseProblems([dir, provided]).length > 0) return {};
@@ -242,7 +197,7 @@ export function readDeclaredProvided(configPath: string, definitions: SecretDefi
   return Object.fromEntries(Object.entries(read.data ?? {}).filter(([key]) => declared.has(key)));
 }
 
-/** Replaces `provided.json` with `values`, refusing a key no provided declaration holds, a folder or file readable by anyone but its owner, and a file git could commit. @internal */
+/** Replaces `provided.json` with `values`, refusing an undeclared key or a local file at fault. @internal */
 export function writeProvided(
   configPath: string,
   definitions: SecretDefinitions,

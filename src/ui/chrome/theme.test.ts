@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { DARK_CLASS, DEFAULT_THEME_PREF, FOUC_SCRIPT, THEME_ATTR, THEME_PREFS, THEME_STORAGE_KEY } from "./theme";
+import { DARK_CLASS, DARK_THEME_PREF, DEFAULT_THEME_PREF, FOUC_SCRIPT, THEME_ATTR, THEME_PREFS, THEME_STORAGE_KEY } from "./theme";
 
 describe("theme constants", () => {
   it("exposes the documented constant values", () => {
@@ -16,7 +16,7 @@ describe("FOUC_SCRIPT", () => {
     expect(FOUC_SCRIPT).toContain(`localStorage.getItem("${THEME_STORAGE_KEY}")`);
     expect(FOUC_SCRIPT).toContain(`e="${DEFAULT_THEME_PREF}"`);
     expect(FOUC_SCRIPT).toContain(`setAttribute("${THEME_ATTR}",e)`);
-    expect(FOUC_SCRIPT).toContain(`e==="${DARK_CLASS}"`);
+    expect(FOUC_SCRIPT).toContain(`e==="${DARK_THEME_PREF}"`);
     expect(FOUC_SCRIPT).toContain(`e==="${DEFAULT_THEME_PREF}"`);
     expect(FOUC_SCRIPT).toContain(`classList.add("${DARK_CLASS}")`);
   });
@@ -77,7 +77,7 @@ describe("FOUC_SCRIPT — running it", () => {
   }
 
   it("applies a stored dark preference", () => {
-    expect(runFoucScript({ stored: DARK_CLASS })).toEqual({ pref: DARK_CLASS, dark: true });
+    expect(runFoucScript({ stored: DARK_THEME_PREF })).toEqual({ pref: DARK_THEME_PREF, dark: true });
   });
 
   it("resolves the system preference to light in a realm without matchMedia", () => {

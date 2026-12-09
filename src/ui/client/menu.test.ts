@@ -1,13 +1,13 @@
 import { describe, expect, it } from "bun:test";
 
 import { MENU_ITEM_SELECTOR } from "../contracts/menu-contract";
-import { FakeElement, FakeEvent, fakeTree, installCssEscape } from "./dom.fixture";
+import { FakeElement, FakeEvent, createFakeTree, installCssEscape } from "./dom.fixture";
 import { checkMenuItem, mountMenu } from "./menu";
 
 const MENU_ITEM_ROLES = [...MENU_ITEM_SELECTOR.matchAll(/\[role='([^']+)'\]/g)].map((match) => match[1] as string);
 
 function menu() {
-  const { doc, el } = fakeTree();
+  const { doc, el } = createFakeTree();
   const popup = el("DIV", { "data-slot": "menu-popup", role: "menu" });
 
   const check = el("BUTTON", { role: "menuitemcheckbox", "aria-checked": "false", id: "wrap" });
@@ -95,7 +95,7 @@ describe("checkMenuItem", () => {
   });
 
   it("never reaches a group outside the scope it was given", () => {
-    const { doc, el } = fakeTree();
+    const { doc, el } = createFakeTree();
     const outerForm = el("FIELDSET", { role: "group" });
     const stranger = el("BUTTON", { role: "menuitemradio", "aria-checked": "true", "data-checked": "", id: "stranger" });
     const popup = el("DIV", { "data-slot": "menu-popup" });
@@ -110,7 +110,7 @@ describe("checkMenuItem", () => {
   });
 
   it("checking an ungrouped parent radio leaves a submenu's checked radio checked", () => {
-    const { doc, el } = fakeTree();
+    const { doc, el } = createFakeTree();
     const popup = el("DIV", { "data-slot": "menu-popup" });
     const parent = el("BUTTON", { role: "menuitemradio", "aria-checked": "false", id: "parent" });
     const submenu = el("DIV", { "data-slot": "menu-popup" });
@@ -125,7 +125,7 @@ describe("checkMenuItem", () => {
   });
 
   it("checking a grouped parent radio leaves a submenu nested in that group alone", () => {
-    const { doc, el } = fakeTree();
+    const { doc, el } = createFakeTree();
     const popup = el("DIV", { "data-slot": "menu-popup" });
     const group = el("FIELDSET", { role: "group" });
     const parent = el("BUTTON", { role: "menuitemradio", "aria-checked": "false", id: "parent" });
@@ -148,7 +148,7 @@ describe("checkMenuItem", () => {
 
 describe("mountMenu", () => {
   function navigableMenu() {
-    const { doc, el } = fakeTree();
+    const { doc, el } = createFakeTree();
     const popup = el("DIV", { "data-slot": "menu-popup", role: "menu" });
     const rows = MENU_ITEM_ROLES.map((role, i) => el("BUTTON", { role, id: `row-${i}` }));
     const separator = el("DIV", { role: "separator", id: "separator" });
@@ -225,7 +225,7 @@ describe("mountMenu", () => {
 
     it("returns focus to the element that opened the menu rather than to the trigger its commandfor names", () => {
       installCssEscape();
-      const { doc, el } = fakeTree();
+      const { doc, el } = createFakeTree();
       const trigger = el("BUTTON", { commandfor: "m", id: "trigger" });
       const shortcut = el("BUTTON", { id: "shortcut" });
       const popup = el("DIV", { "data-slot": "menu-popup", role: "menu", id: "m" });
@@ -244,36 +244,44 @@ describe("mountMenu", () => {
   describe("mountMenu — a cyclic panel chain", () => {
     function cycle(panels: string[]) {
       installCssEscape();
-      const { doc, el } = fakeTree();
-      const made = panels.map((id) => el("DIV", { "data-slot": "menu-popup", role: "menu", id }));
+      const { doc, el } = createFakeTree();
+      const closed: string[] = [];
+      const made = panels.map((id) => {
+        const panel = el("DIV", { "data-slot": "menu-popup", role: "menu", id });
+        const matches = panel.matches.bind(panel);
+        Object.assign(panel, {
+          matches: (selector: string) => selector === ":popover-open" || matches(selector),
+          hidePopover: () => closed.push(id),
+        });
+        return panel;
+      });
       made.forEach((panel, i) => {
-        // The invoker naming the *previous* panel sits inside this one, so the chain closes.
         panel.append(el("BUTTON", { commandfor: panels[(i + panels.length - 1) % panels.length] ?? "", id: `open-${i}` }));
         doc.root.append(panel);
       });
       const outside = el("BUTTON", { id: "outside" });
       doc.root.append(outside);
-      return { popup: made[0] as FakeElement, outside };
+      return { popup: made[0] as FakeElement, outside, closed };
     }
 
-    it("returns from a focusout where a panel's own invoker sits inside it", () => {
-      const { popup, outside } = cycle(["solo"]);
+    it("stops walking a panel whose own invoker sits inside it after sixteen hops", () => {
+      const { popup, outside, closed } = cycle(["solo"]);
       const dispose = mountMenu(popup as never);
 
       popup.dispatchEvent(new FakeEvent("focusout", { relatedTarget: outside }));
       dispose();
 
-      expect(popup.id).toBe("solo");
+      expect(closed).toEqual(Array.from({ length: 16 }, () => "solo"));
     });
 
-    it("returns from a focusout where two panels name each other", () => {
-      const { popup, outside } = cycle(["first", "second"]);
+    it("stops walking two panels that name each other after sixteen hops", () => {
+      const { popup, outside, closed } = cycle(["first", "second"]);
       const dispose = mountMenu(popup as never);
 
       popup.dispatchEvent(new FakeEvent("focusout", { relatedTarget: outside }));
       dispose();
 
-      expect(popup.id).toBe("first");
+      expect(closed).toEqual(Array.from({ length: 16 }, (_, i) => (i % 2 === 0 ? "first" : "second")));
     });
   });
 
@@ -284,7 +292,7 @@ describe("mountMenu", () => {
 
     function openWithInvoker() {
       installCssEscape();
-      const { doc, el } = fakeTree();
+      const { doc, el } = createFakeTree();
       const label = el("SPAN", { id: "label" });
       const trigger = el("BUTTON", { commandfor: "m", id: "trigger" });
       trigger.append(label);
@@ -357,7 +365,7 @@ describe("mountMenu", () => {
       expect(hides).toEqual([]);
     });
 
-    it("closes on a focus-out while mounted, and on neither a focus-out nor a cancelled invoker press once disposed", () => {
+    it("closes on a focus-out while mounted, and on neither a focus-out nor a canceled invoker press once disposed", () => {
       const { popup, trigger, elsewhere, hides } = openWithInvoker();
       const dispose = mountMenu(popup as never);
       popup.dispatchEvent(new FakeEvent("focusout", { relatedTarget: elsewhere }));
@@ -452,7 +460,7 @@ describe("mountMenu", () => {
       expect({ hides, pending }).toEqual({ hides: [], pending: 0 });
     });
 
-    it("closes the menu when a press on the invoker is cancelled with focus left outside", () => {
+    it("closes the menu when a press on the invoker is canceled with focus left outside", () => {
       const { popup, trigger, hides } = openWithInvoker();
       const dispose = mountMenu(popup as never);
 
@@ -563,7 +571,7 @@ describe("mountMenu", () => {
   describe("mountMenu — cost while closed", () => {
     it("runs no per-menu lookup on a document click while every menu is closed", () => {
       installCssEscape();
-      const { doc, el } = fakeTree();
+      const { doc, el } = createFakeTree();
       const popups = ["a", "b", "c"].map((id) => {
         const popup = el("DIV", { "data-slot": "menu-popup", role: "menu", id });
         popup.append(el("BUTTON", { role: "menuitem" }));

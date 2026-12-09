@@ -1,9 +1,11 @@
 import { classExpressionVisitor } from "../ast.ts";
 import { defineLintRule } from "../report.ts";
 
-const HEADING_SIZE = /(?<![\w-])text-[2-9]xl(?![\w-])/;
+/** A display-sized heading class, which `text-wrap: balance` governs rather than `pretty`. */
+export const HEADING_SIZE = /(?<![\w-])text-[2-9]xl(?![\w-])/;
 
-const BALANCED = /(?<![\w-])text-balance(?![\w-])/;
+/** The `text-balance` utility, which sets the same `text-wrap` property `text-pretty` does. */
+export const BALANCED = /(?<![\w-])text-balance(?![\w-])/;
 
 /** A display-sized heading with no `text-balance`, whose last line is left to fall where it may. */
 export const platformTextBalance = defineLintRule("forge-ui-platform-text-balance", {

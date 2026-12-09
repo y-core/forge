@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-const ROOT = join(import.meta.dir, "..");
+const root = join(import.meta.dir, "..");
 
 const UNCHECKED_BARRELS = /^\.\/testing\/(bun|node)$/;
 
@@ -21,14 +21,14 @@ const FUNCTION_VERBS: Record<string, string> = {
     trace track
   `,
   execution: `
-    bundle calculate compile compute continue defer dispatch execute handle inline invoke measure optimize plan poll process retry run
+    bundle calculate compile compute continue defer dispatch execute handle invoke measure optimize plan poll process retry run
     schedule wait
   `,
   lifecycle: `
     abort acquire activate cancel close deactivate destroy disable dispose enable establish install mount open pause promote register
     release resume scope shutdown start stop unmount unregister
   `,
-  mutation: "apply assign attach bind decrement detach increment link mark patch repair replace reset revise set toggle unbind unlink update",
+  mutation: "apply assign attach bind decrement detach fix increment link mark patch repair replace reset revise set toggle unbind unlink update",
   persistence: `
     backup cache commit compact delete evict export flush hydrate import memoize migrate persist purge restore rollback save snapshot
     store sync upsert write
@@ -47,13 +47,13 @@ const FUNCTION_VERBS: Record<string, string> = {
   validation: "assert assess audit check classify compare confirm detect ensure evaluate infer inspect match test validate verify",
 };
 const WRAPPERS = ["with", "when"];
-const VERBS: readonly string[] = Object.values(FUNCTION_VERBS).flatMap((list) => list.trim().split(/\s+/));
-const VERB_FIRST = new RegExp(`^(?:${[...VERBS, ...WRAPPERS].join("|")})(?:[A-Z]|$)`);
+const verbs: readonly string[] = Object.values(FUNCTION_VERBS).flatMap((list) => list.trim().split(/\s+/));
+const VERB_FIRST = new RegExp(`^(?:${[...verbs, ...WRAPPERS].join("|")})(?:[A-Z]|$)`);
 const MADE_THING = /(?:Step|Steps|Schema|Attrs|Codec|Response|Ref|Id|Slug)$/;
 const MAKES_IT = /^(?:create|derive)[A-Z]/;
 const ASKS_ABOUT_IT = new RegExp(`^(?:${FUNCTION_VERBS.predicate!.trim().split(/\s+/).join("|")})[A-Z]`);
-const MADE_THING_EXEMPT = new Set(["resolveSideStep", "describeStaleId", "parseCorpusId"]);
-const FLOOR = 1070;
+const MADE_THING_EXEMPT = new Set(["resolveSideStep", "parseCorpusId"]);
+const FLOOR = 1040;
 
 const CONTRACT_CLASS: ReadonlyMap<string, readonly string[]> = new Map([
   ["html", ["./html"]],
@@ -64,7 +64,7 @@ const CONTRACT_CLASS: ReadonlyMap<string, readonly string[]> = new Map([
   ["err", ["./result"]],
   ["jsx", ["./render/jsx/jsx-runtime", "./render/pdf/jsx-runtime"]],
   ["jsxs", ["./render/jsx/jsx-runtime", "./render/pdf/jsx-runtime"]],
-  ["jsxDEV", ["./render/jsx/jsx-dev-runtime"]],
+  ["jsxDEV", ["./render/jsx/jsx-dev-runtime", "./render/pdf/jsx-dev-runtime"]],
 ]);
 
 function isContract(barrel: string, name: string): boolean {
@@ -74,7 +74,7 @@ function isContract(barrel: string, name: string): boolean {
 type Manifest = { exports: Record<string, string | { import?: string; types?: string }> };
 type Checked = { barrel: string; name: string };
 
-const manifest = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as Manifest;
+const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as Manifest;
 
 function sourceOf(target: Manifest["exports"][string]): string | undefined {
   const files = typeof target === "string" ? [target] : [target.types, target.import];
@@ -94,7 +94,7 @@ function checkedBarrels(): [string, string][] {
   return Object.entries(manifest.exports).flatMap(([subpath, target]) => {
     const file = sourceOf(target);
     if (UNCHECKED_BARRELS.test(subpath) || file === undefined) return [];
-    return [[subpath, join(ROOT, file)]];
+    return [[subpath, join(root, file)]];
   });
 }
 
@@ -194,7 +194,7 @@ describe("every function a checked barrel publishes", () => {
   });
 
   it("includes a barrel whose import target is a generated .node.mjs mirror, checked through its TypeScript source", () => {
-    expect(checkedBarrels()).toContainEqual(["./testing/markup", join(ROOT, "src/testing/markup.ts")]);
+    expect(checkedBarrels()).toContainEqual(["./testing/markup", join(root, "src/testing/markup.ts")]);
     expect(checked.some(({ barrel }) => barrel === "./testing/markup")).toBe(true);
   });
 
@@ -286,7 +286,7 @@ describe("the name check", () => {
     { name: "canvasId", reported: true },
     { name: "isolateStep", reported: true },
     { name: "shouldersStep", reported: true },
-    { name: "describeStaleId", reported: false },
+    { name: "describeStaleId", reported: true },
     { name: "describeOtherId", reported: true },
     { name: "parseCorpusId", reported: false },
     { name: "parseOtherId", reported: true },

@@ -223,9 +223,10 @@ this holds by construction. An app that wires `app.use` by hand mounts `createCs
 `session` imports the other: the chain, in `app`, resolves `"session"` to the session id and hands `form` the resolved subject, so the composition
 lives in `app` and in an app wired by hand, never in `form`.
 
-**A resolver returning `undefined` is a refusal.** The mutation answers `403` and the policy logs one `[csrf]` warning naming the likely cause
-(session middleware absent, or registered after the mint stage). It does not degrade to a path-only token: silently dropping the binding is
-exactly the fixation risk above, and a wiring error shall not buy an attacker the opt-out.
+**A resolver returning `undefined` or `""` is a refusal.** The mutation answers `403` and the policy logs one `[csrf]` warning naming the likely
+cause (session middleware absent, or registered after the mint stage). It does not degrade to a path-only token: silently dropping the binding is
+exactly the fixation risk above, and a wiring error shall not buy an attacker the opt-out. **An empty string is refused the same way**: a
+path-only token carries the empty subject, so binding to `""` would accept the token any visitor can mint.
 
 **`subject: false` is the only policy-wide path-only opt-out**, for an app with no session identity to bind to. Being a literal makes every
 deliberately unbound policy greppable and so auditable.
@@ -259,6 +260,11 @@ subject, so a token cached across requests ages from the first render and fails 
 **Use this API only when the chain's policy cannot cover the route** — a custom JSON API with non-standard token transport. It is path-scoped like
 `issueCsrfToken`, its freshness default is the policy's (§3a), and its `CsrfResult` reason code is never sent to a client
 ([`FORGE_ERRORS.md`][fe-1c] §1c).
+
+**A token is signed, not encrypted, so its path and its `subject` are readable in the page that carries it.** The policy's `subject: "session"`
+binds the chain session's id, which is not a credential: the cookie that presents it is signed, and the id alone opens nothing. Kept readable, the
+token's wire format stays fixed, and verifying it needs no second derivation. A `subject` passed by hand obeys the same rule: bind an id, never a
+bearer token or an email address.
 
 ---
 

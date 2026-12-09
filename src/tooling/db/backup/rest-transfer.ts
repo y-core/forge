@@ -1,5 +1,4 @@
-import { isD1Bookmark } from "../../../storage/backup/bookmark";
-import type { D1RestoredDatabase } from "../../../storage/backup/types";
+import { isD1Bookmark } from "../../../storage/db/bookmark";
 import type { v } from "../../../validation/validation";
 import { createCfClient } from "../../cf/api/client";
 import { D1_WRITE_PERMISSION, d1DatabasePath, d1Path } from "../../cf/api/endpoints";
@@ -8,9 +7,11 @@ import { CF_OPERATIONS } from "../../cf/api/operations";
 import type { CfApiClientError } from "../../cf/api/types";
 import type { CfAuth } from "../../cf/types";
 import { CliError } from "../../cli/errors";
-import { D1_REQUEST_TIMEOUT_MS } from "../remote";
+import { D1_REQUEST_TIMEOUT_MS, describeCfApiFailure } from "../remote";
 import type { DbIo } from "../types";
-import type { D1ExportState, D1ImportSource, D1ImportState, D1Transfer } from "./types";
+import { idleBounded, REST_BUCKET_TIMEOUTS, watchdog } from "./rest-bucket";
+import type { D1RestoredDatabase } from "./types";
+import type { D1ExportState, D1ImportSource, D1ImportState, D1Transfer, RestBucketTimeouts } from "./types";
 
 const D1_POLL_MS = 1_000;
 
@@ -23,15 +24,7 @@ type D1ImportReply = v.InferOutput<typeof CF_OPERATIONS.importD1Database.result>
 
 function failed(what: string, e: CfApiClientError): CliError {
   const hint = classifyCfError(e) === "auth" ? ` — CLOUDFLARE_API_TOKEN needs ${D1_WRITE_PERMISSION}` : "";
-  return new CliError("external", `the D1 ${what} request failed: ${detail(e)}${hint}`, { cause: e });
-}
-
-// Cloudflare's error text and a transport's thrown text can both echo the token, so a refusal is built from their structure alone.
-function detail(e: CfApiClientError): string {
-  if (e.kind === "network") return "network error";
-  if (e.kind !== "api") return e.message;
-  const code = e.cfErrors?.[0]?.code;
-  return [e.statusCode === undefined ? "API error" : `HTTP ${e.statusCode}`, code === undefined ? "" : `, Cloudflare error ${code}`].join("");
+  return new CliError("external", `the D1 ${what} request failed: ${describeCfApiFailure(e)}${hint}`, { cause: e });
 }
 
 function checkedBookmark(bookmark: string): string {
@@ -61,8 +54,8 @@ export function readImportState(reply: D1ImportReply): D1ImportState {
   return { status: "active", bookmark: checkedBookmark(reply.at_bookmark) };
 }
 
-/** Reaches a deployed database's export and import over D1's REST API, waiting between polls on `io.sleep`. @internal */
-export function restTransfer(io: DbIo, auth: CfAuth, databaseId: string): D1Transfer {
+/** Reaches a deployed database's export and import over D1's REST API, waiting between polls on `io.sleep`, and failing a transfer that stalls. @internal */
+export function restTransfer(io: DbIo, auth: CfAuth, databaseId: string, timeouts: RestBucketTimeouts = REST_BUCKET_TIMEOUTS): D1Transfer {
   const client = createCfClient(auth, io.fetch, D1_REQUEST_TIMEOUT_MS, (ms) => io.sleep(ms));
   const exportPath = `${d1DatabasePath(auth.accountId, databaseId)}/export`;
   const importPath = (target: D1RestoredDatabase) => `${d1DatabasePath(auth.accountId, target.databaseId)}/import`;
@@ -103,7 +96,6 @@ export function restTransfer(io: DbIo, auth: CfAuth, databaseId: string): D1Tran
     }
   }
 
-  // The copy is created where the database it replaces lives, so promoting it never moves the data out of a jurisdiction.
   async function sourceJurisdiction(): Promise<string | null> {
     const read = await client.get(d1DatabasePath(auth.accountId, databaseId), CF_OPERATIONS.getD1Database);
     if (read.ok) return read.data.jurisdiction ?? null;
@@ -135,14 +127,30 @@ export function restTransfer(io: DbIo, auth: CfAuth, databaseId: string): D1Tran
     return { databaseId: read.data.uuid, name: read.data.name };
   }
 
+  async function bounded(dog: ReturnType<typeof watchdog>, url: string, init: RequestInit, refused: string): Promise<Response> {
+    try {
+      return await Promise.race([io.fetch(url, { ...init, signal: dog.signal }), dog.stalled]);
+    } catch {
+      if (dog.signal.aborted) throw dog.signal.reason;
+      throw new CliError("external", refused);
+    } finally {
+      dog.stop();
+    }
+  }
+
   async function upload(url: string, source: D1ImportSource): Promise<void> {
     if (!url.startsWith("https://")) throw new CliError("external", "D1 answered an upload URL that is not HTTPS");
-    let res: Response;
-    try {
-      res = await io.fetch(url, { method: "PUT", headers: { "Content-Length": String(source.size) }, body: source.body });
-    } catch {
-      throw new CliError("external", "uploading the dump to D1's import store failed: network error");
-    }
+    const dog = watchdog(timeouts.requestMs, "uploading the dump to D1's import store made no progress");
+    const body = source.body.pipeThrough(
+      new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+          dog.touch();
+          controller.enqueue(chunk);
+        },
+      }),
+    );
+    const init = { method: "PUT", headers: { "Content-Length": String(source.size) }, body };
+    const res = await bounded(dog, url, init, "uploading the dump to D1's import store failed: network error");
     if (res.status !== 200) throw new CliError("external", `uploading the dump to D1's import store failed (HTTP ${res.status})`);
     if ((res.headers.get("etag") ?? "").replace(/^"|"$/g, "") !== source.md5) {
       throw new CliError("external", "D1's import store answered an etag other than the dump's md5, so the upload is not the dump");
@@ -158,14 +166,10 @@ export function restTransfer(io: DbIo, auth: CfAuth, databaseId: string): D1Tran
     },
     async openExport(bookmark) {
       const signedUrl = await awaitExport(bookmark);
-      let res: Response;
-      try {
-        res = await io.fetch(signedUrl);
-      } catch {
-        throw new CliError("external", "downloading the D1 export failed: network error");
-      }
+      const dog = watchdog(timeouts.requestMs, "downloading the D1 export got no answer");
+      const res = await bounded(dog, signedUrl, {}, "downloading the D1 export failed: network error");
       if (!res.ok || res.body === null) throw new CliError("external", `downloading the D1 export failed (HTTP ${res.status})`);
-      return { body: res.body, length: announcedLength(res) };
+      return { body: idleBounded(res.body, timeouts.idleMs, "downloading the D1 export"), length: announcedLength(res) };
     },
     openTarget: async (into) => ("fresh" in into ? createDatabase(into.fresh) : readDatabase(into.standby)),
     async startImport(target, source) {

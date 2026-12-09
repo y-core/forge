@@ -1,13 +1,13 @@
 diff --git a/src/controllers/contact.ts b/src/controllers/contact.ts
-index 7d21d975..ff562cd2 100644
+index 2a7fcd4..5b19e3a 100644
 --- a/src/controllers/contact.ts
 +++ b/src/controllers/contact.ts
-@@ -7,7 +7,7 @@ import { routes } from "../routes";
+@@ -8,7 +8,7 @@ import { routes } from "../routes";
  import { ContactThanks, ContactView } from "../views/contact";
  
  export const contactPage = definePage(routes.contact, {
--  loader: (_c, config) => ({ siteName: config.siteName }),
-+  loader: (c) => ({ siteName: c.env.SITE_NAME }),
-   view: (_c, _config, state) => renderPage(ContactView({ siteName: state.data.siteName, action: routes.contactSubmit.href() })),
+-  loader: async (c, config) => ({ siteName: config.siteName, csrf: await issueCsrfToken(c, routes.contactSubmit.href()) }),
++  loader: async (c) => ({ siteName: c.env.SITE_NAME, csrf: await issueCsrfToken(c, routes.contactSubmit.href()) }),
+   view: (_c, _config, state) => renderPage(ContactView({ ...state.data, action: routes.contactSubmit.href() })),
  });
  

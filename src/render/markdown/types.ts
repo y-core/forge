@@ -210,7 +210,7 @@ export interface MarkdownEdit extends MarkdownRange {
 /** The inline construct `wrapSelection` writes around the selection, named as its node type. */
 export type MarkdownWrap = "strong" | "emphasis" | "inlineCode" | "link";
 
-/** A list nested inside another block; a top-level list is spread across units instead. */
+/** A list nested inside another block. */
 export interface MarkdownList extends MarkdownSpan, MarkdownListInfo {
   type: "list";
   children: MarkdownListItem[];
@@ -278,14 +278,14 @@ export interface MarkdownListInfo {
   spread: boolean;
 }
 
-/** Where a unit sits in its source; `neutral` marks one whose first line the scanner began with no block open, so a rescan may resume there. */
+/** Where a unit sits in its source; `neutral` marks one whose first line the scanner began with no block open. */
 export interface MarkdownUnitBounds {
   start: number;
   end: number;
   neutral: boolean;
 }
 
-/** A text being edited and its block unit bounds, kept current so a command parses only the unit it touches. */
+/** A text being edited and its block unit bounds. */
 export interface MarkdownDraft {
   readonly text: string;
   readonly units: readonly MarkdownUnitBounds[];
@@ -486,7 +486,7 @@ export interface UnitCacheEntry {
   interrupting: boolean;
 }
 
-/** Where `parseMarkdown` keeps units it has parsed, keyed by a unit's exact text: a hit is trusted without comparing text, so a key two texts can share, such as a hash, substitutes one unit's content for another's. */
+/** Where `parseMarkdown` keeps units it has parsed, keyed by a unit's exact text. */
 export interface UnitCache {
   get: (text: string) => UnitCacheEntry | undefined;
   set: (text: string, entry: UnitCacheEntry) => void;
@@ -531,7 +531,7 @@ export type ItemKind =
   | "footnoteReference"
   | "extension";
 
-/** One inline node while a leaf is being parsed, linked to its siblings so wrapping a run of them costs nothing per sibling. @internal */
+/** One inline node while a leaf is being parsed, linked to its siblings. @internal */
 export interface Item {
   kind: ItemKind;
   start: number;

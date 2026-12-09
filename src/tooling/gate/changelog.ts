@@ -4,8 +4,8 @@ import type { ChangelogParse, PromoteOptions, VersionHeading } from "./types";
 
 const UNRELEASED_HEADING = /^## \[Unreleased\]$/;
 
-// The separator is an em dash (U+2014); written as an escape so a pasted en dash cannot pass review by looking identical.
-const RELEASED_HEADING = /^## \[(\d+\.\d+\.\d+)\] — (\d{4}-\d{2}-\d{2})$/;
+// An escape, so a pasted en dash cannot pass review by looking identical.
+const RELEASED_HEADING = /^## \[(\d+\.\d+\.\d+)\] \u2014 (\d{4}-\d{2}-\d{2})$/;
 
 const ENTRY_HEADING = /^## \[/;
 
@@ -25,23 +25,20 @@ function isRealDate(iso: string): boolean {
   return probe.getUTCFullYear() === year && probe.getUTCMonth() === month - 1 && probe.getUTCDate() === day;
 }
 
-// Link definitions sit below the last section rather than inside it, and the rule between sections
-// is punctuation — neither is prose a release wrote, so neither may move a section's digest.
-function sectionBody(lines: readonly string[], from: number, end: number): string[] {
+function sliceSectionBody(lines: readonly string[], from: number, end: number): string[] {
+  // Link definitions and the rule between sections are not prose a release wrote, so neither may move a section's digest.
   const body = lines.slice(from, end).filter((line) => !LINK_REF.test(line) && line.trim() !== "---");
   while (body.length > 0 && (body.at(-1) ?? "").trim() === "") body.pop();
   return body;
 }
 
-function sectionEnd(lines: readonly string[], line: number): number {
+function findSectionEnd(lines: readonly string[], line: number): number {
   for (let i = line + 1; i < lines.length; i++) {
     if (SECTION_END.test(lines[i] ?? "")) return i;
   }
   return lines.length;
 }
 
-// FNV-1a over the section's own prose, and not a cryptographic digest: this catches a hand edit,
-// which is an accident rather than an attacker, and it answers without making the check async.
 /** A released section's prose as the digest a manifest records it under. @public */
 export function deriveChangelogSectionDigest(body: readonly string[]): string {
   let hash = 0xcbf29ce484222325n;
@@ -95,7 +92,7 @@ export function parseChangelog(source: string): ChangelogParse {
       errors.push(`line ${i + 1}: \`${date}\` is not a real calendar date`);
       continue;
     }
-    versions.push({ version, date, line: i, body: sectionBody(lines, i + 1, sectionEnd(lines, i)) });
+    versions.push({ version, date, line: i, body: sliceSectionBody(lines, i + 1, findSectionEnd(lines, i)) });
   }
 
   if (unreleasedLines.length === 0) {
@@ -129,6 +126,13 @@ export function parseChangelog(source: string): ChangelogParse {
 
 /** Promotes `[Unreleased]` into a dated, released version section. @public */
 export function promoteUnreleased(source: string, opts: PromoteOptions): ValidationResult<string> {
+  const refused = [
+    ...(/^\d+\.\d+\.\d+$/.test(opts.version)
+      ? []
+      : [`version \`${opts.version}\` is not bare \`X.Y.Z\` semver — drop any leading \`v\` or suffix`]),
+    ...(/^\d{4}-\d{2}-\d{2}$/.test(opts.date) && isRealDate(opts.date) ? [] : [`date \`${opts.date}\` is not a real \`YYYY-MM-DD\` calendar date`]),
+  ];
+  if (refused.length > 0) return err(refused);
   const parsed = parseChangelog(source);
   if (!parsed.ok) return parsed;
   if (parsed.data.versions.some((heading) => heading.version === opts.version)) {
@@ -229,9 +233,9 @@ export function reopenRelease(source: string, version: string): ValidationResult
 
   const lines = source.split("\n");
   const unreleased = parsed.data.unreleased.line;
-  const end = sectionEnd(lines, newest.line);
+  const end = findSectionEnd(lines, newest.line);
   const body = lines.slice(newest.line + 1, end);
-  const content = body.slice(0, sectionContentEnd(body));
+  const content = body.slice(0, findSectionContentEnd(body));
   const pending = lines
     .slice(unreleased + 1, newest.line)
     .filter((line) => !LINK_REF.test(line) && line.trim() !== "---" && line.trim() !== PLACEHOLDER);
@@ -252,7 +256,7 @@ export function reopenRelease(source: string, version: string): ValidationResult
   return ok(reopened.join("\n"));
 }
 
-function sectionContentEnd(body: readonly string[]): number {
+function findSectionContentEnd(body: readonly string[]): number {
   let to = body.length;
   while (to > 0) {
     const line = body[to - 1] ?? "";
@@ -262,9 +266,9 @@ function sectionContentEnd(body: readonly string[]): number {
   return to;
 }
 
-// `toISOString().slice(0, 10)` reads UTC, so a late-evening release would stamp tomorrow's date.
 /** Formats `date` as `YYYY-MM-DD` in the local calendar. @public */
 export function formatReleaseDate(date: Date): string {
+  // Not `toISOString()`, which reads UTC, so a late-evening release would stamp tomorrow's date.
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");

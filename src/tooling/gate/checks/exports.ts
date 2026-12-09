@@ -1,11 +1,15 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
-import { checkResult, createFailure, createEmptyScanResult } from "../finding";
+import { createCheckResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { findPublicSymbols, parseBarrelExportNames, parseBarrelExports } from "./barrel-parse";
 import { maskSourceComments, collectFiles, isTestSource, listDirectories, listFiles } from "./source-scan";
-import type { ExportsCheckConfig, ExportsMap } from "./types";
+import type { ExportsCheckOptions, ExportsMap } from "./types";
+
+// Bun resolves against the module passed second, which `lib.dom` leaves out of `ImportMeta.resolve`'s type.
+const resolveFrom = import.meta.resolve as (specifier: string, parent: string) => string;
 
 interface PatternEntry {
   specifier: string;
@@ -23,8 +27,6 @@ function bare(path: string): string {
   return path.startsWith("./") ? path.slice(2) : path;
 }
 
-// The same convention `createSsrBoundaryStep.entryPoints` relies on: a `client` segment is where the
-// browser runtime lives, so a subpath under one reaches DOM globals at import time by construction.
 /** Whether a subpath is browser-only by its own name. @public */
 export function isBrowserSubpath(specifier: string): boolean {
   return specifier.split("/").includes("client");
@@ -55,15 +57,24 @@ export function parseSubpathPatterns(map: ExportsMap): { patterns: PatternEntry[
   return { patterns, findings };
 }
 
-/** Whether `relPath` falls inside a `files[]` entry. @public */
+function globMatcher(pattern: string): RegExp {
+  const source = pattern
+    .split("**/")
+    .map((part) => part.replaceAll(/[.+^${}()|[\]\\]/g, String.raw`\$&`).replaceAll("*", "[^/]*"))
+    .join("(?:.*/)?");
+  return new RegExp(`^${source}(?:/|$)`);
+}
+
+/** Whether `relPath` falls inside the `files[]` entries, the last entry that matches deciding, so a `!` negation after an inclusion excludes. @public */
 export function isPublished(relPath: string, files: readonly string[]): boolean {
   const normalizedPath = bare(relPath);
+  let published = false;
   for (const entry of files) {
-    if (entry.startsWith("!")) continue;
-    const asDir = entry.endsWith("/") ? entry : `${entry}/`;
-    if (normalizedPath === entry || normalizedPath.startsWith(asDir)) return true;
+    const negated = entry.startsWith("!");
+    const body = bare(negated ? entry.slice(1) : entry).replace(/\/$/, "");
+    if (globMatcher(body).test(normalizedPath)) published = !negated;
   }
-  return false;
+  return published;
 }
 
 function specifierForMember(entry: PatternEntry, relPath: string, packageName: string): string {
@@ -109,9 +120,10 @@ function reExportedFiles(barrelSource: string, barrelDir: string): Set<string> {
   return files;
 }
 
-/** Runs all five passes verifying the `exports` map against the source tree. @public */
-export async function checkExports(config: ExportsCheckConfig): Promise<CheckResult> {
+/** Verifies the `exports` map against the source tree. @public */
+export async function checkExports(config: ExportsCheckOptions): Promise<CheckResult> {
   const { root, packageName, exports: map, files } = config;
+  const consumer = pathToFileURL(resolve(root, "package.json")).href;
   const sourceDir = config.sourceDir ?? "src";
   const configuredBrowserOnly = config.browserOnly ?? [];
   const sideEffectOnly = new Set(config.sideEffectOnly ?? []);
@@ -120,8 +132,6 @@ export async function checkExports(config: ExportsCheckConfig): Promise<CheckRes
 
   const { patterns, findings } = parseSubpathPatterns(map);
 
-  // Every escape a check offers is itself a drift surface, so each is held to the tree it names:
-  // an entry the convention already derives is redundant, and one naming no subpath is stale.
   for (const specifier of configuredBrowserOnly) {
     if (isBrowserSubpath(specifier)) {
       findings.push(createFailure(`browserOnly: ${specifier} sits under a \`client\` segment, which is browser-only already — delete the entry`));
@@ -174,7 +184,7 @@ export async function checkExports(config: ExportsCheckConfig): Promise<CheckRes
         }
         const consumerSpecifier = specifierForMember(pattern, member, packageName);
         try {
-          import.meta.resolve(consumerSpecifier);
+          resolveFrom(consumerSpecifier, consumer);
         } catch (err) {
           findings.push(createFailure(`${specifier}: ${member} is published but unresolvable as ${consumerSpecifier} — ${err}`, { file: member }));
         }
@@ -193,8 +203,6 @@ export async function checkExports(config: ExportsCheckConfig): Promise<CheckRes
       continue;
     }
 
-    // A `.d.ts` target declares types and nothing else: there is no runtime module to import and no
-    // barrel to compare against, so being on disk and published is the whole of its contract.
     if (rawPath.endsWith(".d.ts")) {
       checked++;
       continue;
@@ -203,7 +211,7 @@ export async function checkExports(config: ExportsCheckConfig): Promise<CheckRes
     if (!/\.tsx?$/.test(rawPath)) {
       const consumerSpecifier = `${packageName}${specifier.slice(1)}`;
       try {
-        import.meta.resolve(consumerSpecifier);
+        resolveFrom(consumerSpecifier, consumer);
       } catch (err) {
         findings.push(createFailure(`${specifier}: published but unresolvable as ${consumerSpecifier} — ${err}`));
       }
@@ -237,7 +245,7 @@ export async function checkExports(config: ExportsCheckConfig): Promise<CheckRes
 
     try {
       const consumerSpecifier = specifier === "." ? packageName : `${packageName}${specifier.slice(1)}`;
-      const mod = (await import(consumerSpecifier)) as Record<string, unknown>;
+      const mod = (await import(resolveFrom(consumerSpecifier, consumer))) as Record<string, unknown>;
       const missing = values.filter((name) => !(name in mod));
       if (missing.length > 0) findings.push(createFailure(`${specifier}: missing from runtime: ${missing.join(", ")}`));
     } catch (err) {
@@ -309,7 +317,7 @@ export async function checkExports(config: ExportsCheckConfig): Promise<CheckRes
         continue;
       }
       try {
-        import.meta.resolve(consumerSpecifier);
+        resolveFrom(consumerSpecifier, consumer);
       } catch (err) {
         findings.push(createFailure(`covered by the exports map but unresolvable as ${consumerSpecifier} — ${err}`, { file: relPath }));
       }
@@ -318,5 +326,5 @@ export async function checkExports(config: ExportsCheckConfig): Promise<CheckRes
 
   if (checked === 0 && findings.length === 0) return createEmptyScanResult(`\`${packageName}\` resolved no export subpath`, "exports", "verified");
 
-  return checkResult(findings, `${checked} export subpaths resolve, and every barrel, files[] entry and asset is reachable.`);
+  return createCheckResult(findings, `${checked} export subpaths resolve, and every barrel, files[] entry and asset is reachable.`);
 }

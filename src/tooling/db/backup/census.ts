@@ -1,6 +1,6 @@
-import { bytesToHex, sha256 } from "../../../crypto/primitives/mod";
 import type { D1BackupCensus, D1BackupHazard } from "../../../storage/backup/types";
 import { CliError } from "../../cli/errors";
+import { sha256 } from "../digest";
 import { quoteSqlIdentifier, quoteSqlLiteral } from "../sql";
 import type { CensusDatabase } from "./types";
 
@@ -15,8 +15,9 @@ interface SchemaRow {
   readonly sql: string;
 }
 
-/** Whether an object is the app's own: not Cloudflare's `_cf_` tables, nor SQLite's but `sqlite_sequence`, which holds the app's `AUTOINCREMENT` counters. @internal */
+/** Whether an object is the app's own: not Cloudflare's `_cf_` tables, nor SQLite's but `sqlite_sequence`. @internal */
 export function isAppObject(name: string, tableName: string): boolean {
+  // `sqlite_sequence` holds the app's own `AUTOINCREMENT` counters.
   return ![name, tableName].some((part) => part.startsWith("_cf_") || (part.startsWith("sqlite_") && part !== "sqlite_sequence"));
 }
 
@@ -41,13 +42,13 @@ export function hazardSelect(table: string, columns: readonly { readonly name: s
   return `SELECT ${counts.join(", ")} FROM ${quoteSqlIdentifier(table)}`;
 }
 
-/** SHA-256 hex over the dumped schema objects, sorted by type and name, so a restored database can be held to it. @internal */
-export async function schemaDigest(rows: readonly SchemaRow[]): Promise<string> {
+/** SHA-256 hex over the dumped schema objects, sorted by type and name. @internal */
+export function schemaDigest(rows: readonly SchemaRow[]): string {
   const lines = rows
     .filter((row) => isAppObject(row.name, row.tableName))
     .map((row) => `${row.type}\t${row.name}\t${row.sql}`)
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-  return bytesToHex(await sha256(lines.join("\n")));
+  return sha256(lines.join("\n"));
 }
 
 async function selectAll(database: CensusDatabase, query: string): Promise<Record<string, unknown>[]> {
@@ -92,5 +93,5 @@ export async function takeD1Census(database: CensusDatabase): Promise<D1BackupCe
   const head = tables.includes("_forge_migrations")
     ? (await selectAll(database, "SELECT name FROM _forge_migrations ORDER BY id DESC LIMIT 1"))[0]?.name
     : undefined;
-  return { schemaDigest: await schemaDigest(schema), migrationHead: head === undefined ? null : String(head), hazards };
+  return { schemaDigest: schemaDigest(schema), migrationHead: head === undefined ? null : String(head), hazards };
 }

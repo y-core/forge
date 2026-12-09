@@ -6,7 +6,7 @@ import { gateFixtureRoot } from "../../../src/tooling/gate/checks/gate.fixture";
 import type { CheckResult } from "../../../src/tooling/gate/types";
 import type { RuleEntry, RuleSource } from "../rules/types";
 import { createRulesStep } from "../steps";
-import { checkRules, type RulesCheckConfig } from "./rules";
+import { checkRules, type RulesCheckOptions } from "./rules";
 
 const roots: string[] = [];
 afterAll(() => {
@@ -34,7 +34,7 @@ function fixture(files: Record<string, string> = {}): string {
   return root;
 }
 
-function configFor(root: string, overrides: Partial<RulesCheckConfig> = {}): RulesCheckConfig {
+function configFor(root: string, overrides: Partial<RulesCheckOptions> = {}): RulesCheckOptions {
   return {
     root,
     kind: "libs",
@@ -50,7 +50,7 @@ function configFor(root: string, overrides: Partial<RulesCheckConfig> = {}): Rul
   };
 }
 
-function run(files: Record<string, string> = {}, overrides: Partial<RulesCheckConfig> = {}): CheckResult {
+function run(files: Record<string, string> = {}, overrides: Partial<RulesCheckOptions> = {}): CheckResult {
   return checkRules(configFor(fixture(files), overrides));
 }
 
@@ -60,12 +60,11 @@ function reported(result: CheckResult): string[] {
   );
 }
 
-function withEntry(entry: Partial<RuleEntry>): Partial<RulesCheckConfig> {
+function withEntry(entry: Partial<RuleEntry>): Partial<RulesCheckOptions> {
   return { sources: [repo({ ...ENTRY_A, ...entry })] };
 }
 
-// A guidance entry carries no lint detector, so no plugin rule reports under it.
-function guided(entry: Partial<RuleEntry>): Partial<RulesCheckConfig> {
+function guided(entry: Partial<RuleEntry>): Partial<RulesCheckOptions> {
   return { ...withEntry(entry), plugin: { file: "src/plugin.ts", prefix: "forge/", rules: {} } };
 }
 
@@ -103,12 +102,17 @@ describe("checkRules() — the four required failures", () => {
     ]);
   });
 
-  it("fails a lint key no oxlint config enables", () => {
-    const result = run({ ".oxlintrc.json": JSON.stringify({ rules: { "forge/a-rule": "off" } }) });
+  it.each([["off"], ["allow"], [0], [["off"]], [["allow", { strict: true }]], [[0]]])(
+    "fails a lint key the oxlint config sets to %p, which oxlint reads as disabled",
+    (level) => {
+      const result = run({ ".oxlintrc.json": JSON.stringify({ rules: { "forge/a-rule": level } }) });
 
-    expect(result.ok).toBe(false);
-    expect(reported(result)).toEqual(["fail config/rules.config.ts: rule `forge-a` names lint key `forge/a-rule`, which no oxlint config enables"]);
-  });
+      expect(result.ok).toBe(false);
+      expect(reported(result)).toEqual([
+        "fail config/rules.config.ts: rule `forge-a` names lint key `forge/a-rule`, which no oxlint config enables",
+      ]);
+    },
+  );
 
   it("fails a plugin rule that reports with no rule id, naming the rule whose lint detector it is", () => {
     const result = run({}, { plugin: { file: "src/plugin.ts", prefix: "forge/", rules: { "a-rule": {} } } });
@@ -592,13 +596,15 @@ describe("checkRules() — finding sources", () => {
 
   it("fails a finding whose literal rule no rule file declares, and passes one that is declared", () => {
     const source = [
-      'fail("first", { file, rule: "forge-zz" });',
-      'warn("second", { rule: "forge-a" });',
-      'fail("rule: \\"forge-in-message\\"", { file });',
+      'createFailure("first", { file, rule: "forge-zz" });',
+      'createWarning("second", { rule: "forge-a" });',
+      'createFailure("rule: \\"forge-in-message\\"", { file });',
+      'createWarning("third", { ...at, rule: "forge-zy" });',
     ].join("\n");
 
     expect(reported(run({ "src/checks/c.ts": source }))).toEqual([
       "fail src/checks/c.ts:1: reports under rule `forge-zz`, which no rule file declares",
+      "fail src/checks/c.ts:4: reports under rule `forge-zy`, which no rule file declares",
     ]);
   });
 
@@ -614,7 +620,7 @@ describe("createRulesStep()", () => {
     "config/rules.config.ts": `export default [{ id: "forge-a", statement: "The author shall not do a.", detectors: [{ kind: "step", label: "late" }] }];\n`,
   };
 
-  it("is labelled validate-rules, and touches no disk when built", () => {
+  it("is labeled validate-rules", () => {
     const { sources: _sources, ...config } = configFor("/nowhere/forge-no-such-root");
     const step = createRulesStep({ ...config, stepLabels: () => [] });
 
@@ -650,7 +656,7 @@ describe("createRulesStep()", () => {
 describe("checkRules() — restricted-rule messages", () => {
   const restricted = (key: string, option: unknown, extra: Record<string, unknown> = {}) =>
     JSON.stringify({ rules: { "forge/a-rule": "error", [key]: ["error", option], ...extra } });
-  const tagged: Partial<RulesCheckConfig> = withEntry({
+  const tagged: Partial<RulesCheckOptions> = withEntry({
     detectors: [
       { kind: "lint", key: "forge/a-rule" },
       { kind: "lint", key: "eslint/no-restricted-imports" },

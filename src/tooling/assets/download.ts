@@ -40,12 +40,11 @@ const MAX_REDIRECTS = 10;
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
-// Every hop, not only the last: `redirect: "follow"` reports one `response.url`, so an
-// https → http → https bounce reaches the cap having leaked the request over cleartext unseen.
-async function followHttps(url: string, signal: AbortSignal): Promise<Response> {
+async function followHttps(url: string, signal: AbortSignal, fetchFn: typeof fetch): Promise<Response> {
   let target = url;
+  // Every hop is checked, because `redirect: "follow"` reports only the last URL and would hide a cleartext hop.
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
-    const response = await fetch(target, { redirect: "manual", signal });
+    const response = await fetchFn(target, { redirect: "manual", signal });
     if (!REDIRECT_STATUSES.has(response.status)) return response;
 
     const location = response.headers.get("location");
@@ -59,13 +58,13 @@ async function followHttps(url: string, signal: AbortSignal): Promise<Response> 
   throw new Error(`[forge-assets] ${url}: more than ${MAX_REDIRECTS} redirects`);
 }
 
-/** Downloads `url` to `dest` over https, writing only bytes whose SHA-256 is `opts.sha256`. @public */
+/** Downloads `url` to `dest` over https with `opts.fetch`, the global `fetch` by default, writing only bytes whose SHA-256 is `opts.sha256`. @public */
 export async function fetchURL(
   url: string,
   dest: string,
-  opts: { sha256: string; force?: boolean; maxBytes?: number; timeoutMs?: number },
+  opts: { sha256: string; force?: boolean; maxBytes?: number; timeoutMs?: number; fetch?: typeof fetch },
 ): Promise<void> {
-  if (!url.startsWith("https://")) {
+  if (!/^https:\/\//i.test(url)) {
     throw new Error(`[forge-assets] ${url}: only https:// URLs may be downloaded`);
   }
 
@@ -83,7 +82,7 @@ export async function fetchURL(
   const deadline = AbortSignal.timeout(timeoutMs);
   let bytes: Uint8Array;
   try {
-    const response = await followHttps(url, deadline);
+    const response = await followHttps(url, deadline, opts.fetch ?? fetch);
     if (!response.ok) throw new Error(`[forge-assets] fetch ${url}: ${response.status} ${response.statusText}`);
 
     const declared = Number(response.headers.get("content-length") ?? "0");

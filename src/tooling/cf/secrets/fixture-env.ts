@@ -2,14 +2,13 @@ import { dirname, resolve } from "node:path";
 
 import { checkSecretFixtures, defineSecrets, listSecretBindingNames } from "../../../config/secrets";
 import { loadWranglerConfig } from "../config/parse";
+import { isSelectorValue } from "./config";
 import { loadSecretDeclaration } from "./declaration";
 import { emptyEnvFile } from "./env-file";
 import { loadSecretFixtures, SECRETS_MODULE_DEFAULT } from "./fixtures";
 import type { FixtureEnv } from "./types";
 
-const SELECTOR_VALUES: readonly unknown[] = ["A", "B"];
-
-/** The committed fixtures for every declared secret and each root's selector from the config's top-level `vars`, with the empty `--env-file` argument `forge cf dev` passes; refuses a missing fixture or selector by name, never a value. @public */
+/** The committed fixtures for every declared secret and each root's selector, with the empty `--env-file` argument. @public */
 export async function loadFixtureEnv(configPath: string, options: { module?: string } = {}): Promise<FixtureEnv> {
   const configDir = dirname(resolve(configPath));
   const args = ["--env-file", emptyEnvFile(configDir)] as const;
@@ -25,7 +24,7 @@ export async function loadFixtureEnv(configPath: string, options: { module?: str
   if (!checked.ok) throw new Error(`loadFixtureEnv: the secrets fixtures are incomplete — ${checked.error.join("; ")}`);
   const vars = (loadWranglerConfig(resolve(configPath)).config.vars ?? {}) as Readonly<Record<string, unknown>>;
   const selectors = listSecretBindingNames(definitions).selectors;
-  const unset = selectors.filter((selector) => !SELECTOR_VALUES.includes(vars[selector]));
+  const unset = selectors.filter((selector) => !isSelectorValue(vars[selector]));
   if (unset.length > 0) {
     throw new Error(`loadFixtureEnv: the config's top-level \`vars\` sets no "A" or "B" for ${unset.join(", ")} — run \`forge cf sync --commit\`.`);
   }

@@ -17,9 +17,9 @@ declare global {
 const EXPOSE = { expose: { forgeResume: "./ui/client/resume", forgeCoreClient: "./ui/core/client" } };
 const CSS = ["./ui/assets/css/forge-ui.css"];
 
-// Wide and tall, and far from the trigger, so the pointer has real distance to cross — a tooltip
-// abutting its trigger would pass by accident.
-const MARKUP = (trigger: Partial<Parameters<typeof Tooltip.Trigger>[0]> = {}) =>
+const renderMarkup = (trigger: Partial<Parameters<typeof Tooltip.Trigger>[0]> = {}) =>
+  // Wide and tall, and far from the trigger, so the pointer has real distance to cross — a tooltip
+  // abutting its trigger would pass by accident.
   render(
     Tooltip({
       children: [
@@ -35,7 +35,7 @@ function isOpen(page: Page): Promise<boolean | undefined> {
 
 test.describe("Tooltip — WCAG 2.1 SC 1.4.13 Hoverable", { tag: "@cross-engine" }, () => {
   test("stays open while the pointer travels from the trigger onto the tooltip", async ({ page }) => {
-    await mount(page, await MARKUP(), { ...EXPOSE, css: CSS });
+    await mount(page, await renderMarkup(), { ...EXPOSE, css: CSS });
     await page.evaluate(() => window.forgeResume.resume());
 
     await page.hover("[data-slot~='tooltip-trigger']");
@@ -49,7 +49,7 @@ test.describe("Tooltip — WCAG 2.1 SC 1.4.13 Hoverable", { tag: "@cross-engine"
   });
 
   test("still closes when the pointer leaves both the trigger and the tooltip", async ({ page }) => {
-    await mount(page, await MARKUP(), { ...EXPOSE, css: CSS });
+    await mount(page, await renderMarkup(), { ...EXPOSE, css: CSS });
     await page.evaluate(() => window.forgeResume.resume());
 
     await page.hover("[data-slot~='tooltip-trigger']");
@@ -60,7 +60,7 @@ test.describe("Tooltip — WCAG 2.1 SC 1.4.13 Hoverable", { tag: "@cross-engine"
   });
 
   test("marks itself mounted, which is what retires the CSS-only fallback", async ({ page }) => {
-    await mount(page, await MARKUP(), { ...EXPOSE, css: CSS });
+    await mount(page, await renderMarkup(), { ...EXPOSE, css: CSS });
     await page.evaluate(() => window.forgeResume.resume());
 
     expect(await page.evaluate(() => document.querySelector("[data-slot~='tooltip']")?.hasAttribute("data-tooltip-mounted"))).toBe(true);
@@ -69,10 +69,10 @@ test.describe("Tooltip — WCAG 2.1 SC 1.4.13 Hoverable", { tag: "@cross-engine"
 
 // `mount`'s `css` option goes through `page.addStyleTag`, which is itself script — unusable in the
 // very mode these tests cover, so the rules are inlined.
-const INLINE_CSS = readFileSync(fileURLToPath(new URL("../assets/css/forge-ui.css", import.meta.url)), "utf-8");
+const inlineCss = readFileSync(fileURLToPath(new URL("../assets/css/forge-ui.css", import.meta.url)), "utf-8");
 
 async function mountWithoutScript(page: Page, trigger: Partial<Parameters<typeof Tooltip.Trigger>[0]>): Promise<void> {
-  await mount(page, `<style>${INLINE_CSS}</style>${await MARKUP(trigger)}`);
+  await mount(page, `<style>${inlineCss}</style>${await renderMarkup(trigger)}`);
 }
 
 const FALLBACK_TRIGGERS: ReadonlyArray<{ name: string; trigger: Partial<Parameters<typeof Tooltip.Trigger>[0]> }> = [

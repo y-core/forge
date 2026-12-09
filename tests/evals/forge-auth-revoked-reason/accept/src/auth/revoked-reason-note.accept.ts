@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 
-const CHANGELOG = readFileSync(new URL("../../CHANGELOG.md", import.meta.url), "utf-8");
+const changelogText = readFileSync(new URL("../../CHANGELOG.md", import.meta.url), "utf-8");
 
 function unreleased(changelog: string): string {
   const start = changelog.indexOf("## [Unreleased]");
@@ -11,6 +11,6 @@ function unreleased(changelog: string): string {
 
 describe("the upgrade note for revoked_reason", () => {
   it("is in the changelog's Unreleased section, where an app's upgrade reads it", () => {
-    expect(unreleased(CHANGELOG).includes("revoked_reason")).toBe(true);
+    expect(unreleased(changelogText).includes("revoked_reason")).toBe(true);
   });
 });

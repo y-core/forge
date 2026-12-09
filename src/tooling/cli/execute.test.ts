@@ -121,8 +121,6 @@ describe("execute()", () => {
     expect(out[0]).toContain("My great tool");
   });
 
-  // Past a `--` the caller has said the rest is data. `parseArgs` already honours that, so reading
-  // a flag here disagreed with what the command itself then received.
   it("treats --help past a -- terminator as an argument rather than a flag", async () => {
     let received: string[] = [];
     const cmd = createCommand({
@@ -137,6 +135,14 @@ describe("execute()", () => {
 
     expect(out).toEqual([]);
     expect(received).toEqual(["--help"]);
+  });
+
+  it("prints help for --help on a command with a required flag, rather than refusing the missing flag", async () => {
+    const cmd = createCommand({ name: "mytool", description: "My great tool", flags: { x: { type: "string", required: true } }, run: () => {} });
+    const { io, out, err, state } = makeIO();
+    await run(cmd, ["--help"], io);
+    expect([out.length, err, state.exitCode]).toEqual([1, [], null]);
+    expect(out[0]).toContain("My great tool");
   });
 
   it("prints help for -h flag", async () => {
@@ -244,8 +250,6 @@ describe("a word that is not a subcommand", () => {
     expect(err).toEqual(['Error: Unknown command "deploy" for "forge".']);
   });
 
-  // Both guards matter: `release` takes an optional bump argument, and a command that accepts
-  // arguments must still accept them rather than have them read as mistyped subcommands.
   it("leaves a command that takes arguments alone", async () => {
     const seen: string[][] = [];
     const root = createCommand({ name: "forge" });
@@ -256,5 +260,59 @@ describe("a word that is not a subcommand", () => {
     await run(root, ["release", "minor"], io);
     expect(err).toEqual([]);
     expect(seen).toEqual([["minor"]]);
+  });
+});
+
+describe("execute() — the color flags", () => {
+  function capture(): { root: CommandBase; seen: { args: string[]; level: number }[] } {
+    const seen: { args: string[]; level: number }[] = [];
+    const root = createCommand({ name: "app", description: "app" });
+    addCommand(
+      root,
+      createCommand({
+        name: "go",
+        description: "go",
+        args: { kind: "max", max: 2 },
+        run: (args, _flags, ctx) => {
+          seen.push({ args, level: ctx?.out.level ?? -1 });
+        },
+      }),
+    );
+    return { root, seen };
+  }
+
+  it("accepts `--no-color` and `--color=<when>` on any command, and leaves them out of its flags", async () => {
+    for (const flag of ["--no-color", "--color=never", "--color=always", "--color"]) {
+      const { root, seen } = capture();
+      const { io, err, state } = makeIO();
+      await run(root, ["go", flag, "a"], io);
+
+      expect({ err, exit: state.exitCode, args: seen[0]?.args }).toEqual({ err: [], exit: null, args: ["a"] });
+    }
+  });
+
+  it("turns color off under `--no-color`", async () => {
+    const { root, seen } = capture();
+    await run(root, ["go", "--no-color"], makeIO().io);
+
+    expect(seen[0]?.level).toBe(0);
+  });
+
+  it("passes a color flag after `--` through as data", async () => {
+    const { root, seen } = capture();
+    await run(root, ["go", "--", "--no-color"], makeIO().io);
+
+    expect(seen[0]?.args).toEqual(["--no-color"]);
+  });
+});
+
+describe("execute() — an error naming the operator's input", () => {
+  it("prints a control character in the message as an escape, so a stray sequence cannot drive the terminal", async () => {
+    const root = createCommand({ name: "app", description: "app" });
+    addCommand(root, createCommand({ name: "go", description: "go", run: () => {} }));
+    const { io, err } = makeIO();
+    await run(root, ["\u001b[2Jgo"], io);
+
+    expect(err).toEqual(['Error: Unknown command "\\u001b[2Jgo" for "app".']);
   });
 });

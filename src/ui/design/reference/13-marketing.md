@@ -37,18 +37,22 @@ composed exactly as it would be in the app.
 
 | Lever | App default | Marketing | Terminates in |
 | --- | --- | --- | --- |
-| Type steps | `text-sm` body, `text-base` headings | `text-base` body, `text-4xl`+ for the hero line | Tailwind type scale |
+| Type steps | `text-sm` body, `text-base` titles set apart by weight, `text-2xl` page headings | `text-base` body, `text-4xl`+ for the hero line | Tailwind type scale |
 | Vertical rhythm | `p-6`, `gap-6` between sections | `py-16` or more per section, `gap-8` or more inside one | Tailwind spacing scale |
 | The hero | none — a page starts at its content | one, at the top, carrying the single message | `Card`-free plain section |
 | The accent moment | none | exactly one element using `--primary` as a surface | `bg-primary text-primary-foreground` |
 
-<!-- rule:forge-ui-marketing-hero-once -->
+<!-- rule:forge-ui-marketing-hero-once --> A second hero asks a stranger to pick a message before they have read one, and it reads as the page
+starting over.
 
-<!-- rule:forge-ui-marketing-type-step-jump -->
+<!-- rule:forge-ui-marketing-type-step-jump --> A headline one step above its supporting line reads as a larger paragraph. The wider jump is what
+reads as a different voice, and keeping the large steps to the hero keeps that voice its own.
 
-<!-- rule:forge-ui-marketing-vertical-rhythm -->
+<!-- rule:forge-ui-marketing-vertical-rhythm --> A stranger scans a marketing page band by band, and the space between bands is what tells them
+where one claim ends. At app density the bands close up and the page reads as one long claim.
 
-<!-- rule:forge-ui-marketing-one-accent -->
+<!-- rule:forge-ui-marketing-one-accent --> A filled `--primary` surface says "this is the action". A second one makes the visitor compare two
+calls before taking either.
 
 ## 2. Building from existing components
 
@@ -65,13 +69,17 @@ rhythm.
 | A named person | `Avatar` | Only with a real person's real image or initials via `Avatar.Fallback` |
 | Section separation | `Separator` | Between bands, in place of a border on each `Card` |
 
-<!-- rule:forge-ui-marketing-card-feature-group -->
+<!-- rule:forge-ui-marketing-card-feature-group --> A `Button` on every card turns a grid the reader scans into a row of competing calls, most
+of them pointing at the same place.
 
-<!-- rule:forge-ui-marketing-accordion-faq -->
+<!-- rule:forge-ui-marketing-accordion-faq --> A reader comes to an FAQ for one answer. An `Accordion` shows every question and opens the one
+they came for, where stacked cards make them scroll past the rest.
 
-<!-- rule:forge-ui-marketing-alert-notice -->
+<!-- rule:forge-ui-marketing-alert-notice --> A notice bar sits on every page, so its tone is read before its words, and a warning tone there
+tells a stranger that something is wrong with the product.
 
-<!-- rule:forge-ui-marketing-dialog-capture -->
+<!-- rule:forge-ui-marketing-dialog-capture --> A dialog the visitor did not ask for takes the page away from them mid-read, and a form met that
+way is dismissed before it is read.
 
 ### 2a. Before / after — the hero
 
@@ -102,7 +110,7 @@ import { Button } from "@y-core/forge/ui/core";
 
 <section class='flex flex-col items-center gap-8 px-6 py-24 text-center'>
   <h1 class='max-w-prose text-3xl font-semibold tracking-tight text-balance text-foreground md:text-5xl'>Ship faster</h1>
-  <p class='max-w-prose text-lg text-muted-foreground'>Deploy on every merge, with a rollback that takes one click.</p>
+  <p class='max-w-prose text-lg text-pretty text-muted-foreground'>Deploy on every merge, with a rollback that takes one click.</p>
   <div class='flex gap-3'>
     <Button size='lg'>Start free trial</Button>
     <Button tone='neutral' appearance='ghost' size='lg'>
@@ -124,18 +132,21 @@ brief reaches it. The Floor rules below apply to a marketing page as follows:
 - `forge-ui-contrast-floor` — large display type at low contrast is a standing accessibility failure on marketing pages. The rule's large-text
   threshold holds in both themes.
 - `forge-ui-focus-ring` and `forge-ui-hit-target` — a hero button is still a button.
-- `forge-ui-reduced-motion` — every scroll-triggered animation at motion 5 shall have a `motion-reduce:` path.
+- `forge-ui-reduced-motion` — a scroll-triggered animation is the motion most often written with no `motion-reduce:` path, because motion 5 is
+  where it first appears.
 - `forge-ui-heading-order` — the hero `<h1>` is the page's only one, and section headings descend from it without a skip.
 - `forge-ui-one-radius` — a marketing page is not the place to introduce a second corner radius.
 
-<!-- rule:forge-ui-marketing-no-invented-proof --> **`forge-ui-no-fabricated-data` applies with full force here.** A marketing page carries no
-invented metric, testimonial, company logo or person. "Trusted by 12,000 teams", "312% faster", a quote attributed to a fictional VP of Engineering
-and an `Avatar` holding a stock face are each a fabrication. Shipping one is worse on a marketing surface than anywhere else in the product,
+<!-- rule:forge-ui-marketing-no-invented-proof --> "Trusted by 12,000 teams", "312% faster", a quote attributed to a fictional VP of Engineering
+and an `Avatar` holding a stock face are each a fabrication under `forge-ui-no-fabricated-data`. Shipping one is worse on a marketing surface than
+anywhere else in the product,
 because a marketing surface is a claim to a stranger.
 
-<!-- rule:forge-ui-marketing-avatar-real-person -->
+<!-- rule:forge-ui-marketing-avatar-real-person --> A face beside a claim is read as the person making it, so a stock face or invented initials
+attach the claim to nobody.
 
-<!-- rule:forge-ui-marketing-omit-unfilled-section -->
+<!-- rule:forge-ui-marketing-omit-unfilled-section --> A stranger cannot tell sample content from a claim the product makes, and a section left
+out costs nothing they would notice.
 
 ## 4. Motion at 5
 

@@ -81,7 +81,7 @@ export interface RuleMarkerSite {
   readonly block: string;
 }
 
-/** A marker spanning a line break or never closing, so its id reaches no site. @public */
+/** A marker spanning a line break or never closing. @public */
 export interface SplitRuleMarker {
   readonly id: string;
   readonly file: string;

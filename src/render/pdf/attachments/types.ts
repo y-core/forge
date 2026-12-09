@@ -4,10 +4,12 @@ export interface PdfAttachmentLimits {
   maxInputBytes?: number | undefined;
   /** Counts packed objects as well as top-level ones. Defaults to 100,000. */
   maxObjects?: number | undefined;
-  /** Bytes, per stream; decompression is cancelled once passed. Defaults to 6 MiB. */
+  /** Bytes, per stream; decompression is canceled once passed. Defaults to 6 MiB. */
   maxInflatedBytes?: number | undefined;
-  /** Bytes, summed over every stream the read decodes, a stored one included; decompression is cancelled once passed. Defaults to 6 MiB. */
+  /** Bytes, summed over every stream the read decodes, a stored one included; decompression is canceled once passed. Defaults to 6 MiB. */
   maxTotalDecodedBytes?: number | undefined;
+  /** Counts `/EmbeddedFiles` entries, one naming a file another entry names included. Defaults to 1,000. */
+  maxAttachments?: number | undefined;
 }
 
 /** What one read may still decode, charged as each stream it reaches is decoded. @internal */

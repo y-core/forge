@@ -25,6 +25,12 @@ describe("readLifecycleRetention()", () => {
     expect(() => readLifecycleRetention({ "expire-days": "0" })).toThrow("--expire-days takes a whole number of days, not 0");
     expect(() => readLifecycleRetention({ "expire-days": "30", "ia-days": "30" })).toThrow("--ia-days 30 is not before --expire-days 30");
   });
+
+  it("refuses an empty prefix, which would cover every object in the bucket", () => {
+    expect(() => readLifecycleRetention({ "expire-days": "1", prefix: "" })).toThrow(
+      "--prefix is empty, which covers every object in the bucket; name the key prefix the rule covers",
+    );
+  });
 });
 
 describe("desiredLifecycleRule()", () => {

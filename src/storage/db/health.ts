@@ -6,14 +6,14 @@ import { bytesToHex, sha256 } from "../../crypto/primitives/mod";
 import { createLogger } from "../../logging/logger";
 import { loggerFor } from "../../logging/request-logger";
 import { serializeError } from "../../logging/serialize-error";
-import { INVENTORY_SELECT, RECORDED_FINGERPRINT_SELECT, schemaFingerprintInput, toSchemaObjects } from "./schema";
+import { INVENTORY_SELECT, RECORDED_FINGERPRINT_SELECT, buildSchemaFingerprintInput, toSchemaObjects } from "./schema";
 import type { D1DatabaseLike, SchemaHealth, SchemaHealthMemo, SchemaHealthMonitorOptions, SchemaHealthState, SchemaRecheckOptions } from "./types";
 
 const NO_SUCH_TABLE = /no such table/i;
 
 const fallbackLogger = createLogger("storage/db");
 
-/** Compares the fingerprint the last applied migration certified against the schema as it stands; reads only, never repairs. @public */
+/** Compares the fingerprint the last applied migration certified against the schema as it stands. @public */
 export async function checkSchemaHealth(db: D1DatabaseLike): Promise<SchemaHealth> {
   let rows: Record<string, unknown>[];
   try {
@@ -25,7 +25,7 @@ export async function checkSchemaHealth(db: D1DatabaseLike): Promise<SchemaHealt
     throw error;
   }
   const inventory = await db.prepare(INVENTORY_SELECT).all<Record<string, unknown>>();
-  const actual = bytesToHex(await sha256(schemaFingerprintInput(toSchemaObjects(inventory.results))));
+  const actual = bytesToHex(await sha256(buildSchemaFingerprintInput(toSchemaObjects(inventory.results))));
   const last = rows[0];
   if (last === undefined || last.fingerprint === null || last.fingerprint === undefined) {
     return { state: "unrecorded", recorded: null, actual };
@@ -72,7 +72,7 @@ export function createSchemaHealthMemo(recheckMs: number): SchemaHealthMemo {
 }
 
 /** The schema `createHealthCheck` predicate over a given memo, reusing only a healthy verdict. @internal */
-export function schemaHealthCheckFrom<Bindings = Record<string, unknown>>(
+export function buildSchemaHealthCheck<Bindings = Record<string, unknown>>(
   binding: (c: AppContext<Bindings>) => D1DatabaseLike | undefined,
   memo: SchemaHealthMemo,
   now: () => number,
@@ -80,8 +80,6 @@ export function schemaHealthCheckFrom<Bindings = Record<string, unknown>>(
   return async (c) => {
     const db = binding(c);
     if (!db) return false;
-    // Only a healthy verdict is kept, so a migration that repairs a mismatch is seen on the next poll
-    // rather than shedding traffic until `recheckMs` runs out.
     return (await memo.read(db, c.env, now(), false)).state !== "mismatch";
   };
 }
@@ -91,16 +89,16 @@ export function createSchemaHealthCheck<Bindings = Record<string, unknown>>(
   binding: (c: AppContext<Bindings>) => D1DatabaseLike | undefined,
   options: SchemaRecheckOptions = {},
 ): (c: AppContext<Bindings>) => Promise<boolean> {
-  return schemaHealthCheckFrom(binding, createSchemaHealthMemo(options.recheckMs ?? SCHEMA_RECHECK_MS), options.now ?? Date.now);
+  return buildSchemaHealthCheck(binding, createSchemaHealthMemo(options.recheckMs ?? SCHEMA_RECHECK_MS), options.now ?? Date.now);
 }
 
 /** Middleware that logs the schema health once per isolate and again after each `recheckMs`, at `warn` on a mismatch, and always calls `next()`. @public */
 export function createSchemaHealthMonitor<Bindings = Record<string, unknown>>(options: SchemaHealthMonitorOptions<Bindings>): Middleware {
-  return schemaHealthMonitorFrom(options, createSchemaHealthMemo(options.recheckMs ?? SCHEMA_RECHECK_MS));
+  return buildSchemaHealthMonitor(options, createSchemaHealthMemo(options.recheckMs ?? SCHEMA_RECHECK_MS));
 }
 
 /** The schema-health monitor over a given memo, logging once per window whichever caller started the read. @internal */
-export function schemaHealthMonitorFrom<Bindings = Record<string, unknown>>(
+export function buildSchemaHealthMonitor<Bindings = Record<string, unknown>>(
   options: SchemaHealthMonitorOptions<Bindings>,
   memo: SchemaHealthMemo,
 ): Middleware {
@@ -136,8 +134,6 @@ export function schemaHealthMonitorFrom<Bindings = Record<string, unknown>>(
       cachedEnvRef = c.env;
       observedAt = at;
       observed = observe(c, at);
-      // The observation writes nothing and gates nothing, so the first request of an isolate must not
-      // wait on its two D1 reads and a hash. `waitUntil` keeps the isolate alive until the log lands.
       c.executionCtx.waitUntil(observed);
     }
     return next();

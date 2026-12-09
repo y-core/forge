@@ -278,7 +278,7 @@ test.describe("Menu — a submenu mid-exit", { tag: "@cross-engine" }, () => {
     }
   });
 
-  test("a coordinate open after an anchored one honours the coordinates and keeps no residual anchor", async ({ page }) => {
+  test("a coordinate open after an anchored one honors the coordinates and keeps no residual anchor", async ({ page }) => {
     const options = { ...CSS_AND_JS, expose: { ...CSS_AND_JS.expose, forgeAnchor: "./ui/client/popover-anchor" } };
     await twoSubmenus(page, options);
     await page.evaluate(() => window.forgeResume.resume());
@@ -341,7 +341,7 @@ test.describe("Menu — a composed trigger serves both of its compounds", { tag:
   });
 });
 
-const NAV_ICON = createIcon("/sprite.svg", {
+const navIcon = createIcon("/sprite.svg", {
   "icon-chevron-down": "0 0 16 16",
   "icon-hamburger": "0 0 22 22",
   "icon-close": "0 0 22 22",
@@ -354,7 +354,7 @@ const NAV_CONFIG: NavDefinition = {
 };
 
 function renderNavbar(): Promise<string> {
-  return render(Navbar({ config: NAV_CONFIG, resolveHref: (key: string) => `/${key}`, icon: NAV_ICON, id: "geo" }));
+  return render(Navbar({ config: NAV_CONFIG, resolveHref: (key: string) => `/${key}`, icon: navIcon, id: "geo" }));
 }
 
 const CENTERED_TRIGGER = `<style>[data-slot~="menu-trigger"] { left: 595px; }</style>`;

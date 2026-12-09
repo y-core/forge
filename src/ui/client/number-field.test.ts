@@ -1,11 +1,11 @@
 import { describe, expect, it } from "bun:test";
 
-import { FakeEvent, fakeTree } from "./dom.fixture";
+import { FakeEvent, createFakeTree } from "./dom.fixture";
 import type { FakeElement } from "./dom.fixture";
 import { mountNumberField } from "./number-field";
 
 function field(inputAttrs: Record<string, string> = {}) {
-  const { doc, el } = fakeTree();
+  const { doc, el } = createFakeTree();
   const root = el("DIV", { "data-slot": "number-field" });
   const dec = el("BUTTON", { "data-slot": "number-field-decrement", id: "dec" });
   const input = el("INPUT", { "data-slot": "number-field-input", id: "n", ...inputAttrs }) as FakeElement & {
@@ -37,8 +37,6 @@ function field(inputAttrs: Record<string, string> = {}) {
 const click = (el: FakeElement) => el.dispatchEvent(new FakeEvent("click"));
 
 describe("mountNumberField", () => {
-  // APG's Spinbutton keeps focus on the field throughout, which is also the only announcement there
-  // is: a reader left on the button hears nothing of the value that changed.
   it("hands focus back to the field after a step, wherever the press came from", () => {
     const { doc, root, inc } = field();
     const dispose = mountNumberField(root as never);
@@ -118,7 +116,7 @@ describe("mountNumberField", () => {
   });
 
   it("survives a field with no input at all", () => {
-    const { doc, el } = fakeTree();
+    const { doc, el } = createFakeTree();
     const root = el("DIV", { "data-slot": "number-field" });
     root.append(el("BUTTON", { "data-slot": "number-field-increment", id: "inc" }));
     doc.root.append(root);

@@ -41,19 +41,19 @@ Model → service → controller → view → route → middleware in `BOUNDARIE
 | Programming defect | let it propagate | The error boundary renders it as a `500` |
 <!-- /slot -->
 
-<!-- slot:library-check -->
+<!-- slot:placement-detail -->
 Which layer(s), and why. Confirm the layer import rules permit it.
 
 ## Library check
 What the shared library already provides for this, and what is left to write here.
 <!-- /slot -->
 
-<!-- slot:new-types-schemas -->
+<!-- slot:new-types -->
 ## New types and schemas
 Every new type, schema, or config field, with its full shape.
 <!-- /slot -->
 
-<!-- slot:routes-and-guards -->
+<!-- slot:surface-changes -->
 ## Routes and guards
 Every new or changed route, its method and pattern, and its ordered middleware list.
 <!-- /slot -->

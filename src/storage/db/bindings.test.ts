@@ -8,12 +8,12 @@ import type { LogLevel, LogRecord } from "../../logging/types";
 import { createFakeD1 } from "../../testing/fakes";
 import { captureLogs } from "../../testing/logs";
 import { mapHandler } from "../../testing/route";
-import { d1BindingSpec, resolveD1Client, validateD1Binding } from "./bindings";
+import { createD1BindingSpec, resolveD1Client, validateD1Binding } from "./bindings";
 import { createD1Client } from "./client";
 import { sql } from "./sql";
 import type { D1BindingOptions, D1Database, D1DatabaseLike, D1PreparedStatement, D1Result } from "./types";
 
-const stubDb: D1Database = {
+const stubDb: D1DatabaseLike = {
   prepare(): D1PreparedStatement {
     return {
       bind() {
@@ -22,25 +22,21 @@ const stubDb: D1Database = {
       all<T>(): Promise<D1Result<T>> {
         return Promise.resolve({ results: [], success: true, meta: {} });
       },
-      first<T>(): Promise<T | null> {
-        return Promise.resolve(null);
-      },
       run(): Promise<D1Result<unknown>> {
         return Promise.resolve({ results: [], success: true, meta: {} });
       },
     };
   },
   batch: () => Promise.resolve([]),
-  exec: () => Promise.resolve({ count: 0, duration: 0 }),
 };
 
 describe("resolveD1Client", () => {
-  it("returns a D1Client when the binding is present", async () => {
-    const app = new Forge<{ DB: D1Database }>();
+  it("returns a D1Client, typed non-null under the default, when the binding is present", async () => {
+    const app = new Forge<{ DB: D1DatabaseLike }>();
     mapHandler(app, "GET", "/", (c) => {
-      const ctx = c as AppContext<{ DB: D1Database }>;
-      const client = resolveD1Client(ctx, { binding: (appCtx) => (appCtx.env as { DB?: D1Database }).DB });
-      return Response.json({ hasClient: client !== null });
+      const ctx = c as AppContext<{ DB: D1DatabaseLike }>;
+      const client = resolveD1Client(ctx, { binding: (appCtx) => (appCtx.env as { DB?: D1DatabaseLike }).DB });
+      return Response.json({ hasClient: typeof client.query === "function" });
     });
     const res = await app.request("/", {}, { DB: stubDb });
     expect(await res.json()).toEqual({ hasClient: true });
@@ -124,26 +120,25 @@ interface CfD1Database {
   dump(): Promise<ArrayBuffer>;
 }
 
-function timedD1(durationMs: number): D1Database {
+function timedD1(durationMs: number): D1DatabaseLike {
   const meta = { duration: durationMs, rows_read: 0, rows_written: 0 };
   const statement: D1PreparedStatement = {
     bind() {
       return statement;
     },
     all: <T>() => Promise.resolve({ results: [] as T[], success: true as const, meta }),
-    first: () => Promise.resolve(null),
     run: () => Promise.resolve({ results: [], success: true as const, meta }),
   };
-  return { prepare: () => statement, batch: () => Promise.resolve([]), exec: () => Promise.resolve({ count: 0, duration: durationMs }) };
+  return { prepare: () => statement, batch: () => Promise.resolve([]) };
 }
 
 describe("resolveD1Client — with no client logger, under a request logger", () => {
-  async function recorded(minLevel: LogLevel, perRequest: (c: AppContext<{ DB: D1Database }>) => Promise<void>): Promise<string[]> {
+  async function recorded(minLevel: LogLevel, perRequest: (c: AppContext<{ DB: D1DatabaseLike }>) => Promise<void>): Promise<string[]> {
     const capture = captureLogs();
-    const app = new Forge<{ DB: D1Database }>();
+    const app = new Forge<{ DB: D1DatabaseLike }>();
     app.use("*", createRequestLogger({ channels: () => [capture.channel], minLevel }));
     mapHandler(app, "GET", "/", async (c) => {
-      await perRequest(c as AppContext<{ DB: D1Database }>);
+      await perRequest(c as AppContext<{ DB: D1DatabaseLike }>);
       return new Response("ok");
     });
     await app.request("/", {}, { DB: timedD1(50) });
@@ -151,9 +146,9 @@ describe("resolveD1Client — with no client logger, under a request logger", ()
       .filter((record) => record.message !== "request.completed")
       .map(({ level, message, data }) => `${level} ${message} ${String(data?.source)}`);
   }
-  const binding = (c: AppContext<{ DB: D1Database }>) => c.env.DB;
+  const binding = (c: AppContext<{ DB: D1DatabaseLike }>) => c.env.DB;
 
-  const cases: { name: string; minLevel: LogLevel; run: (c: AppContext<{ DB: D1Database }>) => Promise<void>; expected: string[] }[] = [
+  const cases: { name: string; minLevel: LogLevel; run: (c: AppContext<{ DB: D1DatabaseLike }>) => Promise<void>; expected: string[] }[] = [
     {
       name: "drops the per-call debug d1.query",
       minLevel: "debug",
@@ -204,19 +199,19 @@ describe("resolveD1Client — with no client logger, under a request logger", ()
 
 describe("D1DatabaseLike structural contract", () => {
   it("accepts a Cloudflare-shaped D1 database without a cast", () => {
-    type Accepts = CfD1Database extends D1DatabaseLike ? true : false;
-    const accepts: Accepts = true;
+    type Accepts = [CfD1Database extends D1DatabaseLike ? true : false, CfD1Database extends D1Database ? true : false];
+    const accepts: Accepts = [true, true];
 
     const opts: D1BindingOptions<{ DB: CfD1Database }, CfD1Database> = { binding: (c) => c.env.DB };
 
-    expect(accepts).toBe(true);
+    expect(accepts).toEqual([true, true]);
     expect(typeof opts.binding).toBe("function");
   });
 });
 
 describe("validateD1Binding", () => {
   it("passes when the binding exists", async () => {
-    const app = new Forge<{ DB: D1Database }>();
+    const app = new Forge<{ DB: D1DatabaseLike }>();
     app.use("*", validateD1Binding("DB"));
     mapHandler(app, "GET", "/", () => new Response("ok"));
     const res = await app.request("/", {}, { DB: stubDb });
@@ -251,25 +246,25 @@ describe("validateD1Binding", () => {
   });
 });
 
-describe("d1BindingSpec", () => {
+describe("createD1BindingSpec", () => {
   it("holds the named binding to carrying prepare", () => {
-    expect(d1BindingSpec("DB")).toEqual({ name: "DB", methods: ["prepare"], label: "a D1 database binding" });
+    expect(createD1BindingSpec("DB")).toEqual({ name: "DB", methods: ["prepare"], label: "a D1 database binding" });
   });
 });
 
 describe("resolveD1Client — the request's query budget", () => {
-  function budgetApp(perRequest: (c: AppContext<{ DB: D1Database }>, logger: ReturnType<typeof createLogger>) => Promise<void>) {
+  function budgetApp(perRequest: (c: AppContext<{ DB: D1DatabaseLike }>, logger: ReturnType<typeof createLogger>) => Promise<void>) {
     const records: LogRecord[] = [];
     const logger = createLogger("storage/db", { channels: [{ write: (record) => void records.push(record) }] });
-    const app = new Forge<{ DB: D1Database }>();
+    const app = new Forge<{ DB: D1DatabaseLike }>();
     mapHandler(app, "GET", "/", async (c) => {
-      await perRequest(c as AppContext<{ DB: D1Database }>, logger);
+      await perRequest(c as AppContext<{ DB: D1DatabaseLike }>, logger);
       return new Response("ok");
     });
     const budget = () => records.filter((record) => record.message === "d1.request.budget").map((record) => [record.level, record.data]);
     return { app, budget };
   }
-  const binding = (c: AppContext<{ DB: D1Database }>) => c.env.DB;
+  const binding = (c: AppContext<{ DB: D1DatabaseLike }>) => c.env.DB;
 
   it("warns once at the eleventh run of one statement in a request, by default", async () => {
     const db = createFakeD1(() => [{ id: 1 }]);
@@ -304,6 +299,25 @@ describe("resolveD1Client — the request's query budget", () => {
       await resolveD1Client(c, options)?.batch([sql`SELECT 3`, sql`SELECT 4`]);
     });
     await app.request("/", {}, { DB: createFakeD1() });
+    expect(budget()).toEqual([["warn", { cause: "queries", queries: 3 }]]);
+  });
+
+  it("counts each dispatch of a retried idempotent write toward `queries`", async () => {
+    let failures = 2;
+    const statement: D1PreparedStatement = {
+      bind: () => statement,
+      all: <T>() => Promise.resolve({ results: [] as T[], success: true as const, meta: {} }),
+      run: () =>
+        failures-- > 0
+          ? Promise.reject(new Error("D1_ERROR: Network connection lost."))
+          : Promise.resolve({ results: [], success: true as const, meta: {} }),
+    };
+    const flaky: D1DatabaseLike = { prepare: () => statement, batch: () => Promise.resolve([]) };
+    const { app, budget } = budgetApp(async (c, logger) => {
+      const options = { binding, client: { logger, queryBudget: { queries: 3 }, retry: { baseDelayMs: 0, maxDelayMs: 0 } } };
+      await resolveD1Client(c, options)?.execute(sql`DELETE FROM t WHERE id = ${1}`, { idempotent: true });
+    });
+    await app.request("/", {}, { DB: flaky });
     expect(budget()).toEqual([["warn", { cause: "queries", queries: 3 }]]);
   });
 

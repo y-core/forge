@@ -71,11 +71,11 @@ export function withLinkedModules<T>(root: string, tree: string, body: () => T):
   return result;
 }
 
-/** The working tree's files, root-relative: tracked and untracked alike, minus what `.gitignore` excludes and what is no longer on disk. @internal */
+/** The working tree's files, root-relative: tracked and untracked alike, minus what `.gitignore` excludes, what is no longer on disk and anything under a `node_modules`. @internal */
 export function listWorkingTree(root: string): string[] {
   const listed = worktreeFiles(root);
   if (listed === undefined) throw new CliError("external", `git ls-files failed in ${root} — forge curate copies a git working tree`);
-  return listed.filter((path) => lstatSync(join(root, path), { throwIfNoEntry: false }) !== undefined);
+  return listed.filter((path) => !path.split("/").includes("node_modules") && lstatSync(join(root, path), { throwIfNoEntry: false }) !== undefined);
 }
 
 function assertFreshTarget(target: string): void {
@@ -310,10 +310,14 @@ function plannedRegenerations(
   return config.regenerate === undefined ? features : [...features, { name: MANIFEST_REGENERATION, regenerate: config.regenerate }];
 }
 
-function assertRegenerable(root: string, files: readonly string[], regenerations: readonly Regeneration[]): void {
+function declaredRegenerations(config: FeatureManifest): Regeneration[] {
+  const features = Object.entries(config.features).flatMap(([name, { regenerate }]) => (regenerate === undefined ? [] : [{ name, regenerate }]));
+  return config.regenerate === undefined ? features : [...features, { name: MANIFEST_REGENERATION, regenerate: config.regenerate }];
+}
+
+function assertRemovalsExist(files: readonly string[], regenerations: readonly Regeneration[]): void {
   for (const regeneration of regenerations) {
-    const { regenerate } = regeneration;
-    for (const path of regenerate.remove ?? []) {
+    for (const path of regeneration.regenerate.remove ?? []) {
       const removed = withoutTrailingSlash(path);
       if (!files.some((file) => file === removed || isUnder(file, removed))) {
         throw new CliError(
@@ -322,6 +326,12 @@ function assertRegenerable(root: string, files: readonly string[], regenerations
         );
       }
     }
+  }
+}
+
+function assertRegenerable(root: string, regenerations: readonly Regeneration[]): void {
+  for (const regeneration of regenerations) {
+    const { regenerate } = regeneration;
     if (!existsSync(join(root, "node_modules"))) {
       throw new CliError(
         "invalid-args",
@@ -351,7 +361,7 @@ function regenerateTree(root: string, target: string, regenerations: readonly Re
   });
 }
 
-/** Copies the working tree at `root` into `target` minus the dropped features' directories and marked lines, then runs each kept feature's regeneration and the manifest's, refusing before writing anything and removing what it wrote when the copy fails. @public */
+/** Copies the working tree at `root` into `target` minus the dropped features, then runs the kept features' regeneration. @public */
 export function copyCuratedTree(
   request: CurateRequest,
   list: (root: string) => string[] = listWorkingTree,
@@ -374,7 +384,8 @@ export function copyCuratedTree(
       throw new CliError("invalid-args", `directory \`${directory}\` names nothing in the working tree`);
     }
   }
-  assertRegenerable(root, files, regenerations);
+  assertRemovalsExist(files, declaredRegenerations(config));
+  assertRegenerable(root, regenerations);
   const manifest = locateManifest(root, files, request.manifest);
   assertOwnedFiles(files, config.features, graph, manifest);
   const packageJson = curatePackageScripts(root, files, config.features, dropped);

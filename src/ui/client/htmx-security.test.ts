@@ -13,7 +13,7 @@ interface FakeHtmx extends HtmxExtensionHost {
   installed: HtmxSinkPolicy[];
 }
 
-function fakeHtmx(accepts = true): FakeHtmx {
+function createFakeHtmx(accepts = true): FakeHtmx {
   const host: FakeHtmx = {
     names: [],
     extension: null,
@@ -31,7 +31,7 @@ function fakeHtmx(accepts = true): FakeHtmx {
 
 type Rules = { createHTML(input: string): string; createScript(input: string): string };
 
-function fakeWindow(createPolicy?: (name: string, rules: Rules) => HtmxSinkPolicy): TrustedTypesWindow {
+function createFakeWindow(createPolicy?: (name: string, rules: Rules) => HtmxSinkPolicy): TrustedTypesWindow {
   return (createPolicy ? { trustedTypes: { createPolicy } } : {}) as TrustedTypesWindow;
 }
 
@@ -54,25 +54,25 @@ afterEach(() => {
 
 describe("registerHtmxSecurity", () => {
   it("registers the extension under the Trusted Types policy name", () => {
-    const host = fakeHtmx();
-    registerHtmxSecurity(host, fakeWindow());
+    const host = createFakeHtmx();
+    registerHtmxSecurity(host, createFakeWindow());
     expect(host.names).toEqual([HTMX_TRUSTED_TYPES_POLICY]);
     expect(errors).not.toHaveBeenCalled();
   });
 
   it("installs no policy where the browser has no Trusted Types", () => {
-    const host = fakeHtmx();
-    registerHtmxSecurity(host, fakeWindow());
+    const host = createFakeHtmx();
+    registerHtmxSecurity(host, createFakeWindow());
     expect(host.installed).toEqual([]);
   });
 
   it("creates the named policy and hands htmx a pass-through for both sinks", () => {
-    const host = fakeHtmx();
+    const host = createFakeHtmx();
     const created: Array<{ name: string; rules: Rules }> = [];
     const policy: HtmxSinkPolicy = { createHTML: (s) => s, createScript: (s) => s };
     registerHtmxSecurity(
       host,
-      fakeWindow((name, rules) => {
+      createFakeWindow((name, rules) => {
         created.push({ name, rules });
         return policy;
       }),
@@ -84,10 +84,10 @@ describe("registerHtmxSecurity", () => {
   });
 
   it("fails closed when the policy is refused: one error naming it, and a policy that refuses both sinks", () => {
-    const host = fakeHtmx();
+    const host = createFakeHtmx();
     registerHtmxSecurity(
       host,
-      fakeWindow(() => {
+      createFakeWindow(() => {
         throw new TypeError("Refused to create a TrustedTypePolicy");
       }),
     );
@@ -100,7 +100,7 @@ describe("registerHtmxSecurity", () => {
   });
 
   it("reports once when htmx's extensions allowlist refuses the registration", () => {
-    registerHtmxSecurity(fakeHtmx(false), fakeWindow());
+    registerHtmxSecurity(createFakeHtmx(false), createFakeWindow());
     expect(errors).toHaveBeenCalledTimes(1);
     expect(String(errors.mock.calls[0]?.[0])).toContain("allowlist");
     expect(String(errors.mock.calls[0]?.[0])).toContain(HTMX_TRUSTED_TYPES_POLICY);
@@ -110,8 +110,8 @@ describe("registerHtmxSecurity", () => {
 describe("the forge-htmx config-request hook", () => {
   for (const action of ["js:x", "javascript:x"]) {
     it(`cancels a request to ${action}, which htmx would evaluate`, () => {
-      const host = fakeHtmx();
-      registerHtmxSecurity(host, fakeWindow());
+      const host = createFakeHtmx();
+      registerHtmxSecurity(host, createFakeWindow());
       expect(configRequest(host, action)).toBe(false);
       expect(errors.mock.calls).toEqual([["[htmx] refused a script request URL on <button>; htmx would evaluate it as JavaScript", ELEMENT]]);
     });
@@ -119,16 +119,16 @@ describe("the forge-htmx config-request hook", () => {
 
   for (const action of ["/p", "https://h/p", "#x", "JavaScript:x"]) {
     it(`lets a request to ${action} through`, () => {
-      const host = fakeHtmx();
-      registerHtmxSecurity(host, fakeWindow());
+      const host = createFakeHtmx();
+      registerHtmxSecurity(host, createFakeWindow());
       expect(configRequest(host, action)).toBeUndefined();
       expect(errors).not.toHaveBeenCalled();
     });
   }
 
   it("lets a request with no action through", () => {
-    const host = fakeHtmx();
-    registerHtmxSecurity(host, fakeWindow());
+    const host = createFakeHtmx();
+    registerHtmxSecurity(host, createFakeWindow());
     expect(configRequest(host)).toBeUndefined();
     expect(host.extension?.htmx_config_request(ELEMENT, {})).toBeUndefined();
   });

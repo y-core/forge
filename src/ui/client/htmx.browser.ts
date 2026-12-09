@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page, Route } from "@playwright/test";
+import { post } from "@remix-run/fetch-router/routes";
 
 import { Forge } from "../../app/forge-app";
 import { createHandlerFactory } from "../../app/handler-factory";
@@ -8,8 +9,6 @@ import type { Refusal } from "../../context/types";
 import { CSRF_FIELD_DEFAULT, CSRF_HEADER_DEFAULT } from "../../form/constants";
 import { jsx } from "../../render/jsx/jsx-runtime";
 import type { JSXNode } from "../../render/jsx/types";
-// oxlint-disable-next-line eslint/no-restricted-imports -- `post` is defined only in the router facade's barrel, and nothing imports a spec, so no cycle is reachable
-import { post } from "../../router/mod";
 import { createTestContext } from "../../testing/context";
 import { render } from "../../testing/render";
 import { mapHandler } from "../../testing/route";

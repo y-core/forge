@@ -1,13 +1,21 @@
 import { describe, expect, it } from "bun:test";
 
 import type { Seed } from "../types";
-import { lintSeed, lintSeeds, SEED_MIGRATION_RULES } from "./lint";
+import { lintSeed, lintSeeds } from "./lint";
 
 describe("lintSeed()", () => {
   it("reports a bare INSERT, by line", () => {
     const sql = "INSERT OR IGNORE INTO a (id) VALUES (1);\nINSERT INTO b (id)\n  VALUES (2);";
     expect(lintSeed("s.sql", sql).map((f) => [f.rule, f.line])).toEqual([["seed-insert-not-idempotent", 2]]);
   });
+
+  for (const resolution of ["ABORT", "FAIL", "ROLLBACK"]) {
+    it(`reports an INSERT OR ${resolution}, which a re-run refuses as a bare INSERT does`, () => {
+      expect(lintSeed("s.sql", `INSERT OR ${resolution} INTO a (id) VALUES (1);`).map((f) => [f.rule, f.line])).toEqual([
+        ["seed-insert-not-idempotent", 1],
+      ]);
+    });
+  }
 
   const clean = [
     "INSERT OR IGNORE INTO a (id) VALUES (1);",
@@ -24,10 +32,6 @@ describe("lintSeed()", () => {
 });
 
 describe("lintSeed() — the migration rules a seed is held to", () => {
-  it("names the rules a seed is held to, leaving drops to the schema check", () => {
-    expect(SEED_MIGRATION_RULES).toEqual(["unbounded-update", "unbounded-delete", "attach-database"]);
-  });
-
   it("reports an UPDATE with no WHERE", () => {
     expect(lintSeed("s.sql", "UPDATE users SET active = 0;")).toEqual([
       { rule: "unbounded-update", file: "s.sql", line: 1, message: "UPDATE with no WHERE rewrites every row in the table" },

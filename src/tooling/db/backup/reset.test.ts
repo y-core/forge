@@ -1,14 +1,16 @@
 import { afterAll, describe, expect, it } from "bun:test";
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { fakeBackupBucket } from "../../../storage/backup/backup.fixture";
+import { createFakeBackupBucket } from "../../../storage/backup/backup.fixture";
 import type { D1BackupSidecar } from "../../../storage/backup/types";
 import { CliError } from "../../cli/errors";
 import { resolveDbContext } from "../context";
-import { fakeDbIo, minimalWranglerConfig } from "../db.fixture";
-import type { DbRunContext, FakeDbIo, SharedDbFlags } from "../types";
+import { createFakeDbIo, minimalWranglerConfig } from "../db.fixture";
+import type { FakeDbIo } from "../db.fixture";
+import type { DbRunContext, SharedDbFlags } from "../types";
 import { executeReset, prepareReset, RESET_DUMP_MAX_AGE_MS } from "./reset";
 import { backupKey, writeSidecar } from "./store";
 import type { ResetOptions, ResetOutcome } from "./types";
@@ -23,7 +25,7 @@ const STATE = ["v3", "d1", "miniflare-D1DatabaseObject"];
 
 const DB_ID = "0f8c2a5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a";
 
-const NOW = new Date("2026-09-11T10:00:00Z");
+const fixedNow = new Date("2026-09-11T10:00:00Z");
 
 const INVENTORY = [
   { type: "table", name: "tasks", tbl_name: "tasks", sql: "CREATE TABLE tasks (uuid TEXT PRIMARY KEY, lane TEXT)" },
@@ -31,15 +33,17 @@ const INVENTORY = [
   { type: "table", name: "_cf_KV", tbl_name: "_cf_KV", sql: "CREATE TABLE _cf_KV (key TEXT)" },
 ];
 
+const dumpBytes = new Uint8Array(10);
+
 function sidecar(over: Partial<D1BackupSidecar> = {}): D1BackupSidecar {
   const takenAt = over.takenAt ?? "2026-09-11T09:00:00.000Z";
   return {
-    key: backupKey(undefined, DB_ID, new Date(takenAt), "local-1"),
+    key: backupKey({ databaseId: DB_ID, at: new Date(takenAt), bookmark: "local-1" }),
     databaseId: DB_ID,
     bookmark: "local-1",
     takenAt,
-    size: 10,
-    md5: "0".repeat(32),
+    size: dumpBytes.byteLength,
+    md5: createHash("md5").update(dumpBytes).digest("hex"),
     sha256: "1".repeat(64),
     schemaDigest: "2".repeat(64),
     migrationHead: "0001_init.sql",
@@ -66,7 +70,7 @@ function context(root: string, io: FakeDbIo, over: Partial<SharedDbFlags> = {}):
 }
 
 async function database(root: string, rows: Readonly<Record<string, number>>, dumps: readonly D1BackupSidecar[] = []): Promise<FakeDbIo> {
-  const io = fakeDbIo({ [join(root, ".wrangler", "state", ...STATE, "db.sqlite")]: "" }, { now: NOW });
+  const io = createFakeDbIo({ [join(root, ".wrangler", "state", ...STATE, "db.sqlite")]: "" }, { now: fixedNow });
   io.d1Rules.push({
     match: () => true,
     reply: (statement) => {
@@ -75,9 +79,9 @@ async function database(root: string, rows: Readonly<Record<string, number>>, du
       return count === null ? [] : [{ rows: rows[count[1] ?? ""] ?? 0 }];
     },
   });
-  const bucket = fakeBackupBucket();
+  const bucket = createFakeBackupBucket();
   for (const dump of dumps) {
-    bucket.objects.set(dump.key, { bytes: new Uint8Array(dump.size) });
+    bucket.objects.set(dump.key, { bytes: dumpBytes });
     await writeSidecar(bucket, dump);
   }
   io.buckets.set("BACKUPS", bucket);
@@ -102,7 +106,7 @@ const UNBACKED = "Run `forge db backup` first, or pass --allow-unbacked if this 
 
 describe("prepareReset + executeReset — the pair the CLI confirms between", () => {
   it("refuses a deployed database, naming the bookmark verb that does reach one", async () => {
-    const run = await context(appRoot(), fakeDbIo(), { target: "remote" });
+    const run = await context(appRoot(), createFakeDbIo(), { target: "remote" });
     expect(await refusal(() => runReset(run, { expect: "app-db", allowUnbacked: false }))).toEqual({
       kind: "invalid-args",
       message:
@@ -120,7 +124,7 @@ describe("prepareReset + executeReset — the pair the CLI confirms between", ()
   });
 
   it("returns without querying the database when there is no state directory", async () => {
-    const io = fakeDbIo();
+    const io = createFakeDbIo();
     expect(await runReset(await context(appRoot(), io), { expect: "app-db", allowUnbacked: false })).toEqual({
       database: "app-db",
       rows: 0,
@@ -207,7 +211,7 @@ describe("prepareReset + executeReset — the pair the CLI confirms between", ()
 
   it("refuses a dump older than the window even when its census matches", async () => {
     const root = appRoot();
-    const old = sidecar({ takenAt: new Date(NOW.getTime() - RESET_DUMP_MAX_AGE_MS - 60_000).toISOString() });
+    const old = sidecar({ takenAt: new Date(fixedNow.getTime() - RESET_DUMP_MAX_AGE_MS - 60_000).toISOString() });
     const io = await database(root, LIVE, [old]);
     expect((await refusal(async () => runReset(await context(root, io), { expect: "app-db", allowUnbacked: false }))).message).toContain(
       `it was taken ${old.takenAt}, more than 24 hours ago`,
@@ -224,18 +228,47 @@ describe("prepareReset + executeReset — the pair the CLI confirms between", ()
     }
   });
 
+  it("refuses a sidecar whose dump object is gone, or holds other bytes than it recorded, removing nothing", async () => {
+    const bucketOf = (io: FakeDbIo) => io.buckets.get("BACKUPS") as ReturnType<typeof createFakeBackupBucket>;
+    for (const [what, alter, reason] of [
+      ["gone", (io: FakeDbIo) => bucketOf(io).objects.delete(sidecar().key), `${sidecar().key} is gone from BACKUPS`],
+      [
+        "truncated",
+        (io: FakeDbIo) => bucketOf(io).objects.set(sidecar().key, { bytes: new Uint8Array(4) }),
+        `${sidecar().key} holds 4 bytes, but its sidecar recorded 10`,
+      ],
+      [
+        "rewritten",
+        (io: FakeDbIo) => bucketOf(io).objects.set(sidecar().key, { bytes: new Uint8Array(10).fill(1) }),
+        "the dump's bytes hash to md5",
+      ],
+    ] as const) {
+      const root = appRoot();
+      const io = await database(root, LIVE, [sidecar()]);
+      alter(io);
+      const message = (
+        await refusal(async () => runReset(await context(root, io), { expect: "app-db", allowUnbacked: false, dump: sidecar().key }))
+      ).message;
+      expect([what, message.startsWith(`${sidecar().key} no longer describes app-db`), message.includes(reason)]).toEqual([what, true, true]);
+      expect(io.exists(join(root, ".wrangler", "state", ...STATE, "db.sqlite"))).toBe(true);
+    }
+  });
+
   it("relies on the newest complete dump, passing over one with no sidecar", async () => {
     const root = appRoot();
     const io = await database(root, LIVE, [sidecar()]);
-    const newer = backupKey(undefined, DB_ID, new Date("2026-09-11T09:30:00Z"), "local-2");
-    (io.buckets.get("BACKUPS") as ReturnType<typeof fakeBackupBucket>).objects.set(newer, { bytes: new Uint8Array(1) });
+    const newer = backupKey({ databaseId: DB_ID, at: new Date("2026-09-11T09:30:00Z"), bookmark: "local-2" });
+    (io.buckets.get("BACKUPS") as ReturnType<typeof createFakeBackupBucket>).objects.set(newer, { bytes: new Uint8Array(1) });
     expect((await runReset(await context(root, io), { expect: "app-db", allowUnbacked: false })).backedUpBy).toBe(sidecar().key);
   });
 
   it("takes the dump --dump names, and refuses one taken from another database", async () => {
     const root = appRoot();
     const named = sidecar({ takenAt: "2026-09-11T08:00:00.000Z" });
-    const foreign = sidecar({ databaseId: "other", key: backupKey(undefined, "other", new Date("2026-09-11T09:00:00Z"), "local-3") });
+    const foreign = sidecar({
+      databaseId: "other",
+      key: backupKey({ databaseId: "other", at: new Date("2026-09-11T09:00:00Z"), bookmark: "local-3" }),
+    });
     const io = await database(root, LIVE, [sidecar(), named, foreign]);
     const run = await context(root, io);
 
@@ -247,7 +280,10 @@ describe("prepareReset + executeReset — the pair the CLI confirms between", ()
 
   describe("a standby's dumps, kept apart from the live database's", () => {
     const STANDBY_ID = "standby:app-db-standby";
-    const standbyDump = sidecar({ databaseId: STANDBY_ID, key: backupKey(undefined, STANDBY_ID, new Date("2026-09-11T09:30:00Z"), "local-9") });
+    const standbyDump = sidecar({
+      databaseId: STANDBY_ID,
+      key: backupKey({ databaseId: STANDBY_ID, at: new Date("2026-09-11T09:30:00Z"), bookmark: "local-9" }),
+    });
 
     async function both(dumps: readonly D1BackupSidecar[]): Promise<{ root: string; io: FakeDbIo }> {
       const root = appRoot();
@@ -287,7 +323,7 @@ describe("prepareReset + executeReset — the pair the CLI confirms between", ()
       ],
     });
     const io = await database(root, LIVE, [sidecar()]);
-    io.buckets.set("ARCHIVE", io.buckets.get("BACKUPS") ?? fakeBackupBucket());
+    io.buckets.set("ARCHIVE", io.buckets.get("BACKUPS") ?? createFakeBackupBucket());
     io.buckets.delete("BACKUPS");
     const run = await context(root, io);
 

@@ -2,14 +2,14 @@ import { existsSync } from "node:fs";
 import { posix, relative, resolve, sep } from "node:path";
 
 import { collectFiles } from "../../../src/tooling/gate/checks/source-scan";
-import { CANON_ROOT } from "../paths";
+import { canonDir } from "../paths";
 import type { SourceDoc, Tree } from "../types";
 import { listLibrarySources } from "./dependency";
 
 const CANON_TREES: readonly Tree[] = ["shared", "libs", "apps"];
 
 /** The canon documents of the trees a repository of `kind` is subject to — `shared` and its own. @public */
-export function listCanonSources(kind: Tree, canonRoot = CANON_ROOT): SourceDoc[] {
+export function listCanonSources(kind: Tree, canonRoot = canonDir): SourceDoc[] {
   const trees = CANON_TREES.filter((tree) => tree === "shared" || tree === kind);
   return trees.flatMap((tree) =>
     collectFiles(canonRoot, tree, (name) => name.endsWith(".md")).map((entry) => {
@@ -32,8 +32,12 @@ export function listLocalSources(root: string, kind: Tree, docsDir = "docs"): So
 }
 
 /** Every document one index covers, canon first, each path posix-spelled so an id is host-independent. @public */
-export function discover(root: string, kind: Tree, options: { canonRoot?: string; docsDir?: string; dependencyRoot?: string } = {}): SourceDoc[] {
-  const canon = listCanonSources(kind, options.canonRoot ?? CANON_ROOT);
+export function discoverCorpusSources(
+  root: string,
+  kind: Tree,
+  options: { canonRoot?: string; docsDir?: string; dependencyRoot?: string } = {},
+): SourceDoc[] {
+  const canon = listCanonSources(kind, options.canonRoot ?? canonDir);
   const local = listLocalSources(root, kind, options.docsDir ?? "docs");
   const library = options.dependencyRoot === undefined ? [] : listLibrarySources(options.dependencyRoot);
   return [...canon, ...local, ...library].map((doc) => ({ ...doc, path: doc.path.split(sep).join(posix.sep) }));

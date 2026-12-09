@@ -25,7 +25,7 @@ index a01df52c..626b6b22 100644
  import { definePage } from "../app/handlers";
 +import { greetingFor } from "../model/greeting";
  import { routes } from "../routes";
- import { siteSummary } from "../services/site";
+ import { readSiteSummary } from "../services/site";
  import { HomeView } from "../views/home";
  
 -/** How the site greets a visitor: by name, or as a friend when it has none. */
@@ -35,7 +35,7 @@ index a01df52c..626b6b22 100644
 -}
 -
  export const homePage = definePage(routes.home, {
-   loader: async (c, config) => ({ site: await siteSummary(c.env.DB, config.siteName), greeting: greetingFor(config.siteName, "") }),
+   loader: async (c, config) => ({ site: await readSiteSummary(c.env.DB, config.siteName), greeting: greetingFor(config.siteName, "") }),
    view: (_c, _config, state) => renderPage(HomeView({ site: state.data.site, greeting: state.data.greeting })),
 diff --git a/src/model/greeting.ts b/src/model/greeting.ts
 new file mode 100644
@@ -107,7 +107,7 @@ index 00000000..ca8030c8
 +
 +import { greetingFor } from "../src/model/greeting";
 +import { createWorker } from "../src/worker";
-+import { testEnv } from "./env";
++import { createTestEnv } from "./env";
 +
 +let d1: TestD1;
 +
@@ -121,14 +121,14 @@ index 00000000..ca8030c8
 +
 +describe("the hello page", () => {
 +  it("greets the visitor its path names, as the home page greets", async () => {
-+    const res = await createWorker({ scriptSrc: ["'self'"] }).request("/hello/Ada", {}, testEnv(d1));
++    const res = await createWorker({ scriptSrc: ["'self'"] }).request("/hello/Ada", {}, createTestEnv(d1));
 +
 +    expect(res.status).toBe(200);
 +    expect((await res.text()).split(/<[^>]+>/).filter(Boolean)).toEqual(["Forge Eval", "Welcome to Forge Eval, Ada."]);
 +  });
 +
 +  it("escapes a name that carries markup", async () => {
-+    const res = await createWorker({ scriptSrc: ["'self'"] }).request("/hello/%3Cb%3EAda%3C%2Fb%3E", {}, testEnv(d1));
++    const res = await createWorker({ scriptSrc: ["'self'"] }).request("/hello/%3Cb%3EAda%3C%2Fb%3E", {}, createTestEnv(d1));
 +
 +    expect(/<h1>(.*)<\/h1>/.exec(await res.text())?.[1]).toBe("Welcome to Forge Eval, &lt;b&gt;Ada&lt;/b&gt;.");
 +  });

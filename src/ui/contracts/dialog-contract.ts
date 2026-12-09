@@ -1,7 +1,7 @@
 import { deriveDescriptionId, createNameAttrs, deriveTitleId } from "./naming";
 import type { DialogAlertFlags } from "./types";
 
-/** Resumable-scope name a `Dialog` asked to open modally stamps. Eager. @public */
+/** Resumable-scope name a `Dialog` asked to open modally stamps, resumed eagerly. @public */
 export const DIALOG_SCOPE = "dialog";
 
 // A marker rather than the `open` attribute: `open` means *non-modal* to the platform, so stamping

@@ -47,7 +47,7 @@ afterEach(() => {
   }
 });
 
-function fakeSiteverify(body: object): void {
+function createFakeSiteverify(body: object): void {
   savedFetch = globalThis.fetch;
   globalThis.fetch = (async () => new Response(JSON.stringify(body))) as unknown as typeof globalThis.fetch;
 }
@@ -105,7 +105,7 @@ describe("createHandlerFactory — defineAction", () => {
     const html = await res.text();
     expect(res.status).toBe(422);
     expect(html).toBe(
-      '<div class="rounded-2xl border border-status-danger-border bg-status-danger-subtle px-4 py-3 text-sm text-status-danger-subtle-foreground" data-announce-failure="Please correct the following fields."><p>Please correct the following fields.</p><ul class="mt-2 list-disc ps-5"><li>name</li></ul></div>',
+      '<div class="relative grid gap-1.5 rounded-box border-field py-3 ps-4 pe-4 text-sm [--tone:var(--color-destructive)] [--tone-fg:var(--color-destructive-foreground)] [--tone-text:var(--color-destructive-text)] [--tone-soft:var(--color-status-danger-subtle)] [--tone-soft-fg:var(--color-status-danger-subtle-foreground)] [--tone-soft-border:var(--color-status-danger-border)] border-(--tone-soft-border) bg-(--tone-soft) text-(--tone-soft-fg) [--focus-ring:var(--color-ring)]" data-announce-failure="Please correct the following fields."><p>Please correct the following fields.</p><ul class="mt-2 list-disc ps-5"><li>name</li></ul></div>',
     );
   });
 });
@@ -179,7 +179,7 @@ describe("createHandlerFactory — params typed from the route", () => {
   });
 
   it("types a captured param as a string in an action's handle and its turnstile verify", async () => {
-    fakeSiteverify({ success: true, hostname: "tasks.example", action: "save-task" });
+    createFakeSiteverify({ success: true, hostname: "tasks.example", action: "save-task" });
     const verifiedFor: string[] = [];
     const app = new Forge<TestEnv>();
     const action = defineAction(routes.saveTask, {

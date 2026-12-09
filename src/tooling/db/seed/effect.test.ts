@@ -1,12 +1,13 @@
 import { describe, expect, it } from "bun:test";
 
+import { INVENTORY_SELECT, toSchemaObjects } from "../../../storage/db/schema";
 import type { WranglerConfig } from "../../cf/types";
-import { PLAIN } from "../../term/color";
-import { fakeDbIo, schemaModelRows } from "../db.fixture";
+import { stylePlain } from "../../term/color";
+import { createFakeDbIo, schemaModelRows } from "../db.fixture";
+import type { FakeDbIo } from "../db.fixture";
 import { appHome } from "../home";
 import { schemaModelSelects } from "../schema/introspect";
-import { toSchemaObjects } from "../sql";
-import type { DbConfig, DbRunContext, FakeDbIo, Home, SchemaObject, Seed } from "../types";
+import type { DbConfig, DbRunContext, Home, SchemaObject, Seed } from "../types";
 import { isRowConstraintRefusal, isSchemaWritingProgram, refuseSchemaChangingSeeds, seedName } from "./effect";
 
 const COPY = "/app/.forge/scratch/compose/seed";
@@ -15,10 +16,11 @@ const COPY_LABEL = "scratch:compose-seed";
 interface CopySchema {
   inventory: Record<string, unknown>[];
   columns: Record<string, unknown>[];
+  managed?: Record<string, unknown>[];
 }
 
 function context(): { run: DbRunContext; io: FakeDbIo } {
-  const io = fakeDbIo();
+  const io = createFakeDbIo();
   const config: DbConfig = {
     root: "/app",
     configPath: "/app/wrangler.jsonc",
@@ -31,7 +33,7 @@ function context(): { run: DbRunContext; io: FakeDbIo } {
     entry: { binding: "DB", databaseName: "app-db", databaseId: "0f8c2a5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a", previewDatabaseId: null },
     target: { place: "local", database: null },
   };
-  const run: DbRunContext = { config, home: appHome(config), io, host: {}, json: false, yes: true, style: PLAIN, print: () => {} };
+  const run: DbRunContext = { config, home: appHome(config), io, host: {}, json: false, yes: true, style: stylePlain, print: () => {} };
   return { run, io };
 }
 
@@ -57,6 +59,7 @@ function wireCopy(
     match: (_statement, home) => onCopy(home),
     reply: (statement) => {
       if (selects.includes(statement)) return schemaModelRows(statement, schema);
+      if (statement === INVENTORY_SELECT) return [...schema.inventory, ...(schema.managed ?? [])];
       if (statement.startsWith("EXPLAIN ")) return explain(statement.slice("EXPLAIN ".length));
       react(statement, schema);
       return [];
@@ -65,7 +68,9 @@ function wireCopy(
 }
 
 const statementsOnCopy = (io: FakeDbIo) =>
-  io.d1Calls.filter((call) => call.home === COPY_LABEL && call.source === null && call.statements.length === 1).map((call) => call.statements[0]);
+  io.d1Calls
+    .filter((call) => call.home === COPY_LABEL && call.source === null && call.statements.length === 1 && call.statements[0] !== INVENTORY_SELECT)
+    .map((call) => call.statements[0]);
 
 const TABLE_T = { type: "table", name: "t", tbl_name: "t", sql: "CREATE TABLE t (a, b)" };
 const COLUMNS_T = [
@@ -73,7 +78,13 @@ const COLUMNS_T = [
   { tbl: "t", cid: 1, name: "b", type: "", notnull: 0, dflt_value: null, pk: 0, hidden: 0 },
 ];
 const VIEW_V = { type: "view", name: "v", tbl_name: "v", sql: "CREATE VIEW v AS SELECT a FROM t" };
-const INVENTORY: SchemaObject[] = toSchemaObjects([TABLE_T, VIEW_V]);
+const fixedInventory: SchemaObject[] = toSchemaObjects([TABLE_T, VIEW_V]);
+const FORGE_MIGRATIONS = {
+  type: "table",
+  name: "_forge_migrations",
+  tbl_name: "_forge_migrations",
+  sql: "CREATE TABLE _forge_migrations (name TEXT)",
+};
 
 const refusal = (detail: string) => new Error(`D1_ERROR: ${detail}`);
 
@@ -83,7 +94,7 @@ describe("refuseSchemaChangingSeeds()", () => {
     wireCopy(io, { inventory: [TABLE_T, VIEW_V], columns: COLUMNS_T });
     const seed = seedOf("001_rows", "INSERT INTO t (a) VALUES (1);\nUPDATE t SET b = 2 WHERE a = 1;\nDELETE FROM t WHERE a = 3;");
 
-    await refuseSchemaChangingSeeds(run, [seed], new Map(), INVENTORY);
+    await refuseSchemaChangingSeeds(run, [seed], new Map(), fixedInventory);
 
     expect(statementsOnCopy(io)).toEqual(["INSERT INTO t (a) VALUES (1)", "UPDATE t SET b = 2 WHERE a = 1", "DELETE FROM t WHERE a = 3"]);
     expect(io.d1Calls.every((call) => call.persistTo.startsWith(`${COPY}/`))).toBe(true);
@@ -133,15 +144,31 @@ describe("refuseSchemaChangingSeeds()", () => {
       },
       "table t: differs between the schema before it and the schema after it",
     ],
+    [
+      "creates a `_forge_` table",
+      "CREATE TABLE _forge_shadow (a);",
+      (schema) =>
+        (schema.managed = [
+          ...(schema.managed ?? []),
+          { type: "table", name: "_forge_shadow", tbl_name: "_forge_shadow", sql: "CREATE TABLE _forge_shadow (a)" },
+        ]),
+      "table _forge_shadow: in the schema after it, not in the schema before it",
+    ],
+    [
+      "drops forge's own migrations table",
+      "DROP TABLE _forge_migrations;",
+      (schema) => (schema.managed = (schema.managed ?? []).filter((row) => row.name !== "_forge_migrations")),
+      "table _forge_migrations: in the schema before it, not in the schema after it",
+    ],
   ];
   for (const [what, sql, effect, line] of changes) {
     it(`refuses a seed that ${what}, naming the seed and the change, and touching nothing but the copy`, async () => {
       const { run, io } = context();
-      wireCopy(io, { inventory: [TABLE_T, VIEW_V], columns: COLUMNS_T }, (statement, schema) => {
+      wireCopy(io, { inventory: [TABLE_T, VIEW_V], columns: COLUMNS_T, managed: [FORGE_MIGRATIONS] }, (statement, schema) => {
         if (`${statement};` === sql) effect(schema);
       });
 
-      const refused = refuseSchemaChangingSeeds(run, [seedOf("002_change", `INSERT INTO t (a) VALUES (1);\n${sql}`)], new Map(), INVENTORY);
+      const refused = refuseSchemaChangingSeeds(run, [seedOf("002_change", `INSERT INTO t (a) VALUES (1);\n${sql}`)], new Map(), fixedInventory);
 
       await expect(refused).rejects.toThrow(
         `seeds:002_change changes the schema of app-db (local), and only a composed migration may — no seed was applied:\n  ${line}\n`,
@@ -200,7 +227,7 @@ describe("refuseSchemaChangingSeeds()", () => {
         (statement) => (statement === schemaStatement ? program : DATA_PROGRAM),
       );
 
-      const refused = refuseSchemaChangingSeeds(run, [seedOf("005_unchecked", sql)], new Map(), INVENTORY);
+      const refused = refuseSchemaChangingSeeds(run, [seedOf("005_unchecked", sql)], new Map(), fixedInventory);
 
       await expect(refused).rejects.toThrow(
         `seeds:005_unchecked writes the schema of app-db (local) at \`${schemaStatement}\`, which a row constraint stopped on the copy but need not stop on the target, and only a composed migration may — no seed was applied:\nD1_ERROR: ${detail}\n`,
@@ -248,7 +275,7 @@ describe("refuseSchemaChangingSeeds()", () => {
     });
 
     await expect(
-      refuseSchemaChangingSeeds(run, [seedOf("003_hidden", "INSERT INTO t (a) VALUES (9);\nDROP VIEW v;")], new Map(), INVENTORY),
+      refuseSchemaChangingSeeds(run, [seedOf("003_hidden", "INSERT INTO t (a) VALUES (9);\nDROP VIEW v;")], new Map(), fixedInventory),
     ).rejects.toThrow("seeds:003_hidden changes the schema of app-db (local)");
   });
 
@@ -291,7 +318,7 @@ describe("refuseSchemaChangingSeeds()", () => {
       });
       const seed = seedOf("001_admin", raw);
 
-      const error = await refuseSchemaChangingSeeds(run, [seed], expanded(seed), INVENTORY).then(
+      const error = await refuseSchemaChangingSeeds(run, [seed], expanded(seed), fixedInventory).then(
         () => null,
         (caught: unknown) => caught,
       );
@@ -308,7 +335,7 @@ describe("refuseSchemaChangingSeeds()", () => {
       });
       const seed = seedOf("001_admin", raw);
 
-      const error = await refuseSchemaChangingSeeds(run, [seed], expanded(seed), INVENTORY).then(
+      const error = await refuseSchemaChangingSeeds(run, [seed], expanded(seed), fixedInventory).then(
         () => null,
         (caught: unknown) => caught,
       );
@@ -337,17 +364,32 @@ describe("refuseSchemaChangingSeeds()", () => {
         remove(path);
       };
 
-      await refuseSchemaChangingSeeds(run, [seedOf("001_rows", "INSERT INTO t (a) VALUES (1);")], new Map(), INVENTORY).catch(() => {});
+      await refuseSchemaChangingSeeds(run, [seedOf("001_rows", "INSERT INTO t (a) VALUES (1);")], new Map(), fixedInventory).catch(() => {});
 
       expect(statementsOnCopy(io)).toContain("INSERT INTO t (a) VALUES (1)");
-      expect(removed.at(-1)).toEqual([`${COPY}/.wrangler/state/v3/d1/miniflare-D1DatabaseObject`, io.d1Calls.length]);
+      expect(removed.slice(-2)).toEqual([
+        [`${COPY}/.wrangler/state/v3/d1/miniflare-D1DatabaseObject`, io.d1Calls.length],
+        [`${COPY}/.forge/db-apply.lock`, io.d1Calls.length],
+      ]);
     });
   }
+
+  it("refuses to check while another run holds the seed scratch, touching no copy", async () => {
+    const { run, io } = context();
+    wireCopy(io, { inventory: [TABLE_T], columns: COLUMNS_T }, () => {});
+    const held = JSON.stringify({ pid: 4242, startedAt: run.io.now().getTime() });
+    io.files.set(`${COPY}/.forge/db-apply.lock`, held);
+
+    await expect(refuseSchemaChangingSeeds(run, [seedOf("001_rows", "INSERT INTO t (a) VALUES (1);")], new Map(), fixedInventory)).rejects.toThrow(
+      `Another seed check holds ${COPY}/.forge/db-apply.lock (pid 4242`,
+    );
+    expect([statementsOnCopy(io), io.files.get(`${COPY}/.forge/db-apply.lock`)]).toEqual([[], held]);
+  });
 
   it("builds no copy when there is no seed to judge", async () => {
     const { run, io } = context();
 
-    await refuseSchemaChangingSeeds(run, [], new Map(), INVENTORY);
+    await refuseSchemaChangingSeeds(run, [], new Map(), fixedInventory);
 
     expect(io.d1Calls).toEqual([]);
     expect([...io.files.keys()]).toEqual([]);

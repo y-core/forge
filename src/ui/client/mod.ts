@@ -19,9 +19,7 @@ export {
   readOwnerDocument,
   readOwnerWindow,
   queryAcross,
-  queryTrees,
   readLocalStorage,
-  findShadowTrees,
 } from "./dom";
 export { mountNavDrawer } from "./drawer";
 export type { NavDrawerOptions } from "./types";

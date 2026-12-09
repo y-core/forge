@@ -4,19 +4,20 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+import { SURFACE_SPECS } from "../../../config/exemptions";
 import { stripJsonc } from "../cli/jsonc";
 import { OXLINT_BASE, TSCONFIG_BASE } from "../gate/checks/config-files";
 
-const ROOT = resolve(import.meta.dir, "../../..");
-const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf-8")) as { name: string; exports: Record<string, unknown> };
+const root = resolve(import.meta.dir, "../../..");
+const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf-8")) as { name: string; exports: Record<string, unknown> };
 const read = (file: string) => JSON.parse(stripJsonc(readFileSync(join(import.meta.dir, file), "utf-8")));
 
 describe("the exported config bases", () => {
-  // Both by path: oxlint never consults `exports`, and Bun's runtime transpiler ignores a package `extends`.
   it("are reached by the node_modules paths validate-config-files demands", () => {
+    // Both by path: oxlint never consults `exports`, and Bun's runtime transpiler ignores a package `extends`.
     for (const base of [OXLINT_BASE, TSCONFIG_BASE]) {
       expect(base.startsWith(`./node_modules/${pkg.name}/`)).toBe(true);
-      expect(existsSync(join(ROOT, base.replace(`./node_modules/${pkg.name}/`, "")))).toBe(true);
+      expect(existsSync(join(root, base.replace(`./node_modules/${pkg.name}/`, "")))).toBe(true);
     }
   });
 
@@ -26,15 +27,15 @@ describe("the exported config bases", () => {
     }
   });
 
-  // oxlint resolves `jsPlugins` against the base file, and node will not strip types under `node_modules`.
   it("name the lint plugin as the committed bundle beside the base", () => {
+    // oxlint resolves `jsPlugins` against the base file, and node will not strip types under `node_modules`.
     const { jsPlugins } = read("oxlint.base.json") as { jsPlugins: string[] };
     expect(jsPlugins).toEqual(["../lint/plugin.node.mjs"]);
     expect(existsSync(resolve(import.meta.dir, "../lint/plugin.node.mjs"))).toBe(true);
   });
 
-  // oxlint does not inherit `ignorePatterns` through `extends`, so one here would be inert.
   it("leave the lint ignore list to each repository", () => {
+    // oxlint does not inherit `ignorePatterns` through `extends`, so one here would be inert.
     expect(read("oxlint.base.json")).not.toHaveProperty("ignorePatterns");
   });
 
@@ -52,11 +53,36 @@ describe("the exported config bases", () => {
     });
   });
 
-  // `paths` resolves against the file that declares it, which for a base is inside `node_modules`.
   it("leave `paths` and `include` to the repository", () => {
+    // `paths` resolves against the file that declares it, which for a base is inside `node_modules`.
     const tsconfig = read("tsconfig.app.json") as { compilerOptions: Record<string, unknown> };
     expect(tsconfig).not.toHaveProperty("include");
     expect(tsconfig.compilerOptions).not.toHaveProperty("paths");
+  });
+});
+
+describe("the shipped lint base against the design register", () => {
+  const FORGE_LOCAL = new Map([
+    ["forge/a11y-state-attrs-source", "reads forge's own `STATE_ATTRS` contract, which only forge's components register"],
+  ]);
+  // Read as text: the register is published through warden, which the packaging row does not walk, so an import from here reads as test-only.
+  const register = readFileSync(join(root, "src/ui/design/rules.ts"), "utf-8");
+  const registered = [...new Set([...register.matchAll(/\{ kind: "lint", key: "([^"]+)" \}/g)].map((match) => match[1] ?? ""))].sort();
+  const base = read("oxlint.base.json") as { rules: Record<string, unknown> };
+  const enabled = Object.entries(base.rules)
+    .filter(([key, level]) => key.startsWith("forge/") && level !== "off")
+    .map(([key]) => key);
+
+  it("reads the register's lint detectors", () => {
+    expect(registered).toContain("forge/interaction-filter-group-required");
+  });
+
+  it("enables, for every file, each lint the register names as a rule's detector, save a reasoned forge-local one", () => {
+    expect(registered.filter((key) => !enabled.includes(key) && !FORGE_LOCAL.has(key))).toEqual([]);
+  });
+
+  it("holds the forge-local list to lints the register still names and the base still leaves off", () => {
+    expect([...FORGE_LOCAL.keys()].filter((key) => !registered.includes(key) || enabled.includes(key))).toEqual([]);
   });
 });
 
@@ -64,7 +90,7 @@ describe("the shipped lint base's Worker-globals ban", () => {
   const app = mkdtempSync(join(tmpdir(), "forge-oxlint-base-"));
   afterAll(() => rmSync(app, { recursive: true, force: true }));
   mkdirSync(join(app, "node_modules/@y-core"), { recursive: true });
-  symlinkSync(ROOT, join(app, `node_modules/${pkg.name}`));
+  symlinkSync(root, join(app, `node_modules/${pkg.name}`));
   const files: Record<string, string> = {
     ".oxlintrc.json": JSON.stringify({ extends: [OXLINT_BASE] }),
     "src/worker.ts": 'export const mode = process.env["MODE"];\n',
@@ -76,9 +102,9 @@ describe("the shipped lint base's Worker-globals ban", () => {
     writeFileSync(join(app, path), text);
   }
 
-  // The base's override globs resolve against the app that extends it, not against `node_modules`.
   it("refuses a global `process` and an imported `node:process` in Worker source, and leaves `config/` alone", () => {
-    const run = spawnSync(join(ROOT, "node_modules/.bin/oxlint"), ["--format", "unix", "-c", ".oxlintrc.json", "src", "config"], {
+    // The base's override globs resolve against the app that extends it, not against `node_modules`.
+    const run = spawnSync(join(root, "node_modules/.bin/oxlint"), ["--format", "unix", "-c", ".oxlintrc.json", "src", "config"], {
       cwd: app,
       encoding: "utf8",
     });
@@ -97,7 +123,7 @@ describe("the shipped lint base's Worker-globals ban, by global and by file", ()
   const app = mkdtempSync(join(tmpdir(), "forge-oxlint-globals-"));
   afterAll(() => rmSync(app, { recursive: true, force: true }));
   mkdirSync(join(app, "node_modules/@y-core"), { recursive: true });
-  symlinkSync(ROOT, join(app, `node_modules/${pkg.name}`));
+  symlinkSync(root, join(app, `node_modules/${pkg.name}`));
   const files: Record<string, string> = {
     ".oxlintrc.json": JSON.stringify({ extends: [OXLINT_BASE] }),
     "src/bun.ts": 'export const mode = Bun.env["MODE"];\n',
@@ -117,7 +143,7 @@ describe("the shipped lint base's Worker-globals ban, by global and by file", ()
   }
 
   it("refuses `Bun`, `Buffer` and `globalThis.process` in Worker source, only `Bun` in a spec, and none in tests/ or scripts/, where a node import passes too", () => {
-    const run = spawnSync(join(ROOT, "node_modules/.bin/oxlint"), ["--format", "unix", "-c", ".oxlintrc.json", "src", "tests", "scripts"], {
+    const run = spawnSync(join(root, "node_modules/.bin/oxlint"), ["--format", "unix", "-c", ".oxlintrc.json", "src", "tests", "scripts"], {
       cwd: app,
       encoding: "utf8",
     });
@@ -136,7 +162,7 @@ describe("the shipped lint base's facade ban on the packages forge wraps", () =>
   const app = mkdtempSync(join(tmpdir(), "forge-oxlint-facade-"));
   afterAll(() => rmSync(app, { recursive: true, force: true }));
   mkdirSync(join(app, "node_modules/@y-core"), { recursive: true });
-  symlinkSync(ROOT, join(app, `node_modules/${pkg.name}`));
+  symlinkSync(root, join(app, `node_modules/${pkg.name}`));
   const importsAll = wrapped.map((specifier) => `import "${specifier}";\n`).join("");
   const files: Record<string, string> = {
     ".oxlintrc.json": JSON.stringify({ extends: [OXLINT_BASE] }),
@@ -153,7 +179,7 @@ describe("the shipped lint base's facade ban on the packages forge wraps", () =>
   }
 
   it("refuses each wrapped package in Worker source, every layer, a spec and build-time code", () => {
-    const run = spawnSync(join(ROOT, "node_modules/.bin/oxlint"), ["--format", "json", "-c", ".oxlintrc.json", "src", "config"], {
+    const run = spawnSync(join(root, "node_modules/.bin/oxlint"), ["--format", "json", "-c", ".oxlintrc.json", "src", "config"], {
       cwd: app,
       encoding: "utf8",
     });
@@ -175,7 +201,7 @@ describe("forge's own Worker-source ban", () => {
   });
 
   const base = read("oxlint.base.json") as { rules: Rules };
-  const own = JSON.parse(stripJsonc(readFileSync(join(ROOT, ".oxlintrc.json"), "utf-8"))) as {
+  const own = JSON.parse(stripJsonc(readFileSync(join(root, ".oxlintrc.json"), "utf-8"))) as {
     overrides: { files: string[]; rules: Partial<Rules> }[];
   };
 
@@ -187,7 +213,8 @@ describe("forge's own Worker-source ban", () => {
   });
 
   // oxlint replaces a rule's options wholesale per override, so every Worker-source override that sets the rule restates the ban.
-  const liftsBan = (files: string[]) => files.includes("src/tooling/**");
+  const liftsBan = (files: string[]) =>
+    files.includes("src/tooling/**") || files.every((glob) => glob.startsWith("src/tooling/") || /\.(?:test|browser)\.tsx?$/.test(glob));
   const restating = own.overrides.filter(
     (override) =>
       override.rules["eslint/no-restricted-imports"] !== undefined &&
@@ -210,7 +237,7 @@ describe("forge's own Worker-source ban", () => {
 
 describe("forge's own ban on Node and Bun modules in Worker source", () => {
   const BANS = new Set(["eslint/no-restricted-imports", "import/no-nodejs-modules"]);
-  const own = JSON.parse(stripJsonc(readFileSync(join(ROOT, ".oxlintrc.json"), "utf-8"))) as {
+  const own = JSON.parse(stripJsonc(readFileSync(join(root, ".oxlintrc.json"), "utf-8"))) as {
     plugins: string[];
     overrides: { files: string[]; rules: Record<string, unknown> }[];
   };
@@ -237,7 +264,7 @@ describe("forge's own ban on Node and Bun modules in Worker source", () => {
   }
 
   it("refuses a node module, bare or `node:`, and `bun` in Worker source; a fixture or build module may import node, and only a spec or tooling `bun`", () => {
-    const run = spawnSync(join(ROOT, "node_modules/.bin/oxlint"), ["--format", "unix", "-c", ".oxlintrc.json", "src"], {
+    const run = spawnSync(join(root, "node_modules/.bin/oxlint"), ["--format", "unix", "-c", ".oxlintrc.json", "src"], {
       cwd: app,
       encoding: "utf8",
     });
@@ -261,11 +288,100 @@ describe("forge's own ban on Node and Bun modules in Worker source", () => {
   });
 });
 
+describe("forge's own sibling-barrel ban", () => {
+  const own = JSON.parse(stripJsonc(readFileSync(join(root, ".oxlintrc.json"), "utf-8"))) as {
+    plugins: string[];
+    rules: Record<string, unknown>;
+    overrides: { files: string[]; rules: Record<string, unknown> }[];
+  };
+  const RULE = "eslint/no-restricted-imports";
+  const overrides = own.overrides
+    .filter((override) => override.rules[RULE] !== undefined)
+    .map((override) => ({ files: override.files, rules: { [RULE]: override.rules[RULE] } }));
+  const app = mkdtempSync(join(tmpdir(), "forge-oxlint-barrel-"));
+  afterAll(() => rmSync(app, { recursive: true, force: true }));
+  const importing = (specifier: string) => `import * as barrel from "${specifier}";\n\nexport const used = barrel;\n`;
+  const files: Record<string, string> = {
+    ".oxlintrc.json": JSON.stringify({ plugins: own.plugins, rules: { [RULE]: own.rules[RULE] }, overrides }),
+    "src/arity.test.ts": importing("./ui/core/mod"),
+    "src/ui/gallery.test.tsx": importing("./core/mod"),
+    "src/ui/conformance.test.tsx": importing("./core/mod"),
+    "src/ui/design/catalog.test.ts": importing("../core/mod"),
+    "src/ui/core/button.ts": importing("../../http/mod"),
+    "src/http/mod.test.ts": importing("./mod"),
+    "src/auth/form.ts": importing("../validation/mod"),
+    "src/auth/nested.ts": importing("./crypto/primitives/mod"),
+    "warden/src/check.ts": importing("./rules/mod"),
+  };
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(join(app, path, ".."), { recursive: true });
+    writeFileSync(join(app, path), text);
+  }
+
+  it("refuses a barrel reached down from a parent directory as it refuses one reached up, and leaves a file's own barrel and the facades alone", () => {
+    const run = spawnSync(join(root, "node_modules/.bin/oxlint"), ["--format", "unix", "-c", ".oxlintrc.json", "src", "warden"], {
+      cwd: app,
+      encoding: "utf8",
+    });
+    const flagged = run.stdout
+      .split("\n")
+      .filter((line) => line.includes("import is restricted"))
+      .map((line) => line.split(":").slice(0, 2).join(":"))
+      .sort();
+
+    expect(flagged).toEqual(["src/arity.test.ts:1", "src/ui/core/button.ts:1", "src/ui/gallery.test.tsx:1", "warden/src/check.ts:1"]);
+  });
+
+  it("exempts exactly the whole-surface specs `SURFACE_SPECS` names, and nothing else", () => {
+    const exempting = own.overrides.filter(
+      (override) => override.rules[RULE] !== undefined && !JSON.stringify(override.rules[RULE]).includes("sibling-barrel"),
+    );
+    const surfaceFiles = exempting.filter((override) => override.files.every((file) => SURFACE_SPECS.has(file)));
+
+    expect(surfaceFiles.map((override) => [...override.files].sort())).toEqual([[...SURFACE_SPECS.keys()].sort()]);
+  });
+});
+
+describe("the shipped lint base's row-removal rule", () => {
+  const base = read("oxlint.base.json") as { overrides: { files: string[]; rules: Record<string, unknown> }[] };
+  const overrides = base.overrides.filter((override) => "forge/sql-delete-authorized" in override.rules);
+  const app = mkdtempSync(join(tmpdir(), "forge-oxlint-delete-"));
+  afterAll(() => rmSync(app, { recursive: true, force: true }));
+  const DELETES = "declare const sql: (parts: TemplateStringsArray) => unknown;\nexport const removed = sql`DELETE FROM t`;\n";
+  const files: Record<string, string> = {
+    ".oxlintrc.json": JSON.stringify({ jsPlugins: [resolve(import.meta.dir, "../lint/plugin.node.mjs")], overrides }),
+    "src/store.ts": DELETES,
+    "src/page.tsx": DELETES,
+    "src/store.test.ts": DELETES,
+    "src/page.test.tsx": DELETES,
+    "src/store.fixture.ts": DELETES,
+    "src/page.browser.ts": DELETES,
+  };
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(join(app, path, ".."), { recursive: true });
+    writeFileSync(join(app, path), text);
+  }
+
+  it("judges the app's runtime source, `.tsx` included, and no test, browser spec or fixture", () => {
+    const run = spawnSync(join(root, "node_modules/.bin/oxlint"), ["--format", "unix", "-c", ".oxlintrc.json", "src"], {
+      cwd: app,
+      encoding: "utf8",
+    });
+    const flagged = run.stdout
+      .split("\n")
+      .filter((line) => line.includes("sql-delete-authorized"))
+      .map((line) => line.split(":")[0])
+      .sort();
+
+    expect(flagged).toEqual(["src/page.tsx", "src/store.ts"]);
+  });
+});
+
 describe("the shipped lint base's layer rules, over the workers-consumer app", () => {
-  const app = join(ROOT, "tests/fixtures/workers-consumer/app");
+  const app = join(root, "tests/fixtures/workers-consumer/app");
 
   it("refuses the planted controller→controller import and nothing else in the app", () => {
-    const run = spawnSync(join(ROOT, "node_modules/.bin/oxlint"), ["--format", "json", "-c", ".oxlintrc.json", "src"], {
+    const run = spawnSync(join(root, "node_modules/.bin/oxlint"), ["--format", "json", "-c", ".oxlintrc.json", "src"], {
       cwd: app,
       encoding: "utf-8",
     });

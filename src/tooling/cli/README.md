@@ -13,7 +13,7 @@ the `--help`, the argument validation and the error reporting. Flags are declare
 This README is for a developer who writes a build script, a `bin` entry, or anything else that reads a terminal's arguments.
 
 ```ts
-import { addCommand, createCommand, execute, requireTools, run, scopeLogger } from "@y-core/forge/tooling/cli";
+import { addCommand, createCommand, execute, requireTools, run, createScopedLogger } from "@y-core/forge/tooling/cli";
 ```
 
 > **Node.js / Bun only.** `execute` reads `node:process`, and the process primitives use `node:child_process`, `node:fs` and `node:path`. **Do not
@@ -29,7 +29,7 @@ The common case is a root command, a sub-command and one `execute` call. The roo
 is how a tool declares `--verbose` once.
 
 ```ts
-import { addCommand, createCommand, execute, requireTools, run, scopeLogger } from "@y-core/forge/tooling/cli";
+import { addCommand, createCommand, execute, requireTools, run, createScopedLogger } from "@y-core/forge/tooling/cli";
 
 const root = createCommand({
   name: "forge-build",
@@ -44,7 +44,7 @@ const wasm = createCommand({
   flags: { profile: { type: "string", short: "p", description: "Cargo profile", default: "release" } },
   run: async (args, flags, ctx) => {
     // flags.profile : string   (has a default → never undefined)
-    const log = scopeLogger("wasm");
+    const log = createScopedLogger("wasm");
     requireTools({ cargo: "install Rust — https://rustup.rs", "wasm-opt": "npm i -g binaryen" });
     log.info(`building with profile=${flags.profile}`);
     run("cargo", ["build", "--profile", flags.profile]);
@@ -73,7 +73,7 @@ The third handler argument is the **context**. It is optional, and a handler tha
 
 - `ctx.io` is the `stdout`, `stderr` and `exit` sink.
 - `ctx.out` and `ctx.err` are stylers resolved separately for each stream, so `tool > log.txt` stays plain on the file and colored on the
-  terminal.
+  terminal. `--no-color` and `--color=<when>` set both on any command, and never reach its flags.
 - `ctx.width` is the number of columns available on stdout.
 
 ---
@@ -114,15 +114,16 @@ On the command line, the forms the parser accepts:
 
 | Form | Meaning |
 | --- | --- |
-| `--name value`, `-n value` | String flag taking the next element. A `-`-leading element is refused rather than swallowed. |
+| `--name value`, `-n value` | String flag taking the next element. An element that is a flag, or a bare `-`, is refused rather than swallowed; a negative number such as `-5` is taken as the value. |
 | `--name=value`, `-n=value` | String flag with an inline value. |
 | `--flag`, `-f` | Boolean flag set to `true`. |
 | `--flag=false`, `--flag=0`, `--flag=no`, `--flag=off` | Boolean flag set to `false`. `true`, `1`, `yes` and `on` set it to `true`, in any letter case; any other inline value is refused, so a typo never reads as `--yes`. |
-| `-abc`, `-ab=cd` | A cluster, expanded to `-a -b -c` and `-a -b=cd`. |
+| `-abc`, `-ab=cd` | A cluster, expanded to `-a -b -c` and `-a -b=cd`. `-=cd`, which names no flag, is refused. |
 | `--` | Stops flag parsing; every later element is a positional. |
 | `-`, `-5` | Positionals — stdin by convention, and a negative number through the tokenizer's digit guard. |
 
-**Repeating a flag that is not `multiple` is refused, not last-wins**, and the error quotes the values that would have been dropped. An unknown long
+**Repeating a flag that is not `multiple` is refused, not last-wins**, and the error quotes the values that would have been dropped; a repeated
+boolean, such as `--yes --yes=false`, is refused the same way. An unknown long
 flag is refused with the nearest known name offered; an unknown short flag is refused without a guess, because with one-letter names every other
 short is one edit away.
 
@@ -207,20 +208,20 @@ if (!isCommandRunnable("docker", ["compose", "ps", "--status=running", "--quiet"
 
 ## Writing to the terminal
 
-`scopeLogger(scope)` prefixes every line with `[scope]`: `info` and `done` write to stdout, `warn` writes to stderr. When a progress line is
+`createScopedLogger(scope)` prefixes every line with `[scope]`: `info` and `done` write to stdout, `warn` writes to stderr. When a progress line is
 redirected to a log file, the split leaves the warning on the terminal.
 
 ```ts
-import { scopeLogger } from "@y-core/forge/tooling/cli";
+import { createScopedLogger } from "@y-core/forge/tooling/cli";
 
-const log = scopeLogger("build");
+const log = createScopedLogger("build");
 log.info("compiling…");
 log.warn("optional tool missing, skipping");
 log.done("done");
 ```
 
 `execute` renders help text. A tool that prints help somewhere else can call `formatHelp(command, { width, style })` and `formatUsage(command)`.
-The **Flags** block is built from `collectFlags`, so inherited persistent flags are listed alongside the command's own.
+The **Flags** block lists inherited persistent flags alongside the command's own.
 
 **Pin `width` in a test.** `execute` renders help at `ctx.width`, the terminal's columns, so an exact-match assertion on the help it prints
 drifts with the window. Assert on `formatHelp` with a stated `width`; without one it falls back to `DEFAULT_WIDTH` from
@@ -241,7 +242,7 @@ await confirm({
   what: `${database} (local)`,
   consequence: "Its local state files are removed and nothing here restores them.",
   yes: flags.yes,
-  cancelMessage: "Reset cancelled; the database is unchanged.",
+  cancelMessage: "Reset canceled; the database is unchanged.",
 });
 ```
 
@@ -251,6 +252,23 @@ The options form a sentence. `verb` and `what` complete `About to <verb> <what>`
 **A non-interactive run is refused, not assumed.** With no TTY and no `yes`, `confirm` throws an error that names the verb, the object and the
 consequence, and says that `--yes` is how to mean it. A CI job therefore cannot silently take a destructive path. To drive the prompt from a
 test, pass `input`, `output`, `interactive` and `print`.
+
+---
+
+## Reading a secret value
+
+`readSecretInput` reads one value without echoing it. At a terminal it writes `prompt` to stderr, reads keystrokes in raw mode until Enter, and
+drops control bytes and escape sequences from what was typed; piped in, it reads stdin to its end, drops one trailing newline, and prints nothing.
+
+```ts
+import { readSecretInput } from "@y-core/forge/tooling/cli";
+
+const token = await readSecretInput({ prompt: "API token: " });
+```
+
+**Ctrl-C, or input ending before Enter, throws `invalid-args`** ("Canceled; nothing was written."), so a command that writes the value never
+runs on a half-typed one. A terminal that cannot turn echo off is refused, naming the pipe as the way in. Raw mode is switched off on every exit,
+and a `SIGTERM` or `SIGHUP` during the read is re-raised once it is. To drive it from a test, pass `input`, `output` and `signals`.
 
 ---
 

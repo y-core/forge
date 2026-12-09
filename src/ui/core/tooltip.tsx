@@ -4,7 +4,7 @@
 import { isValidElement } from "../../render/jsx/element";
 import type { FC, JSX, JSXNode } from "../../render/jsx/types";
 import { createStateAttrs } from "../contracts/state-attrs";
-import { TOOLTIP_SCOPE, TOOLTIP_SLOTS } from "../contracts/toggle-contract";
+import { TOOLTIP_SCOPE, TOOLTIP_SLOTS } from "../contracts/tooltip-contract";
 import type { Align, InvokerShape, PhysicalSide } from "../contracts/types";
 import { buttonBox } from "./button";
 import { cloneAsChild, slotToken } from "./utils/as-child";
@@ -68,7 +68,7 @@ const TooltipTrigger: FC<TooltipTriggerProps> = ({
   const describedBy = mergeIdRefs(ownDescribedBy, [kind === "label" ? undefined : contentId]);
   const attrs = {
     ...(kind === "label" ? { "aria-labelledby": contentId } : {}),
-    ...(describedBy !== undefined ? { "aria-describedby": describedBy } : {}),
+    "aria-describedby": describedBy,
     ...rest,
     ...(inert ? { disabled: undefined, "aria-disabled": "true" as const, ...createStateAttrs({ disabled: true }) } : {}),
   };

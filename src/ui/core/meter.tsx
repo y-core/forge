@@ -38,9 +38,10 @@ const MeterValue: FC<JSX.IntrinsicElements["span"]> = ({ class: cls, children, "
   </span>
 );
 
-// `Number.isFinite`, not `?? fallback`: the props are typed `number`, so what actually arrives from
-// a computed value is `NaN`, and every comparison against it is false.
-const toNumber = (raw: number | undefined, fallback: number): number => (raw !== undefined && Number.isFinite(raw) ? raw : fallback);
+const toNumber = (raw: number | undefined, fallback: number): number =>
+  // `Number.isFinite`, not `?? fallback`: the props are typed `number`, so what actually arrives from
+  // a computed value is `NaN`, and every comparison against it is false.
+  raw !== undefined && Number.isFinite(raw) ? raw : fallback;
 
 const clamp = (n: number, low: number, high: number): number => Math.min(Math.max(n, low), high);
 

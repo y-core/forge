@@ -5,7 +5,7 @@ import { dirname, join, resolve } from "node:path";
 
 import pkg from "../../../package.json" with { type: "json" };
 
-const FORGE = resolve(import.meta.dir, "../../..");
+const forgeRoot = resolve(import.meta.dir, "../../..");
 // Forge's own tsconfig lists `src/` before `.types/`, and a later ambient declaration of a module's
 // function is the overload tried first, so `.types/node.d.ts`'s callable `createRequire` has to come last.
 const RUNTIME_STUBS = [
@@ -15,7 +15,7 @@ const RUNTIME_STUBS = [
 ];
 
 /** Every peer forge's manifest marks optional, which a consumer's install may lack. */
-export const OPTIONAL_PEERS: readonly string[] = Object.entries(pkg.peerDependenciesMeta)
+export const optionalPeers: readonly string[] = Object.entries(pkg.peerDependenciesMeta)
   .filter(([, meta]) => meta.optional)
   .map(([peer]) => peer);
 
@@ -39,9 +39,10 @@ function link(target: string, path: string): void {
 export function createConsumerInstall(prefix: string): ConsumerInstall {
   const consumer = mkdtempSync(join(tmpdir(), `${prefix}-`));
   const installed = join(consumer, "node_modules", pkg.name);
-  link(join(FORGE, "package.json"), join(installed, "package.json"));
-  link(join(FORGE, "src"), join(installed, "src"));
-  for (const dependency of Object.keys(pkg.dependencies)) link(join(FORGE, "node_modules", dependency), join(consumer, "node_modules", dependency));
+  link(join(forgeRoot, "package.json"), join(installed, "package.json"));
+  link(join(forgeRoot, "src"), join(installed, "src"));
+  for (const dependency of Object.keys(pkg.dependencies))
+    link(join(forgeRoot, "node_modules", dependency), join(consumer, "node_modules", dependency));
 
   let runs = 0;
   const typecheck = (source: string): { status: number | null; output: string } => {
@@ -59,7 +60,7 @@ export function createConsumerInstall(prefix: string): ConsumerInstall {
       skipLibCheck: true,
       types: [],
     };
-    const files = [`${name}.ts`, ...RUNTIME_STUBS.map((stub) => join(FORGE, stub))];
+    const files = [`${name}.ts`, ...RUNTIME_STUBS.map((stub) => join(forgeRoot, stub))];
     const config = join(consumer, `${name}.tsconfig.json`);
     writeFileSync(config, JSON.stringify({ compilerOptions, files }));
     const run = spawnSync("bun", ["check", "--no-script", "--no-pretty", "-p", config], { encoding: "utf-8" });
@@ -74,7 +75,7 @@ export function entrySource(subpath: string): string {
   return `import * as entry from "${pkg.name}/${subpath}";\n\nexport const namespace: object = entry;\n`;
 }
 
-/** A consumer source that names every peer in a type position, so it compiles only where each one resolves. */
+/** A consumer source that names every peer in a type position. */
 export function peerSource(peers: readonly string[]): string {
   return peers.map((peer, i) => `import type * as peer${i} from "${peer}";\nexport type Peer${i} = typeof peer${i};\n`).join("");
 }

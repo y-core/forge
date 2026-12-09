@@ -3,7 +3,7 @@ import { rmSync } from "node:fs";
 
 import { createFailure } from "../finding";
 import { gateFixtureRoot } from "./gate.fixture";
-import { checkNamespaceGraph, resolveNamespaces, validateNoEnumeration, validateNoValueCycles } from "./namespace-graph";
+import { checkNamespaceGraph, findNamespaces, validateNoEnumeration, validateNoValueCycles } from "./namespace-graph";
 import type { DeclaredGraph, EdgeKind, ExportsMap } from "./types";
 
 const roots: string[] = [];
@@ -24,45 +24,39 @@ const EXPORTS: ExportsMap = { "./alpha": "./src/alpha/mod.ts", "./beta": "./src/
 
 const EMPTY_GRAPH: DeclaredGraph = { primitives: [], leaf: [], edges: {} };
 
-describe("resolveNamespaces() — the namespace set is derived, never listed", () => {
+describe("findNamespaces() — the namespace set is derived, never listed", () => {
   it("takes the directory of every mod.ts the exports map names", () => {
     const map = { ".": "./src/app/mod.ts", "./http": "./src/http/mod.ts" };
 
-    expect(resolveNamespaces(map)).toEqual(["app", "http"]);
+    expect(findNamespaces(map)).toEqual(["app", "http"]);
   });
 
   it("attributes a sub-namespace separately from its parent", () => {
     const map = { "./storage/db": "./src/storage/db/mod.ts", "./storage/kv": "./src/storage/kv/mod.ts" };
 
-    expect(resolveNamespaces(map)).toEqual(["storage/db", "storage/kv"]);
-  });
-
-  it("ignores a directory that owns no export subpath", () => {
-    const map = { "./assets": "./src/assets/mod.ts" };
-
-    expect(resolveNamespaces(map)).toEqual(["assets"]);
+    expect(findNamespaces(map)).toEqual(["storage/db", "storage/kv"]);
   });
 
   it("includes a sealed-internal barrel that owns no subpath at all", () => {
     const map = { "./http": "./src/http/mod.ts" };
 
-    expect(resolveNamespaces(map, ["src/crypto/primitives/mod.ts"])).toEqual(["crypto/primitives", "http"]);
+    expect(findNamespaces(map, ["src/crypto/primitives/mod.ts"])).toEqual(["crypto/primitives", "http"]);
   });
 
   it("ignores an exports entry that is not a barrel", () => {
     const map = { "./css": "./src/ui/assets/css/forge.css", "./http": "./src/http/mod.ts" };
 
-    expect(resolveNamespaces(map)).toEqual(["http"]);
+    expect(findNamespaces(map)).toEqual(["http"]);
   });
 
-  it("honours a source root other than src/", () => {
+  it("honors a source root other than src/", () => {
     const map = { "./http": "./lib/http/mod.ts" };
 
-    expect(resolveNamespaces(map, [], "lib")).toEqual(["http"]);
+    expect(findNamespaces(map, [], "lib")).toEqual(["http"]);
   });
 
   it("resolves a target written without the leading ./", () => {
-    expect(resolveNamespaces({ "./http": "src/http/mod.ts" })).toEqual(["http"]);
+    expect(findNamespaces({ "./http": "src/http/mod.ts" })).toEqual(["http"]);
   });
 });
 
@@ -184,6 +178,29 @@ describe("checkNamespaceGraph() — the walk over a tree carrying a real violati
     expect(result.ok).toBe(false);
     expect(result.findings.map((finding) => [finding.file, finding.line])).toEqual([["src/alpha/a.ts", 2]]);
     expect(result.findings[0]?.message).toContain("`alpha` imports `beta` but `EDGES` declares no such edge");
+  });
+
+  it("reports the same undeclared edge in a tree whose `sourceDir` is not `src`", () => {
+    const root = fixtureRoot({
+      "lib/alpha/mod.ts": 'export { a } from "./a";\n',
+      "lib/alpha/a.ts": ["export const a = 1;", 'import { b } from "../beta/b";', "export const c = b;"].join("\n"),
+      "lib/beta/mod.ts": 'export { b } from "./b";\n',
+      "lib/beta/b.ts": "export const b = 2;\n",
+    });
+    const exports: ExportsMap = { "./alpha": "./lib/alpha/mod.ts", "./beta": "./lib/beta/mod.ts" };
+
+    const result = checkNamespaceGraph({ root, exports, graph: EMPTY_GRAPH, sourceDir: "lib" });
+
+    expect([result.ok, result.findings.map((finding) => [finding.file, finding.line, finding.message])]).toEqual([
+      false,
+      [
+        [
+          "lib/alpha/a.ts",
+          2,
+          '`alpha` imports `beta` but `EDGES` declares no such edge — add `"beta": "value"` to `EDGES["alpha"]`, or remove the import',
+        ],
+      ],
+    ]);
   });
 
   const ALIASED = {
@@ -387,5 +404,33 @@ describe("checkNamespaceGraph() — the document guarded against a returning cat
     const root = tree("# Namespaces\n\nThe barrel is `src/alpha/mod.ts`.\n");
 
     expect(checkNamespaceGraph({ root, exports: EXPORTS, graph: EMPTY_GRAPH, enumerationDoc: DOC }).findings).toEqual([]);
+  });
+});
+
+describe("checkNamespaceGraph() — inputs it cannot read", () => {
+  const SOURCES = { "src/alpha/mod.ts": "export const m = 1;\n", "src/beta/mod.ts": "export const m = 2;\n" };
+
+  it("fails a classification document that is missing, rather than guarding nothing", () => {
+    const result = checkNamespaceGraph({ root: fixtureRoot(SOURCES), exports: EXPORTS, graph: EMPTY_GRAPH, enumerationDoc: DOC });
+
+    expect([result.ok, result.findings]).toEqual([
+      false,
+      [createFailure("the classification document is missing — this check has nothing to guard", { file: DOC })],
+    ]);
+  });
+
+  it("fails a `package.json` whose `imports` it cannot read, since a `#` specifier could hide an edge", () => {
+    const root = fixtureRoot({ ...SOURCES, "package.json": '{ "imports": [] }' });
+    const result = checkNamespaceGraph({ root, exports: EXPORTS, graph: EMPTY_GRAPH });
+
+    expect([result.ok, result.findings]).toEqual([
+      false,
+      [
+        createFailure("`package.json` declares an `imports` that is not an object", {
+          file: "package.json",
+          detail: ["an `imports` entry the gate cannot read may hide a cross-namespace edge unseen"],
+        }),
+      ],
+    ]);
   });
 });

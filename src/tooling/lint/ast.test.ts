@@ -16,8 +16,7 @@ import {
   template,
   traverse,
 } from "./lint.fixture.ts";
-import type { ClassText } from "./types.ts";
-import type { AstNode } from "./types.ts";
+import type { AstNode, ClassText } from "./types.ts";
 
 function literals(root: AstNode): string[] {
   const found: ClassText[] = [];
@@ -62,7 +61,7 @@ describe("classLiteralVisitor()", () => {
     expect(literals(call("cn", literal(4), literal(true), literal(null)))).toEqual([]);
   });
 
-  it("leaves a string that sits in no class position alone — the false positive the line scanner had", () => {
+  it("leaves a string that sits in no class position alone", () => {
     expect(literals(other("Program", attribute("title", literal("transition-duration")), call("describe", literal("intro prose"))))).toEqual([]);
   });
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { readAttribute, readAttributes, readClasses, readInnerMarkup, findTag, diffClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, readInnerMarkup, findElement, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { createStateAttrs } from "../contracts/state-attrs";
 import { Meter, meterState } from "./meter";
@@ -66,7 +66,7 @@ describe("Meter.Track", () => {
   it("is the platform's own meter element, carrying the value and the band computed from it", async () => {
     const html = await render(<Meter.Track value={0.5} />);
 
-    expect(findTag(html).startsWith("<meter ")).toBe(true);
+    expect(findElement(html, "meter")).toBe(html);
     expect(readAttributes(html)).toEqual({ "data-slot": "meter-track", "data-state": "optimum", value: "0.5" });
   });
 

@@ -7,7 +7,6 @@ import { verifyCsrfToken } from "../form/csrf";
 import { TURNSTILE_TEST_KEYS as homeTurnstileKeys } from "../form/turnstile-keys.dev";
 import { issueTestCsrfToken as homeMint } from "./csrf";
 import { CSRF_FIELD_DEFAULT, CSRF_HEADER_DEFAULT, FORM_MAX_BYTES_DEFAULT, issueTestCsrfToken, TURNSTILE_TEST_KEYS } from "./form";
-import { TURNSTILE_TEST_KEYS as barrelTurnstileKeys } from "./mod";
 
 const SECRET = "9c55dd3f0812c671dc6d905ab7941deebb36feefbbfe4ba28bd37ae08287a9cf";
 
@@ -18,10 +17,6 @@ describe("testing/form", () => {
     expect(FORM_MAX_BYTES_DEFAULT).toBe(homeMaxBytes);
     expect(issueTestCsrfToken).toBe(homeMint);
     expect(TURNSTILE_TEST_KEYS).toBe(homeTurnstileKeys);
-  });
-
-  it("hands the Turnstile test keys out through the testing barrel as the same object", () => {
-    expect(barrelTurnstileKeys).toBe(homeTurnstileKeys);
   });
 
   it("mints a token that verifyCsrfToken accepts", async () => {

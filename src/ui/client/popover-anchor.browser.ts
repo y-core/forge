@@ -21,18 +21,7 @@ declare global {
 
 const EXPOSE = { expose: { forgePopoverAnchor: "./ui/client/popover-anchor" } };
 
-// Verbatim from `assets/css/forge-ui.css`, inlined because the harness serves no CSS.
-const COORD_RULE = `
-  [popover] { border: 0; padding: 0; }
-  [popover][data-coords] {
-    position: fixed;
-    margin: 0;
-    inset: auto;
-    left: var(--anchor-x, 0px);
-    top: var(--anchor-y, 0px);
-    position-try-fallbacks: none;
-  }
-`;
+const FORGE_CSS = { ...EXPOSE, css: ["./ui/assets/css/forge-ui.css"] };
 
 async function markup(coords = true): Promise<string> {
   const menu = await render(
@@ -44,7 +33,7 @@ async function markup(coords = true): Promise<string> {
       children: Menu.Item({ id: "row", for: "ctx", children: "Row" }),
     }),
   );
-  return `<style>${COORD_RULE}</style><div id="pad" style="width:120px;height:80px"></div>${menu}`;
+  return `<style>[popover] { border: 0; padding: 0; }</style><div id="pad" style="width:120px;height:80px"></div>${menu}`;
 }
 
 async function sizeIt(page: Page): Promise<void> {
@@ -57,7 +46,7 @@ async function sizeIt(page: Page): Promise<void> {
 
 async function openAt(page: Page, x: number, y: number): Promise<void> {
   await page.evaluate(
-    // oxlint-disable-next-line eslint/no-shadow -- the callback runs in the browser realm and cannot close over the Node-side binding; the matching name is what documents the marshalled argument
+    // oxlint-disable-next-line eslint/no-shadow -- the callback runs in the browser realm and cannot close over the Node-side binding; the matching name is what documents the marshaled argument
     ({ x, y }) => {
       const el = document.querySelector<HTMLElement>("#ctx");
       if (el) window.forgePopoverAnchor.openPopoverAt(el, x, y);
@@ -76,8 +65,10 @@ function box(page: Page) {
 const viewport = (page: Page) => page.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight }));
 
 test.describe("openPopoverAt", { tag: "@cross-engine" }, () => {
+  test.beforeEach(({ page }) => page.emulateMedia({ reducedMotion: "reduce" }));
+
   test("opens the popup and puts its top-left corner on the given point", async ({ page }) => {
-    await mount(page, await markup(), EXPOSE);
+    await mount(page, await markup(), FORGE_CSS);
     await sizeIt(page);
 
     await openAt(page, 200, 150);
@@ -87,7 +78,7 @@ test.describe("openPopoverAt", { tag: "@cross-engine" }, () => {
   });
 
   test("writes the coordinates as custom properties, never as an inline style attribute", async ({ page }) => {
-    await mount(page, await markup(), EXPOSE);
+    await mount(page, await markup(), FORGE_CSS);
     await sizeIt(page);
 
     await openAt(page, 200, 150);
@@ -101,7 +92,7 @@ test.describe("openPopoverAt", { tag: "@cross-engine" }, () => {
   });
 
   test("clamps against the right edge", async ({ page }) => {
-    await mount(page, await markup(), EXPOSE);
+    await mount(page, await markup(), FORGE_CSS);
     await sizeIt(page);
     const { w } = await viewport(page);
 
@@ -111,7 +102,7 @@ test.describe("openPopoverAt", { tag: "@cross-engine" }, () => {
   });
 
   test("clamps against the bottom edge", async ({ page }) => {
-    await mount(page, await markup(), EXPOSE);
+    await mount(page, await markup(), FORGE_CSS);
     await sizeIt(page);
     const { h } = await viewport(page);
 
@@ -121,7 +112,7 @@ test.describe("openPopoverAt", { tag: "@cross-engine" }, () => {
   });
 
   test("clamps against the left edge", async ({ page }) => {
-    await mount(page, await markup(), EXPOSE);
+    await mount(page, await markup(), FORGE_CSS);
     await sizeIt(page);
 
     await openAt(page, -400, 150);
@@ -130,7 +121,7 @@ test.describe("openPopoverAt", { tag: "@cross-engine" }, () => {
   });
 
   test("clamps against the top edge", async ({ page }) => {
-    await mount(page, await markup(), EXPOSE);
+    await mount(page, await markup(), FORGE_CSS);
     await sizeIt(page);
 
     await openAt(page, 200, -400);
@@ -138,8 +129,8 @@ test.describe("openPopoverAt", { tag: "@cross-engine" }, () => {
     expect(await box(page)).toMatchObject({ left: 200, top: 0 });
   });
 
-  test("honours a margin on every edge", async ({ page }) => {
-    await mount(page, await markup(), EXPOSE);
+  test("honors a margin on every edge", async ({ page }) => {
+    await mount(page, await markup(), FORGE_CSS);
     await sizeIt(page);
     const { w, h } = await viewport(page);
 
@@ -152,7 +143,7 @@ test.describe("openPopoverAt", { tag: "@cross-engine" }, () => {
   });
 
   test("a second call at a new point moves an already-open popup", async ({ page }) => {
-    await mount(page, await markup(), EXPOSE);
+    await mount(page, await markup(), FORGE_CSS);
     await sizeIt(page);
 
     await openAt(page, 200, 150);
@@ -163,7 +154,7 @@ test.describe("openPopoverAt", { tag: "@cross-engine" }, () => {
   });
 
   test("stamps the opt-in attribute itself, so calling it is what makes a popup coordinate-placed", async ({ page }) => {
-    await mount(page, await markup(false), EXPOSE);
+    await mount(page, await markup(false), FORGE_CSS);
     await sizeIt(page);
 
     expect(await page.evaluate(() => document.querySelector("#ctx")?.hasAttribute("data-coords"))).toBe(false);
@@ -174,7 +165,7 @@ test.describe("openPopoverAt", { tag: "@cross-engine" }, () => {
   });
 
   test("a popup larger than the viewport pins to the near edge rather than hanging off the far one", async ({ page }) => {
-    await mount(page, await markup(), EXPOSE);
+    await mount(page, await markup(), FORGE_CSS);
     await page.evaluate(() => {
       const el = document.querySelector<HTMLElement>("#ctx");
       el?.style.setProperty("width", "5000px");
@@ -183,15 +174,16 @@ test.describe("openPopoverAt", { tag: "@cross-engine" }, () => {
 
     await openAt(page, 300, 300);
 
-    // `Math.max(margin, …)` is what makes this 0 rather than a negative left.
     expect(await box(page)).toMatchObject({ left: 0, top: 0 });
   });
 });
 
 test.describe("openPopoverAt with flip", { tag: "@cross-engine" }, () => {
+  test.beforeEach(({ page }) => page.emulateMedia({ reducedMotion: "reduce" }));
+
   async function openFlipped(page: Page, x: number, y: number): Promise<void> {
     await page.evaluate(
-      // oxlint-disable-next-line eslint/no-shadow -- the callback runs in the browser realm and cannot close over the Node-side binding; the matching name is what documents the marshalled argument
+      // oxlint-disable-next-line eslint/no-shadow -- the callback runs in the browser realm and cannot close over the Node-side binding; the matching name is what documents the marshaled argument
       ({ x, y }) => {
         const el = document.querySelector<HTMLElement>("#ctx");
         if (el) window.forgePopoverAnchor.openPopoverAt(el, x, y, { flip: true });
@@ -201,7 +193,7 @@ test.describe("openPopoverAt with flip", { tag: "@cross-engine" }, () => {
   }
 
   test("leaves the point at the corner when the popup fits", async ({ page }) => {
-    await mount(page, await markup(), EXPOSE);
+    await mount(page, await markup(), FORGE_CSS);
     await sizeIt(page);
 
     await openFlipped(page, 200, 150);
@@ -210,7 +202,7 @@ test.describe("openPopoverAt with flip", { tag: "@cross-engine" }, () => {
   });
 
   test("mirrors past the point on the axis that would overflow, and only that axis", async ({ page }) => {
-    await mount(page, await markup(), EXPOSE);
+    await mount(page, await markup(), FORGE_CSS);
     await sizeIt(page);
     const { h } = await viewport(page);
 
@@ -222,7 +214,7 @@ test.describe("openPopoverAt with flip", { tag: "@cross-engine" }, () => {
   });
 
   test("flips both axes in a corner", async ({ page }) => {
-    await mount(page, await markup(), EXPOSE);
+    await mount(page, await markup(), FORGE_CSS);
     await sizeIt(page);
     const { w, h } = await viewport(page);
 
@@ -232,7 +224,7 @@ test.describe("openPopoverAt with flip", { tag: "@cross-engine" }, () => {
   });
 
   test("falls back to clamping when the mirrored box would not fit either", async ({ page }) => {
-    await mount(page, await markup(), EXPOSE);
+    await mount(page, await markup(), FORGE_CSS);
     await page.evaluate(() => {
       const el = document.querySelector<HTMLElement>("#ctx");
       el?.style.setProperty("width", "120px");
@@ -250,29 +242,32 @@ test.describe("openPopoverAt with flip", { tag: "@cross-engine" }, () => {
 });
 
 test.describe("openPopoverAt placement after close", { tag: "@cross-engine" }, () => {
+  test.beforeEach(({ page }) => page.emulateMedia({ reducedMotion: "reduce" }));
+
   test("keeps a caller's own inline property and drops only the coordinates", async ({ page }) => {
-    await mount(page, await markup(), EXPOSE);
+    await mount(page, await markup(), FORGE_CSS);
     await sizeIt(page);
 
     await openAt(page, 200, 150);
     await closeCtx(page);
 
-    expect(
-      await page.evaluate(() => {
-        const el = document.querySelector<HTMLElement>("#ctx");
-        return {
-          x: el?.style.getPropertyValue("--anchor-x"),
-          y: el?.style.getPropertyValue("--anchor-y"),
-          width: el?.style.getPropertyValue("width"),
-          height: el?.style.getPropertyValue("height"),
-        };
-      }),
-    ).toEqual({ x: "", y: "", width: "120px", height: "80px" });
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const el = document.querySelector<HTMLElement>("#ctx");
+          return {
+            x: el?.style.getPropertyValue("--anchor-x"),
+            y: el?.style.getPropertyValue("--anchor-y"),
+            width: el?.style.getPropertyValue("width"),
+            height: el?.style.getPropertyValue("height"),
+          };
+        }),
+      )
+      .toEqual({ x: "", y: "", width: "120px", height: "80px" });
   });
 });
 
 test.describe("openPopoverAt under forge's own CSS and default motion", { tag: "@cross-engine" }, () => {
-  const FORGE_CSS = { ...EXPOSE, css: ["./ui/assets/css/forge-ui.css"] };
   const SIZE_RULE = `<style>[popover] { border: 0; padding: 0; } #ctx { box-sizing: border-box; width: 120px; height: 80px; }</style>`;
 
   async function mountForge(page: Page): Promise<void> {
@@ -382,7 +377,7 @@ test.describe("openPopoverAt under forge's own CSS and default motion", { tag: "
     const { w, h } = await viewport(page);
 
     await page.evaluate(
-      // oxlint-disable-next-line eslint/no-shadow -- the callback runs in the browser realm and cannot close over the Node-side binding; the matching name is what documents the marshalled argument
+      // oxlint-disable-next-line eslint/no-shadow -- the callback runs in the browser realm and cannot close over the Node-side binding; the matching name is what documents the marshaled argument
       ({ w, h }) => {
         const el = document.querySelector<HTMLElement>("#ctx");
         if (el) window.forgePopoverAnchor.openPopoverAt(el, w - 10, h - 10, { margin: 8, flip: true });
@@ -396,7 +391,6 @@ test.describe("openPopoverAt under forge's own CSS and default motion", { tag: "
 });
 
 test.describe("openPopoverAt's marker and origin under forge's own CSS", { tag: "@cross-engine" }, () => {
-  const MENU_FORGE_CSS = { ...EXPOSE, css: ["./ui/assets/css/forge-ui.css"] };
   const SIZE_RULE = `<style>[popover] { border: 0; padding: 0; } #ctx { box-sizing: border-box; width: 120px; height: 80px; }</style>`;
 
   async function mountMenu(page: Page, coords: boolean): Promise<void> {
@@ -413,7 +407,7 @@ test.describe("openPopoverAt's marker and origin under forge's own CSS", { tag: 
         ],
       }),
     );
-    await mount(page, `${SIZE_RULE}<div style="margin:200px 300px">${menu}</div>`, MENU_FORGE_CSS);
+    await mount(page, `${SIZE_RULE}<div style="margin:200px 300px">${menu}</div>`, FORGE_CSS);
   }
 
   async function settle(page: Page): Promise<void> {
@@ -465,7 +459,7 @@ test.describe("openPopoverAt's marker and origin under forge's own CSS", { tag: 
     const { w, h } = await viewport(page);
 
     await page.evaluate(
-      // oxlint-disable-next-line eslint/no-shadow -- the callback runs in the browser realm and cannot close over the Node-side binding; the matching name is what documents the marshalled argument
+      // oxlint-disable-next-line eslint/no-shadow -- the callback runs in the browser realm and cannot close over the Node-side binding; the matching name is what documents the marshaled argument
       ({ w, h }) => {
         const el = document.querySelector<HTMLElement>("#ctx");
         if (el) window.forgePopoverAnchor.openPopoverAt(el, w - 10, h - 10, { flip: true });
@@ -484,7 +478,7 @@ test.describe("openPopoverAt's marker and origin under forge's own CSS", { tag: 
 
 const ORIGIN = "https://forge.test";
 
-const FORGE_CSS_PATH = new URL("../assets/css/forge-ui.css", import.meta.url).pathname;
+const forgeCssPath = new URL("../assets/css/forge-ui.css", import.meta.url).pathname;
 
 async function openForgeCspSite(page: Page, withForgeCss = false): Promise<void> {
   const nonce = "popover-anchor-probe";
@@ -506,7 +500,7 @@ async function openForgeCspSite(page: Page, withForgeCss = false): Promise<void>
   await page.route(`${ORIGIN}/**`, async (route: Route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/bundle.js") return route.fulfill({ contentType: "text/javascript", body: bundle });
-    if (path === "/forge-ui.css") return route.fulfill({ contentType: "text/css", path: FORGE_CSS_PATH });
+    if (path === "/forge-ui.css") return route.fulfill({ contentType: "text/css", path: forgeCssPath });
     if (path === "/region") return route.fulfill({ contentType: "text/html", body: region });
     return route.fulfill({ contentType: "text/html", headers: { "Content-Security-Policy": csp }, body: index });
   });

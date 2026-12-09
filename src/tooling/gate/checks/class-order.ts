@@ -2,13 +2,13 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { cn } from "../../../ui/core/utils/cn";
-import { checkResult, createFailure, createEmptyScanResult } from "../finding";
+import { createCheckResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { findClassLiterals, findSkippedClassPositions } from "./design-parse";
 import { resolveSources, unresolvedSourceEntries } from "./source-scan";
-import type { ClassOrderCheckConfig } from "./types";
+import type { ClassOrderCheckOptions } from "./types";
 
-const SCANNED = (name: string): boolean => /\.tsx?$/.test(name);
+const isScannedSource = (name: string): boolean => /\.tsx?$/.test(name);
 
 /** The token `cn` drops from `literal`, or `null` when the literal is already a fixed point. */
 export function findDroppedToken(literal: string): string | null {
@@ -60,14 +60,14 @@ export function validateClassOrder(file: string, source: string): Finding[] {
 }
 
 /** Walks the configured sources and reports every self-conflicting class literal. @public */
-export function checkClassOrder(config: ClassOrderCheckConfig): CheckResult {
+export function checkClassOrder(config: ClassOrderCheckOptions): CheckResult {
   const { root, sources } = config;
-  const files = resolveSources(root, sources, SCANNED);
+  const files = resolveSources(root, sources, isScannedSource);
 
   if (files.length === 0) return createEmptyScanResult(`\`${sources.join("`, `")}\` matched no source`, "class-order");
   const unresolved = unresolvedSourceEntries(root, sources, "file or directory");
-  if (unresolved.length > 0) return checkResult(unresolved, "");
+  if (unresolved.length > 0) return createCheckResult(unresolved, "");
 
   const findings = files.flatMap((file) => validateClassOrder(file, readFileSync(resolve(root, file), "utf-8")));
-  return checkResult(findings, `${files.length} files: every class literal is a fixed point of \`cn\``);
+  return createCheckResult(findings, `${files.length} files: every class literal is a fixed point of \`cn\``);
 }

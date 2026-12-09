@@ -2,5 +2,7 @@
   "name": "workers-health-fixture",
   "main": "worker.ts",
   "compatibility_date": "2026-01-01",
+  "compatibility_flags": ["enable_request_signal"],
+  "services": [{ "binding": "SELF", "service": "workers-health-fixture" }],
   "d1_databases": [{ "binding": "DB", "database_name": "workers-health-fixture", "database_id": "workers-health-fixture-local" }],
 }

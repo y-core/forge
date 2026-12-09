@@ -3,9 +3,9 @@ import { describe, expect, it } from "bun:test";
 import { isUnsatisfiableRange, UnsatisfiableRangeError } from "./errors";
 
 describe("UnsatisfiableRangeError", () => {
-  it("names the key in its message and carries it as a property", () => {
+  it("carries the key as a property and keeps it out of its message", () => {
     const err = new UnsatisfiableRangeError("uploads/a.txt");
-    expect(err.message).toBe('Range not satisfiable for "uploads/a.txt"');
+    expect(err.message).toBe("Range not satisfiable");
     expect(err.key).toBe("uploads/a.txt");
     expect(err.name).toBe("UnsatisfiableRangeError");
     expect(err).toBeInstanceOf(Error);

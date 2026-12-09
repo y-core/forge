@@ -37,7 +37,7 @@ interface TabProps extends Omit<JSX.IntrinsicElements["a"], "children" | "href">
 interface TabsContentProps extends Omit<JSX.IntrinsicElements["div"], "children"> {
   id: string;
   selected?: boolean | undefined;
-  /** Pairs the panel with a disabled `Tabs.Tab`, hiding it as `hidden=""` so find-in-page cannot reveal it before `mountTabs` runs. */
+  /** Pairs the panel with a disabled `Tabs.Tab`, hiding it as `hidden=""`. */
   disabled?: boolean | undefined;
   children?: JSXNode | undefined;
 }
@@ -61,11 +61,11 @@ const TabsRoot: FC<TabsRootProps> = ({
   </div>
 );
 
-// APG asks a tablist for a name, and a page with two tab sets gives a reader nothing to tell them
-// apart without one — so it is required rather than forwarded if the caller happens to pass it.
 const TabsList: FC<TabsListProps> = ({ orientation = "horizontal", label, labelledby, class: cls, children, "data-slot": inherited, ...rest }) => (
   <div
     role='tablist'
+    // APG asks a tablist for a name, and a page with two tab sets gives a reader nothing to tell them
+    // apart without one — so it is required rather than forwarded if the caller happens to pass it.
     {...createNameAttrs({ label, labelledby })}
     data-slot={slotToken("tabs-list", inherited)}
     aria-orientation={orientation}
@@ -80,20 +80,20 @@ const TabsList: FC<TabsListProps> = ({ orientation = "horizontal", label, labell
   </div>
 );
 
-const TAB_BASE = cn(
+const tabBase = cn(
   "cursor-pointer rounded-field border-b-2 border-transparent bg-transparent px-3 py-1.5 text-sm font-medium text-muted-foreground no-underline " +
     "group-data-[orientation=vertical]/tabs-list:border-e-2 group-data-[orientation=vertical]/tabs-list:border-b-0 " +
     "focus-ring hover:text-foreground " +
     "state-disabled data-selected:not-tabs-revealed:border-current data-selected:not-tabs-revealed:bg-accent data-selected:not-tabs-revealed:text-accent-foreground",
 );
 
-// An `<a href="#panel">`, not a `<button>`: the fragment keeps a tab set operable with no script,
-// through the `:target` rules in `forge-ui.css` that `mountTabs` then takes over from.
 const Tab: FC<TabProps> = ({ for: panelId, selected = false, disabled = false, class: cls, children, "data-slot": inherited, ...rest }) => (
   <a
     // A disabled tab renders no `href`: with the controller absent, the `:target` fallback in
     // `forge-ui.css` would reveal its panel and hide the selected one.
     {...(disabled ? {} : { href: `#${panelId}` })}
+    // An `<a href="#panel">`, not a `<button>`: the fragment keeps a tab set operable with no script,
+    // through the `:target` rules in `forge-ui.css` that `mountTabs` then takes over from.
     role='tab'
     data-slot={slotToken("tab", inherited)}
     aria-selected={selected}
@@ -101,7 +101,7 @@ const Tab: FC<TabProps> = ({ for: panelId, selected = false, disabled = false, c
     {...(disabled ? { "aria-disabled": "true" } : {})}
     {...createStateAttrs({ selected, disabled })}
     {...(selected ? { [ACTIVE_COMPOSITE_ITEM]: "" } : {})}
-    class={cn(TAB_BASE, cls)}
+    class={cn(tabBase, cls)}
     {...rest}
     id={deriveTabId(panelId)}>
     {children}
@@ -124,6 +124,7 @@ const TabsContent: FC<TabsContentProps> = ({
     data-slot={slotToken("tabs-content", inherited)}
     tabindex={selected ? 0 : -1}
     aria-labelledby={mergeIdRefs(ownLabelledBy, [deriveTabId(id)])}
+    // A disabled tab's panel is plain `hidden`, which find-in-page cannot reveal before `mountTabs` runs.
     {...(selected ? {} : { hidden: disabled ? true : ("until-found" as const) })}
     {...createStateAttrs({ selected })}
     class={cn("focus-ring", cls)}

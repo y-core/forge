@@ -4,7 +4,7 @@ export class UnsatisfiableRangeError extends Error {
   readonly size?: number | undefined;
 
   constructor(key: string, options?: { size?: number | undefined; cause?: unknown }) {
-    super(`Range not satisfiable for "${key}"`, options?.cause !== undefined ? { cause: options.cause } : undefined);
+    super("Range not satisfiable", options?.cause !== undefined ? { cause: options.cause } : undefined);
     this.name = "UnsatisfiableRangeError";
     this.key = key;
     this.size = options?.size;

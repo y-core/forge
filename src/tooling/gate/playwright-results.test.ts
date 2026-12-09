@@ -6,11 +6,11 @@ import { readPlaywrightResults } from "./playwright-results";
 
 // Written by Playwright's own JSON reporter over one spec, run under two projects: in each, `menu › opens` fails an
 // `expect`, `menu › closes` passes and `top` throws a two-line error.
-const REPORT = readFileSync(fileURLToPath(new URL("../../../tests/fixtures/playwright-json/report.json", import.meta.url)), "utf-8");
+const fixedReport = readFileSync(fileURLToPath(new URL("../../../tests/fixtures/playwright-json/report.json", import.meta.url)), "utf-8");
 
 describe("readPlaywrightResults()", () => {
   it("names each failing test by engine, spec, describe chain and the first line of its error, color stripped", () => {
-    expect(readPlaywrightResults(REPORT)).toEqual([
+    expect(readPlaywrightResults(fixedReport)).toEqual([
       { engine: "chromium", spec: "a.spec.ts", title: "top", error: "Error: boom" },
       { engine: "firefox", spec: "a.spec.ts", title: "top", error: "Error: boom" },
       { engine: "chromium", spec: "a.spec.ts", title: "menu › opens", error: "Error: expect(received).toBe(expected) // Object.is equality" },

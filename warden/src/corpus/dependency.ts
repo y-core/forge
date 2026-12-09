@@ -2,10 +2,10 @@ import { readFileSync, realpathSync, statSync } from "node:fs";
 import { relative, resolve } from "node:path";
 
 import { collectFiles } from "../../../src/tooling/gate/checks/source-scan";
-import { deriveLibraryPrefix, WARDEN_ROOT } from "../paths";
+import { deriveLibraryPrefix, wardenRoot } from "../paths";
 import type { SourceDoc } from "../types";
 
-/** Who a document is written for. Declared in its own frontmatter, never derived. @public */
+/** Who a document is written for, declared in its own frontmatter. @public */
 export type Audience = "consumer" | "internal";
 
 /** The audience a document declares, or `undefined` when it declares none. @public */
@@ -23,7 +23,7 @@ export function readAudience(source: string): Audience | undefined {
 
 /** The installed library's own root, or `undefined` when there is none to serve. @public */
 export function resolveLibraryRoot(repoRoot: string): string | undefined {
-  const root = resolve(WARDEN_ROOT, "..");
+  const root = resolve(wardenRoot, "..");
   try {
     // Compared through `realpath`: one side routinely arrives through a symlinked `node_modules` entry.
     return realpathSync(root) === realpathSync(repoRoot) ? undefined : root;
@@ -35,7 +35,7 @@ export function resolveLibraryRoot(repoRoot: string): string | undefined {
 
 const AUDIENCES = new Map<string, Audience | undefined>();
 
-function cachedAudience(file: string): Audience | undefined {
+function readCachedAudience(file: string): Audience | undefined {
   const stat = statSync(file) as { size: number; mtimeMs?: number };
   const key = `${file}:${stat.size}:${stat.mtimeMs ?? 0}`;
   if (AUDIENCES.has(key)) return AUDIENCES.get(key);
@@ -49,8 +49,6 @@ const SOURCE_DIR = "src";
 /** The installed library's consumer-facing documents: its `docs/` and its namespace READMEs. @public */
 export function listLibrarySources(root: string, docsDir = "docs"): SourceDoc[] {
   const prefix = deriveLibraryPrefix(root);
-  // A bare filename collides with the canon on six names and `docs/` with the consuming
-  // repository's own, so an id is spelled `<package>/<DOC>.md`.
   const docs = collectFiles(root, docsDir, (name) => name.endsWith(".md")).map((entry) => ({
     entry,
     path: `${prefix}/${entry.slice(docsDir.length + 1)}`,
@@ -58,7 +56,7 @@ export function listLibrarySources(root: string, docsDir = "docs"): SourceDoc[] 
   const readmes = collectFiles(root, SOURCE_DIR, (name) => name === "README.md").map((entry) => ({ entry, path: `${prefix}/${entry}` }));
   return [...docs, ...readmes]
     .map(({ entry, path }) => ({ path, file: resolve(root, entry) }))
-    .filter(({ file }) => cachedAudience(file) === "consumer")
+    .filter(({ file }) => readCachedAudience(file) === "consumer")
     .map(({ path, file }) => ({ corpus: "dependency" as const, path, file }))
     .sort((left, right) => (left.path < right.path ? -1 : 1));
 }
@@ -67,7 +65,7 @@ export function listLibrarySources(root: string, docsDir = "docs"): SourceDoc[] 
 export interface DependencyOptions {
   /** Serve the installed library's consumer-facing documents. Defaults to off. */
   dependency?: boolean;
-  /** The library root, stated rather than derived. Implies `dependency`. */
+  /** The library root, implying `dependency`. */
   dependencyRoot?: string;
 }
 

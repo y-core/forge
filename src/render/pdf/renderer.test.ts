@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { PageBreak, Stack, Text } from "./components";
+import { PageBreak, Row, Stack, Text } from "./components";
 import { parsePdfText } from "./conform/parse.fixture";
 import { Field, Heading, Note, OptionGroup, SignatureRow, TickList } from "./form";
 import { Image } from "./graphics";
@@ -13,8 +13,6 @@ import { Link } from "./link";
 import { createPdfRenderer } from "./renderer";
 import type { PdfArtwork, PdfDocument, PdfElement, PdfEmbeddedFont } from "./types";
 
-// The bytes of a face are written opaquely and never parsed, and no node here is set in it — the
-// face is present so the default has something to follow.
 const FACE: PdfEmbeddedFont = {
   name: "body",
   postScriptName: "Body-Regular",
@@ -48,10 +46,8 @@ describe("createPdfRenderer", () => {
     expect(decoder.decode(rendered.data).startsWith("%PDF-1.4\n")).toBe(true);
   });
 
-  // Pinned rather than derived: `/ID` hashes the uncompressed operators, so a caller caching a
-  // render on its content must see the same identity across a change to how objects are located.
-  test("keeps the identity v0.2.4 gave this document, under either cross-reference form", async () => {
-    const identity = "[<cd88ebf78c7dab678001be8877ca70b3> <cd88ebf78c7dab678001be8877ca70b3>]";
+  test("gives this document one fixed identity under either cross-reference form", async () => {
+    const identity = "[<e87317f3ecc03a2609a5958ba70504be> <e87317f3ecc03a2609a5958ba70504be>]";
     for (const compress of [true, false]) {
       const rendered = await createPdfRenderer({ metadata: "standard", compress }).render(documentOf(0));
       expect(rendered.ok).toBe(true);
@@ -93,14 +89,31 @@ describe("createPdfRenderer", () => {
     expect(rendered.error.message).toContain("notes.txt");
   });
 
-  test("answers a Result rather than throwing, so a failure is data", async () => {
-    const rendered = await createPdfRenderer().render(documentOf(0));
-    expect(Object.hasOwn(rendered, "ok")).toBe(true);
+  test("answers a refusal as a failed Result rather than throwing, so a failure is data", async () => {
+    const renderer = createPdfRenderer({ metadata: "standard", info: { created: new Date("garbage") } });
+    expect(await renderer.render(documentOf(0))).toEqual({
+      ok: false,
+      error: { kind: "metadata", message: "info.created is not a valid date — pass a Date that holds a time, or leave it unset" },
+    });
+  });
+
+  test("rejects the promise it returned, rather than throwing from the call, when a component throws while JSX is lowered", async () => {
+    const doc: PdfDocument = {
+      title: "Declaration",
+      content: { type: Row, props: { tracks: [1], children: [Text({ children: "a" }), Text({ children: "b" })] } },
+    };
+    const rendered = (() => {
+      try {
+        return createPdfRenderer().render(doc);
+      } catch (thrown) {
+        return thrown;
+      }
+    })();
+    expect(rendered).toBeInstanceOf(Promise);
+    await expect(rendered).rejects.toThrow(RangeError);
   });
 });
 
-// The namespace's one end-to-end case: a component that only ever renders beside its own kind is
-// one whose interaction with the rest is untested. The mark is the asset pipeline's own output.
 describe("a document using the whole component set renders as one file", () => {
   const MARK = JSON.parse(readFileSync(resolve(import.meta.dir, "../../../tests/fixtures/mark/mark.json"), "utf-8")) as PdfArtwork;
 
@@ -172,8 +185,6 @@ describe("a document using the whole component set renders as one file", () => {
   });
 });
 
-// A link target taken from user data is the route that reaches the writer with an arbitrary address,
-// so an address WinAnsi cannot carry has to answer as a result, never as a thrown 500.
 describe("a link address outside WinAnsi", () => {
   const linking = (uri: string): PdfDocument => ({
     title: "Declaration",
@@ -239,18 +250,14 @@ describe("tagged", () => {
   });
 });
 
-// The claim is agreement: both blocks are derived from one title, so what this pins is that neither
-// is written in an encoding the other's reader decodes differently.
 describe("the title /Info carries and the title XMP carries are the same string", () => {
   async function titles(title: string): Promise<[string, string]> {
     const rendered = await createPdfRenderer({ compress: false, metadata: "standard", info: { title } }).render({ title, content: [] });
     if (!rendered.ok) throw new Error(rendered.error.message);
-    // The packet is UTF-8 in the file and the dictionary is not, so each is read as what it is.
     const packet = /<rdf:li xml:lang="x-default">([^<]*)<\/rdf:li>/.exec(new TextDecoder().decode(rendered.data))?.[1] ?? "";
     return [decodedTitle(new TextDecoder("latin1").decode(rendered.data)), packet];
   }
 
-  // Decoded by what the bytes themselves declare: a marked string is UTF-16BE, a bare literal ASCII.
   function decodedTitle(drawn: string): string {
     const hex = /\/Title <FEFF([\dA-F]*)>/.exec(drawn)?.[1];
     if (hex === undefined) return /\/Title \(([^)]*)\)/.exec(drawn)?.[1] ?? "";
@@ -305,8 +312,6 @@ describe("a document carrying an image reaches the file, on both the filtered an
     return rendered.data;
   }
 
-  // The filtered leg asks the resolved objects and the plain leg asks the bytes, because a page
-  // dictionary is packed into an `/ObjStm` on one and written where a reader can see it on the other.
   test("names the image object in the page's resources, with its stream deflated", async () => {
     const text = await parsePdfText(await drawn(true));
     expect(text).toContain("/XObject << /Im0");

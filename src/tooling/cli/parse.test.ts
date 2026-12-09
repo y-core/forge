@@ -4,6 +4,16 @@ import { addCommand, createCommand } from "./command";
 import { CliError } from "./errors";
 import { collectFlags, parseArgs, splitList } from "./parse";
 
+function thrown(act: () => unknown): { kind: string; message: string } | null {
+  try {
+    act();
+  } catch (e) {
+    if (e instanceof CliError) return { kind: e.kind, message: e.message };
+    throw e;
+  }
+  return null;
+}
+
 describe("parseArgs()", () => {
   describe("boolean flags", () => {
     it("sets flag to true when --flag present", () => {
@@ -73,11 +83,10 @@ describe("parseArgs()", () => {
     });
 
     it("sets missing-value kind on required error", () => {
-      try {
-        parseArgs([], { output: { type: "string", required: true } });
-      } catch (e) {
-        expect(e instanceof CliError && e.kind).toBe("missing-value");
-      }
+      expect(thrown(() => parseArgs([], { output: { type: "string", required: true } }))).toEqual({
+        kind: "missing-value",
+        message: "Flag --output is required",
+      });
     });
 
     it("throws missing-value when no next token for string flag", () => {
@@ -109,19 +118,11 @@ describe("parseArgs()", () => {
 
   describe("errors", () => {
     it("throws unknown-flag for unrecognized --flag", () => {
-      try {
-        parseArgs(["--unknown"], {});
-      } catch (e) {
-        expect(e instanceof CliError && e.kind).toBe("unknown-flag");
-      }
+      expect(thrown(() => parseArgs(["--unknown"], {}))).toEqual({ kind: "unknown-flag", message: "Unknown flag: --unknown." });
     });
 
     it("throws unknown-flag for unrecognized -x short", () => {
-      try {
-        parseArgs(["-z"], {});
-      } catch (e) {
-        expect(e instanceof CliError && e.kind).toBe("unknown-flag");
-      }
+      expect(thrown(() => parseArgs(["-z"], {}))).toEqual({ kind: "unknown-flag", message: "Unknown flag: -z." });
     });
   });
 });
@@ -212,6 +213,13 @@ describe("repeatable flags", () => {
     expect(() => parseArgs(["--config", "a", "--config", "b"], { config: { type: "string" as const } })).toThrow(
       /--config was given more than once.*silently drop "a"/,
     );
+  });
+
+  it("throws on a repeated boolean, whatever its spellings, rather than letting the last win", () => {
+    const yes = { yes: { type: "boolean" as const, short: "y" } };
+    for (const argv of [["--yes", "--yes=false"], ["--yes=false", "--yes"], ["-y", "--yes"], ["-yy"]]) {
+      expect(() => parseArgs(argv, yes)).toThrow(new CliError("invalid-args", "Flag --yes was given more than once, but is a single switch."));
+    }
   });
 });
 

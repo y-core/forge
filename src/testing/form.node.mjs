@@ -48,10 +48,10 @@ function base64urlEncode(data) {
 }
 
 // src/crypto/primitives/bytes.ts
-var TEXT_ENCODER = new TextEncoder();
-var TEXT_DECODER = new TextDecoder();
+var textEncoder = new TextEncoder();
+var textDecoder = new TextDecoder();
 function utf8Encode(s) {
-  return TEXT_ENCODER.encode(s);
+  return textEncoder.encode(s);
 }
 function bytesToHex(bytes) {
   let hex = "";
@@ -194,6 +194,7 @@ var RequestFreeBundleError = class extends Error {
   }
 };
 var requestScope = {
+  // A bundle-built middleware would otherwise keep request state apart from the source module's.
   read: () => {
     throw new RequestFreeBundleError();
   },

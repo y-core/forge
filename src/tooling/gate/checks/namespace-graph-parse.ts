@@ -1,7 +1,7 @@
 import { posix } from "node:path";
 
 import { importTargets } from "./package-imports";
-import { isTestSource, findLineAtIndex } from "./source-scan";
+import { blankSourceLiterals, extractPlacedStringLiterals, findLineAtIndex, isTestSource } from "./source-scan";
 import { NO_PATH_ALIASES, pathAliasTargets } from "./tsconfig-paths";
 import type {
   DeclaredGraph,
@@ -16,132 +16,44 @@ import type {
   TsconfigPaths,
 } from "./types";
 
-const MASK = "\u0001";
-
 const SPECIFIER_EXTENSIONS = [".ts", ".tsx", ".js"];
 
-const CLAUSE = `[A-Za-z0-9_$,{}\\s*${MASK}]*?`;
+const CLAUSE = `[A-Za-z0-9_$,{}\\s*]*?`;
 
-const GAP = `[\\s${MASK}]*`;
+const GAP = `\\s*`;
 
-// Each captures the opening quote because literal interiors are masked.
 const SITE_PATTERNS = [
   new RegExp(`\\bimport\\b(${CLAUSE})\\bfrom${GAP}(["'\`])`, "gd"),
   new RegExp(`\\bexport\\b(${CLAUSE})\\bfrom${GAP}(["'\`])`, "gd"),
   /\bimport\s+()(["'`])/dg,
   /\bimport\s*\(\s*()(["'`])/dg,
+  /(?<![.\w$])require\s*\(\s*()(["'`])/dg,
 ];
 
-const DYNAMIC_PATTERN = 3;
-
-const REGEX_PRECEDERS = new Set(["(", ",", "=", ":", "[", "!", "&", "|", "?", "{", "}", ";", "+", "-", "*", "%", "~", "^", "<", ">"]);
-
-// Without these keywords `return /["']/` reads as a division followed by an unterminated string.
-const REGEX_KEYWORDS = new Set(["return", "typeof", "instanceof", "case", "in", "of", "do", "else", "yield", "await", "delete", "void", "new"]);
+const DYNAMIC_PATTERNS = new Set([3, 4]);
 
 interface MaskedSource {
   masked: string;
   literals: Map<number, string>;
 }
 
-function opensRegex(text: string, index: number): boolean {
-  let i = index - 1;
-  while (i >= 0 && /\s/.test(text[i] ?? "")) i--;
-  const prev = text[i];
-  if (i < 0 || prev === undefined) return true;
-  if (REGEX_PRECEDERS.has(prev)) return true;
-  if (!/[A-Za-z0-9_$]/.test(prev)) return false;
-
-  let start = i;
-  while (start >= 0 && /[A-Za-z0-9_$]/.test(text[start] ?? "")) start--;
-  return REGEX_KEYWORDS.has(text.slice(start + 1, i + 1));
-}
-
-/** Blanks out comments, literal interiors, and regex literals, preserving every character position. @internal */
-export function maskSource(source: string): MaskedSource {
-  const out: string[] = [];
+function maskSource(source: string): MaskedSource {
   const literals = new Map<number, string>();
-  const fill = (text: string) => text.replace(/[^\n]/g, MASK);
-
-  let i = 0;
-  while (i < source.length) {
-    const char = source[i];
-    const next = source[i + 1];
-
-    if (char === "/" && next === "/") {
-      const end = source.indexOf("\n", i);
-      const stop = end < 0 ? source.length : end;
-      out.push(fill(source.slice(i, stop)));
-      i = stop;
-      continue;
-    }
-
-    if (char === "/" && next === "*") {
-      const end = source.indexOf("*/", i + 2);
-      const stop = end < 0 ? source.length : end + 2;
-      out.push(fill(source.slice(i, stop)));
-      i = stop;
-      continue;
-    }
-
-    if (char === "/" && opensRegex(source, i)) {
-      let j = i + 1;
-      let inClass = false;
-      while (j < source.length) {
-        const c = source[j];
-        if (c === "\\") {
-          j += 2;
-          continue;
-        }
-        if (c === "\n") break;
-        if (c === "[") inClass = true;
-        else if (c === "]") inClass = false;
-        else if (c === "/" && !inClass) break;
-        j++;
-      }
-      if (j < source.length && source[j] === "/") {
-        out.push("/", fill(source.slice(i + 1, j)), "/");
-        i = j + 1;
-        continue;
-      }
-    }
-
-    if (char === '"' || char === "'" || char === "`") {
-      let j = i + 1;
-      while (j < source.length) {
-        const c = source[j];
-        if (c === "\\") {
-          j += 2;
-          continue;
-        }
-        if (c === char) break;
-        if (c === "\n" && char !== "`") break;
-        j++;
-      }
-      const closed = j < source.length && source[j] === char;
-      const body = source.slice(i + 1, j);
-      out.push(char, fill(body), closed ? char : "");
-      if (closed) literals.set(i, body);
-      i = closed ? j + 1 : j;
-      continue;
-    }
-
-    out.push(char ?? "");
-    i++;
+  for (const { start, text } of extractPlacedStringLiterals(source)) {
+    const opener = source[start - 1];
+    if (opener === "`" || (opener !== "/" && source[start + text.length] === opener)) literals.set(start - 1, text);
   }
-
-  return { masked: out.join(""), literals };
+  return { masked: blankSourceLiterals(source), literals };
 }
 
-// `{ type as t }` imports a binding *named* `type` under an alias, so the `as` form is excluded.
 function isTypeMember(member: string): boolean {
   if (/^type\s+as\b/.test(member)) return false;
   return /^type\s+\S/.test(member);
 }
 
-// A mixed `import { type A, B }` still emits a runtime import, so it is not a type edge.
 function clauseKind(clause: string): EdgeKind {
   const text = clause.trim();
+  // A mixed `import { type A, B }` still emits a runtime import, so only an all-type clause is a type edge.
   if (/^type\b/.test(text)) return "type";
 
   const brace = text.match(/^\{([\s\S]*)\}$/);
@@ -166,7 +78,7 @@ function importSites(source: string, dynamic: boolean): ImportRef[] {
 
   for (let p = 0; p < SITE_PATTERNS.length; p++) {
     const site = SITE_PATTERNS[p];
-    if (site === undefined || (!dynamic && p === DYNAMIC_PATTERN)) continue;
+    if (site === undefined || (!dynamic && DYNAMIC_PATTERNS.has(p))) continue;
     const pattern = new RegExp(site.source, site.flags);
     for (const match of masked.matchAll(pattern)) {
       const quoteAt = match.indices?.[2]?.[0];
@@ -174,7 +86,7 @@ function importSites(source: string, dynamic: boolean): ImportRef[] {
       const specifier = literals.get(quoteAt);
       if (specifier === undefined) continue;
 
-      const kind = p === DYNAMIC_PATTERN ? "value" : clauseKind(match[1] ?? "");
+      const kind = DYNAMIC_PATTERNS.has(p) ? "value" : clauseKind(match[1] ?? "");
       const existing = byIndex.get(quoteAt);
       if (existing && existing.kind === "value") continue;
       byIndex.set(quoteAt, { line: findLineAtIndex(source, quoteAt), specifier, kind });
@@ -184,7 +96,7 @@ function importSites(source: string, dynamic: boolean): ImportRef[] {
   return [...byIndex.entries()].sort(([a], [b]) => a - b).map(([, ref]) => ref);
 }
 
-/** Every module specifier `source` depends on, including re-exports and dynamic imports, in source order. */
+/** Every module specifier `source` depends on, including re-exports, dynamic imports and `require()` calls, in source order. */
 export function parseImports(source: string): ImportRef[] {
   return importSites(source, true);
 }
@@ -194,11 +106,12 @@ export function parseStaticImports(source: string): ImportRef[] {
   return importSites(source, false);
 }
 
-/** The namespace owning a repo-relative file by longest prefix, or `null` when it sits outside every namespace. */
-export function resolveOwningNamespace(file: string, dirs: readonly string[]): string | null {
+/** The namespace owning a repo-relative file by longest prefix under `sourceDir`, or `null` when it sits outside every namespace. */
+export function findOwningNamespace(file: string, dirs: readonly string[], sourceDir = "src"): string | null {
   const normalized = posix.normalize(file);
-  if (!normalized.startsWith("src/")) return null;
-  const relative = normalized.slice("src/".length);
+  const prefix = `${posix.normalize(sourceDir)}/`;
+  if (!normalized.startsWith(prefix)) return null;
+  const relative = normalized.slice(prefix.length);
 
   let best: string | null = null;
   for (const dir of dirs) {
@@ -209,7 +122,7 @@ export function resolveOwningNamespace(file: string, dirs: readonly string[]): s
 }
 
 /** A specifier as a repo-relative path with its extension stripped, or `null` when it is external. */
-export function resolveSpecifier(fromFile: string, specifier: string): string | null {
+export function parseSpecifierPath(fromFile: string, specifier: string): string | null {
   if (!specifier.startsWith("./") && !specifier.startsWith("../")) return null;
 
   const joined = posix.normalize(posix.join(posix.dirname(fromFile), specifier));
@@ -236,7 +149,7 @@ function specifierTargets(
   published: ReadonlyMap<string, string>,
   aliases: TsconfigPaths,
 ): string[] {
-  const resolved = resolveSpecifier(fromFile, specifier);
+  const resolved = parseSpecifierPath(fromFile, specifier);
   if (resolved !== null) return [resolved];
   const mapped = [...importTargets(imports, specifier), ...pathAliasTargets(aliases, specifier)];
   if (mapped.length > 0) return mapped;
@@ -251,17 +164,18 @@ export function buildGraph(
   imports: PackageImports = {},
   published: ReadonlyMap<string, string> = new Map(),
   aliases: TsconfigPaths = NO_PATH_ALIASES,
+  sourceDir = "src",
 ): Map<string, Map<string, ObservedEdge>> {
   const graph = new Map<string, Map<string, ObservedEdge>>();
 
   for (const file of files) {
     if (isTestSource(file.path)) continue;
-    const from = resolveOwningNamespace(file.path, dirs);
+    const from = findOwningNamespace(file.path, dirs, sourceDir);
     if (from === null) continue;
 
     for (const ref of parseImports(file.source)) {
       for (const path of specifierTargets(file.path, ref.specifier, imports, published, aliases)) {
-        const to = resolveOwningNamespace(path, dirs);
+        const to = findOwningNamespace(path, dirs, sourceDir);
         if (to === null || to === from) continue;
         recordEdge(graph, from, to, { kind: ref.kind, file: file.path, line: ref.line });
       }
@@ -413,6 +327,7 @@ export function diffEdgeModules(
   imports: PackageImports = {},
   published: ReadonlyMap<string, string> = new Map(),
   aliases: TsconfigPaths = NO_PATH_ALIASES,
+  sourceDir = "src",
 ): GraphFinding[] {
   const modules = declared.modules ?? {};
   const sources = new Set(files.filter((file) => !isTestSource(file.path)).map((file) => file.path));
@@ -430,7 +345,7 @@ export function diffEdgeModules(
         });
       }
       for (const module of targets[to] ?? []) {
-        if (sources.has(module) && resolveOwningNamespace(module, namespaces) === to) continue;
+        if (sources.has(module) && findOwningNamespace(module, namespaces, sourceDir) === to) continue;
         findings.push({
           kind: "module-edge",
           from,
@@ -443,13 +358,13 @@ export function diffEdgeModules(
 
   for (const file of files) {
     if (isTestSource(file.path)) continue;
-    const from = resolveOwningNamespace(file.path, namespaces);
+    const from = findOwningNamespace(file.path, namespaces, sourceDir);
     const targets = from === null ? undefined : modules[from];
     if (from === null || targets === undefined) continue;
 
     for (const ref of parseImports(file.source)) {
       for (const path of specifierTargets(file.path, ref.specifier, imports, published, aliases)) {
-        const to = resolveOwningNamespace(path, namespaces);
+        const to = findOwningNamespace(path, namespaces, sourceDir);
         const admitted = to === null || to === from ? undefined : targets[to];
         if (to === null || admitted === undefined) continue;
         if (admitted.some((module) => stripSpecifierExtension(module) === stripSpecifierExtension(path))) continue;

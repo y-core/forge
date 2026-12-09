@@ -7,14 +7,14 @@ function clip01(c: number): number {
 }
 
 /** Converts OKLCh to sRGB [r,g,b] in [0,1], gamut-mapping by chroma reduction. @internal */
-export function oklchToSrgb(l: number, c: number, h: number): [number, number, number] {
+export function convertOklchToSrgb(l: number, c: number, h: number): [number, number, number] {
   const mapped = convertToSrgbGamut(l, c, h);
   const hRad = (mapped.h * Math.PI) / 180;
   const linear = convertOklabToLinearSrgb(mapped.l, mapped.c * Math.cos(hRad), mapped.c * Math.sin(hRad));
   return [applySrgbGamma(clip01(linear[0])), applySrgbGamma(clip01(linear[1])), applySrgbGamma(clip01(linear[2]))];
 }
 
-/** Converts [r,g,b] or [r,g,b,a] in [0,1] to the shortest canonical hex string. @public */
+/** Converts [r,g,b] or [r,g,b,a] in [0,1] to `#rrggbb`, with an `aa` byte appended only when alpha is below 1. @public */
 export function convertRgbToHex(rgb: [number, number, number] | [number, number, number, number]): string {
   const byte = (c: number) =>
     Math.round(clip01(c) * 255)
@@ -108,6 +108,14 @@ function interpolateHue(h1: number, h2: number, t: number): number {
   return h1 + delta * t;
 }
 
+function resolveMixWeights(first: number | null, second: number | null): { t: number; alphaScale: number } | null {
+  const p1 = first ?? (second === null ? 50 : 100 - second);
+  const p2 = second ?? 100 - p1;
+  if (p1 < 0 || p2 < 0 || p1 > 100 || p2 > 100 || p1 + p2 === 0) return null;
+  const sum = p1 + p2;
+  return { t: p2 / sum, alphaScale: Math.min(sum, 100) / 100 };
+}
+
 function parseColorMix(value: string): [number, number, number, number] | null {
   const match = value.match(/^color-mix\(\s*in\s+(oklch|srgb)\s*,\s*([\s\S]*)\)$/i);
   if (!match?.[1] || !match?.[2]) return null;
@@ -117,29 +125,26 @@ function parseColorMix(value: string): [number, number, number, number] | null {
 
   const first = parseMixOperand(args[0]);
   const second = parseMixOperand(args[1]);
-  const p1 = first.pct ?? (second.pct !== null ? 100 - second.pct : 50);
-  const t = 1 - p1 / 100;
+  const weights = resolveMixWeights(first.pct, second.pct);
+  if (!weights) return null;
+  const { t, alphaScale } = weights;
 
   if (space === "oklch") {
-    const o1 = parseOklchArgs(normalizeOklchLiteral(first.color));
-    const o2 = parseOklchArgs(normalizeOklchLiteral(second.color));
+    const o1 = parseOklchArgs(first.color);
+    const o2 = parseOklchArgs(second.color);
     if (!o1 || !o2) return null;
     const l = o1.l + (o2.l - o1.l) * t;
     const c = o1.c + (o2.c - o1.c) * t;
     // An achromatic operand's hue is powerless (CSS Color 4 §4.4), so the mix takes the other one's.
     const h = interpolateHue(o1.c === 0 ? o2.h : o1.h, o2.c === 0 ? o1.h : o2.h, t);
-    const [r, g, b] = oklchToSrgb(l, c, h);
-    return [r, g, b, o1.alpha + (o2.alpha - o1.alpha) * t];
+    const [r, g, b] = convertOklchToSrgb(l, c, h);
+    return [r, g, b, (o1.alpha + (o2.alpha - o1.alpha) * t) * alphaScale];
   }
 
   const c1 = parseColor(first.color);
   const c2 = parseColor(second.color);
   if (!c1 || !c2) return null;
-  return [c1[0] + (c2[0] - c1[0]) * t, c1[1] + (c2[1] - c1[1]) * t, c1[2] + (c2[2] - c1[2]) * t, c1[3] + (c2[3] - c1[3]) * t];
-}
-
-function normalizeOklchLiteral(value: string): string {
-  return value.trim();
+  return [c1[0] + (c2[0] - c1[0]) * t, c1[1] + (c2[1] - c1[1]) * t, c1[2] + (c2[2] - c1[2]) * t, (c1[3] + (c2[3] - c1[3]) * t) * alphaScale];
 }
 
 /** Parses a CSS color literal to normalized [r,g,b,a] in [0,1], or null. @public */
@@ -149,7 +154,7 @@ export function parseColor(value: string): [number, number, number, number] | nu
   if (/^oklch\(/i.test(trimmed)) {
     const args = parseOklchArgs(trimmed);
     if (!args) return null;
-    const [r, g, b] = oklchToSrgb(args.l, args.c, args.h);
+    const [r, g, b] = convertOklchToSrgb(args.l, args.c, args.h);
     return [r, g, b, args.alpha];
   }
   if (/^rgba?\(/i.test(trimmed)) return parseRgb(trimmed);

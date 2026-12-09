@@ -51,7 +51,6 @@ describe("hasSecretVariety", () => {
 });
 
 describe("isHexKey", () => {
-  // A key root slot is one 32-byte key over at least eight distinct byte values, so 64 hex characters is the floor and every byte takes two.
   const KEY = "0123456789abcdef".repeat(4);
   const cases: { name: string; value: string; expected: boolean }[] = [
     { name: "64 hex characters, the 32-byte floor", value: KEY, expected: true },

@@ -523,7 +523,7 @@ test.describe("forge-ui-hit-target — every pointer target clears the 28px Floo
     expect(heights).toEqual({ default: 32, compact: 28 });
   });
 
-  test("a checkbox item, a radio item, a labelled Switch and a bare md and sm Switch are the sm control size under both shapes", async ({
+  test("a checkbox item, a radio item, a labeled Switch and a bare md and sm Switch are the sm control size under both shapes", async ({
     page,
   }) => {
     const heights: Record<string, Record<string, number | undefined>> = {};
@@ -551,15 +551,15 @@ test.describe("forge-ui-hit-target — every pointer target clears the 28px Floo
       heights[shape] = {
         checkbox: checkbox?.height,
         radio: radio?.height,
-        labelledSwitch: switches[0]?.height,
+        labeledSwitch: switches[0]?.height,
         bareSwitch: switches[1]?.height,
         bareSmSwitch: switches[2]?.height,
       };
       bareWidths[shape] = switches.slice(1).map((box) => box.width);
     }
     expect(heights).toEqual({
-      default: { checkbox: 32, radio: 32, labelledSwitch: 32, bareSwitch: 32, bareSmSwitch: 32 },
-      compact: { checkbox: 28, radio: 28, labelledSwitch: 28, bareSwitch: 28, bareSmSwitch: 28 },
+      default: { checkbox: 32, radio: 32, labeledSwitch: 32, bareSwitch: 32, bareSmSwitch: 32 },
+      compact: { checkbox: 28, radio: 28, labeledSwitch: 28, bareSwitch: 28, bareSmSwitch: 28 },
     });
     expect(bareWidths.default).toHaveLength(2);
     expect(bareWidths.compact).toHaveLength(2);
@@ -568,11 +568,11 @@ test.describe("forge-ui-hit-target — every pointer target clears the 28px Floo
   });
 
   test("a visually hidden checkbox is measured by its label's box, and reported when it has none", async ({ page }) => {
-    const labelled = await sweep(
+    const labeled = await sweep(
       page,
       jsx("label", { class: "inline-flex size-10", children: jsx("input", { type: "checkbox", class: "sr-only", "aria-label": "Agree" }) }),
     );
-    expect(labelled).toEqual({ measured: 1, breaches: [] });
+    expect(labeled).toEqual({ measured: 1, breaches: [] });
 
     const bare = await sweep(page, jsx("input", { type: "checkbox", class: "sr-only", "aria-label": "Agree" }));
     expect(bare.breaches).toEqual([{ target: "input", width: 1, height: 1 }]);

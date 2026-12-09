@@ -3,18 +3,18 @@ import { writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
 import { createCheckStep } from "../../src/tooling/gate/builders";
-import { checkResult, createFailure, createWarning } from "../../src/tooling/gate/finding";
+import { createCheckResult, createFailure, createWarning } from "../../src/tooling/gate/finding";
 import type { StepOptions } from "../../src/tooling/gate/types";
 import type { CheckResult, CheckStep, Finding, StepRequirement, StepTiers } from "../../src/tooling/gate/types";
-import { type ChangelogCheckConfig, checkChangelog } from "./checks/changelog";
-import { checkDesign, checkDocFences, type DesignCheckConfig, type DocFencesCheckConfig } from "./checks/design";
-import { checkDocs, type DocsCheckConfig } from "./checks/docs";
-import { checkRatchet, type RatchetCheckConfig, readRatchetBaseline, computeRatchetBaseline } from "./checks/ratchet";
-import { checkRules, type RulesCheckConfig } from "./checks/rules";
+import { type ChangelogCheckOptions, checkChangelog } from "./checks/changelog";
+import { checkDesign, checkDocFences, type DesignCheckOptions, type DocFencesCheckOptions } from "./checks/design";
+import { checkDocs, type DocsCheckOptions } from "./checks/docs";
+import { checkRatchet, type RatchetCheckOptions, readRatchetBaseline, computeRatchetBaseline } from "./checks/ratchet";
+import { checkRules, type RulesCheckOptions } from "./checks/rules";
 import { resolveLibraryDocsDir } from "./corpus/dependency";
-import { checkDuplicates, type DuplicateCheckConfig } from "./gate/duplicates";
-import { checkWarden, type WardenCheckConfig } from "./gate/warden";
-import { CANON_ROOT } from "./paths";
+import { checkDuplicates, type DuplicateCheckOptions } from "./gate/duplicates";
+import { checkWarden, type WardenCheckOptions } from "./gate/warden";
+import { canonDir } from "./paths";
 import { type CheckFinding, matchRulePatterns } from "./rules/check";
 import { loadRegister, loadRuleSources, registerTrees, type RuleSourcesOptions } from "./rules/load";
 import type { Tree } from "./types";
@@ -22,32 +22,32 @@ import type { Tree } from "./types";
 const SQLITE: StepRequirement = { tool: "bun:sqlite", probe: () => "Bun" in globalThis, hint: "run the gate under Bun — `bun run verify`" };
 
 /** Checks the governing documents against the subpaths they are required to cite. @public */
-export function createDocsStep(config: DocsCheckConfig, options: StepOptions = {}): CheckStep {
+export function createDocsStep(config: DocsCheckOptions, options: StepOptions = {}): CheckStep {
   return createCheckStep("validate-docs", () => checkDocs(config), options);
 }
 
 /** Checks the changelog's headings against the current package version, and its released sections against their recorded digests. @public */
-export function createChangelogStep(config: ChangelogCheckConfig, options: StepOptions = {}): CheckStep {
+export function createChangelogStep(config: ChangelogCheckOptions, options: StepOptions = {}): CheckStep {
   return createCheckStep("validate-changelog", () => checkChangelog(config), options, {
     watches: [config.file ?? "CHANGELOG.md", config.sectionsFile ?? "config/changelog-sections.json"],
   });
 }
 
 /** What the design step needs: the check's config, with the Floor named by its file and its statements read from the register when the step runs. @public */
-export interface DesignStepConfig extends Omit<DesignCheckConfig, "floor">, Pick<RuleSourcesOptions, "rulesFile"> {
+export interface DesignStepOptions extends Omit<DesignCheckOptions, "floor">, Pick<RuleSourcesOptions, "rulesFile"> {
   /** The Floor document, relative to `designDir`. */
   floor?: string;
 }
 
 /** Checks the design corpus against the tree it governs. @public */
-export function createDesignStep(config: DesignStepConfig, options: StepOptions = {}): CheckStep {
+export function createDesignStep(config: DesignStepOptions, options: StepOptions = {}): CheckStep {
   return createCheckStep(
     "validate-design",
     () => {
       const { floor, rulesFile, ...check } = config;
       if (floor === undefined) return checkDesign(check);
       const sources = loadRuleSources({ root: config.root, trees: [], ...(rulesFile === undefined ? {} : { rulesFile }) });
-      if (!sources.ok) return checkResult([createFailure(sources.error)], "");
+      if (!sources.ok) return createCheckResult([createFailure(sources.error)], "");
       const statements = new Map(sources.data.flatMap(({ entries }) => entries.map(({ id, statement }) => [id, statement] as const)));
       return checkDesign({ ...check, floor: { file: floor, statements } });
     },
@@ -56,31 +56,40 @@ export function createDesignStep(config: DesignStepConfig, options: StepOptions 
 }
 
 /** Compiles the code fences of the listed documentation against the exports. @public */
-export function createDocFencesStep(config: DocFencesCheckConfig, options: StepOptions = {}): CheckStep {
+export function createDocFencesStep(config: DocFencesCheckOptions, options: StepOptions = {}): CheckStep {
   return createCheckStep("validate-doc-fences", () => checkDocFences(config), options);
 }
 
+function pickRuleFileOptions({
+  rulesFile,
+  canonRulesRoot,
+}: Pick<RuleSourcesOptions, "rulesFile" | "canonRulesRoot">): Pick<RuleSourcesOptions, "rulesFile" | "canonRulesRoot"> {
+  return { ...(rulesFile === undefined ? {} : { rulesFile }), ...(canonRulesRoot === undefined ? {} : { canonRulesRoot }) };
+}
+
+function loadStepRegister(config: PatternStepOptions): ReturnType<typeof loadRegister> {
+  const { root, kind } = config;
+  const canonRoot = config.canonRoot ?? canonDir;
+  const trees = config.trees ?? registerTrees(root, kind, canonRoot);
+  return loadRegister({ root, kind, trees, canonRoot, ...pickRuleFileOptions(config) });
+}
+
 /** What the rules step needs: the check's config, less what the step loads or reads when it runs. @public */
-export interface RulesStepConfig
-  extends Omit<RulesCheckConfig, "sources" | "stepLabels">, Pick<RuleSourcesOptions, "rulesFile" | "canonRulesRoot"> {
-  /** Called when the step runs, so the table declaring this step can supply its own labels. */
+export interface RulesStepOptions
+  extends Omit<RulesCheckOptions, "sources" | "stepLabels">, Pick<RuleSourcesOptions, "rulesFile" | "canonRulesRoot"> {
+  /** Called when the step runs. */
   stepLabels: () => readonly string[];
 }
 
 /** Loads the rule register and holds it to the prose, the lint configs, the gate and the finding sources. @public */
-export function createRulesStep(config: RulesStepConfig, options: StepOptions = {}): CheckStep {
+export function createRulesStep(config: RulesStepOptions, options: StepOptions = {}): CheckStep {
   return createCheckStep(
     "validate-rules",
     () => {
       const { stepLabels, rulesFile, canonRulesRoot, ...check } = config;
       const trees = config.trees ?? registerTrees(config.root, config.kind, config.canonRoot);
-      const sources = loadRuleSources({
-        root: config.root,
-        trees,
-        ...(rulesFile === undefined ? {} : { rulesFile }),
-        ...(canonRulesRoot === undefined ? {} : { canonRulesRoot }),
-      });
-      if (!sources.ok) return checkResult([createFailure(sources.error)], "");
+      const sources = loadRuleSources({ root: config.root, trees, ...pickRuleFileOptions(config) });
+      if (!sources.ok) return createCheckResult([createFailure(sources.error)], "");
       return checkRules({ ...check, trees, sources: sources.data, stepLabels: stepLabels() });
     },
     options,
@@ -88,43 +97,29 @@ export function createRulesStep(config: RulesStepConfig, options: StepOptions = 
 }
 
 /** What the ratchet step needs to load the register. @public */
-export interface RatchetStepConfig
+export interface RatchetStepOptions
   extends
-    Pick<RatchetCheckConfig, "root" | "baseline">,
-    Pick<RulesCheckConfig, "kind" | "canonRoot">,
+    Pick<RatchetCheckOptions, "root" | "baseline">,
+    Pick<RulesCheckOptions, "kind" | "canonRoot">,
     Pick<RuleSourcesOptions, "rulesFile" | "canonRulesRoot"> {
   /** Defaults to `registerTrees(root, kind, canonRoot)`. */
   trees?: readonly Tree[];
 }
 
-function measureRatchet(config: RatchetStepConfig): ReturnType<typeof loadRegister> {
-  const { root, kind, rulesFile, canonRulesRoot } = config;
-  const canonRoot = config.canonRoot ?? CANON_ROOT;
-  const trees = config.trees ?? registerTrees(root, kind, canonRoot);
-  return loadRegister({
-    root,
-    kind,
-    trees,
-    canonRoot,
-    ...(rulesFile === undefined ? {} : { rulesFile }),
-    ...(canonRulesRoot === undefined ? {} : { canonRulesRoot }),
-  });
-}
-
 /** Holds the review-only share to the baseline, with a fixer that only lowers it. @public */
-export function createRatchetStep(config: RatchetStepConfig, options: StepOptions = {}): CheckStep {
+export function createRatchetStep(config: RatchetStepOptions, options: StepOptions = {}): CheckStep {
   const baseline = config.baseline ?? "config/rules-baseline.json";
   return createCheckStep(
     "warden:ratchet",
     () => {
-      const rules = measureRatchet(config);
-      if (!rules.ok) return checkResult([createFailure(rules.error)], "");
+      const rules = loadStepRegister(config);
+      if (!rules.ok) return createCheckResult([createFailure(rules.error)], "");
       return checkRatchet({ root: config.root, baseline, rules: rules.data });
     },
     options,
     {
       fix: () => {
-        const rules = measureRatchet(config);
+        const rules = loadStepRegister(config);
         if (!rules.ok) throw new Error(rules.error);
         const current = readRatchetBaseline(config.root, baseline);
         if (!current.ok) throw new Error(current.error);
@@ -141,28 +136,24 @@ export function createRatchetStep(config: RatchetStepConfig, options: StepOption
 }
 
 /** What the pattern step needs to load the register; the repository's kind picks the rules in scope. @public */
-export interface PatternStepConfig
-  extends Pick<RuleSourcesOptions, "root" | "rulesFile" | "canonRulesRoot">, Pick<RulesCheckConfig, "kind" | "canonRoot"> {
+export interface PatternStepOptions
+  extends Pick<RuleSourcesOptions, "root" | "rulesFile" | "canonRulesRoot">, Pick<RulesCheckOptions, "kind" | "canonRoot"> {
   /** Defaults to `registerTrees(root, kind, canonRoot)`. */
   trees?: readonly Tree[];
 }
 
-/** Runs every in-scope `rg` detector over the tree: a `fail` hit fails it, and each `warn` rule with hits is one warning naming the command that lists them. @internal */
-export function checkPatterns(config: PatternStepConfig): CheckResult {
+/** Runs every in-scope `rg` detector over the tree: a `fail` hit or a file no pattern could read fails it, and each `warn` rule with hits is one warning naming the command that lists them. @internal */
+export function checkPatterns(config: PatternStepOptions): CheckResult {
   const { root, kind } = config;
-  const canonRoot = config.canonRoot ?? CANON_ROOT;
-  const rules = loadRegister({
-    root,
-    kind,
-    trees: config.trees ?? registerTrees(root, kind, canonRoot),
-    canonRoot,
-    ...(config.rulesFile === undefined ? {} : { rulesFile: config.rulesFile }),
-    ...(config.canonRulesRoot === undefined ? {} : { canonRulesRoot: config.canonRulesRoot }),
-  });
-  if (!rules.ok) return checkResult([createFailure(rules.error)], "");
+  const rules = loadStepRegister(config);
+  if (!rules.ok)
+    return createCheckResult(
+      rules.error.split("\n").map((problem) => createFailure(problem)),
+      "",
+    );
   const inScope = rules.data.filter((rule) => rule.scope.includes(kind));
   const report = matchRulePatterns({ root, rules: inScope });
-  if (!report.ok) return checkResult([createFailure(report.error)], "");
+  if (!report.ok) return createCheckResult([createFailure(report.error)], "");
 
   const statements = new Map(inScope.map((rule) => [rule.id, rule.statement]));
   const findings: Finding[] = [];
@@ -181,22 +172,25 @@ export function checkPatterns(config: PatternStepConfig): CheckResult {
       }),
     );
   }
+  for (const file of report.data.skipped) {
+    findings.push(createFailure("holds a NUL byte, so `rg` reads it as binary and no pattern checks it — write the byte as an escape", { file }));
+  }
   const patterns = inScope.flatMap((rule) => rule.detectors.filter((detector) => detector.kind === "rg")).length;
-  return checkResult(findings, `${patterns} patterns over ${report.data.scanned} files`);
+  return createCheckResult(findings, `${patterns} patterns over ${report.data.scanned} files`);
 }
 
-/** Holds the tree to the register's line patterns, so a rule a pattern decides never waits for a reviewer. @public */
-export function createPatternStep(config: PatternStepConfig, options: StepOptions = {}): CheckStep {
+/** Holds the tree to the register's line patterns. @public */
+export function createPatternStep(config: PatternStepOptions, options: StepOptions = {}): CheckStep {
   return createCheckStep("warden:check", () => checkPatterns(config), options);
 }
 
 /** Rebuilds the gate's index and holds the corpus's section ids, citations, filenames and catalogue. @public */
-export function createWardenStep(config: WardenCheckConfig, options: StepOptions = {}): CheckStep {
+export function createWardenStep(config: WardenCheckOptions, options: StepOptions = {}): CheckStep {
   return createCheckStep("warden:index", () => checkWarden(config), options, { requires: SQLITE });
 }
 
 /** Reports two sections saying the same thing, which the single-home rule forbids. @public */
-export function createDuplicatesStep(config: DuplicateCheckConfig, options: StepOptions = {}): CheckStep {
+export function createDuplicatesStep(config: DuplicateCheckOptions, options: StepOptions = {}): CheckStep {
   return createCheckStep("warden:duplicates", () => checkDuplicates(config), options);
 }
 
@@ -207,19 +201,19 @@ export interface WardenAppStepOptions {
   /** The consuming package's name, for the subpath half of the docs check. */
   packageName: string;
   /** The corpus tree this repository clones. Defaults to `"apps"`. */
-  kind?: DocsCheckConfig["kind"];
+  kind?: DocsCheckOptions["kind"];
   /** Directories a citation may name. Defaults to `listCanonCitableDirs`; the installed library's own `docs/` is appended, so never list it. */
-  citableDirs?: NonNullable<DocsCheckConfig["citableDirs"]>;
+  citableDirs?: NonNullable<DocsCheckOptions["citableDirs"]>;
   /** This repository's own `docs/`; omit where it keeps none. */
   decisionsDir?: string;
   /** Subpaths the docs check holds citations against. Defaults to `{}` — an app publishes none. */
-  exports?: DocsCheckConfig["exports"];
+  exports?: DocsCheckOptions["exports"];
   /** Frontmatter keys a document must declare; omit to require none. */
-  requiredFrontmatter?: DocsCheckConfig["requiredFrontmatter"];
+  requiredFrontmatter?: DocsCheckOptions["requiredFrontmatter"];
 }
 
 /** The installed canon's `shared` tree and the `kind` tree, relative to `root`, as a citation names them. @public */
-export function listCanonCitableDirs(root: string, kind: NonNullable<DocsCheckConfig["kind"]>, canonRoot = CANON_ROOT): string[] {
+export function listCanonCitableDirs(root: string, kind: NonNullable<DocsCheckOptions["kind"]>, canonRoot = canonDir): string[] {
   return [relative(root, join(canonRoot, "shared")), relative(root, join(canonRoot, kind))];
 }
 

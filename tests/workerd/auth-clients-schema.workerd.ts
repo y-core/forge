@@ -22,24 +22,24 @@ import { createD1Client } from "../../src/storage/db/client";
 import { convertBytesToUuid, convertUuidToBytes, generateUuidv7 } from "../../src/storage/db/uuid";
 import type { TestD1 } from "../../src/testing/d1/types";
 import { openAuthD1, signedUp } from "./auth-d1.fixture";
-import { type CliRun, forgeDb } from "./cli";
+import { type CliRun, runForgeDb } from "./cli";
 import { type D1Handle, openD1 } from "./d1";
 
-const FORGE = fileURLToPath(new URL("../..", import.meta.url));
-const read = (...path: string[]) => readFileSync(join(FORGE, ...path), "utf-8");
-const BASE = read("src", "auth", "schema.sql");
-const ISSUER = read("src", "auth", "issuer", "schema.sql");
-const RELYING = read("src", "auth", "relying", "schema.sql");
-const PREVIOUS_RELEASE = read("tests", "fixtures", "auth-d1", "schema-v0.8.4.sql");
+const forgeRoot = fileURLToPath(new URL("../..", import.meta.url));
+const read = (...path: string[]) => readFileSync(join(forgeRoot, ...path), "utf-8");
+const fixedBase = read("src", "auth", "schema.sql");
+const fixedIssuer = read("src", "auth", "issuer", "schema.sql");
+const fixedRelying = read("src", "auth", "relying", "schema.sql");
+const previousRelease = read("tests", "fixtures", "auth-d1", "schema-v0.8.4.sql");
 
 const SESSION_CHECK = "CHECK (length(token_hash) = 32 AND expires_at > signed_in_at),";
-const REBUILT_BASE = BASE.replace(SESSION_CHECK, "CHECK (length(token_hash) = 32 AND expires_at >= signed_in_at),");
+const rebuiltBase = fixedBase.replace(SESSION_CHECK, "CHECK (length(token_hash) = 32 AND expires_at >= signed_in_at),");
 
 test.describe.configure({ mode: "serial", timeout: 300_000 });
 
 function freshRoot(): string {
   const root = mkdtempSync(join(tmpdir(), "forge-auth-clients-"));
-  cpSync(join(FORGE, "tests", "fixtures", "db-compose", "wrangler.jsonc"), join(root, "wrangler.jsonc"));
+  cpSync(join(forgeRoot, "tests", "fixtures", "db-compose", "wrangler.jsonc"), join(root, "wrangler.jsonc"));
   mkdirSync(join(root, "config"));
   return root;
 }
@@ -47,9 +47,9 @@ function freshRoot(): string {
 const DIGEST = /--allow-destructive ([0-9a-f]{12})/;
 const DROP_LINE = /^ {2}-- forge:drops .*$/gm;
 
-function ran(run: CliRun, step: string): CliRun {
-  if (run.code !== 0) throw new Error(`${step} failed (${run.code}):\n${run.stderr}\n${run.stdout}`);
-  return run;
+function ran(result: CliRun, step: string): CliRun {
+  if (result.code !== 0) throw new Error(`${step} failed (${result.code}):\n${result.stderr}\n${result.stdout}`);
+  return result;
 }
 
 async function compose(
@@ -60,11 +60,11 @@ async function compose(
 ): Promise<string> {
   for (const [file, sql] of Object.entries(schemas)) writeFileSync(join(root, file), sql);
   writeFileSync(join(root, "config", "db.config.ts"), `export default { schemas: ${JSON.stringify(Object.keys(schemas))} };\n`);
-  const first = await forgeDb(root, ["migrate", "compose", name]);
+  const first = await runForgeDb(root, ["migrate", "compose", name]);
   const digest = DIGEST.exec(first.stderr)?.[1];
   if (first.code !== 0 && digest !== undefined) {
     expect([...first.stderr.matchAll(DROP_LINE)].map((line) => line[0].trim())).toEqual(approvedDrops);
-    ran(await forgeDb(root, ["migrate", "compose", name, "--allow-destructive", digest]), `compose ${name} --allow-destructive`);
+    ran(await runForgeDb(root, ["migrate", "compose", name, "--allow-destructive", digest]), `compose ${name} --allow-destructive`);
   } else {
     ran(first, `compose ${name}`);
   }
@@ -81,7 +81,7 @@ async function composeAndMigrate(
   approvedDrops: readonly string[] = [],
 ): Promise<string> {
   const sql = await compose(root, schemas, name, approvedDrops);
-  ran(await forgeDb(root, ["migrate", "--yes"]), `migrate ${name}`);
+  ran(await runForgeDb(root, ["migrate", "--yes"]), `migrate ${name}`);
   return sql;
 }
 
@@ -203,20 +203,19 @@ async function inRoot(body: (root: string, open: () => Promise<D1Handle>) => Pro
 
 test("composes the base and issuer schemas onto an empty D1, where deleting a parent session or a client cascades to what hangs off it", async () => {
   await inRoot(async (root, open) => {
-    await composeAndMigrate(root, { "schema.sql": BASE, "issuer.sql": ISSUER }, "auth");
+    await composeAndMigrate(root, { "schema.sql": fixedBase, "issuer.sql": fixedIssuer }, "auth");
     expect(await cascades(await open())).toEqual(EXPECTED);
   });
 });
 
 test("composes the base and issuer schemas over v0.8.4's, rebuilding auth_sessions under its new UNIQUE (id), keeping its rows, and cascading the same", async () => {
   await inRoot(async (root, open) => {
-    await composeAndMigrate(root, { "schema.sql": PREVIOUS_RELEASE }, "v0_8_4");
+    await composeAndMigrate(root, { "schema.sql": previousRelease }, "v0_8_4");
     const db = await open();
     const user = await insertUser(db);
     const kept = await insertSession(db, user);
 
-    // The [Unreleased] `auth_otp_state` rekey is the only drop between v0.8.4 and now; the new tables drop nothing.
-    const upgrade = await composeAndMigrate(root, { "schema.sql": BASE, "issuer.sql": ISSUER }, "central_auth", [
+    const upgrade = await composeAndMigrate(root, { "schema.sql": fixedBase, "issuer.sql": fixedIssuer }, "central_auth", [
       '-- forge:drops column "auth_otp_state"."attempts"',
       '-- forge:drops column "auth_otp_state"."window_started_at"',
     ]);
@@ -228,9 +227,9 @@ test("composes the base and issuer schemas over v0.8.4's, rebuilding auth_sessio
 
 test("applies step 23 over v0.8.4's factor and code rows once the code with no binding is gone, and the stores run on what it kept", async () => {
   const BINDING = new Uint8Array(32).fill(4);
-  const NO_ORIGIN = { keep: null };
+  const NO_ORIGIN = { sessionTokenHash: null };
   await inRoot(async (root, open) => {
-    await composeAndMigrate(root, { "schema.sql": PREVIOUS_RELEASE }, "v0_8_4");
+    await composeAndMigrate(root, { "schema.sql": previousRelease }, "v0_8_4");
     const db = await open();
     const owner = await insertUser(db);
     const stranger = await insertUser(db);
@@ -247,18 +246,18 @@ test("applies step 23 over v0.8.4's factor and code rows once the code with no b
     await run(db, code, owner, "kept", 2, 1, BINDING);
     await run(db, code, stranger, "unbound", 0, null, null);
 
-    await compose(root, { "schema.sql": BASE }, "step_23", [
+    await compose(root, { "schema.sql": fixedBase }, "step_23", [
       '-- forge:drops column "auth_otp_state"."attempts"',
       '-- forge:drops column "auth_otp_state"."window_started_at"',
     ]);
-    const refused = await forgeDb(root, ["migrate", "--yes"]);
+    const refused = await runForgeDb(root, ["migrate", "--yes"]);
     expect(refused.code).not.toBe(0);
     expect(`${refused.stderr}${refused.stdout}`).toMatch(/NOT NULL constraint failed: _forge_new_auth_otp_state\.binding/);
     expect(await db.rows("SELECT name FROM pragma_table_info('auth_factors') WHERE name IN ('failed_total', 'locked_at')")).toEqual([]);
     expect(await db.rows("SELECT name FROM sqlite_master WHERE name = 'auth_otp_budget'")).toEqual([]);
 
     await run(db, "DELETE FROM auth_otp_state WHERE binding IS NULL");
-    ran(await forgeDb(root, ["migrate", "--yes"]), "migrate step_23");
+    ran(await runForgeDb(root, ["migrate", "--yes"]), "migrate step_23");
     expect(await db.rows("SELECT token, length(binding) AS bytes FROM auth_otp_state")).toEqual([{ token: "kept", bytes: 32 }]);
     expect(await db.rows("SELECT * FROM auth_otp_budget")).toEqual([]);
 
@@ -312,16 +311,16 @@ test("applies step 23 over v0.8.4's factor and code rows once the code with no b
 });
 
 test("composes a later rebuild of auth_sessions while client sessions reference it, keeping every client session and cascading the same", async () => {
-  expect(REBUILT_BASE).not.toBe(BASE);
+  expect(rebuiltBase).not.toBe(fixedBase);
   await inRoot(async (root, open) => {
-    await composeAndMigrate(root, { "schema.sql": BASE, "issuer.sql": ISSUER }, "auth");
+    await composeAndMigrate(root, { "schema.sql": fixedBase, "issuer.sql": fixedIssuer }, "auth");
     const db = await open();
     const user = await insertUser(db);
     const client = await insertClient(db);
     const parent = await insertSession(db, user);
     const child = await insertClientSession(db, parent, client);
 
-    const rebuild = await composeAndMigrate(root, { "schema.sql": REBUILT_BASE, "issuer.sql": ISSUER }, "rebuild");
+    const rebuild = await composeAndMigrate(root, { "schema.sql": rebuiltBase, "issuer.sql": fixedIssuer }, "rebuild");
     expect(rebuild.includes('CREATE TABLE "_forge_new_auth_sessions"')).toBe(true);
     expect(await count(db, "auth_client_sessions", "id = ? AND parent_id = ?", child, parent)).toBe(1);
     expect(await cascades(db)).toEqual(EXPECTED);
@@ -330,7 +329,7 @@ test("composes a later rebuild of auth_sessions while client sessions reference 
 
 test("composes the relying schema alone onto an empty D1, holding the deletion cursor and no other auth table", async () => {
   await inRoot(async (root, open) => {
-    await composeAndMigrate(root, { "relying.sql": RELYING }, "relying");
+    await composeAndMigrate(root, { "relying.sql": fixedRelying }, "relying");
     expect(await (await open()).rows("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'auth\\_%' ESCAPE '\\'")).toEqual([
       { name: "auth_deletion_cursor" },
     ]);
@@ -379,7 +378,7 @@ test.describe("the base schema's deletion log, on a private real D1", () => {
     await signedUp(d1, PURGE_AT);
     clock.from = Date.now();
     const purged = await purgeAuthEphemera(createD1Client(d1.binding), PURGE_AT, { unverifiedUserTtlMs: TTL_MS, securityEventTtlMs: EVENT_TTL_MS });
-    expect(purged.ok && purged.data.deleted.users).toBe(2);
+    expect(purged.ok && purged.data.deleted.find((entry) => entry.table === "users")?.rows).toBe(2);
     expect((await tombstones()).sort((a, b) => a.userId.localeCompare(b.userId))).toEqual(
       stale.map((id) => ({ userId: hex(id), inWindow: true })).sort((a, b) => a.userId.localeCompare(b.userId)),
     );

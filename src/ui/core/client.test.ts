@@ -1,14 +1,14 @@
 import { describe, expect, it } from "bun:test";
 
-import { FakeElement, FakeEvent, fakeTree } from "../client/dom.fixture";
+import { FakeElement, FakeEvent, createFakeTree } from "../client/dom.fixture";
 import { resume, resumeScope } from "../client/resume";
 import { ALERT_SCOPE } from "../contracts/alert-contract";
 import { ANNOUNCE_FAILURE_ATTR, ANNOUNCER_REGION_SLOTS, ANNOUNCER_SCOPE } from "../contracts/announcer-contract";
 import { DIALOG_OPEN_MODAL_ATTR, DIALOG_SCOPE } from "../contracts/dialog-contract";
-import { ISLAND_STATE_ATTR, ISLAND_STATE_KEY } from "../contracts/island-contract";
+import { ISLAND_STATE_ATTR, islandStateKey } from "../contracts/island-contract";
 import { OTP_INPUT_SCOPE, OTP_LENGTH_ATTR } from "../contracts/otp-input-contract";
+import { SLIDER_SCOPE } from "../contracts/slider-contract";
 import { TOAST_CONTAINER_SCOPE, TOAST_DURATION_KEY, TOAST_SCOPE } from "../contracts/toast-contract";
-// Import client.ts to register the toast and alert scopes as a side effect.
 import "./client";
 
 class FakeEl {
@@ -18,10 +18,8 @@ class FakeEl {
     this.removed = true;
   }
   constructor(scopeName: string, state?: Record<string, unknown>) {
-    // Built from the contracts the component writes, never from a second hardcoded spelling: a
-    // fixture that restates the names cannot catch a rename of them.
     this.dataset = { scope: scopeName };
-    if (state !== undefined) this.dataset[ISLAND_STATE_KEY] = JSON.stringify(state);
+    if (state !== undefined) this.dataset[islandStateKey] = JSON.stringify(state);
   }
 }
 
@@ -53,9 +51,25 @@ function captureErrors<T>(run: () => T): { result: T; errors: string[] } {
   }
 }
 
+describe("slider scope", () => {
+  it("is registered lazily, so resume() leaves an untouched slider's state unread", () => {
+    const { doc } = createFakeTree();
+    const untouched = new FakeElement("DIV", { "data-scope": SLIDER_SCOPE, [ISLAND_STATE_ATTR]: "{" });
+    doc.root.append(untouched);
+
+    const { result: release, errors } = captureErrors(() => resume(doc as never));
+    release();
+
+    expect({ registered: resumeScope(new FakeElement("DIV", { "data-scope": SLIDER_SCOPE }) as never), errors }).toEqual({
+      registered: {},
+      errors: [],
+    });
+  });
+});
+
 describe("dialog scope", () => {
   it("calls showModal only on the dialog the server marked open, because open alone is never modal", () => {
-    const { doc } = fakeTree();
+    const { doc } = createFakeTree();
     const marked = new FakeDialog({ [DIALOG_OPEN_MODAL_ATTR]: "", id: "marked" });
     const unmarked = new FakeDialog({ id: "unmarked" });
     doc.root.append(marked, unmarked);
@@ -66,7 +80,7 @@ describe("dialog scope", () => {
   });
 
   it("carries on in a realm whose dialog has no showModal, and still opens the one that has", () => {
-    const { doc } = fakeTree();
+    const { doc } = createFakeTree();
     const legacy = new FakeDialog({ [DIALOG_OPEN_MODAL_ATTR]: "", id: "legacy" }, false);
     const modern = new FakeDialog({ [DIALOG_OPEN_MODAL_ATTR]: "", id: "modern" });
     doc.root.append(legacy, modern);
@@ -77,7 +91,7 @@ describe("dialog scope", () => {
   });
 
   it("drops the open-on-load marker once the dialog closes, so its next open is an ordinary one", () => {
-    const { doc } = fakeTree();
+    const { doc } = createFakeTree();
     const marked = new FakeDialog({ [DIALOG_OPEN_MODAL_ATTR]: "" });
     doc.root.append(marked);
 
@@ -87,6 +101,30 @@ describe("dialog scope", () => {
     release();
 
     expect({ resumed, closed: marked.hasAttribute(DIALOG_OPEN_MODAL_ATTR) }).toEqual({ resumed: true, closed: false });
+  });
+
+  it("leaves no close listener behind once the scope is disposed", () => {
+    const { doc } = createFakeTree();
+    const marked = new FakeDialog({ [DIALOG_OPEN_MODAL_ATTR]: "" });
+    doc.root.append(marked);
+
+    resume(doc as never)();
+
+    expect(marked.listeners.get("close") ?? []).toEqual([]);
+  });
+
+  it("still drops the marker when a scope disposed while its dialog is open is resumed again", () => {
+    const { doc } = createFakeTree();
+    const marked = new FakeDialog({ [DIALOG_OPEN_MODAL_ATTR]: "" });
+    doc.root.append(marked);
+
+    resume(doc as never)();
+    Object.assign(marked, { open: true });
+    const release = resume(doc as never);
+    marked.dispatchEvent(new FakeEvent("close"));
+    release();
+
+    expect({ opens: marked.modalOpens, marked: marked.hasAttribute(DIALOG_OPEN_MODAL_ATTR) }).toEqual({ opens: 1, marked: false });
   });
 });
 
@@ -99,7 +137,7 @@ describe("toast scope — registration", () => {
 });
 
 function timedToast(state: Record<string, unknown>) {
-  const { doc, el } = fakeTree();
+  const { doc, el } = createFakeTree();
   const region = el("SECTION");
   region.append(el("DIV", { "data-scope": TOAST_SCOPE, [ISLAND_STATE_ATTR]: JSON.stringify(state) }));
   doc.root.append(region);
@@ -137,7 +175,7 @@ describe("toast scope — auto-close", () => {
 });
 
 function announcedPage() {
-  const { doc, el } = fakeTree();
+  const { doc, el } = createFakeTree();
   const polite = el("DIV", { "data-slot": ANNOUNCER_REGION_SLOTS.polite });
   const assertive = el("DIV", { "data-slot": ANNOUNCER_REGION_SLOTS.assertive });
   doc.root.append(el("DIV", { "data-scope": ANNOUNCER_SCOPE }).append(polite, assertive));
@@ -208,7 +246,7 @@ describe("announcer scope", () => {
 
 describe("otp-input scope", () => {
   it("filters the frame's editor from resume on, so a code typed with a space reaches the form as digits", () => {
-    const { doc, el } = fakeTree();
+    const { doc, el } = createFakeTree();
     const editor = el("INPUT", { "data-slot": "otp-input" });
     doc.root.append(el("DIV", { "data-scope": OTP_INPUT_SCOPE, [OTP_LENGTH_ATTR]: "6" }).append(editor));
 
@@ -228,10 +266,8 @@ describe("alert scope", () => {
     expect(state).toBeDefined();
   });
 
-  // Driven through a real click and the delegated runtime: calling `root.remove()` by hand passes
-  // whether or not `client.ts` registered a `dismiss` action at all.
   it("removes the alert when its dismiss button is clicked, and rehomes the focus it was holding", () => {
-    const { doc, el } = fakeTree();
+    const { doc, el } = createFakeTree();
     const region = el("SECTION", { id: "region" });
     const root = el("DIV", { "data-scope": ALERT_SCOPE, id: "alert" });
     const close = el("BUTTON", { "data-slot": "alert-dismiss", "data-on-click": "dismiss" });

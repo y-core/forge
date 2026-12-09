@@ -69,9 +69,9 @@ describe("ApprovalView", () => {
 
   it("takes its heading level and its width from the host page", async () => {
     const html = await prompt({ level: 2, class: "max-w-none" });
-    expect({ heading: textOf(html, "h2", 'class="text-xl"'), root: attrOf(html, 'data-slot="card"', "class").endsWith("max-w-none") }).toEqual({
+    expect({ heading: textOf(html, "h2", 'class="text-xl"'), root: attrOf(html, 'data-slot="card"', "class").split(" ").at(-1) }).toEqual({
       heading: "Administrator approval",
-      root: true,
+      root: "max-w-none",
     });
   });
 });

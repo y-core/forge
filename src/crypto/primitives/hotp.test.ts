@@ -5,7 +5,7 @@ import { hotpCode, totpCode, totpCounter } from "./hotp";
 import type { HotpHash } from "./types";
 
 // RFC 4226 Appendix D uses this one 20-byte ASCII secret for every counter.
-const RFC_4226_SECRET = utf8Encode("12345678901234567890");
+const rfc4226Secret = utf8Encode("12345678901234567890");
 
 // RFC 4226 Appendix D, counters 0–9.
 const RFC_4226_CODES: readonly string[] = ["755224", "287082", "359152", "969429", "338314", "254676", "287922", "162583", "399871", "520489"];
@@ -43,12 +43,12 @@ const RFC_6238_ROWS: readonly { seconds: number; hash: HotpHash; code: string }[
 describe("hotpCode", () => {
   it("matches every RFC 4226 Appendix D code for counters 0 through 9", async () => {
     for (const [counter, code] of RFC_4226_CODES.entries()) {
-      expect(await hotpCode(RFC_4226_SECRET, counter)).toBe(code);
+      expect(await hotpCode(rfc4226Secret, counter)).toBe(code);
     }
   });
 
   it("accepts a bigint counter identically to the number form", async () => {
-    expect(await hotpCode(RFC_4226_SECRET, 9n)).toBe("520489");
+    expect(await hotpCode(rfc4226Secret, 9n)).toBe("520489");
   });
 
   it("zero-pads a code whose truncated value is short", async () => {
@@ -58,12 +58,12 @@ describe("hotpCode", () => {
   });
 
   it("refuses a digit count outside 6 to 10", () => {
-    expect(hotpCode(RFC_4226_SECRET, 0, { digits: 5 })).rejects.toThrow("hotpCode: digits must be an integer between 6 and 10");
-    expect(hotpCode(RFC_4226_SECRET, 0, { digits: 11 })).rejects.toThrow("hotpCode: digits must be an integer between 6 and 10");
+    expect(hotpCode(rfc4226Secret, 0, { digits: 5 })).rejects.toThrow("hotpCode: digits must be an integer between 6 and 10");
+    expect(hotpCode(rfc4226Secret, 0, { digits: 11 })).rejects.toThrow("hotpCode: digits must be an integer between 6 and 10");
   });
 
   it("refuses a negative counter", () => {
-    expect(hotpCode(RFC_4226_SECRET, -1)).rejects.toThrow("hotpCode: counter must not be negative");
+    expect(hotpCode(rfc4226Secret, -1)).rejects.toThrow("hotpCode: counter must not be negative");
   });
 });
 
@@ -88,8 +88,8 @@ describe("totpCode", () => {
   });
 
   it("refuses a non-positive period and a reading before the epoch", () => {
-    expect(totpCode(RFC_4226_SECRET, 59, { period: 0 })).rejects.toThrow("totpCode: period must be a positive whole number of seconds");
-    expect(totpCode(RFC_4226_SECRET, 10, { epoch: 20 })).rejects.toThrow("totpCode: seconds must not precede the epoch");
+    expect(totpCode(rfc4226Secret, 59, { period: 0 })).rejects.toThrow("totpCode: period must be a positive whole number of seconds");
+    expect(totpCode(rfc4226Secret, 10, { epoch: 20 })).rejects.toThrow("totpCode: seconds must not precede the epoch");
   });
 });
 

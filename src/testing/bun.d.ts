@@ -1,6 +1,3 @@
-// Module declarations rather than bun-types, which puts `Bun` and node's globals into scope over the Workers ones, and whose
-// `expect(actual?: never)` overload beats an any-typed value, so `expect(await response.json()).toEqual(…)` fails to typecheck.
-
 declare module "bun:test" {
   type AnyFn = (...args: any[]) => any;
 

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import gfm from "../../../tests/fixtures/markdown/gfm.json";
 import spec from "../../../tests/fixtures/markdown/spec.json";
-import { CRUCIBLE_RENDER_OPTIONS, CRUCIBLE_SCHEMA, STARTER_SCHEMA } from "./consumer-schemas.fixture";
+import { GLOBAL_ATTRIBUTE_RENDER_OPTIONS, GLOBAL_ATTRIBUTE_SCHEMA, STRICT_PATTERN_SCHEMA } from "./consumer-schemas.fixture";
 import { parseMarkdown } from "./document";
 import { GFM_TASK_LISTS } from "./gfm-task-lists.fixture";
 import { renderMarkdownHtml } from "./html";
@@ -33,7 +33,7 @@ const OPTION_SETS: readonly Omit<MarkdownRenderOptions, "schema">[] = [
   ...[2, 3, 4].map((headingOffset) => ({ headingOffset })),
 ];
 
-const DOCUMENTS: readonly MarkdownDocument[] = SOURCES.map((source) => parseMarkdown(source));
+const documents: readonly MarkdownDocument[] = SOURCES.map((source) => parseMarkdown(source));
 const PRESET_SCHEMA: HtmlSchema = { elements: MARKDOWN_ELEMENTS, url: ({ value }) => value };
 
 function createRecordingSchema(written: Map<string, Set<string>>): HtmlSchema {
@@ -54,19 +54,19 @@ function sortedAttributes(entries: Iterable<[string, Iterable<string>]>): Record
 }
 
 const written = new Map<string, Set<string>>();
-const RECORDING_SCHEMA = createRecordingSchema(written);
-const RENDERS = OPTION_SETS.flatMap((options) =>
-  DOCUMENTS.map((document) => ({
+const recordingSchema = createRecordingSchema(written);
+const fixedRenders = OPTION_SETS.flatMap((options) =>
+  documents.map((document) => ({
     preset: renderMarkdownHtml(document, { ...options, schema: PRESET_SCHEMA }),
-    permissive: renderMarkdownHtml(document, { ...options, schema: RECORDING_SCHEMA }),
+    permissive: renderMarkdownHtml(document, { ...options, schema: recordingSchema }),
   })),
 );
 
 describe("MARKDOWN_ELEMENTS", () => {
   test("renders every fixture under every option set exactly as a schema allowing everything does", () => {
-    const differing = RENDERS.filter(({ preset, permissive }) => preset !== permissive);
+    const differing = fixedRenders.filter(({ preset, permissive }) => preset !== permissive);
     expect(differing).toEqual([]);
-    expect(RENDERS).toHaveLength(OPTION_SETS.length * SOURCES.length);
+    expect(fixedRenders).toHaveLength(OPTION_SETS.length * SOURCES.length);
   });
 
   test("allows exactly the elements and attributes the default handlers write, no more and no fewer", () => {
@@ -81,7 +81,7 @@ describe("MARKDOWN_ELEMENTS", () => {
         .flatMap(({ attributes }) => attributes ?? [])
         .filter((name) => name.includes("style")),
     ).toEqual([]);
-    const styled = RENDERS.filter(({ preset }) => preset.includes(" style=") || preset.includes("<style"));
+    const styled = fixedRenders.filter(({ preset }) => preset.includes(" style=") || preset.includes("<style"));
     expect(styled).toEqual([]);
     expect(SOURCES.filter((source) => source.includes("<style"))).not.toEqual([]);
   });
@@ -102,14 +102,14 @@ describe("MARKDOWN_ELEMENTS", () => {
   });
 });
 
-describe("MARKDOWN_ELEMENTS rebuilding a consumer's schema", () => {
+describe("MARKDOWN_ELEMENTS rebuilding a hand-written schema", () => {
   const ALIGN = /^(left|center|right)$/;
   const TASK_LIST = /^contains-task-list$/;
 
-  test("rebuilds starter's schema as the preset plus its patterns, rendering every fixture identically", () => {
+  test("rebuilds a strict-pattern schema as the preset plus its patterns, rendering every fixture identically", () => {
     const { a, code, h2, img, input, li, ol, section, td, th, ul } = MARKDOWN_ELEMENTS;
     const rebuilt: HtmlSchema = {
-      url: STARTER_SCHEMA.url,
+      url: STRICT_PATTERN_SCHEMA.url,
       elements: {
         ...MARKDOWN_ELEMENTS,
         p: { attributes: ["class"], patterns: { class: /^callout-title$/ } },
@@ -127,14 +127,14 @@ describe("MARKDOWN_ELEMENTS rebuilding a consumer's schema", () => {
         aside: { attributes: ["class"], patterns: { class: /^callout callout-(note|tip|warning)$/ } },
       },
     };
-    const differing = DOCUMENTS.filter(
-      (document) => renderMarkdownHtml(document, { schema: rebuilt }) !== renderMarkdownHtml(document, { schema: STARTER_SCHEMA }),
+    const differing = documents.filter(
+      (document) => renderMarkdownHtml(document, { schema: rebuilt }) !== renderMarkdownHtml(document, { schema: STRICT_PATTERN_SCHEMA }),
     );
     expect(differing.map(({ source }) => source)).toEqual([]);
   });
 
-  test("rebuilds crucible's schema as the preset under its global attributes, rendering every fixture identically", () => {
-    const globals = CRUCIBLE_SCHEMA.elements.mark;
+  test("rebuilds a global-attribute schema as the preset under its global attributes, rendering every fixture identically", () => {
+    const globals = GLOBAL_ATTRIBUTE_SCHEMA.elements.mark;
     const withGlobals = (rule: ElementRule): ElementRule => ({
       ...rule,
       attributes: [...(globals?.attributes ?? []), ...(rule.attributes ?? [])],
@@ -149,13 +149,13 @@ describe("MARKDOWN_ELEMENTS rebuilding a consumer's schema", () => {
       time: { attributes: ["datetime"], patterns: { datetime: /^\d{4}-\d{2}-\d{2}$/ } },
     };
     const rebuilt: HtmlSchema = {
-      url: CRUCIBLE_SCHEMA.url,
+      url: GLOBAL_ATTRIBUTE_SCHEMA.url,
       elements: Object.fromEntries(Object.entries(rules).map(([tag, rule]) => [tag, withGlobals(rule)])),
     };
-    const differing = DOCUMENTS.filter(
+    const differing = documents.filter(
       (document) =>
-        renderMarkdownHtml(document, { ...CRUCIBLE_RENDER_OPTIONS, schema: rebuilt }) !==
-        renderMarkdownHtml(document, { ...CRUCIBLE_RENDER_OPTIONS, schema: CRUCIBLE_SCHEMA }),
+        renderMarkdownHtml(document, { ...GLOBAL_ATTRIBUTE_RENDER_OPTIONS, schema: rebuilt }) !==
+        renderMarkdownHtml(document, { ...GLOBAL_ATTRIBUTE_RENDER_OPTIONS, schema: GLOBAL_ATTRIBUTE_SCHEMA }),
     );
     expect(differing.map(({ source }) => source)).toEqual([]);
   });

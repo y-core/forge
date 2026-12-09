@@ -7,6 +7,7 @@ import { Forge } from "../../../src/app/forge-app";
 import { createHandlerFactory } from "../../../src/app/handler-factory";
 import { importKeyRing } from "../../../src/crypto/keyring/ring";
 import { createCsrfMintStage, issueCsrfToken } from "../../../src/form/csrf";
+import { escapeHtml } from "../../../src/html/escape";
 import { v } from "../../../src/validation/validation";
 
 interface Env {
@@ -22,6 +23,8 @@ const ContactSchema = v.strictObject({
   email: v.pipe(v.string(), v.email()),
   message: v.pipe(v.string(), v.minLength(1)),
 });
+
+const thank = (name: string): Response => new Response(`<p>Thanks, ${escapeHtml(name)}.</p>`, { headers: { "content-type": "text/html" } });
 
 const routes = createRoutes({
   token: new Route("GET", "/api/contact"),
@@ -39,17 +42,13 @@ app.map(
   createController(routes, {
     actions: {
       token: (context) => issueCsrfToken(context, "/api/contact").then((token) => new Response(token)),
-      contact: defineAction(routes.contact, {
-        schema: ContactSchema,
-        maxBytes: MAX_BYTES,
-        handle: (data) => new Response(`<p>Thanks, ${data.name}.</p>`, { headers: { "content-type": "text/html" } }),
-      }),
+      contact: defineAction(routes.contact, { schema: ContactSchema, maxBytes: MAX_BYTES, handle: (data) => thank(data.name) }),
       guardedToken: (context) => issueCsrfToken(context, "/api/guarded").then((token) => new Response(token)),
       guarded: defineAction(routes.guarded, {
         schema: ContactSchema,
         maxBytes: MAX_BYTES,
         turnstile: { action: "guarded", secretKey: () => "workers-form-secret", verify: () => ({ expectedHostname: "example.com" }) },
-        handle: (data) => new Response(`<p>Thanks, ${data.name}.</p>`, { headers: { "content-type": "text/html" } }),
+        handle: (data) => thank(data.name),
       }),
     },
   }),

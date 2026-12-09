@@ -1,16 +1,10 @@
 import { describe, expect, it } from "bun:test";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 import { MD_DOWN_QUERY, resolveDisclosure, trackViewport } from "./viewport-disclosure";
-
-class FakeMediaQueryList {
-  readonly media: string;
-
-  constructor(media: string) {
-    this.media = media;
-  }
-
-  addEventListener(): void {}
-}
+import { createFakeMediaQueryList } from "./viewport.fixture";
+import type { FakeMediaQueryList } from "./viewport.fixture";
 
 interface FakeWindow {
   matchMedia?: ((query: string) => unknown) | undefined;
@@ -30,7 +24,10 @@ class FakeDocument {
   }
 }
 
-function fakeDisclosure(view: FakeWindow = { matchMedia: (query) => new FakeMediaQueryList(query) }): { doc: FakeDocument; el: Element } {
+function createFakeDisclosure(view: FakeWindow = { matchMedia: (query) => createFakeMediaQueryList(false, query) }): {
+  doc: FakeDocument;
+  el: Element;
+} {
   const doc = new FakeDocument(view);
   const el = { nodeType: 1, open: false, ownerDocument: doc } as unknown as Element;
   return { doc, el };
@@ -50,20 +47,23 @@ function captureWarnings<T>(run: () => T): { result: T; warnings: string[] } {
 }
 
 describe("MD_DOWN_QUERY", () => {
-  it("matches only below Tailwind's `md` breakpoint, in `rem`", () => {
-    expect(MD_DOWN_QUERY).toBe("(max-width: 47.99rem)");
+  it("is the exact complement of Tailwind's `md`, read from its `--breakpoint-md` token", () => {
+    const theme = readFileSync(fileURLToPath(import.meta.resolve("tailwindcss/theme.css")), "utf-8");
+    const md = /--breakpoint-md:\s*([^;]+);/.exec(theme)?.[1];
+
+    expect(MD_DOWN_QUERY).toBe(`(width < ${md})`);
   });
 });
 
 describe("resolveDisclosure", () => {
   it("returns a given element that has an `open` property", () => {
-    const { el } = fakeDisclosure();
+    const { el } = createFakeDisclosure();
 
     expect(resolveDisclosure("mountTest", { element: el })).toBe(el as HTMLDetailsElement);
   });
 
   it("resolves a selector in the document of `within`", () => {
-    const { doc, el } = fakeDisclosure();
+    const { doc, el } = createFakeDisclosure();
     doc.found["#bar"] = el;
 
     expect(resolveDisclosure("mountTest", { selector: "#bar", within: doc as unknown as Node })).toBe(el as HTMLDetailsElement);
@@ -76,7 +76,7 @@ describe("resolveDisclosure", () => {
   });
 
   it("throws naming the owner and the selector when nothing resolves", () => {
-    const { doc } = fakeDisclosure();
+    const { doc } = createFakeDisclosure();
 
     expect(() => resolveDisclosure("mountTest", { selector: "#missing", within: doc as unknown as Node })).toThrow(
       "mountTest: `#missing` did not resolve to a disclosure with an `open` property",
@@ -90,7 +90,7 @@ describe("resolveDisclosure", () => {
 
 describe("trackViewport", () => {
   it("returns the disclosure realm's MediaQueryList for the query, without warning", () => {
-    const { el } = fakeDisclosure();
+    const { el } = createFakeDisclosure();
 
     const { result, warnings } = captureWarnings(() => trackViewport("test-tag", el, "(max-width: 30rem)"));
 
@@ -99,7 +99,7 @@ describe("trackViewport", () => {
   });
 
   it("warns under the tag and returns null when the realm has no matchMedia", () => {
-    const { el } = fakeDisclosure({});
+    const { el } = createFakeDisclosure({});
 
     const { result, warnings } = captureWarnings(() => trackViewport("test-tag", el, MD_DOWN_QUERY));
 
@@ -108,7 +108,7 @@ describe("trackViewport", () => {
   });
 
   it("warns under the tag and returns null when the MediaQueryList has no addEventListener", () => {
-    const { el } = fakeDisclosure({ matchMedia: () => ({}) });
+    const { el } = createFakeDisclosure({ matchMedia: () => ({}) });
 
     const { result, warnings } = captureWarnings(() => trackViewport("test-tag", el, MD_DOWN_QUERY));
 

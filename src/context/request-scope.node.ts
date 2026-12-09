@@ -11,8 +11,9 @@ export class RequestFreeBundleError extends Error {
   }
 }
 
-/** Refuses every read and write of a request's context, so a bundle-built middleware cannot split state from the source. @internal */
+/** Refuses every read and write of a request's context. @internal */
 export const requestScope: RequestScope = {
+  // A bundle-built middleware would otherwise keep request state apart from the source module's.
   read: () => {
     throw new RequestFreeBundleError();
   },

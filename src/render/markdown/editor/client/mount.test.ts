@@ -7,11 +7,11 @@ import { EditorView, keymap } from "@codemirror/view";
 import type { WidgetType } from "@codemirror/view";
 import fc from "fast-check";
 
-import { continueListCommand, draftOf, viewportKeymap } from "./commands";
+import { continueListCommand, readDraft, viewportKeymap } from "./commands";
 import { buildDecorations } from "./decorations";
 import { TEST_DIALECT } from "./dialect.fixture";
 import { revealActiveLines } from "./hybrid";
-import { createViewportState, replaceTransaction, viewportEffects } from "./mount";
+import { createViewportState, createReplaceTransaction, createViewportEffects } from "./mount";
 import { ROUND_TRIP_MARKDOWN } from "./round-trip.fixture";
 import { editorTheme } from "./theme";
 import type { ViewportMode, ViewportRendering } from "./types";
@@ -31,7 +31,7 @@ function opened(at: Viewport, markdown = ROUND_TRIP_MARKDOWN): EditorState {
 }
 
 function switched(state: EditorState, to: Viewport): EditorState {
-  return state.update({ effects: viewportEffects(to.mode, to.rendering) }).state;
+  return state.update({ effects: createViewportEffects(to.mode, to.rendering) }).state;
 }
 
 function behavior(state: EditorState) {
@@ -43,7 +43,6 @@ function behavior(state: EditorState) {
   };
 }
 
-// The html rendering is read-only whatever mode was asked for.
 function expectedBehavior(at: Viewport) {
   const editing = at.mode === "edit" && at.rendering !== "html";
   return { readOnly: !editing, editable: editing, reveal: editing, atomicSources: at.rendering === "styled" ? 1 : 0 };
@@ -90,7 +89,7 @@ describe("createViewportState", () => {
 
   for (const at of STATES) {
     it(`drafts the markdown it was given in ${name(at)}`, () => {
-      expect(draftOf(opened(at)).text).toBe(ROUND_TRIP_MARKDOWN);
+      expect(readDraft(opened(at)).text).toBe(ROUND_TRIP_MARKDOWN);
     });
   }
 
@@ -118,20 +117,18 @@ describe("createViewportState", () => {
   });
 
   it("ranks the dialect's theme ahead of the viewport's own, so the dialect wins a tie with the base styles", () => {
-    const dialectTheme = EditorView.theme({ ".cm-md-callout-note": { borderInlineStartColor: "rgb(1, 2, 3)" } });
-    const [dialectModule] = EditorState.create({ extensions: dialectTheme }).facet(EditorView.styleModule);
     const [baseModule] = EditorState.create({ extensions: editorTheme }).facet(EditorView.styleModule);
     const state = createViewportState({
       markdown: "a",
       mode: "view",
       rendering: "styled",
       label: "Page body",
-      dialect: { ...TEST_DIALECT, theme: dialectTheme },
+      dialect: { ...TEST_DIALECT, theme: { ".cm-md-callout-note": { borderInlineStartColor: "rgb(1, 2, 3)" } } },
     });
+    const modules = state.facet(EditorView.styleModule);
+    const dialectAt = modules.findIndex((module) => module.getRules().includes("border-inline-start-color: rgb(1, 2, 3)"));
 
-    const ranked = state.facet(EditorView.styleModule).filter((module) => module === dialectModule || module === baseModule);
-
-    expect(ranked).toEqual([dialectModule, baseModule]);
+    expect([dialectAt === -1, dialectAt < modules.indexOf(baseModule as (typeof modules)[number])]).toEqual([false, true]);
   });
 
   it("holds the markdown it was given byte for byte", () => {
@@ -156,13 +153,13 @@ describe("createViewportState", () => {
   });
 });
 
-describe("viewportEffects", () => {
+describe("createViewportEffects", () => {
   for (const from of STATES) {
-    const neighbours: Viewport[] = [
+    const neighbors: Viewport[] = [
       { mode: from.mode === "edit" ? "view" : "edit", rendering: from.rendering },
       ...RENDERINGS.filter((rendering) => rendering !== from.rendering).map((rendering) => ({ mode: from.mode, rendering })),
     ];
-    for (const to of neighbours) {
+    for (const to of neighbors) {
       it(`switches ${name(from)} to ${name(to)} with the text byte-identical and the new behavior in force`, () => {
         const next = switched(opened(from), to);
 
@@ -236,7 +233,7 @@ describe("the viewport's history", () => {
       const viewing = switched(edited, { mode: "view", rendering });
 
       const undone = ran(undo, viewing);
-      const redone = ran(redo, ran(undo, edited).state.update({ effects: viewportEffects("view", rendering) }).state);
+      const redone = ran(redo, ran(undo, edited).state.update({ effects: createViewportEffects("view", rendering) }).state);
 
       expect([undone.ran, undone.state.doc.toString(), redone.ran, redone.state.doc.toString()]).toEqual([
         false,
@@ -248,11 +245,11 @@ describe("the viewport's history", () => {
   }
 });
 
-describe("replaceTransaction", () => {
+describe("createReplaceTransaction", () => {
   const EDIT = { mode: "edit", rendering: "styled" } as const;
 
   function replaced(state: EditorState, markdown: string, preserveSelection?: boolean): EditorState {
-    return state.update(replaceTransaction(state, markdown, preserveSelection === undefined ? {} : { preserveSelection })).state;
+    return state.update(createReplaceTransaction(state, markdown, preserveSelection === undefined ? {} : { preserveSelection })).state;
   }
 
   function selectedAt(markdown: string, anchor: number, head = anchor): EditorState {
@@ -285,6 +282,14 @@ describe("replaceTransaction", () => {
     const state = replaced(selectedAt(before, before.indexOf("gamma") + 2), after, true);
 
     expect(state.selection.main.head).toBe(after.indexOf("gamma") + 2);
+  });
+
+  it("moves a cursor inside a changed span to that span's start when preserveSelection is set", () => {
+    const before = "alpha\nbeta\ngamma\n";
+    const after = "alpha\nBETA ADDED\ngamma\n";
+    const state = replaced(selectedAt(before, before.indexOf("beta") + 2), after, true);
+
+    expect(state.selection.main.head).toBe(after.indexOf("BETA"));
   });
 
   it("keeps a selection before the changed span where it was when preserveSelection is set", () => {

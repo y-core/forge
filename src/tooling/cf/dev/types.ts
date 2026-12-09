@@ -37,20 +37,23 @@ export interface DevProfile {
   readonly origin: string;
 }
 
-/** Why `.forge/settings.json` cannot be used: not readable as JSON, or holding settings `forge cf dev` refuses, each described without its value. @internal */
+/** Why `.forge/settings.json` cannot be used: not readable as JSON, or holding settings `forge cf dev` refuses. @internal */
 export type DevSettingsProblem = { kind: "unreadable" } | { kind: "invalid"; issues: readonly string[] };
 
-/** How a judged verb reaches Cloudflare for its secrets pre-check, each defaulting to the process's own. */
+/** How a judged verb reaches Cloudflare for its secrets pre-check, each defaulting to the process's own. @internal */
 export interface JudgedRemoteDeps {
   fetch?: typeof globalThis.fetch;
   env?: CfCredentialEnv;
 }
 
+/** What a judged deploy verb runs with: the environment, config, secrets module, wrangler's own arguments and remote access. @internal */
 export interface JudgedRun {
   env: string | undefined;
   config: string | undefined;
   check: boolean;
   secrets: string | undefined;
+  /** Whether to refuse while the deployed Worker lacks a declared secret; false only where a sync the run has not yet made would settle it. */
+  judgesSecrets: boolean;
   verbOnly: readonly string[];
   root: string;
   remote: JudgedRemoteDeps;

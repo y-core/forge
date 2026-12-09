@@ -7,7 +7,7 @@ import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
 import { generateUuidv7 } from "../../storage/db/uuid";
 import { AuthStoreError } from "../errors";
-import { fakeFactorCaller, lateLandingLogger } from "../factors/factors.fixture";
+import { createFakeFactorCaller, lateLandingLogger } from "../factors/factors.fixture";
 import { createFactorRegistry } from "../factors/registry";
 import type {
   AuthFactorCaller,
@@ -25,7 +25,7 @@ import { createSigninFlow, redactSigninReason } from "./signin";
 import type { AuthIssueOutcome } from "./types";
 import type { AuthSigninNotice, AuthSigninOptions, AuthSigninReason } from "./types";
 
-const USER_ID = generateUuidv7();
+const fixedUserId = generateUuidv7();
 const EMAIL = "Person@Example.COM";
 const EMAIL_KEY = "person@example.com";
 const AT = 1_700_000_000_000;
@@ -46,7 +46,7 @@ const OTP_TTL_MS = 600_000;
 
 function implicitFactor(
   spy: FactorSpy,
-  verdict: Result<AuthFactorVerified, AuthFactorReason> = ok({ kind: "email-otp", userId: USER_ID, verifiedAt: AT }),
+  verdict: Result<AuthFactorVerified, AuthFactorReason> = ok({ kind: "email-otp", userId: fixedUserId, verifiedAt: AT }),
 ): ImplicitFactorService<"email-otp"> {
   return {
     kind: "email-otp",
@@ -107,7 +107,7 @@ const RECOVERY_CODE: RecoveryCodeFactorService = {
   remaining: () => Promise.resolve(ok(0)),
 };
 
-function fakeFactorStore(enrolled: readonly AuthFactor[] = []): FactorStore {
+function createFakeFactorStore(enrolled: readonly AuthFactor[] = []): FactorStore {
   return {
     listByUser: () => Promise.resolve(ok(enrolled)),
     find: () => Promise.resolve(ok(null)),
@@ -126,7 +126,7 @@ function fakeFactorStore(enrolled: readonly AuthFactor[] = []): FactorStore {
 
 function userRow(overrides: Partial<AuthUser> = {}): AuthUser {
   return {
-    id: USER_ID,
+    id: fixedUserId,
     email: "person@example.com",
     emailKey: EMAIL_KEY,
     emailVerifiedAt: 1_600_000_000_000,
@@ -140,7 +140,7 @@ function userRow(overrides: Partial<AuthUser> = {}): AuthUser {
   };
 }
 
-function fakeUsers(rows: readonly AuthUser[]) {
+function createFakeUsers(rows: readonly AuthUser[]) {
   const held = [...rows];
   const verifiedAt: number[] = [];
   const reads: string[] = [];
@@ -193,14 +193,14 @@ function capturingLogger() {
   return { logger, records };
 }
 
-function fakeDeferral() {
+function createFakeDeferral() {
   const scheduled: Promise<AuthIssueOutcome>[] = [];
   return { defer: (work: Promise<unknown>) => void scheduled.push(work as Promise<AuthIssueOutcome>), scheduled };
 }
 
 interface Scene {
-  users: ReturnType<typeof fakeUsers>;
-  deferral: ReturnType<typeof fakeDeferral>;
+  users: ReturnType<typeof createFakeUsers>;
+  deferral: ReturnType<typeof createFakeDeferral>;
   primary: FactorSpy;
   stepUp: FactorSpy;
   decoyed: string[];
@@ -222,7 +222,7 @@ function flow(
     keys: ring,
     users: world.users.store,
     ...decoyStores(world.decoyed),
-    factors: createFactorRegistry(fakeFactorStore(enrolled), factors),
+    factors: createFactorRegistry(createFakeFactorStore(enrolled), factors),
     defer: world.deferral.defer,
     ...overrides,
   };
@@ -231,8 +231,8 @@ function flow(
 
 function scene(users: readonly AuthUser[] = [userRow()]): Scene {
   return {
-    users: fakeUsers(users),
-    deferral: fakeDeferral(),
+    users: createFakeUsers(users),
+    deferral: createFakeDeferral(),
     primary: { challenged: [], verified: [] },
     stepUp: { challenged: [], verified: [] },
     decoyed: [],
@@ -242,7 +242,7 @@ function scene(users: readonly AuthUser[] = [userRow()]): Scene {
 function factorRow(kind: AuthFactor["kind"], confirmedAt: number | null): AuthFactor {
   return {
     id: generateUuidv7(),
-    userId: USER_ID,
+    userId: fixedUserId,
     kind,
     secret: null,
     lastCounter: null,
@@ -260,7 +260,7 @@ describe("createSigninFlow — anti-enumeration on complete", () => {
   const DEACTIVATED = userRow({ deactivatedAt: 1_650_000_000_000 });
 
   async function work(world: Scene, email: string) {
-    const outcome = await flow(world, "none", [], err("unrecognized" as const)).complete(email, "000000", AT, fakeFactorCaller());
+    const outcome = await flow(world, "none", [], err("unrecognized" as const)).complete(email, "000000", AT, createFakeFactorCaller());
     return { reads: world.users.reads, verified: world.primary.verified.length, decoyed: world.decoyed, outcome };
   }
 
@@ -280,7 +280,7 @@ describe("createSigninFlow — anti-enumeration on complete", () => {
     const known = await work(scene(), EMAIL);
 
     expect(unknown.decoyed.map((call) => call.split(":")[0])).toEqual(["countAttempt", "read"]);
-    expect(unknown.decoyed.some((call) => call.endsWith(USER_ID))).toBe(false);
+    expect(unknown.decoyed.some((call) => call.endsWith(fixedUserId))).toBe(false);
     expect(deactivated.decoyed).toEqual(unknown.decoyed);
     expect({ decoyed: known.decoyed, verified: known.verified }).toEqual({ decoyed: [], verified: 1 });
   });
@@ -299,8 +299,8 @@ describe("createSigninFlow — anti-enumeration on complete", () => {
   });
 
   it("answers a throttled known address exactly as it answers an unknown one", async () => {
-    const throttled = await flow(scene(), "none", [], err("too-many-attempts" as const)).complete(EMAIL, "000000", AT, fakeFactorCaller());
-    const tooSoon = await flow(scene(), "none", [], err("too-soon" as const)).complete(EMAIL, "000000", AT, fakeFactorCaller());
+    const throttled = await flow(scene(), "none", [], err("too-many-attempts" as const)).complete(EMAIL, "000000", AT, createFakeFactorCaller());
+    const tooSoon = await flow(scene(), "none", [], err("too-soon" as const)).complete(EMAIL, "000000", AT, createFakeFactorCaller());
     const unknown = await work(scene([]), "nobody@example.com");
 
     expect(throttled).toEqual({ ok: false, error: "unrecognized" });
@@ -312,14 +312,14 @@ describe("createSigninFlow — anti-enumeration on complete", () => {
     const unknown = await work(scene([]), "nobody@example.com");
     const outcomes = [];
     for (const reason of ["locked", "lock-started"] as const) {
-      outcomes.push(await flow(scene(), "none", [], err(reason)).complete(EMAIL, "000000", AT, fakeFactorCaller()));
+      outcomes.push(await flow(scene(), "none", [], err(reason)).complete(EMAIL, "000000", AT, createFakeFactorCaller()));
     }
     expect(outcomes).toEqual([unknown.outcome, unknown.outcome]);
     expect(unknown.outcome).toEqual({ ok: false, error: "unrecognized" });
   });
 
   it("carries every other refusal through unfolded, so an operator still reads the true reason", async () => {
-    const expired = await flow(scene(), "none", [], err("expired" as const)).complete(EMAIL, "000000", AT, fakeFactorCaller());
+    const expired = await flow(scene(), "none", [], err("expired" as const)).complete(EMAIL, "000000", AT, createFakeFactorCaller());
     expect(expired).toEqual({ ok: false, error: "expired" });
   });
 });
@@ -329,7 +329,7 @@ describe("createSigninFlow — the step-up path keeps the true reason", () => {
     const world = scene();
     const signin = flow(world, "mandatory", [factorRow("totp-app", 1)]);
     world.stepUp.verdict = err("too-many-attempts" as const);
-    expect(await signin.stepUp(USER_ID, "totp-app", "000000", AT, fakeFactorCaller())).toEqual({ ok: false, error: "too-many-attempts" });
+    expect(await signin.stepUp(fixedUserId, "totp-app", "000000", AT, createFakeFactorCaller())).toEqual({ ok: false, error: "too-many-attempts" });
   });
 
   it("answers `locked` and `lock-started` from stepUp, so the caller can tell the lock's start apart and notify once", async () => {
@@ -337,7 +337,9 @@ describe("createSigninFlow — the step-up path keeps the true reason", () => {
     for (const reason of ["locked", "lock-started"] as const) {
       const world = scene();
       world.stepUp.verdict = err(reason);
-      outcomes.push(await flow(world, "mandatory", [factorRow("totp-app", 1)]).stepUp(USER_ID, "totp-app", "000000", AT, fakeFactorCaller()));
+      outcomes.push(
+        await flow(world, "mandatory", [factorRow("totp-app", 1)]).stepUp(fixedUserId, "totp-app", "000000", AT, createFakeFactorCaller()),
+      );
     }
     expect(outcomes).toEqual([
       { ok: false, error: "locked" },
@@ -349,7 +351,7 @@ describe("createSigninFlow — the step-up path keeps the true reason", () => {
     const world = scene();
     const signin = flow(world, "mandatory", [factorRow("totp-app", 1)]);
     world.stepUp.verdict = err("unusable" as const);
-    expect(await signin.stepUp(USER_ID, "totp-app", "000000", AT, fakeFactorCaller())).toEqual({ ok: false, error: "unusable" });
+    expect(await signin.stepUp(fixedUserId, "totp-app", "000000", AT, createFakeFactorCaller())).toEqual({ ok: false, error: "unusable" });
   });
 });
 
@@ -357,13 +359,15 @@ describe("createSigninFlow — anti-enumeration on request", () => {
   it("answers a registered address and an unknown one with the identical value", async () => {
     const known = scene();
     const unknown = scene([]);
-    expect(flow(known).request(EMAIL, AT, fakeFactorCaller())).toEqual(flow(unknown).request("nobody@example.com", AT, fakeFactorCaller()));
+    expect(flow(known).request(EMAIL, AT, createFakeFactorCaller())).toEqual(
+      flow(unknown).request("nobody@example.com", AT, createFakeFactorCaller()),
+    );
     await Promise.all([...known.deferral.scheduled, ...unknown.deferral.scheduled]);
   });
 
   it("schedules deferred work on the unknown-address branch too, and that work is the decoy", async () => {
     const unknown = scene([]);
-    flow(unknown).request("nobody@example.com", AT, fakeFactorCaller());
+    flow(unknown).request("nobody@example.com", AT, createFakeFactorCaller());
     expect(unknown.deferral.scheduled).toHaveLength(1);
     expect(await (unknown.deferral.scheduled[0] as Promise<AuthIssueOutcome>)).toBe("decoyed");
     expect(unknown.primary.challenged).toEqual([]);
@@ -372,16 +376,16 @@ describe("createSigninFlow — anti-enumeration on request", () => {
   it("schedules a real challenge on the known-address branch, off the caller's clock", async () => {
     const known = scene();
     known.deferral.scheduled.length = 0;
-    flow(known).request(EMAIL, AT, fakeFactorCaller());
+    flow(known).request(EMAIL, AT, createFakeFactorCaller());
     expect(known.deferral.scheduled).toHaveLength(1);
     expect(known.primary.challenged).toEqual([]);
     expect(await (known.deferral.scheduled[0] as Promise<AuthIssueOutcome>)).toBe("challenged");
-    expect(known.primary.challenged).toEqual([USER_ID]);
+    expect(known.primary.challenged).toEqual([fixedUserId]);
   });
 
   it("folds a case-different spelling of one mailbox onto the same account", async () => {
     const known = scene();
-    flow(known).request("PERSON@EXAMPLE.COM", AT, fakeFactorCaller());
+    flow(known).request("PERSON@EXAMPLE.COM", AT, createFakeFactorCaller());
     expect(await (known.deferral.scheduled[0] as Promise<AuthIssueOutcome>)).toBe("challenged");
   });
 });
@@ -392,7 +396,7 @@ describe("createSigninFlow — a store failure returned inside the deferred work
     const captured = capturingLogger();
     const failure = new AuthStoreError("unavailable", "users.findByEmailKey");
     const users: UserStore = { ...world.users.store, findByEmailKey: () => Promise.resolve(err(failure)) };
-    const answered = flow(world, "none", [], undefined, { users, logger: captured.logger }).request(EMAIL, AT, fakeFactorCaller());
+    const answered = flow(world, "none", [], undefined, { users, logger: captured.logger }).request(EMAIL, AT, createFakeFactorCaller());
     expect(answered).toEqual({ kind: "email-otp", expiresAt: AT + OTP_TTL_MS });
     expect(await Promise.all(world.deferral.scheduled)).toEqual(["unavailable"]);
     expect({ challenged: world.primary.challenged, decoyed: world.decoyed, records: captured.records }).toEqual({
@@ -405,10 +409,10 @@ describe("createSigninFlow — a store failure returned inside the deferred work
   it("settles to unavailable with no challenge and no log line when the primary factor refuses with unavailable", async () => {
     const world = scene();
     const captured = capturingLogger();
-    const factors = createFactorRegistry(fakeFactorStore(), {
+    const factors = createFactorRegistry(createFakeFactorStore(), {
       primary: { ...implicitFactor(world.primary), createChallenge: () => Promise.resolve(err("unavailable" as const)) },
     });
-    const answered = flow(world, "none", [], undefined, { factors, logger: captured.logger }).request(EMAIL, AT, fakeFactorCaller());
+    const answered = flow(world, "none", [], undefined, { factors, logger: captured.logger }).request(EMAIL, AT, createFakeFactorCaller());
     expect(answered).toEqual({ kind: "email-otp", expiresAt: AT + OTP_TTL_MS });
     expect(await Promise.all(world.deferral.scheduled)).toEqual(["unavailable"]);
     expect({ challenged: world.primary.challenged, records: captured.records }).toEqual({ challenged: [], records: [] });
@@ -421,7 +425,7 @@ describe("createSigninFlow — a deferred failure logged to an asynchronous chan
     const late = lateLandingLogger();
     const failure = new AuthStoreError("unavailable", "users.findByEmailKey");
     const users: UserStore = { ...world.users.store, findByEmailKey: () => Promise.resolve(err(failure)) };
-    flow(world, "none", [], undefined, { users, logger: late.logger }).request(EMAIL, AT, fakeFactorCaller());
+    flow(world, "none", [], undefined, { users, logger: late.logger }).request(EMAIL, AT, createFakeFactorCaller());
     await Promise.all(world.deferral.scheduled);
     expect(late.landed).toEqual(["auth.signin.issue.failed"]);
   });
@@ -453,7 +457,7 @@ describe("createSigninFlow — a failure whose message names the address", () =>
     it(`logs the event and the error's type alone when ${name}, the address nowhere in the record`, async () => {
       const world = scene();
       const captured = capturingLogger();
-      flow(world, "none", [], undefined, { ...overrides(world), logger: captured.logger }).request(EMAIL, AT, fakeFactorCaller());
+      flow(world, "none", [], undefined, { ...overrides(world), logger: captured.logger }).request(EMAIL, AT, createFakeFactorCaller());
       expect(await Promise.all(world.deferral.scheduled)).toEqual(["unavailable"]);
       const serialized = JSON.stringify(captured.records).toLowerCase();
       expect({ records: captured.records, addressed: serialized.includes(EMAIL_KEY) }).toEqual({
@@ -479,7 +483,7 @@ describe("createSigninFlow — a throw inside the deferred work", () => {
       seed: [userRow()],
       email: EMAIL,
       overrides: (world: Scene): Partial<AuthSigninOptions> => ({
-        factors: createFactorRegistry(fakeFactorStore(), {
+        factors: createFactorRegistry(createFakeFactorStore(), {
           primary: { ...implicitFactor(world.primary), createChallenge: () => Promise.reject(outage) },
         }),
       }),
@@ -494,7 +498,11 @@ describe("createSigninFlow — a throw inside the deferred work", () => {
     it(`settles to unavailable and logs the error when ${name}`, async () => {
       const world = scene(seed);
       const captured = capturingLogger();
-      const answered = flow(world, "none", [], undefined, { ...overrides(world), logger: captured.logger }).request(email, AT, fakeFactorCaller());
+      const answered = flow(world, "none", [], undefined, { ...overrides(world), logger: captured.logger }).request(
+        email,
+        AT,
+        createFakeFactorCaller(),
+      );
       expect(answered).toEqual({ kind: "email-otp", expiresAt: AT + OTP_TTL_MS });
       expect(await Promise.all(world.deferral.scheduled)).toEqual(["unavailable"]);
       expect(captured.records).toEqual([{ level: "error", message: "auth.signin.issue.failed", data: { thrown: { type: "Error" } } }]);
@@ -505,32 +513,35 @@ describe("createSigninFlow — a throw inside the deferred work", () => {
 describe("createSigninFlow — completing a sign-in", () => {
   it("refuses an unknown address without touching the factor", async () => {
     const unknown = scene([]);
-    expect(await flow(unknown).complete("nobody@example.com", "123456", AT, fakeFactorCaller())).toEqual({ ok: false, error: "unrecognized" });
+    expect(await flow(unknown).complete("nobody@example.com", "123456", AT, createFakeFactorCaller())).toEqual({
+      ok: false,
+      error: "unrecognized",
+    });
     expect(unknown.primary.verified).toEqual([]);
   });
 
   it("passes the factor's own refusal straight through, except the four that name the address", async () => {
     const known = scene();
-    const refused = await flow(known, "none", [], err("expired")).complete(EMAIL, "123456", AT, fakeFactorCaller());
+    const refused = await flow(known, "none", [], err("expired")).complete(EMAIL, "123456", AT, createFakeFactorCaller());
     expect(refused).toEqual({ ok: false, error: "expired" });
   });
 
   it("marks the address verified on the first pass of the primary factor", async () => {
     const known = scene([userRow({ emailVerifiedAt: null })]);
-    const outcome = await flow(known).complete(EMAIL, "123456", AT, fakeFactorCaller());
+    const outcome = await flow(known).complete(EMAIL, "123456", AT, createFakeFactorCaller());
     expect(known.users.verifiedAt).toEqual([AT]);
     expect(outcome.ok && outcome.data.user.emailVerifiedAt).toBe(AT);
   });
 
   it("passes the primary factor's wrong-code count on, and adds no key for one where the factor reported none", async () => {
     const guessed = { factorKind: "email-otp", guesses: 4 } as const;
-    const counted = await flow(scene(), "none", [], ok({ kind: "email-otp", userId: USER_ID, verifiedAt: AT, guessed })).complete(
+    const counted = await flow(scene(), "none", [], ok({ kind: "email-otp", userId: fixedUserId, verifiedAt: AT, guessed })).complete(
       EMAIL,
       "123456",
       AT,
-      fakeFactorCaller(),
+      createFakeFactorCaller(),
     );
-    const uncounted = await flow(scene()).complete(EMAIL, "123456", AT, fakeFactorCaller());
+    const uncounted = await flow(scene()).complete(EMAIL, "123456", AT, createFakeFactorCaller());
     expect({ counted: counted.ok && counted.data.guessed, uncounted: uncounted.ok && "guessed" in uncounted.data }).toEqual({
       counted: guessed,
       uncounted: false,
@@ -539,35 +550,35 @@ describe("createSigninFlow — completing a sign-in", () => {
 
   it("does not re-mark an address that is already verified", async () => {
     const known = scene();
-    await flow(known).complete(EMAIL, "123456", AT, fakeFactorCaller());
+    await flow(known).complete(EMAIL, "123456", AT, createFakeFactorCaller());
     expect(known.users.verifiedAt).toEqual([]);
   });
 });
 
 describe("createSigninFlow — the second-factor requirement", () => {
   it("completes where no second factor is offered", async () => {
-    const outcome = await flow(scene()).complete(EMAIL, "123456", AT, fakeFactorCaller());
+    const outcome = await flow(scene()).complete(EMAIL, "123456", AT, createFakeFactorCaller());
     expect(outcome.ok && outcome.data.resolution).toEqual({ status: "satisfied" });
   });
 
   it("answers `enrollment-required` as a success under `mandatory` with nothing enrolled", async () => {
-    const outcome = await flow(scene(), "mandatory").complete(EMAIL, "123456", AT, fakeFactorCaller());
+    const outcome = await flow(scene(), "mandatory").complete(EMAIL, "123456", AT, createFakeFactorCaller());
     expect(outcome.ok).toBe(true);
     expect(outcome.ok && outcome.data.resolution).toEqual({ status: "enrollment-required", kinds: ["totp-app"], stepUpKinds: [] });
   });
 
   it("completes under `optional` with nothing enrolled, and demands a step-up once one is", async () => {
-    const empty = await flow(scene(), "optional").complete(EMAIL, "123456", AT, fakeFactorCaller());
+    const empty = await flow(scene(), "optional").complete(EMAIL, "123456", AT, createFakeFactorCaller());
     expect(empty.ok && empty.data.resolution).toEqual({ status: "satisfied" });
 
-    const held = await flow(scene(), "optional", [factorRow("totp-app", 5_000)]).complete(EMAIL, "123456", AT, fakeFactorCaller());
+    const held = await flow(scene(), "optional", [factorRow("totp-app", 5_000)]).complete(EMAIL, "123456", AT, createFakeFactorCaller());
     expect(held.ok && held.data.resolution).toEqual({ status: "step-up-required", kinds: ["totp-app"] });
   });
 
   it("asks the same of an admin as of anyone, since no requirement is scoped to roles", async () => {
     const outcomes = await Promise.all(
       (["mandatory", "optional"] as const).flatMap((requirement) =>
-        [true, false].map((isAdmin) => flow(scene([userRow({ isAdmin })]), requirement).complete(EMAIL, "123456", AT, fakeFactorCaller())),
+        [true, false].map((isAdmin) => flow(scene([userRow({ isAdmin })]), requirement).complete(EMAIL, "123456", AT, createFakeFactorCaller())),
       ),
     );
     expect(outcomes.map((outcome) => outcome.ok && outcome.data.resolution.status)).toEqual([
@@ -584,22 +595,22 @@ describe("createSigninFlow — a deactivated account", () => {
 
   it("refuses to complete a sign-in, without ever reaching the factor", async () => {
     const closed = deactivated();
-    expect(await flow(closed).complete(EMAIL, "123456", AT, fakeFactorCaller())).toEqual({ ok: false, error: "deactivated" });
+    expect(await flow(closed).complete(EMAIL, "123456", AT, createFakeFactorCaller())).toEqual({ ok: false, error: "deactivated" });
     expect(closed.primary.verified).toEqual([]);
   });
 
   it("refuses to issue or to verify a step-up", async () => {
     const closed = deactivated();
     const built = flow(closed, "optional");
-    expect(await built.requestStepUp(USER_ID, "totp-app", AT, fakeFactorCaller())).toEqual({ ok: false, error: "deactivated" });
-    expect(await built.stepUp(USER_ID, "totp-app", "123456", AT, fakeFactorCaller())).toEqual({ ok: false, error: "deactivated" });
+    expect(await built.requestStepUp(fixedUserId, "totp-app", AT, createFakeFactorCaller())).toEqual({ ok: false, error: "deactivated" });
+    expect(await built.stepUp(fixedUserId, "totp-app", "123456", AT, createFakeFactorCaller())).toEqual({ ok: false, error: "deactivated" });
     expect(closed.stepUp.challenged).toEqual([]);
     expect(closed.stepUp.verified).toEqual([]);
   });
 
   it("still issues the deferred challenge, because refusing it early would name the account", async () => {
     const closed = deactivated();
-    flow(closed).request(EMAIL, AT, fakeFactorCaller());
+    flow(closed).request(EMAIL, AT, createFakeFactorCaller());
     expect(await (closed.deferral.scheduled[0] as Promise<AuthIssueOutcome>)).toBe("challenged");
   });
 });
@@ -608,46 +619,78 @@ describe("createSigninFlow — the step-up entry points", () => {
   it("issues and verifies a step-up for an active account", async () => {
     const open = scene();
     const built = flow(open, "optional");
-    expect(await built.requestStepUp(USER_ID, "totp-app", AT, fakeFactorCaller())).toEqual({
+    expect(await built.requestStepUp(fixedUserId, "totp-app", AT, createFakeFactorCaller())).toEqual({
       ok: true,
       data: { kind: "totp-app", expiresAt: AT + 30_000 },
     });
-    expect(await built.stepUp(USER_ID, "totp-app", "123456", AT, fakeFactorCaller())).toEqual({
+    expect(await built.stepUp(fixedUserId, "totp-app", "123456", AT, createFakeFactorCaller())).toEqual({
       ok: true,
-      data: { kind: "totp-app", userId: USER_ID, verifiedAt: AT },
+      data: { kind: "totp-app", userId: fixedUserId, verifiedAt: AT },
     });
   });
 
   it("refuses a kind that is not an offered step-up, and the primary factor from a user holding a second one", async () => {
     const world = scene();
     const built = flow(world, "optional", [factorRow("totp-app", 1)]);
-    expect(await built.requestStepUp(USER_ID, "email-otp", AT, fakeFactorCaller())).toEqual({ ok: false, error: "not-enrolled" });
-    expect(await built.stepUp(USER_ID, "email-otp", "123456", AT, fakeFactorCaller())).toEqual({ ok: false, error: "not-enrolled" });
-    expect(await built.stepUp(USER_ID, "passkey", "123456", AT, fakeFactorCaller())).toEqual({ ok: false, error: "not-enrolled" });
+    expect(await built.requestStepUp(fixedUserId, "email-otp", AT, createFakeFactorCaller())).toEqual({ ok: false, error: "not-enrolled" });
+    expect(await built.stepUp(fixedUserId, "email-otp", "123456", AT, createFakeFactorCaller())).toEqual({ ok: false, error: "not-enrolled" });
+    expect(await built.stepUp(fixedUserId, "passkey", "123456", AT, createFakeFactorCaller())).toEqual({ ok: false, error: "not-enrolled" });
     expect({ challenged: world.primary.challenged.length, verified: world.primary.verified.length }).toEqual({ challenged: 0, verified: 0 });
   });
 
   it("answers `locked` from a step-up request whose emailed codes are locked, so the identified caller can be told why no code came", async () => {
     const world = scene();
     const primary = { ...implicitFactor(world.primary), createChallenge: () => Promise.resolve(err("locked" as const)) };
-    const built = flow(world, "none", [], undefined, { factors: createFactorRegistry(fakeFactorStore([]), { primary }) });
-    expect(await built.requestStepUp(USER_ID, "email-otp", AT, fakeFactorCaller())).toEqual({ ok: false, error: "locked" });
+    const built = flow(world, "none", [], undefined, { factors: createFactorRegistry(createFakeFactorStore([]), { primary }) });
+    expect(await built.requestStepUp(fixedUserId, "email-otp", AT, createFakeFactorCaller())).toEqual({ ok: false, error: "locked" });
   });
 
   it("re-proves a user holding no second factor through the primary factor", async () => {
     const world = scene();
     const built = flow(world, "optional");
-    expect((await built.requestStepUp(USER_ID, "email-otp", AT, fakeFactorCaller())).ok).toBe(true);
-    expect(await built.stepUp(USER_ID, "email-otp", "123456", AT, fakeFactorCaller())).toMatchObject({
+    expect((await built.requestStepUp(fixedUserId, "email-otp", AT, createFakeFactorCaller())).ok).toBe(true);
+    expect(await built.stepUp(fixedUserId, "email-otp", "123456", AT, createFakeFactorCaller())).toMatchObject({
       ok: true,
-      data: { kind: "email-otp", userId: USER_ID },
+      data: { kind: "email-otp", userId: fixedUserId },
     });
     expect({ challenged: world.primary.challenged.length, verified: world.primary.verified.length }).toEqual({ challenged: 1, verified: 1 });
   });
 
   it("refuses a user the store does not hold", async () => {
     const built = flow(scene([]), "optional");
-    expect(await built.stepUp(USER_ID, "totp-app", "123456", AT, fakeFactorCaller())).toEqual({ ok: false, error: "unrecognized" });
+    expect(await built.stepUp(fixedUserId, "totp-app", "123456", AT, createFakeFactorCaller())).toEqual({ ok: false, error: "unrecognized" });
+  });
+});
+
+describe("createSigninFlow — a store outage", () => {
+  const outage = () => Promise.resolve(err(new AuthStoreError("unavailable", "factors.listConfirmedKinds")));
+
+  function unresolvable(world: Scene) {
+    const registry = createFactorRegistry(createFakeFactorStore([]), { primary: implicitFactor(world.primary) });
+    return flow(world, "none", [], undefined, { factors: { ...registry, resolve: outage } });
+  }
+
+  it("answers `unavailable` from a primary-factor step-up whose second-factor resolution cannot be read, reaching no factor", async () => {
+    const world = scene();
+    const built = unresolvable(world);
+    expect({
+      requested: await built.requestStepUp(fixedUserId, "email-otp", AT, createFakeFactorCaller()),
+      steppedUp: await built.stepUp(fixedUserId, "email-otp", "123456", AT, createFakeFactorCaller()),
+      reached: world.primary.challenged.length + world.primary.verified.length,
+    }).toEqual({ requested: { ok: false, error: "unavailable" }, steppedUp: { ok: false, error: "unavailable" }, reached: 0 });
+  });
+
+  it("answers `unavailable` from a sign-in whose second-factor resolution cannot be read", async () => {
+    expect(await unresolvable(scene()).complete(EMAIL, "123456", AT, createFakeFactorCaller())).toEqual({ ok: false, error: "unavailable" });
+  });
+
+  it("answers `unavailable` from a first sign-in whose address cannot be marked verified", async () => {
+    const world = scene([userRow({ emailVerifiedAt: null })]);
+    const users: UserStore = { ...world.users.store, markEmailVerified: () => Promise.resolve(err(new AuthStoreError("unavailable", "users"))) };
+    expect(await flow(world, "none", [], undefined, { users }).complete(EMAIL, "123456", AT, createFakeFactorCaller())).toEqual({
+      ok: false,
+      error: "unavailable",
+    });
   });
 });
 
@@ -668,23 +711,23 @@ describe("createSigninFlow — the browser a code is bound to", () => {
     };
     const world = scene();
     const built = flow(world, "none", [], undefined, {
-      factors: createFactorRegistry(fakeFactorStore([factorRow("totp-app", 1)]), {
+      factors: createFactorRegistry(createFakeFactorStore([factorRow("totp-app", 1)]), {
         primary: recordedPrimary,
         second: { offered: [{ service: recordedSecond, requirement: "optional" }], recovery: RECOVERY_CODE },
       }),
     });
 
-    built.request(EMAIL, AT, fakeFactorCaller("asked"));
+    built.request(EMAIL, AT, createFakeFactorCaller("asked"));
     await Promise.all(world.deferral.scheduled);
-    await built.complete(EMAIL, "123456", AT, fakeFactorCaller("completed"));
-    await built.requestStepUp(USER_ID, "totp-app", AT, fakeFactorCaller("stepping"));
-    await built.stepUp(USER_ID, "totp-app", "123456", AT, fakeFactorCaller("stepped"));
+    await built.complete(EMAIL, "123456", AT, createFakeFactorCaller("completed"));
+    await built.requestStepUp(fixedUserId, "totp-app", AT, createFakeFactorCaller("stepping"));
+    await built.stepUp(fixedUserId, "totp-app", "123456", AT, createFakeFactorCaller("stepped"));
 
     expect(seen).toEqual([
-      ["email-otp challenge", fakeFactorCaller("asked")],
-      ["email-otp verify", fakeFactorCaller("completed")],
-      ["totp-app challenge", fakeFactorCaller("stepping")],
-      ["totp-app verify", fakeFactorCaller("stepped")],
+      ["email-otp challenge", createFakeFactorCaller("asked")],
+      ["email-otp verify", createFakeFactorCaller("completed")],
+      ["totp-app challenge", createFakeFactorCaller("stepping")],
+      ["totp-app verify", createFakeFactorCaller("stepped")],
     ]);
   });
 });
@@ -718,7 +761,7 @@ describe("redactSigninReason", () => {
 describe("createSigninFlow — the challenge lifetime it reports", () => {
   it("reports the lifetime the primary factor enforces, and has no lifetime of its own to disagree with it", () => {
     const world = scene();
-    const registry = flow(world).request("person@example.com", AT, fakeFactorCaller());
+    const registry = flow(world).request("person@example.com", AT, createFakeFactorCaller());
     expect(registry).toEqual({ kind: "email-otp", expiresAt: AT + OTP_TTL_MS });
   });
 
@@ -729,9 +772,12 @@ describe("createSigninFlow — the challenge lifetime it reports", () => {
       keys: ring,
       users: world.users.store,
       ...decoyStores(),
-      factors: createFactorRegistry(fakeFactorStore([]), { primary: brief }),
+      factors: createFactorRegistry(createFakeFactorStore([]), { primary: brief }),
       defer: world.deferral.defer,
     };
-    expect(createSigninFlow(options).request("person@example.com", AT, fakeFactorCaller())).toEqual({ kind: "email-otp", expiresAt: AT + 90_000 });
+    expect(createSigninFlow(options).request("person@example.com", AT, createFakeFactorCaller())).toEqual({
+      kind: "email-otp",
+      expiresAt: AT + 90_000,
+    });
   });
 });

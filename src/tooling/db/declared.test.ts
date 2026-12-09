@@ -7,8 +7,8 @@ import { fileURLToPath } from "node:url";
 import type { WranglerConfig } from "../cf/types";
 import { CliError } from "../cli/errors";
 import { checkConfigFiles } from "../gate/checks/config-files";
-import { PLAIN } from "../term/color";
-import { fakeDbIo } from "./db.fixture";
+import { stylePlain } from "../term/color";
+import { createFakeDbIo } from "./db.fixture";
 import {
   DEFAULT_DB_CONFIG,
   declaredMigrations,
@@ -44,7 +44,7 @@ function dbConfig(over: Partial<DbConfig> = {}): DbConfig {
 
 function context(host: DbHostConfig = {}, over: Partial<DbConfig> = {}): DbRunContext {
   const config = dbConfig(over);
-  return { config, home: appHome(config), io: fakeDbIo(), host, json: false, yes: true, style: PLAIN, print: () => {} };
+  return { config, home: appHome(config), io: createFakeDbIo(), host, json: false, yes: true, style: stylePlain, print: () => {} };
 }
 
 describe("declaredPath()", () => {

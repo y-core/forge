@@ -39,10 +39,10 @@ function buildCacheHeader(cache: "no-store" | CacheDirective | undefined): strin
   return undefined;
 }
 
-// One URL answers both a page and a fragment, so the cache keys on the htmx request headers.
 function varyOnHtmx(headers: Headers): void {
   const vary = new Vary(headers.get("vary") ?? "");
   if (vary.has("*")) return;
+  // One URL answers both a page and a fragment, so the cache keys on the htmx request headers.
   vary.add("HX-Request");
   vary.add("HX-Request-Type");
   headers.set("vary", vary.toString());
@@ -90,6 +90,10 @@ export function definePage<
           : `definePage: ${names} require \`schema\` — submission-pipeline options without a schema are ignored.`,
       );
     }
+  } else if (def.action === undefined) {
+    throw new Error(
+      `definePage(${route.pattern.source}): \`schema\` requires \`action\` — a page with a schema and no action would run none of its submission guards. Add an \`action\`, or drop \`schema\` and its guards.`,
+    );
   }
 
   const pipeline =
@@ -108,7 +112,7 @@ export function definePage<
     const method = context.method.toUpperCase();
     const isMutation = !isSafeHttpMethod(method);
     if (!isMutation && method !== "GET") {
-      return hardenedText("Method Not Allowed", 405, { allow });
+      return hardenedText(context, "Method Not Allowed", 405, { allow });
     }
 
     try {

@@ -4,9 +4,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import type { SourceDoc } from "../types";
-import { build, load } from "./build";
+import { buildCorpusIndex, loadCorpusDocuments } from "./build";
 import { openDatabase } from "./db";
-import { SCHEMA_VERSION } from "./schema";
 
 const roots: string[] = [];
 afterAll(() => {
@@ -29,52 +28,35 @@ function fixture(files: Record<string, string>, prefix: string): SourceDoc[] {
 }
 
 describe("load()", () => {
-  it("reads the frontmatter, the chunks and the size and hash a freshness check compares", () => {
-    const [entry] = load(fixture({ "docs/A.md": doc("A", "Body.") }, "warden-load-"));
+  it("reads each document into its chunks and the relations they carry", () => {
+    const [entry] = loadCorpusDocuments(fixture({ "docs/A.md": doc("A", "See `B.md` §1.") }, "warden-load-"));
 
-    expect(entry?.title).toBe("A");
-    expect(entry?.description).toBe("One sentence.");
-    expect(entry?.chunks).toHaveLength(1);
-    expect(entry?.size).toBeGreaterThan(0);
-    expect(entry?.hash).toMatch(/^[0-9a-f]{8}$/);
+    expect(entry?.chunks.map((chunk) => chunk.id)).toEqual(["project:docs/A.md#1"]);
+    expect(entry?.relations.map((relation) => relation.raw)).toEqual(["B.md §1"]);
   });
 
-  it("renders each statement at its marker before chunking, and hashes the file as written", () => {
+  it("renders each statement at its marker before chunking", () => {
     const sources = fixture({ "docs/A.md": doc("A", "<!-- rule:forge-x --> Because y.") }, "warden-load-rendered-");
-    const [raw] = load(sources);
-    const [entry] = load(sources, undefined, new Map([["forge-x", "Never do x."]]));
+    const [entry] = loadCorpusDocuments(sources, undefined, new Map([["forge-x", "Never do x."]]));
 
     expect(entry?.chunks[0]?.body).toContain("**Never do x.** <!-- rule:forge-x --> Because y.");
-    expect(entry?.chunks[0]?.rules).toBe("Never do x");
-    expect(entry?.hash).toBe(raw?.hash ?? "");
-  });
-
-  it("falls back to the path when a document carries no title", () => {
-    expect(load(fixture({ "docs/A.md": "## 1. One\n\nBody.\n" }, "warden-untitled-"))[0]?.title).toBe("docs/A.md");
+    expect(entry?.chunks[0]?.rules).toBe("Never do x.");
   });
 });
 
 describe("build()", () => {
   it("reports what it wrote", () => {
-    const db = openDatabase(":memory:");
+    const db = openDatabase();
     const sources = fixture({ "docs/A.md": doc("A", "See `B.md` §1."), "docs/B.md": doc("B", "Body.") }, "warden-build-");
 
-    const report = build(db, sources);
+    const report = buildCorpusIndex(db, sources);
 
     expect(report).toEqual({ documents: 2, chunks: 2, relations: 1, unresolved: 0, ambiguous: [] });
     db.close();
   });
 
-  it("keeps the prose the tokenizer saw out of the content table, which is a third of the file", () => {
-    const db = openDatabase(":memory:");
-    build(db, fixture({ "docs/A.md": doc("A", "The comment budget.") }, "warden-no-search-body-"));
-
-    expect(() => db.query("SELECT search_body FROM chunk").all()).toThrow();
-    db.close();
-  });
-
-  it("keeps an organizing heading addressable while marking it unsearchable", () => {
-    const db = openDatabase(":memory:");
+  it("keeps an organizing heading addressable while leaving it out of the duplicates comparison", () => {
+    const db = openDatabase();
     const source = [
       "---",
       "title: A",
@@ -93,19 +75,21 @@ describe("build()", () => {
       "The honeypot table.",
       "",
     ].join("\n");
-    build(db, fixture({ "docs/A.md": source }, "warden-organizing-"));
+    const sources = fixture({ "docs/A.md": source }, "warden-organizing-");
+    buildCorpusIndex(db, sources);
 
-    // Addressable, so a `§3` citation resolves.
     expect(db.query<{ c: number }, []>("SELECT count(*) AS c FROM chunk WHERE section = '3'").get()?.c).toBe(1);
-    expect(db.query<{ s: number }, []>("SELECT searchable AS s FROM chunk WHERE section = '3'").get()?.s).toBe(0);
-    expect(db.query<{ s: number }, []>("SELECT searchable AS s FROM chunk WHERE section = '3a'").get()?.s).toBe(1);
+    expect(loadCorpusDocuments(sources)[0]?.chunks.map((chunk) => [chunk.section, chunk.comparable])).toEqual([
+      ["3", false],
+      ["3a", true],
+    ]);
     db.close();
   });
 
   it("replaces the previous index rather than appending to it", () => {
-    const db = openDatabase(":memory:");
-    build(db, fixture({ "docs/A.md": doc("A", "Body."), "docs/B.md": doc("B", "Body.") }, "warden-replace-a-"));
-    build(db, fixture({ "docs/A.md": doc("A", "Body.") }, "warden-replace-b-"));
+    const db = openDatabase();
+    buildCorpusIndex(db, fixture({ "docs/A.md": doc("A", "Body."), "docs/B.md": doc("B", "Body.") }, "warden-replace-a-"));
+    buildCorpusIndex(db, fixture({ "docs/A.md": doc("A", "Body.") }, "warden-replace-b-"));
 
     expect(db.query<{ c: number }, []>("SELECT count(*) AS c FROM source").get()?.c).toBe(1);
     expect(db.query<{ c: number }, []>("SELECT count(*) AS c FROM chunk").get()?.c).toBe(1);
@@ -113,17 +97,9 @@ describe("build()", () => {
   });
 
   it("counts a citation that resolves to nothing as unresolved rather than dropping it", () => {
-    const db = openDatabase(":memory:");
+    const db = openDatabase();
 
-    expect(build(db, fixture({ "docs/A.md": doc("A", "See `ABSENT.md` §1.") }, "warden-unresolved-")).unresolved).toBe(1);
-    db.close();
-  });
-
-  it("stamps the schema version a stale index is recognized by", () => {
-    const db = openDatabase(":memory:");
-    build(db, fixture({ "docs/A.md": doc("A", "Body.") }, "warden-stamp-"));
-
-    expect(db.query<{ value: string }, []>("SELECT value FROM meta WHERE key = 'schema_version'").get()?.value).toBe(SCHEMA_VERSION);
+    expect(buildCorpusIndex(db, fixture({ "docs/A.md": doc("A", "See `ABSENT.md` §1.") }, "warden-unresolved-")).unresolved).toBe(1);
     db.close();
   });
 });

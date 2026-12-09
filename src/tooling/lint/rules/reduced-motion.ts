@@ -1,15 +1,22 @@
 import { classExpressionVisitor } from "../ast.ts";
 import { defineLintRule } from "../report.ts";
 
-const MOTION_BASE = /^(?:animate-|transition)/;
-
 const SETTLED = new Set(["animate-none", "transition-none"]);
 
-// Gated at the whole class expression, not the token: forge splits one class list across several
-// `cn()` arguments, so the gate and the motion it governs need not sit in the same literal.
+// Gated at the whole class expression: one class list spans several `cn()` arguments. A transition
+// moves only what changes, so gating the changed property gates it; an animation runs on its own.
 const GATED = /(?<![\w-])motion-(?:safe|reduce):/;
 
-/** An `animate-*` or `transition*` utility in a class expression that names neither `motion-safe:` nor `motion-reduce:`. */
+function readUtility(token: string): string {
+  return token.slice(token.lastIndexOf(":") + 1);
+}
+
+function readMotionFamily(utility: string): "animate" | "transition" | undefined {
+  if (utility.startsWith("animate-")) return "animate";
+  return utility.startsWith("transition") ? "transition" : undefined;
+}
+
+/** A `transition*` utility in a class expression with no `motion-safe:` or `motion-reduce:` gate, or an `animate-*` one with no gated `animate-*` beside it. */
 export const reducedMotion = defineLintRule("forge-ui-reduced-motion", {
   meta: {
     type: "problem",
@@ -17,11 +24,14 @@ export const reducedMotion = defineLintRule("forge-ui-reduced-motion", {
   },
   create(_context, report) {
     return classExpressionVisitor((found) => {
-      if (GATED.test(found.text)) return;
+      const tokens = found.text.split(/\s+/);
+      const gates = tokens.filter((token) => GATED.test(token));
+      const gated = { transition: gates.length > 0, animate: gates.some((token) => readMotionFamily(readUtility(token)) === "animate") };
       const hits = new Set<string>();
-      for (const token of found.text.split(/\s+/)) {
-        const base = token.slice(token.lastIndexOf(":") + 1);
-        if (MOTION_BASE.test(base) && !SETTLED.has(base)) hits.add(token);
+      for (const token of tokens) {
+        const utility = readUtility(token);
+        const family = readMotionFamily(utility);
+        if (family !== undefined && !SETTLED.has(utility) && !gated[family]) hits.add(token);
       }
       for (const hit of hits) {
         report(

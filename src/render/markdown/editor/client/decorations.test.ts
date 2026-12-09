@@ -19,11 +19,11 @@ import type { ConstructName, DialectCase } from "./dialect-cases.fixture";
 import { TEST_DIALECT, testDialectSpans } from "./dialect.fixture";
 import { parsedState } from "./parsed-state.fixture";
 import { SHOWCASE_MARKDOWN } from "./showcase.fixture";
-import { markdownSyntax } from "./syntax";
+import { createMarkdownSyntax } from "./syntax";
 import type { DocumentSpan } from "./types";
-import { renderedWidget } from "./widget-dom.fixture";
+import { pressWidget, renderedWidget } from "./widget-dom.fixture";
 
-const DIALECT_SYNTAX: Extension = [markdownSyntax(), viewportDialect.of(TEST_DIALECT), viewportDraft];
+const DIALECT_SYNTAX: Extension = [createMarkdownSyntax(), viewportDialect.of(TEST_DIALECT), viewportDraft];
 const PAGE = "0190c7a0-0000-7000-8000-000000000001";
 const ATT = "0190c7a0-0000-7000-8000-0000000000aa";
 
@@ -70,7 +70,7 @@ function mark(doc: string, text: string, className: string, occurrence = 0): Pai
   return { ...span(doc, text, occurrence), class: className };
 }
 
-function checkbox(doc: string, text: string, checked: boolean, editable: boolean): Painted {
+function checkbox(doc: string, text: string, checked: boolean, editable: boolean, label: string): Painted {
   return {
     ...span(doc, text),
     widget: {
@@ -80,7 +80,7 @@ function checkbox(doc: string, text: string, checked: boolean, editable: boolean
       type: "checkbox",
       checked,
       disabled: !editable,
-      attributes: { "aria-label": "Task done" },
+      attributes: { "aria-label": label },
       listeners: editable ? ["click", "mousedown"] : [],
     },
     atomic: true,
@@ -317,10 +317,10 @@ describe("buildDecorations for a tag", () => {
 });
 
 describe("buildDecorations for a task", () => {
-  it("replaces an open task's marker with an unchecked, labelled checkbox that listens for clicks in an editable state", () => {
+  it("replaces an open task's marker with an unchecked, labeled checkbox that listens for clicks in an editable state", () => {
     const doc = "- [ ] call";
 
-    expect(paint(doc)).toEqual([checkbox(doc, "[ ]", false, true)]);
+    expect(paint(doc)).toEqual([checkbox(doc, "[ ]", false, true, "call")]);
   });
 
   it("leaves the marker of an item holding only a box as text, since the parser reads no task there to toggle", () => {
@@ -334,14 +334,53 @@ describe("buildDecorations for a task", () => {
   it("checks the checkbox for a task ticked with x", () => {
     const doc = "- [x] call";
 
-    expect(paint(doc)).toEqual([checkbox(doc, "[x]", true, true)]);
+    expect(paint(doc)).toEqual([checkbox(doc, "[x]", true, true, "call")]);
   });
 
   it("checks the checkbox for a task ticked with X", () => {
     const doc = "- [X] call";
 
-    expect(paint(doc)).toEqual([checkbox(doc, "[X]", true, true)]);
+    expect(paint(doc)).toEqual([checkbox(doc, "[X]", true, true, "call")]);
   });
+});
+
+function taskBoxAt(state: EditorState): { readonly widget: WidgetType; readonly from: number } {
+  let found: { widget: WidgetType; from: number } | undefined;
+  buildDecorations(state, [{ from: 0, to: state.doc.length }]).all.between(0, state.doc.length, (from, _to, decoration) => {
+    const widget = (decoration.spec as { widget?: WidgetType }).widget;
+    if (widget && found === undefined) found = { widget, from };
+  });
+  if (found === undefined) throw new Error("no task box was painted");
+  return found;
+}
+
+describe("the task checkbox", () => {
+  it("names each box by its own task's text", () => {
+    const doc = "- [ ] call\n- [x] pay";
+
+    expect(paint(doc)).toEqual([checkbox(doc, "[ ]", false, true, "call"), checkbox(doc, "[x]", true, true, "pay")]);
+  });
+
+  it("ticks the task on a primary-button press", () => {
+    const state = stateOf("- [ ] call");
+    const { widget, from } = taskBoxAt(state);
+    const { dispatched, prevented } = pressWidget(widget, state, from, 0);
+
+    expect(dispatched.map((spec) => state.update(spec).state.doc.toString())).toEqual(["- [x] call"]);
+    expect(prevented).toBe(true);
+  });
+
+  for (const [name, button] of [
+    ["middle", 1],
+    ["right", 2],
+  ] as const) {
+    it(`leaves the task and the default alone on a ${name}-button press`, () => {
+      const state = stateOf("- [ ] call");
+      const { widget, from } = taskBoxAt(state);
+
+      expect(pressWidget(widget, state, from, button)).toEqual({ dispatched: [], prevented: false });
+    });
+  }
 });
 
 const NOT_EDITABLE: readonly { readonly name: string; readonly extensions: Extension }[] = [
@@ -355,7 +394,7 @@ describe("buildDecorations for a task outside an editable state", () => {
     it(`renders the checkbox disabled and listening for nothing in ${name}`, () => {
       const doc = "- [x] call";
 
-      expect(paint(doc, undefined, extensions)).toEqual([checkbox(doc, "[x]", true, false)]);
+      expect(paint(doc, undefined, extensions)).toEqual([checkbox(doc, "[x]", true, false, "call")]);
     });
   }
 });
@@ -416,13 +455,13 @@ describe("buildDecorations for a due date", () => {
   it("marks a due: date on a task", () => {
     const doc = "- [ ] pay due:2026-10-01";
 
-    expect(paint(doc)).toEqual([checkbox(doc, "[ ]", false, true), mark(doc, "due:2026-10-01", "cm-md-due")]);
+    expect(paint(doc)).toEqual([checkbox(doc, "[ ]", false, true, "pay due:2026-10-01"), mark(doc, "due:2026-10-01", "cm-md-due")]);
   });
 
   it("marks a calendar-emoji date on a task", () => {
     const doc = "- [ ] pay 📅 2026-10-01";
 
-    expect(paint(doc)).toEqual([checkbox(doc, "[ ]", false, true), mark(doc, "📅 2026-10-01", "cm-md-due")]);
+    expect(paint(doc)).toEqual([checkbox(doc, "[ ]", false, true, "pay 📅 2026-10-01"), mark(doc, "📅 2026-10-01", "cm-md-due")]);
   });
 
   it("leaves a due: date outside a task alone", () => {
@@ -437,7 +476,7 @@ describe("buildDecorations for a due date", () => {
     const doc = "- [ ] `due:2026-10-01`";
 
     expect(paint(doc)).toEqual([
-      checkbox(doc, "[ ]", false, true),
+      checkbox(doc, "[ ]", false, true, "`due:2026-10-01`"),
       mark(doc, "`due:2026-10-01`", "cm-md-code"),
       mark(doc, "`", "cm-md-marker"),
       mark(doc, "`", "cm-md-marker", 1),
@@ -504,6 +543,10 @@ const CALLOUT_CASES: readonly { readonly markdown: string; readonly callout: boo
   { markdown: ">  [!note] T", callout: true },
   { markdown: ">    [!note] T", callout: true },
   { markdown: ">\t[!note] T", callout: true },
+  { markdown: "> \t[!note] T", callout: true },
+  { markdown: ">\t [!note] T", callout: true },
+  { markdown: ">  \t[!note] T", callout: true },
+  { markdown: ">\t  [!note] T", callout: false },
   { markdown: "> [!NOTE]", callout: true },
   { markdown: "> [!note]x", callout: false },
   { markdown: ">     [!note] T", callout: false },
@@ -528,7 +571,7 @@ describe("callouts read alike in the editor and the engine", () => {
 describe("buildDecorations with no dialect", () => {
   it("reads a callout marker as a link in a plain quote, and paints no dialect construct", () => {
     const doc = "> [!note] #t ==hi==";
-    const state = parsedState(EditorState.create({ doc, extensions: markdownSyntax() }));
+    const state = parsedState(EditorState.create({ doc, extensions: createMarkdownSyntax() }));
     const classes: string[] = [];
     buildDecorations(state, [{ from: 0, to: doc.length }]).all.between(0, doc.length, (_from, _to, decoration) => {
       classes.push(String((decoration.spec as { class?: string }).class));
@@ -727,13 +770,13 @@ describe("buildDecorations against the renderer's dialect", () => {
 });
 
 describe("the test dialect's wikilink spans", () => {
-  it("starts a labelled title link's label after the pipe", () => {
+  it("starts a labeled title link's label after the pipe", () => {
     const text = "[[a|b]]";
 
     expect(testDialectSpans(text)).toEqual([{ kind: "wikilink", from: 0, to: text.length, labelFrom: 4, chip: undefined }]);
   });
 
-  it("starts an unlabelled title link's label after the opening brackets", () => {
+  it("starts an unlabeled title link's label after the opening brackets", () => {
     const text = "[[Some Page]]";
 
     expect(testDialectSpans(text)).toEqual([{ kind: "wikilink", from: 0, to: text.length, labelFrom: 2, chip: undefined }]);

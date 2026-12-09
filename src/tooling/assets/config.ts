@@ -14,7 +14,7 @@ import type {
   ResolvedJsBundle,
   ResolvedServiceWorkerBuild,
 } from "./types";
-import { AssetsConfigSchema } from "./types";
+import { AssetsConfigSchema, isRemoteSource } from "./types";
 import type { LoadConfigOptions } from "./types";
 
 /** Types the default export of a `config/assets.config.ts`. @public */
@@ -44,12 +44,8 @@ export function resolveDefine(value: DefineValue, source: Record<string, string 
   return JSON.stringify(value);
 }
 
-// A remote sprite source is concatenated with its filename rather than joined, so `resolve` would
-// fold the scheme's `//` away and turn the URL into a path under the root.
-const REMOTE_SOURCE = /^https?:\/\//i;
-
 function resolveSource(root: string, path: string): string {
-  return REMOTE_SOURCE.test(path) ? path : resolve(root, path);
+  return isRemoteSource(path) ? path : resolve(root, path);
 }
 
 /** Throws when an icon is served under the asset prefix, where `_headers` would give it two rules and comma-join every header. @internal */
@@ -80,8 +76,6 @@ export async function loadConfig(options: LoadConfigOptions): Promise<ResolvedCo
   const bundles: ResolvedJsBundle[] = (parsed.js?.bundles ?? []).map(resolveEntry);
   const serviceWorker: ResolvedServiceWorkerBuild | null = parsed.js?.serviceWorker === undefined ? null : resolveEntry(parsed.js.serviceWorker);
 
-  // A read path resolves against the root, so a run from a subdirectory reads where `--root` says. A
-  // written one stays relative: it is the manifest key, and `joinWithinBase` contains it at build time.
   const icons = parsed.icons ?? null;
   const publicPrefix = parsed.paths?.publicPrefix ?? "/assets";
   assertIconPrefixOutsideAssets(publicPrefix, icons);
@@ -109,7 +103,7 @@ export async function loadConfig(options: LoadConfigOptions): Promise<ResolvedCo
       subsets: (parsed.fonts?.subsets ?? []).map((subset) => ({ ...subset, from: resolve(root, subset.from) })),
       emit: parsed.fonts?.emit ?? null,
     },
-    marks: parsed.marks ?? [],
+    marks: (parsed.marks ?? []).map((mark) => ({ ...mark, from: resolve(root, mark.from) })),
     icons: icons === null ? null : { ...icons, src: resolve(root, icons.src), outDir: resolve(root, icons.outDir) },
     cursors:
       cursors === null

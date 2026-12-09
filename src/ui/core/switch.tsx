@@ -1,10 +1,9 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC, JSX, PropsWithChildren } from "../../render/jsx/types";
-import { createStateAttrs } from "../contracts/state-attrs";
 import type { Size } from "../contracts/types";
 import { createPresentationAttrs } from "../contracts/vocabulary";
-import { mergeFieldControlProps, fieldStateProps } from "./field";
+import { mergeFieldControlProps, createFieldStateProps } from "./field";
 import type { FieldDescriptor } from "./types";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
@@ -20,7 +19,7 @@ type SwitchProps = Omit<JSX.IntrinsicElements["input"], "size" | "type"> & {
 
 // `peer-focus-visible:` rather than `focus-ring-outset`: the track is the input's *sibling*, which `&:has()`
 // cannot reach. The ring is outside it for that utility's reason — the track is the whole control.
-const SWITCH_TRACK = cn(
+const switchTrack = cn(
   "relative shrink-0 rounded-selector bg-track peer-checked:bg-primary peer-focus-visible:ring-2 peer-focus-visible:ring-ring motion-safe:transition-colors",
 );
 // Logical `start-0.5`, so the thumb still rests at the inline start under `dir="rtl"`; the travel is
@@ -34,7 +33,7 @@ const THUMB_SIZE = {
   lg: "size-5 group-has-checked/switch:translate-x-5 group-has-checked/switch:rtl:-translate-x-5",
 } as const;
 
-/** A labelled on/off toggle backed by a native checkbox with the `switch` role. @public */
+/** A labeled on/off toggle backed by a native checkbox with the `switch` role. @public */
 export const Switch: FC<PropsWithChildren<SwitchProps>> = ({
   class: cls,
   field,
@@ -47,14 +46,13 @@ export const Switch: FC<PropsWithChildren<SwitchProps>> = ({
   ...props
 }) => {
   const resolved = field ? mergeFieldControlProps(props, field) : props;
-  const state = fieldStateProps(invalid, busy);
+  const state = createFieldStateProps(invalid, busy);
   const bare = children === undefined || children === null;
 
   return (
     <label
       data-slot='switch'
-      {...createStateAttrs({ orientation: "horizontal" })}
-      data-label-position={labelPlacement}
+      {...createPresentationAttrs({ labelPlacement })}
       {...createPresentationAttrs({ size })}
       class={cn(
         "group/switch state-busy state-disabled inline-flex min-h-control-sm w-fit items-center gap-2 state-invalid",
@@ -64,7 +62,7 @@ export const Switch: FC<PropsWithChildren<SwitchProps>> = ({
       )}>
       {/* oxlint-disable-next-line jsx-a11y/role-has-required-aria-props -- a native checkbox supplies `aria-checked` from its own checkedness; writing it would desync on toggle. */}
       <input data-slot={slotToken("switch-input", inherited)} type='checkbox' role='switch' class='peer sr-only' {...resolved} {...state} />
-      <span data-slot='switch-track' aria-hidden='true' class={cn(SWITCH_TRACK, TRACK_SIZE[size])}>
+      <span data-slot='switch-track' aria-hidden='true' class={cn(switchTrack, TRACK_SIZE[size])}>
         <span data-slot='switch-thumb' class={cn(SWITCH_THUMB, THUMB_SIZE[size])} />
       </span>
       {children}

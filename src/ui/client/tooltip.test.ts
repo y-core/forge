@@ -1,11 +1,11 @@
 import { describe, expect, it } from "bun:test";
 
-import { FakeEvent, fakeTree } from "./dom.fixture";
+import { FakeEvent, createFakeTree } from "./dom.fixture";
 import type { FakeElement } from "./dom.fixture";
 import { mountTooltip } from "./tooltip";
 
 function tooltip(reference: Record<string, string> = { "aria-describedby": "tip" }) {
-  const { doc, el } = fakeTree();
+  const { doc, el } = createFakeTree();
   const root = el("DIV", { "data-slot": "tooltip" });
   const trigger = el("BUTTON", { "data-slot": "tooltip-trigger", ...reference }) as FakeElement & { matches: (selector: string) => boolean };
   const content = el("DIV", { "data-slot": "tooltip-content", id: "tip" }) as FakeElement & {
@@ -188,17 +188,18 @@ describe("mountTooltip", () => {
     expect({ pending: win.timers.size, calls: content.calls }).toEqual({ pending: 0, calls: [] });
   });
 
-  it("removes every listener it put on the trigger and the content", () => {
-    const { root, trigger, content } = tooltip();
+  it("removes every listener it put on the trigger, the content and the document", () => {
+    const { doc, root, trigger, content } = tooltip();
 
     mountTooltip(root as never)();
 
-    const counts = (el: FakeElement) => [...el.listeners.values()].reduce((total, list) => total + list.length, 0);
-    expect({ trigger: counts(trigger), content: counts(content) }).toEqual({ trigger: 0, content: 0 });
+    const counts = (target: { listeners: Map<string, unknown[]> }) =>
+      [...target.listeners.values()].reduce((total, list) => total + list.length, 0);
+    expect({ trigger: counts(trigger), content: counts(content), document: counts(doc) }).toEqual({ trigger: 0, content: 0, document: 0 });
   });
 
   it("does nothing at all when the root holds no content", () => {
-    const { doc, el } = fakeTree();
+    const { doc, el } = createFakeTree();
     const root = el("DIV", { "data-slot": "tooltip" });
     root.append(el("BUTTON", { "data-slot": "tooltip-trigger" }));
     doc.root.append(root);
@@ -210,7 +211,7 @@ describe("mountTooltip", () => {
 
 describe("mountTooltip — the warm window", () => {
   function pair() {
-    const { doc, el } = fakeTree();
+    const { doc, el } = createFakeTree();
     const tip = (id: string) => {
       const root = el("DIV", { "data-slot": "tooltip" });
       const trigger = el("BUTTON", { "data-slot": "tooltip-trigger", "aria-describedby": id });

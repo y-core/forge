@@ -5,7 +5,6 @@ import type { TotpCodes } from "./types";
 
 const HASHES: Record<string, HotpHash> = { SHA1: "SHA-1", SHA256: "SHA-256", SHA512: "SHA-512" };
 
-// Both codes from one reading, so a step boundary cannot fall between them.
 /** What an authenticator app enrolled from `uri` shows at `at` (epoch milliseconds) and one step earlier, by the URI's own algorithm, digits and period. @public */
 export async function deriveTotpCodes(uri: string, at: number): Promise<TotpCodes> {
   const params = new URL(uri).searchParams;

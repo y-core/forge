@@ -1,4 +1,4 @@
-/** The blocks a scheme file declares. Matches `Mode` in `src/tooling/gate/checks/contrast-parse.ts`. @public */
+/** The blocks a scheme file declares. @public */
 export type Mode = "light" | "dark";
 
 /** A twelve-position scale. @public */
@@ -22,24 +22,24 @@ export type ScaleFamily = "gray" | "accent";
 
 /** One contrast pair exempted from the audit, with what it measures and why no criterion binds. @public */
 export interface AcceptedContrastRow {
-  /** The custom property the exemption is about. */
   token: string;
   /** The role step it resolves through. */
   step: string;
   /** The value the step is pinned at, per mode. */
   value: Readonly<Record<Mode, string>>;
-  /** Worst-case measured ratios. */
-  measured: string;
-  /** Why no criterion binds. Mandatory and non-empty. */
+  /** The ratio to two places on each background it is measured against, per mode. */
+  measured: Readonly<Record<Mode, Readonly<Record<string, number>>>>;
+  /** Why no criterion binds; never empty. */
   reason: string;
 }
 
-/** The WCAG success criterion a pair is bound by. Only these appear in forge's audit. @public */
+/** The WCAG success criterion a pair is bound by. @public */
 export type Criterion = "1.4.3" | "1.4.11";
 
 /** A step on a generated scale: one index, or one per mode where the token re-points. @public */
 export type SideStep = number | Readonly<Record<Mode, number>>;
 
+/** One side of an audited pair: a step on a generated scale, or a fixed token. @public */
 export type ContrastSide =
   | { readonly kind: "scale"; readonly token: string; readonly family: ScaleFamily; readonly step: SideStep; readonly alpha?: number }
   | { readonly kind: "fixed"; readonly token: string; readonly alpha?: number };
@@ -47,6 +47,7 @@ export type ContrastSide =
 /** A side both the audit and the live measurement resolve on a generated scale. @public */
 export type ScaleSide = Extract<ContrastSide, { kind: "scale" }>;
 
+/** One foreground/background pair the contrast audit measures, with the criterion that binds it. @public */
 export interface ContrastPair {
   readonly token: string;
   readonly role: string;
@@ -60,30 +61,12 @@ export interface ContrastPair {
 /** A pair whose sides are both steps on a generated scale. @public */
 export type ScalePair = ContrastPair & { foreground: ScaleSide; background: ScaleSide };
 
-/** One copy control: the element it reads, and what it can say. @public */
-export interface CopyTarget {
-  readonly id: string;
-  /** The element whose `textContent` is copied — what is displayed is what is copied. */
-  readonly source: string;
-  readonly label: string;
-  readonly copied: string;
-  /** What the copy controller passes to `announce()` on success, never the button's accessible name. */
-  readonly announce: string;
-  readonly failed: string;
-}
-
 /** One lever: what it writes, what it is called, and where it may travel. @public */
 export interface Dial {
   /** The `SignalRecord` field, the `data-field` the slider stamps, and the state key. */
   readonly field: string;
-  /** The query-string parameter. */
+  /** Key the dial's value travels under in `formatDialQuery`'s output. */
   readonly param: string;
-  /** The control's accessible name; must contain {@link short} verbatim. */
-  readonly label: string;
-  /** The family this dial belongs to, printed once per row, or `null` to stand alone. */
-  readonly group: string | null;
-  /** The part of {@link label} drawn beside the control, once the family has been printed. */
-  readonly short: string;
   readonly min: number;
   readonly max: number;
   readonly step: number;
@@ -93,7 +76,7 @@ export interface Dial {
   readonly unit: string;
 }
 
-/** Every dial's value, keyed by field. The loader produces one; the scope rehydrates one. @public */
+/** Every dial's value, keyed by field. @public */
 export type DialValues = Record<string, number>;
 
 /** A shipped scheme, and the gray dials that reproduce it. @public */
@@ -107,8 +90,6 @@ export interface SchemePreset {
   readonly grayChroma: number;
 }
 
-// `solid` is kept beside `oklch` rather than derived from it: the ratios and the preview both work
-// in the byte-quantized sRGB the hex names.
 /** Both families, both modes — everything a scheme declares. @public */
 export interface GeneratedTheme {
   readonly gray: Readonly<Record<Mode, { solid: Scale<string>; oklch: Scale<string> }>>;

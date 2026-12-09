@@ -2,6 +2,7 @@ import type process from "node:process";
 
 import type { Colorize } from "../term/types";
 
+/** A flag that is present or absent, read as `true` or `false`, and refused for any other spelled value. @public */
 export interface BooleanFlagDef {
   type: "boolean";
   short?: string;
@@ -9,6 +10,7 @@ export interface BooleanFlagDef {
   persistent?: boolean;
 }
 
+/** A flag that takes a value, from the next argv element or after `=`. @public */
 export interface StringFlagDef {
   type: "string";
   short?: string;
@@ -16,12 +18,14 @@ export interface StringFlagDef {
   persistent?: boolean;
   default?: string;
   required?: boolean;
-  /** Accept the flag more than once, collecting every occurrence. Without it, a repeat throws. */
+  /** Accept the flag more than once, collecting every occurrence, where a repeat otherwise throws. */
   multiple?: boolean;
 }
 
+/** One entry of a command's flag table. @public */
 export type FlagDef = BooleanFlagDef | StringFlagDef;
 
+/** A command's flag table, keyed by the long name a caller types after `--`. @public */
 export type FlagDefs = Record<string, FlagDef>;
 
 /** What `parseArgs` hands a handler, derived from the flag table. */
@@ -37,6 +41,7 @@ export type ResolvedFlags<F extends FlagDefs> = {
           : string | undefined;
 };
 
+/** How many positional arguments a command accepts; `execute` refuses any other count before the command runs. @public */
 export type ArgValidator =
   | { kind: "none" }
   | { kind: "exact"; count: number }
@@ -44,6 +49,7 @@ export type ArgValidator =
   | { kind: "max"; max: number }
   | { kind: "range"; min: number; max: number };
 
+/** What `createCommand` builds a command from. @public */
 export interface CommandDefinition<F extends FlagDefs = FlagDefs> {
   name: string;
   description?: string;
@@ -62,11 +68,13 @@ export interface CommandBase {
   commands: CommandBase[];
 }
 
+/** A command whose handler receives `ResolvedFlags` of exactly its own flag table. @public */
 export interface Command<F extends FlagDefs = FlagDefs> extends CommandBase {
   flags: F;
   run?: (args: string[], flags: ResolvedFlags<F>, ctx?: CliContext) => void | Promise<void>;
 }
 
+/** Where a command writes and how it ends the process, injected so a test can capture both. @public */
 export interface CliIO {
   stdout: (msg: string) => void;
   stderr: (msg: string) => void;
@@ -75,7 +83,6 @@ export interface CliIO {
 
 /** What a handler is told about the terminal it is writing to. @public */
 export interface CliContext {
-  /** Where the command writes, and how it exits. */
   io: CliIO;
   /** Styler resolved for stdout. */
   out: Colorize;
@@ -105,6 +112,7 @@ export interface ScopedLogger {
   done(msg: string): void;
 }
 
+/** Resolved flags with their table's types erased, as `execute` holds them. @internal */
 export type AnyFlags = Record<string, boolean | string | string[] | undefined>;
 /** Flag-type-erased call signature `execute` invokes a command through once its flag generic is gone. @internal */
 export type CallableCommand = { run?: (args: string[], flags: AnyFlags, ctx?: CliContext) => void | Promise<void> };
@@ -125,7 +133,6 @@ export interface ConfigModuleRequest {
 
 /** A config module's default export. */
 export interface LoadedConfigModule<T> {
-  /** The module's `export default`. */
   value: T;
 }
 
@@ -133,15 +140,17 @@ export interface LoadedConfigModule<T> {
 export interface HelpOptions {
   /** Columns the block must fit in. Defaults to 80. */
   width?: number;
-  /** Styler for the headings. Defaults to `PLAIN`. */
+  /** Styler for the headings. Defaults to `stylePlain`. */
   style?: Colorize;
 }
 
+/** One value to write at one path of a JSONC document. @public */
 export interface JsoncEdit {
   path: JsonPath;
   value: JsonValue;
 }
 
+/** Why a JSONC edit was refused, and at which path when one is to blame. @public */
 export interface JsoncEditError {
   message: string;
   path?: JsonPath | undefined;
@@ -150,16 +159,19 @@ export interface JsoncEditError {
 /** A path into a JSON document: object keys and array indices, outermost first. @public */
 export type JsonPath = (string | number)[];
 
+/** A JSON scalar. @public */
 export type Primitive = string | number | boolean | null;
 
 /** Any JSON value: a primitive, or an array or object of JSON values. @public */
 export type JsonValue = Primitive | readonly JsonValue[] | { readonly [key: string]: JsonValue };
 
+/** A parsed JSONC value with the source offsets it spans. @public */
 export type JsoncNode =
   | { kind: "object"; start: number; end: number; members: JsoncMember[] }
   | { kind: "array"; start: number; end: number; elements: JsoncNode[] }
   | { kind: "string" | "number" | "boolean" | "null"; start: number; end: number };
 
+/** One `key: value` pair of a parsed JSONC object, with the offsets an edit splices at. @internal */
 export interface JsoncMember {
   key: string;
   /** Offset of the key's opening quote. */
@@ -171,6 +183,7 @@ export interface JsoncMember {
   end: number;
 }
 
+/** Why a JSONC document did not parse, and the offset where it stopped. @public */
 export interface JsoncParseError {
   message: string;
   offset: number;
@@ -214,7 +227,7 @@ export interface ConfirmOptions {
   interactive?: boolean;
   /** Where the preamble lines go. Defaults to `console.log`. */
   print?: (line: string) => void;
-  /** The error a `n` answer raises. */
+  /** The message of the error any answer other than `y` raises. */
   cancelMessage?: string;
 }
 

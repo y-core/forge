@@ -6,6 +6,16 @@ import { resolveVersion } from "./version";
 const CWD = "/repo";
 const PREFIX = "v";
 
+function refusal(run: () => unknown): { kind: string; message: string } | null {
+  try {
+    run();
+  } catch (error) {
+    if (error instanceof ReleaseError) return { kind: error.kind, message: error.message };
+    throw error;
+  }
+  return null;
+}
+
 function makeDeps(
   overrides: {
     getLatestTag?: (cwd: string, prefix: string) => string | null;
@@ -33,13 +43,17 @@ describe("resolveVersion() — explicit version", () => {
   });
 
   it("throws invalid-version for a non-semver explicit version", () => {
-    expect(() => resolveVersion({ explicit: "not-a-version", cwd: CWD, tagPrefix: PREFIX }, makeDeps())).toThrow(ReleaseError);
+    expect(refusal(() => resolveVersion({ explicit: "not-a-version", cwd: CWD, tagPrefix: PREFIX }, makeDeps()))).toEqual({
+      kind: "invalid-version",
+      message: 'Invalid semver: "not-a-version"',
+    });
   });
 
   it("throws version-not-greater when explicit is not > latest tag", () => {
-    expect(() => resolveVersion({ explicit: "1.0.0", cwd: CWD, tagPrefix: PREFIX }, makeDeps({ getLatestTag: () => "v1.0.0" }))).toThrow(
-      ReleaseError,
-    );
+    expect(refusal(() => resolveVersion({ explicit: "1.0.0", cwd: CWD, tagPrefix: PREFIX }, makeDeps({ getLatestTag: () => "v1.0.0" })))).toEqual({
+      kind: "version-not-greater",
+      message: "Version 1.0.0 is not greater than the current tag v1.0.0",
+    });
   });
 
   it("accepts explicit version greater than latest tag", () => {
@@ -54,7 +68,7 @@ describe("resolveVersion() — explicit version", () => {
     );
   });
 
-  it("refuses an explicit version not greater than the release tag a prerelease was sorted above", () => {
+  it("refuses an explicit version below the latest tag, naming both", () => {
     expect(() => resolveVersion({ explicit: "0.9.0", cwd: CWD, tagPrefix: PREFIX }, makeDeps({ getLatestTag: () => "v1.0.0" }))).toThrow(
       "Version 0.9.0 is not greater than the current tag v1.0.0",
     );
@@ -77,9 +91,9 @@ describe("resolveVersion() — in-sync", () => {
   });
 
   it("throws version-mismatch when package.json version doesn't match tag", () => {
-    expect(() =>
-      resolveVersion({ cwd: CWD, tagPrefix: PREFIX }, makeDeps({ getLatestTag: () => "v0.2.0", readPackageVersion: () => "0.1.0" })),
-    ).toThrow(ReleaseError);
+    expect(
+      refusal(() => resolveVersion({ cwd: CWD, tagPrefix: PREFIX }, makeDeps({ getLatestTag: () => "v0.2.0", readPackageVersion: () => "0.1.0" }))),
+    ).toEqual({ kind: "version-mismatch", message: "package.json version (0.1.0) does not match latest tag (v0.2.0)" });
   });
 });
 
@@ -92,8 +106,7 @@ describe("resolveVersion() — auto bump", () => {
     expect(result).toEqual({ version: "0.2.1", reason: "auto-patch", previous: "v0.2.0", evidence: { commitCount: 1 } });
   });
 
-  it("bumps from the release tag, not the prerelease git sorted above it", () => {
-    // `getLatestTag` filters the prerelease out, so what reaches here is the release itself.
+  it("bumps a patch from a 1.x tag", () => {
     const result = resolveVersion(
       { cwd: CWD, tagPrefix: PREFIX },
       makeDeps({ getLatestTag: () => "v1.0.0", getCommitsSinceTag: () => ["abc1234 fix: something"] }),
@@ -204,11 +217,13 @@ describe("resolveVersion() — auto bump", () => {
   });
 
   it("throws invalid-version when the tag version can't be parsed", () => {
-    expect(() =>
-      resolveVersion(
-        { cwd: CWD, tagPrefix: PREFIX },
-        makeDeps({ getLatestTag: () => "v-bad-tag", getCommitsSinceTag: () => ["abc1234 fix: something"] }),
+    expect(
+      refusal(() =>
+        resolveVersion(
+          { cwd: CWD, tagPrefix: PREFIX },
+          makeDeps({ getLatestTag: () => "v-bad-tag", getCommitsSinceTag: () => ["abc1234 fix: something"] }),
+        ),
       ),
-    ).toThrow(ReleaseError);
+    ).toEqual({ kind: "invalid-version", message: "Cannot parse version from tag: v-bad-tag" });
   });
 });

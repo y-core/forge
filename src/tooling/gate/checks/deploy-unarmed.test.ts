@@ -34,7 +34,7 @@ const messages = (result: CheckResult): string[] => result.findings.map((finding
 
 const SHELL = "`WRANGLER_BUILD_CONDITIONS` carries `forge-dev`, so a deploy from this shell bundles every development module";
 
-describe("checkDeployUnarmed — E, F, G, H, J and K, judged by forge cf", () => {
+describe("checkDeployUnarmed — the config and environment hazards `forge cf` judges", () => {
   it("fails a shell whose `WRANGLER_BUILD_CONDITIONS` carries `forge-dev`, under the rule it breaks", () => {
     const [finding] = judge(wrangler({}), { WRANGLER_BUILD_CONDITIONS: "workerd,forge-dev" }).findings;
     expect([finding?.message, finding?.rule]).toEqual([SHELL, "forge-cf-no-ambient-dev-condition"]);
@@ -60,8 +60,8 @@ describe("checkDeployUnarmed — E, F, G, H, J and K, judged by forge cf", () =>
   });
 });
 
-const BARE = (name: string): string => `script \`${name}\` deploys with \`wrangler\` directly, around \`forge cf deploy\``;
-const ARMED = (name: string): string => `script \`${name}\` deploys with a development setting or an armed artifact`;
+const describeBareDeploy = (name: string): string => `script \`${name}\` deploys with \`wrangler\` directly, around \`forge cf deploy\``;
+const describeArmedDeploy = (name: string): string => `script \`${name}\` deploys with a development setting or an armed artifact`;
 const BARE_STEP = "a workflow step deploys with `wrangler` directly, around `forge cf deploy`";
 const UNARMED = "no deploy may carry a development setting or an armed artifact, and no option permits one";
 const BARE_DETAIL =
@@ -78,7 +78,7 @@ const UPLOAD_FLAGS = "--env, --check, --secrets, --config, --preview-alias";
 const APPLY_FLAGS = "--config, --secrets, --site, --commit, --json";
 const ARMED_STEP = "a workflow step deploys with a development setting or an armed artifact";
 
-describe("checkDeployUnarmed — I, a deploy that runs wrangler around forge", () => {
+describe("checkDeployUnarmed — `forge-cf-deploy-through-forge`, a deploy that runs wrangler around forge", () => {
   const bareScripts = [
     "wrangler deploy",
     "npx wrangler versions upload",
@@ -94,6 +94,8 @@ describe("checkDeployUnarmed — I, a deploy that runs wrangler around forge", (
     "npx wrangler -c wrangler.prod.jsonc versions upload",
     "npx wrangler deploy --dry-run & npx wrangler deploy",
     'bash -c "wrangler deploy"',
+    "sh -c 'wrangler deploy --dry-run; wrangler deploy'",
+    'bash -lc "wrangler deploy"',
   ];
 
   for (const command of bareScripts) {
@@ -101,7 +103,7 @@ describe("checkDeployUnarmed — I, a deploy that runs wrangler around forge", (
       const [finding, ...rest] = judge({ ...wrangler({}), ...scripts({ deploy: command }) }).findings;
       expect([finding?.file, finding?.message, finding?.rule, finding?.detail, rest]).toEqual([
         "package.json",
-        BARE("deploy"),
+        describeBareDeploy("deploy"),
         "forge-cf-deploy-through-forge",
         [BARE_DETAIL, UNARMED],
         [],
@@ -181,7 +183,7 @@ describe("checkDeployUnarmed — I, a deploy that runs wrangler around forge", (
   });
 });
 
-describe("checkDeployUnarmed — I, a forge deploy that carries a development setting", () => {
+describe("checkDeployUnarmed — `forge-cf-armed-never-deployed`, a forge deploy that carries a development setting", () => {
   const armedScripts: { command: string; also: [string, string, string, string[]][] }[] = [
     { command: "WRANGLER_BUILD_CONDITIONS=forge-dev forge cf deploy", also: [] },
     { command: "export WRANGLER_BUILD_CONDITIONS=forge-dev && forge cf preview", also: [] },
@@ -211,7 +213,7 @@ describe("checkDeployUnarmed — I, a forge deploy that carries a development se
     it(`fails the script \`${command}\` as armed${also.length > 0 ? ", and for the arguments the verb refuses" : ""}`, () => {
       const result = judge({ ...wrangler({}), ...scripts({ deploy: command }) });
       expect(result.findings.map((finding) => [finding.file, finding.message, finding.rule, finding.detail])).toEqual([
-        ["package.json", ARMED("deploy"), "forge-cf-armed-never-deployed", [UNARMED]],
+        ["package.json", describeArmedDeploy("deploy"), "forge-cf-armed-never-deployed", [UNARMED]],
         ...also,
       ]);
     });
@@ -219,7 +221,7 @@ describe("checkDeployUnarmed — I, a forge deploy that carries a development se
 
   it("fails a script that deploys a copy of an armed bundle by its path, a positional the verb refuses too", () => {
     const files = { ...wrangler({}), ...scripts({ ship: "forge cf deploy out/index.js" }), "out/index.js": "x", [`out/${ARMED_MARKER}`]: "" };
-    expect(messages(judge(files))).toEqual([ARMED("ship"), passes("script `ship`", "out/index.js", "deploy", DEPLOY_FLAGS)[1]]);
+    expect(messages(judge(files))).toEqual([describeArmedDeploy("ship"), passes("script `ship`", "out/index.js", "deploy", DEPLOY_FLAGS)[1]]);
   });
 
   it("passes a script naming a clean file by its path for the armed rule, failing it only for the positional", () => {
@@ -449,14 +451,14 @@ describe("checkDeployUnarmed — a forge deploy verb given arguments it refuses"
         "steps:\n  - run: forge cf deploy # not npx wrangler deploy\n  - run: forge cf deploy && npx wrangler deploy\n",
     };
     expect(judge(files).findings.map((finding) => [finding.file, finding.line, finding.message])).toEqual([
-      ["package.json", undefined, BARE("ship")],
+      ["package.json", undefined, describeBareDeploy("ship")],
       [".github/workflows/deploy.yml", 3, BARE_STEP],
     ]);
   });
 });
 
 describe("checkDeployUnarmed — what it judges", () => {
-  it("skips the config rules for `workerConfig: null`, and still runs E and I", () => {
+  it("skips the config rules for `workerConfig: null`, and still judges the shell and the deploy scripts", () => {
     const result = judge(
       { ...wrangler({ define: { __FORGE_DEV__: "true" } }), ...scripts({ deploy: "forge cf deploy -- .forge/x/index.js" }) },
       { WRANGLER_BUILD_CONDITIONS: "forge-dev" },

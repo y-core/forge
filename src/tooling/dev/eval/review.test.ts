@@ -34,6 +34,18 @@ describe("parseFindings()", () => {
     expect(parseFindings(text)).toEqual({ findings: [finding()], reviewParseFailed: false });
   });
 
+  it.each([
+    ["a fenced code block", "Write:\n```ts\nexport const a = 1;\n```"],
+    ["a ```json opener", "Replace it with:\n```json\n{}\n```"],
+  ])("reads a finding whose fix quotes %s", (_label, fix) => {
+    const text = reply("[]") + reply(JSON.stringify([finding({ fix })]));
+    expect(parseFindings(text)).toEqual({ findings: [finding({ fix })], reviewParseFailed: false });
+  });
+
+  it("flags the parse failure on a json block that is never closed", () => {
+    expect(parseFindings(`Review done.\n\n\`\`\`json\n${JSON.stringify([finding()])}\n`)).toEqual({ findings: [], reviewParseFailed: true });
+  });
+
   it("accepts an empty array as a review with no findings", () => {
     expect(parseFindings(reply("[]"))).toEqual({ findings: [], reviewParseFailed: false });
   });

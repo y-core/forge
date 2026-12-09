@@ -1,4 +1,4 @@
-import type { MarkdownCheckConfig } from "../src/tooling/gate/mod";
+import type { MarkdownCheckOptions } from "../src/tooling/gate/mod";
 
 export default {
   sources: ["src", "docs", "warden", "README.md", "CLAUDE.md", "AGENTS.md"],
@@ -21,4 +21,4 @@ export default {
     // 148 is `.oxfmtrc.json`'s `printWidth`, so prose and TypeScript wrap at the same column.
     lineLength: { limit: 148, level: "fail", exempt: ["link", "table", "heading", "fence"] },
   },
-} satisfies Omit<MarkdownCheckConfig, "root">;
+} satisfies Omit<MarkdownCheckOptions, "root">;

@@ -1,3 +1,3 @@
-import type { CheckResult, ImportBoundaryCheckConfig } from "@y-core/forge/tooling/gate/types";
+import type { CheckResult, ImportBoundaryCheckOptions } from "@y-core/forge/tooling/gate/types";
 
-export type CheckImportBoundary = (config: ImportBoundaryCheckConfig) => CheckResult;
+export type CheckImportBoundary = (config: ImportBoundaryCheckOptions) => CheckResult;

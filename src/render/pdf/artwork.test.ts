@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import type { v } from "../../validation/mod";
-import { ARTWORK, readPdfArtwork } from "./artwork";
+import type { v } from "../../validation/validation";
+import { artworkSchema, readPdfArtwork } from "./artwork";
 import { Text } from "./components";
 import { describePdfLayout } from "./layout";
 import { createPdfRenderer } from "./renderer";
@@ -9,7 +9,7 @@ import type { PdfArtwork, PdfLetterhead } from "./types";
 
 type Mutual<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 
-const SCHEMA_IS_THE_TYPE: Mutual<v.InferOutput<typeof ARTWORK>, PdfArtwork> = true;
+const SCHEMA_IS_THE_TYPE: Mutual<v.InferOutput<typeof artworkSchema>, PdfArtwork> = true;
 
 const VALID: PdfArtwork = {
   width: 100,
@@ -176,6 +176,30 @@ describe("a letterhead mark at render time", () => {
       ok: false,
       error: { kind: "artwork", message: "the letterhead's markWidth must be a finite number above 0" },
     });
+  });
+
+  test("keeps a translucent ink's alpha inside its own path, so an opaque path or the body after it is drawn opaque", async () => {
+    const shape = VALID.paths[0]?.commands ?? [];
+    const mark: PdfArtwork = {
+      ...VALID,
+      paths: [
+        { commands: shape, fill: [1, 0, 0, 0.5] },
+        { commands: shape, fill: [0, 1, 0] },
+        { commands: shape, fill: [0, 0, 1], stroke: [0, 0, 0, 0.25], weight: 1 },
+      ],
+    };
+    const rendered = await render({ ...LETTERHEAD, mark });
+    if (!rendered.ok) throw new Error(rendered.error.message);
+    const file = new TextDecoder("latin1").decode(rendered.data);
+    const depths: number[] = [];
+    let depth = 0;
+    for (const token of file.split(/\s+/)) {
+      if (token === "q") depth += 1;
+      if (token === "Q") depth -= 1;
+      if (token === "gs") depths.push(depth);
+    }
+
+    expect(depths).toEqual([1, 1]);
   });
 
   test("still renders a well-formed mark", async () => {

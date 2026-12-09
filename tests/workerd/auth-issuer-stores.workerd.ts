@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 
 import { createAuthClientSessionStore } from "../../src/auth/issuer/stores/client-sessions";
 import { createAuthClientStore } from "../../src/auth/issuer/stores/clients";
-import { authCodeKey, createAuthCodeStore } from "../../src/auth/issuer/stores/codes";
+import { deriveAuthCodeKey, createAuthCodeStore } from "../../src/auth/issuer/stores/codes";
 import { createAuthClientGrantStore } from "../../src/auth/issuer/stores/grants";
 import { createAuthUserTombstoneStore } from "../../src/auth/issuer/stores/tombstones";
 import type { AuthClientSessionStore } from "../../src/auth/issuer/types";
@@ -11,7 +11,7 @@ import { createAuthSessionStore } from "../../src/auth/stores/sessions";
 import { createD1Client } from "../../src/storage/db/client";
 import type { D1Client } from "../../src/storage/db/types";
 import { convertUuidToBytes, generateUuidv7 } from "../../src/storage/db/uuid";
-import type { TestD1 } from "../../src/testing/d1/mod";
+import type { TestD1 } from "../../src/testing/d1/types";
 import { insertSession, openAuthD1, signedUp, tokenHash } from "./auth-d1.fixture";
 
 const SIGNED_IN_AT = 1_000;
@@ -118,7 +118,7 @@ test.describe("codes", () => {
     await codes.put("c0de", grant);
     await db.binding
       .prepare("UPDATE auth_challenges SET expires_at = ? WHERE key = ?")
-      .bind(Date.now() - 1, await authCodeKey("c0de"))
+      .bind(Date.now() - 1, await deriveAuthCodeKey("c0de"))
       .run();
     expect(await codes.take("c0de")).toEqual({ ok: true, data: null });
   });
@@ -190,6 +190,15 @@ test.describe("resolveForClient", () => {
       .bind(convertUuidToBytes(parent.userId), convertUuidToBytes(books))
       .run();
     expect([await resolvedRole(notesHash, notes, SIGNED_IN_AT + 1), await resolvedRole(booksHash, books, SIGNED_IN_AT + 1)]).toEqual([null, null]);
+  });
+
+  test("enabling a disabled client again revives none of the sessions it held", async () => {
+    const notes = await registered("notes");
+    const hash = await childOf(await signedIn(), notes);
+    const clients = createAuthClientStore(client);
+    await clients.setDisabled(notes, true, SIGNED_IN_AT);
+    await clients.setDisabled(notes, false, SIGNED_IN_AT + 1);
+    expect(await resolvedRole(hash, notes, SIGNED_IN_AT + 2)).toBeNull();
   });
 
   test("a resolve past the touch interval moves both the parent's idle deadline and the child's last_seen_at, keeping the parent alive", async () => {

@@ -1,25 +1,21 @@
 import { listDeployments } from "../../cf/config/environment";
 import type { DeploymentKey, ResolvedDeployment, WranglerDeployment } from "../../cf/config/types";
-import { checkResult, createFailure } from "../finding";
+import { createCheckResult, createFailure } from "../finding";
 import type { CheckResult, Finding } from "../types";
-import type { ExposureCheckConfig, ExposurePosture } from "./types";
+import type { ExposureCheckOptions, ExposurePosture } from "./types";
 import { readWorkerConfig } from "./worker-config";
 
 interface ExposureKey {
   key: DeploymentKey;
-  /** What `require: "unroutable"` asks for, in the spelling the message quotes. */
   want: string;
   holds: (value: unknown) => boolean;
 }
 
 interface ExposureControl {
-  /** The keys that can settle it. The first is the one an unstated finding names. */
   keys: readonly [ExposureKey, ...ExposureKey[]];
   consequence: string;
   detail: readonly string[];
-  /** The remedy when a stated key sits at a routable value. Read only under `"unroutable"`. */
   strictDetail: readonly string[];
-  /** What it means to state more than one of `keys`. Present only on a multi-key control. */
   conflict?: { message: string; detail: readonly string[] };
 }
 
@@ -95,7 +91,7 @@ function judgeBlock(deployment: ResolvedDeployment, posture: ExposurePosture, fi
 }
 
 /** Fails on any Worker config key whose default runs toward exposure being unstated, judging every deployment as wrangler builds it. */
-export async function checkExposure(config: ExposureCheckConfig): Promise<CheckResult> {
+export async function checkExposure(config: ExposureCheckOptions): Promise<CheckResult> {
   const { root } = config;
   const posture = config.require ?? "stated";
   const workerConfig = config.workerConfig ?? "wrangler.jsonc";
@@ -109,5 +105,5 @@ export async function checkExposure(config: ExposureCheckConfig): Promise<CheckR
 
   const total = deployments.length * CONTROLS.length;
   const across = deployments.length === 1 ? "" : ` across ${deployments.length} deployments`;
-  return checkResult(findings, `deployment exposure: ${held}/${total} keys ${posture}${across}`);
+  return createCheckResult(findings, `deployment exposure: ${held}/${total} keys ${posture}${across}`);
 }

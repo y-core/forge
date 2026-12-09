@@ -6,11 +6,11 @@ import { Forge } from "./forge-app";
 
 type Bindings = { ASSETS?: { fetch: (req: Request) => Promise<Response> } };
 
-const NOT_FOUND_VIEW = () => new Response("<h1>Not found</h1>", { status: 404, headers: { "content-type": "text/html" } });
+const renderNotFound = () => new Response("<h1>Not found</h1>", { status: 404, headers: { "content-type": "text/html" } });
 
 function makeApp(assetsResponse: Response | null) {
   const app = new Forge<Bindings>();
-  app.setNotFound(NOT_FOUND_VIEW);
+  app.setNotFound(renderNotFound);
   mapHandler(app, "ANY", "*", serveAssets(app));
 
   if (assetsResponse !== null) {
@@ -22,7 +22,7 @@ function makeApp(assetsResponse: Response | null) {
 describe("applyAssets", () => {
   it("serves a 200 asset via the default '*' path", async () => {
     const app = new Forge<Bindings>();
-    app.setNotFound(NOT_FOUND_VIEW);
+    app.setNotFound(renderNotFound);
     applyAssets(app);
     const env = { ASSETS: { fetch: async () => new Response("<html>asset</html>", { status: 200 }) } };
     const res = await app.request("/styles.css", {}, env);
@@ -32,7 +32,7 @@ describe("applyAssets", () => {
 
   it("falls back to the app's not-found answer on 404 via the default '*' path", async () => {
     const app = new Forge<Bindings>();
-    app.setNotFound(NOT_FOUND_VIEW);
+    app.setNotFound(renderNotFound);
     applyAssets(app);
     const env = { ASSETS: { fetch: async () => new Response("Not Found", { status: 404 }) } };
     const res = await app.request("/missing.js", {}, env);
@@ -42,12 +42,29 @@ describe("applyAssets", () => {
 
   it("registers on a custom path when supplied", async () => {
     const app = new Forge<Bindings>();
-    app.setNotFound(NOT_FOUND_VIEW);
+    app.setNotFound(renderNotFound);
     applyAssets(app, "/static/*");
     const env = { ASSETS: { fetch: async () => new Response("<html>asset</html>", { status: 200 }) } };
     const res = await app.request("/static/styles.css", {}, env);
     expect(res.status).toBe(200);
     expect(await res.text()).toBe("<html>asset</html>");
+  });
+
+  it("answers a route registered after the catch-all, the more specific pattern", async () => {
+    const app = new Forge<Bindings>();
+    applyAssets(app);
+    mapHandler(app, "GET", "/page", () => new Response("route"));
+    const env = { ASSETS: { fetch: async () => new Response("asset") } };
+    expect(await (await app.request("/page", {}, env)).text()).toBe("route");
+    expect(await (await app.request("/styles.css", {}, env)).text()).toBe("asset");
+  });
+
+  it("answers the first registered of two `*` patterns", async () => {
+    const app = new Forge<Bindings>();
+    applyAssets(app);
+    mapHandler(app, "GET", "*", () => new Response("app catch-all"));
+    const env = { ASSETS: { fetch: async () => new Response("asset") } };
+    expect(await (await app.request("/styles.css", {}, env)).text()).toBe("asset");
   });
 
   it("uses forge's hardened default when the app registered no not-found hook", async () => {
@@ -86,7 +103,7 @@ describe("serveAssets", () => {
 
   it("renders the not-found answer for non-GET methods", async () => {
     const app = new Forge<Bindings>();
-    app.setNotFound(NOT_FOUND_VIEW);
+    app.setNotFound(renderNotFound);
     mapHandler(app, "ANY", "*", serveAssets(app));
     const env = { ASSETS: { fetch: async () => new Response("", { status: 200 }) } };
     const res = await app.request("/main.abcd1234.js", { method: "POST" }, env as Bindings);

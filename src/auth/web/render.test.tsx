@@ -125,8 +125,6 @@ describe("renderAuthPage caching", () => {
   });
 });
 
-// An app that registered no shell is the documented base offering, so what it renders still has to
-// be a readable page.
 describe("renderAuthPage without a registered shell", () => {
   it("renders a complete document, titled for the page", async () => {
     const res = await renderAuthPage(context(), { name: "signin", view: ForgeSignin, props: signinProps("ada@example.com") });

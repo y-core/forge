@@ -1,20 +1,20 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { isAbsolute, posix, resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 
 import { CliError } from "../../cli/errors";
 import { featureGraph } from "../../curate/graph";
 import type { FeatureGraph, FeatureManifest } from "../../curate/types";
-import { checkResult, createFailure, createEmptyScanResult } from "../finding";
+import { createCheckResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
-import { parseImports, publishedSubpaths, resolveSpecifier } from "./namespace-graph-parse";
-import { importTargets, readPackageImports } from "./package-imports";
-import { collectFiles, isTestSource, resolveModuleFile, unresolvedSourceEntries } from "./source-scan";
+import { parseImports, publishedSubpaths, parseSpecifierPath } from "./namespace-graph-parse";
+import { importTargets, readPackageImports, unreadableImports } from "./package-imports";
+import { collectFiles, isTestSource, misnamedPathEntry, resolveModuleFile, unresolvedSourceEntries } from "./source-scan";
 import { pathAliasTargets, readTsconfigPaths } from "./tsconfig-paths";
-import type { ImportBoundaryCheckConfig, PackageImports, TsconfigPaths } from "./types";
+import type { ImportBoundaryCheckOptions, ImportRef, PackageImports, TsconfigPaths } from "./types";
 
 const MODULE_EXTENSIONS = [".ts", ".tsx"] as const;
 
-const SCANNED = (name: string): boolean => MODULE_EXTENSIONS.some((ext) => name.endsWith(ext)) && !isTestSource(name);
+const isScannedSource = (name: string): boolean => MODULE_EXTENSIONS.some((ext) => name.endsWith(ext)) && !isTestSource(name);
 
 /** Whether `file` is, or lives under, one of the guarded paths. @public */
 export function isGuarded(file: string, guarded: readonly string[]): boolean {
@@ -22,26 +22,8 @@ export function isGuarded(file: string, guarded: readonly string[]): boolean {
 }
 
 /** Every published subpath whose target is a guarded module, as a consumer would spell it. @public */
-export function listGuardedSubpaths(config: Pick<ImportBoundaryCheckConfig, "packageName" | "exports" | "guarded">): Map<string, string> {
+export function listGuardedSubpaths(config: Pick<ImportBoundaryCheckOptions, "packageName" | "exports" | "guarded">): Map<string, string> {
   return new Map([...publishedSubpaths(config.packageName, config.exports)].filter(([, target]) => isGuarded(target, config.guarded)));
-}
-
-function isCanonicalDir(dir: string): boolean {
-  return dir !== "." && !isAbsolute(dir) && !dir.endsWith("/") && posix.normalize(dir) === dir && !dir.split("/").includes("..");
-}
-
-function checkGuardedEntry(root: string, entry: string): Finding | null {
-  if (!isCanonicalDir(entry)) {
-    return createFailure(`guarded \`${entry}\` is not spelled as the walk reports it`, {
-      detail: ["a guarded path must be root-relative, spelled as the walk reports it — no leading `./`, no trailing `/`, no `..`"],
-    });
-  }
-  const full = resolve(root, entry);
-  const stat = existsSync(full) ? statSync(full) : null;
-  if (stat?.isDirectory() || (stat?.isFile() && SCANNED(entry))) return null;
-  return createFailure(`guarded \`${entry}\` names no directory or source file under the root`, {
-    detail: ["a guarded directory or source file must exist, or the boundary it declares holds nothing"],
-  });
 }
 
 interface CrossingScope {
@@ -52,7 +34,7 @@ interface CrossingScope {
 }
 
 function crossingTargets(root: string, scope: CrossingScope, file: string, specifier: string): string[] {
-  const module = resolveSpecifier(file, specifier);
+  const module = parseSpecifierPath(file, specifier);
   if (module !== null) {
     const target = resolveModuleFile(root, module) ?? module;
     return isGuarded(target, scope.guarded) ? [target] : [];
@@ -81,20 +63,29 @@ function owningFeature(dirs: readonly FeatureDir[], path: string): string | unde
   return dirs.find(({ dir }) => isGuarded(path, [dir]))?.feature;
 }
 
-function judgeSliceSource(
-  root: string,
-  file: string,
-  feature: string,
-  graph: FeatureGraph,
-  dirs: readonly FeatureDir[],
-  scope: CrossingScope,
-): Finding[] {
+function reportGuardedCrossing(file: string, ref: ImportRef, target: string, boundary: string): Finding {
+  return createFailure(`import boundary crossed — \`${ref.specifier}\` resolves to \`${target}\``, {
+    file,
+    line: ref.line,
+    detail: [boundary, "move the importing module inside the guarded tree, or drop the import"],
+  });
+}
+
+interface SliceSource {
+  file: string;
+  feature: string;
+  guardedRule: string | null;
+}
+
+function judgeSliceSource(root: string, source: SliceSource, graph: FeatureGraph, dirs: readonly FeatureDir[], scope: CrossingScope): Finding[] {
+  const { file, feature, guardedRule } = source;
   const required = graph.closure.get(feature) ?? new Set<string>();
   return parseImports(readFileSync(resolve(root, file), "utf-8")).flatMap((ref) => {
     if (ref.kind === "type") return [];
     return crossingTargets(root, scope, file, ref.specifier).flatMap((target) => {
       const reached = owningFeature(dirs, target);
-      if (reached === undefined || reached === feature || required.has(reached)) return [];
+      if (reached === undefined) return guardedRule === null ? [] : [reportGuardedCrossing(file, ref, target, guardedRule)];
+      if (reached === feature || required.has(reached)) return [];
       return [
         createFailure(
           `slice boundary crossed — \`${ref.specifier}\` resolves to \`${target}\`, inside feature \`${reached}\`, which \`${feature}\` does not require`,
@@ -113,20 +104,21 @@ function judgeSliceSource(
 }
 
 /** Fails when a source outside the guarded paths, save a named crossing, imports one of their modules at value, or a feature's source imports a feature it does not require. @public */
-export function checkImportBoundary(config: ImportBoundaryCheckConfig): CheckResult {
+export function checkImportBoundary(config: ImportBoundaryCheckOptions): CheckResult {
   const sources = config.sources ?? ["src"];
-  const crossings = config.crossings ?? [];
-  const files = sources.flatMap((dir) => collectFiles(config.root, dir, SCANNED));
+  const crossingReasons = config.crossings ?? new Map<string, string>();
+  const crossings = [...crossingReasons.keys()];
+  const files = sources.flatMap((dir) => collectFiles(config.root, dir, isScannedSource));
   if (files.length === 0) return createEmptyScanResult(`\`${sources.join("`, `")}\` matched no source`, "import-boundary");
   const unresolved = unresolvedSourceEntries(config.root, sources);
-  if (unresolved.length > 0) return checkResult(unresolved, "");
+  if (unresolved.length > 0) return createCheckResult(unresolved, "");
 
   let graph: FeatureGraph | undefined;
   try {
     graph = config.features === undefined ? undefined : featureGraph(config.features);
   } catch (error) {
     if (!(error instanceof CliError)) throw error;
-    return checkResult([createFailure(error.message)], "");
+    return createCheckResult([createFailure(error.message)], "");
   }
   const slices = config.features === undefined ? [] : featureDirs(config.features, sources);
   const guarded = [...new Set([...config.guarded, ...slices.map(({ dir }) => dir)])];
@@ -138,23 +130,29 @@ export function checkImportBoundary(config: ImportBoundaryCheckConfig): CheckRes
             detail: ["an import boundary that guards nothing holds nothing, so an empty list fails rather than passing"],
           }),
         ]
-      : guarded.flatMap((entry) => checkGuardedEntry(config.root, entry) ?? []);
-  if (misconfigured.length > 0) return checkResult(misconfigured, "");
+      : guarded.flatMap((entry) => misnamedPathEntry(config.root, "guarded", entry, isScannedSource) ?? []);
+  for (const [crossing, reason] of crossingReasons)
+    if (reason.trim() === "")
+      misconfigured.push(
+        createFailure(`crossing \`${crossing}\` gives no reason`, {
+          detail: ["each crossing maps its path to why it may import a guarded tree at value"],
+        }),
+      );
+  if (misconfigured.length > 0) return createCheckResult(misconfigured, "");
   const aliases = readTsconfigPaths(config.root);
   if (!aliases.ok)
-    return checkResult(
+    return createCheckResult(
       [createFailure(aliases.error, { file: "tsconfig.json", detail: ["an alias the gate cannot read may cross a guarded tree unseen"] })],
       "",
     );
 
-  const scope: CrossingScope = {
-    guarded,
-    published: listGuardedSubpaths({ ...config, guarded }),
-    imports: readPackageImports(config.root),
-    aliases: aliases.data,
-  };
+  const imports = readPackageImports(config.root);
+  if (!imports.ok) return createCheckResult([unreadableImports(imports.error, "cross a guarded tree")], "");
+
+  const scope: CrossingScope = { guarded, published: listGuardedSubpaths({ ...config, guarded }), imports: imports.data, aliases: aliases.data };
   const dirs = guarded.map((dir) => `\`${dir}\``).join(", ");
   const named = crossings.map((crossing) => `\`${crossing}\``).join(", ");
+  const boundary = `nothing outside ${dirs}${crossings.length === 0 ? "" : `, or the named crossing(s) ${named},`} may import from inside them at value`;
   const findings: Finding[] = [];
   const judgedFiles = new Set<string>();
   let judged = 0;
@@ -162,7 +160,8 @@ export function checkImportBoundary(config: ImportBoundaryCheckConfig): CheckRes
   for (const file of files) {
     const feature = owningFeature(slices, file);
     if (graph !== undefined && feature !== undefined) {
-      findings.push(...judgeSliceSource(config.root, file, feature, graph, slices, scope));
+      const guardedRule = isGuarded(file, config.guarded) ? null : boundary;
+      findings.push(...judgeSliceSource(config.root, { file, feature, guardedRule }, graph, slices, scope));
       continue;
     }
     if (isGuarded(file, guarded)) continue;
@@ -173,18 +172,8 @@ export function checkImportBoundary(config: ImportBoundaryCheckConfig): CheckRes
       // A type import is erased at emit, so it puts nothing in a Worker's bundle. The layering it
       // still represents is `validate-namespace-graph`'s to judge, against a declared edge.
       if (ref.kind === "type") continue;
-      for (const target of crossingTargets(config.root, scope, file, ref.specifier)) {
-        findings.push(
-          createFailure(`import boundary crossed — \`${ref.specifier}\` resolves to \`${target}\``, {
-            file,
-            line: ref.line,
-            detail: [
-              `nothing outside ${dirs}${crossings.length === 0 ? "" : `, or the named crossing(s) ${named},`} may import from inside them at value`,
-              "move the importing module inside the guarded tree, or drop the import",
-            ],
-          }),
-        );
-      }
+      for (const target of crossingTargets(config.root, scope, file, ref.specifier))
+        findings.push(reportGuardedCrossing(file, ref, target, boundary));
     }
   }
 
@@ -201,5 +190,5 @@ export function checkImportBoundary(config: ImportBoundaryCheckConfig): CheckRes
 
   const save = crossings.length === 0 ? "" : `, save ${named}`;
   const sliced = graph === undefined ? "" : "; feature sources import only what they require";
-  return checkResult(findings, `${judged} sources outside ${dirs} import nothing inside them${save}${sliced}`);
+  return createCheckResult(findings, `${judged} sources outside ${dirs} import nothing inside them${save}${sliced}`);
 }

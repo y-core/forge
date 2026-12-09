@@ -8,14 +8,14 @@ export const controlOneBarrel = defineLintRule("forge-ui-control-one-barrel", {
     type: "problem",
     docs: { description: "`ui/controls` shadows the `ui/core` control names, so a module takes each name from one of the two barrels." },
   },
-  create(_context, report) {
+  create(context, report) {
     const firstSeen = new Map<string, ControlBarrel>();
     return {
       ImportDeclaration(node: AstNode): void {
         const declaration = node as ImportNode;
         const source = declaration.source?.value;
         if (declaration.importKind === "type" || typeof source !== "string") return;
-        const barrel = barrelOf(source);
+        const barrel = barrelOf(source, context.filename);
         if (barrel === undefined) return;
         for (const specifier of declaration.specifiers ?? []) {
           const name = importedName(specifier as SpecifierNode);

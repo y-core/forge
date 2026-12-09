@@ -2,7 +2,13 @@ import { createLogger } from "../../logging/logger";
 import type { Logger } from "../../logging/types";
 import { ok } from "../../result/result";
 import type { AuthChallenge, ChallengeStore } from "../types";
-import type { AuthFactorCaller, TimingProbe, TimingProbeHandle } from "./types";
+import type { AuthFactorCaller } from "./types";
+
+/** What the constant-time primitive answered, in the order a factor asked it. @internal */
+export type TimingProbe = { compared: boolean[] };
+
+/** A probe and the restore that must run before another suite reads `crypto.subtle`. @internal */
+export type TimingProbeHandle = { probe: TimingProbe; restore: () => void };
 
 type SubtleWithTimingSafeEqual = SubtleCrypto & {
   timingSafeEqual?: (a: ArrayBuffer | ArrayBufferView, b: ArrayBuffer | ArrayBufferView) => boolean;
@@ -39,9 +45,12 @@ export function installTimingProbe(): TimingProbeHandle {
   };
 }
 
-/** A caller whose emailed codes are bound to `binding`, signed out unless `keep` names its session's token hash. @internal */
-export function fakeFactorCaller(binding: string | null = "browser-a", keep: Uint8Array<ArrayBuffer> | null = null): AuthFactorCaller {
-  return { binding, keep };
+/** A caller whose emailed codes are bound to `binding`, signed out unless `sessionTokenHash` names its session's token hash. @internal */
+export function createFakeFactorCaller(
+  binding: string | null = "browser-a",
+  sessionTokenHash: Uint8Array<ArrayBuffer> | null = null,
+): AuthFactorCaller {
+  return { binding, sessionTokenHash };
 }
 
 /** A logger whose channel lands each write a macrotask later, as a KV channel does, listing the message of every write that has landed. @internal */
@@ -54,7 +63,7 @@ export function lateLandingLogger(): { readonly logger: Logger; readonly landed:
 }
 
 /** A challenge store held in memory, ignoring lifetimes, whose `take` removes what it answers as the real store's does. @internal */
-export function memoryChallengeStore(): ChallengeStore & { readonly held: Map<string, AuthChallenge> } {
+export function createFakeChallengeStore(): ChallengeStore & { readonly held: Map<string, AuthChallenge> } {
   const held = new Map<string, AuthChallenge>();
   return {
     held,

@@ -1,7 +1,9 @@
 import { matchesGlob } from "node:path";
 
+import { err, ok } from "../../result/result";
+import type { Result } from "../../result/types";
 import { splitList } from "../cli/parse";
-import type { CheckStep, GateTier, ResolvedTiers, Selection, Step, StepReach, StepRequirement } from "./types";
+import type { CheckStep, GateTier, ResolvedTiers, SelectionPlan, Step, StepReach, StepRequirement } from "./types";
 import { GATE_TIERS } from "./types";
 
 /** Paths every step reads, so a change to one selects the whole table under `--affected`. @public */
@@ -13,7 +15,7 @@ export function isCheckStep(step: Step): step is CheckStep {
 }
 
 /** A step's dependencies as a list, in the order they are probed: none, one, or each of a list. @internal */
-export function requirementsOf(step: Step): readonly StepRequirement[] {
+export function listRequirements(step: Step): readonly StepRequirement[] {
   const required = step.requires;
   if (required === undefined) return [];
   return isRequirementList(required) ? required : [required];
@@ -27,7 +29,7 @@ function rank(tier: GateTier): number {
   return GATE_TIERS.indexOf(tier);
 }
 
-/** Whether an absent prerequisite fails a run at `tier` rather than skipping its step: from `runtime` up, a runtime is promised. @internal */
+/** Whether an absent prerequisite fails a run at `tier` rather than skipping its step. @internal */
 export function failsWhenAbsent(tier: GateTier): boolean {
   return rank(tier) >= rank("runtime");
 }
@@ -40,8 +42,6 @@ function matchesAnyFile(glob: string, files: readonly string[]): boolean {
   return files.some((path) => matchesGlob(path, glob));
 }
 
-// A root-level name may be an optional tool config the row must notice being created, and a path above the root is
-// outside the listing. A rename removes a glob's literal directory, so a source tree holding no matching file yet is live.
 function isDeadGlob(glob: string, files: readonly string[]): boolean {
   if (!glob.includes("/") || glob.startsWith("../") || matchesAnyFile(glob, files)) return false;
   const segments = glob.split("/");
@@ -50,7 +50,7 @@ function isDeadGlob(glob: string, files: readonly string[]): boolean {
   return base !== "" && !files.some((path) => path === base || path.startsWith(`${base}/`));
 }
 
-function deadGlob(steps: readonly Step[], files: readonly string[]): string | undefined {
+function findDeadGlob(steps: readonly Step[], files: readonly string[]): string | undefined {
   for (const step of steps) {
     const dead = (step.watches ?? []).find((glob) => isDeadGlob(glob, files));
     if (dead !== undefined) {
@@ -60,9 +60,7 @@ function deadGlob(steps: readonly Step[], files: readonly string[]): string | un
   return undefined;
 }
 
-// The rule is a property of the table itself, so it is checked before the tier is applied — a
-// malformed table is refused whichever run was asked for, rather than only the run that trips it.
-function invalidTable(steps: readonly Step[], files: readonly string[] | undefined): string | undefined {
+function findTableError(steps: readonly Step[], files: readonly string[] | undefined): string | undefined {
   for (const step of steps) {
     if (step.watches === undefined) continue;
     if (step.watches.length === 0) return `Step "${step.label}" declares an empty \`watches\` — omit it to run the step on every change.`;
@@ -72,7 +70,7 @@ function invalidTable(steps: readonly Step[], files: readonly string[] | undefin
     }
   }
 
-  return files === undefined ? undefined : deadGlob(steps, files);
+  return files === undefined ? undefined : findDeadGlob(steps, files);
 }
 
 function touches(step: Step, changed: readonly string[]): boolean {
@@ -84,7 +82,7 @@ function matchesAny(changed: readonly string[], globs: readonly string[]): boole
   return changed.some((path) => globs.some((glob) => matchesGlob(path, glob)));
 }
 
-function reachOf(
+function resolveReach(
   step: Step,
   tier: GateTier,
   pending: readonly string[] | undefined,
@@ -95,7 +93,7 @@ function reachOf(
   return touches(step, pending) ? "whole" : "untouched";
 }
 
-/** Resolves which rows of a resolved table to run at `tier` and how each runs: the tier's own order, filtered by `--only` and by the paths `changed` touches, at `runtime` left untouched when the `pending` changes miss a row whose home tier is `runtime` and `--only` does not name it, and refused when a nested glob matches none of `files`. @public */
+/** Resolves which rows of a resolved table run at `tier`, and how each runs, under `--only`, the changed paths and the stale stamps. @public */
 export function selectStepRuns(
   table: ResolvedTiers,
   opts: {
@@ -105,18 +103,16 @@ export function selectStepRuns(
     pending?: readonly string[];
     gateInputs?: readonly string[];
     files?: readonly string[];
+    stale?: readonly string[];
   },
-): Selection {
+): Result<SelectionPlan, string> {
   const every = [...new Set(GATE_TIERS.flatMap((key) => table[key]?.steps ?? []))];
-  const malformed = invalidTable(every, opts.files);
-  if (malformed !== undefined) return { ok: false, error: malformed };
+  const malformed = findTableError(every, opts.files);
+  if (malformed !== undefined) return err(malformed);
 
   const run = table[opts.tier];
   if (run === undefined) {
-    return {
-      ok: false,
-      error: `The step table declares neither the ${opts.tier} tier nor any tier below it — add a \`${opts.tier}\` key under \`tiers\`.`,
-    };
+    return err(`The step table declares neither the ${opts.tier} tier nor any tier below it — add a \`${opts.tier}\` key under \`tiers\`.`);
   }
   const inTier = run.steps;
   const known = inTier.map((step) => step.label);
@@ -128,7 +124,7 @@ export function selectStepRuns(
   if (only !== undefined) {
     for (const label of wanted) {
       if (!known.includes(label)) {
-        return { ok: false, error: `Unknown --only label: "${label}". Known labels for ${describe(opts.tier)}: ${known.join(", ")}` };
+        return err(`Unknown --only label: "${label}". Known labels for ${describe(opts.tier)}: ${known.join(", ")}`);
       }
     }
     selected = inTier.filter((step) => wanted.includes(step.label));
@@ -136,13 +132,12 @@ export function selectStepRuns(
 
   const inputs = [...DEFAULT_GATE_INPUTS, ...(opts.gateInputs ?? [])];
   const changed = opts.changed;
-  if (changed !== undefined && !matchesAny(changed, inputs)) selected = selected.filter((step) => touches(step, changed));
+  const stale = new Set(opts.stale);
+  if (changed !== undefined && !matchesAny(changed, inputs)) selected = selected.filter((step) => touches(step, changed) || stale.has(step.label));
 
   if (selected.length === 0 && changed === undefined) {
-    // Echoed as the caller wrote it, not as the splitter read it: a list that names nothing is
-    // exactly the case where the reader needs to see their own text back.
     const scope = only === undefined ? "" : ` from --only "${only.join(" ")}"`;
-    return { ok: false, error: `No steps selected for ${describe(opts.tier)}${scope} — refusing to report a green gate that ran nothing.` };
+    return err(`No steps selected for ${describe(opts.tier)}${scope} — refusing to report a green gate that ran nothing.`);
   }
 
   const pending = opts.pending;
@@ -150,9 +145,9 @@ export function selectStepRuns(
   const reach = Object.fromEntries(
     selected.map((step) => [
       step.label,
-      reachOf(step, opts.tier, pending, { gate: gateWide, forced: wanted.includes(step.label) }, run.home[step.label]),
+      resolveReach(step, opts.tier, pending, { gate: gateWide, forced: wanted.includes(step.label) }, run.home[step.label]),
     ]),
   );
 
-  return { ok: true, steps: selected, reach, total: inTier.length, scoped: changed !== undefined || selected.length < inTier.length };
+  return ok({ steps: selected, reach, total: inTier.length, scoped: changed !== undefined || selected.length < inTier.length });
 }

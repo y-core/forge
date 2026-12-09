@@ -7,10 +7,10 @@ import { MARKDOWN_ELEMENTS } from "../../../render/markdown/html-schema";
 import { findCssBlocks } from "../../../tooling/gate/checks/modern-css-parse";
 import { maskComments } from "../../../tooling/gate/checks/source-scan";
 
-const SHEET = maskComments(readFileSync(fileURLToPath(new URL("./markdown.css", import.meta.url)), "utf-8"));
-const BLOCKS = findCssBlocks(SHEET);
-const RULES = BLOCKS.filter((block) => !block.prelude.startsWith("@"));
-const CORPUS = renderGfmCorpus({ elements: MARKDOWN_ELEMENTS, url: ({ value }) => value });
+const fixedSheet = maskComments(readFileSync(fileURLToPath(new URL("./markdown.css", import.meta.url)), "utf-8"));
+const blocks = findCssBlocks(fixedSheet);
+const fixedRules = blocks.filter((block) => !block.prelude.startsWith("@"));
+const fixedCorpus = renderGfmCorpus({ elements: MARKDOWN_ELEMENTS, url: ({ value }) => value });
 
 const BOXLESS_ELEMENTS = new Set(["br"]);
 const UNSTYLED_ATTRIBUTES = new Set([
@@ -88,8 +88,8 @@ function markupInventory(html: readonly string[]): Inventory {
   return inventory;
 }
 
-const SELECTORS = selectorInventory(RULES.map((rule) => rule.prelude));
-const MARKUP = markupInventory(CORPUS);
+const selectors = selectorInventory(fixedRules.map((rule) => rule.prelude));
+const fixedMarkup = markupInventory(fixedCorpus);
 
 describe("markdown.css covers what the default handlers write", () => {
   test("the corpus renders the task, footnote, code-language and alignment markup the sheet has to reach", () => {
@@ -100,64 +100,66 @@ describe("markdown.css covers what the default handlers write", () => {
     };
 
     expect({
-      elements: expected.elements.filter((name) => MARKUP.elements.has(name)),
-      classes: expected.classes.filter((name) => MARKUP.classes.has(name)),
-      attributes: expected.attributes.filter((name) => MARKUP.attributes.has(name)),
+      elements: expected.elements.filter((name) => fixedMarkup.elements.has(name)),
+      classes: expected.classes.filter((name) => fixedMarkup.classes.has(name)),
+      attributes: expected.attributes.filter((name) => fixedMarkup.attributes.has(name)),
     }).toEqual(expected);
   });
 
   test("every element the corpus renders, bar the boxless ones, is named by a selector", () => {
-    expect([...MARKUP.elements].filter((name) => !BOXLESS_ELEMENTS.has(name) && !SELECTORS.elements.has(name))).toEqual([]);
+    expect([...fixedMarkup.elements].filter((name) => !BOXLESS_ELEMENTS.has(name) && !selectors.elements.has(name))).toEqual([]);
   });
 
   test("every class the corpus renders is named by a selector", () => {
-    expect([...MARKUP.classes].filter((name) => !SELECTORS.classes.has(name))).toEqual([]);
+    expect([...fixedMarkup.classes].filter((name) => !selectors.classes.has(name))).toEqual([]);
   });
 
   test("every attribute the corpus renders that carries presentation is named by a selector", () => {
-    expect([...MARKUP.attributes].filter((name) => !UNSTYLED_ATTRIBUTES.has(name) && !SELECTORS.attributes.has(name))).toEqual([]);
+    expect([...fixedMarkup.attributes].filter((name) => !UNSTYLED_ATTRIBUTES.has(name) && !selectors.attributes.has(name))).toEqual([]);
   });
 });
 
 describe("markdown.css never outranks an app rule", () => {
   test("every rule is a single :where() whose every selector is rooted at .markdown", () => {
-    const outranking = RULES.filter((rule) => {
-      const args = whereArguments(rule.prelude);
-      return args === null || !args.every((arg) => /^\.markdown(?=$|[\s>])/.test(arg));
-    }).map((rule) => rule.prelude);
+    const outranking = fixedRules
+      .filter((rule) => {
+        const args = whereArguments(rule.prelude);
+        return args === null || !args.every((arg) => /^\.markdown(?=$|[\s>])/.test(arg));
+      })
+      .map((rule) => rule.prelude);
 
-    expect({ rules: RULES.length > 0, outranking }).toEqual({ rules: true, outranking: [] });
+    expect({ rules: fixedRules.length > 0, outranking }).toEqual({ rules: true, outranking: [] });
   });
 
   test("no rule sits in a layer, and the sheet imports none", () => {
     expect({
-      statements: SHEET.match(/@(?:layer|import)\b/g) ?? [],
-      layered: BLOCKS.filter((block) => block.ancestors.some((ancestor) => ancestor.startsWith("@layer"))).map((block) => block.prelude),
+      statements: fixedSheet.match(/@(?:layer|import)\b/g) ?? [],
+      layered: blocks.filter((block) => block.ancestors.some((ancestor) => ancestor.startsWith("@layer"))).map((block) => block.prelude),
     }).toEqual({ statements: [], layered: [] });
   });
 
   test("no declaration is !important, no rule is nested in another, and no selector reaches a pseudo-element", () => {
     expect({
-      important: SHEET.match(/!\s*important/g) ?? [],
-      nested: RULES.filter((rule) => rule.ancestors.some((ancestor) => !ancestor.startsWith("@"))).map((rule) => rule.prelude),
-      pseudoElements: RULES.filter((rule) => rule.prelude.includes("::")).map((rule) => rule.prelude),
+      important: fixedSheet.match(/!\s*important/g) ?? [],
+      nested: fixedRules.filter((rule) => rule.ancestors.some((ancestor) => !ancestor.startsWith("@"))).map((rule) => rule.prelude),
+      pseudoElements: fixedRules.filter((rule) => rule.prelude.includes("::")).map((rule) => rule.prelude),
     }).toEqual({ important: [], nested: [], pseudoElements: [] });
   });
 
   test("the sheet holds no Tailwind directive, so it loads as plain CSS", () => {
-    expect(SHEET.match(/@(?:apply|theme|utility|source|custom-variant|variant|plugin|config|tailwind|reference)\b/g) ?? []).toEqual([]);
+    expect(fixedSheet.match(/@(?:apply|theme|utility|source|custom-variant|variant|plugin|config|tailwind|reference)\b/g) ?? []).toEqual([]);
   });
 });
 
 describe("markdown.css tokens", () => {
   test("every var() is a --markdown-* property falling back to one theme variable", () => {
-    const vars = SHEET.match(/var\(/g)?.length ?? 0;
-    const tokens = SHEET.match(/var\(--markdown-[a-z-]+, var\(--[a-z0-9-]+\)\)/g)?.length ?? 0;
+    const vars = fixedSheet.match(/var\(/g)?.length ?? 0;
+    const tokens = fixedSheet.match(/var\(--markdown-[a-z-]+, var\(--[a-z0-9-]+\)\)/g)?.length ?? 0;
 
     expect({ tokens: tokens > 0, vars }).toEqual({ tokens: true, vars: tokens * 2 });
   });
 
   test("the sheet declares no --markdown-* property, leaving every one to the app", () => {
-    expect(SHEET.match(/--markdown-[\w-]+\s*:/g) ?? []).toEqual([]);
+    expect(fixedSheet.match(/--markdown-[\w-]+\s*:/g) ?? []).toEqual([]);
   });
 });

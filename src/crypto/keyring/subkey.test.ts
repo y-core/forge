@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { bytesToHex } from "../primitives/mod";
+import { bytesToHex } from "../primitives/bytes";
 import { HMAC_DOMAIN, importKeyRing, KEY_RING_DOMAIN } from "./ring";
 import { resolveKeyRingKey, resolveKeyRingSubkey } from "./subkey";
 import type { KeyRing } from "./types";

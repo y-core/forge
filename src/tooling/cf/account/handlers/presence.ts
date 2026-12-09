@@ -233,11 +233,19 @@ const SEND_EMAIL_PRESENCE: PresenceSpec<SendEmailConfig> = {
     })),
 };
 
+/** Checks each Hyperdrive binding's config id exists on the account. @internal */
 export const hyperdriveHandler = createObservedHandler(HYPERDRIVE_PRESENCE);
+/** Checks each Vectorize binding's index name exists on the account. @internal */
 export const vectorizeHandler = createObservedHandler(VECTORIZE_PRESENCE);
+/** Checks each service binding names a Worker that exists on the account. @internal */
 export const servicesHandler = createObservedHandler(SERVICES_PRESENCE);
+/** Checks each send-email binding's destination address is one on the account, and that it is verified. @internal */
 export const sendEmailHandler = createObservedHandler(SEND_EMAIL_PRESENCE);
+/** Checks each dispatch namespace binding names a namespace that exists on the account. @internal */
 export const dispatchNamespacesHandler = createObservedHandler(DISPATCH_PRESENCE);
+/** Checks each mTLS certificate binding's certificate id exists on the account. @internal */
 export const mtlsCertificatesHandler = createObservedHandler(MTLS_PRESENCE);
+/** Checks each workflow binding names a workflow on the account, unless this Worker's own deploy creates it. @internal */
 export const workflowsHandler = createObservedHandler(WORKFLOWS_PRESENCE);
+/** Checks each pipeline binding's stream id exists on the account. @internal */
 export const pipelinesHandler = createObservedHandler(PIPELINES_PRESENCE);

@@ -1,15 +1,14 @@
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 import process, { exit } from "node:process";
 
 import { createCommand, addCommand } from "../../cli/command";
 import { CliError } from "../../cli/errors";
 import type { CliContext, CommandBase } from "../../cli/types";
-import { PLAIN } from "../../term/color";
+import { stylePlain } from "../../term/color";
 import { locateWorkerConfig } from "../dev/deploy";
 import type { WranglerConfig } from "../types";
-import { loadSecretDeclaration } from "./declaration";
 import { SECRETS_MODULE_DEFAULT } from "./fixtures";
-import { loadRemoteSecretStatus } from "./remote";
+import { loadDeclaredSecrets, loadRemoteSecretStatus } from "./remote";
 import { runSecretRotate } from "./rotate";
 import { runSecretSet } from "./set";
 import { assessLocalSecrets, renderSecretStatus } from "./status";
@@ -82,16 +81,11 @@ function locate(root: string, config: string | undefined): { configPath: string;
 
 async function statusReport(root: string, flags: { config: string | undefined; secrets: string | undefined }): Promise<SecretStatusReport> {
   const { configPath, config } = locate(root, flags.config);
-  let definitions: Awaited<ReturnType<typeof loadSecretDeclaration>>;
-  try {
-    definitions = await loadSecretDeclaration(dirname(configPath), flags.secrets);
-  } catch (error) {
-    if (!(error instanceof Error)) throw error;
-    throw new CliError("invalid-args", error.message);
-  }
+  const definitions = await loadDeclaredSecrets(configPath, flags.secrets);
   return assessLocalSecrets({ configPath, definitions: definitions ?? {}, config });
 }
 
+/** Reads the deployed Worker's secret status, or undefined when no secrets declaration sits beside the config. @internal */
 export async function readDeployedSecretStatus(
   root: string,
   flags: { config: string | undefined; secrets: string | undefined; env: string | undefined },
@@ -124,10 +118,10 @@ async function remoteReport(
 function printStatus(report: SecretStatusReport, json: boolean, ctx: CliContext | undefined): void {
   const stdout = ctx?.io.stdout ?? ((message: string) => process.stdout.write(`${message}\n`));
   if (json) stdout(JSON.stringify(report, null, 2));
-  else stdout(renderSecretStatus(report, { style: ctx?.out ?? PLAIN, ...(ctx === undefined ? {} : { width: ctx.width }) }));
+  else stdout(renderSecretStatus(report, { style: ctx?.out ?? stylePlain, ...(ctx === undefined ? {} : { width: ctx.width }) }));
 }
 
-/** Builds the `forge cf secret` group: `status`, each declared secret's local or deployed state with the steps left, exiting non-zero while any remains; `set`, which takes a provided value on stdin; and `rotate`, which refreshes a key root's inactive slot and flips its selector. @public */
+/** Builds the `forge cf secret` group: `status`, `set` and `rotate`. @public */
 export function createSecretCommand(deps: SecretCommandDeps = {}): CommandBase {
   const group = createCommand({ name: "secret", description: "Inspect, set and rotate the app's declared secrets — never showing a value" });
   const status = createCommand({

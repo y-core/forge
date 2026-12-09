@@ -3,16 +3,14 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
-import { checkClassGroups, compareClassGroups, FORGE_STATE_RECIPES, writeClassGroups } from "./class-groups";
+import { checkClassGroups, checkClassGroupsAgainst, FORGE_STATE_RECIPES, writeClassGroups } from "./class-groups";
 import { renderClassGroups } from "./class-groups-parse";
 import { canonicalizeModuleSource, hasTailwind } from "./design-system";
-import type { ClassGroupsCheckConfig, ClassGroupTable } from "./types";
+import type { ClassGroupsCheckOptions, ClassGroupTable } from "./types";
 
-const ROOT = resolve(import.meta.dir, "../../../..");
-// `stateRecipes` included, because the committed table is the one `config/steps.config.ts` derives: without
-// it this compares forge's table against a table forge never generates.
-const CONFIG: ClassGroupsCheckConfig = {
-  root: ROOT,
+const repoRoot = resolve(import.meta.dir, "../../../..");
+const CONFIG: ClassGroupsCheckOptions = {
+  root: repoRoot,
   stylesheet: "src/ui/assets/css/tailwind.css",
   table: "src/ui/core/utils/class-groups.ts",
   fixer: "bun run gen:class-groups",
@@ -44,16 +42,18 @@ describe("hasTailwind", () => {
   });
 });
 
-describe("checkClassGroups and compareClassGroups", () => {
+describe("checkClassGroups and checkClassGroupsAgainst", () => {
   it("passes against the committed table", async () => {
     const result = await checkClassGroups(CONFIG);
     expect(result.ok).toBe(true);
     expect(result.findings).toEqual([]);
-    expect(result.summary).toBe("src/ui/core/utils/class-groups.ts matches the table `src/ui/assets/css/tailwind.css` compiles to");
+    expect(result.summary).toMatch(
+      /^src\/ui\/core\/utils\/class-groups\.ts matches the [1-9]\d* static and [1-9]\d* root groups `src\/ui\/assets\/css\/tailwind\.css` compiles to$/,
+    );
   });
 
   it("names the configured fixer when the table is missing", () => {
-    const result = compareClassGroups({ ...CONFIG, table: resolve(scratchDir(), "absent.ts"), fixer: "forge-app gen groups" }, TABLE);
+    const result = checkClassGroupsAgainst({ ...CONFIG, table: resolve(scratchDir(), "absent.ts"), fixer: "forge-app gen groups" }, TABLE);
 
     expect(result.findings.map((finding) => finding.detail)).toEqual([["run `forge-app gen groups`"]]);
   });
@@ -62,21 +62,29 @@ describe("checkClassGroups and compareClassGroups", () => {
     const fixer = "forge-app gen groups";
     const table = committedModule((rendered) => rendered.replace('["block", "display"]', '["block", "position"]'), fixer);
 
-    const result = compareClassGroups({ ...CONFIG, table, fixer }, TABLE);
+    const result = checkClassGroupsAgainst({ ...CONFIG, table, fixer }, TABLE);
     expect(result.ok).toBe(false);
     expect(result.findings.map((finding) => finding.message)).toEqual(["the committed conflict table no longer matches the design system"]);
     expect(result.findings[0]?.detail).toContain("run `forge-app gen groups` and review the diff before committing it");
   });
 
+  it("counts the static and root groups it compared in its summary", () => {
+    const table = committedModule((rendered) => rendered);
+
+    expect(checkClassGroupsAgainst({ ...CONFIG, table }, TABLE).summary).toBe(
+      `${table} matches the 1 static and 0 root groups \`src/ui/assets/css/tailwind.css\` compiles to`,
+    );
+  });
+
   it("passes a whitespace-only edit, which the `format` step owns rather than this one", () => {
     const table = committedModule((rendered) => rendered.replace("const STATIC_GROUPS", "\n\nconst STATIC_GROUPS"));
 
-    const result = compareClassGroups({ ...CONFIG, table }, TABLE);
+    const result = checkClassGroupsAgainst({ ...CONFIG, table }, TABLE);
     expect(result.ok).toBe(true);
   });
 
   it("fails, rather than throwing, when the table is missing", () => {
-    const result = compareClassGroups({ ...CONFIG, table: resolve(scratchDir(), "no-such-table.ts") }, TABLE);
+    const result = checkClassGroupsAgainst({ ...CONFIG, table: resolve(scratchDir(), "no-such-table.ts") }, TABLE);
     expect(result.ok).toBe(false);
     expect(result.findings.map((finding) => finding.message)).toEqual(["the generated conflict table is missing"]);
   });
@@ -88,7 +96,7 @@ describe("writeClassGroups", () => {
 
     await writeClassGroups({ ...CONFIG, table });
     expect(canonicalizeModuleSource(readFileSync(table, "utf-8"))).toBe(
-      canonicalizeModuleSource(readFileSync(resolve(ROOT, CONFIG.table), "utf-8")),
+      canonicalizeModuleSource(readFileSync(resolve(repoRoot, CONFIG.table), "utf-8")),
     );
   });
 });

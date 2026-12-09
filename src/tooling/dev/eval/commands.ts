@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -14,16 +14,17 @@ import { readHead } from "./scaffold";
 import { loadTask } from "./spec";
 import type { EvalEnv, EvalSession, EvalTask } from "./types";
 
-const CHECKOUT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
+const checkoutRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
 
 const systemSpawn: SpawnSync = (command, args, options) => spawnSync(command, args, { ...options, encoding: "utf-8" });
 
 /** The environment the `eval` commands run in when nothing is injected: this checkout, its `tests/evals`, and the user's own directories. */
 export function defaultEvalEnv(log: (line: string) => void = console.log): EvalEnv {
   return {
-    checkout: CHECKOUT,
-    evalsDir: join(CHECKOUT, "tests", "evals"),
-    treesDir: join(tmpdir(), "forge-eval"),
+    checkout: checkoutRoot,
+    evalsDir: join(checkoutRoot, "tests", "evals"),
+    // Under the user's home, so no other local user can pre-create it.
+    treesDir: join(homedir(), ".cache", "forge-eval", "trees"),
     cacheDir: join(homedir(), ".cache", "forge-eval"),
     projectsDir: join(homedir(), ".claude", "projects"),
     claudeJson: join(homedir(), ".claude.json"),
@@ -75,8 +76,7 @@ function assertSameClaude(env: EvalEnv, written: readonly string[]): void {
   const now = claudeVersion(env);
   for (const path of written) {
     const recorded = readRound(path).claudeVersion;
-    if (recorded !== now)
-      throw new Error(`claude changed from ${recorded ?? "an unrecorded version"} to ${now} during the round, so ${path} mixes two versions`);
+    if (recorded !== now) throw new Error(`claude changed from ${recorded} to ${now} during the round, so ${path} mixes two versions`);
   }
 }
 

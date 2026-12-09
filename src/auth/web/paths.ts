@@ -6,14 +6,17 @@ import type { AuthEnrollmentPaths, AuthEntryPaths, AuthPathMap } from "./types";
 
 // When the control was pressed and never the outcome: the visitor already knows the one, so it is
 // safe on a URL a shoulder or a log can read, and the other would bin an address list.
-/** The query parameter the resend redirect carries: when a code was asked for, so the verify page can time the reissue window. @internal */
+/** The query parameter the resend redirect carries: when a code was asked for. @internal */
 export const AUTH_RESENT_PARAM = "resent";
 
-/** The query flag a step-up by recovery code lands on the factors page with, so it can say what to repair. @internal */
+/** The query flag a step-up by recovery code lands on the factors page with. @internal */
 export const AUTH_RECOVERED_PARAM = "recovered";
 
-/** The query flag the unlock action lands on sign-in with, so the page can say codes may be asked for again. @internal */
+/** The query flag the unlock action lands on sign-in with. @internal */
 export const AUTH_UNLOCKED_PARAM = "unlocked";
+
+/** The query parameter an emailed-code unlock link carries its token in. @internal */
+export const AUTH_UNLOCK_TOKEN_PARAM = "token";
 
 /** The query flag a replacement lands back on the authenticator-app page with when the row it was replacing went first. @internal */
 export const AUTH_TOTP_REMOVED_PARAM = "removed";
@@ -33,7 +36,7 @@ function bindHref(leaf: Route): (...args: Parameters<Route["href"]>) => string {
   return (...args) => leaf.href(...args);
 }
 
-/** Reads every href back off a built route map, so no path literal is written twice. @public */
+/** Reads every href back off a built route map. @public */
 export function createAuthPaths<routes extends RouteMap>(routeMap: routes): AuthPathMap<routes> {
   const paths: Record<string, unknown> = {};
   for (const [name, value] of Object.entries(routeMap)) {

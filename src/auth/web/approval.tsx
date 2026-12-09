@@ -14,11 +14,11 @@ import { sanitizeRedirectPath } from "../../http/redirect-path";
 import { requestLog } from "../../logging/request-logger";
 import { sessionCtx } from "../../session/session";
 import { APPROVAL_TTL_MS } from "../config";
-import { authLimit } from "../limits";
+import { resolveAuthLimit } from "../limits";
 import { readAuthSubmission } from "./actions";
 import { approvalCode, signApprovalCode } from "./guards";
 import { markApproval, NO_SESSION } from "./identity";
-import { authCsrfHeader, turnstileCheckFor, turnstileWidgetFor } from "./options";
+import { authCsrfHeader, notFound, turnstileCheckFor, turnstileWidgetFor } from "./options";
 import { APPROVAL_RETURN_PARAM, authWithQuery } from "./paths";
 import { createAuthRedirect } from "./redirect";
 import { renderAuthDocument } from "./render";
@@ -38,7 +38,7 @@ const markGuarded: Middleware = (context, next) => {
   return next();
 };
 
-/** The Turnstile action the prompt's challenge is bound to, so a token solved for an auth form cannot pass it. @internal */
+/** The Turnstile action the prompt's challenge is bound to. @internal */
 export const APPROVAL_TURNSTILE_ACTION = "approval";
 
 const APPROVAL_REFUSED = "Approval failed. Please try again.";
@@ -66,7 +66,7 @@ export function defineApproval<Bindings = Record<string, unknown>>(options: Appr
     );
   }
   assertUnwrappedKeyRing("defineApproval", options.ring);
-  const ttlMs = authLimit("defineApproval", "ttlMs", options.ttlMs, {
+  const ttlMs = resolveAuthLimit("defineApproval", "ttlMs", options.ttlMs, {
     fallback: APPROVAL_TTL_MS,
     min: MIN_APPROVAL_TTL_MS,
     unit: "millisecond",
@@ -79,10 +79,6 @@ export function defineApproval<Bindings = Record<string, unknown>>(options: Appr
     ttlMs,
     contribution: Object.freeze({ guards: [group], csrfCovers: [options.path] }),
   });
-}
-
-function notFound(): Response {
-  return new Response("Not Found", { status: 404 });
 }
 
 async function renderPrompt<Bindings>(

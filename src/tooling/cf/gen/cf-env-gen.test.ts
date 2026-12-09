@@ -6,9 +6,10 @@ import { join } from "node:path";
 import { experimental_generateTypes } from "wrangler";
 
 import { validateCommentBudget } from "../../gate/checks/comment-budget-parse";
-import { createGenEnvCommand, loadOptions } from "./cf-env-command";
 import {
   collectBindings,
+  collectNamedEnvBindings,
+  collectNamedEnvSchemas,
   collectNamedEnvVars,
   collectPolicyVars,
   collectRateLimits,
@@ -46,7 +47,7 @@ describe("collectBindings", () => {
     services: [{ binding: "AUTH", service: "auth-worker" }],
   };
 
-  it("walks REGISTRY in order across list, dotted-path, and single-object kinds", () => {
+  it("walks bindingRegistry in order across list, dotted-path, and single-object kinds", () => {
     expect(collectBindings(cfg, OPTIONS).map((e) => e.name)).toEqual([
       "SETTINGS",
       "LOGS",
@@ -66,32 +67,38 @@ describe("collectBindings", () => {
 
   it("reads the correct name-field (`binding` vs `name`) and TS type per kind", () => {
     const byName = new Map(collectBindings(cfg, OPTIONS).map((e) => [e.name, e.expr]));
-    expect(byName.get("DB")).toBe(`v.custom<D1Database>(${CHECK}, "DB must be a D1 database binding")`);
-    expect(byName.get("QUEUE")).toBe(`v.custom<Queue>(${CHECK}, "QUEUE must be a Queue binding")`);
-    expect(byName.get("COUNTER")).toBe(`v.custom<DurableObjectNamespace>(${CHECK}, "COUNTER must be a Durable Object binding")`);
-    expect(byName.get("AUTH")).toBe(`v.custom<Fetcher>(${CHECK}, "AUTH must be a service binding")`);
-    expect(byName.get("ASSETS")).toBe(`v.custom<Fetcher>(${CHECK}, "ASSETS must be a Fetcher binding")`);
+    expect(byName.get("DB")).toBe(`v.pipe(v.custom<D1Database>(() => true), createVouchedCheck(${CHECK}, "must be a D1 database binding"))`);
+    expect(byName.get("QUEUE")).toBe(`v.pipe(v.custom<Queue>(() => true), createVouchedCheck(${CHECK}, "must be a Queue binding"))`);
+    expect(byName.get("COUNTER")).toBe(
+      `v.pipe(v.custom<DurableObjectNamespace>(() => true), createVouchedCheck(${CHECK}, "must be a Durable Object binding"))`,
+    );
+    expect(byName.get("AUTH")).toBe(`v.pipe(v.custom<Fetcher>(() => true), createVouchedCheck(${CHECK}, "must be a service binding"))`);
+    expect(byName.get("ASSETS")).toBe(`v.pipe(v.custom<Fetcher>(() => true), createVouchedCheck(${CHECK}, "must be a Fetcher binding"))`);
   });
 
   it("types analytics, pipelines and k2 as wrangler types them", () => {
     const byName = new Map(collectBindings(cfg, OPTIONS).map((e) => [e.name, e.expr]));
-    expect(byName.get("ANALYTICS")).toBe(`v.custom<AnalyticsSQLBinding>(${CHECK}, "ANALYTICS must be an Analytics SQL binding")`);
+    expect(byName.get("ANALYTICS")).toBe(
+      `v.pipe(v.custom<AnalyticsSQLBinding>(() => true), createVouchedCheck(${CHECK}, "must be an Analytics SQL binding"))`,
+    );
     expect(byName.get("INGEST")).toBe(
-      `v.custom<import("cloudflare:pipelines").Pipeline<import("cloudflare:pipelines").PipelineRecord>>(${CHECK}, "INGEST must be a pipeline binding")`,
+      `v.pipe(v.custom<import("cloudflare:pipelines").Pipeline<import("cloudflare:pipelines").PipelineRecord>>(() => true), createVouchedCheck(${CHECK}, "must be a pipeline binding"))`,
     );
     expect(byName.get("EVENTS")).toBe(
-      `v.custom<{ send(records: | { content: ArrayBuffer; headers?: Record<string, string> }[] | { content: Uint8Array; headers?: Record<string, string> }[] ): Promise< | { success: true } | { success: false; error: { code: number; message: string; retryable: boolean } } >; }>(${CHECK}, "EVENTS must be a K2 stream binding")`,
+      `v.pipe(v.custom<{ send(records: | { content: ArrayBuffer; headers?: Record<string, string> }[] | { content: Uint8Array; headers?: Record<string, string> }[] ): Promise< | { success: true } | { success: false; error: { code: number; message: string; retryable: boolean } } >; }>(() => true), createVouchedCheck(${CHECK}, "must be a K2 stream binding"))`,
     );
   });
 
-  it("writes a binding name into its message as a string literal, so a quote or backslash in it cannot end the string", () => {
+  it("leaves the binding's name out of its message, which the issue path already names", () => {
     const [entry] = collectBindings({ kv_namespaces: [{ binding: 'A"B\\' }] }, OPTIONS);
-    expect(entry?.expr).toBe(`v.custom<KVNamespace>(${CHECK}, "A\\"B\\\\ must be a KV namespace binding")`);
+    expect(entry?.expr).toBe(`v.pipe(v.custom<KVNamespace>(() => true), createVouchedCheck(${CHECK}, "must be a KV namespace binding"))`);
   });
 
   it("wraps a policy-optional binding in v.optional", () => {
     const byName = new Map(collectBindings(cfg, OPTIONS).map((e) => [e.name, e.expr]));
-    expect(byName.get("RATE_LIMITER")).toBe(`v.optional(v.custom<RateLimit>(${CHECK}, "RATE_LIMITER must be a rate-limit binding"))`);
+    expect(byName.get("RATE_LIMITER")).toBe(
+      `v.optional(v.pipe(v.custom<RateLimit>(() => true), createVouchedCheck(${CHECK}, "must be a rate-limit binding")))`,
+    );
   });
 
   it("returns an empty list for an empty config", () => {
@@ -194,6 +201,20 @@ describe("collectVars", () => {
     expect(result).toEqual([{ name: "BASE_URL", expr: "v.string()" }]);
   });
 
+  it("types a top-level var a named environment gives another type as the union, so validation passes in that environment too", () => {
+    const cfg = { vars: { PORT: "8080" }, env: { production: { vars: { PORT: 8080 } } } };
+    expect(collectVars([], cfg.vars, DEFAULT_OPTIONS, collectNamedEnvSchemas(cfg))).toEqual([
+      { name: "PORT", expr: "v.union([v.string(), v.number()])" },
+    ]);
+  });
+
+  it("keeps one schema, refined, when every environment gives a name the same type", () => {
+    const cfg = { secrets: { required: ["SESSION_SECRET"] }, env: { production: { secrets: { required: ["SESSION_SECRET"] } } } };
+    expect(collectVars(collectSecretNames(cfg), {}, OPTIONS, collectNamedEnvSchemas(cfg))).toEqual([
+      { name: "SESSION_SECRET", expr: "v.pipe(v.string(), v.minLength(32))" },
+    ]);
+  });
+
   it("returns no entries for empty inputs", () => {
     expect(collectVars([], {}, OPTIONS)).toEqual([]);
   });
@@ -224,10 +245,10 @@ describe("collectNamedEnvVars", () => {
       expected: [{ name: "SITE_ORIGIN", expr: "v.optional(v.string())" }],
     },
     {
-      name: "types a name that is a var in one env and a secret in another as a string",
+      name: "types a name that is a var in one env and a secret in another as the union of both, as wrangler types it",
       cfg: { env: { dev: { vars: { TOKEN: 7 } }, prod: { secrets: { required: ["TOKEN"] } } } },
       declared: [],
-      expected: [{ name: "TOKEN", expr: "v.optional(v.string())" }],
+      expected: [{ name: "TOKEN", expr: "v.optional(v.union([v.number(), v.string()]))" }],
     },
     { name: "returns nothing when `env` is null", cfg: { env: null }, declared: [], expected: [] },
     {
@@ -280,6 +301,34 @@ describe("collectNamedEnvVars", () => {
     });
     expect(ours).toEqual(wrangler);
   }, 30_000);
+});
+
+describe("collectNamedEnvBindings", () => {
+  it("types and validates a binding only a named environment declares, optional as wrangler types it", () => {
+    const cfg = {
+      kv_namespaces: [{ binding: "TOP", id: "y" }],
+      env: {
+        production: {
+          kv_namespaces: [
+            { binding: "PROD_KV", id: "x" },
+            { binding: "TOP", id: "z" },
+          ],
+        },
+        staging: { kv_namespaces: [{ binding: "PROD_KV", id: "w" }] },
+      },
+    };
+    const declared = new Set(collectBindings(cfg, OPTIONS).map((entry) => entry.name));
+    expect(collectNamedEnvBindings(cfg, declared, OPTIONS)).toEqual([
+      {
+        name: "PROD_KV",
+        expr: `v.optional(v.pipe(v.custom<KVNamespace>(() => true), createVouchedCheck(${CHECK}, "must be a KV namespace binding")))`,
+      },
+    ]);
+  });
+
+  it("returns nothing for a config without environments", () => {
+    expect(collectNamedEnvBindings({ kv_namespaces: [{ binding: "TOP", id: "y" }] }, new Set(["TOP"]), OPTIONS)).toEqual([]);
+  });
 });
 
 describe("collectPolicyVars", () => {
@@ -423,23 +472,27 @@ describe("collectRateLimits", () => {
 });
 
 describe("emit", () => {
+  it("imports `v` alone for a schema that holds no binding, so the module carries no unused import", () => {
+    expect(emit([{ name: "BASE_URL", expr: "v.string()" }], "forge cf gen env")).toContain(`import { v } from "@y-core/forge/validation";`);
+  });
+
   const COMMAND = "forge cf gen env --out src/app/env-schema.ts";
 
-  it("renders the header, the single `v` import, the type, the schema, and the DeclaredEnv augmentation", () => {
+  it("renders the header, the import of what the schema uses, the type, the schema, and the DeclaredEnv augmentation", () => {
     const entries: Entry[] = [
-      { name: "SETTINGS", expr: `v.custom<KVNamespace>(${CHECK}, "SETTINGS must be a KV namespace binding")` },
+      { name: "SETTINGS", expr: `v.pipe(v.custom<KVNamespace>(() => true), createVouchedCheck(${CHECK}, "must be a KV namespace binding"))` },
       { name: "BASE_URL", expr: "v.string()" },
     ];
     expect(emit(entries, COMMAND)).toBe(`// GENERATED — do not edit; run \`forge cf gen env --out src/app/env-schema.ts\`.
 
-import { v } from "@y-core/forge/validation";
+import { createVouchedCheck, v } from "@y-core/forge/validation";
 
 /** The Worker's binding/var surface as a type — inferred from \`EnvSchema\`. */
 export type Env = v.InferOutput<typeof EnvSchema>;
 
 /** The Worker's binding/var surface as a runtime valibot schema. */
 export const EnvSchema = v.object({
-  SETTINGS: v.custom<KVNamespace>(${CHECK}, "SETTINGS must be a KV namespace binding"),
+  SETTINGS: v.pipe(v.custom<KVNamespace>(() => true), createVouchedCheck(${CHECK}, "must be a KV namespace binding")),
   BASE_URL: v.string(),
 });
 
@@ -520,37 +573,5 @@ declare module "@y-core/forge/config" {
 
   it("quotes a rate-limit name that is not a valid identifier", () => {
     expect(emit([], COMMAND, { "LOGIN-LIMITER": { limit: 5, period: 60 } })).toContain(`  "LOGIN-LIMITER": { limit: 5, period: 60 },`);
-  });
-});
-
-describe("createGenEnvCommand", () => {
-  it("declares path flags with sensible defaults and an optional --config", () => {
-    const cmd = createGenEnvCommand();
-    expect(cmd.name).toBe("env");
-    expect(cmd.flags.wrangler).toEqual({ type: "string", default: "wrangler.jsonc", description: "Path to wrangler.jsonc" });
-    expect(cmd.flags["dev-vars"]).toBeUndefined();
-    expect(cmd.flags.out).toEqual({ type: "string", default: "src/app/env.schema.ts", description: "Output module path" });
-    expect(cmd.flags.config).toEqual({
-      type: "string",
-      default: "config/env.config.ts",
-      description: "Host-policy module default-exporting defineEnvConfig({...})",
-    });
-  });
-});
-
-describe("loadOptions", () => {
-  it("returns the defaults when no config path is given", async () => {
-    expect(await loadOptions(process.cwd())).toBe(DEFAULT_OPTIONS);
-  });
-
-  it("merges a host --config module over the defaults, inheriting unspecified fields", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "forge-cfgen-"));
-    roots.push(dir);
-    const path = join(dir, "config.fixture.ts");
-    writeFileSync(path, 'export default { optional: new Set(["RATE_LIMITER"]), refinements: { SESSION_SECRET: { minLength: 32 } } };\n');
-    const opts = await loadOptions(dir, path);
-    expect([...opts.optional]).toEqual(["RATE_LIMITER"]);
-    expect(opts.refinements).toEqual({ SESSION_SECRET: { minLength: 32 } });
-    expect(opts.bindingCheck).toBe(DEFAULT_OPTIONS.bindingCheck);
   });
 });

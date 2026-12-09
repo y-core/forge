@@ -167,7 +167,7 @@ index 393a7532..951c20d7 100644
  | Show rows of a record set with columns that align | `Table` | `@y-core/forge/ui/core` |
  | Say what to do when a list or table is empty | `EmptyState` | `@y-core/forge/ui/core` |
  | Lead with a single headline number | `Stat` | `@y-core/forge/ui/core` |
-+| Show a record's fields as labelled pairs | `DescriptionList` (`.Term` takes `href`) | `@y-core/forge/ui/core` |
++| Show a record's fields as labeled pairs | `DescriptionList` (`.Term` takes `href`) | `@y-core/forge/ui/core` |
  | Show how far through a known sequence of steps the user is | `Steps` (`.Step` takes `state`) | `@y-core/forge/ui/core` |
  | Show a dated record of events that already happened | `Timeline` (`.Item` takes `state`) | `@y-core/forge/ui/core` |
  | Send the reader somewhere else | `Link` | `@y-core/forge/ui/core` |

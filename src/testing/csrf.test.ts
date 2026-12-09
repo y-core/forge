@@ -1,7 +1,8 @@
 import { describe, expect, it } from "bun:test";
 
 import { importKeyRing } from "../crypto/keyring/ring";
-import { base64urlDecode, utf8Decode } from "../crypto/primitives/mod";
+import { base64urlDecode } from "../crypto/primitives/base64";
+import { utf8Decode } from "../crypto/primitives/bytes";
 import { verifyCsrfToken } from "../form/csrf";
 import { issueTestCsrfToken } from "./csrf";
 

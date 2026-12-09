@@ -15,11 +15,11 @@ export const NO_SESSION =
 
 const AUTH_SESSION_TOKEN_BYTES = 32;
 
-const AUTH_SESSION_TOKEN_LENGTH = Math.ceil((AUTH_SESSION_TOKEN_BYTES * 4) / 3);
+const authSessionTokenLength = Math.ceil((AUTH_SESSION_TOKEN_BYTES * 4) / 3);
 
 const AUTH_OTP_BINDING_BYTES = 32;
 
-const AUTH_OTP_BINDING_LENGTH = Math.ceil((AUTH_OTP_BINDING_BYTES * 4) / 3);
+const authOtpBindingLength = Math.ceil((AUTH_OTP_BINDING_BYTES * 4) / 3);
 
 /** The session key the signed-in session's token is stored under; its row is keyed by the token's SHA-256. @internal */
 export const AUTH_SESSION_TOKEN_KEY = "auth.sessionToken";
@@ -38,7 +38,7 @@ export const AUTH_OTP_BINDING_SESSION_KEY = "auth.otpBinding";
 /** The session key recording when this session last presented the administrator code. @internal */
 export const APPROVAL_SESSION_KEY = "approval.at";
 
-/** The session key holding the keyed digest of the administrator code that approval was presented under, never the code. @internal */
+/** The session key holding the keyed digest of the administrator code that approval was presented under. @internal */
 export const APPROVAL_CODE_SESSION_KEY = "approval.code";
 
 /** Per-request accessor for the identity `requireAuth` or `resolveAuth` establishes. @public */
@@ -51,7 +51,7 @@ function readStamp(session: Session, key: string): number | null {
 
 function readToken(session: Session): string | null {
   const token = session.get(AUTH_SESSION_TOKEN_KEY);
-  return typeof token === "string" && token.length === AUTH_SESSION_TOKEN_LENGTH ? token : null;
+  return typeof token === "string" && token.length === authSessionTokenLength ? token : null;
 }
 
 function mintToken(): string {
@@ -72,7 +72,7 @@ export function hasAuthSessionToken(session: Session): boolean {
   return readToken(session) !== null;
 }
 
-/** Signs `userId` in on `session` with `options.kind` as of `at` and no later than `now` — a new row and token labelled with `options.device`, replacing any the session held, stepped up at sign-in with that kind where `steppedUp` — and rotates the session id. @public */
+/** Signs `userId` in on `session` with `options.kind` as of `at` and no later than `now` — a new row and token labeled with `options.device`, replacing any the session held, stepped up at sign-in with that kind where `steppedUp` — and rotates the session id. @public */
 export async function establishAuthSession(
   session: Session,
   sessions: Pick<AuthSessionStore, "create">,
@@ -142,7 +142,7 @@ export async function mintAuthSessionRotation(
   return { rotation: { replaces: await tokenHash(previous), tokenHash: await tokenHash(token) }, apply };
 }
 
-/** Moves the row `session` names onto a new token, recording `stepUp` where given, and rotates the session id — so a token read before a privilege change does not carry it. @internal */
+/** Moves the row `session` names onto a new token, recording `stepUp` where given, and rotates the session id. @internal */
 export async function rotateAuthSession(
   session: Session,
   sessions: Pick<AuthSessionStore, "rotate">,
@@ -176,13 +176,13 @@ export async function authSessionTokenHash(session: Session): Promise<Uint8Array
 
 /** The origin a security-relevant write made from `session` carries: the SHA-256 of its signed-in token, or none. @internal */
 export async function authWriteOrigin(session: Session): Promise<AuthWriteOrigin> {
-  return { keep: await authSessionTokenHash(session) };
+  return { sessionTokenHash: await authSessionTokenHash(session) };
 }
 
 /** The value `session` binds emailed codes to, minted and stored on first use. @internal */
 export function authOtpBinding(session: Session): string {
   const held = session.get(AUTH_OTP_BINDING_SESSION_KEY);
-  if (typeof held === "string" && held.length === AUTH_OTP_BINDING_LENGTH) return held;
+  if (typeof held === "string" && held.length === authOtpBindingLength) return held;
   const minted = base64urlEncode(randomBytes(AUTH_OTP_BINDING_BYTES));
   session.set(AUTH_OTP_BINDING_SESSION_KEY, minted);
   return minted;
@@ -190,7 +190,7 @@ export function authOtpBinding(session: Session): string {
 
 /** What `session` contributes to a factor call: its code binding and the SHA-256 of its signed-in token. @internal */
 export async function authFactorCaller(session: Session): Promise<AuthFactorCaller> {
-  return { binding: authOtpBinding(session), keep: await authSessionTokenHash(session) };
+  return { binding: authOtpBinding(session), sessionTokenHash: await authSessionTokenHash(session) };
 }
 
 /** Records on `session` that the administrator code `mark.digest` names was presented at `mark.presentedAt`, rotating the session id. @internal */
@@ -239,7 +239,7 @@ export async function revokeOtherAuthSessions(
   at: number,
 ): Promise<AuthStoreResult<number>> {
   const origin = await authWriteOrigin(session);
-  if (origin.keep === null) return ok(0);
+  if (origin.sessionTokenHash === null) return ok(0);
   return sessions.revokeOthers(userId, at, origin);
 }
 

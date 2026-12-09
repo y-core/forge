@@ -1,3 +1,5 @@
+import { v } from "../../validation/validation";
+
 /** What asking the gate answered: it passed, it ran and failed, or it never ran at all. */
 export type GateOutcome = "passed" | "failed" | "unrunnable";
 
@@ -50,6 +52,15 @@ export interface VersionResult {
   evidence?: BumpEvidence;
 }
 
+/** What a release config module may default-export: every {@link ReleaseCommandConfig} field but `cwd`, which `--root` owns. @internal */
+export const ReleaseConfigSchema = v.strictObject({
+  tagPrefix: v.exactOptional(v.string()),
+  stageFiles: v.exactOptional(v.array(v.string())),
+  changelogFile: v.exactOptional(v.string()),
+  sectionsFile: v.exactOptional(v.string()),
+  gateCommand: v.exactOptional(v.pipe(v.array(v.string()), v.minLength(1))),
+});
+
 /** Configuration for {@link createReleaseCommand}. */
 export interface ReleaseCommandConfig {
   cwd: string;
@@ -64,7 +75,7 @@ export interface ReleaseCommandConfig {
   gateCommand?: string[];
 }
 
-/** A green gate on `baseTree`, with the release files forge derived from it, so a resumed release on the same bytes can skip running it again. */
+/** A green gate on `baseTree`, with the release files forge derived from it. */
 export interface GateRecord {
   version: string;
   /** The tree the gate passed on: HEAD's, or the release commit's parent's for _committed_. */
@@ -77,17 +88,14 @@ export interface GateRecord {
 
 /** Injectable dependencies of {@link createReleaseCommand}, faked in tests. */
 export interface ReleaseDeps {
-  isWorkingTreeClean: (cwd: string) => boolean;
   resolveVersion: (opts: { explicit?: string; cwd: string; tagPrefix: string }) => VersionResult;
-  updatePackageVersion: (version: string, cwd: string) => void;
-  /** Commits `files` on HEAD. Returns `false` (no error) when none of them changed. */
+  updatePackageVersion: (cwd: string, version: string) => void;
+  /** Answers `false`, without error, when none of `files` changed. */
   commit: (cwd: string, message: string, files: string[]) => boolean;
-  /** Every path the HEAD commit changed against its parent. */
   committedPaths: (cwd: string) => string[];
   tagExists: (cwd: string, tag: string) => boolean;
-  /** Creates `tag` on HEAD. */
   createTag: (cwd: string, tag: string) => void;
-  /** Reads the changelog, or `null` when the file does not exist. */
+  /** `null` when the file does not exist. */
   readChangelog: (cwd: string, file: string) => string | null;
   writeChangelog: (cwd: string, file: string, source: string) => void;
   writeChangelogSections: (cwd: string, file: string, source: string) => void;
@@ -101,19 +109,15 @@ export interface ReleaseDeps {
   currentBranch: (cwd: string) => string | null;
   /** The branch the remote publishes from, or `null` when the remote names none. */
   defaultBranch: (cwd: string) => string | null;
-  /** Runs the verification gate and answers what it did. */
   runGate: (cwd: string, command: readonly string[]) => GateOutcome;
-  /** The release moment. */
   now: () => Date;
   /** The file's exact contents at `ref`, `path` relative to `cwd`, or `null` when it did not exist there. */
   readFileAtRef: (cwd: string, ref: string, path: string) => string | null;
-  /** The subject line of the HEAD commit. */
   lastCommitSubject: (cwd: string) => string;
-  /** The tree sha `ref` names. */
   resolveTree: (cwd: string, ref: string) => string;
   /** Every path the working tree changes against HEAD, or `undefined` outside a work tree. */
   worktreeChanges: (cwd: string) => readonly string[] | undefined;
-  /** Reads a working-tree file, or `null` when it does not exist. */
+  /** `null` when the file does not exist. */
   readWorkingFile: (cwd: string, path: string) => string | null;
   /** The gate record kept for `tag`, or `null` when there is no valid one. */
   readGateRecord: (cwd: string, tag: string) => GateRecord | null;

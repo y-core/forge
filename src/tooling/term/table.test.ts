@@ -110,8 +110,6 @@ describe("renderSections()", () => {
   });
 
   it("computes widths per section, so one does not stretch another", () => {
-    // A long value in the second section must not pad out the first — the sections
-    // are separate answers, not one table with headings interleaved.
     const out = renderSections([
       { title: "Short", rows: [{ Binding: "A" }] },
       { title: "Long", rows: [{ Binding: "A-VERY-LONG-BINDING-NAME" }] },
@@ -140,11 +138,17 @@ describe("renderSections()", () => {
   });
 
   it("prints a section that has only a footer", () => {
-    // "We looked and found nothing" is the one thing an omitted section cannot say.
     expect(renderSections([{ title: "Secrets", rows: [], footers: ["No .dev.vars here."] }]).split("\n")).toEqual([
       "Secrets",
       "  No .dev.vars here.",
     ]);
+  });
+
+  it("fits every line of an indented section inside the width it is given", () => {
+    const detail = "a detail long enough that it has to wrap to stay inside a narrow window";
+    const out = renderSections([{ title: "Wrapped", rows: [{ Binding: "A", Detail: detail }] }], { width: 40, wrap: ["Detail"] });
+    expect(out.split("\n").map((line) => line.length <= 40)).not.toContain(false);
+    expect(out.split("\n").some((line) => line.length === 40)).toBe(true);
   });
 
   it("still omits a section with neither rows nor footers", () => {

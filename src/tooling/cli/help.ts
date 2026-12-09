@@ -1,4 +1,4 @@
-import { PLAIN } from "../term/color";
+import { stylePlain } from "../term/color";
 import { renderDefinitionList } from "../term/grid";
 import { DEFAULT_WIDTH } from "../term/terminal";
 import type { DefinitionEntry } from "../term/types";
@@ -41,7 +41,7 @@ function flagDescription(def: FlagDef): string {
 /** Renders the full help text: description, usage, sorted subcommands, and the flag list including `--help`. @public */
 export function formatHelp(command: CommandBase, options: HelpOptions = {}): string {
   const width = options.width ?? DEFAULT_WIDTH;
-  const style = options.style ?? PLAIN;
+  const style = options.style ?? stylePlain;
   const lines: string[] = [];
 
   if (command.description) {

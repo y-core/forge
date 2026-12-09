@@ -120,9 +120,7 @@ const ANCHORED_QUOTED = /^(?:"([^"]*)"|'([^']*)'|`([^`]*)`)/;
 
 interface ClassGroup {
   literals: ClassLiteral[];
-  /** Half-open ranges an enclosing span already read, with each `${…}` interior left out of them. */
   consumed: [number, number][];
-  /** Positions the span was abandoned at because a literal inside it never closes. */
   skipped: SkippedClassPosition[];
 }
 
@@ -142,8 +140,6 @@ function harvestSpan(scanned: string, start: number, end: number, lineOf: (index
       return;
     }
     const previous = literals.at(-1);
-    // `"a " + "b"` is one class string wrapped for line length, so the pair is judged joined:
-    // a conflict spanning the `+` is as dead as one inside a single literal.
     if (previous !== undefined && mergeable && /^\s*\+\s*$/.test(scanned.slice(lastEnd + 1, from - 1))) {
       literals[literals.length - 1] = { line: previous.line, text: previous.text + text };
     } else {
@@ -222,8 +218,6 @@ function scanClassGroups(source: string): ClassScan {
     if (consumed.some(([from, to]) => match.index >= from && match.index < to)) continue;
     const after = match.index + match[0].length;
 
-    // A call takes everything up to its own closing paren, which is what reaches a wrapped argument
-    // list and a `cva` variant map; an unbalanced span is skipped rather than guessed at.
     const open = match[0].endsWith("(") ? after - 1 : scanned[after] === "{" ? after : -1;
     if (open !== -1) {
       const close = findClosingBracket(scanned, open);
@@ -250,7 +244,7 @@ export function findClassLiterals(source: string): ClassLiteral[] {
   return scanClassGroups(source).groups.flatMap((group) => group.literals);
 }
 
-/** Every class position dropped unread, so a span the scan cannot close is reportable rather than silent. */
+/** Every class position dropped unread. */
 export function findSkippedClassPositions(source: string): SkippedClassPosition[] {
   return scanClassGroups(source).skipped;
 }

@@ -46,14 +46,14 @@ describe("platform-logical-spacing", () => {
     expect(runRule(platformLogicalSpacing, attribute("class", literal("ml-0.5 text-destructive")))).toEqual([detail("ml-0.5", "ms-0.5")]);
   });
 
-  it("reports a negative inline margin, which matched at no offset before", () => {
+  it("reports a negative inline margin", () => {
     expect(runRule(platformLogicalSpacing, attribute("class", literal("flex -ml-4 hover:-mr-2")))).toEqual([
       detail("-ml-4", "-ms-4"),
       detail("hover:-mr-2", "hover:-me-2"),
     ]);
   });
 
-  it("reports the whole arbitrary value, which `(` and `%` used to truncate", () => {
+  it("reports the whole arbitrary value, `(` and `%` included", () => {
     expect(runRule(platformLogicalSpacing, attribute("class", literal("mr-[calc(100%-1rem)]")))).toEqual([
       detail("mr-[calc(100%-1rem)]", "me-[calc(100%-1rem)]"),
     ]);
@@ -84,7 +84,7 @@ describe("platform-logical-spacing", () => {
     expect(runRule(platformLogicalSpacing, other("VariableDeclarator", literal("the pr-10 in this sentence is prose")))).toEqual([]);
   });
 
-  it("leaves a string outside every class position alone — the anchor heuristic the line scan needed is gone", () => {
+  it("leaves a string outside every class position alone", () => {
     expect(runRule(platformLogicalSpacing, other("VariableDeclarator", literal("flex items-center pr-10")))).toEqual([]);
   });
 });

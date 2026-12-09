@@ -97,7 +97,6 @@ describe("parseFormData — byte limits", () => {
 
   it("rejects an oversized body on the stream when Content-Length is absent (chunked bypass)", async () => {
     const big = `name=${"x".repeat(100)}`;
-    // No Content-Length on a ReadableStream body, so only the streaming cap can catch it.
     const req = new Request("http://localhost/test", {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -152,8 +151,6 @@ describe("parseFormData — byte limits", () => {
   });
 
   it("reports a strict-first, generous-second ordering as the wiring conflict it is", async () => {
-    // Streamed, so the strict caller's refusal comes off the metering transform and spends the body.
-    // Over Content-Length the refusal costs nothing, and the case below is what happens instead.
     const ctx = streamedContext("name=Alice");
     let thrown: unknown;
     await parseFormData(ctx, { maxBytes: 4 }).catch(() => {});
@@ -170,8 +167,6 @@ describe("parseFormData — byte limits", () => {
     expect((thrown as Error).message).toContain("the CSRF policy's");
   });
 
-  // The regression the design nearly caused: comparing caps alone would turn every raised-cap route
-  // from "works below the small cap" into "never works".
   it("still serves a body inside the strict cap to a later, more generous caller", async () => {
     let strict: ReadonlyFormData | undefined;
     let generous: ReadonlyFormData | undefined;
@@ -201,8 +196,6 @@ describe("parseFormData — byte limits", () => {
     expect((thrown as { status?: number }).status).toBe(413);
   });
 
-  // A Content-Length refusal is decided off a header and never opens the stream, so the body is
-  // still there. Reporting "the stream is gone" to the next caller would be a false wiring error.
   it("serves a later, larger caller after a Content-Length refusal, because the body was never read", async () => {
     const req = new Request("http://localhost/test", {
       method: "POST",
@@ -223,8 +216,6 @@ describe("parseFormData — byte limits", () => {
     expect((await parseFormData(ctx, { maxBytes: 1000 })).get("name")).toBe("Alice");
   });
 
-  // Every other case here is urlencoded, where the boundary the re-wrapping `Response` must be handed
-  // does not exist. Multipart is the encoding that proves the metered stream is still decodable.
   it("round-trips a multipart body through the metering transform", async () => {
     const app = new Forge();
     mapHandler(app, "POST", "/test", async (c) => {

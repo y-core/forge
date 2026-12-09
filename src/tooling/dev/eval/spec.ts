@@ -82,7 +82,7 @@ function filesUnder(dir: string): string[] {
     .sort();
 }
 
-/** Hashes every file in a task directory, path and content, so a changed spec is never compared as the same task. */
+/** Hashes every file in a task directory, path and content. */
 export function specHash(dir: string): string {
   const hash = createHash("sha256");
   for (const file of filesUnder(dir)) {

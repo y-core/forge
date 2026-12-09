@@ -39,12 +39,12 @@ function escapeText(value: string): string {
   return flushed === 0 ? value : out + value.slice(flushed);
 }
 
-// `<` and `>` go beyond hast-util-to-html's set: an attribute inside a raw-text element is closed by a literal `</`.
 function escapeAttribute(value: string): string {
   let out = "";
   let flushed = 0;
   for (let at = 0; at < value.length; at++) {
     const code = value.charCodeAt(at);
+    // `<` and `>` go beyond hast-util-to-html's set: an attribute inside a raw-text element is closed by a literal `</`.
     if (code !== 0x26 && code !== 0x22 && code !== 0x27 && code !== 0x60 && code !== 0x3c && code !== 0x3e) continue;
     out += value.slice(flushed, at) + `&#x${code.toString(16)};`;
     flushed = at + 1;
@@ -137,7 +137,7 @@ function childrenOf(node: MarkdownNode): readonly MarkdownNode[] | null {
 }
 
 /** Returns the plain text of inline nodes: text and code values, with images contributing their own alt text. */
-export function inlinePlainText(nodes: readonly MarkdownInline[]): string {
+export function readInlineText(nodes: readonly MarkdownInline[]): string {
   let text = "";
   const stack: MarkdownInline[] = [...nodes].reverse();
   for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
@@ -211,7 +211,7 @@ function freezeHandlers(handlers: Record<string, MarkdownNodeHandler>): Markdown
   return Object.freeze(Object.fromEntries(Object.entries(handlers).map(([type, handler]) => [type, Object.freeze(handler)])));
 }
 
-/** The stateless renderings a custom handler can fall back to, never `table`, `linkReference`, `imageReference` or `footnoteReference`, whose handlers need per-render state. */
+/** The stateless renderings a custom handler can fall back to. */
 export const DEFAULT_MARKDOWN_HANDLERS: MarkdownNodeHandlers = freezeHandlers({
   paragraph: {
     enter: (node, { writer, tight, task, tasks }) => {
@@ -290,7 +290,7 @@ export const DEFAULT_MARKDOWN_HANDLERS: MarkdownNodeHandlers = freezeHandlers({
   image: {
     enter: (node, { writer }) => {
       if (node.type !== "image") return;
-      writer.open("img", [["src", normalizeUrl(node.url)], ["alt", inlinePlainText(node.children)], ...titleAttribute(node.title)]);
+      writer.open("img", [["src", normalizeUrl(node.url)], ["alt", readInlineText(node.children)], ...titleAttribute(node.title)]);
       writer.close();
     },
     children: () => null,
@@ -384,6 +384,10 @@ function createRenderer(document: MarkdownDocument, options: MarkdownRenderOptio
   const headingOffset = options.headingOffset ?? 0;
   if (!Number.isInteger(headingOffset) || headingOffset < 0 || headingOffset > 5)
     throw new Error("renderMarkdownHtml: headingOffset needs an integer from 0 to 5.");
+  if (options.handlers?.listItem !== undefined)
+    throw new Error(
+      "renderMarkdownHtml: a list item is rendered by the engine, so `handlers.listItem` is refused; override `list` or `paragraph`.",
+    );
   const breaks = options.breaks === true;
   const writer = renameClasses(createHtmlWriter(options.schema), options.classNames);
   const referenceBudget = Math.max(64 * 1024, 2 * document.source.length);
@@ -463,10 +467,10 @@ function createRenderer(document: MarkdownDocument, options: MarkdownRenderOptio
         if (node.type !== "imageReference") return;
         const target = resolveReference(node.label);
         if (target === null) {
-          out.text(inlinePlainText(node.children));
+          out.text(readInlineText(node.children));
           return;
         }
-        out.open("img", [["src", normalizeUrl(target.url)], ["alt", inlinePlainText(node.children)], ...titleAttribute(target.title)]);
+        out.open("img", [["src", normalizeUrl(target.url)], ["alt", readInlineText(node.children)], ...titleAttribute(target.title)]);
         out.close();
       },
       children: () => null,
@@ -772,7 +776,6 @@ function createRenderer(document: MarkdownDocument, options: MarkdownRenderOptio
 
 const INLINE_LEAVES: ReadonlySet<string> = new Set(["paragraph", "heading", "table"]);
 
-// Any block may hold a footnote definition, a dialect's container blocks included, so every container is entered.
 function collectFootnoteDefinitions(document: MarkdownDocument): Map<string, { definition: MarkdownFootnoteDefinition; unit: MarkdownUnit }> {
   const found = new Map<string, { definition: MarkdownFootnoteDefinition; unit: MarkdownUnit }>();
   if (document.footnoteDefinitions.size === 0) return found;

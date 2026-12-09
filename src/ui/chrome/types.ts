@@ -4,7 +4,7 @@ import type { Size } from "../contracts/types";
 import type { Align } from "../contracts/types";
 import type { ForgeIcon } from "../core/types";
 
-/** One dock destination: a glyph over a label. `href` is a route-map key resolved through {@link DockProps.resolveHref}. @public */
+/** One dock destination: a glyph over a label. @public */
 export interface DockItem<G extends string = string> {
   label: string;
   /** Route-map key (NOT a URL) — passed to `resolveHref` to produce the final `href`. */
@@ -20,10 +20,10 @@ export interface DockItem<G extends string = string> {
 /** The breakpoint the dock hides from, where a `Navbar` takes over; `never` keeps it at every width. @public */
 export type DockHideAbove = "md" | "lg" | "never";
 
-/** Props for {@link Dock}. @public */
+/** Props for {@link Dock}: its destinations, the route-map resolver, and any `<nav>` attribute to forward. @public */
 export interface DockProps<G extends string = string> extends Omit<JSX.IntrinsicElements["nav"], "children"> {
   items: DockItem<G>[];
-  /** Resolves a route-map key to a URL — REQUIRED, since `href` is always a key. */
+  /** Resolves a route-map key to a URL; every `href` is a key. */
   resolveHref: (key: string) => string;
   icon: ForgeIcon<G>;
   /** The bar's accessible name; defaults to `LABEL_DEFAULTS.dock`. */
@@ -34,7 +34,7 @@ export interface DockProps<G extends string = string> extends Omit<JSX.Intrinsic
   activeFilters?: string[] | undefined;
 }
 
-/** A leaf link. `href` is a route-map key resolved through {@link NavRenderCtx.resolveHref} — never used raw. @public */
+/** A leaf link to one route-map key. @public */
 export interface NavLink {
   readonly label: string;
   /** Route-map key (NOT a URL) — passed to `resolveHref` to produce the final `href`. */
@@ -56,7 +56,7 @@ export interface NavMenu {
 /** Slot content that renders differently inside a menu, where a row needs the `menuitem` role, than at bar level. @public */
 export type NavSlotRender = (place: { inMenu: boolean }) => JSXNode;
 
-/** A slot: an inline JSX node, OR a string key resolved from {@link NavRenderCtx.slots}. @public */
+/** A slot: an inline JSX node, or a string key resolved from the bar's `slots` prop. @public */
 export interface NavSlot {
   readonly slot: JSXNode | NavSlotRender | string;
   readonly label?: string | undefined;
@@ -75,7 +75,7 @@ export interface NavMegaMenu {
   readonly filters?: readonly string[] | undefined;
 }
 
-/** One navbar entry — a link, a nested menu, a megamenu, or a slot. Discriminated by property presence. @public */
+/** One navbar entry, its kind told by which properties it carries. @public */
 export type NavItem = NavLink | NavMenu | NavSlot | NavMegaMenu;
 
 /** A heading over a list of visible child items; legal at section level and as a megamenu column. @public */
@@ -87,7 +87,7 @@ export interface NavGroup {
   readonly filters?: readonly string[] | undefined;
 }
 
-/** What a section may hold: any nav item, plus a group. @public */
+/** An entry placed directly in a bar section, where a heading group is also legal. @public */
 export type NavSectionItem = NavItem | NavGroup;
 
 /** A group of items; sibling sections spread across the bar via `justify-between`. @public */
@@ -152,10 +152,8 @@ export interface NavRenderCtx {
   slots?: Record<string, JSXNode | NavSlotRender> | undefined;
   activeFilters: string[];
   icon: ForgeIcon<NavGlyph>;
-  /** Namespace prefix for generated menu ids — the bar's `id` when given, else its placement. */
   idBase: string;
   seq: { n: number };
-  /** The disclosure twin's own counter, so a twin never shifts an id the desktop copy mints. */
   disclosureSeq: { n: number };
   collapsible: NavCollapsible;
 }
@@ -175,15 +173,13 @@ export type NavDrawerGlyph = "panel-open" | "panel-close";
 /** Props for {@link Navbar}; `collapsedAs` and `collapsible` decide which glyphs the sprite owes. @public */
 export type NavbarProps = NavbarInlineProps | NavbarBarDrawerProps | NavbarRailDrawerProps;
 
-/** Props for {@link ThemeToggle}. @public */
+/** Props for {@link ThemeToggle}, which renders all three theme panes and needs an icon for each. @public */
 export interface ThemeToggleProps {
-  /** Bound icon supplying the `sun`, `moon`, and `monitor` glyphs. */
   icon: ForgeIcon<"sun" | "moon" | "monitor">;
   /** Control size, mapped to a 16 / 20 / 24 px icon; defaults to `"md"`. */
   size?: Size | undefined;
   /** The name read for each pane, one per theme; defaults to `LABEL_DEFAULTS.themeLight` / `.themeDark` / `.themeSystem`. */
   labels?: { light?: string | undefined; dark?: string | undefined; system?: string | undefined } | undefined;
-  /** Additional classes merged onto the toggle button. */
   class?: string | undefined;
 }
 
@@ -197,7 +193,6 @@ export interface ToolbarAction<A extends string = string, G extends string = str
   action: A;
   /** How the action reaches a handler: `"scope"` emits `data-on-click`, `"command"` a native Invoker command. */
   dispatch?: "scope" | "command" | undefined;
-  /** data-ref (test/parity hook). */
   ref?: string | undefined;
   data?: Record<string, string> | undefined;
   /** Tri-state press: `true` and `false` announce a toggle, absent a plain action button. */
@@ -213,7 +208,6 @@ export interface ToolbarTitleAction<A extends string = string, G extends string 
   /** Tooltip + aria-label. */
   label: string;
   action: A;
-  /** data-ref (test/parity hook). */
   ref?: string | undefined;
 }
 
@@ -224,7 +218,6 @@ export interface ToolbarPopover<A extends string = string, G extends string = st
   icon: G;
   /** Trigger aria-label + flyout title-chip text. */
   label: string;
-  /** data-ref on the trigger button. */
   ref?: string | undefined;
   /** The app's control primitives rendered inside the flyout body. */
   content: JSXNode;
@@ -233,7 +226,7 @@ export interface ToolbarPopover<A extends string = string, G extends string = st
   titleAction?: ToolbarTitleAction<A, G> | undefined;
 }
 
-/** @public */
+/** A rule between rail items. @public */
 export interface ToolbarSeparator {
   kind: "separator";
 }
@@ -244,7 +237,7 @@ export interface ToolbarSlot {
   slot: JSXNode;
 }
 
-/** @public */
+/** One rail entry, its kind told by `kind`. @public */
 export type ToolbarItem<A extends string = string, G extends string = string> =
   | ToolbarAction<A, G>
   | ToolbarPopover<A, G>
@@ -256,9 +249,9 @@ export interface ToolbarGroup<A extends string = string, G extends string = stri
   items: ToolbarItem<A, G>[];
 }
 
-/** Full toolbar configuration. @public */
+/** A toolbar rail: its accessible name and its item groups, which render with a separator between each pair. @public */
 export interface ToolbarDefinition<A extends string = string, G extends string = string> {
-  /** Accessible name for the rail — `role="toolbar"` takes none from its items, and a page may hold several. */
+  /** Accessible name for the rail, which `role="toolbar"` never takes from its items. */
   label: string;
   groups: ToolbarGroup<A, G>[];
 }
@@ -266,12 +259,12 @@ export interface ToolbarDefinition<A extends string = string, G extends string =
 /** Edge the rail pins to; drives flex direction + flyout direction. @public */
 export type ToolbarPlacement = "left" | "right" | "top" | "bottom";
 
-/** Props for {@link Toolbar}; the tree is built from `config`, so `children` is removed. @public */
+/** Props for {@link Toolbar}, whose tree is built from `config`. @public */
 export interface ToolbarProps<A extends string = string, G extends string = string> extends Omit<JSX.IntrinsicElements["div"], "children"> {
   config: ToolbarDefinition<A, G>;
-  /** App sprite icon — glyph names are app-defined. Required. */
+  /** App sprite icon — glyph names are app-defined. */
   icon: ForgeIcon<G>;
-  /** Edge the rail pins to. Default `"left"`. */
+  /** Defaults to `"left"`. */
   placement?: ToolbarPlacement | undefined;
   /** `commandfor` sink (element id, bare or `#id`) for actions with `dispatch:"command"`. */
   commandTarget?: string | undefined;
@@ -282,15 +275,14 @@ export interface ToolbarProps<A extends string = string, G extends string = stri
 
 interface NavbarSharedProps extends Omit<JSX.IntrinsicElements["nav"], "children"> {
   config: NavDefinition;
-  /** Resolves a route-map key to a URL — REQUIRED, since `href` is always a key. */
+  /** Resolves a route-map key to a URL; every `href` is a key. */
   resolveHref: (key: string) => string;
-  /** Fills string-keyed slots. */
+  /** Content for each `NavSlot` whose `slot` is a key; a key with no entry renders nothing. */
   slots?: Record<string, JSXNode | NavSlotRender> | undefined;
   /** The tokens held at first paint, deciding which `filters` items render unhidden; never a substitute for a route guard. */
   activeFilters?: string[] | undefined;
   /** Desktop edge to pin the bar to; defaults to `"top"`, or `"left"` when `collapsible="always"`. */
   placement?: NavPlacement | undefined;
-  /** Which breakpoints the bar collapses behind its toggle at. */
   collapsible?: NavCollapsible | undefined;
   /** Accessible name for the collapse toggle; defaults to `LABEL_DEFAULTS.navbarToggle`. */
   toggleLabel?: string | undefined;
@@ -311,7 +303,7 @@ interface NavbarBarDrawerProps extends NavbarSharedProps {
   collapsedAs: "drawer";
   collapsible?: "mobile" | undefined;
   icon: ForgeIcon<NavGlyph>;
-  /** Overrides the edge `placement` derives — for a top bar whose leading edge an app drawer already holds. */
+  /** Overrides the edge `placement` derives. */
   drawerEdge?: NavDrawerEdge | undefined;
 }
 

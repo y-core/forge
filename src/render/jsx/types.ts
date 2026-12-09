@@ -7,10 +7,9 @@ export type JSXNode = JSXElement | SafeHtml | string | number | boolean | null |
 // oxlint-disable-next-line typescript/no-explicit-any -- JSX runtime must accept any component signature at the type-erasure level
 export type ComponentFn = (...args: any[]) => unknown | Promise<unknown>;
 
-// Declared here and given a value in element.ts: a symbol brand cannot be forged by JSON.parse.
 declare const kJsxElement: unique symbol;
 
-/** An element produced by the forge JSX runtime. Branded with a module-private symbol. @public */
+/** An element produced by the forge JSX runtime. @public */
 export interface JSXElement {
   type: string | ComponentFn;
   props: Record<string, unknown>;
@@ -21,7 +20,7 @@ export interface JSXElement {
 /** Function component: receives props, returns a JSX element (or null for no output). @public */
 export type FC<P = Record<string, unknown>> = (props: P & { children?: JSXNode | undefined }) => JSXElement | null;
 
-/** @public */
+/** A component's own props with the optional `children` slot the JSX transform fills from nested markup. @public */
 export type PropsWithChildren<P = Record<string, unknown>> = P & { children?: JSXNode | undefined };
 
 interface AriaAttributes {
@@ -202,7 +201,6 @@ interface InputAttributes extends HTMLAttributes {
 
 interface TextareaAttributes extends HTMLAttributes {
   name?: string | undefined;
-  value?: string | undefined;
   disabled?: boolean | undefined;
   required?: boolean | undefined;
   readonly?: boolean | undefined;
@@ -584,7 +582,7 @@ interface SVGFilterAttributes extends SVGAttributes {
   primitiveUnits?: "userSpaceOnUse" | "objectBoundingBox" | undefined;
 }
 
-// Must be named exactly `JSX`: the TypeScript transform resolves this namespace by name.
+/** The JSX element and attribute types; the TypeScript transform resolves this namespace by its name. @public */
 export declare namespace JSX {
   type Element = JSXElement;
 

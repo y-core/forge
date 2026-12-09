@@ -1,25 +1,25 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
-import { checkResult, createFailure } from "../finding";
+import { createCheckResult, createFailure } from "../finding";
 import type { CheckResult } from "../types";
 import { deriveDesignScale, renderDesignScale } from "./design-scale-parse";
 import { canonicalizeModuleSource, convertFileUrlToPath, loadDesignSystem } from "./design-system";
 import type { DesignScale } from "./types";
-import type { DesignScaleCheckConfig } from "./types";
+import type { DesignScaleCheckOptions } from "./types";
 
 /** Compiles the stylesheet and derives the scale it implies. @public */
-export async function deriveScale(config: DesignScaleCheckConfig): Promise<DesignScale> {
+export async function deriveScale(config: DesignScaleCheckOptions): Promise<DesignScale> {
   return deriveDesignScale(await loadDesignSystem(resolve(config.root, config.stylesheet)));
 }
 
 /** Regenerates the scale from the stylesheet and reports any drift from the committed module. @public */
-export async function checkDesignScale(config: DesignScaleCheckConfig): Promise<CheckResult> {
+export async function checkDesignScale(config: DesignScaleCheckOptions): Promise<CheckResult> {
   return compareDesignScale(config, await deriveScale(config));
 }
 
 /** Reports any drift between an already derived scale and the committed module. @public */
-export function compareDesignScale(config: DesignScaleCheckConfig, scale: DesignScale): CheckResult {
+export function compareDesignScale(config: DesignScaleCheckOptions, scale: DesignScale): CheckResult {
   const expected = renderDesignScale(scale, config);
   const path = resolve(config.root, config.table);
 
@@ -27,14 +27,17 @@ export function compareDesignScale(config: DesignScaleCheckConfig, scale: Design
   try {
     actual = readFileSync(path, "utf-8");
   } catch {
-    return checkResult([createFailure("the generated design scale is missing", { file: config.table, detail: [`run \`${config.fixer}\``] })], "");
+    return createCheckResult(
+      [createFailure("the generated design scale is missing", { file: config.table, detail: [`run \`${config.fixer}\``] })],
+      "",
+    );
   }
 
   if (canonicalizeModuleSource(actual) === canonicalizeModuleSource(expected)) {
-    return checkResult([], `${config.table} matches the scale \`${config.stylesheet}\` compiles to`);
+    return createCheckResult([], `${config.table} matches the scale \`${config.stylesheet}\` compiles to`);
   }
 
-  return checkResult(
+  return createCheckResult(
     [
       createFailure("the committed design scale no longer matches the design system", {
         file: config.table,
@@ -49,7 +52,7 @@ export function compareDesignScale(config: DesignScaleCheckConfig, scale: Design
 }
 
 /** Writes the derived scale over the committed module. @public */
-export async function writeDesignScale(config: DesignScaleCheckConfig): Promise<void> {
+export async function writeDesignScale(config: DesignScaleCheckOptions): Promise<void> {
   writeFileSync(resolve(config.root, config.table), renderDesignScale(await deriveScale(config), config), "utf-8");
 }
 

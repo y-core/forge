@@ -4,9 +4,9 @@
 import { describe, expect, it } from "bun:test";
 
 import { render } from "../../../testing/render";
-import { fakeAuthIcon } from "../../web/web.fixture";
+import { createFakeAuthIcon } from "../../web/web.fixture";
 import type { AuthClientGrant } from "../types";
-import { ADMIN_ROUTES, NOTES } from "./admin.fixture";
+import { adminRoutes, NOTES } from "./admin.fixture";
 import { AuthIssuerMembersView, AuthIssuerUserGrantsView } from "./grant-views";
 import {
   BADGE_SUCCESS,
@@ -49,8 +49,8 @@ describe("AuthIssuerMembersView", () => {
           grantRole='member'
           fieldError={null}
           csrfToken='t-add'
-          routes={ADMIN_ROUTES}
-          icon={fakeAuthIcon}
+          routes={adminRoutes}
+          icon={createFakeAuthIcon()}
         />,
       ),
     ).toBe(
@@ -106,8 +106,8 @@ describe("AuthIssuerMembersView", () => {
           grantRole='member'
           fieldError={{ field: "email", message: "No account." }}
           csrfToken='t-add'
-          routes={ADMIN_ROUTES}
-          icon={fakeAuthIcon}
+          routes={adminRoutes}
+          icon={createFakeAuthIcon()}
         />,
       ),
     ).toBe(
@@ -153,8 +153,8 @@ describe("AuthIssuerUserGrantsView", () => {
           error='Bad role.'
           putToken='t-put'
           revokeToken='t-revoke'
-          routes={ADMIN_ROUTES}
-          icon={fakeAuthIcon}
+          routes={adminRoutes}
+          icon={createFakeAuthIcon()}
         />,
       ),
     ).toBe(
@@ -214,8 +214,8 @@ describe("AuthIssuerUserGrantsView", () => {
           error={null}
           putToken='t-put'
           revokeToken='t-revoke'
-          routes={ADMIN_ROUTES}
-          icon={fakeAuthIcon}
+          routes={adminRoutes}
+          icon={createFakeAuthIcon()}
         />,
       ),
     ).toBe(

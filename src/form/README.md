@@ -119,10 +119,11 @@ applyMiddlewareChain<AppEnv>(app, {
 ```
 
 **The chain resolves `"session"` to the session id, and throws at registration when no session slot is supplied.** Where it mints and
-verifies is the guard policy table's ([`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e). A `subject` resolver of
-your own that returns nothing is a refusal, not a fallback: the mutation answers `403` and one `[csrf]` warning names the likely cause. On a `GET`
-the subject is read at the first mint, so a page that renders no form never reads the session id. The fixation risk path-only binding leaves
-open, and why `subject` has no default, are [`INPUT_VALIDATION.md`][iv-3a] §3a's. `subject: false` is the only policy-wide opt-out;
+verifies is the guard policy table's ([`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e). A `subject` resolver of your own that returns nothing, or
+an empty string, is a refusal, not a fallback: the mutation answers `403` and one `[csrf]` warning names the likely cause. The warning goes to
+`console.warn`, once per policy, because `form` takes no `logging` dependency; the refusal itself reaches your logger as every refusal does. On a
+`GET` the subject is read at the first mint, so a page that renders no form never reads the session id. The fixation risk path-only binding
+leaves open, and why `subject` has no default, are [`INPUT_VALIDATION.md`][iv-3a] §3a's. `subject: false` is the only policy-wide opt-out;
 `unboundPaths`, below, leaves named paths unbound.
 
 ---

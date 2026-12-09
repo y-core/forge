@@ -1,10 +1,10 @@
 import { describe, expect, it } from "bun:test";
 
-import { oklchToSrgb, parseColor, convertRgbToHex } from "./color";
+import { convertOklchToSrgb, parseColor, convertRgbToHex } from "./color";
 
-describe("oklchToSrgb()", () => {
+describe("convertOklchToSrgb()", () => {
   it("converts emerald-600 to a green-ish sRGB hex", () => {
-    const hex = convertRgbToHex(oklchToSrgb(0.596, 0.145, 163.225));
+    const hex = convertRgbToHex(convertOklchToSrgb(0.596, 0.145, 163.225));
     expect(hex).toHaveLength(7);
     expect(hex.startsWith("#")).toBe(true);
     const r = Number.parseInt(hex.slice(1, 3), 16);
@@ -16,15 +16,15 @@ describe("oklchToSrgb()", () => {
   });
 
   it("converts pure black", () => {
-    expect(convertRgbToHex(oklchToSrgb(0, 0, 0))).toBe("#000000");
+    expect(convertRgbToHex(convertOklchToSrgb(0, 0, 0))).toBe("#000000");
   });
 
   it("converts pure white", () => {
-    expect(convertRgbToHex(oklchToSrgb(1, 0, 0))).toBe("#ffffff");
+    expect(convertRgbToHex(convertOklchToSrgb(1, 0, 0))).toBe("#ffffff");
   });
 
   it("clips an out-of-gamut high-chroma color without throwing", () => {
-    const hex = convertRgbToHex(oklchToSrgb(0.5, 0.4, 30));
+    const hex = convertRgbToHex(convertOklchToSrgb(0.5, 0.4, 30));
     expect(hex).toHaveLength(7);
     expect(hex.startsWith("#")).toBe(true);
     expect(/^#[0-9a-f]{6}$/.test(hex)).toBe(true);
@@ -34,7 +34,7 @@ describe("oklchToSrgb()", () => {
 describe("parseColor()", () => {
   it("parses percentage-L oklch identically to fractional L", () => {
     const pct = parseColor("oklch(59.6% 0.145 163.225)");
-    const frac = oklchToSrgb(0.596, 0.145, 163.225);
+    const frac = convertOklchToSrgb(0.596, 0.145, 163.225);
     expect(pct).not.toBeNull();
     expect(pct![0]).toBeCloseTo(frac[0], 6);
     expect(pct![1]).toBeCloseTo(frac[1], 6);
@@ -127,6 +127,20 @@ describe("parseColor()", () => {
     expect(r).toBeLessThan(0xd0);
     expect(g).toBe(r);
     expect(b).toBe(r);
+  });
+
+  it("scales two color-mix percentages that do not sum to 100% to their share of the sum", () => {
+    expect(parseColor("color-mix(in srgb, #000000 60%, #ffffff 60%)")).toEqual([0.5, 0.5, 0.5, 1]);
+    expect(parseColor("color-mix(in srgb, #000000 20%, #ffffff 60%)")).toEqual([0.75, 0.75, 0.75, 0.8]);
+  });
+
+  it("scales the color-mix alpha by a percentage sum below 100%", () => {
+    expect(parseColor("color-mix(in oklch, oklch(0 0 0) 25%, oklch(0 0 0) 25%)")?.[3]).toBe(0.5);
+  });
+
+  it("refuses a color-mix whose percentages are both zero or one exceeds 100%", () => {
+    expect(parseColor("color-mix(in srgb, #000000 0%, #ffffff 0%)")).toBeNull();
+    expect(parseColor("color-mix(in srgb, #000000 120%, #ffffff)")).toBeNull();
   });
 
   it("reads an rgb() percentage channel as a share of 255", () => {

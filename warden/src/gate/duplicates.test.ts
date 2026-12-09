@@ -39,7 +39,7 @@ const FILLER = [
 ].join(" ");
 
 describe("checkDuplicates()", () => {
-  it("warns on a section copied between the canon and this repository's own documents", () => {
+  it("warns, never fails, on a section copied between the canon and this repository's own documents", () => {
     const result = checkDuplicates(
       config(
         repo("warden-dup-identical-", [
@@ -49,8 +49,6 @@ describe("checkDuplicates()", () => {
       ),
     );
 
-    // A warning, never a failure: the first run over an unswept corpus is evidence about the
-    // threshold as much as about the corpus.
     expect(result.ok).toBe(true);
     expect(result.findings.map((finding) => finding.message)).toEqual([
       "`canon:CODE_RULES.md#1` and `project:docs/CODE_RULES.md#1` overlap 1.000 — one of them should narrow the other, not restate it",
@@ -100,8 +98,6 @@ describe("checkDuplicates()", () => {
     expect(result.summary).toBe("0 comparable sections, 0 pairs at or above 0.28, highest 0.000.");
   });
 
-  // A banner is copied on purpose — two entry points of one nature get one label — and a ratio over
-  // a handful of shingles cannot tell that from a rule stated twice.
   it("counts a banner too short for a ratio to mean anything out of the comparison entirely", () => {
     const banner = "**Browser-only, side-effect import.** esbuild entry points only.";
     const result = checkDuplicates(
@@ -143,11 +139,10 @@ describe("checkDuplicates()", () => {
     const parent = `---\ntitle: Rules\ndescription: "One."\n---\n\n## 0. Quick Reference\n\n- §1 One: budget\n- §1a Child: budget\n\n## 1. One\n\n### 1a. Child\n\n${RULE}\n`;
     const result = checkDuplicates(config(repo("warden-dup-stub-", [["warden/canon/shared/CODE_RULES.md", parent]])));
 
-    // Three headings, one of them a `## 1.` stub with no prose of its own.
     expect(result.summary).toBe("1 comparable sections, 0 pairs at or above 0.28, highest 0.000.");
   });
 
-  it("reports the canon-against-docs pair first, whatever order the corpus produced it in", () => {
+  it("reports the canon-against-docs pair first, whatever order the corpus produced it in, at the repository's own file", () => {
     const other = RULE.replace("deleted", "removed");
     const result = checkDuplicates(
       config(
@@ -160,12 +155,12 @@ describe("checkDuplicates()", () => {
     );
 
     expect(result.findings[0]?.message).toContain("`canon:CODE_RULES.md#1` and `project:docs/CODE_RULES.md#1`");
-    expect(result.findings[0]?.file).toBe("CODE_RULES.md");
+    expect(result.findings[0]?.file).toBe("docs/CODE_RULES.md");
   });
 });
 
 describe("findDuplicatePairs()", () => {
-  it("carries the class the check sorts by, which a summary line cannot say", () => {
+  it("carries the category the check sorts by, which a summary line cannot say", () => {
     const other = RULE.replace("deleted", "removed");
     const pairs = findDuplicatePairs(
       config(
@@ -177,15 +172,13 @@ describe("findDuplicatePairs()", () => {
       ),
     );
 
-    expect(pairs.map((pair) => [pair.klass, pair.a, pair.b])).toEqual([
-      [0, "canon:CODE_RULES.md#1", "project:docs/CODE_RULES.md#1"],
-      [1, "canon:CODE_RULES.md#1", "project:README.md#1"],
-      [1, "project:README.md#1", "project:docs/CODE_RULES.md#1"],
+    expect(pairs.map((pair) => [pair.category, pair.a, pair.b])).toEqual([
+      ["docs-against-canon", "canon:CODE_RULES.md#1", "project:docs/CODE_RULES.md#1"],
+      ["readme-against-document", "canon:CODE_RULES.md#1", "project:README.md#1"],
+      ["readme-against-document", "project:README.md#1", "project:docs/CODE_RULES.md#1"],
     ]);
   });
 
-  // A library README is a README, so the README class would otherwise claim the pair and fill the
-  // reporting cap with advisory pairs — which is the one thing the dependency class exists to stop.
   it("sorts a pair against the installed library's README behind a README of this repository", () => {
     const other = RULE.replace("deleted", "removed");
     const library = repo("warden-dup-library-", [
@@ -202,11 +195,12 @@ describe("findDuplicatePairs()", () => {
 
     const involving = (id: string) => pairs.filter((pair) => pair.a.includes(id) || pair.b.includes(id));
 
-    expect(involving("dependency:forge/src/ui/README.md").map((pair) => pair.klass)).toEqual(
-      involving("dependency:forge/src/ui/README.md").map(() => 3),
-    );
-    expect(involving("project:README.md").map((pair) => pair.klass)).toContain(1);
-    expect(pairs.map((pair) => pair.klass)).toEqual([...pairs.map((pair) => pair.klass)].sort((left, right) => left - right));
+    const againstLibrary = involving("dependency:forge/src/ui/README.md");
+
+    expect(againstLibrary.length).toBeGreaterThan(0);
+    expect(againstLibrary.map((pair) => pair.category)).toEqual(againstLibrary.map(() => "against-dependency"));
+    expect(involving("project:README.md").map((pair) => pair.category)).toContain("readme-against-document");
+    expect(pairs.at(-1)?.category).toBe("against-dependency");
   });
 
   it("reports nothing where the check reports nothing", () => {

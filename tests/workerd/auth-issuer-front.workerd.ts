@@ -1,7 +1,7 @@
-// The unit tier's session store deletes one row and nothing else, so that the global sign-out takes every app's child session with
-// the parent stays unproved until real D1 runs the cascade behind it.
+// The unit tier's session store deletes one row, so the cascade that takes every app's child session with the parent is proven only on real D1.
 import { expect, test } from "@playwright/test";
 
+import { AUTH_SESSION_IDLE_MS, AUTH_SESSION_MAX_MS } from "../../src/auth/config";
 import { authorizeUrl, issuerBrowser, mountIssuer, NOTES } from "../../src/auth/issuer/front/front.fixture";
 import { createAuthClientSessionStore } from "../../src/auth/issuer/stores/client-sessions";
 import { createAuthClientStore } from "../../src/auth/issuer/stores/clients";
@@ -9,7 +9,7 @@ import { createAuthCodeStore } from "../../src/auth/issuer/stores/codes";
 import { createAuthClientGrantStore } from "../../src/auth/issuer/stores/grants";
 import { createAuthSessionStore } from "../../src/auth/stores/sessions";
 import { createD1Client } from "../../src/storage/db/client";
-import type { TestD1 } from "../../src/testing/d1/mod";
+import type { TestD1 } from "../../src/testing/d1/types";
 import { openAuthD1, signedUp, tokenHash } from "./auth-d1.fixture";
 
 let db: TestD1;
@@ -58,7 +58,7 @@ test("the global sign-out deletes the parent session and every app's child of it
     Date.now(),
   );
   if (!books.ok) throw books.error;
-  const children = createAuthClientSessionStore(client, {});
+  const children = createAuthClientSessionStore(client, { absoluteLifetimeMs: AUTH_SESSION_MAX_MS, idleTimeoutMs: AUTH_SESSION_IDLE_MS });
   for (const childOf of [clientId, books.data.id]) {
     const created = await children.create({ parentId: taken.data.sessionId, clientId: childOf, tokenHash: tokenHash(), signedInAt: Date.now() });
     if (!created.ok) throw created.error;

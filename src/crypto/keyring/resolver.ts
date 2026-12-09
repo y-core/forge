@@ -12,7 +12,7 @@ export function createKeyRingResolver<Bindings>(
   return Object.assign(memoizePerEnv(resolve), { [keyRingResolverBrand]: true as const });
 }
 
-/** Throws when `ring` is `createKeyRingResolver`'s wrapper, which a `ring` option would hand the `env` in place of a request. @internal */
+/** Throws when `ring` is `createKeyRingResolver`'s wrapper. @internal */
 export function assertUnwrappedKeyRing(caller: string, ring: unknown): void {
   if (typeof ring === "function" && keyRingResolverBrand in ring) {
     throw new Error(`${caller}: pass the \`(env) => importKeyRing(…)\` function itself, not \`createKeyRingResolver(…)\``);

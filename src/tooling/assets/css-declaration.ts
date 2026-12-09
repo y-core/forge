@@ -70,9 +70,9 @@ function packageStylesheet(id: string, base: string): string | undefined {
   return [join(dir, relativePath), join(dir, `${relativePath}.css`)].find((path) => existsSync(path));
 }
 
-// Tailwind's loader resolves a package from the importing stylesheet with the `style` condition, never from this module.
 /** The real path of the stylesheet an `@import` of `id` names, resolved from the importing stylesheet's directory `base`. @internal */
 export function stylesheetPath(id: string, base: string): string {
+  // From the importing stylesheet with the `style` condition, as Tailwind's loader resolves, never from this module.
   if (id.startsWith(".") || id.startsWith("/")) return resolve(base, id);
   const path = packageStylesheet(id, base);
   if (path === undefined || !existsSync(path)) throw new Error(`\`@import "${id}"\` resolves to no stylesheet from ${base}.`);

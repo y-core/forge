@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import { experimental_generateTypes } from "wrangler";
 
-import { DEFAULT_OPTIONS, REGISTRY } from "./cf-env-registry";
+import { DEFAULT_OPTIONS, bindingRegistry } from "./cf-env-registry";
 import type { BindingDef } from "./types";
 
 const CHECK = '(x) => typeof x === "object" && x !== null';
@@ -153,19 +153,19 @@ function envMembers(env: string): [string, string][] {
   return [...env.matchAll(/^\t(B_\d{2}): (.*?);\n(?=\tB_|\})/gms)].map((match) => [match[1]!, baseType(match[2]!)]);
 }
 
-describe("REGISTRY", () => {
+describe("bindingRegistry", () => {
   it("classifies every RawEnvironment key exactly once (the RawConfig-only wasm_modules, text_blobs and data_blobs are out of scope)", () => {
-    const classified = [...REGISTRY.map(topLevelKey), ...UNCOVERED, ...COVERED_BY_VARS, ...NOT_A_BINDING].sort();
+    const classified = [...bindingRegistry.map(topLevelKey), ...UNCOVERED, ...COVERED_BY_VARS, ...NOT_A_BINDING].sort();
 
     expect(classified).toEqual(rawEnvironmentKeys());
   });
 
   it("has a fixture for every binding kind and none besides", () => {
-    expect(Object.keys(FIXTURE).sort()).toEqual(REGISTRY.map((def) => def.configKey).sort());
+    expect(Object.keys(FIXTURE).sort()).toEqual(bindingRegistry.map((def) => def.configKey).sort());
   });
 
-  it("matches wrangler's emitted members, in REGISTRY order, for every kind but pipelines, which would reach the network, with no secret source read", async () => {
-    const defs = REGISTRY.filter((def) => def.configKey !== "pipelines");
+  it("matches wrangler's emitted members, in bindingRegistry order, for every kind but pipelines, which would reach the network, with no secret source read", async () => {
+    const defs = bindingRegistry.filter((def) => def.configKey !== "pipelines");
     const result = await experimental_generateTypes({ config: writeFixtureWorker(defs), includeRuntime: false });
 
     expect(result.runtime).toBeNull();

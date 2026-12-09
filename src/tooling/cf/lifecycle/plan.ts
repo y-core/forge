@@ -10,7 +10,7 @@ function readDays(flag: string, value: unknown): number | null {
   return Number(value);
 }
 
-/** The retention a run asks for, refusing none at all and a move to Infrequent Access that would come after the expiry. @internal */
+/** The retention a run asks for, refusing none at all, an empty prefix, and a move to Infrequent Access that would come after the expiry. @internal */
 export function readLifecycleRetention(flags: Readonly<Record<string, unknown>>): LifecycleRetention {
   const expireAfterDays = readDays("expire-days", flags["expire-days"]);
   const infrequentAccessAfterDays = readDays("ia-days", flags["ia-days"]);
@@ -24,15 +24,17 @@ export function readLifecycleRetention(flags: Readonly<Record<string, unknown>>)
     );
   }
   const prefix = typeof flags.prefix === "string" ? flags.prefix : "d1-backups";
-  return { prefix: prefix.endsWith("/") || prefix === "" ? prefix : `${prefix}/`, expireAfterDays, infrequentAccessAfterDays };
+  if (prefix === "")
+    throw new CliError("invalid-args", "--prefix is empty, which covers every object in the bucket; name the key prefix the rule covers");
+  return { prefix: prefix.endsWith("/") ? prefix : `${prefix}/`, expireAfterDays, infrequentAccessAfterDays };
 }
 
-/** The id of the one rule forge owns under `prefix`, so a later run finds and replaces only it. @internal */
+/** The id of the one rule forge owns under `prefix`. @internal */
 export function forgeRuleId(prefix: string): string {
   return `forge-${prefix.replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "all"}`;
 }
 
-/** The rule that carries `retention`, expiring the dumps and their sidecars alike since they share the prefix. @internal */
+/** The rule that carries `retention`, expiring the dumps and their sidecars alike. @internal */
 export function desiredLifecycleRule(retention: LifecycleRetention): R2LifecycleRule {
   const age = (days: number) => ({ type: "Age" as const, maxAge: days * DAY_SECONDS });
   return {

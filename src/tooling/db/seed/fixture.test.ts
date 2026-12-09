@@ -1,10 +1,11 @@
 import { describe, expect, it } from "bun:test";
 
 import type { WranglerConfig } from "../../cf/types";
-import { PLAIN } from "../../term/color";
-import { fakeDbIo } from "../db.fixture";
+import { stylePlain } from "../../term/color";
+import { createFakeDbIo } from "../db.fixture";
+import type { FakeDbIo } from "../db.fixture";
 import { appHome } from "../home";
-import type { DbConfig, DbRunContext, FakeDbIo, SeedFixtureOptions } from "../types";
+import type { DbConfig, DbRunContext, Place, SeedFixtureOptions } from "../types";
 import { composeSeedFixture } from "./fixture";
 import { lintSeed } from "./lint";
 
@@ -54,7 +55,7 @@ function wire(io: FakeDbIo, over: { foreignKeys?: number; columns?: Record<strin
 }
 
 function context(): { run: DbRunContext; io: FakeDbIo } {
-  const io = fakeDbIo({ [SCHEMA]: "CREATE TABLE projects (uuid TEXT PRIMARY KEY, name TEXT) STRICT;" });
+  const io = createFakeDbIo({ [SCHEMA]: "CREATE TABLE projects (uuid TEXT PRIMARY KEY, name TEXT) STRICT;" });
   const config = dbConfig();
   const run: DbRunContext = {
     config,
@@ -63,7 +64,7 @@ function context(): { run: DbRunContext; io: FakeDbIo } {
     host: { schemas: ["config/schema.sql"], seeds: ["tests/fixtures/seeds"] },
     json: false,
     yes: true,
-    style: PLAIN,
+    style: stylePlain,
     print: () => {},
   };
   return { run, io };
@@ -110,6 +111,17 @@ describe("await composeSeedFixture()", () => {
     );
   });
 
+  it("refuses an empty places list, and a place that is not one, before it loads anything or writes the file", async () => {
+    const { run, io } = context();
+    wire(io);
+
+    await expect(composeSeedFixture(run, { ...OPTIONS, places: [] })).rejects.toThrow("places names no place");
+    await expect(composeSeedFixture(run, { ...OPTIONS, places: ["staging" as Place] })).rejects.toThrow(
+      "`staging` in its forge:places line, which is not a place",
+    );
+    expect([io.d1Calls, io.files.has(FIXTURE)]).toEqual([[], false]);
+  });
+
   it("draws no seed-insert-not-idempotent finding from the linter that judges the file it wrote", async () => {
     const { run, io } = context();
     wire(io);
@@ -124,7 +136,7 @@ describe("await composeSeedFixture()", () => {
     wire(io);
 
     await expect(composeSeedFixture(run, { ...OPTIONS, path: "/app/tmp/0001_ledger.sql" })).rejects.toThrow(
-      "/app/tmp/0001_ledger.sql is outside every seeds directory `config/db.config.ts` names (tests/fixtures/seeds)",
+      "/app/tmp/0001_ledger.sql is not directly in any seeds directory `config/db.config.ts` names (tests/fixtures/seeds) — a seed forge does not read is a file nothing applies",
     );
     await expect(composeSeedFixture(run, { ...OPTIONS, path: "/app/tests/fixtures/seeds/ledger.txt" })).rejects.toThrow("is not a .sql file");
   });
@@ -144,9 +156,19 @@ describe("await composeSeedFixture()", () => {
     wire(io);
 
     await expect(composeSeedFixture(run, { ...OPTIONS, path: "/app/tests/fixtures/seeds/../../../tmp/0001_ledger.sql" })).rejects.toThrow(
-      "is outside every seeds directory",
+      "is not directly in any seeds directory",
     );
     expect(io.files.has("/tmp/0001_ledger.sql")).toBe(false);
+  });
+
+  it("refuses a path in a subdirectory of a seeds directory, which no seed is read from, writing nothing", async () => {
+    const { run, io } = context();
+    wire(io);
+
+    await expect(composeSeedFixture(run, { ...OPTIONS, path: "/app/tests/fixtures/seeds/demo/0001_ledger.sql" })).rejects.toThrow(
+      "/app/tests/fixtures/seeds/demo/0001_ledger.sql is not directly in any seeds directory `config/db.config.ts` names (tests/fixtures/seeds) — a seed forge does not read is a file nothing applies",
+    );
+    expect(io.files.has("/app/tests/fixtures/seeds/demo/0001_ledger.sql")).toBe(false);
   });
 
   it("refuses a table the declared schema does not create", async () => {

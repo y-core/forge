@@ -1,6 +1,6 @@
 import { scanBlocks } from "./block";
 import { parseInline } from "./inline";
-import { COMMONMARK } from "./syntax";
+import { commonmark } from "./syntax";
 import type {
   InlineContext,
   MarkdownBlock,
@@ -41,10 +41,10 @@ function childBlocks(node: MarkdownBlock): readonly MarkdownBlock[] {
   return "children" in node ? (node.children as readonly MarkdownBlock[]) : [];
 }
 
-// mdast drops the one character after a task marker from the first text node, whatever it is; the engine renders as mdast did.
 function dropTaskSeparator(children: MarkdownInline[]): void {
   const first = children[0];
   if (first?.type !== "text") return;
+  // mdast drops the one character after a task marker, whatever it is, and the engine renders as mdast did.
   first.value = first.value.slice(1);
   first.start += 1;
   if (first.value === "") children.shift();
@@ -120,7 +120,7 @@ function stillResolves(
 }
 
 /** Parses a source under a syntax: the block phase, the inline phase over every leaf, then each unit's block transforms, reusing `cache` hits. */
-export function parseMarkdown(source: string, syntax: MarkdownSyntax = COMMONMARK, cache?: UnitCache): MarkdownDocument {
+export function parseMarkdown(source: string, syntax: MarkdownSyntax = commonmark, cache?: UnitCache): MarkdownDocument {
   const document = scanBlocks(source);
   for (const unit of document.units) {
     const text = cache === undefined ? "" : source.slice(unit.start, unit.end);

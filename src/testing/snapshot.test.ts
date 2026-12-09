@@ -174,6 +174,7 @@ describe("an I/O failure is data, not a throw", () => {
 describe("what the comparison never reads", () => {
   test("answers the same whatever the environment says, because it reads no variable at all", async () => {
     const path = fixture("stale");
+    const saved = { CI: process.env.CI, UPDATE_SNAPSHOTS: process.env.UPDATE_SNAPSHOTS };
     process.env.CI = "true";
     process.env.UPDATE_SNAPSHOTS = "1";
     try {
@@ -183,8 +184,10 @@ describe("what the comparison never reads", () => {
       expect(outcome.error.reason).toBe("mismatch");
       expect(readFileSync(path, "utf-8")).toBe("stale");
     } finally {
-      delete process.env.CI;
-      delete process.env.UPDATE_SNAPSHOTS;
+      for (const [name, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
     }
   });
 });

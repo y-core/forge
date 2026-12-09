@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { FakeDocument, FakeElement, fakeTree } from "./dom.fixture";
+import { FakeDocument, FakeElement, FakeEvent, createFakeTree } from "./dom.fixture";
 import { disposeScopesIn, findScopes, hydrateState, registerScope, resume, resumeScope, scanRoot, sweepDetachedScopes } from "./resume";
 import { createEffect } from "./signal";
 
@@ -19,23 +19,44 @@ describe("hydrateState", () => {
     expect(state.label?.value).toBe("go");
   });
 
-  it("throws on malformed JSON, carrying the parse error as the cause", () => {
+  it("keeps a __proto__ key as an own signal, never as the record's prototype", () => {
+    const state = hydrateState('{"__proto__":1,"a":2}');
+
+    expect({ keys: Object.keys(state), proto: Object.getPrototypeOf(state) === Object.prototype }).toEqual({
+      keys: ["__proto__", "a"],
+      proto: true,
+    });
+  });
+
+  it("throws on malformed JSON without echoing the payload, whose parse error would quote it", () => {
     let caught: unknown;
     try {
-      hydrateState("{nope");
+      hydrateState('{"email":"ada@example.com"');
     } catch (error) {
       caught = error;
     }
     expect(caught).toBeInstanceOf(Error);
-    expect((caught as Error).message).toBe("[resume] data-island-state is not valid JSON: {nope");
-    expect((caught as Error).cause).toBeInstanceOf(SyntaxError);
+    expect({ message: (caught as Error).message, cause: (caught as Error).cause }).toEqual({
+      message: "[resume] data-island-state is not valid JSON (26 characters)",
+      cause: undefined,
+    });
   });
 
-  it("throws on JSON that parses cleanly but is not an object", () => {
-    expect(() => hydrateState("null")).toThrow("[resume] data-island-state must be a JSON object, got: null");
-    expect(() => hydrateState("5")).toThrow("[resume] data-island-state must be a JSON object, got: 5");
-    expect(() => hydrateState('"go"')).toThrow('[resume] data-island-state must be a JSON object, got: "go"');
-    expect(() => hydrateState("[1,2]")).toThrow("[resume] data-island-state must be a JSON object, got: [1,2]");
+  it("throws on JSON that parses cleanly but is not an object, naming its type and not its content", () => {
+    const messages = ["null", "5", '"ada@example.com"', '["ada@example.com"]'].map((raw) => {
+      try {
+        hydrateState(raw);
+        return "no throw";
+      } catch (error) {
+        return (error as Error).message;
+      }
+    });
+    expect(messages).toEqual([
+      "[resume] data-island-state must be a JSON object, got a JSON null",
+      "[resume] data-island-state must be a JSON object, got a JSON number",
+      "[resume] data-island-state must be a JSON object, got a JSON string",
+      "[resume] data-island-state must be a JSON object, got a JSON array",
+    ]);
   });
 });
 
@@ -46,20 +67,21 @@ describe("scanRoot", () => {
     expect(scanRoot(undefined, doc)).toBe(doc as unknown as ParentNode);
   });
 
-  it("honours a fragment or a document as the walk root", () => {
+  it("honors a fragment or a document as the walk root", () => {
     const fragment = { nodeType: 11 } as unknown as Node;
     const other = { nodeType: 9 } as unknown as Node;
     expect(scanRoot(fragment, doc)).toBe(fragment as unknown as ParentNode);
     expect(scanRoot(other, doc)).toBe(other as unknown as ParentNode);
   });
 
-  it("falls back to the document for a plain element", () => {
-    expect(scanRoot({ nodeType: 1 } as unknown as Node, doc)).toBe(doc as unknown as ParentNode);
+  it("honors an element as the walk root", () => {
+    const element = { nodeType: 1 } as unknown as Node;
+    expect(scanRoot(element, doc)).toBe(element as unknown as ParentNode);
   });
 });
 
 function scopeTree() {
-  const { el } = fakeTree();
+  const { el } = createFakeTree();
   const root = el("DIV", { "data-scope": "root", id: "root" });
   const child = el("DIV", { "data-scope": "child", id: "child" });
   const host = el();
@@ -85,7 +107,7 @@ describe("findScopes", () => {
   });
 
   it("reaches a shadow root nested inside a shadow root", () => {
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     const root = el();
     const host = el();
     const shallow = el();
@@ -107,14 +129,14 @@ describe("findScopes", () => {
 
   it("queries the trees the caller supplies instead of walking for its own", () => {
     const { root } = scopeTree();
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     const elsewhere = el();
     elsewhere.append(el("DIV", { "data-scope": "elsewhere", id: "elsewhere" }));
     expect(ids(findScopes(asParent(root), [asParent(elsewhere) as unknown as Element]))).toEqual(["root", "elsewhere"]);
   });
 
   it("reports nothing for a tree with no scope in it", () => {
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     const root = el();
     root.append(el(), el());
     expect(findScopes(asParent(root))).toEqual([]);
@@ -130,7 +152,7 @@ describe("sweepDetachedScopes", () => {
         () =>
           disposed.push(root.id),
     });
-    const { doc, el } = fakeTree();
+    const { doc, el } = createFakeTree();
     const connected = el("DIV", { "data-scope": "sweep-probe", id: "connected" });
     doc.body.append(connected);
     const detached = new FakeElement("DIV", { "data-scope": "sweep-probe", id: "detached" });
@@ -165,7 +187,7 @@ describe("the setup signal", () => {
 
   it("is live while the scope is mounted", () => {
     const handed = signalProbe("signal-live");
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     const root = el("DIV", { "data-scope": "signal-live", id: "live" });
 
     resumeScope(asRoot(root));
@@ -176,7 +198,7 @@ describe("the setup signal", () => {
 
   it("aborts when disposeScopesIn reaches the scope from an ancestor", () => {
     const handed = signalProbe("signal-dispose-in");
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     const container = el();
     const root = el("DIV", { "data-scope": "signal-dispose-in", id: "inner" });
     container.append(root);
@@ -189,7 +211,7 @@ describe("the setup signal", () => {
 
   it("aborts for a detached root on the sweep, and stays live for a connected one", () => {
     const handed = signalProbe("signal-sweep");
-    const { doc, el } = fakeTree();
+    const { doc, el } = createFakeTree();
     const connected = el("DIV", { "data-scope": "signal-sweep", id: "connected" });
     doc.body.append(connected);
     const detached = new FakeElement("DIV", { "data-scope": "signal-sweep", id: "detached" });
@@ -221,6 +243,22 @@ describe("the setup signal", () => {
     expect({ before, after: handed.get("eager")?.aborted }).toEqual({ before: false, after: true });
   });
 
+  it("resumes only the eager scopes inside the element resume() was handed, and its disposer releases only those", () => {
+    const handed = signalProbe("signal-within", true);
+    const { doc, el } = createFakeTree();
+    const inserted = el("SECTION");
+    const inside = el("DIV", { "data-scope": "signal-within", id: "inside" });
+    const outside = el("DIV", { "data-scope": "signal-within", id: "outside" });
+    inserted.append(inside);
+    doc.root.append(inserted, outside);
+
+    const release = resume(inserted as unknown as Node);
+    const mounted = [...handed.keys()];
+    release();
+
+    expect({ mounted, insideAborted: handed.get("inside")?.aborted }).toEqual({ mounted: ["inside"], insideAborted: true });
+  });
+
   it("aborts after the scope's effects are disposed and before the setup's own disposer runs", () => {
     const order: string[] = [];
     registerScope("signal-order", {
@@ -238,7 +276,7 @@ describe("the setup signal", () => {
         };
       },
     });
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     const root = el("DIV", { "data-scope": "signal-order", "data-island-state": '{"count":1}' });
     resumeScope(asRoot(root));
 
@@ -256,10 +294,34 @@ describe("the setup signal", () => {
         throw failure;
       },
     });
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     const root = el("DIV", { "data-scope": "signal-throws" });
 
     expect(() => resumeScope(asRoot(root))).toThrow(failure);
     expect(captured?.aborted).toBe(true);
+  });
+});
+
+describe("action dispatch", () => {
+  it("passes an action an inner scope does not own, an Object.prototype name included, on to the enclosing scope", () => {
+    registerScope("dispatch-inner", { on: { other: () => {} } });
+    const handled: string[] = [];
+    registerScope("dispatch-outer", { on: { constructor: () => handled.push("outer") } });
+    const { doc, el } = createFakeTree();
+    const outer = el("DIV", { "data-scope": "dispatch-outer" });
+    const inner = el("DIV", { "data-scope": "dispatch-inner" });
+    const button = el("BUTTON", { "data-on-click": "constructor" });
+    inner.append(button);
+    outer.append(inner);
+    doc.body.append(outer);
+    const release = resume(doc as unknown as Node);
+
+    try {
+      button.dispatchEvent(new FakeEvent("click"));
+    } finally {
+      release();
+    }
+
+    expect(handled).toEqual(["outer"]);
   });
 });

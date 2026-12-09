@@ -41,17 +41,17 @@ import { listAuthEnrollmentPaths, createAuthPaths } from "./paths";
 import { defineAccountRoutes, defineAdminRoutes, defineAuthRoutes } from "./routes";
 import { createAuthRequestServices } from "./services";
 import type { AuthRequestServicesOptions, AuthSecondFactorOffers } from "./types";
-import { fakeSessionCookie } from "./web.fixture";
+import { FAKE_UNLIMITED_GROUPS, fakeSessionCookie } from "./web.fixture";
 
 const USER_ID = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
 const STRANGER_ID = "0190a1b2-c3d4-7e5f-8a9b-ffffffffffff";
 const DAY_MS = 86_400_000;
 const SIGNED_IN = 1_000_000;
 const AT = 9_000_000;
-const TOKEN_HASH = new Uint8Array(32).fill(7);
+const fixedTokenHash = new Uint8Array(32).fill(7);
 const TWO_HOURS_MS = 7_200_000;
-const CALLER = { binding: "browser-1", keep: null };
-const ENROLLING = { binding: "browser-1", keep: new Uint8Array(32).fill(7) };
+const CALLER = { binding: "browser-1", sessionTokenHash: null };
+const ENROLLING = { binding: "browser-1", sessionTokenHash: new Uint8Array(32).fill(7) };
 // Mixed case, so the address the user store holds differs from the lowercased email key it is looked up by.
 const ADA: FakeAuthUser = { id: USER_ID, email: "Ada@Example.test", webauthnId: new Uint8Array(16).fill(1) };
 
@@ -69,7 +69,7 @@ function servicesOver(db: ReturnType<typeof createFakeAuthD1>, extra: Partial<Au
     notifier: () => ({ send: () => Promise.resolve(ok()) }),
     defer: () => () => {},
     confirmUrl: (_c, token) => `https://app.test/email/confirm?t=${token}`,
-    unlockUrl: (_c, token) => `https://app.test/auth/unlock/${token}`,
+    unlockUrl: (_c, token) => `https://app.test/auth/unlock?token=${token}`,
     ...extra,
   };
 }
@@ -178,11 +178,11 @@ describe("createAuthRequestServices", () => {
     );
     await (
       await resolve(request())
-    ).sessions.create({ tokenHash: TOKEN_HASH, userId: USER_ID, signedInAt: SIGNED_IN, signedInWith: "email-otp" }, null);
+    ).sessions.create({ tokenHash: fixedTokenHash, userId: USER_ID, signedInAt: SIGNED_IN, signedInWith: "email-otp" }, null);
     const guard = await resolve.sessions(request());
 
     const live = async (at: number) => {
-      const found = await guard.resolve(TOKEN_HASH, at);
+      const found = await guard.resolve(fixedTokenHash, at);
       return found.ok && found.data !== null;
     };
 
@@ -197,11 +197,11 @@ describe("createAuthRequestServices", () => {
     );
     await (
       await resolve(request())
-    ).sessions.create({ tokenHash: TOKEN_HASH, userId: USER_ID, signedInAt: SIGNED_IN, signedInWith: "email-otp" }, null);
+    ).sessions.create({ tokenHash: fixedTokenHash, userId: USER_ID, signedInAt: SIGNED_IN, signedInWith: "email-otp" }, null);
     const guard = await resolve.sessions(request());
 
     const live = async (at: number) => {
-      const found = await guard.resolve(TOKEN_HASH, at);
+      const found = await guard.resolve(fixedTokenHash, at);
       return found.ok && found.data !== null;
     };
 
@@ -241,9 +241,9 @@ describe("createAuthRequestServices", () => {
       }),
     );
     const sessions = await resolve.sessions(request());
-    await sessions.create({ tokenHash: TOKEN_HASH, userId: USER_ID, signedInAt: SIGNED_IN, signedInWith: "email-otp" }, null);
+    await sessions.create({ tokenHash: fixedTokenHash, userId: USER_ID, signedInAt: SIGNED_IN, signedInWith: "email-otp" }, null);
     const live = async (at: number) => {
-      const found = await sessions.resolve(TOKEN_HASH, at);
+      const found = await sessions.resolve(fixedTokenHash, at);
       return found.ok && found.data !== null;
     };
 
@@ -413,7 +413,7 @@ describe("createAuthRequestServices — a passkey name and an authenticator issu
   });
 
   const KEEP = new Uint8Array(32).fill(9);
-  const REPLACER = { binding: "browser-1", keep: KEEP };
+  const REPLACER = { binding: "browser-1", sessionTokenHash: KEEP };
   const ADA_WITH_TOTP: FakeAuthUser = { ...ADA, factors: [{ kind: "totp-app", confirmedAt: SIGNED_IN }] };
 
   function counting() {
@@ -1137,6 +1137,7 @@ describe("createAuthRequestServices — what each guard entry point builds over 
         now,
       },
       origin: { allowedOrigins: ["https://app.test"] },
+      rateLimit: FAKE_UNLIMITED_GROUPS,
     }).guards;
   }
 
@@ -1607,7 +1608,7 @@ describe("createAuthRequestServices prefixes — every store consumer", () => {
       begin: (factors: AuthFactorRegistry) => {
         const service = factors.find("totp-app");
         if (service === undefined || !("beginReplacement" in service)) throw new Error("no replaceable authenticator app offered");
-        return (service as TotpReplaceableFactorService).beginReplacement(USER_ID, AT, { binding: "browser-1", keep: KEEP });
+        return (service as TotpReplaceableFactorService).beginReplacement(USER_ID, AT, { binding: "browser-1", sessionTokenHash: KEEP });
       },
     },
   ];

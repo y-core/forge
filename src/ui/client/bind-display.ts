@@ -7,15 +7,14 @@ import {
   parseBindAttr,
   sanitizeBindAttrValue,
 } from "../contracts/bind-contract";
+import { spellBoundValue } from "./bind";
 import { queryAcross } from "./dom";
 import { createEffect } from "./signal";
 import type { SignalRecord } from "./types";
 import type { BindTextOptions } from "./types";
 
 function resolve<T extends Record<string, unknown>>(signals: SignalRecord<T>, field: string, attr: string) {
-  const signal = signals[field as keyof T];
-  // A property of the markup, not of the call site, so it reports rather than throws — the same
-  // posture `bindControls` takes for an unknown `data-field`.
+  const signal = Object.hasOwn(signals, field) ? signals[field as keyof T] : undefined;
   if (signal === undefined) console.warn(`[${attr}] "${field}" names no signal in this scope`);
   return signal;
 }
@@ -37,7 +36,7 @@ export function bindText<T extends Record<string, unknown>>(
   signals: SignalRecord<T>,
   options: BindTextOptions = {},
 ): () => void {
-  const format = options.format ?? String;
+  const format = options.format ?? spellBoundValue;
   return bindEach(root, BIND_TEXT_ATTR, (el, field) => {
     const signal = resolve(signals, field, BIND_TEXT_ATTR);
     if (signal === undefined) return undefined;
@@ -65,9 +64,9 @@ function isAnimationElement(el: Element): boolean {
   return ANIMATION_ELEMENTS.has(el.localName.toLowerCase());
 }
 
-// The renderer's rule for `<set>`/`<animate>` (`src/render/jsx/render-to-string.ts`): a value the
-// element animates into `href` is a URL, and an element naming no target is judged as if it named one.
 function animatesUrl(el: Element): boolean {
+  // The renderer's rule for `<set>`/`<animate>` (`src/render/jsx/render-to-string.ts`): a value the
+  // element animates into `href` is a URL, and an element naming no target is judged as if it named one.
   const targets = el
     .getAttributeNames()
     .filter((name) => name.toLowerCase() === "attributename")
@@ -82,6 +81,17 @@ function sanitizeBoundValue(el: Element, attribute: string, value: string): stri
   return lower === "values" ? value.split(";").map(sanitize).join(";") : sanitize(value);
 }
 
+function acceptsAttributeName(el: Element, name: string): boolean {
+  try {
+    // Forced to the attribute's own presence it changes nothing, and it validates the name exactly as
+    // the `setAttribute` the effect would call, which throws on a name it refuses.
+    el.toggleAttribute(name, el.hasAttribute(name));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Binds every `[data-bind-attr]` under `root` to the signal it names, and returns a disposer. @public */
 export function bindAttr<T extends Record<string, unknown>>(root: HTMLElement, signals: SignalRecord<T>): () => void {
   return bindEach(root, BIND_ATTR_ATTR, (el, spec) => {
@@ -94,6 +104,10 @@ export function bindAttr<T extends Record<string, unknown>>(root: HTMLElement, s
     // retargets the animation would carry an unjudged value into `href`.
     if (isBindAttrRefused(parsed.attribute) || (isAnimationElement(el) && parsed.attribute.toLowerCase() === "attributename")) {
       console.warn(`[${BIND_ATTR_ATTR}] "${parsed.attribute}" may not be bound to a signal`);
+      return undefined;
+    }
+    if (!acceptsAttributeName(el, parsed.attribute)) {
+      console.warn(`[${BIND_ATTR_ATTR}] "${parsed.attribute}" is not an attribute name`);
       return undefined;
     }
     const signal = resolve(signals, parsed.field, BIND_ATTR_ATTR);

@@ -27,7 +27,7 @@ import {
   turnstileWidgetFor,
 } from "./options";
 import type { AuthTurnstileFlow, AuthTurnstileOptions, AuthWebOptions } from "./types";
-import { fakeAuthServices, fakeAuthWebOptions } from "./web.fixture";
+import { createFakeAuthServices, createFakeAuthWebOptions } from "./web.fixture";
 
 function context(url: string): AppContext {
   const c = new RequestContext(new Request(url));
@@ -37,17 +37,17 @@ function context(url: string): AppContext {
 
 describe("authNow", () => {
   it("reads the injected clock rather than the wall clock", () => {
-    expect(authNow(fakeAuthWebOptions({ now: () => 42 }))).toBe(42);
+    expect(authNow(createFakeAuthWebOptions({ now: () => 42 }))).toBe(42);
   });
 });
 
 describe("authServices", () => {
   it("builds this request's services once, however many callers ask for them", async () => {
     let calls = 0;
-    const options = fakeAuthWebOptions({
+    const options = createFakeAuthWebOptions({
       resolveServices: () => {
         calls++;
-        return fakeAuthServices();
+        return createFakeAuthServices();
       },
     });
     const c = context("https://app.example/account/passkeys");
@@ -58,13 +58,24 @@ describe("authServices", () => {
     expect(second).toBe(first);
   });
 
+  it("keeps two option sets' services apart on one request, each built by its own resolver", async () => {
+    const one = createFakeAuthServices();
+    const two = createFakeAuthServices();
+    const first = createFakeAuthWebOptions({ resolveServices: () => one });
+    const second = createFakeAuthWebOptions({ resolveServices: () => two });
+    const c = context("https://app.example/account/passkeys");
+
+    const [a, b] = [await authServices(c, first), await authServices(c, second)];
+    expect([a.sessions === one.sessions, b.sessions === two.sessions, (await authServices(c, first)) === a]).toEqual([true, true, true]);
+  });
+
   it("memoizes the promise, so two parallel callers share one build rather than racing two", async () => {
     let calls = 0;
-    const options = fakeAuthWebOptions({
+    const options = createFakeAuthWebOptions({
       resolveServices: async () => {
         calls++;
         await Promise.resolve();
-        return fakeAuthServices();
+        return createFakeAuthServices();
       },
     });
     const c = context("https://app.example/account/passkeys");
@@ -76,10 +87,10 @@ describe("authServices", () => {
 
   it("builds again for a second request, since a ceremony is bound to its own session", async () => {
     let calls = 0;
-    const options = fakeAuthWebOptions({
+    const options = createFakeAuthWebOptions({
       resolveServices: () => {
         calls++;
-        return fakeAuthServices();
+        return createFakeAuthServices();
       },
     });
     await authServices(context("https://app.example/a"), options);
@@ -90,47 +101,49 @@ describe("authServices", () => {
 
 describe("authSettledPath", () => {
   it("falls back to the passkey page when the consumer named none", () => {
-    expect(authSettledPath(fakeAuthWebOptions())).toBe("/account/passkeys");
+    expect(authSettledPath(createFakeAuthWebOptions())).toBe("/account/passkeys");
   });
 
   it("uses the consumer's own landing page when one is named", () => {
-    expect(authSettledPath(fakeAuthWebOptions({ settledPath: "/dashboard" }))).toBe("/dashboard");
+    expect(authSettledPath(createFakeAuthWebOptions({ settledPath: "/dashboard" }))).toBe("/dashboard");
   });
 });
 
 describe("authReturnPath", () => {
   it("takes a same-origin return-to off the query string", () => {
-    expect(authReturnPath(context("http://localhost/auth/verify?next=%2Faccount%2Ftotp"), fakeAuthWebOptions())).toBe("/account/totp");
+    expect(authReturnPath(context("http://localhost/auth/verify?next=%2Faccount%2Ftotp"), createFakeAuthWebOptions())).toBe("/account/totp");
   });
 
   it("refuses an off-origin return-to and lands on the settled page instead", () => {
-    expect(authReturnPath(context("http://localhost/auth/verify?next=https%3A%2F%2Fevil.example"), fakeAuthWebOptions())).toBe("/account/passkeys");
+    expect(authReturnPath(context("http://localhost/auth/verify?next=https%3A%2F%2Fevil.example"), createFakeAuthWebOptions())).toBe(
+      "/account/passkeys",
+    );
   });
 
   it("reads the parameter name the consumer configured", () => {
-    const options = fakeAuthWebOptions({ returnParam: "back" });
+    const options = createFakeAuthWebOptions({ returnParam: "back" });
     expect(authReturnPath(context("http://localhost/auth/verify?back=%2Faccount%2Ftotp"), options)).toBe("/account/totp");
   });
 });
 
 describe("authReturnQuery", () => {
   it("carries a same-origin return-to onto the path, encoded as one parameter", () => {
-    const carried = authReturnQuery(context("http://localhost/auth/signin?next=%2Faccount%2Ftotp"), fakeAuthWebOptions(), "/auth/signin");
+    const carried = authReturnQuery(context("http://localhost/auth/signin?next=%2Faccount%2Ftotp"), createFakeAuthWebOptions(), "/auth/signin");
     expect(carried).toBe("/auth/signin?next=%2Faccount%2Ftotp");
   });
 
   it("drops an off-origin return-to rather than rendering it into a form action", () => {
-    const options = fakeAuthWebOptions();
+    const options = createFakeAuthWebOptions();
     expect(authReturnQuery(context("http://localhost/auth/signin?next=https%3A%2F%2Fevil.example"), options, "/auth/signin")).toBe("/auth/signin");
     expect(authReturnQuery(context("http://localhost/auth/signin?next=%2F%2Fevil.example"), options, "/auth/signin")).toBe("/auth/signin");
   });
 
   it("leaves the path alone when this request asked to return nowhere", () => {
-    expect(authReturnQuery(context("http://localhost/auth/signin"), fakeAuthWebOptions(), "/auth/signin")).toBe("/auth/signin");
+    expect(authReturnQuery(context("http://localhost/auth/signin"), createFakeAuthWebOptions(), "/auth/signin")).toBe("/auth/signin");
   });
 
   it("reads the parameter name the consumer configured", () => {
-    const options = fakeAuthWebOptions({ returnParam: "back" });
+    const options = createFakeAuthWebOptions({ returnParam: "back" });
     expect(authReturnQuery(context("http://localhost/auth/signin?back=%2Faccount%2Ftotp"), options, "/auth/signin")).toBe(
       "/auth/signin?back=%2Faccount%2Ftotp",
     );
@@ -185,13 +198,13 @@ function boundContext(url: string, headers: Record<string, string> = {}): AppCon
 }
 
 function guarded(turnstile: Partial<AuthTurnstileOptions> = {}) {
-  return fakeAuthWebOptions({ turnstile: { keys: () => KEYS, verify: () => ({ expectedHostname: "app.example" }), ...turnstile } });
+  return createFakeAuthWebOptions({ turnstile: { keys: () => KEYS, verify: () => ({ expectedHostname: "app.example" }), ...turnstile } });
 }
 
 describe("authTurnstileCheck and authTurnstileWidget", () => {
   it("throw naming `auth/web` and `turnstile` for every flow when options cast past the type carry none", async () => {
     const c = context("https://app.example/auth/signin");
-    const { turnstile: _, ...untyped } = fakeAuthWebOptions();
+    const { turnstile: _, ...untyped } = createFakeAuthWebOptions();
     const options = untyped as unknown as AuthWebOptions;
     for (const flow of FLOWS) {
       await expect(authTurnstileCheck(c, options, flow)).rejects.toThrow("auth/web: no `turnstile` was passed");
@@ -227,7 +240,7 @@ describe("requireAuthTurnstile", () => {
   });
 
   it("throws naming the caller when options cast past the type carry none", () => {
-    const { turnstile: _, ...untyped } = fakeAuthWebOptions();
+    const { turnstile: _, ...untyped } = createFakeAuthWebOptions();
     expect(() => requireAuthTurnstile("createSigninActions", untyped as unknown as AuthWebOptions)).toThrow(
       "createSigninActions: no `turnstile` was passed",
     );
@@ -256,7 +269,7 @@ describe("authTurnstileCheck", () => {
     const c = boundContext("https://app.example/auth/signin", { "CF-Connecting-IP": "203.0.113.7" });
     cfHeadersTrustedCtx.set(c, true);
 
-    expect(await authTurnstileCheck(c, fakeAuthWebOptions({ turnstile: {} }), "signin")).toEqual({
+    expect(await authTurnstileCheck(c, createFakeAuthWebOptions({ turnstile: {} }), "signin")).toEqual({
       secretKey: "secret-from-env",
       verify: { expectedHostname: "app.example", remoteIp: "203.0.113.7", expectedAction: "auth-signin", tokenField: "cf-turnstile-response" },
     });
@@ -265,7 +278,7 @@ describe("authTurnstileCheck", () => {
   it("refuses to build a check when the bindings carry no secret, naming the key", async () => {
     const c = createTestContext(new Request("https://app.example/auth/signin"), { env: { TURNSTILE_SITE_KEY: "site-from-env" } });
 
-    await expect(authTurnstileCheck(c, fakeAuthWebOptions({ turnstile: {} }), "signin")).rejects.toThrow(
+    await expect(authTurnstileCheck(c, createFakeAuthWebOptions({ turnstile: {} }), "signin")).rejects.toThrow(
       "Invalid environment: TURNSTILE_SECRET_KEY: missing",
     );
   });
@@ -291,7 +304,11 @@ describe("authTurnstileCheck", () => {
 
 describe("authTurnstileWidget", () => {
   it("with no keys, hands the view the site key the bindings carry", async () => {
-    const widget = await authTurnstileWidget(boundContext("https://app.example/auth/signin"), fakeAuthWebOptions({ turnstile: {} }), "signin");
+    const widget = await authTurnstileWidget(
+      boundContext("https://app.example/auth/signin"),
+      createFakeAuthWebOptions({ turnstile: {} }),
+      "signin",
+    );
 
     expect(widget).toEqual({ siteKey: "site-from-env", action: "auth-signin" });
   });

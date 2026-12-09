@@ -57,27 +57,30 @@ describe("withArmedBanner", () => {
     const once = withArmedBanner("export default 1;\n//# sourceMappingURL=a.js.map\n");
     expect(withArmedBanner(once)).toBe(once);
   });
-
-  it("adds no second banner to a module carrying the older `//` form", () => {
-    const old = "export default 1;\n// forge:armed — written by forge cf build --dev\n";
-    expect(withArmedBanner(old)).toBe(old);
-  });
 });
 
 describe("ARMED_BANNER", () => {
-  it("is a `//!` legal comment, which esbuild keeps through a re-bundle", () => {
-    expect(ARMED_BANNER.startsWith("//! forge:armed")).toBe(true);
-  });
+  for (const minify of [false, true]) {
+    it(`survives a re-bundle through esbuild${minify ? ", minified" : ""}`, async () => {
+      const { build } = await import("esbuild");
+      const dir = mkdtempSync(join(tmpdir(), "forge-armed-rebundle-"));
+      roots.push(dir);
+      const entry = join(dir, "index.js");
+      writeFileSync(entry, withArmedBanner("export default { fetch: () => new Response('ok') };\n"));
+      const output = await build({ entryPoints: [entry], bundle: true, write: false, format: "esm", minify, logLevel: "silent" });
+      expect(output.outputFiles.map((file) => hasArmedBanner(file.text))).toEqual([true]);
+    });
+  }
 });
 
 describe("hasArmedBanner", () => {
-  for (const source of [`a;\n${ARMED_BANNER}\n`, "a;\n// forge:armed — an older build\n", "//! forge:armed"]) {
+  for (const source of [`a;\n${ARMED_BANNER}\n`, "//! forge:armed"]) {
     it(`finds the banner in ${JSON.stringify(source)}`, () => {
       expect(hasArmedBanner(source)).toBe(true);
     });
   }
 
-  for (const source of ["/* forge:armed */\n", "const a = 1; // forge:armed\n", "// forge:armedx\n", "a;\n"]) {
+  for (const source of ["/* forge:armed */\n", "a;\n// forge:armed\n", "const a = 1; // forge:armed\n", "// forge:armedx\n", "a;\n"]) {
     it(`finds none in ${JSON.stringify(source)}`, () => {
       expect(hasArmedBanner(source)).toBe(false);
     });

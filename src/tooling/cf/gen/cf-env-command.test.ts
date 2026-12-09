@@ -1,9 +1,13 @@
 import { afterAll, afterEach, describe, expect, it, mock } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { RequestContext } from "@remix-run/fetch-router";
+
+import { validateBindings } from "../../../context/env-validation";
+import { EnvKey } from "../../../context/types";
 import { execute } from "../../cli/execute";
 import type { SpawnOptions, SpawnOutcome } from "../../cli/types";
 import { parseWranglerConfig } from "../config/parse";
@@ -17,18 +21,14 @@ afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-// The injected seam, not `mock.module`: a module mock is process-global and Bun never restores it,
-// so it reaches whatever loads `node:child_process` after this file and decides by load order.
 const echoInput = (_cmd: string, _args: string[], opts: SpawnOptions): SpawnOutcome => ({ status: 0, stdout: opts.input });
+// An injected seam, never `mock.module`: Bun never restores a module mock, so it leaks into every later file.
 const mockSpawnSync = mock(echoInput);
 
-function defaultFlags(): Record<"wrangler" | "out" | "config", string> {
+function defaultFlags(): { wrangler: string; out: string; config?: string } {
   const { flags } = createGenEnvCommand();
-  const of = (name: string): string => {
-    const flag = flags[name];
-    return flag?.type === "string" && flag.default !== undefined ? flag.default : "";
-  };
-  return { wrangler: of("wrangler"), out: of("out"), config: of("config") };
+  const out = flags["out"];
+  return { wrangler: "wrangler.jsonc", out: out?.type === "string" && out.default !== undefined ? out.default : "" };
 }
 
 function tempDir(): string {
@@ -37,7 +37,34 @@ function tempDir(): string {
   return dir;
 }
 
-describe("loadOptions — error paths", () => {
+describe("createGenEnvCommand", () => {
+  it("declares path flags with sensible defaults and an optional --config", () => {
+    const cmd = createGenEnvCommand();
+    expect(cmd.name).toBe("env");
+    expect(cmd.flags.wrangler).toEqual({
+      type: "string",
+      description: "Path to the wrangler config. Defaults to wrangler.json, else wrangler.jsonc, as wrangler reads",
+    });
+    expect(cmd.flags["dev-vars"]).toBeUndefined();
+    expect(cmd.flags.out).toEqual({ type: "string", default: "src/app/env.schema.ts", description: "Output module path" });
+    expect(cmd.flags.config).toEqual({
+      type: "string",
+      description: "Host-policy module default-exporting defineEnvConfig({...}). Defaults to config/env.config.ts where present",
+    });
+  });
+});
+
+describe("loadOptions", () => {
+  it("merges a host --config module over the defaults, inheriting unspecified fields", async () => {
+    const dir = tempDir();
+    const path = join(dir, "config.fixture.ts");
+    writeFileSync(path, 'export default { optional: new Set(["RATE_LIMITER"]), refinements: { SESSION_SECRET: { minLength: 32 } } };\n');
+    const opts = await loadOptions(dir, path);
+    expect([...opts.optional]).toEqual(["RATE_LIMITER"]);
+    expect(opts.refinements).toEqual({ SESSION_SECRET: { minLength: 32 } });
+    expect(opts.bindingCheck).toBe(DEFAULT_OPTIONS.bindingCheck);
+  });
+
   it("rejects when the config module path does not exist", async () => {
     await expect(loadOptions(tempDir(), join(tempDir(), "nope.config.ts"))).rejects.toThrow();
   });
@@ -107,12 +134,12 @@ describe("createGenEnv — run handler end-to-end", () => {
     );
     writeFileSync(devVarsPath, "CSRF_SECRET=deadbeef\n");
 
-    await execute(createGenEnvCommand(mockSpawnSync), ["--wrangler", wranglerPath, "--out", outPath, "--config", join(dir, "absent.ts")]);
+    await execute(createGenEnvCommand(mockSpawnSync), ["--wrangler", wranglerPath, "--out", outPath]);
 
     const cfg = parseWranglerConfig(wranglerPath);
     const expected = emit(
       [...collectBindings(cfg, DEFAULT_OPTIONS), ...collectVars(collectSecretNames(cfg), cfg.vars ?? {}, DEFAULT_OPTIONS)],
-      `forge cf gen env --wrangler ${wranglerPath} --out ${outPath} --config ${join(dir, "absent.ts")}`,
+      `forge cf gen env --wrangler ${wranglerPath} --out ${outPath}`,
     );
     expect(readFileSync(outPath, "utf-8")).toBe(expected);
   });
@@ -123,12 +150,12 @@ describe("createGenEnv — run handler end-to-end", () => {
     const outPath = join(dir, "env.schema.ts");
     writeFileSync(wranglerPath, `{ "name": "app", "vars": { "BASE_URL": "https://example.com" } }`);
 
-    await execute(createGenEnvCommand(mockSpawnSync), ["--wrangler", wranglerPath, "--out", outPath, "--config", join(dir, "absent.ts")]);
+    await execute(createGenEnvCommand(mockSpawnSync), ["--wrangler", wranglerPath, "--out", outPath]);
 
     const cfg = parseWranglerConfig(wranglerPath);
     const expected = emit(
       collectVars(collectSecretNames(cfg), cfg.vars ?? {}, DEFAULT_OPTIONS),
-      `forge cf gen env --wrangler ${wranglerPath} --out ${outPath} --config ${join(dir, "absent.ts")}`,
+      `forge cf gen env --wrangler ${wranglerPath} --out ${outPath}`,
     );
     expect(readFileSync(outPath, "utf-8")).toBe(expected);
   });
@@ -140,11 +167,9 @@ describe("createGenEnv — run handler end-to-end", () => {
     writeFileSync(wranglerPath, `{ "name": "app" }`);
     writeFileSync(join(dir, ".dev.vars"), "CSRF_SECRET=x\nAPI_KEY=y\n");
 
-    await execute(createGenEnvCommand(mockSpawnSync), ["--wrangler", wranglerPath, "--out", outPath, "--config", join(dir, "absent.ts")]);
+    await execute(createGenEnvCommand(mockSpawnSync), ["--wrangler", wranglerPath, "--out", outPath]);
 
-    expect(readFileSync(outPath, "utf-8")).toBe(
-      emit([], `forge cf gen env --wrangler ${wranglerPath} --out ${outPath} --config ${join(dir, "absent.ts")}`),
-    );
+    expect(readFileSync(outPath, "utf-8")).toBe(emit([], `forge cf gen env --wrangler ${wranglerPath} --out ${outPath}`));
   });
 
   it("refuses a --dev-vars flag and writes nothing", async () => {
@@ -172,7 +197,7 @@ describe("createGenEnv — run handler end-to-end", () => {
     writeFileSync(wranglerPath, `{ "name": "app", "secrets": { "required": ["API_KEY"] } }`);
     writeFileSync(devVarsPath, "CSRF_SECRET=x\n");
 
-    await execute(createGenEnvCommand(mockSpawnSync), ["--wrangler", wranglerPath, "--out", outPath, "--config", join(dir, "absent.ts")]);
+    await execute(createGenEnvCommand(mockSpawnSync), ["--wrangler", wranglerPath, "--out", outPath]);
 
     const generated = readFileSync(outPath, "utf-8");
     expect([generated.includes("API_KEY: v.string()"), generated.includes("CSRF_SECRET")]).toEqual([true, false]);
@@ -198,7 +223,7 @@ describe("createGenEnv — run handler end-to-end", () => {
     const wranglerPath = join(dir, "wrangler.jsonc");
     const outPath = join(dir, "env-schema.ts");
     writeFileSync(wranglerPath, `{ "name": "app" }`);
-    const argv = ["--wrangler", wranglerPath, "--out", outPath, "--config", join(dir, "absent.ts")];
+    const argv = ["--wrangler", wranglerPath, "--out", outPath];
 
     await execute(createGenEnvCommand(mockSpawnSync), argv);
 
@@ -234,6 +259,62 @@ describe("createGenEnv — run handler end-to-end", () => {
     );
   });
 
+  it("types an env-specific var type as the union and an env-only binding as optional, so validation passes in that environment", async () => {
+    const dir = tempDir();
+    const wranglerPath = join(dir, "wrangler.jsonc");
+    const outPath = join(dir, "env.schema.ts");
+    writeFileSync(
+      wranglerPath,
+      `{
+        "name": "app",
+        "vars": { "PORT": "8080" },
+        "env": { "production": { "vars": { "PORT": 8080 }, "kv_namespaces": [{ "binding": "PROD_KV", "id": "x" }] } },
+      }`,
+    );
+
+    await execute(createGenEnvCommand(mockSpawnSync), ["--wrangler", wranglerPath, "--out", outPath]);
+
+    expect(readFileSync(outPath, "utf-8")).toBe(
+      emit(
+        [
+          { name: "PORT", expr: "v.union([v.string(), v.number()])" },
+          {
+            name: "PROD_KV",
+            expr: `v.optional(v.pipe(v.custom<KVNamespace>(() => true), createVouchedCheck(${DEFAULT_OPTIONS.bindingCheck}, "must be a KV namespace binding")))`,
+          },
+        ],
+        `forge cf gen env --wrangler ${wranglerPath} --out ${outPath}`,
+      ),
+    );
+  });
+
+  it("writes a schema under which validateBindings names a wrong-shaped binding once, by its reason, and a missing one as missing", async () => {
+    const dir = tempDir();
+    writeFileSync(
+      join(dir, "wrangler.jsonc"),
+      `{ "name": "app", "d1_databases": [{ "binding": "DB", "database_name": "app-db", "database_id": "x" }] }`,
+    );
+    const { text } = await renderEnvSchema(dir, defaultFlags(), mockSpawnSync);
+    const module = join(dir, "env.schema.ts");
+    writeFileSync(module, text.replace('"@y-core/forge/validation"', JSON.stringify(join(import.meta.dir, "../../../validation/mod.ts"))));
+    const { EnvSchema } = (await import(module)) as { EnvSchema: Parameters<typeof validateBindings>[0] };
+    const refusal = async (env: object): Promise<string> => {
+      const context = new RequestContext(new Request("http://localhost/"));
+      context.set(EnvKey, env, { property: "env" });
+      try {
+        await validateBindings(EnvSchema)(context, async () => new Response());
+        return "passed";
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error);
+      }
+    };
+
+    expect([await refusal({ DB: "not a binding" }), await refusal({ NOT_DB: {} })]).toEqual([
+      "Invalid environment: DB: must be a D1 database binding",
+      "Invalid environment: DB: missing",
+    ]);
+  });
+
   it("refuses an optional name that wrangler.jsonc's top-level vars also set, naming it", async () => {
     const dir = tempDir();
     const flags = { wrangler: join(dir, "wrangler.jsonc"), out: join(dir, "env.schema.ts"), config: join(dir, "env.config.ts") };
@@ -252,7 +333,7 @@ describe("createGenEnv — run handler end-to-end", () => {
     writeFileSync(wranglerPath, `{ "name": "app" }`);
     mockSpawnSync.mockClear();
 
-    await execute(createGenEnvCommand(mockSpawnSync), ["--wrangler", wranglerPath, "--out", outPath, "--config", join(dir, "absent.ts")]);
+    await execute(createGenEnvCommand(mockSpawnSync), ["--wrangler", wranglerPath, "--out", outPath]);
 
     expect(mockSpawnSync).toHaveBeenCalled();
     const [cmd, args] = mockSpawnSync.mock.calls[0]!;
@@ -270,7 +351,7 @@ describe("createGenEnv — a worker config it cannot load", () => {
     const err: string[] = [];
     const exits: number[] = [];
 
-    await execute(createGenEnvCommand(mockSpawnSync), ["--wrangler", wranglerPath, "--out", outPath, "--config", join(dir, "absent.ts")], {
+    await execute(createGenEnvCommand(mockSpawnSync), ["--wrangler", wranglerPath, "--out", outPath], {
       stdout: () => {},
       stderr: (msg) => err.push(msg),
       exit: ((code: number) => exits.push(code)) as (code: number) => never,
@@ -302,13 +383,11 @@ describe("createGenEnv — a bun fmt that never formatted", () => {
     console.log = () => {};
     console.error = (msg: string) => err.push(msg);
 
-    await execute(createGenEnvCommand(mockSpawnSync), ["--wrangler", wranglerPath, "--out", outPath, "--config", join(dir, "absent.ts")]);
+    await execute(createGenEnvCommand(mockSpawnSync), ["--wrangler", wranglerPath, "--out", outPath]);
 
     expect(mockSpawnSync.mock.calls.map((call) => call[0])).toEqual([process.execPath]);
     expect(err).toEqual([`[cf gen env] bun fmt failed; ${outPath} is unformatted`]);
-    expect(readFileSync(outPath, "utf-8")).toBe(
-      emit([], `forge cf gen env --wrangler ${wranglerPath} --out ${outPath} --config ${join(dir, "absent.ts")}`),
-    );
+    expect(readFileSync(outPath, "utf-8")).toBe(emit([], `forge cf gen env --wrangler ${wranglerPath} --out ${outPath}`));
   });
 });
 
@@ -321,9 +400,9 @@ describe("defaultEnvFlags()", () => {
 describe("renderEnvSchema()", () => {
   const WRANGLER = `{ "name": "app", "vars": { "BASE_URL": "https://example.com" }, "secrets": { "required": ["API_KEY"] } }`;
 
-  function fixtureFlags(dir: string): Record<"wrangler" | "out" | "config", string> {
+  function fixtureFlags(dir: string): { wrangler: string; out: string; config?: string } {
     writeFileSync(join(dir, "wrangler.jsonc"), WRANGLER);
-    return { wrangler: join(dir, "wrangler.jsonc"), out: join(dir, "env.schema.ts"), config: join(dir, "absent.ts") };
+    return { wrangler: join(dir, "wrangler.jsonc"), out: join(dir, "env.schema.ts") };
   }
 
   it("renders exactly what the command writes for the same root and flags", async () => {
@@ -354,14 +433,45 @@ describe("renderEnvSchema()", () => {
     ]);
   });
 
-  it("reports whether a host-policy module was found at --config", async () => {
+  it("reports whether a host-policy module was found at the default --config", async () => {
     const dir = tempDir();
     const flags = fixtureFlags(dir);
     const absent = (await renderEnvSchema(dir, flags, mockSpawnSync)).configured;
-    writeFileSync(flags.config, `export default {};\n`);
+    mkdirSync(join(dir, "config"));
+    writeFileSync(join(dir, "config", "env.config.ts"), `export default {};\n`);
     const present = (await renderEnvSchema(dir, flags, mockSpawnSync)).configured;
 
     expect([absent, present]).toEqual([false, true]);
+  });
+
+  it("refuses a --config it was given that does not exist, rather than dropping the host policy", async () => {
+    const dir = tempDir();
+    const flags = { ...fixtureFlags(dir), config: join(dir, "config", "prod.env.ts") };
+    await expect(renderEnvSchema(dir, flags, mockSpawnSync)).rejects.toThrow(
+      `--config ${flags.config} does not exist; name the host-policy module, or drop --config to use config/env.config.ts where present`,
+    );
+  });
+
+  it("refuses a --config given on the command line that does not exist, even when it names the default path", async () => {
+    const dir = tempDir();
+    const { wrangler, out } = fixtureFlags(dir);
+    const argv = ["--wrangler", wrangler, "--out", out, "--config", "config/env.config.ts"];
+
+    const err: string[] = [];
+    const exits: number[] = [];
+    await execute(createGenEnvCommand(mockSpawnSync), argv, {
+      stdout: () => {},
+      stderr: (msg) => err.push(msg),
+      exit: ((code: number) => exits.push(code)) as (code: number) => never,
+    });
+
+    expect([exits, err, existsSync(out)]).toEqual([
+      [1],
+      [
+        "Error: --config config/env.config.ts does not exist; name the host-policy module, or drop --config to use config/env.config.ts where present",
+      ],
+      false,
+    ]);
   });
 
   it("hands bun fmt the raw module on stdin, from the root, under the --out path", async () => {
@@ -385,7 +495,7 @@ describe("renderEnvSchema()", () => {
     ]);
   });
 
-  function rateLimitFlags(dir: string, period: number, env = ""): Record<"wrangler" | "out" | "config", string> {
+  function rateLimitFlags(dir: string, period: number, env = ""): { wrangler: string; out: string; config?: string } {
     const flags = fixtureFlags(dir);
     writeFileSync(
       flags.wrangler,
@@ -461,7 +571,7 @@ describe("renderEnvSchema()", () => {
             { name: "BASE_URL", expr: "v.string()" },
             { name: "API_KEY", expr: "v.string()" },
           ],
-          `forge cf gen env --wrangler ${flags.wrangler} --out ${flags.out} --config ${flags.config}`,
+          `forge cf gen env --wrangler ${flags.wrangler} --out ${flags.out}`,
         ),
       ]);
     });

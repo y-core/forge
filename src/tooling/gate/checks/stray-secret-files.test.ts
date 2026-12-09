@@ -12,10 +12,10 @@ afterAll(() => {
   for (const dir of roots) rmSync(dir, { recursive: true, force: true });
 });
 
-const DEFINE_SECRETS = resolve(import.meta.dir, "../../../config/secrets.ts");
-const VALIDATION = resolve(import.meta.dir, "../../../validation/validation.ts");
-const DECLARATION = `import { defineSecrets } from ${JSON.stringify(DEFINE_SECRETS)};
-import { v } from ${JSON.stringify(VALIDATION)};
+const defineSecretsPath = resolve(import.meta.dir, "../../../config/secrets.ts");
+const validationPath = resolve(import.meta.dir, "../../../validation/validation.ts");
+const DECLARATION = `import { defineSecrets } from ${JSON.stringify(defineSecretsPath)};
+import { v } from ${JSON.stringify(validationPath)};
 export default defineSecrets({ APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] }, API_TOKEN: { kind: "provided", source: "the provider's dashboard", schema: v.string() } });
 `;
 const WRANGLER = '{ "name": "app", "vars": { "MODE": "prod" } }';
@@ -152,7 +152,7 @@ describe("checkStraySecretFiles", () => {
     expect(result).toEqual({
       ok: true,
       findings: [],
-      summary: "no file beside `wrangler.jsonc` holds a secret value, and none under `.forge/secrets` can be committed",
+      summary: "no file beside `wrangler.jsonc` holds a value of the 2 declared secrets, and none under `.forge/secrets` can be committed",
     });
   });
 
@@ -247,7 +247,7 @@ describe("checkStraySecretFiles — a `.forge/secrets` file git could commit", (
     expect(await checkStraySecretFiles({ root: repo(PROVIDED, { ignore: ".forge/\n" }) })).toEqual({
       ok: true,
       findings: [],
-      summary: "no file beside `wrangler.jsonc` holds a secret value, and none under `.forge/secrets` can be committed",
+      summary: "no file beside `wrangler.jsonc` holds a value of the 2 declared secrets, and none under `.forge/secrets` can be committed",
     });
   });
 

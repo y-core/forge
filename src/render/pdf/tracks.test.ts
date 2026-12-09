@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { COLUMN_GUTTER, MARGIN, PAGE_WIDTH, ROW_COLUMNS } from "./geometry";
 import { resolveTracks, spanOf, trackOffsets } from "./tracks";
+import type { PdfTrack } from "./types";
 
 describe("resolveTracks", () => {
   test("gives a fixed track exactly the points it asked for", () => {
@@ -23,6 +24,14 @@ describe("resolveTracks", () => {
 
   test("gives a row of fixed tracks nothing to divide, and overflows rather than shrinking one", () => {
     expect(resolveTracks([{ points: 300 }, { points: 300 }], 400, 0)).toEqual([300, 300]);
+  });
+
+  test("resolves a share to 0 rather than below it where the fixed tracks take more than the row", () => {
+    expect(resolveTracks([{ points: 500 }, 1, 3], 400, 10)).toEqual([500, 0, 0]);
+  });
+
+  test("resolves a fixed track asking for fewer than 0 points to 0", () => {
+    expect(resolveTracks([{ points: -50 }, 1], 400, 0)).toEqual([0, 400]);
   });
 
   test("resolves an empty row to no tracks at all", () => {
@@ -54,7 +63,16 @@ describe("the twelve-column grid is the track model, not a second one", () => {
 
 describe("no flex vocabulary reaches the layout", () => {
   test("a track is a number or a points object, and carries no grow, shrink or basis", () => {
-    const track: unknown = { points: 10 };
-    expect(Object.keys(track as object)).toEqual(["points"]);
+    const tracks: PdfTrack[] = [
+      1,
+      { points: 10 },
+      // @ts-expect-error -- a track carries no grow
+      { points: 10, grow: 1 },
+      // @ts-expect-error -- a track carries no shrink
+      { points: 10, shrink: 1 },
+      // @ts-expect-error -- a track carries no basis
+      { points: 10, basis: 1 },
+    ];
+    expect(tracks).toHaveLength(5);
   });
 });

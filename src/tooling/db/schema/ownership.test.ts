@@ -35,6 +35,11 @@ describe("assignOwnership()", () => {
       { source: APP, declared: [{ type: "index", name: "posts_user" }] },
     ];
     expect(() => assignOwnership(claims, desired)).toThrow(`${APP} declares index \`posts_user\` on \`posts\`, which ${LIB} declares`);
+    const trigger = [
+      { source: LIB, declared: [{ type: "table", name: "posts" }] },
+      { source: APP, declared: [{ type: "trigger", name: "trg" }] },
+    ];
+    expect(() => assignOwnership(trigger, desired)).toThrow(`${APP} declares trigger \`trg\` on \`posts\`, which ${LIB} declares`);
   });
 });
 

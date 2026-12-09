@@ -95,15 +95,21 @@ export default defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`"(?:wrangler|tailwindcss|esbuild)"\s*:\s*"[~\d]`,
+        pattern: String.raw`"(?:wrangler|tailwindcss|esbuild)"\s*:\s*"[^^]`,
         paths: ["package.json"],
         level: "fail",
         examples: {
           hits: [
             ["package.json", '    "wrangler": "4.164.0",'],
             ["package.json", '    "esbuild": "~0.25.0",'],
+            ["package.json", '    "wrangler": "latest",'],
+            ["package.json", '    "tailwindcss": "*",'],
+            ["package.json", '    "esbuild": ">=0.25.0",'],
           ],
-          passes: [["package.json", '    "wrangler": "^4.164.0",']],
+          passes: [
+            ["package.json", '    "wrangler": "^4.164.0",'],
+            ["package.json", '    "tailwindcss": "^4.1.0",'],
+          ],
         },
       },
     ],

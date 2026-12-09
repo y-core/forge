@@ -11,11 +11,11 @@ import {
   ANNOUNCER_REGION_SLOTS,
 } from "../contracts/announcer-contract";
 import { announce, announceFailure, announceFieldError, announceSpinner, announceToast } from "./announce";
-import { fakeTree } from "./dom.fixture";
+import { createFakeTree } from "./dom.fixture";
 import type { FakeDocument, FakeElement } from "./dom.fixture";
 
 function page() {
-  const { doc, el } = fakeTree();
+  const { doc, el } = createFakeTree();
   const polite = el("DIV", { "data-slot": ANNOUNCER_REGION_SLOTS.polite });
   const assertive = el("DIV", { "data-slot": ANNOUNCER_REGION_SLOTS.assertive });
   doc.root.append(el("DIV", { "data-slot": "announcer" }).append(polite, assertive));
@@ -112,7 +112,7 @@ describe("announce — settling", () => {
   });
 });
 
-describe("announce — cancelling", () => {
+describe("announce — canceling", () => {
   it("drops the channel's pending message on empty text, so a wait shorter than the settle is never spoken", () => {
     const { win, polite, within } = page();
 
@@ -265,7 +265,7 @@ describe("announceToast", () => {
     expect(heldBy(polite)).toEqual(["Saved", "Invite sent"]);
   });
 
-  it("is not cancelled by an app message on the default channel", () => {
+  it("is not canceled by an app message on the default channel", () => {
     const { win, polite, within } = page();
 
     announceToast("Saved", within);
@@ -300,7 +300,7 @@ describe("announceToast", () => {
     expect(spoken).toEqual(["Saved", "Invite sent"]);
   });
 
-  it("is cancelled only by empty text on its own channel", () => {
+  it("is canceled only by empty text on its own channel", () => {
     const { win, polite, within } = page();
 
     announceToast("Saved", within);
@@ -313,7 +313,7 @@ describe("announceToast", () => {
 
 describe("announce — no Announcer", () => {
   it("does nothing and warns once per document, however often it is called", () => {
-    const { doc } = fakeTree();
+    const { doc } = createFakeTree();
     const win = doc.defaultView;
     const within = doc as unknown as Node;
 
@@ -325,20 +325,20 @@ describe("announce — no Announcer", () => {
   });
 
   it("warns again for a second document, whose layout is a separate mistake", () => {
-    announce("Saved", { within: fakeTree().doc as unknown as Node });
-    announce("Saved", { within: fakeTree().doc as unknown as Node });
+    announce("Saved", { within: createFakeTree().doc as unknown as Node });
+    announce("Saved", { within: createFakeTree().doc as unknown as Node });
 
     expect(warnings.length).toBe(2);
   });
 
   it("stays silent for empty text, which asks for nothing to be spoken", () => {
-    announce("", { within: fakeTree().doc as unknown as Node });
+    announce("", { within: createFakeTree().doc as unknown as Node });
 
     expect(warnings).toEqual([]);
   });
 });
 
-function failedForm(doc: FakeDocument, el: ReturnType<typeof fakeTree>["el"]): FakeElement {
+function failedForm(doc: FakeDocument, el: ReturnType<typeof createFakeTree>["el"]): FakeElement {
   const form = el("FORM");
   const first = el("P", { "data-slot": "field-error" });
   first.textContent = "Enter an email address";
@@ -480,7 +480,7 @@ describe("announceSpinner", () => {
     expect(heldBy(polite)).toEqual(["Saving draft"]);
   });
 
-  it("is cancelled by the busy channel's empty message", () => {
+  it("is canceled by the busy channel's empty message", () => {
     const { region, win, polite, within } = spinners();
 
     announceSpinner(region as unknown as Element, notAnIndicator);

@@ -3,8 +3,16 @@ import type { SqlFragment } from "./types";
 /** Placeholder used in generated SQL text. @public */
 export const SQL_PLACEHOLDER = "?";
 
-/** Provenance brand stamped on every fragment {@link sql} mints — a symbol, so no JSON, form data or structured clone can carry one in. @internal */
-export const SQL_FRAGMENT_BRAND: unique symbol = Symbol("forge.storage.db.SqlFragment");
+/** The type-level brand on every fragment {@link sql} mints, held as a non-enumerable key so no spread or clone copies it. @internal */
+export const sqlFragmentBrand: unique symbol = Symbol("forge.storage.db.SqlFragment");
+
+const minted = new WeakSet<object>();
+
+function mintFragment(text: string, params: readonly unknown[]): SqlFragment {
+  const fragment = Object.defineProperty({ text, params: Object.freeze([...params]) }, sqlFragmentBrand, { value: true }) as SqlFragment;
+  minted.add(Object.freeze(fragment));
+  return fragment;
+}
 
 /** Tagged template that builds a SqlFragment, binding every interpolated value as a `?` param and flattening nested fragments. @public */
 export function sql(strings: TemplateStringsArray, ...values: unknown[]): SqlFragment {
@@ -21,7 +29,7 @@ export function sql(strings: TemplateStringsArray, ...values: unknown[]): SqlFra
       params.push(value);
     }
   }
-  return { [SQL_FRAGMENT_BRAND]: true, text, params };
+  return mintFragment(text, params);
 }
 
 /** The guard's text — `abs()` of the minimum int64 is the one SQLite scalar that raises at runtime outside a trigger. @internal */
@@ -29,19 +37,19 @@ export const ROWS_WRITTEN_GUARD = "SELECT CASE WHEN changes() = 0 THEN abs(-9223
 
 /** A fragment that aborts the batch when the statement before it wrote no row; one per protected write. @public */
 export function requireRowsWritten(): SqlFragment {
-  return { [SQL_FRAGMENT_BRAND]: true, text: ROWS_WRITTEN_GUARD, params: [] };
+  return mintFragment(ROWS_WRITTEN_GUARD, []);
 }
 
 const TRAILING_TERMINATOR = /[\s;]/;
 
 /** The text with every trailing whitespace and semicolon removed, in one linear pass from the end. @internal */
-export function withoutTrailingTerminators(text: string): string {
+export function stripTrailingTerminators(text: string): string {
   let end = text.length;
   while (end > 0 && TRAILING_TERMINATOR.test(text.charAt(end - 1))) end -= 1;
   return text.slice(0, end);
 }
 
-/** Type guard for SqlFragment — a provenance check, not a shape check, so a structurally identical `{text, params}` object is rejected and bound as a parameter. @public */
+/** Type guard for SqlFragment by provenance: only the frozen object `sql` minted passes, never a copy, a spread or a lookalike. @public */
 export function isSqlFragment(x: unknown): x is SqlFragment {
-  return typeof x === "object" && x !== null && (x as Partial<SqlFragment>)[SQL_FRAGMENT_BRAND] === true;
+  return typeof x === "object" && x !== null && minted.has(x);
 }

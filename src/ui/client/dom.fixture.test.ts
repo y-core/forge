@@ -1,10 +1,10 @@
 import { describe, expect, it } from "bun:test";
 
-import { FakeDocument, FakeEvent, fakeTree } from "./dom.fixture";
+import { FakeDocument, FakeEvent, createFakeTree } from "./dom.fixture";
 
 describe("FakeElement listeners under a signal", () => {
   it("adds nothing for a signal that is already aborted", () => {
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     const target = el();
     const heard: string[] = [];
 
@@ -16,7 +16,7 @@ describe("FakeElement listeners under a signal", () => {
   });
 
   it("hears the event while the signal is live, and stops once it aborts", () => {
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     const target = el();
     const lifetime = new AbortController();
     const heard: number[] = [];
@@ -31,12 +31,12 @@ describe("FakeElement listeners under a signal", () => {
   });
 
   it("removes only the listener the aborted signal was given", () => {
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     const target = el();
     const lifetime = new AbortController();
     const heard: string[] = [];
 
-    target.addEventListener("click", () => heard.push("signalled"), { signal: lifetime.signal });
+    target.addEventListener("click", () => heard.push("signaled"), { signal: lifetime.signal });
     target.addEventListener("click", () => heard.push("plain"));
     lifetime.abort();
     target.dispatchEvent(new FakeEvent("click"));
@@ -45,7 +45,7 @@ describe("FakeElement listeners under a signal", () => {
   });
 
   it("accepts a boolean capture flag and keeps the listener", () => {
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     const target = el();
     const heard: string[] = [];
 
@@ -83,7 +83,7 @@ describe("FakeDocument listeners under a signal", () => {
   });
 
   it("stops hearing an event bubbled up from an element once the signal aborts", () => {
-    const { doc, el } = fakeTree();
+    const { doc, el } = createFakeTree();
     const child = el();
     const lifetime = new AbortController();
     const heard: string[] = [];
@@ -100,7 +100,7 @@ describe("FakeWindow.fetch under a signal", () => {
   const PATH = "/slow";
 
   it("rejects at once with the reason of a signal aborted before the call, and still records the request", async () => {
-    const { doc } = fakeTree();
+    const { doc } = createFakeTree();
     const win = doc.defaultView;
     win.replies.set(PATH, { body: { ok: true } });
     const reason = new Error("gone before it started");
@@ -110,7 +110,7 @@ describe("FakeWindow.fetch under a signal", () => {
   });
 
   it("leaves a hung reply pending until its signal aborts, then rejects with the signal's reason", async () => {
-    const { doc } = fakeTree();
+    const { doc } = createFakeTree();
     const win = doc.defaultView;
     win.replies.set(PATH, { hang: true });
     const lifetime = new AbortController();
@@ -139,7 +139,7 @@ describe("FakeWindow.fetch under a signal", () => {
   });
 
   it("rejects a hung reply with the TimeoutError a deadline signal aborts with", async () => {
-    const { doc } = fakeTree();
+    const { doc } = createFakeTree();
     const win = doc.defaultView;
     win.replies.set(PATH, { hang: true });
 
@@ -149,7 +149,7 @@ describe("FakeWindow.fetch under a signal", () => {
   });
 
   it("answers an ordinary reply under a live signal as it does without one", async () => {
-    const { doc } = fakeTree();
+    const { doc } = createFakeTree();
     const win = doc.defaultView;
     win.replies.set(PATH, { status: 201, body: { id: 7 } });
 
@@ -214,7 +214,7 @@ describe("FakeWindow clock", () => {
 
 describe("FakeElement.isConnected", () => {
   it("holds only while the element's top ancestor is its document's root or body", () => {
-    const { doc, el } = fakeTree();
+    const { doc, el } = createFakeTree();
     const owned = el();
     const child = el();
     doc.body.append(owned);
@@ -235,7 +235,7 @@ describe("FakeElement.matches with a quoted attribute value", () => {
     { selector: '[aria-controls="\\31 x"]', expected: false },
   ]) {
     it(`${selector} matching an element whose value is 1"x is ${expected}`, () => {
-      const { el } = fakeTree();
+      const { el } = createFakeTree();
 
       expect(el("BUTTON", { "aria-controls": '1"x' }).matches(selector)).toBe(expected);
     });

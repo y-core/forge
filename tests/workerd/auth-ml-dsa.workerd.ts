@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import { type ServedWorker, serveWorker } from "../../src/testing/harness";
 
-const CONFIG = new URL("../fixtures/auth-ml-dsa/wrangler.jsonc", import.meta.url).pathname;
+const configUrl = new URL("../fixtures/auth-ml-dsa/wrangler.jsonc", import.meta.url).pathname;
 const FLAG = "webcrypto_modern_algorithms";
 
 test.describe.configure({ mode: "serial", timeout: 120_000 });
@@ -11,7 +11,7 @@ test.describe("with webcrypto_modern_algorithms", () => {
   let served: ServedWorker | undefined;
 
   test.beforeAll(async () => {
-    served = await serveWorker({ config: CONFIG, compatibilityFlags: [FLAG] });
+    served = await serveWorker({ config: configUrl, compatibilityFlags: [FLAG] });
   });
 
   test.afterAll(async () => {
@@ -35,7 +35,7 @@ test.describe("without webcrypto_modern_algorithms", () => {
   let served: ServedWorker | undefined;
 
   test.beforeAll(async () => {
-    served = await serveWorker({ config: CONFIG });
+    served = await serveWorker({ config: configUrl });
   });
 
   test.afterAll(async () => {

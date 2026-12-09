@@ -1,13 +1,13 @@
 import { describe, expect, it } from "bun:test";
 
-import { fakeTree } from "../../ui/client/dom.fixture";
+import { createFakeTree } from "../../ui/client/dom.fixture";
 import { SITE_DATA_CSRF_HEADER_ATTR, SITE_DATA_PATH_ATTR, SITE_DATA_TOKEN_ATTR } from "../site-data-contract";
 import { mountSiteData } from "./site-data";
 
 const PATH = "/auth/signout/site-data";
 
 function scopeRoot(attrs: Record<string, string>) {
-  const { doc, el } = fakeTree();
+  const { doc, el } = createFakeTree();
   const root = el("DIV", attrs);
   doc.body.append(root);
   return { root: root as unknown as HTMLElement, win: doc.defaultView };
@@ -39,7 +39,6 @@ describe("mountSiteData", () => {
     });
   }
 
-  // Bun fails the run on an unhandled rejection, so reaching the assertion is the claim.
   it("swallows a network failure rather than leaving an unhandled rejection", async () => {
     const { root, win } = scopeRoot(COMPLETE);
     win.replies.set(PATH, null);

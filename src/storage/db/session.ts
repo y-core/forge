@@ -6,26 +6,24 @@ import { getAppContext } from "../../context/types";
 import { COOKIE_ATTRIBUTES_DEFAULT } from "../../http/cookie";
 import { Cookie, SetCookie } from "../../http/headers";
 import { isSafeHttpMethod } from "../../http/method";
+import { isD1Bookmark } from "./bookmark";
 import type { D1DatabaseLike, D1DatabaseSession, D1PreparedStatement, D1Queryable, D1SessionsOptions } from "./types";
 
 const sessionsCtx = createContextVar<Map<D1DatabaseLike, D1DatabaseSession>>("__d1Sessions");
 
-// D1's bookmark is four hex groups; local D1 writes the last as 32 digits and a Time Travel bookmark as 16.
-const BOOKMARK = /^[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{16,64}$/i;
-
 /** What this request's queries for `db` go through: its session where `createD1Sessions` opened one, else the binding itself. @internal */
 // oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant to which session a binding maps to
-export function queryableFor(c: RequestContext<any, any>, db: D1DatabaseLike): D1Queryable {
+export function resolveQueryable(c: RequestContext<any, any>, db: D1DatabaseLike): D1Queryable {
   return sessionsCtx.getOptional(c)?.get(db) ?? db;
 }
 
 /** The bookmark a request carries in its header or cookie, or `null` where it carries none in D1's shape. @internal */
-export function incomingBookmark(request: Request, carrier: NonNullable<D1SessionsOptions["bookmark"]>): string | null {
+export function readIncomingBookmark(request: Request, carrier: NonNullable<D1SessionsOptions["bookmark"]>): string | null {
   const value = "header" in carrier ? request.headers.get(carrier.header) : Cookie.from(request.headers.get("cookie")).get(carrier.cookie);
-  return value !== null && BOOKMARK.test(value) ? value : null;
+  return value !== null && isD1Bookmark(value) ? value : null;
 }
 
-function watched(session: D1DatabaseSession): { session: D1DatabaseSession; refused: () => boolean } {
+function watchSession(session: D1DatabaseSession): { session: D1DatabaseSession; refused: () => boolean } {
   let answered = false;
   let failed = false;
   const settle = async <R>(pending: Promise<R>): Promise<R> => {
@@ -42,7 +40,6 @@ function watched(session: D1DatabaseSession): { session: D1DatabaseSession; refu
   const statement = (prepared: D1PreparedStatement): D1PreparedStatement => {
     const outer: D1PreparedStatement = {
       bind: (...values) => statement(prepared.bind(...values)),
-      first: <T>(column?: string) => settle(prepared.first<T>(column)),
       run: () => settle(prepared.run()),
       all: <T>() => settle(prepared.all<T>()),
     };
@@ -68,9 +65,9 @@ export function createD1Sessions<Bindings = Record<string, unknown>>(options: D1
     const open = db.withSession.bind(db);
 
     const carrier = options.bookmark;
-    const incoming = carrier === undefined ? null : incomingBookmark(context.request, carrier);
+    const incoming = carrier === undefined ? null : readIncomingBookmark(context.request, carrier);
     const write = !isSafeHttpMethod(context.request.method);
-    const resumed = write || incoming === null ? null : watched(open(incoming));
+    const resumed = write || incoming === null ? null : watchSession(open(incoming));
     const session = resumed?.session ?? open(write || carrier === undefined ? "first-primary" : "first-unconstrained");
     const sessions = sessionsCtx.getOptional(context) ?? new Map<D1DatabaseLike, D1DatabaseSession>();
     sessions.set(db, session);

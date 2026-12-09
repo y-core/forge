@@ -24,7 +24,6 @@ describe("type-import-external", () => {
     expect(runRule(typeImportExternal, exported(declared("TSTypeAliasDeclaration", "FactorId")))).toEqual([message("type", "FactorId")]);
   });
 
-  // The barrel's whole job, and the form a repointed re-export takes after the move.
   it("accepts a bare re-export, which declares nothing", () => {
     expect(runRule(typeImportExternal, exported())).toEqual([]);
   });
@@ -33,9 +32,34 @@ describe("type-import-external", () => {
     expect(runRule(typeImportExternal, exported(declared("FunctionDeclaration", "sign")))).toEqual([]);
   });
 
-  // A local type is the file's own business; only the exported surface has to be findable.
-  it("leaves an unexported declaration alone", () => {
+  it("leaves an unexported declaration alone, since only the exported surface has to be findable", () => {
     expect(runRule(typeImportExternal, other("TSInterfaceDeclaration"))).toEqual([]);
+  });
+
+  it("reports a local interface or type alias exported through an `export { … }` list, declared before or after it", () => {
+    const list = (...names: string[]): AstNode =>
+      ({
+        type: "ExportNamedDeclaration",
+        loc: nextLoc(),
+        source: null,
+        specifiers: names.map((name) => ({ local: { name } })),
+        children: [],
+      }) as unknown as AstNode;
+    const program = other("Program", declared("TSInterfaceDeclaration", "Row"), list("Row", "Id", "run"), declared("TSTypeAliasDeclaration", "Id"));
+
+    expect(runRule(typeImportExternal, program)).toEqual([message("interface", "Row"), message("type", "Id")]);
+  });
+
+  it("accepts an `export { … } from` re-export of a type, which declares nothing here", () => {
+    const reexport = {
+      type: "ExportNamedDeclaration",
+      loc: nextLoc(),
+      source: { type: "Literal", value: "./types" },
+      specifiers: [{ local: { name: "Row" } }],
+      children: [],
+    } as unknown as AstNode;
+
+    expect(runRule(typeImportExternal, other("Program", declared("TSInterfaceDeclaration", "Row"), reexport))).toEqual([]);
   });
 
   it("names the declaration even when the parser gave it no id", () => {

@@ -98,6 +98,11 @@ describe("validateMarkdown() — the mechanical rules", () => {
     expect(messages("__strong__ and *em*\n")).toEqual(["fail 1: emphasis — write strong as `**` and emphasis as `_`"]);
   });
 
+  it("reports emphasis after an unclosed backtick, which is literal text rather than the start of code", () => {
+    expect(messages("a stray ` then *em*\n")).toEqual(["fail 1: emphasis — write strong as `**` and emphasis as `_`"]);
+    expect(messages("`*code*` then a stray ` and _em_\n")).toEqual([]);
+  });
+
   it("reports a non-canonical fence language, and a fence with none at all", () => {
     expect(messages("```typescript\na\n```\n\n```\nb\n```\n", ALIASED)).toEqual([
       "fail 1: code fence: non-canonical marker or language tag",
@@ -167,8 +172,10 @@ describe("validateMarkdown() — the report-only rules", () => {
       "fail 1: inline link to a document — write it as `[text][id]` with a definition",
     ]);
     expect(messages("See [`X.md`][x-1] §1.\n\n[x-1]: ./X.md#1-a\n", reference)).toEqual([]);
-    // An external URL is named once and stays inline.
-    expect(messages("See [valibot](https://valibot.dev).\n", reference)).toEqual([]);
+  });
+
+  it("under `reference`, leaves an inline link to an external URL alone", () => {
+    expect(messages("See [valibot](https://valibot.dev).\n", { linkStyle: "reference" })).toEqual([]);
   });
 
   it("holds the definition block to one sorted run at the foot, one blank line off the prose", () => {
@@ -233,6 +240,12 @@ describe("renderMarkdown() — the fixer", () => {
     expect(fixed("| A     | B |\n| :---- | ---: |\n| 1     | 2 |\n")).toBe("| A | B |\n| :--- | ---: |\n| 1 | 2 |\n");
   });
 
+  it("rewrites emphasis and hard tabs inside a table row, as the validator reports them", () => {
+    const source = "| A | B |\n| --- | --- |\n| *x* | __y__\tz |\n";
+
+    expect([fixed(source), messages(fixed(source))]).toEqual(["| A | B |\n| --- | --- |\n| _x_ | **y**  z |\n", []]);
+  });
+
   it("rewrites markers, emphasis, fence languages and thematic breaks", () => {
     expect(fixed("* star\n\n1) one\n\n__s__ and *e*\n\n```typescript\na\n```\n\n***\n", ALIASED)).toBe(
       "- star\n\n1. one\n\n**s** and _e_\n\n```ts\na\n```\n\n---\n",
@@ -257,9 +270,15 @@ describe("renderMarkdown() — the fixer", () => {
   });
 
   it("leaves everything inside a fence alone, table and bullet alike", () => {
-    const source = "```md\n| A   | B |\n| --- | --- |\n* star\n\t tabbed\n```\n";
+    const source = "```md\n| A   | B |\n| --- | --- |\n* star\n\t tabbed\n+new\t \n```\n";
 
     expect(fixed(source)).toBe(source);
+  });
+
+  it("leaves an indented code line's trailing whitespace alone, which the check calls clean", () => {
+    const source = "Text.\n\n    indented code  \n";
+
+    expect([messages(source), fixed(source)]).toEqual([[], source]);
   });
 
   it("leaves frontmatter alone", () => {
@@ -268,7 +287,7 @@ describe("renderMarkdown() — the fixer", () => {
     expect(fixed(source)).toBe(source);
   });
 
-  it("inserts one blank line where a block runs into its neighbour, never two", () => {
+  it("inserts one blank line where a block runs into its neighbor, never two", () => {
     expect(fixed("text\n## Heading\n```ts\na\n```\n- item\n")).toBe("text\n\n## Heading\n\n```ts\na\n```\n\n- item\n");
   });
 

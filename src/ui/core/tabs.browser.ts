@@ -195,14 +195,14 @@ test.describe("Tabs", { tag: "@cross-engine" }, () => {
     });
   });
 
-  test("takes Tab from the selected panel past every hidden one", async ({ page }) => {
-    await mount(page, await withCompiledCss(await tabsMarkup()), EXPOSE);
+  test("takes Tab from the selected panel past every hidden one, to what follows the tab set", async ({ page }) => {
+    await mount(page, await withCompiledCss(`${await tabsMarkup()}<a id="after" href="#after">after</a>`), EXPOSE);
     await start(page);
 
     await page.focus("#p-a");
     await page.keyboard.press("Tab");
 
-    expect(["p-b", "p-c", "p-d"]).not.toContain(await focusedId(page));
+    expect(await focusedId(page)).toBe("after");
   });
 
   test("a panel wrapped in the caller's own element is selected in place of the selected one once mounted", async ({ page }) => {
@@ -227,8 +227,6 @@ test.describe("Tabs", { tag: "@cross-engine" }, () => {
     expect(await focusedId(page)).toBe("p-a");
   });
 
-  // A disabled tab is an `<a>` carrying `aria-disabled` — an anchor has no native `disabled` — so it
-  // stays in the ring, focusable but inert, which is the WAI-ARIA split `ui/README.md` promises.
   test("arrow keys move focus, reach a disabled tab without selecting it, and selection otherwise follows", async ({ page }) => {
     await mount(page, await tabsMarkup(), EXPOSE);
     await start(page);
@@ -300,8 +298,6 @@ test.describe("Tabs", { tag: "@cross-engine" }, () => {
     expect(await focusedId(page)).toBe("p-a-tab");
   });
 
-  // Nothing requires a `Tabs` to render a selection, and under manual activation arrowing alone never
-  // makes one — so the hand-back has to fall back to a tab rather than leaving the list with none.
   test("keeps a tab stop when the list leaves focus with nothing selected", async ({ page }) => {
     const html = await render(
       Tabs({
@@ -323,8 +319,6 @@ test.describe("Tabs", { tag: "@cross-engine" }, () => {
     expect(stops).toEqual([0, -1]);
   });
 
-  // Pinned at the tab set rather than only at the composite: a `Tabs` that mounted the ring with the
-  // wrong orientation would swallow the page's own scroll keys and still pass every arrow test above.
   test("a horizontal list leaves Up and Down to the page", async ({ page }) => {
     await mount(page, await tabsMarkup(), EXPOSE);
     await start(page);

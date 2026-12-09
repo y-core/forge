@@ -16,7 +16,7 @@ const BUILD_FLAGS = {
   alias: { type: "string" as const, multiple: true as const, description: "A module substitution `name:path`, passed to wrangler; repeatable" },
 };
 
-/** Builds `forge cf build --dev`: `wrangler deploy --dry-run` to an `--outdir` under `.forge/`, under the `forge-dev` condition with `__FORGE_DEV__` defined, then marks what it wrote armed. @public */
+/** Builds `forge cf build --dev`: `wrangler deploy --dry-run` to an `--outdir` under `.forge/`, under the `forge-dev` condition with `__FORGE_DEV__` defined, then marks what it wrote armed. @internal */
 export function createBuildCommand(spawn?: SpawnSync, cwd?: string): CommandBase {
   return createCommand({
     name: "build",
@@ -34,11 +34,11 @@ export function createBuildCommand(spawn?: SpawnSync, cwd?: string): CommandBase
       const quit: (code: number) => never = ctx?.io.exit ?? exit;
       const env = { ...process.env, WRANGLER_BUILD_CONDITIONS: appendForgeDev(process.env.WRANGLER_BUILD_CONDITIONS) };
       const passed = [
-        ...(flags.config === undefined ? [] : ["--config", flags.config]),
-        ...(flags.env === undefined ? [] : ["--env", flags.env]),
-        ...flags.alias.flatMap((alias) => ["--alias", alias]),
+        ...(flags.config === undefined ? [] : [`--config=${flags.config}`]),
+        ...(flags.env === undefined ? [] : [`--env=${flags.env}`]),
+        ...flags.alias.map((alias) => `--alias=${alias}`),
       ];
-      const argv = ["deploy", "--dry-run", "--outdir", flags.outdir, "--define", FORGE_DEV_DEFINE_ARG, ...passed];
+      const argv = ["deploy", "--dry-run", `--outdir=${flags.outdir}`, "--define", FORGE_DEV_DEFINE_ARG, ...passed];
       const outcome = runUnchecked("wrangler", argv, { env, cwd: root }, spawn);
       if (outcome.spawnError !== undefined) throw new CliError("external", `wrangler could not be started: ${outcome.spawnError}`);
       if (outcome.code !== 0) quit(outcome.code);

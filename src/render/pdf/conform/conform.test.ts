@@ -16,8 +16,6 @@ const decoder = new TextDecoder("latin1");
 const pen = createPdfPen().move(0, 0).line(40, 0).line(40, 20).close();
 const words = (run: string): PdfElement => Text({ children: run });
 
-// Everything this wave taught the writer, in one document: a nested tree, a table with a header, a
-// list of tick boxes, a link, a figure with alternate text, and a break to make a container span.
 const CONFORMANT: PdfDocument = {
   title: "Declaration of interest",
   subtitle: "Financial Intelligence Center Act, section 21",
@@ -63,8 +61,6 @@ describe("a tagged render reports no UA-1 structural finding", () => {
   });
 });
 
-// A checker nothing has ever seen fail is not yet a check, so each rule is shown rejecting a file
-// broken in exactly the way that rule exists to catch.
 describe("the checker rejects a file broken in the way each rule names", () => {
   test("a root listing something other than one /Document", async () => {
     const broken = mutated(await rendered(CONFORMANT, false), "/S /Document", "/S /Part");
@@ -103,8 +99,6 @@ describe("the checker rejects a file broken in the way each rule names", () => {
   });
 });
 
-// Each proved by a hand-broken file rather than by a passing render: this checker reads through the
-// writer's own sibling parser, so a rule shown only in the green is a rule that agrees with a bug.
 describe("the checker holds the annotation edge the tree depends on", () => {
   test("an annotation with no /StructParent", async () => {
     const broken = mutated(await rendered(CONFORMANT, false), / \/StructParent \d+/, "");
@@ -121,7 +115,6 @@ describe("the checker holds the annotation edge the tree depends on", () => {
     expect((await conformPdf(broken)).map((found) => found.rule)).toContain("annot-flags");
   });
 
-  // An annotation described with another link's words, which a reader of the tagged PDF hears as the wrong destination.
   test("a /Contents that is not the words its own element paints", async () => {
     const broken = mutated(await rendered(CONFORMANT, false), /\/Contents \([^)]*\)/, "/Contents (some other link)");
     expect((await conformPdf(broken)).map((found) => found.rule)).toContain("annot-contents");
@@ -137,8 +130,6 @@ describe("the checker holds the annotation edge the tree depends on", () => {
     expect((await conformPdf(broken)).map((found) => found.rule)).toContain("parent-tree-next-key");
   });
 
-  // The collision one shared counter was chosen to make impossible, so the rule guarding it is the
-  // one a reader would most readily assume held itself.
   test("two annotations claiming one /StructParent key", async () => {
     const twoLinks: PdfDocument = {
       title: "Declaration",
@@ -264,8 +255,6 @@ describe("a file declaring PDF/A is held to what that declaration promises", () 
     expect((await conformPdf(broken)).map((found) => found.rule)).toContain("pdfa-declaration");
   });
 
-  // The case this epic exists to produce: both standards in one packet, which PDF/A admits only
-  // where the pdfuaid schema is described beside it.
   test("both standards declared without the extension schema describing the second", async () => {
     const broken = mutated(await archival(), /<pdfaExtension:schemas>[\S\s]*?<\/pdfaExtension:schemas>/, "");
     expect((await conformPdf(broken)).map((found) => found.rule)).toContain("pdfa-declaration");
@@ -324,8 +313,6 @@ describe("the dictionary and the packet are held to saying the same thing", () =
     },
   };
 
-  // The case the caller reaches by doing something ordinary: filling in the metadata the option
-  // exists for. Three of these had no XMP counterpart at all, and every one was a refusal.
   test("an archival render setting every info field reports no mismatch", async () => {
     expect(await conformPdf(await archival(FULL))).toEqual([]);
   });
@@ -340,8 +327,6 @@ describe("the dictionary and the packet are held to saying the same thing", () =
     expect((await conformPdf(broken)).map((found) => found.rule)).toContain("info-xmp-mismatch");
   });
 
-  // A dictionary value leaves the literal form the moment it carries an accent or a dash, which is
-  // the ordinary case for a real title — so a rule reading only literals never ran on one.
   const ACCENTED: PdfRendererOptions = { ...FULL, info: { ...FULL.info, title: "Déclaration" } };
 
   test("a hex-string value the packet agrees with reports nothing", async () => {

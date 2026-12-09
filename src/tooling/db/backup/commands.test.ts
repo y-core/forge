@@ -5,29 +5,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { FakeBackupBucket } from "../../../storage/backup/backup.fixture";
-import { fakeBackupBucket } from "../../../storage/backup/backup.fixture";
+import { createFakeBackupBucket } from "../../../storage/backup/backup.fixture";
 import { readD1Backup } from "../../../storage/backup/sidecar";
 import { CliError } from "../../cli/errors";
 import { execute } from "../../cli/execute";
 import { createDbCommands } from "../commands";
-import {
-  bufferedIO,
-  cfEnvelope,
-  fakeDbIo,
-  keyProbeAsked,
-  keyProbeReply,
-  minimalWranglerConfig,
-  keysetPageReply,
-  tableInfoAsked,
-  tableSqlAsked,
-  tableSqlReply,
-  r2RestRules,
-  REMOTE_AUTH,
-} from "../db.fixture";
+import { bufferedIO, cfEnvelope, createFakeDbIo, minimalWranglerConfig, tableInfoAsked, r2RestRules, REMOTE_AUTH } from "../db.fixture";
+import type { FakeDbIo } from "../db.fixture";
 import { sha256 } from "../digest";
 import { RECORDED_CHECKSUM_SELECT } from "../migrate/checksum";
-import type { FakeDbIo, Home } from "../types";
-import { fakeD1Rest, fakeDatabase } from "./backup.fixture";
+import type { Home } from "../types";
+import { createFakeD1Rest, createFakeDatabase } from "./backup.fixture";
 import { takeD1Census } from "./census";
 import { createBackupCommands } from "./commands";
 import { backupKey, writeSidecar } from "./store";
@@ -96,27 +84,28 @@ const REMOTE_HOME: Home = {
   synthesized: false,
 };
 
-function fakeWrangler(rows: Readonly<Record<string, Record<string, unknown>[]>> = ROWS): FakeDbIo {
-  const io = fakeDbIo({}, { homes: [REMOTE_HOME] });
+function createFakeWrangler(rows: Readonly<Record<string, Record<string, unknown>[]>> = ROWS): FakeDbIo {
+  const io = createFakeDbIo({}, { homes: [REMOTE_HOME] });
   io.restRules.push(
     {
       match: (url) => url.endsWith("/export"),
-      reply: () => cfEnvelope({ status: "complete", at_bookmark: "bm-schema", result: { filename: "schema.sql", signed_url: SIGNED_URL } }),
+      reply: () =>
+        cfEnvelope({
+          status: "complete",
+          at_bookmark: "00000085-0000024c-00004c6d-8e61117bf38d7ab5",
+          result: { filename: "schema.sql", signed_url: SIGNED_URL },
+        }),
     },
     { match: (url) => url === SIGNED_URL, reply: () => new Response(SCHEMA_SQL) },
   );
   const answer = (statement: string): Record<string, unknown>[] => {
     const info = tableInfoAsked(statement);
     if (info !== null) return COLUMNS[info] ?? [];
-    const ddl = tableSqlAsked(statement);
-    if (ddl !== null) return tableSqlReply(INVENTORY.find((object) => object.name === ddl)?.sql);
     if (statement.includes("sqlite_master")) return INVENTORY;
-    const probe = keyProbeAsked(statement);
-    if (probe !== null) return keyProbeReply(probe.asks, rows[probe.table] ?? [], probe.column);
     const count = /^SELECT COUNT\(\*\) AS rows FROM "([^"]+)"$/.exec(statement);
     if (count !== null) return [{ rows: (rows[count[1] ?? ""] ?? []).length }];
     if (statement === RECORDED_CHECKSUM_SELECT) return (rows._forge_migrations ?? []).map((row) => ({ name: row.name }));
-    return keysetPageReply(statement, rows) ?? [];
+    return [];
   };
   io.d1Rules.push({ match: () => true, reply: answer });
   return io;
@@ -137,7 +126,7 @@ describe("forge db reset", () => {
 
   it("refuses a deployed database, naming the bookmark verb", async () => {
     const root = appRoot();
-    const buffer = await runCli(fakeWrangler(), ["reset", "--root", root, "--target", "remote", "--expect", "app-db", "--yes"]);
+    const buffer = await runCli(createFakeWrangler(), ["reset", "--root", root, "--target", "remote", "--expect", "app-db", "--yes"]);
 
     expect(buffer.err).toEqual([
       "Error: remote cannot be reset from here — return a deployed database to a point in time with `forge db bookmark restore`, or replace it with `wrangler d1 create`",
@@ -146,17 +135,17 @@ describe("forge db reset", () => {
 
   it("refuses an --expect that does not name this target", async () => {
     const root = appRoot();
-    const buffer = await runCli(fakeWrangler(), ["reset", "--root", root, "--expect", "other-db", "--yes"]);
+    const buffer = await runCli(createFakeWrangler(), ["reset", "--root", root, "--expect", "other-db", "--yes"]);
 
     expect(buffer.err).toEqual(["Error: --expect other-db does not name this target, which is app-db"]);
   });
 
   it("refuses to empty a database that holds rows and has no complete dump", async () => {
     const root = appRoot();
-    const io = fakeWrangler();
+    const io = createFakeWrangler();
     const state = join(root, ".wrangler", "state", ...STATE);
     io.writeText(join(state, "db.sqlite"), "");
-    io.buckets.set("BACKUPS", fakeBackupBucket());
+    io.buckets.set("BACKUPS", createFakeBackupBucket());
     const buffer = await runCli(io, ["reset", "--root", root, "--expect", "app-db", "--yes"]);
 
     expect(buffer.err).toEqual([
@@ -167,10 +156,10 @@ describe("forge db reset", () => {
 
   it("refuses before it asks, so a refused reset never prints the confirmation", async () => {
     const root = appRoot();
-    const io = fakeWrangler();
+    const io = createFakeWrangler();
     const state = join(root, ".wrangler", "state", ...STATE);
     io.writeText(join(state, "db.sqlite"), "");
-    io.buckets.set("BACKUPS", fakeBackupBucket());
+    io.buckets.set("BACKUPS", createFakeBackupBucket());
     const buffer = await runCli(io, ["reset", "--root", root, "--expect", "app-db"]);
 
     expect(buffer.out).toEqual([]);
@@ -182,7 +171,7 @@ describe("forge db reset", () => {
 
   it("empties a database with no dump when --allow-unbacked says so", async () => {
     const root = appRoot();
-    const io = fakeWrangler();
+    const io = createFakeWrangler();
     const state = join(root, ".wrangler", "state", ...STATE);
     io.writeText(join(state, "db.sqlite"), "");
     const buffer = await runCli(io, ["reset", "--root", root, "--expect", "app-db", "--yes", "--allow-unbacked"]);
@@ -194,11 +183,11 @@ describe("forge db reset", () => {
 
   it("empties a database a complete dump describes, and says which dump proved it", async () => {
     const root = appRoot();
-    const io = fakeWrangler();
+    const io = createFakeWrangler();
     const state = join(root, ".wrangler", "state", ...STATE);
     io.writeText(join(state, "db.sqlite"), "");
-    const bucket = fakeBackupBucket();
-    const key = backupKey(undefined, REMOTE_ID, new Date("2026-09-11T09:00:00Z"), "local-1");
+    const bucket = createFakeBackupBucket();
+    const key = backupKey({ databaseId: REMOTE_ID, at: new Date("2026-09-11T09:00:00Z"), bookmark: "local-1" });
     bucket.objects.set(key, { bytes: new Uint8Array(1) });
     await writeSidecar(bucket, {
       key,
@@ -206,7 +195,7 @@ describe("forge db reset", () => {
       bookmark: "local-1",
       takenAt: "2026-09-11T09:00:00.000Z",
       size: 1,
-      md5: "0".repeat(32),
+      md5: createHash("md5").update(new Uint8Array(1)).digest("hex"),
       sha256: "1".repeat(64),
       schemaDigest: "2".repeat(64),
       migrationHead: null,
@@ -222,7 +211,7 @@ describe("forge db reset", () => {
 
   it("says there is nothing to remove when the state directory is absent", async () => {
     const root = appRoot();
-    const buffer = await runCli(fakeWrangler(), ["reset", "--root", root, "--expect", "app-db", "--yes"]);
+    const buffer = await runCli(createFakeWrangler(), ["reset", "--root", root, "--expect", "app-db", "--yes"]);
 
     expect(buffer.out).toEqual(["✓ app-db has no local state to remove"]);
   });
@@ -237,7 +226,7 @@ describe("forge db reset", () => {
       ],
     });
     writeFileSync(config.path, config.text);
-    const buffer = await runCli(fakeWrangler(), ["reset", "--root", root, "--db", "DB", "--expect", "app-db", "--yes"]);
+    const buffer = await runCli(createFakeWrangler(), ["reset", "--root", root, "--db", "DB", "--expect", "app-db", "--yes"]);
 
     expect(buffer.err).toEqual([
       `Error: ${config.path} declares 2 d1 databases across its environments (app-db, log-db) and the miniflare state filename is a hash — this tool cannot reset one of several`,
@@ -246,7 +235,7 @@ describe("forge db reset", () => {
 });
 
 describe("forge db backup list / pull / push", () => {
-  const KEY = backupKey(undefined, REMOTE_ID, new Date("2026-09-11T09:00:00Z"), "local-1");
+  const KEY = backupKey({ databaseId: REMOTE_ID, at: new Date("2026-09-11T09:00:00Z"), bookmark: "local-1" });
   const DUMP = "PRAGMA defer_foreign_keys=TRUE;\nCREATE TABLE notes (body TEXT);\n";
   const SIDECAR = {
     key: KEY,
@@ -263,8 +252,8 @@ describe("forge db backup list / pull / push", () => {
   };
 
   async function holding(dump: string): Promise<FakeDbIo> {
-    const io = fakeWrangler();
-    const bucket = fakeBackupBucket();
+    const io = createFakeWrangler();
+    const bucket = createFakeBackupBucket();
     await bucket.put(KEY, dump);
     await writeSidecar(bucket, SIDECAR);
     io.restRules.push(...r2RestRules(bucket));
@@ -308,6 +297,39 @@ describe("forge db backup list / pull / push", () => {
     const refused = await runCli(corrupted, ["backup", "pull", KEY, "--root", root, "--target", "remote", "--out", out]);
     expect([refused.code !== 0 && refused.code !== null, corrupted.files.has(file)]).toEqual([true, false]);
   });
+
+  it("pushes back a dump taken under --prefix when push is given the same --prefix", async () => {
+    const root = appRoot();
+    const out = join(root, "copies");
+    const key = backupKey({ prefix: "prod-dumps", databaseId: REMOTE_ID, at: new Date("2026-09-11T09:00:00Z"), bookmark: "local-1" });
+    const io = createFakeWrangler();
+    const bucket = createFakeBackupBucket();
+    await bucket.put(key, DUMP);
+    await writeSidecar(bucket, { ...SIDECAR, key });
+    io.restRules.push(...r2RestRules(bucket));
+    io.buckets.set("BACKUPS", bucket);
+    const pulled = await runCli(io, ["backup", "pull", key, "--root", root, "--target", "remote", "--out", out]);
+    expect([pulled.err, pulled.code]).toEqual([[], null]);
+    await bucket.delete([key, `${key.slice(0, -".sql".length)}.json`]);
+
+    const pushed = await runCli(io, [
+      "backup",
+      "push",
+      join(out, key.split("/").at(-1) ?? ""),
+      "--root",
+      root,
+      "--target",
+      "remote",
+      "--prefix",
+      "prod-dumps",
+    ]);
+
+    expect({ err: pushed.err, code: pushed.code, held: [...bucket.objects.keys()].sort() }).toEqual({
+      err: [],
+      code: null,
+      held: [`${key.slice(0, -".sql".length)}.json`, key],
+    });
+  });
 });
 
 const DUMP = [
@@ -325,7 +347,7 @@ const DUMP_KEY = `d1-backups/${REMOTE_ID}/2026-09-10T03:00:00.000Z-B1.sql`;
 
 const NOW = "2026-09-11T10:00:00.000Z";
 
-const NOW_MS = Date.parse(NOW);
+const nowMs = Date.parse(NOW);
 
 const BOOKMARK = "00000085-0000024c-00004c6d-8e61117bf38d7adb";
 
@@ -338,7 +360,7 @@ const bytesOf = (text: string) => new TextEncoder().encode(text).byteLength;
 const reportKeys = (bucket: FakeBackupBucket) => [...bucket.objects.keys()].filter((key) => key.includes("/restores/"));
 
 function localBinding(dump = DUMP): BackupDatabase {
-  const database = fakeDatabase(dump);
+  const database = createFakeDatabase(dump);
   return {
     batch: (statements) => database.batch(statements),
     prepare: (query) =>
@@ -349,9 +371,9 @@ function localBinding(dump = DUMP): BackupDatabase {
 }
 
 function deployedSource(startReply?: Response): { io: FakeDbIo; bucket: FakeBackupBucket } {
-  const io = fakeDbIo({}, { homes: [REMOTE_HOME] });
-  const source = fakeDatabase(DUMP);
-  const bucket = fakeBackupBucket();
+  const io = createFakeDbIo({}, { homes: [REMOTE_HOME] });
+  const source = createFakeDatabase(DUMP);
+  const bucket = createFakeBackupBucket();
   io.d1Rules.push({ match: () => true, reply: (statement) => source.sqlite.query(statement).all() as Record<string, unknown>[] });
   io.restRules.push(
     {
@@ -369,8 +391,8 @@ function deployedSource(startReply?: Response): { io: FakeDbIo; bucket: FakeBack
 }
 
 function localSource(): { io: FakeDbIo; bucket: FakeBackupBucket } {
-  const io = fakeDbIo();
-  const bucket = fakeBackupBucket();
+  const io = createFakeDbIo();
+  const bucket = createFakeBackupBucket();
   io.buckets.set("BACKUPS", bucket);
   io.databases.set("DB", localBinding());
   return { io, bucket };
@@ -405,11 +427,11 @@ describe("forge db backup", () => {
     const { io, bucket } = localSource();
     const buffer = await runCli(io, ["backup", "--root", root]);
 
-    const key = `d1-backups/${REMOTE_ID}/${NOW}-local-${NOW_MS}.sql`;
+    const key = `d1-backups/${REMOTE_ID}/${NOW}-local-${nowMs}.sql`;
     const sidecar = await readD1Backup(bucket, key);
     expect([buffer.err, sidecar?.bookmark, sidecar?.takenAt, sidecar?.rows, io.restCalls]).toEqual([
       [],
-      `local-${NOW_MS}`,
+      `local-${nowMs}`,
       NOW,
       { _forge_migrations: 1, notes: 2 },
       [],
@@ -424,7 +446,7 @@ describe("forge db backup", () => {
     await writeSidecar(bucket, { ...(await seededSidecar()), key: older });
     const buffer = await runCli(io, ["backup", "--root", root, "--keep", "1"]);
 
-    const kept = `d1-backups/${REMOTE_ID}/${NOW}-local-${NOW_MS}`;
+    const kept = `d1-backups/${REMOTE_ID}/${NOW}-local-${nowMs}`;
     expect([buffer.err, [...bucket.objects.keys()].sort()]).toEqual([[], [`${kept}.json`, `${kept}.sql`]]);
   });
 
@@ -437,7 +459,7 @@ describe("forge db backup", () => {
     bucket.delete = () => Promise.reject(new CliError("external", "deleting from BACKUPS failed: HTTP 500"));
     const buffer = await runCli(io, ["backup", "--root", root, "--keep", "1"]);
 
-    const kept = `d1-backups/${REMOTE_ID}/${NOW}-local-${NOW_MS}.sql`;
+    const kept = `d1-backups/${REMOTE_ID}/${NOW}-local-${nowMs}.sql`;
     expect([buffer.code, buffer.err, (await readD1Backup(bucket, kept))?.key]).toEqual([
       1,
       [
@@ -452,7 +474,7 @@ describe("forge db backup", () => {
     const config = minimalWranglerConfig(root, { r2_buckets: [{ binding: "UPLOADS", bucket_name: "app-uploads" }] });
     writeFileSync(config.path, config.text);
     const { io } = localSource();
-    const uploads = fakeBackupBucket();
+    const uploads = createFakeBackupBucket();
     io.buckets.set("UPLOADS", uploads);
     const buffer = await runCli(io, ["backup", "--root", root]);
 
@@ -479,7 +501,7 @@ describe("forge db backup", () => {
     const { io, bucket } = localSource();
     const buffer = await runCli(io, ["backup", "--root", root, "--json"]);
 
-    const stored = await readD1Backup(bucket, `d1-backups/${REMOTE_ID}/${NOW}-local-${NOW_MS}.sql`);
+    const stored = await readD1Backup(bucket, `d1-backups/${REMOTE_ID}/${NOW}-local-${nowMs}.sql`);
     expect([buffer.out.length, JSON.parse(buffer.out.join(""))]).toEqual([1, stored]);
   });
 
@@ -508,21 +530,21 @@ async function seededSidecar(rows: Record<string, number> = { _forge_migrations:
     md5: hexOf("md5", DUMP),
     sha256: hexOf("sha256", DUMP),
     rows,
-    ...(await takeD1Census(fakeDatabase(DUMP))),
+    ...(await takeD1Census(createFakeDatabase(DUMP))),
   };
 }
 
 async function dumpBucket(rows?: Record<string, number>): Promise<FakeBackupBucket> {
-  const bucket = fakeBackupBucket();
+  const bucket = createFakeBackupBucket();
   await bucket.put(DUMP_KEY, DUMP);
   await writeSidecar(bucket, await seededSidecar(rows));
   return bucket;
 }
 
 async function deployedTarget(
-  rest = fakeD1Rest({ sources: { [REMOTE_ID]: null } }),
-): Promise<{ io: FakeDbIo; bucket: FakeBackupBucket; rest: ReturnType<typeof fakeD1Rest> }> {
-  const io = fakeDbIo({}, { homes: [REMOTE_HOME] });
+  rest = createFakeD1Rest({ sources: { [REMOTE_ID]: null } }),
+): Promise<{ io: FakeDbIo; bucket: FakeBackupBucket; rest: ReturnType<typeof createFakeD1Rest> }> {
+  const io = createFakeDbIo({}, { homes: [REMOTE_HOME] });
   const bucket = await dumpBucket();
   io.restRules.push(...r2RestRules(bucket), {
     match: (url) => url.includes("/d1/database") || url.startsWith("https://upload.example.com/"),
@@ -532,16 +554,16 @@ async function deployedTarget(
 }
 
 async function localTarget(standby: string, rows?: Record<string, number>): Promise<{ io: FakeDbIo; bucket: FakeBackupBucket }> {
-  const io = fakeDbIo();
+  const io = createFakeDbIo();
   const bucket = await dumpBucket(rows);
   io.buckets.set("BACKUPS", bucket);
   io.databases.set("DB", localBinding());
-  io.databases.set("STANDBY", fakeDatabase(standby));
+  io.databases.set("STANDBY", createFakeDatabase(standby));
   return { io, bucket };
 }
 
 describe("forge db restore --from", () => {
-  const FRESH = `app-db-restore-${NOW_MS}`;
+  const FRESH = `app-db-restore-${nowMs}`;
 
   it("creates a fresh deployed database, imports the dump, prints the restore and keeps its report beside the dumps", async () => {
     const root = appRoot();
@@ -550,7 +572,7 @@ describe("forge db restore --from", () => {
 
     expect([buffer.err, buffer.code]).toEqual([[], null]);
     expect(buffer.out).toEqual([
-      `✓ restored ${DUMP_KEY} into ${FRESH} (uuid-${FRESH}) at bookmark B-final`,
+      `✓ restored ${DUMP_KEY} into ${FRESH} (uuid-${FRESH}) at bookmark 00000085-0000024c-00004c6d-8e61117bf38d7adf`,
       "  it holds what the dump's sidecar recorded",
     ]);
     const stored = await bucket.get(`d1-backups/${REMOTE_ID}/restores/uuid-${FRESH}.json`);
@@ -558,7 +580,7 @@ describe("forge db restore --from", () => {
       databaseId: `uuid-${FRESH}`,
       name: FRESH,
       key: DUMP_KEY,
-      bookmark: "B-final",
+      bookmark: "00000085-0000024c-00004c6d-8e61117bf38d7adf",
       queries: DUMP_STATEMENTS,
       mismatches: [],
     });
@@ -591,10 +613,10 @@ describe("forge db restore --from", () => {
   });
 
   describe("--target standby --into standby:DB", () => {
-    async function standbyTarget(): Promise<{ io: FakeDbIo; bucket: FakeBackupBucket; standby: ReturnType<typeof fakeDatabase> }> {
-      const io = fakeDbIo();
+    async function standbyTarget(): Promise<{ io: FakeDbIo; bucket: FakeBackupBucket; standby: ReturnType<typeof createFakeDatabase> }> {
+      const io = createFakeDbIo();
       const bucket = await dumpBucket();
-      const standby = fakeDatabase();
+      const standby = createFakeDatabase();
       io.buckets.set("BACKUPS", bucket);
       io.databases.set("DB", standby);
       return { io, bucket, standby };
@@ -712,7 +734,7 @@ describe("forge db restore --from", () => {
 
   it("says to run the restore again into a new or empty database when the import fails, writing no report", async () => {
     const root = appRoot();
-    const { io, bucket } = await deployedTarget(fakeD1Rest({ importError: "UNIQUE constraint failed", sources: { [REMOTE_ID]: null } }));
+    const { io, bucket } = await deployedTarget(createFakeD1Rest({ importError: "UNIQUE constraint failed", sources: { [REMOTE_ID]: null } }));
     const buffer = await runCli(io, ["restore", "--root", root, "--target", "remote", "--from", DUMP_KEY]);
 
     expect([buffer.err, buffer.code, reportKeys(bucket)]).toEqual([
@@ -740,7 +762,7 @@ describe("forge db restore --from", () => {
     const { io, bucket } = await deployedTarget();
     const buffer = await runCli(io, ["restore", "--root", namedRoot(name), "--target", "remote", "--from", DUMP_KEY]);
 
-    expect([buffer.err, reportKeys(bucket)]).toEqual([[], [`d1-backups/${REMOTE_ID}/restores/uuid-${name}-restore-${NOW_MS}.json`]]);
+    expect([buffer.err, reportKeys(bucket)]).toEqual([[], [`d1-backups/${REMOTE_ID}/restores/uuid-${name}-restore-${nowMs}.json`]]);
   });
 
   it("refuses before any request a fresh restore of a 43-character name, which would pass D1's 64-character limit", async () => {
@@ -750,7 +772,7 @@ describe("forge db restore --from", () => {
 
     expect([buffer.err, buffer.code, io.restCalls, rest.calls, reportKeys(bucket)]).toEqual([
       [
-        `Error: ${name} is too long to restore fresh — ${name}-restore-${NOW_MS} would pass D1's 64-character database name limit, so pass --into standby:<id>`,
+        `Error: ${name} is too long to restore fresh — ${name}-restore-${nowMs} would pass D1's 64-character database name limit, so pass --into standby:<id>`,
       ],
       1,
       [],
@@ -764,7 +786,7 @@ describe("forge db restore → promote", () => {
   it("round-trips the restore report into promote --restored", async () => {
     const restored = "9f8c2a5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a";
     const root = appRoot();
-    const { io } = await deployedTarget(fakeD1Rest({ id: () => restored, sources: { [REMOTE_ID]: null } }));
+    const { io } = await deployedTarget(createFakeD1Rest({ id: () => restored, sources: { [REMOTE_ID]: null } }));
     const configPath = join(root, "wrangler.jsonc");
     io.writeText(configPath, minimalWranglerConfig(root, { r2_buckets: [{ binding: "BACKUPS", bucket_name: "app-backups" }] }).text);
 
@@ -773,7 +795,7 @@ describe("forge db restore → promote", () => {
 
     expect([restore.err, promote.err]).toEqual([[], []]);
     expect((JSON.parse(io.readText(configPath)) as { d1_databases: unknown[] }).d1_databases).toEqual([
-      { binding: "DB", database_name: `app-db-restore-${NOW_MS}`, database_id: restored, migrations_dir: "config/db/migrations" },
+      { binding: "DB", database_name: `app-db-restore-${nowMs}`, database_id: restored, migrations_dir: "config/db/migrations" },
     ]);
   });
 });

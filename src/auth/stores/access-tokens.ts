@@ -6,7 +6,7 @@ import type { AccessTokenStore } from "../types";
 import { readAccessToken, readMaybe, readRow, storeError, unknownOwner, uuidKey } from "./rows";
 import type { AccessTokenRow } from "./types";
 
-const COLUMNS = sql`id, user_id, label, scopes, expires_at, last_used_at, revoked_at, created_at`;
+const columns = sql`id, user_id, label, scopes, expires_at, last_used_at, revoked_at, created_at`;
 
 /** The statement revoking every unrevoked access token `ownerKey` holds as of `at`, run only where `guard` holds. @internal */
 export function accessTokenRevocation(ownerKey: Uint8Array<ArrayBuffer>, at: number, guard?: SqlFragment): SqlFragment {
@@ -40,7 +40,7 @@ export function createAccessTokenStore(db: D1Client): AccessTokenStore {
 
     async findByHash(tokenHash) {
       const outcome = await db.queryOne<AccessTokenRow>(
-        sql`SELECT ${COLUMNS} FROM auth_access_tokens
+        sql`SELECT ${columns} FROM auth_access_tokens
             WHERE token_hash = ${tokenHash}
               AND EXISTS (SELECT 1 FROM auth_users WHERE auth_users.id = auth_access_tokens.user_id AND deactivated_at IS NULL)`,
       );
@@ -52,7 +52,7 @@ export function createAccessTokenStore(db: D1Client): AccessTokenStore {
     async listByUser(userId) {
       const key = uuidKey(userId);
       if (!key) return ok([]);
-      const outcome = await db.query<AccessTokenRow>(sql`SELECT ${COLUMNS} FROM auth_access_tokens WHERE user_id = ${key} ORDER BY id`);
+      const outcome = await db.query<AccessTokenRow>(sql`SELECT ${columns} FROM auth_access_tokens WHERE user_id = ${key} ORDER BY id`);
       return outcome.ok
         ? readRow("accessTokens.listByUser", () => outcome.data.map(readAccessToken))
         : err(storeError("accessTokens.listByUser", outcome.error));

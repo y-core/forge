@@ -1,4 +1,4 @@
-/** `ESC` — the byte every escape sequence forge emits opens with. @public */
+/** The `ESC` byte that opens every escape sequence forge emits. @public */
 export const ESC = "\u001B";
 
 /** The single-byte `CSI`, an alternative opener some terminals still emit. @public */
@@ -13,8 +13,7 @@ export const ANSI_PATTERN =
 /** An SGR sequence alone — the subset that changes how following text is drawn — with its parameters captured. @internal */
 export const SGR_PATTERN = "\\u001B\\[([0-9;]*)m";
 
-/** The compiled pattern, carrying `g` so `stripAnsi` replaces every occurrence — replace with it, never scan. @public */
-export const RE_ANSI: RegExp = new RegExp(ANSI_PATTERN, "g");
+const RE_ANSI = new RegExp(ANSI_PATTERN, "g");
 
 /** The SGR sequence that closes every open style. @internal */
 export const RESET = `${ESC}[0m`;
@@ -27,4 +26,12 @@ export function hasAnsi(input: string): boolean {
 /** Removes every escape sequence, leaving the text a terminal would actually show. @public */
 export function stripAnsi(input: string): string {
   return hasAnsi(input) ? input.replace(RE_ANSI, "") : input;
+}
+
+// oxlint-disable-next-line no-control-regex -- matching the control characters is the point
+const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
+
+/** Spells every control character but tab and newline as a visible `\uXXXX`, so text from outside forge cannot drive the terminal it prints to. @public */
+export function escapeControls(text: string): string {
+  return text.replace(CONTROL, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }

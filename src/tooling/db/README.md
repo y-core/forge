@@ -36,7 +36,7 @@ Every verb takes the same shared flags, and `--help` on any verb lists them with
 `--json` prints one JSON document on stdout and nothing else.
 
 A destructive verb asks before it acts, through the prompt [`@y-core/forge/tooling/cli`][cli-readme] owns, and refuses a run with no terminal that
-did not pass `--yes`.
+did not pass `--yes`. `backup --keep` is the exception: the count it names is the consent, so it prunes with no prompt, as a scheduled backup needs.
 
 ---
 
@@ -64,7 +64,7 @@ Edit `schema.sql` — the desired state is the only SQL you author — then comp
 ```bash
 forge db migrate compose add_sessions   # writes config/db/migrations/0005_add_sessions.sql, the snapshot and config/db/tables.ts
 forge db lint                           # the stamp, the rules and every drop or rename, against the local database
-forge db migrate --dry-run              # the plan and the SQL, writing nothing
+forge db migrate --dry-run              # what would run, writing nothing
 forge db migrate                        # run it
 forge db schema check                   # file, snapshot and migrations agree
 ```
@@ -107,9 +107,8 @@ forge db migrate --dry-run              # what would run
 What each lint rule refuses is [`DATABASE_MANAGEMENT.md`][dm-5] §5. After lint, the analysis refuses a drop or rename that the file's own lines
 do not approve, on every target ([§9b][dm-9b]).
 
-**An app that composes `@y-core/forge/auth/relying/schema.sql` keeps a plain `user_id`.** Its accounts live in the auth host's database, so
-lint refuses a foreign key to any `auth_` table in the app's own schema files and migrations as `auth-key-without-auth-schema`. The app removes a
-deleted user's rows through `syncAuthDeletions` instead.
+**An app that composes `@y-core/forge/auth/relying/schema.sql` keeps a plain `user_id`**, with no foreign key to an `auth_` table, and removes a
+deleted user's rows through `syncAuthDeletions` (`auth-key-without-auth-schema`, [`DATABASE_MANAGEMENT.md`][dm-5] §5).
 
 **Rehearsing runs the pending migrations against real rows first.** `--rehearse` loads the newest complete local R2 dump into a scratch database,
 applies there, and reports, then touches the target. `--dump <key>` rehearses against a dump you name instead. Rehearsal is worth its cost for a
@@ -306,7 +305,7 @@ because wrangler does not inherit R2 bindings:
 ```
 
 `--bucket` names another binding instead. Without it, a config that binds no `BACKUPS` is refused, even when it binds a single other bucket.
-`--prefix` defaults to `d1-backups`. `backup`, `list`, `restore`, `promote` and `reset` each find the dumps by this pair, so a run given
+`--prefix` defaults to `d1-backups`. `backup`, `list`, `push`, `restore`, `promote` and `reset` each find the dumps by this pair, so a run given
 another pair sees other dumps.
 
 ### Taking a backup
@@ -314,24 +313,22 @@ another pair sees other dumps.
 **`forge db backup` prints the dump's key, size, bookmark, migration head and rows per table.** Each value the dump will not reproduce is printed
 as a warning, and the run still exits zero ([`DATABASE_BACKUPS.md`][db-2] §2). `--json` prints the sidecar alone.
 
-**`--keep <n>` deletes every dump older than the newest `n` complete ones**, each with its sidecar. Without it every dump is kept; R2's own
-lifecycle rule, set with `forge cf sync lifecycle`, ages them out instead.
+**`--keep <n>` deletes every dump older than the newest `n` complete ones**, each with its sidecar, and asks nothing first. Without it every
+dump is kept; R2's own lifecycle rule, set with `forge cf sync lifecycle`, ages them out instead.
 
 **To back up on a schedule, run `forge db backup --target remote` from a CI schedule or a cron job**, exporting `CLOUDFLARE_API_TOKEN` from that
 runner's secrets. If the token reaches more than one account, set `account_id` in `wrangler.jsonc` or export `CLOUDFLARE_ACCOUNT_ID` too. The
 token needs `Account → D1 → Edit` and `Account → Workers R2 Storage → Edit`.
 
 **A deployed dump over the REST object endpoint's cap, or one D1 serves with no stated length, is refused before it is uploaded**, since the dump
-goes into R2 through that endpoint. The cap is `R2_REST_PUT_MAX_BYTES` in `src/tooling/db/backup/rest-bucket.ts`.
+goes into R2 through that endpoint. The refusal names the cap.
 
 ### Restoring a dump
 
 **`forge db restore --from <key>` never touches the live database.** Pick the target with `--into`:
 
-- **`--into fresh`**, the default, creates `<database>-restore-<epoch ms>` in the jurisdiction of the binding's database, or in none when that
-  database has none. It is refused before anything is sent when that name would pass D1's name limit (`D1_NAME_LIMIT`,
-  [`DATABASE_BACKUPS.md`][db-4a] §4a), and before anything is created when the binding's database is gone or cannot be read; restore into a
-  standby instead.
+- **`--into fresh`**, the default, creates `<database>-restore-<epoch ms>` in the jurisdiction of the binding's database. If it is refused
+  ([`DATABASE_BACKUPS.md`][db-4a] §4a), restore into a standby instead.
 - **`--into standby:<id>`** imports into an existing database that holds no table. Locally it is `standby:<binding>`, a second `d1_databases`
   binding, and the only choice, because local D1 cannot create a database.
 
@@ -355,9 +352,10 @@ failed has stored its dump and sidecar: it says so, and the next backup with the
 
 **`backup pull` and `backup push` copy a dump between R2 and disk, and keep nothing that does not match its sidecar.** `pull` refuses a dump with
 no sidecar, and refuses to write over a file already on disk. It deletes the copy if its size or sha256 differs from the sidecar, and exits
-non-zero. `push` needs the `.json` sidecar beside the `.sql` file and checks the file against it before uploading anything. It refuses a key the
-bucket already holds, so it never replaces a dump. Against a deployed bucket the dump streams through Cloudflare's REST object endpoint, which
-refuses an upload over its cap (`R2_REST_PUT_MAX_BYTES`); push a larger one through R2's S3 API instead.
+non-zero. `push` needs the `.json` sidecar beside the `.sql` file, and the `--prefix` the dump was taken under. It refuses a key the bucket
+already holds, so it never replaces a dump. Into a local bucket it checks the file against the sidecar before uploading anything. Into a deployed
+bucket the dump streams through Cloudflare's REST object endpoint, hashed as it goes: an upload that differs is deleted, and the sidecar is written
+only once the bytes match. That endpoint refuses an upload over its cap; push a larger dump through R2's S3 API instead.
 
 ### Resetting a local database
 
@@ -401,9 +399,8 @@ export default defineDbConfig({
 });
 ```
 
-`openTestD1` loads `config/db.config.ts` under node too, and node cannot load this namespace's barrel, so the file imports from `/host`. That
-subpath carries only what a host config needs, `defineDbConfig`, `deriveForgeSchemaSpecifier` and their types, and it is published separately for
-the reason [`docs/NAMESPACES.md`][n-3c] §3c gives.
+Import from `/host`, never from the barrel: `openTestD1` loads `config/db.config.ts` under node, which cannot load the barrel
+([`docs/NAMESPACES.md`][n-3c] §3c).
 
 The default layout keeps everything under `config/db/`: `migrations` defaults to `config/db/migrations`, which is both where migrations are read
 from and where compose writes; `snapshot` defaults to `config/db/schema.snapshot.json`, and `types` defaults to `config/db/tables.ts`. An entry in
@@ -433,9 +430,7 @@ Every app runs the same lifecycle, so the scripts are the same in each. Copy the
 | `db:schema:check` | `forge db schema check` | Confirms the schema files, the snapshot and the migrations agree |
 | `db:migrate` | `forge db migrate` | Applies pending migrations to the local database |
 | `db:migrate:remote` | `forge db migrate --target remote` | Applies pending migrations to the deployed database, under a bookmark |
-| `deploy` | `forge cf apply --commit` | Reconciles secrets, bindings and zone rules, judges the bundle, applies the deployed database's pending migrations, then deploys the Worker — the Workers Builds deploy command ([`src/tooling/cf/README.md`][cf-pipeline]) |
-| `preview` | `forge cf preview` | Creates a preview after the same refusals — the Workers Builds Preview command, keeping Cloudflare's default preview behavior |
-| `upload` | `forge cf upload` | Uploads a preview version after the same refusals — the non-production branch deploy command for a team that switched to version uploads |
+| `deploy` | `forge cf apply --commit` | Applies the deployed database's pending migrations as one step of the Workers Builds deploy command ([`src/tooling/cf/README.md`][cf-pipeline]) |
 | `db:standby` | `forge db standby reset` | Rebuilds the standby database from the migrations and the seeds |
 | `db:backup` | `forge db backup` | Exports the local database through D1's own dumper into R2, beside its sidecar |
 | `db:backup:list` | `forge db backup list` | Lists the database's dumps in R2, newest first, each marked complete or not |
@@ -451,8 +446,7 @@ forge db migrate status --check --target remote   # the database agrees with the
 
 To run the first line in the gate, take its rows from `createDbSteps()` in `@y-core/forge/tooling/gate`, which adds `forge db lint`,
 `forge db schema check --replay` and `forge db types --check` beside it, or from
-`createCloudflareWorkerSteps({ db: true })` on the shared Worker table. `createDbSteps` in `src/tooling/gate/builders.ts` sets which row runs in
-which tier.
+`createCloudflareWorkerSteps({ db: true })` on the shared Worker table.
 
 A Workers Builds build has no terminal, so `forge cf apply --commit` runs the migrate as `forge db migrate --target remote --yes`, and it stops at
 the first step that fails, so a refusal or a failed migration ships nothing. Why the command takes this form is [`DATABASE_MANAGEMENT.md`][dm-9a]
@@ -472,8 +466,8 @@ pushing a fix to the connected branch, or retrying the build in the dashboard:
 
 Why the previous Worker keeps serving safely on the new schema in the meantime is [`DATABASE_MANAGEMENT.md`][dm-9c] §9c.
 
-`schema check --replay` goes further than digests: it replays the migrations and loads every declared schema, then compares both to the snapshot.
-Exactly what makes `status --check` fail is [§6c][dm-6c].
+`schema check --replay` goes further than digests: it compares the replayed migrations to the loaded declarations
+([`SCHEMA_COMPOSITION.md`][sc-6] §6). Exactly what makes `status --check` fail is [§6c][dm-6c].
 
 ---
 
@@ -511,10 +505,10 @@ const outcome = await withDbRun(
 A local verb reaches its database in process, through a binding that holds a workerd child open for as long as the run does. `withDbRun` releases it
 on the way out; a caller that resolves a context itself with `resolveDbContext` owns that release, and a process that skips it never exits.
 
-The barrel publishes an entry point on this pattern for some verbs — among them `runMigrate`, `checkSchemaDrift`, `composeMigration` and
-`runStandbyReset` — with a destructive verb split into a `prepare*` / `execute*` pair around its confirmation, as `prepareReset` and `executeReset`
-are.
-The engine beneath them is `@internal` and reached by file, not from the barrel.
+The barrel publishes an entry point on this pattern for some verbs — among them `runMigrate`, `checkSchemaDrift`, `composeMigration`,
+`runStandbyReset` and `restoreTimeTravelBookmark`. Of the destructive ones only `runMigrate` asks first. `runStandbyReset` and
+`restoreTimeTravelBookmark` discard rows without a prompt, and a verb split into a `prepare*` / `execute*` pair, as `prepareReset` and
+`executeReset` are, leaves the confirmation between the two to the caller.
 
 ---
 
@@ -531,7 +525,7 @@ one ([Setting up credentials][cf-credentials]).
 
 **`--env` reads the environment as wrangler builds it.** An `env.<name>` block with no `d1_databases` gets none from the top level, so `--env`
 refuses and names the key to restate. An undeclared name is always refused, even when the config has no `env` table and wrangler would fall back to
-the top level. Forge refuses so that a mistyped name never reaches the top-level database.
+the top level.
 
 **`--json` owns stdout.** Progress lines, confirmations and warnings go to stderr under it, so the document on stdout is parseable whole.
 
@@ -542,8 +536,7 @@ database.
 objects writes it differently, so the two rewrite each other on alternate runs. Add `"ignorePatterns": ["**/*.snapshot.json"]` to
 `.oxfmtrc.json`.
 
-**A drop that followed a file leaving `config/db.config.ts` names the file that declared it**, so the refusal is attributable rather than
-unexplained ([`SCHEMA_COMPOSITION.md`][sc-3] §3).
+**A drop that followed a file leaving `config/db.config.ts` names the file that declared it** ([`SCHEMA_COMPOSITION.md`][sc-3] §3).
 
 ---
 

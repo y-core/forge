@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it, setSystemTime } from "bun:test";
+import { beforeAll, describe, expect, it, setSystemTime, spyOn } from "bun:test";
 
 import { Forge } from "../../app/forge-app";
 import { createKeyRingResolver } from "../../crypto/keyring/resolver";
@@ -153,11 +153,21 @@ describe("createSignedObjectGuard", () => {
       expect(warnings).toEqual([["storage.signed-link.refused", { refusal: "expired" }]]);
     });
 
-    it("still refuses with a bare 403 when no request logger is installed", async () => {
+    it("still refuses with a bare 403, logging to the console under the storage prefix, when no request logger is installed", async () => {
       const { app, reached } = linkApp({ ring: () => ring }, { withLogger: false });
-      const res = await app.request(withParam(signed, "key", "avatars/43.png"));
-      expect(res.status).toBe(403);
-      expect(await res.text()).toBe("Forbidden");
+      const consoleLog = spyOn(console, "log").mockImplementation(() => {});
+      try {
+        const res = await app.request(withParam(signed, "key", "avatars/43.png"));
+        expect(res.status).toBe(403);
+        expect(await res.text()).toBe("Forbidden");
+        const lines = consoleLog.mock.calls.map(([line]) => {
+          const { timestamp: _timestamp, ...rest } = JSON.parse(String(line)) as Record<string, unknown>;
+          return rest;
+        });
+        expect(lines).toEqual([{ level: "warn", prefix: "storage", message: "storage.signed-link.refused", refusal: "invalid-signature" }]);
+      } finally {
+        consoleLog.mockRestore();
+      }
       expect(reached).toEqual([]);
     });
   });

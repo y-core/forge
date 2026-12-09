@@ -70,7 +70,6 @@ describe("createPrimaryNav", () => {
     });
   });
 
-  // The toggle's real label is `Navbar`'s, so only `Navbar` can tell which entry name collides with it.
   it("leaves an entry named as the English toggle to Navbar, which knows the label in use", () => {
     const items: NavContribution<"home", Ctx, State>["items"] = [{ label: "Menu", href: "home" }];
     expect(createPrimaryNav<Key, Ctx, State>([{ items, hrefs: { home: "/" } }]).definition()).toEqual({ sections: [{ items }] });

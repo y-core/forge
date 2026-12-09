@@ -5,7 +5,7 @@ import type { FeatureManifest } from "../../curate/types";
 import { createFailure } from "../finding";
 import { gateFixtureRoot } from "./gate.fixture";
 import { checkImportBoundary, listGuardedSubpaths, isGuarded } from "./import-boundary";
-import type { ImportBoundaryCheckConfig } from "./types";
+import type { ImportBoundaryCheckOptions } from "./types";
 
 const roots: string[] = [];
 
@@ -28,12 +28,11 @@ const EXPORTS = {
   "./ui/assets/css/*.css": "./src/ui/assets/css/*.css",
 };
 
-// A guarded directory must exist, so each is created with a file the walk does not scan.
-const GUARDED_TREES = Object.fromEntries(BUILD_DIRS.map((dir) => [`${dir}/.keep`, ""]));
+const guardedTrees = Object.fromEntries(BUILD_DIRS.map((dir) => [`${dir}/.keep`, ""]));
 
-function project(files: Record<string, string>): ImportBoundaryCheckConfig {
+function project(files: Record<string, string>): ImportBoundaryCheckOptions {
   return {
-    root: fixtureRoot({ ...GUARDED_TREES, ...files }, "forge-ib-"),
+    root: fixtureRoot({ ...guardedTrees, ...files }, "forge-ib-"),
     packageName: "@y-core/forge",
     exports: EXPORTS,
     guarded: BUILD_DIRS,
@@ -41,9 +40,16 @@ function project(files: Record<string, string>): ImportBoundaryCheckConfig {
   };
 }
 
-// A starter-shaped app: a showcase slice the skeleton may not reach, save through its composition root.
-function app(files: Record<string, string>, crossings?: readonly string[]): ImportBoundaryCheckConfig {
-  return { root: fixtureRoot(files, "forge-ib-app-"), guarded: ["src/showcase"], ...(crossings === undefined ? {} : { crossings }) };
+function reasoned(paths: readonly string[]): ReadonlyMap<string, string> {
+  return new Map(paths.map((path) => [path, "the composition root"]));
+}
+
+function app(files: Record<string, string>, crossings?: readonly string[]): ImportBoundaryCheckOptions {
+  return {
+    root: fixtureRoot(files, "forge-ib-app-"),
+    guarded: ["src/showcase"],
+    ...(crossings === undefined ? {} : { crossings: reasoned(crossings) }),
+  };
 }
 
 const SHOWCASE = { "src/showcase/mod.ts": "export const registerShowcase = () => 1;\n" };
@@ -558,6 +564,15 @@ describe("checkImportBoundary — a one-way slice with a named crossing", () => 
     expect(result.ok).toBe(true);
   });
 
+  it("fails a crossing mapped to a blank reason", () => {
+    const result = checkImportBoundary({
+      ...app({ ...SHOWCASE, "src/router.tsx": 'import { registerShowcase } from "./showcase/mod";\n' }),
+      crossings: new Map([["src/router.tsx", " "]]),
+    });
+
+    expect([result.ok, result.findings.map((finding) => finding.message)]).toEqual([false, ["crossing `src/router.tsx` gives no reason"]]);
+  });
+
   it("fails a crossing that names no scanned file, so a renamed composition root cannot leave a dead exemption", () => {
     const result = checkImportBoundary(app({ ...SHOWCASE, "src/app.tsx": "export const a = 1;\n" }, ["src/router.tsx"]));
 
@@ -677,7 +692,7 @@ describe("checkImportBoundary — a guarded entry that would guard nothing", () 
     "src/views/x.ts": 'import { registerShowcase } from "../showcase/mod";\nexport const x = registerShowcase;\n',
   };
 
-  function guarding(guarded: readonly string[]): ImportBoundaryCheckConfig {
+  function guarding(guarded: readonly string[]): ImportBoundaryCheckOptions {
     return { root: fixtureRoot(VIEW_IMPORTS_SHOWCASE, "forge-ib-guard-"), guarded };
   }
 
@@ -693,7 +708,7 @@ describe("checkImportBoundary — a guarded entry that would guard nothing", () 
   });
 
   it("passes the outside import under the canonical spelling once it is named as a crossing", () => {
-    const result = checkImportBoundary({ ...guarding(["src/showcase"]), crossings: ["src/views/x.ts"] });
+    const result = checkImportBoundary({ ...guarding(["src/showcase"]), crossings: reasoned(["src/views/x.ts"]) });
 
     expect(result.ok).toBe(true);
     expect(result.findings).toEqual([]);
@@ -773,7 +788,7 @@ describe("checkImportBoundary — a guarded top-level source file", () => {
   const LAYOUT = { "src/views/layout.tsx": "export const layout = 1;\n" };
   const ROUTER = { "src/router.tsx": 'import { layout } from "./views/layout";\nexport const router = layout;\n' };
 
-  function guardingRouter(files: Record<string, string>): ImportBoundaryCheckConfig {
+  function guardingRouter(files: Record<string, string>): ImportBoundaryCheckOptions {
     return { root: fixtureRoot(files, "forge-ib-file-"), guarded: ["src/router.tsx"] };
   }
 
@@ -846,7 +861,7 @@ describe("checkImportBoundary — feature slices under the feature graph", () =>
     files: Record<string, string>,
     features: FeatureManifest["features"],
     guarded: readonly string[] = [],
-  ): ImportBoundaryCheckConfig {
+  ): ImportBoundaryCheckOptions {
     return { root: fixtureRoot(files, "forge-ib-slice-"), guarded, features };
   }
 
@@ -965,6 +980,36 @@ describe("checkImportBoundary — feature slices under the feature graph", () =>
     const files = { ...EMAIL, "src/contact/form.ts": 'import type { send } from "../email/send";\nexport type Form = typeof send;\n' };
 
     expect(checkImportBoundary(sliced(files, { contact: slice("src/contact"), email: slice("src/email") })).findings).toEqual([]);
+  });
+
+  it("reports a slice importing a guarded tree no feature owns, exactly as it reports the core", () => {
+    const files = {
+      "src/showcase/mod.ts": "export const showcase = 1;\n",
+      "src/contact/form.ts": 'import { showcase } from "../showcase/mod";\nexport const form = showcase;\n',
+    };
+    const result = checkImportBoundary(sliced(files, { contact: slice("src/contact") }, ["src/showcase"]));
+
+    expect(result.findings).toEqual([
+      {
+        level: "fail",
+        message: "import boundary crossed — `../showcase/mod` resolves to `src/showcase/mod.ts`",
+        file: "src/contact/form.ts",
+        line: 1,
+        detail: [
+          "nothing outside `src/showcase`, `src/contact` may import from inside them at value",
+          "move the importing module inside the guarded tree, or drop the import",
+        ],
+      },
+    ]);
+  });
+
+  it("passes a slice that sits inside a guarded tree importing that tree, as the core rule passes any guarded file", () => {
+    const files = {
+      "src/features/shared.ts": "export const shared = 1;\n",
+      "src/features/contact/form.ts": 'import { shared } from "../shared";\nexport const form = shared;\n',
+    };
+
+    expect(checkImportBoundary(sliced(files, { contact: slice("src/features/contact") }, ["src/features"])).findings).toEqual([]);
   });
 
   it("guards a feature's directory against the core even when `guarded` names none", () => {

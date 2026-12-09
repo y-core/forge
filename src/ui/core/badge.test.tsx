@@ -2,8 +2,8 @@ import { describe, expect, it } from "bun:test";
 
 import { readAttributes, readClasses, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
+import { TONES } from "../contracts/vocabulary";
 import { Badge } from "./badge";
-import { TONES } from "./utils/tone";
 
 const chip = (props: Parameters<typeof Badge>[0] = {}) => render(<Badge {...props}>New</Badge>);
 
@@ -31,11 +31,24 @@ describe("Badge", () => {
   });
 
   it("swaps the whole tone palette rather than overlaying a second one", async () => {
-    const { added, dropped } = diffClasses(await chip({ tone: "primary" }), await chip());
-
-    expect(added.every((token) => token.startsWith("[--tone"))).toBe(true);
-    expect(dropped.every((token) => token.startsWith("[--tone"))).toBe(true);
-    expect(added.length).toBe(dropped.length);
+    expect(diffClasses(await chip({ tone: "primary" }), await chip())).toEqual({
+      added: [
+        "[--tone:var(--color-primary)]",
+        "[--tone-fg:var(--color-primary-foreground)]",
+        "[--tone-text:var(--color-primary-text)]",
+        "[--tone-soft:var(--color-primary-soft)]",
+        "[--tone-soft-fg:var(--color-primary-soft-foreground)]",
+        "[--tone-soft-border:var(--color-primary-soft-border)]",
+      ],
+      dropped: [
+        "[--tone:var(--color-foreground)]",
+        "[--tone-fg:var(--color-background)]",
+        "[--tone-text:var(--color-foreground)]",
+        "[--tone-soft:var(--color-muted)]",
+        "[--tone-soft-fg:var(--color-foreground)]",
+        "[--tone-soft-border:var(--color-border)]",
+      ],
+    });
   });
 
   it("paints no hover fill in any tone or appearance, since a badge takes no pointer action", async () => {

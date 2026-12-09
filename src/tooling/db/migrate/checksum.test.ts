@@ -1,14 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import type { Migration, RecordedChecksum } from "../types";
-import {
-  certifiedFingerprint,
-  certifyFingerprintSql,
-  compareChecksums,
-  RECORDED_CHECKSUM_SELECT,
-  recordMigrationSql,
-  toRecordedChecksums,
-} from "./checksum";
+import { certifiedFingerprint, certifyFingerprintSql, compareChecksums, recordMigrationSql, toRecordedChecksums } from "./checksum";
 
 function migration(name: string, sha256: string): Migration {
   const version = Number(name.slice(0, 4));
@@ -18,12 +11,6 @@ function migration(name: string, sha256: string): Migration {
 function recorded(appliedName: string, sha256: string, fingerprint: string | null = null): RecordedChecksum {
   return { appliedName, sha256, appliedAt: 0, fingerprint };
 }
-
-describe("RECORDED_CHECKSUM_SELECT", () => {
-  it("selects the four columns from _forge_migrations in insertion order", () => {
-    expect(RECORDED_CHECKSUM_SELECT).toBe("SELECT name, sha256, applied_at, fingerprint FROM _forge_migrations ORDER BY id");
-  });
-});
 
 describe("recordMigrationSql()", () => {
   it("inserts the name, the hash and the applied time as a plain INSERT", () => {

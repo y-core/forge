@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { v } from "../validation/mod";
+import { v } from "../validation/validation";
 import { applyMapping, createConfig, createEnvRef, createOptionalGroup, createRequiredGroup, resolveConfig } from "./config";
 import type { DeclaredEnvName, EnvMapping, EnvVarName } from "./types";
 
@@ -155,8 +155,6 @@ describe("createOptionalGroup — returns group when required fields present", (
 });
 
 describe("createRequiredGroup — a missing key is an error, never a silent absence", () => {
-  // A bot guard that can vanish is the case the builder exists for: the same entries as
-  // `turnstileGroup` above, resolving to a thrown env error instead of `null`.
   const turnstile = createRequiredGroup({ secretKey: v.string(), siteKey: v.string() });
 
   it("throws at the config boundary naming the missing key, not just the group", () => {
@@ -226,8 +224,6 @@ describe("createRequiredGroup — the absence boundary matches createOptionalGro
     expect(v.safeParse(group, { count: 1, flag: true, label: "" }).success).toBe(false);
   });
 
-  // `createOptionalGroup` and `createRequiredGroup` differ in what absence costs, not in what counts as absent:
-  // the same blank input gates the one to null and refuses here.
   it("differs from createOptionalGroup on a blank required key only in the answer", () => {
     const lenient = createOptionalGroup({ count: v.unknown(), flag: v.unknown(), label: v.unknown() }, { required: "all" });
     expect(v.parse(lenient, { count: 1, flag: true, label: "" })).toBeNull();
@@ -380,31 +376,26 @@ describe("Config", () => {
     expect(() => cfg.get({})).toThrow(new Error("Invalid environment: dbUrl: missing"));
   });
 
-  it("seed() overrides resolution without calling get()", () => {
+  it("publishes no seam that skips validation", () => {
     const cfg = createConfig(testDescriptor.map, testDescriptor.schema);
-    cfg.seed({ dbUrl: "seeded://db", mode: undefined });
-    expect(cfg.get({ DB_URL: "postgres://other" })).toEqual({ dbUrl: "seeded://db", mode: undefined });
+    expect([Object.getOwnPropertyNames(Object.getPrototypeOf(cfg)).sort(), Object.keys(cfg)]).toEqual([["constructor", "get"], []]);
   });
 
-  it("reset() clears cached value, forcing re-resolution on next get()", () => {
+  it("resolves a config that parses to null once per env", () => {
     let parseCount = 0;
-    const countingSchema = v.object({
-      dbUrl: v.pipe(
-        v.string(),
-        v.transform((s) => {
+    const cfg = createConfig(
+      {},
+      v.pipe(
+        v.unknown(),
+        v.transform(() => {
           parseCount++;
-          return s;
+          return null;
         }),
       ),
-    });
-    const cfg = createConfig({ dbUrl: createEnvRef("DB_URL") }, countingSchema);
-    const boundEnv = { DB_URL: "postgres://same" };
+    );
+    const boundEnv = {};
 
-    cfg.get(boundEnv);
-    cfg.reset();
-    cfg.get(boundEnv);
-
-    expect(parseCount).toBe(2);
+    expect([cfg.get(boundEnv), cfg.get(boundEnv), parseCount]).toEqual([null, null, 1]);
   });
 });
 
@@ -415,8 +406,8 @@ describe("resolveConfig", () => {
     expect(resolved).toEqual({ dbUrl: "postgres://resolved", mode: undefined });
   });
 
-  it("returns an empty object when no store is registered", () => {
-    expect(resolveConfig(undefined, { ANY: "thing" })).toEqual({});
+  it("returns undefined when no store is registered", () => {
+    expect(resolveConfig(undefined, { ANY: "thing" })).toBeUndefined();
   });
 });
 

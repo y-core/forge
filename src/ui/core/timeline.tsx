@@ -63,8 +63,6 @@ const TimelineItem: FC<TimelineItemProps> = ({ state = "upcoming", marker, state
       </span>
       <span data-slot='timeline-rule' class={RULE_LINE}></span>
     </span>
-    {/* Outside the `aria-hidden` marker, and not `aria-current`: a record is not a wizard, so
-        `current` stays visual — but completion must not be color alone. */}
     <span class='sr-only'>{stateLabel ?? STEP_STATE_LABELS[state]}</span>
     <div data-slot='timeline-body' class={BODY}>
       {children}

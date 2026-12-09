@@ -17,6 +17,41 @@ describe("inlineParameters()", () => {
     expect(inlineParameters(`SELECT '?', "a?" FROM t WHERE x = ?`, [1])).toBe(`SELECT '?', "a?" FROM t WHERE x = 1`);
   });
 
+  it("refuses a comment or a bracket or backtick identifier outside quotes, and admits each inside a quoted literal", () => {
+    const refusals = ["SELECT ? -- ?", "SELECT ? /* ? */", "SELECT [a?] FROM t WHERE x = ?", "SELECT `a?` FROM t WHERE x = ?"].map((query) => {
+      try {
+        return inlineParameters(query, [1]);
+      } catch (error) {
+        return (error as Error).message;
+      }
+    });
+    expect(refusals).toEqual(
+      ["--", "/*", "[", "`"].map((opener) => `statement holds \`${opener}\` outside a quoted literal, so its placeholders cannot be placed`),
+    );
+    expect(inlineParameters("SELECT '-- /* [ `', x FROM t WHERE x = ?", [1])).toBe("SELECT '-- /* [ `', x FROM t WHERE x = 1");
+  });
+
+  it("writes a negative number parenthesized, so a `-` before its `?` opens no comment over the rest of the statement", () => {
+    const db = new Database(":memory:");
+    db.run("CREATE TABLE t (id INTEGER, n INTEGER)");
+    db.run("INSERT INTO t VALUES (1, 5), (2, 5)");
+    const text = inlineParameters("UPDATE t SET n = n-? WHERE id = ?", [-1, 2]);
+    db.run(text);
+    expect({ text, rows: db.query("SELECT id, n FROM t ORDER BY id").all() }).toEqual({
+      text: "UPDATE t SET n = n-(-1) WHERE id = 2",
+      rows: [
+        { id: 1, n: 5 },
+        { id: 2, n: 6 },
+      ],
+    });
+  });
+
+  it("refuses a numbered placeholder rather than writing its digits after the value", () => {
+    expect(() => inlineParameters("SELECT * FROM t WHERE id = ?1", [5])).toThrow(
+      "statement holds a numbered placeholder `?NNN`, which binds by position rather than in order",
+    );
+  });
+
   it("refuses a statement whose placeholders and parameters do not pair up", () => {
     expect(() => inlineParameters("SELECT ?", [])).toThrow("more placeholders than its 0 parameter(s)");
     expect(() => inlineParameters("SELECT ?", [1, 2])).toThrow("holds 1 placeholder(s) for 2 parameter(s)");

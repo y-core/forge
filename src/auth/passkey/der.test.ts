@@ -1,10 +1,8 @@
 import { describe, expect, it } from "bun:test";
 
-import { bytesToHex, hexToBytes } from "../../crypto/primitives/mod";
+import { bytesToHex, hexToBytes } from "../../crypto/primitives/bytes";
 import { unwrapEcdsaSignature } from "./der";
 
-// Built byte by byte from known r and s rather than captured from a signer: WebCrypto's ECDSA
-// emits raw `r‖s` and never DER, so there is no output to capture.
 function derSignature(rHex: string, sHex: string): Uint8Array<ArrayBuffer> {
   const integer = (hex: string): string => `02${(hex.length / 2).toString(16).padStart(2, "0")}${hex}`;
   const body = integer(rHex) + integer(sHex);

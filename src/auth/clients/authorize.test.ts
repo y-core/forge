@@ -65,6 +65,10 @@ describe("createAuthorizeQuerySchema", () => {
     expect(parse({ ...QUERY, max_age: maxAge }).success).toBe(false);
   });
 
+  it("refuses a client_id longer than the UUID every client id is", () => {
+    expect([36, 37].map((length) => parse({ ...QUERY, client_id: "c".repeat(length) }).success)).toEqual([true, false]);
+  });
+
   it("refuses an overlong state and redirect_uri", () => {
     expect(parse({ ...QUERY, state: "s".repeat(513) }).success).toBe(false);
     expect(parse({ ...QUERY, redirect_uri: `https://a.example/${"p".repeat(2048)}` }).success).toBe(false);

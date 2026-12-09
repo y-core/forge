@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 
 import { classGroup } from "../../../ui/core/utils/class-groups";
 import { utilityOf } from "../../../ui/core/utils/cn";
-import { checkResult, createFailure, createEmptyScanResult } from "../finding";
+import { createCheckResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import {
   maskComments,
@@ -14,9 +14,9 @@ import {
   extractStringLiterals,
   unresolvedSourceEntries,
 } from "./source-scan";
-import type { ContrastPairInput, FadedTextCheckConfig } from "./types";
+import type { ContrastPairInput, FadedTextCheckOptions } from "./types";
 
-const SCANNED = (name: string): boolean => (/\.tsx?$/.test(name) || name.endsWith(".css")) && !isTestSource(name);
+const isScannedSource = (name: string): boolean => (/\.tsx?$/.test(name) || name.endsWith(".css")) && !isTestSource(name);
 
 const TEXT_COLOR = /^text-(?:\((--[a-z0-9-]+)\)|([a-z][a-z0-9-]*))$/;
 
@@ -225,14 +225,14 @@ export function findFadedText(file: string, source: string, pairs: readonly Cont
 }
 
 /** Walks the configured sources and fails every fade below full strength that nothing holds. @public */
-export function checkFadedText(config: FadedTextCheckConfig): CheckResult {
+export function checkFadedText(config: FadedTextCheckOptions): CheckResult {
   const { root, sources, pairs } = config;
   const unresolved = unresolvedSourceEntries(root, sources);
-  if (unresolved.length > 0) return checkResult(unresolved, "");
+  if (unresolved.length > 0) return createCheckResult(unresolved, "");
 
-  const files = resolveSources(root, sources, SCANNED);
+  const files = resolveSources(root, sources, isScannedSource);
   if (files.length === 0) return createEmptyScanResult(`\`${sources.join("`, `")}\` matched no source`, "faded-text");
 
   const findings = files.flatMap((file) => findFadedText(file, readFileSync(resolve(root, file), "utf-8"), pairs));
-  return checkResult(findings, `${files.length} files scanned.`);
+  return createCheckResult(findings, `${files.length} files scanned.`);
 }

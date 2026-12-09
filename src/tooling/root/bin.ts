@@ -2,6 +2,6 @@
 import { argv } from "node:process";
 
 import { execute } from "../cli/execute";
-import { createRootCommand, statedRoot } from "./root";
+import { createRootCommand, readStatedRoot } from "./root";
 
-await execute(await createRootCommand(statedRoot(argv.slice(2))));
+await execute(await createRootCommand(readStatedRoot(argv.slice(2))));

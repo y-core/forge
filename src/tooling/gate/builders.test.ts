@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 
@@ -7,7 +7,7 @@ import {
   createAssetManifestStep,
   createAssetRootStep,
   createBrowserStep,
-  browserRequired,
+  createBrowserRequirement,
   COMPAT_SERVER,
   createBundleShadowStep,
   createBundleStep,
@@ -42,11 +42,12 @@ import {
   createMenuNamingStep,
   createModernCssStep,
   createNamespaceGraphStep,
-  namespaceWatches,
+  createNoBuildStep,
+  deriveNamespaceWatches,
   createPackagingStep,
   PRIMARY_SERVER,
   createSecretsBoundaryStep,
-  sourceWatches,
+  deriveSourceWatches,
   createSsrBoundaryStep,
   createStraySecretFilesStep,
   createStubGlobalsStep,
@@ -61,13 +62,14 @@ import { hasTailwind } from "./checks/design-system";
 import { gateFixtureRoot } from "./checks/gate.fixture";
 import type { PlaywrightServerStatus } from "./checks/types";
 import { hasWorkerd } from "./checks/workerd";
-import { isCheckStep, requirementsOf } from "./steps";
+import { isCheckStep, listRequirements, selectStepRuns } from "./steps";
+import { resolveTiers } from "./tiers";
 import type { Step } from "./types";
 
 const EXPORTS = { ".": "./src/mod.ts" };
 
 const GRAPH = { primitives: ["p"], leaf: ["l"], edges: { a: { b: "value" }, b: { c: "type" }, d: { a: "value" } } } as const satisfies Parameters<
-  typeof namespaceWatches
+  typeof deriveNamespaceWatches
 >[1];
 
 const playwrightVersion = (createRequire(import.meta.url)("@playwright/test/package.json") as { version: string }).version;
@@ -168,7 +170,6 @@ describe("builders — the tool steps", () => {
     expect(format.fix).toEqual(["bun", "fmt", "--no-script", "src/", "scripts/"]);
   });
 
-  // `lint` before `format`: under `--fix` the formatter must write last and own the final layout.
   it("gives lint and format the only fixers, so --fix never rewrites what another step generated", () => {
     expect(COMMAND_STEPS.filter((step) => !isCheckStep(step) && step.fix !== undefined).map((step) => step.label)).toEqual(["lint", "format"]);
   });
@@ -274,7 +275,7 @@ describe("createBrowserStep() — its command and requirement", () => {
   });
 
   it("carries the browser requirement when the caller states none", () => {
-    expect(requirementsOf(createBrowserStep())[0]?.probe).toBeFunction();
+    expect(listRequirements(createBrowserStep())[0]?.probe).toBeFunction();
   });
 
   it("carries the requirement the caller states over its own", () => {
@@ -293,9 +294,9 @@ describe("createBrowserStep() — its command and requirement", () => {
   });
 });
 
-describe("browserRequired() — no Playwright server named", () => {
+describe("createBrowserRequirement() — no Playwright server named", () => {
   it("fails, so an unset endpoint never falls back to a local browser", () => {
-    const requires = browserRequired(PRIMARY_SERVER, { env: {} });
+    const requires = createBrowserRequirement(PRIMARY_SERVER, { env: {} });
 
     expect(requires.probe?.()).toBe(false);
     expect([requires.tool, requires.hint]).toEqual([
@@ -305,11 +306,11 @@ describe("browserRequired() — no Playwright server named", () => {
   });
 
   it("treats an empty endpoint as unset, the way Playwright does", () => {
-    expect(browserRequired(PRIMARY_SERVER, { env: { PW_TEST_CONNECT_WS_ENDPOINT: "" } }).probe?.()).toBe(false);
+    expect(createBrowserRequirement(PRIMARY_SERVER, { env: { PW_TEST_CONNECT_WS_ENDPOINT: "" } }).probe?.()).toBe(false);
   });
 });
 
-describe("browserRequired() — a Playwright server named by PW_TEST_CONNECT_WS_ENDPOINT", () => {
+describe("createBrowserRequirement() — a Playwright server named by PW_TEST_CONNECT_WS_ENDPOINT", () => {
   const ENDPOINT = "ws://playwright:3000/";
 
   function sidecar(status: PlaywrightServerStatus, env: Record<string, string> = {}) {
@@ -321,7 +322,7 @@ describe("browserRequired() — a Playwright server named by PW_TEST_CONNECT_WS_
         return Promise.resolve(status);
       },
     };
-    return { requires: browserRequired(PRIMARY_SERVER, probes), calls };
+    return { requires: createBrowserRequirement(PRIMARY_SERVER, probes), calls };
   }
 
   it("names the server as the prerequisite, since under a connection no local browser is launched", () => {
@@ -357,13 +358,18 @@ describe("browserRequired() — a Playwright server named by PW_TEST_CONNECT_WS_
     );
   });
 
-  it("fails rather than throwing on unreadable PW_TEST_CONNECT_HEADERS, and names the variable", async () => {
-    const { requires, calls } = sidecar({ state: "ready" }, { PW_TEST_CONNECT_HEADERS: "{not json" });
+  it.each(["{not json", '["x-token"]', '{"x-token":1}', "null"])(
+    "fails on PW_TEST_CONNECT_HEADERS %p without asking the server, and blames the variable rather than the sidecar",
+    async (headers) => {
+      const { requires, calls } = sidecar({ state: "ready" }, { PW_TEST_CONNECT_HEADERS: headers });
 
-    expect(await requires.probe?.()).toBe(false);
-    expect(calls).toEqual([]);
-    expect(requires.hint).toContain("PW_TEST_CONNECT_HEADERS");
-  });
+      expect(await requires.probe?.()).toBe(false);
+      expect(calls).toEqual([]);
+      expect(requires.hint).toBe(
+        '`PW_TEST_CONNECT_HEADERS` is not a JSON object of header strings; set it to one, such as `{"x-token":"…"}`, or unset it',
+      );
+    },
+  );
 
   it("blames a missing @playwright/test rather than the headers or the sidecar", async () => {
     const probes = {
@@ -373,7 +379,7 @@ describe("browserRequired() — a Playwright server named by PW_TEST_CONNECT_WS_
       },
       serverStatus: () => Promise.resolve({ state: "ready" as const }),
     };
-    const requires = browserRequired(PRIMARY_SERVER, probes);
+    const requires = createBrowserRequirement(PRIMARY_SERVER, probes);
 
     expect(await requires.probe?.()).toBe(false);
     expect(requires.hint).toBe(
@@ -414,12 +420,12 @@ describe("createCrossEngineStep()", () => {
   it("puts the compat server behind the row, and carries the requirement the caller states", () => {
     const requires = { tool: "Playwright compat server", hint: "start it" };
 
-    expect(requirementsOf(createCrossEngineStep())[0]?.tool.startsWith("Playwright compat server")).toBe(true);
+    expect(listRequirements(createCrossEngineStep())[0]?.tool.startsWith("Playwright compat server")).toBe(true);
     expect(createCrossEngineStep({ requires }).requires).toBe(requires);
   });
 });
 
-describe("browserRequired() — Firefox and WebKit on the compat server", () => {
+describe("createBrowserRequirement() — Firefox and WebKit on the compat server", () => {
   const PRIMARY = "ws://playwright:3000/";
   const COMPAT = "ws://compat.test:3000/";
   const COMPAT_UNSET = [
@@ -436,7 +442,7 @@ describe("browserRequired() — Firefox and WebKit on the compat server", () => 
         return Promise.resolve(status);
       },
     };
-    return { requires: browserRequired(COMPAT_SERVER, probes), calls };
+    return { requires: createBrowserRequirement(COMPAT_SERVER, probes), calls };
   }
 
   it("fails with the compat server's hint when only the primary server is named", async () => {
@@ -501,11 +507,11 @@ describe("createWorkerdStep()", () => {
   });
 
   it("names the runtime as the prerequisite, not the playwright CLI that is always installed", () => {
-    expect(requirementsOf(createWorkerdStep())[0]?.tool).toBe("workerd");
+    expect(listRequirements(createWorkerdStep())[0]?.tool).toBe("workerd");
   });
 
   it("probes for the runtime itself rather than spawning a command that could pass vacuously", () => {
-    expect(requirementsOf(createWorkerdStep())[0]?.probe).toBe(hasWorkerd);
+    expect(listRequirements(createWorkerdStep())[0]?.probe).toBe(hasWorkerd);
   });
 
   it("leaves a run's temp leftovers unjudged unless the caller opts in", () => {
@@ -547,7 +553,11 @@ describe("createBundleStep()", () => {
   it("requires esbuild, naming the command that installs it, and carries no in-process fixer", () => {
     const step = createBundleStep("validate-a", BUNDLE);
 
-    expect([requirementsOf(step)[0]?.tool, requirementsOf(step)[0]?.hint, step.fix]).toEqual(["esbuild", "run `bun add -d esbuild`", undefined]);
+    expect([listRequirements(step)[0]?.tool, listRequirements(step)[0]?.hint, step.fix]).toEqual([
+      "esbuild",
+      "run `bun add -d esbuild`",
+      undefined,
+    ]);
   });
 });
 
@@ -561,7 +571,7 @@ describe("builders — conditional on tailwindcss", () => {
   ];
 
   it("names tailwindcss and the command that installs it on every design-system step", () => {
-    expect(conditional().map((step) => [step.label, requirementsOf(step)[0]?.tool, requirementsOf(step)[0]?.hint])).toEqual([
+    expect(conditional().map((step) => [step.label, listRequirements(step)[0]?.tool, listRequirements(step)[0]?.hint])).toEqual([
       ["validate-class-groups", "tailwindcss", "run `bun add -d tailwindcss`"],
       ["validate-design-scale", "tailwindcss", "run `bun add -d tailwindcss`"],
       ["validate-class-tokens", "tailwindcss", "run `bun add -d tailwindcss`"],
@@ -570,10 +580,8 @@ describe("builders — conditional on tailwindcss", () => {
     ]);
   });
 
-  // The default probe spawns `tailwindcss --version`, and the package has no guaranteed bin — it would
-  // report the dependency absent on a machine that has it.
   it("probes for the resolvable package rather than a command that may not exist", () => {
-    expect(conditional().every((step) => requirementsOf(step)[0]?.probe === hasTailwind)).toBe(true);
+    expect(conditional().every((step) => listRequirements(step)[0]?.probe === hasTailwind)).toBe(true);
   });
 
   it("gives each step a requirement of its own, so no two steps alias one record", () => {
@@ -594,7 +602,7 @@ describe("builders — conditional on tailwindcss", () => {
     });
     const without = createContrastStep({ root: "/nowhere", cssDir: "css", tokenFiles: [], mappingFile: "css/theme.css", pairs: [], criteria: {} });
 
-    expect(requirementsOf(withPalette)[0]?.tool).toBe("tailwindcss");
+    expect(listRequirements(withPalette)[0]?.tool).toBe("tailwindcss");
     expect(Object.hasOwn(without, "requires")).toBe(false);
   });
 
@@ -631,48 +639,48 @@ describe("builders — config threading", () => {
   });
 });
 
-describe("sourceWatches()", () => {
+describe("deriveSourceWatches()", () => {
   it("covers each entry and everything beneath it, whatever slashes the entry carries", () => {
-    expect(sourceWatches(["src/", "./tests", "README.md"])).toEqual(["src", "src/**", "tests", "tests/**", "README.md", "README.md/**"]);
+    expect(deriveSourceWatches(["src/", "./tests", "README.md"])).toEqual(["src", "src/**", "tests", "tests/**", "README.md", "README.md/**"]);
   });
 
   it("widens the repository root to every path", () => {
-    expect(sourceWatches(["."])).toEqual(["**"]);
-    expect(sourceWatches(["./"])).toEqual(["**"]);
+    expect(deriveSourceWatches(["."])).toEqual(["**"]);
+    expect(deriveSourceWatches(["./"])).toEqual(["**"]);
   });
 
   it("drops a `!` exclusion, so the list stays a superset of what the walk reads", () => {
-    expect(sourceWatches(["src", "!src/gen"])).toEqual(["src", "src/**"]);
+    expect(deriveSourceWatches(["src", "!src/gen"])).toEqual(["src", "src/**"]);
   });
 
   it("names each glob once", () => {
-    expect(sourceWatches(["src", "src/"])).toEqual(["src", "src/**"]);
+    expect(deriveSourceWatches(["src", "src/"])).toEqual(["src", "src/**"]);
   });
 });
 
-describe("namespaceWatches()", () => {
+describe("deriveNamespaceWatches()", () => {
   it("follows edges of either kind transitively, never against their direction, and adds the primitives", () => {
-    expect(namespaceWatches(["a"], GRAPH)).toEqual(["src/a/**", "src/b/**", "src/c/**", "src/p/**"]);
+    expect(deriveNamespaceWatches(["a"], GRAPH)).toEqual(["src/a/**", "src/b/**", "src/c/**", "src/p/**"]);
   });
 
   it("knows a namespace from any place the graph declares it", () => {
-    expect(namespaceWatches(["l", "c", "p"], GRAPH)).toEqual(["src/c/**", "src/l/**", "src/p/**"]);
+    expect(deriveNamespaceWatches(["l", "c", "p"], GRAPH)).toEqual(["src/c/**", "src/l/**", "src/p/**"]);
   });
 
   it("refuses a namespace the graph does not declare", () => {
-    expect(() => namespaceWatches(["a", "nope"], GRAPH)).toThrow('"nope", which the namespace graph does not declare');
+    expect(() => deriveNamespaceWatches(["a", "nope"], GRAPH)).toThrow('"nope", which the namespace graph does not declare');
   });
 
   it("closes over a cycle in the edges, watching each namespace on it once", () => {
     const cyclic = { primitives: [], leaf: [], edges: { a: { b: "value" }, b: { c: "value" }, c: { a: "type" } } } as const;
 
-    expect(namespaceWatches(["b"], cyclic)).toEqual(["src/a/**", "src/b/**", "src/c/**"]);
+    expect(deriveNamespaceWatches(["b"], cyclic)).toEqual(["src/a/**", "src/b/**", "src/c/**"]);
   });
 
   it("follows a primitive's own edges, since the closure starts from every primitive", () => {
     const graph = { primitives: ["p"], leaf: [], edges: { p: { q: "value" }, q: {}, x: {} } } as const;
 
-    expect(namespaceWatches(["x"], graph)).toEqual(["src/p/**", "src/q/**", "src/x/**"]);
+    expect(deriveNamespaceWatches(["x"], graph)).toEqual(["src/p/**", "src/q/**", "src/x/**"]);
   });
 });
 
@@ -759,6 +767,30 @@ describe("builders — derived watches", () => {
     expect(createLintStep({ watches: ["x/**"] }).watches).toEqual(["x/**"]);
     expect(Object.hasOwn(createJsxStep({ root: "/nowhere" }, { watches: null }), "watches")).toBe(false);
     expect(Object.hasOwn(createFormatStep({ watches: null }), "watches")).toBe(false);
+  });
+
+  it("derives no path a consumer-shaped tree lacks, so a table of defaults over `app/` selects without a dead-glob refusal", () => {
+    const files = ["app/worker.ts", "app/theme.css", "config/steps.config.ts", "package.json", "wrangler.jsonc"];
+    const sources = ["app"];
+    const table = resolveTiers({
+      static: [
+        createNoBuildStep({ steps: () => [] }),
+        createDevBoundaryStep({ root: "/nowhere", sources }),
+        createExposureStep({ root: "/nowhere" }),
+        createJsxStep({ root: "/nowhere", sources }),
+        createModernCssStep({ root: "/nowhere", sources }),
+        createCommentBudgetStep({ root: "/nowhere", sources }),
+        createClassTokensStep({ root: "/nowhere", sources, stylesheet: "app/theme.css" }),
+      ],
+    });
+    const selection = table.ok ? selectStepRuns(table.data, { tier: "static", files }) : table;
+
+    expect(selection.ok ? "" : selection.error).toBe("");
+  });
+
+  it("labels the no-build row and declares it no watches, so it runs on every change", () => {
+    const step = createNoBuildStep({ steps: () => [] });
+    expect([step.label, step.watches]).toEqual(["validate-no-build", undefined]);
   });
 
   it("labels the deploy-unarmed row and declares it no watches, so it runs on every change", () => {
@@ -877,7 +909,7 @@ describe("builders — derived watches", () => {
       ["db:schema:digests"],
       ["db:lint", "db:schema", "db:types"],
     ]);
-    expect([...db.static, ...db.runtime].map((step) => requirementsOf(step)[0]?.tool)).toEqual([undefined, "workerd", "workerd", "workerd"]);
+    expect([...db.static, ...db.runtime].map((step) => listRequirements(step)[0]?.tool)).toEqual([undefined, "workerd", "workerd", "workerd"]);
   });
 
   it("passes --root and the forge command to every row", () => {
@@ -958,6 +990,36 @@ describe("createBundleShadowStep()", () => {
 
     expect([result.ok, result.findings.map((finding) => `${finding.file}:${finding.line}`)]).toEqual([false, ["src/b.ts:1"]]);
     expect(result).toEqual(checkBundleShadows({ root, sources: ["src"] }));
+    rmSync(root, { recursive: true, force: true });
+  });
+});
+
+describe("createCommentBudgetStep() — the baseline fixer", () => {
+  const HELPERS = "// Parses it.\nfunction parse(): void {}\n// Checks it.\nfunction check(): void {}\n";
+  const baselined = (counts: Record<string, number>, source = HELPERS): string =>
+    gateFixtureRoot({ "src/a.ts": source, "config/baseline.json": JSON.stringify({ helperSummaries: counts }) });
+
+  it("has no fixer without a baseline", () => {
+    expect(createCommentBudgetStep({ root: "/nowhere", sources: ["src"] }).fix).toBeUndefined();
+  });
+
+  it("lowers an entry to the file's measured count", async () => {
+    const root = baselined({ "src/a.ts": 5 });
+    const step = createCommentBudgetStep({ root, sources: ["src"], baseline: "config/baseline.json" });
+    if (typeof step.fix !== "function") throw new Error("no fixer");
+    await step.fix();
+
+    expect(JSON.parse(readFileSync(join(root, "config/baseline.json"), "utf-8"))).toEqual({ helperSummaries: { "src/a.ts": 2 } });
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("throws naming a file whose helper summaries rose, and never raises its entry", () => {
+    const root = baselined({ "src/a.ts": 1 });
+    const step = createCommentBudgetStep({ root, sources: ["src"], baseline: "config/baseline.json" });
+    if (typeof step.fix !== "function") throw new Error("no fixer");
+
+    expect(() => step.fix?.()).toThrow("`src/a.ts` gained a `//` helper summary; the baseline only tightens — delete it");
+    expect(JSON.parse(readFileSync(join(root, "config/baseline.json"), "utf-8"))).toEqual({ helperSummaries: { "src/a.ts": 1 } });
     rmSync(root, { recursive: true, force: true });
   });
 });

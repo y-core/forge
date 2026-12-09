@@ -1,11 +1,5 @@
 import type { v } from "../validation/validation";
 
-/** Extracts the resolved `Config` data type from an app env, or `undefined` when absent. @public */
-export type InferConfig<E> = E extends { Config: infer C } ? C : undefined;
-
-/** Bare variable record set by the route config injector. Intersect into `AppEnv.Variables`. @public */
-export type ConfigContext<C> = { config: C };
-
 /** Reference to a named env var, produced by {@link createEnvRef} and resolved during mapping. @public */
 export type EnvRef<K extends string = string> = { readonly __env: K };
 

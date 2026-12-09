@@ -1,24 +1,26 @@
 import { err, ok } from "../../result/result";
-import { inflate } from "./inflate";
+import { inflate, scanInflated } from "./inflate";
 import { MAX_PDF_IMAGE_BYTES, MAX_PDF_IMAGE_PIXELS } from "./limits";
 import type { PdfImage, PdfNode, PdfPage, PdfResult } from "./types";
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const JPEG_SIGNATURE = [0xff, 0xd8];
 
-// Color type to the components a pixel carries, split into the ones that are color and the one
-// that is alpha — which PDF keeps in a separate image rather than interleaved.
-const CHANNELS: Readonly<Record<number, { color: number; alpha: number; space: string }>> = {
-  0: { color: 1, alpha: 0, space: "/DeviceGray" },
-  2: { color: 3, alpha: 0, space: "/DeviceRGB" },
-  3: { color: 1, alpha: 0, space: "" },
-  4: { color: 1, alpha: 1, space: "/DeviceGray" },
-  6: { color: 3, alpha: 1, space: "/DeviceRGB" },
+const CHANNELS: Readonly<Record<number, { color: number; alpha: number; space: string; depths: readonly number[] }>> = {
+  0: { color: 1, alpha: 0, space: "/DeviceGray", depths: [1, 2, 4, 8, 16] },
+  2: { color: 3, alpha: 0, space: "/DeviceRGB", depths: [8, 16] },
+  3: { color: 1, alpha: 0, space: "", depths: [1, 2, 4, 8] },
+  4: { color: 1, alpha: 1, space: "/DeviceGray", depths: [8, 16] },
+  6: { color: 3, alpha: 1, space: "/DeviceRGB", depths: [8, 16] },
 };
+
+const PNG_FILTERS = 5;
+const MAX_PALETTE_ENTRIES = 256;
 
 const JPEG_SPACES: Readonly<Record<number, string>> = { 1: "/DeviceGray", 3: "/DeviceRGB", 4: "/DeviceCMYK" };
 const ADOBE_ID = [0x41, 0x64, 0x6f, 0x62, 0x65];
 const INVERTED_CMYK = "[1 0 1 0 1 0 1 0]";
+const JPEG_PRECISION = 8;
 
 function refuse(message: string): PdfResult<never> {
   return err({ kind: "image", message });
@@ -50,11 +52,7 @@ function paeth(a: number, b: number, c: number): number {
   return db <= dc ? b : c;
 }
 
-// PNG's five filters are what `/Predictor 15` describes, so a passthrough never runs this; only the
-// alpha path does, because splitting a channel out means seeing the samples themselves.
 function unfilter(rows: Uint8Array, stride: number, height: number, sample: number): Uint8Array {
-  // In place, so no second copy is held: a sample lands at or before the byte it is read from, so
-  // dropping the filter bytes never overwrites one still to be read.
   let at = 0;
   for (let row = 0; row < height; row += 1) {
     const filter = rows[at] ?? 0;
@@ -72,8 +70,6 @@ function unfilter(rows: Uint8Array, stride: number, height: number, sample: numb
   return rows.subarray(0, stride * height);
 }
 
-// A declared length is the one number in the file a crafted PNG controls outright, and the cursor
-// advances by it: a length past the buffer is refused here rather than read as the rest of the file.
 function chunksOf(bytes: Uint8Array): { type: string; data: Uint8Array }[] | undefined {
   const chunks: { type: string; data: Uint8Array }[] = [];
   let at = PNG_SIGNATURE.length;
@@ -87,6 +83,44 @@ function chunksOf(bytes: Uint8Array): { type: string; data: Uint8Array }[] | und
   return chunks;
 }
 
+function unknownFilter(slice: Uint8Array, at: number, rowLength: number): number | undefined {
+  for (let index = (rowLength - (at % rowLength)) % rowLength; index < slice.length; index += rowLength) {
+    const filter = slice[index] ?? 0;
+    if (filter >= PNG_FILTERS) return filter;
+  }
+  return undefined;
+}
+
+function unknownFilterRefusal(filter: number): string {
+  return `png: a row names filter type ${filter}, and PNG defines types 0 to ${PNG_FILTERS - 1} only — the file is corrupt`;
+}
+
+function shortRefusal(length: number, declared: number): string {
+  return `png: the IDAT data inflates to ${length} bytes, short of the ${declared} the header declares — the file is truncated`;
+}
+
+const CORRUPT = "png: the IDAT data does not inflate to the rows the header declares — the file is truncated or corrupt";
+
+function bombRefusal(declared: number): string {
+  return `png: the IDAT data inflates past the ${declared} bytes the header declares, so it is refused rather than inflated in full`;
+}
+
+async function rowsFault(idat: Uint8Array<ArrayBuffer>, rowBytes: number, height: number): Promise<string | undefined> {
+  const declared = height * (1 + rowBytes);
+  const bomb = bombRefusal(declared);
+  let filter: number | undefined;
+  let length: number;
+  try {
+    length = await scanInflated(idat, declared, bomb, (slice, at) => {
+      filter ??= unknownFilter(slice, at, 1 + rowBytes);
+    });
+  } catch (error) {
+    return error instanceof Error && error.message === bomb ? bomb : CORRUPT;
+  }
+  if (filter !== undefined) return unknownFilterRefusal(filter);
+  return length < declared ? shortRefusal(length, declared) : undefined;
+}
+
 function parms(colors: number, depth: number, width: number): string {
   return `<< /Predictor 15 /Colors ${colors} /BitsPerComponent ${depth} /Columns ${width} >>`;
 }
@@ -98,24 +132,26 @@ async function withAlpha(
   const { width, height, depth, color, alpha, space } = head;
   const bytes = depth / 8;
   const sample = (color + alpha) * bytes;
-  // Each row is its filter byte and its samples, so the header fixes the inflated size exactly: a
-  // few compressed bytes can expand without bound, and the inflate is canceled once it passes this.
+  // The header fixes the inflated size exactly, so a crafted stream expanding past it is canceled, not followed.
   const declared = height * (1 + width * sample);
   if (declared > MAX_PDF_IMAGE_BYTES) {
     return refuse(
       `png: ${width}×${height} at ${depth} bits inflates to ${declared} bytes, past the ${MAX_PDF_IMAGE_BYTES}-byte ceiling a decode is bounded by`,
     );
   }
-  const bomb = `png: the IDAT data inflates past the ${declared} bytes the header declares, so it is refused rather than inflated in full`;
-  // A truncated or corrupt IDAT fails inside the runtime's own decompressor, so the throw is caught
-  // here and answered as this namespace's refusal rather than escaping past the `PdfResult`.
-  let pixels: Uint8Array;
+  const bomb = bombRefusal(declared);
+  // A truncated or corrupt IDAT throws inside the runtime's own decompressor.
+  let rows: Uint8Array;
   try {
-    pixels = unfilter(await inflate(idat, declared, bomb), width * sample, height, sample);
+    rows = await inflate(idat, declared, bomb);
   } catch (error) {
     if (error instanceof Error && error.message === bomb) return refuse(bomb);
-    return refuse("png: the IDAT data does not inflate to the rows the header declares — the file is truncated or corrupt");
+    return refuse(CORRUPT);
   }
+  if (rows.length < declared) return refuse(shortRefusal(rows.length, declared));
+  const filter = unknownFilter(rows, 0, 1 + width * sample);
+  if (filter !== undefined) return refuse(unknownFilterRefusal(filter));
+  const pixels = unfilter(rows, width * sample, height, sample);
   const [colorWidth, alphaWidth] = [color * bytes, alpha * bytes];
   const colorBytes = new Uint8Array(width * height * colorWidth);
   const alphaBytes = new Uint8Array(width * height * alphaWidth);
@@ -146,18 +182,13 @@ async function readPng(bytes: Uint8Array): Promise<PdfResult<PdfImage>> {
   }
   const channels = CHANNELS[color];
   if (channels === undefined) return refuse(`png: color type ${color} is not one this engine reads`);
-  // The header is judged before anything is sized from it: every allocation below is a multiple of
-  // these three numbers, and a header is what a crafted file gets to choose.
   if (width < 1 || height < 1 || width * height > MAX_PDF_IMAGE_PIXELS) {
     return refuse(`png: ${width}×${height} is past the ${MAX_PDF_IMAGE_PIXELS}-pixel ceiling a decode is bounded by`);
   }
-  // Splitting an alpha channel out addresses whole samples, which a depth under eight does not give:
-  // the stride would be fractional and every row would be read off its own boundary.
-  if (channels.alpha > 0 && depth !== 8 && depth !== 16) {
-    return refuse(`png: color type ${color} at ${depth} bits is not embedded — re-save it at 8 or 16 bits a channel`);
+  if (!channels.depths.includes(depth)) {
+    const allowed = `${channels.depths.slice(0, -1).join(", ")} or ${channels.depths.at(-1)}`;
+    return refuse(`png: color type ${color} at ${depth} bits is not a PNG — re-save it at ${allowed} bits a channel`);
   }
-  // Color-key transparency names one sample the file draws as clear, and PDF carries transparency
-  // only as a soft mask — so a passthrough would paint that key solid rather than leave it out.
   if (chunks.some((chunk) => chunk.type === "tRNS")) {
     return refuse("png: a tRNS chunk is color-key transparency, which is not embedded — re-save it as RGBA and its alpha becomes a soft mask");
   }
@@ -171,6 +202,8 @@ async function readPng(bytes: Uint8Array): Promise<PdfResult<PdfImage>> {
   if (channels.alpha > 0) return withAlpha(data, { width, height, depth, color: channels.color, alpha: channels.alpha, space: channels.space });
 
   if (color !== 3) {
+    const fault = await rowsFault(data, Math.ceil((width * channels.color * depth) / 8), height);
+    if (fault !== undefined) return refuse(fault);
     return ok({
       width,
       height,
@@ -184,8 +217,11 @@ async function readPng(bytes: Uint8Array): Promise<PdfResult<PdfImage>> {
 
   const palette = chunks.find((chunk) => chunk.type === "PLTE")?.data;
   if (palette === undefined) return refuse("png: an indexed PNG with no PLTE chunk carries no colors to index");
-  // A palette image stays one indexed sample per pixel: expanding it to RGB would triple the bytes
-  // to say what the palette already says.
+  if (palette.length === 0 || palette.length % 3 !== 0 || palette.length / 3 > MAX_PALETTE_ENTRIES) {
+    return refuse(`png: a PLTE chunk of ${palette.length} bytes is not 1 to ${MAX_PALETTE_ENTRIES} RGB entries of 3 bytes each`);
+  }
+  const fault = await rowsFault(data, Math.ceil((width * depth) / 8), height);
+  if (fault !== undefined) return refuse(fault);
   return ok({
     width,
     height,
@@ -201,8 +237,6 @@ function isAdobeSegment(bytes: Uint8Array, at: number): boolean {
   return bytes[at + 1] === 0xee && ADOBE_ID.every((byte, offset) => bytes[at + 4 + offset] === byte);
 }
 
-// The frame header carries the size and the component count, and Adobe's APP14 marker says a CMYK
-// frame stores its inks inverted; everything else is what `/DCTDecode` hands the viewer untouched.
 function readJpeg(bytes: Uint8Array): PdfResult<PdfImage> {
   let at = 2;
   let adobe = false;
@@ -214,11 +248,17 @@ function readJpeg(bytes: Uint8Array): PdfResult<PdfImage> {
       const components = bytes[at + 9] ?? 0;
       const space = JPEG_SPACES[components];
       if (space === undefined) return refuse(`jpeg: a frame of ${components} components is not one PDF names a color space for`);
+      const width = ((bytes[at + 7] ?? 0) << 8) | (bytes[at + 8] ?? 0);
+      const height = ((bytes[at + 5] ?? 0) << 8) | (bytes[at + 6] ?? 0);
+      if (width < 1 || height < 1) return refuse(`jpeg: the frame header declares ${width}×${height}, and an image needs at least one pixel`);
+      const precision = bytes[at + 4] ?? 0;
+      if (precision !== JPEG_PRECISION)
+        return refuse(`jpeg: a frame of ${precision}-bit samples is not one DCTDecode carries — re-save the JPEG with 8-bit samples`);
       return ok({
-        width: ((bytes[at + 7] ?? 0) << 8) | (bytes[at + 8] ?? 0),
-        height: ((bytes[at + 5] ?? 0) << 8) | (bytes[at + 6] ?? 0),
+        width,
+        height,
         bytes,
-        bitsPerComponent: bytes[at + 4] ?? 8,
+        bitsPerComponent: JPEG_PRECISION,
         colorSpace: space,
         filter: "DCTDecode",
         ...(adobe && components === 4 ? { decode: INVERTED_CMYK } : {}),
@@ -245,6 +285,32 @@ export function collectPdfImages(pages: readonly PdfPage[]): readonly PdfImage[]
   const isImage = (node: PdfNode): node is Extract<PdfNode, { kind: "image" }> => node.kind === "image";
   for (const page of pages) for (const node of page.nodes.filter(isImage)) seen.add(node.image);
   return [...seen];
+}
+
+const DEVICE_SPACES: ReadonlySet<string> = new Set(Object.values(JPEG_SPACES));
+const INDEXED_SPACE = /^\[\/Indexed \/DeviceRGB (\d{1,3}) <([0-9a-f]*)>\]$/;
+const PREDICTOR_PARMS = /^<< \/Predictor 15 \/Colors [13] \/BitsPerComponent (?:1|2|4|8|16) \/Columns [1-9]\d* >>$/;
+const WRITTEN_DEPTHS: ReadonlySet<number> = new Set([1, 2, 4, 8, 16]);
+const WRITTEN_FILTERS: ReadonlySet<string> = new Set(["FlateDecode", "DCTDecode"]);
+
+function isWrittenSpace(space: string): boolean {
+  if (DEVICE_SPACES.has(space)) return true;
+  const indexed = INDEXED_SPACE.exec(space);
+  const last = Number(indexed?.[1]);
+  return indexed !== null && last <= 255 && indexed[2]?.length === (last + 1) * 6;
+}
+
+/** The first field of an image or its mask that `createPdfImage` would never write, or nothing where every one is a form it writes. @internal */
+export function unwrittenImageField(image: PdfImage): string | undefined {
+  if (!Number.isInteger(image.width) || image.width < 1) return "width";
+  if (!Number.isInteger(image.height) || image.height < 1) return "height";
+  if (!WRITTEN_FILTERS.has(image.filter)) return "filter";
+  const depth = image.bitsPerComponent;
+  if (image.filter === "DCTDecode" ? depth !== JPEG_PRECISION : !WRITTEN_DEPTHS.has(depth)) return "bitsPerComponent";
+  if (!isWrittenSpace(image.colorSpace)) return "colorSpace";
+  if (image.decodeParms !== undefined && !PREDICTOR_PARMS.test(image.decodeParms)) return "decodeParms";
+  if (image.decode !== undefined && image.decode !== INVERTED_CMYK) return "decode";
+  return image.mask === undefined ? undefined : unwrittenImageField(image.mask);
 }
 
 /** One image as the object a page's resources point at, with its soft mask already numbered. @internal */

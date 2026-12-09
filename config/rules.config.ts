@@ -780,7 +780,7 @@ export default defineRules([
         exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs", "*.fixture.ts"],
         level: "warn",
         triage:
-          "A path written into a consumer's own config file, which the consumer's tool resolves from the project root — `OXLINT_BASE` and `TSCONFIG_BASE` in `config-files.ts` — is legitimate; a path forge itself reads a peer's file through is the defect.",
+          "A path written into a consumer's own config file, which the consumer's tool resolves from the project root — `OXLINT_BASE` and `TSCONFIG_BASE` in `config-files.ts` — is legitimate. So is `FORGE_MANIFEST` in `builders.ts`, which looks for the forge installed under the gate's root, walking up as module resolution does; `import.meta.resolve` would answer from forge's own module instead. A path forge itself reads a peer's file through is the defect.",
         examples: {
           hits: [["src/tooling/assets/font-build.ts", 'const wasm = "node_modules/harfbuzzjs/dist/hb.wasm";']],
           passes: [["src/tooling/gate/command.ts", "const bin = `${cwd}/node_modules/.bin`;"]],
@@ -976,7 +976,7 @@ export default defineRules([
   },
   {
     id: "forge-check-ok-derived",
-    statement: "A check shall take its `ok` from `checkResult`, not from a literal.",
+    statement: "A check shall take its `ok` from `createCheckResult`, not from a literal.",
     detectors: [
       {
         kind: "rg",
@@ -986,7 +986,7 @@ export default defineRules([
         level: "fail",
         examples: {
           hits: [["src/tooling/gate/checks/css-tokens.ts", "return { ok: false, findings, summary };"]],
-          passes: [["src/tooling/gate/checks/css-tokens.ts", "return checkResult(findings, summary);"]],
+          passes: [["src/tooling/gate/checks/css-tokens.ts", "return createCheckResult(findings, summary);"]],
         },
       },
     ],
@@ -1175,9 +1175,8 @@ export default defineRules([
     statement: "A boolean state attribute shall be emitted present and empty, not with the value `true`.",
     detectors: [
       {
-        // Line-bound: an attribute named through a constant, `setAttribute(STATE_ATTRS.dismissing, "true")`, is left to review.
         kind: "rg",
-        pattern: String.raw`\bdata-[a-z-]+(=|["']?\s*:\s*|["']\s*,\s*)["']true["']|\.dataset\.\w+\s*=\s*["']true["']`,
+        pattern: String.raw`\bdata-[a-z-]+(=|["']?\s*:\s*|["']\s*,\s*)["']true["']|\.dataset\.\w+\s*=\s*["']true["']|\bSTATE_ATTRS\.\w+\s*,\s*["']true["']`,
         paths: ["src/"],
         exclude: ["*.test.*", "*.browser.ts", "*.browser.tsx", "*.md", "*.mjs"],
         level: "fail",
@@ -1187,8 +1186,12 @@ export default defineRules([
             ["src/ui/core/tabs.tsx", 'const attrs = { "data-busy": "true" };'],
             ["src/ui/client/tabs.ts", 'el.setAttribute("data-busy", "true");'],
             ["src/ui/client/tabs.ts", 'el.dataset.busy = "true";'],
+            ["src/ui/client/tabs.ts", 'el.setAttribute(STATE_ATTRS.busy, "true");'],
           ],
-          passes: [["src/ui/core/tabs.tsx", '<button aria-selected="true" data-selected="">']],
+          passes: [
+            ["src/ui/core/tabs.tsx", '<button aria-selected="true" data-selected="">'],
+            ["src/ui/client/tabs.ts", 'el.setAttribute(STATE_ATTRS.busy, "");'],
+          ],
         },
       },
     ],
@@ -1208,7 +1211,7 @@ export default defineRules([
             ["src/ui/server/resumable.tsx", "<div data-state={JSON.stringify(state)}>"],
             ["src/ui/client/resume.ts", "const signals = hydrateState(root.dataset.state);"],
           ],
-          passes: [["src/ui/client/resume.ts", "const signals = hydrateState(root.dataset[ISLAND_STATE_KEY]);"]],
+          passes: [["src/ui/client/resume.ts", "const signals = hydrateState(root.dataset[islandStateKey]);"]],
         },
       },
     ],
@@ -1701,26 +1704,7 @@ export default defineRules([
   {
     id: "forge-icon-shape-no-size",
     statement: 'An icon-only trigger shall take `shape="icon"`, not a `size-` or padding class.',
-    detectors: [
-      {
-        // Line-bound: a `class` written on a different line from `shape="icon"` in a multi-line tag is left to review.
-        kind: "rg",
-        pattern: String.raw`(?=.*\bshape=["']icon)(?=.*\bclass=["'][^"']*(?<![\w-])(size|p[xytrblse]?)-)`,
-        paths: ["src/"],
-        include: ["*.tsx"],
-        exclude: ["*.test.*", "*.browser.ts", "*.browser.tsx", "*.md", "*.mjs"],
-        pcre: true,
-        level: "fail",
-        examples: {
-          hits: [
-            ["src/ui/core/dialog.tsx", '<Dialog.Trigger shape="icon" class="size-8">'],
-            ["src/ui/core/dialog.tsx", '<Dialog.Trigger class="px-2" shape="icon">'],
-            ["src/ui/core/dialog.tsx", '<Dialog.Trigger shape="icon" class="ps-2">'],
-          ],
-          passes: [["src/ui/core/dialog.tsx", '<Dialog.Trigger shape="icon" class="text-muted-foreground">']],
-        },
-      },
-    ],
+    detectors: [{ kind: "lint", key: "forge/icon-shape-no-size" }],
   },
   {
     id: "forge-popover-content-named",
@@ -1742,7 +1726,7 @@ export default defineRules([
   },
   {
     id: "forge-navbar-group-label-p",
-    statement: "A `Navbar` group shall be labelled by a `<p>`, not by a heading element.",
+    statement: "A `Navbar` group shall be labeled by a `<p>`, not by a heading element.",
     detectors: [{ kind: "test", path: "src/ui/chrome/navbar-items.test.tsx" }],
   },
   {
@@ -2546,17 +2530,19 @@ export default defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`\{\.\.\.\([\w.]+ (?:!== undefined \? \{|=== undefined \? \{\} : \{)`,
+        pattern: String.raw`\.\.\.\([\w.]+(?:\["[\w-]+"\])? (?:!== undefined \? \{|=== undefined \? \{\} : \{)`,
         paths: ["src/ui/", "src/render/jsx/"],
         exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs"],
         level: "warn",
         triage:
-          "A hit is legitimate where the spread adds attributes that exist only together, such as `Carousel`'s `role` and `aria-roledescription` beside its label; a spread guarding one attribute is the breach.",
+          "A hit is legitimate where the spread adds attributes that exist only together, such as `Carousel`'s `role` and `aria-roledescription` beside its label, or builds a `Record<string, string>` a contract returns; a spread guarding one attribute or option is the breach, inside an object literal as much as in JSX.",
         examples: {
           hits: [
             ["src/ui/core/button.tsx", '<button {...(label !== undefined ? { "aria-label": label } : {})} />'],
             ["src/ui/core/button.tsx", '<button {...(props.label !== undefined ? { "aria-label": props.label } : {})} />'],
             ["src/ui/chrome/toolbar.tsx", "        {...(active === undefined ? {} : { pressed: active })}"],
+            ["src/ui/core/field.tsx", "    ...(field.scope !== undefined ? { scope: field.scope } : {}),"],
+            ["src/ui/core/field.tsx", '    ...(props["aria-describedby"] !== undefined ? { existing: props["aria-describedby"] } : {}),'],
           ],
           passes: [["src/ui/core/button.tsx", "<button aria-label={label} {...(open ? { open: true } : {})} />"]],
         },

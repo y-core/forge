@@ -17,17 +17,16 @@ export function mountViewportCollapse(options: ViewportCollapseOptions = {}): ()
   const existing = mountedCollapses.get(el);
   if (existing) return existing;
 
-  // Environmental, so it degrades: the disclosure keeps whatever state the markup gave it.
   const query = trackViewport("viewport-collapse", el, options.query ?? MD_DOWN_QUERY);
   if (query === null) return () => {};
 
   const initialOpen = el.open;
   let userOwned = false;
-  let ownWrites = 0;
+  let unreported: boolean | undefined;
   let closedByController = false;
 
   const write = (open: boolean) => {
-    ownWrites += 1;
+    unreported = open;
     el.open = open;
   };
 
@@ -39,24 +38,17 @@ export function mountViewportCollapse(options: ViewportCollapseOptions = {}): ()
       write(false);
       return;
     }
-    // The guard, not an optimization: without it the controller would open every disclosure the
-    // server rendered closed the moment the viewport went wide.
     if (!closedByController) return;
     closedByController = false;
     write(true);
   };
 
-  // Every programmatic write fires exactly one `toggle`, in order, so one decrement per event tells
-  // the controller's changes from the user's without inferring it from the resulting state.
-  const consumeOwnWrite = (): boolean => {
-    if (ownWrites === 0) return false;
-    ownWrites -= 1;
-    return true;
-  };
-
+  // The platform coalesces the `toggle` of writes made in one task into a single event, so the event reports the
+  // controller's writes only when it lands on the state the controller last wrote.
   const onToggle = () => {
-    if (consumeOwnWrite()) return;
-    userOwned = true;
+    const own = unreported !== undefined && el.open === unreported;
+    unreported = undefined;
+    if (!own) userOwned = true;
   };
 
   el.addEventListener("toggle", onToggle);
@@ -67,7 +59,6 @@ export function mountViewportCollapse(options: ViewportCollapseOptions = {}): ()
   const dispose = () => {
     query.removeEventListener("change", applyViewport);
     el.removeEventListener("toggle", onToggle);
-    // Leaves the DOM as it was found: this controller's own close is undone, and nothing else.
     if (!userOwned && closedByController) el.open = initialOpen;
     mountedCollapses.delete(el);
   };

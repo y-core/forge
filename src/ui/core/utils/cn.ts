@@ -59,19 +59,51 @@ interface TokenGroup {
   readonly group: string;
 }
 
-// `!important` wins the cascade regardless of source order, so it is part of the scope key.
+const ORDER_SENSITIVE_VARIANTS = new Set([
+  "*",
+  "**",
+  "after",
+  "backdrop",
+  "before",
+  "details-content",
+  "file",
+  "first-letter",
+  "first-line",
+  "marker",
+  "placeholder",
+  "selection",
+]);
+
+function isOrderSensitive(variant: string): boolean {
+  return variant.startsWith("[") || ORDER_SENSITIVE_VARIANTS.has(variant);
+}
+
+function scopeOf(prefix: readonly string[]): string {
+  const segments: string[] = [];
+  let run: string[] = [];
+  for (const variant of prefix) {
+    if (!isOrderSensitive(variant)) {
+      run.push(variant);
+      continue;
+    }
+    segments.push(...run.sort(), variant);
+    run = [];
+  }
+  segments.push(...run.sort());
+  return segments.map((variant) => `${variant}:`).join("");
+}
+
 function resolveToken(token: string): TokenGroup | undefined {
   const { prefix, utility, important } = splitModifiers(token);
   const group = classGroup(stripValueSlash(utility));
   if (group === undefined) return undefined;
 
-  const bang = important ? "!" : "";
-  if (prefix.length === 0) return { scope: bang, group };
-  if (prefix.length === 1) return { scope: `${bang}${prefix[0]}:`, group };
-  return { scope: `${bang}${[...prefix].sort().join(":")}:`, group };
+  // `!important` wins the cascade regardless of source order, so it is part of the scope key.
+  return { scope: `${important ? "!" : ""}${scopeOf(prefix)}`, group };
 }
 
 const CACHE_LIMIT = 512;
+const MAX_CACHED_LENGTH = 2048;
 const cache = new Map<string, string>();
 
 function resolve(joined: string): string {
@@ -81,7 +113,6 @@ function resolve(joined: string): string {
   const keep: boolean[] = new Array(tokens.length).fill(true);
   const consumed = new Set<string>();
 
-  // Right-to-left with first-occurrence-wins is what makes the *last* utility the winner.
   for (let i = tokens.length - 1; i >= 0; i -= 1) {
     const resolved = resolveToken(tokens[i] as string);
     if (resolved === undefined) continue;
@@ -103,13 +134,14 @@ function resolve(joined: string): string {
   return tokens.filter((_, i) => keep[i]).join(" ");
 }
 
-/** Joins class-name fragments into one string, dropping falsy entries and resolving Tailwind conflicts in favour of the later argument. @public */
+/** Joins class-name fragments into one string, dropping falsy entries and resolving Tailwind conflicts in favor of the later argument. @public */
 export function cn(...classes: (string | false | null | undefined)[]): string {
   const joined = classes.filter(Boolean).join(" ");
   const hit = cache.get(joined);
   if (hit !== undefined) return hit;
 
   const resolved = resolve(joined);
+  if (joined.length > MAX_CACHED_LENGTH) return resolved;
   if (cache.size >= CACHE_LIMIT) cache.clear();
   cache.set(joined, resolved);
   return resolved;

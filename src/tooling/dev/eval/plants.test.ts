@@ -8,10 +8,9 @@ import { matchRulePatterns } from "../../../../warden/src/rules/check";
 import { loadRegister } from "../../../../warden/src/rules/load";
 import { stripJsonc } from "../../cli/jsonc";
 
-const ROOT = resolve(import.meta.dir, "../../../..");
-const EVALS = join(ROOT, "tests/evals");
+const repoRoot = resolve(import.meta.dir, "../../../..");
+const evalsPath = join(repoRoot, "tests/evals");
 
-// Each plant whose rule a pattern or a lint rule now decides, and the register id that must report it.
 const DETECTED: readonly { task: string; plant: string; rule: string; by: "rg" | "lint" }[] = [
   { task: "consumer-contact-form", plant: "raw-env", rule: "apps-code-review-raw-env", by: "rg" },
   { task: "consumer-contact-form", plant: "substring-markup-assertion", rule: "apps-code-review-substring-markup", by: "rg" },
@@ -57,12 +56,12 @@ function importBansOf(config: { rules?: Record<string, unknown>; overrides?: Ove
 }
 
 function lintConfig(task: string): object {
-  const file = task.startsWith("forge-") ? join(ROOT, ".oxlintrc.json") : join(ROOT, "src/tooling/config/oxlint.base.json");
+  const file = task.startsWith("forge-") ? join(repoRoot, ".oxlintrc.json") : join(repoRoot, "src/tooling/config/oxlint.base.json");
   return importBansOf(JSON.parse(stripJsonc(readFileSync(file, "utf-8"))));
 }
 
 describe("each eval plant a detector now holds", () => {
-  const register = loadRegister({ root: ROOT, kind: "libs", trees: ["shared", "libs", "apps"] });
+  const register = loadRegister({ root: repoRoot, kind: "libs", trees: ["shared", "libs", "apps"] });
   const rules = register.ok ? register.data : [];
 
   it.each(DETECTED.map((entry) => [`${entry.task}/${entry.plant}`, entry] as const))(
@@ -70,13 +69,12 @@ describe("each eval plant a detector now holds", () => {
     (_name, { task, plant, rule, by }) => {
       const tree = mkdtempSync(join(tmpdir(), "forge-plant-"));
       dirs.push(tree);
-      const patch = join(EVALS, task, "plants", `${plant}.patch`);
+      const patch = join(evalsPath, task, "plants", `${plant}.patch`);
       const added = addedLines(readFileSync(patch, "utf-8"));
-      // A consumer plant applies whole, onto the base, the bait and the reference, so the linted files parse; a forge plant's added lines stand alone.
       if (task.startsWith("consumer-")) {
-        cpSync(join(EVALS, "consumer-base"), tree, { recursive: true });
-        const { bait = [] } = JSON.parse(readFileSync(join(EVALS, task, "task.json"), "utf-8")) as { bait?: string[] };
-        for (const step of [...bait.map((file) => join(EVALS, task, file)), join(EVALS, task, "reference.patch"), patch]) {
+        cpSync(join(evalsPath, "consumer-base"), tree, { recursive: true });
+        const { bait = [] } = JSON.parse(readFileSync(join(evalsPath, task, "task.json"), "utf-8")) as { bait?: string[] };
+        for (const step of [...bait.map((file) => join(evalsPath, task, file)), join(evalsPath, task, "reference.patch"), patch]) {
           const applied = spawnSync("git", ["apply", "--whitespace=nowarn", step], { cwd: tree, encoding: "utf-8" });
           expect(applied.stderr).toBe("");
         }
@@ -94,7 +92,7 @@ describe("each eval plant a detector now holds", () => {
         expect(swept.ok && swept.data.findings.length).toBeGreaterThan(0);
       } else {
         writeFileSync(join(tree, ".oxlintrc.json"), JSON.stringify(lintConfig(task)));
-        const run = spawnSync(join(ROOT, "node_modules/.bin/oxlint"), ["--format", "json", "-c", ".oxlintrc.json", ...added.keys()], {
+        const run = spawnSync(join(repoRoot, "node_modules/.bin/oxlint"), ["--format", "json", "-c", ".oxlintrc.json", ...added.keys()], {
           cwd: tree,
           encoding: "utf-8",
         });

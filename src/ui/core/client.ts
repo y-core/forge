@@ -16,6 +16,7 @@ import { mountTurnstile } from "../client/turnstile";
 import { ALERT_SCOPE } from "../contracts/alert-contract";
 import { ANNOUNCER_SCOPE } from "../contracts/announcer-contract";
 import { DIALOG_OPEN_MODAL_ATTR, DIALOG_SCOPE } from "../contracts/dialog-contract";
+import { FILTER_SCOPE } from "../contracts/filter-contract";
 import { INPUT_FORMAT_SCOPE } from "../contracts/input-format-contract";
 import { MENU_SCOPE } from "../contracts/menu-contract";
 import { NUMBER_FIELD_SCOPE } from "../contracts/number-field-contract";
@@ -24,14 +25,9 @@ import { POPOVER_SCOPE } from "../contracts/overlay-contract";
 import { SLIDER_OUTPUT_SLOT, SLIDER_SCOPE } from "../contracts/slider-contract";
 import { TABS_SCOPE } from "../contracts/tabs-contract";
 import { TOAST_CONTAINER_SCOPE, TOAST_DURATION_KEY, TOAST_SCOPE } from "../contracts/toast-contract";
-import {
-  FILTER_SCOPE,
-  TOGGLE_GROUP_ITEM_SELECTOR,
-  TOGGLE_GROUP_MULTIPLE_ATTR,
-  TOGGLE_GROUP_SCOPE,
-  TOOLTIP_SCOPE,
-} from "../contracts/toggle-contract";
+import { TOGGLE_GROUP_ITEM_SELECTOR, TOGGLE_GROUP_MULTIPLE_ATTR, TOGGLE_GROUP_SCOPE } from "../contracts/toggle-contract";
 import { TOOLBAR_ITEM_SELECTOR, TOOLBAR_SCOPE } from "../contracts/toolbar-contract";
+import { TOOLTIP_SCOPE } from "../contracts/tooltip-contract";
 import { TURNSTILE_SCOPE } from "../contracts/turnstile-contract";
 import type { MenuAction } from "../contracts/types";
 import type { SliderAction } from "../contracts/types";
@@ -124,17 +120,12 @@ registerScope<SliderAction>(SLIDER_SCOPE, {
 
 registerScope(DIALOG_SCOPE, {
   eager: true,
-  setup: ({ root }) => {
-    // The `open` attribute always yields a non-modal dialog, so an SSR-open modal has to be opened
-    // here — and `showModal()` throws `InvalidStateError` on one already open.
+  setup: ({ root, signal }) => {
     const dialog = root as HTMLDialogElement;
-    if (root.hasAttribute(DIALOG_OPEN_MODAL_ATTR) && !dialog.open) {
-      dialog.showModal?.();
-      dialog.addEventListener("close", () => root.removeAttribute(DIALOG_OPEN_MODAL_ATTR), { once: true });
-    }
+    if (!root.hasAttribute(DIALOG_OPEN_MODAL_ATTR)) return;
+    if (!dialog.open) dialog.showModal?.();
+    dialog.addEventListener("close", () => root.removeAttribute(DIALOG_OPEN_MODAL_ATTR), { once: true, signal });
   },
 });
 
-// Eager, but nothing is fetched here: `setup` only installs the `focusin` listener that gates
-// Cloudflare's script, so a page whose markup renders no widget never resumes this scope at all.
 registerScope(TURNSTILE_SCOPE, { eager: true, setup: ({ root }) => mountTurnstile(root) });

@@ -1,7 +1,3 @@
-import { chmodSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
-import process from "node:process";
-
 import { err, ok } from "../../../result/result";
 import type { Result } from "../../../result/types";
 import { CliError } from "../../cli/errors";
@@ -9,6 +5,7 @@ import { countComments, formatPath } from "../../cli/jsonc";
 import { applyJsoncEdits } from "../../cli/jsonc-edit";
 import type { JsoncEdit } from "../../cli/types";
 import type { WranglerConfig } from "../types";
+import { writeFileAtomic } from "../write-atomic";
 import { diffConfig } from "./diff";
 import { decodeWranglerSource } from "./parse";
 import type { ConfigDiff, LoadedWranglerConfig, PreparedConfigWrite, WriteOutcome } from "./types";
@@ -17,26 +14,6 @@ function describeUnsupported(diffs: ConfigDiff[]): string[] {
   return diffs
     .filter((d): d is Extract<ConfigDiff, { kind: "unsupported" }> => d.kind === "unsupported")
     .map((d) => `${formatPath(d.path)} (${d.reason})`);
-}
-
-function writeAtomic(path: string, text: string): void {
-  // Same directory, so the rename is within one filesystem and therefore atomic; the pid keeps
-  // two concurrent runs from staging through each other's temp file.
-  const temp = join(dirname(path), `.${basename(path)}.forge-${process.pid}.tmp`);
-  try {
-    writeFileSync(temp, text, "utf-8");
-    try {
-      chmodSync(temp, statSync(path).mode);
-    } catch {
-      // Not every filesystem permits chmod; the content matters more than the mode.
-    }
-    renameSync(temp, path);
-  } catch (e) {
-    try {
-      unlinkSync(temp);
-    } catch {}
-    throw e;
-  }
 }
 
 function planSplice(loaded: LoadedWranglerConfig, updated: WranglerConfig): Result<PreparedConfigWrite, string[]> {
@@ -76,11 +53,11 @@ export function prepareWranglerConfigWrite(loaded: LoadedWranglerConfig, updated
 /** Writes a prepared config change atomically, or nothing when it holds no edit. @internal */
 export function commitWranglerConfigWrite(prepared: PreparedConfigWrite): WriteOutcome {
   if (prepared.edits === 0) return { path: prepared.path, written: false, edits: 0 };
-  writeAtomic(prepared.path, prepared.text);
+  writeFileAtomic(prepared.path, prepared.text, "preserve");
   return { path: prepared.path, written: true, edits: prepared.edits };
 }
 
-/** Writes resolved IDs back into the config, preserving every byte the change does not touch. */
+/** Writes resolved IDs back into the config, preserving every byte the change does not touch. @internal */
 export function writeWranglerConfig(
   loaded: LoadedWranglerConfig,
   updated: WranglerConfig,
@@ -129,6 +106,6 @@ function forceRewrite(
   comments: number,
   unsupported: string[],
 ): Result<WriteOutcome, CliError> {
-  writeAtomic(loaded.path, `${JSON.stringify(updated, null, 2)}\n`);
+  writeFileAtomic(loaded.path, `${JSON.stringify(updated, null, 2)}\n`, "preserve");
   return ok({ path: loaded.path, written: true, edits: 0, lost: { comments, unsupported } });
 }

@@ -1,13 +1,23 @@
 import { Fragment } from "../jsx/jsx-runtime";
-import type { PdfContent, PdfElement } from "./types";
+import type { PdfBlock, PdfContent, PdfElement } from "./types";
 
 interface Descriptor {
   type: unknown;
   props: Record<string, unknown>;
 }
 
+/** A block as the opaque element a component answers with. @internal */
+export function sealPdfElement(block: PdfBlock): PdfElement {
+  return block as unknown as PdfElement;
+}
+
+/** The block behind an element, which every element a component built is. @internal */
+export function openPdfElement(element: PdfElement): PdfBlock {
+  return element as unknown as PdfBlock;
+}
+
 function isElement(value: unknown): value is PdfElement {
-  return typeof value === "object" && value !== null && typeof (value as PdfElement).fragments === "function";
+  return typeof value === "object" && value !== null && typeof (value as Partial<PdfBlock>).fragments === "function";
 }
 
 function isDescriptor(value: unknown): value is Descriptor {
@@ -18,8 +28,6 @@ function isText(value: unknown): value is string | number {
   return typeof value === "string" || typeof value === "number";
 }
 
-// A component whose children are words takes them as its own text; one whose children are elements
-// takes them lowered. Deciding here is what lets `Heading` and `Stack` share a single call shape.
 function loweredChildren(raw: unknown): unknown {
   if (isText(raw)) return String(raw);
   if (Array.isArray(raw) && raw.length > 0 && raw.every(isText)) return raw.map(String).join("");
@@ -35,8 +43,6 @@ export function convertToPdfElements(content: PdfContent): PdfElement[] {
 
   const { type, props } = content;
   const children = loweredChildren(props.children);
-  // A fragment has no component of its own: the transform emits it as the marker, so its children
-  // are the whole of it.
   if (type === Fragment) return Array.isArray(children) ? (children as PdfElement[]) : [];
   if (typeof type !== "function") return [];
   const built = (type as (given: Record<string, unknown>) => unknown)({ ...props, children });

@@ -13,8 +13,6 @@ export function createKVStore<T = unknown>(kv: KVNamespaceLike, options?: KVStor
     );
   }
   const prefix = options?.prefix;
-  // The separator is matched as the first `||` in the stored name, so a prefix holding one, or ending
-  // in `|`, and a key opening with `|` would each let two stores' keys land on the same name.
   if (prefix?.includes("||") || prefix?.endsWith("|")) {
     throw new Error(`createKVStore: \`prefix\` must not contain "||" or end with "|": ${prefix}`);
   }
@@ -23,8 +21,8 @@ export function createKVStore<T = unknown>(kv: KVNamespaceLike, options?: KVStor
   const logger = options?.logger ?? createLogger("storage/kv", { minLevel: "warn" });
 
   function validateKey(key: string): void {
-    if (key.includes("||")) throw new Error(`KV key must not contain "||": ${key}`);
-    if (key.startsWith("|")) throw new Error(`KV key must not start with "|": ${key}`);
+    if (key.includes("||")) throw new Error('KV key must not contain "||"');
+    if (key.startsWith("|")) throw new Error('KV key must not start with "|"');
   }
 
   function prefixKey(key: string): string {
@@ -37,7 +35,7 @@ export function createKVStore<T = unknown>(kv: KVNamespaceLike, options?: KVStor
     return name.startsWith(pfx) ? name.slice(pfx.length) : name;
   }
 
-  function putOptions(opts?: KVSetOptions): { expirationTtl?: number; expiration?: number; metadata?: unknown } | undefined {
+  function buildPutOptions(opts?: KVSetOptions): { expirationTtl?: number; expiration?: number; metadata?: unknown } | undefined {
     const ttl = opts?.ttl ?? defaultTtl;
     if (ttl === undefined && opts?.expiration === undefined && opts?.metadata === undefined) return undefined;
     return {
@@ -82,7 +80,7 @@ export function createKVStore<T = unknown>(kv: KVNamespaceLike, options?: KVStor
     set(key, value, opts) {
       return captureResult(async () => {
         validateKey(key);
-        await kv.put(prefixKey(key), codec.encode(value), putOptions(opts));
+        await kv.put(prefixKey(key), codec.encode(value), buildPutOptions(opts));
       });
     },
 
@@ -100,7 +98,7 @@ export function createKVStore<T = unknown>(kv: KVNamespaceLike, options?: KVStor
         if (raw !== null) return codec.decode(raw);
         logger.debug("kv.miss");
         const value = await factory();
-        await kv.put(prefixKey(key), codec.encode(value), putOptions(opts));
+        await kv.put(prefixKey(key), codec.encode(value), buildPutOptions(opts));
         return value;
       });
     },

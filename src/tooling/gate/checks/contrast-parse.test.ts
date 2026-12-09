@@ -1,6 +1,12 @@
 import { describe, expect, it } from "bun:test";
 
-import { checkAccepted, checkDarkModeDeclarations, parseThemeDeclarations, resolveRoleStepDeclaration } from "./contrast-parse";
+import {
+  mergeThemes,
+  parseThemeDeclarations,
+  resolveRoleStepDeclaration,
+  validateAcceptedRows,
+  validateDarkModeDeclarations,
+} from "./contrast-parse";
 
 describe("parseThemeDeclarations", () => {
   const css = `:root {
@@ -50,29 +56,91 @@ describe("parseThemeDeclarations", () => {
   });
 });
 
-describe("checkDarkModeDeclarations", () => {
+describe("mergeThemes", () => {
+  const forge = parseThemeDeclarations(":root {\n  --gray-1: light-dark(#ffffff, #000000);\n}");
+
+  it("drops an earlier file's dark branch when a later file restates the step as one value", () => {
+    const merged = mergeThemes([
+      { file: "forge.css", parsed: forge },
+      { file: "app.css", parsed: parseThemeDeclarations(":root { --gray-1: #777777; }") },
+    ]);
+
+    expect(merged.dark.has("--gray-1")).toBe(false);
+    expect(resolveRoleStepDeclaration(merged, "dark", "--gray-1")).toEqual({ value: "#777777", line: 1, file: "app.css" });
+  });
+
+  it("keeps a later file's own dark branch, and an earlier one no later file restates", () => {
+    const merged = mergeThemes([
+      { file: "forge.css", parsed: forge },
+      { file: "app.css", parsed: parseThemeDeclarations(":root { --gray-2: light-dark(#eeeeee, #111111); }") },
+    ]);
+
+    expect(merged.dark.get("--gray-1")?.value).toBe("#000000");
+    expect(merged.dark.get("--gray-2")?.file).toBe("app.css");
+  });
+});
+
+describe("validateDarkModeDeclarations", () => {
   it("passes a role step written per-mode", () => {
-    expect(checkDarkModeDeclarations(parseThemeDeclarations(":root { --gray-6: light-dark(#fff, #000); }"), "theme.css")).toEqual([]);
+    expect(validateDarkModeDeclarations(parseThemeDeclarations(":root { --gray-6: light-dark(#fff, #000); }"), "theme.css")).toEqual([]);
   });
 
   it("fails a semantic token given two values, which the step below it owns instead", () => {
-    const findings = checkDarkModeDeclarations(parseThemeDeclarations(":root { --border: light-dark(#fff, #000); }"), "theme.css");
+    const findings = validateDarkModeDeclarations(parseThemeDeclarations(":root { --border: light-dark(#fff, #000); }"), "theme.css");
     expect(findings).toHaveLength(1);
     expect(findings[0]?.message).toContain("`--border` is written with `light-dark()`");
   });
 });
 
-describe("checkAccepted", () => {
+describe("validateAcceptedRows", () => {
   const parsed = parseThemeDeclarations(":root { --gray-9: #777777; --muted: var(--gray-9); }");
-  const row = { token: "--muted", step: "--gray-9", value: { light: "#777777", dark: "#777777" }, measured: "4.2:1" };
+  const row = {
+    token: "--muted",
+    step: "--gray-9",
+    value: { light: "#777777", dark: "#777777" },
+    measured: { light: { "--background": 4.2 }, dark: { "--background": 4.2 } },
+  };
 
   it("passes an accepted row whose step, value and reason all hold", () => {
-    expect(checkAccepted(parsed, [{ ...row, reason: "decorative only" }], "theme.css")).toEqual([]);
+    expect(validateAcceptedRows(parsed, [{ ...row, reason: "decorative only" }], "theme.css")).toEqual([]);
   });
 
   it("fails an accepted row whose reason is blank, naming its token", () => {
-    expect(checkAccepted(parsed, [{ ...row, reason: "  " }], "theme.css").map(({ message }) => message)).toEqual([
+    expect(validateAcceptedRows(parsed, [{ ...row, reason: "  " }], "theme.css").map(({ message }) => message)).toEqual([
       "`--muted` is an accepted exemption with an empty reason — an exemption without a stated reason does not hold",
+    ]);
+  });
+
+  const judge = (css: string) =>
+    validateAcceptedRows(parseThemeDeclarations(css), [{ ...row, reason: "decorative only" }], "theme.css").map(({ file, line, message }) => [
+      file,
+      line,
+      message,
+    ]);
+
+  it("fails an accepted row whose token `:root` does not declare", () => {
+    expect(judge(":root { --gray-9: #777777; }")).toEqual([
+      ["theme.css", 1, "`--muted` is not declared in `:root` — the contract resolves it through `var(--gray-9)`"],
+    ]);
+  });
+
+  it("fails an accepted row whose token is re-pointed off the step its ratios were measured against, at the token's line", () => {
+    expect(judge(":root {\n  --gray-9: #777777;\n  --gray-10: #555555;\n  --muted: var(--gray-10);\n}")).toEqual([
+      [
+        "theme.css",
+        4,
+        "`--muted` is `var(--gray-10)` but the contract resolves it through `var(--gray-9)` — the ratios below were measured against that step, so re-point the token or move the row to the step it now uses",
+      ],
+    ]);
+  });
+
+  it("fails an accepted row whose token is written with `light-dark()`, since only a role step may differ by mode", () => {
+    expect(judge(":root {\n  --gray-9: #777777;\n  --muted: light-dark(var(--gray-9), var(--gray-9));\n}")).toEqual([
+      [
+        "theme.css",
+        3,
+        "`--muted` is written with `light-dark()` — the semantic layer is mode-free, and only a role step may differ by mode. A step means the same thing in both modes, so re-point `--gray-9` instead of giving the token two values",
+      ],
     ]);
   });
 });

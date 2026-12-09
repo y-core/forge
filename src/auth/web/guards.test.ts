@@ -1,7 +1,8 @@
 import { describe, expect, it, spyOn } from "bun:test";
 
 import { RequestContext } from "@remix-run/fetch-router";
-import { get, route } from "@remix-run/fetch-router/routes";
+import { get, Route, route } from "@remix-run/fetch-router/routes";
+import type { RouteMap } from "@remix-run/fetch-router/routes";
 import { createCookieSessionStorage } from "@remix-run/session/cookie-storage";
 
 import { Forge } from "../../app/forge-app";
@@ -13,7 +14,7 @@ import type { AppContext, Refusal, RefuseHook } from "../../context/types";
 import { getAppContext } from "../../context/types";
 import { importKeyRing } from "../../crypto/keyring/ring";
 import type { KeyRing } from "../../crypto/keyring/types";
-import { bytesToHex } from "../../crypto/primitives/mod";
+import { bytesToHex } from "../../crypto/primitives/bytes";
 import { requestLog } from "../../logging/request-logger";
 import { ok } from "../../result/result";
 import { deriveRouteKeySuffix } from "../../security/rate-limit";
@@ -69,17 +70,17 @@ import {
 import { listAuthEnrollmentPaths, createAuthPaths } from "./paths";
 import { defineAccountRoutes, defineAdminRoutes, AUTH_ROUTE_GROUPS, defineAuthRoutes } from "./routes";
 import { createAuthRequestServices } from "./services";
-import type { AuthGuardChainOptions, AuthGuardServices, AuthIdentity, AuthRequestServicesResolver } from "./types";
+import type { AuthGuardChainOptions, AuthGuardServices, AuthIdentity, AuthRequestServicesResolver, AuthRouteGroup, AuthRouteMaps } from "./types";
 import {
   approvedSession,
   FAKE_APPROVAL_CODE,
   FAKE_RATE_LIMITS,
   FAKE_UNLIMITED_GROUPS,
-  fakeApproval,
-  fakeAuthServicesResolver,
-  fakeAuthSessionStore,
-  fakeFactorRegistry,
-  fakeFactorStore,
+  createFakeApproval,
+  createFakeAuthServicesResolver,
+  createFakeAuthSessionStore,
+  createFakeFactorRegistry,
+  createFakeFactorStore,
   fakeLimiterContribution,
   fakeSessionCookie,
   fakeWebRing,
@@ -91,7 +92,7 @@ const adminMap = defineAdminRoutes("/admin");
 const flatAccountMap = route("/account", { passkeys: get("/passkeys") });
 const paths = { auth: createAuthPaths(authMap), account: createAuthPaths(accountMap), admin: createAuthPaths(adminMap) };
 
-function fakeAuthUser(overrides: Partial<AuthUser> = {}): AuthUser {
+function createFakeAuthUser(overrides: Partial<AuthUser> = {}): AuthUser {
   return {
     id: "u1",
     email: "ada@example.com",
@@ -109,17 +110,17 @@ function fakeAuthUser(overrides: Partial<AuthUser> = {}): AuthUser {
 
 const guardSessionRows = new Map<string, AuthSessionRecord & { readonly userId: string }>();
 
-const guardSeeder = fakeAuthSessionStore([], guardSessionRows);
+const guardSeeder = createFakeAuthSessionStore([], guardSessionRows);
 
-function fakeSessions(users: readonly AuthUser[]): Pick<AuthSessionStore, "resolve"> {
-  return fakeAuthSessionStore(users, guardSessionRows);
+function createFakeSessions(users: readonly AuthUser[]): Pick<AuthSessionStore, "resolve"> {
+  return createFakeAuthSessionStore(users, guardSessionRows);
 }
 
 const unavailableSessions: Pick<AuthSessionStore, "resolve"> = { resolve: async () => ({ ok: false, error: new Error("db down") as never }) };
 
 type FakeRegistry = Pick<AuthFactorRegistry, "resolve">;
 
-function fakeFactors(resolution: AuthFactorResolution): FakeRegistry {
+function createFakeFactors(resolution: AuthFactorResolution): FakeRegistry {
   return { resolve: async () => ok(resolution) };
 }
 
@@ -137,16 +138,18 @@ function recordingFactors(resolution: AuthFactorResolution): FakeRegistry & { re
 }
 
 function servicesOver(sessions: Pick<AuthSessionStore, "resolve">): AuthRequestServicesResolver {
-  return fakeAuthServicesResolver({ sessions: { ...fakeAuthSessionStore([]), resolve: (tokenHash, at) => sessions.resolve(tokenHash, at) } });
+  return createFakeAuthServicesResolver({
+    sessions: { ...createFakeAuthSessionStore([]), resolve: (tokenHash, at) => sessions.resolve(tokenHash, at) },
+  });
 }
 
 function perRequest<T>(value: T): () => T {
   return () => value;
 }
 
-const satisfied = perRequest(fakeFactors({ status: "satisfied" }));
+const satisfied = perRequest(createFakeFactors({ status: "satisfied" }));
 
-const stepUpOwed = perRequest(fakeFactors({ status: "step-up-required", kinds: ["totp-app"] }));
+const stepUpOwed = perRequest(createFakeFactors({ status: "step-up-required", kinds: ["totp-app"] }));
 
 const enrollment = {
   enrollmentPaths: listAuthEnrollmentPaths(paths.auth),
@@ -213,27 +216,27 @@ async function sessionOf(res: Response): Promise<Record<string, unknown>> {
 
 describe("requireAuth", () => {
   it("redirects an anonymous request to the sign-in path with the return-to it came from", async () => {
-    const app = guardedApp([requireAuth(guardOptions(fakeSessions([])))]);
+    const app = guardedApp([requireAuth(guardOptions(createFakeSessions([])))]);
     const res = await app.request("/account/passkeys?tab=all");
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe("/auth/signin?next=%2Faccount%2Fpasskeys%3Ftab%3Dall");
   });
 
   it("records no return-to off a mutation, and answers 303 so the method is not replayed against the sign-in page", async () => {
-    const app = guardedApp([requireAuth(guardOptions(fakeSessions([])))]);
+    const app = guardedApp([requireAuth(guardOptions(createFakeSessions([])))]);
     const res = await app.request("/account/passkeys?tab=all", { method: "POST" });
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("/auth/signin");
   });
 
   it("navigates an anonymous htmx request to sign-in with HX-Redirect, which fetch cannot follow into the page", async () => {
-    const app = guardedApp([requireAuth(guardOptions(fakeSessions([])))]);
+    const app = guardedApp([requireAuth(guardOptions(createFakeSessions([])))]);
     const res = await app.request("/account/passkeys", { method: "DELETE", headers: { "HX-Request": "true" } });
     expect({ ...locationOf(res), redirect: res.headers.get("hx-redirect") }).toEqual({ status: 204, location: null, redirect: "/auth/signin" });
   });
 
   it("varies the HX-Redirect answer on HX-Request and the HX-Current-URL it read, the plain redirect on HX-Request", async () => {
-    const app = guardedApp([requireAuth(guardOptions(fakeSessions([])))]);
+    const app = guardedApp([requireAuth(guardOptions(createFakeSessions([])))]);
     const answers = await Promise.all(
       [{ "HX-Request": "true" }, {}].map(async (headers) => {
         const res = await app.request("/account/passkeys", { headers });
@@ -247,7 +250,7 @@ describe("requireAuth", () => {
   });
 
   it("records the page an htmx GET was sent from as the return-to, not the fragment endpoint it asked", async () => {
-    const app = guardedApp([requireAuth(guardOptions(fakeSessions([])))]);
+    const app = guardedApp([requireAuth(guardOptions(createFakeSessions([])))]);
     const res = await app.request("/admin/users", {
       headers: { "HX-Request": "true", "HX-Current-URL": "http://localhost/account/passkeys?tab=all" },
     });
@@ -260,7 +263,7 @@ describe("requireAuth", () => {
   });
 
   it("records the page an htmx mutation was sent from, which the visitor can arrive back at by GET", async () => {
-    const app = guardedApp([requireAuth(guardOptions(fakeSessions([])))]);
+    const app = guardedApp([requireAuth(guardOptions(createFakeSessions([])))]);
     const res = await app.request("/account/passkeys", {
       method: "POST",
       headers: { "HX-Request": "true", "HX-Current-URL": "http://localhost/admin/users" },
@@ -269,7 +272,7 @@ describe("requireAuth", () => {
   });
 
   it("records no return-to off an htmx request whose current URL is missing, cross-origin or unparseable", async () => {
-    const app = guardedApp([requireAuth(guardOptions(fakeSessions([])))]);
+    const app = guardedApp([requireAuth(guardOptions(createFakeSessions([])))]);
     const currents = [undefined, "https://evil.example/account/passkeys", "not a url"];
     const redirects = await Promise.all(
       currents.map(async (current) => {
@@ -281,7 +284,7 @@ describe("requireAuth", () => {
   });
 
   it("refuses a `json` group with a body rather than a sign-in redirect a controller cannot read", async () => {
-    const app = guardedApp([requireAuth({ ...guardOptions(fakeSessions([])), medium: "json" })]);
+    const app = guardedApp([requireAuth({ ...guardOptions(createFakeSessions([])), medium: "json" })]);
     const res = await app.request("/account/passkeys", { method: "POST" });
     expect(res.status).toBe(401);
     expect(res.headers.get("content-type")).toBe("application/json; charset=utf-8");
@@ -290,12 +293,12 @@ describe("requireAuth", () => {
   });
 
   it("establishes the identity and continues for a signed-in user", async () => {
-    const app = guardedApp([requireAuth(guardOptions(fakeSessions([fakeAuthUser()])))], { userId: "u1" });
+    const app = guardedApp([requireAuth(guardOptions(createFakeSessions([createFakeAuthUser()])))], { userId: "u1" });
     expect(await (await app.request("/account/passkeys")).text()).toBe("passkeys");
   });
 
   it("denies a deactivated user and sends back a session cookie carrying no identity", async () => {
-    const app = guardedApp([requireAuth(guardOptions(fakeSessions([fakeAuthUser({ deactivatedAt: 99 })])))], { userId: "u1" });
+    const app = guardedApp([requireAuth(guardOptions(createFakeSessions([createFakeAuthUser({ deactivatedAt: 99 })])))], { userId: "u1" });
     const res = await app.request("/account/passkeys");
 
     expect(res.status).toBe(302);
@@ -314,7 +317,7 @@ describe("requireAuth", () => {
   });
 
   it("sends a session unused for the whole idle bound to sign in, and admits one used inside it", async () => {
-    const users = fakeSessions([fakeAuthUser()]);
+    const users = createFakeSessions([createFakeAuthUser()]);
     const idle = guardedApp([requireAuth(guardOptions(users))], { userId: "u1", signedInAt: Date.now() - AUTH_SESSION_IDLE_MS - 1 });
     const active = guardedApp([requireAuth(guardOptions(users))], { userId: "u1", signedInAt: Date.now() - AUTH_SESSION_IDLE_MS + 60_000 });
 
@@ -323,7 +326,7 @@ describe("requireAuth", () => {
   });
 
   it("throws when no session middleware ran, rather than reading as a correct denial", async () => {
-    const guard = requireAuth(guardOptions(fakeSessions([])));
+    const guard = requireAuth(guardOptions(createFakeSessions([])));
     const context = new RequestContext(new Request("http://localhost/account/passkeys"));
     await expect(guard(context, async () => new Response("ok"))).rejects.toThrow(NO_SESSION);
   });
@@ -332,7 +335,7 @@ describe("requireAuth", () => {
 describe("requireAuth — a relying app's services, holding only a session store and no D1", () => {
   function sessionsOnly(users: readonly AuthUser[]): AuthGuardServices & { readonly asked: string[] } {
     const asked: string[] = [];
-    const store = fakeSessions(users);
+    const store = createFakeSessions(users);
     return {
       asked,
       sessions: () => ({
@@ -346,7 +349,7 @@ describe("requireAuth — a relying app's services, holding only a session store
   }
 
   function sessionsOnlyApp(services: AuthGuardServices, seed: SessionSeed): Forge {
-    return guardedApp([requireAuth({ ...guardOptions(fakeSessions([])), services })], seed);
+    return guardedApp([requireAuth({ ...guardOptions(createFakeSessions([])), services })], seed);
   }
 
   async function seededBy(request: () => Promise<Response>): Promise<{ readonly res: Response; readonly seeded: string[] }> {
@@ -356,7 +359,7 @@ describe("requireAuth — a relying app's services, holding only a session store
   }
 
   it("admits a session the store resolves, having asked the store for it", async () => {
-    const services = sessionsOnly([fakeAuthUser()]);
+    const services = sessionsOnly([createFakeAuthUser()]);
     const { res, seeded } = await seededBy(() => sessionsOnlyApp(services, { userId: "u1" }).request("/account/passkeys"));
 
     expect({ status: res.status, body: await res.text(), asked: services.asked }).toEqual({ status: 200, body: "passkeys", asked: seeded });
@@ -375,7 +378,7 @@ describe("requireAuth — a relying app's services, holding only a session store
 });
 
 describe("requireAuth — the second factor a session still owes", () => {
-  const users = fakeSessions([fakeAuthUser()]);
+  const users = createFakeSessions([createFakeAuthUser()]);
 
   it("sends a session owing a required second factor to the step-up page rather than admitting it", async () => {
     const app = guardedApp([requireAuth(guardOptions(users, stepUpOwed))], { userId: "u1" });
@@ -468,13 +471,15 @@ describe("requireAuth — the second factor a session still owes", () => {
   });
 
   it("admits a session owing an enrollment, which is a page to visit and not a refusal", async () => {
-    const owing = perRequest(fakeFactors({ status: "enrollment-required", kinds: ["totp-app"], stepUpKinds: [] }));
+    const owing = perRequest(createFakeFactors({ status: "enrollment-required", kinds: ["totp-app"], stepUpKinds: [] }));
     const app = guardedApp([requireAuth(guardOptions(users, owing))], { userId: "u1" });
 
     expect(await (await app.request("/account/passkeys")).text()).toBe("passkeys");
   });
 
-  const enrollmentBesideHeld = perRequest(fakeFactors({ status: "enrollment-required", kinds: ["totp-app"], stepUpKinds: ["recovery-code"] }));
+  const enrollmentBesideHeld = perRequest(
+    createFakeFactors({ status: "enrollment-required", kinds: ["totp-app"], stepUpKinds: ["recovery-code"] }),
+  );
 
   it("sends an owed enrollment to verify while the account holds a confirmed factor this session has not proved", async () => {
     const res = await guardedApp([requireAuth(guardOptions(users, enrollmentBesideHeld))], { userId: "u1" }).request("/account/passkeys");
@@ -555,7 +560,7 @@ async function statementsOfSignedInRequest(
   const db = createFakeAuthD1([{ id: userId, email: "ada@example.test", isAdmin: true, factors: [{ kind: "totp-app" }] }]);
   const client = createD1Client(db as never);
   const sessions = createAuthSessionStore(client);
-  const factors = fakeFactorRegistry(["totp-app"], [], createFactorStore(client));
+  const factors = createFakeFactorRegistry(["totp-app"], [], createFactorStore(client));
   const signedInAt = 1_000_000;
   let issuedBefore = 0;
   const app = new Forge();
@@ -588,7 +593,7 @@ describe("requireAuth — the statements one signed-in request issues", () => {
     const stacked: StatementChain = (deps) => [
       ...underRequireAuth(deps),
       requireEnrollment({ factors: perRequest(deps.factors), ...enrollment, now: deps.now }),
-      requireFreshStepUp({ factors: perRequest(deps.factors), ...enrollment, now: deps.now }),
+      requireFreshStepUp({ ...enrollment, now: deps.now }),
       requireAdmin(),
     ];
     expect(await statementsOfSignedInRequest(60_000, stacked, { method: "POST" })).toEqual({
@@ -609,7 +614,7 @@ describe("requireAuth — the statements one signed-in request issues", () => {
 
 function countingSessions(users: readonly AuthUser[]): Pick<AuthSessionStore, "resolve"> & { readonly calls: string[] } {
   const calls: string[] = [];
-  const store = fakeSessions(users);
+  const store = createFakeSessions(users);
   return {
     calls,
     resolve: async (tokenHash, at) => {
@@ -621,7 +626,7 @@ function countingSessions(users: readonly AuthUser[]): Pick<AuthSessionStore, "r
 
 describe("resolveAuth", () => {
   it("admits an anonymous request unchanged rather than refusing it", async () => {
-    const app = guardedApp([resolveAuth(guardOptions(fakeSessions([])))]);
+    const app = guardedApp([resolveAuth(guardOptions(createFakeSessions([])))]);
     const res = await app.request("/account/passkeys");
 
     expect(res.status).toBe(200);
@@ -640,7 +645,7 @@ describe("resolveAuth", () => {
   });
 
   it("reads no user store for an anonymous request, whose session names nobody to look up", async () => {
-    const users = countingSessions([fakeAuthUser()]);
+    const users = countingSessions([createFakeAuthUser()]);
     const app = guardedApp([resolveAuth(guardOptions(users))]);
     await app.request("/account/passkeys");
 
@@ -654,11 +659,11 @@ describe("resolveAuth", () => {
     it(`never builds the session store for an anonymous request under \`${name}\`, and builds it once for a signed-in one`, async () => {
       const built: string[] = [];
       const options = {
-        ...guardOptions(fakeSessions([fakeAuthUser()])),
-        services: Object.assign(fakeAuthServicesResolver(), {
+        ...guardOptions(createFakeSessions([createFakeAuthUser()])),
+        services: Object.assign(createFakeAuthServicesResolver(), {
           sessions: async () => {
             built.push("sessions");
-            return { ...fakeAuthSessionStore([]), ...fakeSessions([fakeAuthUser()]) };
+            return { ...createFakeAuthSessionStore([]), ...createFakeSessions([createFakeAuthUser()]) };
           },
         }),
       };
@@ -670,13 +675,13 @@ describe("resolveAuth", () => {
   }
 
   it("establishes the identity, so a `requireAuth` after it lets `requireAdmin` authorize without a lookup of its own", async () => {
-    const users = fakeSessions([fakeAuthUser({ isAdmin: true })]);
+    const users = createFakeSessions([createFakeAuthUser({ isAdmin: true })]);
     const app = guardedApp([resolveAuth(guardOptions(users)), requireAuth(guardOptions(users)), requireAdmin()], { userId: "u1" });
     expect(await (await app.request("/admin/users")).text()).toBe("users");
   });
 
   it("leaves a following `requireAuth` nothing to look up, so the store is read once per request", async () => {
-    const users = countingSessions([fakeAuthUser()]);
+    const users = countingSessions([createFakeAuthUser()]);
     const app = guardedApp([resolveAuth(guardOptions(users)), requireAuth(guardOptions(users))], { userId: "u1" });
     const res = await app.request("/account/passkeys");
 
@@ -685,7 +690,7 @@ describe("resolveAuth", () => {
   });
 
   it("still lets `requireAuth` resolve for itself when it runs alone", async () => {
-    const users = countingSessions([fakeAuthUser()]);
+    const users = countingSessions([createFakeAuthUser()]);
     const app = guardedApp([requireAuth(guardOptions(users))], { userId: "u1" });
     const res = await app.request("/account/passkeys");
 
@@ -694,7 +699,7 @@ describe("resolveAuth", () => {
   });
 
   it("costs a following `requireAuth` no second lookup when it refuses the identity", async () => {
-    const users = countingSessions([fakeAuthUser({ deactivatedAt: 99 })]);
+    const users = countingSessions([createFakeAuthUser({ deactivatedAt: 99 })]);
     const app = guardedApp([resolveAuth(guardOptions(users)), requireAuth(guardOptions(users))], { userId: "u1" });
     const res = await app.request("/account/passkeys");
 
@@ -703,15 +708,15 @@ describe("resolveAuth", () => {
   });
 
   it("throws when no session middleware ran, rather than reading as an anonymous request", async () => {
-    const guard = resolveAuth(guardOptions(fakeSessions([])));
+    const guard = resolveAuth(guardOptions(createFakeSessions([])));
     const context = new RequestContext(new Request("http://localhost/account/passkeys"));
     await expect(guard(context, async () => new Response("ok"))).rejects.toThrow(NO_SESSION);
   });
 });
 
 describe("requireAdmin", () => {
-  const member = () => requireAuth(guardOptions(fakeSessions([fakeAuthUser()])));
-  const administrator = () => requireAuth(guardOptions(fakeSessions([fakeAuthUser({ isAdmin: true })])));
+  const member = () => requireAuth(guardOptions(createFakeSessions([createFakeAuthUser()])));
+  const administrator = () => requireAuth(guardOptions(createFakeSessions([createFakeAuthUser({ isAdmin: true })])));
   const answerOf = async (res: Response) => ({ status: res.status, type: res.headers.get("content-type"), body: await res.text() });
 
   it("refuses a signed-in non-administrator with a plain-text 403 when no hook is passed or published", async () => {
@@ -861,7 +866,7 @@ function adminRouteApp(guards: readonly Parameters<Forge["use"]>[1][], seed: Ses
 }
 
 describe("requireAdmin — admitted only behind `requireAuth`, never behind `resolveAuth` alone", () => {
-  const admins = fakeSessions([fakeAuthUser({ isAdmin: true })]);
+  const admins = createFakeSessions([createFakeAuthUser({ isAdmin: true })]);
 
   it("refuses `[resolveAuth, requireAdmin]` for an administrator owing a step-up, running no admin handler", async () => {
     const answer = adminRouteApp([resolveAuth(guardOptions(admins)), requireAdmin()], { userId: "u1" });
@@ -921,8 +926,8 @@ describe("the guards reading the identity, behind `resolveAuth` alone", () => {
   ] as const;
 
   for (const { name, build, resolution, method, path, admitted } of cases) {
-    const factors = perRequest(fakeFactors(resolution));
-    const users = fakeSessions([fakeAuthUser()]);
+    const factors = perRequest(createFakeFactors(resolution));
+    const users = createFakeSessions([createFakeAuthUser()]);
     const answer = async (first: Parameters<Forge["use"]>[1]) => {
       const app = guardedApp([first, build({ factors, ...enrollment })], { userId: "u1", stepUpAt: Date.now() });
       app.setOnError((err) => new Response(err.message, { status: 500 }));
@@ -942,11 +947,11 @@ describe("the guards reading the identity, behind `resolveAuth` alone", () => {
 
 function protectedApp(resolution: AuthFactorResolution, seed: SessionSeed = {}, maxAgeMs?: number | null) {
   const window = maxAgeMs === undefined ? {} : { stepUpMaxAgeMs: maxAgeMs };
-  const options = { factors: perRequest(fakeFactors(resolution)), ...enrollment, ...window };
-  return guardedApp([requireAuth({ ...guardOptions(fakeSessions([fakeAuthUser()]), options.factors), ...window }), requireEnrollment(options)], {
-    userId: "u1",
-    ...seed,
-  });
+  const options = { factors: perRequest(createFakeFactors(resolution)), ...enrollment, ...window };
+  return guardedApp(
+    [requireAuth({ ...guardOptions(createFakeSessions([createFakeAuthUser()]), options.factors), ...window }), requireEnrollment(options)],
+    { userId: "u1", ...seed },
+  );
 }
 
 describe("requireEnrollment", () => {
@@ -962,7 +967,6 @@ describe("requireEnrollment", () => {
   it("redirects to the enrollment page rather than refusing, because owing an enrollment is a success", async () => {
     const res = await protectedApp({ status: "enrollment-required", kinds: ["totp-app"], stepUpKinds: [] }).request("/account/passkeys");
     expect(res.status).toBe(303);
-    // The kind that is owed, and not a fixed page: a passkey page cannot clear an authenticator-app enrollment.
     expect(res.headers.get("location")).toBe("/auth/enroll/totp?next=%2Faccount%2Fpasskeys");
   });
 
@@ -982,10 +986,10 @@ describe("requireEnrollment", () => {
   });
 
   it("answers its own step-up redirect with 303, behind a `clearsStepUp` require-auth", async () => {
-    const factors = perRequest(fakeFactors({ status: "step-up-required", kinds: ["totp-app"] }));
+    const factors = perRequest(createFakeFactors({ status: "step-up-required", kinds: ["totp-app"] }));
     const app = guardedApp(
       [
-        requireAuth({ ...guardOptions(fakeSessions([fakeAuthUser()]), factors), clearsStepUp: true }),
+        requireAuth({ ...guardOptions(createFakeSessions([createFakeAuthUser()]), factors), clearsStepUp: true }),
         requireEnrollment({ factors, ...enrollment }),
       ],
       { userId: "u1" },
@@ -996,9 +1000,12 @@ describe("requireEnrollment", () => {
   });
 
   it("carries the page it refused, query and all, under its own `returnParam`", async () => {
-    const factors = perRequest(fakeFactors({ status: "enrollment-required", kinds: ["totp-app"], stepUpKinds: [] }));
+    const factors = perRequest(createFakeFactors({ status: "enrollment-required", kinds: ["totp-app"], stepUpKinds: [] }));
     const app = guardedApp(
-      [requireAuth(guardOptions(fakeSessions([fakeAuthUser()]), factors)), requireEnrollment({ factors, ...enrollment, returnParam: "return" })],
+      [
+        requireAuth(guardOptions(createFakeSessions([createFakeAuthUser()]), factors)),
+        requireEnrollment({ factors, ...enrollment, returnParam: "return" }),
+      ],
       { userId: "u1" },
     );
     expect((await app.request("/account/passkeys?tab=new")).headers.get("location")).toBe(
@@ -1013,7 +1020,7 @@ describe("requireEnrollment", () => {
   it("refuses rather than redirects when the registry cannot read its store, because every remedy page asks the same store", async () => {
     const app = guardedApp(
       [
-        requireAuth(guardOptions(fakeSessions([fakeAuthUser()]), perRequest(unavailableFactors))),
+        requireAuth(guardOptions(createFakeSessions([createFakeAuthUser()]), perRequest(unavailableFactors))),
         requireEnrollment({ factors: perRequest(unavailableFactors), ...enrollment }),
       ],
       { userId: "u1" },
@@ -1066,11 +1073,11 @@ describe("requireEnrollment step-up memory", () => {
 });
 
 function enrollmentApp(resolution: AuthFactorResolution, seed: SessionSeed = {}) {
-  const factors = perRequest(fakeFactors(resolution));
-  return guardedApp([requireAuth(guardOptions(fakeSessions([fakeAuthUser()]), factors)), requirePendingEnrollment({ factors, ...enrollment })], {
-    userId: "u1",
-    ...seed,
-  });
+  const factors = perRequest(createFakeFactors(resolution));
+  return guardedApp(
+    [requireAuth(guardOptions(createFakeSessions([createFakeAuthUser()]), factors)), requirePendingEnrollment({ factors, ...enrollment })],
+    { userId: "u1", ...seed },
+  );
 }
 
 describe("requirePendingEnrollment", () => {
@@ -1087,10 +1094,10 @@ describe("requirePendingEnrollment", () => {
   });
 
   it("answers its own step-up redirect with 303, behind a `clearsStepUp` require-auth", async () => {
-    const factors = perRequest(fakeFactors({ status: "step-up-required", kinds: ["totp-app"] }));
+    const factors = perRequest(createFakeFactors({ status: "step-up-required", kinds: ["totp-app"] }));
     const app = guardedApp(
       [
-        requireAuth({ ...guardOptions(fakeSessions([fakeAuthUser()]), factors), clearsStepUp: true }),
+        requireAuth({ ...guardOptions(createFakeSessions([createFakeAuthUser()]), factors), clearsStepUp: true }),
         requirePendingEnrollment({ factors, ...enrollment }),
       ],
       { userId: "u1" },
@@ -1116,10 +1123,10 @@ describe("requirePendingEnrollment", () => {
   });
 
   it("hands the same-origin `next` the enrollment page carried on to verify, and drops an off-origin one", async () => {
-    const factors = perRequest(fakeFactors({ status: "step-up-required", kinds: ["totp-app"] }));
+    const factors = perRequest(createFakeFactors({ status: "step-up-required", kinds: ["totp-app"] }));
     const app = guardedApp(
       [
-        requireAuth({ ...guardOptions(fakeSessions([fakeAuthUser()]), factors), clearsStepUp: true }),
+        requireAuth({ ...guardOptions(createFakeSessions([createFakeAuthUser()]), factors), clearsStepUp: true }),
         requirePendingEnrollment({ factors, ...enrollment }),
       ],
       { userId: "u1" },
@@ -1146,10 +1153,10 @@ describe("requirePendingEnrollment", () => {
   });
 
   const pendingBehindWindow = (stepUpAt: number) => {
-    const factors = perRequest(fakeFactors(owedBesideHeld));
+    const factors = perRequest(createFakeFactors(owedBesideHeld));
     return guardedApp(
       [
-        requireAuth({ ...guardOptions(fakeSessions([fakeAuthUser()]), factors), clearsStepUp: true }),
+        requireAuth({ ...guardOptions(createFakeSessions([createFakeAuthUser()]), factors), clearsStepUp: true }),
         requirePendingEnrollment({ factors, ...enrollment, stepUpMaxAgeMs: 30_000 }),
       ],
       { userId: "u1", stepUpAt },
@@ -1178,7 +1185,7 @@ describe("requirePendingEnrollment", () => {
   it("refuses when the registry cannot read its store", async () => {
     const app = guardedApp(
       [
-        requireAuth(guardOptions(fakeSessions([fakeAuthUser()]), perRequest(unavailableFactors))),
+        requireAuth(guardOptions(createFakeSessions([createFakeAuthUser()]), perRequest(unavailableFactors))),
         requirePendingEnrollment({ factors: perRequest(unavailableFactors), ...enrollment }),
       ],
       { userId: "u1" },
@@ -1189,7 +1196,7 @@ describe("requirePendingEnrollment", () => {
   it("refuses a `json` group owing a step-up with a body rather than a redirect", async () => {
     const app = guardedApp(
       [
-        requireAuth({ ...guardOptions(fakeSessions([fakeAuthUser()]), stepUpOwed), medium: "json" }),
+        requireAuth({ ...guardOptions(createFakeSessions([createFakeAuthUser()]), stepUpOwed), medium: "json" }),
         requirePendingEnrollment({ factors: stepUpOwed, ...enrollment, medium: "json" }),
       ],
       { userId: "u1" },
@@ -1212,12 +1219,20 @@ describe("requireFreshStepUp", () => {
   const HOUR = 3_600_000;
   const owing: AuthFactorResolution = { status: "step-up-required", kinds: ["totp-app"] };
 
+  it("takes only the window, clock, medium and step-up path at bun check, so no caller wires a registry it never asks", () => {
+    // @ts-expect-error — `factors` is not an option of this guard
+    const withRegistry = () => requireFreshStepUp({ factors: satisfied, stepUpPath: enrollment.stepUpPath });
+    // @ts-expect-error — `settledPath` is not an option of this guard
+    const withSettled = () => requireFreshStepUp({ settledPath: enrollment.settledPath, stepUpPath: enrollment.stepUpPath });
+    expect([withRegistry, withSettled]).toHaveLength(2);
+  });
+
   function freshApp(seed: SessionSeed, freshStepUpMaxAgeMs?: number | null, resolution: AuthFactorResolution = owing) {
-    const factors = perRequest(fakeFactors(resolution));
+    const factors = perRequest(createFakeFactors(resolution));
     return guardedApp(
       [
-        requireAuth({ ...guardOptions(fakeSessions([fakeAuthUser({ isAdmin: true })]), factors), clearsStepUp: true }),
-        requireFreshStepUp({ factors, ...enrollment, ...(freshStepUpMaxAgeMs === undefined ? {} : { freshStepUpMaxAgeMs }) }),
+        requireAuth({ ...guardOptions(createFakeSessions([createFakeAuthUser({ isAdmin: true })]), factors), clearsStepUp: true }),
+        requireFreshStepUp({ ...enrollment, ...(freshStepUpMaxAgeMs === undefined ? {} : { freshStepUpMaxAgeMs }) }),
       ],
       seed,
     );
@@ -1297,24 +1312,13 @@ describe("requireFreshStepUp", () => {
     );
   });
 
-  it("refuses rather than admits when the registry cannot read its store", async () => {
-    const app = guardedApp(
-      [
-        requireAuth(guardOptions(fakeSessions([fakeAuthUser()]), perRequest(unavailableFactors))),
-        requireFreshStepUp({ factors: perRequest(unavailableFactors), ...enrollment }),
-      ],
-      { userId: "u1" },
-    );
-    expect(await bodyOf(await app.request("/account/passkeys", { method: "POST" }))).toEqual(UNAVAILABLE);
-  });
-
-  it("reads the resolution `requireEnrollment` already made, rather than asking the registry twice", async () => {
+  it("sends a stale mark to verify behind `requireEnrollment`, the one guard of the stack that asks the registry", async () => {
     const factors = recordingFactors(owing);
     const app = guardedApp(
       [
-        requireAuth(guardOptions(fakeSessions([fakeAuthUser()]), perRequest(factors))),
+        requireAuth(guardOptions(createFakeSessions([createFakeAuthUser()]), perRequest(factors))),
         requireEnrollment({ factors: perRequest(factors), ...enrollment }),
-        requireFreshStepUp({ factors: perRequest(factors), ...enrollment, freshStepUpMaxAgeMs: HOUR }),
+        requireFreshStepUp({ ...enrollment, freshStepUpMaxAgeMs: HOUR }),
       ],
       { userId: "u1", stepUpAt: Date.now() - 2 * HOUR },
     );
@@ -1327,10 +1331,10 @@ describe("requireFreshStepUp", () => {
     const app = (seed: SessionSeed) => {
       const built = guardedApp(
         [
-          requireAuth(guardOptions(fakeSessions([fakeAuthUser({ isAdmin: true })]), perRequest(fakeFactors(owing)))),
-          requireEnrollment({ factors: perRequest(fakeFactors(owing)), ...enrollment }),
+          requireAuth(guardOptions(createFakeSessions([createFakeAuthUser({ isAdmin: true })]), perRequest(createFakeFactors(owing)))),
+          requireEnrollment({ factors: perRequest(createFakeFactors(owing)), ...enrollment }),
           requireAdmin(),
-          requireFreshStepUp({ factors: perRequest(fakeFactors(owing)), ...enrollment, freshStepUpMaxAgeMs: HOUR }),
+          requireFreshStepUp({ ...enrollment, freshStepUpMaxAgeMs: HOUR }),
         ],
         seed,
       );
@@ -1347,11 +1351,11 @@ describe("requireFreshStepUp", () => {
   });
 
   it("refuses a `json` group with a body rather than a redirect a controller cannot read", async () => {
-    const factors = perRequest(fakeFactors(owing));
+    const factors = perRequest(createFakeFactors(owing));
     const app = guardedApp(
       [
-        requireAuth({ ...guardOptions(fakeSessions([fakeAuthUser()]), factors), clearsStepUp: true, medium: "json" }),
-        requireFreshStepUp({ factors, ...enrollment, freshStepUpMaxAgeMs: HOUR, medium: "json" }),
+        requireAuth({ ...guardOptions(createFakeSessions([createFakeAuthUser()]), factors), clearsStepUp: true, medium: "json" }),
+        requireFreshStepUp({ ...enrollment, freshStepUpMaxAgeMs: HOUR, medium: "json" }),
       ],
       { userId: "u1" },
     );
@@ -1361,7 +1365,7 @@ describe("requireFreshStepUp", () => {
   });
 
   it("refuses a window no mark could be inside, at construction", () => {
-    expect(() => requireFreshStepUp({ factors: satisfied, ...enrollment, freshStepUpMaxAgeMs: 999 })).toThrow(
+    expect(() => requireFreshStepUp({ ...enrollment, freshStepUpMaxAgeMs: 999 })).toThrow(
       "requireFreshStepUp: freshStepUpMaxAgeMs is 999, below the 1000-millisecond floor",
     );
   });
@@ -1371,7 +1375,7 @@ describe("approvalCode", () => {
   it("answers the configured code, and nothing for an absent or empty one", async () => {
     const seen: (string | undefined)[] = [];
     for (const code of [undefined, "", "code"]) {
-      const approval = fakeApproval({ code: () => code });
+      const approval = createFakeApproval({ code: () => code });
       const capture: Parameters<Forge["use"]>[1] = (context, next) => {
         seen.push(approvalCode(context, approval));
         return next();
@@ -1397,7 +1401,7 @@ describe("requireApproval", () => {
   it("answers 404 on every method while no code is configured, an empty one included", async () => {
     const statuses = [];
     for (const code of [undefined, ""]) {
-      const app = guardedApp([requireApproval(fakeApproval({ code: () => code }))]);
+      const app = guardedApp([requireApproval(createFakeApproval({ code: () => code }))]);
       statuses.push(await bodyOf(await app.request("/admin/users")), await bodyOf(await app.request("/account/passkeys", { method: "POST" })));
     }
     const absent = { status: 404, body: "Not Found" };
@@ -1405,28 +1409,28 @@ describe("requireApproval", () => {
   });
 
   it("sends an unapproved GET to the prompt, carrying the path it asked for", async () => {
-    const res = await guardedApp([requireApproval(fakeApproval())]).request("/admin/users?q=ada");
+    const res = await guardedApp([requireApproval(createFakeApproval())]).request("/admin/users?q=ada");
     expect(locationOf(res)).toEqual({ status: 302, location: "/approve?next=%2Fadmin%2Fusers%3Fq%3Dada" });
   });
 
   it("sends an unapproved mutation to the prompt with a 303 and no return-to, since nothing answers a GET there", async () => {
-    const res = await guardedApp([requireApproval(fakeApproval())]).request("/account/passkeys", { method: "POST" });
+    const res = await guardedApp([requireApproval(createFakeApproval())]).request("/account/passkeys", { method: "POST" });
     expect(locationOf(res)).toEqual({ status: 303, location: "/approve" });
   });
 
   it("returns an unapproved htmx mutation to the page it was sent from", async () => {
     const headers = { "HX-Request": "true", "HX-Current-URL": "http://localhost/account/passkeys?tab=2" };
-    const res = await guardedApp([requireApproval(fakeApproval())]).request("/account/passkeys", { method: "POST", headers });
+    const res = await guardedApp([requireApproval(createFakeApproval())]).request("/account/passkeys", { method: "POST", headers });
     expect(hxAnswerOf(res)).toEqual({ status: 204, location: null, redirect: "/approve?next=%2Faccount%2Fpasskeys%3Ftab%3D2" });
   });
 
   it("refuses an unapproved request to a json group with a body rather than a redirect", async () => {
-    const res = await guardedApp([requireApproval(fakeApproval(), { medium: "json" })]).request("/account/passkeys", { method: "POST" });
+    const res = await guardedApp([requireApproval(createFakeApproval(), { medium: "json" })]).request("/account/passkeys", { method: "POST" });
     expect({ status: res.status, body: await res.json() }).toEqual({ status: 403, body: { error: "This needs an administrator's approval." } });
   });
 
   it("admits a session approved inside the window, on both methods", async () => {
-    const app = guardedApp([approvedSession(), requireApproval(fakeApproval())]);
+    const app = guardedApp([approvedSession(), requireApproval(createFakeApproval())]);
     expect([await (await app.request("/admin/users")).text(), await (await app.request("/account/passkeys", { method: "POST" })).text()]).toEqual([
       "users",
       "enrolled",
@@ -1434,24 +1438,24 @@ describe("requireApproval", () => {
   });
 
   it("refuses an approval once its window has run out", async () => {
-    const app = guardedApp([approvedSession(Date.now() - 60_000), requireApproval(fakeApproval({ ttlMs: 60_000 }))]);
+    const app = guardedApp([approvedSession(Date.now() - 60_000), requireApproval(createFakeApproval({ ttlMs: 60_000 }))]);
     expect(locationOf(await app.request("/admin/users"))).toEqual({ status: 302, location: "/approve?next=%2Fadmin%2Fusers" });
   });
 
   it("refuses an approval dated into the future, which would otherwise outlast every window", async () => {
-    const app = guardedApp([approvedSession(Date.now() + 60_000), requireApproval(fakeApproval())]);
+    const app = guardedApp([approvedSession(Date.now() + 60_000), requireApproval(createFakeApproval())]);
     expect(locationOf(await app.request("/admin/users"))).toEqual({ status: 302, location: "/approve?next=%2Fadmin%2Fusers" });
   });
 
   it("admits an approval signed under a key the ring has rotated off active but still holds", async () => {
     const rotated = await importKeyRing([activeSecret, retiredSecret]);
-    const app = guardedApp([approvedUnder(retiredRing), requireApproval(fakeApproval({ ring: () => rotated }))]);
+    const app = guardedApp([approvedUnder(retiredRing), requireApproval(createFakeApproval({ ring: () => rotated }))]);
     expect(await (await app.request("/admin/users")).text()).toBe("users");
   });
 
   it("refuses an approval signed under a key the ring no longer holds", async () => {
     const dropped = await importKeyRing([activeSecret]);
-    const app = guardedApp([approvedUnder(retiredRing), requireApproval(fakeApproval({ ring: () => dropped }))]);
+    const app = guardedApp([approvedUnder(retiredRing), requireApproval(createFakeApproval({ ring: () => dropped }))]);
     expect(locationOf(await app.request("/admin/users"))).toEqual({ status: 302, location: "/approve?next=%2Fadmin%2Fusers" });
   });
 
@@ -1474,7 +1478,7 @@ describe("requireApproval", () => {
         sessionCtx.get(context).set(APPROVAL_CODE_SESSION_KEY, digest);
         return next();
       };
-      const app = guardedApp([stamp, requireApproval(fakeApproval({ ring: () => retiredRing }))]);
+      const app = guardedApp([stamp, requireApproval(createFakeApproval({ ring: () => retiredRing }))]);
       answers.push(locationOf(await app.request("/admin/users")));
     }
     expect(answers).toEqual(malformed.map(() => ({ status: 302, location: "/approve?next=%2Fadmin%2Fusers" })));
@@ -1509,8 +1513,8 @@ describe("authFreshStepUpWindow", () => {
   }
 
   const stack = (fresh: { freshStepUpMaxAgeMs?: number | null }) => [
-    requireAuth(guardOptions(fakeSessions([fakeAuthUser()]))),
-    requireFreshStepUp({ factors: satisfied, ...enrollment, now: () => CLOCK, ...fresh }),
+    requireAuth(guardOptions(createFakeSessions([createFakeAuthUser()]))),
+    requireFreshStepUp({ ...enrollment, now: () => CLOCK, ...fresh }),
   ];
 
   const cases: readonly { label: string; fresh: { freshStepUpMaxAgeMs?: number | null }; expected: unknown }[] = [
@@ -1531,7 +1535,7 @@ describe("authFreshStepUpWindow", () => {
   }
 
   it("returns `undefined` when `requireFreshStepUp` did not run", async () => {
-    const { seen, app } = windowApp([requireAuth(guardOptions(fakeSessions([fakeAuthUser()])))]);
+    const { seen, app } = windowApp([requireAuth(guardOptions(createFakeSessions([createFakeAuthUser()])))]);
     await app.request("/account/window", { method: "POST" });
     expect(seen).toStrictEqual([undefined]);
   });
@@ -1560,12 +1564,12 @@ describe("the enrollment guards' redirects to an htmx request", () => {
   const stepUp: AuthFactorResolution = { status: "step-up-required", kinds: ["totp-app"] };
 
   function behindAuth(guard: Parameters<Forge["use"]>[1], factors: () => FakeRegistry, seed: SessionSeed = { userId: "u1" }): Forge {
-    return guardedApp([requireAuth({ ...guardOptions(fakeSessions([fakeAuthUser()]), factors), clearsStepUp: true }), guard], seed);
+    return guardedApp([requireAuth({ ...guardOptions(createFakeSessions([createFakeAuthUser()]), factors), clearsStepUp: true }), guard], seed);
   }
 
   it("navigates a stale `requireFreshStepUp` POST to verify with HX-Redirect, and a plain one with 303", async () => {
-    const factors = perRequest(fakeFactors(stepUp));
-    const app = behindAuth(requireFreshStepUp({ factors, ...enrollment, freshStepUpMaxAgeMs: 60_000 }), factors, {
+    const factors = perRequest(createFakeFactors(stepUp));
+    const app = behindAuth(requireFreshStepUp({ ...enrollment, freshStepUpMaxAgeMs: 60_000 }), factors, {
       userId: "u1",
       stepUpAt: Date.now() - 120_000,
     });
@@ -1580,7 +1584,7 @@ describe("the enrollment guards' redirects to an htmx request", () => {
   });
 
   it("navigates a `requireEnrollment` owed enrollment to its enroll page with HX-Redirect, and a plain one with 303", async () => {
-    const factors = perRequest(fakeFactors({ status: "enrollment-required", kinds: ["totp-app"], stepUpKinds: [] }));
+    const factors = perRequest(createFakeFactors({ status: "enrollment-required", kinds: ["totp-app"], stepUpKinds: [] }));
     const app = behindAuth(requireEnrollment({ factors, ...enrollment }), factors);
     const answers = [hxAnswerOf(await app.request("/account/passkeys", { headers: HX })), hxAnswerOf(await app.request("/account/passkeys"))];
     expect(answers).toEqual([
@@ -1590,7 +1594,7 @@ describe("the enrollment guards' redirects to an htmx request", () => {
   });
 
   it("navigates a `requireEnrollment` owed step-up to verify with HX-Redirect, and a plain one with 303", async () => {
-    const factors = perRequest(fakeFactors(stepUp));
+    const factors = perRequest(createFakeFactors(stepUp));
     const app = behindAuth(requireEnrollment({ factors, ...enrollment }), factors);
     const answers = [hxAnswerOf(await app.request("/account/passkeys", { headers: HX })), hxAnswerOf(await app.request("/account/passkeys"))];
     expect(answers).toEqual([
@@ -1610,7 +1614,7 @@ describe("the enrollment guards' redirects to an htmx request", () => {
   });
 
   it("navigates a `requirePendingEnrollment` owed step-up to verify with HX-Redirect, and a plain one with 303", async () => {
-    const factors = perRequest(fakeFactors(stepUp));
+    const factors = perRequest(createFakeFactors(stepUp));
     const app = behindAuth(requirePendingEnrollment({ factors, ...enrollment }), factors);
     const answers = [hxAnswerOf(await app.request("/auth/enroll/passkey", { headers: HX })), hxAnswerOf(await app.request("/auth/enroll/passkey"))];
     expect(answers).toEqual([
@@ -1620,7 +1624,7 @@ describe("the enrollment guards' redirects to an htmx request", () => {
   });
 
   it("still refuses an htmx request to a `json` group with a JSON 403 rather than HX-Redirect", async () => {
-    const factors = perRequest(fakeFactors(stepUp));
+    const factors = perRequest(createFakeFactors(stepUp));
     const app = behindAuth(requireEnrollment({ factors, ...enrollment, medium: "json" }), factors);
     const res = await app.request("/account/passkeys", { headers: HX });
     expect(hxAnswerOf(res)).toEqual({ status: 403, location: null, redirect: null });
@@ -1649,11 +1653,11 @@ describe("the enrollment guards taken together", () => {
 
 describe("a mandatory factor against the real registry", () => {
   it("owes the same enrollment of an admin as of anyone, since no requirement is scoped to roles", async () => {
-    const factors = fakeFactorRegistry(["totp-app", "passkey"], ["totp-app"], fakeFactorStore([]));
+    const factors = createFakeFactorRegistry(["totp-app", "passkey"], ["totp-app"], createFakeFactorStore([]));
     const app = (isAdmin: boolean) =>
       guardedApp(
         [
-          requireAuth(guardOptions(fakeSessions([fakeAuthUser({ isAdmin })]), perRequest(factors))),
+          requireAuth(guardOptions(createFakeSessions([createFakeAuthUser({ isAdmin })]), perRequest(factors))),
           requireEnrollment({ factors: perRequest(factors), ...enrollment }),
         ],
         { userId: "u1" },
@@ -1677,37 +1681,55 @@ describe("createAuthGuards", () => {
 
   const chain = {
     routes: { auth: authMap, account: accountMap, admin: adminMap },
-    auth: guardOptions(fakeSessions([fakeAuthUser()])),
+    auth: guardOptions(createFakeSessions([createFakeAuthUser()])),
     enrollment: { factors: satisfied, ...enrollment },
     web: {},
     origin,
+    rateLimit: FAKE_UNLIMITED_GROUPS,
   };
 
   const { origin: _omitted, ...rest } = chain;
   const chainWithoutOrigin = rest as typeof chain;
 
+  function holdsOwnRoute(routes: AuthRouteMaps, path: readonly string[]): boolean {
+    const [builder, ...segments] = path;
+    let current: RouteMap | Route | undefined = routes[builder as keyof AuthRouteMaps];
+    for (const key of segments) current = current instanceof Route ? undefined : current?.[key];
+    return current !== undefined && !(current instanceof Route) && Object.values(current).some((value) => value instanceof Route);
+  }
+
+  function unlimited<Options extends { readonly routes: AuthRouteMaps; readonly groups?: readonly AuthRouteGroup[] }>(
+    options: Options,
+  ): Options & { readonly rateLimit: Readonly<Record<string, false>> } {
+    const table = options.groups ?? AUTH_ROUTE_GROUPS;
+    const keys = table.filter((group) => holdsOwnRoute(options.routes, group.path)).map((group) => [group.path.join("."), false] as const);
+    return { ...options, rateLimit: Object.fromEntries(keys) };
+  }
+
   it("throws when a group lists `require-admin` before the `require-auth` it reads", () => {
     expect(() =>
-      createAuthGuards({ ...chain, groups: [{ path: ["admin", "users"], guards: ["require-admin", "require-auth"], medium: "html" }] }),
+      createAuthGuards(unlimited({ ...chain, groups: [{ path: ["admin", "users"], guards: ["require-admin", "require-auth"], medium: "html" }] })),
     ).toThrow(
       "createAuthGuards: group `admin.users` lists `require-admin` without `require-auth` before it — that guard reads the identity `requireAuth` establishes, so in this order every request to the group fails instead of being authorized.",
     );
   });
 
   it("throws when a group lists `require-admin` with no `require-auth` at all", () => {
-    expect(() => createAuthGuards({ ...chain, groups: [{ path: ["admin", "users"], guards: ["require-admin"], medium: "html" }] })).toThrow(
-      "createAuthGuards: group `admin.users` lists `require-admin` without `require-auth` before it",
-    );
+    expect(() =>
+      createAuthGuards(unlimited({ ...chain, groups: [{ path: ["admin", "users"], guards: ["require-admin"], medium: "html" }] })),
+    ).toThrow("createAuthGuards: group `admin.users` lists `require-admin` without `require-auth` before it");
   });
 
   it("lets a group list `require-approval` alone, because it reads the session and never the identity", () => {
-    const { guards: groups } = createAuthGuards({
-      ...chain,
-      approval: fakeApproval(),
-      routes: { account: flatAccountMap },
-      groups: [{ path: ["account"], guards: ["require-approval"], medium: "html" }],
-    });
-    expect(groups.map((group) => group.guards?.length)).toEqual([1]);
+    const { guards: groups } = createAuthGuards(
+      unlimited({
+        ...chain,
+        approval: createFakeApproval(),
+        routes: { account: flatAccountMap },
+        groups: [{ path: ["account"], guards: ["require-approval"], medium: "html" }],
+      }),
+    );
+    expect(groups.map((group) => group.guards?.length)).toEqual([2]);
   });
 
   function elevateApp(options: Partial<AuthGuardChainOptions>, seed: { readonly approved?: boolean; readonly anonymous?: boolean } = {}): Forge {
@@ -1719,7 +1741,7 @@ describe("createAuthGuards", () => {
       return next();
     });
     if (seed.approved === true) app.use("*", approvedSession());
-    for (const group of createAuthGuards({ ...chain, ...options }).guards) app.use([...group.paths], ...(group.guards ?? []));
+    for (const group of createAuthGuards(unlimited({ ...chain, ...options })).guards) app.use([...group.paths], ...(group.guards ?? []));
     mapHandler(app, "GET", "/admin/elevate", () => new Response("elevate"));
     return app;
   }
@@ -1734,7 +1756,7 @@ describe("createAuthGuards", () => {
   });
 
   it("hands `web.returnParam` to the enrollment guards, so an owed enrollment carries the return-to where the pages read it", async () => {
-    const owed = perRequest(fakeFactors({ status: "enrollment-required", kinds: ["totp-app"], stepUpKinds: [] }));
+    const owed = perRequest(createFakeFactors({ status: "enrollment-required", kinds: ["totp-app"], stepUpKinds: [] }));
     const app = elevateApp({ web: { returnParam: "return" }, enrollment: { factors: owed, ...enrollment } });
     expect(locationOf(await app.request("/admin/elevate"))).toEqual({ status: 303, location: "/auth/enroll/totp?return=%2Fadmin%2Felevate" });
   });
@@ -1750,14 +1772,14 @@ describe("createAuthGuards", () => {
         return next();
       });
       const options = { enrollment: { factors, ...enrollment }, web: { returnParam: "back" } };
-      for (const group of createAuthGuards({ ...chain, ...options }).guards) app.use([...group.paths], ...(group.guards ?? []));
+      for (const group of createAuthGuards(unlimited({ ...chain, ...options })).guards) app.use([...group.paths], ...(group.guards ?? []));
       mapHandler(app, "GET", "/account/passkeys", () => new Response("passkeys"));
       mapHandler(app, "POST", "/account/sessions/revoke", () => new Response("revoked"));
       return app;
     }
 
     it("writes the return-to under it on every chain guard that writes one, and never under `next`", async () => {
-      const owesEnrollment = perRequest(fakeFactors({ status: "enrollment-required", kinds: ["totp-app"], stepUpKinds: [] }));
+      const owesEnrollment = perRequest(createFakeFactors({ status: "enrollment-required", kinds: ["totp-app"], stepUpKinds: [] }));
       const revoke = { method: "POST", headers: { origin: "https://app.example.com" } };
       expect({
         signin: locationOf(await backApp(satisfied, { anonymous: true }).request("/account/passkeys")),
@@ -1787,18 +1809,18 @@ describe("createAuthGuards", () => {
   });
 
   it("holds `admin.elevate` to the approval it was passed: the prompt first, the claim once approved", async () => {
-    expect(locationOf(await elevateApp({ approval: fakeApproval() }).request("/admin/elevate"))).toEqual({
+    expect(locationOf(await elevateApp({ approval: createFakeApproval() }).request("/admin/elevate"))).toEqual({
       status: 302,
       location: "/approve?next=%2Fadmin%2Felevate",
     });
-    expect(await (await elevateApp({ approval: fakeApproval() }, { approved: true }).request("/admin/elevate")).text()).toBe("elevate");
+    expect(await (await elevateApp({ approval: createFakeApproval() }, { approved: true }).request("/admin/elevate")).text()).toBe("elevate");
   });
 
   it("ends an approval with the sign-out it was granted under: the pre-sign-out cookie, replayed, is sent to sign-in by `require-auth`", async () => {
-    const sessions = fakeAuthSessionStore([fakeAuthUser()]);
+    const sessions = createFakeAuthSessionStore([createFakeAuthUser()]);
     const app = new Forge();
     app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
-    for (const group of createAuthGuards({ ...chain, auth: guardOptions(sessions), approval: fakeApproval() }).guards) {
+    for (const group of createAuthGuards(unlimited({ ...chain, auth: guardOptions(sessions), approval: createFakeApproval() })).guards) {
       app.use([...group.paths], ...(group.guards ?? []));
     }
     mapHandler(app, "GET", "/admin/elevate", () => new Response("elevate"));
@@ -1835,7 +1857,7 @@ describe("createAuthGuards", () => {
       await markAuthStepUp(session, guardSeeder, now, now, "email-otp");
       return next();
     });
-    for (const group of createAuthGuards({ ...chain, ...options }).guards) app.use([...group.paths], ...(group.guards ?? []));
+    for (const group of createAuthGuards(unlimited({ ...chain, ...options })).guards) app.use([...group.paths], ...(group.guards ?? []));
     mapHandler(app, "GET", "/admin/users", () => new Response("users"));
     return app;
   }
@@ -1861,7 +1883,9 @@ describe("createAuthGuards", () => {
 
   it("admits an administrator on `admin.users` past a chain carrying `onRefuse`", async () => {
     const onRefuse = () => new Response("admin only", { status: 403 });
-    const res = await adminListApp({ auth: guardOptions(fakeSessions([fakeAuthUser({ isAdmin: true })])), onRefuse }).request("/admin/users");
+    const res = await adminListApp({ auth: guardOptions(createFakeSessions([createFakeAuthUser({ isAdmin: true })])), onRefuse }).request(
+      "/admin/users",
+    );
     expect({ status: res.status, body: await res.text() }).toEqual({ status: 200, body: "users" });
   });
 
@@ -1889,8 +1913,8 @@ describe("createAuthGuards", () => {
         return next();
       });
       app.use("*", approvedSession());
-      const options = { auth: guardOptions(fakeSessions([fakeAuthUser({ isAdmin: true })])), approval: fakeApproval() };
-      for (const group of createAuthGuards({ ...chain, ...options }).guards) app.use([...group.paths], ...(group.guards ?? []));
+      const options = { auth: guardOptions(createFakeSessions([createFakeAuthUser({ isAdmin: true })])), approval: createFakeApproval() };
+      for (const group of createAuthGuards(unlimited({ ...chain, ...options })).guards) app.use([...group.paths], ...(group.guards ?? []));
       for (const { method, pattern } of mutations) {
         mapHandler(app, method, pattern, () => (reached.push(`${method} ${pattern}`), new Response("reached")));
       }
@@ -1938,10 +1962,10 @@ describe("createAuthGuards", () => {
         return next();
       });
       const options = {
-        auth: guardOptions(fakeSessions([fakeAuthUser({ isAdmin: true })])),
+        auth: guardOptions(createFakeSessions([createFakeAuthUser({ isAdmin: true })])),
         enrollment: { ...chain.enrollment, freshStepUpMaxAgeMs: HOUR },
       };
-      for (const group of createAuthGuards({ ...chain, ...options }).guards) app.use([...group.paths], ...(group.guards ?? []));
+      for (const group of createAuthGuards(unlimited({ ...chain, ...options })).guards) app.use([...group.paths], ...(group.guards ?? []));
       mapHandler(app, "POST", adminMap.users.clearLocks.pattern.source, () => (reached.push("cleared"), new Response("cleared")));
       const res = await app.request("/admin/users/u2/factors/unlock", { method: "POST", headers: { origin: "https://app.example.com" } });
       return { status: res.status, location: res.headers.get("location"), reached };
@@ -1955,7 +1979,7 @@ describe("createAuthGuards", () => {
 
   it("throws for every guard that reads the identity, not only `require-admin`", () => {
     for (const guard of ["require-enrollment", "require-pending-enrollment"] as const) {
-      expect(() => createAuthGuards({ ...chain, groups: [{ path: ["account"], guards: [guard], medium: "html" }] })).toThrow(
+      expect(() => createAuthGuards(unlimited({ ...chain, groups: [{ path: ["account"], guards: [guard], medium: "html" }] }))).toThrow(
         `createAuthGuards: group \`account\` lists \`${guard}\` without \`require-auth\` before it`,
       );
     }
@@ -1963,17 +1987,15 @@ describe("createAuthGuards", () => {
 
   it("throws when `resolve-auth` stands where `require-auth` must, before `require-admin`", () => {
     expect(() =>
-      createAuthGuards({ ...chain, groups: [{ path: ["admin", "users"], guards: ["resolve-auth", "require-admin"], medium: "html" }] }),
+      createAuthGuards(unlimited({ ...chain, groups: [{ path: ["admin", "users"], guards: ["resolve-auth", "require-admin"], medium: "html" }] })),
     ).toThrow("createAuthGuards: group `admin.users` lists `require-admin` without `require-auth` before it");
   });
 
   it("wires a group of `resolve-auth` alone, which needs no `require-auth` before it", () => {
     expect(() =>
-      createAuthGuards({
-        ...chain,
-        routes: { account: flatAccountMap },
-        groups: [{ path: ["account"], guards: ["resolve-auth"], medium: "html" }],
-      }),
+      createAuthGuards(
+        unlimited({ ...chain, routes: { account: flatAccountMap }, groups: [{ path: ["account"], guards: ["resolve-auth"], medium: "html" }] }),
+      ),
     ).not.toThrow();
   });
 
@@ -1990,8 +2012,11 @@ describe("createAuthGuards", () => {
     const { guards: groups } = createAuthGuards(chain);
     expect(groups.map((group) => group.paths.length > 0)).toEqual(groups.map(() => true));
     expect(groups.flatMap((group) => group.paths)).toContain("/admin/users/:id");
-    // `/auth/signin` is here for its origin protection alone: its group declares no guard middleware.
-    expect(groups.find((group) => group.paths.includes("/auth/signin"))?.guards).toBeUndefined();
+  });
+
+  it("mounts the guard-less sign-in group for its origin check, carrying only the guarded marker", () => {
+    const signin = createAuthGuards(chain).guards.find((group) => group.paths.includes("/auth/signin"));
+    expect({ guards: signin?.guards?.length, origin: signin?.origin !== undefined }).toEqual({ guards: 1, origin: true });
   });
 
   it("registers a nested group's own leaves only, so a shared guard never runs twice", () => {
@@ -2007,30 +2032,32 @@ describe("createAuthGuards", () => {
       replaceBeginHere: account?.paths.includes("/account/totp/replace/begin"),
       sameAsPasskeys: account === groups.find((group) => group.paths.includes("/account/passkeys")),
       guards: account?.guards?.length,
-    }).toEqual({ replaceBeginHere: true, sameAsPasskeys: true, guards: 3 });
+    }).toEqual({ replaceBeginHere: true, sameAsPasskeys: true, guards: 4 });
   });
 
   it("throws when the admin map is missing, rather than mounting the admin write routes unguarded", () => {
-    expect(() => createAuthGuards({ ...chain, routes: { auth: authMap, account: accountMap } })).toThrow(
+    expect(() => createAuthGuards(unlimited({ ...chain, routes: { auth: authMap, account: accountMap } }))).toThrow(
       "createAuthGuards: group `admin.users` declares 4 guards but `routes` holds no `admin.users` map",
     );
   });
 
   it("throws when a builder a guarded group names was never called, rather than mounting its routes unguarded", () => {
-    expect(() => createAuthGuards({ ...chain, routes: { admin: adminMap } })).toThrow(
+    expect(() => createAuthGuards(unlimited({ ...chain, routes: { admin: adminMap } }))).toThrow(
       "createAuthGuards: group `auth.verify` declares 1 guards but `routes` holds no `auth.verify` map",
     );
   });
 
   it("still skips a group that declares no guard and has no map, which is not a wiring error", () => {
-    const { guards: groups } = createAuthGuards({
-      ...chain,
-      routes: { account: flatAccountMap },
-      groups: [
-        { path: ["admin"], guards: [], medium: "html" },
-        { path: ["account"], guards: ["require-auth"], medium: "html" },
-      ],
-    });
+    const { guards: groups } = createAuthGuards(
+      unlimited({
+        ...chain,
+        routes: { account: flatAccountMap },
+        groups: [
+          { path: ["admin"], guards: [], medium: "html" },
+          { path: ["account"], guards: ["require-auth"], medium: "html" },
+        ],
+      }),
+    );
 
     expect(groups.flatMap((group) => group.paths)).toContain("/account/passkeys");
     expect(groups.flatMap((group) => group.paths).some((path) => path.startsWith("/admin"))).toBe(false);
@@ -2038,7 +2065,9 @@ describe("createAuthGuards", () => {
 
   it("throws when a guarded group finds its map but the map holds no route of its own", () => {
     expect(() =>
-      createAuthGuards({ ...chain, routes: { admin: adminMap }, groups: [{ path: ["admin"], guards: ["require-auth"], medium: "html" }] }),
+      createAuthGuards(
+        unlimited({ ...chain, routes: { admin: adminMap }, groups: [{ path: ["admin"], guards: ["require-auth"], medium: "html" }] }),
+      ),
     ).toThrow("createAuthGuards: group `admin` declares 1 guards but its `routes` map holds no route of its own");
   });
 
@@ -2046,7 +2075,7 @@ describe("createAuthGuards", () => {
     const withReports = { ...adminMap, ...route("/admin", { reports: get("/reports") }) };
 
     it("throws on an own leaf in the shipped `admin` group, which lists no `require-admin`, naming the route", () => {
-      expect(() => createAuthGuards({ ...chain, routes: { ...chain.routes, admin: withReports } })).toThrow(
+      expect(() => createAuthGuards(unlimited({ ...chain, routes: { ...chain.routes, admin: withReports } }))).toThrow(
         "createAuthGuards: the admin route `admin.reports` (`/admin/reports`) falls in group `admin`, which lists no `require-admin`, so a non-administrator reaches it — move it into a group listing `require-admin`, or set `admitsNonAdmins: true` on `admin` if non-administrators are meant to.",
       );
     });
@@ -2058,7 +2087,7 @@ describe("createAuthGuards", () => {
     ] as const) {
       it(`throws on a nested map under \`${builder}\` that no group names, naming the route and the group to add`, () => {
         const routes = { ...chain.routes, [builder]: { ...base, ...route(`/${builder}`, { extra: { list: get("/extra") } }) } };
-        expect(() => createAuthGuards({ ...chain, routes })).toThrow(
+        expect(() => createAuthGuards(unlimited({ ...chain, routes }))).toThrow(
           `createAuthGuards: the route \`${builder}.extra.list\` (\`/${builder}/extra\`) sits in \`${builder}.extra\`, which no group in the table names, so it would mount with no guard at all — add a group with \`path: ["${builder}","extra"]\` to \`groups\`, or move the route into a grouped map.`,
         );
       });
@@ -2068,20 +2097,29 @@ describe("createAuthGuards", () => {
       const groups = AUTH_ROUTE_GROUPS.map((group) =>
         group.path.join(".") === "admin" ? { ...group, guards: ["require-auth" as const], admitsNonAdmins: true } : group,
       );
-      const { guards } = createAuthGuards({ ...chain, routes: { ...chain.routes, admin: withReports }, groups });
-      expect(guards.find((group) => group.paths.includes("/admin/reports"))?.guards).toHaveLength(1);
+      const { guards } = createAuthGuards(unlimited({ ...chain, routes: { ...chain.routes, admin: withReports }, groups }));
+      expect(guards.find((group) => group.paths.includes("/admin/reports"))?.guards).toHaveLength(2);
     });
 
     it("throws on the same admin leaf in a group setting `admitsNonAdmins: false`, which records no intent to admit", () => {
       const groups = AUTH_ROUTE_GROUPS.map((group) => (group.path.join(".") === "admin" ? { ...group, admitsNonAdmins: false } : group));
-      expect(() => createAuthGuards({ ...chain, routes: { ...chain.routes, admin: withReports }, groups })).toThrow(
+      expect(() => createAuthGuards(unlimited({ ...chain, routes: { ...chain.routes, admin: withReports }, groups }))).toThrow(
         "createAuthGuards: the admin route `admin.reports` (`/admin/reports`) falls in group `admin`, which lists no `require-admin`, so a non-administrator reaches it — move it into a group listing `require-admin`, or set `admitsNonAdmins: true` on `admin` if non-administrators are meant to.",
+      );
+    });
+
+    it("exempts `admin.elevate` from `require-admin` by its approval guard, not its name, so a table that drops the approval throws", () => {
+      const groups = AUTH_ROUTE_GROUPS.map((group) =>
+        group.path.join(".") === "admin.elevate" ? { ...group, guards: ["require-auth" as const] } : group,
+      );
+      expect(() => createAuthGuards(unlimited({ ...chain, groups }))).toThrow(
+        "createAuthGuards: the admin route `admin.elevate.show` (`/admin/elevate`) falls in group `admin.elevate`, which lists no `require-admin`, so a non-administrator reaches it — move it into a group listing `require-admin`, or set `admitsNonAdmins: true` on `admin.elevate` if non-administrators are meant to.",
       );
     });
 
     it("names the first own leaf of an admin map holding two", () => {
       const admin = { ...adminMap, ...route("/admin", { reports: get("/reports"), audit: get("/audit") }) };
-      expect(() => createAuthGuards({ ...chain, routes: { ...chain.routes, admin } })).toThrow(
+      expect(() => createAuthGuards(unlimited({ ...chain, routes: { ...chain.routes, admin } }))).toThrow(
         "createAuthGuards: the admin route `admin.reports` (`/admin/reports`) falls in group `admin`, which lists no `require-admin`, so a non-administrator reaches it — move it into a group listing `require-admin`, or set `admitsNonAdmins: true` on `admin` if non-administrators are meant to.",
       );
     });
@@ -2092,19 +2130,19 @@ describe("createAuthGuards", () => {
     ] as const) {
       it(`registers an own leaf under \`${builder}\` in its shipped group, which needs no \`require-admin\``, () => {
         const routes = { ...chain.routes, [builder]: { ...base, ...route(`/${builder}`, { reports: get("/reports") }) } };
-        const { guards } = createAuthGuards({ ...chain, routes });
+        const { guards } = createAuthGuards(unlimited({ ...chain, routes }));
         expect(guards.filter((group) => group.paths.includes(`/${builder}/reports`))).toHaveLength(1);
       });
     }
 
     it("registers an `admin` map holding only nested maps under a table naming no `admin` group", () => {
       const groups = AUTH_ROUTE_GROUPS.filter((group) => group.path.join(".") !== "admin");
-      expect(() => createAuthGuards({ ...chain, groups })).not.toThrow();
+      expect(() => createAuthGuards(unlimited({ ...chain, groups }))).not.toThrow();
     });
 
     it("registers `admin.elevate`, which `require-approval` gates in place of `require-admin`", () => {
       const elevate = AUTH_ROUTE_GROUPS.filter((group) => group.path.join(".") === "admin.elevate");
-      const { guards } = createAuthGuards({ ...chain, routes: { admin: { elevate: adminMap.elevate } }, groups: elevate });
+      const { guards } = createAuthGuards(unlimited({ ...chain, routes: { admin: { elevate: adminMap.elevate } }, groups: elevate }));
       expect(guards.flatMap((group) => group.paths)).toEqual(["/admin/elevate"]);
     });
 
@@ -2144,11 +2182,11 @@ describe("createAuthGuards", () => {
     expect(groups.flatMap((group) => group.paths)).toContain("/auth/verify/passkey/finish");
   });
 
-  it("collects a guard-less mutating group once an allowlist is configured, carrying origin protection and no middleware", () => {
+  it("collects a guard-less mutating group once an allowlist is configured, carrying origin protection and only the guarded marker", () => {
     const { guards: groups } = createAuthGuards(chain);
     const signin = groups.find((group) => group.paths.includes("/auth/signin"));
     expect(signin?.origin).toBe(origin);
-    expect(signin?.guards).toBeUndefined();
+    expect(signin?.guards).toHaveLength(1);
     expect(groups.find((group) => group.paths.includes("/auth/signup"))?.origin).toBe(origin);
   });
 
@@ -2173,8 +2211,12 @@ describe("createAuthGuards", () => {
     );
   });
 
-  it("mounts no limit on any group when `rateLimit` is omitted", () => {
-    expect(createAuthGuards(chain).guards.every((group) => group.rateLimit === undefined)).toBe(true);
+  it("refuses a chain passed no `rateLimit` rather than mounting every group unlimited", () => {
+    const { rateLimit: _rateLimit, ...chainWithoutLimit } = chain;
+
+    expect(() => createAuthGuards(chainWithoutLimit as typeof chain)).toThrow(
+      new Error("createAuthGuards: no `rateLimit` was passed — key each group a limit, or set a group to `false` to mount it without one."),
+    );
   });
 
   it("refuses `false` for the bare `admin` group when every subgroup under it keys its own, naming those subgroups", () => {
@@ -2210,7 +2252,7 @@ describe("createAuthGuards", () => {
 
     expect(unguarded?.rateLimit).toBe(limit);
     expect(unguarded?.origin).toBeUndefined();
-    expect(unguarded?.guards).toBeUndefined();
+    expect(unguarded?.guards).toHaveLength(1);
   });
 
   it("hands a limit on the bare `admin` group to each unkeyed subgroup, keyed per route rather than shared", () => {
@@ -2428,13 +2470,10 @@ describe("createAuthGuards", () => {
 
   it("leaves a group with no mutating leaf of its own unprotected, and a group with no direct leaf absent", () => {
     const readOnly = route("/read", { show: get("/thing") });
-    const { guards: groups } = createAuthGuards({
-      ...chain,
-      routes: { auth: readOnly },
-      groups: [{ path: ["auth"], guards: ["require-auth"], medium: "html" }],
-    });
+    const { guards: groups } = createAuthGuards(
+      unlimited({ ...chain, routes: { auth: readOnly }, groups: [{ path: ["auth"], guards: ["require-auth"], medium: "html" }] }),
+    );
     expect(groups.find((group) => group.paths.includes("/read/thing"))?.origin).toBeUndefined();
-    // `admin`'s own level has no direct leaf: `users` and `elevate` are nested groups registering their own.
     expect(createAuthGuards(chain).guards.flatMap((group) => group.paths)).not.toContain("/admin");
   });
 
@@ -2449,7 +2488,6 @@ describe("createAuthGuards", () => {
       "/signup",
       "/signout",
       "/signout/site-data",
-      "/unlock/token",
       "/unlock",
       "/verify",
       "/verify/resend",
@@ -2476,7 +2514,7 @@ describe("createAuthGuards", () => {
       ...[...account, ...accountRest, ...sessions].map((path) => `/members/account${path}`),
       ...admin.map((path) => `/members/admin${path}`),
     ];
-    const { guards: groups } = createAuthGuards({ ...chain, routes: members });
+    const { guards: groups } = createAuthGuards(unlimited({ ...chain, routes: members }));
 
     expect(groups.length).toBeGreaterThan(1);
     expect(groups.map((group) => group.csrfCovers)).toEqual(groups.map(() => covers));
@@ -2494,7 +2532,7 @@ describe("createAuthGuards", () => {
         securityHeaders: {},
         session: createAnonymousSession({ ring: () => fakeWebRing, storage: "cookie" }),
         csrf: { ring: () => fakeWebRing, subject: false, exclude },
-        contributions: [createAuthGuards({ ...chain, routes, groups: ownGroup })],
+        contributions: [createAuthGuards(unlimited({ ...chain, routes, groups: ownGroup }))],
       });
     }
 
@@ -2606,7 +2644,7 @@ describe("createAuthGuards", () => {
         notifier: () => ({ send: () => Promise.resolve(ok()) }),
         defer: () => () => {},
         confirmUrl: (_c, token) => `https://app.example.com/confirm?t=${token}`,
-        unlockUrl: (_c, token) => `https://app.example.com/auth/unlock/${token}`,
+        unlockUrl: (_c, token) => `https://app.example.com/auth/unlock?token=${token}`,
         ...(absoluteLifetimeMs === undefined ? {} : { sessionOptions: { absoluteLifetimeMs } }),
       });
     }
@@ -2683,7 +2721,9 @@ describe("createAuthGuards", () => {
     });
 
     it("states the 7-day absolute lifetime of the real `createAuthRequestServices` resolver when no sessionOptions are configured", () => {
-      expect(createAuthGuards({ ...chain, auth: { ...chain.auth, services: servicesLasting() } }).sessionMaxAgeAtLeastMs).toBe(7 * DAY_MS);
+      expect(createAuthGuards(unlimited({ ...chain, auth: { ...chain.auth, services: servicesLasting() } })).sessionMaxAgeAtLeastMs).toBe(
+        7 * DAY_MS,
+      );
     });
 
     it("compares the cookie with a configured `absoluteLifetimeMs`: a 1-day session admits the 1-day cookie the default refuses, and refuses a 12-hour one", () => {
@@ -2705,12 +2745,18 @@ describe("the identity guards — the services resolver they hold at constructio
   const unwired = (guard: string) =>
     `${guard}: no \`services\` resolver, so no session could be resolved and every visitor would pass as anonymous — pass the \`createAuthRequestServices\` resolver the pages use.`;
   const origin = { allowedOrigins: ["https://app.example.com"] };
-  const { services: _omitted, ...withoutServices } = guardOptions(fakeSessions([fakeAuthUser()]));
+  const { services: _omitted, ...withoutServices } = guardOptions(createFakeSessions([createFakeAuthUser()]));
 
   const MISWIRED: readonly { readonly name: string; readonly options: typeof withoutServices & Record<string, unknown> }[] = [
     { name: "no `services` at all", options: withoutServices },
-    { name: "the retired `sessions` option in its place", options: { ...withoutServices, sessions: perRequest(fakeSessions([fakeAuthUser()])) } },
-    { name: "a session store where the resolver belongs", options: { ...withoutServices, services: fakeAuthSessionStore([fakeAuthUser()]) } },
+    {
+      name: "the retired `sessions` option in its place",
+      options: { ...withoutServices, sessions: perRequest(createFakeSessions([createFakeAuthUser()])) },
+    },
+    {
+      name: "a session store where the resolver belongs",
+      options: { ...withoutServices, services: createFakeAuthSessionStore([createFakeAuthUser()]) },
+    },
   ];
 
   for (const { name, options } of MISWIRED) {
@@ -2735,6 +2781,7 @@ describe("the identity guards — the services resolver they hold at constructio
           enrollment: { factors: satisfied, ...enrollment },
           web: {},
           origin,
+          rateLimit: { account: false },
           groups: [{ path: ["account"], guards: [guard], medium: "html" }],
         }),
       ).toThrow(unwired(built));
@@ -2742,7 +2789,7 @@ describe("the identity guards — the services resolver they hold at constructio
   }
 
   it("builds both guards, and a group listing both, once the resolver is passed", () => {
-    const options = guardOptions(fakeSessions([fakeAuthUser()]));
+    const options = guardOptions(createFakeSessions([createFakeAuthUser()]));
 
     expect(() => requireAuth(options)).not.toThrow();
     expect(() => resolveAuth(options)).not.toThrow();
@@ -2753,6 +2800,7 @@ describe("the identity guards — the services resolver they hold at constructio
         enrollment: { factors: satisfied, ...enrollment },
         web: {},
         origin,
+        rateLimit: { account: false },
         groups: [{ path: ["account"], guards: ["resolve-auth", "require-auth"], medium: "html" }],
       }),
     ).not.toThrow();
@@ -2761,7 +2809,7 @@ describe("the identity guards — the services resolver they hold at constructio
 
 describe("the enrollment guards — the step-up window they hold at construction", () => {
   const FLOOR = "stepUpMaxAgeMs is 0, below the 1000-millisecond floor — a window no mark can be inside makes every step-up owe another one.";
-  const factors = perRequest(fakeFactors({ status: "satisfied" }));
+  const factors = perRequest(createFakeFactors({ status: "satisfied" }));
 
   it("refuses a window no step-up mark could ever be inside, naming the guard that was built", () => {
     expect(() => requireEnrollment({ factors, ...enrollment, stepUpMaxAgeMs: 0 })).toThrow(`requireEnrollment: ${FLOOR}`);
@@ -2769,7 +2817,7 @@ describe("the enrollment guards — the step-up window they hold at construction
   });
 
   it("holds `requireAuth` to the enrollment pair's window floor, since it enforces the owed step-up itself", () => {
-    const options = guardOptions(fakeSessions([fakeAuthUser()]));
+    const options = guardOptions(createFakeSessions([createFakeAuthUser()]));
 
     expect(() => requireAuth({ ...options, stepUpMaxAgeMs: 0 })).toThrow(`requireAuth: ${FLOOR}`);
     expect(() => requireAuth({ ...options, stepUpMaxAgeMs: 1_000 })).not.toThrow();
@@ -2777,7 +2825,7 @@ describe("the enrollment guards — the step-up window they hold at construction
   });
 
   it("holds `resolveAuth` to it too, since the verify page measures marks by the window it records", () => {
-    const services = servicesOver(fakeSessions([fakeAuthUser()]));
+    const services = servicesOver(createFakeSessions([createFakeAuthUser()]));
 
     expect(() => resolveAuth({ services, stepUpMaxAgeMs: 0 })).toThrow(`resolveAuth: ${FLOOR}`);
     expect(() => resolveAuth({ services, stepUpMaxAgeMs: 1_000 })).not.toThrow();
@@ -2801,24 +2849,24 @@ describe("the enrollment guards — the step-up window they hold at construction
   });
 
   it("holds `requireAuth` and the freshness window to the same ceiling, accepting the ceiling itself", () => {
-    const options = guardOptions(fakeSessions([fakeAuthUser()]));
+    const options = guardOptions(createFakeSessions([createFakeAuthUser()]));
     const ceiling = `above the ${AUTH_SESSION_MAX_MS}-millisecond ceiling`;
 
     expect(() => requireAuth({ ...options, stepUpMaxAgeMs: AUTH_SESSION_MAX_MS + 1 })).toThrow(
       `requireAuth: stepUpMaxAgeMs is ${AUTH_SESSION_MAX_MS + 1}, ${ceiling}`,
     );
-    expect(() => requireFreshStepUp({ factors, ...enrollment, freshStepUpMaxAgeMs: AUTH_SESSION_MAX_MS + 1 })).toThrow(
+    expect(() => requireFreshStepUp({ ...enrollment, freshStepUpMaxAgeMs: AUTH_SESSION_MAX_MS + 1 })).toThrow(
       `requireFreshStepUp: freshStepUpMaxAgeMs is ${AUTH_SESSION_MAX_MS + 1}, ${ceiling}`,
     );
     expect(() => requireAuth({ ...options, stepUpMaxAgeMs: AUTH_SESSION_MAX_MS })).not.toThrow();
-    expect(() => requireFreshStepUp({ factors, ...enrollment, freshStepUpMaxAgeMs: AUTH_SESSION_MAX_MS })).not.toThrow();
+    expect(() => requireFreshStepUp({ ...enrollment, freshStepUpMaxAgeMs: AUTH_SESSION_MAX_MS })).not.toThrow();
   });
 
   it("accepts the window omitted, which means `AUTH_STEP_UP_MAX_MS`, and `null`, which means the mark lasts the session", () => {
     expect(() => requireEnrollment({ factors, ...enrollment })).not.toThrow();
     expect(() => requirePendingEnrollment({ factors, ...enrollment })).not.toThrow();
     expect(() => requireEnrollment({ factors, ...enrollment, stepUpMaxAgeMs: null })).not.toThrow();
-    expect(() => requireAuth({ ...guardOptions(fakeSessions([fakeAuthUser()])), stepUpMaxAgeMs: null })).not.toThrow();
+    expect(() => requireAuth({ ...guardOptions(createFakeSessions([createFakeAuthUser()])), stepUpMaxAgeMs: null })).not.toThrow();
   });
 });
 
@@ -2945,10 +2993,11 @@ describe("createAuthGuards — the HTML groups' refusal hook", () => {
   function chainAt(auth: typeof authMap | ReturnType<typeof defineAuthRoutes<"/login">>, onRefuse?: RefuseHook) {
     return createAuthGuards({
       routes: { auth, account: accountMap, admin: adminMap },
-      auth: guardOptions(fakeSessions([fakeAuthUser()])),
+      auth: guardOptions(createFakeSessions([createFakeAuthUser()])),
       enrollment: { factors: satisfied, ...enrollment },
       web: {},
       origin: { allowedOrigins: ["http://localhost"] },
+      rateLimit: FAKE_UNLIMITED_GROUPS,
       ...(onRefuse === undefined ? {} : { onRefuse }),
     }).guards;
   }

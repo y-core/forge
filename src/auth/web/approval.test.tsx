@@ -35,17 +35,16 @@ import {
   FAKE_APPROVAL_CODE,
   FAKE_RATE_LIMITS,
   FAKE_TURNSTILE,
-  fakeApproval,
-  fakeAuthSiteverify,
+  createFakeApproval,
+  createFakeAuthSiteverify,
   fakeLimiterContribution,
-  fakeAuthSessionStore,
-  fakeAuthUser,
+  createFakeAuthSessionStore,
+  createFakeAuthUser,
   fakeSessionCookie,
   fakeWebRing,
   restoreAuthSiteverify,
   SOLVED_TURNSTILE_FIELD,
   solvedTurnstile,
-  tagOf,
   textOf,
 } from "./web.fixture";
 
@@ -113,12 +112,12 @@ function presented(fields: Record<string, string>, cookie?: string): RequestInit
 }
 
 function solvedPresented(fields: Record<string, string>, cookie?: string, hostname?: string): RequestInit {
-  fakeAuthSiteverify(solvedTurnstile(APPROVAL_TURNSTILE_ACTION, hostname));
+  createFakeAuthSiteverify(solvedTurnstile(APPROVAL_TURNSTILE_ACTION, hostname));
   return presented({ ...fields, ...SOLVED_TURNSTILE_FIELD }, cookie);
 }
 
 function postingApproval(overrides: Partial<ApprovalOptions> = {}): Approval {
-  return fakeApproval({ turnstile: FAKE_TURNSTILE, ...overrides });
+  return createFakeApproval({ turnstile: FAKE_TURNSTILE, ...overrides });
 }
 
 function sessionCookie(res: Response): string {
@@ -136,7 +135,7 @@ async function refusal(res: Response) {
 
 describe("defineApproval", () => {
   it("holds an approval for 15 minutes unless told otherwise", () => {
-    expect(fakeApproval().ttlMs).toBe(APPROVAL_TTL_MS);
+    expect(createFakeApproval().ttlMs).toBe(APPROVAL_TTL_MS);
     expect(APPROVAL_TTL_MS).toBe(900_000);
   });
 
@@ -159,17 +158,17 @@ describe("defineApproval", () => {
   });
 
   it("refuses a definition with no rate limit, since the prompt answers anyone's guess at a shared code", () => {
-    const { rateLimit: _, ...untyped } = fakeApproval();
+    const { rateLimit: _, ...untyped } = createFakeApproval();
     expect(() => defineApproval(untyped as unknown as Parameters<typeof defineApproval>[0])).toThrow("defineApproval: no `rateLimit` was passed");
   });
 
   it("refuses a definition with no turnstile, since the prompt answers anyone's guess at a shared code", () => {
-    const { turnstile: _, ...untyped } = fakeApproval();
+    const { turnstile: _, ...untyped } = createFakeApproval();
     expect(() => defineApproval(untyped as unknown as Parameters<typeof defineApproval>[0])).toThrow("defineApproval: no `turnstile` was passed");
   });
 
   it("refuses a definition with no turnstile at bun check, and takes one with it", () => {
-    const { turnstile: _, ...rest } = fakeApproval();
+    const { turnstile: _, ...rest } = createFakeApproval();
     // @ts-expect-error — turnstile is required
     const missing = (): ApprovalOptions => ({ ...rest, ring: () => fakeWebRing });
     const declared = (): ApprovalOptions => ({ ...rest, ring: () => fakeWebRing, turnstile: {} });
@@ -177,7 +176,7 @@ describe("defineApproval", () => {
   });
 
   it("refuses a definition with no key ring, which the approval's digest of the code is signed under", () => {
-    const { ring: _, ...untyped } = fakeApproval();
+    const { ring: _, ...untyped } = createFakeApproval();
     expect(() => defineApproval(untyped as unknown as Parameters<typeof defineApproval>[0])).toThrow("defineApproval: no `ring` was passed");
   });
 
@@ -227,7 +226,7 @@ describe("defineApproval — a ring wrapped in createKeyRingResolver", () => {
     readonly APPROVAL_SECRET: string;
   }
   const UNWRAP = "defineApproval: pass the `(env) => importKeyRing(…)` function itself, not `createKeyRingResolver(…)`";
-  const { ring: _, ...unringed } = fakeApproval();
+  const { ring: _, ...unringed } = createFakeApproval();
 
   it("is refused at bun check whatever Bindings it was made under, and throws at construction", () => {
     const inferred = () =>
@@ -548,7 +547,7 @@ describe("registerApproval — presenting the code", () => {
   });
 
   it("keeps a signed-in visitor's session token and row while rotating the session id, and asks the session store nothing", async () => {
-    const rows = fakeAuthSessionStore([fakeAuthUser({ id: "u1" })]);
+    const rows = createFakeAuthSessionStore([createFakeAuthUser({ id: "u1" })]);
     const calls: string[] = [];
     const sessions: AuthSessionStore = {
       create: (...args) => rows.create(...args),
@@ -647,10 +646,10 @@ describe("registerApproval — presenting the code over htmx", () => {
     const html = await res.text();
     expect({
       status: res.status,
-      root: html.startsWith(tagOf(html, 'data-slot="card"')),
+      root: elementOf(html, "div", 'data-slot="card"'),
       id: attrOf(html, 'data-slot="card"', "id"),
       error: textOf(html, "p", 'id="field-code-error"'),
-    }).toEqual({ status: 422, root: true, id: AUTH_APPROVAL_ID, error: "Approval failed. Please try again." });
+    }).toEqual({ status: 422, root: html, id: AUTH_APPROVAL_ID, error: "Approval failed. Please try again." });
   });
 
   it("answers an admitted code with a 204 carrying HX-Redirect to the return-to, which then admits it", async () => {
@@ -692,13 +691,13 @@ describe("registerApproval — behind a Turnstile challenge", () => {
   const turnstile = { keys: () => KEYS, verify: () => ({ expectedHostname: "app.example" }) };
 
   it("renders the widget bound to the approval's own action", async () => {
-    const html = await (await approvalApp(fakeApproval({ turnstile })).request("/approve")).text();
+    const html = await (await approvalApp(createFakeApproval({ turnstile })).request("/approve")).text();
     expect(attrOf(html, 'data-sitekey="site-key"', "data-action")).toBe(APPROVAL_TURNSTILE_ACTION);
   });
 
   it("refuses a failed challenge with the 422 a wrong code gets, naming neither cause, even when the code is right", async () => {
-    fakeAuthSiteverify({ success: false, "error-codes": ["invalid-input-response"] });
-    const failed = await approvalApp(fakeApproval({ turnstile })).request(
+    createFakeAuthSiteverify({ success: false, "error-codes": ["invalid-input-response"] });
+    const failed = await approvalApp(createFakeApproval({ turnstile })).request(
       "/approve",
       presented({ code: FAKE_APPROVAL_CODE, "cf-turnstile-response": "t" }),
     );
@@ -714,7 +713,7 @@ describe("registerApproval — behind a Turnstile challenge", () => {
     const ENV = { TURNSTILE_SITE_KEY: "site-from-env", TURNSTILE_SECRET_KEY: "secret-from-env", LIMITER: ADMITTING };
 
     it("renders the widget under the site key the bindings carry", async () => {
-      const html = await (await approvalApp(fakeApproval({ turnstile: {} })).request(`${ORIGIN}/approve`, {}, ENV)).text();
+      const html = await (await approvalApp(createFakeApproval({ turnstile: {} })).request(`${ORIGIN}/approve`, {}, ENV)).text();
       expect(attrOf(html, 'data-sitekey="site-from-env"', "data-action")).toBe(APPROVAL_TURNSTILE_ACTION);
     });
 
@@ -727,8 +726,8 @@ describe("registerApproval — behind a Turnstile challenge", () => {
       },
     ]) {
       it(outcome, async () => {
-        fakeAuthSiteverify({ success: true, hostname, action: APPROVAL_TURNSTILE_ACTION });
-        const res = await approvalApp(fakeApproval({ turnstile: {} })).request(
+        createFakeAuthSiteverify({ success: true, hostname, action: APPROVAL_TURNSTILE_ACTION });
+        const res = await approvalApp(createFakeApproval({ turnstile: {} })).request(
           `${ORIGIN}/approve`,
           presented({ code: FAKE_APPROVAL_CODE, "cf-turnstile-response": "t" }),
           ENV,
@@ -743,8 +742,8 @@ describe("registerApproval — behind a Turnstile challenge", () => {
     { refused: "a token solved for the sign-in form", fields: SOLVED_TURNSTILE_FIELD, verified: [{ secret: "secret-key", response: "solved" }] },
   ]) {
     it(`refuses the right code in ${refused} at 422, stamping nothing`, async () => {
-      const sent = fakeAuthSiteverify(solvedTurnstile(AUTH_TURNSTILE_ACTIONS.signin, "app.example"));
-      const app = approvalApp(fakeApproval({ turnstile }));
+      const sent = createFakeAuthSiteverify(solvedTurnstile(AUTH_TURNSTILE_ACTIONS.signin, "app.example"));
+      const app = approvalApp(createFakeApproval({ turnstile }));
       const answered = await app.request("/approve", presented({ code: FAKE_APPROVAL_CODE, ...fields }));
       const after = await app.request("/admin/users", { headers: { cookie: sessionCookie(answered) } });
       expect({ answer: await refusal(answered), after: after.status, sent }).toEqual({
@@ -756,8 +755,8 @@ describe("registerApproval — behind a Turnstile challenge", () => {
   }
 
   it("admits the right code once the challenge is solved for the approval's action, verifying its token once", async () => {
-    const sent = fakeAuthSiteverify({ success: true, hostname: "app.example", action: APPROVAL_TURNSTILE_ACTION });
-    const res = await approvalApp(fakeApproval({ turnstile })).request(
+    const sent = createFakeAuthSiteverify({ success: true, hostname: "app.example", action: APPROVAL_TURNSTILE_ACTION });
+    const res = await approvalApp(createFakeApproval({ turnstile })).request(
       "/approve",
       presented({ code: FAKE_APPROVAL_CODE, "cf-turnstile-response": "t" }),
     );

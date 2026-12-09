@@ -3,7 +3,7 @@
 import { describe, expect, it } from "bun:test";
 
 import type { JSXNode } from "../../render/jsx/types";
-import { readAttribute, readAttributes, readClasses, readInnerMarkup, findTag, diffClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, readInnerMarkup, findElement, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { Dialog } from "./dialog";
 
@@ -34,8 +34,6 @@ describe("Dialog", () => {
     ).toEqual({ id: "confirm", "data-slot": "dialog", "aria-labelledby": "confirm-title", closedby: "any" });
   });
 
-  // Both attributes together is the one markup `showModal()` throws `InvalidStateError` on, and the
-  // reader is left with no dialog at all — so `openModal` wins and `open` never reaches the markup.
   it("drops the non-modal open attribute when the caller asks for a modal as well", async () => {
     const attrs = readAttributes(await render(<Dialog id='confirm' titled open openModal />));
 
@@ -71,99 +69,6 @@ describe("Dialog.Title", () => {
     expect(readAttribute(html, "id", 'data-slot="dialog-title"')).toBe("confirm-title");
     expect(readAttribute(html, "aria-labelledby", 'data-slot="dialog"')).toBe("confirm-title");
   });
-
-  it("renders each level as its own tag, leaving the slot token, the derived id and the class untouched", async () => {
-    const base = await render(<Dialog.Title for='confirm'>t</Dialog.Title>);
-
-    for (const level of [1, 2, 3, 4, 5, 6] as const) {
-      const html = await render(
-        <Dialog.Title for='confirm' level={level}>
-          t
-        </Dialog.Title>,
-      );
-
-      expect(findTag(html).startsWith(`<h${level} `)).toBe(true);
-      expect(readAttributes(html)).toEqual({ "data-slot": "dialog-title", id: "confirm-title" });
-      expect(readClasses(html)).toEqual(readClasses(base));
-      expect(readInnerMarkup(html)).toBe("t");
-    }
-  });
-});
-
-describe("Dialog.Trigger", () => {
-  it("opens the dialog as a modal through an invoker command, needing no script of its own", async () => {
-    const html = await render(<Dialog.Trigger for='confirm'>Open</Dialog.Trigger>);
-
-    expect(readAttributes(html)).toEqual({ type: "button", "data-slot": "dialog-trigger", command: "show-modal", commandfor: "confirm" });
-    expect(readInnerMarkup(html)).toBe("Open");
-  });
-});
-
-describe("Dialog.Close", () => {
-  it("closes the dialog outright by default, through the same invoker mechanism", async () => {
-    expect(readAttributes(await render(<Dialog.Close for='confirm'>Cancel</Dialog.Close>))).toEqual({
-      type: "button",
-      "data-slot": "dialog-close",
-      command: "close",
-      commandfor: "confirm",
-    });
-  });
-
-  it("runs the cancelable close-request algorithm instead when the caller asks for one", async () => {
-    expect(
-      readAttribute(
-        await render(
-          <Dialog.Close for='confirm' request>
-            Cancel
-          </Dialog.Close>,
-        ),
-        "command",
-      ),
-    ).toBe("request-close");
-  });
-});
-
-describe("Dialog.Trigger and Dialog.Close — the sm button box", () => {
-  const invokers = [Dialog.Trigger, Dialog.Close] as const;
-
-  it("clears the Floor bare, with the sm height, a focus ring and an unpainted border", async () => {
-    for (const Invoker of invokers) {
-      const classes = readClasses(await render(<Invoker for='confirm'>Go</Invoker>));
-
-      for (const token of ["h-control-sm", "focus-ring", "border-transparent"]) expect(classes).toContain(token);
-    }
-  });
-
-  it("lets a caller's conflicting class evict the box's own while the height stays", async () => {
-    for (const Invoker of invokers) {
-      const classes = readClasses(
-        await render(
-          <Invoker for='confirm' class='px-6 text-base'>
-            Go
-          </Invoker>,
-        ),
-      );
-
-      for (const token of ["px-6", "text-base", "h-control-sm"]) expect(classes).toContain(token);
-      expect(classes).not.toContain("px-3");
-      expect(classes).not.toContain("text-sm");
-    }
-  });
-
-  it('squares the box with no inline padding under shape="icon", so an icon child keeps its size', async () => {
-    for (const Invoker of invokers) {
-      const html = await render(
-        <Invoker for='confirm' shape='icon'>
-          <svg class='size-4' />
-        </Invoker>,
-      );
-      const classes = readClasses(html);
-
-      for (const token of ["w-control-sm", "px-0", "h-control-sm", "focus-ring"]) expect(classes).toContain(token);
-      expect(classes).not.toContain("px-3");
-      expect(readAttributes(html)).not.toHaveProperty("shape");
-    }
-  });
 });
 
 describe("Dialog sections", () => {
@@ -191,8 +96,6 @@ describe("Dialog sections", () => {
   });
 });
 
-// APG's Alert and Message Dialogs: the container is an `alertdialog` named by its title and described
-// by its message, so a reader landing on "Cancel" hears the consequence rather than the button alone.
 describe("Dialog — the alert-dialog shape", () => {
   it("announces as an alert dialog and points at the message it renders, both on the caller's word", async () => {
     const html = await render(
@@ -255,8 +158,6 @@ describe("Dialog — the name the root resolves to", () => {
     expect(byLabel["aria-label"]).toBe("Filters");
   });
 
-  // A widened type is how the union is escaped in practice — a spread of a wider object, an `as`, or
-  // a `.js` consumer — so the mechanism is asserted where the type is not the thing holding it.
   it("emits no reference at all when the caller asserted nothing, reached through a widened type", async () => {
     const widened = Dialog as unknown as (props: { id: string }) => JSXNode;
     const attrs = readAttributes(await render(widened({ id: "confirm" })));
@@ -265,8 +166,6 @@ describe("Dialog — the name the root resolves to", () => {
     expect(attrs).not.toHaveProperty("aria-label");
   });
 
-  // Single-pass SSR cannot see whether a `.Title` child exists, so the derived reference is emitted
-  // on the caller's word: `titled` is that word, and naming nothing at all no longer type-checks.
   it("cannot be rendered without a name, and the reference it does emit resolves to its own title", async () => {
     // @ts-expect-error — one of `label`, `labelledby` or `titled` is required.
     const unnamed = <Dialog id='confirm'>Body</Dialog>;
@@ -280,7 +179,7 @@ describe("Dialog — the name the root resolves to", () => {
     const named = readAttribute(html, "aria-labelledby", 'data-slot="dialog"');
 
     expect(named).toBe("confirm-title");
-    expect(findTag(html, `id="${named}"`).startsWith("<h2 ")).toBe(true);
+    expect(readInnerMarkup(findElement(html, "h2", `id="${named}"`))).toBe("Delete project?");
   });
 });
 

@@ -16,8 +16,6 @@ describe("inferContentType", () => {
     expect(inferContentType("doc.TXT")).toBe("text/plain; charset=utf-8");
   });
 
-  // A key is routinely a user-chosen filename, so inferring `text/html` from one is what makes a
-  // stored upload a document on the app's own origin.
   it("refuses to infer an active type from a key, whatever its casing", () => {
     for (const key of ["avatar.svg", "page.html", "page.HTM", "sheet.xml", "app.js", "mod.MJS"]) {
       expect(inferContentType(key)).toBe(CONTENT_TYPE_DEFAULT);
@@ -60,9 +58,7 @@ describe("isActiveContentType", () => {
     }
   });
 
-  // A browser parses any `+xml` essence and `text/xsl` as a document on the serving origin, in which
-  // an XHTML-namespaced `<script>` runs; the remaining script spellings run outright.
-  it("recognizes the +xml family, text/xsl and every script spelling, not only the seven it lists", () => {
+  it("recognizes the +xml family, text/xsl and every script spelling beyond the extension table's", () => {
     for (const type of [
       "application/atom+xml",
       "application/rss+xml",

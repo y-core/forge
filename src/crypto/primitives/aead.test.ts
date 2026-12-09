@@ -3,12 +3,12 @@ import { describe, expect, it } from "bun:test";
 import { AEAD_NONCE_BYTES, AEAD_TAG_BYTES, aeadNonce, aeadOpen, aeadSeal, importAeadKey } from "./aead";
 import { randomBytes, utf8Decode, utf8Encode } from "./bytes";
 
-const PLAINTEXT = utf8Encode("aurora@example.test");
+const fixedPlaintext = utf8Encode("aurora@example.test");
 
 async function sealed(): Promise<{ key: CryptoKey; nonce: Uint8Array<ArrayBuffer>; bytes: Uint8Array<ArrayBuffer> }> {
   const key = await importAeadKey(randomBytes(32));
   const nonce = aeadNonce();
-  return { key, nonce, bytes: await aeadSeal(key, nonce, PLAINTEXT) };
+  return { key, nonce, bytes: await aeadSeal(key, nonce, fixedPlaintext) };
 }
 
 function flip(bytes: Uint8Array<ArrayBuffer>, index: number): Uint8Array<ArrayBuffer> {
@@ -36,7 +36,7 @@ describe("importAeadKey", () => {
 describe("aeadSeal and aeadOpen", () => {
   it("round-trips plaintext and appends exactly one tag length", async () => {
     const { key, nonce, bytes } = await sealed();
-    expect(bytes.byteLength).toBe(PLAINTEXT.byteLength + AEAD_TAG_BYTES);
+    expect(bytes.byteLength).toBe(fixedPlaintext.byteLength + AEAD_TAG_BYTES);
     expect(utf8Decode((await aeadOpen(key, nonce, bytes)) ?? new Uint8Array(0))).toBe("aurora@example.test");
   });
 
@@ -44,7 +44,7 @@ describe("aeadSeal and aeadOpen", () => {
     const key = await importAeadKey(randomBytes(32));
     const nonce = aeadNonce();
     const aad = utf8Encode("v1|verify");
-    const bytes = await aeadSeal(key, nonce, PLAINTEXT, aad);
+    const bytes = await aeadSeal(key, nonce, fixedPlaintext, aad);
     expect(utf8Decode((await aeadOpen(key, nonce, bytes, aad)) ?? new Uint8Array(0))).toBe("aurora@example.test");
   });
 
@@ -71,7 +71,7 @@ describe("aeadSeal and aeadOpen", () => {
   it("returns null when the associated data differs from the sealed one", async () => {
     const key = await importAeadKey(randomBytes(32));
     const nonce = aeadNonce();
-    const bytes = await aeadSeal(key, nonce, PLAINTEXT, utf8Encode("v1|verify"));
+    const bytes = await aeadSeal(key, nonce, fixedPlaintext, utf8Encode("v1|verify"));
     expect(await aeadOpen(key, nonce, bytes, utf8Encode("v1|identity"))).toBeNull();
   });
 

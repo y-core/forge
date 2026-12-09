@@ -18,7 +18,7 @@ const fixtureRoot = (files: Record<string, string> = {}): string => {
   return root;
 };
 
-const ALERT = readFileSync(resolve(import.meta.dir, "../../../ui/core/alert.tsx"), "utf-8");
+const fixedAlert = readFileSync(resolve(import.meta.dir, "../../../ui/core/alert.tsx"), "utf-8");
 const DESCRIPTION = "text-sm leading-relaxed text-pretty";
 
 const fadedAt = (token: string, percent: number, alpha: number): string =>
@@ -62,17 +62,17 @@ const SM_AT_70: ContrastPairInput = {
 
 describe("checkFadedText — the Alert description", () => {
   it("fails an AlertDescription faded to opacity-90, at its file and line", () => {
-    const faded = ALERT.replace(`"${DESCRIPTION}"`, `"${DESCRIPTION} opacity-90"`);
+    const faded = fixedAlert.replace(`"${DESCRIPTION}"`, `"${DESCRIPTION} opacity-90"`);
     const line = faded.slice(0, faded.indexOf(`${DESCRIPTION} opacity-90`)).split("\n").length;
     const result = checkFadedText({ root: fixtureRoot({ "src/ui/core/alert.tsx": faded }), sources: ["src/ui"], pairs: [] });
 
-    expect(faded).not.toBe(ALERT);
+    expect(faded).not.toBe(fixedAlert);
     expect(result.ok).toBe(false);
     expect(result.findings).toEqual([{ level: "fail", message: fadedAt("opacity-90", 90, 0.9), file: "src/ui/core/alert.tsx", line }]);
   });
 
   it("passes the Alert as it ships", () => {
-    const result = checkFadedText({ root: fixtureRoot({ "src/ui/core/alert.tsx": ALERT }), sources: ["src/ui"], pairs: [] });
+    const result = checkFadedText({ root: fixtureRoot({ "src/ui/core/alert.tsx": fixedAlert }), sources: ["src/ui"], pairs: [] });
 
     expect(result.ok).toBe(true);
     expect(result.findings).toEqual([]);

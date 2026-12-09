@@ -38,7 +38,6 @@ export async function aeadOpen(
   try {
     return new Uint8Array(await crypto.subtle.decrypt(algorithm, key, sealed));
   } catch {
-    // A forged tag and a wrong key are the same answer to a caller: the bytes are not authentic.
     return null;
   }
 }

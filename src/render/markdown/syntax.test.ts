@@ -4,7 +4,7 @@ import { parseDialect } from "./dialect.fixture";
 import { parseMarkdown } from "./document";
 import { renderMarkdownHtml } from "./html";
 import { SPEC_SCHEMA } from "./spec-schema.fixture";
-import { defineMarkdownSyntax, MAX_CONSTRUCT_LENGTH } from "./syntax";
+import { defineMarkdownSyntax, HIGHLIGHT_DELIMITER, MAX_CONSTRUCT_LENGTH } from "./syntax";
 import { shapeOf } from "./tree.fixture";
 import type { InlineAcceptContext, MarkdownExtensionBlock, MarkdownExtensionInline, InlineConstruct, MarkdownNode } from "./types";
 import { walkTree } from "./walk";
@@ -192,7 +192,27 @@ describe("defineMarkdownSyntax", () => {
       "integer maxLength from 1 to 1024",
     );
     expect(defineMarkdownSyntax({ inline: [{ ...createMention(), maxLength: MAX_CONSTRUCT_LENGTH }] }).triggers.size).toBe(1);
-    expect(() => defineMarkdownSyntax({ delimiters: [{ char: 0x7e, type: "x" as MarkdownExtensionInline["type"] }] })).toThrow("already taken");
+    expect(() => defineMarkdownSyntax({ delimiters: [HIGHLIGHT_DELIMITER, HIGHLIGHT_DELIMITER] })).toThrow("already taken");
+  });
+
+  test("refuses a delimiter on a character CommonMark gives meaning to, or on no single code unit", () => {
+    for (const char of [0x7e, 0x5b, 0x26, 0x0a, Number.NaN, 1.5, -1, 0x10000]) {
+      expect(() => defineMarkdownSyntax({ delimiters: [{ char, type: "highlight" }] })).toThrow(
+        `defineMarkdownSyntax: delimiter character ${String(char)} must be one code unit CommonMark gives no meaning to.`,
+      );
+    }
+  });
+
+  test("refuses a delimiter on a character an inline construct already triggers on", () => {
+    const construct = createMention();
+    const [trigger = 0] = construct.triggers;
+    expect(() => defineMarkdownSyntax({ inline: [construct], delimiters: [{ char: trigger, type: "highlight" }] })).toThrow("already taken");
+  });
+
+  test("refuses a delimiter whose type names a core node type", () => {
+    expect(() => defineMarkdownSyntax({ delimiters: [{ char: 0x3d, type: "link" as MarkdownExtensionInline["type"] }] })).toThrow(
+      "defineMarkdownSyntax: delimiter type `link` names a core node type.",
+    );
   });
 });
 

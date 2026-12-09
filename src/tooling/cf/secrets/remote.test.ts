@@ -63,7 +63,7 @@ async function readBody(body: RequestInit["body"]): Promise<unknown> {
   return typeof body === "string" ? JSON.parse(body) : body;
 }
 
-function fakeCloudflare(answer: Answer = (method) => (method === "GET" ? success([]) : success())): {
+function createFakeCloudflare(answer: Answer = (method) => (method === "GET" ? success([]) : success())): {
   fetch: typeof globalThis.fetch;
   sent: Sent[];
 } {
@@ -148,7 +148,7 @@ describe("resolveSecretsTargets", () => {
 
 describe("readRemoteSecretNames", () => {
   it("answers the deployed names from one GET of the Worker's secrets", async () => {
-    const { fetch, sent } = fakeCloudflare(() =>
+    const { fetch, sent } = createFakeCloudflare(() =>
       success([
         { name: "APP_KEY_A", type: "secret_text" },
         { name: "API_KEY", type: "secret_text" },
@@ -161,12 +161,12 @@ describe("readRemoteSecretNames", () => {
   });
 
   it("answers null when the Worker does not exist yet (10007)", async () => {
-    const { fetch } = fakeCloudflare(() => failure(10007, 404));
+    const { fetch } = createFakeCloudflare(() => failure(10007, 404));
     expect(await readRemoteSecretNames(clientFor(fetch), "acc", "app")).toEqual({ ok: true, data: null });
   });
 
   it("passes any other failure through", async () => {
-    const { fetch } = fakeCloudflare(() => failure(10000, 403));
+    const { fetch } = createFakeCloudflare(() => failure(10000, 403));
     const read = await readRemoteSecretNames(clientFor(fetch), "acc", "app");
     expect([read.ok, !read.ok && read.error.cfErrors?.map((e) => e.code)]).toEqual([false, [10000]]);
   });
@@ -378,7 +378,7 @@ describe("resolvePruneNames", () => {
 
 describe("writeSecrets", () => {
   it("sends one merge-patch PATCH holding every entry, a null deleting a name", async () => {
-    const { fetch, sent } = fakeCloudflare();
+    const { fetch, sent } = createFakeCloudflare();
     const written = await writeSecrets(clientFor(fetch), "acc", STAGING, { APP_KEY_B: "generated-b", OLD_KEY: null });
     expect([written, sent]).toEqual([
       { ok: true, data: { drafted: false } },
@@ -394,13 +394,13 @@ describe("writeSecrets", () => {
   });
 
   it("sends 100 entries, the most one bulk write takes, in one request", async () => {
-    const { fetch, sent } = fakeCloudflare();
+    const { fetch, sent } = createFakeCloudflare();
     const secrets = Object.fromEntries(Array.from({ length: 100 }, (_, index) => [`S${index}`, null]));
     expect([await writeSecrets(clientFor(fetch), "acc", TOP, secrets), sent.length]).toEqual([{ ok: true, data: { drafted: false } }, 1]);
   });
 
   it("refuses more than 100 entries before any request", async () => {
-    const { fetch, sent } = fakeCloudflare();
+    const { fetch, sent } = createFakeCloudflare();
     const secrets = Object.fromEntries(Array.from({ length: 101 }, (_, index) => [`S${index}`, null]));
     expect([await writeSecrets(clientFor(fetch), "acc", TOP, secrets), sent]).toEqual([
       { ok: false, error: { kind: "over-limit", count: 101 } },
@@ -409,7 +409,7 @@ describe("writeSecrets", () => {
   });
 
   it("drafts a missing Worker as a deny-all stub with workers.dev and previews off, then writes once more (10007)", async () => {
-    const { fetch, sent } = fakeCloudflare(inTurn(failure(10007, 404), success(), success(), success()));
+    const { fetch, sent } = createFakeCloudflare(inTurn(failure(10007, 404), success(), success(), success()));
     const written = await writeSecrets(clientFor(fetch), "acc", STAGING, { APP_KEY_A: "generated-a" });
     const patch = {
       method: "PATCH",
@@ -450,7 +450,7 @@ describe("writeSecrets", () => {
   });
 
   it("drafts a stub that answers every request 404 with no body", async () => {
-    const { fetch, sent } = fakeCloudflare(inTurn(failure(10007, 404), success(), success(), success()));
+    const { fetch, sent } = createFakeCloudflare(inTurn(failure(10007, 404), success(), success(), success()));
     await writeSecrets(clientFor(fetch), "acc", TOP, { APP_KEY_A: "generated-a" });
     const parts = sent[1]?.body as Record<string, { text: string }>;
     const module = join(tempDir("forge-stub-"), "stub.js");
@@ -472,7 +472,7 @@ describe("writeSecrets", () => {
     { step: "draft", replies: [failure(10007, 404), failure(10000, 403)], sentMethods: ["PATCH", "PUT"] },
     { step: "subdomain", replies: [failure(10007, 404), success(), failure(10000, 403)], sentMethods: ["PATCH", "PUT", "POST"] },
   ])("stops at a failed $step step without writing the secrets", async ({ step, replies, sentMethods }) => {
-    const { fetch, sent } = fakeCloudflare(inTurn(...replies));
+    const { fetch, sent } = createFakeCloudflare(inTurn(...replies));
     const written = await writeSecrets(clientFor(fetch), "acc", TOP, { APP_KEY_A: "generated-a" });
     expect([
       written.ok,
@@ -483,7 +483,7 @@ describe("writeSecrets", () => {
   });
 
   it.each([{ code: 10214 }, { code: 10215 }])("reports a version not fully deployed ($code)", async ({ code }) => {
-    const { fetch, sent } = fakeCloudflare(() => failure(code));
+    const { fetch, sent } = createFakeCloudflare(() => failure(code));
     expect([await writeSecrets(clientFor(fetch), "acc", TOP, { OLD_KEY: null }), sent.length]).toEqual([
       { ok: false, error: { kind: "version-not-deployed", code } },
       1,
@@ -491,7 +491,7 @@ describe("writeSecrets", () => {
   });
 
   it("reports a version not fully deployed found on the retry after a draft", async () => {
-    const { fetch } = fakeCloudflare(inTurn(failure(10007, 404), success(), success(), failure(10215)));
+    const { fetch } = createFakeCloudflare(inTurn(failure(10007, 404), success(), success(), failure(10215)));
     expect(await writeSecrets(clientFor(fetch), "acc", TOP, { OLD_KEY: null })).toEqual({
       ok: false,
       error: { kind: "version-not-deployed", code: 10215 },
@@ -499,7 +499,7 @@ describe("writeSecrets", () => {
   });
 
   it("reports any other write failure as an api failure of the write step, without drafting", async () => {
-    const { fetch, sent } = fakeCloudflare(() => failure(10000, 403));
+    const { fetch, sent } = createFakeCloudflare(() => failure(10000, 403));
     const written = await writeSecrets(clientFor(fetch), "acc", TOP, { OLD_KEY: null });
     expect([!written.ok && written.error.kind, !written.ok && "step" in written.error && written.error.step, sent.length]).toEqual([
       "api",
@@ -511,7 +511,7 @@ describe("writeSecrets", () => {
 
 describe("writeSecrets without drafting", () => {
   it("answers a missing Worker (10007) as a failed write, sending no upload and no route", async () => {
-    const { fetch, sent } = fakeCloudflare(inTurn(failure(10007, 404)));
+    const { fetch, sent } = createFakeCloudflare(inTurn(failure(10007, 404)));
     const written = await writeSecrets(clientFor(fetch), "acc", STAGING, { APP_KEY_B: "generated-b" }, { draft: false });
     expect([
       written.ok ? null : { kind: written.error.kind, step: "step" in written.error ? written.error.step : null },
@@ -520,7 +520,7 @@ describe("writeSecrets without drafting", () => {
   });
 
   it("writes in one call to a Worker that exists", async () => {
-    const { fetch, sent } = fakeCloudflare();
+    const { fetch, sent } = createFakeCloudflare();
     const written = await writeSecrets(clientFor(fetch), "acc", STAGING, { APP_KEY_B: "generated-b" }, { draft: false });
     expect([written, sent.length]).toEqual([{ ok: true, data: { drafted: false } }, 1]);
   });
@@ -531,7 +531,7 @@ describe("applySecretsPlan", () => {
     planSecrets({ definitions, target: STAGING, remote, ...(prune ? { prune } : {}) });
 
   it("sends nothing when no slot is missing and nothing is stale", async () => {
-    const { fetch, sent } = fakeCloudflare();
+    const { fetch, sent } = createFakeCloudflare();
     expect([await applySecretsPlan(clientFor(fetch), "acc", plan(["APP_KEY_A", "APP_KEY_B", "API_KEY"])), sent]).toEqual([
       { ok: true, data: { drafted: false, generated: [], removed: [] } },
       [],
@@ -539,7 +539,7 @@ describe("applySecretsPlan", () => {
   });
 
   it("sends nothing when every slot is set and the stale names are not pruned", async () => {
-    const { fetch, sent } = fakeCloudflare();
+    const { fetch, sent } = createFakeCloudflare();
     expect([await applySecretsPlan(clientFor(fetch), "acc", plan(["APP_KEY_A", "APP_KEY_B", "OLD_KEY", "APP_KEY_RING"])), sent]).toEqual([
       { ok: true, data: { drafted: false, generated: [], removed: [] } },
       [],
@@ -547,7 +547,7 @@ describe("applySecretsPlan", () => {
   });
 
   it("generates each missing slot and deletes each pruned stale name in one write, leaving declared slots, the provided secret and an unpruned stale name out", async () => {
-    const { fetch, sent } = fakeCloudflare();
+    const { fetch, sent } = createFakeCloudflare();
     const values = ["generated-one", "generated-two"];
     const applied = await applySecretsPlan(
       clientFor(fetch),
@@ -562,7 +562,7 @@ describe("applySecretsPlan", () => {
   });
 
   it("generates each slot as 32 CSPRNG bytes in hex by default, a fresh value per slot", async () => {
-    const { fetch, sent } = fakeCloudflare();
+    const { fetch, sent } = createFakeCloudflare();
     await applySecretsPlan(clientFor(fetch), "acc", plan([]));
     const secrets = (sent[0]?.body as { secrets: Record<string, { text: string }> } | undefined)?.secrets ?? {};
     const texts = Object.values(secrets).map((secret) => secret.text);
@@ -574,7 +574,7 @@ describe("applySecretsPlan", () => {
   });
 
   it("drafts a Worker that does not exist yet before generating its slots", async () => {
-    const { fetch, sent } = fakeCloudflare(inTurn(failure(10007, 404), success(), success(), success()));
+    const { fetch, sent } = createFakeCloudflare(inTurn(failure(10007, 404), success(), success(), success()));
     const applied = await applySecretsPlan(clientFor(fetch), "acc", plan(null), () => "generated");
     expect([applied, sent.map((s) => s.method)]).toEqual([
       { ok: true, data: { drafted: true, generated: ["APP_KEY_A", "APP_KEY_B"], removed: [] } },
@@ -632,10 +632,10 @@ describe("describeSecretsWriteFailure", () => {
   });
 });
 
-const SECRETS_SOURCE = join(import.meta.dir, "../../../config/secrets.ts");
-const VALIDATION_SOURCE = join(import.meta.dir, "../../../validation/validation.ts");
-const DECLARATION = `import { defineSecrets } from ${JSON.stringify(SECRETS_SOURCE)};
-import { v } from ${JSON.stringify(VALIDATION_SOURCE)};
+const secretsSource = join(import.meta.dir, "../../../config/secrets.ts");
+const validationSource = join(import.meta.dir, "../../../validation/validation.ts");
+const DECLARATION = `import { defineSecrets } from ${JSON.stringify(secretsSource)};
+import { v } from ${JSON.stringify(validationSource)};
 
 export default defineSecrets({
   APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] },
@@ -658,13 +658,13 @@ describe("loadRemoteSecretStatus", () => {
   }
 
   it("answers undefined, asking Cloudflare nothing, when no declaration sits beside the config", async () => {
-    const { fetch, sent } = fakeCloudflare();
+    const { fetch, sent } = createFakeCloudflare();
     const report = await loadRemoteSecretStatus({ configPath: app(false), config: CONFIG, env: "staging", fetch, credentials: READ_CREDENTIALS });
     expect([report, sent]).toEqual([undefined, []]);
   });
 
   it("reads the Worker's names with one GET and nothing else, so a Workers Scripts Read token suffices", async () => {
-    const { fetch, sent } = fakeCloudflare(() => success([{ name: "APP_KEY_A", type: "secret_text" }]));
+    const { fetch, sent } = createFakeCloudflare(() => success([{ name: "APP_KEY_A", type: "secret_text" }]));
     const report = await loadRemoteSecretStatus({ configPath: app(true), config: CONFIG, env: "staging", fetch, credentials: READ_CREDENTIALS });
     expect([report?.target, report?.rows.map((row) => [row.name, row.state]), sent.map((s) => `${s.method} ${s.url}`)]).toEqual([
       { kind: "remote", env: "staging", scriptName: "app-staging", workerExists: true },
@@ -680,7 +680,7 @@ describe("loadRemoteSecretStatus", () => {
   });
 
   it("refuses unset credentials naming the Workers Scripts Read scope, before any request", async () => {
-    const { fetch, sent } = fakeCloudflare();
+    const { fetch, sent } = createFakeCloudflare();
     const load = loadRemoteSecretStatus({ configPath: app(true), config: CONFIG, env: "staging", fetch, credentials: {} });
     await expect(load).rejects.toThrow("CLOUDFLARE_API_TOKEN is not set. Export it; the token needs Account → Workers Scripts → Read.");
     expect(sent).toEqual([]);
@@ -688,7 +688,7 @@ describe("loadRemoteSecretStatus", () => {
 
   it("addresses the config's account_id even when CLOUDFLARE_ACCOUNT_ID names another", async () => {
     const config = { name: "app", account_id: "acct-config", env: { staging: {} } };
-    const { fetch, sent } = fakeCloudflare(() => success([]));
+    const { fetch, sent } = createFakeCloudflare(() => success([]));
     await loadRemoteSecretStatus({ configPath: app(true), config, env: "staging", fetch, credentials: READ_CREDENTIALS });
     expect(sent.map((s) => `${s.method} ${s.url}`)).toEqual([
       "GET https://api.cloudflare.com/client/v4/accounts/acct-config/workers/scripts/app-staging/secrets",
@@ -696,14 +696,14 @@ describe("loadRemoteSecretStatus", () => {
   });
 
   it("refuses an environment the config does not declare, before any request", async () => {
-    const { fetch, sent } = fakeCloudflare();
+    const { fetch, sent } = createFakeCloudflare();
     const load = loadRemoteSecretStatus({ configPath: app(true), config: CONFIG, env: "nope", fetch, credentials: READ_CREDENTIALS });
     await expect(load).rejects.toThrow("`nope` is not an environment the wrangler config declares");
     expect(sent).toEqual([]);
   });
 
   it("refuses a failed read as external, withholding the upstream message", async () => {
-    const { fetch } = fakeCloudflare(() => failure(10021, 400, "upstream-text-that-could-echo"));
+    const { fetch } = createFakeCloudflare(() => failure(10021, 400, "upstream-text-that-could-echo"));
     const load = loadRemoteSecretStatus({ configPath: app(true), config: CONFIG, env: "staging", fetch, credentials: READ_CREDENTIALS });
     const error = await load.catch((caught: unknown) => caught);
     expect([error instanceof CliError && error.kind, (error as Error).message]).toEqual([
@@ -717,7 +717,7 @@ describe("readRemoteSecretStatus", () => {
   const sentLines = (sent: Sent[]) => sent.map((s) => `${s.method} ${s.url}`);
 
   it("reads the Worker the config's environment names", async () => {
-    const { fetch, sent } = fakeCloudflare(() => success([]));
+    const { fetch, sent } = createFakeCloudflare(() => success([]));
     const report = await readRemoteSecretStatus({ definitions, config: CONFIG, env: "staging", fetch, credentials: READ_CREDENTIALS });
     expect([report.target, sentLines(sent)]).toEqual([
       { kind: "remote", env: "staging", scriptName: "app-staging", workerExists: true },
@@ -727,13 +727,13 @@ describe("readRemoteSecretStatus", () => {
 
   it("addresses the config's account_id", async () => {
     const config = { name: "app", account_id: "acct-config", env: { staging: {} } };
-    const { fetch, sent } = fakeCloudflare(() => success([]));
+    const { fetch, sent } = createFakeCloudflare(() => success([]));
     await readRemoteSecretStatus({ definitions, config, env: "staging", fetch, credentials: READ_CREDENTIALS });
     expect(sentLines(sent)).toEqual(["GET https://api.cloudflare.com/client/v4/accounts/acct-config/workers/scripts/app-staging/secrets"]);
   });
 
   it("refuses an environment the config does not declare, before any request", async () => {
-    const { fetch, sent } = fakeCloudflare();
+    const { fetch, sent } = createFakeCloudflare();
     const read = readRemoteSecretStatus({ definitions, config: CONFIG, env: "nope", fetch, credentials: READ_CREDENTIALS });
     await expect(read).rejects.toThrow("`nope` is not an environment the wrangler config declares");
     expect(sent).toEqual([]);

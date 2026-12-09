@@ -16,7 +16,7 @@ export interface AuthBackChannelOptions<Bindings = Record<string, unknown>> {
   /** The one client every store a call reads is built over. */
   readonly db: (env: Bindings) => D1Client;
   readonly services: AuthRequestServicesResolver<Bindings>;
-  /** The clock a redemption and a resolve are made against. Defaults to `Date.now`. */
+  /** The clock a resolve and a redeemed code's child session are judged against; the code's own expiry is held against `Date.now`. Defaults to `Date.now`. */
   readonly now?: (() => number) | undefined;
   /** Where a store failure is logged. Defaults to a logger named `auth/issuer`. */
   readonly logger?: ((env: Bindings) => Logger) | undefined;
@@ -28,9 +28,7 @@ export interface AuthBackChannelCall<Bindings = Record<string, unknown>> {
   readonly waitUntil: (work: Promise<unknown>) => void;
 }
 
-// Each input is `unknown` because it arrived over RPC from a Worker deployed apart: it is read through the
-// call's schema before anything else, whatever type the app was built against.
-/** The back channel's calls, each delegated to by one method of the host's `WorkerEntrypoint` and answering a result, never a throw. @public */
+/** The back channel's calls, each delegated to by one method of the host's `WorkerEntrypoint`. @public */
 export interface AuthBackChannelService<Bindings = Record<string, unknown>> {
   /** Redeems a code with its verifier and redirect URI, and writes the app's child session under the code's parent. */
   token(input: unknown, call: AuthBackChannelCall<Bindings>): Promise<AuthBackChannelResult<AuthBackChannelSession>>;
@@ -38,7 +36,7 @@ export interface AuthBackChannelService<Bindings = Record<string, unknown>> {
   resolve(input: unknown, call: AuthBackChannelCall<Bindings>): Promise<AuthBackChannelResult<AuthBackChannelSession | null>>;
   /** Deletes the child the hash names when this client holds it, answering whether one went. */
   revoke(input: unknown, call: AuthBackChannelCall<Bindings>): Promise<AuthBackChannelResult<AuthBackChannelRevoked>>;
-  /** The tombstones after `after`, oldest first, with the cursor to pull from next. */
+  /** The tombstones after `after`, oldest first, with the cursor to pull from next and the oldest `seq` still held. */
   deletions(input: unknown, call: AuthBackChannelCall<Bindings>): Promise<AuthBackChannelResult<AuthBackChannelDeletions>>;
   /** Whether the account the id names exists on the auth host. */
   userExists(input: unknown, call: AuthBackChannelCall<Bindings>): Promise<AuthBackChannelResult<AuthBackChannelUserExists>>;

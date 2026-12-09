@@ -20,9 +20,9 @@ async function forced(page: Page, html: string): Promise<void> {
   await mount(page, await withCompiledCss(html));
 }
 
-// Chromium's forced `Highlight` carries an alpha, so the comparison is between computed color
-// strings rather than painted hexes — a translucent value composites to something else on canvas.
 function systemColor(page: Page, keyword: string): Promise<string> {
+  // Chromium's forced `Highlight` carries an alpha, so the comparison is between computed color
+  // strings rather than painted hexes — a translucent value composites to something else on canvas.
   return page.evaluate((c) => {
     const probe = document.createElement("div");
     probe.style.color = c;
@@ -92,9 +92,9 @@ test.describe("forced colors — author-painted controls keep a visible on/off s
     ).toEqual({ width: "2px", style: "solid" });
   });
 
-  // `getComputedStyle` cannot read a range input's vendor pseudo-elements, so the slider is checked
-  // at the CSSOM instead.
   test("a slider thumb is declared Highlight against a Canvas track under the active media", async ({ page }) => {
+    // `getComputedStyle` cannot read a range input's vendor pseudo-elements, so the slider is checked
+    // at the CSSOM instead.
     await forced(page, await render(Slider({ id: "s", value: 5 })));
 
     expect(
@@ -126,9 +126,9 @@ function outline(page: Page, selector: string): Promise<{ width: string; style: 
   }, selector);
 }
 
-// Reached by key from `#before` rather than by `focus()`: the cue is `:focus-visible`, which a pointer
-// or a programmatic call does not reliably satisfy on a button.
 async function focusByKey(page: Page, id: string): Promise<void> {
+  // Reached by key from `#before` rather than by `focus()`: the cue is `:focus-visible`, which a pointer
+  // or a programmatic call does not reliably satisfy on a button.
   await page.locator("#before").focus();
   await page.keyboard.press("Tab");
   expect(await page.evaluate(() => document.activeElement?.id)).toBe(id);

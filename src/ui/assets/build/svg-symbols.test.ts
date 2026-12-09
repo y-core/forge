@@ -4,7 +4,7 @@ import {
   extractRootAttrs,
   extractViewBoxes,
   sanitizeSpriteSvg,
-  sanitizeSVGCountingSteps,
+  sanitizeSpriteSvgCountingSteps,
   splitSvgRoot,
   convertSvgToSymbol,
   wrapRootAttrs,
@@ -13,8 +13,11 @@ import {
 // Adversarial fixtures: a `<` no tag follows sits before a dropped element, so dropping it would
 // leave that `<` beside the text after it.
 const STRAY_LT_INPUTS = [
-  `<svg viewBox="0 0 1 1"><text><<script></script>img onerror=1></text></svg>`,
-  `<svg viewBox="0 0 1 1"><text><<script></script><<script></script>!---->img onerror=1></text></svg>`,
+  { input: `<svg viewBox="0 0 1 1"><text><<script></script>img onerror=1></text></svg>`, text: "&lt;img onerror=1&gt;" },
+  {
+    input: `<svg viewBox="0 0 1 1"><text><<script></script><<script></script>!---->img onerror=1></text></svg>`,
+    text: "&lt;&lt;!----&gt;img onerror=1&gt;",
+  },
 ];
 
 const XML_NAME = "[A-Za-z_:][A-Za-z0-9_.:-]*";
@@ -105,8 +108,8 @@ describe("sanitizeSpriteSvg()", () => {
     expect(sanitizeSpriteSvg(`<circle onclick = evil() r="1"/>`)).toBe(`<circle r="1"/>`);
   });
 
-  // Adversarial fixture: a mixed-case handler, which HTML lowercases straight back into a live one.
   it("strips uppercase event handler attributes", () => {
+    // Adversarial fixture: a mixed-case handler, which HTML lowercases straight back into a live one.
     const input = `<svg><path d="M0 0" ONMOUSEOVER="alert(1)"/></svg>`;
     expect(sanitizeSpriteSvg(input)).toBe(`<svg><path d="M0 0"/></svg>`);
   });
@@ -122,7 +125,6 @@ describe("sanitizeSpriteSvg()", () => {
   });
 
   it("leaves a non-handler attribute whose name merely starts with `on` untouched", () => {
-    // `only` is not an event handler; the `on[a-zA-Z]+=` pattern must not eat it.
     const input = `<svg><path only-child="1"/></svg>`;
     expect(sanitizeSpriteSvg(input)).toBe(input);
   });
@@ -172,16 +174,13 @@ describe("sanitizeSpriteSvg()", () => {
     expect(sanitizeSpriteSvg(input)).toBe(input);
   });
 
-  // Adversarial fixture: the tag is split by a block a deletion pass removes, so a sequential run
-  // rejoins `<script>` out of what it had already cleared. What survives here is inert text.
   it("does not rejoin a tag that a deletion would have split apart", () => {
-    const out = sanitizeSpriteSvg(`<scr<foreignObject></foreignObject>ipt>alert(1)</script>`);
-    expect(out).not.toContain("<");
-    expect(out).toBe("ipt&gt;alert(1)");
+    // Adversarial fixture: a block a deletion pass removes splits the tag, so a sequential run would rejoin `<script>`.
+    expect(sanitizeSpriteSvg(`<scr<foreignObject></foreignObject>ipt>alert(1)</script>`)).toBe("ipt&gt;alert(1)");
   });
 
-  // Adversarial fixture: `&#58;` is a `:` to the parser, so the scheme is only visible after decoding.
   it("strips an href whose scheme is hidden behind a decimal character reference", () => {
+    // Adversarial fixture: `&#58;` is a `:` to the parser, so the scheme is only visible after decoding.
     expect(sanitizeSpriteSvg(`<use xlink:href="javascript&#58;alert(1)">x</use>`)).toBe(`<use>x</use>`);
   });
 
@@ -194,7 +193,7 @@ describe("sanitizeSpriteSvg()", () => {
   });
 
   it("strips one split by a raw control character", () => {
-    expect(sanitizeSpriteSvg(`<use href="java script:alert(1)">x</use>`)).toBe(`<use>x</use>`);
+    expect(sanitizeSpriteSvg(`<use href="java\u0000script:alert(1)">x</use>`)).toBe(`<use>x</use>`);
   });
 
   it("decodes a character reference in a safe href and writes the value back plainly", () => {
@@ -211,13 +210,10 @@ describe("sanitizeSpriteSvg()", () => {
 
   it("clears every layer of that nesting in one pass, at any depth", () => {
     for (const depth of [6, 9, 40]) {
-      const out = sanitizeSpriteSvg(nested(depth));
-      expect(out).not.toContain("<");
-      expect(out).toBe("le&gt;x".repeat(depth));
+      expect(sanitizeSpriteSvg(nested(depth))).toBe("le&gt;x".repeat(depth));
     }
   });
 
-  // Each input below is one a review confirmed the pass-based sanitizer returned byte for byte.
   it("drops an unterminated raw-text element and everything after it", () => {
     expect(sanitizeSpriteSvg(`<svg><script>alert(1)//</svg>`)).toBe(`<svg></svg>`);
   });
@@ -246,7 +242,7 @@ describe("sanitizeSpriteSvg()", () => {
   });
 
   it("drops an element whose tag name the tokenizer read a `<` into", () => {
-    expect(sanitizeSpriteSvg(`<im<script>g src=x onerror=alert(1)>`)).not.toContain("<");
+    expect(sanitizeSpriteSvg(`<im<script>g src=x onerror=alert(1)>`)).toBe("g src=x onerror=alert(1)&gt;");
   });
 
   it("drops an HTML comment rather than re-emitting what it hides", () => {
@@ -254,11 +250,8 @@ describe("sanitizeSpriteSvg()", () => {
   });
 
   it("escapes a stray `<` so a dropped element cannot join it into a tag", () => {
-    for (const input of STRAY_LT_INPUTS) {
-      const out = sanitizeSpriteSvg(input);
-      expect(out).not.toContain("<img");
-      expect(out).not.toMatch(/<[^>]*onerror/);
-      expect(out).toContain("<text>&lt;");
+    for (const { input, text } of STRAY_LT_INPUTS) {
+      expect(sanitizeSpriteSvg(input)).toBe(`<svg viewBox="0 0 1 1"><text>${text}</text></svg>`);
     }
   });
 
@@ -301,8 +294,8 @@ describe("sanitizeSpriteSvg()", () => {
     expect(sanitizeSpriteSvg(`<!DOCTYPE svg><path/>`)).toBe(`<path/>`);
   });
 
-  // Adversarial fixture: each internal subset holds a `>` before its own end, so the declaration closes early.
   it("emits no entity declaration, so an entity reference cannot expand into a tag or a url()", () => {
+    // Adversarial fixture: each internal subset holds a `>` before its own end, so the declaration closes early.
     expect(sanitizeSpriteSvg(`<!DOCTYPE svg [<!ENTITY x "<script>alert(1)</script>">]><svg><text>&x;</text></svg>`)).toBe(
       `alert(1)"&gt;]&gt;<svg><text>&amp;x;</text></svg>`,
     );
@@ -527,21 +520,21 @@ describe("sanitizeSpriteSvg() element allowlist", () => {
   it("drops an element outside the allowlist", () => {
     expect(sanitizeSpriteSvg(`<g><textPath href="#p">t</textPath><animateMotion path="M0 0"/><switch><rect/></switch></g>`)).toBe(`<g></g>`);
   });
-  // Adversarial fixture: XML names are case-sensitive, so `attributeName` is the one an SVG viewer obeys and `ATTRIBUTENAME` is a decoy.
   it("drops a SMIL element whose attributeName retargets href behind a differently cased decoy", () => {
+    // Adversarial fixture: XML names are case-sensitive, so `attributeName` is the one an SVG viewer obeys and `ATTRIBUTENAME` is a decoy.
     expect(sanitizeSpriteSvg(`<use href="#a"><set ATTRIBUTENAME="fill" attributeName="href" to="https://evil.example/x.svg#a"/></use>`)).toBe(
       `<use href="#a"></use>`,
     );
   });
 
-  // Adversarial fixture: inline in HTML, a title inside desc or title parses as an HTML title, whose raw text the `</title>` in `d` closes.
   it("emits no tag an HTML parser can read out of an attribute value inside a title", () => {
-    for (const input of [
-      `<svg><desc><title><path d="</title><img src=x onerror=alert(1)>"/></title></desc></svg>`,
-      `<svg><title><title><path d="</title><img src=x onerror=alert(1)>"/></title></title></svg>`,
-    ]) {
-      expect(sanitizeSpriteSvg(input)).not.toMatch(/<img/i);
-    }
+    // Adversarial fixture: inline in HTML, a title inside desc or title parses as an HTML title, whose raw text the `</title>` in `d` closes.
+    expect(sanitizeSpriteSvg(`<svg><desc><title><path d="</title><img src=x onerror=alert(1)>"/></title></desc></svg>`)).toBe(
+      "<svg><desc></desc></svg>",
+    );
+    expect(sanitizeSpriteSvg(`<svg><title><title><path d="</title><img src=x onerror=alert(1)>"/></title></title></svg>`)).toBe(
+      "<svg><title></title></svg>",
+    );
   });
 
   it("keeps the text of a title or desc", () => {
@@ -636,8 +629,8 @@ describe("sanitizeSpriteSvg() attribute allowlist", () => {
       }
     }
   });
-  // Adversarial fixture: `&lpar;` is a named reference HTML decodes to `(`, so inline the value reads `url(`.
   it("drops a style whose url( is spelled with a named character reference", () => {
+    // Adversarial fixture: `&lpar;` is a named reference HTML decodes to `(`, so inline the value reads `url(`.
     expect(sanitizeSpriteSvg(`<rect r="1" style="fill:url&lpar;https://evil.example/x)"/>`)).toBe(`<rect r="1"/>`);
   });
 
@@ -665,8 +658,8 @@ describe("sanitizeSpriteSvg() attribute allowlist", () => {
     expect(sanitizeSpriteSvg(`<path d="a&#60b&#x3cz"/>`)).toBe(`<path d="a&lt;b&lt;z"/>`);
   });
 
-  // Adversarial fixture: a NUL, raw or referenced, becomes U+FFFD in an HTML parser, so the href no longer starts with `#`.
   it("drops an href led by a NUL", () => {
+    // Adversarial fixture: a NUL, raw or referenced, becomes U+FFFD in an HTML parser, so the href no longer starts with `#`.
     for (const href of ["&#0;#icon", "&#x0;#icon", "\u0000#icon"]) {
       expect(sanitizeSpriteSvg(`<use href="${href}"/>`)).toBe(`<use/>`);
     }
@@ -698,8 +691,6 @@ describe("sanitizeSpriteSvg() attribute allowlist", () => {
 });
 
 const MARKUP_SIZES = [1024, 8 * 1024, 64 * 1024];
-// Every stack element read is counted. An end tag costs a loop step plus up to three two-read depth lookups (absent from `dropping`,
-// found open, then closed): 7. A start tag costs a loop step, a push of at most two reads and its one pop's three: 6.
 const MAX_STEPS_PER_TOKEN = 7;
 
 const NESTING_SHAPES = [
@@ -719,7 +710,7 @@ describe("sanitizeSpriteSvg() grows linearly with nesting depth", () => {
     it(`${shape.name}: admitting costs at most ${MAX_STEPS_PER_TOKEN} steps per token at every size`, () => {
       for (const bytes of MARKUP_SIZES) {
         const counter = { tokens: 0, steps: 0 };
-        expect(sanitizeSVGCountingSteps(shape.markup(bytes), counter)).toBe(sanitizeSpriteSvg(shape.markup(bytes)));
+        expect(sanitizeSpriteSvgCountingSteps(shape.markup(bytes), counter)).toBe(sanitizeSpriteSvg(shape.markup(bytes)));
         expect(counter.tokens).toBeGreaterThan(bytes / 10);
         expect(counter.steps).toBeLessThanOrEqual(MAX_STEPS_PER_TOKEN * counter.tokens);
       }
@@ -766,6 +757,11 @@ describe("convertSvgToSymbol()", () => {
     expect(result?.symbol).toBe(`  <symbol id="icon-mouse-pointer-2" viewBox="0 0 24 24"><circle r="10"/></symbol>`);
   });
 
+  it("escapes the symbol id, so a key carrying a quote cannot close the attribute", () => {
+    const result = convertSvgToSymbol(`<svg viewBox="0 0 24 24"><path d="M0 0"/></svg>`, `a"onload="x`, "icon-");
+    expect(result?.symbol).toBe(`  <symbol id="icon-a&quot;onload=&quot;x" viewBox="0 0 24 24"><path d="M0 0"/></symbol>`);
+  });
+
   it("uses a custom prefix in the symbol id", () => {
     const svg = `<svg viewBox="0 0 32 32"><path d="M0 0"/></svg>`;
     const result = convertSvgToSymbol(svg, "orbit", "cursor-");
@@ -776,6 +772,14 @@ describe("convertSvgToSymbol()", () => {
   it("uses default viewBox when missing", () => {
     const svg = `<svg><circle r="10"/></svg>`;
     expect(convertSvgToSymbol(svg, "circle", "icon-")?.symbol).toBe(`  <symbol id="icon-circle" viewBox="0 0 24 24"><circle r="10"/></symbol>`);
+  });
+
+  it("throws, naming the symbol, on a root viewBox that is not four numbers with a positive size", () => {
+    for (const viewBox of ["0 0 abc 24", "0 0 24", "0 0 24 24 1", "0 0 0 24", "0 0 24 -1"]) {
+      expect(() => convertSvgToSymbol(`<svg viewBox="${viewBox}"><path d="M0 0"/></svg>`, "bad", "icon-")).toThrow(
+        `[forge-assets] symbol "icon-bad" has an invalid viewBox "${viewBox}": expected "<min-x> <min-y> <width> <height>" with a positive size`,
+      );
+    }
   });
 
   it("returns null for malformed SVG", () => {
@@ -890,8 +894,8 @@ describe("convertSvgToSymbol()", () => {
     );
   });
 
-  // CSS function names are ASCII case-insensitive, and the URL parser strips the space before `#`.
   it("rewrites an upper-case URL() and an href whose fragment follows a space", () => {
+    // CSS function names are ASCII case-insensitive, and the URL parser strips the space before `#`.
     const svg = `<svg><linearGradient id="g"/><rect fill="URL(#g)"/><use href=" #g"/><use xlink:href="&#x20;#g"/></svg>`;
     expect(convertSvgToSymbol(svg, "case", "icon-")?.symbol).toBe(
       `  <symbol id="icon-case" viewBox="0 0 24 24"><linearGradient id="icon-case__g"/><rect fill="url(#icon-case__g)"/><use href="#icon-case__g"/><use xlink:href="#icon-case__g"/></symbol>`,
@@ -910,16 +914,19 @@ describe("convertSvgToSymbol()", () => {
     expect(convertSvgToSymbol(svg, "q", "icon-")?.symbol).toBe(`  <symbol id="icon-q" viewBox="0 0 24 24"><g fill="a&quot;b"><path/></g></symbol>`);
   });
 
+  it("refuses a nested <symbol>, which would end the glyph early when the sprite is parsed", () => {
+    expect(() => convertSvgToSymbol(`<svg viewBox="0 0 24 24"><symbol id="s"><path/></symbol><rect/></svg>`, "nest", "icon-")).toThrow(
+      '[forge-assets] symbol "icon-nest" holds a nested <symbol>; parseSpriteGlyphs ends a glyph at its first </symbol>',
+    );
+  });
+
   it("returns null when the markup has no root svg", () => {
     expect(convertSvgToSymbol(`<g><path/></g>`, "none", "icon-")).toBeNull();
   });
 
   it("escapes a stray `<` so a dropped element cannot join it into a tag", () => {
-    for (const input of STRAY_LT_INPUTS) {
-      const symbol = convertSvgToSymbol(input, "lt", "icon-")?.symbol ?? "";
-      expect(symbol).not.toContain("<img");
-      expect(symbol).not.toMatch(/<[^>]*onerror/);
-      expect(symbol).toContain("<text>&lt;");
+    for (const { input, text } of STRAY_LT_INPUTS) {
+      expect(convertSvgToSymbol(input, "lt", "icon-")?.symbol).toBe(`  <symbol id="icon-lt" viewBox="0 0 1 1"><text>${text}</text></symbol>`);
     }
   });
   it("drops a namespace-prefixed script and a namespace declaration from the symbol", () => {

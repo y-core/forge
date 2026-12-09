@@ -207,7 +207,7 @@ A secret is one of two kinds:
 - **A `root`** is a key forge's signing and sealing derive from. It is held in two slots, `APP_KEY_A` and `APP_KEY_B`, with the var
   `APP_KEY_ACTIVE` naming the active one. `domain`, `"app"` or `"auth"`, declares which ring the root is, for forge's rotation tooling to
   read; nothing at runtime reads it. The `ring` function you hand forge picks the import, `importKeyRing` for an app root or
-  `importAuthKeyRing` for an auth root, and every app operation refuses an auth ring through `assertAppKeyRing`. `guards` lists what its next
+  `importAuthKeyRing` for an auth root. `guards` lists what its next
   rotation waits on, every one of which must pass ([`src/crypto/keyring/README.md`][keyring-rotate]). List a lifetime in a `ttl` guard by
   importing the constant that sets it, never as a number you type. An `at-rest` guard's `swept` and a `pseudonym` guard's `reindexed` are each
   a `GuardAssertions` map from a deployed Worker's script name to the ISO-8601 instant, with a zone, at which your sweep or re-index finished
@@ -217,10 +217,8 @@ A secret is one of two kinds:
   `challenges.cloudflare.com` for Turnstile, and `forge cf secret status` then prints the egress step that lets your workspace reach it
   ([`src/tooling/cf/README.md`][cf-first-run]).
 
-`defineSecrets` throws on a name that is not `UPPER_SNAKE_CASE`, a root whose `domain` is missing or not `"app"` or `"auth"`, a root with no
-guard, a guard kind listed twice or a `maxAgeMs` over one year, and a provided secret with no `source` or with a `host` that is not a
-hostname. It also throws on a `swept` or `reindexed` that is not an object, or whose key is not a Worker script name or whose value is not an
-ISO-8601 instant with a zone; the message names the key, never the instant.
+`defineSecrets` throws on a malformed declaration, and the message names the secret and the problem. How long a `ttl` guard's lifetimes may run
+against the root's `maxAgeMs` is [`CRYPTOGRAPHY.md`][c-7c] §7c's.
 
 ### Reading a secret in a config store
 
@@ -249,37 +247,6 @@ never its value, like any other schema failure.
 Every environment in `wrangler.jsonc` lists the declared names under its own `secrets.required`, both slots of each root included, and sets each
 root's selector in `vars`. `forge cf sync --commit` writes both ([`src/tooling/cf/README.md`][cf-secrets]), and the forge gate fails a config that
 has drifted from the declaration ([`BUILD_TOOLING.md`][bt-2g] §2g).
-
-### Carrying a key from before the migration
-
-Values sealed, signed or pseudonymized under your old `*_KEY_RING` still open after the move to `{ROOT}_A`/`{ROOT}_B`, provided the same key sits
-in one of the slots: a key's id is derived from its bytes alone. `forge cf secret set {ROOT}_A --adopt` carries one key into a slot. Cloudflare
-never returns a secret's value, so you need your own copy of the old ring.
-
-**Adopt before the first `forge cf sync --commit` or `forge cf dev` fills the slot.** Either one generates a fresh key into an absent slot, and
-`--adopt` never overwrites one. In Workers Builds, adopt before you push the migration commit, because its deploy command runs `sync --commit`.
-
-1. Take the ring's first key, the active one, and adopt it into `_A`, which `sync --commit` names active when it writes the selector:
-
-   ```bash
-   printf %s "$KEY" | forge cf secret set APP_KEY_A --adopt --env staging   # the Worker of env.staging
-   printf %s "$KEY" | forge cf secret set APP_KEY_A --adopt                 # .forge/secrets/generated.json
-   ```
-
-   Expected result: `adopted APP_KEY_A on <worker>`, or `adopted APP_KEY_A into .forge/secrets/generated.json`.
-2. If the ring holds a second key, adopt it into `APP_KEY_B` the same way, in its own run. `--adopt` takes one key per run and refuses a
-   comma-joined ring.
-3. Run `forge cf sync --env staging --commit`, which generates any slot still absent, then deploy.
-4. Once the new Worker serves and nothing reads the old ring, delete it by name:
-   `forge cf sync --env staging --commit --prune-key APP_KEY_RING`.
-
-**A ring of three or more keys does not fit in two slots.** On the deployment that still reads the ring, re-seal every value sealed under a key
-after the second and re-index every pseudonym derived under one, drop those keys, and then adopt the first two.
-
-**`--adopt` refuses a slot the target already holds**, and writes nothing: a slot that holds a key is one something may still need, and
-`forge cf secret rotate` is the only way to replace it. If `sync --commit` or `forge cf dev` filled the slot first, the old key is not in it, and
-values sealed under the old key stay unreadable until that key is in a slot. It also refuses a value that is not one hex key of at least 64
-characters carrying at least eight distinct byte values, a value equal to a committed fixture, and a local value equal to the other slot.
 
 ### Giving tests a value for each secret
 
@@ -354,7 +321,7 @@ const config = createConfig({ apiUrl: createEnvRef("API_URL") }, v.pipe(v.object
 
 ## Sharing a store without importing it
 
-`registerConfig` and `retrieveConfig` associate a store with any host object through a module-private `WeakMap`. A module can then read config **by
+`registerConfig` and `retrieveConfig` associate a store with any host object. A module can then read config **by
 reference**: it is a seam for your own modules, which read a store that another module registered.
 
 ```ts
@@ -366,28 +333,24 @@ registerConfig(hostObject, emailConfig);
 const cfg = resolveConfig(retrieveConfig<EmailCfg>(hostObject), c.env);
 ```
 
-If the store is missing, `resolveConfig` returns `{}` cast to the config type, so it pairs with `retrieveConfig`, which may return `undefined`.
-Entries are garbage-collected with their host, so there is no unregister.
-
-`InferConfig<E>` extracts the resolved type from a record carrying a `Config` field, for code that reads config off an env-shaped object.
+If the store is missing, `resolveConfig` returns `undefined`, so it pairs with `retrieveConfig`, which may return `undefined`.
+Entries are garbage-collected with their host, so there is no unregister. `createApp({ config })` registers its store on the app this way,
+and the app resolves whichever store `retrieveConfig(app)` returns on each request.
 
 ---
 
 ## Testing against config
 
-`seed` injects a fixed config and skips env resolution entirely; `reset` clears it.
+A store has no test seam: resolve it from a fixture `env`, so the test runs the same schema validation a deployed Worker does.
 
 ```ts
-beforeEach(() => emailConfig.reset());
-
-it("uses the seeded value", () => {
-  emailConfig.seed({ apiKey: "test-key", fromAddress: "noreply@example.com" });
-  expect(emailConfig.get({}).apiKey).toBe("test-key");
+it("reads the API key", () => {
+  const config = emailConfig.get({ RESEND_API_KEY: "test-key", EMAIL_FROM: "noreply@example.com" });
+  expect(config.apiKey).toBe("test-key");
 });
 ```
 
-**Cases that pass different `env` objects need no `reset()` between them**, because of the per-`env` cache in Gotchas. Call `reset()` to
-clear a `seed()`, or to force re-resolution for the same `env`.
+**Each `env` object resolves once and is then cached** (Gotchas), so a case that needs a different value passes a different `env` object.
 
 ---
 
@@ -416,6 +379,7 @@ isolate, not as long as a request.
 [bt-8a]: ../../docs/BUILD_TOOLING.md#8a-one-alias-pair-holds-every-relaxation
 [bt-9]: ../../docs/BUILD_TOOLING.md#9-environment-configuration-in-two-layers
 [bt-9a]: ../../docs/BUILD_TOOLING.md#9a-a-guards-configuration-is-a-required-group
+[c-7c]: ../../docs/CRYPTOGRAPHY.md#7c-slotted-key-roots-retired-behind-a-guard
 [cf-first-run]: ../tooling/cf/README.md#first-run-after-cloning
 [cf-secrets]: ../tooling/cf/README.md#keeping-secretsrequired-in-step-with-the-declaration
 [fe-5e]: ../../docs/FORGE_ERRORS.md#5e-startup-invariants--env-validation-and-binding-resolvers-throw

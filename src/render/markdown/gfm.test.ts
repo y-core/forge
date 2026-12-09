@@ -23,11 +23,6 @@ function render(markdown: string, schema: HtmlSchema = SPEC_SCHEMA): string {
   return renderMarkdownHtml(parseMarkdown(markdown), { schema });
 }
 
-function footnoteItem(html: string, id: string): string {
-  const start = html.indexOf(`<li id="user-content-fn-${id}">`);
-  return html.slice(start, html.indexOf("</li>", start) + "</li>".length);
-}
-
 function row(cells: number): string {
   return "|" + " a |".repeat(cells) + "\n";
 }
@@ -78,21 +73,31 @@ describe("footnotes", () => {
   });
 
   test("back-reference a call a definition makes to itself, counted after its content renders", () => {
-    expect(footnoteItem(render("x[^a]\n\n[^a]: self[^a]\n", FOOTNOTE_SCHEMA), "a")).toBe(
-      '<li id="user-content-fn-a">\n<p>self' +
+    expect(render("x[^a]\n\n[^a]: self[^a]\n", FOOTNOTE_SCHEMA)).toBe(
+      "<p>x" +
+        '<sup><a href="#user-content-fn-a" id="user-content-fnref-a" data-footnote-ref aria-describedby="footnote-label">1</a></sup></p>\n' +
+        '<section data-footnotes class="footnotes"><h2 class="sr-only" id="footnote-label">Footnotes</h2>\n<ol>\n' +
+        '<li id="user-content-fn-a">\n<p>self' +
         '<sup><a href="#user-content-fn-a" id="user-content-fnref-a-2" data-footnote-ref aria-describedby="footnote-label">1</a></sup> ' +
         '<a href="#user-content-fnref-a" data-footnote-backref="" aria-label="Back to reference 1" class="data-footnote-backref">↩</a> ' +
         '<a href="#user-content-fnref-a-2" data-footnote-backref="" aria-label="Back to reference 1-2" class="data-footnote-backref">↩<sup>2</sup></a>' +
-        "</p>\n</li>",
+        "</p>\n</li>\n</ol>\n</section>",
     );
   });
 
   test("back-reference only the calls made before a definition renders when two definitions cite each other", () => {
-    expect(footnoteItem(render("x[^a]\n\n[^a]: see[^b]\n[^b]: see[^a]\n", FOOTNOTE_SCHEMA), "a")).toBe(
-      '<li id="user-content-fn-a">\n<p>see' +
+    expect(render("x[^a]\n\n[^a]: see[^b]\n[^b]: see[^a]\n", FOOTNOTE_SCHEMA)).toBe(
+      "<p>x" +
+        '<sup><a href="#user-content-fn-a" id="user-content-fnref-a" data-footnote-ref aria-describedby="footnote-label">1</a></sup></p>\n' +
+        '<section data-footnotes class="footnotes"><h2 class="sr-only" id="footnote-label">Footnotes</h2>\n<ol>\n' +
+        '<li id="user-content-fn-a">\n<p>see' +
         '<sup><a href="#user-content-fn-b" id="user-content-fnref-b" data-footnote-ref aria-describedby="footnote-label">2</a></sup> ' +
         '<a href="#user-content-fnref-a" data-footnote-backref="" aria-label="Back to reference 1" class="data-footnote-backref">↩</a>' +
-        "</p>\n</li>",
+        "</p>\n</li>\n" +
+        '<li id="user-content-fn-b">\n<p>see' +
+        '<sup><a href="#user-content-fn-a" id="user-content-fnref-a-2" data-footnote-ref aria-describedby="footnote-label">1</a></sup> ' +
+        '<a href="#user-content-fnref-b" data-footnote-backref="" aria-label="Back to reference 2" class="data-footnote-backref">↩</a>' +
+        "</p>\n</li>\n</ol>\n</section>",
     );
   });
 

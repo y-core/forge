@@ -12,7 +12,7 @@ describe("Resumable", () => {
     expect(out).toBe('<div data-scope="show-filter">x</div>');
   });
 
-  it("serializes state to data-state as JSON that round-trips", async () => {
+  it("serializes state to data-island-state as JSON that decodes back to it", async () => {
     const state = { query: "a", n: 2 };
     const out = await render(
       <Resumable name='s' state={state}>
@@ -21,8 +21,8 @@ describe("Resumable", () => {
     );
     expect(out).toBe('<div data-scope="s" data-island-state="{&quot;query&quot;:&quot;a&quot;,&quot;n&quot;:2}">y</div>');
 
-    const decoded = '{"query":"a","n":2}';
-    expect(JSON.parse(decoded)).toEqual(state);
+    const encoded = /data-island-state="([^"]*)"/.exec(out)?.[1] ?? "";
+    expect(JSON.parse(encoded.replaceAll("&quot;", '"'))).toEqual(state);
   });
 
   it("omits id and data-ref entirely when neither is passed", async () => {
@@ -39,9 +39,7 @@ describe("Resumable", () => {
     expect(out).toBe('<div data-scope="s" id="root">z</div>');
   });
 
-  // The same prop→attribute mapping `ToolbarAction.ref` uses, so a scope whose own setup addresses
-  // its root no longer has to be hand-written as a bare `<div data-scope>`.
-  it("emits ref as data-ref, after data-state and before class", async () => {
+  it("emits ref as data-ref, after data-island-state and before class", async () => {
     const out = await render(
       <Resumable name='s' state={{ q: "" }} ref='surface' class='p-4'>
         z

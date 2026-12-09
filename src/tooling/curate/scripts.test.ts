@@ -4,7 +4,7 @@ import { CliError } from "../cli/errors";
 import { trimScripts } from "./scripts";
 
 const PACKAGE = '{\n  "name": "app",\n  "scripts": {\n    "a": "one",\n    "b": "two",\n    "c": "three"\n  },\n  "private": true\n}\n';
-const NOT_ONE_PER_LINE = new CliError(
+const notOnePerLine = new CliError(
   "invalid-args",
   "package.json's scripts are not one entry per line — forge curate removes a script by removing its line",
 );
@@ -30,11 +30,11 @@ describe("trimScripts()", () => {
   });
 
   it("refuses scripts written on one line", () => {
-    expect(() => trimScripts('{ "scripts": { "a": "one", "b": "two" } }\n', ["a"])).toThrow(NOT_ONE_PER_LINE);
+    expect(() => trimScripts('{ "scripts": { "a": "one", "b": "two" } }\n', ["a"])).toThrow(notOnePerLine);
   });
 
   it("refuses an entry whose value continues onto the next line", () => {
     const text = '{\n  "scripts": {\n    "a":\n      "one",\n    "b": "two"\n  }\n}\n';
-    expect(() => trimScripts(text, ["a"])).toThrow(NOT_ONE_PER_LINE);
+    expect(() => trimScripts(text, ["a"])).toThrow(notOnePerLine);
   });
 });

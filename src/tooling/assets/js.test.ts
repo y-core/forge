@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -269,20 +269,27 @@ describe("buildJS()", () => {
     }
   });
 
-  it("content-hashed filenames differ between builds when hash is enabled", async () => {
+  it("names the hashed file by its content: the same source twice, the same name; a changed source, another", async () => {
     const tmpDir = join(tmpdir(), "forge-js-hash");
     const srcDir = join(tmpDir, "src");
     const publicDir = join(tmpDir, "public");
     mkdirSync(srcDir, { recursive: true });
 
-    writeFileSync(join(srcDir, "app.ts"), "export const v = 42;");
+    const buildFrom = async (source: string): Promise<string> => {
+      writeFileSync(join(srcDir, "app.ts"), source);
+      const { mapping } = await buildJS([{ entry: join(srcDir, "app.ts"), outdir: "js" }], { outDir: publicDir, hash: true });
+      const hashed = mapping["js/app.js"] ?? "";
+      expect([hashed, existsSync(join(publicDir, hashed))]).toEqual([expect.stringMatching(/^js\/app-[A-Z0-9]+\.js$/), true]);
+      return hashed;
+    };
 
     try {
-      const { mapping } = await buildJS([{ entry: join(srcDir, "app.ts"), outdir: "js" }], { outDir: publicDir, hash: true });
-
-      const hashed = mapping["js/app.js"]!;
-      expect(hashed).toMatch(/^js\/app-[A-Z0-9]+\.js$/);
-      expect(existsSync(join(publicDir, hashed))).toBe(true);
+      const [first, again, changed] = [
+        await buildFrom("export const v = 42;"),
+        await buildFrom("export const v = 42;"),
+        await buildFrom("export const v = 43;"),
+      ];
+      expect([again === first, changed === first]).toEqual([true, false]);
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -468,6 +475,23 @@ describe("buildJS() export conditions", () => {
       expect(readFileSync(join(publicDir, mapping["js/readable.js"]!), "utf-8")).toContain("longParameterName");
       expect(mapping["js/minified.js"]).toBe("js/minified.js");
     } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("buildJS() — a stale output it cannot remove", () => {
+  it("fails the build rather than leaving the stale bundle in the deploy tree", async () => {
+    const root = mkdtempSync(join(tmpdir(), "forge-js-stale-"));
+    const jsDir = join(root, "public", "js");
+    mkdirSync(jsDir, { recursive: true });
+    writeFileSync(join(root, "main.ts"), "export const a = 1;");
+    writeFileSync(join(jsDir, "main-ABCD1234.js"), "stale");
+    chmodSync(jsDir, 0o555);
+    try {
+      await expect(buildJS([{ entry: join(root, "main.ts"), outdir: "js" }], { outDir: join(root, "public") })).rejects.toThrow(/EACCES/);
+    } finally {
+      chmodSync(jsDir, 0o755);
       rmSync(root, { recursive: true, force: true });
     }
   });

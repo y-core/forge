@@ -112,6 +112,8 @@ it is script, and the only thing that decides whether it is safe is who wrote it
   the type surface tells the two forms apart.
 - **An `hx-trigger` filter in square brackets, and an `hx-confirm` whose value begins `js:`.** Each is an expression that htmx evaluates when the
   trigger fires.
+- **An `hx-boost` or `hx-config` value carrying a `js:` string**, such as `confirm:"js:…"` or `action:"js:…"`. htmx merges the value into
+  the request it builds, so the string runs as the confirmation or request URL it replaces.
 - **A verb attribute whose URL begins `js:` or `javascript:`.** The renderer drops it and `forge-htmx` refuses it before htmx evaluates it (§7a),
   so the rule below is not the only thing standing in front of it.
 
@@ -119,10 +121,25 @@ it is script, and the only thing that decides whether it is safe is who wrote it
 trust obligation. It is the same obligation at the point where it carries the most weight, because here a broken obligation is direct evaluation
 rather than a misrouted swap.
 
-**`createHxAttrs` cannot emit a `js:` value** — its `values` and `headers` are JSON-encoded (`src/render/htmx/htmx-attrs.ts`) — so the exposure is a
-hand-written attribute. `<Form>` likewise refuses to merge a CSRF token into an `hx-headers` value it cannot parse as JSON (`src/ui/core/form.tsx`).
-The renderer emits a hand-written one as a raw string. That exemption is listed in [`FORGE_REVIEW.md`][fr-6] §6, the other half of the record that
-[`BOUNDARIES.md`][b-5c] §5c requires.
+**Which layer drops each form.** `createHxAttrs` (`src/render/htmx/htmx-attrs.ts`) drops what a typed prop could carry, and the JSX renderer
+(`src/render/jsx/render-to-string.ts`) drops what a hand-written attribute could. Where neither does, literal authorship is the only control:
+
+| Evaluated form | `createHxAttrs` | The renderer |
+| --- | --- | --- |
+| `hx-on:*` | has no prop for one | drops every spelling, below |
+| a `js:` `hx-vals` or `hx-headers` | cannot emit one: it JSON-encodes `values` and `headers` | none: it emits a hand-written one as written |
+| a `js:` or `javascript:` `hx-confirm` | drops it | drops it, in either prefix and with any modifier suffix, under any `metaCharacter` |
+| a bracketed `hx-trigger` filter | drops any `trigger` that contains `[` | none: it emits a hand-written one as written |
+| a `js:` string in `hx-boost` or `hx-config` | cannot emit one: `boost` is a boolean | drops it, read as htmx's config parser reads it |
+| a `js:` or `javascript:` verb URL | passes it on, and the renderer drops it | drops it (§7a) |
+
+Both drop a confirmation through the one `isScriptConfirm` (`src/ui/contracts/bind-contract.ts`), which matches the scheme in any casing after
+trimming. `createHxAttrs` drops a bracketed selector in a trigger's `from:` with a filter, because it does not parse htmx's trigger grammar to
+tell the two apart. Markup written through `markSafeHtml` or `SafeHtml` passes every layer. `<Form>` likewise refuses to merge a CSRF token into an
+`hx-headers` value it cannot parse as JSON (`src/ui/core/form.tsx`). The renderer's raw emission of a hand-written `js:` `hx-vals` or `hx-headers`,
+and of a bracketed trigger filter written in markup, such as `click[ctrlKey]`, is listed in [`FORGE_REVIEW.md`][fr-6] §6, the other half of
+the record that [`BOUNDARIES.md`][b-5c] §5c requires. A trigger built from request data goes through `createHxAttrs`, never into a
+hand-written `hx-trigger`.
 
 **The renderer drops every `hx-on` spelling, as it drops a bare `on*` name.** `hx-on:click`, `hx-on-click`, `hx-on::load`, `hx-on_click`, a bare
 `hx-on` and each `data-hx-on` form are dropped in any casing, by the same `isHandlerAttr` (`src/ui/contracts/bind-contract.ts`) through which
@@ -135,13 +152,13 @@ which only `'unsafe-eval'` permits. By default, forge's emitted policy carries t
 refused in every directive ([`SECURITY_HARDENING.md`][sh-2e] §2e), so no directive list assembled from config, an env var or a pasted snippet can
 widen the policy into permitting it.
 
-**A consumer that imports `UNSAFE_EVAL` removes this layer, by design**: naming that `@y-core/forge/security` symbol in `scriptSrc` is an import
+**A consumer that imports `unsafeEval` removes this layer, by design**: naming that `@y-core/forge/security` symbol in `scriptSrc` is an import
 that a reviewer reads in the diff, and forge owns only that the trade is visible. The layer also exists only on a route that reaches
 `createSecurityHeaders` or `applySecurityHeaders`; the construction rule above depends on neither.
 
 **htmx 4 has no switch of its own for the evaluated forms or for a swapped `<script>`, so the CSP and Trusted Types are the only layers beneath the
 construction rule.** Every evaluated form compiles through the native `Function` constructor. That constructor is refused without `'unsafe-eval'`.
-Under enforced Trusted Types it is refused even with `UNSAFE_EVAL`, because `forge-htmx` gives htmx no policy for it
+Under enforced Trusted Types it is refused even with `unsafeEval`, because `forge-htmx` gives htmx no policy for it
 ([`SECURITY_HARDENING.md`][sh-2g] §2g). A `<script>` in swapped content passes through the policy's `createScript`, and the default CSP refuses it
 unless nonced.
 
@@ -153,7 +170,7 @@ renders. `src/render/jsx/render-to-string.test.ts` asserts that every `hx-on` sp
 
 ## 8. The form-independent sync default
 
-<!-- rule:forge-htmx-default-selector-safe --> `inlineValidation`'s `sync` defaults to `this:abort`,
+<!-- rule:forge-htmx-default-selector-safe --> `createInlineValidationAttrs`'s `sync` defaults to `this:abort`,
 because htmx resolves `closest form` at request time without a null check and throws silently for a field with no enclosing `<form>`.
 
 ---
@@ -191,12 +208,9 @@ render and never whether the caller is allowed.
 
 **Every htmx accessor queues `Vary` for the htmx headers it reads**, because one URL answers both a page and a fragment, and a cache keyed on the
 URL alone serves whichever it stored. A `private` page is still kept by the browser's HTTP cache and back-forward cache, so the default page
-`scope` does not prevent it. `isHxRequest` queues `HX-Request`; `isPartial` queues `HX-Request` and `HX-Request-Type`; `isBoosted`, `readHxSource`,
-`readHxTarget` and `readHxCurrentUrl` queue `HX-Boosted`, `HX-Source`, `HX-Target` and `HX-Current-URL`; and `readHxRequest` queues all six. Each
-queues on every call, an htmx-less request included, because the page it answers is a variant too. The value rides the pending-header channel
-([`SECURITY_HARDENING.md`][sh-2a] §2a), so it reaches the response whichever builder made it. The merge appends each name once, compared
-case-insensitively against the `Vary` the response or `createCors()` already set and the names already queued, so asking several accessors never
-repeats one.
+`scope` does not prevent it. Each accessor queues on every call, an htmx-less request included, because the page it answers is a variant too. The
+value rides the pending-header channel, which appends a queued `Vary` to the response's own ([`SECURITY_HARDENING.md`][sh-2a] §2a), so it
+reaches the response whichever builder made it. A name already queued or already set is not repeated.
 
 A `definePage` with `cache` adds `HX-Request` and `HX-Request-Type` on its own, so a cached page varies even when its view reads the headers
 directly. `src/render/htmx/htmx-headers.test.ts`, `src/context/pending-headers.test.ts` and `src/app/forge-app.test.ts` pin the behavior.

@@ -29,7 +29,7 @@ const MIGRATE_FLAGS = {
   prefix: { type: "string" as const, description: "With --rehearse: the prefix forge db backup was given. Defaults to d1-backups" },
 };
 
-async function applyMigrations(
+async function runMigrateCommand(
   flags: ResolvedFlags<typeof MIGRATE_FLAGS>,
   ctx: CliContext | undefined,
   overrides: DbContextOverrides,
@@ -46,8 +46,7 @@ async function applyMigrations(
     });
 
     if (run.json) {
-      const { pending: _pending, ...reported } = outcome;
-      run.print(JSON.stringify({ target: formatTarget(run.config.target), database: run.home.database, ...reported }));
+      run.print(JSON.stringify({ target: formatTarget(run.config.target), database: run.home.database, ...outcome }));
       return;
     }
     if (outcome.rehearsed !== undefined) {
@@ -63,7 +62,7 @@ function createApplyCommand(overrides: DbContextOverrides): CommandBase {
     name: "apply",
     description: "Apply every pending migration to the target database, recording a checksum and a schema fingerprint for each",
     flags: MIGRATE_FLAGS,
-    run: (_args, flags, ctx?: CliContext) => applyMigrations(flags, ctx, overrides),
+    run: (_args, flags, ctx?: CliContext) => runMigrateCommand(flags, ctx, overrides),
   });
 }
 
@@ -179,7 +178,7 @@ function createMigrateCommand(overrides: DbContextOverrides): CommandBase {
     name: "migrate",
     description: "Compose migrations from the declared schema, apply them forward-only, and report where the files and the database disagree",
     flags: MIGRATE_FLAGS,
-    run: (_args, flags, ctx?: CliContext) => applyMigrations(flags, ctx, overrides),
+    run: (_args, flags, ctx?: CliContext) => runMigrateCommand(flags, ctx, overrides),
   });
   addCommand(migrate, createApplyCommand(overrides));
   addCommand(migrate, createComposeCommand(overrides));

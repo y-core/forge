@@ -39,7 +39,9 @@ test("a real tab away from the field regroups its value", async ({ page }) => {
   expect(await page.evaluate(() => document.activeElement?.id)).toBe("next");
 });
 
-test("a type=number control refuses the formatted value, so the controller retires after one warning", async ({ page }) => {
+test("a type=number control refuses the formatted value, so the controller restores the typed value and retires after one warning", async ({
+  page,
+}) => {
   await mount(page, await cardForm({ type: "number", value: undefined }), EXPOSE);
   await page.evaluate(install);
 
@@ -57,7 +59,7 @@ test("a type=number control refuses the formatted value, so the controller retir
   });
 
   expect(outcome?.warnings).toEqual(["[input-format] this control's type refuses a formatted value; formatting is disabled for it"]);
-  expect(outcome?.seen).toEqual(["", "4111111111111111", "4111111111111111"]);
+  expect(outcome?.seen).toEqual(["4111111111111111", "4111111111111111", "4111111111111111"]);
 });
 
 test("the form serializes the formatted string, which is what the server schema receives", async ({ page }) => {

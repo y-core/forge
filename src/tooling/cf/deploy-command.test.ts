@@ -4,13 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
-  DRY_RUN,
   findForgeDeploy,
-  isWranglerUpload,
   assessDeployCommand,
   listForgeVerbFlags,
   readPackageScripts,
   refusedForgeArguments,
+  runsWranglerUpload,
+  setsDryRun,
   shellSegments,
 } from "./deploy-command";
 import type { DeployCommandVerdict, DeployScope, ForgeDeployVerb, PackageScripts } from "./types";
@@ -189,7 +189,35 @@ const cases: [string, string, PackageScripts, DeployCommandVerdict, DeployScope]
     "preview",
   ],
   ["a forge deploy with its --env", "forge cf deploy --env staging", {}, { kind: "forge" }, "production"],
-  ["a forge deploy with --env= and --check", "forge cf deploy --env=staging --check", {}, { kind: "forge" }, "production"],
+  [
+    "a forge deploy with --env= and --check, which judges and deploys nothing",
+    "forge cf deploy --env=staging --check",
+    {},
+    { kind: "no-forge" },
+    "production",
+  ],
+  [
+    "a forge deploy with --check=false, which the verdict reads as judging only",
+    "forge cf deploy --check=false",
+    {},
+    { kind: "no-forge" },
+    "production",
+  ],
+  ["a forge upload with --check alone", "forge cf upload --check", {}, { kind: "no-forge" }, "preview"],
+  [
+    "wrangler run through its bin entry after a forge check",
+    "forge cf deploy --check && node node_modules/wrangler/bin/wrangler.js deploy",
+    {},
+    { kind: "wrangler", segment: "node node_modules/wrangler/bin/wrangler.js deploy" },
+    "production",
+  ],
+  [
+    "wrangler run through its bundled cli entry",
+    "node node_modules/wrangler/wrangler-dist/cli.js versions upload",
+    {},
+    { kind: "wrangler", segment: "node node_modules/wrangler/wrangler-dist/cli.js versions upload" },
+    "production",
+  ],
   ["a forge deploy with a bare trailing --", "forge cf deploy --", {}, { kind: "forge" }, "production"],
   ["a forge upload with its --config and --preview-alias", "forge cf upload --config c.jsonc --preview-alias pr", {}, { kind: "forge" }, "preview"],
   [
@@ -324,6 +352,15 @@ const cases: [string, string, PackageScripts, DeployCommandVerdict, DeployScope]
     { kind: "wrong-arguments", verb: "upload", arguments: ["--", "--name", "x"] },
     "preview",
   ],
+  [
+    "a nested shell whose dry run sits beside a real upload",
+    "sh -c 'wrangler deploy --dry-run; wrangler deploy'",
+    {},
+    { kind: "wrangler", segment: "sh -c 'wrangler deploy --dry-run; wrangler deploy'" },
+    "production",
+  ],
+  ["a login shell's combined -lc", 'bash -lc "wrangler deploy"', {}, { kind: "wrangler", segment: 'bash -lc "wrangler deploy"' }, "production"],
+  ["a quoted word after a non-shell's -c cluster", 'tar -xc "wrangler deploy"', {}, { kind: "no-forge" }, "production"],
   ["a forge deploy a nested shell runs, its output redirected", 'bash -c "forge cf deploy" > log', {}, { kind: "forge" }, "production"],
   ["a forge deploy a nested shell runs with its --env", 'bash -c "forge cf deploy --env x"', {}, { kind: "forge" }, "production"],
   [
@@ -511,10 +548,10 @@ const uploads: { segment: string; expected: boolean }[] = [
   { segment: 'bash -c "wrangler deploy"', expected: true },
 ];
 
-describe("isWranglerUpload", () => {
+describe("runsWranglerUpload — the upload verbs", () => {
   for (const { segment, expected } of uploads) {
     it(`judges \`${segment}\` ${expected ? "an upload" : "not an upload"}`, () => {
-      expect(isWranglerUpload(segment)).toBe(expected);
+      expect(runsWranglerUpload(segment)).toBe(expected);
     });
   }
 });
@@ -541,7 +578,23 @@ const found: { segment: string; expected: ReturnType<typeof findForgeDeploy> }[]
   { segment: "npx wrangler deploy", expected: undefined },
 ];
 
-describe("DRY_RUN", () => {
+describe("runsWranglerUpload — a dry run excuses only its own command", () => {
+  const judged: [string, boolean][] = [
+    ["wrangler deploy", true],
+    ["wrangler deploy --dry-run", false],
+    ["sh -c 'wrangler deploy --dry-run; wrangler deploy'", true],
+    ["sh -c 'wrangler deploy --dry-run'", false],
+    ['bash -lc "wrangler versions upload"', true],
+    ["wrangler dev", false],
+  ];
+  for (const [segment, expected] of judged) {
+    it(`answers ${expected} for \`${segment}\``, () => {
+      expect(runsWranglerUpload(segment)).toBe(expected);
+    });
+  }
+});
+
+describe("setsDryRun", () => {
   const judged: [string, boolean][] = [
     ["wrangler deploy --dry-run --outdir dist", true],
     ["WRANGLER_BUILD_CONDITIONS=forge-dev forge cf deploy --dry-run=true", true],
@@ -554,7 +607,7 @@ describe("DRY_RUN", () => {
   ];
   for (const [command, expected] of judged) {
     it(`answers ${expected} for \`${command}\``, () => {
-      expect(DRY_RUN.test(command)).toBe(expected);
+      expect(setsDryRun(command)).toBe(expected);
     });
   }
 });

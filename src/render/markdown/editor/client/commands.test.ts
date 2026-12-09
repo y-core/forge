@@ -6,8 +6,8 @@ import type { SelectionRange, StateCommand, Transaction } from "@codemirror/stat
 import fc from "fast-check";
 
 import { createMarkdownDraft } from "../../editing";
-import { continueListCommand, draftOf, editTransaction, viewportDraft, viewportKeymap, wrapCommand } from "./commands";
-import { createViewportState, replaceTransaction } from "./mount";
+import { continueListCommand, readDraft, createEditTransaction, viewportDraft, viewportKeymap, wrapCommand } from "./commands";
+import { createViewportState, createReplaceTransaction } from "./mount";
 import type { EditorWrap } from "./types";
 
 function opened(markdown: string, selection: SelectionRange, mode: "edit" | "view" = "edit"): EditorState {
@@ -19,17 +19,6 @@ function multiSelected(markdown: string, ranges: readonly SelectionRange[]): Edi
   const state = opened(markdown, EditorSelection.cursor(0));
   const multiple = state.update({ effects: StateEffect.appendConfig.of(EditorState.allowMultipleSelections.of(true)) }).state;
   return multiple.update({ selection: EditorSelection.create([...ranges]) }).state;
-}
-
-function run(command: StateCommand, state: EditorState): Transaction | null {
-  let next: Transaction | null = null;
-  command({
-    state,
-    dispatch: (tr) => {
-      next = tr;
-    },
-  });
-  return next;
 }
 
 function ran(command: StateCommand, state: EditorState): { readonly ran: boolean; readonly tr: Transaction | null } {
@@ -51,9 +40,9 @@ const EDIT_TOKENS = ["\r\n", "\r", "\n", " ", "\u00A0", "\uD83D\uDE00", "\uFEFF"
 const editText = fc.string({ unit: fc.constantFrom(...EDIT_TOKENS), maxLength: 12 });
 const edit = fc.record({ from: fc.nat({ max: 200 }), to: fc.nat({ max: 200 }), insert: editText });
 
-describe("draftOf", () => {
+describe("readDraft", () => {
   it("drafts the text on open as the editing core drafts it", () => {
-    expect(draftOf(opened("- a\n\n1. b", EditorSelection.cursor(0)))).toEqual(createMarkdownDraft("- a\n\n1. b"));
+    expect(readDraft(opened("- a\n\n1. b", EditorSelection.cursor(0)))).toEqual(createMarkdownDraft("- a\n\n1. b"));
   });
 
   it("revises the draft through any run of edits to equal a fresh draft of the resulting text", () => {
@@ -64,7 +53,7 @@ describe("draftOf", () => {
           const length = state.doc.length;
           state = state.update({ changes: { from: Math.min(from, to, length), to: Math.min(Math.max(from, to), length), insert } }).state;
         }
-        expect(draftOf(state)).toEqual(createMarkdownDraft(state.doc.toString()));
+        expect(readDraft(state)).toEqual(createMarkdownDraft(state.doc.toString()));
       }),
       { numRuns: 300 },
     );
@@ -73,12 +62,12 @@ describe("draftOf", () => {
   it("keeps the same draft object through a transaction that only moves the selection", () => {
     const state = opened("- a\n- b", EditorSelection.cursor(0));
 
-    expect(draftOf(state.update({ selection: EditorSelection.cursor(5) }).state)).toBe(draftOf(state));
+    expect(readDraft(state.update({ selection: EditorSelection.cursor(5) }).state)).toBe(readDraft(state));
   });
 
   it("drafts nothing on an edit until a command reads the draft", () => {
     const state = opened("- a", EditorSelection.cursor(0));
-    draftOf(state);
+    readDraft(state);
 
     expect(state.update({ changes: { from: 3, insert: "b" } }).state.field(viewportDraft).draft).toBeUndefined();
   });
@@ -86,25 +75,29 @@ describe("draftOf", () => {
   it("drafts the replaced text after a replace", () => {
     const state = opened("one\ntwo", EditorSelection.cursor(0));
 
-    expect(draftOf(state.update(replaceTransaction(state, "ONE\n- two\n")).state).text).toBe("ONE\n- two\n");
+    expect(readDraft(state.update(createReplaceTransaction(state, "ONE\n- two\n")).state).text).toBe("ONE\n- two\n");
   });
 });
 
 describe("continueListCommand", () => {
   it("starts the next numbered item at the end of an item as one input edit", () => {
-    const tr = run(continueListCommand, opened("1. one", EditorSelection.cursor(6)));
+    const tr = ran(continueListCommand, opened("1. one", EditorSelection.cursor(6))).tr;
 
     expect([outcome(tr), tr?.isUserEvent("input")]).toEqual([{ doc: "1. one\n2. ", from: 10, to: 10 }, true]);
   });
 
   it("starts an open task after a task", () => {
-    expect(outcome(run(continueListCommand, opened("- [ ] a", EditorSelection.cursor(7))))).toEqual({ doc: "- [ ] a\n- [ ] ", from: 14, to: 14 });
+    expect(outcome(ran(continueListCommand, opened("- [ ] a", EditorSelection.cursor(7))).tr)).toEqual({
+      doc: "- [ ] a\n- [ ] ",
+      from: 14,
+      to: 14,
+    });
   });
 
   it("ends the list on an empty item, leaving the caret on the emptied line", () => {
     const doc = "1. one\n2. two\n3. ";
 
-    expect(outcome(run(continueListCommand, opened(doc, EditorSelection.cursor(doc.length))))).toEqual({
+    expect(outcome(ran(continueListCommand, opened(doc, EditorSelection.cursor(doc.length))).tr)).toEqual({
       doc: "1. one\n2. two\n",
       from: 14,
       to: 14,
@@ -125,16 +118,16 @@ describe("continueListCommand", () => {
 
   it("continues the item at every caret, breaking the line plainly at a caret outside a list", () => {
     const state = multiSelected("- a\n- b\n\nc", [EditorSelection.cursor(3), EditorSelection.cursor(7), EditorSelection.cursor(10)]);
-    const tr = run(continueListCommand, state);
+    const tr = ran(continueListCommand, state).tr;
 
     expect([tr?.state.doc.toString(), tr?.state.selection.ranges.map((range) => range.head)]).toEqual(["- a\n- \n- b\n- \n\nc\n", [6, 13, 17]]);
   });
 
   it("is undone in one step", () => {
-    const tr = run(continueListCommand, opened("- a", EditorSelection.cursor(3)));
+    const tr = ran(continueListCommand, opened("- a", EditorSelection.cursor(3))).tr;
     if (tr === null) throw new Error("continueListCommand dispatched nothing");
 
-    expect(outcome(run(undo, tr.state))?.doc).toBe("- a");
+    expect(outcome(ran(undo, tr.state).tr)?.doc).toBe("- a");
   });
 });
 
@@ -148,7 +141,7 @@ describe("wrapCommand", () => {
 
   for (const { wrap, doc, from, to } of WRAPS) {
     it(`wraps the selected word as ${wrap} in one format edit, selecting ${doc.slice(from, to)}`, () => {
-      const tr = run(wrapCommand(wrap), opened("word", EditorSelection.range(0, 4)));
+      const tr = ran(wrapCommand(wrap), opened("word", EditorSelection.range(0, 4))).tr;
 
       expect([outcome(tr), tr?.isUserEvent("input.format")]).toEqual([{ doc, from, to }, true]);
     });
@@ -156,13 +149,13 @@ describe("wrapCommand", () => {
     it(`unwraps ${doc} back to the word with the word selected`, () => {
       const word = doc.indexOf("word");
 
-      expect(outcome(run(wrapCommand(wrap), opened(doc, EditorSelection.range(word, word + 4))))).toEqual({ doc: "word", from: 0, to: 4 });
+      expect(outcome(ran(wrapCommand(wrap), opened(doc, EditorSelection.range(word, word + 4))).tr)).toEqual({ doc: "word", from: 0, to: 4 });
     });
   }
 
   it("wraps every selected range, keeping each selected", () => {
     const state = multiSelected("one two", [EditorSelection.range(0, 3), EditorSelection.range(4, 7)]);
-    const tr = run(wrapCommand("strong"), state);
+    const tr = ran(wrapCommand("strong"), state).tr;
 
     expect([tr?.state.doc.toString(), tr?.state.selection.ranges.map(({ from, to }) => [from, to])]).toEqual([
       "**one** **two**",
@@ -174,7 +167,7 @@ describe("wrapCommand", () => {
   });
 
   it("writes empty strong markers on an empty text with the caret between them", () => {
-    expect(outcome(run(wrapCommand("strong"), opened("", EditorSelection.cursor(0))))).toEqual({ doc: "****", from: 2, to: 2 });
+    expect(outcome(ran(wrapCommand("strong"), opened("", EditorSelection.cursor(0))).tr)).toEqual({ doc: "****", from: 2, to: 2 });
   });
 
   it("declines in view mode and dispatches nothing", () => {
@@ -188,16 +181,16 @@ describe("viewportKeymap", () => {
   });
 });
 
-describe("editTransaction", () => {
+describe("createEditTransaction", () => {
   it("omits the selection when the edit leaves it where the change maps it", () => {
-    expect(editTransaction({ from: 1, to: 2, insert: "x", selection: null }, "input")).toEqual({
+    expect(createEditTransaction({ from: 1, to: 2, insert: "x", selection: null }, "input")).toEqual({
       changes: { from: 1, to: 2, insert: "x" },
       userEvent: "input",
     });
   });
 
   it("selects the edit's range from its start as anchor to its end as head", () => {
-    expect(editTransaction({ from: 0, to: 4, insert: "**word**", selection: { from: 2, to: 6 } }, "input.format")).toEqual({
+    expect(createEditTransaction({ from: 0, to: 4, insert: "**word**", selection: { from: 2, to: 6 } }, "input.format")).toEqual({
       changes: { from: 0, to: 4, insert: "**word**" },
       selection: { anchor: 2, head: 6 },
       userEvent: "input.format",

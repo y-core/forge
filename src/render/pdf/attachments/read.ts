@@ -9,6 +9,7 @@ const DEFAULT_MAX_INPUT_BYTES = 6 * 1024 * 1024;
 const DEFAULT_MAX_OBJECTS = 100_000;
 const DEFAULT_MAX_INFLATED_BYTES = 6 * 1024 * 1024;
 const DEFAULT_MAX_TOTAL_DECODED_BYTES = 6 * 1024 * 1024;
+const DEFAULT_MAX_ATTACHMENTS = 1_000;
 const HEADER_WINDOW = 1024;
 const DATE = /^(?:D:)?(\d{4})(\d{2})?(\d{2})?(\d{2})?(\d{2})?(\d{2})?(?:([Z+-])(?:(\d{2})'?(?:(\d{2})'?)?)?)?$/;
 
@@ -85,15 +86,19 @@ function readerOf(objects: ReadonlyMap<number, PdfParsedObject>): PdfObjectReade
   return { resolve, text };
 }
 
-async function embeddedFileOf(object: PdfParsedObject, name: string, reader: PdfObjectReader, budget: PdfDecodeBudget): Promise<PdfEmbeddedFile> {
+async function embeddedFileOf(object: PdfParsedObject, entry: number, reader: PdfObjectReader, budget: PdfDecodeBudget): Promise<PdfEmbeddedFile> {
   const { resolve, text } = reader;
-  if (object.stream === undefined) throw new Error(`attachment ${name} carries no embedded file stream`);
+  if (object.stream === undefined) throw new Error(`attachment entry ${entry} carries no embedded file stream`);
   const head = dictionaryOf(parsePdfValue(object.dict));
-  if (head === undefined || !isFlateOnly(resolve(head.get("Filter"))) || head.has("DecodeParms")) {
-    throw new Error(`attachment ${name} is encoded with a filter other than /FlateDecode`);
+  const filter = resolve(head?.get("Filter"));
+  if (head === undefined || !isFlateOnly(filter) || head.has("DecodeParms")) {
+    throw new Error(`attachment entry ${entry} is encoded with a filter other than /FlateDecode`);
+  }
+  if ((filter !== undefined) !== object.dict.includes("/FlateDecode")) {
+    throw new Error(`attachment entry ${entry} states a /Filter its dictionary does not write out, so its bytes cannot be decoded as read`);
   }
   const modified = dateOf(text(dictionaryOf(resolve(head.get("Params")))?.get("ModDate")));
-  if (modified === undefined) throw new Error(`attachment ${name} carries no valid /ModDate`);
+  if (modified === undefined) throw new Error(`attachment entry ${entry} carries no valid /ModDate`);
   const subtype = resolve(head.get("Subtype"));
   const payload = await decodedPayloadOf(object.dict, object.stream, budget);
   return {
@@ -139,7 +144,10 @@ async function attachmentsOf(bytes: Uint8Array<ArrayBuffer>, limits: PdfBoundedL
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     const names = unvisited(node.get("Names"));
     if (names?.kind === "array")
-      for (let index = 0; index < names.items.length; index += 2) entries.push([names.items[index], names.items[index + 1]]);
+      for (let index = 0; index < names.items.length; index += 2) {
+        if (entries.length >= limits.maxAttachments) throw new Error(`the file lists more than ${limits.maxAttachments} attachments`);
+        entries.push([names.items[index], names.items[index + 1]]);
+      }
     const kids = unvisited(node.get("Kids"));
     if (kids?.kind !== "array") continue;
     for (const kid of [...kids.items].reverse()) {
@@ -150,15 +158,16 @@ async function attachmentsOf(bytes: Uint8Array<ArrayBuffer>, limits: PdfBoundedL
 
   const files = new Map<number, PdfEmbeddedFile>();
   const attachments: PdfAttachment[] = [];
-  for (const [key, value] of entries) {
+  for (const [index, [key, value]] of entries.entries()) {
+    const entry = index + 1;
     const spec = dictionaryOf(resolve(value));
     const name = reader.text(spec?.get("UF")) ?? reader.text(spec?.get("F")) ?? reader.text(key);
     if (spec === undefined || name === undefined) throw new Error("an /EmbeddedFiles entry is not a named file specification");
     const streams = dictionaryOf(resolve(spec.get("EF")));
     const reference = streams?.get("F") ?? streams?.get("UF");
     const embedded = reference?.kind === "ref" ? objects.get(reference.id) : undefined;
-    if (reference?.kind !== "ref" || embedded === undefined) throw new Error(`attachment ${name} carries no embedded file stream`);
-    const file = files.get(reference.id) ?? (await embeddedFileOf(embedded, name, reader, budget));
+    if (reference?.kind !== "ref" || embedded === undefined) throw new Error(`attachment entry ${entry} carries no embedded file stream`);
+    const file = files.get(reference.id) ?? (await embeddedFileOf(embedded, entry, reader, budget));
     files.set(reference.id, file);
     const relationship = resolve(spec.get("AFRelationship"));
     const description = reader.text(spec.get("Desc"));
@@ -177,11 +186,16 @@ async function attachmentsOf(bytes: Uint8Array<ArrayBuffer>, limits: PdfBoundedL
 
 /** Every file a PDF embeds under its `/EmbeddedFiles` name tree, read within `limits` and refused as a failure. @public */
 export async function readPdfAttachments(bytes: Uint8Array, limits: PdfAttachmentLimits = {}): Promise<Result<PdfAttachment[]>> {
+  for (const [name, value] of Object.entries(limits)) {
+    if (value !== undefined && !(typeof value === "number" && value >= 0 && Number.isFinite(value)))
+      return err(new Error(`limits.${name} is ${String(value)}, not a finite number of 0 or more — pass a finite limit, or leave it unset`));
+  }
   const bounded: PdfBoundedLimits = {
     maxInputBytes: limits.maxInputBytes ?? DEFAULT_MAX_INPUT_BYTES,
     maxObjects: limits.maxObjects ?? DEFAULT_MAX_OBJECTS,
     maxInflatedBytes: limits.maxInflatedBytes ?? DEFAULT_MAX_INFLATED_BYTES,
     maxTotalDecodedBytes: limits.maxTotalDecodedBytes ?? DEFAULT_MAX_TOTAL_DECODED_BYTES,
+    maxAttachments: limits.maxAttachments ?? DEFAULT_MAX_ATTACHMENTS,
   };
   if (bytes.length > bounded.maxInputBytes)
     return err(new Error(`the input is ${bytes.length} bytes, past the ${bounded.maxInputBytes}-byte limit`));

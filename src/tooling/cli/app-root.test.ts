@@ -15,7 +15,7 @@ describe("findAppRoot() — deriving the app root from an install path", () => {
     expect(findAppRoot("/srv/app/node_modules/.pnpm/@y-core+forge@0.0.84/node_modules/@y-core/forge/src/tooling/cli/app-root.ts")).toBe("/srv/app");
   });
 
-  it("honours backslash separators, so a Windows install resolves the same way", () => {
+  it("honors backslash separators, so a Windows install resolves the same way", () => {
     expect(findAppRoot("C:\\srv\\app\\node_modules\\@y-core\\forge\\src\\cli\\app-root.ts")).toBe("C:\\srv\\app");
   });
 

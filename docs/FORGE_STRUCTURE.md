@@ -27,6 +27,7 @@ audience: internal
 - §4 Facade pattern implementation: how a facade namespace is written
 - §4a Re-export rules for facade namespaces: where the rules live, and which of forge's facades are thin pass-throughs
 - §7 Pre-1.0 API evolution: no shim, no compatibility path, and how a breaking change ships instead
+- §7a A pushed tag publishes the release: the tag workflow, its unprotected environment, and how a consumer verifies the tarball
 - §8 Type declarations live in `types.ts`: one per directory, and what the exported surface owes a reader
 - §8a A type is imported on its own line: why an inline `type` specifier is not the same statement
 - §8b What enforces it: the plugin rules, and the stock rule beside the separation half
@@ -126,6 +127,17 @@ user's to choose, and a `minor:` or `major:` subject is how they ask for that bu
 
 **This expires at 1.0.0, and not before.** After that the same rule reads differently — a breaking change becomes a `major:` and the question of a
 migration path is open on its own merits. Until then, the absence of shims is what keeps the surface small enough to reach 1.0 at all.
+
+### 7a. A pushed tag publishes the release
+
+**Pushing forge's tag to the public remote is what publishes it.** `.github/workflows/release.yml` re-runs the gate's `unit` tier, packs the tag
+with `bun pm pack`, attests the tarball's build provenance, and attaches it to a GitHub Release. The gate that decides the release has already run
+locally, before the tag existed ([`BUILD_TOOLING.md`][bt-2a] §2a).
+
+**The job runs in the `release` environment, which protects nothing until it is configured.** Its protection rules, the required reviewers and
+the tags allowed to deploy, live under the repository's Settings → Environments. A consumer checks the tarball with
+`gh attestation verify y-core-forge-<version>.tgz --repo <owner>/<repo>` and depends on it by URL in the form [`FORGE_CONSUMPTION.md`][fc-4c] §4c
+names.
 
 ---
 

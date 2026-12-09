@@ -220,6 +220,11 @@ once, and `RootGuard` in `src/config/types.ts` holds the kinds. A `ttl` guard wa
 `at-rest` guard waits until no row is sealed under the inactive key, and a `pseudonym` guard waits until the app has re-indexed what its pseudonyms
 name. Every guard the root lists must pass before the inactive slot is overwritten.
 
+**A `ttl` guard's longest lifetime is at most eleven twelfths of the root's `maxAgeMs`, and `defineSecrets` refuses a longer one.** The guard
+passes once that lifetime has elapsed since the flip, and the root is overdue once `maxAgeMs` has, so the remaining twelfth (about 30 days of a
+year) is the window in which `forge cf secret rotate` runs without `--force`. A lifetime equal to `maxAgeMs` would leave no such window, and the
+leak-response override would become the routine way to rotate.
+
 **Every guard is measured from the deployed flip, never from a commit.** `forge cf secret rotate` reads the serving version's selector, and the
 deployment that made it live, from Cloudflare's deployment history, because a committed selector says nothing about when its key started signing.
 Tooling cannot count rows under a key, since a key id is derived from the key and Cloudflare never returns a secret. So an `at-rest` or

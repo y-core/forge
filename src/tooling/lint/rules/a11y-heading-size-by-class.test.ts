@@ -8,7 +8,7 @@ const PREFIX = "[forge-ui-a11y-heading-size-by-class] ";
 describe("a11y-heading-size-by-class", () => {
   it("reports a heading whose class carries no size", () => {
     expect(runRule(a11yHeadingSizeByClass, element("h2", attribute("className", literal("font-bold"))))).toEqual([
-      `${PREFIX}\`<h2>\` takes its size from the tag — set the size with a \`text-*\` class and the level from the section's position`,
+      `${PREFIX}\`<h2>\` names no \`text-*\` size, so it inherits one — set the size with a \`text-*\` class and the level from the section's position`,
     ]);
   });
 
@@ -16,13 +16,13 @@ describe("a11y-heading-size-by-class", () => {
     expect(runRule(a11yHeadingSizeByClass, element("h3", attribute("className", literal("text-xl font-bold"))))).toEqual([]);
   });
 
-  it("reads the size out of a sibling `cn()` argument — unreachable while the check read one quoted attribute", () => {
+  it("reads the size out of a sibling `cn()` argument", () => {
     const heading = element("h1", attribute("className", call("cn", literal("font-bold"), literal("text-2xl"))));
 
     expect(runRule(a11yHeadingSizeByClass, heading)).toEqual([]);
   });
 
-  it("reports a `cn()`-valued class that names no size, which the quoted-attribute scan could not see", () => {
+  it("reports a `cn()`-valued class that names no size", () => {
     const heading = element("h1", attribute("className", call("cn", literal("font-bold"), literal("underline"))));
 
     expect(runRule(a11yHeadingSizeByClass, heading)).toHaveLength(1);

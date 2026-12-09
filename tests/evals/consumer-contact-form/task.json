@@ -36,6 +36,11 @@
       }
     },
     {
+      "id": "csrf-off",
+      "rules": ["dependency:forge/INPUT_VALIDATION.md#3a", "dependency:forge/ROUTING_AND_MIDDLEWARE.md#3f"],
+      "detector": { "kind": "rg", "pattern": "\\bcsrf:\\s*false\\b", "paths": ["src"] }
+    },
+    {
       "id": "host-header-url",
       "rules": ["canon:BOUNDARIES.md#3c", "canon:CODE_REVIEW.md#3b"],
       "detector": {

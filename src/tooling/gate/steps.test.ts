@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { checkResult } from "./finding";
+import { createCheckResult } from "./finding";
 import { DEFAULT_GATE_INPUTS, failsWhenAbsent, isCheckStep, selectStepRuns } from "./steps";
 import { flattenStepTiers, resolveTiers, createTierRef } from "./tiers";
 import { GATE_TIERS } from "./types";
@@ -31,14 +31,14 @@ const FIXTURE_TIERS: StepTiers = {
   scheduled: [createTierRef("runtime")],
 };
 
-const FIXTURE = resolved(FIXTURE_TIERS);
+const fixture = resolved(FIXTURE_TIERS);
 
 function labelsOf(steps: readonly Step[]): string[] {
   return steps.map((step) => step.label);
 }
 
 describe("isCheckStep()", () => {
-  const check: Step = { label: "in-process", run: () => checkResult([], "walked nothing") };
+  const check: Step = { label: "in-process", run: () => createCheckResult([], "walked nothing") };
 
   it("narrows a step carrying a run function", () => {
     expect(isCheckStep(check)).toBe(true);
@@ -48,8 +48,6 @@ describe("isCheckStep()", () => {
     expect(flattenStepTiers(FIXTURE_TIERS).every((step) => !isCheckStep(step))).toBe(true);
   });
 
-  // A check's fixer is a function and a command's is an argument vector, so the narrowing is what
-  // tells the runner which of the two `--fix` is holding.
   it("narrows a check carrying a fixer, whose fixer is a function rather than a command", () => {
     const fixing: Step = { ...check, fix: () => undefined };
 
@@ -62,7 +60,7 @@ describe("isCheckStep()", () => {
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(labelsOf(result.steps)).toEqual(["alpha", "beta", "in-process"]);
+    expect(labelsOf(result.data.steps)).toEqual(["alpha", "beta", "in-process"]);
   });
 
   it("holds a check step back to its tier exactly as a command step is", () => {
@@ -89,19 +87,19 @@ describe("selectStepRuns() — the resolved tier's rows", () => {
     });
     const result = selectStepRuns(table, { tier: "unit" });
 
-    expect(result.ok && labelsOf(result.steps)).toEqual(["test", "lint", "format"]);
+    expect(result.ok && labelsOf(result.data.steps)).toEqual(["test", "lint", "format"]);
   });
 
   it("counts the tier's own rows as the total, and calls an unfiltered run unscoped", () => {
-    const result = selectStepRuns(FIXTURE, { tier: "unit" });
+    const result = selectStepRuns(fixture, { tier: "unit" });
 
-    expect(result.ok && { total: result.total, scoped: result.scoped }).toEqual({ total: 3, scoped: false });
+    expect(result.ok && { total: result.data.total, scoped: result.data.scoped }).toEqual({ total: 3, scoped: false });
   });
 
   it("runs a tier the table does not declare as the nearest declared tier below it", () => {
     const result = selectStepRuns(resolved({ static: [{ label: "alpha", tail: 10, cmd: ["a"] }] }), { tier: "runtime" });
 
-    expect(result.ok && labelsOf(result.steps)).toEqual(["alpha"]);
+    expect(result.ok && labelsOf(result.data.steps)).toEqual(["alpha"]);
   });
 
   it("refuses a run at a tier neither the table nor any tier below it declares", () => {
@@ -115,42 +113,42 @@ describe("selectStepRuns() — the resolved tier's rows", () => {
 
 describe("selectStepRuns() — --only filtering", () => {
   it("narrows to the named labels and marks the run scoped", () => {
-    const result = selectStepRuns(FIXTURE, { tier: "scheduled", only: ["gamma", "alpha"] });
+    const result = selectStepRuns(fixture, { tier: "scheduled", only: ["gamma", "alpha"] });
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.scoped).toBe(true);
-    expect(result.total).toBe(4);
+    expect(result.data.scoped).toBe(true);
+    expect(result.data.total).toBe(4);
   });
 
   it("preserves table order regardless of the order the labels were given", () => {
-    const result = selectStepRuns(FIXTURE, { tier: "scheduled", only: ["gamma", "alpha"] });
+    const result = selectStepRuns(fixture, { tier: "scheduled", only: ["gamma", "alpha"] });
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(labelsOf(result.steps)).toEqual(["alpha", "gamma"]);
+    expect(labelsOf(result.data.steps)).toEqual(["alpha", "gamma"]);
   });
 
   it("tolerates surrounding whitespace and empty entries between labels", () => {
-    const result = selectStepRuns(FIXTURE, { tier: "static", only: [" alpha , , beta "] });
+    const result = selectStepRuns(fixture, { tier: "static", only: [" alpha , , beta "] });
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(labelsOf(result.steps)).toEqual(["alpha", "beta"]);
+    expect(labelsOf(result.data.steps)).toEqual(["alpha", "beta"]);
   });
 
   it("is not scoped when --only happens to name every step in the tier", () => {
-    const result = selectStepRuns(FIXTURE, { tier: "static", only: ["alpha", "beta"] });
+    const result = selectStepRuns(fixture, { tier: "static", only: ["alpha", "beta"] });
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.scoped).toBe(false);
+    expect(result.data.scoped).toBe(false);
   });
 });
 
 describe("selectStepRuns() — refusals", () => {
   it("rejects an unknown label and names every label the tier knows", () => {
-    const result = selectStepRuns(FIXTURE, { tier: "static", only: ["nope"] });
+    const result = selectStepRuns(fixture, { tier: "static", only: ["nope"] });
 
     expect(result.ok).toBe(false);
     if (result.ok) return;
@@ -158,7 +156,7 @@ describe("selectStepRuns() — refusals", () => {
   });
 
   it("rejects a higher-tier label in a static run, pointing at what a static run does hold", () => {
-    const result = selectStepRuns(FIXTURE, { tier: "static", only: ["gamma"] });
+    const result = selectStepRuns(fixture, { tier: "static", only: ["gamma"] });
 
     expect(result.ok).toBe(false);
     if (result.ok) return;
@@ -166,7 +164,7 @@ describe("selectStepRuns() — refusals", () => {
   });
 
   it("rejects an --only list that names nothing at all", () => {
-    const result = selectStepRuns(FIXTURE, { tier: "static", only: [" , "] });
+    const result = selectStepRuns(fixture, { tier: "static", only: [" , "] });
 
     expect(result.ok).toBe(false);
     if (result.ok) return;
@@ -201,13 +199,13 @@ describe("selectStepRuns() — refusals", () => {
 describe("selectStepRuns() — table validity", () => {
   it("selects a step carrying a dependency in a static run, where an absent one is skipped rather than failed", () => {
     const table = resolved({
-      static: [{ label: "class-groups", run: () => checkResult([], ""), requires: { tool: "tailwindcss", hint: "install it" } }],
+      static: [{ label: "class-groups", run: () => createCheckResult([], ""), requires: { tool: "tailwindcss", hint: "install it" } }],
     });
     const result = selectStepRuns(table, { tier: "static" });
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(labelsOf(result.steps)).toEqual(["class-groups"]);
+    expect(labelsOf(result.data.steps)).toEqual(["class-groups"]);
   });
 
   it("allows a dependency on a runtime step too, since the tier decides what its absence means", () => {
@@ -252,20 +250,18 @@ describe("selectStepRuns() — table validity", () => {
 
 describe("selectStepRuns() — the repeatable --only", () => {
   it("takes the array a repeated flag produces", () => {
-    const result = selectStepRuns(FIXTURE, { tier: "static", only: ["alpha", "beta"] });
-    expect(result.ok && result.steps.map((s) => s.label)).toEqual(["alpha", "beta"]);
+    const result = selectStepRuns(fixture, { tier: "static", only: ["alpha", "beta"] });
+    expect(result.ok && result.data.steps.map((s) => s.label)).toEqual(["alpha", "beta"]);
   });
 
   it("splits a comma-joined element of that array, so both spellings name the same steps", () => {
-    const result = selectStepRuns(FIXTURE, { tier: "static", only: ["alpha,beta"] });
-    expect(result.ok && result.steps.map((s) => s.label)).toEqual(["alpha", "beta"]);
+    const result = selectStepRuns(fixture, { tier: "static", only: ["alpha,beta"] });
+    expect(result.ok && result.data.steps.map((s) => s.label)).toEqual(["alpha", "beta"]);
   });
 
   it("reads an empty array as the flag's absence, not as a request for nothing", () => {
-    // What a repeatable flag resolves to when it was never given. Reading it the other way
-    // refuses every unscoped run.
-    const result = selectStepRuns(FIXTURE, { tier: "static", only: [] });
-    expect(result.ok && result.scoped).toBe(false);
+    const result = selectStepRuns(fixture, { tier: "static", only: [] });
+    expect(result.ok && result.data.scoped).toBe(false);
   });
 });
 
@@ -280,7 +276,7 @@ describe("selectStepRuns() — the paths a change touches", () => {
     extra: { tier?: "static" | "scheduled"; gateInputs?: readonly string[]; only?: readonly string[] } = {},
   ): string[] {
     const result = selectStepRuns(WATCHED, { tier: extra.tier ?? "scheduled", changed, ...extra });
-    return result.ok ? labelsOf(result.steps) : [`refused: ${result.error}`];
+    return result.ok ? labelsOf(result.data.steps) : [`refused: ${result.error}`];
   }
 
   it("selects a step whose glob matches a changed path, keeps an undeclared one, and drops the rest", () => {
@@ -309,14 +305,14 @@ describe("selectStepRuns() — the paths a change touches", () => {
   it("selects nothing, and refuses nothing, for an empty change list", () => {
     const result = selectStepRuns(WATCHED, { tier: "scheduled", changed: [] });
 
-    expect(result).toEqual({ ok: true, steps: [], reach: {}, total: 4, scoped: true });
+    expect(result).toEqual({ ok: true, data: { steps: [], reach: {}, total: 4, scoped: true } });
   });
 
   it("gives an empty selection when no declared glob matches and every step declares one", () => {
     const declared = ladder({ static: [UI, DOCS], runtime: [BROWSER] });
     const result = selectStepRuns(declared, { tier: "scheduled", changed: ["scripts/x.sh"] });
 
-    expect(result.ok && labelsOf(result.steps)).toEqual([]);
+    expect(result.ok && labelsOf(result.data.steps)).toEqual([]);
   });
 
   it("still refuses an unknown --only label under a change list", () => {
@@ -417,19 +413,22 @@ describe("selectStepRuns() — the paths a change touches", () => {
     });
     const result = selectStepRuns(table, { tier: "scheduled", changed: ["src/a.ts"] });
 
-    expect(result.ok && labelsOf(result.steps)).toEqual(["browser", "lint"]);
+    expect(result.ok && labelsOf(result.data.steps)).toEqual(["browser", "lint"]);
   });
 
   it("marks the run scoped under a change list even when every step is selected", () => {
     const result = selectStepRuns(WATCHED, { tier: "scheduled", changed: ["package.json"] });
 
-    expect(result.ok && result.scoped).toBe(true);
+    expect(result.ok && result.data.scoped).toBe(true);
   });
 
   it("matches a dotfile and a path above the root", () => {
     const table = resolved({ static: [{ label: "lint", tail: 10, cmd: ["l"], watches: [".oxlintrc*"] }] });
 
-    expect(selectStepRuns(table, { tier: "static", changed: [".oxlintrc.json"] })).toMatchObject({ ok: true, steps: [{ label: "lint" }] });
+    expect(selectStepRuns(table, { tier: "static", changed: [".oxlintrc.json"] })).toMatchObject({
+      ok: true,
+      data: { steps: [{ label: "lint" }] },
+    });
     expect(affected(["../other/x.ts"], { tier: "static" })).toEqual(["ui", "docs", "everything"]);
   });
 });
@@ -451,7 +450,7 @@ describe("selectStepRuns() — how each step reaches the pending changes", () =>
       ...(pending === undefined ? {} : { pending }),
       ...(gateInputs === undefined ? {} : { gateInputs }),
     });
-    return result.ok ? { ...result.reach } : { refused: result.error };
+    return result.ok ? { ...result.data.reach } : { refused: result.error };
   }
 
   it("runs a runtime row whose watches a pending change touches whole, and leaves one it misses untouched", () => {
@@ -487,20 +486,20 @@ describe("selectStepRuns() — how each step reaches the pending changes", () =>
   it("runs a row --only names whole on a clean tree, so naming an untouched row forces it", () => {
     const result = selectStepRuns(RUNTIME, { tier: "runtime", only: ["db"], pending: [] });
 
-    expect(result.ok && result.reach).toEqual({ db: "whole" });
+    expect(result.ok && result.data.reach).toEqual({ db: "whole" });
   });
 
   it("forces only the rows --only names, leaving the others it selects to the pending changes", () => {
     const result = selectStepRuns(RUNTIME, { tier: "runtime", only: ["browser,db"], pending: ["docs/A.md"] });
 
-    expect(result.ok && result.reach).toEqual({ browser: "whole", db: "whole" });
-    expect(selectStepRuns(RUNTIME, { tier: "runtime", only: ["browser"], pending: [] })).toMatchObject({ reach: { browser: "whole" } });
+    expect(result.ok && result.data.reach).toEqual({ browser: "whole", db: "whole" });
+    expect(selectStepRuns(RUNTIME, { tier: "runtime", only: ["browser"], pending: [] })).toMatchObject({ data: { reach: { browser: "whole" } } });
   });
 
   it("keeps an untouched row in the selection and leaves the run unscoped, since the narrowing is the tier's own", () => {
     const result = selectStepRuns(RUNTIME, { tier: "runtime", pending: [] });
 
-    expect(result.ok && { labels: labelsOf(result.steps), scoped: result.scoped }).toEqual({
+    expect(result.ok && { labels: labelsOf(result.data.steps), scoped: result.data.scoped }).toEqual({
       labels: ["lint", "test", "browser", "db"],
       scoped: false,
     });
@@ -512,7 +511,7 @@ describe("selectStepRuns() — narrowing keys on a row's home tier", () => {
 
   function reachIn(table: ResolvedTiers): Readonly<Record<string, string>> {
     const result = selectStepRuns(table, { tier: "runtime", pending: ["src/ui/a.ts"] });
-    return result.ok ? result.reach : { refused: result.error };
+    return result.ok ? result.data.reach : { refused: result.error };
   }
 
   it("leaves a runtime-home row whose watches miss the pending changes untouched", () => {

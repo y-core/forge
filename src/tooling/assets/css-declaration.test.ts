@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { cssSourceMatches, isCssSourceCovered, readCssDeclaration, stylesheetPath } from "./css-declaration";
 import type { CssSourceDeclaration } from "./types";
 
-const TAILWIND_INDEX = fileURLToPath(import.meta.resolve("tailwindcss/index.css"));
+const tailwindIndex = fileURLToPath(import.meta.resolve("tailwindcss/index.css"));
 
 const MARKS_ITS_OWN_RUN = 'import { writeFileSync } from "node:fs";\nwriteFileSync(new URL("./ran", import.meta.url), "");\nexport default {};\n';
 
@@ -17,13 +17,13 @@ afterAll(() => {
   for (const dir of roots) rmSync(dir, { recursive: true, force: true });
 });
 
-const TAILWIND = dirname(TAILWIND_INDEX);
+const tailwind = dirname(tailwindIndex);
 
 function tree(files: Record<string, string>): string {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "forge-css-declaration-")));
   roots.push(root);
   mkdirSync(join(root, "node_modules"));
-  symlinkSync(TAILWIND, join(root, "node_modules/tailwindcss"));
+  symlinkSync(tailwind, join(root, "node_modules/tailwindcss"));
   for (const [path, contents] of Object.entries(files)) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), contents, "utf-8");
@@ -64,7 +64,7 @@ describe("readCssDeclaration", () => {
       { base: join(root, "css"), pattern: "../ui/legacy", negated: true },
     ]);
     expect(declaration.stylesheets[0]).toBe(join(root, "css/app.css"));
-    expect([...declaration.stylesheets].sort()).toEqual([join(root, "css/app.css"), join(root, "css/nested/more.css"), TAILWIND_INDEX].sort());
+    expect([...declaration.stylesheets].sort()).toEqual([join(root, "css/app.css"), join(root, "css/nested/more.css"), tailwindIndex].sort());
   });
 
   it("bases a source on the directory of the stylesheet two imports deep, never on the entry's or the importer's", async () => {
@@ -77,7 +77,7 @@ describe("readCssDeclaration", () => {
 
     expect(declaration.sources).toEqual([{ base: join(root, "css/a/b"), pattern: "../../../lib", negated: false }]);
     expect([...declaration.stylesheets].sort()).toEqual(
-      [join(root, "css/app.css"), join(root, "css/a/one.css"), join(root, "css/a/b/two.css"), TAILWIND_INDEX].sort(),
+      [join(root, "css/app.css"), join(root, "css/a/one.css"), join(root, "css/a/b/two.css"), tailwindIndex].sort(),
     );
   });
 
@@ -190,7 +190,7 @@ describe("isCssSourceCovered", () => {
 
   const cases = [
     { name: "covers a file a source names and no `@source not` excludes", sources: [ui, notLegacy], path: "/app/ui/card.tsx", expected: true },
-    { name: "honours `@source not`", sources: [ui, notLegacy], path: "/app/ui/legacy/card.tsx", expected: false },
+    { name: "honors `@source not`", sources: [ui, notLegacy], path: "/app/ui/legacy/card.tsx", expected: false },
     {
       name: "lets `@source not` win when it is declared before the source",
       sources: [notLegacy, ui],
@@ -224,7 +224,7 @@ describe("stylesheetPath", () => {
   });
 
   it("resolves an unscoped package id to its real path", () => {
-    expect(stylesheetPath("tailwindcss", tree({}))).toBe(realpathSync(TAILWIND_INDEX));
+    expect(stylesheetPath("tailwindcss", tree({}))).toBe(realpathSync(tailwindIndex));
   });
 
   for (const id of ["./tokens.css", "../tokens.css", "/tmp/tokens.css"]) {

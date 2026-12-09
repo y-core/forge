@@ -2,7 +2,7 @@
 
 // src/crypto/primitives/base32.ts
 var BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-var BASE32_VALUES = Object.fromEntries([...BASE32_ALPHABET].map((ch, i) => [ch, i]));
+var base32Values = Object.fromEntries([...BASE32_ALPHABET].map((ch, i) => [ch, i]));
 var BASE32_PADDING = [0, void 0, 6, void 0, 4, 3, void 0, 1];
 function base32Decode(text) {
   const upper = text.toUpperCase();
@@ -16,7 +16,7 @@ function base32Decode(text) {
   let bits = 0;
   let written = 0;
   for (const ch of body) {
-    const value = Object.hasOwn(BASE32_VALUES, ch) ? BASE32_VALUES[ch] : void 0;
+    const value = Object.hasOwn(base32Values, ch) ? base32Values[ch] : void 0;
     if (value === void 0) throw new Error(`base32Decode: "${ch}" is not a base32 character`);
     buffer = buffer << 5 | value;
     bits += 5;

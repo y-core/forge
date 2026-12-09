@@ -5,9 +5,9 @@ import { SECRETS_MODULE_DEFAULT } from "../../cf/secrets/fixtures";
 import { localSecretsExposure } from "../../cf/secrets/local";
 import { detectStraySecretFiles } from "../../cf/secrets/stray";
 import type { LocalSecretsProblem, StraySecretFile } from "../../cf/secrets/types";
-import { checkResult, createFailure } from "../finding";
+import { createCheckResult, createFailure } from "../finding";
 import type { CheckResult, Finding } from "../types";
-import type { SecretsCheckConfig } from "./types";
+import type { SecretsCheckOptions } from "./types";
 import { readWorkerConfig } from "./worker-config";
 
 const PROVIDED_STORE = ".forge/secrets/provided.json";
@@ -74,7 +74,7 @@ function exposureFinding(root: string, problem: LocalSecretsProblem): Finding {
 }
 
 /** Fails each file beside the wrangler config that holds secret values outside `.forge/secrets`, and each `.forge/secrets` file git tracks or does not ignore, naming the key and never the value. @public */
-export async function checkStraySecretFiles(config: SecretsCheckConfig): Promise<CheckResult> {
+export async function checkStraySecretFiles(config: SecretsCheckOptions): Promise<CheckResult> {
   const module = config.module ?? SECRETS_MODULE_DEFAULT;
   const workerConfig = config.workerConfig ?? "wrangler.jsonc";
   let definitions: NonNullable<Awaited<ReturnType<typeof loadSecretDeclaration>>>;
@@ -82,7 +82,7 @@ export async function checkStraySecretFiles(config: SecretsCheckConfig): Promise
     definitions = (await loadSecretDeclaration(config.root, config.module)) ?? {};
   } catch (error) {
     if (!(error instanceof Error)) throw error;
-    return checkResult([createFailure(error.message, { file: module })], "");
+    return createCheckResult([createFailure(error.message, { file: module })], "");
   }
 
   const read = readWorkerConfig(config.root, workerConfig, "stray-secret-files");
@@ -92,5 +92,9 @@ export async function checkStraySecretFiles(config: SecretsCheckConfig): Promise
     ...detectStraySecretFiles(configDir, definitions, read.config).map((stray) => strayFinding(config.root, stray)),
     ...localSecretsExposure(resolve(config.root, workerConfig)).map((problem) => exposureFinding(config.root, problem)),
   ];
-  return checkResult(findings, `no file beside \`${workerConfig}\` holds a secret value, and none under \`.forge/secrets\` can be committed`);
+  const declared = Object.keys(definitions).length;
+  return createCheckResult(
+    findings,
+    `no file beside \`${workerConfig}\` holds a value of the ${declared} declared secrets, and none under \`.forge/secrets\` can be committed`,
+  );
 }

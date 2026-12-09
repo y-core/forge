@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
-import { describeValidationIssue, v } from "../../validation/mod";
+import { describeValidationIssue } from "../../validation/format-issues";
+import { v } from "../../validation/validation";
 import {
   createApprovalSchema,
   createAuthAdminElevateSchema,
@@ -133,9 +134,13 @@ describe("createAuthTotpEnrollSchema", () => {
     expect(output(createAuthTotpEnrollSchema(), { code: "654321" })).toEqual({ code: "654321" });
   });
 
-  it("accepts the eight-digit ceiling the factor itself allows, and refuses more", () => {
-    expect(output(createAuthTotpEnrollSchema(), { code: "01234567" })).toEqual({ code: "01234567" });
-    expect(fieldsRejected(createAuthTotpEnrollSchema(), { code: "0123456789" })).toEqual(["code"]);
+  it("accepts a code of the factor's own width and refuses one of any other", () => {
+    expect({
+      eight: output(createAuthTotpEnrollSchema(8), { code: "0123-4567" }),
+      sevenUnderEight: fieldsRejected(createAuthTotpEnrollSchema(8), { code: "0123456" }),
+      eightUnderSix: fieldsRejected(createAuthTotpEnrollSchema(6), { code: "01234567" }),
+      sevenUnderDefault: fieldsRejected(createAuthTotpEnrollSchema(), { code: "0123456" }),
+    }).toEqual({ eight: { code: "01234567" }, sevenUnderEight: ["code"], eightUnderSix: ["code"], sevenUnderDefault: ["code"] });
   });
 
   it("rejects a five-digit code", () => {
@@ -148,16 +153,32 @@ describe("createAuthTotpEnrollSchema", () => {
 });
 
 describe("createAuthAdminUserSchema", () => {
-  it("accepts a role and a status", () => {
-    expect(output(createAuthAdminUserSchema(), { role: "admin", status: "active" })).toEqual({ role: "admin", status: "active" });
+  it("accepts a role change with the role it expects to replace", () => {
+    expect(output(createAuthAdminUserSchema(), { role: "admin", expectedRole: "member" })).toEqual({ role: "admin", expectedRole: "member" });
   });
 
-  it("rejects a role outside the closed choice", () => {
-    expect(fieldsRejected(createAuthAdminUserSchema(), { role: "superuser", status: "active" })).toEqual(["role"]);
+  it("accepts a status change with the status it expects to replace", () => {
+    expect(output(createAuthAdminUserSchema(), { status: "deactivated", expectedStatus: "active" })).toEqual({
+      status: "deactivated",
+      expectedStatus: "active",
+    });
   });
 
-  it("rejects a status outside the closed choice", () => {
-    expect(fieldsRejected(createAuthAdminUserSchema(), { role: "member", status: "banned" })).toEqual(["status"]);
+  it("refuses a role and a status together, so a field the admin did not touch is never replayed", () => {
+    expect(v.safeParse(createAuthAdminUserSchema(), { role: "admin", status: "active" }).success).toBe(false);
+    expect(
+      v.safeParse(createAuthAdminUserSchema(), { role: "admin", expectedRole: "member", status: "active", expectedStatus: "active" }).success,
+    ).toBe(false);
+  });
+
+  it("refuses a change without the value it expects to replace", () => {
+    expect(v.safeParse(createAuthAdminUserSchema(), { role: "admin" }).success).toBe(false);
+    expect(v.safeParse(createAuthAdminUserSchema(), { status: "active" }).success).toBe(false);
+  });
+
+  it("refuses a role or a status outside the closed choice", () => {
+    expect(v.safeParse(createAuthAdminUserSchema(), { role: "superuser", expectedRole: "member" }).success).toBe(false);
+    expect(v.safeParse(createAuthAdminUserSchema(), { status: "banned", expectedStatus: "active" }).success).toBe(false);
   });
 });
 

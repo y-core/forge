@@ -7,19 +7,16 @@ import { issueCsrfToken } from "../../../form/csrf";
 import { isClientSlug } from "../../clients/registration";
 import { generateClientSecret, hashClientSecret } from "../../clients/secret";
 import type { AuthStoreResult } from "../../types";
-import { authCsrfHeader, authNow } from "../../web/options";
+import { authCsrfHeader, authNow, notFound, unavailable } from "../../web/options";
 import { createAuthRedirect } from "../../web/redirect";
 import { renderAuthDocument } from "../../web/render";
-import { notFound, unavailable } from "../../web/resolve";
 import type { AuthClient } from "../types";
 import { AuthIssuerClientNewView, AuthIssuerClientSecretView, AuthIssuerClientsView, AuthIssuerClientView } from "./client-views";
-import { admittedAdmin, AUTH_ISSUER_PAGE_SIZE, nextCursorOf, readIssuerSubmission, withAdmittedClient } from "./request";
-import { createAuthIssuerClientSchema, createAuthIssuerStatusSchema, createAuthIssuerUrisSchema } from "./schemas";
+import { resolveAdmittedAdmin, AUTH_ISSUER_PAGE_SIZE, deriveNextCursor, readIssuerSubmission, withAdmittedClient } from "./request";
+import { AUTH_ISSUER_FORM_REFUSAL, createAuthIssuerClientSchema, createAuthIssuerStatusSchema, createAuthIssuerUrisSchema } from "./schemas";
 import type { AuthIssuerAdminOptions, AuthIssuerAdminRoutes, AuthIssuerClientFields, AuthIssuerFieldError } from "./types";
 
 const SLUG_TAKEN = "Another app already uses this slug. Choose another.";
-
-const STATUS_REFUSAL = "We could not read that form. Reload the page and try again.";
 
 const BLANK_CLIENT: AuthIssuerClientFields = { name: "", slug: "", redirectUris: "", postLogoutUris: "" };
 
@@ -91,7 +88,7 @@ export function createAuthIssuerClientActions<Bindings>(
   function admitted(handle: (c: AppContext<Bindings>) => Promise<Response>): RequestHandler {
     return async (context) => {
       const c = getAppContext<Bindings>(context);
-      const admin = await admittedAdmin(c, options);
+      const admin = await resolveAdmittedAdmin(c, options);
       return admin instanceof Response ? admin : handle(c);
     };
   }
@@ -109,7 +106,7 @@ export function createAuthIssuerClientActions<Bindings>(
         await options.stores(c)
       ).clients.list(after === undefined ? { limit: AUTH_ISSUER_PAGE_SIZE } : { limit: AUTH_ISSUER_PAGE_SIZE, after });
       if (!listed.ok) return unavailable();
-      const nextCursor = nextCursorOf(listed.data.map((client) => client.slug));
+      const nextCursor = deriveNextCursor(listed.data.map((client) => client.slug));
       const view = <AuthIssuerClientsView clients={listed.data} nextCursor={nextCursor} routes={routes} icon={icon} />;
       return renderAuthDocument(c, view, { page: "issuerClients", title: "Apps" });
     }),
@@ -121,18 +118,20 @@ export function createAuthIssuerClientActions<Bindings>(
       if (!parsed.ok) return renderNew(c, typedFields(parsed.error.values), parsed.error.fieldError, parsed.error.status);
       const { name, slug, redirect_uris: redirectUris, post_logout_uris: postLogoutUris } = parsed.data;
       const { clients } = await options.stores(c);
-      const taken = await clients.findBySlug(slug);
-      if (!taken.ok) return unavailable();
-      if (taken.data !== null) {
+      const slugTaken = () => {
         const typed = { name, slug, redirectUris: redirectUris.join("\n"), postLogoutUris: postLogoutUris.join("\n") };
         return renderNew(c, typed, { field: "slug", message: SLUG_TAKEN }, 409);
-      }
+      };
+      const taken = await clients.findBySlug(slug);
+      if (!taken.ok) return unavailable();
+      if (taken.data !== null) return slugTaken();
       const secret = generateClientSecret();
       const created = await clients.create(
         { name, slug, redirectUris, postLogoutUris, secretHash: await hashClientSecret(secret) },
         authNow(options.auth),
       );
-      return created.ok ? renderSecret(c, created.data, secret, false) : unavailable();
+      if (created.ok) return renderSecret(c, created.data, secret, false);
+      return created.error.code === "conflict" ? slugTaken() : unavailable();
     }),
 
     show: withClient((c, client) => renderClient(c, client)),
@@ -163,7 +162,7 @@ export function createAuthIssuerClientActions<Bindings>(
 
     status: withClient(async (c, client, at) => {
       const parsed = await readIssuerSubmission(c, createAuthIssuerStatusSchema());
-      if (!parsed.ok) return new Response(STATUS_REFUSAL, { status: parsed.error.status });
+      if (!parsed.ok) return new Response(AUTH_ISSUER_FORM_REFUSAL, { status: parsed.error.status });
       const disabled = parsed.data.status === "disabled";
       return afterWrite(c, client, await (await options.stores(c)).clients.setDisabled(client.id, disabled, at));
     }),

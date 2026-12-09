@@ -150,9 +150,9 @@ describe("computed", () => {
       sideEffectRuns++;
     });
     expect(sideEffectRuns).toBe(1);
-    a.value = 0.5; // floored is still 0 → downstream skipped
+    a.value = 0.5;
     expect(sideEffectRuns).toBe(1);
-    a.value = 1; // floored changes to 1 → downstream fires
+    a.value = 1;
     expect(sideEffectRuns).toBe(2);
   });
 
@@ -200,8 +200,6 @@ describe("computed", () => {
     createEffect(() => {
       observations.push({ derived: sum.value, live: x.value + y.value });
     });
-    // Both sources moved by one handler: the shape an eager computed tears on, since it would push a
-    // value assembled before `y` moved. A handler may write; an effect may not.
     x.value = 1;
     y.value = 1;
 
@@ -246,8 +244,6 @@ describe("the effects-paint rule", () => {
     ).toThrow(WRITE_REFUSED);
   });
 
-  // Never even warned before: `createComputed` tracked writes as reads, so a deriving function with a side
-  // effect corrupted the graph silently.
   it("throws when a computed writes a signal", () => {
     const a = createSignal(1);
     const other = createSignal(0);
@@ -259,8 +255,6 @@ describe("the effects-paint rule", () => {
     expect(() => derived.value).toThrow(WRITE_REFUSED);
   });
 
-  // Topological ordering cannot fix this shape: every effect sits at read-depth 1, and the offending
-  // edge is the *write*, which the read graph cannot see.
   it("throws on the E1-writes-mid / E2-reads-mid / E3-writes-leaf shape", () => {
     const root = createSignal(0);
     const mid = createSignal(0);
@@ -317,8 +311,6 @@ describe("the effects-paint rule", () => {
     expect(s.value).toBe(2);
   });
 
-  // The sanctioned way to defer a command: the microtask runs with no active node, so the write is
-  // an ordinary one made after the flush has settled.
   it("allows a write deferred to a microtask, and it still settles", async () => {
     const source = createSignal(0);
     const target = createSignal(0);
@@ -334,8 +326,6 @@ describe("the effects-paint rule", () => {
     expect(target.value).toBe(5);
   });
 
-  // With no writes in effects there is no effect-to-effect edge, so no effect can be scheduled twice
-  // by one write. Asserted over a DAG wide enough that an ordering bug would show.
   it("runs every effect body exactly once per write, across an arbitrary DAG", () => {
     const a = createSignal(1);
     const b = createSignal(2);
@@ -601,8 +591,6 @@ describe("withOwner", () => {
   });
 });
 
-// What "batching" now means: a write settles the whole graph before any effect sees a partial state.
-// It used to mean "a chain of writing effects converges", a shape the effects-paint rule has removed.
 describe("batching", () => {
   it("coalesces a fan-out through one computed into exactly one downstream re-run", () => {
     const trigger = createSignal(0);
@@ -658,7 +646,7 @@ describe("batching", () => {
     expect(seen).toEqual(["early:0/0", "late:0/0", "early:1/1", "late:1/1"]);
   });
 
-  it("refuses the in-effect fan-out these cases used to be written with", () => {
+  it("refuses an effect that copies one signal into another", () => {
     const trigger = createSignal(0);
     const x = createSignal(0);
 
@@ -721,8 +709,6 @@ describe("flush queue", () => {
     expect(behindRuns).toBe(1);
   });
 
-  // The cap is per node per drain, so a long *legal* chain must not trip it. Built from computeds
-  // rather than writing effects, which is now the only way to express a chain at all.
   it("flushes a chain of more than a hundred derivations without hitting the cap", () => {
     const head = createSignal(0);
     let tail: ReadonlySignal<number> = head;
@@ -741,7 +727,6 @@ describe("flush queue", () => {
     expect(observed).toBe(150);
     head.value = 1;
     expect(observed).toBe(151);
-    // One write, one run of the reader at the end of a 150-deep chain.
     expect(runs).toBe(2);
   });
 
@@ -789,7 +774,7 @@ describe("effect that throws", () => {
     expect(otherRuns).toBe(3);
   });
 
-  it("does not stay installed as the dependency-tracking target", () => {
+  it("does not stay installed as the dependency-tracking target, so a later read outside any effect subscribes nothing", () => {
     let deadRuns = 0;
     expect(() =>
       createEffect(() => {
@@ -800,7 +785,7 @@ describe("effect that throws", () => {
     expect(deadRuns).toBe(1);
 
     const s = createSignal(0);
-    s.value; // read outside any effect — must not subscribe the dead node
+    s.value;
     expect(() => {
       s.value = 1;
     }).not.toThrow();
@@ -832,8 +817,6 @@ describe("effect that throws", () => {
 
 describe("diamond dependency", () => {
   it("fires the downstream effect exactly once when both branches update", () => {
-    // A → b (computed), A → c (computed), b + c → effectD. The branches are derivations rather than
-    // writing effects, which is the only shape the effects-paint rule leaves.
     const a = createSignal(0);
     const b = createComputed(() => a.value);
     const c = createComputed(() => a.value);
@@ -862,7 +845,6 @@ describe("diamond dependency", () => {
 
     expect(runs).toBe(1);
     a.value = 2;
-    // 0 % 2 and 2 % 2 are both 0 — the value never moved.
     expect(runs).toBe(1);
     a.value = 3;
     expect(runs).toBe(2);

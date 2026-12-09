@@ -15,7 +15,7 @@ function clamp(value: number): ColorLevel {
   return Math.max(0, Math.min(3, value)) as ColorLevel;
 }
 
-function forced(raw: string | undefined): ColorLevel | undefined {
+function parseForcedLevel(raw: string | undefined): ColorLevel | undefined {
   if (raw === undefined) return undefined;
   if (raw === "" || raw === "true") return 1;
   if (raw === "false") return 0;
@@ -29,7 +29,7 @@ export function resolveColorLevel(input: CapabilityInput): ColorLevel {
   const argv = input.argv ?? [];
   const flag = (pattern: RegExp) => argv.some((arg) => pattern.test(arg));
 
-  const force = forced(env.FORCE_COLOR);
+  const force = parseForcedLevel(env.FORCE_COLOR);
   if (force !== undefined) return force;
 
   if ("NO_COLOR" in env || flag(NO_COLOR_FLAG)) return 0;
@@ -57,8 +57,6 @@ export function resolveColorLevel(input: CapabilityInput): ColorLevel {
   if (env.TERM_PROGRAM === "iTerm.app") return Number.parseInt(env.TERM_PROGRAM_VERSION ?? "", 10) >= 3 ? 3 : 2;
   if (env.TERM_PROGRAM === "Apple_Terminal") return 2;
 
-  // Stands in for the reference's Windows build-number probe, which would mean declaring
-  // `process.platform` and `node:os` for one heuristic. `conhost` falls through to the TTY check.
   if ("WT_SESSION" in env) return 3;
 
   if (TERM_256.test(term)) return 2;

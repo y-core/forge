@@ -34,8 +34,6 @@ describe("findClosestCandidate()", () => {
   });
 
   it("does not treat a bare substring as a match, which would name every command containing it", () => {
-    // The reference this replaces has a substring fast path, under which `s` matches `assets`,
-    // `release` and `sync` alike — three answers being no answer.
     expect(findClosestCandidate("s", COMMANDS)).toBeUndefined();
   });
 

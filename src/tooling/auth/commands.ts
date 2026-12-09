@@ -6,6 +6,7 @@ import { CliError } from "../cli/errors";
 import type { CliContext, CommandBase } from "../cli/types";
 import { resolveConfirmPrinter, SHARED_DB_FLAGS, withDbRun } from "../db/context";
 import type { DbContextOverrides, DbRunContext, SharedDbFlags } from "../db/types";
+import { escapeControls } from "../term/ansi";
 import { addClient, DEFAULT_CLIENT_SECRET_NAME, disableClient, retirePreviousSecret, rotateClient } from "./client";
 import type { ClientReport, ClientSecretDelivery } from "./types";
 
@@ -51,7 +52,7 @@ function describeClient(client: ClientReport): string[] {
     `  client id: ${client.id}`,
     `  redirect URIs: ${client.redirectUris.join(", ")}`,
     `  post-logout URIs: ${client.postLogoutUris.length === 0 ? "none" : client.postLogoutUris.join(", ")}`,
-  ];
+  ].map(escapeControls);
 }
 
 function configureLines(client: ClientReport, delivery: ClientSecretDelivery): string[] {
@@ -132,7 +133,7 @@ function createRotateCommand(overrides: DbContextOverrides): CommandBase {
             consequence: "A deployment of the app still holding it is refused by the auth host from then on.",
             yes: run.yes,
             print: resolveConfirmPrinter(run),
-            cancelMessage: "Retire cancelled; both secrets stay valid.",
+            cancelMessage: "Retire canceled; both secrets stay valid.",
           });
           const client = await retirePreviousSecret(run, slug);
           printOutcome(run, { retired: client }, [`${slug} accepts only its current secret now`, ...describeClient(client)]);
@@ -165,7 +166,7 @@ function createDisableCommand(overrides: DbContextOverrides): CommandBase {
           consequence: "The auth host refuses the app's sign-ins and back-channel calls from then on, and no forge verb enables it again.",
           yes: run.yes,
           print: resolveConfirmPrinter(run),
-          cancelMessage: "Disable cancelled; the client is unchanged.",
+          cancelMessage: "Disable canceled; the client is unchanged.",
         });
         const client = await disableClient(run, slug);
         printOutcome(run, { disabled: client }, [

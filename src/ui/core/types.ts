@@ -2,16 +2,18 @@ import type { JSX } from "../../render/jsx/types";
 import type { JSXNode } from "../../render/jsx/types";
 import type { FC } from "../../render/jsx/types";
 import type { Appearance } from "../contracts/types";
+import type { DialogAlertFlags } from "../contracts/types";
 import type { Shape } from "../contracts/types";
 import type { Size } from "../contracts/types";
 import type { Tone } from "../contracts/types";
 
-/** The appearances a callout takes — a panel is filled or tinted, never outlined or bare. @public */
+/** The appearances a callout takes. @public */
 export type PanelAppearance = Extract<Appearance, "solid" | "soft">;
 
-/** The appearances a badge takes — a chip has no ghost or link form. @public */
+/** The appearances a badge takes. @public */
 export type BadgeAppearance = Extract<Appearance, "solid" | "soft" | "outline">;
 
+/** Props for {@link Button}. @public */
 export interface ButtonProps extends Omit<JSX.IntrinsicElements["button"], "children"> {
   tone?: Tone | undefined;
   appearance?: Appearance | undefined;
@@ -27,7 +29,7 @@ export interface ButtonProps extends Omit<JSX.IntrinsicElements["button"], "chil
 /** Where an item settles in the strip once scrolling stops. @public */
 export type CarouselSnap = "start" | "center";
 
-/** Plain object describing a form field — pass explicitly to controls instead of relying on context. @public */
+/** Plain object describing a form field. @public */
 export interface FieldDescriptor {
   name: string;
   /** Distinguishes fields that share a `name` on one page. */
@@ -39,7 +41,7 @@ export interface FieldDescriptor {
   disabled?: boolean | undefined;
 }
 
-/** What {@link deriveFieldDescribedBy} needs beyond the field's name. */
+/** What {@link deriveFieldDescribedBy} needs beyond the field's name. @public */
 export interface FieldDescribedByOptions {
   scope?: string | undefined;
   /** A description element renders for this field. */
@@ -52,6 +54,7 @@ export interface FieldDescribedByOptions {
 /** How an unchosen chip is painted. @public */
 export type FilterAppearance = "ghost" | "soft";
 
+/** Props for the icon component; `createIcon` binds `symbol` and `sprite`. @public */
 export interface IconProps {
   symbol: string;
   sprite?: string | undefined;
@@ -59,7 +62,7 @@ export interface IconProps {
   height?: number | string | undefined;
   viewBox?: string | undefined;
   class?: string | undefined;
-  /** A token composed after `icon`, so a caller can address this glyph inside a larger component. */
+  /** A token composed after `icon`. */
   "data-slot"?: string | undefined;
   "aria-hidden"?: string | boolean | undefined;
   "aria-label"?: string | undefined;
@@ -78,6 +81,7 @@ export type IndicatorPlacement = "top-start" | "top-end" | "bottom-start" | "bot
 /** How a link marks itself as one — always underlined, underlined on hover, or never. @public */
 export type LinkDecoration = "underline" | "hover" | "plain";
 
+/** Props for {@link Link}. @public */
 export interface LinkProps extends Omit<JSX.IntrinsicElements["a"], "children"> {
   tone?: Tone | undefined;
   decoration?: LinkDecoration | undefined;
@@ -94,11 +98,22 @@ export type OtpLength = 4 | 5 | 6 | 7 | 8;
 /** The edge the layers behind the first child fan out towards. @public */
 export type StackPlacement = "top" | "bottom" | "start" | "end";
 
+/** The viewport corner or edge a toast stack is pinned to. @public */
 export type ToastPosition = "top-left" | "top-center" | "top-right" | "bottom-left" | "bottom-center" | "bottom-right";
+
+/** The props a `<dialog>` compound's root shares, beside its own `id`. @internal */
+export interface DialogRootOwnProps extends Omit<JSX.IntrinsicElements["dialog"], "children" | "id">, DialogAlertFlags {
+  /** Render open and *non-modal* — no backdrop, the rest of the page stays interactive. */
+  open?: boolean | undefined;
+  /** Open as a modal on resume. Requires the client runtime; `showModal()` has no markup spelling. */
+  openModal?: boolean | undefined;
+  children?: JSXNode | undefined;
+}
 
 /** Whether one item may be pressed at a time, or several. @public */
 export type ToggleGroupType = "single" | "multiple";
 
+/** Props for {@link Turnstile}. @public */
 export type TurnstileProps = Omit<JSX.IntrinsicElements["div"], "children" | "tabindex"> & {
   siteKey: string;
   size?: "compact" | "flexible" | "normal" | undefined;

@@ -4,7 +4,7 @@ import type { FC, JSX } from "../../render/jsx/types";
 import { OTP_INPUT_SCOPE, OTP_INPUT_SLOT, OTP_LENGTH_ATTR } from "../contracts/otp-input-contract";
 import type { Size } from "../contracts/types";
 import { createPresentationAttrs } from "../contracts/vocabulary";
-import { mergeFieldControlProps, fieldStateProps } from "./field";
+import { mergeFieldControlProps, createFieldStateProps } from "./field";
 import type { FieldDescriptor } from "./types";
 import type { OtpLength } from "./types";
 import { slotToken } from "./utils/as-child";
@@ -63,7 +63,7 @@ export const OtpInput: FC<OtpInputProps> = ({
         {...createPresentationAttrs({ size })}
         class={cn(EDITOR, EDITOR_SIZE[size])}
         {...resolved}
-        {...fieldStateProps(invalid, busy)}
+        {...createFieldStateProps(invalid, busy)}
       />
     </div>
   );

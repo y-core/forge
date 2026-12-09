@@ -17,7 +17,6 @@ export interface AuthUser {
   readonly deactivatedAt: number | null;
   readonly createdAt: number;
   readonly updatedAt: number;
-  /** When the account last asked to change its address, or `null` if it never has. */
   readonly emailChangeRequestedAt: number | null;
 }
 
@@ -97,7 +96,7 @@ export interface AuthCredentialInput {
   readonly label?: string | null;
 }
 
-/** An issued access token as stored — the secret itself is never part of it. @public */
+/** An issued access token as stored. @public */
 export interface AuthAccessToken<Scope extends string = string> {
   readonly id: string;
   readonly userId: string;
@@ -109,7 +108,7 @@ export interface AuthAccessToken<Scope extends string = string> {
   readonly createdAt: number;
 }
 
-/** @public */
+/** What creating a personal access token stores: its owner, the hash of its secret, and what it may do until when. @public */
 export interface AuthAccessTokenInput {
   readonly userId: string;
   readonly tokenHash: Uint8Array<ArrayBuffer>;
@@ -145,7 +144,7 @@ export interface AuthChallenge {
 /** Where a security-relevant write was made from: which session its event row names, and the one session a revoking write spares. @public */
 export interface AuthWriteOrigin {
   /** SHA-256 of the acting session's token; `null` spares no session and names none. */
-  readonly keep: Uint8Array<ArrayBuffer> | null;
+  readonly sessionTokenHash: Uint8Array<ArrayBuffer> | null;
 }
 
 /** What a security event row records happened to an account. @public */
@@ -169,7 +168,7 @@ export type AuthSecurityEventType =
   | "account-deactivated"
   | "account-reactivated";
 
-/** One security event as its row holds it — never an address, a token or anything a client sent. @public */
+/** One security event as its row holds it. @public */
 export interface AuthSecurityEvent {
   readonly id: string;
   readonly userId: string;
@@ -217,7 +216,7 @@ export interface UserStore {
   create(input: AuthUserInput, at: number): Promise<AuthStoreResult<AuthUser>>;
   setWebAuthnIdIfAbsent(id: string, webauthnId: Uint8Array<ArrayBuffer>, at: number): Promise<AuthStoreResult<AuthUser | null>>;
   markEmailVerified(id: string, at: number): Promise<AuthStoreResult<boolean>>;
-  /** Moves the address, marks it verified, records `email-changed`, deletes every session the user holds and revokes every access token they hold, in one batch, only while the row holds `held`. */
+  /** Moves the address, marks it verified, records `email-changed`, deletes every session and pending sign-in code the user holds and revokes every access token they hold, in one batch, only while the row holds `held`. */
   changeEmail(
     id: string,
     email: string,
@@ -239,30 +238,38 @@ export type AdminUserOutcome =
   | "not-found"
   | "referenced"
   | "self"
+  | "stale"
   | "unchanged";
 
 /** What a factor or credential removal did: removed it, found none of the user's, or refused to leave them below the second-factor floor. @public */
 export type AuthFactorRemoval = "changed" | "not-found" | "second-factor-required";
 
-/** The administrative surface, split from `UserStore` so a sign-in service cannot hold it. @public */
+/** Whose account an administrator's write changes, which administrator makes it, and when. @public */
+export interface AdminUserWrite {
+  readonly id: string;
+  readonly adminId: string;
+  readonly at: number;
+}
+
+/** The administrative surface, a contract apart from `UserStore`. @public */
 export interface AdminUserStore {
   findById(id: string): Promise<AuthStoreResult<AuthUser | null>>;
   list(page?: AuthUserPage): Promise<AuthStoreResult<readonly AuthUser[]>>;
   /** The users whose `emailKey` starts with the normalized `query`, in `emailKey` order, paged on the last `emailKey` shown. */
   search(query: string, page?: AuthUserPage): Promise<AuthStoreResult<readonly AuthUser[]>>;
-  /** Counts admins who could still sign in, matching the guard behind the writes below. */
+  /** Counts admins who could still sign in, the count the last-admin refusals of `setAdmin`, `setDeactivated` and `remove` read. */
   countAdmins(): Promise<AuthStoreResult<number>>;
   /** Takes the role while the deployment has none, deciding that in the statement that writes — `admin-exists` is the refusal — and records `admin-granted` and moves the claimant's session per `rotation` in the same batch, only where the claim landed. */
   claimFirstAdmin(id: string, at: number, rotation?: AuthSessionRotation): Promise<AuthStoreResult<AdminUserOutcome>>;
   /** Grants or revokes the role, recording which `adminId` did so in the same batch where the role changed; `unchanged` is a row already holding it. */
-  setAdmin(id: string, isAdmin: boolean, at: number, adminId: string): Promise<AuthStoreResult<AdminUserOutcome>>;
+  setAdmin(write: AdminUserWrite & { readonly isAdmin: boolean }): Promise<AuthStoreResult<AdminUserOutcome>>;
   /** Deactivating deletes every session the user holds in the same batch, so reactivating revives none; either records which `adminId` did so where the state changed, and `unchanged` is a row already in it. */
-  setDeactivated(id: string, deactivated: boolean, at: number, adminId: string): Promise<AuthStoreResult<AdminUserOutcome>>;
+  setDeactivated(write: AdminUserWrite & { readonly deactivated: boolean }): Promise<AuthStoreResult<AdminUserOutcome>>;
   remove(id: string): Promise<AuthStoreResult<AdminUserOutcome>>;
   /** Deletes every factor, credential and recovery code the user holds, clears the email-code lock, revokes their bearer tokens, deletes their sessions and records which `adminId` did so, in one batch. */
-  resetFactors(id: string, at: number, adminId: string): Promise<AuthStoreResult<AdminUserOutcome>>;
+  resetFactors(write: AdminUserWrite): Promise<AuthStoreResult<AdminUserOutcome>>;
   /** Clears the guess count and the lock on each of the user's locked authenticator-app factors and on their locked emailed codes, recording `locks-cleared` by `adminId` in the same batch only where something was locked; `unchanged` is nothing locked. */
-  clearLocks(id: string, at: number, adminId: string): Promise<AuthStoreResult<AdminUserOutcome>>;
+  clearLocks(write: AdminUserWrite): Promise<AuthStoreResult<AdminUserOutcome>>;
 }
 
 /** What one spent guess may cost: the per-window budget, and the count across windows that locks the factor, or `null` for none. @public */
@@ -278,7 +285,23 @@ export interface AuthGuessSpent {
   readonly lockStarted: boolean;
 }
 
-/** @public */
+/** Which factor of which user a write changes, when, and from which session. @public */
+export interface AuthFactorWrite {
+  readonly id: string;
+  readonly userId: string;
+  readonly at: number;
+  readonly origin: AuthWriteOrigin;
+}
+
+/** An accepted authenticator-app step for `FactorStore.recordVerification`: the factor and its owner, the step, the sealed secret it was checked against, and the guesses spent before it. @public */
+export interface AuthFactorVerification extends AuthFactorWrite {
+  readonly counter: number;
+  readonly frame: Uint8Array<ArrayBuffer>;
+  readonly guesses: number | null;
+  readonly resealed?: Uint8Array<ArrayBuffer> | undefined;
+}
+
+/** Each user's second factors and the guesses spent against them. @public */
 export interface FactorStore {
   listByUser(userId: string): Promise<AuthStoreResult<readonly AuthFactor[]>>;
   find(userId: string, kind: AuthFactorKind): Promise<AuthStoreResult<AuthFactor | null>>;
@@ -286,8 +309,8 @@ export interface FactorStore {
   listConfirmedKinds(userId: string, kinds: readonly AuthFactorKind[]): Promise<AuthStoreResult<readonly AuthFactorKind[]>>;
   enroll(input: AuthFactorInput, at: number): Promise<AuthStoreResult<AuthFactor>>;
   /** Confirms an unconfirmed factor, recording `factor-added` from `origin` and deleting every other session the user holds in the same batch for any kind but `passkey`, whose credential does both; `false` when no unconfirmed row matched. */
-  confirm(id: string, userId: string, at: number, origin: AuthWriteOrigin): Promise<AuthStoreResult<boolean>>;
-  /** Finds the factor, spends one guess against it and returns it, reopening a window spent more than `budget.lockoutMs` ago, all in one statement; a confirmed row refused at `budget.ceiling` is locked and `factor-locked` recorded from `origin` once, in the same batch. A `null` factor is no such row, or a refusal. */
+  confirm(write: AuthFactorWrite): Promise<AuthStoreResult<boolean>>;
+  /** Finds the factor, spends one guess against it and returns it, reopening a window spent more than `budget.lockoutMs` ago, all in one statement; a confirmed row refused at `budget.ceiling` is locked and `factor-locked` recorded from `origin` once, in the same batch. */
   countAttempt(
     userId: string,
     kind: AuthFactorKind,
@@ -295,36 +318,14 @@ export interface FactorStore {
     budget: AuthGuessBudget,
     origin: AuthWriteOrigin,
   ): Promise<AuthStoreResult<AuthGuessSpent>>;
-  /** Records an accepted step above the last one on the row still holding `frame`, the sealed secret the code was checked against, clears the spent guesses that led to it, stamps `last_verified_at` — which nothing but this and `replaceSecret` may write — records `factor-guesses` from `origin` in the same batch where the write landed and `guesses` is not `null`, and stores `resealed` in its place where one is passed. */
-  recordVerification(
-    id: string,
-    userId: string,
-    counter: number,
-    at: number,
-    frame: Uint8Array<ArrayBuffer>,
-    guesses: number | null,
-    origin: AuthWriteOrigin,
-    resealed?: Uint8Array<ArrayBuffer>,
-  ): Promise<AuthStoreResult<boolean>>;
+  /** Records an accepted step above the last one on the row still holding `frame`, the sealed secret the code was checked against, clears the spent guesses that led to it, stamps `last_verified_at`, records `factor-guesses` from `origin` in the same batch where the write landed and `guesses` is not `null`, and stores `resealed` in its place where one is passed. */
+  recordVerification(verification: AuthFactorVerification): Promise<AuthStoreResult<boolean>>;
   /** Swaps a confirmed `totp-app` row's sealed secret for `secret`, recording `counter` as the accepted step that confirmed it, clearing the spent guesses, recording `factor-replaced` from `origin` and deleting every other session the user holds, in one batch; `false` when no confirmed row of the user's matched. */
-  replaceSecret(
-    id: string,
-    userId: string,
-    secret: Uint8Array<ArrayBuffer>,
-    counter: number,
-    at: number,
-    origin: AuthWriteOrigin,
-  ): Promise<AuthStoreResult<boolean>>;
+  replaceSecret(write: AuthFactorWrite & { readonly secret: Uint8Array<ArrayBuffer>; readonly counter: number }): Promise<AuthStoreResult<boolean>>;
   /** Counts rows of `kind` whose sealed secret is under a key id other than `kid` — the population a retiring key still holds. */
   countSecretsNotUnder(kind: AuthFactorKind, kid: string): Promise<AuthStoreResult<number>>;
   /** Deletes the factor unless it is a confirmed row of a `floor` kind, and the user's recovery codes with their row once no confirmed row of an `AUTH_SECOND_FACTORS` kind remains, recording `factor-removed` from `origin` and deleting every other session the user holds where a confirmed factor went. */
-  remove(
-    id: string,
-    userId: string,
-    at: number,
-    origin: AuthWriteOrigin,
-    floor: AuthSecondFactorFloor,
-  ): Promise<AuthStoreResult<AuthFactorRemoval>>;
+  remove(write: AuthFactorWrite & { readonly floor: AuthSecondFactorFloor }): Promise<AuthStoreResult<AuthFactorRemoval>>;
 }
 
 /** The hashed recovery codes of each user: a live set, and a staged one awaiting confirmation. @public */
@@ -347,7 +348,7 @@ export interface RecoveryCodeStore {
   remaining(userId: string): Promise<AuthStoreResult<number>>;
 }
 
-/** @public */
+/** Each user's passkey credentials, keyed by credential id. @public */
 export interface CredentialStore {
   listByUser(userId: string): Promise<AuthStoreResult<readonly AuthCredential[]>>;
   findByCredentialId(credentialId: string): Promise<AuthStoreResult<AuthCredential | null>>;
@@ -363,7 +364,7 @@ export interface CredentialStore {
     origin: AuthWriteOrigin,
   ): Promise<AuthStoreResult<{ readonly used: boolean; readonly guesses: number | null }>>;
   relabel(id: string, userId: string, label: string | null, at: number): Promise<AuthStoreResult<boolean>>;
-  /** Deletes the credential unless it is the owner's last and `floor` holds `passkey`, with every session they hold except the one `origin.keep` names, recording `factor-removed`, in one batch. */
+  /** Deletes the credential unless it is the owner's last and `floor` holds `passkey`, with every session they hold except the one `origin.sessionTokenHash` names, recording `factor-removed`, in one batch. */
   removeForUser(
     id: string,
     userId: string,
@@ -373,7 +374,7 @@ export interface CredentialStore {
   ): Promise<AuthStoreResult<AuthFactorRemoval>>;
 }
 
-/** @public */
+/** Personal access tokens, found by the hash of their secret. @public */
 export interface AccessTokenStore {
   create(input: AuthAccessTokenInput, at: number): Promise<AuthStoreResult<AuthAccessToken>>;
   /** A token whose owner is deactivated is not found. */
@@ -408,7 +409,7 @@ export interface AuthSessionRotation {
   readonly tokenHash: Uint8Array<ArrayBuffer>;
 }
 
-/** One signed-in session as its row holds it — the token itself is never part of it. @public */
+/** One signed-in session as its row holds it. @public */
 export interface AuthSessionRecord {
   /** The handle a session list or an event names this session by, never its token or the token's hash. */
   readonly id: string;
@@ -441,13 +442,13 @@ export interface AuthSessionStore {
   remove(tokenHash: Uint8Array<ArrayBuffer>): Promise<AuthStoreResult<boolean>>;
   /** The user's sessions live as of `at` under the same expiry and idle bound `resolve` applies, newest sign-in first, at most a page. */
   listByUser(userId: string, at: number): Promise<AuthStoreResult<readonly AuthSessionRecord[]>>;
-  /** Deletes the session `sessionId` names when `userId` holds it and it is not the one `origin.keep` names, recording `sessions-revoked` in the same batch; `false` when nothing matched. */
+  /** Deletes the session `sessionId` names when `userId` holds it and it is not the one `origin.sessionTokenHash` names, recording `sessions-revoked` in the same batch; `false` when nothing matched. */
   revoke(userId: string, sessionId: string, at: number, origin: AuthWriteOrigin): Promise<AuthStoreResult<boolean>>;
-  /** Deletes every session `userId` holds except the one `origin.keep` names, recording `sessions-revoked` in the same batch where any went, and answers how many went. */
+  /** Deletes every session `userId` holds except the one `origin.sessionTokenHash` names, recording `sessions-revoked` in the same batch where any went, and answers how many went. */
   revokeOthers(userId: string, at: number, origin: AuthWriteOrigin): Promise<AuthStoreResult<number>>;
 }
 
-/** @public */
+/** The federated identities bound to each local user. @public */
 export interface IdentityLinkStore {
   find(provider: string, subject: string): Promise<AuthStoreResult<AuthIdentityLink | null>>;
   listByUser(userId: string): Promise<AuthStoreResult<readonly AuthIdentityLink[]>>;

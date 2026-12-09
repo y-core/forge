@@ -4,12 +4,12 @@ import { loadConfig } from "../../assets/config";
 import { resolveIconTarget } from "../../assets/icons";
 import { deployRoot } from "../../assets/paths";
 import { SERVICE_WORKER_FILE } from "../../assets/service-worker";
-import { SITE_OUTPUTS } from "../../assets/types";
+import { siteOutputs } from "../../assets/types";
 import { listDeployments } from "../../cf/config/environment";
 import type { WranglerAssetsConfig } from "../../cf/types";
-import { checkResult, createFailure, createWarning } from "../finding";
+import { createCheckResult, createFailure, createWarning } from "../finding";
 import type { CheckResult, Finding } from "../types";
-import type { AssetRootCheckConfig } from "./types";
+import type { AssetRootCheckOptions } from "./types";
 import { readWorkerConfig } from "./worker-config";
 
 function normalizeDir(root: string, dir: string): string {
@@ -42,11 +42,15 @@ function judgeAssets(
 
   const icons = resolved.icons;
   if (icons) for (const output of icons.outputs) record(resolveIconTarget(icons, output).dir, output.file, "icons.outputs");
-  for (const file of resolved.site ? SITE_OUTPUTS : []) record(resolved.site?.outDir ?? "", file, "site");
+  for (const file of resolved.site ? siteOutputs : []) record(resolved.site?.outDir ?? "", file, "site");
   if (resolved.js.serviceWorker !== null) record(deployRoot(root, resolved.paths.publicDir), SERVICE_WORKER_FILE, "js.serviceWorker");
 
-  const rules = Array.isArray(assets.run_worker_first) ? assets.run_worker_first : [];
+  const setting = assets.run_worker_first;
+  const rules = Array.isArray(setting) ? setting : [];
   const excluded = new Set(rules.filter((rule) => rule.startsWith("!")).map((rule) => rule.slice(1)));
+  const included = rules.filter((rule) => !rule.startsWith("!"));
+  const runsWorkerFirst = (path: string): boolean =>
+    setting === true || included.some((rule) => (rule.endsWith("*") ? path.startsWith(rule.slice(0, -1)) : path === rule));
 
   const coveredByGlob = (path: string): boolean =>
     [...excluded].some((rule) => rule.endsWith("*") && path.startsWith(rule.slice(0, -1)) && rule.length > 1);
@@ -54,13 +58,17 @@ function judgeAssets(
   const findings: Finding[] = [];
 
   for (const [path, step] of [...emitted].sort()) {
-    if (excluded.has(path) || coveredByGlob(path)) continue;
+    if (!runsWorkerFirst(path) || excluded.has(path) || coveredByGlob(path)) continue;
     const dir = posix.dirname(path);
     const rule = dir === "/" ? path : `${dir}/*`;
     findings.push(
       createFailure(`\`${path}\` is written to the asset tree by \`${step}\` but \`${key}\` does not exclude it`, {
         file: workerConfig,
-        detail: [`add "!${rule}" to ${prefix}assets.run_worker_first`],
+        detail: [
+          setting === true
+            ? `\`true\` takes no exclusion: set ${prefix}assets.run_worker_first to ["/*", "!${rule}"]`
+            : `add "!${rule}" to ${prefix}assets.run_worker_first`,
+        ],
       }),
     );
   }
@@ -79,7 +87,7 @@ function judgeAssets(
 }
 
 /** Compares the files the assets pipeline writes into each deployment's asset-tree root against the `!`-prefixed entries of its `assets.run_worker_first`. @public */
-export async function checkAssetRoot(config: AssetRootCheckConfig): Promise<CheckResult> {
+export async function checkAssetRoot(config: AssetRootCheckOptions): Promise<CheckResult> {
   const { root } = config;
   const workerConfig = config.workerConfig ?? "wrangler.jsonc";
   const read = readWorkerConfig(root, workerConfig, "asset-root exclusions");
@@ -91,7 +99,7 @@ export async function checkAssetRoot(config: AssetRootCheckConfig): Promise<Chec
     return [{ prefix, assets: { ...effective.assets, directory } }];
   });
   if (judged.length === 0) {
-    return checkResult([], "asset-root exclusions: no static assets configured");
+    return createCheckResult([], "asset-root exclusions: no static assets configured");
   }
 
   const resolved = await loadConfig({ root, configPath: config.assetConfig });
@@ -99,5 +107,5 @@ export async function checkAssetRoot(config: AssetRootCheckConfig): Promise<Chec
   const findings = verdicts.flatMap((verdict) => verdict.findings);
   const emitted = verdicts.reduce((sum, verdict) => sum + verdict.emitted, 0);
   const excluded = verdicts.reduce((sum, verdict) => sum + verdict.excluded, 0);
-  return checkResult(findings, `asset-root exclusions: ${emitted} emitted, ${excluded} excluded`);
+  return createCheckResult(findings, `asset-root exclusions: ${emitted} emitted, ${excluded} excluded`);
 }

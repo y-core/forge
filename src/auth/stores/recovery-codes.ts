@@ -52,10 +52,17 @@ export function createRecoveryCodeStore(db: D1Client): RecoveryCodeStore {
       const confirmed = sql`EXISTS (SELECT 1 FROM auth_recovery_codes WHERE user_id = ${owner} AND staged = 1 AND code_hash = ${hash})`;
       const outcome = await db.batch([
         authSecurityEventStatement(
-          { userKey: owner, type: "recovery-codes-issued", factorKind: "recovery-code", keep: origin.keep, adminKey: null, at },
+          {
+            userKey: owner,
+            type: "recovery-codes-issued",
+            factorKind: "recovery-code",
+            sessionTokenHash: origin.sessionTokenHash,
+            adminKey: null,
+            at,
+          },
           confirmed,
         ),
-        authSessionRevocation(owner, origin.keep, sql`changes() > 0`),
+        authSessionRevocation(owner, origin.sessionTokenHash, sql`changes() > 0`),
         sql`DELETE FROM auth_recovery_codes WHERE user_id = ${owner} AND staged = 0 AND ${confirmed}`,
         sql`UPDATE auth_recovery_codes SET staged = 0 WHERE user_id = ${owner} AND staged = 1 AND ${confirmed}`,
         sql`UPDATE auth_factors SET confirmed_at = COALESCE(confirmed_at, ${at}), failed_attempts = 0, updated_at = ${at}
@@ -74,10 +81,18 @@ export function createRecoveryCodeStore(db: D1Client): RecoveryCodeStore {
         sql`UPDATE auth_recovery_codes SET used_at = ${at}
             WHERE user_id = ${owner} AND code_hash = ${hash} AND staged = 0 AND used_at IS NULL`,
         authSecurityEventStatement(
-          { id: used, userKey: owner, type: "recovery-code-used", factorKind: "recovery-code", keep: origin.keep, adminKey: null, at },
+          {
+            id: used,
+            userKey: owner,
+            type: "recovery-code-used",
+            factorKind: "recovery-code",
+            sessionTokenHash: origin.sessionTokenHash,
+            adminKey: null,
+            at,
+          },
           sql`changes() > 0`,
         ),
-        authSessionRevocation(owner, origin.keep, sql`changes() > 0`),
+        authSessionRevocation(owner, origin.sessionTokenHash, sql`changes() > 0`),
         sql`UPDATE auth_factors SET failed_attempts = 0 WHERE id = ${key} AND user_id = ${owner} AND ${spentHere}`,
         ...authFactorGuessStatements(owner, guessFloor, origin, at, spentHere),
         sql`UPDATE auth_factors SET failed_total = 0, locked_at = NULL

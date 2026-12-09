@@ -256,6 +256,11 @@ async function mountDrawer(page: Page, config: NavDefinition = CONFIG): Promise<
   await page.evaluate(() => window.forgeResume.resume());
 }
 
+async function openDrawerAndAwaitFocus(page: Page): Promise<void> {
+  await page.click(TOGGLE);
+  await expect.poll(() => focusedText(page)).toBe("Home");
+}
+
 const isDrawerOpen = (page: Page) => page.evaluate(() => document.querySelector<HTMLDetailsElement>("[data-slot~='navbar']")?.open ?? null);
 
 const PANEL_FOCUSABLE =
@@ -361,8 +366,7 @@ test.describe("Navbar — the drawer at phone width", { tag: "@cross-engine" }, 
 
   test("closes on Escape, and hands focus back to the toggle", async ({ page }) => {
     await mountDrawer(page);
-    await page.click(TOGGLE);
-    await expect.poll(() => focusedText(page)).toBe("Home");
+    await openDrawerAndAwaitFocus(page);
 
     await page.keyboard.press("Escape");
 
@@ -372,9 +376,9 @@ test.describe("Navbar — the drawer at phone width", { tag: "@cross-engine" }, 
     await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute("data-slot")?.split(" ") ?? [])).toContain("navbar-toggle");
   });
 
-  // A wheel, not `scrollTo`: `overflow: hidden` stops the reader's scroll and permits a scripted
-  // one, so a programmatic scroll would measure nothing about the lock.
   test("holds the page behind it still while it is open, and gives the scroll back on close", async ({ page }) => {
+    // A wheel, not `scrollTo`: `overflow: hidden` stops the reader's scroll and permits a scripted
+    // one, so a programmatic scroll would measure nothing about the lock.
     await mountDrawer(page);
     await page.click(TOGGLE);
     await page.mouse.move(340, 400);
@@ -398,8 +402,7 @@ test.describe("Navbar — the drawer at phone width", { tag: "@cross-engine" }, 
 
   test("cycles Tab through its own toggle, so the visible close is reachable", async ({ page }) => {
     await mountDrawer(page);
-    await page.click(TOGGLE);
-    await expect.poll(() => focusedText(page)).toBe("Home");
+    await openDrawerAndAwaitFocus(page);
     expect(await shutDisclosureLinks(page)).toBeGreaterThan(0);
 
     await focusLastPanelItem(page);
@@ -410,10 +413,7 @@ test.describe("Navbar — the drawer at phone width", { tag: "@cross-engine" }, 
 
   test("cycles Shift+Tab back from its toggle to the last panel item", async ({ page }) => {
     await mountDrawer(page);
-    await page.click(TOGGLE);
-    // The open handler moves focus into the panel a task later; taking the toggle before it lands
-    // would make this a race rather than an assertion about the trap.
-    await expect.poll(() => focusedText(page)).toBe("Home");
+    await openDrawerAndAwaitFocus(page);
     expect(await shutDisclosureLinks(page)).toBeGreaterThan(0);
     const last = await focusLastPanelItem(page);
     await page.focus(TOGGLE);
@@ -425,11 +425,8 @@ test.describe("Navbar — the drawer at phone width", { tag: "@cross-engine" }, 
 
   test("closes from its own toggle once the keyboard reaches it", async ({ page }) => {
     await mountDrawer(page);
-    await page.click(TOGGLE);
+    await openDrawerAndAwaitFocus(page);
     expect(await isDrawerOpen(page)).toBe(true);
-    // Same wait as the trap tests above: the open handler moves focus into the panel a task
-    // later, so taking the last item before it lands lets it steal focus back to "Home".
-    await expect.poll(() => focusedText(page)).toBe("Home");
 
     await focusLastPanelItem(page);
     await page.keyboard.press("Tab");
@@ -939,13 +936,13 @@ test.describe("Navbar — nested disclosures under the real stylesheet", { tag: 
   });
 });
 
-const ROWS = Array.from({ length: 60 }, (_, i) => `<button id="b${i + 1}" class="block h-10 w-full">b${i + 1}</button>`).join("");
+const rows = Array.from({ length: 60 }, (_, i) => `<button id="b${i + 1}" class="block h-10 w-full">b${i + 1}</button>`).join("");
 
 const PINS_TO_BOTTOM: NavPlacement[] = ["bottom", "right"];
 
 async function mountPinned(page: Page, placement: NavPlacement, after = ""): Promise<void> {
   const pinned = await render(Navbar({ config: CONFIG, resolveHref: (key: string) => `#${key}`, icon, placement }));
-  const body = PINS_TO_BOTTOM.includes(placement) ? `${ROWS}${pinned}` : `${pinned}${ROWS}`;
+  const body = PINS_TO_BOTTOM.includes(placement) ? `${rows}${pinned}` : `${pinned}${rows}`;
   await mount(page, `${await withCompiledCss(body)}${after}`);
 }
 
@@ -1129,7 +1126,7 @@ async function mountEdgeDrawer(page: Page, placement: NavPlacement, after = "", 
   const edgeDrawer = await render(Navbar({ config: EDGE_LINKS, resolveHref: (key: string) => `#${key}`, icon, placement, collapsedAs: "drawer" }));
   const extra = beyond ? BEYOND : "";
   const pinsToBottom = PINS_TO_BOTTOM.includes(placement);
-  const body = pinsToBottom ? `${ROWS}${edgeDrawer}${extra}` : `${extra}${edgeDrawer}${ROWS}`;
+  const body = pinsToBottom ? `${rows}${edgeDrawer}${extra}` : `${extra}${edgeDrawer}${rows}`;
   await mountBeyond(page, `${DETAILS_CONTENT_RULE}${await withCompiledCss(body)}${after}`, beyond);
   if (beyond && pinsToBottom) await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
 }
@@ -1139,7 +1136,7 @@ async function mountEdgeRail(page: Page, placement: "left" | "right", after = ""
     Navbar({ config: EDGE_LINKS, resolveHref: (key: string) => `#${key}`, icon, collapsible: "always", collapsedAs: "drawer", placement }),
   );
   const item = `<div class="w-64 shrink-0 max-md:w-auto has-[[data-slot~=navbar]:not([open])]:w-14">${rail}</div>`;
-  const main = `<main class="flex-1 min-w-0">${ROWS}</main>`;
+  const main = `<main class="flex-1 min-w-0">${rows}</main>`;
   const body = `${beyond ? BEYOND : ""}<div class="flex min-h-dvh">${placement === "left" ? `${item}${main}` : `${main}${item}`}</div>`;
   await mountBeyond(page, `${DETAILS_CONTENT_RULE}${await withCompiledCss(body)}${after}`, beyond);
 }
@@ -1238,12 +1235,12 @@ test.describe("Navbar — an open drawer rail leaves its first and last links cl
   });
 });
 
-// `page.click` would first scroll a stuck toggle back to its place in the flow.
 async function tapToggle(page: Page): Promise<void> {
   const box = await page.evaluate((toggle) => {
     const rect = (document.querySelector(toggle) as Element).getBoundingClientRect();
     return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
   }, TOGGLE);
+  // `page.click` would first scroll a stuck toggle back to its place in the flow.
   await page.mouse.click(box.x, box.y);
 }
 

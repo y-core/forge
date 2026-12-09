@@ -7,26 +7,26 @@ import type { EsbuildBuildOptions, EsbuildModule } from "../../assets/types";
 import { listDeployments } from "../../cf/config/environment";
 import { DEV_MODULE, WRANGLER_CONDITIONS } from "../../cf/dev/conditions";
 import type { WranglerConfig } from "../../cf/types";
-import { checkResult, createFailure } from "../finding";
+import { createCheckResult, createFailure } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { hasEsbuild, importEsbuild } from "./bundle";
-import { isForbidden, manifestPath } from "./dev-boundary";
+import { isForbidden, readDevOnlyManifest } from "./dev-boundary";
 import { maskSourceComments, findLineAtIndex } from "./source-scan";
-import type { BundleMetafile, DevBundleCheckConfig } from "./types";
+import type { BundleMetafile, DevBundleCheckOptions } from "./types";
 import { readWorkerConfig } from "./worker-config";
 
-const UNMODELLED = ["alias", "build", "define", "rules"] as const;
+const UNMODELED = ["alias", "build", "define", "rules"] as const;
 
-const UNMODELLED_FLAGS = ["nodejs_compat", "nodejs_compat_v2"] as const;
+const UNMODELED_FLAGS = ["nodejs_compat", "nodejs_compat_v2"] as const;
 
-function unmodelledFlags(flags: readonly string[] | undefined, key: string): string[] {
-  return UNMODELLED_FLAGS.filter((flag) => flags?.includes(flag)).map((flag) => `\`${key}\` carries \`${flag}\``);
+function unmodeledFlags(flags: readonly string[] | undefined, key: string): string[] {
+  return UNMODELED_FLAGS.filter((flag) => flags?.includes(flag)).map((flag) => `\`${key}\` carries \`${flag}\``);
 }
 
-function unmodelledSettings(config: WranglerConfig): string[] {
+function unmodeledSettings(config: WranglerConfig): string[] {
   return listDeployments(config).flatMap(({ prefix, effective, inherited }) => [
-    ...UNMODELLED.filter((key) => effective[key] !== undefined && !inherited.has(key)).map((key) => `\`${prefix}${key}\` is set`),
-    ...(inherited.has("compatibility_flags") ? [] : unmodelledFlags(effective.compatibility_flags, `${prefix}compatibility_flags`)),
+    ...UNMODELED.filter((key) => effective[key] !== undefined && !inherited.has(key)).map((key) => `\`${prefix}${key}\` is set`),
+    ...(inherited.has("compatibility_flags") ? [] : unmodeledFlags(effective.compatibility_flags, `${prefix}compatibility_flags`)),
   ]);
 }
 
@@ -85,24 +85,9 @@ function importsOf(record: unknown): { path: string }[] {
   );
 }
 
-interface DeclaringManifest {
-  exports?: Record<string, string | { import?: string }>;
-  forge?: { devOnly?: readonly string[] };
-}
-
-function readManifest(path: string): DeclaringManifest | null {
-  try {
-    return JSON.parse(readFileSync(path, "utf-8")) as DeclaringManifest;
-  } catch {
-    return null;
-  }
-}
-
 function forbiddenDirs(root: string, packageName: string): { dirs: string[]; findings: Finding[] } {
-  const path = manifestPath(root, packageName);
-  const manifest = path === null ? null : readManifest(path);
-  const devOnly = manifest?.forge?.devOnly;
-  if (path === null || devOnly === undefined) {
+  const manifest = readDevOnlyManifest(root, packageName);
+  if (manifest === null) {
     return {
       dirs: [],
       findings: [
@@ -116,24 +101,33 @@ function forbiddenDirs(root: string, packageName: string): { dirs: string[]; fin
     };
   }
 
-  const packageDir = dirname(path);
+  const packageDir = dirname(manifest.path);
   const sourceRoot = real(resolve(packageDir, "src"));
   const dirs: string[] = [];
   const findings: Finding[] = [];
-  for (const [subpath, target] of Object.entries(manifest?.exports ?? {})) {
-    if (!isForbidden(subpath, devOnly)) continue;
-    const file = typeof target === "string" ? target : target.import;
-    if (file === undefined) continue;
-    const dir = real(resolve(packageDir, dirname(file)));
-    if (dir === sourceRoot) {
+  for (const [subpath, target] of Object.entries(manifest.exports)) {
+    if (!isForbidden(subpath, manifest.devOnly)) continue;
+    const files = typeof target === "string" ? [target] : Object.values(target).filter((file) => typeof file === "string");
+    if (files.length === 0) {
       findings.push(
-        createFailure(`\`${packageName}\` publishes the dev-only \`${subpath}\` from its source root`, {
-          detail: ["forbidding that directory would forbid the whole package, so the subpath has to live in a directory of its own"],
+        createFailure(`\`${packageName}\` publishes the dev-only \`${subpath}\` with no file to forbid`, {
+          detail: ["every condition of a dev-only export must name a file, so the directory it lives in can be forbidden"],
         }),
       );
       continue;
     }
-    if (!dirs.includes(dir)) dirs.push(dir);
+    for (const file of files) {
+      const dir = real(resolve(packageDir, dirname(file)));
+      if (dir === sourceRoot) {
+        findings.push(
+          createFailure(`\`${packageName}\` publishes the dev-only \`${subpath}\` from its source root`, {
+            detail: ["forbidding that directory would forbid the whole package, so the subpath has to live in a directory of its own"],
+          }),
+        );
+        break;
+      }
+      if (!dirs.includes(dir)) dirs.push(dir);
+    }
   }
   return { dirs, findings };
 }
@@ -231,15 +225,15 @@ function secretsBoundary(inputs: readonly { reported: string; path: string }[], 
 }
 
 /** Fails when the bundle of any deployment's `main` contains a `*.dev.ts` module, one from a dev-only directory a dependency publishes, a secrets fixtures or tooling module, or a line naming `.forge/secrets`. @public */
-export async function checkDevBundle(config: DevBundleCheckConfig): Promise<CheckResult> {
+export async function checkDevBundle(config: DevBundleCheckOptions): Promise<CheckResult> {
   const workerConfig = config.workerConfig ?? "wrangler.jsonc";
   const read = readWorkerConfig(config.root, workerConfig, "dev-bundle");
   if (!("config" in read)) return read;
 
-  const unmodelled = unmodelledSettings(read.config);
-  if (unmodelled.length > 0) {
-    return checkResult(
-      unmodelled.map((setting) =>
+  const unmodeled = unmodeledSettings(read.config);
+  if (unmodeled.length > 0) {
+    return createCheckResult(
+      unmodeled.map((setting) =>
         createFailure(`${setting}, and the dev-bundle check does not model it`, {
           file: workerConfig,
           detail: ["the check bundles `main` itself, so a bundle wrangler shapes differently is one it would judge wrongly"],
@@ -251,7 +245,7 @@ export async function checkDevBundle(config: DevBundleCheckConfig): Promise<Chec
 
   const mains = [...new Set(listDeployments(read.config).flatMap((deployment) => deployment.effective.main ?? []))];
   if (mains.length === 0) {
-    return checkResult(
+    return createCheckResult(
       [createFailure("`main` is unstated in every deployment, so there is no deployed bundle to judge", { file: workerConfig })],
       "",
     );
@@ -282,5 +276,5 @@ export async function checkDevBundle(config: DevBundleCheckConfig): Promise<Chec
     bundled.push(`${main} bundles ${inputs.length} modules`);
   }
 
-  return checkResult(findings, unbundled ? "" : `${bundled.join("; ")}, none of them development code`);
+  return createCheckResult(findings, unbundled ? "" : `${bundled.join("; ")}, none of them development code`);
 }

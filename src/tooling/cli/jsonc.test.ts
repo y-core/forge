@@ -25,8 +25,6 @@ describe("skipTrivia()", () => {
 
 describe("stripJsonc() — trailing commas are token-aware", () => {
   it("does not corrupt a comma inside a string value", () => {
-    // The previous regex-based pass rewrote this to {"a": "x }"} — silently, and
-    // only for strings that happened to contain a comma before a brace.
     const src = `{"a": "x, }"}`;
     expect(JSON.parse(stripJsonc(src)).a).toBe("x, }");
   });
@@ -168,8 +166,22 @@ describe("parseJsoncTree()", () => {
     expect(tree.error.offset).toBeGreaterThan(0);
   });
 
-  it("reports an unterminated string rather than accepting the value it opened", () => {
-    expect(parseJsoncTree(`{"a": "x`).ok).toBe(false);
+  it("reports an unterminated string rather than accepting the value it opened, nested or at the root", () => {
+    expect([parseJsoncTree(`{"a": "x`), parseJsoncTree(`"abc`)]).toEqual([
+      { ok: false, error: { message: "unterminated string", offset: 6 } },
+      { ok: false, error: { message: "unterminated string", offset: 0 } },
+    ]);
+  });
+
+  it("rejects a bare token that is no JSON number, boolean or null, at the token's offset", () => {
+    for (const token of ["undefined", "NaN", "0x10", "+1", "01", "1.", "tru"]) {
+      const tree = parseJsoncTree(`{"a": ${token}}`);
+      expect([token, tree.ok, tree.ok ? undefined : tree.error.offset]).toEqual([token, false, 6]);
+    }
+  });
+
+  it("accepts every JSON number form", () => {
+    for (const token of ["0", "-0", "12", "-3.25", "1e9", "2.5E-3"]) expect(parseJsoncTree(`{"a": ${token}}`).ok).toBe(true);
   });
 
   it("rejects trailing content after the root value", () => {

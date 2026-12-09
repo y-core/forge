@@ -26,7 +26,7 @@ import { firstDeclaredField, screenTurnstile } from "./pipeline";
 import type { ActionTurnstileOptions, BotRejection } from "./types";
 
 const { defineAction } = createHandlerFactory();
-const ACTION_ROUTE = post("/test");
+const actionRoute = post("/test");
 
 const NameSchema = v.strictObject({ name: v.pipe(v.string(), v.minLength(1, "Name required.")) });
 const FORM_HEADERS = { "content-type": "application/x-www-form-urlencoded" };
@@ -51,14 +51,14 @@ function submit(app: Requestable, body: string, path = "/test"): Promise<Respons
 
 function refusal(...fields: readonly string[]): string {
   const items = fields.map((field) => `<li>${field}</li>`).join("");
-  return `<div class="rounded-2xl border border-status-danger-border bg-status-danger-subtle px-4 py-3 text-sm text-status-danger-subtle-foreground" data-announce-failure="Please correct the following fields."><p>Please correct the following fields.</p><ul class="mt-2 list-disc ps-5">${items}</ul></div>`;
+  return `<div class="relative grid gap-1.5 rounded-box border-field py-3 ps-4 pe-4 text-sm [--tone:var(--color-destructive)] [--tone-fg:var(--color-destructive-foreground)] [--tone-text:var(--color-destructive-text)] [--tone-soft:var(--color-status-danger-subtle)] [--tone-soft-fg:var(--color-status-danger-subtle-foreground)] [--tone-soft-border:var(--color-status-danger-border)] border-(--tone-soft-border) bg-(--tone-soft) text-(--tone-soft-fg) [--focus-ring:var(--color-ring)]" data-announce-failure="Please correct the following fields."><p>Please correct the following fields.</p><ul class="mt-2 list-disc ps-5">${items}</ul></div>`;
 }
 
 const UNPARSEABLE_FRAGMENT =
-  '<div class="rounded-2xl border border-status-danger-border bg-status-danger-subtle px-4 py-3 text-sm text-status-danger-subtle-foreground" data-announce-failure="Unable to process the form data. Please try again."><p>Unable to process the form data. Please try again.</p></div>';
+  '<div class="relative grid gap-1.5 rounded-box border-field py-3 ps-4 pe-4 text-sm [--tone:var(--color-destructive)] [--tone-fg:var(--color-destructive-foreground)] [--tone-text:var(--color-destructive-text)] [--tone-soft:var(--color-status-danger-subtle)] [--tone-soft-fg:var(--color-status-danger-subtle-foreground)] [--tone-soft-border:var(--color-status-danger-border)] border-(--tone-soft-border) bg-(--tone-soft) text-(--tone-soft-fg) [--focus-ring:var(--color-ring)]" data-announce-failure="Unable to process the form data. Please try again."><p>Unable to process the form data. Please try again.</p></div>';
 
 const ACTION_500_FRAGMENT =
-  '<div class="rounded-2xl border border-status-danger-border bg-status-danger-subtle px-4 py-3 text-sm text-status-danger-subtle-foreground" data-announce-failure="Something went wrong. Please try again."><p>Something went wrong. Please try again.</p></div>';
+  '<div class="relative grid gap-1.5 rounded-box border-field py-3 ps-4 pe-4 text-sm [--tone:var(--color-destructive)] [--tone-fg:var(--color-destructive-foreground)] [--tone-text:var(--color-destructive-text)] [--tone-soft:var(--color-status-danger-subtle)] [--tone-soft-fg:var(--color-status-danger-subtle-foreground)] [--tone-soft-border:var(--color-status-danger-border)] border-(--tone-soft-border) bg-(--tone-soft) text-(--tone-soft-fg) [--focus-ring:var(--color-ring)]" data-announce-failure="Something went wrong. Please try again."><p>Something went wrong. Please try again.</p></div>';
 
 let savedFetch: typeof globalThis.fetch | undefined;
 
@@ -69,7 +69,7 @@ afterEach(() => {
   }
 });
 
-function fakeSiteverify(respond: (init: RequestInit | undefined) => Promise<Response>): void {
+function createFakeSiteverify(respond: (init: RequestInit | undefined) => Promise<Response>): void {
   savedFetch = globalThis.fetch;
   globalThis.fetch = ((_url: URL | RequestInfo, init?: RequestInit) => respond(init)) as typeof globalThis.fetch;
 }
@@ -77,13 +77,13 @@ function fakeSiteverify(respond: (init: RequestInit | undefined) => Promise<Resp
 describe("createSubmissionPipeline — a throwing Turnstile resolver", () => {
   it("lets a throwing secretKey reach the 500 arm without spending a siteverify call", async () => {
     let verified = false;
-    fakeSiteverify(async () => {
+    createFakeSiteverify(async () => {
       verified = true;
       return new Response(JSON.stringify({ success: true, hostname: "localhost", action: "test" }));
     });
 
     const app = makeApp(
-      defineAction(ACTION_ROUTE, {
+      defineAction(actionRoute, {
         schema: NameSchema,
         turnstile: {
           secretKey: () => {
@@ -104,7 +104,7 @@ describe("createSubmissionPipeline — a throwing Turnstile resolver", () => {
   it("hands a throwing secretKey's error to onError", async () => {
     let captured: Error | undefined;
     const app = makeApp(
-      defineAction(ACTION_ROUTE, {
+      defineAction(actionRoute, {
         schema: NameSchema,
         turnstile: {
           secretKey: () => {
@@ -128,7 +128,7 @@ describe("createSubmissionPipeline — a throwing Turnstile resolver", () => {
 
   it("lets an async-rejecting secretKey reach the same arm", async () => {
     const app = makeApp(
-      defineAction(ACTION_ROUTE, {
+      defineAction(actionRoute, {
         schema: NameSchema,
         turnstile: { secretKey: () => Promise.reject(new Error("secret lookup rejected")), action: "test" },
         handle: () => new Response("success"),
@@ -143,7 +143,7 @@ describe("createSubmissionPipeline — a throwing Turnstile resolver", () => {
   it("lets a throwing verify reach the 500 arm", async () => {
     let captured: Error | undefined;
     const app = makeApp(
-      defineAction(ACTION_ROUTE, {
+      defineAction(actionRoute, {
         schema: NameSchema,
         turnstile: {
           action: "test",
@@ -169,7 +169,7 @@ describe("createSubmissionPipeline — a throwing Turnstile resolver", () => {
   it("logs a throwing resolver, because a route defect is the operator's to see", async () => {
     const capture = captureLogs();
     const app = makeApp(
-      defineAction(ACTION_ROUTE, {
+      defineAction(actionRoute, {
         schema: NameSchema,
         turnstile: {
           secretKey: () => {
@@ -192,7 +192,7 @@ describe("createSubmissionPipeline — a throwing Turnstile resolver", () => {
   it("logs every tripped turnstile guard with its reason, not only an unreachable siteverify", async () => {
     const capture = captureLogs();
     const app = makeApp(
-      defineAction(ACTION_ROUTE, {
+      defineAction(actionRoute, {
         schema: NameSchema,
         turnstile: { secretKey: () => "test-secret", action: "test" },
         handle: () => new Response("success"),
@@ -209,7 +209,7 @@ describe("createSubmissionPipeline — a throwing Turnstile resolver", () => {
   it("names the guard that refused on the same line", async () => {
     const capture = captureLogs();
     const app = makeApp(
-      defineAction(ACTION_ROUTE, {
+      defineAction(actionRoute, {
         schema: NameSchema,
         turnstile: { secretKey: () => "test-secret", action: "test" },
         handle: () => new Response("success"),
@@ -224,10 +224,10 @@ describe("createSubmissionPipeline — a throwing Turnstile resolver", () => {
   });
 
   it("still reaches handle through resolvers that do not throw", async () => {
-    fakeSiteverify(async () => new Response(JSON.stringify({ success: true, hostname: "localhost", action: "test" })));
+    createFakeSiteverify(async () => new Response(JSON.stringify({ success: true, hostname: "localhost", action: "test" })));
 
     const app = makeApp(
-      defineAction(ACTION_ROUTE, {
+      defineAction(actionRoute, {
         schema: NameSchema,
         turnstile: { secretKey: () => "test-secret", action: "test" },
         handle: (data) => new Response(data.name),
@@ -243,7 +243,7 @@ describe("createSubmissionPipeline — a throwing Turnstile resolver", () => {
 describe("createSubmissionPipeline — an async-rejecting hook", () => {
   it("absorbs a rejected onValidationError into the 500 arm, exactly as a synchronous throw", async () => {
     const app = makeApp(
-      defineAction(ACTION_ROUTE, {
+      defineAction(actionRoute, {
         schema: NameSchema,
         handle: () => new Response("success"),
         onValidationError: () => Promise.reject(new Error("formatter rejected")),
@@ -258,7 +258,7 @@ describe("createSubmissionPipeline — an async-rejecting hook", () => {
   it("hands a rejected onValidationError's error to onError", async () => {
     let captured: Error | undefined;
     const app = makeApp(
-      defineAction(ACTION_ROUTE, {
+      defineAction(actionRoute, {
         schema: NameSchema,
         handle: () => new Response("success"),
         onValidationError: async () => {
@@ -280,7 +280,7 @@ describe("createSubmissionPipeline — an async-rejecting hook", () => {
   it("logs a rejected onValidationError on the same line a throwing one produces", async () => {
     const capture = captureLogs();
     const app = makeApp(
-      defineAction(ACTION_ROUTE, {
+      defineAction(actionRoute, {
         schema: NameSchema,
         handle: () => new Response("success"),
         onValidationError: () => Promise.reject(new Error("formatter rejected")),
@@ -294,7 +294,7 @@ describe("createSubmissionPipeline — an async-rejecting hook", () => {
 
   it("absorbs a rejected onBotDetected into the same arm", async () => {
     const app = makeApp(
-      defineAction(ACTION_ROUTE, {
+      defineAction(actionRoute, {
         schema: NameSchema,
         turnstile: { secretKey: () => "test-secret", action: "test" },
         handle: () => new Response("success"),
@@ -309,7 +309,7 @@ describe("createSubmissionPipeline — an async-rejecting hook", () => {
 
   it("still renders an async onValidationError that resolves", async () => {
     const app = makeApp(
-      defineAction(ACTION_ROUTE, {
+      defineAction(actionRoute, {
         schema: NameSchema,
         handle: () => new Response("success"),
         onValidationError: async (issues) => new Response(issues.map((issue) => issue.message).join("|"), { status: 422 }),
@@ -370,7 +370,7 @@ describe("screenTurnstile", () => {
   });
 
   it("admits a token siteverify accepts and logs nothing about it", async () => {
-    fakeSiteverify(async () => new Response(JSON.stringify({ success: true, hostname: "localhost", action: "test" })));
+    createFakeSiteverify(async () => new Response(JSON.stringify({ success: true, hostname: "localhost", action: "test" })));
     const capture = captureLogs();
     const c = createTestContext(new Request("http://test/submit", { method: "POST" }), { logger: capture.logger });
 
@@ -384,7 +384,7 @@ describe("screenTurnstile", () => {
 
   it("reads the token from the field it is given, not from the default one", async () => {
     const sent: unknown[] = [];
-    fakeSiteverify(async (init) => {
+    createFakeSiteverify(async (init) => {
       sent.push(JSON.parse(String(init?.body)));
       return new Response(JSON.stringify({ success: true, hostname: "localhost", action: "test" }));
     });
@@ -398,7 +398,7 @@ describe("screenTurnstile", () => {
 
   it("forwards the request's own signal to siteverify", async () => {
     const reasons: unknown[] = [];
-    fakeSiteverify(async (init) => {
+    createFakeSiteverify(async (init) => {
       reasons.push(init?.signal?.aborted === true ? init.signal.reason : "live");
       return new Response(JSON.stringify({ success: true, hostname: "localhost", action: "test" }));
     });
@@ -416,7 +416,7 @@ describe("screenTurnstile", () => {
 
   it("lets a caller-supplied signal replace the request's, so the request's abort no longer reaches siteverify", async () => {
     const reasons: unknown[] = [];
-    fakeSiteverify(async (init) => {
+    createFakeSiteverify(async (init) => {
       reasons.push(init?.signal?.aborted === true ? init.signal.reason : "live");
       return new Response(JSON.stringify({ success: true, hostname: "localhost", action: "test" }));
     });
@@ -464,7 +464,7 @@ describe("createSubmissionPipeline — Turnstile defaults", () => {
 
   function siteverify(answer: Record<string, unknown>): unknown[] {
     const sent: unknown[] = [];
-    fakeSiteverify(async (init) => {
+    createFakeSiteverify(async (init) => {
       sent.push(JSON.parse(String(init?.body)));
       return new Response(JSON.stringify(answer));
     });
@@ -478,7 +478,7 @@ describe("createSubmissionPipeline — Turnstile defaults", () => {
       app,
       "POST",
       "/test",
-      defineAction(ACTION_ROUTE, {
+      defineAction(actionRoute, {
         schema: NameSchema,
         turnstile,
         onBotDetected: (rejection) => {
@@ -652,7 +652,7 @@ describe("createSubmissionPipeline — Turnstile defaults", () => {
 
   it("refuses to build a guarded route that states no action, naming the route", () => {
     expect(() =>
-      defineAction(ACTION_ROUTE, {
+      defineAction(actionRoute, {
         schema: NameSchema,
         // @ts-expect-error -- `action` is required whenever `turnstile` is set
         turnstile: { secretKey: () => "test-secret" },
@@ -663,7 +663,7 @@ describe("createSubmissionPipeline — Turnstile defaults", () => {
 
   for (const action of ["", "a".repeat(33), "contact form", "/test", "contact.v2"]) {
     it(`refuses to build a guarded route whose action is ${JSON.stringify(action)}`, () => {
-      expect(() => defineAction(ACTION_ROUTE, { schema: NameSchema, turnstile: { action }, handle: () => new Response("unreachable") })).toThrow(
+      expect(() => defineAction(actionRoute, { schema: NameSchema, turnstile: { action }, handle: () => new Response("unreachable") })).toThrow(
         `defineAction(/test): \`turnstile.action\` must be 1 to 32 letters, digits, "-" or "_" — the value the form's widget renders as data-action; got ${JSON.stringify(action)}.`,
       );
     });
@@ -671,7 +671,7 @@ describe("createSubmissionPipeline — Turnstile defaults", () => {
 
   it("builds a guarded route whose action spans the whole alphabet Turnstile admits", () => {
     expect(() =>
-      defineAction(ACTION_ROUTE, { schema: NameSchema, turnstile: { action: `Az09_-${"x".repeat(26)}` }, handle: () => new Response("ok") }),
+      defineAction(actionRoute, { schema: NameSchema, turnstile: { action: `Az09_-${"x".repeat(26)}` }, handle: () => new Response("ok") }),
     ).not.toThrow();
   });
 });
@@ -705,7 +705,7 @@ describe("createSubmissionPipeline — the rate-limit stage's place in the seque
     applyMiddlewareChain(app, { securityHeaders: {}, rateLimits, csrf: { ring: () => ring, subject: false } });
     mapHandler(app, "POST", "/test", {
       middleware: [identify(events)],
-      handler: defineAction(ACTION_ROUTE, {
+      handler: defineAction(actionRoute, {
         schema: NameSchema,
         rateLimit: { binding: "SUBMISSIONS", key: (c) => userIdVar.get(c) },
         turnstile: { secretKey: () => "test-secret", action: "test" },
@@ -731,7 +731,7 @@ describe("createSubmissionPipeline — the rate-limit stage's place in the seque
   }
 
   function siteverifyAnswering(events: string[], success: boolean): void {
-    fakeSiteverify(async () => {
+    createFakeSiteverify(async () => {
       events.push("siteverify");
       return new Response(JSON.stringify(success ? { success: true, hostname: "localhost", action: "test" } : { success: false }));
     });

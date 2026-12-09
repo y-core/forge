@@ -5,12 +5,12 @@ import { squashSql } from "./events.fixture";
 import { createAuthSessionStore } from "./sessions";
 
 /** The token hash of the session a factor change is made from. @internal */
-export const ACTING_SESSION = new Uint8Array(32).fill(1);
+export const actingSession = new Uint8Array(32).fill(1);
 
 /** The token hash of another session the same user holds elsewhere. @internal */
-export const OTHER_SESSION = new Uint8Array(32).fill(2);
+export const otherSession = new Uint8Array(32).fill(2);
 
-/** One user signed in under `ACTING_SESSION` and `OTHER_SESSION` over `createFakeAuthD1`, with `landed` answering the writes that fake declines, and which of them still resolve. @internal */
+/** One user signed in under `actingSession` and `otherSession` over `createFakeAuthD1`, with `landed` answering the writes that fake declines, and which of them still resolve. @internal */
 export async function seededSessions(
   userId: string,
   landed: (sql: string) => number | null,
@@ -19,12 +19,12 @@ export async function seededSessions(
     createFakeAuthD1([{ id: userId, email: "ada@example.test" }], { rowsWritten: (sql) => landed(squashSql(sql)) }) as never,
   );
   const sessions = createAuthSessionStore(client);
-  for (const tokenHash of [ACTING_SESSION, OTHER_SESSION]) {
+  for (const tokenHash of [actingSession, otherSession]) {
     await sessions.create({ tokenHash, userId, signedInAt: 1_000, signedInWith: "email-otp" }, null);
   }
   const resolves = async (tokenHash: Uint8Array<ArrayBuffer>) => {
     const found = await sessions.resolve(tokenHash, 2_000);
     return found.ok && found.data !== null;
   };
-  return { client, live: async () => [await resolves(ACTING_SESSION), await resolves(OTHER_SESSION)] as const };
+  return { client, live: async () => [await resolves(actingSession), await resolves(otherSession)] as const };
 }

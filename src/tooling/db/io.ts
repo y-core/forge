@@ -5,13 +5,14 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import process from "node:process";
 
-import type { BackupBucket } from "../../storage/backup/types";
 import { retryWithBackoff } from "../../storage/db/retry";
 import type { D1DatabaseLike } from "../../storage/db/types";
 import type { D1RetryPolicy } from "../../storage/db/types";
 import { loadWranglerConfig } from "../cf/config/parse";
+import { writeFileAtomic } from "../cf/write-atomic";
 import { CliError } from "../cli/errors";
 import { cutSqlStatements } from "./backup/split";
+import type { WritableBackupBucket } from "./backup/types";
 import type { BackupDatabase } from "./backup/types";
 import { platformProxyConfig } from "./config";
 import { persistRoot } from "./home";
@@ -70,10 +71,12 @@ function readStreamFromFile(path: string): ReadableStream<Uint8Array> {
   });
 }
 
-type ProxyBucket = Omit<BackupBucket, "get"> & { get(key: string): Promise<{ readonly size: number; arrayBuffer(): Promise<ArrayBuffer> } | null> };
+type ProxyBucket = Omit<WritableBackupBucket, "get"> & {
+  get(key: string): Promise<{ readonly size: number; arrayBuffer(): Promise<ArrayBuffer> } | null>;
+};
 
-// Under Bun the platform proxy's R2 body throws `DataCloneError` on any read, while `arrayBuffer()` works, so a local object is read whole.
-function wholeBodies(bucket: ProxyBucket): BackupBucket {
+function wholeBodies(bucket: ProxyBucket): WritableBackupBucket {
+  // Under Bun the platform proxy's R2 body throws `DataCloneError` on any read, while `arrayBuffer()` works.
   return {
     put: (key, value, options) => bucket.put(key, value, options),
     list: (options) => bucket.list(options),
@@ -91,7 +94,6 @@ async function writeStreamToFile(path: string, body: ReadableStream<Uint8Array>)
   const reader = body.getReader();
   let file: FileHandle;
   try {
-    // Removed first, so a shorter body never leaves a longer file's tail behind it.
     rmSync(path, { force: true });
     file = await open(path, "wx", 0o600);
   } catch (error) {
@@ -123,7 +125,7 @@ export function installedWranglerVersion(load: () => unknown): string {
   }
 }
 
-/** Five tries of a refused batch, each wait a random share of 100 ms doubling up to 800 ms. @internal */
+/** The retry schedule for a batch a local D1 refused as busy. @internal */
 export const D1_BUSY_BACKOFF: D1RetryPolicy = { attempts: 5, baseDelayMs: 100, maxDelayMs: 800 };
 
 // workerd logs the SQLITE_BUSY behind this to its own stderr alone; what reaches this process is
@@ -163,9 +165,8 @@ async function openLocalD1(home: Home, loadWrangler: () => Promise<WranglerD1Mod
   return { db, env: proxy.env, dispose };
 }
 
-// The platform proxy boots every binding its config declares and runs none of the Worker's code, so
-// the app's own config would hand workerd a Durable Object class it cannot find.
 function writeProxyConfig(home: Home): string {
+  // The proxy boots every declared binding and runs no Worker code, so the app's own config names a Durable Object class it cannot find.
   const generated = platformProxyConfig(loadWranglerConfig(home.configPath).config, home.env);
   const dir = join(home.dir, ".forge", `d1-proxy-${process.pid}-${crypto.randomUUID()}`);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -241,9 +242,9 @@ export function realDbIo(
       if (home.persistTo === null) throw refuseDeployedHome(home);
       return cutSqlStatements(sql);
     },
-    async bucket(home, binding): Promise<BackupBucket> {
+    async bucket(home, binding): Promise<WritableBackupBucket> {
       if (home.persistTo === null) throw refuseDeployedHome(home);
-      const bucket = (await reach(home, handleKey(home))).env[binding] as Partial<BackupBucket> | undefined;
+      const bucket = (await reach(home, handleKey(home))).env[binding] as Partial<WritableBackupBucket> | undefined;
       if (typeof bucket?.list !== "function" || typeof bucket.get !== "function") {
         throw new CliError("invalid-args", `${home.configPath} declares no r2_buckets binding named ${binding}`);
       }
@@ -263,6 +264,7 @@ export function realDbIo(
     exists: (p) => existsSync(p),
     readText: (p) => readFileSync(p, "utf-8"),
     writeText: (p, text) => writeFileSync(p, text, { encoding: "utf-8", mode: 0o600 }),
+    writeTextKeepingMode: (p, text) => writeFileAtomic(p, text, "preserve"),
     readStream: (p) => readStreamFromFile(p),
     writeStream: (p, body) => writeStreamToFile(p, body),
     createExclusive: (p, text) => {

@@ -13,7 +13,7 @@ function pendingHeaders(context: RequestContext<any, any>): Headers {
   return headers;
 }
 
-/** Queues a response header for this request. `mergePendingHeaders` folds them into a response's headers. @internal */
+/** Queues a response header for this request, for `mergePendingHeaders` to fold in. @internal */
 // oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for header queuing
 export function setPendingHeader(context: RequestContext<any, any>, name: string, value: string, options?: { append?: boolean }): void {
   const headers = pendingHeaders(context);
@@ -22,6 +22,12 @@ export function setPendingHeader(context: RequestContext<any, any>, name: string
   } else {
     headers.set(name, value);
   }
+}
+
+/** Whether a header named `name` is queued for this request, for `mergePendingHeaders` to set at the flush. @internal */
+// oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for header queuing
+export function hasPendingHeader(context: RequestContext<any, any>, name: string): boolean {
+  return pendingHeadersCtx.getOptional(context)?.has(name) ?? false;
 }
 
 /** The value of the last `Set-Cookie` queued for `name` this request, or `null` when none is. @internal */

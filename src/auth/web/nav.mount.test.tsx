@@ -26,11 +26,11 @@ import { defineAccountRoutes, defineAdminRoutes, defineAuthRoutes } from "./rout
 import type { AuthRequestServicesResolver, AuthWebOptions } from "./types";
 import {
   FAKE_TESTING_TURNSTILE,
-  fakeAuthIcon,
-  fakeAuthServices,
-  fakeAuthSessionStore,
-  fakeAuthUser,
-  fakeAuthUserStore,
+  createFakeAuthIcon,
+  createFakeAuthServices,
+  createFakeAuthSessionStore,
+  createFakeAuthUser,
+  createFakeAuthUserStore,
   signedInSession,
 } from "./web.fixture";
 
@@ -51,12 +51,12 @@ const paths = {
   admin: createAuthPaths(defineAdminRoutes("/members/admin")),
 };
 const NAV: NavDefinition = { sections: [{ items: [{ slot: AUTH_NAV_SIGNOUT_SLOT }] }] };
-const NAV_ICON = createIcon("/sprite.svg") as ForgeIcon<NavGlyph>;
+const navIcon = createIcon("/sprite.svg") as ForgeIcon<NavGlyph>;
 
 function memberApp(signedIn: boolean): Forge<MemberEnv> {
-  const user = fakeAuthUser();
+  const user = createFakeAuthUser();
   const users = [user];
-  const services = fakeAuthServices({ users: fakeAuthUserStore(users), sessions: fakeAuthSessionStore(users) });
+  const services = createFakeAuthServices({ users: createFakeAuthUserStore(users), sessions: createFakeAuthSessionStore(users) });
   const resolver: AuthRequestServicesResolver<MemberEnv> = Object.assign(async () => services, {
     sessions: async () => services.sessions,
     absoluteLifetimeMs: AUTH_SESSION_MAX_MS,
@@ -65,7 +65,7 @@ function memberApp(signedIn: boolean): Forge<MemberEnv> {
   const options: AuthWebOptions<MemberEnv> = {
     resolveServices: resolver,
     paths,
-    icon: fakeAuthIcon,
+    icon: createFakeAuthIcon(),
     now: () => Date.now(),
     turnstile: FAKE_TESTING_TURNSTILE,
   };
@@ -78,7 +78,7 @@ function memberApp(signedIn: boolean): Forge<MemberEnv> {
           <title>{slot.meta.title}</title>
         </head>
         <body>
-          <Navbar config={NAV} resolveHref={(key) => key} icon={NAV_ICON} activeFilters={state.activeFilters} slots={state.slots} />
+          <Navbar config={NAV} resolveHref={(key) => key} icon={navIcon} activeFilters={state.activeFilters} slots={state.slots} />
           <main>{content}</main>
         </body>
       </html>

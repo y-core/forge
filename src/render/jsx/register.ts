@@ -7,6 +7,5 @@ function h(type: string | ((...a: unknown[]) => unknown), props?: Record<string,
   return createElement(type as never, merged);
 }
 
-// esbuild's zero-config fallback emits `React.createElement` / `React.Fragment`.
-// Shimming the React global makes that path resolve to forge's runtime. @public
+// esbuild's zero-config JSX fallback emits `React.createElement` and `React.Fragment`, so the React global points at forge's runtime.
 (globalThis as { React?: unknown }).React = { createElement: h, Fragment };

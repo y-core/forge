@@ -15,7 +15,7 @@ import type { AdminUserEditViewProps } from "./types";
 
 const AppIcon = createIcon("/assets/icons.svg") as ForgeIcon<"alert">;
 
-const ADMIN = createAuthPaths(defineAdminRoutes("/admin"));
+const fixedAdmin = createAuthPaths(defineAdminRoutes("/admin"));
 
 const CREATED_AT = 1735689600000;
 
@@ -28,6 +28,14 @@ const DELETE_REASON = "This is the last admin who can still sign in — promote 
 const NOT_FOUND_REASON = "That account no longer exists, so nothing was changed.";
 
 const REFERENCED_REASON = "This account still owns records in this app — remove or transfer them before deleting it.";
+
+const SELF_DEACTIVATE_REASON = "This is your own account — deactivating it would sign you out of this console.";
+
+const SELF_DELETE_REASON = "This is your own account — ask another admin to delete it.";
+
+const SELF_REASON = "That would have locked you out of your own account, so nothing was changed.";
+
+const STALE_REASON = "This account changed since the page was loaded, so nothing was changed. Review it as it is now and try again.";
 
 function user(overrides: Partial<AuthUser> = {}): AuthUser {
   return {
@@ -47,7 +55,16 @@ function user(overrides: Partial<AuthUser> = {}): AuthUser {
 
 function account(props: Partial<AdminUserEditViewProps> = {}) {
   return render(
-    <AdminUserEditView user={user()} lastAdmin={false} self={false} outcome={null} paths={ADMIN} csrfToken='csrf-1' icon={AppIcon} {...props} />,
+    <AdminUserEditView
+      user={user()}
+      lastAdmin={false}
+      self={false}
+      outcome={null}
+      paths={fixedAdmin}
+      csrfToken='csrf-1'
+      icon={AppIcon}
+      {...props}
+    />,
   );
 }
 
@@ -110,8 +127,6 @@ describe("AdminUserEditView controls when nothing is guarded", () => {
   });
 });
 
-// The point of the view: the store refuses these three writes for the last active admin, and an
-// administrator who cannot see why a control is dead will go to the database instead.
 describe("AdminUserEditView controls guarded by the last-admin rule", () => {
   it("disables all three writes for the last admin who could still sign in", async () => {
     const html = await account({ lastAdmin: true });
@@ -147,6 +162,35 @@ describe("AdminUserEditView controls guarded by the last-admin rule", () => {
   });
 });
 
+describe("AdminUserEditView on the administrator's own account", () => {
+  function controlsOf(html: string) {
+    return Object.fromEntries(
+      (["role", "status", "delete"] as const).map((control) => [
+        control,
+        {
+          disabled: attrsOf(html, `data-ref="admin-${control}-submit"`)["disabled"],
+          reason: textOf(html, "p", `data-ref="admin-${control}-reason"`),
+        },
+      ]),
+    );
+  }
+
+  it("disables deactivating and deleting it with the self-lockout reasons, leaving the role change live", async () => {
+    expect(controlsOf(await account({ self: true }))).toEqual({
+      role: { disabled: undefined, reason: "" },
+      status: { disabled: "", reason: SELF_DEACTIVATE_REASON },
+      delete: { disabled: "", reason: SELF_DELETE_REASON },
+    });
+  });
+
+  it("leaves reactivating it live, since that locks nobody out", async () => {
+    expect(controlsOf(await account({ self: true, user: user({ deactivatedAt: CREATED_AT }) }))["status"]).toEqual({
+      disabled: undefined,
+      reason: "",
+    });
+  });
+});
+
 describe("AdminUserEditView after a write reported back", () => {
   const refusals: readonly (readonly [AdminUserOutcome, string])[] = [
     ["last-admin-demote", DEMOTE_REASON],
@@ -154,6 +198,8 @@ describe("AdminUserEditView after a write reported back", () => {
     ["last-admin-delete", DELETE_REASON],
     ["not-found", NOT_FOUND_REASON],
     ["referenced", REFERENCED_REASON],
+    ["self", SELF_REASON],
+    ["stale", STALE_REASON],
   ];
 
   for (const [outcome, reason] of refusals) {
@@ -211,7 +257,7 @@ describe("AdminUserEditView paths", () => {
 
   it("keeps the hidden token on the two updates and drops it from the delete, which htmx would serialize into its URL", async () => {
     expect(valuesOf(await account(), "name").filter((name) => name === "_csrf").length).toBe(2);
-    expect(elementsOf(await account(), "form", 'hx-delete="/admin/users/u1"')[0]).not.toContain('name="_csrf"');
+    expect(valuesOf(elementsOf(await account(), "form", 'hx-delete="/admin/users/u1"')[0] ?? "<form>", "name")).toEqual([]);
   });
 
   it("marks its root with the id every one of the three writes swaps the re-rendered view over", async () => {

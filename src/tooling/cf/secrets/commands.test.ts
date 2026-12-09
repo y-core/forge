@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { execute } from "../../cli/execute";
 import type { CliIO } from "../../cli/types";
-import { PLAIN } from "../../term/color";
+import { stylePlain } from "../../term/color";
 import { readTerminalWidth } from "../../term/terminal";
 import { createSecretCommand, readDeployedSecretStatus } from "./commands";
 import { assessLocalSecrets, renderSecretStatus } from "./status";
@@ -18,8 +18,8 @@ describe("createSecretCommand", () => {
   });
 });
 
-const SECRETS_SOURCE = join(import.meta.dir, "../../../config/secrets.ts");
-const VALIDATION_SOURCE = join(import.meta.dir, "../../../validation/validation.ts");
+const secretsSource = join(import.meta.dir, "../../../config/secrets.ts");
+const validationSource = join(import.meta.dir, "../../../validation/validation.ts");
 
 const KEY_A = "0123456789abcdef".repeat(4);
 const KEY_B = "fedcba9876543210".repeat(4);
@@ -27,8 +27,8 @@ const TURNSTILE = "turnstile-dev-value-q7";
 const DEV_VARS_VALUE = "dev-vars-value-zz9";
 const VALUES = [KEY_A, KEY_B, TURNSTILE, DEV_VARS_VALUE];
 
-const DECLARATION = `import { defineSecrets } from ${JSON.stringify(SECRETS_SOURCE)};
-import { v } from ${JSON.stringify(VALIDATION_SOURCE)};
+const DECLARATION = `import { defineSecrets } from ${JSON.stringify(secretsSource)};
+import { v } from ${JSON.stringify(validationSource)};
 
 export default defineSecrets({
   APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] },
@@ -387,7 +387,7 @@ describe("forge cf secret status --env — a deployed Worker", () => {
         ["OLD_KEY", "deployed", "stale"],
       ],
       [2, 1],
-      [renderSecretStatus(parsed, { style: PLAIN, width: readTerminalWidth() })],
+      [renderSecretStatus(parsed, { style: stylePlain, width: readTerminalWidth() })],
       [],
     ]);
   });

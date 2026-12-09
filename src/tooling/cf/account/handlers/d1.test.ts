@@ -22,7 +22,7 @@ interface Call {
   body: unknown;
 }
 
-function fakeAccount(databases: Record<string, unknown>[]) {
+function createFakeAccount(databases: Record<string, unknown>[]) {
   const calls: Call[] = [];
   const ok = (result: unknown) => new Response(JSON.stringify({ success: true, errors: [], messages: [], result }));
   const fetch: typeof globalThis.fetch = async (input, init) => {
@@ -86,7 +86,7 @@ describe("createD1Handler().extract()", () => {
 });
 
 describe("createD1Handler().reconcile()", () => {
-  it("reports exists when remote db found by name", async () => {
+  it("reports in-sync when the remote database is found by name", async () => {
     const fetchFn = makeFetch([{ uuid: "db-uuid", name: "MY_DB" }]);
     const res = await createD1Handler().reconcile([{ binding: "MY_DB" }], makeCtx({ fetch: fetchFn }));
     expect(res.results[0]?.action).toBe("in-sync");
@@ -125,12 +125,12 @@ describe("createD1Handler().reconcile() — the uuid is the identity", () => {
   });
 
   it("asks for --adopt on an explicit database_name the project name does not derive, and binds it under --adopt", async () => {
-    const plain = fakeAccount([{ uuid: "db-2", name: "existing-db" }]);
+    const plain = createFakeAccount([{ uuid: "db-2", name: "existing-db" }]);
     const entry = { binding: "DB", database_name: "existing-db" };
     const res = await createD1Handler().reconcile([entry], makeCtx({ fetch: plain.fetch, prefix: "PROJ", projectPrefix: "PROJ" }));
     expect([res.results[0]?.action, res.entries[0]?.database_id, posts(plain.calls)]).toEqual(["would-adopt", undefined, []]);
 
-    const adopting = fakeAccount([{ uuid: "db-2", name: "existing-db" }]);
+    const adopting = createFakeAccount([{ uuid: "db-2", name: "existing-db" }]);
     const ctx = makeCtx({ fetch: adopting.fetch, prefix: "PROJ", projectPrefix: "PROJ", adopt: true, dryRun: false });
     const adopted = await createD1Handler().reconcile([entry], ctx);
     expect([adopted.results[0]?.action, adopted.entries[0]?.database_id, adopted.entries[0]?.database_name]).toEqual([
@@ -141,13 +141,13 @@ describe("createD1Handler().reconcile() — the uuid is the identity", () => {
   });
 
   it("binds the derived name with no flag, writing its id back and sending no POST", async () => {
-    const { calls, fetch } = fakeAccount([{ uuid: "db-1", name: "PROJ_DB" }]);
+    const { calls, fetch } = createFakeAccount([{ uuid: "db-1", name: "PROJ_DB" }]);
     const res = await createD1Handler().reconcile([{ binding: "DB" }], makeCtx({ fetch, prefix: "PROJ", projectPrefix: "PROJ" }));
     expect([res.results[0]?.action, res.entries[0]?.database_id, posts(calls)]).toEqual(["in-sync", "db-1", []]);
   });
 
   it("binds an explicit database_name equal to the derived form with no flag", async () => {
-    const { fetch } = fakeAccount([{ uuid: "db-1", name: "PROJ_DB" }]);
+    const { fetch } = createFakeAccount([{ uuid: "db-1", name: "PROJ_DB" }]);
     const res = await createD1Handler().reconcile([{ binding: "DB", database_name: "PROJ_DB" }], makeCtx({ fetch, projectPrefix: "PROJ" }));
     expect(res.results[0]?.action).toBe("in-sync");
   });
@@ -174,7 +174,7 @@ describe("createD1Handler().reconcile() — a list that failed", () => {
   });
 
   it("names the surface it was compared against on a rejected list", async () => {
-    const res = await createD1Handler().reconcile([{ binding: "DB" }], makeCtx({ fetch: failing(1, 500) }));
+    const res = await createD1Handler().reconcile([{ binding: "DB" }], makeCtx({ fetch: failing(1, 409) }));
     expect(res.results[0]?.action).toBe("error");
     expect(res.results[0]?.detail).toBe("D1 Databases · nope");
   });
@@ -194,7 +194,7 @@ describe("cf sync over a D1 binding with no database_id, through the full handle
     results.filter((row) => row.resourceType === "d1_databases").map((row) => [row.binding, row.remoteName, row.action, row.detail]);
 
   it("adopts the account's MYAPP_DB on --commit, writing its id back and sending no POST", async () => {
-    const { calls, fetch } = fakeAccount([{ uuid: "db-1", name: "MYAPP_DB" }]);
+    const { calls, fetch } = createFakeAccount([{ uuid: "db-1", name: "MYAPP_DB" }]);
     const output = await syncBindings(config(), { auth: AUTH, dryRun: false }, handlers(), fetch);
     expect([d1Rows(output.results), output.updatedConfig.d1_databases, posts(calls)]).toEqual([
       [["DB", "MYAPP_DB", "in-sync", undefined]],
@@ -204,13 +204,13 @@ describe("cf sync over a D1 binding with no database_id, through the full handle
   });
 
   it("creates MYAPP_DB on an empty account with a body carrying the name alone", async () => {
-    const { calls, fetch } = fakeAccount([]);
+    const { calls, fetch } = createFakeAccount([]);
     await syncBindings(config(), { auth: AUTH, dryRun: false }, handlers(), fetch);
     expect(posts(calls).map(({ path, body }) => ({ path, body }))).toEqual([{ path: "/accounts/acc/d1/database", body: { name: "MYAPP_DB" } }]);
   });
 
   it("reports would-create with no detail on a dry run over an empty account", async () => {
-    const { calls, fetch } = fakeAccount([]);
+    const { calls, fetch } = createFakeAccount([]);
     const output = await syncBindings(config(), { auth: AUTH, dryRun: true }, handlers(), fetch);
     expect([d1Rows(output.results), posts(calls)]).toEqual([[["DB", "MYAPP_DB", "would-create", undefined]], []]);
   });
@@ -226,9 +226,9 @@ describe("createD1Handler() and D1 write access", () => {
       : new Response(JSON.stringify({ success: true, errors: [], messages: [], result: [{ uuid: "db-1", name: "app-db" }] }));
 
   it("sends no POST but a declared database's create, and that one carries the database's name", async () => {
-    const existing = fakeAccount([{ uuid: "db-1", name: "app-db" }]);
+    const existing = createFakeAccount([{ uuid: "db-1", name: "app-db" }]);
     await createD1Handler().reconcile([{ binding: "DB", database_id: "db-1" }], makeCtx({ fetch: existing.fetch }));
-    const declared = fakeAccount([]);
+    const declared = createFakeAccount([]);
     await createD1Handler().reconcile([{ binding: "NEW" }], makeCtx({ fetch: declared.fetch }));
     expect([posts(existing.calls), posts(declared.calls)]).toEqual([
       [],
@@ -237,13 +237,13 @@ describe("createD1Handler() and D1 write access", () => {
   });
 
   it("notes write access as unverified on --commit when no create was sent", async () => {
-    const { fetch } = fakeAccount([{ uuid: "db-1", name: "app-db" }]);
+    const { fetch } = createFakeAccount([{ uuid: "db-1", name: "app-db" }]);
     const res = await createD1Handler().reconcile([{ binding: "DB", database_id: "db-1" }], makeCtx({ fetch }));
     expect(res.notes).toEqual([UNVERIFIED]);
   });
 
   it("notes nothing once a create was sent, whether the account accepted it or refused it", async () => {
-    const accepted = await createD1Handler().reconcile([{ binding: "DB" }], makeCtx({ fetch: fakeAccount([]).fetch }));
+    const accepted = await createD1Handler().reconcile([{ binding: "DB" }], makeCtx({ fetch: createFakeAccount([]).fetch }));
     const refused = await createD1Handler().reconcile([{ binding: "NEW" }], makeCtx({ fetch: refusing }));
     expect([accepted.notes, refused.notes, refused.results.map((row) => row.action)]).toEqual([undefined, undefined, ["error"]]);
   });
@@ -262,13 +262,13 @@ describe("createD1Handler() and D1 write access", () => {
   });
 
   it("notes nothing on a dry run, and sends no POST", async () => {
-    const { calls, fetch } = fakeAccount([{ uuid: "db-1", name: "app-db" }]);
+    const { calls, fetch } = createFakeAccount([{ uuid: "db-1", name: "app-db" }]);
     const res = await createD1Handler().reconcile([{ binding: "DB", database_id: "db-1" }], makeCtx({ fetch, dryRun: true }));
     expect([posts(calls), res.notes]).toEqual([[], undefined]);
   });
 
   it("notes nothing for a config with no D1 database", async () => {
-    const res = await createD1Handler().reconcile([], makeCtx({ fetch: fakeAccount([]).fetch }));
+    const res = await createD1Handler().reconcile([], makeCtx({ fetch: createFakeAccount([]).fetch }));
     expect(res.notes).toBeUndefined();
   });
 });
@@ -279,7 +279,7 @@ describe("createD1Handler() reading the account", () => {
     { binding: "LOGS", database_id: "db-2", database_name: "logs-db" },
   ];
   const twoAccount = () =>
-    fakeAccount([
+    createFakeAccount([
       { uuid: "db-1", name: "app-db" },
       { uuid: "db-2", name: "logs-db" },
     ]);
@@ -302,7 +302,7 @@ describe("createD1Handler() reading the account", () => {
   });
 
   it("shows the env pass a database created under --commit, without listing again", async () => {
-    const { gets, fetch } = recordingGets(fakeAccount([]).fetch);
+    const { gets, fetch } = recordingGets(createFakeAccount([]).fetch);
     const handler = createD1Handler();
     const run = makeCtx({ fetch });
     const res = await handler.reconcile([{ binding: "DB", database_name: "app-db" }], run);
@@ -326,7 +326,7 @@ describe("createD1Handler().reconcileConfig() — orphans", () => {
   const orphanRows = (results: readonly SyncResult[]) => results.filter((row) => row.local === false).map((row) => [row.binding, row.action]);
 
   it("treats database_id, preview_database_id, an explicit database_name and the derived name as declared", async () => {
-    const { fetch } = fakeAccount([
+    const { fetch } = createFakeAccount([
       { uuid: "db-a", name: "SHOP_A1" },
       { uuid: "db-bp", name: "SHOP_B_PREVIEW" },
       { uuid: "db-c", name: "SHOP_EXPLICIT" },
@@ -347,14 +347,14 @@ describe("createD1Handler().reconcileConfig() — orphans", () => {
   });
 
   it("treats a preview database as declared without a preview_database_id", async () => {
-    const { fetch } = fakeAccount([{ uuid: "db-p", name: "SHOP_DB-preview" }]);
+    const { fetch } = createFakeAccount([{ uuid: "db-p", name: "SHOP_DB-preview" }]);
     const config: WranglerConfig = { name: "shop", d1_databases: [{ binding: "DB", database_id: "db-1" }] };
     const pass = await createD1Handler().reconcileConfig?.(config, makeCtx({ ...shop, fetch, dryRun: true, orphans: orphanInputs() }));
     expect(orphanRows(pass?.results ?? [])).toEqual([]);
   });
 
   it("deletes a pruned orphan by its uuid under --prune-data", async () => {
-    const { calls, fetch } = fakeAccount([{ uuid: "db-old", name: "SHOP_OLD" }]);
+    const { calls, fetch } = createFakeAccount([{ uuid: "db-old", name: "SHOP_OLD" }]);
     const pass = await createD1Handler().reconcileConfig?.(
       { name: "shop" },
       makeCtx({ ...shop, fetch, orphans: orphanInputs(["SHOP_OLD"], true) }),
@@ -364,7 +364,7 @@ describe("createD1Handler().reconcileConfig() — orphans", () => {
   });
 
   it("refuses a pruned orphan without --prune-data, sending no DELETE", async () => {
-    const { calls, fetch } = fakeAccount([{ uuid: "db-old", name: "SHOP_OLD" }]);
+    const { calls, fetch } = createFakeAccount([{ uuid: "db-old", name: "SHOP_OLD" }]);
     const pass = await createD1Handler().reconcileConfig?.({ name: "shop" }, makeCtx({ ...shop, fetch, orphans: orphanInputs(["SHOP_OLD"]) }));
     expect(orphanRows(pass?.results ?? [])).toEqual([["SHOP_OLD", "refused"]]);
     expect(calls.filter((call) => call.method === "DELETE")).toEqual([]);

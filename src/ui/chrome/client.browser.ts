@@ -155,7 +155,7 @@ test.describe("theme scope — two toggles on one page", { tag: "@cross-engine" 
     expect(await themeState(page)).toEqual({ pref: "light", dark: false, stored: "light" });
   });
 
-  test("resuming a second theme scope reports nothing", async ({ page }) => {
+  test("resuming a second theme scope logs no warning", async ({ page }) => {
     const warnings: string[] = [];
     page.on("console", (message) => {
       if (message.type() === "warning") warnings.push(message.text());
@@ -165,7 +165,7 @@ test.describe("theme scope — two toggles on one page", { tag: "@cross-engine" 
     await page.evaluate(() => window.forgeResume.resume());
     await toggle(page, 1).click();
 
-    expect(warnings.filter((warning) => /second theme scope/.test(warning))).toEqual([]);
+    expect(warnings).toEqual([]);
   });
 
   test("persists one write per change, not one per mounted toggle", async ({ page }) => {
@@ -208,8 +208,6 @@ test.describe("theme scope — two toggles on one page", { tag: "@cross-engine" 
 
   test("releasing one resume leaves the surviving toggle live; releasing both stops tracking", async ({ page }) => {
     await page.emulateMedia({ colorScheme: "light" });
-    // Staged, so each `resume()` owns exactly one scope — a single call would own both and release
-    // the document's theme in one go, which is the case the test above already covers.
     await mount(page, await render(ThemeToggle({ icon })), EXPOSE);
     await seed(page, "system");
     await page.evaluate(
@@ -280,19 +278,12 @@ test.describe("theme toggle — exactly one icon paints, the one the preference 
 });
 
 test.describe("theme toggle — the accessible name follows the theme", () => {
-  function buttonName(page: Page): Promise<string | undefined> {
-    return page.evaluate(() => document.querySelector<HTMLElement>("[data-on-click='cycleTheme']")?.innerText.trim());
-  }
-
   for (const pref of ["light", "dark", "system"] as const) {
-    test(`announces the ${pref} theme with no JavaScript beyond the attribute`, async ({ page }) => {
-      await mount(page, await render(ThemeToggle({ icon })), EXPOSE);
+    test(`names the button for the ${pref} theme alone, from the stylesheet with no script`, async ({ page }) => {
+      await mount(page, await render(ThemeToggle({ icon })), { css: ["./ui/assets/css/forge-ui.css"] });
       await seed(page, pref);
 
-      const labels = await page.evaluate(() => [...document.querySelectorAll(".sr-only")].map((el) => el.textContent));
-
-      expect(labels).toContain(`Switch theme — currently ${pref}`);
-      expect(await buttonName(page)).toBeDefined();
+      await expect(page.getByRole("button")).toHaveAccessibleName(`Switch theme — currently ${pref}`);
     });
   }
 
@@ -303,7 +294,7 @@ test.describe("theme toggle — the accessible name follows the theme", () => {
   });
 });
 
-test.describe("navbar scope — auth filters", () => {
+test.describe("navbar scope — visibility filters", () => {
   const CONFIG = {
     sections: [
       {

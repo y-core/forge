@@ -1,27 +1,20 @@
 import { describe, expect, it } from "bun:test";
 
 import {
-  DOC_STANDARD_LEVELS,
-  documentInitials,
-  headingCaseFindings,
-  headingWordCount,
-  linkIdFindings,
-  linkTextFindings,
-  openingFindings,
+  deriveDocumentInitials,
+  validateHeadingCase,
+  countHeadingWords,
+  validateLinkIds,
+  validateLinkText,
+  validateOpening,
   type ReadmeKind,
-  readmeShapeFindings,
-  sectionTitleLengthFindings,
-  spellingFindings,
-  titleCasedWords,
+  validateReadmeShape,
+  validateSectionTitleLength,
+  validateSpelling,
+  findTitleCasedWords,
 } from "./docs-style";
 
 const messages = (findings: readonly { message: string }[]): string[] => findings.map((finding) => finding.message);
-
-describe("DOC_STANDARD_LEVELS", () => {
-  it("fails on every documentation-standard rule", () => {
-    expect(new Set(Object.values(DOC_STANDARD_LEVELS))).toEqual(new Set(["fail"]));
-  });
-});
 
 describe("titleCasedWords()", () => {
   it.each([
@@ -40,7 +33,7 @@ describe("titleCasedWords()", () => {
     ["Storing state in Durable Objects"],
     ["The [`ERROR_HANDLING.md`][eh-1] boundary"],
   ])("accepts `%s`", (title) => {
-    expect(titleCasedWords(title)).toEqual([]);
+    expect(findTitleCasedWords(title)).toEqual([]);
   });
 
   it.each([
@@ -50,27 +43,27 @@ describe("titleCasedWords()", () => {
     ["Getting Started", ["Started"]],
     ["Plain language Is not simplified", ["Is"]],
   ])("reports the capitals in `%s`", (title, words) => {
-    expect(titleCasedWords(title)).toEqual(words);
+    expect(findTitleCasedWords(title)).toEqual(words);
   });
 });
 
 describe("headingWordCount()", () => {
   it("leaves out the section number and counts a code span as one word", () => {
-    expect(headingWordCount("5k. `crypto/keyring sealed values` under a root")).toBe(4);
+    expect(countHeadingWords("5k. `crypto/keyring sealed values` under a root")).toBe(4);
   });
 
   it("does not count a dash as a word", () => {
-    expect(headingWordCount("Recovery — a lost value")).toBe(4);
+    expect(countHeadingWords("Recovery — a lost value")).toBe(4);
   });
 });
 
 describe("headingCaseFindings()", () => {
   it("passes sentence-case headings, each unique", () => {
-    expect(headingCaseFindings("docs/A.md", ["# A guide", "## 1. Barrel export rules", "## 2. Import guard rules"])).toEqual([]);
+    expect(validateHeadingCase("docs/A.md", ["# A guide", "## 1. Barrel export rules", "## 2. Import guard rules"])).toEqual([]);
   });
 
   it("reports a title-case heading as a failure, under its rule, on its line", () => {
-    expect(headingCaseFindings("docs/A.md", ["", "## 1. Barrel Export"])).toEqual([
+    expect(validateHeadingCase("docs/A.md", ["", "## 1. Barrel Export"])).toEqual([
       {
         level: "fail",
         rule: "agent-guide-sentence-case-headings",
@@ -82,7 +75,7 @@ describe("headingCaseFindings()", () => {
   });
 
   it("reports a heading whose anchor an earlier heading already takes", () => {
-    expect(messages(headingCaseFindings("src/http/README.md", ["## Streaming", "", "### Example", "", "### Example"]))).toEqual([
+    expect(messages(validateHeadingCase("src/http/README.md", ["## Streaming", "", "### Example", "", "### Example"]))).toEqual([
       "heading `Example` repeats the heading at line 3",
     ]);
   });
@@ -92,12 +85,12 @@ describe("sectionTitleLengthFindings()", () => {
   it.each(["## 2. one two three", "### 2a. one two three four five six seven eight", "## 0. Quick Reference", "# One", "## Two"])(
     "passes `%s`",
     (line) => {
-      expect(sectionTitleLengthFindings("docs/A.md", [line])).toEqual([]);
+      expect(validateSectionTitleLength("docs/A.md", [line])).toEqual([]);
     },
   );
 
   it("reports a numbered title over eight words", () => {
-    expect(sectionTitleLengthFindings("docs/A.md", ["### 2a. one two three four five six seven eight nine"])).toEqual([
+    expect(validateSectionTitleLength("docs/A.md", ["### 2a. one two three four five six seven eight nine"])).toEqual([
       {
         level: "fail",
         rule: "agent-guide-heading-length",
@@ -109,7 +102,7 @@ describe("sectionTitleLengthFindings()", () => {
   });
 
   it("reports a numbered title under three words", () => {
-    expect(messages(sectionTitleLengthFindings("docs/A.md", ["## 1. Rules"]))).toEqual(["section title `Rules` is 1 word (3 to 8)"]);
+    expect(messages(validateSectionTitleLength("docs/A.md", ["## 1. Rules"]))).toEqual(["section title `Rules` is 1 word (3 to 8)"]);
   });
 });
 
@@ -121,7 +114,7 @@ describe("linkTextFindings()", () => {
     ["Read <https://example.com/a>.", "bare URL `https://example.com/a` — link it under text naming what it leads to"],
     ["Read https://example.com/a today.", "bare URL `https://example.com/a` — link it under text naming what it leads to"],
   ])("reports `%s`", (line, message) => {
-    expect(messages(linkTextFindings("docs/A.md", [line]))).toEqual([message]);
+    expect(messages(validateLinkText("docs/A.md", [line]))).toEqual([message]);
   });
 
   it.each([
@@ -131,7 +124,7 @@ describe("linkTextFindings()", () => {
     "Write `[here](./A.md)` or `https://example.com` in a code span.",
     "[here]: https://example.com/a",
   ])("passes `%s`", (line) => {
-    expect(linkTextFindings("docs/A.md", [line])).toEqual([]);
+    expect(validateLinkText("docs/A.md", [line])).toEqual([]);
   });
 });
 
@@ -145,13 +138,13 @@ describe("documentInitials()", () => {
     ["./floor.md#2-the-floor", "floor"],
     ["../design/00-color.md", "color"],
   ])("reads `%s` as `%s`", (destination, initials) => {
-    expect(documentInitials(destination)).toBe(initials);
+    expect(deriveDocumentInitials(destination)).toBe(initials);
   });
 
   it.each(["https://example.com/A_B.md", "<https://example.com/a>", "./A_B.ts", "./README.md", "../README.md"])(
     "names no initials for `%s`",
     (destination) => {
-      expect(documentInitials(destination)).toBeUndefined();
+      expect(deriveDocumentInitials(destination)).toBeUndefined();
     },
   );
 });
@@ -165,17 +158,17 @@ describe("linkIdFindings()", () => {
     ["http-readme", "../http/README.md"],
     ["gs", "https://developers.google.com/style"],
   ])("passes `[%s]` for `%s`", (id, destination) => {
-    expect(linkIdFindings("docs/A.md", definitions(id, destination))).toEqual([]);
+    expect(validateLinkIds("docs/A.md", definitions(id, destination))).toEqual([]);
   });
 
   it("reports a README id that does not open with the README's directory", () => {
-    expect(linkIdFindings("docs/A.md", definitions("r-http", "../http/README.md")).map(({ message }) => message)).toEqual([
+    expect(validateLinkIds("docs/A.md", definitions("r-http", "../http/README.md")).map(({ message }) => message)).toEqual([
       "link id `[r-http]` does not open with `http`, the directory of `../http/README.md`",
     ]);
   });
 
   it("reports an id that does not open with the target's initials", () => {
-    expect(linkIdFindings("docs/A.md", definitions("eh-3e", "./FORGE_ERRORS.md"))).toEqual([
+    expect(validateLinkIds("docs/A.md", definitions("eh-3e", "./FORGE_ERRORS.md"))).toEqual([
       {
         level: "fail",
         rule: "agent-guide-link-id-initials",
@@ -187,7 +180,7 @@ describe("linkIdFindings()", () => {
   });
 
   it("reports a whole word where the initials belong", () => {
-    expect(messages(linkIdFindings("docs/A.md", definitions("testing-6", "./TESTING.md")))).toEqual([
+    expect(messages(validateLinkIds("docs/A.md", definitions("testing-6", "./TESTING.md")))).toEqual([
       "link id `[testing-6]` does not open with `t`, the initials of `TESTING.md`",
     ]);
   });
@@ -198,15 +191,15 @@ describe("openingFindings()", () => {
   const advice = "open with a purpose, then `Reader:`, then any `Defers to:`";
 
   it("passes a purpose, then `Reader:`, then `Defers to:`", () => {
-    expect(openingFindings("docs/A.md", opening("> What this decides.", ">", "> Reader: a developer.", ">", "> Defers to: nothing."))).toEqual([]);
+    expect(validateOpening("docs/A.md", opening("> What this decides.", ">", "> Reader: a developer.", ">", "> Defers to: nothing."))).toEqual([]);
   });
 
   it("passes an opening that defers to nothing", () => {
-    expect(openingFindings("docs/A.md", opening("> What this decides.", ">", "> Reader: a developer."))).toEqual([]);
+    expect(validateOpening("docs/A.md", opening("> What this decides.", ">", "> Reader: a developer."))).toEqual([]);
   });
 
   it("passes the labels in bold", () => {
-    expect(openingFindings("docs/A.md", opening("> What this decides.", ">", "> **Reader:** a developer."))).toEqual([]);
+    expect(validateOpening("docs/A.md", opening("> What this decides.", ">", "> **Reader:** a developer."))).toEqual([]);
   });
 
   it.each([
@@ -216,11 +209,11 @@ describe("openingFindings()", () => {
     [["> What this decides.", "> Defers to: nothing.", "> Reader: a developer."], "the opening blockquote puts `Defers to:` before `Reader:`"],
     [["> Reader: a developer.", "> Defers to: nothing."], "the opening blockquote states no purpose before `Reader:`"],
   ])("reports %j", (quote, problem) => {
-    expect(messages(openingFindings("docs/A.md", opening(...quote)))).toEqual([`${problem} — ${advice}`]);
+    expect(messages(validateOpening("docs/A.md", opening(...quote)))).toEqual([`${problem} — ${advice}`]);
   });
 
   it("reports a document with no H1", () => {
-    expect(openingFindings("docs/A.md", ["## 0. Quick Reference"]).map((finding) => finding.rule)).toEqual(["agent-guide-opening-blockquote"]);
+    expect(validateOpening("docs/A.md", ["## 0. Quick Reference"]).map((finding) => finding.rule)).toEqual(["agent-guide-opening-blockquote"]);
   });
 });
 
@@ -252,7 +245,7 @@ describe("readmeShapeFindings()", () => {
     });
   };
   const shape = (source: string, kind: ReadmeKind = "namespace") =>
-    messages(readmeShapeFindings("src/http/README.md", source, blankFences(source), kind));
+    messages(validateReadmeShape("src/http/README.md", source, blankFences(source), kind));
 
   it("passes a namespace README in the standard order", () => {
     expect(shape(readme(OPENING, "Getting started", "Returning a JSON response", "Gotchas", "See also"))).toEqual([]);
@@ -302,21 +295,27 @@ describe("readmeShapeFindings()", () => {
 
 describe("spellingFindings()", () => {
   it.each([
-    ["The behaviour of a stale token is a redirect."],
-    ["An enrolment form, and a licence."],
-    ["The value is normalised before the match."],
-    ["Read the Catalogue first."],
-    ["_behaviour_ drift in what the code does"],
-    ["__licence__ terms"],
-    ["A centre-aligned label."],
-    ["The licence-free font."],
-    ["behaviour-driven tests"],
-    ["a re-normalised value"],
-    ["the colo\u0075r-scheme"],
-  ])("reports British prose in `%s`", (line) => {
-    expect(spellingFindings("docs/A.md", [line]).map(({ level, rule, line: at }) => `${level} ${rule} ${at}`)).toEqual(
-      expect.arrayContaining(["fail plain-language-us-spelling 1"]),
+    ["The behaviour of a stale token is a redirect.", ["behaviour"]],
+    ["An enrolment form, and a licence.", ["enrolment", "licence"]],
+    ["The value is normalised before the match.", ["normalised"]],
+    ["Read the Catalogue first.", ["Catalogue"]],
+    ["_behaviour_ drift in what the code does", ["behaviour_"]],
+    ["__licence__ terms", ["licence"]],
+    ["A centre-aligned label.", ["centre"]],
+    ["The licence-free font.", ["licence"]],
+    ["behaviour-driven tests", ["behaviour"]],
+    ["a re-normalised value", ["normalised"]],
+    ["the colo\u0075r-scheme", ["colo\u0075r"]],
+    ["The range is honoured, and the body is cancelled.", ["honoured", "cancelled"]],
+    ["An unlabelled field.", ["unlabelled"]],
+    ["A setting the check leaves unmodelled.", ["unmodelled"]],
+    ["A signalled abort, a marshalled value.", ["signalled", "marshalled"]],
+    ["In favour of the neighbouring row.", ["favour", "neighbouring"]],
+  ])("reports British prose in `%s` as exactly %p", (line, words) => {
+    expect(validateSpelling("docs/A.md", [line]).map(({ level, rule, line: at }) => `${level} ${rule} ${at}`)).toEqual(
+      words.map(() => "fail plain-language-us-spelling 1"),
     );
+    expect(messages(validateSpelling("docs/A.md", [line]))).toEqual(words.map((word) => `\`${word}\` is British spelling — write the US form`));
   });
 
   it.each([
@@ -326,15 +325,16 @@ describe("spellingFindings()", () => {
     ["[c]: ./CATALOGUE.md#1-the-catalogue"],
     ["Otherwise the promise holds: exercise expertise, advise the enterprise."],
     ["The behavior is normalized, recognized and centered."],
+    ["The range is honored, the body canceled, and the field labeled by `aria-labelledby` or aria-labelledby."],
   ])("passes `%s`", (line) => {
-    expect(spellingFindings("docs/A.md", [line])).toEqual([]);
+    expect(validateSpelling("docs/A.md", [line])).toEqual([]);
   });
 
   it("pairs a code span across a line break, so its wrapped half is not read as prose", () => {
-    expect(spellingFindings("docs/A.md", ["A name in code format keeps its spelling, so `warden", "catalogue` stays."])).toEqual([]);
+    expect(validateSpelling("docs/A.md", ["A name in code format keeps its spelling, so `warden", "catalogue` stays."])).toEqual([]);
   });
 
   it("pairs no code span across a blank line", () => {
-    expect(spellingFindings("docs/A.md", ["A stray ` tick.", "", "The behaviour ` here."]).map(({ line }) => line)).toEqual([3]);
+    expect(validateSpelling("docs/A.md", ["A stray ` tick.", "", "The behaviour ` here."]).map(({ line }) => line)).toEqual([3]);
   });
 });

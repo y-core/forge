@@ -65,7 +65,6 @@ const BETA: Account = { id: "acct-beta", name: "Beta" };
 const page = (result: unknown[], total = result.length) =>
   Response.json({ success: true, errors: [], messages: [], result, result_info: { per_page: 50, count: result.length, total_count: total } });
 
-// A 4xx that is not 429, so the client does not retry it on the real clock.
 const refused = (code: number) =>
   Response.json({ success: false, errors: [{ code, message: `cloudflare error ${code}` }], messages: [], result: null }, { status: 403 });
 

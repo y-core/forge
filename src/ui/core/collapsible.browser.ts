@@ -43,7 +43,7 @@ test.describe("Collapsible", () => {
     expect(await state(page)).toEqual({ nativeOpen: false });
   });
 
-  test("the summary opens it and the state attributes follow the platform", async ({ page }) => {
+  test("the summary opens it", async ({ page }) => {
     await mount(page, await markup(), EXPOSE);
     await start(page);
 
@@ -52,8 +52,6 @@ test.describe("Collapsible", () => {
     await expect.poll(() => state(page)).toEqual({ nativeOpen: true });
   });
 
-  // Every other test clicks: a `<summary>` takes Enter and Space from the platform, and a change that
-  // moved the trigger off one would pass a pointer-only suite.
   for (const key of ["Enter", " "] as const) {
     test(`${key === " " ? "Space" : key} on the summary opens it, as the platform gives it`, async ({ page }) => {
       await mount(page, await markup(), EXPOSE);
@@ -66,7 +64,7 @@ test.describe("Collapsible", () => {
     });
   }
 
-  test("closing again flips the pair back", async ({ page }) => {
+  test("a second click on the summary closes it", async ({ page }) => {
     await mount(page, await markup(), EXPOSE);
     await start(page);
 

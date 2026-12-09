@@ -93,4 +93,17 @@ describe("copyAssets()", () => {
       rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it("refuses a directory, naming the entry", () => {
+    const tmpDir = join(tmpdir(), `forge-copy-dir-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    const from = join(tmpDir, "fonts");
+    mkdirSync(from, { recursive: true });
+    try {
+      expect(() => copyAssets([{ from, to: "fonts" }], join(tmpDir, "public"))).toThrow(
+        `[forge-assets] copy entry "${from}" is a directory — a copy entry names one file; list each file it should copy`,
+      );
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

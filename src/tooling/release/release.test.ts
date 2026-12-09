@@ -2,7 +2,7 @@ import { describe, expect, it, mock } from "bun:test";
 import type { Mock } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -21,9 +21,8 @@ const EMPTY = ["# Changelog", "", "## [Unreleased]", "", "_Nothing yet._", "", "
 const MALFORMED = ["# Changelog", "", "## [Unreleased]", "", "- a thing", "", "## [1.0.0] - 2026-01-01", "", "body"].join("\n");
 
 interface MockDeps {
-  isWorkingTreeClean: Mock<(cwd: string) => boolean>;
   resolveVersion: Mock<(opts: { explicit?: string; cwd: string; tagPrefix: string }) => VersionResult>;
-  updatePackageVersion: Mock<(version: string, cwd: string) => void>;
+  updatePackageVersion: Mock<(cwd: string, version: string) => void>;
   commit: Mock<(cwd: string, message: string, files: string[]) => boolean>;
   committedPaths: Mock<(cwd: string) => string[]>;
   tagExists: Mock<(cwd: string, tag: string) => boolean>;
@@ -49,9 +48,8 @@ interface MockDeps {
 
 function makeDeps(overrides: Partial<MockDeps> = {}): MockDeps {
   return {
-    isWorkingTreeClean: mock((_cwd: string) => true),
     resolveVersion: mock((_opts: unknown): VersionResult => ({ version: "1.1.0", reason: "auto-patch", previous: "v1.0.0" })),
-    updatePackageVersion: mock((_version: string, _cwd: string): void => {}),
+    updatePackageVersion: mock((_cwd: string, _version: string): void => {}),
     commit: mock((_cwd: string, _message: string, _files: string[]): boolean => true),
     committedPaths: mock((_cwd: string): string[] => ["package.json"]),
     tagExists: mock((_cwd: string, _tag: string): boolean => false),
@@ -126,9 +124,9 @@ describe("createReleaseCommand()", () => {
     const deps = makeDeps();
     const cmd = createReleaseCommand({ cwd: "/project" }, deps);
     void cmd.run?.([], { dry: false, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true });
-    expect(deps.updatePackageVersion.mock.calls).toHaveLength(1);
+    expect(deps.updatePackageVersion.mock.calls).toEqual([["/project", "1.1.0"]]);
     expect(deps.commit.mock.calls).toHaveLength(1);
-    expect(deps.createTag.mock.calls).toHaveLength(1);
+    expect(deps.createTag.mock.calls).toEqual([["/project", "v1.1.0"]]);
   });
 
   it("commits staged files before creating the tag", () => {
@@ -150,7 +148,7 @@ describe("createReleaseCommand()", () => {
   it("writes the changelog before committing, so both land in one commit", () => {
     const callOrder: string[] = [];
     const deps = makeDeps({
-      updatePackageVersion: mock((_version, _cwd): void => {
+      updatePackageVersion: mock((_cwd, _version): void => {
         callOrder.push("updatePackageVersion");
       }),
       writeChangelog: mock((_cwd, _file, _source): void => {
@@ -198,29 +196,34 @@ describe("createReleaseCommand()", () => {
     } finally {
       console.log = origLog;
     }
-    expect(logs.some((l) => l.includes("git push && git push --tags"))).toBe(true);
+    expect(logs.some((l) => l.includes("git push && git push origin refs/tags/v1.1.0"))).toBe(true);
     expect(logs.some((l) => l.includes("git add"))).toBe(false);
   });
 
-  it("checks dirty tree when allow-dirty is false", () => {
-    const deps = makeDeps();
+  it("refuses a dirty tree when allow-dirty is false", () => {
+    const deps = makeDeps({ worktreeChanges: mock((_cwd: string): readonly string[] | undefined => ["src/x.ts"]) });
     const cmd = createReleaseCommand({ cwd: "/project" }, deps);
-    void cmd.run?.([], { dry: false, "allow-dirty": false, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true });
-    expect(deps.isWorkingTreeClean.mock.calls).toHaveLength(1);
+    expect(() =>
+      cmd.run?.([], { dry: false, "allow-dirty": false, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true }),
+    ).toThrow("Working tree changes src/x.ts");
   });
 
   it("skips dirty tree check when allow-dirty is true", () => {
-    const deps = makeDeps();
+    const deps = makeDeps({ worktreeChanges: mock((_cwd: string): readonly string[] | undefined => ["src/x.ts"]) });
     const cmd = createReleaseCommand({ cwd: "/project" }, deps);
     void cmd.run?.([], { dry: false, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true });
-    expect(deps.isWorkingTreeClean.mock.calls).toHaveLength(0);
+    expect(deps.createTag.mock.calls).toEqual([["/project", "v1.1.0"]]);
   });
 
   it("skips dirty tree check in dry-run mode", () => {
-    const deps = makeDeps();
+    const deps = makeDeps({ worktreeChanges: mock((_cwd: string): readonly string[] | undefined => ["src/x.ts"]) });
     const cmd = createReleaseCommand({ cwd: "/project" }, deps);
-    void cmd.run?.([], { dry: true, "allow-dirty": false, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true });
-    expect(deps.isWorkingTreeClean.mock.calls).toHaveLength(0);
+    expect(() =>
+      runCapturingLogs(
+        () =>
+          void cmd.run?.([], { dry: true, "allow-dirty": false, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true }),
+      ),
+    ).not.toThrow();
   });
 
   it("tag already exists — skips all mutations", () => {
@@ -253,7 +256,7 @@ describe("createReleaseCommand()", () => {
     }
     expect(deps.updatePackageVersion.mock.calls).toHaveLength(1);
     expect(deps.commit.mock.calls).toHaveLength(1);
-    expect(deps.createTag.mock.calls).toHaveLength(1);
+    expect(deps.createTag.mock.calls).toEqual([["/project", "v1.1.0"]]);
     expect(logs.some((l) => l.includes("package.json already at 1.1.0 — skipping commit."))).toBe(true);
   });
 
@@ -268,7 +271,7 @@ describe("createReleaseCommand()", () => {
     } finally {
       console.log = origLog;
     }
-    expect(deps.createTag.mock.calls).toHaveLength(1);
+    expect(deps.createTag.mock.calls).toEqual([["/project", "v1.1.0"]]);
     expect(logs.some((l) => l.includes("skipping commit"))).toBe(false);
   });
 });
@@ -290,7 +293,7 @@ describe("createReleaseCommand() — the bump's evidence", () => {
     expect(logs.some((l) => l === "  because:   a1b2c3d minor: add the origin-guard tier")).toBe(true);
   });
 
-  it("prints the winning subject as text alone, dropping the escape sequences and control bytes its author wrote", () => {
+  it("prints the winning subject as text, dropping the escape sequences its author wrote and spelling out a stray control byte", () => {
     const subject = "minor: add \u001B]0;owned\u0007a \u001B[2Kthing\r";
     const deps = makeDeps({
       resolveVersion: mock((): VersionResult => ({
@@ -302,7 +305,7 @@ describe("createReleaseCommand() — the bump's evidence", () => {
     });
     const cmd = createReleaseCommand({ cwd: "/project" }, deps);
     const logs = runCapturingLogs(() => void cmd.run?.([], FLAGS));
-    expect(logs.filter((l) => l.startsWith("  because:"))).toEqual(["  because:   a1b2c3d minor: add a thing"]);
+    expect(logs.filter((l) => l.startsWith("  because:"))).toEqual(["  because:   a1b2c3d minor: add a thing\\u000d"]);
   });
 
   it("says no commit asked for the bump when the range carries no prefix", () => {
@@ -369,7 +372,7 @@ describe("createReleaseCommand() — the commit it is about to tag", () => {
   it("tags a commit that changed only what it staged", () => {
     const deps = makeDeps({ committedPaths: mock((_cwd: string): string[] => ["CHANGELOG.md", "package.json"]) });
     runCapturingLogs(() => void createReleaseCommand({ cwd: "/project" }, deps).run?.([], FLAGS));
-    expect(deps.createTag.mock.calls).toHaveLength(1);
+    expect(deps.createTag.mock.calls).toEqual([["/project", "v1.1.0"]]);
   });
 
   it("refuses to tag a commit that changed paths it never staged, and names the undo", () => {
@@ -393,7 +396,7 @@ describe("createReleaseCommand() — the commit it is about to tag", () => {
     const deps = makeDeps({ commit: mock((_cwd: string, _message: string, _files: string[]): boolean => false) });
     runCapturingLogs(() => void createReleaseCommand({ cwd: "/project" }, deps).run?.([], FLAGS));
     expect(deps.committedPaths.mock.calls).toHaveLength(0);
-    expect(deps.createTag.mock.calls).toHaveLength(1);
+    expect(deps.createTag.mock.calls).toEqual([["/project", "v1.1.0"]]);
   });
 
   it("reports an index left stale after the commit landed, and still tags it", () => {
@@ -405,7 +408,7 @@ describe("createReleaseCommand() — the commit it is about to tag", () => {
     const logs = runCapturingLogs(() => void createReleaseCommand({ cwd: "/project" }, deps).run?.([], FLAGS));
     expect(logs).toContain("  abc12345 landed, but the index still holds the old package.json");
     expect(deps.committedPaths.mock.calls).toHaveLength(1);
-    expect(deps.createTag.mock.calls).toHaveLength(1);
+    expect(deps.createTag.mock.calls).toEqual([["/project", "v1.1.0"]]);
   });
 });
 
@@ -417,7 +420,7 @@ describe("createReleaseCommand() — amend floor preflight", () => {
     const cmd = createReleaseCommand({ cwd: "/project" }, deps);
     void cmd.run?.([], FLAGS);
     expect(deps.tagIsAncestorOfHead.mock.calls[0]).toEqual(["/project", "v1.0.0"]);
-    expect(deps.createTag.mock.calls).toHaveLength(1);
+    expect(deps.createTag.mock.calls).toEqual([["/project", "v1.1.0"]]);
   });
 
   it("refuses when the previous tag is no longer an ancestor of HEAD, naming the tag and the recovery", () => {
@@ -454,7 +457,7 @@ describe("createReleaseCommand() — amend floor preflight", () => {
     const cmd = createReleaseCommand({ cwd: "/project" }, deps);
     const logs = runCapturingLogs(() => void cmd.run?.([], FLAGS));
     expect(logs).toContain("  (remote unreachable — could not confirm v1.0.0 is pushed)");
-    expect(deps.createTag.mock.calls).toHaveLength(1);
+    expect(deps.createTag.mock.calls).toEqual([["/project", "v1.1.0"]]);
   });
 
   it("asks neither question on a first release, where there is no floor", () => {
@@ -534,7 +537,7 @@ describe("createReleaseCommand() — changelog promotion", () => {
     expect(source.includes("[1.1.0]: ")).toBe(false);
   });
 
-  it("honours a configured changelogFile", () => {
+  it("honors a configured changelogFile", () => {
     const deps = makeDeps();
     const cmd = createReleaseCommand({ cwd: "/project", changelogFile: "docs/CHANGES.md" }, deps);
     void cmd.run?.([], { dry: false, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true });
@@ -608,7 +611,7 @@ describe("createReleaseCommand() — changelog promotion", () => {
         void cmd.run?.([], { dry: false, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true }),
     );
     expect(deps.writeChangelog.mock.calls).toHaveLength(0);
-    expect(deps.createTag.mock.calls).toHaveLength(1);
+    expect(deps.createTag.mock.calls).toEqual([["/project", "v1.1.0"]]);
     expect(logs.some((l) => l === "  changelog: (no CHANGELOG.md — skipped)")).toBe(true);
   });
 
@@ -631,11 +634,13 @@ describe("createReleaseCommand() — changelog promotion", () => {
   });
 
   it("a dirty working tree refuses before the changelog is read", () => {
-    const deps = makeDeps({ isWorkingTreeClean: mock((_cwd: string): boolean => false) });
+    const deps = makeDeps({ worktreeChanges: mock((_cwd: string): readonly string[] | undefined => ["src/x.ts"]) });
     const cmd = createReleaseCommand({ cwd: "/project" }, deps);
     expect(() =>
       cmd.run?.([], { dry: false, "allow-dirty": false, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true }),
-    ).toThrow("Working tree is not clean. Commit the changes or have the user set them aside, or run the release with --allow-dirty.");
+    ).toThrow(
+      "Working tree changes src/x.ts, which the 1.1.0 release does not carry. Commit them or have the user set them aside, or run the release with --allow-dirty.",
+    );
     expect(deps.readChangelog.mock.calls).toHaveLength(0);
   });
 });
@@ -643,8 +648,6 @@ describe("createReleaseCommand() — changelog promotion", () => {
 describe("createReleaseCommand — the derived stageFiles default", () => {
   const FLAGS = { dry: false, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true };
 
-  // The digest manifest rides the same commit as the promotion it records: a commit carrying the
-  // new section without its digest is one the changelog check then refuses.
   it("stages the changelog it promoted and the digests it recorded, so all three land in one commit", () => {
     const deps = makeDeps();
 
@@ -693,8 +696,6 @@ describe("createReleaseCommand — the derived stageFiles default", () => {
     expect(deps.commit.mock.calls[0]?.[2]).toEqual(["package.json", "config/changelog-sections.json"]);
   });
 
-  // Naming the manifest was the only way to stage it before the append existed, so a project's
-  // config still holds it and must not end up staging or naming the path twice.
   it("stages the digest manifest once for an explicit list that already names it", () => {
     const deps = makeDeps();
 
@@ -722,8 +723,6 @@ describe("createReleaseCommand — the derived stageFiles default", () => {
     expect(thrown?.message).toStartWith("package.json and config/changelog-sections.json may hold the 1.1.0 release uncommitted");
   });
 
-  // The manifest is forge's own write rather than a project's choice, and `checkChangelog` refuses
-  // the next gate run without it — so an override may drop the changelog but never the digests.
   it("stages neither the changelog nor the digests for an explicit list on a run that promoted nothing", () => {
     const deps = makeDeps({
       readChangelog: mock((_cwd: string, _file: string): string | null => null),
@@ -765,7 +764,7 @@ describe("createReleaseCommand() — the branch and gate preflight", () => {
         order.push("gate");
         return "passed";
       }),
-      updatePackageVersion: mock((_version: string, _cwd: string): void => {
+      updatePackageVersion: mock((_cwd: string, _version: string): void => {
         order.push("write");
       }),
       createTag: mock((_cwd: string, _tag: string): void => {
@@ -798,8 +797,6 @@ describe("createReleaseCommand() — the branch and gate preflight", () => {
     expect(deps.updatePackageVersion).not.toHaveBeenCalled();
   });
 
-  // A tag on a commit no branch carries is the failure this guard exists for, and whether HEAD is
-  // detached is answerable without the remote — so it is refused even when the remote answers nothing.
   it("refuses a detached HEAD, whether or not the remote names a publishing branch", () => {
     for (const publishesFrom of ["main", null]) {
       const deps = makeDeps({
@@ -825,7 +822,7 @@ describe("createReleaseCommand() — the branch and gate preflight", () => {
 
     runCapturingLogs(() => void createReleaseCommand({ cwd: "/project" }, deps).run?.([], { ...FLAGS, "allow-branch": true }));
 
-    expect(deps.createTag).toHaveBeenCalled();
+    expect(deps.createTag.mock.calls).toEqual([["/project", "v1.1.0"]]);
   });
 
   it("releases from another branch under --allow-branch, and skips the gate under --allow-unverified", () => {
@@ -836,7 +833,7 @@ describe("createReleaseCommand() — the branch and gate preflight", () => {
     );
 
     expect(deps.runGate).not.toHaveBeenCalled();
-    expect(deps.createTag).toHaveBeenCalled();
+    expect(deps.createTag.mock.calls).toEqual([["/project", "v1.1.0"]]);
   });
 
   it("runs neither check on a dry run, which writes nothing to check for", () => {
@@ -865,8 +862,6 @@ describe("createReleaseCommand() — the branch and gate preflight", () => {
 describe("createReleaseCommand() — an unanswerable branch question and a gate that cannot run", () => {
   const FLAGS = { dry: false, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": false };
 
-  // `refs/remotes/origin/HEAD` is written by `git clone` alone, so a repository created locally and
-  // pushed has none — releasing there must not be refused against a branch nobody named.
   it("releases from any branch when the remote names no publishing branch, saying the question went unanswered", () => {
     const deps = makeDeps({
       currentBranch: mock((_cwd: string): string | null => "develop"),
@@ -875,7 +870,7 @@ describe("createReleaseCommand() — an unanswerable branch question and a gate 
 
     const logs = runCapturingLogs(() => void createReleaseCommand({ cwd: "/project" }, deps).run?.([], FLAGS));
 
-    expect(deps.createTag).toHaveBeenCalled();
+    expect(deps.createTag.mock.calls).toEqual([["/project", "v1.1.0"]]);
     expect(logs.join("\n")).toContain("remote names no publishing branch — could not confirm develop");
   });
 
@@ -918,6 +913,81 @@ describe("defineReleaseConfig()", () => {
   });
 });
 
+describe("createReleaseBinCommand()", () => {
+  const RELEASE = createReleaseBinCommand();
+
+  it("is named for the bin it backs", () => {
+    expect(RELEASE.name).toBe("release");
+  });
+
+  it("keeps the optional explicit-version argument the release command accepts", () => {
+    expect(RELEASE.args).toEqual({ kind: "range", min: 0, max: 1 });
+  });
+
+  it("carries the release flags alongside the two config-loading ones", () => {
+    expect(Object.keys(RELEASE.flags).sort()).toEqual([
+      "allow-branch",
+      "allow-dirty",
+      "allow-empty-changelog",
+      "allow-unverified",
+      "config",
+      "dry",
+      "root",
+    ]);
+  });
+
+  it("keeps --dry's short form, which is what a release is most often invoked with", () => {
+    expect(RELEASE.flags.dry.short).toBe("n");
+  });
+  it("refuses a release with neither --root nor a stated root", async () => {
+    await expect(RELEASE.run?.([], { dry: true } as never)).rejects.toThrow("Cannot determine the application root");
+  });
+});
+
+describe("createReleaseBinCommand() — the config module", () => {
+  const FLAGS = { dry: true, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true };
+
+  async function refusal(source: string): Promise<{ thrown: string; manifest: string }> {
+    const root = mkdtempSync(join(tmpdir(), "forge-release-config-"));
+    const manifest = '{ "version": "1.0.0" }\n';
+    try {
+      writeFileSync(join(root, "package.json"), manifest);
+      mkdirSync(join(root, "config"));
+      writeFileSync(join(root, "config/release.config.ts"), source);
+      let thrown = "";
+      try {
+        await createReleaseBinCommand().run?.([], { ...FLAGS, root, config: undefined });
+      } catch (err) {
+        thrown = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+      }
+      return { thrown, manifest: readFileSync(join(root, "package.json"), "utf-8") };
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+
+  it("refuses a cwd in the module, which would release a repository other than --root", async () => {
+    expect(await refusal('export default { cwd: "/elsewhere" };\n')).toEqual({
+      thrown: 'CliError: config/release.config.ts: cwd: Invalid key: Expected never but received "cwd"',
+      manifest: '{ "version": "1.0.0" }\n',
+    });
+  });
+
+  it("refuses a field of the wrong type before anything is written", async () => {
+    expect(await refusal("export default { tagPrefix: 1 };\n")).toEqual({
+      thrown: "CliError: config/release.config.ts: tagPrefix: Invalid type: Expected string but received 1",
+      manifest: '{ "version": "1.0.0" }\n',
+    });
+  });
+
+  it("refuses an empty gate command, which names no program to run", async () => {
+    expect(await refusal("export default { gateCommand: [] };\n")).toEqual({
+      thrown: "CliError: config/release.config.ts: gateCommand: Invalid length: Expected >=1 but received 0",
+      manifest: '{ "version": "1.0.0" }\n',
+    });
+  });
+});
+
 const SECTIONS_FILE = "config/changelog-sections.json";
 const RELEASE_FILES = ["package.json", "CHANGELOG.md", SECTIONS_FILE];
 const FIRST_HEAD = "1".repeat(40);
@@ -952,7 +1022,7 @@ function differingPaths(a: Record<string, string>, b: Record<string, string>): s
   return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((path) => a[path] !== b[path]);
 }
 
-function fakeRepo(seed: Partial<Repo> = {}) {
+function createFakeRepo(seed: Partial<Repo> = {}) {
   const head = seed.head ?? { "package.json": MANIFEST_1_0_0, "CHANGELOG.md": WRITTEN, [SECTIONS_FILE]: "{}\n" };
   const repo: Repo = {
     head,
@@ -991,13 +1061,12 @@ function fakeRepo(seed: Partial<Repo> = {}) {
   };
 
   const deps: MockDeps = {
-    isWorkingTreeClean: mock((_cwd: string) => differingPaths(repo.head, repo.work).length + repo.untracked.length === 0),
     resolveVersion: mock(({ explicit }: { explicit?: string }): VersionResult => {
       if (repo.tags.includes("v1.1.0")) return { version: "1.1.0", reason: "in-sync", previous: "v1.1.0" };
       if (explicit !== undefined) return { version: explicit, reason: "explicit", previous: "v1.0.0" };
       return { version: "1.1.0", reason: "auto-minor", previous: "v1.0.0" };
     }),
-    updatePackageVersion: mock((version: string, _cwd: string): void => {
+    updatePackageVersion: mock((_cwd: string, version: string): void => {
       repo.work["package.json"] = packageWithVersion(repo.work["package.json"] ?? "{}", version);
     }),
     commit: mock((_cwd: string, message: string, files: string[]): boolean => land(message, files)),
@@ -1083,7 +1152,7 @@ function releaseCalls(deps: MockDeps): Record<string, number> {
 }
 
 function writtenRepo(seed: Partial<Repo> = {}, flags = RESUME_FLAGS) {
-  const fake = fakeRepo(seed);
+  const fake = createFakeRepo(seed);
   fake.deps.commit.mockImplementation((): boolean => {
     throw new ReleaseError("git-error", "git commit-tree failed: interrupted");
   });
@@ -1105,7 +1174,7 @@ describe("createReleaseCommand() — resuming a release from the state the repos
   function startIn(start: Start) {
     const fake =
       start === "fresh" || start === "bumped-only"
-        ? fakeRepo()
+        ? createFakeRepo()
         : start === "written" || start === "version-mismatch"
           ? writtenRepo()
           : committedRepo();
@@ -1137,7 +1206,7 @@ describe("createReleaseCommand() — resuming a release from the state the repos
 
 describe("createReleaseCommand() — the dry-run summary", () => {
   it("names the previous and next version, the tag and the changelog, and writes nothing", () => {
-    expect(fakeRepo().run([], { ...RESUME_FLAGS, dry: true })).toEqual([
+    expect(createFakeRepo().run([], { ...RESUME_FLAGS, dry: true })).toEqual([
       "  previous:  v1.0.0",
       "  next:      1.1.0  (auto-minor)",
       "  tag:       v1.1.0",
@@ -1225,9 +1294,23 @@ describe("createReleaseCommand() — the explicit version on a resumed run", () 
   });
 });
 
+describe("createReleaseCommand() — a malformed manifest", () => {
+  it("refuses a package.json that names no version as manifest-malformed", () => {
+    const fake = createFakeRepo();
+    fake.repo.work["package.json"] = "{}\n";
+
+    const err = errorFrom(() => fake.run());
+
+    expect({ kind: err.kind, message: err.message }).toEqual({
+      kind: "manifest-malformed",
+      message: "package.json is missing, does not parse, or names no version.",
+    });
+  });
+});
+
 describe("createReleaseCommand() — a working tree holding part of a release", () => {
   it("finishes a bumped package.json with no promotion by promoting the changelog, leaving package.json as it is", () => {
-    const fake = fakeRepo();
+    const fake = createFakeRepo();
     fake.repo.work["package.json"] = MANIFEST_1_1_0;
 
     fake.run();
@@ -1290,7 +1373,7 @@ describe("createReleaseCommand() — a working tree holding part of a release", 
   });
 
   it("writes what a bumped package.json lacks once, and nothing on the run after", () => {
-    const fake = fakeRepo();
+    const fake = createFakeRepo();
     fake.repo.work["package.json"] = MANIFEST_1_1_0;
 
     fake.run();
@@ -1348,7 +1431,7 @@ describe("createReleaseCommand() — a working tree holding part of a release", 
   });
 
   it("reports a working tree git cannot list as a git error", () => {
-    const fake = fakeRepo();
+    const fake = createFakeRepo();
     fake.deps.worktreeChanges.mockImplementation((): readonly string[] | undefined => undefined);
 
     const err = errorFrom(() => fake.run());
@@ -1419,7 +1502,7 @@ describe("createReleaseCommand() — a release already tagged", () => {
   });
 
   it("prints the push for a resolved version whose tag already exists locally", () => {
-    const fake = fakeRepo();
+    const fake = createFakeRepo();
     fake.repo.tags.push("v1.1.0");
     fake.deps.resolveVersion.mockImplementation((): VersionResult => ({ version: "1.1.0", reason: "auto-minor", previous: "v1.0.0" }));
 
@@ -1434,7 +1517,7 @@ describe("createReleaseCommand() — the gate record", () => {
   const SKIPPED = "\n`bun run verify` already passed on these v1.1.0 files — not running it again.";
 
   it("records the version, HEAD's tree, each staged file's sha256, the gate command and when it passed", () => {
-    const fake = fakeRepo();
+    const fake = createFakeRepo();
     const baseTree = treeOf(fake.repo.head);
 
     fake.run();
@@ -1553,7 +1636,7 @@ describe("createReleaseCommand() — the gate record", () => {
   });
 
   it("never consults a record on a fresh release", () => {
-    const fake = fakeRepo();
+    const fake = createFakeRepo();
     fake.repo.records.set("v1.1.0", {
       version: "1.1.0",
       baseTree: treeOf(fake.repo.head),
@@ -1576,7 +1659,7 @@ describe("createReleaseCommand() — the gate record", () => {
   });
 
   it("writes no record for a gate run under --allow-dirty over changes the release does not carry, so a clean rerun gates again", () => {
-    const fake = fakeRepo();
+    const fake = createFakeRepo();
     fake.repo.untracked = ["scratch.ts"];
 
     const logs = fake.run([], { ...RESUME_FLAGS, "allow-dirty": true });
@@ -1586,7 +1669,7 @@ describe("createReleaseCommand() — the gate record", () => {
   });
 
   it("writes no record under --allow-unverified", () => {
-    const fake = fakeRepo();
+    const fake = createFakeRepo();
 
     fake.run([], { ...RESUME_FLAGS, "allow-unverified": true });
 
@@ -1594,7 +1677,7 @@ describe("createReleaseCommand() — the gate record", () => {
   });
 
   it("prints a note and still commits and tags when the record cannot be written", () => {
-    const fake = fakeRepo();
+    const fake = createFakeRepo();
     fake.deps.writeGateRecord.mockImplementation((): void => {
       throw new Error("EROFS: read-only file system");
     });
@@ -1609,7 +1692,7 @@ describe("createReleaseCommand() — the gate record", () => {
   });
 
   it("says nothing was written when the gate fails on a fresh release", () => {
-    const fake = fakeRepo();
+    const fake = createFakeRepo();
     fake.deps.runGate.mockImplementation((): GateOutcome => "failed");
 
     expect(errorFrom(() => fake.run()).message).toBe(
@@ -1630,7 +1713,7 @@ describe("createReleaseCommand() — the gate record", () => {
   });
 
   it("resumes a release whose tag failed after the commit, tagging it without running the gate again", () => {
-    const fake = fakeRepo();
+    const fake = createFakeRepo();
     let attempts = 0;
     fake.deps.createTag.mockImplementation((_cwd: string, tag: string): void => {
       attempts += 1;
@@ -1747,6 +1830,47 @@ describe("forge release end to end in a real repository", () => {
     }
   });
 
+  it("refuses an untracked file the release does not carry when status.showUntrackedFiles=no hides it from git status", async () => {
+    const fixture = releaseRepo();
+    const { root, gateLog } = fixture;
+    try {
+      git(root, ["config", "status.showUntrackedFiles", "no"]);
+      writeFileSync(join(root, "src/new.ts"), "export const fresh = 1;\n");
+
+      let thrown: unknown;
+      try {
+        await release(root);
+      } catch (error) {
+        thrown = error;
+      }
+
+      expect({
+        porcelain: git(root, ["status", "--porcelain"]),
+        refusal: thrown instanceof ReleaseError ? thrown.kind : String(thrown),
+        tagged: git(root, ["tag", "--list", "v1.0.1"]).trim(),
+        gateRuns: readFileSync(gateLog, "utf-8"),
+      }).toEqual({ porcelain: "", refusal: "working-tree-dirty", tagged: "", gateRuns: "" });
+    } finally {
+      cleanup(fixture);
+    }
+  });
+
+  it("commits and tags past a pre-commit hook that would refuse, since the release commit runs no git hook", async () => {
+    const fixture = releaseRepo();
+    const { root, gateLog } = fixture;
+    try {
+      const hook = join(root, ".git", "hooks", "pre-commit");
+      writeFileSync(hook, "#!/bin/sh\nexit 1\n");
+      chmodSync(hook, 0o755);
+
+      await release(root);
+
+      expect(snapshot(root, gateLog)).toEqual({ workHeadings: 1, headHeadings: 1, version: "1.0.1", tagged: true, gateRuns: 1 });
+    } finally {
+      cleanup(fixture);
+    }
+  });
+
   describe("forge release across linked worktrees", () => {
     const ALLOW_BRANCH = { "allow-branch": true };
 
@@ -1797,7 +1921,7 @@ describe("forge release end to end in a real repository", () => {
           inTask: existsSync(join(task, ".forge")),
           gateRuns: snapshot(task, gateLog).gateRuns,
         }).toEqual({
-          tail: ["\nTagged v1.0.1. Push from the host:", "  git push && git push --tags"],
+          tail: ["\nTagged v1.0.1. Push from the host:", "  git push && git push origin refs/tags/v1.0.1"],
           subject: "chore: release 1.0.1",
           tagged: true,
           shared: true,
@@ -1812,7 +1936,7 @@ describe("forge release end to end in a real repository", () => {
   });
 });
 
-const LATER_DAY = new Date(2026, 2, 9);
+const laterDay = new Date(2026, 2, 9);
 
 type Workflow = "commit-all" | "commit-code-only" | "unreleased-entry" | "v-body-entry" | "edit-after-host-commit";
 
@@ -1834,7 +1958,7 @@ function afterWorkflow(workflow: Workflow) {
     fake.land("chore: release 1.1.0", RELEASE_FILES);
     fake.repo.work["CHANGELOG.md"] = changelog().replace("- a thing", "- a thing\n- an edit");
   }
-  fake.repo.today = LATER_DAY;
+  fake.repo.today = laterDay;
   return fake;
 }
 
@@ -1961,11 +2085,11 @@ describe("createReleaseCommand() — the re-dating rule", () => {
 
   it("re-dates a release committed on HEAD only when an entry reached its working [Unreleased]", () => {
     const kept = committedRepo();
-    kept.repo.today = LATER_DAY;
+    kept.repo.today = laterDay;
     const keptRow = kept.run([], { ...RESUME_FLAGS, dry: true })[3];
 
     const edited = committedRepo();
-    edited.repo.today = LATER_DAY;
+    edited.repo.today = laterDay;
     edited.repo.work["CHANGELOG.md"] = (edited.repo.work["CHANGELOG.md"] ?? "").replace(
       "## [Unreleased]\n\n_Nothing yet._",
       "## [Unreleased]\n\n- a later thing",
@@ -1980,7 +2104,7 @@ describe("createReleaseCommand() — the re-dating rule", () => {
 });
 
 describe("createReleaseCommand() — what an open release refuses", () => {
-  function refusal(fake: ReturnType<typeof fakeRepo>, args: string[] = [], flags = RESUME_FLAGS) {
+  function refusal(fake: ReturnType<typeof createFakeRepo>, args: string[] = [], flags = RESUME_FLAGS) {
     const err = errorFrom(() => fake.run(args, flags));
     return {
       kind: err.kind,
@@ -2009,7 +2133,7 @@ describe("createReleaseCommand() — what an open release refuses", () => {
   });
 
   it("refuses an unbumped package.json that changes more than its version", () => {
-    const fake = fakeRepo();
+    const fake = createFakeRepo();
     fake.repo.work["package.json"] = MANIFEST_1_0_0.replace('"version"', '"private": true,\n  "version"');
 
     expect(refusal(fake)).toEqual(PKG_BEYOND);
@@ -2039,7 +2163,7 @@ describe("createReleaseCommand() — what an open release refuses", () => {
 
   const finish = "\nFinish 1.1.0 first: run the release again with 1.1.0.";
 
-  const untagged: { detection: string; setup: () => ReturnType<typeof fakeRepo>; message: string }[] = [
+  const untagged: { detection: string; setup: () => ReturnType<typeof createFakeRepo>; message: string }[] = [
     {
       detection: "HEAD is forge's release commit for W",
       setup: () => committedRepo(),
@@ -2121,23 +2245,10 @@ describe("createReleaseCommand() — what an open release refuses", () => {
 
     expect(fake.deps.commit.mock.calls.map((call) => call[2])).toEqual([["package.json", "CHANGELOG.md", "bun.lock", SECTIONS_FILE]]);
   });
-
-  it("refuses a tree git calls dirty while listing no change, in the generic words", () => {
-    const fake = fakeRepo();
-    fake.deps.isWorkingTreeClean.mockImplementation(() => false);
-
-    expect(refusal(fake)).toEqual({
-      kind: "working-tree-dirty",
-      message: "Working tree is not clean. Commit the changes or have the user set them aside, or run the release with --allow-dirty.",
-      writes: 0,
-      commits: 0,
-      gate: 0,
-    });
-  });
 });
 
 describe("createReleaseCommand() — the gate's place around the write", () => {
-  function orderOf(fake: ReturnType<typeof fakeRepo>): string[] {
+  function orderOf(fake: ReturnType<typeof createFakeRepo>): string[] {
     const order: string[] = [];
     fake.deps.runGate.mockImplementation((): GateOutcome => {
       order.push("gate");
@@ -2151,7 +2262,7 @@ describe("createReleaseCommand() — the gate's place around the write", () => {
   }
 
   it("gates a fresh release before writing it", () => {
-    const fake = fakeRepo();
+    const fake = createFakeRepo();
     const order = orderOf(fake);
 
     fake.run();
@@ -2160,7 +2271,7 @@ describe("createReleaseCommand() — the gate's place around the write", () => {
   });
 
   it("writes nothing when the gate fails on a fresh release", () => {
-    const fake = fakeRepo();
+    const fake = createFakeRepo();
     const before = { ...fake.repo.work };
     fake.deps.runGate.mockImplementation((): GateOutcome => "failed");
 

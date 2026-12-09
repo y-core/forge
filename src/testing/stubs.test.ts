@@ -4,7 +4,6 @@ import { join } from "node:path";
 
 const STUBS = ["node.d.ts", "bun.d.ts"] as const;
 
-// Each `declare module "…" { … }` block is cut out by brace depth, so what remains is the file's top level.
 function topLevel(source: string): string {
   const code = source.replace(/\/\/.*$/gm, "");
   let depth = 0;

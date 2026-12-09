@@ -122,7 +122,7 @@ function noteFile(spec = SPEC, stream: PdfTestBody = embedded(), trailer?: strin
   );
 }
 
-const CUT_OFF = (await deflate(Uint8Array.from({ length: MiB }, (_unused, at) => (at * 7) % 256))).subarray(0, 4096);
+const truncatedDeflate = (await deflate(Uint8Array.from({ length: MiB }, (_unused, at) => (at * 7) % 256))).subarray(0, 4096);
 
 const NOTE: PdfAttachment = {
   name: "note.txt",
@@ -226,13 +226,29 @@ describe("readPdfAttachments refuses, as a failed Result and never a throw or a 
   });
 
   for (const { fault, stream, because } of [
-    { fault: "an indirect /Length", stream: `<< ${PLAIN} /Length 5 0 R >>\nstream\nhello\nendstream`, because: "no direct /Length" },
-    { fault: "a multi-digit indirect /Length", stream: `<< ${PLAIN} /Length 12 0 R >>\nstream\nhello\nendstream`, because: "no direct /Length" },
-    { fault: "a corrupt deflate payload", stream: { entries: `${PLAIN} /Filter /FlateDecode`, payload: latin1("not deflate") }, because: "" },
-    { fault: "a deflate payload cut off partway", stream: { entries: `${PLAIN} /Filter /FlateDecode`, payload: CUT_OFF }, because: "" },
+    {
+      fault: "an indirect /Length",
+      stream: `<< ${PLAIN} /Length 5 0 R >>\nstream\nhello\nendstream`,
+      because: "object 4 declares no direct /Length for its stream",
+    },
+    {
+      fault: "a multi-digit indirect /Length",
+      stream: `<< ${PLAIN} /Length 12 0 R >>\nstream\nhello\nendstream`,
+      because: "object 4 declares no direct /Length for its stream",
+    },
+    {
+      fault: "a corrupt deflate payload",
+      stream: { entries: `${PLAIN} /Filter /FlateDecode`, payload: latin1("not deflate") },
+      because: "a /FlateDecode stream does not inflate — the file is corrupt or cut off",
+    },
+    {
+      fault: "a deflate payload cut off partway",
+      stream: { entries: `${PLAIN} /Filter /FlateDecode`, payload: truncatedDeflate },
+      because: "a /FlateDecode stream does not inflate — the file is corrupt or cut off",
+    },
   ]) {
     test(`a malformed object: ${fault}`, async () => {
-      expect(await refusalOf(readPdfAttachments(noteFile(SPEC, stream)))).toContain(because);
+      expect(await refusalOf(readPdfAttachments(noteFile(SPEC, stream)))).toBe(because);
     });
   }
 
@@ -256,6 +272,17 @@ describe("readPdfAttachments refuses, as a failed Result and never a throw or a 
     });
   }
 
+  test("an attachment whose /Filter resolves to /FlateDecode only through a reference, which would come back still compressed", async () => {
+    const file = fileOf([
+      [1, CATALOG],
+      [2, "<< /Names [(note.txt) 3 0 R] >>"],
+      [3, SPEC],
+      [4, embedded(`${PLAIN} /Filter 5 0 R`, await deflate(latin1("hello")))],
+      [5, "/FlateDecode"],
+    ]);
+    expect(await refusalOf(readPdfAttachments(file))).toContain("does not write out");
+  });
+
   for (const { fault, entries } of [
     { fault: "no /Params", entries: "/Type /EmbeddedFile /Subtype /text#2fplain" },
     { fault: "/Params without /ModDate", entries: "/Type /EmbeddedFile /Subtype /text#2fplain /Params << /Size 5 >>" },
@@ -266,9 +293,42 @@ describe("readPdfAttachments refuses, as a failed Result and never a throw or a 
     });
   }
 
+  test("an attachment refused by its place in the list, never by the name the file gives it", async () => {
+    const hostile = `<< /Type /Filespec /UF (${"Jane Doe passport ".repeat(4_000)}) /EF << /F 4 0 R >> >>`;
+    const undated = embedded("/Type /EmbeddedFile /Subtype /text#2fplain");
+    expect(await refusalOf(readPdfAttachments(noteFile(hostile, undated)))).toBe("attachment entry 1 carries no valid /ModDate");
+    expect(await refusalOf(readPdfAttachments(noteFile(hostile, `<< ${PLAIN} >>`)))).toBe("attachment entry 1 carries no embedded file stream");
+  });
+
   test("a file carrying more top-level objects than maxObjects", async () => {
     await expect(readPdfAttachments(noteFile(), { maxObjects: 4 })).resolves.toEqual({ ok: true, data: [NOTE] });
     expect(await refusalOf(readPdfAttachments(noteFile(), { maxObjects: 3 }))).toContain("more than 3 objects");
+  });
+
+  for (const [name, value] of [
+    ["maxInputBytes", Number.NaN],
+    ["maxObjects", Number.POSITIVE_INFINITY],
+    ["maxInflatedBytes", -1],
+    ["maxAttachments", "10" as unknown as number],
+  ] as const) {
+    test(`a limit that is no finite number of 0 or more: ${name} of ${String(value)}`, async () => {
+      expect(await refusalOf(readPdfAttachments(noteFile(), { [name]: value }))).toBe(
+        `limits.${name} is ${String(value)}, not a finite number of 0 or more — pass a finite limit, or leave it unset`,
+      );
+    });
+  }
+
+  test("a file listing more /EmbeddedFiles entries than maxAttachments, or past 1,000 when no limits are passed", async () => {
+    const listing = (count: number): Uint8Array<ArrayBuffer> =>
+      fileOf([
+        [1, CATALOG],
+        [2, `<< /Names [${"(note.txt) 3 0 R ".repeat(count)}] >>`],
+        [3, SPEC],
+        [4, embedded()],
+      ]);
+    await expect(readPdfAttachments(listing(3), { maxAttachments: 3 })).resolves.toEqual({ ok: true, data: [NOTE, NOTE, NOTE] });
+    expect(await refusalOf(readPdfAttachments(listing(4), { maxAttachments: 3 }))).toContain("more than 3 attachments");
+    expect(await refusalOf(readPdfAttachments(listing(1_001)))).toContain("more than 1000 attachments");
   });
 
   test("a file whose object stream packs more objects than maxObjects leaves", async () => {
@@ -332,6 +392,14 @@ describe("readPdfAttachments reads what a file declares", () => {
       await expect(readPdfAttachments(noteFile(spec))).resolves.toEqual({ ok: true, data: [{ ...NOTE, relationship: "Unspecified" }] });
     });
   }
+
+  test("reads an /EmbeddedFiles tree that lists no file as an empty list", async () => {
+    const file = fileOf([
+      [1, CATALOG],
+      [2, "<< /Names [] >>"],
+    ]);
+    await expect(readPdfAttachments(file)).resolves.toEqual({ ok: true, data: [] });
+  });
 
   test("reads a stream with no /Subtype as application/octet-stream", async () => {
     const file = noteFile(SPEC, embedded(PLAIN.replace("/Subtype /text#2fplain ", "")));
@@ -436,6 +504,21 @@ describe("readPdfAttachments reads each object once, however many entries reach 
     const { settled, produced } = await inflatedDuring(async () => await readPdfAttachments(file, { maxTotalDecodedBytes: MiB }));
     expect(settled.ok && settled.data.map((attachment) => attachment.bytes.length)).toEqual(Array.from({ length: 40 }, () => MiB));
     expect(produced).toBe(MiB);
+  });
+
+  test("retains no buffer past the decoded bytes, so 400 empty compressed streams hold no memory", async () => {
+    const streams = Array.from({ length: 400 }, (_unused, at) => at + 10);
+    const empty = await deflate(new Uint8Array(0));
+    const file = fileOf([
+      [1, CATALOG],
+      [2, `<< /Names [${streams.map((id) => `(f${id}.bin) ${id + 400} 0 R`).join(" ")}] >>`],
+      ...streams.map((id) => [id + 400, SPEC.replace("4 0 R", `${id} 0 R`)] as const),
+      ...streams.map((id) => [id, embedded(`${PLAIN} /Filter /FlateDecode`, empty)] as const),
+    ]);
+    const read = await readPdfAttachments(file);
+    if (!read.ok) throw read.error;
+    expect(read.data).toHaveLength(400);
+    expect(read.data.reduce((retained, attachment) => retained + attachment.bytes.buffer.byteLength, 0)).toBe(0);
   });
 
   test("reads 1,000 entries naming one file specification padded past 256 KiB inside two seconds", async () => {

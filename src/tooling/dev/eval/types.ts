@@ -30,8 +30,7 @@ export interface SessionMetrics {
   toolCalls: number;
   toolsByName: Record<string, number>;
   docReads: DocReads;
-  /** `ToolSearch` calls; absent from a round recorded before it was. */
-  toolSearchCalls?: number;
+  toolSearchCalls: number;
 }
 
 /** A commit of the checkout and the changes `git status --porcelain` reported against it, read once before a round or a check writes anything. */
@@ -129,7 +128,7 @@ export interface EvalEnv {
   checkout: string;
   /** The directory holding one subdirectory per task, `consumer-base/` and `results/`. */
   evalsDir: string;
-  /** Throwaway trees and per-round MCP configs, all removed or rewritten by the next run. */
+  /** Throwaway trees, each removed or rewritten by the next run. */
   treesDir: string;
   /** Raw diffs and consumer templates, outside the repository. */
   cacheDir: string;
@@ -222,14 +221,17 @@ export interface RoundFile {
   forgeSha: string;
   /** The `--setting-sources` every session in the round ran under. */
   settingSources: string[];
-  /** The `claude --version` every session ran under; absent from a round recorded before it was. */
-  claudeVersion?: string;
-  /** The surface every session ran on; absent from a round recorded before it was, which ran headless. */
-  mode?: SessionMode;
-  /** Whether Code Mode was on for every session; absent from a round recorded before it was. */
-  codeMode?: boolean;
+  /** The `claude --version` every session ran under. */
+  claudeVersion: string;
+  /** The surface every session ran on. */
+  mode: SessionMode;
+  /** Whether Code Mode was on for every session. */
+  codeMode: boolean;
   tasks: Record<string, TaskResult>;
 }
+
+/** What a round file records its sessions ran under: every field but its schema and its tasks. */
+export type RoundHeader = Omit<RoundFile, "schema" | "tasks">;
 
 /** What `compareRounds` prints, and whether any task regressed. */
 export interface RoundComparison {

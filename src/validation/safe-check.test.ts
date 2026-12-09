@@ -52,8 +52,6 @@ describe("vouchedMessage", () => {
     ).toBeUndefined();
   });
 
-  // The registration is keyed by the predicate, so a plain `v.check` reusing a vouched one still
-  // resolves to the vouched message — the safe direction, and the reason this is stated as a test.
   it("resolves a plain `v.check` that reuses a vouched requirement to the vouched message", () => {
     createVouchedCheck(longEnough, "must be longer than three characters");
 

@@ -1,6 +1,6 @@
 const SEGMENT_BOUNDARY = /[^\p{L}\p{N}]+|(?<=\p{Ll})(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll})|(?<=\p{L})(?=\p{N})|(?<=\p{N})(?=\p{L})/u;
 
-/** Lowercases and drops `_` and `-`, so `userEmail`, `user_email` and `USER-EMAIL` match one stem. @internal */
+/** Lowercases a key and drops its `_` and `-`. @internal */
 export function normalizeLogKey(key: string): string {
   return key.toLowerCase().replaceAll("_", "").replaceAll("-", "");
 }

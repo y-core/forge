@@ -1,11 +1,13 @@
 import { v } from "../../validation/validation";
 import type { AuthFactorKind } from "../types";
+import { CLIENT_ID_LENGTH, CLIENT_URI_MAX, createBoundedTextSchema } from "./registration";
 import type {
   AuthBackChannelDeletions,
   AuthBackChannelErrorCode,
   AuthBackChannelResult,
   AuthBackChannelRevoked,
   AuthBackChannelSession,
+  AuthBackChannelUserExists,
 } from "./types";
 
 const ERROR_CODES: Record<AuthBackChannelErrorCode, true> = {
@@ -18,19 +20,13 @@ const ERROR_CODES: Record<AuthBackChannelErrorCode, true> = {
 
 const FACTOR_KINDS: Record<AuthFactorKind, true> = { "email-otp": true, passkey: true, "recovery-code": true, "totp-app": true };
 
-const CLIENT_ID_MAX = 36;
 // A client secret is the base64url of 32 bytes; `verifyClientSecret` checks the shape itself.
 const CLIENT_SECRET_MAX = 64;
 const CODE_MAX = 256;
 // RFC 7636 §4.1's longest verifier; `verifyPkceProof` checks the shape itself.
 const VERIFIER_MAX = 128;
-const REDIRECT_URI_MAX = 2048;
 const USER_ID_MAX = 36;
 const TOKEN_HASH_BYTES = 32;
-
-function boundedText(max: number) {
-  return v.pipe(v.string(), v.minLength(1), v.maxLength(max));
-}
 
 function wholeNumberSchema(min: number) {
   return v.pipe(v.number(), v.integer(), v.minValue(min), v.maxValue(Number.MAX_SAFE_INTEGER));
@@ -46,15 +42,15 @@ function tokenHashSchema() {
 // Each call's schema reads only its own fields: the credentials are read, and checked, before it runs.
 /** The client id and secret every call carries. @internal */
 export function createCredentialsSchema() {
-  return v.object({ clientId: boundedText(CLIENT_ID_MAX), clientSecret: boundedText(CLIENT_SECRET_MAX) });
+  return v.object({ clientId: createBoundedTextSchema(CLIENT_ID_LENGTH), clientSecret: createBoundedTextSchema(CLIENT_SECRET_MAX) });
 }
 
 /** The `token` input: the code, the PKCE verifier, the redirect URI the code was sent to, and the hash of the token the app minted. @internal */
 export function createTokenInputSchema() {
   return v.object({
-    code: boundedText(CODE_MAX),
-    codeVerifier: boundedText(VERIFIER_MAX),
-    redirectUri: boundedText(REDIRECT_URI_MAX),
+    code: createBoundedTextSchema(CODE_MAX),
+    codeVerifier: createBoundedTextSchema(VERIFIER_MAX),
+    redirectUri: createBoundedTextSchema(CLIENT_URI_MAX),
     tokenHash: tokenHashSchema(),
   });
 }
@@ -66,7 +62,7 @@ export function createSessionInputSchema() {
 
 /** The `userExists` input: the user id the app holds. @internal */
 export function createUserExistsInputSchema() {
-  return v.object({ userId: boundedText(USER_ID_MAX) });
+  return v.object({ userId: createBoundedTextSchema(USER_ID_MAX) });
 }
 
 /** The `deletions` input: the last `seq` the app read, `0` when absent, and an optional page size. @internal */
@@ -101,6 +97,11 @@ export function createRevokedAnswerSchema(): v.GenericSchema<unknown, AuthBackCh
   return v.object({ revoked: v.boolean() });
 }
 
+/** The `userExists` answer: whether the auth host still holds an account under the id. @internal */
+export function createUserExistsAnswerSchema(): v.GenericSchema<unknown, AuthBackChannelUserExists> {
+  return v.object({ exists: v.boolean() });
+}
+
 /** The `deletions` answer: the tombstones after the cursor, the cursor to pull from next, whether a full page came back and the oldest `seq` the feed still holds. @internal */
 export function createDeletionsAnswerSchema(): v.GenericSchema<unknown, AuthBackChannelDeletions> {
   return v.object({
@@ -111,7 +112,6 @@ export function createDeletionsAnswerSchema(): v.GenericSchema<unknown, AuthBack
   });
 }
 
-// The answer is read through a schema, never trusted by its type: the auth host and the app deploy apart, so either may run a version the other was not built against.
 /** A call's result: `{ ok: true, data }` with `data` as `schema` reads it, or `{ ok: false, error }` with a code the back channel refuses with. @internal */
 export function createResultSchema<T>(schema: v.GenericSchema<unknown, T>): v.GenericSchema<unknown, AuthBackChannelResult<T>> {
   return v.variant("ok", [

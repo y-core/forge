@@ -18,7 +18,7 @@ import { authGrantCtx, createAuthRelyingServices } from "./services";
 import type { AuthBackChannelBinding, AuthRelyingOptions } from "./types";
 
 const CLIENT_ID = "01920000-0000-7000-8000-0000000000c1";
-const CLIENT_SECRET = base64urlEncode(new Uint8Array(32).fill(9));
+const fixedClientSecret = base64urlEncode(new Uint8Array(32).fill(9));
 const TOKEN = "t".repeat(43);
 const AT = 1_765_000_000_000;
 
@@ -31,7 +31,7 @@ function sessionAnswer(role = "member"): AuthBackChannelSession {
   };
 }
 
-function stubBinding(answer: () => unknown): AuthBackChannelBinding & { readonly sent: AuthBackChannelSessionInput[] } {
+function createFakeBinding(answer: () => unknown): AuthBackChannelBinding & { readonly sent: AuthBackChannelSessionInput[] } {
   const sent: AuthBackChannelSessionInput[] = [];
   const unused = () => Promise.reject(new Error("not called"));
   return {
@@ -48,7 +48,7 @@ function stubBinding(answer: () => unknown): AuthBackChannelBinding & { readonly
 }
 
 function relyingOptions(binding: AuthBackChannelBinding, overrides: Partial<AuthRelyingOptions> = {}): AuthRelyingOptions {
-  return { binding: () => binding, clientId: CLIENT_ID, clientSecret: () => CLIENT_SECRET, ...overrides };
+  return { binding: () => binding, clientId: CLIENT_ID, clientSecret: () => fixedClientSecret, ...overrides };
 }
 
 function relyingApp(options: AuthRelyingOptions, clock: { now: number } = { now: AT }, services = createAuthRelyingServices(options)): Forge {
@@ -65,7 +65,7 @@ function relyingApp(options: AuthRelyingOptions, clock: { now: number } = { now:
 
 describe("createAuthRelyingServices — requireAuth over the back channel", () => {
   it("admits a session the auth host resolves, carrying its identity and the grant's role", async () => {
-    const binding = stubBinding(() => ok(sessionAnswer()));
+    const binding = createFakeBinding(() => ok(sessionAnswer()));
     const res = await relyingApp(relyingOptions(binding)).request("/notes");
 
     expect(res.status).toBe(200);
@@ -76,14 +76,14 @@ describe("createAuthRelyingServices — requireAuth over the back channel", () =
   });
 
   it("asks the auth host by the token's hash, carrying the client's id and secret", async () => {
-    const binding = stubBinding(() => ok(sessionAnswer()));
+    const binding = createFakeBinding(() => ok(sessionAnswer()));
     await relyingApp(relyingOptions(binding)).request("/notes");
 
-    expect(binding.sent).toEqual([{ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET, tokenHash: await sha256(TOKEN) }]);
+    expect(binding.sent).toEqual([{ clientId: CLIENT_ID, clientSecret: fixedClientSecret, tokenHash: await sha256(TOKEN) }]);
   });
 
   it("makes a user whose grant carries the role `admin` the app's administrator", async () => {
-    const binding = stubBinding(() => ok(sessionAnswer("admin")));
+    const binding = createFakeBinding(() => ok(sessionAnswer("admin")));
     const res = await relyingApp(relyingOptions(binding)).request("/notes");
 
     expect(await res.json()).toMatchObject({ identity: { isAdmin: true }, grant: { role: "admin" } });
@@ -91,7 +91,7 @@ describe("createAuthRelyingServices — requireAuth over the back channel", () =
 
   it("sends a session revoked on the auth host to sign in on the next request when cacheMs is 0", async () => {
     let revoked = false;
-    const binding = stubBinding(() => ok(revoked ? null : sessionAnswer()));
+    const binding = createFakeBinding(() => ok(revoked ? null : sessionAnswer()));
     const app = relyingApp(relyingOptions(binding, { cacheMs: 0 }));
 
     const first = await app.request("/notes");
@@ -108,7 +108,7 @@ describe("createAuthRelyingServices — requireAuth over the back channel", () =
 
   it("reuses a resolved session for cacheMs, then asks the auth host again", async () => {
     let revoked = false;
-    const binding = stubBinding(() => ok(revoked ? null : sessionAnswer()));
+    const binding = createFakeBinding(() => ok(revoked ? null : sessionAnswer()));
     const clock = { now: AT };
     const app = relyingApp(relyingOptions(binding, { cacheMs: 10_000 }), clock);
 
@@ -124,7 +124,7 @@ describe("createAuthRelyingServices — requireAuth over the back channel", () =
 
   it("reuses a resolved session no later than the parent session's own expiry, asking the auth host again from that instant", async () => {
     const expiresAt = AT + 5_000;
-    const binding = stubBinding(() => ok({ ...sessionAnswer(), session: { ...sessionAnswer().session, expiresAt } }));
+    const binding = createFakeBinding(() => ok({ ...sessionAnswer(), session: { ...sessionAnswer().session, expiresAt } }));
     const clock = { now: AT };
     const app = relyingApp(relyingOptions(binding, { cacheMs: 10_000 }), clock);
 
@@ -140,7 +140,7 @@ describe("createAuthRelyingServices — requireAuth over the back channel", () =
 
   it("answers 503, never anonymous, when the binding throws, logging the failure by its kind", async () => {
     const logs = captureLogs();
-    const binding = stubBinding(() => {
+    const binding = createFakeBinding(() => {
       throw new TypeError("binding down");
     });
     const res = await relyingApp(relyingOptions(binding, { logger: () => logs.logger })).request("/notes");
@@ -159,14 +159,14 @@ describe("createAuthRelyingServices — requireAuth over the back channel", () =
     ["a result whose data is not a session", () => ok({ user: "u1" })],
     ["an answer that is not a result", () => "<html>"],
   ])("answers 503 for %s", async (_label, answer) => {
-    const res = await relyingApp(relyingOptions(stubBinding(answer), { logger: () => captureLogs().logger })).request("/notes");
+    const res = await relyingApp(relyingOptions(createFakeBinding(answer), { logger: () => captureLogs().logger })).request("/notes");
 
     expect(res.status).toBe(503);
   });
 
   it("answers 503 when the auth host hangs past timeoutMs, as when it fails", async () => {
     const logs = captureLogs();
-    const binding = stubBinding(() => new Promise(() => {}));
+    const binding = createFakeBinding(() => new Promise(() => {}));
     const res = await relyingApp(relyingOptions(binding, { timeoutMs: 100, logger: () => logs.logger })).request("/notes");
 
     expect({ status: res.status, reasons: logs.records.map((record) => record.data?.["reason"]) }).toEqual({ status: 503, reasons: ["timeout"] });
@@ -174,7 +174,7 @@ describe("createAuthRelyingServices — requireAuth over the back channel", () =
 
   it("never serves a cached session past cacheMs when the auth host then fails", async () => {
     let down = false;
-    const binding = stubBinding(() => (down ? err("unavailable") : ok(sessionAnswer())));
+    const binding = createFakeBinding(() => (down ? err("unavailable") : ok(sessionAnswer())));
     const clock = { now: AT };
     const app = relyingApp(relyingOptions(binding, { cacheMs: 5_000, logger: () => captureLogs().logger }), clock);
 
@@ -186,10 +186,34 @@ describe("createAuthRelyingServices — requireAuth over the back channel", () =
   });
 });
 
+describe("createAuthRelyingServices — the session cache's bound", () => {
+  it("holds at most 1 000 sessions, dropping the oldest to make room for the next", async () => {
+    const binding = createFakeBinding(() => ok(sessionAnswer()));
+    const services = createAuthRelyingServices(relyingOptions(binding, { cacheMs: 10_000 }));
+    const app = new Forge();
+    app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
+    app.use("*", (context, next) => {
+      sessionCtx.get(context).set(AUTH_SESSION_TOKEN_KEY, context.request.headers.get("x-token") ?? TOKEN);
+      return next();
+    });
+    app.use("*", requireAuth({ services, factors: services.factors, signinPath: "/auth/signin", stepUpPath: "/auth/verify", now: () => AT }));
+    mapHandler(app, "GET", "/notes", () => new Response("ok"));
+    const visit = (index: number) => app.request("/notes", { headers: { "x-token": `${index}`.padStart(43, "t") } });
+
+    for (let index = 0; index <= 1_000; index++) await visit(index);
+    const filled = binding.sent.length;
+    await visit(1_000);
+    const newestKept = binding.sent.length;
+    await visit(0);
+
+    expect({ filled, newestKept, oldestAskedAgain: binding.sent.length }).toEqual({ filled: 1_001, newestKept: 1_001, oldestAskedAgain: 1_002 });
+  });
+});
+
 describe("createAuthRelyingServices — evictSession", () => {
   it("stops reusing an evicted session inside cacheMs, asking the auth host again", async () => {
     let revoked = false;
-    const binding = stubBinding(() => ok(revoked ? null : sessionAnswer()));
+    const binding = createFakeBinding(() => ok(revoked ? null : sessionAnswer()));
     const services = createAuthRelyingServices(relyingOptions(binding, { cacheMs: 10_000 }));
     const app = relyingApp(relyingOptions(binding, { cacheMs: 10_000 }), { now: AT }, services);
 
@@ -208,7 +232,7 @@ describe("createAuthRelyingServices — evictSession", () => {
 
   it("leaves another session's cached entry alone, and evicts a hash nothing is cached under without throwing", async () => {
     let revoked = false;
-    const binding = stubBinding(() => ok(revoked ? null : sessionAnswer()));
+    const binding = createFakeBinding(() => ok(revoked ? null : sessionAnswer()));
     const services = createAuthRelyingServices(relyingOptions(binding, { cacheMs: 10_000 }));
     const app = relyingApp(relyingOptions(binding, { cacheMs: 10_000 }), { now: AT }, services);
 
@@ -225,7 +249,7 @@ describe("createAuthRelyingServices — evictSession", () => {
     let gate: Promise<void> | null = new Promise((open) => {
       release = open;
     });
-    const binding = stubBinding(async () => {
+    const binding = createFakeBinding(async () => {
       const answer = revoked ? null : sessionAnswer();
       if (gate !== null) await gate;
       return ok(answer);
@@ -247,7 +271,7 @@ describe("createAuthRelyingServices — evictSession", () => {
 
   it("evicts only its own instance's cache, so another isolate serves the session until its entry lapses", async () => {
     let revoked = false;
-    const binding = stubBinding(() => ok(revoked ? null : sessionAnswer()));
+    const binding = createFakeBinding(() => ok(revoked ? null : sessionAnswer()));
     const options = relyingOptions(binding, { cacheMs: 10_000 });
     const [servicesA, servicesB] = [createAuthRelyingServices(options), createAuthRelyingServices(options)];
     const [appA, appB] = [relyingApp(options, { now: AT }, servicesA), relyingApp(options, { now: AT }, servicesB)];
@@ -265,7 +289,7 @@ describe("createAuthRelyingServices — evictSession", () => {
 });
 
 describe("createAuthRelyingServices — construction", () => {
-  const binding = stubBinding(() => ok(sessionAnswer()));
+  const binding = createFakeBinding(() => ok(sessionAnswer()));
 
   it("holds the session cookie to the longest a parent session can live, and owes no factor", async () => {
     const services = createAuthRelyingServices(relyingOptions(binding));
@@ -298,7 +322,7 @@ describe("createAuthRelyingServices — construction", () => {
     expect([client.clientId, client.binding(undefined as never), await client.clientSecret(undefined as never)]).toEqual([
       CLIENT_ID,
       binding,
-      CLIENT_SECRET,
+      fixedClientSecret,
     ]);
   });
 

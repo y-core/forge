@@ -11,8 +11,8 @@ const PUNCTUATION = /[\p{P}\p{S}]/u;
 const WHITESPACE = /\s/;
 const MAX_TAG_LENGTH = 1024;
 
-// micromark reads a tag one UTF-16 code unit at a time, so an astral letter never matches; the dialect keeps that.
 function matchesUnit(pattern: RegExp, code: number): boolean {
+  // micromark reads a tag one UTF-16 code unit at a time, so an astral letter never matches; the dialect keeps that.
   return !Number.isNaN(code) && pattern.test(String.fromCharCode(code));
 }
 

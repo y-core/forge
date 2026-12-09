@@ -6,7 +6,7 @@ export interface TextStyle {
   tracking?: number | undefined;
 }
 
-/** An ink as PDF's own device RGB, with an optional fourth component carrying its alpha. @internal */
+/** An ink as PDF's own device RGB, with an optional fourth component carrying its alpha. @public */
 export type Ink = readonly [number, number, number, number?];
 
 /** One run of a mark and the paint it carries, in the artwork's own coordinate space. @public */
@@ -17,9 +17,7 @@ export interface PdfArtworkPath {
   weight?: number | undefined;
 }
 
-// The artifact is the contract between the asset pipeline and this engine: plain JSON, so neither
-// namespace names the other's types and the file on disk is what has to stay in step.
-/** A mark converted to paths at build time, which is the only form this engine draws one in. @public */
+/** A mark converted to paths at build time. @public */
 export interface PdfArtwork {
   width: number;
   height: number;
@@ -70,7 +68,6 @@ export interface PdfField {
   labels?: PdfLabels | undefined;
 }
 
-// A-1 is excluded: it is PDF 1.4 and forbids the object streams that make a tagged file affordable.
 /** The PDF/A part and conformance level a render declares. @public */
 export type PdfArchival = "a-2b" | "a-2u" | "a-2a" | "a-3b" | "a-3u" | "a-3a";
 
@@ -102,6 +99,8 @@ export interface PdfConformanceViolation {
 export interface PdfRenderError {
   kind:
     | "max-pages"
+    | "overflow"
+    | "metadata"
     | "color-name"
     | "color-notation"
     | "image"
@@ -112,14 +111,15 @@ export interface PdfRenderError {
     | "font-pack"
     | "pdfa"
     | "attachment"
-    | "artwork";
+    | "artwork"
+    | "geometry";
   message: string;
 }
 
 /** A render outcome, narrowed to this namespace's failure shape. @public */
 export type PdfResult<T> = Result<T, PdfRenderError>;
 
-/** What a node is, in the document's own terms, so the structure tree reads a role and not a shape. @public */
+/** What a node is, in the document's own terms. @public */
 export type PdfTag =
   | "artwork"
   | "heading"
@@ -141,8 +141,6 @@ export type PdfArtifact = "pagination";
 /** What a grouping means to a reader: the containers a structure tree nests its leaves in. @internal */
 export type PdfScopeKind = "cell" | "document" | "item" | "list" | "row" | "sect" | "table";
 
-// Frames are compared by identity and carry no id of their own: two cells holding the same words are
-// two cells, and nothing but the object the cursor pushed can tell them apart.
 /** One grouping open at the moment a node was painted. @internal */
 export interface PdfScopeFrame {
   kind: PdfScopeKind;
@@ -161,7 +159,7 @@ export interface PdfTagged {
   scope?: readonly PdfScopeFrame[] | undefined;
   /** Set where this node is page furniture, which keeps it out of the reading order entirely. */
   artifact?: PdfArtifact | undefined;
-  /** Which of its page's links this node was drawn inside, which is what binds it to an annotation. */
+  /** Which of its page's links this node was drawn inside. */
   link?: number | undefined;
 }
 
@@ -189,8 +187,6 @@ export interface PdfBand {
 /** The embedded faces a document draws with, each under the name a run refers to it by. @public */
 export type PdfDocumentFonts = readonly PdfEmbeddedFont[];
 
-// A pair rather than one face: `face` is discarded once a node carries `embedded`, so a single
-// default would set every bold run in the regular weight.
 /** The embedded faces a whole document is set in, named from `fonts`, one per base face. @public */
 export type PdfDefaultFaces = Record<PdfBaseFace, string>;
 
@@ -217,7 +213,7 @@ export interface PdfEmbeddedFont {
   metrics: PdfEmbeddedMetrics;
 }
 
-/** A face and the code points it can set, which is what a fallback decision is made on. @internal */
+/** A face and the code points it can set. @internal */
 export interface PdfFaceCoverage {
   name: string;
   covers(code: number): boolean;
@@ -276,7 +272,7 @@ export type PdfShading =
   | { kind: "axial"; from: readonly [number, number]; to: readonly [number, number]; stops: PdfShadingStops }
   | { kind: "radial"; from: readonly [number, number, number]; to: readonly [number, number, number]; stops: PdfShadingStops };
 
-/** A gradient's stops, which the type requires two of because one ink is not a gradient. @public */
+/** A gradient's stops, at least two. @public */
 export type PdfShadingStops = readonly [PdfShadingStop, PdfShadingStop, ...PdfShadingStop[]];
 
 /** How a path is painted, beyond the geometry it draws. @internal */
@@ -303,7 +299,7 @@ export interface PdfImage {
   decodeParms?: string | undefined;
   /** How samples map to color, as the `/Decode` array that undoes an Adobe CMYK JPEG's inverted inks. */
   decode?: string | undefined;
-  /** The alpha channel as a separate image, which is the only form PDF carries transparency in. */
+  /** The alpha channel as a separate image. */
   mask?: PdfImage | undefined;
 }
 
@@ -353,9 +349,9 @@ export interface PdfStructureElement {
   page: number;
   mcid: number;
   alt?: string | undefined;
-  /** The run's own words, which is what an outline entry is titled with. */
+  /** The run's own words, which an outline entry is titled with. */
   text?: string | undefined;
-  /** The groupings this run was painted inside, which is what nests it in the tree. */
+  /** The groupings this run was painted inside. */
   scope?: readonly PdfScopeFrame[] | undefined;
   /** Which of its page's links this element covers, where it is a link at all. */
   link?: number | undefined;
@@ -410,15 +406,13 @@ export interface PdfPage {
   nodes: PdfNode[];
   y: number;
   letterheadNodes: number;
-  /** The annotations this page carries, which are placed rather than painted. */
+  /** The annotations this page carries, placed over its content rather than painted into it. */
   links?: PdfLink[] | undefined;
 }
 
-/** Every ink the engine paints with. A palette naming anything else holds a color nothing reads. @public */
+/** Every ink the engine paints with. @public */
 export type PdfInkName = "heading" | "rule" | "letterhead" | "intro";
 
-// Mapped over `PdfInkName` rather than spelled out, so the names a palette may carry and the names a
-// page reads are one list — two that can disagree is how a color came to be accepted and ignored.
 /** What a channel decides about the page it draws; an unset ink emits nothing at all, not black. @internal */
 export type PdfChannel = { readonly [name in PdfInkName]?: Ink | undefined };
 
@@ -440,19 +434,16 @@ export interface PdfCursor {
   readonly pages: PdfPage[];
   readonly channel: PdfChannel;
   readonly paper: PdfResolvedPage;
-  /** What this document measures and breaks its type by, which `place` reads rather than is passed. */
   readonly typesetting: PdfTypesetting;
   /** Where the first line of the current page sits, which is what a break resets `y` to. */
   readonly pageTop: number;
   y: number;
   readonly empty: boolean;
   tagged(tag: PdfTag, draw: () => void, alt?: string): void;
-  /** Draws inside a grouping, so every node `draw` paints records it and the tree can nest them. */
+  /** Draws inside a grouping, which every node `draw` paints records. */
   grouped(frame: PdfScopeFrame, draw: () => void): void;
   /** Draws page furniture, which a reader skips rather than announcing once per page. */
   furniture(kind: PdfArtifact, draw: () => void): void;
-  // `null` is not `undefined` here: a run that resolved its own face down to the base-14 pair has
-  // decided, and the document default must not put it back on a face that cannot set it (§7c).
   /** Draws a run. `undefined` takes the document's default face, `null` is base-14 decided. */
   text(
     run: string,
@@ -572,7 +563,7 @@ export interface PanelProps {
   alpha?: number | undefined;
 }
 
-/** A group that moves to the next page whole rather than breaking inside itself. @public */
+/** A group that moves to the next page whole. @public */
 export interface KeepTogetherProps {
   children: PdfContent;
   gap?: number | undefined;
@@ -601,7 +592,7 @@ export interface TableProps {
   rows: readonly (readonly PdfContent[])[];
 }
 
-/** A page size this engine names; an unlisted size is given as points instead. @public */
+/** A page size this engine names. @public */
 export type PdfPageSize = "a2" | "a3" | "a4" | "a5" | "a6" | "letter" | "legal" | "tabloid";
 
 /** How wide the paper is left at each edge; `all` is what a side that says nothing takes. @public */
@@ -613,7 +604,7 @@ export interface PdfMargin {
   left?: number | undefined;
 }
 
-/** The paper a document is set on, as data rather than a branch inside the engine. @public */
+/** The paper a document is set on. @public */
 export interface PdfPageSpec {
   size?: PdfPageSize | undefined;
   /** The paper in portrait points, which takes precedence over `size`. */
@@ -682,8 +673,6 @@ export interface PdfFragment {
   paint(cursor: PdfCursor): void;
 }
 
-// A parameter because only these two signatures are crossed by both construction styles. Rejected:
-// a module-level `withTypesetting(set, fn)` ambient, which makes `measure(width)` read a global.
 /** How a document measures and breaks its type, and which embedded face sets each weight. @internal */
 export interface PdfTypesetting {
   width(text: string, size: number, style?: TextStyle): number;
@@ -694,21 +683,26 @@ export interface PdfTypesetting {
   embedded(of: PdfBaseFace): PdfEmbeddedFont | undefined;
 }
 
-/** Something that answers what it measures before anything draws it. @public */
+declare const PDF_ELEMENT: unique symbol;
+
+/** A piece of a document that a component builds and only the engine reads. @public */
 export interface PdfElement {
+  readonly [PDF_ELEMENT]: true;
+}
+
+/** What an element is to the engine: what it measures before anything draws it, and the fragments it breaks into. @internal */
+export interface PdfBlock {
   measure(width: number, set?: PdfTypesetting): PdfMeasure;
   fragments(box: PdfBox, set?: PdfTypesetting): readonly PdfFragment[];
   /** Whether this opens a run that is kept with what follows it, as a heading keeps its section. */
   startsSection?: boolean | undefined;
-  /** What this element declares about itself, which is the only thing an audit can read. */
+  /** What this element declares about itself, for an audit to read. */
   audit?: PdfElementAudit | undefined;
-  /** The elements this one contains, which is what lets an audit read past a wrapper. */
+  /** The elements this one contains, which lets an audit read past a wrapper. */
   children?: readonly PdfElement[] | undefined;
 }
 
-// Declared rather than derived from a render: `auditPdf` answers before a byte is laid out, and an
-// element's own closures say nothing a caller could be told.
-/** What an element tells an audit about itself, each field present only where it has that fact. @public */
+/** What an element tells an audit about itself, each field present only where it has that fact. @internal */
 export interface PdfElementAudit {
   table?: { header: boolean } | undefined;
   drawing?: { alt: boolean } | undefined;
@@ -736,7 +730,7 @@ export interface PdfDocument {
 /** What a document may be written as: elements, JSX descriptors, fragments, arrays, or nothing. @public */
 export type PdfContent = PdfElement | readonly PdfContent[] | { type: unknown; props: Record<string, unknown> } | null | undefined | boolean;
 
-/** A document's named colors, which the display list references rather than carrying values. @public */
+/** A document's named colors. @public */
 export interface PdfPalette {
   ink(name: string): Ink | undefined;
 }
@@ -749,18 +743,14 @@ export interface PdfRendererOptions {
   compress?: boolean | undefined;
   /** Whether the file carries an information dictionary and a derived `/ID`; `"none"` where it is unset. */
   metadata?: "none" | "standard" | undefined;
-  /** Whether a structure tree is written, which is what makes a document readable to a screen reader. */
+  /** Whether a structure tree is written for screen readers. */
   tagged?: boolean | undefined;
   /** The natural language a tagged document declares, as a BCP 47 tag; `DEFAULT_PDF_LANG` where unset. */
   lang?: string | undefined;
   /** The color scheme the document draws in; unnamed colors emit no ink operator at all. */
   palette?: PdfPalette | undefined;
-  // Rejected: a `role` or `weight` field on a `fonts` entry. It is a pure name-to-face lookup, and
-  // overloading it would make a face supplied for one `Text({ font })` run the document default.
   /** The faces a document may set in; the base-14 pair is what it falls back to. */
   fonts?: PdfDocumentFonts | undefined;
-  // Rejected: a `font` prop on the form components. The letterhead, title, intro and subtitle come
-  // from `PdfDocument` and have no props, so a prop would need this beside it — two ways to do one.
   /** The faces from `fonts` the whole document is set in; the base-14 pair sets it where unset. */
   defaultFont?: PdfDefaultFaces | undefined;
   /** The paper every document is set on; A4 with even margins where it is unset. */
@@ -816,7 +806,7 @@ export interface PdfLayoutPath extends PdfLayoutDrawing {
   kind: "path";
 }
 
-/** One thing a page draws. A change of paint state is not one, so no ink reaches a layout. @public */
+/** One thing a page draws. @public */
 export type PdfLayoutNode = PdfLayoutImage | PdfLayoutPath | PdfLayoutText;
 
 /** One page's drawings, in the order they are painted. @public */

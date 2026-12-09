@@ -11,27 +11,41 @@ import type { StatementRunner } from "./types";
 
 const COUNTERS = "SELECT changes() AS changes, total_changes() AS total";
 
-// `changes()` keeps the last write's count through a read, so a statement counts it only when the
-// connection's running total moved across it.
 function writtenBy(before: Record<string, unknown> | undefined, after: Record<string, unknown> | undefined): number {
+  // SQLite's `changes()` keeps the last write's count through a read, so only a moved `total_changes()` marks a write.
   return Number(after?.total ?? 0) > Number(before?.total ?? 0) ? Number(after?.changes ?? 0) : 0;
 }
 
-/** `query` with each `?` outside a quoted literal or identifier replaced by its parameter as SQL text. @internal */
+const UNTRACKED_OPENERS = ["--", "/*", "[", "`"] as const;
+
+function writeValueText(column: string, value: unknown): string {
+  const expression = sqlValueExpression(column, value);
+  // A negative number written bare after a `-` would open a `--` comment over the rest of the statement.
+  return expression.startsWith("-") ? `(${expression})` : expression;
+}
+
+/** `query` with each `?` outside a quoted literal or identifier replaced by its parameter as SQL text; refuses a comment or a bracket or backtick identifier outside quotes, whose `?` it cannot place, and a numbered `?NNN`. @internal */
 export function inlineParameters(query: string, params: readonly unknown[]): string {
   let text = "";
   let quote: string | null = null;
   let next = 0;
-  for (const char of query) {
+  for (let index = 0; index < query.length; index += 1) {
+    const char = query.charAt(index);
     if (quote !== null) {
       if (char === quote) quote = null;
       text += char;
-    } else if (char === "'" || char === '"') {
+      continue;
+    }
+    const opener = UNTRACKED_OPENERS.find((open) => query.startsWith(open, index));
+    if (opener !== undefined) throw new TypeError(`statement holds \`${opener}\` outside a quoted literal, so its placeholders cannot be placed`);
+    if (char === "'" || char === '"') {
       quote = char;
       text += char;
     } else if (char === "?") {
+      if (/\d/.test(query.charAt(index + 1)))
+        throw new TypeError("statement holds a numbered placeholder `?NNN`, which binds by position rather than in order");
       if (next >= params.length) throw new TypeError(`statement holds more placeholders than its ${params.length} parameter(s)`);
-      text += sqlValueExpression(`parameter ${next + 1}`, params[next]);
+      text += writeValueText(`parameter ${next + 1}`, params[next]);
       next += 1;
     } else {
       text += char;
@@ -41,7 +55,7 @@ export function inlineParameters(query: string, params: readonly unknown[]): str
   return text;
 }
 
-/** A D1 surface over a runner that takes SQL text only, each statement followed by a read of the connection's change counters so a write reports whether it matched a row. @internal */
+/** A D1 surface over a runner that takes SQL text only, reporting each write's changed-row count. @internal */
 export function createStatementD1(runStatements: StatementRunner): D1Queryable {
   const bound = new WeakMap<D1PreparedStatement, () => string>();
 
@@ -66,16 +80,7 @@ export function createStatementD1(runStatements: StatementRunner): D1Queryable {
       if (result === undefined) throw new TypeError("the runner answered no result for the statement");
       return result;
     };
-    const statement: D1PreparedStatement = {
-      bind: (...values: unknown[]) => prepare(query, values),
-      all,
-      run: all,
-      first: async <T>(column?: string): Promise<T | null> => {
-        const row = (await all<Record<string, unknown>>()).results[0];
-        if (row === undefined) return null;
-        return (column === undefined ? row : row[column]) as T;
-      },
-    };
+    const statement: D1PreparedStatement = { bind: (...values: unknown[]) => prepare(query, values), all, run: all };
     bound.set(statement, text);
     return statement;
   };

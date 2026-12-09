@@ -1,16 +1,14 @@
-/** @internal */
-export const TEXT_ENCODER = new TextEncoder();
-/** @internal */
-export const TEXT_DECODER = new TextDecoder();
+const textEncoder = new TextEncoder();
+const textDecoder = new TextDecoder();
 
 /** Encodes a string to UTF-8 bytes. @internal */
 export function utf8Encode(s: string): Uint8Array<ArrayBuffer> {
-  return TEXT_ENCODER.encode(s);
+  return textEncoder.encode(s);
 }
 
 /** Decodes UTF-8 bytes to a string. @internal */
 export function utf8Decode(bytes: Uint8Array): string {
-  return TEXT_DECODER.decode(bytes);
+  return textDecoder.decode(bytes);
 }
 
 /** Encodes bytes to a lowercase hex string. @internal */
@@ -20,7 +18,7 @@ export function bytesToHex(bytes: Uint8Array): string {
   return hex;
 }
 
-/** Decodes a hex string to bytes. Assumes valid even-length hex input. @internal */
+/** Decodes a valid, even-length hex string to bytes. @internal */
 export function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
   const pairs = hex.match(/.{2}/g) ?? [];
   return new Uint8Array(pairs.map((h) => Number.parseInt(h, 16)));

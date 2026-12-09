@@ -3,10 +3,13 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } fr
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 
+import { createErrorPage, createErrorPageWith } from "../../../app/error-page";
+import { discloseThrownMessage } from "../../../app/error-page.dev";
+import { createTestContext } from "../../../testing/context";
 import { DEV_CONDITION, WRANGLER_CONDITIONS } from "../../cf/dev/conditions";
 import { bundleWorker, checkDevBundle, workerBuildOptions } from "./dev-bundle";
 import { gateFixtureRoot } from "./gate.fixture";
-import type { BundleMetafile, DevBundleCheckConfig } from "./types";
+import type { BundleMetafile, DevBundleCheckOptions } from "./types";
 
 const WRANGLER = '{ "name": "app", "main": "src/worker.ts" }\n';
 
@@ -37,7 +40,7 @@ function installForge(root: string, manifest: object = FORGE_MANIFEST): void {
   for (const file of ["mod.ts", "armed.ts"]) cpSync(resolve(import.meta.dir, "../../../relax", file), join(dir, "src", "relax", file));
 }
 
-function project(files: Record<string, string>, config: Partial<DevBundleCheckConfig> = {}): DevBundleCheckConfig {
+function project(files: Record<string, string>, config: Partial<DevBundleCheckOptions> = {}): DevBundleCheckOptions {
   const root = gateFixtureRoot({ "wrangler.jsonc": WRANGLER, ...files }, "forge-dev-bundle-");
   roots.push(root);
   installForge(root);
@@ -89,6 +92,21 @@ describe("checkDevBundle — the judgment, over a fixed metafile", () => {
     const result = await checkDevBundle({ ...config, bundler: async () => metafile({ "node_modules/@y-core/forge/src/testing/mod.ts": 12 }) });
 
     expect(messages(result)).toEqual(["development code in the deployed bundle — `node_modules/@y-core/forge/src/testing/mod.ts`"]);
+  });
+
+  it("fails a module under a dev-only subpath published under a custom condition with no `import`", async () => {
+    const config = project({ "src/worker.ts": "export default {};\n" });
+    const result = await checkDevBundle({ ...config, bundler: async () => metafile({ "node_modules/@y-core/forge/src/relax/mod.ts": 12 }) });
+
+    expect(messages(result)).toEqual(["development code in the deployed bundle — `node_modules/@y-core/forge/src/relax/mod.ts`"]);
+  });
+
+  it("fails a dev-only subpath whose export names no file, rather than forbidding nothing for it", async () => {
+    const config = project({});
+    installForge(config.root, { ...FORGE_MANIFEST, exports: { ...FORGE_MANIFEST.exports, "./relax": { "forge-dev": null } } });
+    const result = await checkDevBundle({ ...config, bundler: async () => metafile({}) });
+
+    expect(messages(result)).toEqual(["`@y-core/forge` publishes the dev-only `./relax` with no file to forbid"]);
   });
 
   it("covers a wildcard declaration through every export it matches", async () => {
@@ -678,7 +696,8 @@ describe("each public hook, bundled through its barrel and run", () => {
 
   type Verdicts = Record<string, unknown> & { createErrorPage: string; fallback: string };
 
-  const firstParagraph = (body: string): string => body.slice(body.indexOf("<p>"), body.indexOf("</p>") + "</p>".length);
+  const sourcePage = (page: ReturnType<typeof createErrorPage>): Promise<string> =>
+    page(new Error("refused"), createTestContext(new Request("https://app.example/"))).text();
   const fallbackDocument = (message: string): string =>
     `<!DOCTYPE html><html><body><h1>500 Internal Server Error</h1><p>${message}</p></body></html>`;
 
@@ -696,8 +715,7 @@ describe("each public hook, bundled through its barrel and run", () => {
       Response.json({ success: true, hostname: "example.com" })) as unknown as typeof fetch);
     try {
       const response = await worker.default.fetch(new Request("https://app.example/"), { FORGE_DEV_ORIGINS: PREVIEW_ORIGIN, PREVIEW_ORIGIN });
-      const verdicts = (await response.json()) as Verdicts;
-      return { ...verdicts, createErrorPage: firstParagraph(verdicts.createErrorPage) };
+      return (await response.json()) as Verdicts;
     } finally {
       siteverify.mockRestore();
       consoleError.mockRestore();
@@ -705,16 +723,16 @@ describe("each public hook, bundled through its barrel and run", () => {
     }
   }
 
-  const STRICT: Verdicts = {
+  const strict = async (): Promise<Verdicts> => ({
     createRateLimiter: 503,
     checkCrossOriginProtection: false,
     createCrossOriginProtection: 403,
     createOriginGuard: 403,
     createOriginProtection: 403,
     verifyTurnstile: "thrown",
-    createErrorPage: "<p>An unexpected error occurred.</p>",
+    createErrorPage: await sourcePage(createErrorPage()),
     fallback: fallbackDocument("An unexpected error occurred."),
-  };
+  });
 
   it("relaxes every hook, and both error pages disclose, from the `forge-dev` bundle when the build defines `__FORGE_DEV__` as `true`", async () => {
     expect(await runHooks(DEV_CONDITIONS, { __FORGE_DEV__: "true" })).toEqual({
@@ -724,16 +742,16 @@ describe("each public hook, bundled through its barrel and run", () => {
       createOriginGuard: 200,
       createOriginProtection: 200,
       verifyTurnstile: true,
-      createErrorPage: "<p>refused</p>",
+      createErrorPage: await sourcePage(createErrorPageWith({}, discloseThrownMessage)),
       fallback: fallbackDocument("refused"),
     });
   });
 
   it("keeps every hook strict, and both error pages fixed, from the `forge-dev` bundle when the build defines no `__FORGE_DEV__`", async () => {
-    expect(await runHooks(DEV_CONDITIONS, {})).toEqual(STRICT);
+    expect(await runHooks(DEV_CONDITIONS, {})).toEqual(await strict());
   });
 
   it("keeps every hook strict, and both error pages fixed, from the default bundle even when the build defines `__FORGE_DEV__` as `true`", async () => {
-    expect(await runHooks(WRANGLER_CONDITIONS, { __FORGE_DEV__: "true" })).toEqual(STRICT);
+    expect(await runHooks(WRANGLER_CONDITIONS, { __FORGE_DEV__: "true" })).toEqual(await strict());
   });
 });

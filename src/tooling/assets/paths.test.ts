@@ -33,6 +33,13 @@ describe("joinWithinBase()", () => {
     expect(() => joinWithinBase("/public", "/etc/passwd")).toThrow("[forge-assets]");
   });
 
+  it("allows a name inside the root that only begins with two dots", () => {
+    expect([joinWithinBase("/public", "..well-known.txt"), joinWithinBase("/public", "css/..foo.css")]).toEqual([
+      "/public/..well-known.txt",
+      "/public/css/..foo.css",
+    ]);
+  });
+
   it("allows deep nested paths that stay inside the root", () => {
     expect(joinWithinBase("/public", "a/b/c/d.js")).toBe("/public/a/b/c/d.js");
   });
@@ -81,8 +88,6 @@ describe("deployRoot()", () => {
     expect(deployRoot("/app", "/app/dist/static/assets")).toBe("/app/dist");
   });
 
-  // `dirname` on a single-segment publicDir steps above the app entirely, which is where `_headers`
-  // was being written — outside the tree a deploy uploads.
   it("stays inside the app root when publicDir is a single segment", () => {
     expect(deployRoot("/app", "/app/public")).toBe("/app/public");
   });

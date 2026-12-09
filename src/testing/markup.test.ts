@@ -34,6 +34,15 @@ describe("findTag", () => {
   it("matches a whole attribute name, so a selector is never satisfied by a longer one", () => {
     expect(findTag('<span data-ref-extra="outcome"></span>', 'data-ref="outcome"')).toBe("");
   });
+
+  it("matches a selector whose quote is left open against the start of that attribute's value", () => {
+    expect(findTag('<i title="class=&quot;lead"></i><b class="lead hidden"></b>', 'class="lead')).toBe('<b class="lead hidden">');
+  });
+
+  it("never matches a bare selector against a word inside another attribute's value", () => {
+    const html = '<div class="hidden md:block" title="a disabled b">x</div><div hidden>y</div>';
+    expect([findTag(html, "hidden"), findTag(html, "disabled")]).toEqual(["<div hidden>", ""]);
+  });
 });
 
 describe("findElement", () => {
@@ -102,6 +111,11 @@ describe("findTags", () => {
 
   it("answers every opening tag carrying the selector, in document order", () => {
     expect(findTags(PAGE, "name")).toEqual(['<meta name="robots" content="noindex">', '<input name="_csrf" value="t">']);
+  });
+
+  it("never matches a bare selector against a word inside another attribute's value", () => {
+    const html = '<button class="open disabled x">a</button><button disabled class="x">b</button><br disabled />';
+    expect(findTags(html, "disabled")).toEqual(['<button disabled class="x">', "<br disabled />"]);
   });
 });
 

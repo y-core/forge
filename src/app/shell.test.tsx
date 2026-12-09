@@ -5,6 +5,7 @@ import { describe, expect, it } from "bun:test";
 
 import { RequestContext } from "@remix-run/fetch-router";
 
+import { createSecurityHeaders } from "../security/headers";
 import { mapHandler } from "../testing/route";
 import { createApp } from "./app";
 import { createPageShell, renderShell, shellCtx } from "./shell";
@@ -72,6 +73,33 @@ describe("createPageShell", () => {
   });
 });
 
+describe("createPageShell and a page's structured data", () => {
+  const LD_SLOT = { ...SLOT, meta: { title: "Sign in", jsonLd: { "@type": "WebPage" } } };
+
+  it("renders meta.jsonLd under the nonce createSecurityHeaders set, in the bare floor and a built shell alike", async () => {
+    for (const shell of [undefined, createPageShell()]) {
+      const app = createApp(shell === undefined ? {} : { shell });
+      app.use("*", createSecurityHeaders({}));
+      mapHandler(app, "GET", "/page", (c) => renderShell(c, <p>hi</p>, LD_SLOT));
+
+      const res = await app.request("/page");
+      const nonce = /'nonce-([^']+)'/.exec(res.headers.get("content-security-policy") ?? "")?.[1];
+      expect(await res.text()).toBe(
+        `<!DOCTYPE html><html lang="en"><head>${HEAD}<title>Sign in</title>` +
+          `<script type="application/ld+json" nonce="${nonce}">{"@type":"WebPage"}</script></head><body><p>hi</p></body></html>`,
+      );
+    }
+  });
+
+  it("renders meta.jsonLd without a nonce where none was set", async () => {
+    const res = await renderShell(context(createPageShell()), <p>hi</p>, LD_SLOT);
+    expect(await res.text()).toBe(
+      `<!DOCTYPE html><html lang="en"><head>${HEAD}<title>Sign in</title>` +
+        `<script type="application/ld+json">{"@type":"WebPage"}</script></head><body><p>hi</p></body></html>`,
+    );
+  });
+});
+
 describe("renderShell with a registered shell", () => {
   it("hands the shell this request, the content and the slot, and renders what it returns", async () => {
     const seen: { c: unknown; slot: unknown }[] = [];
@@ -103,8 +131,6 @@ describe("renderShell with a registered shell", () => {
     expect(await res.text()).toBe('<!DOCTYPE html><html lang="en" class="dark"><body><p>hi</p></body></html>');
   });
 
-  // A half-written document is worse than an error page: the status is 200 and the markup is a
-  // truncated `<html>`, so the app error boundary has to be what answers.
   it("lets a throwing shell reach the error boundary rather than emitting a partial document", async () => {
     const app = createApp({
       shell: () => {

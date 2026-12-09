@@ -34,12 +34,12 @@ export function parseSeedPlaces(rawSql: string, path: string): Place[] | null {
 
 const VARIABLE = /\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g;
 
-/** Every distinct placeholder `expandSeedEnv` would substitute, so a generator refuses text before writing it as a seed. @internal */
+/** Every distinct placeholder `expandSeedEnv` would substitute. @internal */
 export function seedVariablesIn(sql: string): string[] {
   return [...new Set(sql.match(VARIABLE) ?? [])];
 }
 
-/** Every value the environment supplies to a placeholder in `sql`, so a message can tell whether it would print one. @internal */
+/** Every value the environment supplies to a placeholder in `sql`. @internal */
 export function seedEnvValues(sql: string, env: Record<string, string | undefined>): string[] {
   return [...sql.matchAll(VARIABLE)].flatMap(([, name = ""]) => {
     const value = env[name];
@@ -84,7 +84,7 @@ export function expandSeedEnv(sql: string, env: Record<string, string | undefine
   });
 }
 
-/** Parses one seed file, keeping the text as written and hashing it, so a different environment is not a changed seed. @internal */
+/** Parses one seed file, keeping the text as written and hashing it unexpanded. @internal */
 export function parseSeed(source: string, name: string, path: string, rawSql: string): Seed {
   return {
     source,
@@ -96,7 +96,7 @@ export function parseSeed(source: string, name: string, path: string, rawSql: st
   };
 }
 
-/** Reads every `.sql` file in a seeds directory, in name order. An absent directory is an empty list. @internal */
+/** Reads every `.sql` file in a seeds directory, in name order; an absent directory is an empty list. @internal */
 export function readSeedFiles(io: DbIo, dir: string): SeedFile[] {
   if (!io.exists(dir)) return [];
   return io

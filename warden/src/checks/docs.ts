@@ -5,21 +5,21 @@ import { LEDGER_ID, ledgerIdMessage } from "../../../src/tooling/gate/checks/led
 import { deriveGithubSlug } from "../../../src/tooling/gate/checks/markdown-parse";
 import { collectFiles } from "../../../src/tooling/gate/checks/source-scan";
 import type { ExportsMap } from "../../../src/tooling/gate/checks/types";
-import { checkResult, createFailure, createEmptyScanResult, createWarning } from "../../../src/tooling/gate/finding";
+import { createCheckResult, createFailure, createEmptyScanResult, createWarning } from "../../../src/tooling/gate/finding";
 import type { CheckResult, Finding } from "../../../src/tooling/gate/types";
 import { chunkDocument } from "../corpus/chunk";
 import { parseCorpusId } from "../corpus/ident";
 import { listLocalSources } from "../corpus/source";
 import { findSubpathCitations, parseQuickReference } from "./docs-parse";
 import {
-  headingCaseFindings,
-  spellingFindings,
-  linkIdFindings,
-  linkTextFindings,
-  openingFindings,
+  validateHeadingCase,
+  validateSpelling,
+  validateLinkIds,
+  validateLinkText,
+  validateOpening,
   type ReadmeKind,
-  readmeShapeFindings,
-  sectionTitleLengthFindings,
+  validateReadmeShape,
+  validateSectionTitleLength,
 } from "./docs-style";
 
 /** The canon tree a directory's documents are read from. @public */
@@ -46,15 +46,15 @@ export interface CitableDir {
 }
 
 /** What the docs check needs to know about the project. @public */
-export interface DocsCheckConfig {
+export interface DocsCheckOptions {
   root: string;
   /** The package name consumers import under. */
   packageName: string;
   /** The `exports` map, verbatim from `package.json`. */
   exports: ExportsMap;
-  /** Directory of numbered governing documents, relative to `root`. Defaults to `.decisions`. Configured beside `kind`, it keeps `SOURCE_OF_TRUTH.md`. */
+  /** Directory of numbered governing documents, relative to `root`. Defaults to `.decisions`; set explicitly alongside `kind`, it must keep `SOURCE_OF_TRUTH.md`. */
   decisionsDir?: string;
-  /** The document owning the index that must register every governing doc. Defaults to `CLAUDE.md`. */
+  /** A file held to the governing-prose rules beside `decisionsDir`. Defaults to `CLAUDE.md`. */
   guideIndexOwner?: string;
   /** The repository front page, held to the strict subpath rules. Defaults to `README.md`. */
   rootReadme?: string;
@@ -169,7 +169,7 @@ const FENCE_DELIMITER = /^\s*```/;
 const FENCE_INFO = /^\s*```\s*(.*)$/;
 
 /** Every `[id]: destination` a document defines, keyed by the id a reference use writes. @public */
-export function linkDefinitions(lines: readonly string[]): Map<string, { destination: string; line: number }> {
+export function readLinkDefinitions(lines: readonly string[]): Map<string, { destination: string; line: number }> {
   const out = new Map<string, { destination: string; line: number }>();
   for (let i = 0; i < lines.length; i++) {
     const match = (lines[i] ?? "").match(LINK_DEFINITION);
@@ -274,7 +274,7 @@ export function parseSections(file: string, lines: readonly string[]): { section
     seen.set(number, i + 1);
 
     if (level === 2) parent = number;
-    else if (parent !== null && !number.startsWith(parent)) {
+    else if (parent !== null && !new RegExp(`^${parent}[a-z]+$`).test(number)) {
       findings.push(createFailure(`\`### ${number}.\` is not prefixed by its parent \`## ${parent}.\``, { file, line: i + 1 }));
     }
 
@@ -283,7 +283,7 @@ export function parseSections(file: string, lines: readonly string[]): { section
   return { sections, findings };
 }
 
-function blockAfter(lines: readonly string[], startPattern: RegExp): { start: number; lines: string[] } | null {
+function sliceBlockAfter(lines: readonly string[], startPattern: RegExp): { start: number; lines: string[] } | null {
   const start = lines.findIndex((line) => startPattern.test(line));
   if (start === -1) return null;
   let end = lines.length;
@@ -309,13 +309,9 @@ export function validateNoRot(file: string, lines: readonly string[]): Finding[]
     const ledgerId = LEDGER_ID.exec(line);
     if (ledgerId) findings.push(createFailure(ledgerIdMessage(ledgerId[0], "a governing doc"), { file, line: i + 1 }));
 
-    // A count inside quotation marks is a mention rather than a claim about the system, wherever in
-    // the sentence it sits — the shape a rule takes when it quotes the spellings it forbids.
     const prose = line.replace(INLINE_CODE, " ").replace(QUOTED_SPAN, " ");
     const tally = prose.match(TALLY);
     const noun = (tally?.[1] ?? "").toLowerCase();
-    // `There are two flag types — "boolean" and "string"` names the members it counts, which is the
-    // argument that the set is closed; the count is then the rule rather than a tally of it.
     const argued = tally !== null && tally[1] === undefined && ENUMERATION.test(prose.slice((tally.index ?? 0) + tally[0].length));
     if (tally && !argued && !NOT_A_PLURAL.has(noun) && !UNIT_NOUN.has(noun) && !APPROXIMATION.test(tally[0])) {
       findings.push(
@@ -336,7 +332,7 @@ function flattenTitle(text: string): string {
     .toLowerCase();
 }
 
-function leadPhrase(text: string): string {
+function readLeadPhrase(text: string): string {
   return (flattenTitle(text).split(/\s+—\s+|\s+–\s+|:|;|,/)[0] ?? "").trim();
 }
 
@@ -349,8 +345,8 @@ function validateQuickReferenceAgreement(file: string, lines: readonly string[],
     const entry = entries.get(section.number);
     if (entry === undefined) continue;
 
-    const heading = leadPhrase(section.title);
-    const summary = leadPhrase(entry);
+    const heading = readLeadPhrase(section.title);
+    const summary = readLeadPhrase(entry);
     if (heading === "" || summary === "") continue;
     if (heading.startsWith(summary) || summary.startsWith(heading)) continue;
 
@@ -385,7 +381,7 @@ function validatePaths(file: string, lines: readonly string[], root: string): Fi
   return findings;
 }
 
-function listOf(values: readonly string[]): string {
+function formatList(values: readonly string[]): string {
   const quoted = values.map((value) => `\`${value}\``);
   const last = quoted.pop() ?? "";
   return quoted.length === 0 ? last : `${quoted.join(", ")} and ${last}`;
@@ -401,6 +397,12 @@ export interface FrontmatterRule {
   key: string;
   /** The values it may take, and nothing else. */
   values: readonly string[];
+}
+
+const BLOCK_SCALAR = /^[>|][+-]?\d*$/;
+
+function readFrontmatterValue(block: string, key: string): string | undefined {
+  return block.match(new RegExp(`^${key}:[ \\t]*(.*)$`, "m"))?.[1]?.trim();
 }
 
 /** Frontmatter presence and shape. @public */
@@ -421,27 +423,30 @@ export function validateFrontmatter(
   for (const match of block.matchAll(/^([A-Za-z][A-Za-z0-9_-]*):/gm)) {
     const [, key = ""] = match;
     if (!allowed.has(key)) {
-      findings.push(createFailure(`unexpected frontmatter key \`${key}\` — ${listOf([...allowed])} only`, { file }));
+      findings.push(createFailure(`unexpected frontmatter key \`${key}\` — ${formatList([...allowed])} only`, { file }));
     }
   }
 
   for (const rule of required) {
-    const value = block
-      .match(new RegExp(`^${rule.key}:\\s*(.+)$`, "m"))?.[1]
-      ?.trim()
-      .replace(/^["']|["']$/g, "");
+    const value = readFrontmatterValue(block, rule.key)?.replace(/^["']|["']$/g, "");
     if (value === undefined || value === "") {
-      findings.push(createFailure(`frontmatter is missing \`${rule.key}\` — one of ${listOf(rule.values)}`, { file }));
+      findings.push(createFailure(`frontmatter is missing \`${rule.key}\` — one of ${formatList(rule.values)}`, { file }));
     } else if (!rule.values.includes(value)) {
-      findings.push(createFailure(`frontmatter \`${rule.key}: ${value}\` is not one of ${listOf(rule.values)}`, { file }));
+      findings.push(createFailure(`frontmatter \`${rule.key}: ${value}\` is not one of ${formatList(rule.values)}`, { file }));
     }
   }
 
-  if (!block.match(/^title:\s*(.+)$/m)?.[1]?.trim()) findings.push(createFailure("frontmatter is missing `title`", { file }));
+  const title = readFrontmatterValue(block, "title");
+  if (!title) findings.push(createFailure("frontmatter is missing `title`", { file }));
+  else if (BLOCK_SCALAR.test(title)) findings.push(createFailure("frontmatter `title` is a block scalar — write it on one line", { file }));
 
-  const description = block.match(/^description:\s*(.+)$/m)?.[1]?.trim();
+  const description = readFrontmatterValue(block, "description");
   if (!description) {
     findings.push(createFailure("frontmatter is missing `description`", { file }));
+    return findings;
+  }
+  if (BLOCK_SCALAR.test(description)) {
+    findings.push(createFailure("frontmatter `description` is a block scalar — write it on one line", { file }));
     return findings;
   }
   const text = description.replace(/^["']|["']$/g, "");
@@ -453,14 +458,13 @@ export function validateFrontmatter(
 
 const REGISTER = "SOURCE_OF_TRUTH.md";
 
-// The register is what makes a source file authoritative over prose about it, so a `docs/` without one leaves every contradiction undecided.
-function registerFindings(root: string, decisionsDir: string): Finding[] {
+function validateRegister(root: string, decisionsDir: string): Finding[] {
   const file = `${decisionsDir}/${REGISTER}`;
   if (existsSync(resolve(root, file))) return [];
   return [createFailure(`\`${decisionsDir}/\` keeps no \`${REGISTER}\` — the register of which file owns each fact`, { file })];
 }
 
-function inlineDocLinks(file: string, stripped: readonly string[]): Finding[] {
+function findInlineDocLinks(file: string, stripped: readonly string[]): Finding[] {
   return stripped.flatMap((line, i) =>
     [...line.replace(INLINE_CODE, " ").matchAll(INLINE_HREF)]
       .map((match) => match[1] ?? "")
@@ -471,8 +475,7 @@ function inlineDocLinks(file: string, stripped: readonly string[]): Finding[] {
   );
 }
 
-// One block at the foot, one definition per destination and sorted by id: a moved path is then one line to correct, found where a reader looks.
-function definitionBlockFindings(file: string, stripped: readonly string[]): Finding[] {
+function validateDefinitionBlock(file: string, stripped: readonly string[]): Finding[] {
   const defined = stripped.flatMap((line, i) => {
     const match = LINK_DEFINITION.exec(line);
     return match === null ? [] : [{ id: (match[1] ?? "").toLowerCase(), destination: match[2] ?? "", line: i + 1 }];
@@ -495,7 +498,7 @@ function definitionBlockFindings(file: string, stripped: readonly string[]): Fin
 }
 
 /** Run every check. @public */
-export function checkDocs(config: DocsCheckConfig): CheckResult {
+export function checkDocs(config: DocsCheckOptions): CheckResult {
   const { root, packageName } = config;
   const decisionsDir = config.decisionsDir ?? ".decisions";
   const guideIndexOwner = config.guideIndexOwner ?? "CLAUDE.md";
@@ -534,20 +537,15 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
   const decisionsPath = resolve(root, decisionsDir);
   if (existsSync(decisionsPath)) {
     files.push(...collectFiles(root, decisionsDir, (name) => name.endsWith(".md")));
-    // A directory that exists and yields nothing is a discovery bug, not a clean repository.
     if (files.length === 0) findings.push(createFailure(`\`${decisionsDir}/\` exists but holds no documents`, { file: decisionsDir }));
-    else if (config.decisionsDir !== undefined && config.kind !== undefined) findings.push(...registerFindings(root, decisionsDir));
+    else if (config.decisionsDir !== undefined && config.kind !== undefined) findings.push(...validateRegister(root, decisionsDir));
   } else if (config.decisionsDir !== undefined) {
-    // A configured directory that is not there validates nothing while the other roots still fill
-    // `files` — a silent green, and the failure mode a mistyped `decisionsDir` lands in.
     findings.push(createFailure(`\`${decisionsDir}/\` is configured but does not exist`, { file: decisionsDir }));
   }
   if (existsSync(resolve(root, guideIndexOwner))) files.push(guideIndexOwner);
   if (existsSync(resolve(root, rootReadme))) files.push(rootReadme);
   const extraDirs: readonly ExtraDir[] = (config.extraDirs ?? []).map((entry) => (typeof entry === "string" ? { dir: entry } : entry));
   for (const { dir } of extraDirs) {
-    // An entry may name one document rather than a directory: a governing file that sits beside a
-    // tree already held under a different kind cannot be reached by widening that tree's root.
     if (dir.endsWith(".md")) {
       if (existsSync(resolve(root, dir))) files.push(dir);
       continue;
@@ -571,8 +569,6 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
   // to go on. A file under no kind-scoped root reads this repository's own documents.
   const declaredKindOf = (file: string): DocKind | undefined => extraDirs.find(({ dir }) => file === dir || file.startsWith(`${dir}/`))?.kind;
 
-  // Sections here are not registered as citation targets: a `citableDirs` entry already keys those
-  // by tree, and a second bare key would displace them.
   const isNumbered = (file: string): boolean =>
     file.startsWith(`${decisionsDir}/`) || extraDirs.some(({ dir, numbered }) => numbered === true && (file === dir || file.startsWith(`${dir}/`)));
 
@@ -650,13 +646,11 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
   const definitionsOf = (file: string): Map<string, { destination: string; line: number }> => {
     const held = definitionCache.get(file);
     if (held !== undefined) return held;
-    const built = linkDefinitions(stripFences(sources.get(file) ?? readFileSync(resolve(root, file), "utf-8")));
+    const built = readLinkDefinitions(stripFences(sources.get(file) ?? readFileSync(resolve(root, file), "utf-8")));
     definitionCache.set(file, built);
     return built;
   };
 
-  // Under reference style the line carries an id and the destination sits in the definition block,
-  // so a check reading only the line sees no path at all.
   const hrefsOn = (file: string, line: string): string[] => {
     const out: string[] = [];
     for (const match of line.matchAll(/\]\((\.{0,2}\/?[A-Za-z0-9._\-/]+\.md)(?:#[^)\s]*)?\)/g)) out.push(match[1] ?? "");
@@ -682,12 +676,8 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
     return slugs;
   };
 
-  // Keys are `subdir/DOC.md` once the tree nests, but a citation may name either form. A same-line
-  // link resolves it exactly; a bare basename is settled by where the citing file sits.
   const docKeys = [...sectionsByDoc.keys()];
 
-  // A link into a document outside every corpus root still names one file on disk. It is keyed by
-  // its absolute path, which no corpus key can equal, after `docKeys` is taken so no bare name matches it.
   const onDiskKey = (target: string): string | undefined => {
     if (!target.endsWith(".md") || !existsSync(target)) return undefined;
     if (!sectionsByDoc.has(target)) {
@@ -725,16 +715,12 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
     const declared = declaredKindOf(file);
     const kind = declared ?? config.kind;
 
-    // A document of this repository's own means this repository's own document first. Falling
-    // through is a citation into the canon, read at this repository's own kind.
     if (declared === undefined) {
       const own = settle(matches.filter((key) => !key.includes("/")));
       if (own !== undefined) return own;
     }
     if (kind === undefined) return { ambiguous: matches };
 
-    // A reader scoped to one kind means their own tree, and `shared` where that tree has no such
-    // document — the only trees a consumer of that kind is ever shipped.
     if (kind !== "shared") {
       return (
         settle(matches.filter((key) => key.startsWith(`${kind}/`))) ??
@@ -742,14 +728,10 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
       );
     }
 
-    // A `shared` document is read by every kind at once, so no single tree is the one it meant; it
-    // resolves only when every tree carrying the filename carries the section too.
     const trees = matches.filter((key) => key.includes("/"));
     return trees.length > 0 ? { keys: trees } : { ambiguous: matches };
   };
 
-  // A chunk id names its corpus, so it resolves inside that corpus alone, and against the sections
-  // warden chunks: a README's `~slug` headings included, the Quick Reference excluded.
   const projectPaths = new Set(listLocalSources(root, config.kind ?? "shared", decisionsDir).map((doc) => doc.path));
   const chunkSectionCache = new Map<string, Set<string>>();
   const chunkSectionsOf = (target: string): Set<string> => {
@@ -761,8 +743,6 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
     return sections;
   };
 
-  // A canon path is read at the citing file's kind, the way a bare `X.md §N` is: its own tree, then
-  // `shared`, and every tree carrying the document for a reader of no single kind.
   const canonKeysFor = (file: string, path: string): string[] => {
     const keys = canonKeysByPath.get(path) ?? [];
     const kind = declaredKindOf(file) ?? config.kind;
@@ -816,8 +796,6 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
     const definitions = definitionsOf(file);
     const usedIds = new Set<string>();
 
-    // A path was resolved and its `#anchor` thrown away, so a link could name a real document at a
-    // heading that is not in it — the exact rot a per-section citation introduces at scale.
     const targetFindings = (spelling: string, at: number): Finding[] => {
       if (ABSOLUTE_HREF.test(spelling)) return [];
       const hash = spelling.indexOf("#");
@@ -830,8 +808,6 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
       return [createFailure(`\`#${anchor}\` names no heading in \`${path === "" ? "this file" : path}\``, { file, line: at })];
     };
 
-    // A citation wrapped across a line break is one citation: the link ends a line and its §N opens
-    // the next, so the pair is matched joined and the continuation's §N is not a bare token.
     const wrappedContinuations = new Set<number>();
     for (let i = 0; i < stripped.length - 1; i++) {
       if (LINE_FINAL_DOC_LINK.test(stripped[i] ?? "") && LEADING_SECTION.test(stripped[i + 1] ?? "")) wrappedContinuations.add(i + 1);
@@ -841,8 +817,6 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
       const line = stripped[i];
       if (line === undefined) continue;
 
-      // Scanned with the code spans blanked: `theme[a][b]` or `[…](url)` in backticks is literal
-      // text, and reading it as a link reports a target or an id nobody wrote.
       const outsideCode = line.replace(INLINE_CODE, " ");
       findings.push(...chunkIdFindings(file, line, i + 1));
       for (const match of outsideCode.matchAll(INLINE_HREF)) findings.push(...targetFindings(match[1] ?? "", i + 1));
@@ -866,8 +840,6 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
           );
           continue;
         }
-        // Skipping here is how a typo'd or renamed document name passed: a citation naming a
-        // document in neither corpus resolves to nothing, and nothing is not a finding by default.
         if (keys === undefined) {
           findings.push(createFailure(`\`${doc} §${section}\` names no document in this repository or the canon`, { file, line: i + 1 }));
           continue;
@@ -891,21 +863,19 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
       }
     }
 
-    // An unused definition is silent rot: the path it names goes on being resolved, so every other
-    // check stays green while the link the definition was written for is gone.
     for (const [id, definition] of definitions) {
       if (usedIds.has(id)) findings.push(...targetFindings(definition.destination, definition.line));
       else findings.push(createFailure(`link definition \`[${id}]\` is never used`, { file, line: definition.line }));
     }
 
     findings.push(
-      ...headingCaseFindings(file, stripped),
-      ...linkTextFindings(file, stripped),
-      ...linkIdFindings(file, definitions),
-      ...spellingFindings(file, stripped),
+      ...validateHeadingCase(file, stripped),
+      ...validateLinkText(file, stripped),
+      ...validateLinkIds(file, definitions),
+      ...validateSpelling(file, stripped),
     );
     const readme = readmeKind(file);
-    if (readme !== undefined) findings.push(...readmeShapeFindings(file, source, stripped, readme));
+    if (readme !== undefined) findings.push(...validateReadmeShape(file, source, stripped, readme));
 
     const numbered = isNumbered(file);
     const rules = frontmatterRules(file);
@@ -914,16 +884,16 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
 
     findings.push(
       ...validatePaths(file, stripped, root),
-      ...(opensWithParagraph(file) ? [] : openingFindings(file, stripped)),
-      ...sectionTitleLengthFindings(file, stripped),
+      ...(opensWithParagraph(file) ? [] : validateOpening(file, stripped)),
+      ...validateSectionTitleLength(file, stripped),
     );
-    if (config.kind !== undefined) findings.push(...inlineDocLinks(file, stripped), ...definitionBlockFindings(file, stripped));
+    if (config.kind !== undefined) findings.push(...findInlineDocLinks(file, stripped), ...validateDefinitionBlock(file, stripped));
 
     const lineCount = source.split("\n").length;
     if (lineCount > sizeFail) findings.push(createFailure(`${lineCount} lines exceeds the ${sizeFail}-line hard limit — split or cut`, { file }));
     else if (lineCount > sizeWarn) findings.push(createWarning(`${lineCount} lines exceeds the ${sizeWarn}-line target`, { file }));
 
-    const quickRef = blockAfter(stripped, /^## 0\. /);
+    const quickRef = sliceBlockAfter(stripped, /^## 0\. /);
     if (quickRef === null) {
       findings.push(createFailure("no `## 0. Quick Reference` — the document has no section map", { file }));
     } else {
@@ -934,7 +904,6 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
     }
   }
 
-  // Held to this one rule and no other: a gloss that lies reaches every consumer of the corpus.
   const scanned = new Set(files);
   for (const dir of config.agreementDirs ?? []) {
     for (const file of collectFiles(root, dir, (name) => name.endsWith(".md"))) {
@@ -950,5 +919,5 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
   }
 
   const warnings = findings.filter((finding) => finding.level === "warn").length;
-  return checkResult(findings, `${files.length} documents verified, ${warnings} warning${warnings === 1 ? "" : "s"}.`);
+  return createCheckResult(findings, `${files.length} documents verified, ${warnings} warning${warnings === 1 ? "" : "s"}.`);
 }

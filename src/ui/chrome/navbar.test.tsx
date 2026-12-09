@@ -1,8 +1,9 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 import { describe, expect, it } from "bun:test";
+import { readFileSync } from "node:fs";
 
-import { readAttribute, readAttributes, readClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, findElement, findElements, findTags, findTag } from "../../testing/markup";
 import { render } from "../../testing/render";
 import type { ScopeDefinition } from "../client/types";
 import { LABEL_DEFAULTS } from "../contracts/labels";
@@ -37,13 +38,13 @@ const OPEN_A =
   '<div data-scope="navbar" data-island-state="{&quot;filters&quot;:[]}" class="z-40 sticky inset-y-0 left-0 md:inset-x-0 md:top-0 md:right-auto md:bottom-auto"><nav><details data-slot="navbar" data-side="top" class="group bg-background/95 backdrop-blur" open><summary data-slot="navbar-toggle" aria-label="Menu" class="flex cursor-pointer list-none items-center justify-end p-3 focus-ring md:hidden h-(--forge-navbar-row)"><span class="group-open:hidden" aria-hidden="true"><svg data-slot="icon" width="22" height="22" viewBox="0 0 22 22" class="" aria-hidden="true"><use href="/sprite.svg#icon-hamburger"></use></svg></span><span class="hidden group-open:inline" aria-hidden="true"><svg data-slot="icon" width="22" height="22" viewBox="0 0 22 22" class="" aria-hidden="true"><use href="/sprite.svg#icon-close"></use></svg></span></summary><div class="hidden flex-col justify-between gap-4 p-2 group-open:flex md:flex md:flex-row md:items-center md:h-(--forge-navbar-row)"><div data-slot="navbar-section" class="flex flex-col gap-1 md:flex-row md:items-center"><a href="/route/a" data-slot="navbar-link" class="inline-flex items-center gap-1 rounded-field px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground cursor-pointer focus-ring aria-[current]:bg-accent aria-[current]:font-semibold aria-[current]:text-accent-foreground">A</a></div></div></details></nav></div>';
 
 const DRAWER_TOP_A =
-  '<div data-scope="navbar" data-island-state="{&quot;filters&quot;:[]}" class="z-40 sticky inset-y-0 left-0 md:inset-x-0 md:top-0 md:right-auto md:bottom-auto"><nav><details data-slot="navbar" data-side="top" class="group bg-background/95 backdrop-blur max-md:bg-transparent max-md:backdrop-blur-none" data-navbar-drawer><summary data-slot="navbar-toggle" aria-label="Menu" class="flex cursor-pointer list-none items-center justify-end p-3 focus-ring md:hidden h-(--forge-navbar-row) max-md:relative max-md:z-50 max-md:h-(--forge-navbar-row)"><span class="group-open:hidden" aria-hidden="true"><svg data-slot="icon" width="22" height="22" viewBox="0 0 22 22" class="" aria-hidden="true"><use href="/sprite.svg#icon-hamburger"></use></svg></span><span class="hidden group-open:inline" aria-hidden="true"><svg data-slot="icon" width="22" height="22" viewBox="0 0 22 22" class="" aria-hidden="true"><use href="/sprite.svg#icon-close"></use></svg></span></summary><div data-slot="navbar-backdrop" data-on-click="closeNav" aria-hidden="true" class="hidden max-md:invisible max-md:fixed max-md:inset-0 max-md:z-30 max-md:block max-md:bg-foreground/40 max-md:opacity-0 max-md:duration-(--forge-motion-exit) max-md:ease-out max-md:group-open:visible max-md:group-open:opacity-100 max-md:group-open:duration-(--forge-motion-enter) motion-safe:max-md:transition-[opacity,visibility] motion-reduce:max-md:transition-[opacity,visibility]"></div><div class="flex-col justify-between gap-4 p-2 md:flex md:flex-row md:items-center md:h-(--forge-navbar-row) max-md:invisible max-md:fixed max-md:inset-y-0 max-md:z-40 max-md:flex max-md:w-72 max-md:max-w-[85vw] max-md:flex-col max-md:overflow-y-auto max-md:border-border max-md:bg-background max-md:p-4 max-md:shadow-xl max-md:transition-[translate,opacity,visibility] max-md:duration-(--forge-motion-exit) max-md:ease-out max-md:group-open:visible max-md:group-open:transition-[translate,opacity] max-md:group-open:duration-(--forge-motion-enter) motion-safe:max-md:group-open:translate-x-0 motion-reduce:max-md:opacity-0 motion-reduce:max-md:group-open:opacity-100 max-md:start-0 max-md:border-e motion-safe:max-md:-translate-x-full motion-safe:max-md:rtl:translate-x-full max-md:pt-[max(var(--forge-navbar-row),var(--forge-nav-drawer-clear-top,0px))]"><div data-slot="navbar-section" class="flex flex-col gap-1 md:flex-row md:items-center"><a href="/route/a" data-slot="navbar-link" class="inline-flex items-center gap-1 rounded-field px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground cursor-pointer focus-ring aria-[current]:bg-accent aria-[current]:font-semibold aria-[current]:text-accent-foreground">A</a></div></div></details></nav></div>';
+  '<div data-scope="navbar" data-island-state="{&quot;filters&quot;:[]}" class="z-40 sticky inset-y-0 left-0 md:inset-x-0 md:top-0 md:right-auto md:bottom-auto"><nav><details data-slot="navbar" data-side="top" class="group bg-background/95 backdrop-blur max-md:bg-transparent max-md:backdrop-blur-none" data-navbar-drawer><summary data-slot="navbar-toggle" aria-label="Menu" class="flex cursor-pointer list-none items-center justify-end p-3 focus-ring md:hidden h-(--forge-navbar-row) max-md:relative max-md:z-50 max-md:h-(--forge-navbar-row)"><span class="group-open:hidden" aria-hidden="true"><svg data-slot="icon" width="22" height="22" viewBox="0 0 22 22" class="" aria-hidden="true"><use href="/sprite.svg#icon-hamburger"></use></svg></span><span class="hidden group-open:inline" aria-hidden="true"><svg data-slot="icon" width="22" height="22" viewBox="0 0 22 22" class="" aria-hidden="true"><use href="/sprite.svg#icon-close"></use></svg></span></summary><div data-slot="navbar-backdrop" data-on-click="closeNav" aria-hidden="true" class="hidden max-md:invisible max-md:fixed max-md:inset-0 max-md:z-30 max-md:block max-md:opacity-0 max-md:duration-(--forge-motion-exit) max-md:ease-out max-md:group-open:visible max-md:group-open:opacity-100 max-md:group-open:duration-(--forge-motion-enter) motion-safe:max-md:transition-[opacity,visibility] motion-reduce:max-md:transition-[opacity,visibility]"></div><div class="flex-col justify-between gap-4 p-2 md:flex md:flex-row md:items-center md:h-(--forge-navbar-row) max-md:invisible max-md:fixed max-md:inset-y-0 max-md:z-40 max-md:flex max-md:w-72 max-md:max-w-[85vw] max-md:flex-col max-md:overflow-y-auto max-md:border-border max-md:bg-background max-md:p-4 max-md:shadow-lg max-md:transition-[translate,opacity,visibility] max-md:duration-(--forge-motion-exit) max-md:ease-out max-md:group-open:visible max-md:group-open:transition-[translate,opacity] max-md:group-open:duration-(--forge-motion-enter) motion-safe:max-md:group-open:translate-x-0 motion-reduce:max-md:opacity-0 motion-reduce:max-md:group-open:opacity-100 max-md:start-0 max-md:border-e motion-safe:max-md:-translate-x-full motion-safe:max-md:rtl:translate-x-full max-md:pt-[max(var(--forge-navbar-row),var(--forge-nav-drawer-clear-top,0px))]"><div data-slot="navbar-section" class="flex flex-col gap-1 md:flex-row md:items-center"><a href="/route/a" data-slot="navbar-link" class="inline-flex items-center gap-1 rounded-field px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground cursor-pointer focus-ring aria-[current]:bg-accent aria-[current]:font-semibold aria-[current]:text-accent-foreground">A</a></div></div></details></nav></div>';
 
 const DRAWER_RAIL_RIGHT_A =
-  '<div data-scope="navbar" data-island-state="{&quot;filters&quot;:[]}" class="h-full"><nav class="h-full"><details data-slot="navbar" data-side="right" class="group bg-background/95 backdrop-blur z-40 sticky top-0 right-0 max-h-dvh overflow-y-auto max-md:bg-transparent max-md:backdrop-blur-none max-md:max-h-none max-md:overflow-visible" data-navbar-drawer><summary data-slot="navbar-toggle" aria-label="Menu" class="sticky top-0 flex cursor-pointer list-none items-center justify-start bg-background/95 p-3 focus-ring group-open:justify-end max-md:relative max-md:z-50 max-md:h-(--forge-navbar-row)"><span class="group-open:hidden -scale-x-100 rtl:scale-x-100" aria-hidden="true"><svg data-slot="icon" width="22" height="22" viewBox="0 0 24 24" class="" aria-hidden="true"><use href="/sprite.svg#icon-panel-open"></use></svg></span><span class="hidden group-open:inline -scale-x-100 rtl:scale-x-100" aria-hidden="true"><svg data-slot="icon" width="22" height="22" viewBox="0 0 24 24" class="" aria-hidden="true"><use href="/sprite.svg#icon-panel-close"></use></svg></span></summary><div data-slot="navbar-backdrop" data-on-click="closeNav" aria-hidden="true" class="hidden max-md:invisible max-md:fixed max-md:inset-0 max-md:z-30 max-md:block max-md:bg-foreground/40 max-md:opacity-0 max-md:duration-(--forge-motion-exit) max-md:ease-out max-md:group-open:visible max-md:group-open:opacity-100 max-md:group-open:duration-(--forge-motion-enter) motion-safe:max-md:transition-[opacity,visibility] motion-reduce:max-md:transition-[opacity,visibility]"></div><div class="flex-col gap-4 p-2 md:hidden md:group-open:flex max-md:invisible max-md:fixed max-md:inset-y-0 max-md:z-40 max-md:flex max-md:w-72 max-md:max-w-[85vw] max-md:flex-col max-md:overflow-y-auto max-md:border-border max-md:bg-background max-md:p-4 max-md:shadow-xl max-md:transition-[translate,opacity,visibility] max-md:duration-(--forge-motion-exit) max-md:ease-out max-md:group-open:visible max-md:group-open:transition-[translate,opacity] max-md:group-open:duration-(--forge-motion-enter) motion-safe:max-md:group-open:translate-x-0 motion-reduce:max-md:opacity-0 motion-reduce:max-md:group-open:opacity-100 max-md:end-0 max-md:border-s motion-safe:max-md:translate-x-full motion-safe:max-md:rtl:-translate-x-full max-md:pt-[max(var(--forge-navbar-row),var(--forge-nav-drawer-clear-top,0px))]"><div data-slot="navbar-section" class="flex flex-col gap-1"><a href="/route/a" data-slot="navbar-link" class="inline-flex items-center gap-1 rounded-field px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground cursor-pointer focus-ring aria-[current]:bg-accent aria-[current]:font-semibold aria-[current]:text-accent-foreground">A</a></div></div></details></nav></div>';
+  '<div data-scope="navbar" data-island-state="{&quot;filters&quot;:[]}" class="h-full"><nav class="h-full"><details data-slot="navbar" data-side="right" class="group bg-background/95 backdrop-blur z-40 sticky top-0 right-0 max-h-dvh overflow-y-auto max-md:bg-transparent max-md:backdrop-blur-none max-md:max-h-none max-md:overflow-visible" data-navbar-drawer><summary data-slot="navbar-toggle" aria-label="Menu" class="sticky top-0 flex cursor-pointer list-none items-center justify-start bg-background/95 p-3 focus-ring group-open:justify-end max-md:relative max-md:z-50 max-md:h-(--forge-navbar-row)"><span class="group-open:hidden -scale-x-100 rtl:scale-x-100" aria-hidden="true"><svg data-slot="icon" width="22" height="22" viewBox="0 0 24 24" class="" aria-hidden="true"><use href="/sprite.svg#icon-panel-open"></use></svg></span><span class="hidden group-open:inline -scale-x-100 rtl:scale-x-100" aria-hidden="true"><svg data-slot="icon" width="22" height="22" viewBox="0 0 24 24" class="" aria-hidden="true"><use href="/sprite.svg#icon-panel-close"></use></svg></span></summary><div data-slot="navbar-backdrop" data-on-click="closeNav" aria-hidden="true" class="hidden max-md:invisible max-md:fixed max-md:inset-0 max-md:z-30 max-md:block max-md:opacity-0 max-md:duration-(--forge-motion-exit) max-md:ease-out max-md:group-open:visible max-md:group-open:opacity-100 max-md:group-open:duration-(--forge-motion-enter) motion-safe:max-md:transition-[opacity,visibility] motion-reduce:max-md:transition-[opacity,visibility]"></div><div class="flex-col gap-4 p-2 md:hidden md:group-open:flex max-md:invisible max-md:fixed max-md:inset-y-0 max-md:z-40 max-md:flex max-md:w-72 max-md:max-w-[85vw] max-md:flex-col max-md:overflow-y-auto max-md:border-border max-md:bg-background max-md:p-4 max-md:shadow-lg max-md:transition-[translate,opacity,visibility] max-md:duration-(--forge-motion-exit) max-md:ease-out max-md:group-open:visible max-md:group-open:transition-[translate,opacity] max-md:group-open:duration-(--forge-motion-enter) motion-safe:max-md:group-open:translate-x-0 motion-reduce:max-md:opacity-0 motion-reduce:max-md:group-open:opacity-100 max-md:end-0 max-md:border-s motion-safe:max-md:translate-x-full motion-safe:max-md:rtl:-translate-x-full max-md:pt-[max(var(--forge-navbar-row),var(--forge-nav-drawer-clear-top,0px))]"><div data-slot="navbar-section" class="flex flex-col gap-1"><a href="/route/a" data-slot="navbar-link" class="inline-flex items-center gap-1 rounded-field px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground cursor-pointer focus-ring aria-[current]:bg-accent aria-[current]:font-semibold aria-[current]:text-accent-foreground">A</a></div></div></details></nav></div>';
 
 describe("Navbar — structure", () => {
-  it("renders the root with data-slot=navbar inside a resumable scope", async () => {
+  it("renders a one-link inline top bar as a resumable scope around a nav-wrapped disclosure", async () => {
     const config: NavDefinition = { sections: [{ items: [{ label: "A", href: "a" }] }] };
     const out = await render(<Navbar config={config} resolveHref={id} icon={icon} />);
     expect(out).toBe(SINGLE_A);
@@ -56,18 +57,6 @@ describe("Navbar — structure", () => {
       '<div data-scope="navbar" data-island-state="{&quot;filters&quot;:[]}" class="z-40 sticky inset-y-0 left-0 md:inset-x-0 md:top-0 md:right-auto md:bottom-auto"><nav><details data-slot="navbar" data-side="top" class="group bg-background/95 backdrop-blur"><summary data-slot="navbar-toggle" aria-label="Menu" class="flex cursor-pointer list-none items-center justify-end p-3 focus-ring md:hidden h-(--forge-navbar-row)"><span class="group-open:hidden" aria-hidden="true"><svg data-slot="icon" width="22" height="22" viewBox="0 0 22 22" class="" aria-hidden="true"><use href="/sprite.svg#icon-hamburger"></use></svg></span><span class="hidden group-open:inline" aria-hidden="true"><svg data-slot="icon" width="22" height="22" viewBox="0 0 22 22" class="" aria-hidden="true"><use href="/sprite.svg#icon-close"></use></svg></span></summary><div class="hidden flex-col justify-between gap-4 p-2 group-open:flex md:flex md:flex-row md:items-center md:h-(--forge-navbar-row)"><div data-slot="navbar-section" class="flex flex-col gap-1 md:flex-row md:items-center"><a href="/route/l" data-slot="navbar-link" class="inline-flex items-center gap-1 rounded-field px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground cursor-pointer focus-ring aria-[current]:bg-accent aria-[current]:font-semibold aria-[current]:text-accent-foreground">Left</a></div><div data-slot="navbar-section" class="flex flex-col gap-1 md:flex-row md:items-center"><a href="/route/r" data-slot="navbar-link" class="inline-flex items-center gap-1 rounded-field px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground cursor-pointer focus-ring aria-[current]:bg-accent aria-[current]:font-semibold aria-[current]:text-accent-foreground">Right</a></div></div></details></nav></div>',
     );
   });
-
-  it("renders the mobile hamburger toggle as md:hidden and the sections container as collapsible", async () => {
-    const config: NavDefinition = { sections: [{ items: [{ label: "A", href: "a" }] }] };
-    const out = await render(<Navbar config={config} resolveHref={id} icon={icon} />);
-    expect(out).toBe(SINGLE_A);
-  });
-
-  it("renders hamburger and close icons via sprite <use> references", async () => {
-    const config: NavDefinition = { sections: [{ items: [{ label: "A", href: "a" }] }] };
-    const out = await render(<Navbar config={config} resolveHref={id} icon={icon} />);
-    expect(out).toBe(SINGLE_A);
-  });
 });
 
 describe("Navbar — landmark", () => {
@@ -78,7 +67,6 @@ describe("Navbar — landmark", () => {
   it("wraps the disclosure in a real nav element", async () => {
     const out = await render(<Navbar config={A} resolveHref={id} icon={icon} />);
     expect(landmark(out)?.[1]).toBe("");
-    expect(out).toBe(SINGLE_A);
   });
 
   it("puts aria-label on the landmark and leaves the disclosure unnamed", async () => {
@@ -108,10 +96,10 @@ describe("Navbar — landmark", () => {
 });
 
 describe("Navbar — placement", () => {
-  it("emits the top placement class string by default", async () => {
+  it("renders the top placement when none is given", async () => {
     const config: NavDefinition = { sections: [{ items: [{ label: "A", href: "a" }] }] };
     const out = await render(<Navbar config={config} resolveHref={id} icon={icon} />);
-    expect(out).toBe(SINGLE_A);
+    expect(out).toBe(await render(<Navbar config={config} resolveHref={id} icon={icon} placement='top' />));
   });
 
   it("emits the bottom placement class string", async () => {
@@ -159,9 +147,9 @@ describe("Navbar — collapsible", () => {
   const rootClass = (html: string) => /<details data-slot="navbar" data-side="[^"]*" class="([^"]*)"/.exec(html)?.[1] ?? "";
   const wrapperClass = (html: string) => /<div data-scope="navbar"[^>]* class="([^"]*)"/.exec(html)?.[1] ?? "";
 
-  it('emits exactly the pre-existing markup when collapsible="mobile" is passed explicitly', async () => {
+  it('renders collapsible="mobile" when none is given', async () => {
     const out = await render(<Navbar config={A} resolveHref={id} icon={icon} collapsible='mobile' />);
-    expect(out).toBe(SINGLE_A);
+    expect(out).toBe(await render(<Navbar config={A} resolveHref={id} icon={icon} />));
   });
 
   it('renders the rail shape for collapsible="always"', async () => {
@@ -202,19 +190,20 @@ describe("Navbar — collapsible", () => {
   it("carries the height chain on both boxes it owns between the layout and the disclosure", async () => {
     const out = await render(<Navbar config={A} resolveHref={id} icon={icon} collapsible='always' />);
 
-    expect(/<div data-scope="navbar"[^>]* class="h-full">/.test(out)).toBe(true);
-    expect(/<nav class="h-full">/.test(out)).toBe(true);
+    expect(findTags(out).slice(0, 2)).toEqual([
+      '<div data-scope="navbar" data-island-state="{&quot;filters&quot;:[]}" class="h-full">',
+      '<nav class="h-full">',
+    ]);
   });
 
   it("leaves the expanding bar's markup untouched — no height chain, no sticky toggle", async () => {
     const out = await render(<Navbar config={A} resolveHref={id} icon={icon} />);
 
     expect(out).toBe(SINGLE_A);
-    expect(
-      out.startsWith(
-        '<div data-scope="navbar" data-island-state="{&quot;filters&quot;:[]}" class="z-40 sticky inset-y-0 left-0 md:inset-x-0 md:top-0 md:right-auto md:bottom-auto"><nav><details',
-      ),
-    ).toBe(true);
+    expect(findTags(out).slice(0, 2)).toEqual([
+      '<div data-scope="navbar" data-island-state="{&quot;filters&quot;:[]}" class="z-40 sticky inset-y-0 left-0 md:inset-x-0 md:top-0 md:right-auto md:bottom-auto">',
+      "<nav>",
+    ]);
     expect(classOf(out, "navbar-toggle")).toBe(
       "flex cursor-pointer list-none items-center justify-end p-3 focus-ring md:hidden h-(--forge-navbar-row)",
     );
@@ -273,7 +262,9 @@ describe("Navbar — drawer mode", () => {
 
   it("renders the backdrop between the toggle and the panel, as a non-focusable div carrying the close action", async () => {
     const out = await render(<Navbar config={A} resolveHref={id} icon={icon} collapsedAs='drawer' />);
-    expect(/<\/summary><div data-slot="navbar-backdrop" data-on-click="closeNav" aria-hidden="true"/.test(out)).toBe(true);
+    expect(findTag(out, 'data-slot="navbar-backdrop"')).toBe(
+      '<div data-slot="navbar-backdrop" data-on-click="closeNav" aria-hidden="true" class="hidden max-md:invisible max-md:fixed max-md:inset-0 max-md:z-30 max-md:block max-md:opacity-0 max-md:duration-(--forge-motion-exit) max-md:ease-out max-md:group-open:visible max-md:group-open:opacity-100 max-md:group-open:duration-(--forge-motion-enter) motion-safe:max-md:transition-[opacity,visibility] motion-reduce:max-md:transition-[opacity,visibility]">',
+    );
     expect(out).toBe(DRAWER_TOP_A);
   });
 
@@ -305,7 +296,7 @@ describe("Navbar — drawer mode", () => {
   });
 
   it("renders no backdrop at all in the inline default", async () => {
-    expect(await render(<Navbar config={A} resolveHref={id} icon={icon} />)).toBe(SINGLE_A);
+    expect(findTags(await render(<Navbar config={A} resolveHref={id} icon={icon} />), 'data-slot="navbar-backdrop"')).toEqual([]);
   });
 
   it("drops the bar's own backdrop-filter below md, which would otherwise contain the fixed panel", async () => {
@@ -349,7 +340,7 @@ describe("Navbar — drawer mode", () => {
       "max-md:border-border",
       "max-md:bg-background",
       "max-md:p-4",
-      "max-md:shadow-xl",
+      "max-md:shadow-lg",
       "max-md:transition-[translate,opacity,visibility]",
       "max-md:duration-(--forge-motion-exit)",
       "max-md:ease-out",
@@ -376,6 +367,18 @@ describe("Navbar — drawer mode", () => {
     expect(backdrop).toContain("max-md:duration-(--forge-motion-exit)");
     expect(backdrop).toContain("max-md:group-open:duration-(--forge-motion-enter)");
     expect(backdrop.filter((token) => token.endsWith("transition-none"))).toEqual([]);
+  });
+
+  it("paints the backdrop with the overlay token, which darkens in both schemes where a foreground tint would lighten the dark one", async () => {
+    const backdrop = classOf(await render(<Navbar config={A} resolveHref={id} icon={icon} collapsedAs='drawer' />), "navbar-backdrop").split(" ");
+    const stylesheet = readFileSync(new URL("../assets/css/forge-ui.css", import.meta.url), "utf-8");
+
+    expect(backdrop.filter((token) => /(^|:)bg-/.test(token))).toEqual([]);
+    expect(stylesheet).toMatch(/\[data-slot~="navbar-backdrop"\] \{\s*background-color: var\(--overlay\);/);
+  });
+
+  it("lifts the drawer panel to the level-4 shadow, the one Drawer itself carries", async () => {
+    expect(panelClass(await render(<Navbar config={A} resolveHref={id} icon={icon} collapsedAs='drawer' />))).toContain("max-md:shadow-lg");
   });
 
   it("derives the edge from placement, mirroring both the offset and the transform under rtl", async () => {
@@ -462,7 +465,7 @@ describe("Navbar — drawer mode", () => {
       <Navbar config={A} resolveHref={id} icon={icon} collapsible='always' collapsedAs='drawer' placement='left' drawerEdge='trailing' />,
     );
 
-    expect([readClasses(out, 'class="group-open:hidden'), readClasses(out, 'class="hidden group-open:inline')]).toEqual([
+    expect(findElements(findElement(out, "summary", 'data-slot="navbar-toggle"'), "span").map((span) => readClasses(span))).toEqual([
       ["group-open:hidden", "rtl:-scale-x-100"],
       ["hidden", "group-open:inline", "rtl:-scale-x-100"],
     ]);
@@ -664,7 +667,7 @@ describe("Navbar — defaultOpen", () => {
 
   it("emits no open attribute at all when it is not asked for", async () => {
     const out = await render(<Navbar config={A} resolveHref={id} icon={icon} />);
-    expect(out).toBe(SINGLE_A);
+    expect(readAttributes(out, 'data-slot="navbar"')).toEqual({ "data-slot": "navbar", "data-side": "top" });
   });
 });
 
@@ -715,7 +718,7 @@ describe("Navbar — an entry named as the toggle", () => {
   for (const { name, label, toggleLabel, items } of refusals) {
     it(`throws at render on ${name}`, () => {
       expect(() => render(<Navbar config={bar([HOME, ...items])} resolveHref={id} icon={icon} toggleLabel={toggleLabel} />)).toThrow(
-        `may not be labelled "${label}"`,
+        `may not be labeled "${label}"`,
       );
     });
   }
@@ -724,7 +727,7 @@ describe("Navbar — an entry named as the toggle", () => {
     { name: "a label that only starts with it", items: [{ label: "Menus", href: "home" }] },
     { name: "a label that only ends with it", items: [{ label: "Main menu", href: "home" }] },
     { name: "a group heading, which names no control", items: [{ heading: "Menu", group: [HOME] }] },
-    { name: "the English default, under a toggle labelled otherwise", toggleLabel: "Navigation", items: [{ label: "Menu", href: "home" }] },
+    { name: "the English default, under a toggle labeled otherwise", toggleLabel: "Navigation", items: [{ label: "Menu", href: "home" }] },
   ];
 
   for (const { name, toggleLabel, items } of acceptances) {
@@ -750,5 +753,45 @@ describe("Navbar — toggleLabel", () => {
     const out = await render(<Navbar config={A} resolveHref={id} icon={icon} toggleLabel='Menú' />);
 
     expect(readAttribute(out, "togglelabel", 'data-slot="navbar"')).toBe("");
+  });
+});
+
+describe("Navbar — two on one page", () => {
+  const MENUS: NavDefinition = {
+    sections: [
+      {
+        items: [
+          { label: "Docs", items: [{ label: "A", href: "a" }] },
+          { heading: "Guides", group: [{ label: "B", href: "b" }] },
+        ],
+      },
+    ],
+  };
+  const idsOf = (page: string) => findTags(page).flatMap((tag) => [...(/\sid="([^"]*)"/.exec(tag)?.slice(1) ?? [])]);
+
+  it("mints no id twice for two bars of one placement given no id, keyed apart by their names", async () => {
+    const page =
+      (await render(<Navbar config={MENUS} resolveHref={id} icon={icon} aria-label='Primary' />)) +
+      (await render(<Navbar config={MENUS} resolveHref={id} icon={icon} aria-labelledby='toc-heading' />));
+    const ids = idsOf(page);
+
+    expect({ minted: ids.length > 2, duplicates: ids.filter((value, i) => ids.indexOf(value) !== i) }).toEqual({ minted: true, duplicates: [] });
+  });
+
+  it("keys an aria-label and an aria-labelledby of the same text apart", async () => {
+    const page =
+      (await render(<Navbar config={MENUS} resolveHref={id} icon={icon} aria-label='toc' />)) +
+      (await render(<Navbar config={MENUS} resolveHref={id} icon={icon} aria-labelledby='toc' />));
+    const ids = idsOf(page);
+
+    expect(ids.filter((value, i) => ids.indexOf(value) !== i)).toEqual([]);
+  });
+
+  it("leaves an unnamed bar's ids on its placement alone, and a given id overrides the name", async () => {
+    const unnamed = idsOf(await render(<Navbar config={MENUS} resolveHref={id} icon={icon} />));
+    const given = idsOf(await render(<Navbar config={MENUS} resolveHref={id} icon={icon} id='site' aria-label='Primary' />));
+
+    expect(unnamed).toContain("navbar-menu-top-0");
+    expect(given).toContain("navbar-menu-site-0");
   });
 });

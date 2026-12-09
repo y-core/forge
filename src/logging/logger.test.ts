@@ -588,6 +588,19 @@ describe("createLogger — the default channel-error reporter", () => {
     expect(JSON.stringify(report.thrown)).not.toBe("{}");
   });
 
+  it("names a redaction failure as one, not as a failed channel write", () => {
+    const log = createLogger("svc", { channels: [{ write: () => {} }] });
+
+    log.info("x", {
+      get boom(): string {
+        throw new Error("getter exploded");
+      },
+    });
+
+    expect(capturedErrors).toHaveLength(1);
+    expect(JSON.parse(capturedErrors[0]!).message).toBe("log record redaction failed");
+  });
+
   it("reports a non-Error rejection reason without throwing", async () => {
     const log = createLogger("svc", { channels: [{ write: () => Promise.reject("binding is undefined") }] });
 
@@ -651,7 +664,6 @@ describe("createLogger — child() inherits the error surface", () => {
   });
 });
 
-// Throws *synchronously*, as `createConsoleChannel` does on cyclic `data` — no promise to observe.
 function throwingChannel(error: unknown): LogChannel {
   return {
     write: () => {
@@ -875,8 +887,6 @@ describe("createLogger — a URL string under a URL key on a third-party channel
   });
 });
 
-// Every case here throws in caller-supplied code during the redaction pass, outside any channel
-// write, so the fan-out's per-channel guard does not catch it.
 describe("createLogger — a record whose data cannot be redacted", () => {
   function capture(): { records: LogRecord[]; channel: LogChannel } {
     const records: LogRecord[] = [];

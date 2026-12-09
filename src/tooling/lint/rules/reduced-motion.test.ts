@@ -14,8 +14,10 @@ describe("reduced-motion", () => {
     ["hover:animate-bounce", "hover:animate-bounce"],
     ["max-md:transition-[opacity,visibility]", "max-md:transition-[opacity,visibility]"],
     ["transition-colors duration-200", "transition-colors"],
+    ["animate-bounce motion-safe:opacity-50", "animate-bounce"],
+    ["animate-spin motion-reduce:transition-none", "animate-spin"],
   ] as const) {
-    it(`reports \`${token}\``, () => {
+    it(`reports \`${token}\` in \`${text}\``, () => {
       expect(runRule(reducedMotion, attribute("class", literal(text)))).toEqual([detail(token)]);
     });
   }
@@ -28,6 +30,7 @@ describe("reduced-motion", () => {
     "max-md:transition-[transform,visibility] motion-reduce:max-md:transition-none",
     "motion-safe:transition-[opacity,translate] motion-reduce:transition-opacity",
     "max-md:transition-[transform,visibility] motion-reduce:max-md:transition-opacity",
+    "max-md:transition-[translate,opacity] motion-safe:max-md:translate-x-0 motion-reduce:max-md:opacity-0",
   ]) {
     it(`leaves \`${text}\` alone`, () => {
       expect(runRule(reducedMotion, attribute("class", literal(text)))).toEqual([]);
@@ -45,7 +48,7 @@ describe("reduced-motion", () => {
     ]);
   });
 
-  it("leaves a class name mentioned in prose alone — the false positive that dominated the line scan", () => {
+  it("leaves a class name mentioned in prose alone", () => {
     expect(runRule(reducedMotion, other("VariableDeclarator", literal("animate-pulse is what the skeleton uses")))).toEqual([]);
   });
 });

@@ -32,7 +32,7 @@ export function mountMarkdownTextarea(root: HTMLElement, options: MarkdownTextar
   const lifetime = new AbortController();
   const drafts = new WeakMap<HTMLTextAreaElement, TextareaDraft>();
 
-  function draftOf(textarea: HTMLTextAreaElement): TextareaDraft {
+  function readDraft(textarea: HTMLTextAreaElement): TextareaDraft {
     const previous = drafts.get(textarea);
     const draft = previous === undefined ? createMarkdownDraft(textarea.value) : reviseMarkdownDraft(previous, textarea.value);
     drafts.set(textarea, draft);
@@ -41,7 +41,7 @@ export function mountMarkdownTextarea(root: HTMLElement, options: MarkdownTextar
 
   function editFor(textarea: HTMLTextAreaElement, key: string, mod: boolean): TextareaEdit | null {
     const selection = { from: textarea.selectionStart, to: textarea.selectionEnd };
-    if (key === "Enter") return continueList(draftOf(textarea), selection);
+    if (key === "Enter") return continueList(readDraft(textarea), selection);
     if (!mod) return null;
     const wrap = MARKDOWN_WRAP_KEYS[key.toLowerCase()];
     return wrap === undefined ? null : wrapSelection(textarea.value, selection, wrap);

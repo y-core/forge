@@ -31,8 +31,6 @@ export async function checkSchemaDrift(run: DbRunContext, options: { replay: boo
     if (inputs.states.length === 0) return { ...report, problems: null };
     if (inputs.migrations.length > 0)
       return { ...report, problems: [`${inputs.snapshotPath} does not exist — run \`forge db migrate compose\` once to write it`] };
-    // A checkout that declares a schema and composes nothing — a library's. The whole check is that
-    // the declarations execute, which loading them into an empty database is.
     if (options.replay) await loadDesired(run, inputs.states);
     return { ...report, snapshotPath: null, problems: [] };
   }
@@ -44,8 +42,6 @@ export async function checkSchemaDrift(run: DbRunContext, options: { replay: boo
   }
   if (!options.replay || problems.length > 0) return { ...report, problems };
 
-  // Both sides are rebuilt from what is on disk, so the check is the one that matters: the
-  // migrations build what the schemas declare. Nothing stored is compared against itself.
   const loaded = await desiredSchemaModel(run, inputs, options.cache);
   const replay = await baselineSchemaModel(run, inputs, options.cache);
   problems.push(...describeSchemaDifference(replay, loaded, { left: "the replayed migrations", right: "the declared schema" }));

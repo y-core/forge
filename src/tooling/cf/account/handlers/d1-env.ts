@@ -72,24 +72,24 @@ function resolveEntry(entry: D1DatabaseConfig, label: string, remote: readonly C
   return { entry: resolved, rows };
 }
 
-/** The pass holding every `env.<name>` block's D1 entries to the top level's bindings and to the account, since wrangler gives an environment no binding it does not restate. @internal */
+/** The pass holding the top level's preview ids, and every `env.<name>` block's D1 entries, to the top level's bindings and to the account. @internal */
 export function createD1EnvironmentPass(listD1: D1Lister = listAccountD1): ConfigPass {
   return (config, ctx) => reconcileEnvironments(config, ctx, listD1);
 }
 
 async function reconcileEnvironments(config: WranglerConfig, ctx: HandlerContext, listD1: D1Lister) {
   const environments = listDeployments(config).slice(1);
-  if (environments.length === 0) return { config, results: [] };
   const top = config.d1_databases ?? [];
+  const previews = top.filter((entry) => entry.preview_database_id !== undefined);
   const scopedAny = environments.some((environment) => environment.effective.d1_databases !== undefined);
-  if (top.length === 0 && !scopedAny) return { config, results: [] };
+  const holdsNothing = environments.length === 0 ? previews.length === 0 : top.length === 0 && !scopedAny;
+  if (holdsNothing) return { config, results: [] };
 
   const listed = await listD1(ctx);
-  if (!listed.ok)
-    return {
-      config,
-      results: createFailureRows(TYPE, [{ binding: "env.*" }], listed.error, ctx, { surface: D1_DISPLAY_NAME, permission: D1_PERMISSION }),
-    };
+  if (!listed.ok) {
+    const failed = environments.length === 0 ? previews.map((entry) => ({ binding: entry.binding })) : [{ binding: "env.*" }];
+    return { config, results: createFailureRows(TYPE, failed, listed.error, ctx, { surface: D1_DISPLAY_NAME, permission: D1_PERMISSION }) };
+  }
 
   const results: SyncResult[] = [];
   // The top level's own ids are the D1 handler's; only its preview ids are held here.
@@ -98,6 +98,7 @@ async function reconcileEnvironments(config: WranglerConfig, ctx: HandlerContext
     results.push(...resolved.rows);
     return resolved.entry;
   });
+  if (environments.length === 0) return { config: { ...config, d1_databases: topEntries }, results };
   const updated: Record<string, WranglerEnvironmentConfig> = {};
   for (const environment of environments) {
     const name = environment.env ?? "";

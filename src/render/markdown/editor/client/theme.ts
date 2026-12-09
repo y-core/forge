@@ -3,7 +3,7 @@ import { EditorView } from "@codemirror/view";
 
 const CHIP = { border: "1px solid var(--border)", borderRadius: "0.25rem", padding: "0 0.25rem", color: "var(--foreground)" };
 
-/** The editor's look, drawn only from forge's theme variables so it follows the page's light and dark modes. @internal */
+/** The editor's look, drawn only from forge's theme variables. @internal */
 export const editorTheme: Extension = EditorView.theme({
   "&": { color: "var(--foreground)", backgroundColor: "transparent", font: "inherit" },
   // CodeMirror's base theme pins the editor to `display: flex !important`, which `hidden` alone does not beat.

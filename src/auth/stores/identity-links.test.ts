@@ -7,8 +7,8 @@ import { nullLogger } from "../../testing/context";
 import { createFakeD1 } from "../../testing/fakes";
 import { createIdentityLinkStore } from "./identity-links";
 
-const USER_ID = generateUuidv7();
-const OTHER_ID = generateUuidv7();
+const fixedUserId = generateUuidv7();
+const otherId = generateUuidv7();
 
 type FakeDb = ReturnType<typeof createFakeD1>;
 
@@ -26,10 +26,10 @@ describe("createIdentityLinkStore", () => {
 
   it("returns the link it wrote", async () => {
     const [client] = clientOf();
-    const linked = await createIdentityLinkStore(client).link({ userId: USER_ID, provider: "github", subject: "42" }, 3_000);
+    const linked = await createIdentityLinkStore(client).link({ userId: fixedUserId, provider: "github", subject: "42" }, 3_000);
     expect(linked.ok && linked.data).toEqual({
       id: linked.ok ? linked.data.id : "",
-      userId: USER_ID,
+      userId: fixedUserId,
       provider: "github",
       subject: "42",
       createdAt: 3_000,
@@ -39,8 +39,8 @@ describe("createIdentityLinkStore", () => {
 
   it("scopes the delete to the owner, so a stranger's link id unlinks nothing", async () => {
     const [client, db] = clientOf(() => []);
-    await createIdentityLinkStore(client).unlink(OTHER_ID, USER_ID);
+    await createIdentityLinkStore(client).unlink(otherId, fixedUserId);
     expect(db.calls[0]?.sql.replace(/\s+/g, " ")).toBe("DELETE FROM auth_identity_links WHERE id = ? AND user_id = ?");
-    expect(db.calls[0]?.params).toEqual([convertUuidToBytes(OTHER_ID), convertUuidToBytes(USER_ID)]);
+    expect(db.calls[0]?.params).toEqual([convertUuidToBytes(otherId), convertUuidToBytes(fixedUserId)]);
   });
 });

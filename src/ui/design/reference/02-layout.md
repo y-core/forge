@@ -32,7 +32,7 @@ none of them related to any other.
 `gap-6` is 24px. Anything expressible as a multiple of that unit is a legal utility, which is why a rule is needed: the constraint is restraint, not
 legality. Which arbitrary lengths the Floor refuses is `forge-ui-spacing-scale-only`'s, in [`../floor.md`][floor] §2c.
 
-<!-- rule:forge-ui-layout-step-distance -->
+<!-- rule:forge-ui-layout-step-distance --> Two values that close cannot both be deliberate: the reader sees a slip, not a second level of grouping.
 
 ## 2. Ambiguous spacing hides group boundaries
 
@@ -41,15 +41,9 @@ two are equal — or worse, inverted — the reader has to parse the content to 
 
 ### 2a. Worked example — a form
 
-Forge's field primitives already encode the ratio, so the rule mostly reduces to _use them and do not override the gaps_:
-
-| Level | Primitive | Gap it sets |
-| --- | --- | --- |
-| Between fields | `FormField.Group`, `FormField.Set` | `gap-6` — 24px |
-| Between the label, control, and description of one field | `FormField.Content` | `gap-1.5` — 6px |
-
-[`field-layout.tsx`][field-layout] owns these gaps; the values here are current. 24px around, 6px within: a 4× ratio, and the fields separate at a
-glance.
+Forge's field primitives already encode the ratio, so the rule mostly reduces to _use them and do not override the gaps_. `FormField.Group` and
+`FormField.Set` set the gap between fields, and `FormField.Content` the gap between one field's label, control and description.
+[`field-layout.tsx`][field-layout] owns both, and the gap around a field is several times the gap within it, so the fields separate at a glance.
 
 ```tsx
 import { FormField, Input } from "@y-core/forge/ui/core";
@@ -94,23 +88,21 @@ import { FormField, Input } from "@y-core/forge/ui/core";
 </FormField.Group>;
 ```
 
-<!-- rule:forge-ui-layout-field-gap-ladder -->
+<!-- rule:forge-ui-layout-field-gap-ladder --> The ratio between the group's gap and the field's is what tells fields apart from their parts, and
+moving one gap alone erases it.
 
 ### 2b. Worked example — a card
 
 `Card`'s own sections encode the same relationship at a larger scale. `PANEL_HEADER` and `PANEL_FOOTER` in [`recipes.ts`][recipes] and
-`Card.Content` in [`card.tsx`][card] own these values; the table shows them as they are now:
+`Card.Content` in [`card.tsx`][card] own their padding.
 
-| Region | Padding | Internal gap |
-| --- | --- | --- |
-| `Card.Header` | `px-6 py-5` | `gap-1.5` between title and description |
-| `Card.Content` | `px-6 py-5` | whatever the content sets |
-| `Card.Footer` | `px-6 py-4` | `gap-2` between actions |
+<!-- rule:forge-ui-layout-card-section-rhythm --> Each section brings its own vertical padding, so the header and the content sit far apart while
+the
+title and its description sit close, and the header's bottom border makes the boundary explicit. Padding the root instead flattens that rhythm into
+one distance.
 
-<!-- rule:forge-ui-layout-card-section-rhythm --> The title and its description sit 6px apart; the header and the content sit 40px apart, because
-each contributes its own 20px of vertical padding. The header's bottom border also makes the boundary explicit.
-
-<!-- rule:forge-ui-layout-gap-over-margin -->
+<!-- rule:forge-ui-layout-gap-over-margin --> A gap belongs to the parent, so it holds when a child is added, removed or reordered, where a margin
+travels with the child that carries it.
 
 ## 3. Stacking a pile with `Stack`
 
@@ -149,7 +141,8 @@ Ways to group, in ascending order of force:
 | Middle | A `--muted` background panel, or a `Separator` between runs | The boundary matters but the group is not a distinct object |
 | Heaviest | A `Card`, which draws `--border` and `shadow-sm` | The group is a distinct object the user could act on as a unit |
 
-<!-- rule:forge-ui-layout-separator-over-border -->
+<!-- rule:forge-ui-layout-separator-over-border --> A `Separator` sits between rows, so the last row carries no stray line and the divider stays out
+of each row's own box.
 
 <!-- rule:forge-ui-layout-muted-panel --> `forge-ui-no-nested-card` is the Floor here. When a card's content needs internal grouping, that is
 the case the `--muted` panel above exists for.

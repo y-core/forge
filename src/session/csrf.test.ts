@@ -17,7 +17,7 @@ const SESSION_SECRET = "c15f22e5e9af45d15e1068ac2186b479735f5c60e4fc302f8916ab67
 const sessionRing = await importKeyRing([SESSION_SECRET]);
 const sessionCookie = createSignedCookie("__session", { path: "/", ring: sessionRing, lifetime: 3600 });
 
-function fakeSessionKV(): { kv: SessionKVBinding; puts: string[]; deletes: string[] } {
+function createFakeSessionKV(): { kv: SessionKVBinding; puts: string[]; deletes: string[] } {
   const data = new Map<string, string>();
   const puts: string[] = [];
   const deletes: string[] = [];
@@ -108,7 +108,6 @@ describe("createSessionMiddleware composed with a CSRF mint stage", () => {
     expect(res.headers.getSetCookie().some((c) => c.startsWith("__session="))).toBe(false);
   });
 
-  // The signature is upgraded under the visitor, so the id the token is bound to must not move.
   it("mints the same subject across a key rotation", async () => {
     const ring = await importKeyRing([HEX_SECRET]);
     const OLD = "3e8f0241998536b82050a9b2cdb21c47ee4215e1bd4ec7a04ec2ad348757f370";
@@ -140,8 +139,6 @@ describe("createSessionMiddleware composed with a CSRF mint stage", () => {
     expect(await second.text()).toBe(beforeId);
     expect(after).not.toBe(before);
 
-    // The token was minted under the pre-rotation cookie; it must still verify once the client
-    // carries the re-signed one, and once the retired key is gone.
     const token = await (await rotating.request("/signup", { headers: { cookie: before } })).text();
     const res = await (await build([NEW])).request("/signup", { method: "POST", headers: { "X-CSRF-Token": token, cookie: after } });
     expect(res.status).toBe(200);
@@ -151,7 +148,7 @@ describe("createSessionMiddleware composed with a CSRF mint stage", () => {
   it("works the same over a KV-backed anonymous session", async () => {
     type Env = { KV: SessionKVBinding };
     const ring = await importKeyRing([HEX_SECRET]);
-    const env: Env = { KV: fakeSessionKV().kv };
+    const env: Env = { KV: createFakeSessionKV().kv };
     const app = new Forge<Env>();
     applyMiddlewareChain(app, {
       securityHeaders: {},
@@ -175,7 +172,7 @@ describe("a KV-backed anonymous session under a CSRF mint stage", () => {
 
   async function build() {
     const ring = await importKeyRing([HEX_SECRET]);
-    const { kv, puts, deletes } = fakeSessionKV();
+    const { kv, puts, deletes } = createFakeSessionKV();
     const env: Env = { KV: kv };
     const app = new Forge<Env>();
     applyMiddlewareChain(app, {

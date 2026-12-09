@@ -20,7 +20,7 @@ describe("applyJsoncEdits() — replacing an existing value", () => {
     expect(apply(`{"a": "old"}`, [{ path: ["a"], value: "new" }])).toBe(`{"a": "new"}`);
   });
 
-  it("replaces a number without touching its neighbours", () => {
+  it("replaces a number without touching its neighbors", () => {
     expect(apply(`{"a": 1, "b": 2}`, [{ path: ["b"], value: 42 }])).toBe(`{"a": 1, "b": 42}`);
   });
 
@@ -94,8 +94,6 @@ describe("applyJsoncEdits() — inserting a new member", () => {
   });
 
   it("keeps a trailing comment attached to the member it was written for", () => {
-    // The comma lands against the value, before the comment; the new member goes on
-    // the next line. Otherwise "// the binding name" would come to describe "id".
     const src = `{\n  "binding": "A" // the binding name\n}`;
     expect(apply(src, [{ path: ["id"], value: "ns-1" }])).toBe(`{\n  "binding": "A", // the binding name\n  "id": "ns-1"\n}`);
   });
@@ -174,8 +172,6 @@ describe("applyJsoncEdits() — refusals", () => {
 });
 
 describe("applyJsoncEdits() — several new members in one object", () => {
-  // d1 writes database_id AND database_name; queues writes queue AND queue_id. Both
-  // land in the same entry, so this is an ordinary path, not an edge case.
   it("separates them with commas and keeps the trailing comment with its own member", () => {
     const src = `{\n  "d1": [\n    {\n      "binding": "DB" // the binding\n    }\n  ]\n}`;
     expect(
@@ -217,6 +213,20 @@ describe("applyJsoncEdits() — several new members in one object", () => {
     ).toBe(`{\n  "a": {\n    "x": 1,\n    "y": 2\n  }\n}`);
   });
 
+  it("keeps a block comment inside an empty one-line object", () => {
+    expect(apply(`{ "a": { /* c */ } }`, [{ path: ["a", "x"], value: 1 }])).toBe(`{ "a": { /* c */ "x": 1 } }`);
+  });
+
+  it("keeps a line comment inside an empty object, writing the new members after it", () => {
+    const src = `{\r\n  "a": {\r\n    // c\r\n  }\r\n}`;
+    expect(
+      apply(src, [
+        { path: ["a", "x"], value: 1 },
+        { path: ["a", "y"], value: 2 },
+      ]),
+    ).toBe(`{\r\n  "a": {\r\n    // c\r\n    "x": 1,\r\n    "y": 2\r\n  }\r\n}`);
+  });
+
   it("combines an insertion and a replacement in the same object", () => {
     const src = `{\n  "binding": "DB",\n  "database_id": "old"\n}`;
     expect(
@@ -238,9 +248,22 @@ describe("applyJsoncEdits() — several new members in one object", () => {
   });
 });
 
+describe("applyJsoncEdits() — two edits to one path", () => {
+  it("refuses two insertions of the same missing key, as it refuses two replacements of one value", () => {
+    const src = `{ "binding": "DB" }`;
+    const twice = (value: number) => ({ path: ["d1", 0, "database_id"] as (string | number)[], value });
+    expect(refusal(`{ "d1": [{ "binding": "DB" }] }`, [twice(1), twice(2)])).toBe("two edits insert the same missing key at d1[0].database_id");
+    expect(
+      refusal(`{ "database_id": "old" }`, [
+        { path: ["database_id"], value: 1 },
+        { path: ["database_id"], value: 2 },
+      ]),
+    ).toMatch(/^edits overlap/);
+    expect(apply(src, [{ path: ["database_id"], value: 1 }])).toBe(`{ "binding": "DB", "database_id": 1 }`);
+  });
+});
+
 describe("applyJsoncEdits() — a duplicated key", () => {
-  // `JSON.parse` and wrangler both read the last occurrence, so editing the first would report `ok`
-  // while the value the tool actually loads stayed exactly as it was.
   it("edits the occurrence the parser reads, which is the last one", () => {
     const src = `{\n  "name": "old",\n  "name": "stale"\n}`;
     const out = apply(src, [{ path: ["name"], value: "new" }]);

@@ -16,7 +16,7 @@ export type SessionMiddleware = Middleware & {
 export interface SessionCookieOptions {
   /** Re-issues the cookie on every request that carries one, pushing changed attributes to clients holding a valid session; makes every such response uncacheable. */
   reissue?: boolean;
-  /** Overrides the cookie's own `rotating`: on, an unchanged session whose cookie the active key did not sign is re-issued, which is what completes a rotation; off, a retired signature is left in place. */
+  /** Overrides the cookie's own `rotating`: on, an unchanged session whose cookie the active key did not sign is re-issued; off, a retired signature is left in place. */
   rotating?: boolean;
 }
 
@@ -58,7 +58,7 @@ export interface SignedCookie {
   parse(header: string | null): Promise<string | null>;
   /** Builds the `Set-Cookie` header value, merging `attributes` over the construction-time defaults. */
   serialize(value: string, attributes?: SignedCookieAttributes): Promise<string>;
-  /** True while the ring holds more than one key, i.e. a rotation is in flight. */
+  /** True when the ring holds more than one key. */
   readonly rotating: boolean;
   /** The construction-time `maxAge` in seconds, or `undefined` where none was given. */
   readonly maxAge: number | undefined;
@@ -74,10 +74,13 @@ export interface SignedCookieReading {
   readonly current: boolean;
 }
 
-interface SignedCookieShared extends Omit<CookieAttributes, "expires" | "httpOnly" | "maxAge" | "sameSite" | "secure"> {
-  /** The active key signs and every key on the ring verifies, so a rotation keeps existing cookies valid; an `importKeyRing` ring only. */
+interface SignedCookieShared extends Omit<CookieAttributes, "expires" | "httpOnly" | "maxAge" | "path" | "sameSite" | "secure"> {
+  /** The active key signs and every key on the ring verifies; an `importKeyRing` ring only. */
   ring: KeyRing;
-  sameSite?: "Strict" | "Lax";
+  /** `/` when absent or `undefined`. */
+  path?: string | undefined;
+  /** `Lax` when absent or `undefined`. */
+  sameSite?: "Strict" | "Lax" | undefined;
 }
 
 /** Options for `createSignedCookie`, minus the flags it fixes itself. @public */

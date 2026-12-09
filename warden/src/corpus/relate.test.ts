@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import type { Chunk, SourceDoc } from "../types";
-import { resolveCitationTarget, readHeaderBlock, extractRelations, resolveCitation, resolveDoc } from "./relate";
+import { readHeaderBlock, extractRelations, resolveCitation, resolveDoc } from "./relate";
 
 const SOURCES: SourceDoc[] = [
   { corpus: "canon", tree: "libs", path: "CODE_RULES.md", file: "/c/CODE_RULES.md" },
@@ -11,20 +11,7 @@ const SOURCES: SourceDoc[] = [
 
 const DOC = SOURCES[2] as SourceDoc;
 
-const chunk = (id: string, body: string): Chunk => ({
-  id,
-  section: "1",
-  title: "One",
-  headingPath: "1. One",
-  gloss: "",
-  rules: "",
-  searchBody: body,
-  body,
-  ordinal: 0,
-  line: 1,
-  endLine: 1,
-  searchable: true,
-});
+const chunk = (id: string, body: string): Chunk => ({ id, section: "1", title: "One", gloss: "", rules: "", prose: body, body, comparable: true });
 
 describe("resolveDoc()", () => {
   it("resolves a spelling that names exactly one document", () => {
@@ -50,8 +37,6 @@ describe("resolveDoc()", () => {
   });
 
   it("falls back to the citing document's corpus, so a cross-tree citation resolves at all", () => {
-    // A `shared` rule citing a `libs` document has no same-tree candidate. Without this step it
-    // lands back among every match and is dropped — and an unresolved edge only warns.
     const shared: SourceDoc = { corpus: "canon", tree: "shared", path: "AGENT_GUIDE.md", file: "/c/s/AGENT_GUIDE.md" };
 
     expect(resolveDoc("TESTING.md", [...SOURCES, shared], shared)).toBe("canon:TESTING.md");
@@ -65,8 +50,6 @@ describe("resolveDoc()", () => {
 });
 
 describe("resolveCitation()", () => {
-  // `resolveDoc` answered `undefined` for both, and the two are different defects: one is a typo or
-  // a renamed document, the other is a citation that needs a path.
   it("tells a spelling that names nothing apart from one that names several", () => {
     expect(resolveCitation("ABSENT.md", SOURCES)).toEqual({ kind: "none" });
     expect(resolveCitation("TESTING.md", SOURCES)).toEqual({ kind: "ambiguous", ids: ["canon:TESTING.md", "project:docs/TESTING.md"] });
@@ -76,14 +59,11 @@ describe("resolveCitation()", () => {
     expect(resolveCitation("TESTING.md", SOURCES, DOC)).toEqual({ kind: "resolved", id: "project:docs/TESTING.md" });
   });
 
-  // A bare filename in a consumer's own document never means the installed library's copy: they
-  // wrote it about their own repository.
   it("puts the installed library last, behind the canon and this repository's own", () => {
     const library: SourceDoc = { corpus: "dependency", path: "forge/TESTING.md", file: "/n/forge/TESTING.md" };
     const citing: SourceDoc = { corpus: "dependency", path: "forge/OTHER.md", file: "/n/forge/OTHER.md" };
 
     expect(resolveCitation("TESTING.md", [...SOURCES, library], DOC)).toEqual({ kind: "resolved", id: "project:docs/TESTING.md" });
-    // From inside the library, its own corpus wins on the first tier rather than on the last one.
     expect(resolveCitation("TESTING.md", [...SOURCES, library], citing)).toEqual({ kind: "resolved", id: "dependency:forge/TESTING.md" });
   });
 });
@@ -122,8 +102,6 @@ describe("resolveCitation() — a citation made from the installed library", () 
     expect(resolveCitation("docs/TESTING.md", SOURCES, DOC)).toEqual({ kind: "resolved", id: "project:docs/TESTING.md" });
   });
 
-  // A consumer carrying its own `src/ui/README.md` matches the same spelling twice, and each side
-  // settles on its own copy at the first tier rather than reporting an ambiguity.
   it("settles a README spelling both corpora carry, per corpus", () => {
     const own: SourceDoc = { corpus: "project", path: "src/ui/README.md", file: "/r/src/ui/README.md" };
 
@@ -189,14 +167,11 @@ describe("extractRelations()", () => {
     const body = "The budget is [`CODE_RULES.md`][cr-5c] §5c.";
     const definitions = new Map([["cr-5c", "../warden/canon/libs/CODE_RULES.md#5c-the-comment-budget"]]);
 
-    // Without the definition the link text is a bare basename, which every tree of the canon shares.
     expect(extractRelations(DOC, [chunk("project:docs/TESTING.md#1", body)], "", SOURCES, undefined, definitions)).toEqual([
       { from: "project:docs/TESTING.md#1", kind: "cites", raw: "libs/CODE_RULES.md §5c", to: "canon:CODE_RULES.md#5c" },
     ]);
   });
 
-  // `DEFERRED_DOC` captures one leading segment, so `src/ui/README.md` arrives as `ui/README.md`
-  // and the served `<package>/src/...` spelling matches it through the `endsWith` arm.
   it("resolves a deferral naming a namespace README of the installed library", () => {
     const readme: SourceDoc = { corpus: "dependency", path: "forge/src/ui/README.md", file: "/n/forge/src/ui/README.md" };
     const citing: SourceDoc = { corpus: "dependency", path: "forge/UI_SSR_COMPONENTS.md", file: "/n/forge/UI_SSR_COMPONENTS.md" };
@@ -237,16 +212,10 @@ describe("extractRelations()", () => {
   });
 });
 
-describe("resolveCitationTarget()", () => {
-  it("builds the chunk id a `DOC.md §N` citation names", () => {
-    expect(resolveCitationTarget("CODE_RULES.md", "5c", SOURCES)).toBe("canon:CODE_RULES.md#5c");
-  });
-
-  // A bare `find` returned the first match in discovery order, and `discover` puts the canon first
-  // — so every filename spelled in two corpora resolved to the canon's copy, whoever cited it.
-  it("settles a colliding filename by the citing document, not by discovery order", () => {
-    expect(resolveCitationTarget("TESTING.md", "3b", SOURCES, DOC)).toBe("project:docs/TESTING.md#3b");
-    expect(resolveCitationTarget("TESTING.md", "3b", SOURCES)).toBeUndefined();
+describe("resolveDoc() — a filename two corpora share", () => {
+  it("settles the collision by the citing document, not by discovery order", () => {
+    expect(resolveDoc("TESTING.md", SOURCES, DOC)).toBe("project:docs/TESTING.md");
+    expect(resolveDoc("TESTING.md", SOURCES)).toBeUndefined();
   });
 });
 

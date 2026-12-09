@@ -1,52 +1,86 @@
 import { readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 
-import { checkResult, createFailure, createEmptyScanResult } from "../finding";
+import { createCheckResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
-import { collectFiles, isTestSource, unresolvedSourceEntries } from "./source-scan";
-import type { MenuNamingCheckConfig } from "./types";
+import { blankSourceLiterals, collectFiles, endOfString, findClosingBracket, isTestSource, unresolvedSourceEntries } from "./source-scan";
+import type { MenuNamingCheckOptions } from "./types";
 
-const SCANNED = (name: string): boolean => (name.endsWith(".ts") || name.endsWith(".tsx")) && !isTestSource(name);
+const isScannedSource = (name: string): boolean => (name.endsWith(".ts") || name.endsWith(".tsx")) && !isTestSource(name);
 
-// Stopping at `children` is what keeps a nested popup's id from being read as its parent's, and the
-// window bounds a file whose element never closes inside it.
-function propsOf(source: string, from: number): string {
-  const window = source.slice(from, from + 400);
-  const end = window.search(/\bchildren\b|>/);
-  return end === -1 ? window : window.slice(0, end);
+function endOfOpeningTag(source: string, from: number): number {
+  for (let i = from; i < source.length; i++) {
+    const char = source[i];
+    if (char === "'" || char === '"' || char === "`") {
+      const end = endOfString(source, i);
+      if (end === -1) return -1;
+      i = end - 1;
+    } else if (char === "{") {
+      const close = findClosingBracket(source, i);
+      if (close === -1) return -1;
+      i = close;
+    } else if (char === ">") {
+      return i;
+    }
+  }
+  return -1;
+}
+
+const unreadableProps = Symbol("unreadable");
+
+type Props = string | typeof unreadableProps;
+
+function propsOf(source: string, at: number, from: number): Props | null {
+  const open = source.slice(from).search(/\S/) + from;
+  let end: number;
+  if (source[at - 1] === "<") end = endOfOpeningTag(source, from);
+  else if (source[open] === "(") end = findClosingBracket(source, open);
+  else return null;
+  if (end === -1) return unreadableProps;
+  const span = source.slice(from, end);
+  const children = blankSourceLiterals(span).search(/(?<![\w$-])children\s*[=:]/);
+  return children === -1 ? span : span.slice(0, children);
 }
 
 function literalProp(props: string, name: string): string | null {
-  return new RegExp(`\\b${name}[=:]\\s*\\{?\\s*['"]([\\w-]+)['"]`).exec(props)?.[1] ?? null;
+  return new RegExp(`(?<![\\w$-])${name}[=:]\\s*\\{?\\s*['"]([\\w-]+)['"]`).exec(props)?.[1] ?? null;
 }
 
-// The lookbehind keeps a closing JSX tag out: `</Menu.Trigger>` has no props, and reading its empty
-// region as an unreadable target would leave every file using JSX unjudged.
-function occurrences(source: string, component: RegExp): string[] {
-  return [...source.matchAll(component)].map((match) => propsOf(source, (match.index ?? 0) + match[0].length));
+function occurrences(source: string, component: RegExp): Props[] {
+  return [...source.matchAll(component)]
+    .map((match) => propsOf(source, match.index ?? 0, (match.index ?? 0) + match[0].length))
+    .filter((props): props is Props => props !== null);
+}
+
+function popups(source: string): Props[] {
+  return occurrences(source, /(?<!\/)Menu\.Popup\b/g);
+}
+
+function triggeredPopups(source: string): string[] {
+  return popups(source).filter((props): props is string => props !== unreadableProps && /\btriggered\b/.test(props));
 }
 
 /** Every popup id a `triggered` `Menu.Popup` in `source` claims a trigger for, literal ids only. @public */
 export function findTriggeredPopupIds(source: string): string[] {
-  return occurrences(source, /(?<!\/)Menu\.Popup\b/g)
-    .filter((props) => /\btriggered\b/.test(props))
+  return triggeredPopups(source)
     .map((props) => literalProp(props, "id"))
     .filter((id): id is string => id !== null);
 }
 
-/** What a source's menu triggers target: every literal id, and whether one named an id the check cannot read. @public */
+/** What a source's menu triggers target: every literal id, and whether a trigger named an id, or a popup or trigger held props, the check cannot read. @public */
 export function findTriggerTargets(source: string): { literal: Set<string>; opaque: boolean } {
-  const targets = occurrences(source, /(?<!\/)Menu\.(?:Submenu)?Trigger\b/g).map((props) => literalProp(props, "for"));
-  return { literal: new Set(targets.filter((target): target is string => target !== null)), opaque: targets.includes(null) };
+  const targets = occurrences(source, /(?<!\/)Menu\.(?:Submenu)?Trigger\b/g).map((props) =>
+    props === unreadableProps ? null : literalProp(props, "for"),
+  );
+  return {
+    literal: new Set(targets.filter((target): target is string => target !== null)),
+    opaque: targets.includes(null) || popups(source).includes(unreadableProps),
+  };
 }
 
-// A trigger is a sibling element rather than a prop, so no `MenuPopupProps` variant can reject this.
-// An id the check cannot read is skipped on either side, which makes the rule a net and not a proof.
 /** Judges one source's `triggered` popups against the triggers rendered beside them. @public */
 export function validateMenuNaming(file: string, source: string): Finding[] {
   const targets = findTriggerTargets(source);
-  // One trigger aimed through a variable or a local helper leaves every popup in the file arguable,
-  // so the file goes unjudged rather than reported on evidence the check does not have.
   if (targets.opaque) return [];
   const orphans = findTriggeredPopupIds(source).filter((id) => !targets.literal.has(id));
   if (orphans.length === 0) return [];
@@ -59,19 +93,32 @@ export function validateMenuNaming(file: string, source: string): Finding[] {
   ];
 }
 
-/** Walk the configured sources and judge every `triggered` menu popup in them. @public */
-export function checkMenuNaming(config: MenuNamingCheckConfig): CheckResult {
+/** Walk the configured sources and judge every `triggered` menu popup in them, refusing a run that judges none. @public */
+export function checkMenuNaming(config: MenuNamingCheckOptions): CheckResult {
   const sources = config.sources ?? ["src"];
-  const files = sources.flatMap((dir) => collectFiles(config.root, dir, SCANNED)).map((file) => resolve(config.root, file));
+  const files = sources.flatMap((dir) => collectFiles(config.root, dir, isScannedSource)).map((file) => resolve(config.root, file));
   if (files.length === 0) return createEmptyScanResult(`\`${sources.join("`, `")}\` matched no module`, "menu-naming");
   const unresolved = unresolvedSourceEntries(config.root, sources);
-  if (unresolved.length > 0) return checkResult(unresolved, "");
+  if (unresolved.length > 0) return createCheckResult(unresolved, "");
 
-  const findings = files.flatMap((file) => validateMenuNaming(relative(config.root, file), readFileSync(file, "utf-8")));
+  const sourcesByFile = files.map((file) => [relative(config.root, file), readFileSync(file, "utf-8")] as const);
+  const judged = sourcesByFile
+    .filter(([, source]) => !findTriggerTargets(source).opaque)
+    .reduce((count, [, source]) => count + findTriggeredPopupIds(source).length, 0);
+  if (judged === 0) {
+    const present = sourcesByFile.reduce((count, [, source]) => count + triggeredPopups(source).length, 0);
+    const what =
+      present === 0
+        ? "holds no `triggered` menu popup"
+        : `holds ${present} \`triggered\` menu popup(s), none with a literal \`id\` and literal triggers the check can read`;
+    return createEmptyScanResult(`\`${sources.join("`, `")}\` ${what}`, "menu-naming", "judged");
+  }
+
+  const findings = sourcesByFile.flatMap(([file, source]) => validateMenuNaming(file, source));
 
   if (findings.length > 0) {
     findings.push(createFailure("A `triggered` popup takes its accessible name from `${id}-trigger`, so something must render one."));
   }
 
-  return checkResult(findings, `${files.length} modules pair every \`triggered\` menu popup with its trigger.`);
+  return createCheckResult(findings, `${judged} \`triggered\` menu popups across ${files.length} modules each pair with their trigger.`);
 }

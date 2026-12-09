@@ -32,7 +32,8 @@ function callRegions(source: string, pattern: RegExp): { start: number; body: st
 }
 
 function scanLines(out: Emitter, ruleId: ModernCssReportedId, pattern: RegExp, detail: (hit: string) => string): void {
-  for (const match of out.scanned.matchAll(pattern)) emit(out, match.index, ruleId, detail(match[1] ?? match[0]));
+  for (const match of out.scanned.matchAll(pattern))
+    emit(out, match.index, ruleId, detail(match.slice(1).find((group) => group !== undefined) ?? match[0]));
 }
 
 function scanCalls(out: Emitter, ruleId: ModernCssReportedId, call: RegExp, inner: RegExp, detail: (hit: string) => string): void {
@@ -230,8 +231,6 @@ function findRevealMask(out: Emitter): void {
   );
 }
 
-// The observers forge ships load modules and mark a nav link; neither touches a class, and the
-// callback body is what separates them from a reveal that a view timeline would replace outright.
 const OBSERVER_CTOR = /new\s+[\w$.]*[Oo]bserver[\w$]*\s*\(/g;
 
 function findScrollReveal(out: Emitter): void {
@@ -315,9 +314,9 @@ export function declaresCrossDocumentTransition(css: string): boolean {
   return findCssBlocks(maskSourceComments(css)).some((block) => block.prelude === "@view-transition" && CROSS_DOCUMENT_OPT_IN.test(block.body));
 }
 
-// A cross-document navigation is animated by the stylesheet's opt-in alone: `startViewTransition()` is the same-document API,
-// and the document unloads before its callback's navigation could be captured.
 function findViewTransition(out: Emitter, context: ModernCssSourceContext): void {
+  // A cross-document navigation is animated by the stylesheet's opt-in alone: `startViewTransition()` is the same-document API,
+  // and the document unloads before its callback's navigation could be captured.
   if (context.crossDocumentTransition) return;
   scanLines(
     out,
@@ -341,9 +340,7 @@ function findScriptedWidthQuery(out: Emitter): void {
 }
 
 const LAYOUT_PARENT = /class\s*=\s*[{'"].*(?<![\w-])(?:grid|flex)(?![\w-])/;
-// The wrapper has to open a subtree, as a `<span>Left</span>` closed on its line is a row sibling.
 const BARE_WRAPPER = /^[ \t]*<(?:div|span)>[\s{}]*$/;
-// A blanked JSX comment leaves only braces, so only an allow reason read by `emit` clears a wrapper.
 const BLANKED = /^[\s{}]*$/;
 
 function findDisplayContents(out: Emitter): void {
@@ -433,6 +430,14 @@ function findRestatedTracks(out: Emitter): void {
 
 const LIST_THRESHOLD = 4;
 
+function preludeStart(css: string, bodyStart: number): number {
+  let index = bodyStart - 2;
+  while (index >= 0 && !"{};".includes(css[index] ?? "")) index--;
+  index++;
+  while (/\s/.test(css[index] ?? "")) index++;
+  return index;
+}
+
 function findLongSelectorLists(out: Emitter): void {
   for (const block of findCssBlocks(out.scanned)) {
     if (block.prelude.startsWith("@") || /:is\(|:where\(/.test(block.prelude)) continue;
@@ -440,7 +445,7 @@ function findLongSelectorLists(out: Emitter): void {
     if (selectors.length < LIST_THRESHOLD) continue;
     emit(
       out,
-      out.scanned.indexOf(block.prelude.split(",")[0]?.trim() ?? "", 0),
+      preludeStart(out.scanned, block.start),
       "forge-ui-platform-selector-list",
       `${selectors.length} selectors in one list — group them with \`:is()\` or \`:where()\``,
     );
@@ -599,7 +604,7 @@ function findPreprocessorNesting(file: string): ModernCssFinding[] {
   ];
 }
 
-/** Every Tier B and Tier C rule over one file, in line order, then by rule id. `context` carries what the rest of the scanned tree declares. @public */
+/** Every Tier B and Tier C rule over one file, judged with what the rest of the scanned tree declares, in line order, then by rule id. @public */
 export function findModernCssSourceViolations(
   source: string,
   file: string,

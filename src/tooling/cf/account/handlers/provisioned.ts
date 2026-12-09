@@ -15,7 +15,7 @@ import type { FailureRowOptions, ProvisionSpec } from "./types";
 
 const NO_PREFIX_NOTE = "--no-prefix: no name proves a resource is this project's, so no orphan is reported";
 
-/** Creates a handler that reconciles a provisioned binding by list, match-by-id, match-by-name, create, write-back. */
+/** Creates a handler that reconciles a provisioned binding by list, match-by-id, match-by-name, create, write-back. @internal */
 export function createProvisionedHandler<TLocal extends { binding: string }>(spec: ProvisionSpec<TLocal>): ProvisionedHandler<TLocal> {
   const listings = new WeakMap<HandlerContext, Promise<Result<RemoteResource[], CfApiClientError>>>();
   const listingFor = (ctx: HandlerContext) => {

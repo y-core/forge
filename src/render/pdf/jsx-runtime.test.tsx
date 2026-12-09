@@ -9,7 +9,7 @@ import { Field, Heading } from "./form";
 import { MARGIN, PAGE_WIDTH } from "./geometry";
 import { Panel } from "./graphics";
 import { Link } from "./link";
-import { paginate } from "./paginate";
+import { paginateWithin } from "./paginate";
 import { convertToPdfElements } from "./tree";
 import type { PdfBox, PdfContent, PdfDocument, PdfElement, PdfNode, PdfTextNode } from "./types";
 
@@ -23,8 +23,6 @@ function nodesOf(content: PdfContent): PdfNode[] {
   return (cursor.pages.at(-1)?.nodes ?? []).slice(from);
 }
 
-// The README's sample, verbatim: if this file stops compiling, the documented spelling has stopped
-// working, and the gate's typecheck step is what says so.
 const doc: PdfDocument = {
   title: "Declaration of interest",
   content: (
@@ -42,7 +40,7 @@ describe("the README's markup spelling compiles and renders", () => {
   });
 
   test("paginates as a document, with its heading set", () => {
-    const pages = paginate(doc);
+    const pages = paginateWithin(doc).pages;
     expect(pages).toHaveLength(1);
     expect((pages[0]?.nodes ?? []).filter((node) => node.kind === "text").map((node) => node.run)).toContain("PART A - THE DECLARANT");
   });

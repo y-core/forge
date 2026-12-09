@@ -35,6 +35,7 @@ audience: consumer
 - §2d The `dark:` variant follows the theme class: the takeover a consumer stylesheet inherits
 - §2e Consumer rules lose by layer: why the remedy is a layer and never specificity
 - §2f A reserved root separates two concerns: the reserved `--text-size-*` and `--font-face-*` spellings, and what they fix
+- §2g Forge's own scheme files and source: a complete gray scale, a mode-swapping alpha declared as a step, and no `dark:` twin
 
 ---
 
@@ -48,7 +49,8 @@ audience: consumer
 `cn` keeping the last utility to claim a concern. The file is `@internal` and absent from every barrel, being data rather than API, and it is
 **authoritative over any prose describing forge's covered utility surface**: a second copy of a table is indistinguishable from an amendment the
 moment the two disagree. A utility's **modifier prefix** and its **importance marker** both belong to the key, so `hover:h-5` never displaces
-`h-full`.
+`h-full`. Variants that only narrow one element compare in any order; a pseudo-element, `*`, `**` or an arbitrary variant keeps its position,
+because moving it changes which element the utility styles.
 
 **The coverage boundary.** The table covers every utility the stylesheet compiles to (§1c) and nothing beyond it. A consumer's own theme name, a
 utility from a Tailwind release newer than that compile, and a bespoke class alike pass through untouched, so two conflicting utilities from an
@@ -75,9 +77,10 @@ cost into every consumer bundle and again per render on the SSR path, against a 
 The in-house table is tractable because forge is a fixed set of primitives.
 
 **`cn` memoizes, and the cache is cleared whole rather than evicted by age.** `cn` joins its arguments, looks the joined string up in a module
-`Map`, and resolves only on a miss. A full map is **cleared entirely** (`src/ui/core/utils/cn.ts` owns the limit). A hit costs a small fraction of a
-resolution and a miss costs exactly what an unmemoized call costs, while a page recomputes identical class strings on every request. Isolate
-eviction does not cancel the gain: an isolate serves many requests before it is evicted.
+`Map`, and resolves only on a miss. A full map is **cleared entirely**, and a joined string over a length cap is resolved but never stored, so no
+entry grows with request data (`src/ui/core/utils/cn.ts` owns both limits). A hit costs a small fraction of a resolution and a miss costs exactly
+what an unmemoized call costs, while a page recomputes identical class strings on every request. Isolate eviction does not cancel the gain: an
+isolate serves many requests before it is evicted.
 
 **Clear-on-full rather than LRU, because an LRU's per-hit bookkeeping is a material fraction of a sub-microsecond hit.** A whole-map reset is O(1)
 amortized and needs no ordering structure, and the limit comfortably exceeds the distinct class strings one page produces, so a full map is the rare
@@ -98,8 +101,9 @@ nothing and buys everything below.
 
 **The gate enforces it; this paragraph does not.** `validate-class-order` judges class positions with the real `cn`, imported rather than
 reimplemented, for the reason §1a gives about a second copy of the table. It ships to consuming apps, so an app gets the same guarantee against the
-same resolver. It judges _position_ only; whether a token names anything the design system compiles is `validate-class-tokens`, which owns its own
-rules (`class-tokens.ts`) as a derived check does.
+same resolver. It judges _position_ only. `validate-class-tokens` reports a token that compiles to no CSS yet near-misses a utility the design
+system declares, and a class fragment ending in a variant; a token near no declared utility passes it. It owns its own rules (`class-tokens.ts`)
+as a derived check does.
 
 **The positions it reaches are the ones the formatter sorts**, which is what makes the two agree; `src/tooling/gate/checks/class-order.ts` owns
 which positions those are, and skips a span whose brackets do not balance rather than fabricate a literal to fail.
@@ -192,8 +196,8 @@ asked for.
 ### 1e. The `@utility` recipe layer
 
 **A state or chrome recipe every component needs is declared once, as an `@utility` in `forge-ui.css`, and spelled nowhere else.** Spelled per call
-site, such a recipe drifts: one component ringing at 20% alpha, another at full, a third never clearing the outline. `forge-ui.css`'s header is
-authoritative over which recipes exist and what each one paints.
+site, such a recipe drifts: one component ringing at 20% alpha, another at full, a third never clearing the outline. The `@utility` blocks at the
+top of `forge-ui.css` are authoritative over which recipes exist and what each one paints.
 
 **Why an `@utility` rather than a component class.** A Tailwind utility is something `cn` can reason about: the derivation (§1c) reads each recipe's
 compiled signature, so `field-chrome` gets override edges to `h-*`, `rounded-*`, `border-*` and `px-*`, and a caller's `rounded-lg` after it still
@@ -358,8 +362,23 @@ unchanged and still silent.
 overloaded namespace, deriving _overloaded_ from the compiled design system rather than a hand-kept list that would age: a root whose enumerated
 values mean one concern and whose other names mean another. The row is not forge-only — `createCloudflareWorkerSteps({ design: { cssDir } })` runs
 it against the app's own CSS directory, so a consumer naming `design.cssDir` has its non-conforming `--text-*` or `--font-*` token flagged. It is
-opt-in on that key, so an app that names no `cssDir` runs no such row. For that app, the convention is published where it reads it: the `forge.css`
-header and `src/ui/README.md`.
+opt-in on that key, so an app that names no `cssDir` runs no such row. For that app, the convention is published where it reads it, in
+`src/ui/README.md`.
+
+### 2g. Forge's own scheme files and source
+
+These hold forge's own stylesheets and markup, not a consumer's, which is why they sit here rather than in the design corpus's Floor.
+
+<!-- rule:forge-ui-color-scale-gray-complete --> A scale is a complete artifact, even where forge reads only some of it: a consuming theme has to
+know what the contract is, and a gap in the middle of one is an anomaly rather than a saving.
+
+<!-- rule:forge-ui-color-alpha-swap-step --> A translucent value that changes with the mode is a step like any other. The `--cast-*` and `--rim-*`
+families are such steps, and a component rule that built its own would put a mode swap outside the theme files, where no reader of the theme looks
+for one.
+
+<!-- rule:forge-ui-color-no-dark-utility --> The corpus lets an app's own hue outside the token set carry a `dark:` twin, and forge has no such hue:
+every surface it renders resolves through a step that answers both modes, so a `dark:` twin in its own source would be a second, hand-kept copy of
+what the step already says.
 
 [b]: ../warden/canon/libs/BOUNDARIES.md
 [b-5a]: ../warden/canon/libs/BOUNDARIES.md#5a-fail-closed-on-missing-critical-context

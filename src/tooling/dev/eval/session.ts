@@ -14,10 +14,10 @@ const SCREEN_CHARS = 64 * 1024;
 const DIALOG_WINDOW = 4_000;
 const CODE_MODE = "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE";
 
-const ESC = String.fromCharCode(27);
-const BEL = String.fromCharCode(7);
-const CURSOR_FORWARD = new RegExp(`${ESC}\\[(\\d*)C`, "g");
-const ANSI = new RegExp(`${ESC}\\[[0-?]*[ -/]*[@-~]|${ESC}\\][^${BEL}${ESC}]*(?:${BEL}|${ESC}\\\\)|${ESC}[@-_]`, "g");
+const esc = String.fromCharCode(27);
+const bel = String.fromCharCode(7);
+const CURSOR_FORWARD = new RegExp(`${esc}\\[(\\d*)C`, "g");
+const ANSI = new RegExp(`${esc}\\[[0-?]*[ -/]*[@-~]|${esc}\\][^${bel}${esc}]*(?:${bel}|${esc}\\\\)|${esc}[@-_]`, "g");
 
 const DIALOGS: readonly (readonly [string, RegExp])[] = [
   ["trust", /Do you trust the files in this folder|Is this a project you created or one you trust/i],
@@ -53,40 +53,59 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function readConfig(claudeJson: string, fs: SessionFs): Record<string, unknown> {
-  if (!fs.exists(claudeJson)) return {};
-  const config: unknown = JSON.parse(fs.read(claudeJson));
+function parseConfig(claudeJson: string, text: string | undefined): Record<string, unknown> {
+  if (text === undefined) return {};
+  const config: unknown = JSON.parse(text);
   if (!isRecord(config)) throw new Error(`${claudeJson} does not hold a JSON object`);
   return config;
 }
 
-function writeConfig(claudeJson: string, config: Record<string, unknown>, fs: SessionFs): void {
-  const staged = `${claudeJson}.forge-eval.tmp`;
-  fs.write(staged, JSON.stringify(config, null, 2) + "\n");
-  fs.rename(staged, claudeJson);
+const readText = (claudeJson: string, fs: SessionFs): string | undefined => (fs.exists(claudeJson) ? fs.read(claudeJson) : undefined);
+
+function readConfig(claudeJson: string, fs: SessionFs): Record<string, unknown> {
+  return parseConfig(claudeJson, readText(claudeJson, fs));
+}
+
+const UPDATE_ATTEMPTS = 5;
+
+function updateConfig(claudeJson: string, fs: SessionFs, update: (config: Record<string, unknown>) => Record<string, unknown> | undefined): void {
+  for (let attempt = 0; attempt < UPDATE_ATTEMPTS; attempt++) {
+    const before = readText(claudeJson, fs);
+    const next = update(parseConfig(claudeJson, before));
+    if (next === undefined) return;
+    // A live Claude Code process rewrites this file at will, so a change since the read is merged rather than overwritten.
+    if (readText(claudeJson, fs) !== before) continue;
+    const staged = `${claudeJson}.forge-eval-${process.pid}.tmp`;
+    fs.write(staged, JSON.stringify(next, null, 2) + "\n");
+    fs.rename(staged, claudeJson);
+    return;
+  }
+  throw new Error(`${claudeJson} changed under every one of ${UPDATE_ATTEMPTS} attempts to update it — retry once Claude Code is idle`);
 }
 
 function projectsOf(config: Record<string, unknown>): Record<string, unknown> {
   return isRecord(config.projects) ? config.projects : {};
 }
 
-/** Marks the tree trusted in Claude Code's global config, keeping every other key, so the session opens without the trust dialog. */
+/** Marks the tree trusted in Claude Code's global config, keeping every other key and merging any write it sees land before its own. */
 export function seedTrust(claudeJson: string, tree: string, fs: SessionFs = NODE_SESSION_FS): void {
-  const config = readConfig(claudeJson, fs);
-  const projects = projectsOf(config);
   const key = fs.realpath(tree);
-  const entry = projects[key];
-  writeConfig(claudeJson, { ...config, projects: { ...projects, [key]: { ...(isRecord(entry) ? entry : {}), hasTrustDialogAccepted: true } } }, fs);
+  updateConfig(claudeJson, fs, (config) => {
+    const projects = projectsOf(config);
+    const entry = projects[key];
+    return { ...config, projects: { ...projects, [key]: { ...(isRecord(entry) ? entry : {}), hasTrustDialogAccepted: true } } };
+  });
 }
 
-/** Removes the tree's entry from Claude Code's global config, leaving the file untouched when it has none. */
+/** Removes the tree's entry from Claude Code's global config, merging any write it sees land before its own, and leaving the file untouched when it has none. */
 export function unseedTrust(claudeJson: string, tree: string, fs: SessionFs = NODE_SESSION_FS): void {
-  const config = readConfig(claudeJson, fs);
-  const projects = projectsOf(config);
   const key = fs.exists(tree) ? fs.realpath(tree) : tree;
-  if (!(key in projects)) return;
-  const { [key]: _removed, ...rest } = projects;
-  writeConfig(claudeJson, { ...config, projects: rest }, fs);
+  updateConfig(claudeJson, fs, (config) => {
+    const projects = projectsOf(config);
+    if (!(key in projects)) return undefined;
+    const { [key]: _removed, ...rest } = projects;
+    return { ...config, projects: rest };
+  });
 }
 
 /** Refuses a Code Mode session unless the user has accepted Code Mode's caveats themselves, which the harness never does for them. */
@@ -112,11 +131,17 @@ const PARENT_SESSION_MARKERS = new Set([
   "CLAUDE_TTY",
 ]);
 
+/** `base` without its unset entries and the markers that tell a session it runs inside another. */
+export function withoutParentSession(base: Readonly<Record<string, string | undefined>>): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(base)) if (value !== undefined && !PARENT_SESSION_MARKERS.has(key)) env[key] = value;
+  return env;
+}
+
 /** The environment an interactive session runs under: Code Mode set only for the "on" arm, no parent-session marker, a 256-color terminal and no auto-update. */
 export function sessionEnv(base: Readonly<Record<string, string | undefined>>, codeMode: boolean): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(base))
-    if (value !== undefined && key !== CODE_MODE && !PARENT_SESSION_MARKERS.has(key)) env[key] = value;
+  const env = withoutParentSession(base);
+  delete env[CODE_MODE];
   if (codeMode) env[CODE_MODE] = "1";
   return { ...env, TERM: "xterm-256color", DISABLE_AUTOUPDATER: "1" };
 }
@@ -128,13 +153,17 @@ export function stripAnsi(text: string): string {
 
 function screenBuffer(): { append: (bytes: Uint8Array) => void; text: () => string; dialog: () => string | undefined } {
   const decoder = new TextDecoder();
-  let screen = "";
+  let raw = "";
+  const text = (): string => stripAnsi(raw);
   return {
     append: (bytes) => {
-      screen = (screen + stripAnsi(decoder.decode(bytes, { stream: true }))).slice(-SCREEN_CHARS);
+      raw = (raw + decoder.decode(bytes, { stream: true })).slice(-SCREEN_CHARS);
     },
-    text: () => screen,
-    dialog: () => DIALOGS.find(([, pattern]) => pattern.test(screen.slice(-DIALOG_WINDOW)))?.[0],
+    text,
+    dialog: () => {
+      const tail = text().slice(-DIALOG_WINDOW);
+      return DIALOGS.find(([, pattern]) => pattern.test(tail))?.[0];
+    },
   };
 }
 
@@ -178,10 +207,10 @@ async function watch(request: SessionRequest, child: Child, screen: ReturnType<t
     if (child.exited) return { kind: "exited" };
     const now = clock.now();
     if (now - start >= request.timeoutMs) return { kind: "timedOut" };
-    const dialog = screen.dialog();
-    if (dialog !== undefined) return { kind: "stalled", reason: `${dialog} dialog on screen` };
     const paths = findTranscripts(request.sessionId, request.projectsDir);
     if (paths === undefined) {
+      const dialog = screen.dialog();
+      if (dialog !== undefined) return { kind: "stalled", reason: `${dialog} dialog on screen` };
       if (now - start >= FIRST_TRANSCRIPT_MS) return { kind: "stalled", reason: `no transcript after ${FIRST_TRANSCRIPT_MS / 1000} s` };
       continue;
     }
@@ -191,6 +220,8 @@ async function watch(request: SessionRequest, child: Child, screen: ReturnType<t
       changedAt = now;
     }
     const turn = turnState(paths);
+    const dialog = turn.pendingTools > 0 ? screen.dialog() : undefined;
+    if (dialog !== undefined) return { kind: "stalled", reason: `${dialog} dialog on screen` };
     if (turn.settled && now - changedAt >= QUIET_MS) return { kind: "settled" };
     if (!turn.settled && turn.pendingTools === 0 && now - changedAt >= PROGRESS_MS) {
       return { kind: "stalled", reason: `no progress for ${PROGRESS_MS / 1000} s` };

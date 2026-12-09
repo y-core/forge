@@ -42,7 +42,7 @@ export type Corpus = "canon" | "project" | "dependency";
 /** Every corpus, in the order a tie between them is settled. @public */
 export const CORPORA: readonly Corpus[] = ["canon", "project", "dependency"];
 
-/** Which canon tree a document belongs to. Project documents carry none. @public */
+/** Which canon tree a document belongs to, none for a project document. @public */
 export type Tree = "shared" | "libs" | "apps";
 
 /** One indexable document, before it is read. @public */
@@ -61,22 +61,16 @@ export interface Chunk {
   /** `§N` for a numbered corpus, `~slug` otherwise. */
   section: string;
   title: string;
-  /** The `## N. Parent › ### Na. Child` trail, for a reader placing a hit. */
-  headingPath: string;
   /** The Quick Reference line naming this section — the corpus's own per-section summary. */
   gloss: string;
   /** The bolded lead clauses, which is where a rule states itself. */
   rules: string;
-  /** The prose, fences stripped. */
-  searchBody: string;
+  /** The prose, fences stripped, that the duplicates check compares. */
+  prose: string;
   /** The section verbatim. */
   body: string;
-  ordinal: number;
-  /** 1-indexed line its heading sits on, and the last line of its block — the span a changed line is resolved through. */
-  line: number;
-  endLine: number;
-  /** Whether the chunk competes in search; false for a heading that only organizes its children. */
-  searchable: boolean;
+  /** Whether the duplicates check compares the chunk; false for a heading that only organizes its children. */
+  comparable: boolean;
 }
 
 /** One edge between documents, resolved or not. @public */

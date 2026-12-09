@@ -25,7 +25,7 @@ import { resolveObjectStore, validateR2Binding } from "@y-core/forge/storage/r2"
 
 app.use("*", validateR2Binding("ASSETS"));
 
-const assets = resolveObjectStore<Bindings>(c, { binding: (c) => c.env.ASSETS, store: { prefix: "uploads" } })!;
+const assets = resolveObjectStore<Bindings>(c, { binding: (c) => c.env.ASSETS, store: { prefix: "uploads" } });
 ```
 
 To run without the bucket in development, pass `required: false` as [`src/storage/kv/README.md`][kv-dev] shows for KV.
@@ -35,7 +35,7 @@ To run without the bucket in development, pass `required: false` as [`src/storag
 ## Storing and serving files from R2
 
 `createObjectStore` takes an `ObjectStorageBackend`, not a bucket; `createR2Backend` adapts one. Serving is built in, so a download route is two
-calls.
+calls. A `prefix` scopes every key; omit it for a store over the whole bucket, since an empty one throws rather than silently meaning the same.
 
 ```ts
 import { createObjectStore, createR2Backend } from "@y-core/forge/storage/r2";
@@ -131,7 +131,7 @@ const url = await createSignedObjectUrl(ring, new URL("/download", c.request.url
 async function receive() {
   const verdict = await verifySignedObjectUrl(ring, c.request.url);
   if (!verdict.ok) return new Response("Forbidden", { status: 403 }); // log verdict.error; do not echo it
-  return serveObject(createR2Backend(c.env.ASSETS), c.request, verdict.data);
+  return serveObject(createR2Backend(c.env.ASSETS), c.request, verdict.data, { cacheControl: "private, no-store" });
 }
 ```
 
@@ -153,7 +153,7 @@ import { createR2Backend, serveObject, signedObjectKey, createSignedObjectGuard 
 
 app.use("/download/*", createSignedObjectGuard<Bindings>({ ring: (env) => importKeyRing(appKeys.get(env).appKey) }));
 // In the handler:
-const download = () => serveObject(createR2Backend(c.env.ASSETS), c.request, signedObjectKey.get(c));
+const download = () => serveObject(createR2Backend(c.env.ASSETS), c.request, signedObjectKey.get(c), { cacheControl: "private, no-store" });
 ```
 
 **Signed URLs sign under the `APP_KEY` ring** ([`STORAGE_BINDINGS.md`][sb-3c] §3c), which CSRF shares; the `signed-url` subkey keeps a CSRF

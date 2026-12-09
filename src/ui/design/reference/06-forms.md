@@ -40,12 +40,12 @@ These primitives look interchangeable and are not.
 <!-- rule:forge-ui-form-formfield-default --> `Field` is not a lighter `FormField`. It has no error slot, so a validated control inside a `Field`
 has nowhere to render its error.
 
-<!-- rule:forge-ui-form-bare-label --> `Label` is the one primitive that wires nothing: its `for` is yours to get right. `Field` and `FormField`
+<!-- rule:forge-ui-form-bare-label --> `Label` is the one primitive that wires nothing: its `for` is the author's to get right. `Field` and
+`FormField`
 each replace it, so a `Label` inside either gives one control two labels.
 
 <!-- rule:forge-ui-form-group-primitive --> `CheckboxGroup` and `RadioGroup` put the description and error wiring of a `FormField` around
-the whole set, and derive each item's id from the group's `name` and the item's `value`. Their props and statics are in
-`src/ui/core/checkable-group.tsx`.
+the whole set, and derive each item's id from the group's `name` and the item's `value`.
 
 <!-- rule:forge-ui-form-legend-variant --> `legend` renders at `text-base`, `label` at `text-sm` — a section heading versus a field label. Choosing
 by size instead of by role produces a legend that outranks the form's own heading.
@@ -60,7 +60,7 @@ All three are two-state controls, and all three submit. What separates them is w
 | --- | --- | --- |
 | An on/off setting | `Switch` | `<input type="checkbox" role="switch">` — it has a `name` and a value |
 | A mode the reader presses on and off | `Toggle` | A `<label>` around a native checkbox, styled through `:has(:checked)` |
-| One choice out of a small visible set | `ToggleGroup` | A `<fieldset>` of labels over native radios (`type="single"`) or checkboxes (`type="multiple"`) |
+| One or several choices out of a small visible set | `ToggleGroup` | A `<fieldset>` of labels over native radios (`type="single"`) or checkboxes (`type="multiple"`) |
 
 The Floor rule `forge-ui-form-toggle-by-submission`, in [`floor.md`][floor], decides which of them a value takes.
 
@@ -73,9 +73,9 @@ narrowed facet stays visible and clearable.
 
 <!-- rule:forge-ui-form-id-helpers --> Forge exports the id derivation as functions so that two places cannot disagree about an id. A
 hand-written `for="email"` beside an `id="field-email"` is silent: nothing errors, nothing warns, and clicking the label stops focusing the control.
-Each helper that the `ui/core` barrel exports from `src/ui/core/field.tsx` states what it derives on its export.
 
-<!-- rule:forge-ui-form-control-props --> `Input`, `Select` and `Textarea` call `mergeFieldControlProps` internally when given `field`.
+<!-- rule:forge-ui-form-control-props --> Given `field`, the control does the merge itself, so attributes spread beside it are a second writer of
+the same wiring.
 
 <!-- rule:forge-ui-form-label-classes --> A second label class string is how "field label" comes to mean two sizes.
 
@@ -102,25 +102,30 @@ announces the message.
 
 ```tsx
 // Right — one `name`, every id derived.
-import { FormField, Input } from "@y-core/forge/ui/core";
+import { createIcon, FormField, Input } from "@y-core/forge/ui/core";
+
+const AppIcon = createIcon(assets.path("sprites/ui.svg"));
 
 <FormField invalid={Boolean(error)}>
   <FormField.Label name='email'>Email</FormField.Label>
   <Input name='email' type='email' field={{ name: "email", error }} />
-  <FormField.Error name='email'>{error}</FormField.Error>
+  <FormField.Error name='email'>
+    {error ? (
+      <>
+        <AppIcon name='close' aria-hidden='true' />
+        {error}
+      </>
+    ) : null}
+  </FormField.Error>
 </FormField>;
 ```
-
-`FormField.Error` renders nothing for a blank message, so it needs no `{error && …}` guard. The control's `field` takes the same `error`; the root's
-`invalid` reaches no control (§5).
 
 ---
 
 ## 4. `ui/core` bases versus `ui/controls` bound variants
 
-`@y-core/forge/ui/controls` exports bound variants of `@y-core/forge/ui/core` controls under the _same names_; its barrel,
-`src/ui/controls/mod.ts`, lists them. Each variant adds a required `bind` prop that stamps `data-field` for the client signal runtime; on a
-compound group the prop is on its `.Item`, not on the root.
+`@y-core/forge/ui/controls` exports bound variants of `@y-core/forge/ui/core` controls under the _same names_, each taking a `bind` prop; its
+barrel, `src/ui/controls/mod.ts`, lists them.
 
 | Given | Import from |
 | --- | --- |
@@ -130,13 +135,7 @@ compound group the prop is on its `.Item`, not on the root.
 
 <!-- rule:forge-ui-form-bind-when-client --> `bind` without a registered scope is an inert `data-field` attribute.
 
-<!-- rule:forge-ui-form-one-barrel --> Both barrels export the same names, so two unaliased `Input` imports in one module are a duplicate
-declaration, and the module fails to parse. An explicit alias at the import makes the pair legal and shows at each use which control is bound:
-
-```tsx
-import { Switch } from "@y-core/forge/ui/controls";
-import { Switch as SwitchPrimitive } from "@y-core/forge/ui/core";
-```
+A module that needs one name from both barrels is the case `forge-ui-catalog-bound-controls` settles, in [`../catalog.md`][catalog] §2d.
 
 <!-- rule:forge-ui-form-bind-and-field --> `field` wires accessibility; `bind` wires the signal. If an author drops `field` because a control is
 bound, the control loses its label.
@@ -171,7 +170,7 @@ Costs: nothing reaches the accessibility tree, and a user who cannot distinguish
 // Right — state, semantics and a glyph, from one prop plus one icon.
 import { createIcon, FormField, Input } from "@y-core/forge/ui/core";
 
-const AppIcon = createIcon("/assets/icons.svg");
+const AppIcon = createIcon(assets.path("sprites/ui.svg"));
 const error = "That card number is not valid.";
 
 <FormField invalid>
@@ -211,5 +210,6 @@ import { Button, Form, Turnstile } from "@y-core/forge/ui/core";
 <!-- rule:forge-ui-form-mark-smaller-set --> When most fields are required, mark the optional ones in a `FormField.Description`; when most are
 optional, mark the required ones.
 
+[catalog]: ../catalog.md#2d-choosing-an-input-control
 [floor]: ../floor.md
 [hierarchy-1]: ./01-hierarchy.md#1-the-action-pyramid-is-buttons-three-looks

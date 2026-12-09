@@ -10,10 +10,9 @@ import { escapeHtml } from "../html/escape";
 import { requestLog } from "../logging/request-logger";
 import { isPartial } from "../render/htmx/htmx-headers";
 import { isHxRequest } from "../render/htmx/hx-request";
-import { ok } from "../result/result";
 import { createRateLimiter } from "../security/rate-limit";
 import type { RateLimit } from "../security/types";
-import { createMockExecutionContext } from "../testing/context";
+import { createFakeExecutionContext } from "../testing/context";
 import { captureLogs } from "../testing/logs";
 import { mapHandler } from "../testing/route";
 import type { CapturedLogs, TestAction } from "../testing/types";
@@ -24,9 +23,9 @@ import { buildGuardChain } from "./middleware-chain";
 import type { BotRejection } from "./types";
 
 const { definePage, defineAction } = createHandlerFactory();
-const PAGE_ROUTE = get("/test");
-const ACTION_ROUTE = post("/action");
-const ANY_PAGE_ROUTE = new Route("ANY", "/test");
+const pageRoute = get("/test");
+const actionRoute = post("/action");
+const anyPageRoute = new Route("ANY", "/test");
 
 function capturedForge(capture?: CapturedLogs): Forge {
   const app = new Forge(capture?.logger);
@@ -59,18 +58,18 @@ const NameSchema = v.strictObject({ name: v.pipe(v.string(), v.minLength(1, "Nam
 
 function refusal(...fields: readonly string[]): string {
   const items = fields.map((field) => `<li>${field}</li>`).join("");
-  return `<div class="rounded-2xl border border-status-danger-border bg-status-danger-subtle px-4 py-3 text-sm text-status-danger-subtle-foreground" data-announce-failure="Please correct the following fields."><p>Please correct the following fields.</p><ul class="mt-2 list-disc ps-5">${items}</ul></div>`;
+  return `<div class="relative grid gap-1.5 rounded-box border-field py-3 ps-4 pe-4 text-sm [--tone:var(--color-destructive)] [--tone-fg:var(--color-destructive-foreground)] [--tone-text:var(--color-destructive-text)] [--tone-soft:var(--color-status-danger-subtle)] [--tone-soft-fg:var(--color-status-danger-subtle-foreground)] [--tone-soft-border:var(--color-status-danger-border)] border-(--tone-soft-border) bg-(--tone-soft) text-(--tone-soft-fg) [--focus-ring:var(--color-ring)]" data-announce-failure="Please correct the following fields."><p>Please correct the following fields.</p><ul class="mt-2 list-disc ps-5">${items}</ul></div>`;
 }
 
 const APP_BOUNDARY_500 = "<!DOCTYPE html><html><body><h1>500 Internal Server Error</h1><p>An unexpected error occurred.</p></body></html>";
 
 const ACTION_500_FRAGMENT =
-  '<div class="rounded-2xl border border-status-danger-border bg-status-danger-subtle px-4 py-3 text-sm text-status-danger-subtle-foreground" data-announce-failure="Something went wrong. Please try again."><p>Something went wrong. Please try again.</p></div>';
+  '<div class="relative grid gap-1.5 rounded-box border-field py-3 ps-4 pe-4 text-sm [--tone:var(--color-destructive)] [--tone-fg:var(--color-destructive-foreground)] [--tone-text:var(--color-destructive-text)] [--tone-soft:var(--color-status-danger-subtle)] [--tone-soft-fg:var(--color-status-danger-subtle-foreground)] [--tone-soft-border:var(--color-status-danger-border)] border-(--tone-soft-border) bg-(--tone-soft) text-(--tone-soft-fg) [--focus-ring:var(--color-ring)]" data-announce-failure="Something went wrong. Please try again."><p>Something went wrong. Please try again.</p></div>';
 
 describe("definePage", () => {
   it("renders the view with loader data", async () => {
     const app = makeApp(
-      definePage(PAGE_ROUTE, {
+      definePage(pageRoute, {
         loader: () => ({ message: "hello" }),
         view: (_c, _config, state) => new Response((state.data as { message: string }).message),
       }),
@@ -82,28 +81,28 @@ describe("definePage", () => {
   });
 
   it("sets cache-control: no-store when cache is 'no-store'", async () => {
-    const app = makeApp(definePage(PAGE_ROUTE, { cache: "no-store", view: () => new Response("ok") }));
+    const app = makeApp(definePage(pageRoute, { cache: "no-store", view: () => new Response("ok") }));
 
     const res = await app.request("/test");
     expect(res.headers.get("cache-control")).toBe("no-store");
   });
 
   it("defaults an unscoped cache directive to private, not public", async () => {
-    const app = makeApp(definePage(PAGE_ROUTE, { cache: { maxAge: 3600 }, view: () => new Response("ok") }));
+    const app = makeApp(definePage(pageRoute, { cache: { maxAge: 3600 }, view: () => new Response("ok") }));
 
     const res = await app.request("/test");
     expect(res.headers.get("cache-control")).toBe("private, max-age=3600");
   });
 
   it("sets a public cache header when the page asks for edge caching explicitly", async () => {
-    const app = makeApp(definePage(PAGE_ROUTE, { cache: { maxAge: 3600, scope: "public" }, view: () => new Response("ok") }));
+    const app = makeApp(definePage(pageRoute, { cache: { maxAge: 3600, scope: "public" }, view: () => new Response("ok") }));
 
     const res = await app.request("/test");
     expect(res.headers.get("cache-control")).toBe("public, max-age=3600");
   });
 
   it("sets private cache header when scope is private", async () => {
-    const app = makeApp(definePage(PAGE_ROUTE, { cache: { maxAge: 60, scope: "private" }, view: () => new Response("ok") }));
+    const app = makeApp(definePage(pageRoute, { cache: { maxAge: 60, scope: "private" }, view: () => new Response("ok") }));
 
     const res = await app.request("/test");
     expect(res.headers.get("cache-control")).toBe("private, max-age=60");
@@ -111,7 +110,7 @@ describe("definePage", () => {
 
   it("leaves a response that states its own cache-control alone", async () => {
     const app = makeApp(
-      definePage(PAGE_ROUTE, {
+      definePage(pageRoute, {
         cache: { maxAge: 300 },
         loader: () => new Response("refused", { status: 403, headers: { "cache-control": "no-store" } }),
         view: () => new Response("ok"),
@@ -125,7 +124,7 @@ describe("definePage", () => {
 
   it("applies the page cache to a response that states none", async () => {
     const app = makeApp(
-      definePage(PAGE_ROUTE, { cache: { maxAge: 300 }, loader: () => new Response("moved", { status: 302 }), view: () => new Response("ok") }),
+      definePage(pageRoute, { cache: { maxAge: 300 }, loader: () => new Response("moved", { status: 302 }), view: () => new Response("ok") }),
     );
 
     const res = await app.request("/test");
@@ -135,7 +134,7 @@ describe("definePage", () => {
 
   it("lets `headers` override a response's own cache-control", async () => {
     const app = makeApp(
-      definePage(PAGE_ROUTE, {
+      definePage(pageRoute, {
         cache: { maxAge: 300 },
         headers: { "cache-control": "private, max-age=10" },
         loader: () => new Response("refused", { status: 403, headers: { "cache-control": "no-store" } }),
@@ -164,7 +163,7 @@ describe("definePage", () => {
     { name: "a response that varies on everything, left as it is", own: { vary: "*" }, expected: "*" },
   ]) {
     it(`keys a cached page on the htmx request headers for ${name}`, async () => {
-      const app = makeApp(definePage(PAGE_ROUTE, { cache: { maxAge: 300 }, view: () => new Response("ok", { headers: own }) }));
+      const app = makeApp(definePage(pageRoute, { cache: { maxAge: 300 }, view: () => new Response("ok", { headers: own }) }));
 
       const res = await app.request("/test");
       expect({ cacheControl: res.headers.get("cache-control"), vary: res.headers.get("vary") }).toEqual({
@@ -175,14 +174,14 @@ describe("definePage", () => {
   }
 
   it("adds no Vary to an uncached page that reads no htmx header", async () => {
-    const app = makeApp(definePage(PAGE_ROUTE, { view: () => new Response("ok") }));
+    const app = makeApp(definePage(pageRoute, { view: () => new Response("ok") }));
 
     const res = await app.request("/test");
     expect({ cacheControl: res.headers.get("cache-control"), vary: res.headers.get("vary") }).toEqual({ cacheControl: null, vary: null });
   });
 
   it("varies an uncached page whose view asks isPartial, for the fragment and the page", async () => {
-    const app = makeApp(definePage(PAGE_ROUTE, { view: (c) => new Response(isPartial(c) ? "frag" : "page") }));
+    const app = makeApp(definePage(pageRoute, { view: (c) => new Response(isPartial(c) ? "frag" : "page") }));
 
     const fragment = await app.request("/test", { headers: { "HX-Request": "true", "HX-Request-Type": "partial" } });
     const page = await app.request("/test");
@@ -198,7 +197,7 @@ describe("definePage", () => {
   });
 
   it("names each htmx header once on a cached page whose view asks isPartial", async () => {
-    const app = makeApp(definePage(PAGE_ROUTE, { cache: { maxAge: 300 }, view: (c) => new Response(isPartial(c) ? "frag" : "page") }));
+    const app = makeApp(definePage(pageRoute, { cache: { maxAge: 300 }, view: (c) => new Response(isPartial(c) ? "frag" : "page") }));
 
     const res = await app.request("/test", { headers: { "HX-Request": "true", "HX-Request-Type": "partial" } });
     expect({ cacheControl: res.headers.get("cache-control"), vary: res.headers.get("vary") }).toEqual({
@@ -209,7 +208,7 @@ describe("definePage", () => {
 
   it("adds no blanket htmx Vary to a response that states its own cache-control", async () => {
     const app = makeApp(
-      definePage(PAGE_ROUTE, {
+      definePage(pageRoute, {
         cache: { maxAge: 300 },
         loader: () => new Response("refused", { status: 403, headers: { "cache-control": "no-store" } }),
         view: () => new Response("ok"),
@@ -226,7 +225,7 @@ describe("definePage", () => {
 
   it("varies a response that states its own cache-control on the htmx header its loader read", async () => {
     const app = makeApp(
-      definePage(PAGE_ROUTE, {
+      definePage(pageRoute, {
         cache: { maxAge: 300 },
         loader: (c) => new Response(isHxRequest(c) ? "refused fragment" : "refused", { status: 403, headers: { "cache-control": "no-store" } }),
         view: () => new Response("ok"),
@@ -243,27 +242,27 @@ describe("definePage", () => {
   });
 
   it("refuses a pipeline option stated without a schema", () => {
-    expect(() => definePage(PAGE_ROUTE, { turnstile: TURNSTILE_OPTIONS, view: () => new Response("ok") } as never)).toThrow(
+    expect(() => definePage(pageRoute, { turnstile: TURNSTILE_OPTIONS, view: () => new Response("ok") } as never)).toThrow(
       "definePage: `turnstile` requires `schema` — a submission-pipeline option without a schema is ignored.",
     );
-    expect(() => definePage(PAGE_ROUTE, { turnstile: TURNSTILE_OPTIONS, maxBytes: 1024, view: () => new Response("ok") } as never)).toThrow(
+    expect(() => definePage(pageRoute, { turnstile: TURNSTILE_OPTIONS, maxBytes: 1024, view: () => new Response("ok") } as never)).toThrow(
       "definePage: `turnstile`, `maxBytes` require `schema` — submission-pipeline options without a schema are ignored.",
     );
   });
 
   it("refuses a rate limit stated without a schema, naming it", () => {
-    expect(() => definePage(PAGE_ROUTE, { rateLimit: { binding: "LIMITER", key: () => "k" }, view: () => new Response("ok") } as never)).toThrow(
+    expect(() => definePage(pageRoute, { rateLimit: { binding: "LIMITER", key: () => "k" }, view: () => new Response("ok") } as never)).toThrow(
       "definePage: `rateLimit` requires `schema` — a submission-pipeline option without a schema is ignored.",
     );
   });
 
   it("refuses a pipeline option stated without a schema at the type level", () => {
     // @ts-expect-error -- `turnstile` is only assignable on the arm that also states `schema`
-    expect(() => definePage(PAGE_ROUTE, { turnstile: TURNSTILE_OPTIONS, view: () => new Response("ok") })).toThrow();
+    expect(() => definePage(pageRoute, { turnstile: TURNSTILE_OPTIONS, view: () => new Response("ok") })).toThrow();
   });
 
   it("sets custom headers", async () => {
-    const app = makeApp(definePage(PAGE_ROUTE, { headers: { "x-custom": "value" }, view: () => new Response("ok") }));
+    const app = makeApp(definePage(pageRoute, { headers: { "x-custom": "value" }, view: () => new Response("ok") }));
 
     const res = await app.request("/test");
     expect(res.headers.get("x-custom")).toBe("value");
@@ -271,7 +270,7 @@ describe("definePage", () => {
 
   it("calls onError when the view throws", async () => {
     const app = makeApp(
-      definePage(PAGE_ROUTE, {
+      definePage(pageRoute, {
         view: () => {
           throw new Error("render failed");
         },
@@ -286,7 +285,7 @@ describe("definePage", () => {
 
   it("calls onError when the loader throws", async () => {
     const app = makeApp(
-      definePage(PAGE_ROUTE, {
+      definePage(pageRoute, {
         loader: () => {
           throw new Error("loader failed");
         },
@@ -306,7 +305,7 @@ describe("definePage", () => {
       app,
       "POST",
       "/test",
-      definePage(PAGE_ROUTE, {
+      definePage(pageRoute, {
         action: () => ({ saved: true }),
         view: (_c, _config, state) => Response.json({ actionData: state.actionData, method: state.method }),
       }),
@@ -324,7 +323,7 @@ describe("definePage", () => {
       app,
       "POST",
       "/test",
-      definePage(PAGE_ROUTE, {
+      definePage(pageRoute, {
         action: () => {
           order.push("action");
           return "done";
@@ -350,7 +349,7 @@ describe("definePage", () => {
       app,
       "POST",
       "/test",
-      definePage(PAGE_ROUTE, {
+      definePage(pageRoute, {
         cache: "no-store",
         action: () => new Response(null, { status: 303, headers: { location: "/done" } }),
         view: () => new Response("unreachable"),
@@ -366,7 +365,7 @@ describe("definePage", () => {
   it("skips action on a GET and renders with actionData undefined", async () => {
     let called = false;
     const app = makeApp(
-      definePage(PAGE_ROUTE, {
+      definePage(pageRoute, {
         action: () => {
           called = true;
           return "should not run";
@@ -385,7 +384,7 @@ describe("definePage", () => {
     const action = mock(() => "should not run");
     const loader = mock(() => ({ message: "should not run" }));
     const app = new Forge();
-    mapHandler(app, "ANY", "/test", definePage(ANY_PAGE_ROUTE, { action, loader, view: () => new Response("rendered") }));
+    mapHandler(app, "ANY", "/test", definePage(anyPageRoute, { action, loader, view: () => new Response("rendered") }));
 
     for (const method of ["OPTIONS", "TRACE"]) {
       const res = await app.request("/test", { method });
@@ -405,7 +404,7 @@ describe("definePage", () => {
       app,
       "ANY",
       "/test",
-      definePage(ANY_PAGE_ROUTE, { cache: { maxAge: 60, scope: "public" }, headers: { "x-page": "yes" }, view: () => new Response("rendered") }),
+      definePage(anyPageRoute, { cache: { maxAge: 60, scope: "public" }, headers: { "x-page": "yes" }, view: () => new Response("rendered") }),
     );
 
     const res = await app.request("/test", { method: "OPTIONS" });
@@ -427,7 +426,7 @@ describe("definePage", () => {
     };
     const view = () => new Response("rendered");
 
-    expect(await allowOn(definePage(PAGE_ROUTE, { view }))).toBe("GET, HEAD");
+    expect(await allowOn(definePage(pageRoute, { view }))).toBe("GET, HEAD");
     expect(await allowOn(definePage(put("/test"), { view }))).toBe("PUT");
   });
 
@@ -437,7 +436,7 @@ describe("definePage", () => {
       app,
       "POST",
       "/boundary",
-      definePage(PAGE_ROUTE, {
+      definePage(pageRoute, {
         action: () => {
           throw new Error("action failed");
         },
@@ -456,7 +455,7 @@ describe("definePage", () => {
       app,
       "POST",
       "/test",
-      definePage(PAGE_ROUTE, {
+      definePage(pageRoute, {
         action: () => {
           throw new Error("action failed");
         },
@@ -480,7 +479,7 @@ describe("definePage", () => {
           return next();
         },
       ],
-      handler: definePage(PAGE_ROUTE, {
+      handler: definePage(pageRoute, {
         loader: () => {
           order.push("loader");
           return { ok: true };
@@ -500,7 +499,7 @@ describe("definePage", () => {
 describe("definePage — the schema pipeline", () => {
   it("renders exactly this refusal, which is the literal every other case here is asserted against", () => {
     expect(refusal("name")).toBe(
-      '<div class="rounded-2xl border border-status-danger-border bg-status-danger-subtle px-4 py-3 text-sm text-status-danger-subtle-foreground" data-announce-failure="Please correct the following fields."><p>Please correct the following fields.</p><ul class="mt-2 list-disc ps-5"><li>name</li></ul></div>',
+      '<div class="relative grid gap-1.5 rounded-box border-field py-3 ps-4 pe-4 text-sm [--tone:var(--color-destructive)] [--tone-fg:var(--color-destructive-foreground)] [--tone-text:var(--color-destructive-text)] [--tone-soft:var(--color-status-danger-subtle)] [--tone-soft-fg:var(--color-status-danger-subtle-foreground)] [--tone-soft-border:var(--color-status-danger-border)] border-(--tone-soft-border) bg-(--tone-soft) text-(--tone-soft-fg) [--focus-ring:var(--color-ring)]" data-announce-failure="Please correct the following fields."><p>Please correct the following fields.</p><ul class="mt-2 list-disc ps-5"><li>name</li></ul></div>',
     );
   });
 
@@ -511,7 +510,7 @@ describe("definePage — the schema pipeline", () => {
       app,
       "POST",
       "/test",
-      definePage(PAGE_ROUTE, {
+      definePage(pageRoute, {
         schema: NameSchema,
         action: () => {
           calls.push("action");
@@ -544,7 +543,7 @@ describe("definePage — the schema pipeline", () => {
       app,
       "POST",
       "/test",
-      definePage(PAGE_ROUTE, {
+      definePage(pageRoute, {
         schema: Schema,
         action: (c, _config, data) => {
           calls.push("action");
@@ -581,7 +580,7 @@ describe("definePage — the schema pipeline", () => {
       app,
       "POST",
       "/test",
-      definePage(PAGE_ROUTE, {
+      definePage(pageRoute, {
         action: async (c, _config, data) => {
           thirdArg = data;
           bodyUsedAtEntry = c.request.bodyUsed;
@@ -607,7 +606,7 @@ describe("definePage — the schema pipeline", () => {
       app,
       "POST",
       "/test",
-      definePage(PAGE_ROUTE, { action: () => "ran", view: (_c, _config, state) => new Response(String(state.actionData)) }),
+      definePage(pageRoute, { action: () => "ran", view: (_c, _config, state) => new Response(String(state.actionData)) }),
     );
 
     const res = await submit(app, "name=&nobody_asked=1");
@@ -618,7 +617,7 @@ describe("definePage — the schema pipeline", () => {
   it("never runs the pipeline on a GET, so a bodiless request still renders", async () => {
     const calls: string[] = [];
     const app = makeApp(
-      definePage(PAGE_ROUTE, {
+      definePage(pageRoute, {
         schema: NameSchema,
         action: () => {
           calls.push("action");
@@ -634,18 +633,12 @@ describe("definePage — the schema pipeline", () => {
     expect(calls).toEqual([]);
   });
 
-  it("never runs the pipeline when the page declares a schema but no action", async () => {
-    const app = new Forge();
-    mapHandler(
-      app,
-      "POST",
-      "/test",
-      definePage(PAGE_ROUTE, { schema: NameSchema, view: (_c, _config, state) => new Response(`rendered:${state.method}`) }),
+  it("refuses at registration, naming the page, a schema with Turnstile and maxBytes but no action", () => {
+    const view = () => new Response("rendered");
+    expect(() => definePage(pageRoute, { schema: NameSchema, view })).toThrow("definePage(/test): `schema` requires `action`");
+    expect(() => definePage(pageRoute, { schema: NameSchema, turnstile: TURNSTILE_OPTIONS, maxBytes: 16, view })).toThrow(
+      "definePage(/test): `schema` requires `action`",
     );
-
-    const res = await submit(app, "name=");
-    expect(res.status).toBe(200);
-    expect(await res.text()).toBe("rendered:POST");
   });
 });
 
@@ -659,7 +652,7 @@ describe("definePage — a refusal carries the page's own headers", () => {
       app,
       "POST",
       "/test",
-      definePage(PAGE_ROUTE, {
+      definePage(pageRoute, {
         cache: CACHE,
         headers: HEADERS,
         schema: NameSchema,
@@ -691,7 +684,7 @@ describe("definePage — a refusal carries the page's own headers", () => {
 
     expect(res.status).toBe(413);
     expect(await res.text()).toBe(
-      '<div class="rounded-2xl border border-status-danger-border bg-status-danger-subtle px-4 py-3 text-sm text-status-danger-subtle-foreground" data-announce-failure="The submitted form is too large. Please reduce its size and try again."><p>The submitted form is too large. Please reduce its size and try again.</p></div>',
+      '<div class="relative grid gap-1.5 rounded-box border-field py-3 ps-4 pe-4 text-sm [--tone:var(--color-destructive)] [--tone-fg:var(--color-destructive-foreground)] [--tone-text:var(--color-destructive-text)] [--tone-soft:var(--color-status-danger-subtle)] [--tone-soft-fg:var(--color-status-danger-subtle-foreground)] [--tone-soft-border:var(--color-status-danger-border)] border-(--tone-soft-border) bg-(--tone-soft) text-(--tone-soft-fg) [--focus-ring:var(--color-ring)]" data-announce-failure="The submitted form is too large. Please reduce its size and try again."><p>The submitted form is too large. Please reduce its size and try again.</p></div>',
     );
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(res.headers.get("x-page")).toBe("value");
@@ -708,7 +701,7 @@ describe("definePage — a refusal carries the page's own headers", () => {
 
     expect(res.status).toBe(400);
     expect(await res.text()).toBe(
-      '<div class="rounded-2xl border border-status-danger-border bg-status-danger-subtle px-4 py-3 text-sm text-status-danger-subtle-foreground" data-announce-failure="Unable to process the form data. Please try again."><p>Unable to process the form data. Please try again.</p></div>',
+      '<div class="relative grid gap-1.5 rounded-box border-field py-3 ps-4 pe-4 text-sm [--tone:var(--color-destructive)] [--tone-fg:var(--color-destructive-foreground)] [--tone-text:var(--color-destructive-text)] [--tone-soft:var(--color-status-danger-subtle)] [--tone-soft-fg:var(--color-status-danger-subtle-foreground)] [--tone-soft-border:var(--color-status-danger-border)] border-(--tone-soft-border) bg-(--tone-soft) text-(--tone-soft-fg) [--focus-ring:var(--color-ring)]" data-announce-failure="Unable to process the form data. Please try again."><p>Unable to process the form data. Please try again.</p></div>',
     );
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(res.headers.get("x-page")).toBe("value");
@@ -745,7 +738,7 @@ describe("definePage — the submission sequence's options are the page's own", 
       app,
       "POST",
       "/test",
-      definePage(PAGE_ROUTE, {
+      definePage(pageRoute, {
         schema: MessageSchema,
         onValidationError: (issues, c) => {
           methodAtRefusal = c.request.method;
@@ -779,7 +772,7 @@ describe("definePage — the submission sequence's options are the page's own", 
       app,
       "POST",
       "/test",
-      definePage(PAGE_ROUTE, {
+      definePage(pageRoute, {
         schema: NameSchema,
         turnstile: TURNSTILE_OPTIONS,
         onBotDetected: (received) => {
@@ -807,7 +800,7 @@ describe("definePage — the submission sequence's options are the page's own", 
       app,
       "POST",
       "/test",
-      definePage(PAGE_ROUTE, {
+      definePage(pageRoute, {
         maxBytes: 300 * 1024,
         schema: NameSchema,
         action: (_c, _config, data) => String(data.name.length),
@@ -828,7 +821,7 @@ describe("definePage — the submission sequence's options are the page's own", 
       app,
       "POST",
       "/test",
-      definePage(PAGE_ROUTE, {
+      definePage(pageRoute, {
         maxBytes: 1024,
         schema: NameSchema,
         action: () => {
@@ -843,7 +836,7 @@ describe("definePage — the submission sequence's options are the page's own", 
     const res = await submit(app, `name=${"x".repeat(2000)}`);
     expect(res.status).toBe(413);
     expect(await res.text()).toBe(
-      '<div class="rounded-2xl border border-status-danger-border bg-status-danger-subtle px-4 py-3 text-sm text-status-danger-subtle-foreground" data-announce-failure="The submitted form is too large. Please reduce its size and try again."><p>The submitted form is too large. Please reduce its size and try again.</p></div>',
+      '<div class="relative grid gap-1.5 rounded-box border-field py-3 ps-4 pe-4 text-sm [--tone:var(--color-destructive)] [--tone-fg:var(--color-destructive-foreground)] [--tone-text:var(--color-destructive-text)] [--tone-soft:var(--color-status-danger-subtle)] [--tone-soft-fg:var(--color-status-danger-subtle-foreground)] [--tone-soft-border:var(--color-status-danger-border)] border-(--tone-soft-border) bg-(--tone-soft) text-(--tone-soft-fg) [--focus-ring:var(--color-ring)]" data-announce-failure="The submitted form is too large. Please reduce its size and try again."><p>The submitted form is too large. Please reduce its size and try again.</p></div>',
     );
     expect(calls).toEqual([]);
   });
@@ -854,7 +847,7 @@ describe("definePage — the CSRF field the guard consumed", () => {
   const KeysSchema = v.strictObject({ name: v.string() });
 
   function keysPage() {
-    return definePage(PAGE_ROUTE, {
+    return definePage(pageRoute, {
       schema: KeysSchema,
       action: (_c, _config, data) => Object.keys(data).join(","),
       view: (_c, _config, state) => new Response(String(state.actionData)),
@@ -904,7 +897,7 @@ describe("definePage — a Turnstile token is held to the page's own action", ()
       app,
       "POST",
       "/test",
-      definePage(PAGE_ROUTE, {
+      definePage(pageRoute, {
         schema: NameSchema,
         turnstile: { secretKey: () => "test-secret", action: "contact" },
         onBotDetected: (received) => {
@@ -953,10 +946,11 @@ describe("definePage — a Turnstile token is held to the page's own action", ()
 
   it("refuses to build a guarded page that states no action, naming the route", () => {
     expect(() =>
-      definePage(PAGE_ROUTE, {
+      definePage(pageRoute, {
         schema: NameSchema,
         // @ts-expect-error -- `action` is required whenever `turnstile` is set
         turnstile: { secretKey: () => "test-secret" },
+        action: () => ({}),
         view: () => new Response("unreachable"),
       }),
     ).toThrow(
@@ -966,14 +960,21 @@ describe("definePage — a Turnstile token is held to the page's own action", ()
 
   it("refuses to build a guarded page whose action Turnstile would not accept, naming the route", () => {
     expect(() =>
-      definePage(PAGE_ROUTE, { schema: NameSchema, turnstile: { action: "contact.v2" }, view: () => new Response("unreachable") }),
+      definePage(pageRoute, {
+        schema: NameSchema,
+        turnstile: { action: "contact.v2" },
+        action: () => ({}),
+        view: () => new Response("unreachable"),
+      }),
     ).toThrow(
       'definePage(/test): `turnstile.action` must be 1 to 32 letters, digits, "-" or "_" — the value the form\'s widget renders as data-action; got "contact.v2".',
     );
   });
 
   it("builds a guarded page whose action is a single character", () => {
-    expect(() => definePage(PAGE_ROUTE, { schema: NameSchema, turnstile: { action: "c" }, view: () => new Response("ok") })).not.toThrow();
+    expect(() =>
+      definePage(pageRoute, { schema: NameSchema, turnstile: { action: "c" }, action: () => ({}), view: () => new Response("ok") }),
+    ).not.toThrow();
   });
 });
 
@@ -990,14 +991,7 @@ describe("definePage — a safe method behind the mutation guards", () => {
       ...buildGuardChain({ paths: ["/guarded"], origin: { allowedOrigins: ["http://localhost"] } }),
     );
     mapHandler(app, "ANY", "/guarded", {
-      middleware: [
-        requireFreshStepUp({
-          factors: () => ({ resolve: () => Promise.resolve(ok({ status: "satisfied" as const })) }),
-          enrollmentPaths: { kinds: {} },
-          stepUpPath: "/auth/verify",
-          settledPath: "/account",
-        }),
-      ],
+      middleware: [requireFreshStepUp({ stepUpPath: "/auth/verify" })],
       handler: definePage(new Route("ANY", "/guarded"), { action, view: () => new Response("rendered") }),
     });
     const token = await createCsrfToken(ring, "/guarded");
@@ -1025,7 +1019,7 @@ describe("definePage — a throwing schema", () => {
       app,
       "POST",
       "/test",
-      definePage(PAGE_ROUTE, {
+      definePage(pageRoute, {
         schema: ThrowingCheck,
         action: () => {
           calls.push("action");
@@ -1058,7 +1052,7 @@ describe("definePage — a throwing schema", () => {
       app,
       "POST",
       "/test",
-      definePage(PAGE_ROUTE, {
+      definePage(pageRoute, {
         schema: ThrowingCheck,
         action: () => {
           calls.push("action");
@@ -1096,10 +1090,10 @@ describe("definePage — a throwing schema", () => {
       pageApp,
       "POST",
       "/page",
-      definePage(PAGE_ROUTE, { schema: ThrowingCheck, action: () => "ran", view: () => new Response("rendered") }),
+      definePage(pageRoute, { schema: ThrowingCheck, action: () => "ran", view: () => new Response("rendered") }),
     );
     const actionApp = new Forge();
-    mapHandler(actionApp, "POST", "/action", defineAction(ACTION_ROUTE, { schema: ThrowingCheck, handle: () => new Response("handled") }));
+    mapHandler(actionApp, "POST", "/action", defineAction(actionRoute, { schema: ThrowingCheck, handle: () => new Response("handled") }));
 
     const page = await submit(pageApp, "name=Jane", "/page");
     const action = await submit(actionApp, "name=Jane", "/action");
@@ -1117,7 +1111,7 @@ describe("definePage — the query schema", () => {
   it("hands the loader the parsed query, typed as the schema's output", async () => {
     const seen: number[] = [];
     const app = makeApp(
-      definePage(PAGE_ROUTE, {
+      definePage(pageRoute, {
         query: PageQuery,
         loader: (_c, _config, query) => {
           const page: number = query.page;
@@ -1137,7 +1131,7 @@ describe("definePage — the query schema", () => {
   it("answers 400 naming the field, under the page's headers, and runs neither loader nor view", async () => {
     const loader = mock(() => ({}));
     const view = mock(() => new Response("view"));
-    const app = makeApp(definePage(PAGE_ROUTE, { query: PageQuery, cache: "no-store", headers: { "x-page": "1" }, loader, view }));
+    const app = makeApp(definePage(pageRoute, { query: PageQuery, cache: "no-store", headers: { "x-page": "1" }, loader, view }));
 
     const res = await app.request("/test?page=two");
     expect(res.status).toBe(400);
@@ -1150,7 +1144,7 @@ describe("definePage — the query schema", () => {
 
   it("renders onQueryError's refusal in place of the default, handed the issues", async () => {
     const app = makeApp(
-      definePage(PAGE_ROUTE, {
+      definePage(pageRoute, {
         query: PageQuery,
         onQueryError: (issues) => new Response(`refused ${issues.length}`, { status: 400 }),
         view: () => new Response("view"),
@@ -1173,7 +1167,7 @@ describe("definePage — the query schema", () => {
   });
 
   it("infers the query's output type with no type arguments, and still accepts a two-argument loader", () => {
-    definePage(PAGE_ROUTE, {
+    definePage(pageRoute, {
       query: PageQuery,
       loader: (_c, _config, query) => {
         // @ts-expect-error -- `page` is the transform's number, not the raw string
@@ -1182,8 +1176,8 @@ describe("definePage — the query schema", () => {
       },
       view: () => new Response("ok"),
     });
-    definePage(PAGE_ROUTE, { query: PageQuery, loader: (_c, config) => ({ config }), view: () => new Response("ok") });
-    definePage(PAGE_ROUTE, {
+    definePage(pageRoute, { query: PageQuery, loader: (_c, config) => ({ config }), view: () => new Response("ok") });
+    definePage(pageRoute, {
       loader: (_c, _config, query) => {
         // @ts-expect-error -- with no `query` schema the third argument is `unknown`
         return { page: query.page };
@@ -1194,14 +1188,12 @@ describe("definePage — the query schema", () => {
 
   it("hands a page with no query schema an undefined third argument and leaves the query string unparsed", async () => {
     const loader = mock((..._args: unknown[]) => ({}));
-    const app = makeApp(definePage(PAGE_ROUTE, { loader, view: () => new Response("view") }));
+    const app = makeApp(definePage(pageRoute, { loader, view: () => new Response("view") }));
 
     const res = await app.request("/test?page=two&__proto__=x");
     expect(res.status).toBe(200);
     expect(await res.text()).toBe("view");
-    expect(loader).toHaveBeenCalledTimes(1);
-    expect(loader.mock.calls[0]?.length).toBe(3);
-    expect(loader.mock.calls[0]?.[2]).toBeUndefined();
+    expect(loader.mock.calls.map((args) => ({ arity: args.length, query: args[2] }))).toEqual([{ arity: 3, query: undefined }]);
   });
 
   describe("reads the query string with convertFormToObject's semantics", () => {
@@ -1216,7 +1208,7 @@ describe("definePage — the query schema", () => {
     for (const { search, expected } of cases) {
       it(`answers ${search} with ${expected.status}`, async () => {
         const app = makeApp(
-          definePage(PAGE_ROUTE, {
+          definePage(pageRoute, {
             query: TagsQuery,
             loader: (_c, _config, query) => query.tag,
             view: (_c, _config, state) => new Response(JSON.stringify(state.data)),
@@ -1232,7 +1224,7 @@ describe("definePage — the query schema", () => {
   it("passes an absent optional parameter as absent, and an absent defaulted one as its transformed default", async () => {
     const seen: unknown[] = [];
     const app = makeApp(
-      definePage(PAGE_ROUTE, {
+      definePage(pageRoute, {
         query: v.strictObject({ q: v.optional(v.string()), page: v.pipe(v.optional(v.string(), "1"), v.digits(), v.transform(Number)) }),
         loader: (_c, _config, query) => {
           seen.push(query);
@@ -1250,7 +1242,7 @@ describe("definePage — the query schema", () => {
 
   it("refuses with one item when several parameters fail", async () => {
     const TwoDigits = v.strictObject({ a: v.pipe(v.string(), v.digits()), b: v.pipe(v.string(), v.digits()) });
-    const app = makeApp(definePage(PAGE_ROUTE, { query: TwoDigits, view: () => new Response("view") }));
+    const app = makeApp(definePage(pageRoute, { query: TwoDigits, view: () => new Response("view") }));
 
     const res = await app.request("/test?a=x&b=y");
     expect(res.status).toBe(400);
@@ -1269,7 +1261,7 @@ describe("definePage — the query schema", () => {
 
     it("reaches the app boundary as a 500, not a 400, and never runs the loader", async () => {
       const loader = mock(() => ({}));
-      const app = makeApp(definePage(PAGE_ROUTE, { query: ThrowingQuery, loader, view: () => new Response("view") }));
+      const app = makeApp(definePage(pageRoute, { query: ThrowingQuery, loader, view: () => new Response("view") }));
 
       const res = await app.request("/test?page=1");
       expect(res.status).toBe(500);
@@ -1281,7 +1273,7 @@ describe("definePage — the query schema", () => {
       let captured: Error | undefined;
       const onQueryError = mock(() => new Response("refused", { status: 400 }));
       const app = makeApp(
-        definePage(PAGE_ROUTE, {
+        definePage(pageRoute, {
           query: ThrowingQuery,
           onQueryError,
           view: () => new Response("view"),
@@ -1346,7 +1338,7 @@ describe("definePage — the query schema", () => {
 
   it("answers HEAD with a bad query as the bodiless 400 its GET would be, without running the loader", async () => {
     const loader = mock(() => ({}));
-    const app = makeApp(definePage(PAGE_ROUTE, { query: PageQuery, headers: { "x-page": "1" }, loader, view: () => new Response("view") }));
+    const app = makeApp(definePage(pageRoute, { query: PageQuery, headers: { "x-page": "1" }, loader, view: () => new Response("view") }));
 
     const res = await app.request("/test?page=two", { method: "HEAD" });
     expect(res.status).toBe(400);
@@ -1358,7 +1350,7 @@ describe("definePage — the query schema", () => {
   it("answers OPTIONS with a bad query as 405, never consulting the query schema", async () => {
     const onQueryError = mock(() => new Response("refused", { status: 400 }));
     const app = new Forge();
-    mapHandler(app, "ANY", "/test", definePage(ANY_PAGE_ROUTE, { query: PageQuery, onQueryError, view: () => new Response("view") }));
+    mapHandler(app, "ANY", "/test", definePage(anyPageRoute, { query: PageQuery, onQueryError, view: () => new Response("view") }));
 
     const res = await app.request("/test?page=two", { method: "OPTIONS" });
     expect(res.status).toBe(405);
@@ -1369,7 +1361,7 @@ describe("definePage — the query schema", () => {
   it("keeps onQueryError's own status and applies the page's cache and headers to it", async () => {
     let search: string | undefined;
     const app = makeApp(
-      definePage(PAGE_ROUTE, {
+      definePage(pageRoute, {
         query: PageQuery,
         cache: { maxAge: 30 },
         headers: { "x-page": "1" },
@@ -1392,7 +1384,7 @@ describe("definePage — the query schema", () => {
   it("hands onQueryError the issue for the field that failed", async () => {
     const seen: unknown[] = [];
     const app = makeApp(
-      definePage(PAGE_ROUTE, {
+      definePage(pageRoute, {
         query: PageQuery,
         onQueryError: (issues) => {
           seen.push(issues.map((issue) => ({ type: issue.type, input: issue.input, key: issue.path?.[0]?.key })));
@@ -1411,7 +1403,7 @@ describe("definePage — error reporting", () => {
   it("leaves the record to the boundary when no onError is supplied", async () => {
     const capture = captureLogs();
     const app = makeApp(
-      definePage(PAGE_ROUTE, {
+      definePage(pageRoute, {
         view: () => {
           throw new Error("view exploded");
         },
@@ -1426,7 +1418,7 @@ describe("definePage — error reporting", () => {
   it("logs exactly once, to the context's request logger as the page, when onError recovers", async () => {
     const capture = captureLogs();
     const app = makeApp(
-      definePage(PAGE_ROUTE, {
+      definePage(pageRoute, {
         view: () => {
           throw new Error("view exploded");
         },
@@ -1450,7 +1442,7 @@ describe("definePage — error reporting", () => {
   it("attributes a throwing onError to the hook and lets the boundary render the original", async () => {
     const capture = captureLogs();
     const app = makeApp(
-      definePage(PAGE_ROUTE, {
+      definePage(pageRoute, {
         view: () => {
           throw new Error("view exploded");
         },
@@ -1476,7 +1468,7 @@ describe("definePage — a client that disconnects", () => {
   it("renders no onError page and logs nothing, leaving the boundary its 499", async () => {
     const capture = captureLogs();
     const app = makeApp(
-      definePage(PAGE_ROUTE, {
+      definePage(pageRoute, {
         view: () => {
           throw new Error("view exploded");
         },
@@ -1485,7 +1477,7 @@ describe("definePage — a client that disconnects", () => {
       capture,
     );
 
-    const res = await app.fetch(new Request("http://localhost/test", { signal: AbortSignal.abort() }), {}, createMockExecutionContext());
+    const res = await app.fetch(new Request("http://localhost/test", { signal: AbortSignal.abort() }), {}, createFakeExecutionContext());
 
     expect(res.status).toBe(499);
     expect(capture.records).toEqual([]);
@@ -1512,7 +1504,7 @@ describe("definePage — route rate limits", () => {
       app,
       "ANY",
       "/test",
-      definePage(ANY_PAGE_ROUTE, {
+      definePage(anyPageRoute, {
         headers: { "x-page": "value" },
         schema: NameSchema,
         rateLimit: { binding: "LIMITER", key: (c) => `notes:${c.url.pathname}` },
@@ -1563,7 +1555,7 @@ describe("definePage — route rate limits", () => {
     const app = new Forge<LimitedEnv>();
     mapHandler(app, "GET", "/test", {
       middleware: [createRateLimiter<LimitedEnv>({ binding: "LIMITER", key: () => "reader" })],
-      handler: definePage(PAGE_ROUTE, { view: () => new Response("rendered") }),
+      handler: definePage(pageRoute, { view: () => new Response("rendered") }),
     });
     const env: LimitedEnv = { LIMITER: admittingOnce(spent) };
 

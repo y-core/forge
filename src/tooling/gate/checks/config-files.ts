@@ -4,31 +4,37 @@ import { dirname, join, matchesGlob, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { stripJsonc } from "../../cli/jsonc";
-import { checkResult, createFailure, createEmptyScanResult } from "../finding";
+import { createCheckResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { findClosingBracket, maskSourceComments, blankSourceLiterals, endOfString, isTestSource, findLineAtIndex, listFiles } from "./source-scan";
 import { extendedConfigs } from "./tsconfig-extends";
-import type { ConfigFileCheckConfig } from "./types";
+import type { ConfigFileCheckOptions } from "./types";
 
 const DEFINE_HELPER = /^define[A-Z]\w*$/;
 
-/** The files tools write into `config/` by default: the release's section digests and the ratchet's budgets. @public */
-export const CONFIG_STATE_FILES: readonly string[] = ["config/changelog-sections.json", "config/rules-baseline.json"];
+/** The files tools write into `config/` by default: the release's section digests, the ratchet's budgets and the comment budget's baseline. @public */
+export const CONFIG_STATE_FILES: readonly string[] = [
+  "config/changelog-sections.json",
+  "config/rules-baseline.json",
+  "config/comment-budget-baseline.json",
+];
 
 /** The directories tools write into `config/` by default: `forge db`'s migrations, schema snapshot and row types, `DB_LAYOUT`'s home. @public */
 export const CONFIG_STATE_DIRS: readonly string[] = ["config/db"];
 
 const SIBLING_IMPORT = /(?:from|import)\s*\(?\s*["']\.\/([^"'/]+)["']/g;
 
-const BASES = resolve(dirname(fileURLToPath(import.meta.url)), "../../config");
+const basesDir = resolve(dirname(fileURLToPath(import.meta.url)), "../../config");
 
 // This module ships inside the forge an application installed, so forge's own manifest is that installation's.
-const FORGE_MANIFEST_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
+const forgeManifestDir = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 
-/** What `.oxlintrc.json` extends — a path, because oxlint reads `extends` as one and never consults `exports`. @public */
+// A path, because oxlint reads `extends` as one and never consults `exports`.
+/** What `.oxlintrc.json` extends. @public */
 export const OXLINT_BASE = "./node_modules/@y-core/forge/src/tooling/config/oxlint.base.json";
 
-/** What `tsconfig.json` extends — a path, because Bun's runtime transpiler ignores a package `extends` and `bun test` would lose the JSX source. @public */
+// A path, because Bun's runtime transpiler ignores a package `extends` and `bun test` would lose the JSX source.
+/** What `tsconfig.json` extends. @public */
 export const TSCONFIG_BASE = "./node_modules/@y-core/forge/src/tooling/config/tsconfig.app.json";
 
 // A local `ignorePatterns` replaces the base's rather than adding to it, so the generated trees are stated in each repository.
@@ -39,7 +45,7 @@ const OXLINT_LOCAL_KEYS = new Set(["$schema", "extends", "ignorePatterns", "rule
 
 const NODE_SHIM = "@y-core/forge/testing/node";
 
-const NODE_SHIM_FILE = resolve(dirname(fileURLToPath(import.meta.url)), "../../../testing/node.d.ts");
+const nodeShimFile = resolve(dirname(fileURLToPath(import.meta.url)), "../../../testing/node.d.ts");
 
 const NODE_TSCONFIG = "tsconfig.node.json";
 
@@ -197,9 +203,8 @@ function overridden(local: Json | undefined, base: Json | undefined): string[] {
   return isObject(local) && isObject(base) ? Object.keys(local).filter((key) => key in base) : [];
 }
 
-// oxlint appends a local `overrides` entry after the base's, and the later entry wins, so a local
-// override can switch off a base rule however the base states it.
 function baseRuleNames(base: JsonObject): Set<string> {
+  // A base `overrides` rule counts too: oxlint appends a local `overrides` entry after the base's, and the later entry wins.
   const scoped = Array.isArray(base["overrides"]) ? base["overrides"] : [];
   return new Set(
     [base["rules"], ...scoped.map((entry) => (isObject(entry) ? entry["rules"] : undefined))].flatMap((rules) =>
@@ -242,11 +247,11 @@ function checkOxlint(root: string, base: JsonObject): Finding[] {
   return findings;
 }
 
-// `bun fmt` ignores `extends`, so the repository's copy is held to the base key by key instead.
 function checkOxfmt(root: string, base: JsonObject): Finding[] {
   const file = ".oxfmtrc.json";
   const { config, findings } = localConfig(root, file);
   if (config === undefined) return findings;
+  // Key by key, because `bun fmt` ignores `extends`.
   for (const [key, value] of Object.entries(base)) {
     if (key === "ignorePatterns") continue;
     if (canonicalJson(config[key]) !== canonicalJson(value))
@@ -328,7 +333,6 @@ function entriesOf(value: Json | undefined): JsonObject {
   return isObject(value) ? value : {};
 }
 
-// The release and the daily cron both run this one script, so a repository without it is outside the cron.
 function checkScheduledScript(manifest: JsonObject): Finding[] {
   const command = entriesOf(manifest["scripts"])[SCHEDULED_SCRIPT];
   if (command === undefined)
@@ -345,7 +349,6 @@ function peerFloor(range: Json | undefined): string | undefined {
   return typeof range === "string" ? /\d+\.\d+\.\d+(?:-[\w.]+)?/.exec(range)?.[0] : undefined;
 }
 
-// The preset's `lint:types` row runs the type-aware linter, which is a config nothing executes unless the manifest installs it.
 function checkTypeAwareLinter(root: string, manifest: JsonObject): Finding[] {
   const pin = devPins(manifest)[TYPE_AWARE_LINTER];
   if (pin === undefined)
@@ -360,7 +363,6 @@ function checkTypeAwareLinter(root: string, manifest: JsonObject): Finding[] {
   ];
 }
 
-// Forge's manifest is the fleet's pin, so an application's toolchain neither lags nor leads the forge it installed.
 function checkFleetPins(manifest: JsonObject, forgeDir: string): Finding[] {
   const forge = readManifest(forgeDir);
   if (!isObject(forge)) return [];
@@ -388,7 +390,6 @@ function releaseAge(text: string): number | undefined {
   return undefined;
 }
 
-// The lockfile decides what installs; the release age decides what an update may resolve.
 function checkReleaseAge(root: string): Finding[] {
   const path = join(root, BUNFIG);
   const age = existsSync(path) ? releaseAge(readFileSync(path, "utf-8")) : undefined;
@@ -408,7 +409,7 @@ function checkManifest(root: string, baseline: boolean): Finding[] {
   if (typeof manifest === "string") return [createFailure(manifest, { file: MANIFEST })];
   return [
     ...checkScheduledScript(manifest),
-    ...(baseline ? [...checkTypeAwareLinter(root, manifest), ...checkFleetPins(manifest, FORGE_MANIFEST_DIR), ...checkReleaseAge(root)] : []),
+    ...(baseline ? [...checkTypeAwareLinter(root, manifest), ...checkFleetPins(manifest, forgeManifestDir), ...checkReleaseAge(root)] : []),
   ];
 }
 
@@ -426,7 +427,6 @@ function declaredTypes(path: string, seen: Set<string> = new Set()): Json | unde
   return undefined;
 }
 
-// An absent `types` key includes every installed `@types/*` package, which widens what the source believes the runtime offers.
 function checkAmbientTypes(root: string): Finding[] {
   const files = readdirSync(root)
     .filter((name) => /^tsconfig(?:\.[\w-]+)*\.json$/.test(name))
@@ -443,14 +443,15 @@ function checkAmbientTypes(root: string): Finding[] {
 }
 
 /** Holds `.oxlintrc.json`, `.oxfmtrc.json` and `tsconfig.json` to forge's bases, and `tsconfig.node.json` to extending `tsconfig.json` with an `include` of its own and nothing else: each extends its base, and every local entry is an addition. @public */
-export function checkConfigBaseline(root: string): Finding[] {
-  const base = (name: string): JsonObject => readJson(join(BASES, name)) as JsonObject;
-  return [
+export function checkConfigBaseline(root: string): CheckResult {
+  const base = (name: string): JsonObject => readJson(join(basesDir, name)) as JsonObject;
+  const findings = [
     ...checkOxlint(root, base("oxlint.base.json")),
     ...checkOxfmt(root, base("oxfmt.base.json")),
     ...checkTsconfig(root, base("tsconfig.app.json")),
     ...checkNodeProgram(root),
   ];
+  return createCheckResult(findings, "4 tool configs held to forge's bases");
 }
 
 const MARKDOWN_IGNORE = "**/*.md";
@@ -471,7 +472,6 @@ function checkMarkdownIgnored(root: string): Finding[] {
 
 const PLAYWRIGHT_CONFIG = "playwright.config.ts";
 
-// Node loads `playwright.config.ts` and refuses to strip types under `node_modules`, so only a prebuilt subpath loads there.
 function checkPlaywrightImports(root: string, nodeSubpaths: readonly string[]): Finding[] {
   const path = join(root, PLAYWRIGHT_CONFIG);
   if (!existsSync(path)) return [];
@@ -539,7 +539,7 @@ function realPath(path: string): string {
 }
 
 function isNodeShimFile(path: string): boolean {
-  return realPath(path) === realPath(NODE_SHIM_FILE);
+  return realPath(path) === realPath(nodeShimFile);
 }
 
 function resolvedSource(target: string): string | undefined {
@@ -649,7 +649,6 @@ function importedModules(dir: string, entries: readonly string[], present: Reado
   return reached;
 }
 
-// `config/` is where a developer tweaks the tools, so a test, a script or a tree of its own there is a file nobody looks for there.
 function checkConfigScope(root: string, stateFiles: readonly string[], stateDirs: readonly string[]): Finding[] {
   const dir = join(root, "config");
   const listed = readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
@@ -698,8 +697,8 @@ function checkConfigScope(root: string, stateFiles: readonly string[], stateDirs
   return findings;
 }
 
-/** Holds every `config/*.config.ts` to imports, `const` declarations and one default export calling an imported `define*` helper, `config/` to those modules, what they import and its state files, `package.json` to a `verify:scheduled` script, the tool configs and toolchain pins to forge's and `bunfig.toml` to an `[install] minimumReleaseAge` of at least three days under `baseline` and every root tsconfig to `types: []` without it, markdown off the formatter under `markdown`, the Playwright config to `nodeSubpaths`, and every `workerPrograms` tsconfig to reaching no file, and listing no `types` entry, that names the node shim. @public */
-export function checkConfigFiles(config: ConfigFileCheckConfig): CheckResult {
+/** Holds `config/`, the tool configs, the manifest's scripts and pins and the Worker tsconfigs to the fleet's configuration rules. @public */
+export function checkConfigFiles(config: ConfigFileCheckOptions): CheckResult {
   const files = listFiles(join(config.root, "config"), (name) => name.endsWith(".config.ts"));
   if (files.length === 0) return createEmptyScanResult("`config/` holds no `*.config.ts` module", "config-files");
   const findings = [
@@ -713,9 +712,9 @@ export function checkConfigFiles(config: ConfigFileCheckConfig): CheckResult {
   const programs = config.workerPrograms ?? (config.baseline === true ? ["tsconfig.json"] : []);
   const programFindings = programs.flatMap((program) => checkWorkerProgram(config.root, program, defaulted));
   if (config.baseline !== true)
-    return checkResult([...findings, ...checkAmbientTypes(config.root), ...programFindings], `${files.length} config module(s)`);
-  return checkResult(
-    [...findings, ...checkConfigBaseline(config.root), ...programFindings],
+    return createCheckResult([...findings, ...checkAmbientTypes(config.root), ...programFindings], `${files.length} config module(s)`);
+  return createCheckResult(
+    [...findings, ...checkConfigBaseline(config.root).findings, ...programFindings],
     `${files.length} config module(s) and the tool configs`,
   );
 }

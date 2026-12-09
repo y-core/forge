@@ -1,6 +1,7 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC, JSX, JSXNode } from "../../render/jsx/types";
+import { createPresentationAttrs } from "../contracts/vocabulary";
 import type { StackPlacement } from "./types";
 import { slotToken } from "./utils/as-child";
 import { cva } from "./utils/cva";
@@ -10,7 +11,6 @@ interface StackProps extends Omit<JSX.IntrinsicElements["div"], "children"> {
   children?: JSXNode | undefined;
 }
 
-// One cell for every layer: the first child is the readable one and the next two peek out behind it.
 const stackVariants = cva({
   base:
     "grid place-items-center [&>*]:w-full [&>*]:[grid-area:1/1] " +
@@ -33,7 +33,11 @@ const stackVariants = cva({
 
 /** Layers its children in one grid cell, the first on top and up to two more fanned out behind it. @public */
 export const Stack: FC<StackProps> = ({ placement = "bottom", class: cls, children, "data-slot": inherited, ...rest }) => (
-  <div data-slot={slotToken("stack", inherited)} data-placement={placement} class={stackVariants({ placement, class: cls })} {...rest}>
+  <div
+    data-slot={slotToken("stack", inherited)}
+    {...createPresentationAttrs({ placement })}
+    class={stackVariants({ placement, class: cls })}
+    {...rest}>
     {children}
   </div>
 );

@@ -11,10 +11,10 @@ afterAll(() => {
   for (const dir of roots) rmSync(dir, { recursive: true, force: true });
 });
 
-const DEFINE_SECRETS = resolve(import.meta.dir, "../../../config/secrets.ts");
-const VALIDATION = resolve(import.meta.dir, "../../../validation/validation.ts");
-const DECLARATION = `import { defineSecrets } from ${JSON.stringify(DEFINE_SECRETS)};
-import { v } from ${JSON.stringify(VALIDATION)};
+const defineSecretsPath = resolve(import.meta.dir, "../../../config/secrets.ts");
+const validationPath = resolve(import.meta.dir, "../../../validation/validation.ts");
+const DECLARATION = `import { defineSecrets } from ${JSON.stringify(defineSecretsPath)};
+import { v } from ${JSON.stringify(validationPath)};
 export default defineSecrets({
   APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] },
   API_TOKEN: { kind: "provided", source: "the provider's dashboard", schema: v.string() },
@@ -111,7 +111,11 @@ describe("checkSecretsConfig — passes", () => {
     const result = await checkSecretsConfig({
       root: root({ "src/app/secrets.ts": DECLARATION, "wrangler.jsonc": `{ "name": "app", ${IN_STEP} }` }),
     });
-    expect([result.ok, result.findings]).toEqual([true, []]);
+    expect(result).toEqual({
+      ok: true,
+      findings: [],
+      summary: "all 1 deployments in `wrangler.jsonc` require exactly the secrets `src/app/secrets.ts` declares",
+    });
   });
 
   it("passes when no declaration exists and no deployment lists `secrets.required`", async () => {
@@ -121,7 +125,7 @@ describe("checkSecretsConfig — passes", () => {
     expect(result).toEqual({
       ok: true,
       findings: [],
-      summary: "no secrets declaration at `src/app/secrets.ts`, and no deployment in `wrangler.jsonc` lists `secrets.required`",
+      summary: "no secrets declaration at `src/app/secrets.ts`, and none of the 2 deployments in `wrangler.jsonc` lists `secrets.required`",
     });
   });
 

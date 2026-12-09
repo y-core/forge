@@ -14,14 +14,7 @@ export const RESOURCE_KINDS = [
         kv_namespaces: entries as NonNullable<WranglerConfig["kv_namespaces"]>,
       }),
     },
-    gen: {
-      order: 0,
-      nameField: "binding",
-      tsType: "KVNamespace",
-      shape: "list",
-      label: "KV namespace",
-      message: (n) => `${n} must be a KV namespace binding`,
-    },
+    gen: { order: 0, nameField: "binding", tsType: "KVNamespace", shape: "list", label: "KV namespace", message: "must be a KV namespace binding" },
   },
   {
     key: "d1_databases",
@@ -31,14 +24,7 @@ export const RESOURCE_KINDS = [
         d1_databases: entries as NonNullable<WranglerConfig["d1_databases"]>,
       }),
     },
-    gen: {
-      order: 2,
-      nameField: "binding",
-      tsType: "D1Database",
-      shape: "list",
-      label: "D1 database",
-      message: (n) => `${n} must be a D1 database binding`,
-    },
+    gen: { order: 2, nameField: "binding", tsType: "D1Database", shape: "list", label: "D1 database", message: "must be a D1 database binding" },
   },
   {
     key: "r2_buckets",
@@ -48,14 +34,7 @@ export const RESOURCE_KINDS = [
         r2_buckets: entries as NonNullable<WranglerConfig["r2_buckets"]>,
       }),
     },
-    gen: {
-      order: 1,
-      nameField: "binding",
-      tsType: "R2Bucket",
-      shape: "list",
-      label: "R2 bucket",
-      message: (n) => `${n} must be an R2 bucket binding`,
-    },
+    gen: { order: 1, nameField: "binding", tsType: "R2Bucket", shape: "list", label: "R2 bucket", message: "must be an R2 bucket binding" },
   },
   {
     key: "queues",
@@ -72,7 +51,7 @@ export const RESOURCE_KINDS = [
       tsType: "Queue",
       shape: "list",
       label: "Queue producer",
-      message: (n) => `${n} must be a Queue binding`,
+      message: "must be a Queue binding",
     },
   },
   { key: "vars", sync: {} },
@@ -82,14 +61,7 @@ export const RESOURCE_KINDS = [
   {
     key: "ratelimits",
     sync: {},
-    gen: {
-      order: 15,
-      nameField: "name",
-      tsType: "RateLimit",
-      shape: "list",
-      label: "rate-limit",
-      message: (n) => `${n} must be a rate-limit binding`,
-    },
+    gen: { order: 15, nameField: "name", tsType: "RateLimit", shape: "list", label: "rate-limit", message: "must be a rate-limit binding" },
   },
   {
     key: "durable_objects",
@@ -101,20 +73,13 @@ export const RESOURCE_KINDS = [
       tsType: "DurableObjectNamespace",
       shape: "list",
       label: "Durable Object",
-      message: (n) => `${n} must be a Durable Object binding`,
+      message: "must be a Durable Object binding",
     },
   },
   {
     key: "hyperdrive",
     sync: {},
-    gen: {
-      order: 4,
-      nameField: "binding",
-      tsType: "Hyperdrive",
-      shape: "list",
-      label: "Hyperdrive",
-      message: (n) => `${n} must be a Hyperdrive binding`,
-    },
+    gen: { order: 4, nameField: "binding", tsType: "Hyperdrive", shape: "list", label: "Hyperdrive", message: "must be a Hyperdrive binding" },
   },
   {
     key: "vectorize",
@@ -125,25 +90,14 @@ export const RESOURCE_KINDS = [
       tsType: "VectorizeIndex",
       shape: "list",
       label: "Vectorize index",
-      message: (n) => `${n} must be a Vectorize index binding`,
+      message: "must be a Vectorize index binding",
     },
   },
-  {
-    key: "ai",
-    sync: {},
-    gen: { order: 24, nameField: "binding", tsType: "Ai", shape: "object", label: "AI", message: (n) => `${n} must be an AI binding` },
-  },
+  { key: "ai", sync: {}, gen: { order: 24, nameField: "binding", tsType: "Ai", shape: "object", label: "AI", message: "must be an AI binding" } },
   {
     key: "browser",
     sync: {},
-    gen: {
-      order: 22,
-      nameField: "binding",
-      tsType: "BrowserRun",
-      shape: "object",
-      label: "browser",
-      message: (n) => `${n} must be a browser binding`,
-    },
+    gen: { order: 22, nameField: "binding", tsType: "BrowserRun", shape: "object", label: "browser", message: "must be a browser binding" },
   },
   {
     key: "analytics_engine_datasets",
@@ -154,25 +108,18 @@ export const RESOURCE_KINDS = [
       tsType: "AnalyticsEngineDataset",
       shape: "list",
       label: "Analytics Engine dataset",
-      message: (n) => `${n} must be an Analytics Engine dataset binding`,
+      message: "must be an Analytics Engine dataset binding",
     },
   },
   {
     key: "services",
     sync: {},
-    gen: { order: 32, nameField: "binding", tsType: "Fetcher", shape: "list", label: "service", message: (n) => `${n} must be a service binding` },
+    gen: { order: 32, nameField: "binding", tsType: "Fetcher", shape: "list", label: "service", message: "must be a service binding" },
   },
   {
     key: "send_email",
     sync: {},
-    gen: {
-      order: 5,
-      nameField: "name",
-      tsType: "SendEmail",
-      shape: "list",
-      label: "send-email",
-      message: (n) => `${n} must be a send-email binding`,
-    },
+    gen: { order: 5, nameField: "name", tsType: "SendEmail", shape: "list", label: "send-email", message: "must be a send-email binding" },
   },
   {
     key: "dispatch_namespaces",
@@ -183,7 +130,7 @@ export const RESOURCE_KINDS = [
       tsType: "DispatchNamespace",
       shape: "list",
       label: "dispatch namespace",
-      message: (n) => `${n} must be a dispatch-namespace binding`,
+      message: "must be a dispatch-namespace binding",
     },
   },
   {
@@ -195,20 +142,13 @@ export const RESOURCE_KINDS = [
       tsType: "Fetcher",
       shape: "list",
       label: "mTLS certificate",
-      message: (n) => `${n} must be an mTLS-certificate binding`,
+      message: "must be an mTLS-certificate binding",
     },
   },
   {
     key: "workflows",
     sync: {},
-    gen: {
-      order: 33,
-      nameField: "binding",
-      tsType: "Workflow",
-      shape: "list",
-      label: "workflow",
-      message: (n) => `${n} must be a workflow binding`,
-    },
+    gen: { order: 33, nameField: "binding", tsType: "Workflow", shape: "list", label: "workflow", message: "must be a workflow binding" },
   },
   {
     key: "pipelines",
@@ -219,19 +159,12 @@ export const RESOURCE_KINDS = [
       tsType: 'import("cloudflare:pipelines").Pipeline<import("cloudflare:pipelines").PipelineRecord>',
       shape: "list",
       label: "pipeline",
-      message: (n) => `${n} must be a pipeline binding`,
+      message: "must be a pipeline binding",
     },
   },
   {
     key: "k2",
-    gen: {
-      order: 10,
-      nameField: "binding",
-      tsType: K2_PRODUCER_TYPE,
-      shape: "list",
-      label: "K2 stream",
-      message: (n) => `${n} must be a K2 stream binding`,
-    },
+    gen: { order: 10, nameField: "binding", tsType: K2_PRODUCER_TYPE, shape: "list", label: "K2 stream", message: "must be a K2 stream binding" },
   },
   {
     key: "secrets_store_secrets",
@@ -241,19 +174,12 @@ export const RESOURCE_KINDS = [
       tsType: "SecretsStoreSecret",
       shape: "list",
       label: "Secrets Store secret",
-      message: (n) => `${n} must be a Secrets Store secret binding`,
+      message: "must be a Secrets Store secret binding",
     },
   },
   {
     key: "artifacts",
-    gen: {
-      order: 12,
-      nameField: "binding",
-      tsType: "Artifacts",
-      shape: "list",
-      label: "artifacts",
-      message: (n) => `${n} must be an artifacts binding`,
-    },
+    gen: { order: 12, nameField: "binding", tsType: "Artifacts", shape: "list", label: "artifacts", message: "must be an artifacts binding" },
   },
   {
     key: "unsafe_hello_world",
@@ -263,19 +189,12 @@ export const RESOURCE_KINDS = [
       tsType: "HelloWorldBinding",
       shape: "list",
       label: "hello-world",
-      message: (n) => `${n} must be a hello-world binding`,
+      message: "must be a hello-world binding",
     },
   },
   {
     key: "flagship",
-    gen: {
-      order: 14,
-      nameField: "binding",
-      tsType: "Flagship",
-      shape: "list",
-      label: "flagship",
-      message: (n) => `${n} must be a flagship binding`,
-    },
+    gen: { order: 14, nameField: "binding", tsType: "Flagship", shape: "list", label: "flagship", message: "must be a flagship binding" },
   },
   {
     key: "worker_loaders",
@@ -285,30 +204,16 @@ export const RESOURCE_KINDS = [
       tsType: "WorkerLoader",
       shape: "list",
       label: "worker loader",
-      message: (n) => `${n} must be a worker-loader binding`,
+      message: "must be a worker-loader binding",
     },
   },
   {
     key: "vpc_services",
-    gen: {
-      order: 17,
-      nameField: "binding",
-      tsType: "Fetcher",
-      shape: "list",
-      label: "VPC service",
-      message: (n) => `${n} must be a VPC-service binding`,
-    },
+    gen: { order: 17, nameField: "binding", tsType: "Fetcher", shape: "list", label: "VPC service", message: "must be a VPC-service binding" },
   },
   {
     key: "vpc_networks",
-    gen: {
-      order: 18,
-      nameField: "binding",
-      tsType: "Fetcher",
-      shape: "list",
-      label: "VPC network",
-      message: (n) => `${n} must be a VPC-network binding`,
-    },
+    gen: { order: 18, nameField: "binding", tsType: "Fetcher", shape: "list", label: "VPC network", message: "must be a VPC-network binding" },
   },
   {
     key: "ai_search_namespaces",
@@ -318,7 +223,7 @@ export const RESOURCE_KINDS = [
       tsType: "AiSearchNamespace",
       shape: "list",
       label: "AI Search namespace",
-      message: (n) => `${n} must be an AI Search namespace binding`,
+      message: "must be an AI Search namespace binding",
     },
   },
   {
@@ -329,7 +234,7 @@ export const RESOURCE_KINDS = [
       tsType: "AiSearchInstance",
       shape: "list",
       label: "AI Search",
-      message: (n) => `${n} must be an AI Search binding`,
+      message: "must be an AI Search binding",
     },
   },
   {
@@ -340,7 +245,7 @@ export const RESOURCE_KINDS = [
       tsType: "AgentMemoryNamespace",
       shape: "list",
       label: "agent-memory",
-      message: (n) => `${n} must be an agent-memory binding`,
+      message: "must be an agent-memory binding",
     },
   },
   {
@@ -351,41 +256,20 @@ export const RESOURCE_KINDS = [
       tsType: "AnalyticsSQLBinding",
       shape: "object",
       label: "Analytics SQL",
-      message: (n) => `${n} must be an Analytics SQL binding`,
+      message: "must be an Analytics SQL binding",
     },
   },
   {
     key: "images",
-    gen: {
-      order: 25,
-      nameField: "binding",
-      tsType: "ImagesBinding",
-      shape: "object",
-      label: "Images",
-      message: (n) => `${n} must be an Images binding`,
-    },
+    gen: { order: 25, nameField: "binding", tsType: "ImagesBinding", shape: "object", label: "Images", message: "must be an Images binding" },
   },
   {
     key: "stream",
-    gen: {
-      order: 26,
-      nameField: "binding",
-      tsType: "StreamBinding",
-      shape: "object",
-      label: "Stream",
-      message: (n) => `${n} must be a Stream binding`,
-    },
+    gen: { order: 26, nameField: "binding", tsType: "StreamBinding", shape: "object", label: "Stream", message: "must be a Stream binding" },
   },
   {
     key: "media",
-    gen: {
-      order: 27,
-      nameField: "binding",
-      tsType: "MediaBinding",
-      shape: "object",
-      label: "Media",
-      message: (n) => `${n} must be a Media binding`,
-    },
+    gen: { order: 27, nameField: "binding", tsType: "MediaBinding", shape: "object", label: "Media", message: "must be a Media binding" },
   },
   {
     key: "version_metadata",
@@ -395,21 +279,21 @@ export const RESOURCE_KINDS = [
       tsType: "WorkerVersionMetadata",
       shape: "object",
       label: "version metadata",
-      message: (n) => `${n} must be a version-metadata binding`,
+      message: "must be a version-metadata binding",
     },
   },
   {
     key: "assets",
-    gen: { order: 29, nameField: "binding", tsType: "Fetcher", shape: "object", label: "assets", message: (n) => `${n} must be a Fetcher binding` },
+    gen: { order: 29, nameField: "binding", tsType: "Fetcher", shape: "object", label: "assets", message: "must be a Fetcher binding" },
   },
 ] as const satisfies readonly ResourceKind[];
 
 /** The kinds `forge cf sync` reconciles, in table order. @internal */
-export const SYNC_KINDS: readonly SyncKind<SyncKey>[] = RESOURCE_KINDS.flatMap((kind) =>
+export const syncKinds: readonly SyncKind<SyncKey>[] = RESOURCE_KINDS.flatMap((kind) =>
   "sync" in kind ? [{ key: kind.key, sync: kind.sync }] : [],
 );
 
 /** The kinds `forge cf gen env` types, in schema order. @internal */
-export const GEN_KINDS: readonly GenKind[] = RESOURCE_KINDS.flatMap((kind) => ("gen" in kind ? [{ key: kind.key, gen: kind.gen }] : [])).toSorted(
+export const genKinds: readonly GenKind[] = RESOURCE_KINDS.flatMap((kind) => ("gen" in kind ? [{ key: kind.key, gen: kind.gen }] : [])).toSorted(
   (a, b) => a.gen.order - b.gen.order,
 );

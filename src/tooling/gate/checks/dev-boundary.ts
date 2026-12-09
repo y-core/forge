@@ -3,18 +3,19 @@ import { dirname, resolve } from "node:path";
 
 import { listDeployments } from "../../cf/config/environment";
 import { DEV_CONDITION, isDevModule } from "../../cf/dev/conditions";
-import { checkResult, createFailure, createEmptyScanResult } from "../finding";
+import { createCheckResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
-import { parseImports, resolveSpecifier } from "./namespace-graph-parse";
-import { deployTarget, importsCondition, readPackageImports } from "./package-imports";
+import { parseImports, parseSpecifierPath } from "./namespace-graph-parse";
+import { deployPackageTarget, deployTarget, importsCondition, readPackageImports, unreadableImports } from "./package-imports";
 import { judgeDevExportShapes, judgeStrictImport, relaxPair } from "./relax-pair";
-import { collectFiles, isTestSource, resolveModuleFile, unresolvedSourceEntries } from "./source-scan";
-import type { DevBoundaryCheckConfig, PackageImports } from "./types";
+import { collectFiles, isTestSource, misnamedPathEntry, resolveModuleFile, unresolvedSourceEntries } from "./source-scan";
+import { pathAliasTargets, readTsconfigPaths } from "./tsconfig-paths";
+import type { DevBoundaryCheckOptions, DevOnlyManifest, PackageImports, TsconfigPaths } from "./types";
 import { readWorkerConfig } from "./worker-config";
 
 const MODULE_EXTENSIONS = [".ts", ".tsx"] as const;
 
-const SCANNED = (name: string): boolean => MODULE_EXTENSIONS.some((ext) => name.endsWith(ext)) && !isTestSource(name);
+const isScannedSource = (name: string): boolean => MODULE_EXTENSIONS.some((ext) => name.endsWith(ext)) && !isTestSource(name);
 
 /** Whether `file` lives in one of this repository's own dev-only trees. @internal */
 export function isDevOnly(file: string, devOnlyDirs: readonly string[]): boolean {
@@ -33,18 +34,23 @@ export function manifestPath(root: string, packageName: string): string | null {
   }
 }
 
-/** The specifiers a dependency's `forge.devOnly` declaration forbids, as a consumer would spell them. @public */
-export function readDevOnlySpecifiers(root: string, packageName: string): readonly string[] | null {
+/** An installed dependency's `forge.devOnly` declaration with its export map, or `null` when it is not installed, unreadable or declares none. @internal */
+export function readDevOnlyManifest(root: string, packageName: string): DevOnlyManifest | null {
   const path = manifestPath(root, packageName);
   if (path === null) return null;
   try {
-    const manifest = JSON.parse(readFileSync(path, "utf-8")) as { forge?: { devOnly?: readonly string[] } };
-    const declared = manifest.forge?.devOnly;
-    if (declared === undefined) return null;
-    return declared.map((subpath) => `${packageName}${subpath.slice(1)}`);
+    const manifest = JSON.parse(readFileSync(path, "utf-8")) as { exports?: DevOnlyManifest["exports"]; forge?: { devOnly?: readonly string[] } };
+    const devOnly = manifest.forge?.devOnly;
+    return devOnly === undefined ? null : { path, devOnly, exports: manifest.exports ?? {} };
   } catch {
     return null;
   }
+}
+
+/** The specifiers a dependency's `forge.devOnly` declaration forbids, as a consumer would spell them. @public */
+export function readDevOnlySpecifiers(root: string, packageName: string): readonly string[] | null {
+  const manifest = readDevOnlyManifest(root, packageName);
+  return manifest === null ? null : manifest.devOnly.map((subpath) => `${packageName}${subpath.slice(1)}`);
 }
 
 /** Whether `specifier` is one of the forbidden published ones; a trailing `/*` matches a subtree. @internal */
@@ -52,7 +58,7 @@ export function isForbidden(specifier: string, forbidden: readonly string[]): bo
   return forbidden.some((entry) => (entry.endsWith("/*") ? specifier.startsWith(entry.slice(0, -1)) : specifier === entry));
 }
 
-function judgeMain(config: DevBoundaryCheckConfig): Finding[] {
+function judgeMain(config: DevBoundaryCheckOptions): Finding[] {
   const workerConfig = config.workerConfig === undefined ? "wrangler.jsonc" : config.workerConfig;
   if (workerConfig === null) return [];
 
@@ -118,17 +124,20 @@ function judgeRelaxAlias(imports: PackageImports, alias: string): Finding[] {
   });
 }
 
+function resolvedModules(imports: PackageImports, aliases: TsconfigPaths, file: string, specifier: string): string[] {
+  const module = parseSpecifierPath(file, specifier) ?? deployTarget(imports, specifier);
+  return module === null ? pathAliasTargets(aliases, specifier) : [module];
+}
+
 function judgeDevModuleImport(
-  config: DevBoundaryCheckConfig,
-  imports: PackageImports,
+  config: DevBoundaryCheckOptions,
+  modules: readonly string[],
   file: string,
   specifier: string,
   line: number,
 ): Finding | null {
-  const module = resolveSpecifier(file, specifier) ?? deployTarget(imports, specifier);
-  if (module === null) return null;
-  const target = resolveModuleFile(config.root, module) ?? module;
-  if (!isDevModule(target)) return null;
+  const target = modules.map((module) => resolveModuleFile(config.root, module) ?? module).find(isDevModule);
+  if (target === undefined) return null;
   return createFailure(`development module imported — \`${specifier}\` resolves to \`${target}\``, {
     file,
     line,
@@ -139,23 +148,29 @@ function judgeDevModuleImport(
   });
 }
 
+interface DevOnlyScope {
+  forbidden: readonly string[];
+  imports: PackageImports;
+}
+
 function judgeDevOnlyImport(
-  config: DevBoundaryCheckConfig,
-  imports: PackageImports,
-  forbidden: readonly string[],
+  config: DevBoundaryCheckOptions,
+  modules: readonly string[],
+  scope: DevOnlyScope,
   file: string,
   specifier: string,
   line: number,
 ): Finding | null {
-  const module = resolveSpecifier(file, specifier) ?? deployTarget(imports, specifier);
+  const devOnly = modules.find((module) => isDevOnly(module, config.devOnlyDirs ?? []));
+  const published = deployPackageTarget(scope.imports, specifier) ?? specifier;
   const crossing =
-    module === null
-      ? isForbidden(specifier, forbidden)
-        ? specifier
+    modules.length === 0
+      ? isForbidden(published, scope.forbidden)
+        ? published
         : null
-      : isDevOnly(module, config.devOnlyDirs ?? [])
-        ? (resolveModuleFile(config.root, module) ?? module)
-        : null;
+      : devOnly === undefined
+        ? null
+        : (resolveModuleFile(config.root, devOnly) ?? devOnly);
   if (crossing === null) return null;
 
   return createFailure(`dev-only module imported — \`${specifier}\` resolves to \`${crossing}\``, {
@@ -169,14 +184,25 @@ function judgeDevOnlyImport(
 }
 
 /** Fails when a production module imports a `*.dev.ts` module, a dev-only one or the relaxation's strict file by path, when `main` is a development module, or when a relaxation's dev export is not typed as its strict twin. @public */
-export function checkDevBoundary(config: DevBoundaryCheckConfig): CheckResult {
+export function checkDevBoundary(config: DevBoundaryCheckOptions): CheckResult {
   const sources = config.sources ?? ["src"];
-  const files = sources.flatMap((dir) => collectFiles(config.root, dir, SCANNED));
+  const files = sources.flatMap((dir) => collectFiles(config.root, dir, isScannedSource));
   if (files.length === 0) return createEmptyScanResult(`\`${sources.join("`, `")}\` matched no source`, "dev-boundary");
   const unresolved = unresolvedSourceEntries(config.root, sources);
-  if (unresolved.length > 0) return checkResult(unresolved, "");
+  if (unresolved.length > 0) return createCheckResult(unresolved, "");
+  const misnamed = (config.devOnlyDirs ?? []).flatMap((dir) => misnamedPathEntry(config.root, "devOnlyDirs", dir, isScannedSource) ?? []);
+  if (misnamed.length > 0) return createCheckResult(misnamed, "");
 
-  const imports = readPackageImports(config.root);
+  const aliases = readTsconfigPaths(config.root);
+  if (!aliases.ok) {
+    return createCheckResult(
+      [createFailure(aliases.error, { file: "tsconfig.json", detail: ["an alias the gate cannot read may reach development code unseen"] })],
+      "",
+    );
+  }
+  const read = readPackageImports(config.root);
+  if (!read.ok) return createCheckResult([unreadableImports(read.error, "reach development code")], "");
+  const imports = read.data;
   const pair = config.relaxAlias === undefined ? null : relaxPair(imports, config.relaxAlias);
   const findings: Finding[] = [
     ...judgeMain(config),
@@ -205,16 +231,16 @@ export function checkDevBoundary(config: DevBoundaryCheckConfig): CheckResult {
     judged++;
     const source = readFileSync(resolve(config.root, file), "utf-8");
     for (const ref of parseImports(source)) {
-      const devModuleFinding = judgeDevModuleImport(config, imports, file, ref.specifier, ref.line);
+      const modules = resolvedModules(imports, aliases.data, file, ref.specifier);
+      const devModuleFinding = judgeDevModuleImport(config, modules, file, ref.specifier, ref.line);
       if (devModuleFinding !== null) findings.push(devModuleFinding);
-      // A type import is erased at emit, so it puts nothing dev-only in the deployed bundle.
       if (ref.kind === "type") continue;
       const strictFinding = pair === null ? null : judgeStrictImport(config.root, pair, file, ref.specifier, ref.line);
       if (strictFinding !== null) findings.push(strictFinding);
-      const devOnlyFinding = judgeDevOnlyImport(config, imports, forbidden, file, ref.specifier, ref.line);
+      const devOnlyFinding = judgeDevOnlyImport(config, modules, { forbidden, imports }, file, ref.specifier, ref.line);
       if (devOnlyFinding !== null) findings.push(devOnlyFinding);
     }
   }
 
-  return checkResult(findings, `${judged} deployable sources reach no development code`);
+  return createCheckResult(findings, `${judged} deployable sources reach no development code`);
 }

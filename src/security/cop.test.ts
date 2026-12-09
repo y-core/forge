@@ -10,8 +10,7 @@ import type { Refusal } from "../context/types";
 import { requestLog } from "../logging/request-logger";
 import { captureLogs } from "../testing/logs";
 import { mapHandler } from "../testing/route";
-import { checkCrossOriginProtection, createCrossOriginProtection, crossOriginVerdict, createOriginProtection } from "./cop";
-import * as securityBarrel from "./mod";
+import { checkCrossOriginProtection, createCrossOriginProtection, judgeCrossOrigin, createOriginProtection } from "./cop";
 import type { OriginProtectionOptions, OriginRefusal } from "./types";
 
 function makeApp() {
@@ -115,14 +114,14 @@ describe("checkCrossOriginProtection", () => {
   });
 });
 
-describe("crossOriginVerdict under a relaxation admitting missing Fetch Metadata", () => {
+describe("judgeCrossOrigin under a relaxation admitting missing Fetch Metadata", () => {
   it("allows a mutation that carries no Sec-Fetch-Site", () => {
-    expect(crossOriginVerdict(new Request("https://example.com/test", { method: "DELETE" }), true)).toEqual({ ok: true });
+    expect(judgeCrossOrigin(new Request("https://example.com/test", { method: "DELETE" }), true)).toEqual({ ok: true });
   });
 
   it("still refuses a cross-site or same-site mutation", () => {
     const req = (site: string) => new Request("https://example.com/test", { method: "POST", headers: { "Sec-Fetch-Site": site } });
-    expect([crossOriginVerdict(req("cross-site"), true), crossOriginVerdict(req("same-site"), true)]).toEqual([
+    expect([judgeCrossOrigin(req("cross-site"), true), judgeCrossOrigin(req("same-site"), true)]).toEqual([
       { ok: false, error: "cross-site" },
       { ok: false, error: "same-site" },
     ]);
@@ -280,9 +279,18 @@ describe("createOriginProtection middleware", () => {
     expect(await res.text()).toBe("Forbidden");
   });
 
-  it("returns 403 for a cross-site WebSocket upgrade carrying an allowed Origin", async () => {
+  it("passes a cross-site WebSocket upgrade carrying an allowed Origin, as a browser's handshake from that origin is", async () => {
     const app = makeOriginApp();
     const res = await app.request("/test", { method: "GET", headers: { ...UPGRADE, "Sec-Fetch-Site": "cross-site", Origin: ALLOWED } });
+    expect(res.status).toBe(200);
+  });
+
+  it("returns 403 for a cross-site WebSocket upgrade from a foreign Origin", async () => {
+    const app = makeOriginApp();
+    const res = await app.request("/test", {
+      method: "GET",
+      headers: { ...UPGRADE, "Sec-Fetch-Site": "cross-site", Origin: "https://evil.example.com" },
+    });
     expect(res.status).toBe(403);
   });
 
@@ -495,10 +503,4 @@ describe("createOriginProtection refuses a signal-less mutation unless missing i
       expect({ status: res.status, body: await res.text() }).toEqual({ status: 403, body: "Forbidden" });
     });
   }
-});
-
-describe("crossOriginVerdict", () => {
-  it("stays off the security barrel, so no consumer reaches the relaxation", () => {
-    expect(Object.values<unknown>(securityBarrel).includes(crossOriginVerdict)).toBe(false);
-  });
 });

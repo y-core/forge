@@ -8,8 +8,8 @@ const TS = "src/ui/client/fixture.ts";
 const CSS = "src/ui/assets/css/fixture.css";
 const FACTORY =
   'function group(input: "checkbox" | "radio") {\n  return <input type={input} class="size-4 appearance-none rounded border" />;\n}\n';
-const SHIPPED = readFileSync(new URL("../../../ui/core/checkable-group.tsx", import.meta.url).pathname, "utf-8");
-const SHIPPED_CSS = readFileSync(new URL("../../../ui/assets/css/forge-ui.css", import.meta.url).pathname, "utf-8");
+const fixedShipped = readFileSync(new URL("../../../ui/core/checkable-group.tsx", import.meta.url).pathname, "utf-8");
+const shippedCss = readFileSync(new URL("../../../ui/assets/css/forge-ui.css", import.meta.url).pathname, "utf-8");
 
 const ids = (source: string, file: string): string[] => findModernCssSourceViolations(source, file).map((finding) => finding.ruleId);
 
@@ -120,7 +120,7 @@ describe("findModernCssSourceViolations() — Tier B behavior", () => {
     expect(ids('const mql = win.matchMedia("(prefers-color-scheme: dark)");', TS)).toEqual(["forge-ui-platform-theme-detection"]);
   });
 
-  it("honours a suppression comment on the color-scheme query", () => {
+  it("honors a suppression comment on the color-scheme query", () => {
     const source = [
       "/* modern-css-allow: forge-ui-platform-theme-detection — the theme is class-driven */",
       'const mql = win.matchMedia("(prefers-color-scheme: dark)");',
@@ -211,6 +211,14 @@ describe("findModernCssSourceViolations() — Tier B behavior", () => {
     ]);
   });
 
+  it("names the inset a measured rectangle is written to through `setProperty`", () => {
+    const source = 'const rect = el.getBoundingClientRect();\npanel.style.setProperty("top", rect.bottom + "px");';
+
+    expect(findModernCssSourceViolations(source, TS).map((violation) => violation.detail)).toEqual([
+      "a measured rectangle written to `top` — position against the anchor with `anchor()`",
+    ]);
+  });
+
   it("does not flag a measured rectangle written to a custom property", () => {
     const source = ["const rect = el.getBoundingClientRect();", 'el.style.setProperty("--anchor-x", rect.left + "px");'].join("\n");
 
@@ -268,6 +276,19 @@ describe("findModernCssSourceViolations() — Tier C adoption", () => {
     const source = ["@layer base;", ".a,", ".b,", ".c,", ".d {", "  color: red;", "}"].join("\n");
 
     expect(ids(source, CSS)).toEqual(["forge-ui-platform-selector-list"]);
+  });
+
+  it("reports a long selector list at its own line, though its first selector appears earlier", () => {
+    const source = ["@layer base;", ".a {", "  color: blue;", "}", ".a,", ".b,", ".c,", ".d {", "  color: red;", "}"].join("\n");
+
+    expect(lines(source, CSS)).toEqual(["5 forge-ui-platform-selector-list"]);
+  });
+
+  it("honors an allow directive above a long selector list whose first selector appears earlier", () => {
+    const allow = "/* modern-css-allow: forge-ui-platform-selector-list — each selector is a different engine's hook */";
+    const source = ["@layer base;", ".a {", "  color: blue;", "}", allow, ".a,", ".b,", ".c,", ".d {", "  color: red;", "}"].join("\n");
+
+    expect(ids(source, CSS)).toEqual([]);
   });
 
   it("does not flag a list already grouped with `:is()`", () => {
@@ -328,7 +349,7 @@ describe("findModernCssSourceViolations() — Tier C adoption", () => {
     expect(ids(FACTORY.replace("appearance-none", "appearance-none accent-primary"), TSX)).toEqual([]);
   });
 
-  it("honours an allow directive on the line above a bound type", () => {
+  it("honors an allow directive on the line above a bound type", () => {
     const source =
       'function group(input: "radio") {\n  return (\n    <input\n      /* modern-css-allow: forge-ui-platform-accent-color — the mark is redrawn. */\n      type={input}\n      class="appearance-none"\n    />\n  );\n}\n';
 
@@ -336,14 +357,14 @@ describe("findModernCssSourceViolations() — Tier C adoption", () => {
   });
 
   it("reports the shipped checkable group once its allow directive is removed", () => {
-    const stripped = SHIPPED.replace(/\/\* modern-css-allow: forge-ui-platform-accent-color — [^*]*\*\//, "");
+    const stripped = fixedShipped.replace(/\/\* modern-css-allow: forge-ui-platform-accent-color — [^*]*\*\//, "");
 
-    expect(stripped).not.toBe(SHIPPED);
+    expect(stripped).not.toBe(fixedShipped);
     expect(ids(stripped, "src/ui/core/checkable-group.tsx")).toEqual(["forge-ui-platform-accent-color"]);
   });
 
   it("keeps the shipped checkable group quiet through its allow directive", () => {
-    expect(ids(SHIPPED, "src/ui/core/checkable-group.tsx")).toEqual([]);
+    expect(ids(fixedShipped, "src/ui/core/checkable-group.tsx")).toEqual([]);
   });
 
   it("flags each cross-document navigation when no stylesheet opts into a view transition, a `startViewTransition()` wrapper included", () => {
@@ -467,7 +488,7 @@ describe("findModernCssSourceViolations() — Tier C adoption", () => {
     expect(ids(source, TSX)).toEqual([]);
   });
 
-  it("honours an allow reason on the wrapper's own line", () => {
+  it("honors an allow reason on the wrapper's own line", () => {
     const source = [
       "<footer class='flex justify-between gap-6'>",
       "  <div> {/* modern-css-allow: forge-ui-platform-display-contents — the name and tagline are one item */}",
@@ -702,7 +723,7 @@ describe("findModernCssSourceViolations() — open-state geometry", () => {
     expect(exit(source)).toEqual([]);
   });
 
-  it("honours an allow directive on the line above", () => {
+  it("honors an allow directive on the line above", () => {
     const source = [
       "@layer base;",
       ".menu:popover-open {",
@@ -725,7 +746,7 @@ describe("findModernCssSourceViolations() — open-state geometry", () => {
   });
 
   it("keeps forge's own stylesheet quiet", () => {
-    expect(exit(SHIPPED_CSS)).toEqual([]);
+    expect(exit(shippedCss)).toEqual([]);
   });
 });
 

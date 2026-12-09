@@ -27,7 +27,7 @@ import { captureResult } from "@y-core/forge/result";
 function readUrl(input: string) {
   const parsed = captureResult(() => new URL(input));
   if (!parsed.ok) {
-    return new Response(parsed.error.message, { status: 400 });
+    return new Response("Invalid URL", { status: 400 }); // log `parsed.error`; never send it
   }
   const url = parsed.data; // URL
 }
@@ -47,7 +47,8 @@ async function load(id: string) {
 ```
 
 `captureResult()` converts any thrown or rejected value to an `Error` on `error`. In a hand-written `catch`, the caught value has the type
-`unknown`; `convertToError()` applies the same conversion there.
+`unknown`; `convertToError()` applies the same conversion there. Log a static message and put the error in a field, where redaction reaches
+it ([`STRUCTURED_LOGGING.md`][sl-6] §6).
 
 ```ts
 import { convertToError } from "@y-core/forge/result";
@@ -55,7 +56,7 @@ import { convertToError } from "@y-core/forge/result";
 try {
   doRiskyThing();
 } catch (thrown) {
-  log.error(convertToError(thrown).message);
+  log.error("risky thing failed", { error: convertToError(thrown).message });
 }
 ```
 
@@ -149,7 +150,8 @@ promise. An `await` on it is harmless. If you leave out the `await` on an async 
 return type shows which one you have.
 
 **`convertToError()` converts any value that is not an `Error` with `String()`.** An `Error` passes through unchanged. Any other value becomes
-`new Error(String(thrown))`, so a thrown plain object gives the message `[object Object]`. To keep the message, throw an `Error`.
+`new Error(String(thrown))`, so a thrown plain object gives the message `[object Object]`. A value `String()` itself refuses, such as a
+null-prototype object, becomes an `Error` with a fixed message and the value as its `cause`. To keep the message, throw an `Error`.
 
 ---
 
@@ -163,4 +165,5 @@ return type shows which one you have.
 [fe]: ../../docs/FORGE_ERRORS.md
 [fe-1a]: ../../docs/FORGE_ERRORS.md#1a-one-result-primitive-and-its-helpers
 [htmx-readme]: ../render/htmx/README.md
+[sl-6]: ../../docs/STRUCTURED_LOGGING.md#6-no-pii-rule-and-structured-fields
 [validation-readme]: ../validation/README.md

@@ -261,7 +261,9 @@ test.describe("the item scan is narrowed to the keys that can consume it", () =>
     return page.evaluate(() => window.itemScans);
   }
 
-  test("a key outside the claimed set, and a modified arrow, scan nothing; a plain arrow scans and moves focus", async ({ page }) => {
+  test("a key outside the claimed set, and a modified arrow, scan nothing; a plain arrow scans on the key and again on focusin", async ({
+    page,
+  }) => {
     await mount(page, toolbar({ count: 3 }), EXPOSE);
     await install(page);
 
@@ -273,7 +275,6 @@ test.describe("the item scan is narrowed to the keys that can consume it", () =>
       scans[key] = await scansWhilePressing(page, key);
     }
 
-    // ArrowRight scans twice: once in the key handler, once in `focusin` as the move lands.
     expect(scans).toEqual({ PageDown: [], Escape: [], "Control+ArrowRight": [], ArrowRight: ["[data-item]", "[data-item]"] });
     expect(await focusedId(page)).toBe("b1");
   });
@@ -423,15 +424,15 @@ test.describe("typeahead", () => {
     expect(await focusedId(page)).toBe("b2");
   });
 
-  test("accumulates a multi-character buffer to disambiguate", async ({ page }) => {
+  test('accumulates a multi-character buffer: "c" lands on Cut, then "co" on Copy', async ({ page }) => {
     await mount(page, toolbar({ labels: ["Cut", "Copy", "Paste"] }), EXPOSE);
     await install(page, { typeahead: true });
 
     await page.focus("#b2");
     await page.keyboard.press("c");
-    expect(await focusedId(page)).toBe("b0"); // "c" → Cut
+    expect(await focusedId(page)).toBe("b0");
     await page.keyboard.press("o");
-    expect(await focusedId(page)).toBe("b1"); // "co" → Copy
+    expect(await focusedId(page)).toBe("b1");
   });
 
   test("clears the buffer after the timeout so a repeated letter cycles", async ({ page }) => {
@@ -715,9 +716,7 @@ test.describe("items that are in the DOM but not rendered", () => {
   });
 });
 
-// A native button carries `tabIndex === 0` without this controller having written it, so an item that
-// joins the ring after mount arrives already looking like the stop. Nothing here focuses: that repairs it.
-test.describe("exactly one tab stop survives a change of membership", { tag: "@cross-engine" }, () => {
+test.describe("exactly one tab stop survives a change of membership, with no focus move to repair it", { tag: "@cross-engine" }, () => {
   async function instrumentReveals(page: Page): Promise<void> {
     await page.evaluate(() => {
       window.revealDeliveries = [];

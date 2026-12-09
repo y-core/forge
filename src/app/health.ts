@@ -7,12 +7,16 @@ import type { HealthCheckAccess, HealthCheckFn, HealthCheckOptions, HealthCheckR
 /** How long a deep health result is answered from the handler's cache before the checks run again. @internal */
 export const HEALTH_RESULT_HOLD_MS = 30_000;
 
-function checkWithin(run: () => boolean | Promise<boolean>, timeoutMs: number): Promise<boolean> {
+function settleWithin<T>(pending: Promise<T>, timeoutMs: number): Promise<T | undefined> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const expired = new Promise<boolean>((resolve) => {
-    timer = setTimeout(() => resolve(false), timeoutMs);
+  const expired = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), timeoutMs);
   });
-  return Promise.race([Promise.resolve().then(run), expired]).finally(() => clearTimeout(timer));
+  return Promise.race([pending, expired]).finally(() => clearTimeout(timer));
+}
+
+async function checkWithin(run: () => boolean | Promise<boolean>, timeoutMs: number): Promise<boolean> {
+  return (await settleWithin(Promise.resolve().then(run), timeoutMs)) ?? false;
 }
 
 async function runHealthChecks<Bindings>(
@@ -68,11 +72,12 @@ export function createHealthCheck<Bindings = Record<string, unknown>>(
     const at = Date.now();
     const entry = held.get(env);
     if (entry === undefined || at - entry.at >= HEALTH_RESULT_HOLD_MS) return runAndHold(c, env, at);
-    // `runHealthChecks` never rejects, so a rejection is workerd refusing a promise whose request has ended.
-    return entry.result.catch(() => {
+    const rerun = (): Promise<HealthCheckResult> => {
       if (held.get(env) === entry) held.delete(env);
       return runAndHold(c, env, at);
-    });
+    };
+    // A held run belongs to the request that started it; once that request is gone, workerd may reject it or leave it unsettled.
+    return settleWithin(entry.result, Math.max(1, entry.at + 2 * timeoutMs - at)).then((result) => result ?? rerun(), rerun);
   };
 
   return async (context) => {

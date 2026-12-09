@@ -1,11 +1,11 @@
-/** One binding flavour: where it lives in config, how its name is read, and its TS type. @internal */
+/** One binding kind: where it lives in config, how its name is read, and its TS type. @internal */
 export interface BindingDef {
   configKey: string;
   nameField: "binding" | "name";
   tsType: string;
   shape: "list" | "object";
   label: string;
-  message: (n: string) => string;
+  message: string;
 }
 
 /** One emitted schema entry: a binding/var key and its valibot expression. @internal */

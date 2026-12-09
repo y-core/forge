@@ -8,7 +8,7 @@ import { TEST_DIALECT } from "./dialect.fixture";
 import { buildHiddenMarks } from "./hybrid";
 import { parsedState } from "./parsed-state.fixture";
 import { ROUND_TRIP_MARKDOWN } from "./round-trip.fixture";
-import { markdownSyntax } from "./syntax";
+import { createMarkdownSyntax } from "./syntax";
 
 const PAGE = "0190c7a0-0000-7000-8000-000000000001";
 const ATT = "0190c7a0-0000-7000-8000-0000000000aa";
@@ -22,7 +22,7 @@ function stateOf(doc: string, cursor?: number, head?: number): EditorState {
   return parsedState(
     EditorState.create({
       doc,
-      extensions: [markdownSyntax(), viewportDialect.of(TEST_DIALECT)],
+      extensions: [createMarkdownSyntax(), viewportDialect.of(TEST_DIALECT)],
       ...(cursor === undefined ? {} : { selection: EditorSelection.single(cursor, head ?? cursor) }),
     }),
   );
@@ -120,7 +120,7 @@ describe("buildHiddenMarks with the active lines revealed", () => {
     const state = parsedState(
       EditorState.create({
         doc,
-        extensions: [markdownSyntax(), viewportDialect.of(TEST_DIALECT), EditorState.allowMultipleSelections.of(true)],
+        extensions: [createMarkdownSyntax(), viewportDialect.of(TEST_DIALECT), EditorState.allowMultipleSelections.of(true)],
         selection: EditorSelection.create([EditorSelection.cursor(0), EditorSelection.cursor(doc.indexOf("e"))]),
       }),
     );
@@ -222,7 +222,7 @@ describe("buildHiddenMarks for a wikilink", () => {
     expect(hiddenText("x [[Some Page]] y")).toEqual(["[[", "]]"]);
   });
 
-  it("hides the target and pipe of a labelled title link with its brackets", () => {
+  it("hides the target and pipe of a labeled title link with its brackets", () => {
     expect(hiddenText("x [[Some Page|the label]] y")).toEqual(["[[Some Page|", "]]"]);
   });
 
@@ -230,7 +230,7 @@ describe("buildHiddenMarks for a wikilink", () => {
     expect(hiddenText("| a |\n| --- |\n| [[Some Page\\|label]] |")).toEqual(["[[Some Page\\|", "]]"]);
   });
 
-  it("hides nothing of a labelled id-form link", () => {
+  it("hides nothing of a labeled id-form link", () => {
     expect(hiddenText(`x [[${PAGE}|Budget]] y`)).toEqual([]);
   });
 

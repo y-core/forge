@@ -7,16 +7,6 @@ import { renderDefinitionList, renderGrid } from "./grid";
 const RED = `${ESC}[31m`;
 const DEFAULT_FG = `${ESC}[39m`;
 
-describe("BORDERS", () => {
-  it("marks every slot of the borderless preset zero-width, rather than a space", () => {
-    expect(Object.values(BORDERS.none).map((slot) => slot.width)).toEqual(Array.from({ length: 15 }, () => 0));
-  });
-
-  it("gives the markdown preset a rule under the header and no line above it", () => {
-    expect([BORDERS.markdown.topBody.width, BORDERS.markdown.joinBody.width, BORDERS.markdown.bottomBody.width]).toEqual([0, 1, 0]);
-  });
-});
-
 describe("renderGrid()", () => {
   it("returns no lines for no rows", () => {
     expect(renderGrid([])).toEqual([]);
@@ -122,7 +112,7 @@ describe("renderDefinitionList()", () => {
     ).toEqual(["previous:   (none)", "next:       1.0.0", "changelog:  skipped"]);
   });
 
-  it("honours the indent and the gap", () => {
+  it("honors the indent and the gap", () => {
     expect(
       renderDefinitionList(
         [
@@ -169,6 +159,16 @@ describe("renderGrid() shrinking", () => {
 
   it("overflows rather than shrink every column past its floor", () => {
     expect(narrow(6)[0]?.length).toBeGreaterThan(6);
+  });
+
+  it("truncates a header wider than the column it shrank to, so the header row aligns with every rule", () => {
+    expect(renderGrid([{ binding: "x", detail: "yyyyyyyyyyyyyyyyyy" }], { border: BORDERS.ascii, maxWidth: 18 })).toEqual([
+      "+-------+--------+",
+      "| bind… | detail |",
+      "+-------+--------+",
+      "| x     | yyyyy… |",
+      "+-------+--------+",
+    ]);
   });
 
   it("leaves a column already narrower than its floor alone", () => {

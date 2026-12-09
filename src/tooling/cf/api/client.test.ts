@@ -256,7 +256,7 @@ describe("an auth failure names the permission the surface needs", () => {
   });
 });
 
-function honouringSignal(): typeof globalThis.fetch {
+function honoringSignal(): typeof globalThis.fetch {
   return (_url, init) =>
     new Promise((_resolve, reject) => {
       init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
@@ -291,7 +291,7 @@ function answeringAfter(ms: number): typeof globalThis.fetch {
 
 describe("createCfClient() — the request deadline", () => {
   it("reports a request that never answers as a network timeout naming the deadline", async () => {
-    const r = await createCfClient(AUTH, honouringSignal(), 5).get("/path", ANY);
+    const r = await createCfClient(AUTH, honoringSignal(), 5).get("/path", ANY);
     expect(r.ok ? null : { kind: r.error.kind, message: r.error.message }).toEqual({ kind: "network", message: "timed out after 5ms" });
   });
 
@@ -549,6 +549,17 @@ describe("createCfClient().list() — cursor paging", () => {
     });
     expect(queries.length).toBe(1);
   });
+
+  for (const cursor of ["", null]) {
+    it(`refuses a page marked truncated whose cursor is ${JSON.stringify(cursor)}, after one request`, async () => {
+      const { fetchFn, queries } = cursorFetch(() => envelope(["a"], { cursor, is_truncated: true }));
+      const r = await createCfClient(AUTH, fetchFn).list(PATH, CURSORED);
+      expect([r.ok ? null : { kind: r.error.kind, message: r.error.message }, queries.length]).toEqual([
+        { kind: "paging", message: `${CURSORED.name}: page 1 says the listing is truncated but returned no cursor` },
+        1,
+      ]);
+    });
+  }
 
   it("refuses a cursor the API returns twice, after exactly two requests", async () => {
     const { fetchFn, queries } = cursorFetch(() => envelope(["x"], { cursor: "c1" }));

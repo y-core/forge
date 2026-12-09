@@ -13,7 +13,7 @@ import {
   Range,
   SetCookie,
   Vary,
-} from "@remix-run/headers";
+} from "./headers";
 
 describe("http/headers facade", () => {
   it("exports every value symbol as a constructable class", () => {

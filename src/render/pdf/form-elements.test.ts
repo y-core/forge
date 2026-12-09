@@ -3,7 +3,16 @@ import { describe, expect, test } from "bun:test";
 import { createCursor } from "./cursor";
 import { place } from "./elements";
 import { OptionGroup, TickList } from "./form";
-import { columnsElement, fieldsElement, gridTracks, headingElement, noteElement, optionsElement, ticksElement } from "./form-elements";
+import {
+  columnsElement,
+  fieldsElement,
+  gridTracks,
+  headingElement,
+  noteElement,
+  optionsElement,
+  subheadingElement,
+  ticksElement,
+} from "./form-elements";
 import {
   BOLD_RUN,
   COLUMN_GUTTER,
@@ -18,10 +27,12 @@ import {
   TICK_GAP,
   VALUE_SIZE,
 } from "./geometry";
-import { paginate } from "./paginate";
+import { computePdfContentBox, resolvePdfPage } from "./page";
+import { paginateWithin } from "./paginate";
 import { createPdfRenderer } from "./renderer";
 import { structureTreeOf } from "./structure";
 import { spanOf, trackOffsets } from "./tracks";
+import { openPdfElement } from "./tree";
 import type { PdfBox, PdfContent, PdfElement, PdfField, PdfNode, PdfSpan, PdfStructureNode } from "./types";
 import { BASE14_TYPESETTING } from "./typesetting";
 
@@ -47,28 +58,28 @@ describe("an element answers its height before anything paints it", () => {
 
   for (const [name, element] of CASES) {
     test(`${name}'s measured height is exactly what painting advances the baseline by`, () => {
-      expect(advanceOf(element)).toBeCloseTo(element.measure(MEASURE.width).height, 9);
+      expect(advanceOf(element)).toBeCloseTo(openPdfElement(element).measure(MEASURE.width).height, 9);
     });
   }
 });
 
 describe("what an element wants and what it needs", () => {
   test("a field row wants the width of its longest run and needs its longest word", () => {
-    const measured = fieldsElement([{ label: "Surname", value: "Du Toit" }]).measure(MEASURE.width);
+    const measured = openPdfElement(fieldsElement([{ label: "Surname", value: "Du Toit" }])).measure(MEASURE.width);
     expect(measured.preferred).toBeGreaterThan(0);
     expect(measured.minimum).toBeGreaterThan(0);
     expect(measured.minimum).toBeLessThanOrEqual(measured.preferred);
   });
 
   test("an element with no runs wants nothing", () => {
-    expect(fieldsElement([]).measure(MEASURE.width)).toMatchObject({ preferred: 0, minimum: 0, height: 0 });
+    expect(openPdfElement(fieldsElement([])).measure(MEASURE.width)).toMatchObject({ preferred: 0, minimum: 0, height: 0 });
   });
 });
 
 describe("an element lays itself out in the box it is given, not on the page", () => {
   test("a heading set in a narrower box wraps sooner and grows taller", () => {
     const heading = headingElement("A section heading long enough to need more than one line when the column narrows");
-    expect(heading.measure(160).height).toBeGreaterThan(heading.measure(MEASURE.width).height);
+    expect(openPdfElement(heading).measure(160).height).toBeGreaterThan(openPdfElement(heading).measure(MEASURE.width).height);
   });
 
   test("a note set at an offset starts where its box starts", () => {
@@ -171,7 +182,7 @@ function pathsOf(node: PdfStructureNode, above: readonly string[] = []): { path:
 }
 
 function treeOf(content: PdfContent): PdfStructureNode {
-  return structureTreeOf(paginate({ title: "Declaration", content }));
+  return structureTreeOf(paginateWithin({ title: "Declaration", content }).pages);
 }
 
 describe("a tick list reaches the tree as a list whose items say their own state", () => {
@@ -299,5 +310,78 @@ describe("an inline label column", () => {
   test("is as wide as its label measures, so the answer follows a short label a gap later", () => {
     const values = valueTexts(fieldsElement([{ label: "Name", value: "Du Toit" }]));
     expect(values[0]?.x).toBeCloseTo(MEASURE.x + BASE14_TYPESETTING.width("Name", LABEL_SIZE, BOLD_RUN) + LABEL_GAP, 6);
+  });
+});
+
+describe("a single-block element no page could hold breaks rather than printing off the page", () => {
+  const LONG = Array.from({ length: 2400 }, (_value, at) => `word${at}`).join(" ");
+  const BOTTOM = computePdfContentBox(resolvePdfPage()).bottom;
+  const CASES: [string, PdfElement][] = [
+    ["a field row", fieldsElement([{ label: "Address", value: LONG, span: 8 }, { label: "Code" }])],
+    ["a field row with its label above", fieldsElement([{ label: "Address", value: LONG, labels: "above" }])],
+    ["an option group", optionsElement(LONG, [{ label: "Yes", mark: "ticked" }])],
+    [
+      "a tick row",
+      ticksElement([
+        { label: LONG, mark: "ticked" },
+        { label: "Short", mark: "empty" },
+      ]),
+    ],
+    [
+      "a signature row",
+      columnsElement([
+        { label: "Statement", value: LONG },
+        { label: "Signature", blank: true },
+      ]),
+    ],
+    ["a heading", headingElement(LONG)],
+    ["a subheading", subheadingElement(LONG)],
+  ];
+
+  for (const [name, element] of CASES) {
+    test(`${name} puts no run below the bottom margin and leaves no page empty`, () => {
+      const pages = paginateWithin({ title: "Declaration", content: [element] }).pages;
+      const runs = pages.map((page) => page.nodes.filter((node) => node.kind === "text"));
+      expect(pages.length).toBeGreaterThan(1);
+      expect(runs.every((page) => page.length > 0)).toBe(true);
+      expect(Math.max(...runs.flat().map((node) => node.y))).toBeLessThanOrEqual(BOTTOM);
+    });
+
+    test(`${name} advances by the height it measures, whole or broken`, () => {
+      const broken = openPdfElement(element).fragments(MEASURE, BASE14_TYPESETTING);
+      const advanced = broken.reduce((total, fragment) => total + fragment.advance, 0);
+      expect(broken.length).toBeGreaterThan(1);
+      expect(advanced).toBeCloseTo(openPdfElement(element).measure(MEASURE.width).height, 9);
+    });
+  }
+
+  test("a field row that fits stays one fragment, so its cells keep their shared baseline", () => {
+    expect(openPdfElement(fieldsElement([{ label: "Surname", value: "Du Toit" }])).fragments(MEASURE, BASE14_TYPESETTING)).toHaveLength(1);
+  });
+
+  test("a broken field row sets every line of its answer once", () => {
+    const value = Array.from({ length: 900 }, (_value, at) => `w${at}`).join(" ");
+    const pages = paginateWithin({ title: "Declaration", content: [fieldsElement([{ label: "Address", value }])] }).pages;
+    const set = pages.flatMap((page) => page.nodes).flatMap((node) => (node.kind === "text" && node.tag === "value" ? [node.run] : []));
+    expect(set.join(" ")).toBe(value);
+  });
+});
+
+describe("a heading or title in capitals", () => {
+  test("sets a µ or ƒ the base-14 faces carry rather than refusing the capital they cannot", () => {
+    const pages = paginateWithin({ title: "Dose µg", content: [headingElement("Dose 5 µg at ƒ/2")] }).pages;
+    const runs = pages.flatMap((page) => page.nodes).flatMap((node) => (node.kind === "text" ? [node.run] : []));
+    expect(runs).toEqual(["DOSE µG", "DOSE 5 µG AT ƒ/2"]);
+  });
+});
+
+describe("an option group past the argument count an engine can spread", () => {
+  test("measures a million options as wide as the widest", () => {
+    const options = Array.from({ length: 1_000_000 }, (_, index) => ({
+      label: index === 500_000 ? "The widest option" : "b",
+      mark: "empty" as const,
+    }));
+    const measured = openPdfElement(OptionGroup({ label: "a", options })).measure(MEASURE.width);
+    expect(measured.preferred).toBe(BASE14_TYPESETTING.preferred("The widest option", VALUE_SIZE, {}));
   });
 });

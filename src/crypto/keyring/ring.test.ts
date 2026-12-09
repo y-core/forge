@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
-import { base64urlDecode, hexToBytes } from "../primitives/mod";
+import { base64urlDecode } from "../primitives/base64";
+import { hexToBytes } from "../primitives/bytes";
 import { assertAppKeyRing, importKeyRing, importKeyRingUnder, KEY_RING_DOMAIN, keyRingKeyId, lookupKeyRingKey } from "./ring";
 import type { KeyRing } from "./types";
 

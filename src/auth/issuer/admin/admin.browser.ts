@@ -1,14 +1,14 @@
 import { expect, test } from "@playwright/test";
 import type { Page, Route } from "@playwright/test";
 
-import { fakeIssuerAdminStores, ISSUER_ADMIN_BINDINGS, mountIssuerAdmin } from "./admin.fixture";
+import { createFakeIssuerAdminStores, ISSUER_ADMIN_BINDINGS, mountIssuerAdmin } from "./admin.fixture";
 
 const ORIGIN = "https://auth.example.test";
 
 const SIGNIN = "/test/signin";
 
 async function serve(page: Page): Promise<void> {
-  const { app } = mountIssuerAdmin({ origin: ORIGIN, stores: fakeIssuerAdminStores([]) });
+  const { app } = mountIssuerAdmin({ origin: ORIGIN, stores: createFakeIssuerAdminStores([]) });
   await page.route(`${ORIGIN}/**`, async (route: Route) => {
     const request = route.request();
     const url = new URL(request.url());

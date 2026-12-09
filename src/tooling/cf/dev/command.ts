@@ -8,7 +8,7 @@ import { createCommand } from "../../cli/command";
 import { CliError } from "../../cli/errors";
 import { runUnchecked } from "../../cli/proc";
 import type { CliContext, CommandBase, SpawnSync } from "../../cli/types";
-import { PLAIN } from "../../term/color";
+import { stylePlain } from "../../term/color";
 import { readDeployment } from "../config/environment";
 import type { WranglerDeployment } from "../config/types";
 import { describeSecretsProblem, assessSecretsConfig } from "../secrets/config";
@@ -104,7 +104,7 @@ function refuseConfigDrift(config: WranglerConfig, definitions: SecretDefinition
 
 function refuseNotReady(io: DevIO, configPath: string, definitions: SecretDefinitions, config: WranglerConfig): never {
   const report = assessLocalSecrets({ configPath, definitions, config });
-  io.stderr(renderSecretStatus(report, { style: io.ctx?.err ?? PLAIN, ...(io.ctx === undefined ? {} : { width: io.ctx.width }) }));
+  io.stderr(renderSecretStatus(report, { style: io.ctx?.err ?? stylePlain, ...(io.ctx === undefined ? {} : { width: io.ctx.width }) }));
   return io.quit(1);
 }
 
@@ -148,7 +148,7 @@ function childEnv(values: Readonly<Record<string, string>>, withheld: ReadonlySe
   return { ...inherited, ...values, WRANGLER_BUILD_CONDITIONS: appendForgeDev(process.env.WRANGLER_BUILD_CONDITIONS) };
 }
 
-/** Builds `forge cf dev`: `wrangler dev` under the `forge-dev` condition with `__FORGE_DEV__` defined, serving the `dev` profile or, under `--tests`, the `tests` profile as `.forge/settings.json` overrides it, every declared secret passed in its env from `.forge/secrets` or, under `--tests`, the committed fixtures, and an empty `--env-file`; exits as wrangler exits. @public */
+/** Builds `forge cf dev`: `wrangler dev` under the `forge-dev` condition, each declared secret passed in its env. @public */
 export function createDevCommand(spawn?: SpawnSync, cwd?: string): CommandBase {
   return createCommand({
     name: "dev",

@@ -103,7 +103,7 @@ function createResetCommand(overrides: DbContextOverrides): CommandBase {
           consequence: "The rows the seeds themselves wrote stay; every seed simply runs again on the next apply.",
           yes: run.yes,
           print: resolveConfirmPrinter(run),
-          cancelMessage: "Reset cancelled; the seed history is unchanged.",
+          cancelMessage: "Reset canceled; the seed history is unchanged.",
         });
         await runSeedReset(run, flags.dir);
         if (run.json) run.print(JSON.stringify({ ...where(run), dir: flags.dir ?? null, reset: true }));

@@ -10,7 +10,6 @@ import {
   generateUuidv7Bytes,
 } from "./uuid";
 
-// RFC 9562 UUIDv7 form: 8-4-4-4-12 lowercase hex, version `7`, variant `10xx`.
 const UUIDV7_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 function timestampHex(id: string): string {
@@ -21,7 +20,6 @@ function counterOf(id: string): number {
   return Number.parseInt(id.slice(15, 18), 16);
 }
 
-// Workers freeze the clock between I/O operations.
 function frozenClock(ms: number): () => number {
   return () => ms;
 }
@@ -230,7 +228,6 @@ describe("generateUuidv7 — default generator", () => {
 const FIXTURE_ID = "0192f8a1-b2c3-7d4e-8f01-234567890abc";
 const FIXTURE_BYTES = [0x01, 0x92, 0xf8, 0xa1, 0xb2, 0xc3, 0x7d, 0x4e, 0x8f, 0x01, 0x23, 0x45, 0x67, 0x89, 0x0a, 0xbc];
 
-// What SQLite's `memcmp` does to a `BLOB` column.
 function compareBytes(a: Uint8Array, b: Uint8Array): number {
   for (let i = 0; i < Math.min(a.length, b.length); i++) {
     const delta = (a[i] ?? 0) - (b[i] ?? 0);
@@ -252,7 +249,7 @@ describe("convertBytesToUuid", () => {
     expect(convertBytesToUuid(new Uint8Array(FIXTURE_BYTES).buffer)).toBe(FIXTURE_ID);
   });
 
-  it("honours byteOffset when handed a view into a larger buffer", () => {
+  it("honors byteOffset when handed a view into a larger buffer", () => {
     const padded = new Uint8Array([0xff, 0xff, ...FIXTURE_BYTES, 0xff]);
     expect(convertBytesToUuid(padded.subarray(2, 18))).toBe(FIXTURE_ID);
   });

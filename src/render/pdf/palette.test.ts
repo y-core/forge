@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { PDF_INK_NAMES, createPdfPalette } from "./palette";
+import { pdfInkNames, createPdfPalette } from "./palette";
 
 describe("createPdfPalette", () => {
   test("converts #rrggbb to device RGB fractions, which is what PDF's operands are", () => {
@@ -59,8 +59,6 @@ describe("createPdfPalette — every other notation is refused by name", () => {
   });
 });
 
-// The defect this closes: `brand` was accepted, stored, never read by `channelFor`, and reported to
-// the caller as a successful palette — the one input in the engine that was not refused by name.
 describe("createPdfPalette — a name no page reads is refused too", () => {
   test("refuses a name the engine paints nothing with, naming it and what it expected", () => {
     const palette = createPdfPalette({ brand: "#1f4e79" } as never);
@@ -78,8 +76,6 @@ describe("createPdfPalette — a name no page reads is refused too", () => {
     expect(palette.error.message).toContain("brand, wash");
   });
 
-  // `in` walks the prototype chain, so these tested as known inks and were accepted — through the
-  // JSON boundary the runtime guard exists for, which is where such a key actually arrives.
   test("refuses a name inherited from Object.prototype, which is no more an ink than any other", () => {
     for (const name of ["toString", "valueOf", "constructor", "hasOwnProperty", "isPrototypeOf", "propertyIsEnumerable", "toLocaleString"]) {
       const palette = createPdfPalette(JSON.parse(`{"${name}":"#ffffff"}`) as never);
@@ -91,7 +87,7 @@ describe("createPdfPalette — a name no page reads is refused too", () => {
   });
 
   test("accepts every name it lists, so the refusal above cannot name an ink that does not work", () => {
-    for (const name of PDF_INK_NAMES) {
+    for (const name of pdfInkNames) {
       const palette = createPdfPalette({ [name]: "#1f4e79" });
       expect(palette.ok && palette.data.ink(name)).toEqual([0x1f / 255, 0x4e / 255, 0x79 / 255]);
     }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { CLIENT_ID, CLIENT_SECRET, copiedBrowser, ISSUER, mountRelying, relyingBrowser, stubIssuer } from "./relying.fixture";
+import { CLIENT_ID, fixedClientSecret, copiedBrowser, ISSUER, mountRelying, relyingBrowser, createFakeIssuer } from "./relying.fixture";
 
 describe("the sign-out route", () => {
   it("revokes this app's child over the binding, clears the session and lands on the signed-out path", async () => {
@@ -20,7 +20,7 @@ describe("the sign-out route", () => {
   });
 
   it("sends the browser on to the auth host's sign-out with the exact post-logout URI when signOut.global is set", async () => {
-    const browser = relyingBrowser(mountRelying(stubIssuer(), { signOut: { global: true }, signedOutPath: "/bye" }).app);
+    const browser = relyingBrowser(mountRelying(createFakeIssuer(), { signOut: { global: true }, signedOutPath: "/bye" }).app);
     await browser.signIn();
     const target = new URL((await browser.signOut()).headers.get("location") ?? "");
 
@@ -37,11 +37,11 @@ describe("the sign-out route", () => {
     await browser.signOut();
     const revoked = issuer.calls.filter((call) => call.method === "revoke").map(({ input }) => [input.clientId, input.clientSecret]);
 
-    expect(revoked).toEqual([[CLIENT_ID, CLIENT_SECRET]]);
+    expect(revoked).toEqual([[CLIENT_ID, fixedClientSecret]]);
   });
 
   it("answers 503 and keeps the session when the auth host cannot revoke the child", async () => {
-    const issuer = stubIssuer();
+    const issuer = createFakeIssuer();
     const browser = relyingBrowser(mountRelying(issuer).app);
     await browser.signIn();
     issuer.state.revoke = "down";
@@ -87,7 +87,7 @@ describe("the sign-out route", () => {
   });
 
   it("stops a copied session cookie resolving right after sign-out while cacheMs would still hold it", async () => {
-    const { app, issuer } = mountRelying(stubIssuer(), {}, 30_000);
+    const { app, issuer } = mountRelying(createFakeIssuer(), {}, 30_000);
     const browser = relyingBrowser(app);
     await browser.signIn();
     const child = issuer.calls.find((call) => call.method === "token")?.tokenHash;
@@ -106,7 +106,7 @@ describe("the sign-out route", () => {
   });
 
   it("keeps the session when the auth host cannot revoke it under cacheMs, resolving it live on the next request", async () => {
-    const { app, issuer } = mountRelying(stubIssuer(), {}, 30_000);
+    const { app, issuer } = mountRelying(createFakeIssuer(), {}, 30_000);
     const browser = relyingBrowser(app);
     await browser.signIn();
     const child = issuer.calls.find((call) => call.method === "token")?.tokenHash;

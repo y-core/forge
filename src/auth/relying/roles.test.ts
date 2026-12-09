@@ -10,7 +10,7 @@ import { mapHandler } from "../../testing/route";
 import { requireAuth } from "../web/guards";
 import { AUTH_SESSION_TOKEN_KEY } from "../web/identity";
 import { fakeSessionCookie } from "../web/web.fixture";
-import { mountRelying, relyingBrowser, relyingOptions, stubIssuer } from "./relying.fixture";
+import { mountRelying, relyingBrowser, relyingOptions, createFakeIssuer } from "./relying.fixture";
 import { requireClientRole } from "./roles";
 import { authGrantCtx, createAuthRelyingServices } from "./services";
 
@@ -18,7 +18,7 @@ const TOKEN = "t".repeat(43);
 
 describe("requireClientRole", () => {
   it("admits a grant whose role is listed", async () => {
-    const browser = relyingBrowser(mountRelying(stubIssuer("admin")).app);
+    const browser = relyingBrowser(mountRelying(createFakeIssuer("admin")).app);
     await browser.signIn();
     const res = await browser.get("/admin");
 
@@ -26,7 +26,7 @@ describe("requireClientRole", () => {
   });
 
   it("refuses with 403 a grant whose role is not listed", async () => {
-    const browser = relyingBrowser(mountRelying(stubIssuer("member")).app);
+    const browser = relyingBrowser(mountRelying(createFakeIssuer("member")).app);
     await browser.signIn();
     const res = await browser.get("/admin");
 
@@ -34,7 +34,7 @@ describe("requireClientRole", () => {
   });
 
   it("answers the refusal through onRefuse with requireAdmin's refusal", async () => {
-    const issuer = stubIssuer("member");
+    const issuer = createFakeIssuer("member");
     const services = createAuthRelyingServices(relyingOptions(issuer.binding));
     issuer.children.add(base64urlEncode(await sha256(TOKEN)));
     const refusals: unknown[] = [];

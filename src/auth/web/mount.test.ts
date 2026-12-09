@@ -10,6 +10,7 @@ import { getAppContext } from "../../context/types";
 import { importKeyRing } from "../../crypto/keyring/ring";
 import { signKeyRingValue, verifyKeyRingValue } from "../../crypto/keyring/signature";
 import { issueCsrfToken } from "../../form/csrf";
+import type { RequestLoggerOptions } from "../../logging/types";
 import { err, ok } from "../../result/result";
 import type { RateLimit } from "../../security/types";
 import { createAnonymousSession } from "../../session/anonymous";
@@ -21,6 +22,7 @@ import type { KVNamespace } from "../../storage/kv/types";
 import { createFakeAuthD1 } from "../../testing/auth-fakes";
 import { nullLogger } from "../../testing/context";
 import { createFakeKV } from "../../testing/fakes";
+import { captureLogs } from "../../testing/logs";
 import { mapHandler } from "../../testing/route";
 import { deriveTotpCodes } from "../../testing/totp";
 import type { FakeAuthUser } from "../../testing/types";
@@ -93,17 +95,17 @@ import {
   FAKE_RATE_LIMITS,
   FAKE_UNLIMITED_GROUPS,
   FAKE_TURNSTILE,
-  fakeApproval,
+  createFakeApproval,
   fakeLimiterContribution,
-  fakeAuthCredential,
-  fakeAuthCredentialStore,
-  fakeAuthIcon,
-  fakeAuthServices,
-  fakeAuthSessionStore,
-  fakeAuthSigninFlow,
-  fakeAuthSiteverify,
-  fakeFactorRegistry,
-  fakeSecondFactorOffering,
+  createFakeAuthCredential,
+  createFakeAuthCredentialStore,
+  createFakeAuthIcon,
+  createFakeAuthServices,
+  createFakeAuthSessionStore,
+  createFakeAuthSigninFlow,
+  createFakeAuthSiteverify,
+  createFakeFactorRegistry,
+  createFakeSecondFactorOffering,
   restoreAuthSiteverify,
   SOLVED_TURNSTILE_FIELD,
   solvedTurnstile,
@@ -136,7 +138,7 @@ function requestStores(c: AppContext<MountEnv>) {
     credentials: createCredentialStore(db),
     enrollments,
     challenges: createChallengeStore(createD1Client(c.env.DB as never)),
-    factors: fakeFactorRegistry(["passkey"], ["passkey"], enrollments),
+    factors: createFakeFactorRegistry(["passkey"], ["passkey"], enrollments),
   };
 }
 
@@ -160,7 +162,7 @@ function perRequestServices(
 
 const services = perRequestServices((c) => {
   const stores = requestStores(c);
-  return fakeAuthServices({
+  return createFakeAuthServices({
     users: stores.users,
     sessions: stores.sessions,
     credentials: stores.credentials,
@@ -173,7 +175,7 @@ async function factorRegistryFor(c: AppContext<MountEnv>) {
   return (await services(c)).factors;
 }
 
-const options: AuthWebOptions<MountEnv> = { resolveServices: services, paths, icon: fakeAuthIcon, turnstile: FAKE_TURNSTILE };
+const options: AuthWebOptions<MountEnv> = { resolveServices: services, paths, icon: createFakeAuthIcon(), turnstile: FAKE_TURNSTILE };
 
 const adminPage: RefuseHook<MountEnv> = (_c, refusal) =>
   refusal.guard === "admin"
@@ -221,7 +223,7 @@ function mount(mounted: AuthWebOptions<MountEnv> = options, extras: MountExtras 
         },
         origin: { allowedOrigins: ["http://localhost"] },
         ...(extras.authRefuse === null ? {} : { onRefuse: extras.authRefuse ?? adminPage }),
-        ...(extras.rateLimit === undefined ? {} : { rateLimit: extras.rateLimit }),
+        rateLimit: extras.rateLimit ?? FAKE_UNLIMITED_GROUPS,
       }),
     ],
   });
@@ -260,7 +262,7 @@ describe("the AUTH_MOUNTING.md §1 mount, compiled", () => {
   });
 
   it("lets an anonymous visitor on a fresh profile complete the sign-up POST", async () => {
-    fakeAuthSiteverify(solvedTurnstile("auth-signup"));
+    createFakeAuthSiteverify(solvedTurnstile("auth-signup"));
     const app = mount();
     const bindings = env();
 
@@ -288,7 +290,7 @@ describe("the AUTH_MOUNTING.md §1 mount, compiled", () => {
   });
 
   it("answers a sign-in POST over the auth form cap at 413 with the policy's cap raised to 1 MiB, and admits a normal one", async () => {
-    fakeAuthSiteverify(solvedTurnstile("auth-signin"));
+    createFakeAuthSiteverify(solvedTurnstile("auth-signin"));
     const app = mount(options, { csrfMaxBytes: 1 << 20 });
     const bindings = env();
     const page = await app.request("/auth/signin", {}, bindings);
@@ -318,12 +320,12 @@ describe("the AUTH_MOUNTING.md §1 mount, compiled", () => {
   });
 
   it("answers sign-in under a 1 MiB policy by size: admitted to 100 KiB, the form's 413 past it, the policy's plain 413 past 1 MiB, starting no sign-in when refused", async () => {
-    fakeAuthSiteverify(solvedTurnstile("auth-signin"));
+    createFakeAuthSiteverify(solvedTurnstile("auth-signin"));
     const requested: string[] = [];
     const recording = perRequestServices((c) => {
       const stores = requestStores(c);
-      const signin = fakeAuthSigninFlow({ request: (email, at) => (requested.push(email), { kind: "email-otp", expiresAt: at }) });
-      return fakeAuthServices({ ...stores, signin });
+      const signin = createFakeAuthSigninFlow({ request: (email, at) => (requested.push(email), { kind: "email-otp", expiresAt: at }) });
+      return createFakeAuthServices({ ...stores, signin });
     });
     const app = mount({ ...options, resolveServices: recording }, { csrfMaxBytes: 1024 * 1024 });
     const bindings = env();
@@ -351,7 +353,7 @@ describe("the AUTH_MOUNTING.md §1 mount, compiled", () => {
         status: res.status,
         location: res.headers.get("location"),
         error: textOf(html, "p", 'data-slot="field-error"'),
-        body: res.headers.get("content-type")?.startsWith("text/html") === true ? "html" : html,
+        body: res.headers.get("content-type") === "text/html; charset=utf-8" ? "html" : html,
         requested: requested.splice(0),
       };
     }
@@ -436,7 +438,7 @@ describe("the AUTH_MOUNTING.md §1 mount, compiled", () => {
 describe("the AUTH_MOUNTING.md §1 mount under a csrf exclude reaching into auth's route maps", () => {
   const refusalOf = (route: string, entry: string) =>
     new Error(
-      `applyMiddlewareChain: contribution 1's guard group \`/auth/signin, /auth/signup, /auth/signout, /auth/signout/site-data, /auth/unlock/:token, /auth/unlock\`'s route \`${route}\` mints a CSRF token, but the csrf policy's exclude entry \`${entry}\` skips it — narrow the entry so it leaves the route covered.`,
+      `applyMiddlewareChain: contribution 1's guard group \`/auth/signin, /auth/signup, /auth/signout, /auth/signout/site-data, /auth/unlock\`'s route \`${route}\` mints a CSRF token, but the csrf policy's exclude entry \`${entry}\` skips it — narrow the entry so it leaves the route covered.`,
     );
 
   for (const { name, exclude, route, entry } of [
@@ -649,7 +651,7 @@ function memoryFactors(): FactorStore {
       rows.push(row);
       return ok(row);
     },
-    confirm: async (id, _userId, at) => {
+    confirm: async ({ id, at }) => {
       const row = rows.find((held) => held.id === id);
       if (row) rows[rows.indexOf(row)] = { ...row, confirmedAt: at, updatedAt: at };
       return ok(row !== undefined);
@@ -659,7 +661,7 @@ function memoryFactors(): FactorStore {
     recordVerification: async () => ok(true),
     replaceSecret: async () => ok(true),
     countSecretsNotUnder: async () => ok(0),
-    remove: async (id) => {
+    remove: async ({ id }) => {
       const index = rows.findIndex((row) => row.id === id);
       if (index >= 0) rows.splice(index, 1);
       return index >= 0 ? ok("changed" as const) : ok("not-found" as const);
@@ -670,7 +672,7 @@ function memoryFactors(): FactorStore {
 function memoryCredentials(credentials: AuthCredential[], enrollments: FactorStore): CredentialStore {
   const owned = (id: string, userId: string) => credentials.findIndex((held) => held.id === id && held.userId === userId);
   return {
-    ...fakeAuthCredentialStore(credentials),
+    ...createFakeAuthCredentialStore(credentials),
     relabel: async (id, userId, label, at) => {
       const index = owned(id, userId);
       const row = credentials[index];
@@ -682,7 +684,7 @@ function memoryCredentials(credentials: AuthCredential[], enrollments: FactorSto
       if (index >= 0) credentials.splice(index, 1);
       const factor = await enrollments.find(userId, "passkey");
       if (factor.ok && factor.data !== null && !credentials.some((held) => held.userId === userId)) {
-        await enrollments.remove(factor.data.id, userId, at, origin, []);
+        await enrollments.remove({ id: factor.data.id, userId, at, origin, floor: [] });
       }
       return index >= 0 ? ok("changed" as const) : ok("not-found" as const);
     },
@@ -760,10 +762,10 @@ function driveableFactor<kind extends AuthFactorKind>(kind: kind, store: FactorS
         if (!created.ok) return err("unavailable" as const);
         row = created.data;
       }
-      await store.confirm(row.id, userId, at, { keep: null });
+      await store.confirm({ id: row.id, userId, at, origin: { sessionTokenHash: null } });
       if (kind === "passkey") {
         const { nickname } = JSON.parse(presented) as { nickname: string | null };
-        credentials.push(fakeAuthCredential({ id: `c${credentials.length + 1}`, userId, label: nickname, createdAt: at, updatedAt: at }));
+        credentials.push(createFakeAuthCredential({ id: `c${credentials.length + 1}`, userId, label: nickname, createdAt: at, updatedAt: at }));
       }
       return ok({ ...row, confirmedAt: at });
     },
@@ -804,7 +806,7 @@ function flowMount(
   } = {},
 ): { readonly app: Forge<MountEnv>; readonly settle: () => Promise<void>; readonly advance: (ms: number) => void } {
   const users = memoryUsers();
-  const sessions = fakeAuthSessionStore(users.rows);
+  const sessions = createFakeAuthSessionStore(users.rows);
   const enrollments = memoryFactors();
   const credentials: AuthCredential[] = [];
   let clock = 1_750_000_000_000;
@@ -821,7 +823,7 @@ function flowMount(
   const primary = driveableFactor("email-otp", enrollments) as AuthIdentifyingFactorService;
   const factors = createFactorRegistry(
     enrollments,
-    seconds.length === 0 ? { primary } : { primary, second: fakeSecondFactorOffering(seconds, stepUp === null ? [] : [stepUp]) },
+    seconds.length === 0 ? { primary } : { primary, second: createFakeSecondFactorOffering(seconds, stepUp === null ? [] : [stepUp]) },
   );
 
   const otpState: OtpStateStore = {
@@ -835,7 +837,7 @@ function flowMount(
 
   const flowServices = perRequestServices(async () => {
     const ring = await importAuthKeyRing(["d4536f2555836b0b1bdc536c56e6f7245a2e89dd20ff8df68ade3cf0e7f39a65"]);
-    return fakeAuthServices({
+    return createFakeAuthServices({
       users,
       sessions,
       credentials: memoryCredentials(credentials, enrollments),
@@ -865,6 +867,7 @@ function flowMount(
           now,
         },
         origin: { allowedOrigins: ["http://localhost"] },
+        rateLimit: FAKE_UNLIMITED_GROUPS,
         onRefuse: adminPage,
       }),
     ],
@@ -955,7 +958,7 @@ function visitor(mounted: ReturnType<typeof flowMount>, bindings: MountEnv) {
   async function form(url: string, fields: Record<string, string>, actionPath?: string): Promise<Response> {
     const { action, token, challenge } = await formOf(url, actionPath);
     if (challenge === undefined) return post(action, { ...fields, _csrf: token });
-    fakeAuthSiteverify(solvedTurnstile(challenge));
+    createFakeAuthSiteverify(solvedTurnstile(challenge));
     return post(action, { ...fields, ...SOLVED_TURNSTILE_FIELD, _csrf: token });
   }
 
@@ -1606,7 +1609,7 @@ describe("a sign-out, driven through the mount", () => {
   }
 
   async function signinWith(ada: ReturnType<typeof visitor>, token: string) {
-    fakeAuthSiteverify(solvedTurnstile("auth-signin"));
+    createFakeAuthSiteverify(solvedTurnstile("auth-signin"));
     const res = await ada.post("/auth/signin", { email: "ada@example.com", ...SOLVED_TURNSTILE_FIELD, _csrf: token });
     return { status: res.status, location: res.headers.get("location") };
   }
@@ -2174,7 +2177,7 @@ describe("the mount with Turnstile on the sign-in form", () => {
   };
 
   it("shows the widget, refuses a POST without a token at 422, and admits a solved one", async () => {
-    const sent = fakeAuthSiteverify(solvedTurnstile("auth-signin"));
+    const sent = createFakeAuthSiteverify(solvedTurnstile("auth-signin"));
     const app = mount(guarded);
     const bindings = env();
 
@@ -2229,12 +2232,12 @@ function hybridServicesOver(
     const db = createD1Client(c.env.DB as never);
     const users = createUserStore(db);
     const enrollments = createFactorStore(db);
-    return fakeAuthServices({
+    return createFakeAuthServices({
       users,
       sessions: sessionStore(c),
       enrollments,
-      factors: fakeFactorRegistry([], [], enrollments),
-      signin: fakeAuthSigninFlow({
+      factors: createFakeFactorRegistry([], [], enrollments),
+      signin: createFakeAuthSigninFlow({
         complete: async (email, presented) => {
           const found = await users.findByEmailKey(email.toLowerCase());
           if (presented !== CODE || !found.ok || found.data === null) return err("unrecognized" as const);
@@ -2250,7 +2253,7 @@ function hybridMount(
   storage: "cookie" | "kv",
   hybridServices: AuthRequestServicesResolver<MountEnv> = hybridServicesOver(),
   now?: () => number,
-  { clockGuards = false }: { readonly clockGuards?: boolean } = {},
+  { clockGuards = false, logging }: { readonly clockGuards?: boolean; readonly logging?: RequestLoggerOptions<MountEnv> } = {},
 ): Forge<MountEnv> {
   const guardClock = clockGuards && now !== undefined ? { now } : {};
   const app = new Forge<MountEnv>(nullLogger);
@@ -2258,13 +2261,14 @@ function hybridMount(
   const hybridOptions: AuthWebOptions<MountEnv> = {
     resolveServices: hybridServices,
     paths,
-    icon: fakeAuthIcon,
+    icon: createFakeAuthIcon(),
     turnstile: FAKE_TURNSTILE,
     ...(now === undefined ? {} : { now }),
   };
-  const approval = fakeApproval({ origin: { allowedOrigins: ["http://localhost"] }, turnstile: FAKE_TURNSTILE });
+  const approval = createFakeApproval({ origin: { allowedOrigins: ["http://localhost"] }, turnstile: FAKE_TURNSTILE });
   applyMiddlewareChain<MountEnv>(app, {
     securityHeaders: { styleSrc: ["'self'"], scriptSrc: ["'self'"] },
+    ...(logging === undefined ? {} : { logging }),
     rateLimits: FAKE_RATE_LIMITS,
     session:
       storage === "cookie"
@@ -2285,6 +2289,7 @@ function hybridMount(
           ...guardClock,
         },
         origin: { allowedOrigins: ["http://localhost"] },
+        rateLimit: FAKE_UNLIMITED_GROUPS,
         onRefuse: adminPage,
       }),
       approval.contribution,
@@ -2352,7 +2357,7 @@ function browser(app: Forge<MountEnv>, bindings: MountEnv) {
     const action = (/action="([^"]*)"/.exec(block)?.[1] ?? path).replaceAll("&amp;", "&");
     const token = /name="_csrf" value="([^"]+)"/.exec(block)?.[1] ?? "";
     const challenge = /data-action="([^"]+)"/.exec(block)?.[1];
-    if (challenge !== undefined) fakeAuthSiteverify(solvedTurnstile(challenge));
+    if (challenge !== undefined) createFakeAuthSiteverify(solvedTurnstile(challenge));
     return send(action, {
       method: "POST",
       headers: { origin: "http://localhost", "content-type": "application/x-www-form-urlencoded" },
@@ -2360,7 +2365,7 @@ function browser(app: Forge<MountEnv>, bindings: MountEnv) {
     });
   }
 
-  async function editAccount(id: string, fields: { role: string; status: string }): Promise<Response> {
+  async function editAccount(id: string, fields: Readonly<Record<string, string>>): Promise<Response> {
     const html = await (await send(`/admin/users/${id}/edit`)).text();
     const headers = JSON.parse(attrOf(html, 'data-slot="form"', "hx-headers").replaceAll("&quot;", '"')) as Record<string, string>;
     return send(attrOf(html, 'data-slot="form"', "hx-patch"), {
@@ -2404,7 +2409,7 @@ describe("an emailed-code lock and its unlock link, driven through the mount ove
 
   const addressOf = (userId: string) => `${userId}@example.test`;
 
-  function lockScene() {
+  function lockScene(logging?: RequestLoggerOptions<MountEnv>) {
     let clock = START;
     const sent: AuthMessage[] = [];
     const deferred: Promise<unknown>[] = [];
@@ -2414,9 +2419,9 @@ describe("an emailed-code lock and its unlock link, driven through the mount ove
       notifier: () => ({ send: async (message: AuthMessage) => (sent.push(message), ok()) }),
       defer: () => (work) => void deferred.push(work),
       confirmUrl: (_c, token) => token,
-      unlockUrl: (c, token) => `${c.url.origin}${paths.auth.unlock({ token })}`,
+      unlockUrl: (c, token) => `${c.url.origin}${paths.auth.unlock(null, { searchParams: { token } })}`,
     });
-    const app = hybridMount("cookie", lockServices, () => clock);
+    const app = hybridMount("cookie", lockServices, () => clock, logging === undefined ? {} : { logging });
     const bindings: MountEnv = { ...env(), DB: sqlite.d1.binding as never, LIMITER: { limit: async () => ({ success: true }) } };
     const settle = async () => {
       while (deferred.length > 0) await Promise.all(deferred.splice(0));
@@ -2456,8 +2461,13 @@ describe("an emailed-code lock and its unlock link, driven through the mount ove
     return { answer, url: link?.kind === "otp-unlock" ? link.url : "", expiresAt: link?.kind === "otp-unlock" ? link.expiresAt : 0 };
   }
 
+  function pathAndQuery(url: string): string {
+    const { pathname, search } = new URL(url);
+    return `${pathname}${search}`;
+  }
+
   async function pressUnlock(holder: ReturnType<typeof browser>, url: string, origin = "http://localhost") {
-    const page = await (await holder.get(new URL(url).pathname)).text();
+    const page = await (await holder.get(pathAndQuery(url))).text();
     const token = /name="token" value="([^"]+)"/.exec(page)?.[1] ?? "";
     const csrf = /name="_csrf" value="([^"]+)"/.exec(page)?.[1] ?? "";
     return sendUnlock(holder, token, csrf, origin);
@@ -2488,7 +2498,7 @@ describe("an emailed-code lock and its unlock link, driven through the mount ove
       notice: textOf(answer.html, "div", 'data-slot="alert-description"'),
       same: masked(answer.html, addressOf(LOCKED_ID)) === masked(await strangerRefused.text(), "nobody@example.test"),
       lock: await lockOf(LOCKED_ID),
-      url: url.startsWith("http://localhost/auth/unlock/"),
+      url: [new URL(url).pathname, new URL(url).searchParams.has("token")],
       expiresAt,
       events: (await sqlite.d1.rows<{ type: string }>("SELECT type FROM auth_security_events WHERE type = 'otp-locked'")).length,
     }).toEqual({
@@ -2496,7 +2506,7 @@ describe("an emailed-code lock and its unlock link, driven through the mount ove
       notice: "That did not match. Ask for a new code and try again.",
       same: true,
       lock: { failed_total: AUTH_OTP_GUESS_CEILING, locked_at: START },
-      url: true,
+      url: ["/auth/unlock", true],
       expiresAt: START + AUTH_OTP_UNLOCK_TTL_MS,
       events: 1,
     });
@@ -2588,24 +2598,34 @@ describe("an emailed-code lock and its unlock link, driven through the mount ove
     });
   });
 
+  it("carries the unlock token in the link's query, so the request log's `path` for the page it opens holds no token", async () => {
+    const logs = captureLogs();
+    const scene = lockScene({ channels: () => [logs.channel] });
+    const { url } = await lockThroughThePage(scene, LOCKED_ID);
+    const token = new URL(url).searchParams.get("token") ?? "";
+    const opened = await (await scene.browser().get(pathAndQuery(url))).text();
+    const logged = logs.records.filter((record) => record.message === "request.completed" && String(record.data?.path).startsWith("/auth/unlock"));
+
+    expect({ form: attrOf(opened, 'name="token"', "value") === token, paths: logged.map((record) => record.data?.path) }).toEqual({
+      form: true,
+      paths: ["/auth/unlock"],
+    });
+  });
+
   it("opens the link on a page that spends nothing, clears the lock on the button, tells the holder once and lands on sign-in saying so", async () => {
     const scene = lockScene();
     const { url } = await lockThroughThePage(scene, LOCKED_ID);
     const holder = scene.browser();
-    const opened = await holder.get(new URL(url).pathname);
+    const opened = await holder.get(pathAndQuery(url));
     const page = await opened.text();
-    const reopened = await (await holder.get(new URL(url).pathname)).text();
+    const reopened = await (await holder.get(pathAndQuery(url))).text();
     const before = scene.sent.length;
     const pressed = await pressUnlock(holder, url);
     await scene.settle();
     const landed = await (await holder.get(pressed.headers.get("location") ?? "")).text();
     expect({
       opened: opened.status,
-      form: [
-        elementsOf(page, "form", 'data-slot="form"').length,
-        attrOf(page, 'data-ref="unlock"', "type"),
-        url.endsWith(attrOf(page, 'name="token"', "value")),
-      ],
+      form: [elementsOf(page, "form", 'data-slot="form"').length, attrOf(page, 'data-ref="unlock"', "type"), attrOf(page, 'name="token"', "value")],
       reopened: elementsOf(reopened, "div", 'data-ref="unlock-refused"').length,
       pressed: [pressed.status, pressed.headers.get("location")],
       landed: elementsOf(landed, "div", 'data-ref="signin-unlocked"').length,
@@ -2614,7 +2634,7 @@ describe("an emailed-code lock and its unlock link, driven through the mount ove
       events: (await sqlite.d1.rows<{ type: string }>("SELECT type FROM auth_security_events WHERE type = 'locks-cleared'")).length,
     }).toEqual({
       opened: 200,
-      form: [1, "submit", true],
+      form: [1, "submit", new URL(url).searchParams.get("token")],
       reopened: 0,
       pressed: [303, "/auth/signin?unlocked=1"],
       landed: 1,
@@ -2633,15 +2653,15 @@ describe("an emailed-code lock and its unlock link, driven through the mount ove
     const before = scene.sent.length;
     const signin = await holder.get("/auth/signin");
     const page = { status: signin.status, title: /<title>([^<]*)<\/title>/.exec(await signin.text())?.[1] };
-    const csrfOfUnlock = await (await holder.get(new URL(url).pathname)).text();
+    const csrfOfUnlock = await (await holder.get(pathAndQuery(url))).text();
     const spent = await sendUnlock(
       holder,
-      url.slice(url.lastIndexOf("/") + 1),
+      new URL(url).searchParams.get("token") ?? "",
       /name="_csrf" value="([^"]+)"/.exec(csrfOfUnlock)?.[1] ?? "",
       "http://localhost",
     );
     const spentHtml = await spent.text();
-    const garbage = await (await holder.get("/auth/unlock/bm90LWEtbGluaw")).text();
+    const garbage = await (await holder.get("/auth/unlock?token=bm90LWEtbGluaw")).text();
     await scene.settle();
     const told = scene.sent.slice(before).map((message) => message.kind);
     scene.advance(COOLDOWN_MS);
@@ -2774,10 +2794,10 @@ describe("deactivating a signed-in account from the admin page", () => {
     const copied = ada.holding();
     const replay = async () => (await app.request("/fica", { headers: { cookie: copied } }, bindings)).text();
 
-    const deactivated = await root.editAccount(ADA_ID, { role: "member", status: "deactivated" });
+    const deactivated = await root.editAccount(ADA_ID, { status: "deactivated", expectedStatus: "active" });
     const afterDeactivation = await (await ada.get("/fica")).text();
     const refused = await ada.get("/account/factors");
-    const reactivated = await root.editAccount(ADA_ID, { role: "member", status: "active" });
+    const reactivated = await root.editAccount(ADA_ID, { status: "active", expectedStatus: "deactivated" });
     const afterReactivation = await (await ada.get("/fica")).text();
     const copiedAfterReactivation = await replay();
 
@@ -2833,7 +2853,7 @@ describe('the auth session stores one request builds, under `storage: "cookie"`'
   it("builds one for the guarded admin edit page and one for the PATCH action its form sends", async () => {
     const { who, built } = await signedInOverCountedStores("root@example.com");
 
-    const saved = await who.editAccount(ADA_ID, { role: "member", status: "active" });
+    const saved = await who.editAccount(ADA_ID, { role: "member", expectedRole: "member" });
 
     expect({ status: saved.status, built }).toEqual({
       status: 200,
@@ -3002,6 +3022,7 @@ function ringMount(): Forge<RingEnv> {
           settledPath: paths.account.passkeys(),
         },
         origin: { allowedOrigins: ["http://localhost"] },
+        rateLimit: FAKE_UNLIMITED_GROUPS,
       }),
     ],
   });
@@ -3141,7 +3162,7 @@ describe("a pending authenticator-app setup, driven through the mount over SQLit
       notifier: () => ({ send: async (message: AuthMessage) => (sent.push(message), ok()) }),
       defer: () => (work) => void deferred.push(work),
       confirmUrl: (_c, token) => token,
-      unlockUrl: (c, token) => `${c.url.origin}${paths.auth.unlock({ token })}`,
+      unlockUrl: (c, token) => `${c.url.origin}${paths.auth.unlock(null, { searchParams: { token } })}`,
       secondFactors: { "totp-app": { requirement, issuer: "Forge" } },
     });
     const app = hybridMount("cookie", appServices, () => clock, { clockGuards: true });

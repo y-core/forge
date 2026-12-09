@@ -17,7 +17,7 @@ export function challengePutStatement(key: string, value: string, ttlSeconds: nu
 
 // One statement, so two requests cannot each be handed the same value: whichever `DELETE`
 // matches the row is the only one `RETURNING` answers a value to.
-/** The statement deleting the unexpired row under the prefixed `key` and answering its `value`, so only one caller ever reads it. @internal */
+/** The statement deleting the unexpired row under the prefixed `key` and answering its `value`. @internal */
 export function challengeTakeStatement(key: string): SqlFragment {
   return sql`DELETE FROM auth_challenges WHERE key = ${key} AND expires_at > ${Date.now()} RETURNING value`;
 }

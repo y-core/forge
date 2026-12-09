@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { PDF_ENCODER, createObjectManager, objectBodyBytes, streamObject } from "./objects";
+import { pdfEncoder, createObjectManager, objectBodyBytes, streamObject } from "./objects";
 
 const decoder = new TextDecoder("latin1");
 
@@ -29,8 +29,6 @@ describe("what an object body becomes on the way to the file", () => {
     expect(objectBodyBytes("<< /a >>").map((part) => decoder.decode(part))).toEqual(["<< /a >>"]);
   });
 
-  // The binary payload is passed through rather than re-encoded: encoding it would rewrite every
-  // byte at or above 0x80 and desynchronize every offset after it.
   test("keeps a stream body's bytes between its head and its tail, untouched", () => {
     const bytes = new Uint8Array([0x80, 0xff, 0x00]);
     const parts = objectBodyBytes({ head: "<< >>\nstream\n", bytes, tail: "\nendstream" });
@@ -40,10 +38,9 @@ describe("what an object body becomes on the way to the file", () => {
 });
 
 describe("streamObject", () => {
-  // `/Length` is what a reader seeks by, so it counts encoded bytes and never characters.
   test("declares the byte length of the body rather than its character count", () => {
     const body = streamObject("é", "/Type /Metadata");
     expect(typeof body === "string" ? "" : body.head).toContain("/Length 2");
-    expect(PDF_ENCODER.encode("é").length).toBe(2);
+    expect(pdfEncoder.encode("é").length).toBe(2);
   });
 });

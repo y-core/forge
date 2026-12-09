@@ -6,11 +6,11 @@ import {
   buildGraph,
   diffEdgeModules,
   findEnumerations,
-  resolveOwningNamespace,
+  findOwningNamespace,
   parseImports,
   parseStaticImports,
   publishedSubpaths,
-  resolveSpecifier,
+  parseSpecifierPath,
 } from "./namespace-graph-parse";
 import type { DeclaredGraph, EdgeKind, PackageImports, SourceFile, TsconfigPaths } from "./types";
 
@@ -20,6 +20,16 @@ describe("parseStaticImports", () => {
 
     expect(parseStaticImports(source).map((ref) => ref.specifier)).toEqual(["./a", "./b", "./d"]);
     expect(parseImports(source).map((ref) => ref.specifier)).toEqual(["./a", "./b", "./c", "./d"]);
+  });
+
+  it("reads a `require()` as a value dependency, leaving out a method named `require` and one in a comment", () => {
+    const source = 'const a = require("./a");\nconst b = loader.require("./b");\n// require("./c")\nconst d = require ( "./d" );\n';
+
+    expect(parseImports(source)).toEqual([
+      { line: 1, specifier: "./a", kind: "value" },
+      { line: 4, specifier: "./d", kind: "value" },
+    ]);
+    expect(parseStaticImports(source)).toEqual([]);
   });
 });
 
@@ -139,6 +149,16 @@ describe("parseImports() — the scanner must not go blind (the drift gate itsel
     expect(parseImports(source)).toEqual([{ line: 2, specifier: "./x", kind: "value" }]);
   });
 
+  it("finds a dynamic import that follows a JSX closing tag on its line", () => {
+    const source = 'const view = <p>hi</p>; const lazy = import("./x");';
+
+    expect(parseImports(source)).toEqual([{ line: 1, specifier: "./x", kind: "value" }]);
+  });
+
+  it("names a template literal's specifier up to its first substitution, so the directory it reaches still counts", () => {
+    expect(parseImports("const lazy = import(`../http/${name}`);")).toEqual([{ line: 1, specifier: "../http/", kind: "value" }]);
+  });
+
   it("finds both of two adjacent imports written without semicolons", () => {
     const source = ['import { a } from "./x"', 'import { b } from "./y"'].join("\n");
 
@@ -157,7 +177,7 @@ describe("parseImports() — the scanner must not go blind (the drift gate itsel
     ]);
   });
 
-  it("reports a bare specifier rather than dropping it, since externality is resolveSpecifier's ruling", () => {
+  it("reports a bare specifier rather than dropping it, since externality is parseSpecifierPath's ruling", () => {
     expect(sites('import { v } from "valibot";')).toEqual([["valibot", "value"]]);
   });
 });
@@ -184,35 +204,42 @@ describe("parseImports() — a comment inside the statement (the masked interior
   });
 });
 
-describe("resolveOwningNamespace() — attribution (nested namespaces)", () => {
+describe("findOwningNamespace() — attribution (nested namespaces)", () => {
   it("attributes a file to the longest matching namespace, so a nested one is not merged into its parent", () => {
-    expect(resolveOwningNamespace("src/core/one/x.ts", ["core", "core/one"])).toEqual("core/one");
+    expect(findOwningNamespace("src/core/one/x.ts", ["core", "core/one"])).toEqual("core/one");
   });
 
   it("attributes a path that is exactly a namespace directory to that namespace", () => {
-    expect(resolveOwningNamespace("src/alpha", ["alpha", "beta"])).toEqual("alpha");
+    expect(findOwningNamespace("src/alpha", ["alpha", "beta"])).toEqual("alpha");
   });
 
   it("returns null for a file under src that belongs to no declared namespace", () => {
-    expect(resolveOwningNamespace("src/gamma/x.ts", ["alpha", "beta"])).toEqual(null);
+    expect(findOwningNamespace("src/gamma/x.ts", ["alpha", "beta"])).toEqual(null);
   });
 
   it("returns null for a file outside src, which is never part of the namespace graph", () => {
-    expect(resolveOwningNamespace("config/alpha/x.ts", ["alpha"])).toEqual(null);
+    expect(findOwningNamespace("config/alpha/x.ts", ["alpha"])).toEqual(null);
+  });
+
+  it("attributes a file under the given source root, and nothing under `src` once the root is another", () => {
+    expect([findOwningNamespace("lib/alpha/x.ts", ["alpha"], "lib"), findOwningNamespace("src/alpha/x.ts", ["alpha"], "lib")]).toEqual([
+      "alpha",
+      null,
+    ]);
   });
 });
 
-describe("resolveSpecifier() — specifier arithmetic (pure string computation)", () => {
+describe("parseSpecifierPath() — specifier arithmetic (pure string computation)", () => {
   it("resolves a parent-relative specifier into the sibling directory it names", () => {
-    expect(resolveSpecifier("src/alpha/x.ts", "../beta/y")).toEqual("src/beta/y");
+    expect(parseSpecifierPath("src/alpha/x.ts", "../beta/y")).toEqual("src/beta/y");
   });
 
   it("resolves a same-directory specifier against the importing file's directory", () => {
-    expect(resolveSpecifier("src/alpha/x.ts", "./y")).toEqual("src/alpha/y");
+    expect(parseSpecifierPath("src/alpha/x.ts", "./y")).toEqual("src/alpha/y");
   });
 
   it("normalizes repeated parent segments rather than leaving them in the attributed path", () => {
-    expect(resolveSpecifier("src/alpha/deep/nested/x.ts", "../../../beta/y")).toEqual("src/beta/y");
+    expect(parseSpecifierPath("src/alpha/deep/nested/x.ts", "../../../beta/y")).toEqual("src/beta/y");
   });
 
   it("strips a module extension, since attribution is a directory question and not a file one", () => {
@@ -222,13 +249,13 @@ describe("resolveSpecifier() — specifier arithmetic (pure string computation)"
       ["./y.js", "src/alpha/y"],
     ];
 
-    expect(cases.map(([specifier]) => resolveSpecifier("src/alpha/x.ts", specifier))).toEqual(cases.map(([, expected]) => expected));
+    expect(cases.map(([specifier]) => parseSpecifierPath("src/alpha/x.ts", specifier))).toEqual(cases.map(([, expected]) => expected));
   });
 
   it("returns null for every bare specifier, which is external and never a namespace edge", () => {
     const cases = ["valibot", "@scope/pkg", "node:path"];
 
-    expect(cases.map((specifier) => resolveSpecifier("src/alpha/x.ts", specifier))).toEqual([null, null, null]);
+    expect(cases.map((specifier) => parseSpecifierPath("src/alpha/x.ts", specifier))).toEqual([null, null, null]);
   });
 });
 
@@ -641,10 +668,6 @@ describe("findEnumerations() — the enumerations the data files or a namespace'
 
   it("reports nothing for a row naming a directory outside the namespace set", () => {
     expect(findEnumerations(["| `src/tooling/root/` | helpers |"], NS)).toEqual([]);
-  });
-
-  it("reports no missing section for a document with no headings at all", () => {
-    expect(findEnumerations(["Prose only.", "More prose."], NS)).toEqual([]);
   });
 
   it("returns mixed kinds in ascending line order", () => {

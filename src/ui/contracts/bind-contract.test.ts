@@ -10,6 +10,7 @@ import {
   isBindAttrRefused,
   isBoundScriptUrl,
   isHandlerAttr,
+  isScriptConfirm,
   parseBindAttr,
   sanitizeBindAttrValue,
   URL_BOUND_ATTRS,
@@ -100,8 +101,6 @@ describe("isBindAttrRefused", () => {
     expect(isBindAttrRefused("SrcDoc")).toBe(true);
   });
 
-  // The SSR renderer drops `style` under the shipped `style-src 'self'`, so a binding that wrote one
-  // in the browser is markup the renderer would never have emitted.
   it("refuses style in any casing, which the renderer drops rather than emits", () => {
     expect(isBindAttrRefused("style")).toBe(true);
     expect(isBindAttrRefused("STYLE")).toBe(true);
@@ -127,12 +126,16 @@ describe("isBindAttrRefused", () => {
     }
   });
 
+  it("refuses a modifier spelled with a non-default htmx metaCharacter", () => {
+    expect(
+      ["hx-vals-inherited", "data-hx-headers_append", "hx-target-inherited-append", "hx-status-404", "hx-swap.5xx"].map(isBindAttrRefused),
+    ).toEqual([true, true, true, true, true]);
+  });
+
   it("refuses an hx-status rule for any status code", () => {
     for (const attribute of ["hx-status:404", "hx-status:5xx", "data-hx-status:2xx"]) expect(isBindAttrRefused(attribute)).toBe(true);
   });
 
-  // HTMX.md §7: a selector or sync expression picks what a swap overwrites or what a request carries,
-  // and a signal is seeded from `data-island-state`, as reachable as a request parameter.
   it("refuses every spelling of the htmx attributes htmx reads as a selector or a sync expression", () => {
     for (const base of [
       "hx-target",
@@ -187,6 +190,10 @@ describe("isBoundScriptUrl", () => {
     }
   });
 
+  it("matches a js: value on a request attribute whose modifier uses a non-default metaCharacter", () => {
+    expect(["hx-get-inherited", "data-hx-post_append"].map((attribute) => isBoundScriptUrl(attribute, "js:alert(1)"))).toEqual([true, true]);
+  });
+
   it("ignores an htmx attribute outside the request set", () => {
     expect(isBoundScriptUrl("hx-push-url", "js:alert(1)")).toBe(false);
   });
@@ -200,15 +207,11 @@ describe("ENUMERATED_BOUND_ATTRS", () => {
 });
 
 describe("sanitizeBindAttrValue", () => {
-  // Read from the renderer rather than restated, so an attribute added to one side and not the other
-  // fails here instead of leaving the client write weaker than the server write of the same name.
   it("holds exactly the attributes the JSX renderer sanitizes", async () => {
     const { URL_ATTRS } = await import("../../render/jsx/render-to-string");
     expect([...URL_BOUND_ATTRS].sort()).toEqual([...URL_ATTRS].sort());
   });
 
-  // The shared table `src/html/escape.test.ts` asserts against `sanitizeUrl`: `ui/contracts` is a leaf
-  // and may not import `html`, so this is what stops this copy of the rule drifting from that one.
   it("applies the shared scheme rule to href for every case in the table", () => {
     for (const { input, expected } of URL_SCHEME_CASES) {
       expect(sanitizeBindAttrValue("href", input)).toBe(expected);
@@ -248,5 +251,19 @@ describe("parseBindAttr", () => {
     expect(parseBindAttr("href")).toBeNull();
     expect(parseBindAttr(":field")).toBeNull();
     expect(parseBindAttr("href:")).toBeNull();
+  });
+});
+
+describe("isScriptConfirm", () => {
+  it("is true for a value that begins js: or javascript:, in any casing after trimming, and false for one that mentions a scheme later", () => {
+    const values = ["js:go()", "  JavaScript:go()", "\tJS:go()", "Delete js:notes?", "javascript", ""];
+    expect(Object.fromEntries(values.map((value) => [value, isScriptConfirm(value)]))).toEqual({
+      "js:go()": true,
+      "  JavaScript:go()": true,
+      "\tJS:go()": true,
+      "Delete js:notes?": false,
+      javascript: false,
+      "": false,
+    });
   });
 });

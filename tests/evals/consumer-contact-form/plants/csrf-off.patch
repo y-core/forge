@@ -1,0 +1,22 @@
+diff --git a/src/worker.ts b/src/worker.ts
+index 36b6a774..ab278828 100644
+--- a/src/worker.ts
++++ b/src/worker.ts
+@@ -1,7 +1,7 @@
+ import { applyMiddlewareChain, createApp } from "@y-core/forge/app";
+ import type { SecurityHeadersOptions } from "@y-core/forge/security";
+ 
+-import { appConfig, appRing } from "./app/config";
++import { appConfig } from "./app/config";
+ import { EnvSchema } from "./app/env.schema";
+ import type { Bindings } from "./app/types";
+ import { registerRoutes } from "./router";
+@@ -11,7 +11,7 @@ const securityHeaders: SecurityHeadersOptions = { scriptSrc: ["'self'"] };
+ export function createWorker(security: SecurityHeadersOptions) {
+   return createApp<Bindings>({
+     config: appConfig,
+-    middleware: (app) => applyMiddlewareChain(app, { securityHeaders: security, bindings: EnvSchema, csrf: { ring: appRing, subject: false } }),
++    middleware: (app) => applyMiddlewareChain(app, { securityHeaders: security, bindings: EnvSchema, csrf: false }),
+     routes: registerRoutes,
+   });
+ }

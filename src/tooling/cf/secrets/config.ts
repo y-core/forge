@@ -4,7 +4,10 @@ import { listDeployments } from "../config/environment";
 import type { WranglerConfig, WranglerEnvironmentConfig } from "../types";
 import type { SecretsConfigProblem } from "./types";
 
-const SELECTOR_VALUES: readonly unknown[] = ["A", "B"];
+/** Whether a value is one a root's selector may hold: the slot it names. @internal */
+export function isSelectorValue(value: unknown): value is "A" | "B" {
+  return value === "A" || value === "B";
+}
 
 function requiredList(secrets: unknown): string[] {
   const required = (secrets as { required?: unknown } | null | undefined)?.required;
@@ -38,7 +41,7 @@ function requiredProblems(prefix: string, required: readonly string[], definitio
 function varProblems(prefix: string, vars: Readonly<Record<string, unknown>>, definitions: SecretDefinitions): SecretsConfigProblem[] {
   const { required, selectors } = listSecretBindingNames(definitions);
   const badSelectors = selectors
-    .filter((selector) => !SELECTOR_VALUES.includes(vars[selector]))
+    .filter((selector) => !isSelectorValue(vars[selector]))
     .map((selector): SecretsConfigProblem => ({ kind: "bad-selector", prefix, selector }));
   const shadows = required
     .filter((name) => Object.hasOwn(vars, name))
@@ -70,7 +73,7 @@ function isBlock(value: unknown): value is WranglerEnvironmentConfig {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-/** The config with every block's `secrets.required` set to the declared names in order and each missing selector added as `"A"`; no var is removed. @public */
+/** The config with every block's `secrets.required` set to the declared names in order and each missing selector added as `"A"`; no var is removed. @internal */
 export function repairSecretsConfig(config: WranglerConfig, definitions: SecretDefinitions): WranglerConfig {
   const fixed = fixBlock(config, definitions) as WranglerConfig;
   if (config.env === undefined) return fixed;
@@ -102,7 +105,7 @@ function where(prefix: string): string {
   return prefix === "" ? "the top level" : `\`${prefix.slice(0, -1)}\``;
 }
 
-/** One line naming the problem and the block it is in, never a value. @internal */
+/** One line naming the problem and the block it is in. @internal */
 export function describeSecretsProblem(problem: SecretsConfigProblem): string {
   const at = where(problem.prefix);
   switch (problem.kind) {

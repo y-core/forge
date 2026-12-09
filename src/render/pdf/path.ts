@@ -44,8 +44,6 @@ export function createPdfPen(): PdfPen {
   return pen;
 }
 
-// PDF has no rounded rectangle: straight edges with a Bézier quarter-arc turning each corner, each
-// arc taking its own corner's radius so a panel can be rounded on one side and square on the other.
 /** A box with a radius at each corner, drawn from its bottom-left edge. @internal */
 export function roundedBoxCommands(x: number, y: number, width: number, height: number, radius: number | PdfCorners): readonly PdfPathCommand[] {
   const { topLeft, topRight, bottomRight, bottomLeft } = cornersOf(radius);
@@ -107,9 +105,8 @@ function operator(command: PdfPathCommand, up: (y: number) => number): string {
 
 const PAINT: Readonly<Record<"fill" | "stroke" | "fill-stroke", string>> = { fill: "f", stroke: "S", "fill-stroke": "B" };
 
-// `f` and `W n` both close an open subpath themselves, so an `h` before either is two bytes that
-// draw nothing. `S` needs it to join the ends, and `B`'s stroke half does not close implicitly.
 function drawn(commands: readonly PdfPathCommand[], closes: boolean): readonly PdfPathCommand[] {
+  // `f` and `W n` close an open subpath themselves; `S` and `B`'s stroke half do not, so they keep the `h`.
   return closes && commands.at(-1)?.op === "close" ? commands.slice(0, -1) : commands;
 }
 
@@ -119,10 +116,12 @@ export function pathOperators(node: PdfPathNode, up: (y: number) => number, reso
     drawn(node.commands, closes)
       .map((command) => operator(command, up))
       .join(" ");
-  // A gradient paints the whole clip region rather than a path, so the path becomes the clip and the
-  // shading is painted through it — which is also why it has to be bracketed by `q`/`Q`.
+  // `sh` paints the whole clip region, so the path becomes the clip, bracketed by `q`/`Q`.
   if (node.shading !== undefined) {
-    return `q ${alphaPrefix(node, resources)}${geometryOf(true)} W n /${resources.shading(node.shading)} sh Q`;
+    const shaded = `q ${alphaPrefix(node, resources)}${geometryOf(true)} W n /${resources.shading(node.shading)} sh Q`;
+    if (node.paint !== "fill-stroke") return shaded;
+    const stroke = `${num(node.weight ?? 0)} w ${geometryOf(false)} S`;
+    return `${shaded} ${node.alpha === undefined ? stroke : `q ${alphaPrefix(node, resources)}${stroke} Q`}`;
   }
   const paint = node.paint ?? "fill";
   const parts = [...(paint === "fill" ? [] : [`${num(node.weight ?? 0)} w`]), geometryOf(paint === "fill"), PAINT[paint]];

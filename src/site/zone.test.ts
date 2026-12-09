@@ -156,6 +156,23 @@ describe("buildAllowExpression — dynamic routes", () => {
     }
   });
 
+  it("refuses a prefix with no static first segment ending in `/`, since `starts_with` would then match nearly every path", () => {
+    const refused = ["/", "", "/assets", "//"].map((prefix) => {
+      const error = surfaceRefusal({ apex: "example.com", paths: ["/"], prefixes: [prefix], files: [] });
+      return [error?.reason, error?.source];
+    });
+    expect(refused).toEqual([
+      ["catch-all", "/"],
+      ["catch-all", ""],
+      ["catch-all", "/assets"],
+      ["catch-all", "//"],
+    ]);
+  });
+
+  it("matches a part-segment param against an empty value, as the README warns", () => {
+    expect(matchesAllowExpression(allowPaths("/files/:name.pdf"), "/files/.pdf")).toBe(true);
+  });
+
   it("accepts a dynamic route behind a static first segment", () => {
     for (const source of ["/x/:id", "/x/:a/:b", "/api/v:major"]) expect(refusal(source)).toBeUndefined();
   });

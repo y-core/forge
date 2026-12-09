@@ -17,8 +17,6 @@ export function brandSessionMiddleware(middleware: Middleware, maxAge: number | 
 /** Reads the session cookie on the way in and persists it on the way out only when the cookie would differ from the one the client holds, re-issuing under `rotating` so a retired signature is upgraded; throws if a session is already set or was swapped. @public */
 export function createSessionMiddleware(storage: SessionStorage, cookie: SignedCookie, options?: SessionCookieOptions): SessionMiddleware {
   const reissue = options?.reissue ?? false;
-  // The cookie already knows whether a rotation is in flight, so the default is right without being
-  // remembered; the option survives as an override, for a retired key kept on the ring long-term.
   const rotating = options?.rotating ?? cookie.rotating;
   return brandSessionMiddleware(async (context, next) => {
     if (sessionCtx.getOptional(context) !== undefined) {
@@ -45,8 +43,6 @@ export function createSessionMiddleware(storage: SessionStorage, cookie: SignedC
     if (value === null) return res;
 
     const unchanged = !reissue && value === cookieValue;
-    // The cookie reports which key verified the value outright: re-signing to compare wire bytes
-    // could never see it once an embedded expiry makes those bytes differ every second.
     const retired = rotating && reading !== null && !reading.current;
     if (unchanged && !retired) return res;
 

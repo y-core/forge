@@ -2,7 +2,6 @@ import { describe, expect, it } from "bun:test";
 
 import {
   CF_ERROR_CODES,
-  D1_WRITE_PERMISSION,
   d1DatabasePath,
   d1Path,
   dispatchNamespacesPath,
@@ -10,20 +9,24 @@ import {
   emailAddressesPath,
   HYPERDRIVE_PERMISSION,
   hyperdriveConfigsPath,
+  kvNamespacePath,
+  kvNamespacesPath,
   MTLS_PERMISSION,
   mtlsCertificatesPath,
   PIPELINES_PERMISSION,
   pipelineStreamsPath,
+  queuePath,
+  queuesPath,
+  r2BucketPath,
+  r2BucketsPath,
   r2ObjectPath,
   r2ObjectsPath,
   VECTORIZE_PERMISSION,
   vectorizeIndexesPath,
-  WORKER_PERMISSION,
   workerBuildSettings,
   workerDeployments,
   workerPreview,
   workerPreviews,
-  WORKERS_CI_PERMISSION,
   workerScript,
   workerScripts,
   workerSecrets,
@@ -183,38 +186,29 @@ describe("zoneRulesetEntrypoint", () => {
   });
 });
 
-describe("the constant tables", () => {
-  it("names the two zone phases this tool writes", () => {
-    expect(ZONE_PHASES).toEqual({ redirect: "http_request_dynamic_redirect", firewall: "http_request_firewall_custom" });
-  });
-
-  it("lists the codes each failure class is recognized by", () => {
-    expect(CF_ERROR_CODES).toEqual({
-      notFound: [7000, 7003, 10009],
-      auth: [9106, 9107, 9109, 10000],
-      workerMissing: [10007],
-      versionNotDeployed: [10214, 10215],
-      membershipsInaccessible: [9106, 10000],
-    });
-  });
-
-  it("names the permission the Worker surface needs", () => {
-    expect(WORKER_PERMISSION).toEqual({ name: "Workers Scripts", grants: "Read to report, Edit to change" });
-  });
-
-  it("names the Workers Builds permission by its API name, with the user-scoped token it requires", () => {
-    expect(WORKERS_CI_PERMISSION).toEqual({
-      name: "Workers CI",
-      grants: "Read to report, Write to change, on a user-scoped token — an account-scoped one is refused as invalid",
-    });
-  });
-
-  it("names the permission a D1 write needs as the dashboard spells it", () => {
-    expect(D1_WRITE_PERMISSION).toBe("Account → D1 → Edit");
-  });
-
+describe("CF_ERROR_CODES", () => {
   it("keeps the two failure classes disjoint, so classification cannot depend on which is tested first", () => {
     expect(CF_ERROR_CODES.notFound.filter((c) => (CF_ERROR_CODES.auth as readonly number[]).includes(c))).toEqual([]);
+  });
+});
+
+describe.each([
+  ["kvNamespacePath", kvNamespacePath, "/accounts/acc-1/storage/kv/namespaces/x%2F..%2Fy"],
+  ["queuePath", queuePath, "/accounts/acc-1/queues/x%2F..%2Fy"],
+  ["r2BucketPath", r2BucketPath, "/accounts/acc-1/r2/buckets/x%2F..%2Fy"],
+] as const)("%s", (_name, build, expected) => {
+  it("encodes a slash in the id, so it cannot reach a sibling operation", () => {
+    expect(build("acc-1", "x/../y")).toBe(expected);
+  });
+});
+
+describe.each([
+  ["kvNamespacesPath", kvNamespacesPath, "/accounts/acc%2F..%2Fother/storage/kv/namespaces"],
+  ["queuesPath", queuesPath, "/accounts/acc%2F..%2Fother/queues"],
+  ["r2BucketsPath", r2BucketsPath, "/accounts/acc%2F..%2Fother/r2/buckets"],
+] as const)("%s", (_name, build, expected) => {
+  it("encodes a slash in the account id, so it cannot open a second path segment", () => {
+    expect(build("acc/../other")).toBe(expected);
   });
 });
 
@@ -240,6 +234,12 @@ describe("r2ObjectPath", () => {
       "/accounts/acc-1/r2/buckets/app-backups/objects/d1-backups/db%201/2026-09-11T09%3A00%3A00.000Z-b%3F.sql",
     );
   });
+
+  for (const key of ["d1-backups/../other", "./d1-backups/a.sql", "d1-backups//a.sql", "d1-backups/a.sql/"]) {
+    it(`refuses ${JSON.stringify(key)}, whose empty, . or .. segment a URL would resolve away`, () => {
+      expect(() => r2ObjectPath("acc-1", "app-backups", key)).toThrow("a key holds no empty, . or .. segment");
+    });
+  }
 });
 
 describe("the account listings a presence read sends", () => {

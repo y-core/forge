@@ -4,9 +4,9 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { CLAUDE_ROOT } from "../paths";
+import { claudeRoot } from "../paths";
 import type { Divergence } from "../types";
-import { check, checkAgents, checkBoundary, checkFiles, checkGit, checkPlacement, checkShape, checkTree, MUST_IGNORE } from "./check";
+import { checkSyncDrift, checkAgents, checkBoundary, checkFiles, checkGit, checkPlacement, checkShape, checkTree, MUST_IGNORE } from "./check";
 
 const roots: string[] = [];
 afterAll(() => {
@@ -282,7 +282,7 @@ describe("checkPlacement()", () => {
 
   it("holds each shipped CLAUDE.md seed unfinished until its slots are filled", () => {
     for (const seed of ["CLAUDE.libs.md", "CLAUDE.apps.md"]) {
-      const repo = tree({ "CLAUDE.md": readFileSync(join(CLAUDE_ROOT, "seed", seed), "utf-8") }, "warden-placement-seed-");
+      const repo = tree({ "CLAUDE.md": readFileSync(join(claudeRoot, "seed", seed), "utf-8") }, "warden-placement-seed-");
       const codes = new Set(checkPlacement(repo).map(({ code }) => code));
       expect(codes).toEqual(new Set(["unfilled"]));
     }
@@ -308,11 +308,10 @@ describe("checkBoundary()", () => {
   });
 });
 
-// An agent definition in the AGENT_GUIDE §11 shape, so a check() case reports only the drift it plants.
 const SHAPED_DEV =
   "---\nname: cc-dev\ndescription: Implements a plan. Not for planning. Examples: implement it.\n---\n\nYou implement.\n\n## Boundaries\n\nNone.\n\n## Return format\n\nFiles.\n";
 
-describe("check()", () => {
+describe("checkSyncDrift()", () => {
   it("runs every tree check, the agent reconciliation and the boundary scan together", () => {
     const from = tree({ "cc-dev.md": SHAPED_DEV }, "warden-check-all-from-");
     const corpus = tree({ "settings.json": "{}" }, "warden-check-all-files-");
@@ -327,7 +326,7 @@ describe("check()", () => {
       slug: "forge",
     };
 
-    expect(check(repo, plan, canon)).toEqual([]);
+    expect(checkSyncDrift(repo, plan, canon)).toEqual([]);
   });
 
   it("surfaces a boundary violation through the one report a sync --check prints", () => {
@@ -336,7 +335,7 @@ describe("check()", () => {
     const canon = tree({ "shared/AGENT_GUIDE.md": "See [x](./docs/X.md).\n" }, "warden-check-b-canon-");
 
     expect(
-      check(repo, { trees: [{ tree: ".claude/agents", from: [from] }], files: [], slug: "forge" }, canon).map((problem) => problem.code),
+      checkSyncDrift(repo, { trees: [{ tree: ".claude/agents", from: [from] }], files: [], slug: "forge" }, canon).map((problem) => problem.code),
     ).toEqual(["boundary"]);
   });
 
@@ -354,7 +353,7 @@ describe("check()", () => {
       slug: "forge",
     };
 
-    expect(new Set(check(repo, plan, canon).map((problem) => problem.code))).toEqual(new Set(["missing", "unignored"]));
+    expect(new Set(checkSyncDrift(repo, plan, canon).map((problem) => problem.code))).toEqual(new Set(["missing", "unignored"]));
   });
 
   describe("names a synced skill a .gitignore swallows, as starter ignored push, release and doc-standard", () => {
@@ -374,7 +373,7 @@ describe("check()", () => {
       const repo = gitRepo({ ...synced, ".gitignore": `${MUST_IGNORE.join("\n")}\n${patterns}` }, `${prefix}repo-`);
       const canon = tree({ "shared/AGENT_GUIDE.md": "Clean.\n" }, `${prefix}canon-`);
       const plan = { trees: [{ tree: ".claude/skills", from: [from] }], files: [], slug: "forge" };
-      return check(repo, plan, canon).filter(({ code }) => code === "ignored");
+      return checkSyncDrift(repo, plan, canon).filter(({ code }) => code === "ignored");
     }
 
     it("by the skill's file", () => {
@@ -462,14 +461,14 @@ describe("checkShape()", () => {
   });
 });
 
-describe("check() — agent and skill shape", () => {
+describe("checkSyncDrift() — agent and skill shape", () => {
   it("fails sync --check on an agent or skill out of shape", () => {
     const from = tree({ "cc-dev.md": "dev" }, "warden-shape-w-from-");
     const repo = gitRepo({ "CLAUDE.md": "delegate to cc-dev", ".claude/agents/cc-dev.md": "dev" }, "warden-shape-w-repo-");
     const canon = tree({ "shared/AGENT_GUIDE.md": "Clean.\n" }, "warden-shape-w-canon-");
 
     expect(
-      check(repo, { trees: [{ tree: ".claude/agents", from: [from] }], files: [], slug: "forge" }, canon).map((problem) => problem.code),
+      checkSyncDrift(repo, { trees: [{ tree: ".claude/agents", from: [from] }], files: [], slug: "forge" }, canon).map((problem) => problem.code),
     ).toEqual(["shape", "shape", "shape"]);
   });
 });

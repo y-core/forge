@@ -66,6 +66,8 @@ const ESCAPES = new Map([
   ["f", 0x0c],
 ]);
 
+const UNINFLATABLE = "a /FlateDecode stream does not inflate — the file is corrupt or cut off";
+
 /** A stream's payload inflated where its dictionary declares `/FlateDecode`, its decoded size charged to the read's budget either way. @internal */
 export async function decodedPayloadOf(dict: string, raw: Uint8Array<ArrayBuffer>, budget: PdfDecodeBudget): Promise<Uint8Array<ArrayBuffer>> {
   const left = budget.total - budget.spent;
@@ -75,17 +77,23 @@ export async function decodedPayloadOf(dict: string, raw: Uint8Array<ArrayBuffer
     budget.spent += raw.length;
     return raw;
   }
-  const payload = left < budget.perStream ? await inflate(raw, left, refusal) : await inflate(raw, budget.perStream);
-  budget.spent += payload.length;
-  return payload;
+  const [limit, passed] =
+    left < budget.perStream ? [left, refusal] : [budget.perStream, `a stream inflates past the ${budget.perStream}-byte limit`];
+  try {
+    const payload = await inflate(raw, limit, passed);
+    budget.spent += payload.length;
+    return payload;
+  } catch (error) {
+    if (error instanceof Error && error.message === passed) throw error;
+    throw new Error(UNINFLATABLE, { cause: error });
+  }
 }
 
-// A stream body ends at its declared `/Length` and never at `endobj`: a font file or a deflate
-// payload can carry those very bytes, and a reader scanning for them resynchronizes mid-file.
 /** Every top-level object of a file, each ended by its declared length or by its `endobj`, its payload left as the file carries it. @internal */
 export function topLevelObjects(bytes: Uint8Array<ArrayBuffer>, text: string, limits: PdfAttachmentLimits = {}): PdfParsedObject[] {
   const most = limits.maxObjects ?? Number.POSITIVE_INFINITY;
   const objects: PdfParsedObject[] = [];
+  // A font file or a deflate payload can carry `endobj`, so a stream ends at its `/Length`, never at the keyword.
   let closed = text.indexOf(ENDOBJ);
   STREAM.lastIndex = 0;
   let keyword = STREAM.exec(text);
@@ -119,7 +127,7 @@ export function topLevelObjects(bytes: Uint8Array<ArrayBuffer>, text: string, li
   }
 }
 
-/** The objects one `/ObjStm` packs, taken from its pair table rather than from any file offset. @internal */
+/** The objects one `/ObjStm` packs, taken from its pair table. @internal */
 export function unpackObjectStream(container: PdfParsedObject, limit = Number.POSITIVE_INFINITY): PdfParsedObject[] {
   if (container.stream === undefined) return [];
   const text = decodePdfBytes(container.stream);

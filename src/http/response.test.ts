@@ -26,14 +26,14 @@ describe("createHtmlResponse", () => {
     expect(res.status).toBe(404);
   });
 
-  it("passes the HTML body through unchanged", async () => {
+  it("passes an HTML fragment through after the DOCTYPE it prepends", async () => {
     const res = createHtmlResponse("<h1>Title</h1>");
     expect(await res.text()).toBe("<!DOCTYPE html><h1>Title</h1>");
   });
 
   it("prepends a leading <!DOCTYPE html> for full pages", async () => {
     const body = await createHtmlResponse("<html></html>").text();
-    expect(body.startsWith("<!DOCTYPE html>")).toBe(true);
+    expect(body).toBe("<!DOCTYPE html><html></html>");
   });
 
   it("does not double-prefix a body that already carries a DOCTYPE", async () => {
@@ -154,7 +154,7 @@ describe("createJsonResponse", () => {
     expect(await createJsonResponse(null).text()).toBe("null");
   });
 
-  it("honours an explicit status", () => {
+  it("honors an explicit status", () => {
     expect(createJsonResponse({ error: "nope" }, 422).status).toBe(422);
   });
 
@@ -208,7 +208,7 @@ describe("createPdfResponse", () => {
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(BYTES);
   });
 
-  it("defaults to 200 and honours an explicit status", () => {
+  it("defaults to 200 and honors an explicit status", () => {
     expect(createPdfResponse(BYTES).status).toBe(200);
     expect(createPdfResponse(BYTES, 201).status).toBe(201);
   });

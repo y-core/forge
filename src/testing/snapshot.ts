@@ -8,11 +8,11 @@ const DEFAULT_LIMIT = 20;
 
 /** What a comparison is allowed to do about a fixture that is absent or out of date. @public */
 export interface SnapshotOptions {
-  /** Rewrites the fixture from `actual` rather than comparing against it. */
+  /** Rewrites the fixture from `actual`. */
   update?: boolean | undefined;
-  /** Forbids every write, so an absent fixture fails instead of regenerating green. */
+  /** Forbids every write, failing on an absent fixture. */
   ci?: boolean | undefined;
-  /** Differing lines the report renders before truncating; `DEFAULT_LIMIT` where unset. */
+  /** Differing lines the report renders before truncating; 20 where unset. */
   limit?: number | undefined;
 }
 
@@ -40,7 +40,7 @@ export interface SnapshotMismatch {
   cause?: Error | undefined;
 }
 
-/** What a comparison answers: never a throw, so a broken checkout is data like anything else. @public */
+/** What a comparison answers; it never throws. @public */
 export type SnapshotOutcome = Result<SnapshotMatch, SnapshotMismatch>;
 
 function diffLines(expected: readonly string[], actual: readonly string[]): SnapshotDiffLine[] {
@@ -48,8 +48,6 @@ function diffLines(expected: readonly string[], actual: readonly string[]): Snap
   while (head < expected.length && head < actual.length && expected[head] === actual[head]) head += 1;
   let tail = 0;
   while (tail < expected.length - head && tail < actual.length - head && expected.at(-1 - tail) === actual.at(-1 - tail)) tail += 1;
-  // Each side is sliced to its own band before it is paired, so the shorter one pads with `null` —
-  // which is what makes an insertion read as two added lines rather than as two rewritten ones.
   const left = expected.slice(head, expected.length - tail);
   const right = actual.slice(head, actual.length - tail);
   const out: SnapshotDiffLine[] = [];
@@ -59,16 +57,12 @@ function diffLines(expected: readonly string[], actual: readonly string[]): Snap
   return out;
 }
 
-// A trailing space, a tab for spaces and a stray `\r` are what "files differ" is most useless about,
-// and quoting makes each visible for two characters. Comparison is byte-exact and already past.
 function render(path: string, expected: readonly string[], actual: readonly string[], diff: readonly SnapshotDiffLine[], limit: number): string {
   const shown = diff.slice(0, Math.max(limit, 0));
   const lines = shown.flatMap((line) => [
     ...(line.expected === null ? [] : [`  ${line.line} - ${JSON.stringify(line.expected)}`]),
     ...(line.actual === null ? [] : [`  ${line.line} + ${JSON.stringify(line.actual)}`]),
   ]);
-  // Both counts, not just the differing total: an insertion next to a change pairs positionally and
-  // reads as a rewrite, and each file's own length is what discloses that to a reviewer.
   const header = `${path}: ${diff.length} differing lines — fixture ${expected.length}, actual ${actual.length}`;
   const more = diff.length > shown.length ? [`  … ${diff.length - shown.length} more`] : [];
   return [header, ...lines, ...more].join("\n");
@@ -78,8 +72,6 @@ function mismatch(path: string, reason: SnapshotMismatch["reason"], report: stri
   return err({ reason, path, diff: [], report, ...(cause === undefined ? {} : { cause }) });
 }
 
-// Git does not track an empty directory, so on the run that creates a new suite's first fixture the
-// parent may not exist — and an `ENOENT` there would fail exactly when the write branch is needed.
 function write(actual: string, path: string, state: SnapshotMatch["state"]): SnapshotOutcome {
   try {
     mkdirSync(dirname(path), { recursive: true });
@@ -91,10 +83,7 @@ function write(actual: string, path: string, state: SnapshotMatch["state"]): Sna
   }
 }
 
-/** Compares text against a committed fixture, writing it where there is none to compare with. @public */
-export async function matchTextSnapshot(actual: string, path: string, options: SnapshotOptions = {}): Promise<SnapshotOutcome> {
-  await Promise.resolve();
-  // `ci` overrides `update`, so a CI run carrying `update` from a stale script rewrites nothing.
+function compareTextSnapshot(actual: string, path: string, options: SnapshotOptions): SnapshotOutcome {
   const writing = options.ci !== true && options.update === true;
   if (!existsSync(path)) {
     if (options.ci === true) return mismatch(path, "missing", `${path}: no fixture, and a CI run may not write one`);
@@ -116,4 +105,9 @@ export async function matchTextSnapshot(actual: string, path: string, options: S
     diff,
     report: render(path, expected.split("\n"), actual.split("\n"), diff, options.limit ?? DEFAULT_LIMIT),
   });
+}
+
+/** Compares text against a committed fixture, writing it where there is none to compare with. @public */
+export function matchTextSnapshot(actual: string, path: string, options: SnapshotOptions = {}): Promise<SnapshotOutcome> {
+  return Promise.resolve(compareTextSnapshot(actual, path, options));
 }

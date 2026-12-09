@@ -2,8 +2,6 @@ import { describe, expect, test } from "bun:test";
 
 import { srgbProfile } from "./icc";
 
-// The profile is opaque bytes to the writer, so what is asserted is what PDF/A reads out of its
-// header — a profile failing any of these is one no checker accepts as an output intent.
 describe("the sRGB profile a PDF/A render embeds", () => {
   const profile = srgbProfile();
   const view = new DataView(profile.buffer, profile.byteOffset, profile.byteLength);

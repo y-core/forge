@@ -28,6 +28,21 @@ describe("sqlTemplateText()", () => {
   });
 });
 
+describe("trackSqlTag() — a local rebinding", () => {
+  it("reads a tag a `const` binds to `sql`, and not one bound to anything else", () => {
+    const tag = trackSqlTag();
+    const bind = (name: string, init: string): void =>
+      tag.VariableDeclarator({ type: "VariableDeclarator", id: identifier(name), init: identifier(init) } as unknown as AstNode);
+    bind("q", "sql");
+    bind("h", "html");
+
+    expect([sqlTemplateText(tagged("q", "DELETE FROM t"), tag.isSqlTag), sqlTemplateText(tagged("h", "DELETE FROM t"), tag.isSqlTag)]).toEqual([
+      "DELETE FROM t",
+      undefined,
+    ]);
+  });
+});
+
 describe("sqlStatementVerb()", () => {
   it("names a plain statement's verb", () => {
     expect([sqlStatementVerb("delete from t"), sqlStatementVerb("SELECT 1")]).toEqual(["DELETE", "SELECT"]);
@@ -36,6 +51,14 @@ describe("sqlStatementVerb()", () => {
   it("reads past a WITH clause, including one whose CTE selects, to the statement it feeds", () => {
     expect(sqlStatementVerb("WITH old AS (SELECT id FROM t WHERE stale) DELETE FROM t WHERE id IN (SELECT id FROM old)")).toBe("DELETE");
     expect(sqlStatementVerb("WITH a AS (SELECT 1), b AS (DELETE FROM x) SELECT * FROM a")).toBe("SELECT");
+  });
+
+  it.each(["replace", "values", "select", "update"])("reads past a CTE named `%s`, which is also a verb", (name) => {
+    expect(sqlStatementVerb(`WITH ${name} AS (SELECT id FROM t) DELETE FROM t WHERE id IN ${name}`)).toBe("DELETE");
+  });
+
+  it("reads past a CTE's column list and a MATERIALIZED hint", () => {
+    expect(sqlStatementVerb("WITH RECURSIVE n(i) AS NOT MATERIALIZED (SELECT 1), m AS MATERIALIZED (SELECT 2) DELETE FROM t")).toBe("DELETE");
   });
 
   it("counts no parenthesis inside a string, a quoted name or a comment, and reads no verb there", () => {

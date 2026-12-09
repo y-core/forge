@@ -1,16 +1,20 @@
 import { base64urlDecodeOrNull, concatBytes, sha256 } from "../../crypto/primitives/mod";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
-import { AUTH_TOTP_MAX_ATTEMPTS } from "../config";
+import { AUTH_PASSKEY_ASSERTION_ID_MAX, AUTH_PASSKEY_ASSERTION_ID_SHAPE, AUTH_TOTP_MAX_ATTEMPTS } from "../config";
 import type { AuthStoreError } from "../errors";
 import type { AuthCredential, AuthStoreResult, AuthUser } from "../types";
 import { verifyAuthData } from "./auth-data";
 import { verifyClientData } from "./client-data";
 import { decodeCosePublicKey } from "./cose";
-import { passkeyAlgorithms, passkeyChallengeKey } from "./options";
+import { resolvePasskeyAlgorithms, derivePasskeyChallengeKey } from "./options";
 import { verifyPasskeySignature } from "./signature";
 import type { CosePublicKey } from "./types";
 import type { PasskeyAuthentication, PasskeyAuthenticationInput, PasskeyAuthenticationReason, PasskeyAuthenticationVerifyOptions } from "./types";
+
+function isAssertionId(id: string): boolean {
+  return id.length > 0 && id.length <= AUTH_PASSKEY_ASSERTION_ID_MAX && AUTH_PASSKEY_ASSERTION_ID_SHAPE.test(id);
+}
 
 function storedKey(credential: AuthCredential): CosePublicKey | null {
   try {
@@ -39,13 +43,14 @@ export async function verifyPasskeyAuthentication(
   input: PasskeyAuthenticationInput,
   at: number,
 ): Promise<Result<PasskeyAuthentication, PasskeyAuthenticationReason | AuthStoreError>> {
-  const allowed = passkeyAlgorithms("verifyPasskeyAuthentication", options.algorithms);
+  const allowed = resolvePasskeyAlgorithms("verifyPasskeyAuthentication", options.algorithms);
   // Taken before anything is judged, for the reason registration takes it first: a challenge that
   // survives a refusal is a challenge an attacker may keep guessing against.
-  const taken = await options.challenges.take(passkeyChallengeKey("authenticate", input.sessionId));
+  const taken = await options.challenges.take(derivePasskeyChallengeKey("authenticate", input.sessionId));
   if (!taken.ok) return err(taken.error);
   if (taken.data === null) return err("challenge-not-found");
   if (taken.data.sessionId !== input.sessionId) return err("session-mismatch");
+  if (!isAssertionId(input.credential.id)) return err("unrecognized");
 
   const response = input.credential.response;
   const clientDataBytes = base64urlDecodeOrNull(response.clientDataJSON);

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
 
-import { RESOURCE_TYPES } from "../types";
+import { resourceTypes } from "../types";
 import type { WranglerConfig } from "../types";
-import { GEN_KINDS, RESOURCE_KINDS, SYNC_KINDS } from "./kinds";
+import { genKinds, RESOURCE_KINDS, syncKinds } from "./kinds";
 
 const WRITE_BACK_KINDS = ["kv_namespaces", "d1_databases", "r2_buckets", "queues"];
 
@@ -18,8 +18,8 @@ function baseConfig(): WranglerConfig {
   };
 }
 
-function mergeFor(key: string): NonNullable<(typeof SYNC_KINDS)[number]["sync"]["merge"]> {
-  const merge = SYNC_KINDS.find((kind) => kind.key === key)?.sync.merge;
+function mergeFor(key: string): NonNullable<(typeof syncKinds)[number]["sync"]["merge"]> {
+  const merge = syncKinds.find((kind) => kind.key === key)?.sync.merge;
   if (merge === undefined) throw new Error(`no merge for ${key}`);
   return merge;
 }
@@ -37,15 +37,15 @@ describe("RESOURCE_KINDS", () => {
   });
 
   it("numbers the gen kinds 0..n-1, each once, and lists them in that order", () => {
-    expect(GEN_KINDS.map((kind) => kind.gen.order)).toEqual(GEN_KINDS.map((_, index) => index));
+    expect(genKinds.map((kind) => kind.gen.order)).toEqual(genKinds.map((_, index) => index));
   });
 
   it("derives RESOURCE_TYPES from the rows with a sync part, in table order", () => {
-    expect([...RESOURCE_TYPES]).toEqual(RESOURCE_KINDS.filter((kind) => "sync" in kind).map((kind) => kind.key));
+    expect([...resourceTypes]).toEqual(RESOURCE_KINDS.filter((kind) => "sync" in kind).map((kind) => kind.key));
   });
 
   it("gives a merge only to the kinds whose server-assigned id is written back", () => {
-    const withMerge = SYNC_KINDS.filter((kind) => kind.sync.merge !== undefined).map((kind) => kind.key);
+    const withMerge = syncKinds.filter((kind) => kind.sync.merge !== undefined).map((kind) => kind.key);
     expect(withMerge).toEqual(WRITE_BACK_KINDS);
   });
 

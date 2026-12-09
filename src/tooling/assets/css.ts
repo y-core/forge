@@ -1,10 +1,10 @@
-import { mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
 
 import { CliError } from "../cli/errors";
 import { isCommandRunnable, run } from "../cli/proc";
 import type { SpawnSync } from "../cli/types";
-import { hashFile, isOwnOutput } from "./hash";
+import { hashFile, isHashedOutput, isOwnOutput } from "./hash";
 import { joinWithinBase } from "./paths";
 import type { CssBuild } from "./types";
 
@@ -26,14 +26,12 @@ export function buildCSS(
   const ext = extname(cssBuild.output);
   const targetStem = basename(cssBuild.output, ext);
 
-  try {
-    // Only this entry's own files: a sibling entry writing into the same directory must survive.
-    for (const entry of readdirSync(outDirPath, { withFileTypes: true })) {
-      if (entry.isFile() && !entry.name.startsWith(".") && isOwnOutput(entry.name, targetStem, ext)) {
-        rmSync(join(outDirPath, entry.name));
-      }
+  // Only this entry's own files: a sibling entry writing into the same directory must survive.
+  for (const entry of existsSync(outDirPath) ? readdirSync(outDirPath, { withFileTypes: true }) : []) {
+    if (entry.isFile() && !entry.name.startsWith(".") && isOwnOutput(entry.name, targetStem, ext)) {
+      rmSync(join(outDirPath, entry.name));
     }
-  } catch {}
+  }
 
   mkdirSync(outDirPath, { recursive: true });
 
@@ -53,4 +51,15 @@ export function buildCSS(
   renameSync(output, joinWithinBase(opts.outDir, hashedRelative));
 
   return { [cssBuild.output]: hashedRelative };
+}
+
+/** The content-hashed copies of `cssBuild`'s output in `outDir`, each a file a rebuild would delete. @internal */
+export function hashedCssOutputs(cssBuild: CssBuild, outDir: string): string[] {
+  const output = joinWithinBase(outDir, cssBuild.output);
+  const ext = extname(cssBuild.output);
+  const stem = basename(cssBuild.output, ext);
+  if (!existsSync(dirname(output))) return [];
+  return readdirSync(dirname(output), { withFileTypes: true })
+    .filter((entry) => entry.isFile() && isHashedOutput(entry.name, stem, ext))
+    .map((entry) => join(dirname(output), entry.name));
 }

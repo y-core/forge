@@ -20,7 +20,6 @@ describe("subsetFont", () => {
     expect(subset.length).toBeLessThan(sfnt.length / 4);
   });
 
-  // The pipeline names no path, so an omitted `wasm` is the production call rather than a convenience.
   test("omitting the wasm path subsets through the module harfbuzzjs ships", async () => {
     const named = await subsetFont({ sfnt, codePoints: points("abc"), wasm: WASM });
     const resolved = await subsetFont({ sfnt, codePoints: points("abc") });
@@ -48,8 +47,6 @@ describe("extractFontMetrics", () => {
     expect(metrics.descent).toBeLessThan(0);
   });
 
-  // The box is read out of `head` because harfbuzzjs exposes no accessor for it, so the exact four
-  // numbers are the claim: a plausible-looking constant would pass every inequality and fail this.
   test("reads the face's own bounding box out of its head table", async () => {
     expect((await extractFontMetrics(sfnt, points("A"))).bbox).toEqual([-197, -287, 1223, 1297]);
   });
@@ -85,7 +82,6 @@ describe("GPOS pair kerning", () => {
   });
 
   test("is measured against the shaper, so a pair's adjustment is what HarfBuzz would apply", () => {
-    // A/V is the canonical kern pair; the sign says the pair closes up rather than opening out.
     expect(metrics.kerning["65,86"]).toBeLessThan(-10);
     expect(metrics.kerning["86,65"]).toBeLessThan(-10);
   });
@@ -101,9 +97,7 @@ describe("buildFont", () => {
 });
 
 describe("the subsetter is cached per wasm path, which is the key it takes", () => {
-  test("a second path instantiates its own module rather than reusing the first", async () => {
-    // A byte-identical copy at a second path: same behavior, different module, so the only way both
-    // subsets can succeed is if the path reached the cache lookup.
+  test("a missing path fails even after a working path has loaded a module, so the path reaches the cache lookup", async () => {
     const copy = join(tmpdir(), `harfbuzz-subset-${Date.now()}.wasm`);
     writeFileSync(copy, new Uint8Array(await file(WASM).arrayBuffer()));
     try {

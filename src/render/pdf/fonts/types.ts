@@ -1,6 +1,6 @@
 import type { Result } from "../../../result/types";
 
-/** How slanted a face is; a requested italic is never synthesized from a roman. @public */
+/** How slanted a face is. @public */
 export type PdfFontStyle = "normal" | "italic" | "oblique";
 
 /** A face's weight on the CSS scale, where 400 is regular and 700 bold. @public */
@@ -17,7 +17,7 @@ export interface PdfFontRequest {
   stretch?: PdfFontStretch | undefined;
 }
 
-/** The advances a face sets at, per 1000 units of the em, by code point. @public */
+/** What a face is measured by: its em, its extent, and its advances, glyph ids and kerning by code point. @public */
 export interface PdfFontMetrics {
   unitsPerEm: number;
   ascent: number;
@@ -44,7 +44,7 @@ export interface PdfFace {
   sfnt?: Uint8Array | undefined;
 }
 
-/** A pack exactly as the asset pipeline writes it: plain JSON, which is the contract. @public */
+/** A pack exactly as the asset pipeline writes it. @public */
 export interface PdfFontPackData {
   family: string;
   faces: {

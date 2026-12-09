@@ -10,7 +10,7 @@ import { nullLogger } from "../../testing/context";
 import { openBunD1 } from "../../testing/d1/bun";
 import type { TestD1 } from "../../testing/d1/bun";
 import { captureLogs } from "../../testing/logs";
-import { syncAuthDeletions } from "./deletions";
+import { checkAuthUserExists, syncAuthDeletions } from "./deletions";
 import type { AuthBackChannelBinding, AuthDeletionSyncOptions, AuthUserDeletion } from "./types";
 
 const CLIENT_ID = "01920000-0000-7000-8000-0000000000c1";
@@ -195,5 +195,71 @@ describe("syncAuthDeletions", () => {
     ["a client slug in place of its UUID", { clientId: "notes" }, /`clientId` must be/],
   ])("throws on %s", async (_label, overrides, message) => {
     await expect(syncAuthDeletions(pullOptions(feed([]).binding, overrides))).rejects.toThrow(message);
+  });
+});
+
+describe("checkAuthUserExists", () => {
+  function asking(userExists: AuthBackChannelBinding["userExists"]) {
+    const asked: unknown[] = [];
+    const { binding } = feed([]);
+    return {
+      asked,
+      options: {
+        binding: { ...binding, userExists: (input: Parameters<typeof userExists>[0]) => (asked.push(input), userExists(input)) },
+        clientId: CLIENT_ID,
+        clientSecret: "s".repeat(43),
+        timeoutMs: 100,
+      },
+    };
+  }
+
+  it("answers the auth host's `exists` as `true` or `false`, asking with the client's credentials", async () => {
+    const { options, asked } = asking(async ({ userId }) => ok({ exists: userId === "kept" }));
+
+    expect([await checkAuthUserExists(options, "kept"), await checkAuthUserExists(options, "gone"), asked]).toEqual([
+      { ok: true, data: true },
+      { ok: true, data: false },
+      [
+        { clientId: CLIENT_ID, clientSecret: "s".repeat(43), userId: "kept" },
+        { clientId: CLIENT_ID, clientSecret: "s".repeat(43), userId: "gone" },
+      ],
+    ]);
+  });
+
+  it("answers an outage, a refusal or an unreadable answer as a failure, never as a user who is gone", async () => {
+    const answers: (() => Promise<never>)[] = [
+      () => Promise.reject(new Error("binding unavailable")),
+      () => new Promise<never>(() => {}),
+      () => Promise.resolve(err("unavailable") as never),
+      () => Promise.resolve(ok({ exists: "false" }) as never),
+    ];
+    const reasons: unknown[] = [];
+    for (const answer of answers) {
+      const checked = await checkAuthUserExists(asking(answer).options, "u1");
+      reasons.push(checked.ok ? checked : checked.error.reason);
+    }
+
+    expect(reasons).toEqual(["unreachable", "timeout", "refused", "malformed"]);
+  });
+
+  it("reconciles a gap as the recovery prescribes: removes only the users the host says are gone, keeps one it could not ask about", async () => {
+    const held = tombstones(3).slice(2);
+    const { binding } = feed(held);
+    const answer = (userId: string): Promise<never> =>
+      userId === "unasked"
+        ? Promise.reject(new Error("binding unavailable"))
+        : (Promise.resolve(ok({ exists: userId === "kept" })) as Promise<never>);
+    const options = { ...pullOptions({ ...binding, userExists: ({ userId }) => answer(userId) }), timeoutMs: 100 };
+    const report = await syncAuthDeletions(options);
+    const verdicts = await Promise.all(
+      ["kept", "gone", "unasked"].map(async (userId) => [userId, await checkAuthUserExists(options, userId)] as const),
+    );
+
+    expect({
+      failedAt: report.failedAt,
+      oldest: report.oldest,
+      removed: verdicts.filter(([, checked]) => checked.ok && !checked.data).map(([userId]) => userId),
+      undecided: verdicts.filter(([, checked]) => !checked.ok).map(([userId]) => userId),
+    }).toEqual({ failedAt: "gap", oldest: 3, removed: ["gone"], undecided: ["unasked"] });
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { cloneElement, createElement, Fragment, isValidElement } from "./element";
+import { createElement, Fragment } from "./element";
 import { renderPage, renderToString } from "./render-to-string";
 import type { ComponentFn, HTMLAttributes, JSX } from "./types";
 
@@ -243,23 +243,20 @@ describe("renderToString — SafeHtml child (markSafeHtml)", () => {
     expect(String(await renderToString(node))).toBe('<div><button hx-on:click="go()">go</button></div>');
   });
 
-  // `<script>` and `<style>` are raw text, so the parser decodes no entity inside them: escaping a
-  // child corrupts it and `markSafeHtml` guards nothing. `serializeScriptJson` / `styleText` are the way in.
   it("carries a serializeScriptJson child into a script element with no < left to close it", async () => {
     const { serializeScriptJson } = await import("../../html/html");
     const node = createElement("script", { type: "application/json" });
     node.props.children = serializeScriptJson({ bio: "</script><script>alert(1)</script>" });
-    const out = String(await renderToString(node));
-    expect(out.startsWith('<script type="application/json">')).toBe(true);
-    expect(out.slice('<script type="application/json">'.length, -"</script>".length)).not.toContain("<");
+    expect(String(await renderToString(node))).toBe(
+      '<script type="application/json">{"bio":"\\u003c/script>\\u003cscript>alert(1)\\u003c/script>"}</script>',
+    );
   });
 
   it("carries a styleText child into a style element with no < left to close it", async () => {
     const { styleText } = await import("../../html/html");
     const node = createElement("style", null);
     node.props.children = styleText("a{}</style><script>alert(1)</script>");
-    const out = String(await renderToString(node));
-    expect(out.slice("<style>".length, -"</style>".length)).not.toContain("<");
+    expect(String(await renderToString(node))).toBe("<style>a{}\\3c /style>\\3c script>alert(1)\\3c /script></style>");
   });
 });
 
@@ -325,6 +322,26 @@ describe("renderToString — function components", () => {
     }
 
     expect(String(await renderToString(createElement(Deferred as unknown as ComponentFn, {})))).toBe('<b id="t"></b>');
+  });
+
+  it("awaits a non-Promise thenable that settles later and returns nothing from then, beneath an element and resolving to a component", async () => {
+    function Leaf() {
+      return createElement("i", { children: "leaf" });
+    }
+    function Deferred({ to }: { to: unknown }) {
+      return {
+        // oxlint-disable-next-line unicorn/no-thenable -- the case proves a non-Promise thenable is awaited, so it must build one.
+        then(resolve: (value: unknown) => void): void {
+          queueMicrotask(() => resolve(to));
+        },
+      };
+    }
+    const deferred = (to: unknown): unknown => createElement(Deferred as unknown as ComponentFn, { to });
+
+    const tree = createElement("p", {
+      children: [deferred(createElement("b", { id: "t" })), deferred(createElement(Leaf as unknown as ComponentFn, {}))],
+    });
+    expect(String(await renderToString(tree))).toBe('<p><b id="t"></b><i>leaf</i></p>');
   });
 
   it("renders nested components", async () => {
@@ -395,7 +412,7 @@ describe("renderToString — mixed sync/async arrays and components", () => {
     expect(String(await renderToString(node))).toBe("<div><span>inner</span></div>");
   });
 
-  it("renders a fully-sync array without going through Promise.all", async () => {
+  it("renders an array of elements in order", async () => {
     const li1 = createElement("li", null);
     li1.props.children = "a";
     const li2 = createElement("li", null);
@@ -436,8 +453,6 @@ describe("renderToString — URL attribute sanitization", () => {
     expect(String(await renderToString(node))).toBe('<div id="javascript:notaurl"></div>');
   });
 
-  // `srcdoc` is double-escaped because the browser decodes the attribute value once before parsing
-  // the frame document, so a single escape cancels exactly and the payload would parse as markup.
   it("double-escapes `srcdoc` so a script payload reaches the frame as text", async () => {
     const node = createElement("iframe", { srcdoc: "<script>alert(1)</script>" });
     expect(String(await renderToString(node))).toBe('<iframe srcdoc="&amp;lt;script&amp;gt;alert(1)&amp;lt;/script&amp;gt;"></iframe>');
@@ -448,8 +463,6 @@ describe("renderToString — URL attribute sanitization", () => {
     expect(String(await renderToString(node))).toBe('<iframe srcdoc="&amp;lt;p&amp;gt;hi&amp;lt;/p&amp;gt;"></iframe>');
   });
 
-  // Escaped once, so the browser's one decoding pass hands the parser the markup itself. Trusted
-  // markup had no way into a frame at all: `data-bind-attr` refuses `srcdoc` outright.
   it("single-escapes a `SafeHtml` `srcdoc`, so trusted markup reaches the frame as a document", async () => {
     const { markSafeHtml } = await import("../../html/html");
     const node = createElement("iframe", { srcdoc: markSafeHtml("<p>hi</p>") });
@@ -489,6 +502,53 @@ describe("renderToString — URL attribute sanitization", () => {
   it("drops a javascript: hx-get rather than collapsing it to '#'", async () => {
     const node = createElement("div", { "hx-get": "javascript:alert(1)" });
     expect(String(await renderToString(node))).toBe("<div></div>");
+  });
+
+  it("drops an hx-confirm whose value begins js: or javascript:, in any prefix, modifier suffix, casing or surrounding space", async () => {
+    for (const [name, value] of [
+      ["hx-confirm", "js:fetch('/admin/purge',{method:'POST'})"],
+      ["hx-confirm", "  JavaScript:alert(1)"],
+      ["data-hx-confirm", "JS:alert(1)"],
+      ["hx-confirm:inherited", "javascript:alert(1)"],
+      ["hx-confirm-inherited", "js:alert(1)"],
+      ["data-hx-confirm_inherited", "javascript:alert(1)"],
+    ] as const) {
+      const out = String(await renderToString(createElement("button", { [name]: value, children: "Delete" })));
+      expect([name, value, out]).toEqual([name, value, "<button>Delete</button>"]);
+    }
+  });
+
+  it("drops an hx-boost or hx-config whose config carries a value htmx runs as script, however htmx's config syntax spells it", async () => {
+    for (const [name, value] of [
+      ["hx-boost", 'confirm:"js:alert(1)"'],
+      ["hx-boost:inherited", "swap:outerHTML confirm:'javascript:alert(1)'"],
+      ["data-hx-boost", "confirm:js:alert(1)"],
+      ["hx-boost", '{"confirm":"\\u006as:alert(1)"}'],
+      ["hx-boost", 'request.action:"js:alert(1)"'],
+      ["hx-boost", 'confirm:"j{}s:alert(1)"'],
+      ["hx-config", 'action:"js:alert(1)"'],
+      ["data-hx-config:inherited", '{"action":"javascript:alert(1)"}'],
+      ["hx-boost-inherited", 'confirm:"js:alert(1)"'],
+      ["hx-config_inherited", 'action:"js:alert(1)"'],
+    ] as const) {
+      const out = String(await renderToString(createElement("nav", { [name]: value, children: "x" })));
+      expect([name, value, out]).toEqual([name, value, "<nav>x</nav>"]);
+    }
+  });
+
+  it("keeps an hx-boost whose config carries no script", async () => {
+    const node = createElement("nav", { "hx-boost:inherited": 'true swap:outerHTML confirm:"Leave js: notes?"', children: "x" });
+    expect(String(await renderToString(node))).toBe('<nav hx-boost:inherited="true swap:outerHTML confirm:&quot;Leave js: notes?&quot;">x</nav>');
+  });
+
+  it("keeps an hx-config whose config carries no script", async () => {
+    const node = createElement("form", { "hx-config": "timeout:5000 credentials:include", children: "x" });
+    expect(String(await renderToString(node))).toBe('<form hx-config="timeout:5000 credentials:include">x</form>');
+  });
+
+  it("keeps an hx-confirm that only mentions a scheme after its start", async () => {
+    const node = createElement("button", { "hx-confirm": "Delete js:notes?", children: "Delete" });
+    expect(String(await renderToString(node))).toBe('<button hx-confirm="Delete js:notes?">Delete</button>');
   });
 
   it("sanitizes href but not hx-push-url when both carry the same value", async () => {
@@ -744,30 +804,7 @@ describe("renderPage", () => {
   });
 });
 
-describe("isValidElement / cloneElement", () => {
-  it("isValidElement accepts elements and rejects plain values", () => {
-    expect(isValidElement(createElement("div", {}))).toBe(true);
-    expect(isValidElement("div")).toBe(false);
-    expect(isValidElement({})).toBe(false);
-    expect(isValidElement(null)).toBe(false);
-  });
-
-  it("cloneElement merges props and renders the merged result", async () => {
-    const base = createElement("button", { type: "button", children: "Go" });
-    const cloned = cloneElement(base, { "data-ref": "b1" });
-    expect(String(await renderToString(cloned))).toBe('<button type="button" data-ref="b1">Go</button>');
-    expect(String(await renderToString(base))).toBe('<button type="button">Go</button>');
-  });
-
-  it("rejects a forged element carrying the old boolean brand", () => {
-    expect(isValidElement({ type: "div", props: {}, $jsx: true })).toBe(false);
-    expect(isValidElement(JSON.parse('{"type":"div","props":{},"$jsx":true}'))).toBe(false);
-  });
-
-  it("accepts a clone", () => {
-    expect(isValidElement(cloneElement(createElement("div", {})))).toBe(true);
-  });
-
+describe("renderToString — forged elements", () => {
   it("renders a forged element as escaped text, not markup", async () => {
     const forged = { type: "img src=x onerror=alert(1)", props: {}, $jsx: true };
     expect(String(await renderToString(forged))).toBe("[object Object]");
@@ -784,6 +821,16 @@ describe("renderToString — tag name validation", () => {
   it("renders a camelCase SVG filter primitive", async () => {
     expect(String(await renderToString(createElement("feGaussianBlur", { stdDeviation: "2" })))).toBe(
       '<feGaussianBlur stdDeviation="2"></feGaussianBlur>',
+    );
+  });
+});
+
+describe("the textarea attribute types", () => {
+  it("type no value, which a textarea carries as its children", async () => {
+    const typesValue: "value" extends keyof JSX.IntrinsicElements["textarea"] ? true : false = false;
+    expect(typesValue).toBe(false);
+    expect(String(await renderToString(createElement("textarea", { name: "bio", children: "Hello" })))).toBe(
+      '<textarea name="bio">Hello</textarea>',
     );
   });
 });

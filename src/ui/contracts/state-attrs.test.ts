@@ -11,7 +11,7 @@ import type { Align, Orientation, Side, StateAttrsProps } from "./types";
 import { PRESENTATION_ATTRS } from "./vocabulary";
 import { WIRING_ATTRS, WIRING_PREFIXES } from "./wiring-attrs.fixture";
 
-const UI_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
+const uiDir = dirname(dirname(fileURLToPath(import.meta.url)));
 
 const DECLARED = new Set<string>([...Object.values(STATE_ATTRS), ...Object.values(PRESENTATION_ATTRS), ISLAND_STATE_ATTR]);
 
@@ -76,8 +76,6 @@ describe("createStateAttrs", () => {
     ).toEqual({});
   });
 
-  // Open, closed, popup-open and the transition phases are the platform's — `:popover-open`,
-  // `[open]`, `:has()` and `@starting-style` express every one of them without an attribute.
   it("declares exactly the names of the convention", () => {
     expect(Object.values(STATE_ATTRS).sort()).toEqual(
       [
@@ -99,7 +97,7 @@ describe("createStateAttrs", () => {
 });
 
 describe("applyStateToElement", () => {
-  function fakeElement() {
+  function createFakeElement() {
     const attrs = new Map<string, string>();
     return {
       attrs,
@@ -113,20 +111,20 @@ describe("applyStateToElement", () => {
   }
 
   it("writes the same attributes the SSR builder would", () => {
-    const el = fakeElement();
+    const el = createFakeElement();
     applyStateToElement(el, { pressed: true, side: "bottom" });
     expect(Object.fromEntries(el.attrs)).toEqual(createStateAttrs({ pressed: true, side: "bottom" }));
   });
 
   it("clears a presence state that has become false", () => {
-    const el = fakeElement();
+    const el = createFakeElement();
     applyStateToElement(el, { pressed: true });
     applyStateToElement(el, { pressed: false });
     expect(el.attrs.size).toBe(0);
   });
 
   it("writes a component-local state and removes it once the state is empty", () => {
-    const el = fakeElement();
+    const el = createFakeElement();
     applyStateToElement(el, { state: "poor" });
     expect(Object.fromEntries(el.attrs)).toEqual({ "data-state": "poor" });
     applyStateToElement(el, { state: "" });
@@ -134,7 +132,7 @@ describe("applyStateToElement", () => {
   });
 
   it("leaves a component-local state alone when the key is omitted or undefined", () => {
-    const el = fakeElement();
+    const el = createFakeElement();
     applyStateToElement(el, { state: "poor" });
     applyStateToElement(el, { pressed: false });
     applyStateToElement(el, { state: undefined });
@@ -159,7 +157,7 @@ describe("applyStateToElement", () => {
 
     expect(
       sides.map((side) => {
-        const el = fakeElement();
+        const el = createFakeElement();
         applyStateToElement(el, { side });
         return el.attrs.get("data-side");
       }),
@@ -167,7 +165,7 @@ describe("applyStateToElement", () => {
   });
 
   it("leaves attributes owned by keys the caller did not name", () => {
-    const el = fakeElement();
+    const el = createFakeElement();
     applyStateToElement(el, { orientation: "vertical", pressed: true });
     applyStateToElement(el, { pressed: false });
     expect(Object.fromEntries(el.attrs)).toEqual({ "data-orientation": "vertical" });
@@ -175,7 +173,7 @@ describe("applyStateToElement", () => {
 });
 
 describe("state-attribute conformance", () => {
-  const files = collectSourceFiles(UI_DIR);
+  const files = collectSourceFiles(uiDir);
 
   it("scans a meaningful number of ui source files", () => {
     expect(files.length).toBeGreaterThan(40);
@@ -188,7 +186,7 @@ describe("state-attribute conformance", () => {
         if (DECLARED.has(name)) continue;
         if (name in WIRING_ATTRS) continue;
         if (WIRING_PREFIXES.some((prefix) => name.startsWith(prefix))) continue;
-        offenders.push(`${file.slice(UI_DIR.length + 1)}: ${name}`);
+        offenders.push(`${file.slice(uiDir.length + 1)}: ${name}`);
       }
     }
     expect([...new Set(offenders)].sort()).toEqual([]);
@@ -204,10 +202,8 @@ describe("state-attribute conformance", () => {
   });
 });
 
-// `tooling/lint` hand-lists these because it is a leaf that may not import `ui` (NAMESPACES.md §4a),
-// so this is where its lists are held against `STATE_ATTRS`.
 describe("every name STATE_ATTRS declares", () => {
-  const sources = collectSourceFiles(UI_DIR)
+  const sources = collectSourceFiles(uiDir)
     .filter((file) => !file.endsWith("state-attrs.ts"))
     .map((file) => readFileSync(file, "utf-8"));
   const produced = (key: string, attr: string): boolean => {
@@ -271,7 +267,7 @@ describe("the state names the lint rules hand-list", () => {
 });
 
 describe("client repaints — each pinned by its controller's test", () => {
-  const clientDir = join(UI_DIR, "client");
+  const clientDir = join(uiDir, "client");
   const repainters = readdirSync(clientDir).filter(
     (name) => /^[a-z-]+\.ts$/.test(name) && readFileSync(join(clientDir, name), "utf-8").includes("applyStateToElement("),
   );

@@ -82,6 +82,7 @@ A fact that is stable and short — a naming convention, a posture, a boundary �
 | The fleet's harness policy and its deny list | `warden/claude/settings.json`, synced to `.claude/settings.json` |
 | Paths every repository's `.gitignore` shall ignore | `MUST_IGNORE` in `warden/src/sync/check.ts` |
 | Review-only share | `config/rules-baseline.json` |
+| How many `//` summaries on unexported helpers each file may still carry | `config/comment-budget-baseline.json` |
 | The gate's exemption lists — every escape a check offers, and the reason for each | `config/exemptions.ts` |
 
 ### 2b. Checks own the rules they enforce

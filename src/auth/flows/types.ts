@@ -17,7 +17,7 @@ import type { UserStore } from "../types";
 /** Where a flow hands work that must outlive the response — `executionCtx.waitUntil` in a Worker. @public */
 export type AuthDeferral = (work: Promise<unknown>) => void;
 
-/** What one deferred issue did. Server-internal: the caller of `request` is told the same thing either way. @public */
+/** What one deferred issue did. @public */
 export type AuthIssueOutcome = "challenged" | "decoyed" | "unavailable";
 
 /** What a flow tells a visitor it has done, which is the same sentence for an address it knows and one it does not. @public */
@@ -51,7 +51,7 @@ export interface AuthEmailChangeInspect {
   readonly address: string;
 }
 
-/** @public */
+/** What `createEmailChangeFlow` needs to confirm and apply an address change. @public */
 export interface AuthEmailChangeOptions {
   keys: KeyRing;
   users: UserStore;
@@ -75,7 +75,7 @@ export interface AuthEmailChangeFlow {
 /** Why an emailed-code unlock link was refused; `stale` is a link whose lock has since been cleared or replaced. @public */
 export type AuthOtpUnlockReason = "consumed" | "expired" | "stale" | "unavailable" | "unrecognized";
 
-/** @public */
+/** What `createOtpUnlockFlow` needs to lift an emailed-code lock from its link. @public */
 export interface AuthOtpUnlockOptions {
   keys: KeyRing;
   state: OtpStateStore;
@@ -90,10 +90,10 @@ export interface AuthOtpUnlockFlow {
   confirm(token: string, at: number): Promise<Result<{ readonly userId: string }, AuthOtpUnlockReason>>;
 }
 
-/** Why a sign-in was refused, in the detail an operator's log keeps. Never rendered — see `redactSigninReason`. @public */
+/** Why a sign-in was refused, in the detail an operator's log keeps. @public */
 export type AuthSigninReason = AuthFactorReason | "deactivated";
 
-/** The one refusal a visitor may be shown, so a deactivated account and an unknown one read alike. @public */
+/** The one refusal a visitor may be shown. @public */
 export type AuthSigninNotice = "locked" | "throttled" | "unavailable" | "unrecognized" | "unusable";
 
 /** What a completed sign-in establishes, including what the second-factor policy still demands. @public */
@@ -105,13 +105,13 @@ export interface AuthSignin {
   readonly guessed?: { readonly factorKind: AuthFactorKind; readonly guesses: number };
 }
 
-/** The stores an unknown address is answered with, so that branch spends what a known one spends. @internal */
+/** The stores an unknown address is answered with. @internal */
 export interface AuthDecoyStores {
   readonly keys: KeyRing;
   readonly state: OtpStateStore;
 }
 
-/** @public */
+/** What `createSigninFlow` needs to send and check a sign-in code. @public */
 export interface AuthSigninOptions {
   keys: KeyRing;
   users: UserStore;
@@ -135,7 +135,7 @@ export interface AuthSigninFlow {
   ): Promise<Result<AuthFactorVerified, AuthSigninReason>>;
 }
 
-/** @public */
+/** What `createSignupFlow` needs to challenge a new address. @public */
 export interface AuthSignupOptions {
   users: UserStore;
   factors: AuthFactorRegistry;
@@ -148,7 +148,7 @@ export interface AuthSignupFlow {
   request(email: string, at: number, caller: AuthFactorCaller): AuthFlowChallenge;
 }
 
-/** @public */
+/** What `createSecurityNotices` and `deliverAuthSecurityNotice` send a security notice through. @public */
 export interface AuthSecurityNoticesOptions {
   notifier: AuthNotifier;
   defer: AuthDeferral;

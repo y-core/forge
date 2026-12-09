@@ -2,7 +2,13 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC } from "../../render/jsx/types";
 import { LABEL_DEFAULTS } from "../contracts/labels";
-import { TURNSTILE, TURNSTILE_SCOPE } from "../contracts/turnstile-contract";
+import {
+  TURNSTILE,
+  TURNSTILE_ATTRS,
+  TURNSTILE_CHALLENGE_ON_SUBMIT,
+  TURNSTILE_LOAD_ON_FOCUS,
+  TURNSTILE_SCOPE,
+} from "../contracts/turnstile-contract";
 import type { TurnstileProps } from "./types";
 import { slotToken } from "./utils/as-child";
 
@@ -32,16 +38,18 @@ export const Turnstile: FC<TurnstileProps> = ({
     data-slot={slotToken("turnstile", inherited)}
     data-scope={TURNSTILE_SCOPE}
     data-ref={TURNSTILE.widget}
-    data-sitekey={siteKey}
-    data-size={size}
-    data-load={load}
-    data-challenge={challenge === "render" ? undefined : challenge}
-    data-appearance={appearance === "always" ? undefined : appearance}
-    data-action={action}
-    data-cdata={cData}
-    data-response-field-name={responseFieldName}
-    data-language={language}
-    data-tabindex={tabindex}
+    {...{
+      [TURNSTILE_ATTRS.sitekey]: siteKey,
+      [TURNSTILE_ATTRS.size]: size,
+      [TURNSTILE_ATTRS.load]: load === TURNSTILE_LOAD_ON_FOCUS ? load : undefined,
+      [TURNSTILE_ATTRS.challenge]: challenge === TURNSTILE_CHALLENGE_ON_SUBMIT ? challenge : undefined,
+      [TURNSTILE_ATTRS.appearance]: appearance === "always" ? undefined : appearance,
+      [TURNSTILE_ATTRS.action]: action,
+      [TURNSTILE_ATTRS.cData]: cData,
+      [TURNSTILE_ATTRS.responseFieldName]: responseFieldName,
+      [TURNSTILE_ATTRS.language]: language,
+      [TURNSTILE_ATTRS.tabindex]: tabindex,
+    }}
     class={cls}
     {...rest}>
     <div data-ref={TURNSTILE.frame} class={appearance === "always" ? RESERVED_BOX[size] : undefined} />

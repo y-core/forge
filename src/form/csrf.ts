@@ -74,16 +74,14 @@ export async function verifyCsrfToken(ring: KeyRing, token: string, path: string
 
   if (tokenPath !== path) return err("path-mismatch");
 
-  if (options.subject !== undefined && tokenSubject !== options.subject) {
-    return err("subject-mismatch");
-  }
+  if (tokenSubject !== (options.subject ?? "")) return err("subject-mismatch");
 
   return ok();
 }
 
-/** Mints a CSRF token bound to `path` using the minter the app's CSRF policy set. @public */
+/** Mints a CSRF token bound to `path` using the minter the app's CSRF policy set; an empty `path` throws. @public */
 // oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for csrf minting
-export async function issueCsrfToken(context: RequestContext<any, any>, path?: string): Promise<string> {
+export async function issueCsrfToken(context: RequestContext<any, any>, path: string): Promise<string> {
   if (!path) {
     throw new Error("issueCsrfToken: a non-empty action path is required to mint a CSRF token");
   }
@@ -167,13 +165,15 @@ function csrfRequests<Bindings>(
     if (unboundWarned) return;
     unboundWarned = true;
     console.warn(
-      "[csrf] the `subject` resolver returned undefined, so no token can be bound to a session. Register the session middleware, and register it BEFORE the CSRF mint stage (the chain's `csrf` policy does) — a resolver reading the session sees nothing when it runs first. Pass `subject: false` to opt out deliberately.",
+      "[csrf] the `subject` resolver returned undefined or an empty string, so no token can be bound to a session. Register the session middleware, and register it BEFORE the CSRF mint stage (the chain's `csrf` policy does) — a resolver reading the session sees nothing when it runs first. Pass `subject: false` to opt out deliberately.",
     );
   };
 
   return (context) => {
     const subjectOf = (): string | undefined => {
-      const subject = resolveSubject ? resolveSubject(context) : undefined;
+      const resolved = resolveSubject ? resolveSubject(context) : undefined;
+      // A path-only token carries the empty subject, so an empty answer would accept the token any visitor can mint.
+      const subject = resolved === "" ? undefined : resolved;
       if (resolveSubject && subject === undefined) warnUnbound();
       return subject;
     };

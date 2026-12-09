@@ -23,12 +23,8 @@ describe("readKind()", () => {
     expect(readKind({ warden: { kind: "apps" } })).toBe("apps");
   });
 
-  it("falls back to the governance key a repository mid-migration still carries", () => {
-    expect(readKind({ governance: { kind: "libs" } })).toBe("libs");
-  });
-
-  it("prefers warden over governance when both are present", () => {
-    expect(readKind({ warden: { kind: "apps" }, governance: { kind: "libs" } })).toBe("apps");
+  it("ignores a kind under any key but warden", () => {
+    expect(readKind({ governance: { kind: "libs" } })).toBeUndefined();
   });
 
   it("rejects a kind that is neither tree", () => {

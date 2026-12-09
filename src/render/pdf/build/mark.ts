@@ -3,10 +3,15 @@ import type { MarkCommandData, MarkData, MarkPathData } from "./types";
 
 const SEGMENTS = /([MmLlHhVvCcSsQqTtAaZz])([^MmLlHhVvCcSsQqTtAaZz]*)/g;
 const NUMBERS = /-?\d*\.?\d+(?:e[+-]?\d+)?/gi;
-const ELEMENTS = /<(path|circle|ellipse|rect|polygon)\b([^>]*)>/gi;
+const SHAPES = ["path", "circle", "ellipse", "rect", "polygon"];
+const ELEMENTS = new RegExp(`<(${SHAPES.join("|")})\\b([^>]*)>`, "gi");
+const TAGS = /<([a-z][\w:-]*)\b([^>]*)>/gi;
+const UNREAD_ELEMENTS = new Set(["line", "polyline", "use", "text", "image", "foreignobject", "style"]);
+const UNREAD_PAINT = ["style", "opacity", "fill-opacity", "stroke-opacity"];
+const PAINT = ["fill", "stroke", "stroke-width"];
 
 function attribute(attributes: string, name: string): string | undefined {
-  return new RegExp(`${name}\\s*=\\s*"([^"]*)"`, "i").exec(attributes)?.[1];
+  return new RegExp(`(?:^|\\s)${name}\\s*=\\s*"([^"]*)"`, "i").exec(attributes)?.[1];
 }
 
 function finite(text: string): number {
@@ -42,28 +47,31 @@ interface Pen {
   y: number;
   startX: number;
   startY: number;
-  /** The reflected control point `S` and `T` continue from, which is the current point after any other command. */
   controlX: number;
   controlY: number;
+  curve: "cubic" | "quadratic" | undefined;
 }
 
 function cubic(pen: Pen, x1: number, y1: number, x2: number, y2: number, x: number, y: number): void {
   pen.commands.push({ op: "curve", x1, y1, x2, y2, x, y });
-  [pen.x, pen.y, pen.controlX, pen.controlY] = [x, y, x2, y2];
+  [pen.x, pen.y, pen.controlX, pen.controlY, pen.curve] = [x, y, x2, y2, "cubic"];
 }
 
-// A quadratic is one cubic whose controls sit two thirds of the way along each of its legs; PDF has
-// no quadratic operator, so the conversion happens here rather than at render time.
 function quadratic(pen: Pen, cx: number, cy: number, x: number, y: number): void {
+  // PDF has no quadratic operator, so this is the one cubic whose controls sit two thirds along each leg.
   const [x1, y1] = [pen.x + (2 / 3) * (cx - pen.x), pen.y + (2 / 3) * (cy - pen.y)];
   const [x2, y2] = [x + (2 / 3) * (cx - x), y + (2 / 3) * (cy - y)];
   pen.commands.push({ op: "curve", x1, y1, x2, y2, x, y });
-  [pen.x, pen.y, pen.controlX, pen.controlY] = [x, y, cx, cy];
+  [pen.x, pen.y, pen.controlX, pen.controlY, pen.curve] = [x, y, cx, cy, "quadratic"];
+}
+
+function reflectedControl(pen: Pen, after: Pen["curve"]): [number, number] {
+  return pen.curve === after ? [2 * pen.x - pen.controlX, 2 * pen.y - pen.controlY] : [pen.x, pen.y];
 }
 
 function moveOrLine(pen: Pen, op: "move" | "line", x: number, y: number): void {
   pen.commands.push({ op, x, y });
-  [pen.x, pen.y, pen.controlX, pen.controlY] = [x, y, x, y];
+  [pen.x, pen.y, pen.curve] = [x, y, undefined];
   if (op === "move") [pen.startX, pen.startY] = [x, y];
 }
 
@@ -88,31 +96,30 @@ function step(pen: Pen, letter: string, args: number[], at: number): number {
       cubic(pen, value(0, dx), value(1, dy), value(2, dx), value(3, dy), value(4, dx), value(5, dy));
       return 6;
     case "S":
-      cubic(pen, 2 * pen.x - pen.controlX, 2 * pen.y - pen.controlY, value(0, dx), value(1, dy), value(2, dx), value(3, dy));
+      cubic(pen, ...reflectedControl(pen, "cubic"), value(0, dx), value(1, dy), value(2, dx), value(3, dy));
       return 4;
     case "Q":
       quadratic(pen, value(0, dx), value(1, dy), value(2, dx), value(3, dy));
       return 2 + 2;
     case "T":
-      quadratic(pen, 2 * pen.x - pen.controlX, 2 * pen.y - pen.controlY, value(0, dx), value(1, dy));
+      quadratic(pen, ...reflectedControl(pen, "quadratic"), value(0, dx), value(1, dy));
       return 2;
     case "A":
       throw new Error("convertSvgToMark: an elliptical arc is not converted — export the mark with its arcs flattened to curves");
     default:
       pen.commands.push({ op: "close" });
-      [pen.x, pen.y] = [pen.startX, pen.startY];
+      [pen.x, pen.y, pen.curve] = [pen.startX, pen.startY, undefined];
       return 0;
   }
 }
 
 /** One SVG `d` attribute as the commands a renderer draws, with every curve already cubic. @public */
 export function parseSvgPathCommands(d: string): MarkCommandData[] {
-  const pen: Pen = { commands: [], x: 0, y: 0, startX: 0, startY: 0, controlX: 0, controlY: 0 };
+  const pen: Pen = { commands: [], x: 0, y: 0, startX: 0, startY: 0, controlX: 0, controlY: 0, curve: undefined };
   for (const [, letter = "", body = ""] of d.matchAll(SEGMENTS)) {
     const args = numbers(body);
     let at = 0;
-    // A command letter carries as many argument sets as follow it, and a repeated `M` continues as
-    // an implicit `L` — which is why the first set is told apart from the rest.
+    // SVG repeats a command letter's argument sets without the letter, and a repeated `M` continues as an implicit `L`.
     do at += step(pen, letter, args, at);
     while (at < args.length && at > 0);
   }
@@ -156,8 +163,7 @@ function commandsFor(element: string, attributes: string): MarkCommandData[] {
 }
 
 function viewBox(svg: string): { width: number; height: number } {
-  // The root element only: a shape inside it carries a `width` of its own, and reading that one
-  // would size the artwork to whichever shape happened to be written first.
+  // The root element only: a shape inside it carries a `width` of its own.
   const root = /<svg\b([^>]*)>/i.exec(svg)?.[1] ?? "";
   const box = numbers(attribute(root, "viewBox") ?? "");
   if (box.length === 4) {
@@ -174,20 +180,35 @@ function viewBox(svg: string): { width: number; height: number } {
   throw new Error("convertSvgToMark: the SVG's width and height must be plain numbers above 0 — or give it a viewBox");
 }
 
-/** An SVG as the paths a renderer draws, so no Worker ever parses XML to put a mark on a page. @public */
+function refuseUnread(svg: string): void {
+  for (const [, tag = "", attributes = ""] of svg.matchAll(TAGS)) {
+    const element = tag.toLowerCase();
+    if (UNREAD_ELEMENTS.has(element)) {
+      throw new Error(`convertSvgToMark: a <${element}> is not converted — export the mark as path, circle, ellipse, rect and polygon only`);
+    }
+    const unread = UNREAD_PAINT.find((name) => attribute(attributes, name) !== undefined);
+    if (unread !== undefined) {
+      throw new Error(`convertSvgToMark: ${unread} on <${element}> is not read — write each shape's paint as an opaque fill and stroke`);
+    }
+    const inherited = PAINT.find((name) => attribute(attributes, name) !== undefined);
+    if (inherited !== undefined && !SHAPES.includes(element)) {
+      throw new Error(`convertSvgToMark: ${inherited} on <${element}> is not inherited by its shapes — set it on each shape instead`);
+    }
+  }
+}
+
+/** An SVG as the paths a renderer draws. @public */
 export function convertSvgToMark(svg: string): MarkData {
   const paths: MarkPathData[] = [];
-  // A transform is geometry this parser does not read, and a mark carrying one would build clean and
-  // draw at the wrong place and scale — so it is refused rather than composited.
   if (/\btransform\s*=/i.test(svg)) {
     throw new Error("convertSvgToMark: a transform is not composited — export the mark with its transforms baked into the coordinates");
   }
+  refuseUnread(svg);
   for (const [, element = "", attributes = ""] of svg.matchAll(ELEMENTS)) {
     const fill = ink(attribute(attributes, "fill"), [0, 0, 0]);
     const stroke = ink(attribute(attributes, "stroke"), undefined);
     const weight = strokeWeight(attribute(attributes, "stroke-width"));
-    // `fill="none"` with no stroke draws nothing in SVG, and a renderer choosing its paint mode from
-    // the stroke alone would fill it. Dropping it here is what the source already means.
+    // `fill="none"` with no stroke draws nothing in SVG, while a renderer choosing its paint mode from the stroke alone would fill it.
     if (fill === undefined && stroke === undefined) continue;
     paths.push({
       commands: commandsFor(element.toLowerCase(), attributes),

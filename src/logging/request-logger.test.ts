@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { Forge } from "../app/forge-app";
 import { RequestContext } from "../context/types";
 import type { KVNamespace } from "../storage/kv/types";
-import { collectExecutionContext, createMockExecutionContext } from "../testing/context";
+import { collectExecutionContext, createFakeExecutionContext } from "../testing/context";
 import { mapHandler } from "../testing/route";
 import { createConsoleChannel, withLevels } from "./channels";
 import { createKvLogChannel } from "./kv-channel";
@@ -284,7 +284,7 @@ describe("createRequestLogger — per-request summary record", () => {
       throw new Error("handler exploded");
     });
 
-    const res = await app.fetch(new Request("http://localhost/boom", { signal: AbortSignal.abort() }), {}, createMockExecutionContext());
+    const res = await app.fetch(new Request("http://localhost/boom", { signal: AbortSignal.abort() }), {}, createFakeExecutionContext());
 
     expect(res.status).toBe(499);
     expect(records).toStrictEqual([]);
@@ -617,8 +617,6 @@ describe("createRequestLogger — the real createConsoleChannel on a cyclic data
 
   function makeCyclicApp(cyclic: Record<string, unknown>) {
     const app = new Forge();
-    // Only the opt-out still reaches the throw: the default clone marks the back-reference
-    // `"[circular]"` before any channel sees it, so `JSON.stringify` has nothing to choke on.
     app.use("*", createRequestLogger({ channels: () => [createConsoleChannel()], redact: "allow-unredacted-logs" }));
     mapHandler(app, "GET", "/cyclic", (c) => {
       requestLog.get(c).info("x", { cyclic });

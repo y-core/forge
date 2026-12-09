@@ -1,28 +1,20 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
-import type { FC, JSX, JSXNode } from "../../render/jsx/types";
-import { DIALOG_OPEN_MODAL_ATTR, DIALOG_SCOPE, dialogAlertAttrs, createDialogNameAttrs } from "../contracts/dialog-contract";
+import type { FC } from "../../render/jsx/types";
 import { createStateAttrs } from "../contracts/state-attrs";
-import type { DialogAlertFlags, DialogNaming, PhysicalSide } from "../contracts/types";
-import { createDialogParts } from "./dialog-parts";
+import type { DialogNaming, PhysicalSide } from "../contracts/types";
+import { createDialogParts, createDialogRootAttrs } from "./dialog-parts";
+import type { DialogRootOwnProps } from "./types";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
-import { mergeIdRefs } from "./utils/id-refs";
 
 type DrawerProps = DialogNaming & DrawerOwnProps;
 
-interface DrawerOwnProps extends Omit<JSX.IntrinsicElements["dialog"], "children">, DialogAlertFlags {
+interface DrawerOwnProps extends DialogRootOwnProps {
   /** Element id — the `commandfor` target named by `Drawer.Trigger` / `Drawer.Close`. */
   id: string;
-  /** Viewport edge the panel is anchored to; physical because a drawer must not mirror with direction. */
+  /** Viewport edge the panel is anchored to. */
   side?: PhysicalSide | undefined;
-  // The `open` attribute always yields a non-modal dialog — no backdrop, no inertness, no top layer
-  // — and `showModal()` throws on one already open, so `openModal` suppresses `open` below.
-  /** Render open and *non-modal* — no backdrop, the rest of the page stays interactive. */
-  open?: boolean | undefined;
-  /** Open as a modal on resume. Requires the client runtime; `showModal()` has no markup spelling. */
-  openModal?: boolean | undefined;
-  children?: JSXNode | undefined;
 }
 
 const DRAWER_BASE = "fixed z-40 m-0 flex-col border-field border-border bg-popover p-0 text-popover-foreground shadow-lg open:flex";
@@ -40,8 +32,8 @@ const DrawerRoot: FC<DrawerProps> = ({
   label,
   labelledby,
   titled,
-  alert = false,
-  described = false,
+  alert,
+  described,
   open,
   openModal,
   class: cls,
@@ -50,26 +42,27 @@ const DrawerRoot: FC<DrawerProps> = ({
   "aria-describedby": describedBy,
   "aria-labelledby": ownLabelledBy,
   ...props
-}) => {
-  const alerting = dialogAlertAttrs(id, { alert, described });
-  return (
-    <dialog
-      id={id}
-      data-slot={slotToken("drawer", inherited)}
-      role={alerting.role}
-      {...createDialogNameAttrs(id, { label, labelledby, titled })}
-      aria-labelledby={mergeIdRefs(ownLabelledBy, [createDialogNameAttrs(id, { label, labelledby, titled })["aria-labelledby"]])}
-      aria-describedby={mergeIdRefs(describedBy, [alerting["aria-describedby"]])}
-      {...(open && !openModal ? { open: true } : {})}
-      {...(openModal ? { "data-scope": DIALOG_SCOPE, [DIALOG_OPEN_MODAL_ATTR]: "" } : {})}
-      {...(open && !openModal ? {} : { closedby: alerting.closedby })}
-      class={cn(DRAWER_BASE, DRAWER_AXIS[side], cls)}
-      {...createStateAttrs({ side })}
-      {...props}>
-      {children}
-    </dialog>
-  );
-};
+}) => (
+  <dialog
+    id={id}
+    data-slot={slotToken("drawer", inherited)}
+    {...createDialogRootAttrs(id, {
+      label,
+      labelledby,
+      titled,
+      alert,
+      described,
+      open,
+      openModal,
+      "aria-labelledby": ownLabelledBy,
+      "aria-describedby": describedBy,
+    })}
+    class={cn(DRAWER_BASE, DRAWER_AXIS[side], cls)}
+    {...createStateAttrs({ side })}
+    {...props}>
+    {children}
+  </dialog>
+);
 
 /** Edge-anchored modal panel built on the native `<dialog>` and Invoker Commands APIs. @public */
 export const Drawer = Object.assign(DrawerRoot, createDialogParts("drawer", "min-h-0 flex-1 overflow-y-auto px-6 py-5"));

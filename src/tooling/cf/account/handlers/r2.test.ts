@@ -51,7 +51,7 @@ describe("r2Handler.extract()", () => {
 });
 
 describe("r2Handler.reconcile()", () => {
-  it("reports exists when bucket found", async () => {
+  it("reports in-sync when the bucket is found", async () => {
     const res = await r2Handler.reconcile([{ binding: "MY_BUCKET", bucket_name: "my-bucket" }], makeCtx({ fetch: makeFetch(["my-bucket"]) }));
     expect(res.results[0]?.action).toBe("in-sync");
     expect(res.results[0]?.remoteName).toBe("my-bucket");

@@ -4,6 +4,7 @@ import { importKeyRing } from "../../crypto/keyring/ring";
 import { base64urlEncode } from "../../crypto/primitives/base64";
 import { CSRF_FIELD_DEFAULT } from "../../form/constants";
 import { issueCsrfToken } from "../../form/csrf";
+import type { Logger } from "../../logging/types";
 import { err, ok } from "../../result/result";
 import type { RateLimit } from "../../security/types";
 import { createAnonymousSession } from "../../session/anonymous";
@@ -42,10 +43,10 @@ export const ISSUER = "https://auth.example.test";
 export const CLIENT_ID = "01920000-0000-7000-8000-0000000000c1";
 
 /** The app's client secret on the auth host. @internal */
-export const CLIENT_SECRET = base64urlEncode(new Uint8Array(32).fill(9));
+export const fixedClientSecret = base64urlEncode(new Uint8Array(32).fill(9));
 
 /** The routes every test mounts, under `/auth`. @internal */
-export const RELYING_ROUTES = defineAuthRelyingRoutes("/auth");
+export const relyingRoutes = defineAuthRelyingRoutes("/auth");
 
 /** What the stub auth host answers `/token` with in place of a session. @internal */
 export type StubTokenAnswer = "session" | "invalid_grant" | "invalid_client" | "down" | "hang";
@@ -60,7 +61,7 @@ export interface StubCall {
 type StubInput = Partial<AuthBackChannelTokenInput & AuthBackChannelDeletionsInput & AuthBackChannelUserExistsInput>;
 
 /** A stand-in for the auth host's back channel: it redeems any code for a child under the presented hash, resolves and revokes the children it holds, and records every call. @internal */
-export function stubIssuer(role = "member") {
+export function createFakeIssuer(role = "member") {
   const calls: StubCall[] = [];
   const children = new Set<string>();
   const state = { token: "session" as StubTokenAnswer, revoke: "ok" as "ok" | "down" };
@@ -111,7 +112,7 @@ export function relyingOptions(
   binding: AuthBackChannelBinding,
   overrides: Partial<AuthRelyingOptions<RelyingEnv>> = {},
 ): AuthRelyingOptions<RelyingEnv> {
-  return { binding: () => binding, clientId: CLIENT_ID, clientSecret: () => CLIENT_SECRET, logger: () => nullLogger, ...overrides };
+  return { binding: () => binding, clientId: CLIENT_ID, clientSecret: () => fixedClientSecret, logger: () => nullLogger, ...overrides };
 }
 
 /** The route options a test mounts with, over `binding`, each replaceable. @internal */
@@ -123,10 +124,15 @@ export function relyingRouteOptions(
 }
 
 /** An app in central mode as one mounts it: the routes under `/auth`, `/notes` behind `requireAuth`, `/admin` behind `requireClientRole(["admin"])`, and `/page` rendering a sign-out token. @internal */
-export function mountRelying(issuer = stubIssuer(), overrides: Partial<AuthRelyingRouteOptions<RelyingEnv>> = {}, cacheMs = 0) {
+export function mountRelying(
+  issuer = createFakeIssuer(),
+  overrides: Partial<AuthRelyingRouteOptions<RelyingEnv>> = {},
+  cacheMs = 0,
+  appLogger: Logger = nullLogger,
+) {
   const services = createAuthRelyingServices<RelyingEnv>({ ...relyingOptions(issuer.binding), cacheMs });
   const options: AuthRelyingRouteOptions<RelyingEnv> = { ...relyingRouteOptions(issuer.binding, overrides), services };
-  const app = new Forge<RelyingEnv>(nullLogger);
+  const app = new Forge<RelyingEnv>(appLogger);
   applyMiddlewareChain<RelyingEnv>(app, {
     securityHeaders: {},
     trustCfHeaders: true,
@@ -135,22 +141,22 @@ export function mountRelying(issuer = stubIssuer(), overrides: Partial<AuthRelyi
     csrf: { ring: (bindings) => importKeyRing([bindings.CSRF_SECRET]), subject: "session" },
     contributions: [
       fakeLimiterContribution,
-      createAuthRelyingGuards<RelyingEnv>({ routes: RELYING_ROUTES, origin: { allowedOrigins: [APP_ORIGIN] }, rateLimit: { binding: "LIMITER" } }),
+      createAuthRelyingGuards<RelyingEnv>({ routes: relyingRoutes, origin: { allowedOrigins: [APP_ORIGIN] }, rateLimit: { binding: "LIMITER" } }),
     ],
   });
-  registerAuthRelying(app, RELYING_ROUTES, options);
+  registerAuthRelying(app, relyingRoutes, options);
   const signedIn = requireAuth<RelyingEnv>({
     services,
     factors: services.factors,
-    signinPath: RELYING_ROUTES.signin.href(),
-    stepUpPath: RELYING_ROUTES.stepUp.href(),
+    signinPath: relyingRoutes.signin.href(),
+    stepUpPath: relyingRoutes.stepUp.href(),
   });
   mapHandler(app, "GET", "/notes", {
     middleware: [signedIn],
     handler: (context) => Response.json({ userId: authCtx.get(context).userId, role: authGrantCtx.get(context).role }),
   });
   mapHandler(app, "GET", "/admin", { middleware: [signedIn, requireClientRole(["admin"])], handler: () => new Response("admin") });
-  mapHandler(app, "GET", "/page", async (context) => new Response(await issueCsrfToken(context, RELYING_ROUTES.signout.href())));
+  mapHandler(app, "GET", "/page", async (context) => new Response(await issueCsrfToken(context, relyingRoutes.signout.href())));
   return { app, issuer };
 }
 
@@ -182,14 +188,14 @@ export function relyingBrowser(app: Forge<RelyingEnv>, client: { readonly limite
     return res;
   }
   async function signIn(overrides: Record<string, string> = {}): Promise<Response> {
-    const started = await send(RELYING_ROUTES.signin.href());
+    const started = await send(relyingRoutes.signin.href());
     const authorize = new URL(started.headers.get("location") ?? "");
     const query = new URLSearchParams({ code: "c0de", state: authorize.searchParams.get("state") ?? "", iss: ISSUER, ...overrides });
-    return send(`${RELYING_ROUTES.callback.href()}?${query.toString()}`);
+    return send(`${relyingRoutes.callback.href()}?${query.toString()}`);
   }
   async function signOut(origin = APP_ORIGIN): Promise<Response> {
     const token = await (await send("/page")).text();
-    return send(RELYING_ROUTES.signout.href(), {
+    return send(relyingRoutes.signout.href(), {
       method: "POST",
       headers: { origin, "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ [CSRF_FIELD_DEFAULT]: token }).toString(),

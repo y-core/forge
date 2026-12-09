@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { gateFixtureRoot } from "../../../src/tooling/gate/checks/gate.fixture";
 import { loadRuleSources, registerTrees, listRuleDocuments } from "./load";
 
-const DEFINE = resolve(import.meta.dir, "define.ts");
+const definePath = resolve(import.meta.dir, "define.ts");
 
 const ENTRY = `{ id: "forge-x", statement: "Never do x.", detectors: [{ kind: "review" }] }`;
 
@@ -74,7 +74,7 @@ describe("loadRuleSources()", () => {
   });
 
   it("finds each canon rule file by walking the trees named, importing what it imports, and skips a test beside it", () => {
-    const entry = `import { defineRules } from ${JSON.stringify(DEFINE)};\nexport default defineRules([${ENTRY.replace("forge-x", "libs-testing-x")}]);\n`;
+    const entry = `import { defineRules } from ${JSON.stringify(definePath)};\nexport default defineRules([${ENTRY.replace("forge-x", "libs-testing-x")}]);\n`;
     const root = fixture({
       "rules/libs/TESTING.ts": entry,
       "rules/libs/TESTING.test.ts": "throw new Error('never loaded');\n",

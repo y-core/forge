@@ -6,13 +6,14 @@ import { place } from "./elements";
 import { Heading } from "./form";
 import { LINE, MARGIN, PAGE_WIDTH } from "./geometry";
 import { computePdfContentBox, resolvePdfPage } from "./page";
-import { paginate } from "./paginate";
+import { paginateWithin } from "./paginate";
+import { openPdfElement, sealPdfElement } from "./tree";
 import type { PdfBox, PdfElement, PdfEmbeddedFont, PdfEmbeddedMetrics, PdfNode } from "./types";
 import { resolveTypesetting } from "./typesetting";
 
-const PAPER = resolvePdfPage();
-const CONTENT = computePdfContentBox(PAPER);
-const MEASURE: PdfBox = { x: MARGIN, width: PAGE_WIDTH - MARGIN * 2, height: CONTENT.bottom - CONTENT.top };
+const paper = resolvePdfPage();
+const fixedContent = computePdfContentBox(paper);
+const MEASURE: PdfBox = { x: MARGIN, width: PAGE_WIDTH - MARGIN * 2, height: fixedContent.bottom - fixedContent.top };
 
 function nodesOf(element: PdfElement, box: PdfBox = MEASURE): PdfNode[] {
   const cursor = createCursor(undefined);
@@ -36,26 +37,24 @@ describe("every component takes one props object with children inside it", () =>
       PageBreak(),
     ];
     expect(built.every((one) => one !== undefined)).toBe(true);
-    expect(built.every((one) => typeof one.measure === "function" && typeof one.fragments === "function")).toBe(true);
+    expect(built.every((one) => typeof openPdfElement(one).measure === "function" && typeof openPdfElement(one).fragments === "function")).toBe(
+      true,
+    );
   });
 
-  // A container that forgets this is audited as if it held nothing, so the omission is caught where
-  // the container is written rather than as a clean audit of a document that is not.
   test("every container declares the children it holds, which is all an audit can reach them by", () => {
     const leaf = Text({ children: "x" });
     const containers = [Stack, Row, Box, KeepTogether].map((of) => of({ children: [leaf] }));
-    expect(containers.map((one) => one.children)).toEqual(containers.map(() => [leaf]));
-    expect(Text({ children: "a run" }).children).toBeUndefined();
+    expect(containers.map((one) => openPdfElement(one).children)).toEqual(containers.map(() => [leaf]));
+    expect(openPdfElement(Text({ children: "a run" })).children).toBeUndefined();
   });
 
-  // The narrow rule: a break three children down is one pagination cannot honour, because a
-  // container lays out as one element.
   test("a container opens a section only where its own first child does", () => {
     const heading = Heading({ children: "Interests" });
     const body = Text({ children: "x" });
-    expect(Stack({ children: [heading, body] }).startsSection).toBe(true);
-    expect(Stack({ children: [body, heading] }).startsSection).toBeUndefined();
-    expect(Stack({ children: [] }).startsSection).toBeUndefined();
+    expect(openPdfElement(Stack({ children: [heading, body] })).startsSection).toBe(true);
+    expect(openPdfElement(Stack({ children: [body, heading] })).startsSection).toBeUndefined();
+    expect(openPdfElement(Stack({ children: [] })).startsSection).toBeUndefined();
   });
 });
 
@@ -83,8 +82,8 @@ describe("Stack", () => {
     const one = Text({ children: "one" });
     const tight = Stack({ children: [one, one, one] });
     const spaced = Stack({ children: [one, one, one], gap: 10 });
-    expect(tight.measure(MEASURE.width).height).toBeCloseTo(LINE * 3, 9);
-    expect(spaced.measure(MEASURE.width).height).toBeCloseTo(LINE * 3 + 20, 9);
+    expect(openPdfElement(tight).measure(MEASURE.width).height).toBeCloseTo(LINE * 3, 9);
+    expect(openPdfElement(spaced).measure(MEASURE.width).height).toBeCloseTo(LINE * 3 + 20, 9);
   });
 });
 
@@ -113,12 +112,18 @@ describe("Row", () => {
     const nodes = nodesOf(row, { x: 0, width: 120, height: MEASURE.height });
     const ys = nodes.filter((node) => node.kind === "text").map((node) => node.y);
     expect(ys.at(-1)).toBe(ys[0]);
-    expect(row.fragments({ x: 0, width: 120, height: MEASURE.height })).toHaveLength(1);
+    expect(openPdfElement(row).fragments({ x: 0, width: 120, height: MEASURE.height })).toHaveLength(1);
   });
 
   test("defaults to one equal share per child where no tracks are given", () => {
     const nodes = nodesOf(Row({ children: [Text({ children: "a" }), Text({ children: "b" })] }), { x: 0, width: 400, height: MEASURE.height });
     expect(nodes.filter((node) => node.kind === "text").map((node) => node.x)).toEqual([0, 200]);
+  });
+
+  test("throws on more children than tracks, rather than measuring the extra child and painting nothing", () => {
+    expect(() => Row({ children: [Text({ children: "a" }), Text({ children: "b" })], tracks: [1] })).toThrow(
+      new RangeError("Row: 2 children and 1 tracks — give tracks one entry per child, or leave it unset"),
+    );
   });
 });
 
@@ -131,14 +136,29 @@ describe("Box", () => {
   test("adds its padding to the height its children measure", () => {
     const bare = Box({ children: [Text({ children: "x" })] });
     const padded = Box({ children: [Text({ children: "x" })], padding: 20 });
-    expect(padded.measure(400).height - bare.measure(400).height).toBeCloseTo(40, 9);
+    expect(openPdfElement(padded).measure(400).height - openPdfElement(bare).measure(400).height).toBeCloseTo(40, 9);
+  });
+});
+
+describe("Box padded past half its width", () => {
+  test("hands its children a width of 0 to measure and to lay out in, never one below it", () => {
+    const widths: number[] = [];
+    const child = sealPdfElement({
+      measure: (width) => (widths.push(width), { preferred: 0, minimum: 0, height: LINE }),
+      fragments: (box) => (widths.push(box.width), []),
+    });
+    const box = Box({ children: [child], padding: 300 });
+    openPdfElement(box).measure(400);
+    nodesOf(box, { x: 0, width: 400, height: MEASURE.height });
+    expect(widths.length).toBeGreaterThan(1);
+    expect(widths.every((width) => width === 0)).toBe(true);
   });
 });
 
 describe("Spacer and Divider", () => {
   test("a spacer leaves its height and draws nothing", () => {
     expect(nodesOf(Spacer({ height: 24 }))).toEqual([]);
-    expect(Spacer({ height: 24 }).measure(400).height).toBe(24);
+    expect(openPdfElement(Spacer({ height: 24 })).measure(400).height).toBe(24);
   });
 
   test("a divider rules across its box and takes no height", () => {
@@ -150,20 +170,20 @@ describe("Spacer and Divider", () => {
         { op: "line", x: 210 },
       ],
     });
-    expect(Divider().measure(400).height).toBe(0);
+    expect(openPdfElement(Divider()).measure(400).height).toBe(0);
   });
 });
 
 describe("KeepTogether", () => {
   test("collapses its children into one fragment, so a break cannot fall inside it", () => {
     const children = [Text({ children: "one" }), Text({ children: "two" }), Text({ children: "three" })];
-    expect(Stack({ children }).fragments(MEASURE)).toHaveLength(3);
-    expect(KeepTogether({ children }).fragments(MEASURE)).toHaveLength(1);
+    expect(openPdfElement(Stack({ children })).fragments(MEASURE)).toHaveLength(3);
+    expect(openPdfElement(KeepTogether({ children })).fragments(MEASURE)).toHaveLength(1);
   });
 
   test("reserves the whole of itself, so the break happens before it rather than inside it", () => {
     const children = [Text({ children: "one" }), Text({ children: "two" })];
-    const [fragment] = KeepTogether({ children }).fragments(MEASURE);
+    const [fragment] = openPdfElement(KeepTogether({ children })).fragments(MEASURE);
     expect(fragment?.reserve).toBeCloseTo(LINE * 2, 9);
   });
 });
@@ -184,28 +204,28 @@ describe("a group no page could hold breaks rather than printing off the page", 
   const tall = Array.from({ length: 80 }, (_value, at) => Text({ children: `line ${at}` }));
 
   function lowestTextOf(element: PdfElement): number {
-    const pages = paginate({ title: "Declaration", content: [element] });
+    const pages = paginateWithin({ title: "Declaration", content: [element] }).pages;
     return Math.max(...pages.flatMap((page) => page.nodes.filter((node) => node.kind === "text").map((node) => node.y)));
   }
 
   test("KeepTogether keeps a group whole only while a page could hold it", () => {
-    expect(KeepTogether({ children: tall }).fragments(MEASURE).length).toBeGreaterThan(1);
-    expect(KeepTogether({ children: [Text({ children: "one" })] }).fragments(MEASURE)).toHaveLength(1);
+    expect(openPdfElement(KeepTogether({ children: tall })).fragments(MEASURE).length).toBeGreaterThan(1);
+    expect(openPdfElement(KeepTogether({ children: [Text({ children: "one" })] })).fragments(MEASURE)).toHaveLength(1);
   });
 
   test("KeepTogether puts no run below the bottom margin", () => {
-    expect(lowestTextOf(KeepTogether({ children: tall }))).toBeLessThanOrEqual(CONTENT.bottom);
+    expect(lowestTextOf(KeepTogether({ children: tall }))).toBeLessThanOrEqual(fixedContent.bottom);
   });
 
   test("Row gives its cells back their own fragments when no page could hold the row", () => {
     const row = Row({ children: [Stack({ children: tall }), Text({ children: "beside" })], tracks: [1, 1] });
-    expect(row.fragments(MEASURE).length).toBeGreaterThan(1);
-    expect(lowestTextOf(row)).toBeLessThanOrEqual(CONTENT.bottom);
+    expect(openPdfElement(row).fragments(MEASURE).length).toBeGreaterThan(1);
+    expect(lowestTextOf(row)).toBeLessThanOrEqual(fixedContent.bottom);
   });
 
   test("Row that fits stays one fragment, so its cells keep their shared baseline", () => {
     const row = Row({ children: [Text({ children: "a" }), Text({ children: "b" })], tracks: [1, 1] });
-    expect(row.fragments(MEASURE)).toHaveLength(1);
+    expect(openPdfElement(row).fragments(MEASURE)).toHaveLength(1);
   });
 });
 
@@ -229,14 +249,12 @@ describe("breakWord", () => {
   });
 
   test("changes the measured height, so the choice is visible before anything is drawn", () => {
-    expect(Text({ children: LONG, breakWord: true }).measure(NARROW.width).height).toBeGreaterThan(
-      Text({ children: LONG }).measure(NARROW.width).height,
+    expect(openPdfElement(Text({ children: LONG, breakWord: true })).measure(NARROW.width).height).toBeGreaterThan(
+      openPdfElement(Text({ children: LONG })).measure(NARROW.width).height,
     );
   });
 });
 
-// The defect this closes: an embedded face gave `\n` its own near-zero advance, so a multi-line run
-// measured as its lines laid end to end — larger than any setting of that text could ever be.
 describe("Text.measure reports a preferred width its own text could occupy", () => {
   const ADVANCE = 500;
   const COVERED = " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
@@ -257,23 +275,37 @@ describe("Text.measure reports a preferred width its own text could occupy", () 
   const SET = resolveTypesetting([FACE], { regular: "body", bold: "body" });
 
   test("answers the widest line of a multi-line run, not the sum of its lines", () => {
-    const longest = Text({ children: "Alphabet" }).measure(MEASURE.width, SET).preferred;
-    expect(Text({ children: "Alphabet\nOne\nTwo" }).measure(MEASURE.width, SET).preferred).toBeCloseTo(longest, 9);
+    const longest = openPdfElement(Text({ children: "Alphabet" })).measure(MEASURE.width, SET).preferred;
+    expect(openPdfElement(Text({ children: "Alphabet\nOne\nTwo" })).measure(MEASURE.width, SET).preferred).toBeCloseTo(longest, 9);
   });
 
   test("agrees with the base-14 path, which took the widest line all along", () => {
     const run = "Alphabet\nOne\nTwo";
-    expect(Text({ children: run }).measure(MEASURE.width, SET).preferred).toBeCloseTo(
-      Text({ children: "Alphabet" }).measure(MEASURE.width, SET).preferred,
+    expect(openPdfElement(Text({ children: run })).measure(MEASURE.width, SET).preferred).toBeCloseTo(
+      openPdfElement(Text({ children: "Alphabet" })).measure(MEASURE.width, SET).preferred,
       9,
     );
-    expect(Text({ children: run }).measure(MEASURE.width).preferred).toBeCloseTo(
-      Text({ children: "Alphabet" }).measure(MEASURE.width).preferred,
+    expect(openPdfElement(Text({ children: run })).measure(MEASURE.width).preferred).toBeCloseTo(
+      openPdfElement(Text({ children: "Alphabet" })).measure(MEASURE.width).preferred,
       9,
     );
   });
 
   test("leaves a single-line run exactly where it was, so nothing that already agreed moves", () => {
-    expect(Text({ children: "Alphabet" }).measure(MEASURE.width, SET).preferred).toBeCloseTo((ADVANCE * 8 * 10) / 1000, 9);
+    expect(openPdfElement(Text({ children: "Alphabet" })).measure(MEASURE.width, SET).preferred).toBeCloseTo((ADVANCE * 8 * 10) / 1000, 9);
+  });
+});
+
+describe("a container of a million children, past the argument count an engine can spread", () => {
+  const children = Array.from({ length: 1_000_000 }, (_, index) => Spacer({ height: index === 500_000 ? 3 : 1 }));
+
+  test("a Stack measures them", () => {
+    expect(openPdfElement(Stack({ children })).measure(MEASURE.width).height).toBe(1_000_002);
+  });
+
+  test("a Row measures and lays them as one band as tall as the tallest", () => {
+    const row = openPdfElement(Row({ children }));
+    expect(row.measure(MEASURE.width).height).toBe(3);
+    expect(row.fragments({ ...MEASURE, height: 10 })[0]?.advance).toBe(3);
   });
 });

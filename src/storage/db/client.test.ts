@@ -5,15 +5,17 @@ import type { LogRecord } from "../../logging/types";
 import { createD1Client } from "./client";
 import { D1_LIMITS } from "./limits";
 import { requireRowsWritten, sql } from "./sql";
-import type { D1Database, D1PreparedStatement, D1Result } from "./types";
+import type { D1DatabaseLike, D1PreparedStatement, D1Result } from "./types";
 
 type BoundCall = { text: string; params: unknown[] };
 
-function makeD1Stub(
+const literal = (text: string) => sql(Object.assign([text], { raw: [text] }));
+
+function createFakeD1(
   rows: unknown[] = [],
   meta: D1Result<unknown>["meta"] = {},
   batchMeta?: D1Result<unknown>["meta"][],
-): { db: D1Database; calls: BoundCall[] } {
+): { db: D1DatabaseLike; calls: BoundCall[] } {
   const calls: BoundCall[] = [];
 
   function makeStatement(text: string, params: unknown[]): D1PreparedStatement {
@@ -25,10 +27,6 @@ function makeD1Stub(
         calls.push({ text, params });
         return { results: rows as T[], success: true, meta };
       },
-      async first<T>(): Promise<T | null> {
-        calls.push({ text, params });
-        return (rows[0] as T) ?? null;
-      },
       async run(): Promise<D1Result<unknown>> {
         calls.push({ text, params });
         return { results: [], success: true, meta };
@@ -37,15 +35,12 @@ function makeD1Stub(
     return stmt;
   }
 
-  const db: D1Database = {
+  const db: D1DatabaseLike = {
     prepare(query: string) {
       return makeStatement(query, []);
     },
     async batch<T>(statements: D1PreparedStatement[]): Promise<D1Result<T>[]> {
       return statements.map((_, i) => ({ results: rows as T[], success: true, meta: batchMeta?.[i] ?? meta }));
-    },
-    async exec() {
-      return { count: 0, duration: 0 };
     },
   };
 
@@ -54,21 +49,21 @@ function makeD1Stub(
 
 describe("createD1Client — query", () => {
   it("returns rows from a parameterized fragment", async () => {
-    const { db } = makeD1Stub([{ id: 1 }]);
+    const { db } = createFakeD1([{ id: 1 }]);
     const client = createD1Client(db);
     const res = await client.query<{ id: number }>(sql`SELECT * FROM t WHERE id = ${1}`);
     expect(res).toEqual({ ok: true, data: [{ id: 1 }], meta: { attempts: 1 } });
   });
 
   it("passes bound params to the prepared statement", async () => {
-    const { db, calls } = makeD1Stub([]);
+    const { db, calls } = createFakeD1([]);
     const client = createD1Client(db);
     await client.query(sql`SELECT * FROM t WHERE name = ${"Alice"} AND age = ${30}`);
     expect(calls[0]!.params).toEqual(["Alice", 30]);
   });
 
   it("wraps D1 errors in Result", async () => {
-    const db: D1Database = {
+    const db: D1DatabaseLike = {
       prepare() {
         return {
           bind() {
@@ -77,16 +72,12 @@ describe("createD1Client — query", () => {
           all() {
             return Promise.reject(new Error("D1 error"));
           },
-          first() {
-            return Promise.reject(new Error("D1 error"));
-          },
           run() {
             return Promise.reject(new Error("D1 error"));
           },
         };
       },
       batch: () => Promise.reject(new Error("D1 error")),
-      exec: () => Promise.reject(new Error("D1 error")),
     };
     const client = createD1Client(db);
     const res = await client.query(sql`SELECT 1`);
@@ -97,23 +88,22 @@ describe("createD1Client — query", () => {
 
 describe("createD1Client — queryOne", () => {
   const QUERY_ONE_BUDGET_MS = 250;
-  const literal = (text: string) => sql(Object.assign([text], { raw: [text] }));
   it("returns the first row", async () => {
-    const { db } = makeD1Stub([{ name: "Bob" }]);
+    const { db } = createFakeD1([{ name: "Bob" }]);
     const client = createD1Client(db);
     const res = await client.queryOne<{ name: string }>(sql`SELECT * FROM t LIMIT 1`);
     expect(res).toEqual({ ok: true, data: { name: "Bob" }, meta: { attempts: 1 } });
   });
 
   it("returns null when no rows", async () => {
-    const { db } = makeD1Stub([]);
+    const { db } = createFakeD1([]);
     const client = createD1Client(db);
     const res = await client.queryOne(sql`SELECT * FROM t WHERE 0`);
     expect(res).toEqual({ ok: true, data: null, meta: { attempts: 1 } });
   });
 
   it("appends LIMIT 1 to a SELECT, its trailing semicolon dropped and a trailing comment closed off", async () => {
-    const { db, calls } = makeD1Stub([{ id: 1 }, { id: 2 }]);
+    const { db, calls } = createFakeD1([{ id: 1 }, { id: 2 }]);
     const client = createD1Client(db);
     await client.queryOne(sql`SELECT id FROM t WHERE a = ${1};`);
     await client.queryOne(sql`  select a.id, b.id FROM a JOIN b ON b.a_id = a.id -- note`);
@@ -124,7 +114,7 @@ describe("createD1Client — queryOne", () => {
   });
 
   it("leaves a SELECT with its own top-level LIMIT as written, and limits one whose LIMIT is nested or quoted", async () => {
-    const { db, calls } = makeD1Stub([{ id: 1 }]);
+    const { db, calls } = createFakeD1([{ id: 1 }]);
     const client = createD1Client(db);
     await client.queryOne(sql`SELECT id FROM t ORDER BY id limit ${5}`);
     await client.queryOne(sql`SELECT id FROM t WHERE id IN (SELECT id FROM u LIMIT 3) AND note = 'LIMIT' AND "limit" = 1`);
@@ -135,7 +125,7 @@ describe("createD1Client — queryOne", () => {
   });
 
   it("sends VALUES, a write's RETURNING and a WITH statement as written, since none takes an appended LIMIT", async () => {
-    const { db, calls } = makeD1Stub([{ id: 1 }]);
+    const { db, calls } = createFakeD1([{ id: 1 }]);
     const client = createD1Client(db);
     await client.queryOne(sql`VALUES (${1}), (${2})`);
     await client.queryOne(sql`DELETE FROM t WHERE id = ${1} RETURNING id`);
@@ -154,7 +144,7 @@ describe("createD1Client — queryOne", () => {
       { text: `SELECT 1${pad}`, expected: "SELECT 1\nLIMIT 1" },
     ];
     expect(cases.every(({ text }) => text.length <= D1_LIMITS.statementBytes)).toBe(true);
-    const { db, calls } = makeD1Stub([{ n: 1 }]);
+    const { db, calls } = createFakeD1([{ n: 1 }]);
     const client = createD1Client(db);
     for (const { text, expected } of cases) {
       const started = performance.now();
@@ -167,7 +157,7 @@ describe("createD1Client — queryOne", () => {
 
 describe("createD1Client — execute", () => {
   it("returns rowsWritten from meta", async () => {
-    const { db } = makeD1Stub([], { rows_written: 3 });
+    const { db } = createFakeD1([], { changes: 3, rows_written: 3 });
     const client = createD1Client(db);
     const res = await client.execute(sql`UPDATE t SET x = ${1}`);
     expect(res).toEqual({
@@ -178,11 +168,9 @@ describe("createD1Client — execute", () => {
   });
 });
 
-// `rows_written` counts index rows as well, so on a guarded write it is the wrong number: only
-// `changes` answers "did this statement match a row".
 describe("createD1Client — which write count it believes", () => {
   it("prefers `changes` over `rows_written`, so an unmatched write reads as zero", async () => {
-    const { db } = makeD1Stub([], { changes: 0, rows_written: 2 });
+    const { db } = createFakeD1([], { changes: 0, rows_written: 2 });
     const client = createD1Client(db);
     expect(await client.execute(sql`UPDATE t SET x = ${1} WHERE 0`)).toEqual({
       ok: true,
@@ -191,12 +179,12 @@ describe("createD1Client — which write count it believes", () => {
     });
   });
 
-  it("falls back to `rows_written` where the driver reports no `changes` at all", async () => {
-    const { db } = makeD1Stub([], { rows_written: 3 });
+  it("reads a meta with no `changes` as zero rows written, whatever `rows_written` says", async () => {
+    const { db } = createFakeD1([], { rows_written: 3 });
     const client = createD1Client(db);
     expect(await client.execute(sql`UPDATE t SET x = ${1}`)).toEqual({
       ok: true,
-      data: { rowsWritten: 3, lastRowId: undefined },
+      data: { rowsWritten: 0, lastRowId: undefined },
       meta: { attempts: 1, cost: { rowsRead: 0, rowsWritten: 3, durationMs: 0 } },
     });
   });
@@ -204,7 +192,7 @@ describe("createD1Client — which write count it believes", () => {
 
 describe("createD1Client — batch", () => {
   it("executes multiple fragments as a batch", async () => {
-    const { db } = makeD1Stub([]);
+    const { db } = createFakeD1([]);
     const client = createD1Client(db);
     const res = await client.batch([sql`INSERT INTO t (a) VALUES (${1})`, sql`INSERT INTO t (a) VALUES (${2})`]);
     expect(res.ok).toBe(true);
@@ -212,11 +200,11 @@ describe("createD1Client — batch", () => {
   });
 
   it("normalizes every statement's write count the way execute does", async () => {
-    const { db } = makeD1Stub([{ id: 1 }], {}, [
+    const { db } = createFakeD1([{ id: 1 }], {}, [
       { rows_written: 2, changes: 1 },
       { changes: 1 },
       {},
-      { rows_written: 1, last_row_id: 7 },
+      { rows_written: 1, changes: 1, last_row_id: 7 },
       { last_row_id: null },
     ]);
     const client = createD1Client(db);
@@ -243,20 +231,14 @@ describe("createD1Client — batch", () => {
 });
 
 describe("createD1Client — batch with requireRowsWritten", () => {
-  function rejectingBatch(thrown: Error): D1Database {
+  function rejectingBatch(thrown: Error): D1DatabaseLike {
     return {
       prepare(query: string) {
-        const stmt: D1PreparedStatement = {
-          bind: () => stmt,
-          all: () => Promise.reject(thrown),
-          first: () => Promise.reject(thrown),
-          run: () => Promise.reject(thrown),
-        };
+        const stmt: D1PreparedStatement = { bind: () => stmt, all: () => Promise.reject(thrown), run: () => Promise.reject(thrown) };
         void query;
         return stmt;
       },
       batch: () => Promise.reject(thrown),
-      exec: () => Promise.reject(thrown),
     };
   }
 
@@ -288,7 +270,7 @@ describe("createD1Client — batch with requireRowsWritten", () => {
   });
 
   it("returns the guard's own row alongside the write when the write matched", async () => {
-    const { db } = makeD1Stub([], {}, [{ rows_written: 1 }, { rows_read: 0 }]);
+    const { db } = createFakeD1([], {}, [{ rows_written: 1, changes: 1 }, { rows_read: 0 }]);
     const client = createD1Client(db);
     const res = await client.batch([sql`UPDATE t SET a = 1`, requireRowsWritten()]);
     expect(res).toEqual({
@@ -306,7 +288,7 @@ describe("createD1Client() logging", () => {
   it("keeps the debug d1.query record off the console when no logger is passed", async () => {
     const written = spyOn(console, "log").mockImplementation(() => {});
     try {
-      const { db } = makeD1Stub([{ id: 1 }]);
+      const { db } = createFakeD1([{ id: 1 }]);
       await createD1Client(db).query(sql`SELECT 1`);
       expect(written).not.toHaveBeenCalled();
     } finally {
@@ -317,8 +299,8 @@ describe("createD1Client() logging", () => {
   it("writes a query slower than slowQueryMs to the console at warn when no logger is passed, and one at the threshold not at all", async () => {
     const written = spyOn(console, "log").mockImplementation(() => {});
     try {
-      await createD1Client(makeD1Stub([], { duration: 250 }).db, { slowQueryMs: 250 }).query(sql`SELECT 1`);
-      await createD1Client(makeD1Stub([], { duration: 250.5 }).db, { slowQueryMs: 250 }).query(sql`SELECT 1`);
+      await createD1Client(createFakeD1([], { duration: 250 }).db, { slowQueryMs: 250 }).query(sql`SELECT 1`);
+      await createD1Client(createFakeD1([], { duration: 250.5 }).db, { slowQueryMs: 250 }).query(sql`SELECT 1`);
       const lines = written.mock.calls.map(([line]) => JSON.parse(String(line)) as Record<string, unknown>);
       expect(lines.map(({ level, prefix, message, op, sql: text, durationMs }) => ({ level, prefix, message, op, sql: text, durationMs }))).toEqual(
         [{ level: "warn", prefix: "storage/db", message: "d1.query", op: "query", sql: "SELECT 1", durationMs: 250.5 }],
@@ -333,7 +315,7 @@ describe("createD1Client() logging", () => {
     try {
       const records: LogRecord[] = [];
       const logger = createLogger("storage/db", { channels: [{ write: (record) => void records.push(record) }] });
-      await createD1Client(makeD1Stub([], { duration: 300 }).db, { logger, slowQueryMs: 250 }).query(sql`SELECT 1`);
+      await createD1Client(createFakeD1([], { duration: 300 }).db, { logger, slowQueryMs: 250 }).query(sql`SELECT 1`);
       expect([records.map((record) => [record.level, record.message]), written.mock.calls]).toEqual([[["warn", "d1.query"]], []]);
     } finally {
       written.mockRestore();
@@ -343,7 +325,7 @@ describe("createD1Client() logging", () => {
   it("records the query on a logger the caller passes", async () => {
     const records: LogRecord[] = [];
     const logger = createLogger("storage/db", { channels: [{ write: (record) => void records.push(record) }] });
-    const { db } = makeD1Stub([{ id: 1 }]);
+    const { db } = createFakeD1([{ id: 1 }]);
 
     await createD1Client(db, { logger }).query(sql`SELECT 1`);
 
@@ -352,20 +334,19 @@ describe("createD1Client() logging", () => {
 });
 
 describe("createD1Client() retry and attempts", () => {
-  function flaky(failures: readonly string[]): { db: D1Database; dispatched: () => number } {
+  function flaky(failures: readonly string[]): { db: D1DatabaseLike; dispatched: () => number } {
     let dispatched = 0;
     const next = (): Promise<D1Result<unknown>> => {
       const message = failures[dispatched];
       dispatched += 1;
       return message === undefined ? Promise.resolve({ results: [], success: true, meta: { changes: 1 } }) : Promise.reject(new Error(message));
     };
-    const db: D1Database = {
+    const db: D1DatabaseLike = {
       prepare() {
-        const stmt: D1PreparedStatement = { bind: () => stmt, all: next as never, first: () => Promise.resolve(null), run: next };
+        const stmt: D1PreparedStatement = { bind: () => stmt, all: next as never, run: next };
         return stmt;
       },
       batch: (() => next().then((res) => [res])) as never,
-      exec: () => Promise.resolve({ count: 0, duration: 0 }),
     };
     return { db, dispatched: () => dispatched };
   }
@@ -410,12 +391,12 @@ describe("createD1Client() retry and attempts", () => {
   });
 
   it("reports D1's own read retries as the attempts of a query", async () => {
-    const { db } = makeD1Stub([{ id: 1 }], { total_attempts: 3 });
+    const { db } = createFakeD1([{ id: 1 }], { total_attempts: 3 });
     expect((await createD1Client(db).query(sql`SELECT 1`)).meta).toEqual({ attempts: 3 });
   });
 
   it("reports D1's own read retries as the attempts of a queryOne", async () => {
-    const { db } = makeD1Stub([{ id: 1 }], { total_attempts: 3 });
+    const { db } = createFakeD1([{ id: 1 }], { total_attempts: 3 });
     expect(await createD1Client(db).queryOne(sql`SELECT 1`)).toEqual({ ok: true, data: { id: 1 }, meta: { attempts: 3 } });
   });
 });
@@ -426,11 +407,9 @@ describe("createD1Client() refusing a statement over D1's limits", () => {
     values(n)
       .map((v) => sql`${v}`)
       .reduce((left, right) => sql`${left}, ${right}`);
-  // A statement of exactly this text, built the way the tag sees a template with nothing interpolated.
-  const literal = (text: string) => sql(Object.assign([text], { raw: [text] }));
 
   it("sends 100 bound parameters, and refuses 101 as a limit failure without sending anything", async () => {
-    const { db, calls } = makeD1Stub([]);
+    const { db, calls } = createFakeD1([]);
     const client = createD1Client(db);
 
     expect((await client.query(sql`SELECT * FROM t WHERE id IN (${listOf(100)})`)).ok).toBe(true);
@@ -445,7 +424,7 @@ describe("createD1Client() refusing a statement over D1's limits", () => {
   });
 
   it("refuses a 100-value list beside one other parameter, sending nothing", async () => {
-    const { db, calls } = makeD1Stub([]);
+    const { db, calls } = createFakeD1([]);
     const client = createD1Client(db);
     const byTenant = (list: ReturnType<typeof sql>) => sql`SELECT * FROM t WHERE tenant_id = ${"t1"} AND id IN (${list})`;
 
@@ -454,14 +433,14 @@ describe("createD1Client() refusing a statement over D1's limits", () => {
   });
 
   it("sends a 150-value list as one parameter through json_each", async () => {
-    const { db, calls } = makeD1Stub([]);
+    const { db, calls } = createFakeD1([]);
     const ids = JSON.stringify(values(150));
     const sent = await createD1Client(db).query(sql`SELECT * FROM t WHERE id IN (SELECT value FROM json_each(${ids}))`);
     expect([sent.ok, calls]).toEqual([true, [{ text: "SELECT * FROM t WHERE id IN (SELECT value FROM json_each(?))", params: [ids] }]]);
   });
 
   it("sends a statement of exactly 100,000 UTF-8 bytes, and refuses one byte more", async () => {
-    const { db, calls } = makeD1Stub([]);
+    const { db, calls } = createFakeD1([]);
     const client = createD1Client(db);
     const at = literal(`SELECT '${"x".repeat(100_000 - "SELECT ''".length)}'`);
     const over = literal(`SELECT '${"x".repeat(100_000 - "SELECT ''".length + 1)}'`);
@@ -473,14 +452,14 @@ describe("createD1Client() refusing a statement over D1's limits", () => {
   });
 
   it("counts bytes, not characters, so a multi-byte statement under 100,000 characters can be over", async () => {
-    const { db } = makeD1Stub([]);
+    const { db } = createFakeD1([]);
     const text = literal(`SELECT '${"é".repeat(50_000)}'`);
     const refused = await createD1Client(db).query(text);
     expect(refused.ok ? null : refused.error.kind).toBe("limit");
   });
 
   it("names the statement of a batch that is over, and sends none of the batch", async () => {
-    const { db } = makeD1Stub([]);
+    const { db } = createFakeD1([]);
     let batched = false;
     const batching = { ...db, batch: async () => ((batched = true), []) } as typeof db;
     const refused = await createD1Client(batching).batch([sql`SELECT 1`, sql`SELECT * FROM t WHERE id IN (${listOf(101)})`]);
@@ -499,7 +478,7 @@ describe("createD1Client() cost, placement and the d1.query record", () => {
   }
 
   it("reports what D1 billed and where it ran, summed over a batch's statements", async () => {
-    const { db } = makeD1Stub([], {}, [
+    const { db } = createFakeD1([], {}, [
       { rows_read: 3, rows_written: 1, duration: 1.5, served_by_region: "WEUR", served_by_primary: true },
       { rows_read: 2, rows_written: 4, duration: 0.5 },
     ]);
@@ -508,13 +487,13 @@ describe("createD1Client() cost, placement and the d1.query record", () => {
   });
 
   it("leaves cost and servedBy off where D1 reported neither", async () => {
-    const { db } = makeD1Stub([{ id: 1 }], {});
+    const { db } = createFakeD1([{ id: 1 }], {});
     expect((await createD1Client(db).query(sql`SELECT 1`)).meta).toEqual({ attempts: 1 });
   });
 
   it("logs one d1.query record per call with the SQL, cost and placement, and never a bound value", async () => {
     const { records, logger } = capture();
-    const { db } = makeD1Stub([], { rows_read: 7, duration: 3, served_by_region: "ENAM", served_by_primary: false });
+    const { db } = createFakeD1([], { rows_read: 7, duration: 3, served_by_region: "ENAM", served_by_primary: false });
     const SENTINEL = "sentinel-7c1f-ada@example.com";
 
     await createD1Client(db, { logger }).query(sql`SELECT * FROM users WHERE email = ${SENTINEL}`);
@@ -540,8 +519,8 @@ describe("createD1Client() cost, placement and the d1.query record", () => {
 
   it("logs a batch as one record naming every statement, and a failure by its kind", async () => {
     const { records, logger } = capture();
-    const db: D1Database = {
-      ...makeD1Stub().db,
+    const db: D1DatabaseLike = {
+      ...createFakeD1().db,
       batch: () => Promise.reject(new Error("D1_ERROR: UNIQUE constraint failed: t.a: SQLITE_CONSTRAINT")),
     };
     await createD1Client(db, { logger }).batch([sql`INSERT INTO t (a) VALUES (${1})`, sql`SELECT 1`]);
@@ -552,8 +531,8 @@ describe("createD1Client() cost, placement and the d1.query record", () => {
 
   it("logs at warn once D1's duration passes slowQueryMs, and at debug up to it", async () => {
     const { records, logger } = capture();
-    const at = makeD1Stub([], { duration: 250 }).db;
-    const over = makeD1Stub([], { duration: 250.5 }).db;
+    const at = createFakeD1([], { duration: 250 }).db;
+    const over = createFakeD1([], { duration: 250.5 }).db;
     await createD1Client(at, { logger, slowQueryMs: 250 }).query(sql`SELECT 1`);
     await createD1Client(over, { logger, slowQueryMs: 250 }).query(sql`SELECT 1`);
     expect(records.map((record) => record.level)).toEqual(["debug", "warn"]);

@@ -5,6 +5,7 @@ import { createRoutes, get, Route } from "@remix-run/fetch-router/routes";
 import { MatcherResourceError } from "@remix-run/route-pattern/match";
 
 import { createConfig } from "../config/config";
+import { registerConfig, retrieveConfig } from "../config/registry";
 import { importKeyRing } from "../crypto/keyring/ring";
 import { createCsrfMintStage } from "../form/csrf";
 import type { SerializedError } from "../logging/types";
@@ -180,9 +181,32 @@ describe("createApp", () => {
     expect(res.status).toBe(200);
     expect(await res.text()).toBe("postgres://localhost/test");
   });
+
+  it("resolves the one store registered on the app, which retrieveConfig reads back", async () => {
+    const first = createConfig({ name: "first" }, v.object({ name: v.string() }));
+    const second = createConfig({ name: "second" }, v.object({ name: v.string() }));
+    const app = createApp({ config: first });
+    expect(retrieveConfig(app)).toBe(first);
+    registerConfig(app, second);
+    mapHandler(app, "GET", "/", (context) => new Response((context as unknown as { config: { name: string } }).config.name));
+
+    const res = await app.request("/");
+    expect(await res.text()).toBe("second");
+  });
+
+  it("takes only a Config store as its config", () => {
+    // @ts-expect-error -- a plain object is not a store, and would answer every request 500
+    expect(() => createApp({ config: { dbUrl: "postgres://localhost/test" } })).not.toThrow();
+  });
 });
 
-describe("error path carries security headers (F9)", () => {
+const DEFAULT_CSP =
+  "default-src 'self'; script-src 'self' 'nonce-N'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; " +
+  "form-action 'self'; frame-ancestors 'none'; frame-src 'self'; object-src 'none'; base-uri 'self'; upgrade-insecure-requests";
+
+const withoutNonce = (csp: string | null): string | undefined => csp?.replace(/'nonce-[^']+'/, "'nonce-N'");
+
+describe("error path carries security headers", () => {
   it("attaches CSP, HSTS, and X-Content-Type-Options to a 500 response", async () => {
     const app = new Forge();
     app.use("*", createSecurityHeaders());
@@ -192,7 +216,7 @@ describe("error path carries security headers (F9)", () => {
 
     const res = await app.request("/boom");
     expect(res.status).toBe(500);
-    expect(res.headers.get("content-security-policy")).not.toBeNull();
+    expect(withoutNonce(res.headers.get("content-security-policy"))).toBe(DEFAULT_CSP);
     expect(res.headers.get("strict-transport-security")).toBe("max-age=63072000; includeSubDomains; preload");
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
   });
@@ -397,7 +421,7 @@ describe("HEAD requests", () => {
 
   it("cancels the GET body it discards", async () => {
     const app = createApp();
-    let cancelled = false;
+    let canceled = false;
     mapHandler(
       app,
       "GET",
@@ -406,7 +430,7 @@ describe("HEAD requests", () => {
         new Response(
           new ReadableStream<Uint8Array>({
             cancel() {
-              cancelled = true;
+              canceled = true;
             },
           }),
         ),
@@ -414,7 +438,7 @@ describe("HEAD requests", () => {
 
     const res = await app.request("/stream", { method: "HEAD" });
     expect(res.status).toBe(200);
-    expect(cancelled).toBe(true);
+    expect(canceled).toBe(true);
   });
 
   it("carries the GET's content-length", async () => {
@@ -427,8 +451,6 @@ describe("HEAD requests", () => {
     expect(headRes.headers.get("content-length")).toBe(getRes.headers.get("content-length"));
   });
 
-  // The router now serves HEAD off a GET route itself, so two layers strip the same body. Forge's
-  // rewrite reaches the router as a GET, which is what keeps the router's layer out of the way.
   it("reaches the handler as a GET, so the router's own HEAD handling never runs a second strip", async () => {
     const app = createApp();
     const methods: string[] = [];
@@ -468,7 +490,7 @@ describe("HEAD requests", () => {
   });
 });
 
-describe("/admin/* middleware matching (F3)", () => {
+describe("/admin/* middleware matching", () => {
   it("runs the guard for /admin and /admin/x but not /administrator", async () => {
     const hits: string[] = [];
     const app = new Forge();
@@ -506,7 +528,7 @@ describe("/admin/* middleware matching (F3)", () => {
   });
 });
 
-describe("security headers without a session (F10/F11)", () => {
+describe("security headers without a session", () => {
   it("emits CSP and HSTS on the session-less path", async () => {
     const app = new Forge();
     app.use("*", createSecurityHeaders());
@@ -514,20 +536,22 @@ describe("security headers without a session (F10/F11)", () => {
 
     const res = await app.request("/");
     expect(res.status).toBe(200);
-    expect(res.headers.get("content-security-policy")).not.toBeNull();
+    expect(withoutNonce(res.headers.get("content-security-policy"))).toBe(DEFAULT_CSP);
     expect(res.headers.get("strict-transport-security")).toBe("max-age=63072000; includeSubDomains; preload");
   });
 
-  it("builds headers once and leaves the response body intact", async () => {
+  it("leaves the response body intact", async () => {
     const app = new Forge();
     app.use("*", createSecurityHeaders());
     mapHandler(app, "GET", "/ok", () => new Response("ok"));
 
     const res = await app.request("/ok");
     expect(await res.text()).toBe("ok");
-    expect(res.headers.get("content-security-policy")).not.toBeNull();
+    expect(withoutNonce(res.headers.get("content-security-policy"))).toBe(DEFAULT_CSP);
   });
 });
+
+const ASSETS_ENV = { ASSETS: { fetch: async () => new Response("asset") } };
 
 describe("createApp — ordered wiring", () => {
   it("invokes middleware, routes, and finalize callbacks in order at construction", () => {
@@ -536,31 +560,18 @@ describe("createApp — ordered wiring", () => {
     expect(order).toEqual(["middleware", "routes", "finalize"]);
   });
 
-  it("registers the asset catch-all last so real routes win", async () => {
-    const app = createApp({
-      routes: (a) => mapHandler(a, "GET", "/page", () => new Response("real route")),
-      assets: true,
-      notFound: () => new Response("not found", { status: 404 }),
-    });
+  it("lets a `*` route from routes win the tie with the asset catch-all", async () => {
+    const app = createApp({ routes: (a) => mapHandler(a, "GET", "*", () => new Response("app catch-all")), assets: true });
 
-    const route = await app.request("/page");
-    expect(await route.text()).toBe("real route");
-
-    const missing = await app.request("/nope");
-    expect(missing.status).toBe(404);
-    expect(await missing.text()).toBe("not found");
+    const res = await app.request("/styles.css", {}, ASSETS_ENV);
+    expect(await res.text()).toBe("app catch-all");
   });
 
-  it("finalize routes are registered before the asset catch-all", async () => {
-    const app = createApp({
-      finalize: (a) => mapHandler(a, "GET", "/dev/logs", () => new Response("dev route")),
-      assets: true,
-      notFound: () => new Response("not found", { status: 404 }),
-    });
+  it("lets a `*` route from finalize win the tie with the asset catch-all", async () => {
+    const app = createApp({ finalize: (a) => mapHandler(a, "GET", "*", () => new Response("dev catch-all")), assets: true });
 
-    const res = await app.request("/dev/logs");
-    expect(res.status).toBe(200);
-    expect(await res.text()).toBe("dev route");
+    const res = await app.request("/styles.css", {}, ASSETS_ENV);
+    expect(await res.text()).toBe("dev catch-all");
   });
 
   it("middleware registered via the wiring field wraps routed handlers", async () => {
@@ -702,8 +713,6 @@ describe("createApp — a method mismatch, under the default `notFound`", () => 
     expect(await res.text()).toBe("hook ran");
   });
 
-  // The whole point of the default: a probe cannot tell a registered URL from an absent one, so the
-  // 404/405 split never becomes an oracle for enumerating routes a guard does not cover.
   it("answers a registered URL and an absent one identically, byte for byte", async () => {
     const app = createApp();
     mapHandler(app, "POST", "/internal/webhook", () => new Response("done"));
@@ -835,8 +844,6 @@ describe("createApp — a method mismatch, under `advertise`", () => {
     expect(res.headers.get("content-type")).toBe("text/plain; charset=utf-8");
   });
 
-  // The disclosure this mode opts into stops at the guard line: a guard that answers without calling
-  // `next()` means no dispatch ran, so there is no 405 to rebuild and no `Allow` to leak.
   it("never reaches a route a rejecting guard covers, so Allow stays behind the guard", async () => {
     const app = createApp({ methodMismatch: "advertise", middleware: (a) => a.use("/admin/*", () => new Response("denied", { status: 403 })) });
     mapHandler(app, "POST", "/admin/delete-user", () => new Response("done"));
@@ -856,8 +863,6 @@ describe("createApp — a method mismatch, under `advertise`", () => {
     expect(await res.text()).toBe("nope");
   });
 
-  // An `ANY` catch-all matches the mismatched method and wins dispatch, so the router never counts an
-  // allowed method. The mode governs routed URLs; a catch-all absorbing every method is its limit.
   it("is overridden by the asset catch-all, which answers the mismatch itself", async () => {
     const app = createApp<{ ASSETS?: { fetch: (req: Request) => Promise<Response> } }>({
       methodMismatch: "advertise",

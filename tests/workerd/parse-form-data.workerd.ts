@@ -43,8 +43,11 @@ for (const [encoding, build] of ENCODINGS) {
       expect(await res.text()).toBe("<p>Thanks, Jane.</p>");
     });
 
-    // The assertion the reported defect turns on: an always-`name` refusal names the first field the
-    // schema declares, not the one the submission got wrong, and is what an empty parsed body looks like.
+    test("escapes the submitted name in the success fragment", async ({ served }) => {
+      const res = await post(served.origin, { ...VALID, name: "<b>Jane</b>" });
+      expect(await res.text()).toBe("<p>Thanks, &lt;b&gt;Jane&lt;/b&gt;.</p>");
+    });
+
     test("names the field that failed, not the first the schema declares", async ({ served }) => {
       const res = await post(served.origin, { ...VALID, email: "not-an-email" });
       expect(res.status).toBe(422);

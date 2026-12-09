@@ -2,8 +2,9 @@ import { escapeHtml, sanitizeUrl } from "../../html/escape";
 import type { SafeHtml } from "../../html/html";
 import { isSafeHtml, markSafeHtml } from "../../html/html";
 import { createHtmlResponse } from "../../http/response";
-import { isBoundScriptUrl, isHandlerAttr } from "../../ui/contracts/bind-contract";
+import { hxBaseName, isBoundScriptUrl, isHandlerAttr, isScriptConfirm } from "../../ui/contracts/bind-contract";
 import { Fragment, isValidElement } from "./element";
+import { isScriptBoost } from "./hx-config";
 import type { JSXElement, JSXNode } from "./types";
 
 /** HTML5 void elements — no children, no closing tag. @internal */
@@ -106,14 +107,11 @@ function renderAttributes(props: Record<string, unknown>, lowerTag: string): str
 
     const attrName = key;
 
-    // Values are escaped but the name is emitted verbatim, so an untrusted spread key
-    // (e.g. ` onmouseover=…`) would otherwise inject attributes.
+    // The name is emitted unescaped, so an untrusted spread key such as ` onmouseover=…` would inject an attribute.
     if (!VALID_ATTR_NAME.test(attrName)) continue;
 
     const lowerName = attrName.toLowerCase();
 
-    // The shipped CSP is `style-src 'self'` with no `'unsafe-inline'`, so a `style="…"` attribute
-    // would be blocked by the browser anyway.
     if (lowerName === "style") continue;
 
     if (isHandlerAttr(attrName)) continue;
@@ -155,6 +153,8 @@ function renderAttributes(props: Record<string, unknown>, lowerTag: string): str
 
     // Dropped rather than collapsed to `"#"`, which htmx would fetch as the current page (HTMX.md §7a).
     if (isBoundScriptUrl(attrName, raw)) continue;
+    if (hxBaseName(attrName) === "hx-confirm" && isScriptConfirm(raw)) continue;
+    if (HX_CONFIG_ATTRS.has(hxBaseName(attrName)) && isScriptBoost(raw)) continue;
 
     let out = raw;
     if (URL_ATTRS.has(lowerName)) out = sanitizeUrl(raw);
@@ -164,6 +164,8 @@ function renderAttributes(props: Record<string, unknown>, lowerTag: string): str
 
   return attrs;
 }
+
+const HX_CONFIG_ATTRS: ReadonlySet<string> = new Set(["hx-boost", "hx-config"]);
 
 function isAsync(value: unknown): value is PromiseLike<unknown> {
   return value != null && typeof (value as Record<string, unknown>).then === "function";
@@ -198,7 +200,7 @@ function renderNodeSync(node: unknown): string | Promise<string> {
   if (typeof element.type === "function") {
     const fnResult = element.type(element.props);
     if (isAsync(fnResult)) {
-      return (fnResult as Promise<unknown>).then(renderNodeSync);
+      return Promise.resolve(fnResult).then(renderNodeSync);
     }
     return renderNodeSync(fnResult);
   }

@@ -63,6 +63,13 @@ describe("selectD1Entry()", () => {
     expect(selectD1Entry([DB, REPORTS], "reports-db", CONFIG_PATH)).toEqual(REPORTS);
   });
 
+  it("refuses a --db that names one entry's binding and another's database_name, naming both", () => {
+    const crossed: D1DatabaseConfig = { binding: "reports-db", database_name: "ledger-db" };
+    expect(() => selectD1Entry([REPORTS, crossed], "reports-db", CONFIG_PATH)).toThrow(
+      new CliError("invalid-args", "--db reports-db matches 2 d1_databases in /app/wrangler.jsonc: REPORTS (reports-db), reports-db (ledger-db)"),
+    );
+  });
+
   it("refuses a --db that matches neither field", () => {
     expect(() => selectD1Entry([DB, REPORTS], "ledger", CONFIG_PATH)).toThrow(
       "--db ledger matches no d1_databases binding or database_name in /app/wrangler.jsonc",

@@ -11,8 +11,6 @@ afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-// A profile is built rather than read from the tree: the header fields are what the check judges,
-// and a fixture that can be made wrong on purpose is the only way to show it rejects one.
 function profileOf(over: Partial<{ length: number; device: string; signature: string }> = {}): Uint8Array {
   const bytes = new Uint8Array(128);
   const view = new DataView(bytes.buffer);
@@ -46,6 +44,11 @@ describe("the committed ICC module is held against the profile beside it", () =>
     expect(checked(profileOf({ device: "prtr" }), stale).findings).not.toEqual([]);
   });
 
+  test("fails where the module carries the profile's bytes but a hand edit beside them", () => {
+    const edited = renderIccModule("profile.icc", profileOf()).replace("let decoded", "// edited by hand\nlet decoded");
+    expect(checked(profileOf(), edited).findings.at(0)?.message).toBe("the committed ICC module no longer carries the profile beside it");
+  });
+
   test("fails where the module is missing altogether", () => {
     const root = mkdtempSync(resolve(tmpdir(), "forge-icc-"));
     roots.push(root);
@@ -54,8 +57,6 @@ describe("the committed ICC module is held against the profile beside it", () =>
   });
 });
 
-// A valid encoding of an invalid profile is a file declaring an intent no checker accepts, so the
-// profile itself is judged and not only the round trip.
 describe("the profile itself is one PDF/A can name as an output intent", () => {
   test("rejects a device class PDF/A does not admit", () => {
     expect(

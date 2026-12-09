@@ -14,8 +14,8 @@ The file is organized by how strongly forge holds each pair, because that streng
 - **Tier B** is behavior the platform now implements: a dialog, a disclosure, a reveal. Each is a `Default:`.
 - **Tier C** is the authoring form — how a stylesheet is ordered, scoped and wrapped. Each is a `Default:` too.
 
-Patterns already named elsewhere keep their ids — `forge-ui-reduced-motion` in [`../floor.md`][floor] and `forge-ui-interaction-focus-visible` in
-[`09-interaction.md`][interaction] — and are cited, never restated, because a second id for one sentence splits every finding that rests on it.
+Patterns already named elsewhere — `forge-ui-reduced-motion` in [`../floor.md`][floor] and `forge-ui-interaction-focus-visible` in
+[`09-interaction.md`][interaction] — are cited here, not restated.
 
 Where a rule is wrong for one line, such as a physical inset that is meant not to mirror or a panel that is meant not to light-dismiss, the
 departure is stated at that line with a written reason: `forge-suppression-needs-reason` holds an `oxlint-disable` to one, and
@@ -41,7 +41,6 @@ departure is stated at that line with a written reason: `forge-suppression-needs
 - §3d Restyled controls and `accent-color`: `accent-color`, and the view transition a full navigation earns
 - §3e Balanced headings and sized fields: `text-balance` at `text-2xl` and up, `text-pretty` on body copy, and a self-sizing `Textarea`
 - §3f The one modern answer forge refuses: ring, border and outline tokens are excluded outright
-- §4 Sources of the platform catalog: the curation this file's catalog rests on, and what was re-derived
 
 ---
 
@@ -87,8 +86,7 @@ screen-reader user is told that the page behind is unavailable, and can still ta
 `aria-modal` is the one claim that a popover still cannot make good on, and it stays flagged wherever it appears.
 
 <!-- rule:forge-ui-platform-native-popover --> Light dismissal is the discriminator, and it is not configurable: an `auto` popover closes on an
-outside click and on Escape. A panel whose whole purpose is to stay open is not a popover, however it is positioned. This rule looks at the file as
-a whole: a module that declares a popover anywhere is taken to be using the API.
+outside click and on Escape. A panel whose whole purpose is to stay open is not a popover, however it is positioned.
 
 ### 2b. Disclosure and inertness
 
@@ -116,7 +114,7 @@ was open comes back wrong.
 // Right.
 import { Collapsible, createIcon, Dialog } from "@y-core/forge/ui/core";
 
-const AppIcon = createIcon("/assets/icons.svg");
+const AppIcon = createIcon(assets.path("sprites/ui.svg"));
 
 <Dialog id='details' openModal label='Details'>
   <Collapsible>
@@ -188,8 +186,8 @@ every other motion.
 
 ### 2g. Detecting the theme in script
 
-<!-- rule:forge-ui-platform-theme-detection --> `ThemeToggle` from `@y-core/forge/ui/chrome` writes an explicit preference through `THEME_ATTR`,
-`DARK_CLASS` and `THEME_STORAGE_KEY`, and `FOUC_SCRIPT` applies it before first paint. The media query does not report that preference, because it
+<!-- rule:forge-ui-platform-theme-detection --> `ThemeToggle` from `@y-core/forge/ui/chrome` writes an explicit preference, and `FOUC_SCRIPT`
+applies it before first paint. The media query does not report that preference, because it
 is not the OS's. A class-driven or attribute-driven theme is script's job by construction; a value that only ever follows the OS is not.
 
 ---
@@ -204,13 +202,16 @@ consequence of each, not its syntax.
 <!-- rule:forge-ui-platform-layer --> That consequence is also the trap in a partial migration: moving _some_ of a sheet into a layer inverts the
 order it had, because everything left outside now wins.
 
-<!-- rule:forge-ui-platform-nesting --> Nesting alone is not a reason to compile anything. One difference matters before a migration: native nesting
-resolves a bare type selector differently from the preprocessor, which needs no `&` in front of an element name.
+<!-- rule:forge-ui-platform-nesting --> Nesting alone is not a reason to compile anything, but native nesting differs from a preprocessor's in
+ways that matter before a migration. It cannot build a selector from a fragment, so a preprocessor's `&__title` or `&-active` has to be written out
+in full. And it matches the parent as if wrapped in `:is()`, so a nested rule under a selector list takes the specificity of the list's most
+specific member, where the preprocessor's expansion gave each member its own.
 
 <!-- rule:forge-ui-platform-scope --> Forge's own stylesheet reaches components through `[data-slot~="…"]` attribute selectors rather than a class
 prefix, so this is a rule about an app's own sheet rather than about forge's.
 
-<!-- rule:forge-ui-platform-selector-list -->
+<!-- rule:forge-ui-platform-selector-list --> Four or more selectors are read as one subject, and `:is()` states the shared part once where a comma
+list repeats it per item.
 
 ### 3b. Container queries and subgrid
 
@@ -228,8 +229,8 @@ sized one did not.
 needs it declared above both. `Collapsible` and `Accordion` are the disclosures `forge-ui-interaction-no-motion-on-layout` carves out for this
 reason: their height change is the moment, not an accident of it.
 
-<!-- rule:forge-ui-platform-display-contents --> The check flags only a bare `<div>` or `<span>`, so an `<hgroup>` that names a heading and its
-intro is not flagged, and any other group's `<div>` clears only with a `modern-css-allow` reason. Neither `<header>` nor `<section>` is a neutral
+<!-- rule:forge-ui-platform-display-contents --> An `<hgroup>` names a heading and its intro as one group, which a bare wrapper does not. Neither
+`<header>` nor `<section>` is a neutral
 name for the group. A `<header>` outside sectioning content is a second `banner` landmark, and it is invalid inside a `<footer>`. A `<section>` is
 sectioning content that wants a heading of its own. `forge-ui.css` uses `display: contents` for the theme-icon spans, which are wrappers around a
 glyph and nothing else. Check the accessibility role too: older engines drop the box's role with it, so a wrapper that carries one is not a
@@ -237,26 +238,26 @@ candidate.
 
 ### 3d. Restyled controls and `accent-color`
 
-<!-- rule:forge-ui-platform-accent-color --> That override is forge's own position, not a hypothetical, and `forge-ui-affordance-replacement` is
-why. Suppressing the appearance gives up the exemption that WCAG 1.4.11 grants an unmodified control. The replacement therefore owes both an
-explicit `border-input` boundary with a `checked:bg-primary` fill **and** the forced-colors block that gives a High Contrast reader two
-distinguishable squares. `accent-color` tints the control and cannot change its shape, so it is the right answer only where the shape was never in
+<!-- rule:forge-ui-platform-accent-color --> That override is forge's own position, not a hypothetical, and `forge-ui-affordance-replacement`
+in [`../floor.md`][floor] §1e says what the redrawn mark owes. `accent-color` tints the control and cannot change its shape, so it is the right
+answer only where the shape was never in
 question.
 
 <!-- rule:forge-ui-platform-view-transition --> The opt-in animates only a same-origin navigation whose outgoing and incoming documents both carry
 it. `startViewTransition()` is the same-document API: it animates a DOM change made in its callback. Wrapping a navigation in it animates nothing,
-because the document unloads before the new state is captured. A fragment swap belongs to [`11-htmx.md`][htmx]. This rule is the document-level
-case, and `forge-ui-reduced-motion` gates the whole moment.
+because the document unloads before the new state is captured. This rule is the document-level case, and `forge-ui-reduced-motion` gates the
+whole moment.
 
 ### 3e. Balanced headings and sized fields
 
 <!-- rule:forge-ui-platform-text-balance --> That cap is why the rule states a condition rather than an always: past it the property silently does
 nothing, and a heading you believed was balanced is not.
 
-<!-- rule:forge-ui-platform-text-pretty -->
+<!-- rule:forge-ui-platform-text-pretty --> Pretty wrapping keeps a paragraph from ending on one stranded word, the line a reader's eye lands on
+last.
 
-<!-- rule:forge-ui-platform-field-sizing-adopt --> This is the unadopted case of `forge-ui-platform-field-sizing`, which is the scripted one; the
-override is the same, and so is the caution — once the control sizes to content, `rows` stops being the height and only a `max-h-*` step bounds it.
+<!-- rule:forge-ui-platform-field-sizing-adopt --> This is the unadopted case of `forge-ui-platform-field-sizing`, which is the scripted one, and
+`forge-ui-platform-field-sizing-bound` bounds it the same way: once the control sizes to content, `rows` stops being its height.
 
 ### 3f. The one modern answer forge refuses
 
@@ -265,14 +266,17 @@ preference. A mix with `transparent` composites against the backdrop. A ring exp
 not against the surface, and lands under the 3:1 non-text floor that WCAG 1.4.11 sets for a focus indicator. [`09-interaction.md`][interaction]'s
 `forge-ui-interaction-ring-token` states what those tokens are instead.
 
-Stating the exclusion here, and not narrowing the rule, keeps a reader from wondering why the derived token they wrote was never suggested.
-`forge-ui-contrast-floor` is Floor and outranks this Default wherever the two meet. `forge-ui-color-scale-no-adhoc-tint` is the same instinct stated
-in utility terms: move a stop along the ramp rather than faking the step in between.
+`forge-ui-contrast-floor` is Floor and outranks this Default wherever the two meet. `forge-ui-color-scale-no-adhoc-tint` is the neighboring case
+in utility terms: an opacity tint of a scale color composites against whatever is behind it, where a mix of two opaque values paints the same shade
+on every surface.
 
 ```css
 /* Wrong — a second literal, and a ring expressed as a tint. */
 .panel-hover {
   background: #eceef0;
+}
+.panel-hover:focus-visible {
+  outline: 2px solid color-mix(in oklch, var(--ring), transparent 40%);
 }
 
 /* Costs: a shade that stops tracking the token it came from, and a focus indicator whose measured
@@ -282,21 +286,10 @@ in utility terms: move a stop along the ramp rather than faking the step in betw
 .panel-hover {
   background: color-mix(in oklch, var(--card), var(--foreground) 6%);
 }
+.panel-hover:focus-visible {
+  outline: 2px solid var(--ring);
+}
 ```
 
----
-
-## 4. Sources of the platform catalog
-
-The catalog this file rests on — which hand-written patterns are worth naming at all, and which platform feature replaces each one — is curated by
-**CSS Radar** (`cssradar.com`) and by **modern-css.com**, together with the two reference articles they publish on the subject. That curation is
-what is credited here: the selection is theirs.
-
-Every rule above is written fresh. Each was re-derived against forge's own components, tokens and utilities, its trigger stated to match what
-forge's own check detects, and its override condition argued from the consequence of adopting the feature rather than carried over from any source.
-See [`UI_DESIGN_GUIDANCE.md`][udg-7] §7 for the constraint this footer discharges.
-
 [floor]: ../floor.md
-[htmx]: ./11-htmx.md
 [interaction]: ./09-interaction.md
-[udg-7]: ../../../../docs/UI_DESIGN_GUIDANCE.md#7-sourcing-constraint-and-attribution

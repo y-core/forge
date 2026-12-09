@@ -4,8 +4,8 @@ import { describe, expect, it } from "bun:test";
 
 import { readAttribute, readAttributes, readClasses, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
+import { TONES } from "../contracts/vocabulary";
 import { Table } from "./table";
-import { TONES } from "./utils/tone";
 
 const TABLE = 'data-slot="table"';
 
@@ -130,8 +130,6 @@ describe("Table", () => {
 });
 
 describe("Table.Row", () => {
-  // `aria-selected` is meaningful inside a `grid`, and a `<tr>` in a plain `<table>` is a `row` in a
-  // `table` — no selection model to report it to, so the attribute painted and announced nothing.
   it("paints a selected row without claiming a selection a plain table cannot report", async () => {
     const selected = readAttributes(await render(<Table.Row selected>r</Table.Row>));
 
@@ -140,10 +138,13 @@ describe("Table.Row", () => {
     expect(readAttributes(await render(<Table.Row>r</Table.Row>))).toEqual({ "data-slot": "table-row" });
   });
 
-  it("tints a selected row, which is the whole of what the state does", async () => {
+  it("tints a selected row and draws a bar on its leading cell, so the state is not carried by color alone", async () => {
     const html = await render(<Table.Row selected>r</Table.Row>);
 
-    expect(diffClasses(html, await render(<Table.Row>r</Table.Row>))).toEqual({ added: ["bg-primary-soft"], dropped: [] });
+    expect(diffClasses(html, await render(<Table.Row>r</Table.Row>))).toEqual({
+      added: ["bg-primary-soft", "*:first:inset-shadow-[2px_0_0_0_currentColor]", "rtl:*:first:inset-shadow-[-2px_0_0_0_currentColor]"],
+      dropped: [],
+    });
   });
 
   it("paints no hover fill on a toned row in any tone, since the row takes no pointer action", async () => {
@@ -180,7 +181,7 @@ describe("Table.Row", () => {
     );
 
     expect(diffClasses(html, await render(<Table.Row tone='success'>r</Table.Row>))).toEqual({
-      added: ["bg-primary-soft"],
+      added: ["bg-primary-soft", "*:first:inset-shadow-[2px_0_0_0_currentColor]", "rtl:*:first:inset-shadow-[-2px_0_0_0_currentColor]"],
       dropped: ["bg-(--tone-soft)"],
     });
   });

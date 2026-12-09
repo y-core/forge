@@ -5,8 +5,6 @@ import { compiledCss, mount } from "../client/browser.fixture";
 
 const STRIP = "flex snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain rounded-box [scrollbar-width:thin] motion-safe:scroll-smooth";
 
-// The markup `Carousel` renders, written out so the spec reads the same classes the component emits
-// and compiles exactly those; the dot row is reduced to the anchors that matter.
 function carousel(snap: "start" | "center"): string {
   const items = [1, 2, 3]
     .map(
@@ -68,8 +66,6 @@ test("a center-snapping slide settles on the strip's center", { tag: "@cross-eng
   expect(Math.abs(itemCenter - after.stripWidth / 2)).toBeLessThanOrEqual(1);
 });
 
-// Chromium focuses a scrollable element even without `tabindex`, so this proves the behavior WCAG
-// 2.1.1 requires and not the attribute, which `carousel.test.tsx` asserts instead.
 test("the strip takes focus from the keyboard and scrolls with the arrow keys", { tag: "@cross-engine" }, async ({ page }) => {
   await mountCarousel(page, "start");
 

@@ -12,18 +12,17 @@ import { createUserStore } from "../auth/stores/users";
 import { ok } from "../result/result";
 import { createD1Client } from "../storage/db/client";
 import { sql } from "../storage/db/sql";
+import { convertUuidToBytes } from "../storage/db/uuid";
 import { createFakeAuthD1 } from "./auth-fakes";
 
 const ADA = "018f0000-0000-7000-8000-000000000001";
 const GRACE = "018f0000-0000-7000-8000-000000000002";
 const OPERATOR = "018f0000-0000-7000-8000-000000000003";
 
-const HANDLE = new Uint8Array([1, 2, 3, 4]);
+const fixedHandle = new Uint8Array([1, 2, 3, 4]);
 
-// Driven through the real stores rather than asserted against hand-written rows: what this fake owes
-// a consumer is that forge's own statements read back, which only the statements themselves prove.
 function stores(users: Parameters<typeof createFakeAuthD1>[0]) {
-  const client = createD1Client(createFakeAuthD1(users) as never);
+  const client = createD1Client(createFakeAuthD1(users));
   return {
     users: createUserStore(client),
     factors: createFactorStore(client),
@@ -34,7 +33,7 @@ function stores(users: Parameters<typeof createFakeAuthD1>[0]) {
 }
 
 const ACCOUNTS = [
-  { id: ADA, email: "Ada@Example.com", webauthnId: HANDLE, factors: [{ kind: "passkey" }, { kind: "totp-app", confirmedAt: null }] },
+  { id: ADA, email: "Ada@Example.com", webauthnId: fixedHandle, factors: [{ kind: "passkey" }, { kind: "totp-app", confirmedAt: null }] },
   { id: GRACE, email: "grace@example.com", isAdmin: true, deactivatedAt: 99 },
 ];
 
@@ -56,13 +55,13 @@ describe("createFakeAuthD1 through the user store", () => {
     expect(found.ok && found.data?.deactivatedAt).toBe(99);
   });
 
-  it("keeps a `null` verification stamp, so an account that never answered a link is modelled as one", async () => {
+  it("keeps a `null` verification stamp, so an account that never answered a link is modeled as one", async () => {
     const found = await stores([{ id: ADA, email: "ada@example.com", emailVerifiedAt: null }]).users.findById(ADA);
     expect(found.ok && found.data?.emailVerifiedAt).toBeNull();
   });
 
   it("finds an account by its WebAuthn handle", async () => {
-    const found = await stores(ACCOUNTS).users.findByWebAuthnId(HANDLE);
+    const found = await stores(ACCOUNTS).users.findByWebAuthnId(fixedHandle);
     expect(found.ok && found.data?.id).toBe(ADA);
   });
 
@@ -111,7 +110,6 @@ describe("createFakeAuthD1 through the factor store", () => {
     expect([asked, both]).toEqual([ok([]), ok(["passkey"])]);
   });
 
-  // An unconfirmed row is what an owed enrollment looks like to the registry, so it has to survive.
   it("keeps an unconfirmed enrollment unconfirmed, and confirms the rest by default", async () => {
     const found = await stores(ACCOUNTS).factors.listByUser(ADA);
     expect(found.ok && found.data.map((row) => row.confirmedAt)).toEqual([1, null]);
@@ -129,7 +127,7 @@ describe("createFakeAuthD1 through the admin user store", () => {
     expect(listed.ok && listed.data.map((row) => row.id)).toEqual([GRACE, ADA]);
   });
 
-  it("honours the page limit", async () => {
+  it("honors the page limit", async () => {
     const listed = await stores(ACCOUNTS).admin.list({ limit: 1 });
     expect(listed.ok && listed.data.map((row) => row.id)).toEqual([GRACE]);
   });
@@ -225,7 +223,7 @@ describe("createFakeAuthD1 through the session store", () => {
   const EXPIRES = 1_000 + AUTH_SESSION_MAX_MS;
 
   function sessionStores(users: Parameters<typeof createFakeAuthD1>[0] = ACCOUNTS, options?: Parameters<typeof createAuthSessionStore>[1]) {
-    const client = createD1Client(createFakeAuthD1(users) as never);
+    const client = createD1Client(createFakeAuthD1(users));
     return { sessions: createAuthSessionStore(client, options), admin: createAdminUserStore(client), users: createUserStore(client) };
   }
 
@@ -332,9 +330,9 @@ describe("createFakeAuthD1 through the session store", () => {
     };
     const [kept, other, theirs] = [await idOf(TOKEN), await idOf(OTHER), await idOf(THIRD)];
     const outcomes = [
-      await sessions.revoke(ADA, kept, 2_000, { keep: TOKEN }),
-      await sessions.revoke(ADA, theirs, 2_000, { keep: TOKEN }),
-      await sessions.revoke(ADA, other, 2_000, { keep: TOKEN }),
+      await sessions.revoke(ADA, kept, 2_000, { sessionTokenHash: TOKEN }),
+      await sessions.revoke(ADA, theirs, 2_000, { sessionTokenHash: TOKEN }),
+      await sessions.revoke(ADA, other, 2_000, { sessionTokenHash: TOKEN }),
     ];
     expect({ outcomes, left: [await idOf(TOKEN), await idOf(OTHER), await idOf(THIRD)] }).toEqual({
       outcomes: [ok(false), ok(false), ok(true)],
@@ -360,7 +358,7 @@ describe("createFakeAuthD1 through the session store", () => {
     await sessions.create({ tokenHash: TOKEN, ...live }, null);
     await sessions.create({ tokenHash: OTHER, ...live }, null);
     await sessions.create({ tokenHash: THIRD, ...live, userId: GRACE }, null);
-    const revoked = await sessions.revokeOthers(ADA, 2_000, { keep: TOKEN });
+    const revoked = await sessions.revokeOthers(ADA, 2_000, { sessionTokenHash: TOKEN });
     const owners = await Promise.all(
       [TOKEN, OTHER, THIRD].map(async (hash) => {
         const found = await sessions.resolve(hash, 2_000);
@@ -372,7 +370,7 @@ describe("createFakeAuthD1 through the session store", () => {
 
   it("purges the rows expired at or before the instant, and keeps a later one", async () => {
     const db = createFakeAuthD1(ACCOUNTS);
-    const client = createD1Client(db as never);
+    const client = createD1Client(db);
     const sessions = createAuthSessionStore(client);
     await sessions.create({ tokenHash: TOKEN, ...live }, null);
     await sessions.create({ tokenHash: OTHER, ...live, signedInAt: 1_001 }, null);
@@ -383,7 +381,7 @@ describe("createFakeAuthD1 through the session store", () => {
 
   it("deletes only as many expired rows as one bounded purge step names, the earliest-expiring first", async () => {
     const db = createFakeAuthD1(ACCOUNTS);
-    const client = createD1Client(db as never);
+    const client = createD1Client(db);
     const sessions = createAuthSessionStore(client, { idleTimeoutMs: null });
     await sessions.create({ tokenHash: THIRD, ...live, signedInAt: 1_002 }, null);
     await sessions.create({ tokenHash: TOKEN, ...live, signedInAt: 1_000 }, null);
@@ -449,7 +447,7 @@ describe("createFakeAuthD1 through the session store", () => {
   it("deletes every row of a user whose factors an administrator resets", async () => {
     const { sessions, admin } = sessionStores();
     await sessions.create({ tokenHash: TOKEN, ...live }, null);
-    await admin.resetFactors(ADA, 2_000, OPERATOR);
+    await admin.resetFactors({ id: ADA, at: 2_000, adminId: OPERATOR });
     expect(await sessions.resolve(TOKEN, 2_000)).toEqual(ok(null));
   });
 });
@@ -483,7 +481,7 @@ describe("createFakeAuthD1 through an account removal", () => {
   ];
 
   function removing(users: Parameters<typeof createFakeAuthD1>[0]) {
-    const client = createD1Client(createFakeAuthD1(users) as never);
+    const client = createD1Client(createFakeAuthD1(users));
     return {
       sessions: createAuthSessionStore(client),
       adminUsers: createAdminUserStore(client),
@@ -530,7 +528,7 @@ describe("createFakeAuthD1 through an account removal", () => {
 
   for (const { title, users, target, expected } of removals) {
     it(`drops ${title} sessions through the guarded account delete, and every other owner's stay`, async () => {
-      const client = createD1Client(createFakeAuthD1(users) as never);
+      const client = createD1Client(createFakeAuthD1(users));
       const sessions = createAuthSessionStore(client);
       for (const [index, user] of users.entries()) {
         await sessions.create(
@@ -558,13 +556,13 @@ describe("createFakeAuthD1 through a deactivation", () => {
   ];
 
   function deactivating(users: Parameters<typeof createFakeAuthD1>[0] = MEMBERS) {
-    const client = createD1Client(createFakeAuthD1(users) as never);
+    const client = createD1Client(createFakeAuthD1(users));
     return { sessions: createAuthSessionStore(client), admin: createAdminUserStore(client), users: createUserStore(client) };
   }
 
   it("records the deactivation on the account, so every later read finds it deactivated", async () => {
     const { admin, users } = deactivating();
-    const outcome = await admin.setDeactivated(ADA, true, 4_000, OPERATOR);
+    const outcome = await admin.setDeactivated({ id: ADA, deactivated: true, at: 4_000, adminId: OPERATOR });
     const found = await users.findById(ADA);
     expect({ outcome, deactivatedAt: found.ok && found.data?.deactivatedAt }).toEqual({ outcome: ok("changed"), deactivatedAt: 4_000 });
   });
@@ -572,15 +570,15 @@ describe("createFakeAuthD1 through a deactivation", () => {
   it("deletes the deactivated user's session rows in the same batch", async () => {
     const { sessions, admin } = deactivating();
     await sessions.create({ tokenHash: TOKEN, userId: ADA, signedInAt: 1_000, signedInWith: "email-otp" }, null);
-    await admin.setDeactivated(ADA, true, 4_000, OPERATOR);
-    await admin.setDeactivated(ADA, false, 5_000, OPERATOR);
+    await admin.setDeactivated({ id: ADA, deactivated: true, at: 4_000, adminId: OPERATOR });
+    await admin.setDeactivated({ id: ADA, deactivated: false, at: 5_000, adminId: OPERATOR });
     expect(await sessions.resolve(TOKEN, 6_000)).toEqual(ok(null));
   });
 
   it("refuses to deactivate the last admin who could sign in, and leaves that admin's sessions", async () => {
     const { sessions, admin, users } = deactivating();
     await sessions.create({ tokenHash: TOKEN, userId: GRACE, signedInAt: 1_000, signedInWith: "email-otp" }, null);
-    const outcome = await admin.setDeactivated(GRACE, true, 4_000, OPERATOR);
+    const outcome = await admin.setDeactivated({ id: GRACE, deactivated: true, at: 4_000, adminId: OPERATOR });
     const [found, held] = await Promise.all([users.findById(GRACE), sessions.resolve(TOKEN, 6_000)]);
     expect({ outcome, deactivatedAt: found.ok && found.data?.deactivatedAt, held: held.ok && held.data?.user.id }).toEqual({
       outcome: ok("last-admin-deactivate"),
@@ -591,8 +589,8 @@ describe("createFakeAuthD1 through a deactivation", () => {
 
   it("clears the mark on reactivation, so the account signs in again", async () => {
     const { admin, users } = deactivating();
-    await admin.setDeactivated(ADA, true, 4_000, OPERATOR);
-    const outcome = await admin.setDeactivated(ADA, false, 5_000, OPERATOR);
+    await admin.setDeactivated({ id: ADA, deactivated: true, at: 4_000, adminId: OPERATOR });
+    const outcome = await admin.setDeactivated({ id: ADA, deactivated: false, at: 5_000, adminId: OPERATOR });
     const found = await users.findById(ADA);
     expect({ outcome, deactivatedAt: found.ok && found.data?.deactivatedAt }).toEqual({ outcome: ok("changed"), deactivatedAt: null });
   });
@@ -600,10 +598,10 @@ describe("createFakeAuthD1 through a deactivation", () => {
   it("reports an id it holds no account for as not found, either way", async () => {
     const { admin } = deactivating();
     const missing = "018f0000-0000-7000-8000-00000000ffff";
-    expect([await admin.setDeactivated(missing, true, 4_000, OPERATOR), await admin.setDeactivated(missing, false, 4_000, OPERATOR)]).toEqual([
-      ok("not-found"),
-      ok("not-found"),
-    ]);
+    expect([
+      await admin.setDeactivated({ id: missing, deactivated: true, at: 4_000, adminId: OPERATOR }),
+      await admin.setDeactivated({ id: missing, deactivated: false, at: 4_000, adminId: OPERATOR }),
+    ]).toEqual([ok("not-found"), ok("not-found")]);
   });
 });
 
@@ -615,7 +613,7 @@ describe("createFakeAuthD1 through the security events a write records", () => {
   ];
 
   function recording() {
-    const client = createD1Client(createFakeAuthD1(MEMBERS) as never);
+    const client = createD1Client(createFakeAuthD1(MEMBERS));
     return { sessions: createAuthSessionStore(client), admin: createAdminUserStore(client), events: createSecurityEventStore(client) };
   }
 
@@ -636,10 +634,10 @@ describe("createFakeAuthD1 through the security events a write records", () => {
 
   it("records a deactivation and a reactivation under the acting admin, newest first, and nothing for a no-op or a refusal", async () => {
     const { admin, events } = recording();
-    await admin.setDeactivated(ADA, true, 4_000, OPERATOR);
-    await admin.setDeactivated(ADA, true, 4_500, OPERATOR);
-    await admin.setDeactivated(ADA, false, 5_000, OPERATOR);
-    await admin.setDeactivated(GRACE, true, 6_000, OPERATOR);
+    await admin.setDeactivated({ id: ADA, deactivated: true, at: 4_000, adminId: OPERATOR });
+    await admin.setDeactivated({ id: ADA, deactivated: true, at: 4_500, adminId: OPERATOR });
+    await admin.setDeactivated({ id: ADA, deactivated: false, at: 5_000, adminId: OPERATOR });
+    await admin.setDeactivated({ id: GRACE, deactivated: true, at: 6_000, adminId: OPERATOR });
     expect([await typesOf(events, ADA), await typesOf(events, GRACE)]).toEqual([
       [
         ["account-reactivated", null, OPERATOR, true],
@@ -659,7 +657,7 @@ describe("createFakeAuthD1 through a purge", () => {
         { id: ADA, email: "ada@example.com", emailVerifiedAt: null, createdAt: 1 },
         { id: GRACE, email: "grace@example.com", emailVerifiedAt: null, createdAt: 2 },
         { id: OPERATOR, email: "operator@example.com", createdAt: 1 },
-      ]) as never,
+      ]),
     );
     const sessions = createAuthSessionStore(client, { idleTimeoutMs: null });
     const users = createUserStore(client);
@@ -674,7 +672,15 @@ describe("createFakeAuthD1 through a purge", () => {
     const session = await sessions.resolve(new Uint8Array(32).fill(7), PURGE_AT);
     expect({ purged, found, session }).toEqual({
       purged: ok({
-        deleted: { challenges: 0, nonces: 0, signIns: 0, users: 1, securityEvents: 0, accessGrants: 0, tombstones: 0 },
+        deleted: [
+          { table: "challenges", rows: 0 },
+          { table: "nonces", rows: 0 },
+          { table: "sessions", rows: 0 },
+          { table: "securityEvents", rows: 0 },
+          { table: "accessTokens", rows: 0 },
+          { table: "tombstones", rows: 0 },
+          { table: "users", rows: 1 },
+        ],
         complete: true,
         blocked: [],
       }),
@@ -685,7 +691,7 @@ describe("createFakeAuthD1 through a purge", () => {
 
   it("deletes the lapsed challenges, sessions and security events, and keeps a challenge still live", async () => {
     const signedIn = Date.now();
-    const client = createD1Client(createFakeAuthD1(ACCOUNTS) as never);
+    const client = createD1Client(createFakeAuthD1(ACCOUNTS));
     const challenges = createChallengeStore(client);
     const sessions = createAuthSessionStore(client, { idleTimeoutMs: null });
     await challenges.put("dead", { challenge: "c1", sessionId: "s1" }, 1);
@@ -698,11 +704,51 @@ describe("createFakeAuthD1 through a purge", () => {
     const live = await challenges.take("live");
     expect({ purged, live: live.ok && live.data }).toEqual({
       purged: ok({
-        deleted: { challenges: 1, nonces: 0, signIns: 2, users: 0, securityEvents: 2, accessGrants: 0, tombstones: 0 },
+        deleted: [
+          { table: "challenges", rows: 1 },
+          { table: "nonces", rows: 0 },
+          { table: "sessions", rows: 2 },
+          { table: "securityEvents", rows: 2 },
+          { table: "accessTokens", rows: 0 },
+          { table: "tombstones", rows: 0 },
+          { table: "users", rows: 0 },
+        ],
         complete: true,
         blocked: [],
       }),
       live: { challenge: "c2", sessionId: "s2" },
     });
+  });
+});
+
+describe("createFakeAuthD1 on a statement it does not model", () => {
+  it("answers no rows to an unmodeled SELECT, and to a near-miss of a modeled one, rather than throwing", async () => {
+    const db = createFakeAuthD1(ACCOUNTS);
+    const ada = convertUuidToBytes(ADA);
+    const read = async (statement: string) => (await db.prepare(statement).bind(ada).all()).results;
+    expect({
+      modeled: (await read("SELECT id FROM auth_users WHERE id = ?")).length,
+      nearMiss: await read("SELECT id FROM auth_users WHERE id = ? AND 1 = 1"),
+      unmodeled: await read("SELECT name FROM auth_unknown WHERE id = ?"),
+    }).toEqual({ modeled: 1, nearMiss: [], unmodeled: [] });
+  });
+});
+
+describe("createFakeAuthD1 on a failed batch", () => {
+  const NONCE_INSERT = "INSERT INTO auth_nonces (key, expires_at) VALUES (?, ?) ON CONFLICT (key) DO NOTHING";
+  const failing = { failOn: (statement: string) => (statement === "SELECT boom" ? new Error("boom") : null) };
+
+  it("rolls back every write the batch made before the statement that failed, as D1 does", async () => {
+    const db = createFakeAuthD1([], failing);
+    const failed = db.batch([db.prepare(NONCE_INSERT).bind("n1", 1), db.prepare("SELECT boom").bind()]);
+    await expect(failed).rejects.toThrow("boom");
+    expect((await db.prepare(NONCE_INSERT).bind("n1", 1).run()).meta.changes).toBe(1);
+  });
+
+  it("rolls back a failed batch run through a session too", async () => {
+    const db = createFakeAuthD1([], failing);
+    const session = db.withSession!("first-primary");
+    await expect(session.batch([session.prepare(NONCE_INSERT).bind("n1", 1), session.prepare("SELECT boom").bind()])).rejects.toThrow("boom");
+    expect((await db.prepare(NONCE_INSERT).bind("n1", 1).run()).meta.changes).toBe(1);
   });
 });

@@ -12,8 +12,6 @@ export const SWAP = {
   none: "none",
 } as const;
 
-// Only the query is edited: resolving the string against any base would rewrite a relative path
-// (`?q=1`, `../items`, `//host/items`) into one that names another route, and drop its fragment.
 function withQueryParam(path: string, key: string, value: string, extras?: Record<string, string>): string {
   const hashAt = path.indexOf("#");
   const fragment = hashAt === -1 ? "" : path.slice(hashAt);
@@ -54,7 +52,7 @@ interface InlineValidationProps {
 }
 
 /** Builds `hx-*` attributes for inline field validation on change/blur. @public */
-export function inlineValidation(p: InlineValidationProps): HxAttrs {
+export function createInlineValidationAttrs(p: InlineValidationProps): HxAttrs {
   return createHxAttrs({
     get: p.get,
     target: p.target,

@@ -2,10 +2,10 @@ import { describe, expect, it } from "bun:test";
 
 import { D1_RETRY_POLICY, retryWithBackoff, sleepFor } from "./retry";
 
-const BUSY = new Error("busy");
+const fixedBusy = new Error("busy");
 const POLICY = { attempts: 5, baseDelayMs: 100, maxDelayMs: 300 };
 
-function failing(times: number, error: Error = BUSY) {
+function failing(times: number, error: Error = fixedBusy) {
   const seen: number[] = [];
   const attempt = (tried: number) => {
     seen.push(tried);
@@ -34,7 +34,7 @@ describe("retryWithBackoff()", () => {
   it("doubles the ceiling of each wait up to the cap, and stops at the last attempt without sleeping after it", async () => {
     const { seen, attempt } = failing(10);
     const { waits, clock } = recordingClock(() => 0.999_999);
-    await expect(retryWithBackoff(attempt, () => true, POLICY, clock)).rejects.toBe(BUSY);
+    await expect(retryWithBackoff(attempt, () => true, POLICY, clock)).rejects.toBe(fixedBusy);
     expect([seen, waits]).toEqual([
       [1, 2, 3, 4, 5],
       [99, 199, 299, 299],
@@ -52,17 +52,17 @@ describe("retryWithBackoff()", () => {
     const other = new Error("no such table: users");
     const { seen, attempt } = failing(1, other);
     const { waits, clock } = recordingClock();
-    await expect(retryWithBackoff(attempt, (error) => error === BUSY, POLICY, clock)).rejects.toBe(other);
+    await expect(retryWithBackoff(attempt, (error) => error === fixedBusy, POLICY, clock)).rejects.toBe(other);
     expect([seen, waits]).toEqual([[1], []]);
   });
 
   it("tries once under a policy of one attempt", async () => {
     const { seen, attempt } = failing(1);
-    await expect(retryWithBackoff(attempt, () => true, { ...POLICY, attempts: 1 }, recordingClock().clock)).rejects.toBe(BUSY);
+    await expect(retryWithBackoff(attempt, () => true, { ...POLICY, attempts: 1 }, recordingClock().clock)).rejects.toBe(fixedBusy);
     expect(seen).toEqual([1]);
   });
 
-  it("defaults to the policy STORAGE_BINDINGS.md §1g documents", () => {
+  it("defaults to five attempts, backing off from 100 ms to at most 2,000 ms", () => {
     expect(D1_RETRY_POLICY).toEqual({ attempts: 5, baseDelayMs: 100, maxDelayMs: 2_000 });
   });
 });

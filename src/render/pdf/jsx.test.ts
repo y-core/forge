@@ -6,7 +6,7 @@ import { createCursor } from "./cursor";
 import { place } from "./elements";
 import { Field, Heading } from "./form";
 import { MARGIN, PAGE_WIDTH } from "./geometry";
-import { paginate } from "./paginate";
+import { paginateWithin } from "./paginate";
 import { convertToPdfElements } from "./tree";
 import type { PdfBox, PdfContent, PdfDocument, PdfElement, PdfNode } from "./types";
 
@@ -20,9 +20,8 @@ function nodesOf(content: PdfContent): PdfNode[] {
   return (cursor.pages.at(-1)?.nodes ?? []).slice(from);
 }
 
-// What the transform emits for `<C a={1}>kids</C>`; writing it out keeps this file free of a .tsx
-// pragma while testing exactly the call the compiler makes.
 function h(type: unknown, props: Record<string, unknown>): PdfContent {
+  // The call the transform emits for `<C a={1}>kids</C>`, written out so this file needs no .tsx pragma.
   return jsx(type as never, props) as unknown as PdfContent;
 }
 
@@ -65,7 +64,7 @@ describe("a JSX descriptor tree renders through the engine, unevaluated", () => 
         children: [h(Heading, { children: "Part A - the declarant" }), h(Field, { fields: [{ label: "Identity number" }] })],
       }),
     };
-    const pages = paginate(doc);
+    const pages = paginateWithin(doc).pages;
     expect(pages).toHaveLength(1);
     expect((pages[0]?.nodes ?? []).filter((node) => node.kind === "text").map((node) => node.run)).toContain("PART A - THE DECLARANT");
   });

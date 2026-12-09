@@ -3,14 +3,22 @@ import { describe, expect, it } from "bun:test";
 import { base64urlEncode } from "../../crypto/primitives/base64";
 import { err, ok } from "../../result/result";
 import type { AuthBackChannelSession } from "../clients/types";
-import { bindingService, CALL, issuedCode, memoryStores, REDIRECT_URI, registeredClient, USER_ID } from "../issuer/binding/binding.fixture";
-import { assertAuthClientId, authBackChannelTimeout, createAuthBackChannelClient } from "./back-channel";
+import {
+  bindingService,
+  CALL,
+  issuedCode,
+  createFakeBindingStores,
+  REDIRECT_URI,
+  registeredClient,
+  USER_ID,
+} from "../issuer/binding/binding.fixture";
+import { assertAuthClientId, resolveAuthBackChannelTimeout, createAuthBackChannelClient } from "./back-channel";
 import type { AuthBackChannelBinding } from "./types";
 
 const CLIENT_ID = "01920000-0000-7000-8000-0000000000c1";
-const CLIENT_SECRET = base64urlEncode(new Uint8Array(32).fill(9));
-const CREDENTIALS = { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET };
-const HASH = new Uint8Array(32).fill(7);
+const fixedClientSecret = base64urlEncode(new Uint8Array(32).fill(9));
+const CREDENTIALS = { clientId: CLIENT_ID, clientSecret: fixedClientSecret };
+const fixedHash = new Uint8Array(32).fill(7);
 
 const ANSWER: AuthBackChannelSession = {
   user: { id: "u1", email: "ada@example.com" },
@@ -42,18 +50,18 @@ function clientAnswering(answer: () => unknown, timeoutMs = 1_000) {
 describe("createAuthBackChannelClient — resolveSession", () => {
   it("reads a resolved session", async () => {
     const { client } = clientAnswering(() => ok(ANSWER));
-    expect(await client.resolveSession(HASH)).toEqual({ ok: true, data: ANSWER });
+    expect(await client.resolveSession(fixedHash)).toEqual({ ok: true, data: ANSWER });
   });
 
   it("calls resolve with the client's id and secret and the hash's bytes", async () => {
     const { client, sent } = clientAnswering(() => ok(ANSWER));
-    await client.resolveSession(HASH);
-    expect(sent).toEqual([{ method: "resolve", input: { ...CREDENTIALS, tokenHash: HASH } }]);
+    await client.resolveSession(fixedHash);
+    expect(sent).toEqual([{ method: "resolve", input: { ...CREDENTIALS, tokenHash: fixedHash } }]);
   });
 
   it("answers null when the auth host resolves no session", async () => {
     const { client } = clientAnswering(() => ok(null));
-    expect(await client.resolveSession(HASH)).toEqual({ ok: true, data: null });
+    expect(await client.resolveSession(fixedHash)).toEqual({ ok: true, data: null });
   });
 
   it.each([
@@ -65,14 +73,14 @@ describe("createAuthBackChannelClient — resolveSession", () => {
     ["a session with an unknown step-up kind", () => ok({ ...ANSWER, session: { ...ANSWER.session, stepUpKind: "sms" } }), { reason: "malformed" }],
   ])("fails on %s", async (_label, answer, failure) => {
     const { client } = clientAnswering(answer);
-    expect(await client.resolveSession(HASH)).toEqual({ ok: false, error: failure });
+    expect(await client.resolveSession(fixedHash)).toEqual({ ok: false, error: failure });
   });
 
   it("fails as unreachable when the call rejects, naming only the thrown value's type", async () => {
     const { client } = clientAnswering(() => {
       throw new Error("connect ECONNREFUSED 10.0.0.1 for ada@example.com");
     });
-    expect(await client.resolveSession(HASH)).toEqual({ ok: false, error: { reason: "unreachable", thrown: { type: "Error" } } });
+    expect(await client.resolveSession(fixedHash)).toEqual({ ok: false, error: { reason: "unreachable", thrown: { type: "Error" } } });
   });
 
   it("fails as unreachable when the binding throws before it answers", async () => {
@@ -82,12 +90,12 @@ describe("createAuthBackChannelClient — resolveSession", () => {
       },
     } as unknown as AuthBackChannelBinding;
     const client = createAuthBackChannelClient({ binding, ...CREDENTIALS, timeoutMs: 1_000 });
-    expect(await client.resolveSession(HASH)).toEqual({ ok: false, error: { reason: "unreachable", thrown: { type: "TypeError" } } });
+    expect(await client.resolveSession(fixedHash)).toEqual({ ok: false, error: { reason: "unreachable", thrown: { type: "TypeError" } } });
   });
 });
 
 describe("createAuthBackChannelClient — redeemCode", () => {
-  const REDEMPTION = { code: "c0de", codeVerifier: "v".repeat(43), redirectUri: "https://notes.example.test/auth/callback", tokenHash: HASH };
+  const REDEMPTION = { code: "c0de", codeVerifier: "v".repeat(43), redirectUri: "https://notes.example.test/auth/callback", tokenHash: fixedHash };
 
   it("calls token with the code, verifier, redirect URI and hash, and reads the child session", async () => {
     const { client, sent } = clientAnswering(() => ok(ANSWER));
@@ -114,9 +122,9 @@ describe("createAuthBackChannelClient — redeemCode", () => {
 describe("createAuthBackChannelClient — revokeSession", () => {
   it("calls revoke with the hash and reads whether a child went", async () => {
     const { client, sent } = clientAnswering(() => ok({ revoked: true }));
-    expect([await client.revokeSession(HASH), sent]).toEqual([
+    expect([await client.revokeSession(fixedHash), sent]).toEqual([
       { ok: true, data: true },
-      [{ method: "revoke", input: { ...CREDENTIALS, tokenHash: HASH } }],
+      [{ method: "revoke", input: { ...CREDENTIALS, tokenHash: fixedHash } }],
     ]);
   });
 
@@ -125,7 +133,7 @@ describe("createAuthBackChannelClient — revokeSession", () => {
     ["an answer that is not one", () => ok({ revoked: "yes" }), { reason: "malformed" }],
   ])("fails on %s", async (_label, answer, failure) => {
     const { client } = clientAnswering(answer);
-    expect(await client.revokeSession(HASH)).toEqual({ ok: false, error: failure });
+    expect(await client.revokeSession(fixedHash)).toEqual({ ok: false, error: failure });
   });
 });
 
@@ -169,26 +177,26 @@ describe("createAuthBackChannelClient — listDeletions", () => {
 describe("createAuthBackChannelClient — timeout", () => {
   it("fails as a timeout when the call never settles", async () => {
     const { client } = clientAnswering(() => new Promise(() => {}), 20);
-    expect(await client.resolveSession(HASH)).toEqual({ ok: false, error: { reason: "timeout" } });
+    expect(await client.resolveSession(fixedHash)).toEqual({ ok: false, error: { reason: "timeout" } });
   });
 
   it("answers in time a call that settles before the deadline", async () => {
     const { client } = clientAnswering(() => new Promise((resolve) => setTimeout(() => resolve(ok({ revoked: false })), 5)), 1_000);
-    expect(await client.revokeSession(HASH)).toEqual({ ok: true, data: false });
+    expect(await client.revokeSession(fixedHash)).toEqual({ ok: true, data: false });
   });
 });
 
-describe("authBackChannelTimeout", () => {
+describe("resolveAuthBackChannelTimeout", () => {
   it.each([
     [undefined, 5_000],
     [100, 100],
     [10_000, 10_000],
   ])("resolves %p to %p", (requested, resolved) => {
-    expect(authBackChannelTimeout("op", requested)).toBe(resolved);
+    expect(resolveAuthBackChannelTimeout("op", requested)).toBe(resolved);
   });
 
   it.each([99, 10_001, 1.5])("refuses %p", (requested) => {
-    expect(() => authBackChannelTimeout("op", requested)).toThrow(/^op: timeoutMs is /);
+    expect(() => resolveAuthBackChannelTimeout("op", requested)).toThrow(/^op: timeoutMs is /);
   });
 });
 
@@ -207,7 +215,7 @@ describe("assertAuthClientId", () => {
 describe("createAuthBackChannelClient — against the auth host's own back channel", () => {
   async function connected(secret?: "previous" | "wrong") {
     const registered = await registeredClient(CLIENT_ID, "notes");
-    const memory = memoryStores([registered.client]);
+    const memory = createFakeBindingStores([registered.client]);
     const service = bindingService(memory.stores);
     const binding: AuthBackChannelBinding = {
       token: (input) => service.token(input, CALL),
@@ -224,16 +232,16 @@ describe("createAuthBackChannelClient — against the auth host's own back chann
   it("redeems a code, resolves and revokes the child it wrote, and then resolves none", async () => {
     const { client, memory } = await connected();
     const { code, verifier } = await issuedCode(memory.codes, CLIENT_ID);
-    const redeemed = await client.redeemCode({ code, codeVerifier: verifier, redirectUri: REDIRECT_URI, tokenHash: HASH });
-    const resolved = await client.resolveSession(HASH);
-    const revoked = await client.revokeSession(HASH);
+    const redeemed = await client.redeemCode({ code, codeVerifier: verifier, redirectUri: REDIRECT_URI, tokenHash: fixedHash });
+    const resolved = await client.resolveSession(fixedHash);
+    const revoked = await client.revokeSession(fixedHash);
 
     expect({
       redeemed: redeemed.ok && redeemed.data.role,
       resolved: resolved.ok && resolved.data?.user.id,
       revoked,
-      after: await client.resolveSession(HASH),
-      again: await client.revokeSession(HASH),
+      after: await client.resolveSession(fixedHash),
+      again: await client.revokeSession(fixedHash),
     }).toEqual({
       redeemed: "member",
       resolved: USER_ID,
@@ -246,7 +254,7 @@ describe("createAuthBackChannelClient — against the auth host's own back chann
   it("is refused `invalid_grant` for a code redeemed twice", async () => {
     const { client, memory } = await connected();
     const { code, verifier } = await issuedCode(memory.codes, CLIENT_ID);
-    const redemption = { code, codeVerifier: verifier, redirectUri: REDIRECT_URI, tokenHash: HASH };
+    const redemption = { code, codeVerifier: verifier, redirectUri: REDIRECT_URI, tokenHash: fixedHash };
     await client.redeemCode(redemption);
 
     expect(await client.redeemCode(redemption)).toEqual({ ok: false, error: { reason: "refused", error: "invalid_grant" } });
@@ -255,7 +263,7 @@ describe("createAuthBackChannelClient — against the auth host's own back chann
   it("is admitted on the previous secret and refused `invalid_client` on a wrong one", async () => {
     const previous = await connected("previous");
     const wrong = await connected("wrong");
-    expect([await previous.client.resolveSession(HASH), await wrong.client.resolveSession(HASH)]).toEqual([
+    expect([await previous.client.resolveSession(fixedHash), await wrong.client.resolveSession(fixedHash)]).toEqual([
       { ok: true, data: null },
       { ok: false, error: { reason: "refused", error: "invalid_client" } },
     ]);

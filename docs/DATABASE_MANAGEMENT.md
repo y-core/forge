@@ -197,8 +197,9 @@ name)` as a unique index over a synthetic `id`. The contract it enforces is §7'
 
 `forge db lint` checks the migrations the target does not hold yet (§9b). The same rules run before every apply. They also run over every migration
 compose emits, where any finding leaves the file unwritten and is a forge bug, save `auth-key-blocks-delete`, which names a key in the app's
-declared schema. Comments, strings and quoted identifiers are masked first, so a rule never fires on a comment or a column called `"delete from"`;
-a `CREATE TRIGGER … BEGIN … END;` is one statement, so its `BEGIN` is not a transaction.
+declared schema. An `AUTOINCREMENT` in a declared schema is refused before compose replays anything, naming the file and line. Comments,
+strings and quoted identifiers are masked first, so a rule never fires on a comment or a column called `"delete from"`; a
+`CREATE TRIGGER … BEGIN … END;` is one statement, so its `BEGIN` is not a transaction.
 
 | Rule | Matches | Why |
 | --- | --- | --- |
@@ -245,15 +246,16 @@ consuming app when a lint rule is added.
 
 An apply takes a lock at `<home>/.forge/db-apply.lock` holding the pid that took it and the time, and releases it however the run ends. **Each
 database's home holds its own lock** (§2): a `standby` migrate or seed locks under `.forge/standby/<database>/`, every other place under the app's
-config directory, and nothing locks under `.forge/scratch/`, where a lock would exclude nothing. A second apply against the same home is refused
+config directory. Under `.forge/scratch/`, the migration analysis and the seed check each lock their scratch side for as long as they read it,
+since every run in the checkout shares that copy. A second apply against the same home is refused
 while the lock is held, naming the pid and the time. A lock older than `APPLY_LOCK_TTL_MS` (`src/tooling/db/migrate/lock.ts`) is taken over as a
 dead process's: the taker renames the file aside, which is atomic, and checks that it renamed the lock it judged stale before it writes its own. A
 fresh lock written in between is put back, and the taker refuses. Without an OS lock, the moment between that rename and the check is the only
 window left. The lock is per checkout, so two machines applying to the same remote database are not excluded from each other.
 
-**A seed takes the same lock, for every target including a deployed one.** The runs it excludes are two local processes: a seed whose
-pending-migration check passed before a concurrent migration committed would otherwise write rows during that migration's rebuild, and rows
-written after the copy and before the drop are lost — with the seed recorded as applied, so a re-run skips it.
+**A seed takes the same lock, for every target including a deployed one, before its first read of the target.** Its pending-migration, drift
+and effect checks then run under the lock, so no migration commits between those checks and the seed's writes. Without it, rows written during a
+rebuild, after the copy and before the drop, are lost — with the seed recorded as applied, so a re-run skips it.
 
 ### 6c. `status --check` exit conditions
 
@@ -426,7 +428,7 @@ consumer's build script. It exists so a fixture is never hand-typed `INSERT` tex
 emits one `INSERT OR IGNORE` per row and loads the result into a scratch database of its own — forced to `local`, and apart from the compose
 caches so a regeneration never empties a database a cached model was built against. It refuses, each naming what to change:
 
-- **A path outside every declared seeds directory (§8), or one not ending `.sql`** — a seed forge does not read is a file nothing applies.
+- **A path not directly in a declared seeds directory (§8), or one not ending `.sql`** — a seed forge does not read is a file nothing applies.
 - **A table the declared schema does not create.**
 - **A row missing a column the schema declares.** An authored key the schema does not declare is reported in the outcome and not emitted, because
   a drop needs no edit.

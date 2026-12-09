@@ -1,7 +1,9 @@
 import { describe, expect, it } from "bun:test";
 
 import { v } from "../../../validation/validation";
+import { CLIENT_SLUG_MAX } from "../../clients/registration";
 import {
+  AUTH_ISSUER_FIELD_REFUSALS,
   createAuthIssuerClientSchema,
   createAuthIssuerGrantSchema,
   createAuthIssuerMemberSchema,
@@ -58,6 +60,20 @@ describe("createAuthIssuerClientSchema", () => {
     ["a field the form never sends", { extra: "x" }, "extra"],
   ])("refuses %s, naming the field", (_name, change, field) => {
     expect(issueOf(createAuthIssuerClientSchema(), { ...CLIENT, ...change })).toBe(field);
+  });
+});
+
+describe("createAuthIssuerClientSchema — the slug bound its refusal names", () => {
+  it("admits a slug of CLIENT_SLUG_MAX characters and refuses a longer one with a message naming that bound", () => {
+    expect({
+      longest: issueOf(createAuthIssuerClientSchema(), { ...CLIENT, slug: "t".repeat(CLIENT_SLUG_MAX) }),
+      longer: issueOf(createAuthIssuerClientSchema(), { ...CLIENT, slug: "t".repeat(CLIENT_SLUG_MAX + 1) }),
+      refusal: AUTH_ISSUER_FIELD_REFUSALS["slug"],
+    }).toEqual({
+      longest: null,
+      longer: "slug",
+      refusal: `Use 1 to ${CLIENT_SLUG_MAX} lowercase letters, digits and dashes, neither starting nor ending with a dash.`,
+    });
   });
 });
 

@@ -6,15 +6,22 @@ import type { AppContext, RequestHandler } from "../../../context/types";
 import { issueCsrfToken } from "../../../form/csrf";
 import { ok } from "../../../result/result";
 import { normalizeEmail } from "../../stores/email";
-import { DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT } from "../../stores/rows";
+import { MAX_PAGE_LIMIT } from "../../stores/rows";
 import type { AuthStoreResult } from "../../types";
-import { authCsrfHeader, authNow, authServices } from "../../web/options";
+import { authCsrfHeader, authNow, authServices, notFound, unavailable } from "../../web/options";
 import { createAuthRedirect } from "../../web/redirect";
 import { renderAuthDocument } from "../../web/render";
-import { notFound, unavailable } from "../../web/resolve";
 import type { AuthClient, AuthClientGrant } from "../types";
 import { AuthIssuerMembersView, AuthIssuerUserGrantsView } from "./grant-views";
-import { admittedAdmin, AUTH_ISSUER_PAGE_SIZE, nextCursorOf, readCursor, readIssuerSubmission, routeId, withAdmittedClient } from "./request";
+import {
+  resolveAdmittedAdmin,
+  AUTH_ISSUER_PAGE_SIZE,
+  deriveNextCursor,
+  readCursor,
+  readIssuerSubmission,
+  readRouteId,
+  withAdmittedClient,
+} from "./request";
 import { createAuthIssuerGrantSchema, createAuthIssuerMemberSchema, createAuthIssuerRevokeSchema } from "./schemas";
 import type { AuthIssuerAdminOptions, AuthIssuerAdminRoutes, AuthIssuerAdminStores, AuthIssuerFieldError, AuthIssuerMember } from "./types";
 
@@ -37,23 +44,15 @@ async function listEveryClient(stores: AuthIssuerAdminStores): Promise<AuthStore
   }
 }
 
-// `listByUser` answers at most `DEFAULT_PAGE_LIMIT` grants, so a full answer may have stopped short: each app it did not reach is looked up.
-async function findGrantsFor(
-  stores: AuthIssuerAdminStores,
-  userId: string,
-  clients: readonly AuthClient[],
-): Promise<readonly (AuthClientGrant | null)[] | null> {
-  const listed = await stores.grants.listByUser(userId);
-  if (!listed.ok) return null;
-  const held = new Map(listed.data.map((grant) => [grant.clientId, grant]));
-  if (listed.data.length < DEFAULT_PAGE_LIMIT) return clients.map((client) => held.get(client.id) ?? null);
-  const found = await Promise.all(
-    clients.map(async (client) => {
-      const listedGrant = held.get(client.id);
-      return listedGrant === undefined ? stores.grants.find({ userId, clientId: client.id }) : ok(listedGrant);
-    }),
-  );
-  return found.every((outcome) => outcome.ok) ? found.map((outcome) => (outcome.ok ? outcome.data : null)) : null;
+async function listEveryGrant(stores: AuthIssuerAdminStores, userId: string): Promise<AuthStoreResult<readonly AuthClientGrant[]>> {
+  const every: AuthClientGrant[] = [];
+  for (;;) {
+    const after = every.at(-1)?.clientId;
+    const listed = await stores.grants.listByUser(userId, after === undefined ? { limit: MAX_PAGE_LIMIT } : { limit: MAX_PAGE_LIMIT, after });
+    if (!listed.ok) return listed;
+    every.push(...listed.data);
+    if (listed.data.length < MAX_PAGE_LIMIT) return ok(every);
+  }
 }
 
 interface MembersPageState {
@@ -79,9 +78,9 @@ export function createAuthIssuerGrantActions<Bindings>(
   function withUser(handle: (c: AppContext<Bindings>, user: { readonly id: string; readonly email: string }) => Promise<Response>): RequestHandler {
     return async (context) => {
       const c = getAppContext<Bindings>(context);
-      const admin = await admittedAdmin(c, options);
+      const admin = await resolveAdmittedAdmin(c, options);
       if (admin instanceof Response) return admin;
-      const found = await (await authServices(c, options.auth)).admin.view(routeId(c));
+      const found = await (await authServices(c, options.auth)).admin.view(readRouteId(c));
       if (!found.ok) return unavailable();
       return found.data === null ? notFound() : handle(c, { id: found.data.id, email: found.data.email });
     };
@@ -105,7 +104,7 @@ export function createAuthIssuerGrantActions<Bindings>(
       <AuthIssuerMembersView
         client={client}
         members={members}
-        nextCursor={nextCursorOf(listed.data.map((grant) => grant.userId))}
+        nextCursor={deriveNextCursor(listed.data.map((grant) => grant.userId))}
         email={state.email ?? ""}
         grantRole={state.role ?? DEFAULT_ROLE}
         fieldError={state.fieldError ?? null}
@@ -126,9 +125,10 @@ export function createAuthIssuerGrantActions<Bindings>(
     const stores = await options.stores(c);
     const clients = await listEveryClient(stores);
     if (!clients.ok) return unavailable();
-    const grants = await findGrantsFor(stores, user.id, clients.data);
-    if (grants === null) return unavailable();
-    const rows = clients.data.map((client, index) => ({ client, grant: grants[index] ?? null }));
+    const grants = await listEveryGrant(stores, user.id);
+    if (!grants.ok) return unavailable();
+    const held = new Map(grants.data.map((grant) => [grant.clientId, grant]));
+    const rows = clients.data.map((client) => ({ client, grant: held.get(client.id) ?? null }));
     const view = (
       <AuthIssuerUserGrantsView
         user={user}

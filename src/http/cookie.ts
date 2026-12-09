@@ -9,7 +9,7 @@ export const COOKIE_ATTRIBUTES_DEFAULT = { path: "/", sameSite: "Lax", httpOnly:
 
 // Not `crypto/primitives`' shared TEXT_DECODER: that one is lenient, so malformed bytes would decode to
 // U+FFFD mojibake and flow into JSON.parse or the session store instead of answering `null`.
-const STRICT_DECODER = new TextDecoder("utf-8", { fatal: true });
+const strictDecoder = new TextDecoder("utf-8", { fatal: true });
 
 // RFC 6265 §6.1's floor, measured across name, value and attributes together. Upstream names it in a
 // doc-comment and enforces nothing; a browser over it discards the whole header without a word.
@@ -33,7 +33,7 @@ export function decodePayload(payload: string): string | null {
   const bytes = base64DecodeOrNull(payload);
   if (bytes === null) return null;
   try {
-    return STRICT_DECODER.decode(bytes);
+    return strictDecoder.decode(bytes);
   } catch {
     return null;
   }
@@ -59,7 +59,7 @@ export function mergeAttributes(defaults: CookieAttributes, override: CookieAttr
     partitioned,
     path: override?.path ?? defaults.path,
     sameSite: override?.sameSite ?? defaults.sameSite,
-    // A partitioned cookie is only honoured alongside Secure.
+    // A partitioned cookie is only honored alongside Secure.
     secure: partitioned === true ? true : (override?.secure ?? defaults.secure),
   };
 }
@@ -72,10 +72,11 @@ export function refuseHostPrefixScope(caller: string, name: string, attributes: 
   if (attributes.path !== "/") throw new Error(`${caller}: "${name}" is a __Host- cookie, so its path must be "/" (got ${attributes.path})`);
 }
 
-/** Refuses a `__Host-` or `__Secure-` name without `Secure`, which a browser drops on arrival. @internal */
+/** Refuses a `__Host-` or `__Secure-` name without `Secure`. @internal */
 export function refuseInsecurePrefix(caller: string, name: string, attributes: { secure?: boolean | undefined }): void {
   if (!SECURE_REQUIRED_PREFIX.test(name) || attributes.secure === true) return;
   const prefix = HOST_PREFIX.test(name) ? "__Host-" : "__Secure-";
+  // A browser drops a prefixed cookie without `Secure` on arrival.
   throw new Error(`${caller}: "${name}" is a ${prefix} cookie, so it must be Secure (got secure: ${attributes.secure})`);
 }
 

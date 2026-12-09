@@ -22,17 +22,17 @@ function components(path: string, key: string, value: unknown): [string, number]
   return [[path, value.length], ...members];
 }
 
-const FOUND = Object.entries(BARRELS).flatMap(([barrel, exports]) =>
+const fixedFound = Object.entries(BARRELS).flatMap(([barrel, exports]) =>
   Object.entries(exports).flatMap(([key, value]) => components(`${barrel} ${key}`, key, value)),
 );
 
 describe("every component a barrel publishes", () => {
   it("is found, so the arity assertion below is made against something", () => {
-    expect(FOUND.length).toBeGreaterThan(100);
+    expect(fixedFound.length).toBeGreaterThan(100);
   });
 
   it("takes one props object and no second positional argument", () => {
-    expect(FOUND.filter(([, arity]) => arity > 1).map(([name]) => name)).toEqual([]);
+    expect(fixedFound.filter(([, arity]) => arity > 1).map(([name]) => name)).toEqual([]);
   });
 
   it("would report a component declared with a second positional argument", () => {

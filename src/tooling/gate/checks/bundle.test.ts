@@ -7,18 +7,18 @@ import { resolve } from "node:path";
 import { BUNDLE_FIXER, bundleSource, checkBundle, checkNodeExports, hasEsbuild, importEsbuild, listNodeBundles, writeBundles } from "./bundle";
 import { packedConsumer } from "./packed-consumer.fixture";
 import { collectFiles } from "./source-scan";
-import type { BundleCheckConfig, ExportsMap, NodeManifest } from "./types";
+import type { BundleCheckOptions, ExportsMap, NodeManifest } from "./types";
 
-const ROOT = resolve(import.meta.dir, "../../../..");
+const repoRoot = resolve(import.meta.dir, "../../../..");
 
-const PACKAGE = JSON.parse(readFileSync(resolve(ROOT, "package.json"), "utf-8")) as Record<
+const fixedPackage = JSON.parse(readFileSync(resolve(repoRoot, "package.json"), "utf-8")) as Record<
   "dependencies" | "peerDependencies",
   Record<string, string>
 > &
   Required<NodeManifest>;
-const DECLARED = { ...PACKAGE.dependencies, ...PACKAGE.peerDependencies };
-const BUNDLES = listNodeBundles(ROOT, PACKAGE);
-const CONFIGS: readonly BundleCheckConfig[] = BUNDLES.map(({ entry, bundle }) => ({ root: ROOT, entry, bundle, fixer: BUNDLE_FIXER }));
+const DECLARED = { ...fixedPackage.dependencies, ...fixedPackage.peerDependencies };
+const fixedBundles = listNodeBundles(repoRoot, fixedPackage);
+const configs: readonly BundleCheckOptions[] = fixedBundles.map(({ entry, bundle }) => ({ root: repoRoot, entry, bundle, fixer: BUNDLE_FIXER }));
 const PLUGIN_BUNDLE = "src/tooling/lint/plugin.node.mjs";
 const WRANGLER_BUNDLE = "src/tooling/cf/wrangler.node.mjs";
 const REQUEST_BOUND = ["src/context/accessor.ts", "src/context/types.ts"];
@@ -26,8 +26,8 @@ const NODE_SCOPE = "src/context/request-scope.node.ts";
 const SOURCE_SCOPE = "src/context/request-scope.ts";
 
 const inlinedModules = (bundle: string) =>
-  new Set([...readFileSync(resolve(ROOT, bundle), "utf-8").matchAll(/^\/\/ (src\/\S+)$/gm)].map((match) => match[1] ?? ""));
-const requestBoundBundles = () => BUNDLES.filter(({ bundle }) => REQUEST_BOUND.some((module) => inlinedModules(bundle).has(module)));
+  new Set([...readFileSync(resolve(repoRoot, bundle), "utf-8").matchAll(/^\/\/ (src\/\S+)$/gm)].map((match) => match[1] ?? ""));
+const requestBoundBundles = () => fixedBundles.filter(({ bundle }) => REQUEST_BOUND.some((module) => inlinedModules(bundle).has(module)));
 
 const roots: string[] = [];
 
@@ -35,24 +35,22 @@ afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-// The whole point of committing a bundle is that node loads it where it refuses the source, so the
-// properties that make that true are asserted on the committed files themselves.
 describe("the committed bundles", () => {
   it("resolves nothing at all at load time, so a consumer's `node_modules` layout cannot break the plugin", () => {
-    const source = readFileSync(resolve(ROOT, PLUGIN_BUNDLE), "utf-8");
+    const source = readFileSync(resolve(repoRoot, PLUGIN_BUNDLE), "utf-8");
 
     expect(source.match(/^\s*(?:import|require)\b/m)).toBeNull();
   });
 
   it("keeps a package dependency as an import rather than inlining it", () => {
-    const source = readFileSync(resolve(ROOT, WRANGLER_BUNDLE), "utf-8");
+    const source = readFileSync(resolve(repoRoot, WRANGLER_BUNDLE), "utf-8");
 
     expect([...source.matchAll(/^\s*import\b[^\n]*?["']([^"']+)["']/gm)].map((match) => match[1])).toContain("valibot");
   });
 
-  for (const { bundle } of BUNDLES) {
+  for (const { bundle } of fixedBundles) {
     it(`imports only node builtins and declared dependencies or peers in ${bundle}`, () => {
-      const source = readFileSync(resolve(ROOT, bundle), "utf-8");
+      const source = readFileSync(resolve(repoRoot, bundle), "utf-8");
       const specifiers = [...source.matchAll(/^\s*(?:import|export)\b[^\n]*?["']([^"']+)["']/gm)].map((match) => match[1] ?? "");
       const undeclared = specifiers.filter((specifier) => !specifier.startsWith("node:") && !Object.hasOwn(DECLARED, specifier));
 
@@ -61,7 +59,7 @@ describe("the committed bundles", () => {
   }
 
   it("inlines the throwing request scope into every bundle carrying createContextVar or getAppContext, and the source scope into none", () => {
-    const carried = BUNDLES.map(({ bundle }) => {
+    const carried = fixedBundles.map(({ bundle }) => {
       const inlined = inlinedModules(bundle);
       return { bundle, scopes: [NODE_SCOPE, SOURCE_SCOPE].filter((scope) => inlined.has(scope)) };
     });
@@ -75,12 +73,12 @@ describe("the committed bundles", () => {
 
   for (const { bundle } of requestBoundBundles()) {
     it(`loads ${bundle} without throwing, though it creates its request keys at module load`, async () => {
-      await expect(import(resolve(ROOT, bundle))).resolves.toBeDefined();
+      await expect(import(resolve(repoRoot, bundle))).resolves.toBeDefined();
     });
   }
 
   it("default-exports the plugin oxlint reads, under the `forge` prefix its rule ids carry", async () => {
-    const loaded = (await import(resolve(ROOT, PLUGIN_BUNDLE))) as { default: { meta: { name: string } } };
+    const loaded = (await import(resolve(repoRoot, PLUGIN_BUNDLE))) as { default: { meta: { name: string } } };
 
     expect(loaded.default.meta.name).toBe("forge");
   });
@@ -94,9 +92,15 @@ const nodeMessages = (exports: ExportsMap, node: readonly string[]) =>
 
 describe("checkNodeExports()", () => {
   it("passes this repository's export map against its `forge.node` declaration", () => {
-    const result = checkNodeExports({ exports: PACKAGE.exports, node: PACKAGE.forge.node ?? [], fixer: BUNDLE_FIXER });
+    const result = checkNodeExports({ exports: fixedPackage.exports, node: fixedPackage.forge.node ?? [], fixer: BUNDLE_FIXER });
 
     expect(result.findings).toEqual([]);
+  });
+
+  it("counts the `forge.node` exports in its summary", () => {
+    expect(checkNodeExports({ exports: { "./a": NODE_PAIR }, node: ["./a"], fixer: BUNDLE_FIXER }).summary).toBe(
+      "1 `forge.node` exports, each pointing `import` at a generated `.mjs`",
+    );
   });
 
   it("fails a listed subpath the export map does not carry", () => {
@@ -154,21 +158,21 @@ describe("checkNodeExports()", () => {
 
 describe("listNodeBundles()", () => {
   it("derives this repository's rows from `forge.node`, entry from `types` and bundle from `import`", () => {
-    expect(listNodeBundles(ROOT, PACKAGE).find(({ label }) => label === "validate-testing-totp-bundle")).toMatchObject({
+    expect(listNodeBundles(repoRoot, fixedPackage).find(({ label }) => label === "validate-testing-totp-bundle")).toMatchObject({
       entry: "src/testing/totp.ts",
       bundle: "src/testing/totp.node.mjs",
     });
   });
 
   it("takes the bundle from `node` ahead of `import`, as this repository's `storage/db` declares it", () => {
-    expect(listNodeBundles(ROOT, PACKAGE).find(({ label }) => label === "validate-storage-db-bundle")).toMatchObject({
+    expect(listNodeBundles(repoRoot, fixedPackage).find(({ label }) => label === "validate-storage-db-bundle")).toMatchObject({
       entry: "src/storage/db/mod.ts",
       bundle: "src/storage/db/mod.node.mjs",
     });
   });
 
   it("watches a module the entry reaches only transitively", () => {
-    const totp = listNodeBundles(ROOT, PACKAGE).find(({ label }) => label === "validate-testing-totp-bundle");
+    const totp = listNodeBundles(repoRoot, fixedPackage).find(({ label }) => label === "validate-testing-totp-bundle");
 
     expect(totp?.watches).toContain("src/crypto/primitives/hotp.ts");
   });
@@ -200,7 +204,7 @@ describe("listNodeBundles()", () => {
   });
 
   it("derives nothing from a manifest with no `forge.node` declaration", () => {
-    expect(listNodeBundles(ROOT, { exports: PACKAGE.exports })).toEqual([]);
+    expect(listNodeBundles(repoRoot, { exports: fixedPackage.exports })).toEqual([]);
   });
 });
 
@@ -210,8 +214,8 @@ describe("bundleSource()", () => {
     async () => {
       const dir = mkdtempSync(resolve(tmpdir(), "forge-scope-"));
       roots.push(dir);
-      symlinkSync(resolve(ROOT, "node_modules"), resolve(dir, "node_modules"));
-      const text = await bundleSource({ root: ROOT, entry: "src/context/accessor.ts", bundle: "unused.mjs", fixer: BUNDLE_FIXER });
+      symlinkSync(resolve(repoRoot, "node_modules"), resolve(dir, "node_modules"));
+      const text = await bundleSource({ root: repoRoot, entry: "src/context/accessor.ts", bundle: "unused.mjs", fixer: BUNDLE_FIXER });
       writeFileSync(resolve(dir, "accessor.mjs"), text, "utf-8");
       const { createContextVar } = (await import(resolve(dir, "accessor.mjs"))) as typeof import("../../../context/accessor");
       const { RequestContext } = await import("@remix-run/fetch-router");
@@ -238,11 +242,12 @@ describe("checkBundle()", () => {
     expect(typeof (await importEsbuild()).build).toBe("function");
   });
 
-  for (const config of CONFIGS) {
+  for (const config of configs) {
     it.skipIf(!hasEsbuild())(`passes against the committed ${config.bundle}`, async () => {
       const result = await checkBundle(config);
+      const lines = readFileSync(resolve(repoRoot, config.bundle), "utf-8").trimEnd().split("\n").length;
 
-      expect(result.findings).toEqual([]);
+      expect([result.findings, result.summary]).toEqual([[], `${lines} lines of ${config.bundle} match a fresh bundle of ${config.entry}`]);
     });
 
     it.skipIf(!hasEsbuild())(`fails with a regeneration hint when ${config.bundle} is missing`, async () => {
@@ -255,7 +260,7 @@ describe("checkBundle()", () => {
     it.skipIf(!hasEsbuild())(`fails when ${config.bundle} has been hand-edited`, async () => {
       const dir = mkdtempSync(resolve(tmpdir(), "forge-bundle-"));
       roots.push(dir);
-      const committed = readFileSync(resolve(ROOT, config.bundle), "utf-8");
+      const committed = readFileSync(resolve(repoRoot, config.bundle), "utf-8");
       writeFileSync(resolve(dir, "edited.mjs"), `${committed}\n// hand edit\n`, "utf-8");
 
       const result = await checkBundle({ ...config, bundle: resolve(dir, "edited.mjs") });
@@ -266,7 +271,12 @@ describe("checkBundle()", () => {
   }
 
   it.skipIf(!hasEsbuild())("names the caller's own regeneration verb rather than a forge script", async () => {
-    const result = await checkBundle({ root: ROOT, entry: "src/tooling/lint/mod.ts", bundle: "src/tooling/gate/absent.mjs", fixer: "pnpm gen" });
+    const result = await checkBundle({
+      root: repoRoot,
+      entry: "src/tooling/lint/mod.ts",
+      bundle: "src/tooling/gate/absent.mjs",
+      fixer: "pnpm gen",
+    });
 
     expect(result.findings[0]?.detail).toEqual(["run `pnpm gen`"]);
   });
@@ -274,27 +284,27 @@ describe("checkBundle()", () => {
 
 describe("writeBundles()", () => {
   it("regenerates every row it is handed, each under the fixer the package script runs", async () => {
-    const written: BundleCheckConfig[] = [];
-    await writeBundles("/repo", BUNDLES, async (config) => {
+    const written: BundleCheckOptions[] = [];
+    await writeBundles("/repo", fixedBundles, async (config) => {
       written.push(config);
     });
-    const scripts = (PACKAGE as unknown as { scripts: Record<string, string> }).scripts;
+    const scripts = (fixedPackage as unknown as { scripts: Record<string, string> }).scripts;
 
-    expect(written).toEqual(BUNDLES.map(({ entry, bundle }) => ({ root: "/repo", entry, bundle, fixer: BUNDLE_FIXER })));
+    expect(written).toEqual(fixedBundles.map(({ entry, bundle }) => ({ root: "/repo", entry, bundle, fixer: BUNDLE_FIXER })));
     expect([BUNDLE_FIXER, scripts["gen:bundles"]]).toEqual(["bun run gen:bundles", "bun run src/tooling/gate/checks/bundle.ts"]);
   });
 });
 
 describe("this repository's `.mjs` files", () => {
   it("are exactly the bundles `forge.node` derives, which is what lets lint and format ignore them by one pattern", () => {
-    expect(collectFiles(ROOT, "src", (name) => name.endsWith(".mjs"))).toEqual(BUNDLES.map(({ bundle }) => bundle).sort());
+    expect(collectFiles(repoRoot, "src", (name) => name.endsWith(".mjs"))).toEqual(fixedBundles.map(({ bundle }) => bundle).sort());
   });
 
   it("are each named `<stem>.node.mjs`, file and export condition alike, so no extensionless import reaches one in place of its `.ts`", () => {
-    const exports = (PACKAGE as unknown as { exports: Record<string, string | Record<string, string>> }).exports;
+    const exports = (fixedPackage as unknown as { exports: Record<string, string | Record<string, string>> }).exports;
     const targets = Object.values(exports).flatMap((entry) => (typeof entry === "string" ? [entry] : Object.values(entry)));
 
-    expect(collectFiles(ROOT, "src", (name) => name.endsWith(".mjs") && !name.endsWith(".node.mjs"))).toEqual([]);
+    expect(collectFiles(repoRoot, "src", (name) => name.endsWith(".mjs") && !name.endsWith(".node.mjs"))).toEqual([]);
     expect(targets.filter((target) => target.endsWith(".mjs") && !target.endsWith(".node.mjs"))).toEqual([]);
   });
 });
@@ -306,7 +316,6 @@ describe("forge packed as `dev:forge` installs it, under node", () => {
     const probe = `const m = await import("@y-core/forge/ui/contracts");
 console.log(JSON.stringify([Object.keys(m).sort(), m.ANNOUNCER_REGION_SLOTS, m.ANNOUNCE_SETTLE_MS, m.ANNOUNCE_FAILURE_ATTR]));`;
     const run = spawnSync("node", ["--input-type=module", "-e", probe], { cwd: root, encoding: "utf8" });
-    // oxlint-disable-next-line eslint/no-restricted-imports -- the subject is the published surface: the node bundle is compared against the barrel's own names and values
     const source = await import("../../../ui/contracts/mod");
 
     expect({ status: run.status, stderr: run.status === 0 ? "" : run.stderr }).toEqual({ status: 0, stderr: "" });

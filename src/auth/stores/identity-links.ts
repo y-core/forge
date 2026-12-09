@@ -44,8 +44,6 @@ export function createIdentityLinkStore(db: D1Client): IdentityLinkStore {
       });
     },
 
-    // The owner is in the statement and not in a prior read, matching every other child-table
-    // delete: a link id belonging to somebody else removes no row.
     async unlink(id, userId) {
       const key = uuidKey(id);
       const owner = uuidKey(userId);

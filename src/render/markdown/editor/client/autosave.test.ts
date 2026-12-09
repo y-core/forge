@@ -9,7 +9,7 @@ interface FakeTimers extends AutosaveTimers {
   armed(): number;
 }
 
-function fakeTimers(): FakeTimers {
+function createFakeTimers(): FakeTimers {
   let now = 0;
   let nextId = 1;
   const timers = new Map<number, { at: number; fn: () => void }>();
@@ -40,7 +40,7 @@ function fakeTimers(): FakeTimers {
 }
 
 function harness(): { autosave: Autosave; timers: FakeTimers; saves: number[] } {
-  const timers = fakeTimers();
+  const timers = createFakeTimers();
   const saves: number[] = [];
   const autosave = createAutosave({ save: () => saves.push(timers.now()), timers });
   return { autosave, timers, saves };
@@ -135,7 +135,7 @@ describe("createAutosave", () => {
   });
 
   it("saves a touch inside the debounce window exactly once when torn down as the README does, flush then dispose", () => {
-    const timers = fakeTimers();
+    const timers = createFakeTimers();
     const saves: number[] = [];
     const autosave = createAutosave({ save: () => saves.push(timers.now()), timers });
 
@@ -162,8 +162,8 @@ describe("createAutosave", () => {
     expect([saves, autosave.dirty(), timers.armed()]).toEqual([[], false, 0]);
   });
 
-  it("honours a configured debounce and max wait", () => {
-    const timers = fakeTimers();
+  it("honors a configured debounce and max wait", () => {
+    const timers = createFakeTimers();
     const saves: number[] = [];
     const autosave = createAutosave({ save: () => saves.push(timers.now()), timers, debounceMs: 50, maxWaitMs: 120 });
 

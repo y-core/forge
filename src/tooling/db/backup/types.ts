@@ -1,9 +1,40 @@
-import type { BackupBucket, D1RestoredDatabase } from "../../../storage/backup/types";
+import type { BackupBucket } from "../../../storage/backup/types";
 import type { JsoncEdit } from "../../cli/types";
+
+/** The R2 bucket `forge db` writes dumps, sidecars and restore reports to, and prunes. @public */
+export interface WritableBackupBucket extends BackupBucket {
+  put(
+    key: string,
+    value: string | Uint8Array | ReadableStream<Uint8Array>,
+    options?: {
+      httpMetadata?: { contentType?: string };
+      /** The body's length in bytes, which a stream sent over REST needs stated. */
+      contentLength?: number;
+    },
+  ): Promise<unknown>;
+  delete(keys: string | string[]): Promise<void>;
+}
+
+/** The database a restore imported into. @internal */
+export interface D1RestoredDatabase {
+  readonly databaseId: string;
+  readonly name: string;
+}
+
+/** What a restore imported, and every way the result differs from the dump's sidecar. @internal */
+export interface D1RestoreReport extends D1RestoredDatabase {
+  readonly key: string;
+  /** The target's bookmark once the import finished, or `null` where D1 keeps none. */
+  readonly bookmark: string | null;
+  /** The statement count D1's import answered, reported and never compared. */
+  readonly queries: number;
+  /** Empty when the restored database matches the sidecar. */
+  readonly mismatches: readonly string[];
+}
 
 /** What `db reset` was asked for beyond the shared flags. @public */
 export interface ResetOptions {
-  /** The database name the target must have, so a reset cannot be aimed by a stale flag. */
+  /** The database name the target must have. */
   readonly expect: string;
   readonly allowUnbacked: boolean;
   /** The R2 dump this reset relies on; absent takes the newest complete dump of this database. */
@@ -31,7 +62,7 @@ export interface ResetPlan {
   readonly backedUpBy: string | null;
 }
 
-/** Where a database's dumps are kept: an R2 binding and the bucket it names, the prefix, and the database id they are kept under. @internal */
+/** Where a database's dumps are kept. @internal */
 export interface DumpSource {
   readonly binding: string;
   /** The `bucket_name` the binding declares, which the REST API addresses a deployed bucket by. */
@@ -40,12 +71,10 @@ export interface DumpSource {
   readonly databaseId: string;
 }
 
-/** One dump copied between R2 and disk: its key, the two files on disk, and what its bytes measured. @internal */
+/** One dump copied between R2 and disk. @internal */
 export interface DumpCopy {
   readonly key: string;
-  /** The dump file on disk. */
   readonly path: string;
-  /** The sidecar file beside it. */
   readonly sidecar: string;
   readonly size: number;
   readonly sha256: string;
@@ -147,7 +176,7 @@ export interface D1Transfer {
 
 /** What one backup or restore of the run's database goes through: its bucket, its census, and its D1 transport. @internal */
 export interface BackupPorts {
-  readonly bucket: BackupBucket;
+  readonly bucket: WritableBackupBucket;
   readonly database: CensusDatabase;
   readonly transfer: D1Transfer;
   /** `stream` sends the dump as it downloads, at its announced length; `whole` reads it first, as a local binding needs. */
@@ -158,13 +187,8 @@ export interface BackupPorts {
 export type D1RestoreTarget = { readonly fresh: string } | { readonly standby: string };
 
 /** What `takeD1Backup` exports, and where it keeps the dump. @internal */
-export interface D1BackupOptions {
+export interface D1BackupOptions extends BackupPorts {
   readonly databaseId: string;
-  readonly bucket: BackupBucket;
-  readonly database: CensusDatabase;
-  readonly transfer: D1Transfer;
-  /** `stream` sends the dump as it downloads, at its announced length; `whole` reads it first, as a local binding needs. */
-  readonly upload: "stream" | "whole";
   /** The instant the dump is named by. */
   readonly at: Date;
   /** Defaults to `d1-backups`. */
@@ -177,7 +201,7 @@ export interface D1BackupOptions {
 
 /** Which dump `restoreD1Backup` imports, and where. @internal */
 export interface D1RestoreOptions {
-  readonly bucket: BackupBucket;
+  readonly bucket: WritableBackupBucket;
   /** The dump's object key, as `listD1Backups` answers it. */
   readonly key: string;
   readonly into: D1RestoreTarget;

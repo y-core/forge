@@ -1,5 +1,3 @@
-/* Which `@layer` a rule here belongs in is `UI_CLASS_COMPOSITION.md` §2e. */
-
 @utility border-field {
   border-width: var(--border-width);
 }
@@ -24,7 +22,7 @@
 }
 
 /* Outset only where the box is its content: an inline `Link`'s ring would cross its glyphs and a
-   16px checkbox would lose it, and neither shares an edge with a neighbour. */
+   16px checkbox would lose it, and neither shares an edge with a neighbor. */
 @utility focus-ring-outset {
   @apply outline-none;
   &:focus-visible,
@@ -200,15 +198,12 @@
     position-anchor: auto;
     margin: 0;
     inset: auto;
-    /* Anchored placement - flip rather than run off-screen. */
     position-try-fallbacks:
       flip-block,
       flip-inline,
       flip-block flip-inline;
   }
 
-  /* Popover, menu and tooltip place identically, merged so a change cannot land on one alone; the
-     matrix is the full side × align one because a submenu's side is inline-axis. */
   :is([data-slot~="popover-content"], [data-slot~="menu-popup"], [data-slot~="tooltip-content"]):not([data-coords])[data-side="top"] {
     bottom: anchor(top);
     margin-bottom: 0.375rem;
@@ -270,8 +265,6 @@
     margin-left: 0.375rem;
   }
 
-  /* A physical block-axis side aligns physically, with no mirroring: the caller asked for
-     `left`/`right`. */
   :is([data-slot~="popover-content"], [data-slot~="menu-popup"], [data-slot~="tooltip-content"]):not(
       [data-coords]
     )[data-side="top"][data-align="start"],
@@ -405,8 +398,6 @@
     position-try-fallbacks: none;
   }
 
-  /* Fallback for engines without anchor positioning: keep panels usable (a JS positioner can refine
-   placement per-browser if needed). */
   @supports not (top: anchor(bottom)) {
     [data-slot~="menu-popup"]:not([data-coords]),
     [data-slot~="popover-content"] {
@@ -414,8 +405,6 @@
     }
   }
 
-  /* `scale`, not a slide: centered placement spends `translate`. A `position-try` flip cannot move
-     `transform-origin` (csswg #12169), an accepted error of about 3%. */
   /* Not inherited: a center-aligned popup nested in another must fall back to `center`, not take its ancestor's axis. */
   @property --forge-origin-x {
     syntax: "*";
@@ -505,7 +494,7 @@
   }
 
   /* The fade runs under every motion preference: reduced motion replaces the scale with it rather
-   than removing the change. Only `scale` waits on `no-preference`. */
+     than removing the change. */
   :is([data-slot~="popover-content"], [data-slot~="menu-popup"], [data-slot~="tooltip-content"]) {
     opacity: var(--forge-motion-opacity);
     transition:
@@ -551,7 +540,6 @@
   [data-slot~="toast"] {
     transition: opacity var(--forge-motion-enter) ease-out;
   }
-  /* A dismissal marks the node `data-dismissing` and removes it once this fade has run; the stack closes up on removal, never by animating layout. */
   :is([data-slot~="toast"], [data-slot~="alert"])[data-dismissing] {
     opacity: var(--forge-motion-opacity);
     transition: opacity var(--forge-motion-exit) ease-in;
@@ -613,6 +601,9 @@
     margin: 0;
   }
   [data-slot~="dialog"]::backdrop {
+    background-color: var(--overlay);
+  }
+  [data-slot~="navbar-backdrop"] {
     background-color: var(--overlay);
   }
 
@@ -680,7 +671,6 @@
     }
   }
 
-  /* With motion the slide replaces the fade, so the panel stays opaque. */
   @media (prefers-reduced-motion: no-preference) {
     [data-slot~="drawer"]:not([open]),
     [data-slot~="drawer"]:modal {
@@ -943,7 +933,6 @@
     padding-bottom: var(--forge-dock-reserve);
   }
 
-  /* Each edge sums every bar's reserve, so a bottom Navbar and a Dock add up. */
   html:has([data-slot~="dock"], [data-slot~="navbar"]:is([data-side="top"], [data-side="bottom"], [data-narrow-edge])) {
     scroll-padding-block: var(--forge-navbar-top-reserve, 0px) calc(var(--forge-navbar-bottom-reserve, 0px) + var(--forge-dock-reserve, 0px));
   }

@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
 
 import { assembleSchemaModel, describeSchemaDifference, schemaModelSelects, schemaTablesEqual } from "./introspect";
@@ -77,17 +78,18 @@ describe("assembleSchemaModel()", () => {
   });
 });
 
-const OWN = "m.name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND m.name NOT LIKE '\\_cf\\_%' ESCAPE '\\' AND m.name NOT LIKE '\\_forge\\_%' ESCAPE '\\'";
-
 describe("schemaModelSelects()", () => {
-  it("escapes every leading underscore, since '_forge\\_%' unescaped is a single-character wildcard matching xforge_decoy too", () => {
-    expect(schemaModelSelects()).toEqual({
-      inventory: `SELECT type, name, tbl_name, sql FROM sqlite_master m WHERE ${OWN} ORDER BY type, name`,
-      columns: `SELECT m.name AS tbl, x.cid, x.name, x.type, x."notnull", x.dflt_value, x.pk, x.hidden FROM sqlite_master m JOIN pragma_table_xinfo(m.name) x WHERE m.type = 'table' AND ${OWN} ORDER BY m.name, x.cid`,
-      indexList: `SELECT m.name AS tbl, l.name AS idx, l."unique", l.partial FROM sqlite_master m JOIN pragma_index_list(m.name) l WHERE m.type = 'table' AND ${OWN} ORDER BY m.name, l.name`,
-      indexColumns: `SELECT m.name AS idx, i.seqno, i.name AS col FROM sqlite_master m JOIN pragma_index_info(m.name) i WHERE m.type = 'index' AND ${OWN} ORDER BY m.name, i.seqno`,
-      foreignKeys: `SELECT m.name AS tbl, f.id, f.seq, f."table" AS parent, f."from" AS "from", f."to" AS "to", f.on_update, f.on_delete FROM sqlite_master m JOIN pragma_foreign_key_list(m.name) f WHERE m.type = 'table' AND ${OWN} ORDER BY m.name, f.id, f.seq`,
-    });
+  it("reads every table but SQLite's, Cloudflare's and forge's own, as SQLite runs them, keeping decoys that only resemble a prefix", () => {
+    const db = new Database(":memory:");
+    for (const name of ["users", "_forge_x", "_cf_x", "xforge_decoy", "xcf_decoy", "forge_decoy"]) db.run(`CREATE TABLE ${name} (id INTEGER)`);
+    const selects = schemaModelSelects();
+    const read = (sql: string) => db.query(sql).all() as Record<string, unknown>[];
+    try {
+      expect([...new Set(read(selects.inventory).map((row) => row.name))].sort()).toEqual(["forge_decoy", "users", "xcf_decoy", "xforge_decoy"]);
+      expect([...new Set(read(selects.columns).map((row) => row.tbl))].sort()).toEqual(["forge_decoy", "users", "xcf_decoy", "xforge_decoy"]);
+    } finally {
+      db.close();
+    }
   });
 });
 

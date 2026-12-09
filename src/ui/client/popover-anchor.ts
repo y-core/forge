@@ -8,7 +8,7 @@ export function clamp(value: number, low: number, high: number): number {
 }
 
 /** The on-screen offset for one axis, flipping away from the point or clamping back on screen. @internal */
-export function axis(point: number, size: number, extent: number, margin: number, flip: boolean): number {
+export function resolveAxisOffset(point: number, size: number, extent: number, margin: number, flip: boolean): number {
   const preferred = flip && point + size + margin > extent && point - size >= margin ? point - size : point;
   // `Math.max(margin, …)`: a popup larger than the viewport would otherwise clamp to a negative
   // offset and hang off the opposite edge.
@@ -18,10 +18,10 @@ export function axis(point: number, size: number, extent: number, margin: number
 const ORIGIN_X_PROPERTY = "--forge-origin-x";
 const ORIGIN_Y_PROPERTY = "--forge-origin-y";
 
-// `offsetWidth`, not the bounding rect: the opening frame is still scaled down by the enter motion.
 function place(el: HTMLElement, win: Window, x: number, y: number, margin: number, flip: boolean): void {
-  const left = axis(x, el.offsetWidth, win.innerWidth, margin, flip);
-  const top = axis(y, el.offsetHeight, win.innerHeight, margin, flip);
+  // `offsetWidth`, not the bounding rect: the opening frame is still scaled down by the enter motion.
+  const left = resolveAxisOffset(x, el.offsetWidth, win.innerWidth, margin, flip);
+  const top = resolveAxisOffset(y, el.offsetHeight, win.innerHeight, margin, flip);
   el.style.setProperty(ANCHOR_X_PROPERTY, `${left}px`);
   el.style.setProperty(ANCHOR_Y_PROPERTY, `${top}px`);
   el.style.setProperty(ORIGIN_X_PROPERTY, x - left > el.offsetWidth / 2 ? "right" : "left");
@@ -46,12 +46,12 @@ function clearClosedPlacement(el: HTMLElement): void {
   el.removeEventListener("toggle", clearPlacementOnClose);
 }
 
-// htmx 4's settle copies a leftover `style` attribute onto the swapped-in element through
-// `setAttribute`, which the CSP's `style-src-attr` blocks.
 function clearPlacementOnClose(event: Event): void {
   if ((event as Event & { newState?: string }).newState !== "closed") return;
   const el = event.currentTarget as HTMLElement;
   const doc = readOwnerDocument(el);
+  // htmx 4's settle copies a leftover `style` attribute onto the swapped-in element through
+  // `setAttribute`, which the CSP's `style-src-attr` blocks.
   const clearBeforeSwap = () => clearClosedPlacement(el);
   // Deferred past the exit fade, which would otherwise play at the viewport's top-left corner,
   // unless a swap arrives first and would copy the attribute mid-fade.

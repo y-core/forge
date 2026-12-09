@@ -1,10 +1,11 @@
-import type { D1BackupHazard, D1BackupSidecar, D1RestoreReport } from "../../../storage/backup/types";
+import type { D1BackupHazard, D1BackupSidecar } from "../../../storage/backup/types";
+import type { D1RestoreReport } from "./types";
 
 function describeHazard(hazard: D1BackupHazard): string {
   const at = hazard.column === null ? hazard.table : `${hazard.table}.${hazard.column}`;
   switch (hazard.kind) {
     case "escape":
-      return `${at}: ${hazard.count} text value(s) holding a \\n or \\r escape beside a real newline or carriage return, which D1's dumper doubles`;
+      return `${at}: ${hazard.count} text value(s) holding a real newline or carriage return beside the two characters \\n or \\r, which D1's dumper turns into a newline or carriage return too`;
     case "integer":
       return `${at}: ${hazard.count} integer(s) past ±2^53, which D1's dumper rounds`;
     case "real":

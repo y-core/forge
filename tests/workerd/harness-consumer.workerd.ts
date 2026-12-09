@@ -3,21 +3,21 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { type CliRun, collect } from "./cli";
+import { type CliRun, collectCommandOutput } from "./cli";
 import { expect, test } from "./harness.fixture";
 
-const FORGE = fileURLToPath(new URL("../../", import.meta.url));
-const CONFIG = fileURLToPath(new URL("../fixtures/workers-form/wrangler.jsonc", import.meta.url));
-const NODE_DB_CONSUMER = fileURLToPath(new URL("../fixtures/node-db-consumer/", import.meta.url));
-const CSRF_SECRET = /"CSRF_SECRET": "([0-9a-f]+)"/.exec(readFileSync(CONFIG, "utf-8"))?.[1] ?? "";
+const forgeRoot = fileURLToPath(new URL("../../", import.meta.url));
+const configPath = fileURLToPath(new URL("../fixtures/workers-form/wrangler.jsonc", import.meta.url));
+const nodeDbConsumer = fileURLToPath(new URL("../fixtures/node-db-consumer/", import.meta.url));
+const CSRF_SECRET = /"CSRF_SECRET": "([0-9a-f]+)"/.exec(readFileSync(configPath, "utf-8"))?.[1] ?? "";
 
-const MANIFEST = JSON.parse(readFileSync(join(FORGE, "package.json"), "utf-8")) as {
+const manifest = JSON.parse(readFileSync(join(forgeRoot, "package.json"), "utf-8")) as {
   dependencies: Record<string, string>;
   peerDependencies: Record<string, string>;
   exports: Record<string, { import: string; node?: string }>;
   forge: { node: readonly string[] };
 };
-const NODE_SUBPATHS = MANIFEST.forge.node.map((subpath) => `@y-core/forge${subpath.slice(1)}`);
+const nodeSubpaths = manifest.forge.node.map((subpath) => `@y-core/forge${subpath.slice(1)}`);
 
 const STATIC_IMPORT = /^\s*(?:import|export)\b[^;"']*?\bfrom\s*["']([^"']+)["']|^\s*import\s*["']([^"']+)["']/gm;
 
@@ -36,16 +36,16 @@ function bareImports(source: string): Set<string> {
   return packages;
 }
 
-const BUNDLE_IMPORTS = MANIFEST.forge.node.map((subpath) => {
-  const target = MANIFEST.exports[subpath];
+const bundleImports = manifest.forge.node.map((subpath) => {
+  const target = manifest.exports[subpath];
   const bundle = target?.node ?? target?.import ?? "";
-  return { bundle, packages: bareImports(readFileSync(join(FORGE, bundle), "utf-8")) };
+  return { bundle, packages: bareImports(readFileSync(join(forgeRoot, bundle), "utf-8")) };
 });
 
 const ROUND_TRIP = `
 const { serveWorker } = await import("@y-core/forge/testing/harness");
 const { CSRF_HEADER_DEFAULT, issueTestCsrfToken } = await import("@y-core/forge/testing/form");
-const { harness, origin } = await serveWorker({ config: ${JSON.stringify(CONFIG)} });
+const { harness, origin } = await serveWorker({ config: ${JSON.stringify(configPath)} });
 const post = (headers) =>
   fetch(origin + "/api/contact", {
     method: "POST",
@@ -76,7 +76,7 @@ export default { fetch: (request, env, ctx) => app.fetch(request, env, ctx) };
 const ARMING = `
 const { serveWorker } = await import("@y-core/forge/testing/harness");
 const status = async (dev) => {
-  const { harness, origin } = await serveWorker({ config: ${JSON.stringify(CONFIG)}, entry: "./limited.mjs", dev });
+  const { harness, origin } = await serveWorker({ config: ${JSON.stringify(configPath)}, entry: "./limited.mjs", dev });
   try {
     return (await fetch(origin, { method: "POST" })).status;
   } finally {
@@ -121,15 +121,15 @@ async function consumerRoot(): Promise<string> {
   const root = mkdtempSync(join(tmpdir(), "forge-harness-consumer-"));
   const installed = join(root, "node_modules", "@y-core", "forge");
   mkdirSync(installed, { recursive: true });
-  const pack = await collect("bun", ["pm", "pack", "--destination", root, "--quiet"], FORGE);
+  const pack = await collectCommandOutput("bun", ["pm", "pack", "--destination", root, "--quiet"], forgeRoot);
   if (pack.code !== 0) throw new Error(`bun pm pack failed: ${pack.stderr}`);
   const tarball = resolve(root, pack.stdout.trim().split("\n").at(-1) ?? "");
-  const extract = await collect("tar", ["-xzf", tarball, "-C", installed, "--strip-components=1"], root);
+  const extract = await collectCommandOutput("tar", ["-xzf", tarball, "-C", installed, "--strip-components=1"], root);
   if (extract.code !== 0) throw new Error(`tar failed: ${extract.stderr}`);
-  const linked = new Set([...Object.keys(MANIFEST.dependencies), ...BUNDLE_IMPORTS.flatMap(({ packages }) => [...packages])]);
+  const linked = new Set([...Object.keys(manifest.dependencies), ...bundleImports.flatMap(({ packages }) => [...packages])]);
   for (const name of linked) {
-    const target = join(FORGE, "node_modules", name);
-    if (!existsSync(target)) throw new Error(`${name} is not installed under ${join(FORGE, "node_modules")}`);
+    const target = join(forgeRoot, "node_modules", name);
+    if (!existsSync(target)) throw new Error(`${name} is not installed under ${join(forgeRoot, "node_modules")}`);
     mkdirSync(dirname(join(root, "node_modules", name)), { recursive: true });
     symlinkSync(target, join(root, "node_modules", name));
   }
@@ -138,7 +138,7 @@ async function consumerRoot(): Promise<string> {
 
 function runNode(root: string, source: string): Promise<CliRun> {
   writeFileSync(join(root, "spec.mjs"), source);
-  return collect("node", ["spec.mjs"], root, { timeoutMs: 120_000 });
+  return collectCommandOutput("node", ["spec.mjs"], root, { timeoutMs: 120_000 });
 }
 
 test.describe("forge installed from its packed tarball", () => {
@@ -153,19 +153,19 @@ test.describe("forge installed from its packed tarball", () => {
   });
 
   test("reads testing/form among the node subpaths from the `forge.node` declaration", () => {
-    expect(NODE_SUBPATHS).toContain("@y-core/forge/testing/form");
+    expect(nodeSubpaths).toContain("@y-core/forge/testing/form");
   });
 
   test("declares every package a `forge.node` bundle imports as a dependency or a peer dependency", () => {
-    const declared = new Set([...Object.keys(MANIFEST.dependencies), ...Object.keys(MANIFEST.peerDependencies)]);
-    const undeclared = BUNDLE_IMPORTS.flatMap(({ bundle, packages }) =>
+    const declared = new Set([...Object.keys(manifest.dependencies), ...Object.keys(manifest.peerDependencies)]);
+    const undeclared = bundleImports.flatMap(({ bundle, packages }) =>
       [...packages].filter((name) => !declared.has(name)).map((name) => `${name} (${bundle})`),
     );
 
     expect(undeclared, `undeclared bundle imports: ${undeclared.join(", ")}`).toEqual([]);
   });
 
-  for (const subpath of NODE_SUBPATHS) {
+  for (const subpath of nodeSubpaths) {
     test(`loads ${subpath} under node`, async () => {
       const run = await runNode(root, `console.log(String(Object.keys(await import(${JSON.stringify(subpath)})).length));`);
 
@@ -279,8 +279,8 @@ console.log(JSON.stringify({ accepted: accepted.output, refused: refused.issues.
     });
 
     test("runs an app service built on storage/db under node, against openTestD1's binding", async () => {
-      for (const file of ["posts-service.ts", "explain-posts.ts"]) writeFileSync(join(root, file), readFileSync(join(NODE_DB_CONSUMER, file)));
-      const run = await collect("node", ["explain-posts.ts"], root, { timeoutMs: 120_000 });
+      for (const file of ["posts-service.ts", "explain-posts.ts"]) writeFileSync(join(root, file), readFileSync(join(nodeDbConsumer, file)));
+      const run = await collectCommandOutput("node", ["explain-posts.ts"], root, { timeoutMs: 120_000 });
 
       expect(run.stderr).not.toContain("ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING");
       expect(run.code, run.stderr).toBe(0);

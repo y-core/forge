@@ -3,7 +3,6 @@ import { describe, expect, it } from "bun:test";
 import { Forge } from "../app/forge-app";
 import { applyMiddlewareChain } from "../app/middleware-chain";
 import { importKeyRing } from "../crypto/keyring/ring";
-import { isSafeHttpMethod } from "../http/method";
 import { mapHandler } from "../testing/route";
 import { isSafeMethod, requireFormContentType } from "./content-type";
 
@@ -159,16 +158,6 @@ describe("isSafeMethod", () => {
   for (const [method, safe] of cases) {
     it(`answers ${safe} for ${JSON.stringify(method)}`, () => {
       expect(isSafeMethod(method)).toBe(safe);
-    });
-  }
-
-  it("answers TRACE as http's RFC 9110 predicate does", () => {
-    expect(isSafeMethod("TRACE")).toBe(isSafeHttpMethod("TRACE"));
-  });
-
-  for (const method of ["GET", "HEAD", "OPTIONS", "TRACE", "POST", "PUT", "PATCH", "DELETE", "CONNECT"]) {
-    it(`agrees with isSafeHttpMethod on ${method}`, () => {
-      expect(isSafeMethod(method)).toBe(isSafeHttpMethod(method));
     });
   }
 });

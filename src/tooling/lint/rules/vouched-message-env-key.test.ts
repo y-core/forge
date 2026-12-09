@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { callOn, identifier, interpolated, literal, member, runRule, template } from "../lint.fixture.ts";
+import { callOn, identifier, interpolated, literal, member, other, runRule, template } from "../lint.fixture.ts";
 import { vouchedMessageEnvKey } from "./vouched-message-env-key.ts";
 
 const message = (key: string) =>
@@ -25,6 +25,22 @@ describe("vouched-message-env-key", () => {
   it("leaves an interpolated name alone, since only the literal text is the author's spelling", () => {
     const named = interpolated(["", " must be ", ""], [identifier("name"), identifier("label")]);
     expect(runRule(vouchedMessageEnvKey, createVouchedCheck(named))).toEqual([]);
+  });
+
+  it("reports a call through an aliased import or a namespace import", () => {
+    const specifier = (type: string, local: string, imported?: string): unknown => ({
+      type,
+      local: identifier(local),
+      ...(imported === undefined ? {} : { imported: identifier(imported) }),
+    });
+    const imports = other("ImportDeclaration");
+    Object.assign(imports, {
+      specifiers: [specifier("ImportSpecifier", "vouch", "createVouchedCheck"), specifier("ImportNamespaceSpecifier", "config")],
+    });
+    const aliased = callOn(identifier("vouch"), identifier("f"), literal("SITE_ORIGIN must use https"));
+    const namespaced = callOn(member(identifier("config"), "createVouchedCheck"), identifier("f"), literal("CSRF_SECRET is hex"));
+
+    expect(runRule(vouchedMessageEnvKey, other("Program", imports, aliased, namespaced))).toEqual([message("SITE_ORIGIN"), message("CSRF_SECRET")]);
   });
 
   it("leaves another callee and a method named createVouchedCheck alone", () => {

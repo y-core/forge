@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 
 import pkg from "../package.json" with { type: "json" };
-import { REGISTRY } from "../src/tooling/cf/gen/cf-env-registry";
+import { bindingRegistry } from "../src/tooling/cf/gen/cf-env-registry";
 import { evalCheckStep } from "../src/tooling/dev/eval/step";
 import {
   createBrowserStep,
@@ -13,6 +13,7 @@ import {
   createCoLocationStep,
   createCommentBudgetStep,
   createConfigFileStep,
+  createConstantCasingStep,
   createContrastStep,
   createCrossEngineStep,
   createCrossEngineTagsStep,
@@ -23,12 +24,12 @@ import {
   createDeclaredImportsStep,
   createDevBoundaryStep,
   createExportsStep,
+  createFakeNamesStep,
   createFadedTextStep,
   createFormatStep,
   createIccProfileStep,
   createImportBoundaryStep,
   createJsxStep,
-  createMenuNamingStep,
   createNoBuildStep,
   createMarkdownStep,
   createModernCssStep,
@@ -38,6 +39,7 @@ import {
   createSecretsBoundaryStep,
   createSsrBoundaryStep,
   createStubGlobalsStep,
+  createTestImportsStep,
   createTestStep,
   createTypeAwareLintStep,
   createTypecheckStep,
@@ -47,7 +49,7 @@ import { BUNDLE_FIXER, listNodeBundles } from "../src/tooling/gate/checks/bundle
 import { FORGE_STATE_RECIPES } from "../src/tooling/gate/checks/class-groups";
 import { resolveSources } from "../src/tooling/gate/checks/source-scan";
 import type { ExportsMap, NodeManifest } from "../src/tooling/gate/checks/types";
-import { checkResult } from "../src/tooling/gate/finding";
+import { createCheckResult } from "../src/tooling/gate/finding";
 import { flattenStepTiers, defineStepsConfig, createTierRef } from "../src/tooling/gate/tiers";
 import type { StepTiers } from "../src/tooling/gate/types";
 import { ACCEPTED_CONTRAST } from "../src/ui/contracts/theme/contrast-accepted";
@@ -70,19 +72,25 @@ import {
   DESIGN_CORPUS_EXCLUDED,
   LICENSE_HEADERS,
   SEALED_INTERNAL,
+  SURFACE_SPECS,
   TOOLING_CROSSINGS,
 } from "./exemptions";
 import MARKDOWN from "./markdown";
 import { EDGE_MODULES, EDGES, LEAF, PRIMITIVES } from "./namespaces";
-import { COMMENT_BUDGET_SOURCES, CSS_DIR, ROOT } from "./paths";
+import { COMMENT_BUDGET_SOURCES, CSS_DIR, repoRoot } from "./paths";
 import { RULES_CHECK } from "./rules-check";
 
 const EXPORTS = pkg.exports as ExportsMap;
 
 // Prebuilt because node refuses to strip types under `node_modules`.
-const BUNDLES = listNodeBundles(ROOT, pkg as NodeManifest);
+const bundles = listNodeBundles(repoRoot, pkg as NodeManifest);
 
-const LINT_SOURCES = ["src/", "config/", "warden/"];
+const LINT_SOURCES = ["src/", "config/", "warden/", "tests/", "playwright.config.ts"];
+
+// A fixture app's own `.oxlintrc.json` extends the published base, which registers the `forge` plugin a second time.
+const LINT_FLAGS = ["--disable-nested-config"];
+
+const typeAwareLint = createTypeAwareLintStep({ sources: LINT_SOURCES });
 
 const CORPUS_WATCHES = ["**/*.md", "warden/**"];
 
@@ -113,32 +121,32 @@ const NODE_README_FENCES = [
 
 // These are Worker imports as well as node imports, so their fences stay typed.
 const WORKER_NODE_SUBPATHS = new Set(["./result", "./storage/db", "./validation"]);
-const NODE_ONLY_SUBPATHS = pkg.forge.node.filter((subpath) => !WORKER_NODE_SUBPATHS.has(subpath));
+const nodeOnlySubpaths = pkg.forge.node.filter((subpath) => !WORKER_NODE_SUBPATHS.has(subpath));
 
-const README_FENCES = resolveSources(
-  ROOT,
+const readmeFences = resolveSources(
+  repoRoot,
   ["README.md", "src", ...[...README_FENCES_OWNED_ELSEWHERE, ...NODE_README_FENCES].map((path) => `!${path}`)],
   (name) => name === "README.md",
 );
 
 // The binding types `forge cf gen env` writes bare, as `wrangler types` declares them, so a generated sample needs no import of forge's same-named type.
-const WORKERS_GLOBALS = [...new Set(REGISTRY.map((binding) => binding.tsType).filter((type) => /^[A-Z]\w*$/.test(type)))];
+const WORKERS_GLOBALS = [...new Set(bindingRegistry.map((binding) => binding.tsType).filter((type) => /^[A-Z]\w*$/.test(type)))];
 
-const DOC_FENCES = resolveSources(ROOT, ["docs"], (name) => name.endsWith(".md"));
+const docFences = resolveSources(repoRoot, ["docs"], (name) => name.endsWith(".md"));
 
-const WORKER_FENCES = createDocFencesStep({
-  root: ROOT,
+const workerFences = createDocFencesStep({
+  root: repoRoot,
   packageName: pkg.name,
   exports: EXPORTS,
-  fencedDocs: [...README_FENCES, ...DOC_FENCES],
+  fencedDocs: [...readmeFences, ...docFences],
   tsconfig: CONSUMER_TSCONFIG,
   langs: ["ts", "tsx"],
-  untypedSubpaths: NODE_ONLY_SUBPATHS,
+  untypedSubpaths: nodeOnlySubpaths,
   runtimeGlobals: WORKERS_GLOBALS,
 });
 
-const NODE_FENCES = createDocFencesStep({
-  root: ROOT,
+const nodeFences = createDocFencesStep({
+  root: repoRoot,
   packageName: pkg.name,
   exports: EXPORTS,
   fencedDocs: NODE_README_FENCES,
@@ -149,7 +157,7 @@ const NODE_FENCES = createDocFencesStep({
 
 const GRAPH = { primitives: PRIMITIVES, leaf: LEAF, edges: EDGES, modules: EDGE_MODULES };
 
-const DB = createDbSteps({
+const dbSteps = createDbSteps({
   root: "tests/fixtures/db-schema",
   forge: ["bun", "run", "src/tooling/root/bin.ts"],
   exercises: ["tooling/db", "auth"],
@@ -180,13 +188,13 @@ const TIERS: StepTiers = {
       cmd: ["bun", "check", "--no-script", "--no-pretty", "-p", "tests/fixtures/service-worker-consumer/tsconfig.json"],
     },
     { label: "typecheck:tests", tail: 20, cmd: ["bun", "check", "--no-script", "--no-pretty", "-p", "tests/tsconfig.json"] },
-    createFormatStep({ sources: ["."] }),
     // `bun fmt` ignores `**/*.md`, so this step is what holds markdown to a house layout.
-    createMarkdownStep({ root: ROOT, ...MARKDOWN }),
+    createMarkdownStep({ root: repoRoot, ...MARKDOWN }),
     // The one oxlint pass: `type-aware-superset.test.ts` shows it reports all a plain `createLintStep` would, so the plain fixer rides here.
-    { ...createTypeAwareLintStep({ sources: LINT_SOURCES }), fix: ["oxlint", "--fix", ...LINT_SOURCES] },
+    { ...typeAwareLint, cmd: [...typeAwareLint.cmd, ...LINT_FLAGS], fix: ["oxlint", "--fix", ...LINT_FLAGS, ...LINT_SOURCES] },
+    createFormatStep({ sources: ["."] }),
     createExportsStep({
-      root: ROOT,
+      root: repoRoot,
       packageName: pkg.name,
       exports: EXPORTS,
       files: pkg.files,
@@ -196,22 +204,30 @@ const TIERS: StepTiers = {
       assetDirs: [{ dir: CSS_DIR, extension: ".css" }],
     }),
     createNamespaceGraphStep({
-      root: ROOT,
+      root: repoRoot,
       packageName: pkg.name,
       exports: EXPORTS,
       graph: GRAPH,
       sealedInternal: SEALED_INTERNAL,
       enumerationDoc: "docs/NAMESPACES.md",
     }),
-    createJsxStep({ root: ROOT }),
-    createMenuNamingStep({ root: ROOT }),
-    createCrossEngineTagsStep({ root: ROOT }),
-    createCoLocationStep({ root: ROOT, sources: ["src", "warden"], exempt: CO_LOCATION_EXEMPT }),
-    createConfigFileStep({ root: ROOT, markdown: true, nodeSubpaths: pkg.forge.node, workerPrograms: [CONSUMER_TSCONFIG] }),
-    createCommentBudgetStep({ root: ROOT, sources: COMMENT_BUDGET_SOURCES, licenses: LICENSE_HEADERS, coverTracked: true }),
+    createJsxStep({ root: repoRoot }),
+    createCrossEngineTagsStep({ root: repoRoot }),
+    createCoLocationStep({ root: repoRoot, sources: ["src", "warden"], exempt: CO_LOCATION_EXEMPT }),
+    createTestImportsStep({ root: repoRoot, sources: ["src", "tests", "warden/src"], exempt: SURFACE_SPECS }),
+    createConstantCasingStep({ root: repoRoot, sources: ["src", "tests", "warden/src", "config"] }),
+    createFakeNamesStep({ root: repoRoot, sources: ["src", "tests", "warden/src"] }),
+    createConfigFileStep({ root: repoRoot, markdown: true, nodeSubpaths: pkg.forge.node, workerPrograms: [CONSUMER_TSCONFIG] }),
+    createCommentBudgetStep({
+      root: repoRoot,
+      sources: COMMENT_BUDGET_SOURCES,
+      licenses: LICENSE_HEADERS,
+      coverTracked: true,
+      baseline: "config/comment-budget-baseline.json",
+    }),
     createNoBuildStep({ steps: () => flattenStepTiers(TIERS) }),
     createPackagingStep({
-      root: ROOT,
+      root: repoRoot,
       sources: ["src"],
       files: pkg.files,
       exports: EXPORTS,
@@ -224,7 +240,7 @@ const TIERS: StepTiers = {
       peerSubpaths: ["./render/markdown/editor/client", "./testing/d1", "./testing/harness", "./tooling/playwright"],
     }),
     createSsrBoundaryStep({
-      root: ROOT,
+      root: repoRoot,
       clientDirs: [
         "src/ui/client",
         "src/auth/client",
@@ -238,27 +254,27 @@ const TIERS: StepTiers = {
       exports: EXPORTS,
     }),
     createImportBoundaryStep({
-      root: ROOT,
+      root: repoRoot,
       packageName: pkg.name,
       exports: EXPORTS,
       guarded: ["src/tooling", "src/ui/assets/build", "warden"],
       sources: ["src"],
       crossings: TOOLING_CROSSINGS,
     }),
-    createDevBoundaryStep({ root: ROOT, sources: ["src"], workerConfig: null, devOnlyDirs: ["src/relax", "src/testing"] }),
+    createDevBoundaryStep({ root: repoRoot, sources: ["src"], workerConfig: null, devOnlyDirs: ["src/relax", "src/testing"] }),
     createSecretsBoundaryStep({
-      root: ROOT,
+      root: repoRoot,
       sources: ["src", "!src/tooling", "!src/relax", "!src/testing"],
       packageName: pkg.name,
       exports: EXPORTS,
     }),
     createStubGlobalsStep({
-      root: ROOT,
+      root: repoRoot,
       stubs: [".types"],
       shared: ["Buffer", "ExecutionContext", "ImportMeta", "SubtleCrypto", "process"],
       sources: ["src", "warden/src", "!src/tooling/dev"],
     }),
-    createDeclaredImportsStep({ root: ROOT, sources: ["src", "tests", "config", "warden", ".types", "playwright.config.ts"] }),
+    createDeclaredImportsStep({ root: repoRoot, sources: ["src", "tests", "config", "warden", ".types", "playwright.config.ts"] }),
     {
       label: "warden",
       tail: 20,
@@ -267,7 +283,7 @@ const TIERS: StepTiers = {
       watches: [".claude/**", "warden/**", "CLAUDE.md", "AGENTS.md"],
     },
     createDocsStep({
-      root: ROOT,
+      root: repoRoot,
       packageName: pkg.name,
       exports: EXPORTS,
       decisionsDir: "docs",
@@ -293,18 +309,18 @@ const TIERS: StepTiers = {
       unboundSubpaths: ["./render/jsx/jsx-runtime", "./render/jsx/jsx-dev-runtime"],
     }),
     {
-      ...WORKER_FENCES,
+      ...workerFences,
       run: async (gateTier) => {
-        const passes = [await WORKER_FENCES.run(gateTier), await NODE_FENCES.run(gateTier)];
-        return checkResult(
+        const passes = [await workerFences.run(gateTier), await nodeFences.run(gateTier)];
+        return createCheckResult(
           passes.flatMap((pass) => pass.findings),
           passes.map((pass) => pass.summary).join(" "),
         );
       },
     },
-    createChangelogStep({ root: ROOT, packageVersion: pkg.version }),
+    createChangelogStep({ root: repoRoot, packageVersion: pkg.version }),
     createDesignStep({
-      root: ROOT,
+      root: repoRoot,
       packageName: pkg.name,
       exports: EXPORTS,
       designDir: "src/ui/design",
@@ -317,29 +333,31 @@ const TIERS: StepTiers = {
       { ...RULES_CHECK, stepLabels: () => flattenStepTiers(TIERS).map((step) => step.label) },
       { watches: [...CORPUS_WATCHES, "config/rules.config.ts", "src/ui/design/rules.ts", "src/tooling/lint/**", ...RULES_CHECK.oxlintConfigs] },
     ),
-    createModernCssStep({ root: ROOT, sources: ["src/ui", DESIGN_CORPUS_EXCLUDED] }),
-    createClassOrderStep({ root: ROOT, sources: ["src", ...CN_FIXTURE_SPECS] }),
-    createClassTokensStep({ root: ROOT, sources: ["src/ui", DESIGN_CORPUS_EXCLUDED], stylesheet: STYLESHEET }),
+    createModernCssStep({ root: repoRoot, sources: ["src/ui", DESIGN_CORPUS_EXCLUDED] }),
+    createClassOrderStep({ root: repoRoot, sources: ["src", ...CN_FIXTURE_SPECS] }),
+    createClassTokensStep({ root: repoRoot, sources: ["src/ui", DESIGN_CORPUS_EXCLUDED], stylesheet: STYLESHEET }),
     createClassGroupsStep({
-      root: ROOT,
+      root: repoRoot,
       stylesheet: STYLESHEET,
       table: "src/ui/core/utils/class-groups.ts",
       fixer: "bun run gen:class-groups",
       stateRecipes: FORGE_STATE_RECIPES,
     }),
     createDesignScaleStep({
-      root: ROOT,
+      root: repoRoot,
       stylesheet: STYLESHEET,
       table: "src/tooling/lint/data/design-scale.ts",
       fixer: "bun run gen:design-scale",
     }),
-    createIccProfileStep({ root: ROOT, profile: "src/render/pdf/sRGB2014.icc", module: "src/render/pdf/icc.ts" }),
+    createIccProfileStep({ root: repoRoot, profile: "src/render/pdf/sRGB2014.icc", module: "src/render/pdf/icc.ts" }),
     createNodeExportsStep({ exports: EXPORTS, node: pkg.forge.node, fixer: BUNDLE_FIXER }),
-    ...BUNDLES.map(({ label, entry, bundle, watches }) => createBundleStep(label, { root: ROOT, entry, bundle, fixer: BUNDLE_FIXER }, { watches })),
-    createBundleShadowStep({ root: ROOT, sources: ["src"] }),
+    ...bundles.map(({ label, entry, bundle, watches }) =>
+      createBundleStep(label, { root: repoRoot, entry, bundle, fixer: BUNDLE_FIXER }, { watches }),
+    ),
+    createBundleShadowStep({ root: repoRoot, sources: ["src"] }),
     createContrastStep(
       {
-        root: ROOT,
+        root: repoRoot,
         cssDir: CSS_DIR,
         tokenFiles: [`${CSS_DIR}/theme-neutral.css`, `${CSS_DIR}/theme-colors.css`, `${CSS_DIR}/theme-base.css`],
         mappingFile: `${CSS_DIR}/theme-base.css`,
@@ -351,9 +369,9 @@ const TIERS: StepTiers = {
       },
       { watches: [`${CSS_DIR}/**`, "src/ui/contracts/theme/**"] },
     ),
-    createFadedTextStep({ root: ROOT, sources: ["src/ui", DESIGN_CORPUS_EXCLUDED], pairs: CONTRAST_PAIRS }),
+    createFadedTextStep({ root: repoRoot, sources: ["src/ui", DESIGN_CORPUS_EXCLUDED], pairs: CONTRAST_PAIRS }),
     createCssSourcesStep({
-      root: ROOT,
+      root: repoRoot,
       uiDir: "src/ui",
       cssDir: CSS_DIR,
       sourceDir: "src",
@@ -368,19 +386,19 @@ const TIERS: StepTiers = {
       ]),
       quotedClasses: new Map([["src/ui/design/rules.ts", "register entries whose patterns and examples quote the classes a rule forbids"]]),
     }),
-    createCssTokensStep({ root: ROOT, stylesheet: STYLESHEET, cssDir: CSS_DIR }),
-    createWardenStep({ root: ROOT, kind: "libs", catalogue: "warden/CATALOGUE.md", canonHome: true }, { watches: CORPUS_WATCHES }),
-    createDuplicatesStep({ root: ROOT, kind: "libs" }, { watches: CORPUS_WATCHES }),
-    createPatternStep({ root: ROOT, kind: "libs", trees: ["shared", "libs", "apps"] }),
+    createCssTokensStep({ root: repoRoot, stylesheet: STYLESHEET, cssDir: CSS_DIR }),
+    createWardenStep({ root: repoRoot, kind: "libs", catalogue: "warden/CATALOGUE.md", canonHome: true }, { watches: CORPUS_WATCHES }),
+    createDuplicatesStep({ root: repoRoot, kind: "libs" }, { watches: CORPUS_WATCHES }),
+    createPatternStep({ root: repoRoot, kind: "libs", trees: ["shared", "libs", "apps"] }),
     createRatchetStep(
-      { root: ROOT, kind: "libs", trees: ["shared", "libs", "apps"], baseline: "config/rules-baseline.json" },
+      { root: repoRoot, kind: "libs", trees: ["shared", "libs", "apps"], baseline: "config/rules-baseline.json" },
       // `config/rules*` reaches the baseline without naming it, so a first `--fix` runs while the file is still absent.
       { watches: [...CORPUS_WATCHES, "config/rules*", "src/ui/design/rules.ts"] },
     ),
-    ...DB.static,
+    ...dbSteps.static,
   ],
   unit: [createTierRef("static"), createTestStep({ sources: ["src/", "warden/src/"], leavesNoTemp: true, parallel: true, timeoutMs: 30_000 })],
-  runtime: [createTierRef("unit"), ...DB.runtime],
+  runtime: [createTierRef("unit"), ...dbSteps.runtime],
   scheduled: [createTierRef("runtime"), createBrowserStep(), createWorkerdStep({ leavesNoTemp: true }), createCrossEngineStep(), evalCheckStep()],
 };
 

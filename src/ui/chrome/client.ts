@@ -1,5 +1,3 @@
-// The chrome components' markup names the `menu` and `toolbar` scopes, which `ui/core/client`
-// registers — an app importing only this entry would otherwise resume neither.
 import "../core/client";
 import { readEventTarget, readOwnerDocument, readOwnerWindow, readLocalStorage } from "../client/dom";
 import { mountNavDrawer } from "../client/drawer";
@@ -11,7 +9,7 @@ import { MD_DOWN_QUERY } from "../client/viewport-disclosure";
 import { NAVBAR_DRAWER_ATTR, NAVBAR_FILTERS_EVENT, NAVBAR_SCOPE } from "../contracts/navbar-contract";
 import { THEME_SCOPE } from "../contracts/theme-toggle-contract";
 import type { NavbarAction, ThemeAction } from "../contracts/types";
-import { DARK_CLASS, DEFAULT_THEME_PREF, THEME_ATTR, THEME_PREFS, THEME_STORAGE_KEY } from "./theme";
+import { DARK_CLASS, DARK_THEME_PREF, DEFAULT_THEME_PREF, THEME_ATTR, THEME_PREFS, THEME_STORAGE_KEY } from "./theme";
 
 const THEME_CYCLE: ReadonlyMap<string, string | undefined> = new Map(
   THEME_PREFS.map((pref, index) => [pref, THEME_PREFS[(index + 1) % THEME_PREFS.length]]),
@@ -32,7 +30,7 @@ const liveThemes: ThemeDocument[] = [];
 
 const activeTheme = createSignal<ThemeDocument | null>(null);
 
-/** Whether the active resolved theme is dark. `false` until a theme scope resumes. @public */
+/** Whether the active resolved theme is dark, `false` until a theme scope resumes. @public */
 export const isDark: ReadonlySignal<boolean> = {
   get value() {
     return activeTheme.value?.dark.value ?? false;
@@ -77,7 +75,7 @@ function createThemeDocument(doc: Document): ThemeDocument {
   // Nested inside the owner the resuming scope installed, so this computed and these effects land in a
   // bag that scope's disposal does not empty — the first of two toggles to go away must not stop the painting.
   const owned = withOwner(() => {
-    const dark = createComputed(() => pref.value === "dark" || (pref.value === DEFAULT_THEME_PREF && mqlDark.value));
+    const dark = createComputed(() => pref.value === DARK_THEME_PREF || (pref.value === DEFAULT_THEME_PREF && mqlDark.value));
 
     createEffect(() => {
       doc.documentElement.setAttribute(THEME_ATTR, pref.value);
@@ -150,8 +148,6 @@ registerScope<NavbarAction>(NAVBAR_SCOPE, {
       const active = new Set(((filters?.value as string[] | undefined) ?? []).map(String));
       for (const el of root.querySelectorAll<HTMLElement>("[data-filter]")) {
         const tokens = (el.getAttribute("data-filter") ?? "").split(/\s+/).filter(Boolean);
-        // Carrying `data-filter` at all is the opt-in: an empty token list can match nothing, so it
-        // stays hidden rather than being unhidden back over the `hidden` the server rendered.
         el.hidden = !tokens.some((t) => active.has(t));
       }
     });

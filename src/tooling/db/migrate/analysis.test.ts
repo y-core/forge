@@ -1,15 +1,19 @@
+import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
 
+import { toSchemaObjects } from "../../../storage/db/schema";
 import type { WranglerConfig } from "../../cf/types";
-import { PLAIN } from "../../term/color";
-import { composed, fakeDbIo, schemaModelRows } from "../db.fixture";
+import { stylePlain } from "../../term/color";
+import { composed, createFakeDbIo, schemaModelRows } from "../db.fixture";
+import type { FakeDbIo } from "../db.fixture";
 import { appHome } from "../home";
 import { diffSchemaModels } from "../schema/diff";
+import { emitMigrationSql } from "../schema/emit";
+import { assembleSchemaModel, schemaModelSelects } from "../schema/introspect";
 import type { SchemaColumn, SchemaModel, SchemaRename, SchemaTable } from "../schema/types";
-import { toSchemaObjects } from "../sql";
-import type { DbConfig, DbRunContext, FakeDbIo, Migration, Place, SchemaObject } from "../types";
+import type { DbConfig, DbRunContext, Migration, Place, SchemaObject } from "../types";
 import {
-  analyseMigrations,
+  analyzeMigrations,
   copyTargetSchema,
   formatApprovalLine,
   migrationFindings,
@@ -37,7 +41,7 @@ function column(name: string, over: Partial<SchemaColumn> = {}): SchemaColumn {
   };
 }
 
-const ID = column("id", { type: "INTEGER", pk: 1, definition: "ID INTEGER PRIMARY KEY", definitionSource: "id INTEGER PRIMARY KEY" });
+const fixedId = column("id", { type: "INTEGER", pk: 1, definition: "ID INTEGER PRIMARY KEY", definitionSource: "id INTEGER PRIMARY KEY" });
 
 function table(name: string, columns: readonly SchemaColumn[], over: Partial<SchemaTable> = {}): SchemaTable {
   return { name, columns, constraints: [], strict: false, withoutRowid: false, foreignKeys: [], sql: `CREATE TABLE ${name} (…)`, ...over };
@@ -58,16 +62,16 @@ function migrationOf(sql: string, name = "0002_x"): Migration {
 
 describe("migrationFindings()", () => {
   it("reports a dropped table as destructive", () => {
-    const before = model({ tables: [table("legacy", [ID]), table("posts", [ID])] });
-    const after = model({ tables: [table("posts", [ID])] });
+    const before = model({ tables: [table("legacy", [fixedId]), table("posts", [fixedId])] });
+    const after = model({ tables: [table("posts", [fixedId])] });
     expect(migrationFindings(before, after, [], "0002_x")).toEqual([
       { migration: "0002_x", severity: "destructive", change: { action: "drops", object: { type: "table", name: "legacy" } } },
     ]);
   });
 
   it("reports an ordinary column dropped in place as destructive, naming its table", () => {
-    const before = model({ tables: [table("posts", [ID, column("body"), column("extra")])] });
-    const after = model({ tables: [table("posts", [ID, column("body")])] });
+    const before = model({ tables: [table("posts", [fixedId, column("body"), column("extra")])] });
+    const after = model({ tables: [table("posts", [fixedId, column("body")])] });
     expect(diffSchemaModels(before, after).tables[0]?.kind).toBe("alter");
     expect(migrationFindings(before, after, [], "0002_x")).toEqual([
       { migration: "0002_x", severity: "destructive", change: { action: "drops", object: { type: "column", table: "posts", name: "extra" } } },
@@ -84,8 +88,8 @@ describe("migrationFindings()", () => {
       sql: "CREATE INDEX posts_summary ON posts (summary)",
       normalized: "CREATE INDEX POSTS_SUMMARY ON POSTS (SUMMARY)",
     };
-    const before = model({ tables: [table("posts", [ID, column("title"), column("summary")])], indexes: [index] });
-    const after = model({ tables: [table("posts", [ID, column("title")])] });
+    const before = model({ tables: [table("posts", [fixedId, column("title"), column("summary")])], indexes: [index] });
+    const after = model({ tables: [table("posts", [fixedId, column("title")])] });
     expect(diffSchemaModels(before, after).tables[0]?.kind).toBe("rebuild");
     expect(migrationFindings(before, after, [], "0002_x")).toEqual([
       { migration: "0002_x", severity: "destructive", change: { action: "drops", object: { type: "column", table: "posts", name: "summary" } } },
@@ -94,24 +98,48 @@ describe("migrationFindings()", () => {
 
   it("reports a STORED generated column dropped as destructive", () => {
     const stored = column("slug", { hidden: 3, definition: "SLUG TEXT AS (LOWER(TITLE)) STORED" });
-    const before = model({ tables: [table("posts", [ID, column("title"), stored])] });
-    const after = model({ tables: [table("posts", [ID, column("title")])] });
+    const before = model({ tables: [table("posts", [fixedId, column("title"), stored])] });
+    const after = model({ tables: [table("posts", [fixedId, column("title")])] });
     expect(migrationFindings(before, after, [], "0002_x").map((finding) => finding.severity)).toEqual(["destructive"]);
   });
 
   it("reports a VIRTUAL generated column dropped as incompatible and nothing destructive", () => {
     const virtual = column("slug", { hidden: 2, definition: "SLUG TEXT AS (LOWER(TITLE)) VIRTUAL" });
-    const before = model({ tables: [table("posts", [ID, column("title"), virtual])] });
-    const after = model({ tables: [table("posts", [ID, column("title")])] });
+    const before = model({ tables: [table("posts", [fixedId, column("title"), virtual])] });
+    const after = model({ tables: [table("posts", [fixedId, column("title")])] });
     expect(migrationFindings(before, after, [], "0002_x")).toEqual([
       { migration: "0002_x", severity: "incompatible", change: { action: "drops", object: { type: "column", table: "posts", name: "slug" } } },
     ]);
   });
 
+  it("reports a stored column made GENERATED as destructive, as the rebuild replaces every value it held", () => {
+    const open = (sql: string) => {
+      const db = new Database(":memory:");
+      db.exec(sql);
+      const selects = schemaModelSelects();
+      const read = (select: string) => db.query(select).all() as Record<string, unknown>[];
+      const schema = assembleSchemaModel({
+        inventory: read(selects.inventory),
+        columns: read(selects.columns),
+        indexList: read(selects.indexList),
+        indexColumns: read(selects.indexColumns),
+        foreignKeys: read(selects.foreignKeys),
+      });
+      return { db, schema };
+    };
+    const before = open("CREATE TABLE t (a INTEGER, b TEXT); INSERT INTO t VALUES (1, 'precious')");
+    const after = open("CREATE TABLE t (a INTEGER, b TEXT GENERATED ALWAYS AS (a || 'x') VIRTUAL)");
+    expect(migrationFindings(before.schema, after.schema, [], "0002_x")).toEqual([
+      { migration: "0002_x", severity: "destructive", change: { action: "drops", object: { type: "column", table: "t", name: "b" } } },
+    ]);
+    before.db.exec(emitMigrationSql(diffSchemaModels(before.schema, after.schema), before.schema, after.schema));
+    expect(before.db.query("SELECT b FROM t").all()).toEqual([{ b: "1x" }]);
+  });
+
   it("reports a dropped view as incompatible and nothing else", () => {
     const view = { name: "post_titles", sql: "CREATE VIEW post_titles AS SELECT 1", normalized: "CREATE VIEW POST_TITLES AS SELECT 1" };
-    const before = model({ tables: [table("posts", [ID])], views: [view] });
-    const after = model({ tables: [table("posts", [ID])] });
+    const before = model({ tables: [table("posts", [fixedId])], views: [view] });
+    const after = model({ tables: [table("posts", [fixedId])] });
     expect(migrationFindings(before, after, [], "0002_x")).toEqual([
       { migration: "0002_x", severity: "incompatible", change: { action: "drops", object: { type: "view", name: "post_titles" } } },
     ]);
@@ -135,7 +163,7 @@ describe("migrationFindings()", () => {
       normalized: "CREATE INDEX POSTS_TITLE ON POSTS (TITLE)",
     };
     const trigger = { name: "posts_kept", table: "posts", sql: "CREATE TRIGGER posts_kept …", normalized: "CREATE TRIGGER POSTS_KEPT …" };
-    const posts = table("posts", [ID, column("title")]);
+    const posts = table("posts", [fixedId, column("title")]);
     expect(migrationFindings(model({ tables: [posts], indexes: [index], triggers: [trigger] }), model({ tables: [posts] }), [], "0002_x")).toEqual(
       [],
     );
@@ -143,16 +171,16 @@ describe("migrationFindings()", () => {
 
   it("reports a table its line renames as one incompatible rename and no drop", () => {
     const rename = tableRename("users", "accounts");
-    const before = model({ tables: [table("users", [ID, column("email")])] });
-    const after = model({ tables: [table("accounts", [ID, column("email")])] });
+    const before = model({ tables: [table("users", [fixedId, column("email")])] });
+    const after = model({ tables: [table("accounts", [fixedId, column("email")])] });
     expect(migrationFindings(before, after, [rename], "0002_x")).toEqual([
       { migration: "0002_x", severity: "incompatible", change: { action: "renames", rename } },
     ]);
   });
 
   it("reports the same move with no line as a destructive drop of the old table", () => {
-    const before = model({ tables: [table("users", [ID, column("email")])] });
-    const after = model({ tables: [table("accounts", [ID, column("email")])] });
+    const before = model({ tables: [table("users", [fixedId, column("email")])] });
+    const after = model({ tables: [table("accounts", [fixedId, column("email")])] });
     expect(migrationFindings(before, after, [], "0002_x")).toEqual([
       { migration: "0002_x", severity: "destructive", change: { action: "drops", object: { type: "table", name: "users" } } },
     ]);
@@ -160,8 +188,8 @@ describe("migrationFindings()", () => {
 
   it("reports one rename and no drop when the file renames a table and declares a new one under the old name", () => {
     const rename = tableRename("users", "accounts");
-    const before = model({ tables: [table("users", [ID, column("email")])] });
-    const after = model({ tables: [table("accounts", [ID, column("email")]), table("users", [ID, column("name")])] });
+    const before = model({ tables: [table("users", [fixedId, column("email")])] });
+    const after = model({ tables: [table("accounts", [fixedId, column("email")]), table("users", [fixedId, column("name")])] });
     expect(migrationFindings(before, after, [rename], "0002_x")).toEqual([
       { migration: "0002_x", severity: "incompatible", change: { action: "renames", rename } },
     ]);
@@ -169,16 +197,16 @@ describe("migrationFindings()", () => {
 
   it("reports one rename and no drop when the file renames a column and adds a new one under the old name", () => {
     const rename = columnRename("posts", "body", "content");
-    const before = model({ tables: [table("posts", [ID, column("body")])] });
-    const after = model({ tables: [table("posts", [ID, column("content"), column("body")])] });
+    const before = model({ tables: [table("posts", [fixedId, column("body")])] });
+    const after = model({ tables: [table("posts", [fixedId, column("content"), column("body")])] });
     expect(migrationFindings(before, after, [rename], "0002_x")).toEqual([
       { migration: "0002_x", severity: "incompatible", change: { action: "renames", rename } },
     ]);
   });
 
   it("reports a column renamed with no line as a destructive drop of the old column", () => {
-    const before = model({ tables: [table("posts", [ID, column("body")])] });
-    const after = model({ tables: [table("posts", [ID, column("content")])] });
+    const before = model({ tables: [table("posts", [fixedId, column("body")])] });
+    const after = model({ tables: [table("posts", [fixedId, column("content")])] });
     expect(migrationFindings(before, after, [], "0002_x")).toEqual([
       { migration: "0002_x", severity: "destructive", change: { action: "drops", object: { type: "column", table: "posts", name: "body" } } },
     ]);
@@ -186,8 +214,8 @@ describe("migrationFindings()", () => {
 
   it("reports a column dropped from a renamed table under the table's name before the file, ahead of the rename", () => {
     const rename = tableRename("users", "accounts");
-    const before = model({ tables: [table("users", [ID, column("email"), column("legacy")])] });
-    const after = model({ tables: [table("accounts", [ID, column("email")])] });
+    const before = model({ tables: [table("users", [fixedId, column("email"), column("legacy")])] });
+    const after = model({ tables: [table("accounts", [fixedId, column("email")])] });
     expect(migrationFindings(before, after, [rename], "0002_x")).toEqual([
       { migration: "0002_x", severity: "destructive", change: { action: "drops", object: { type: "column", table: "users", name: "legacy" } } },
       { migration: "0002_x", severity: "incompatible", change: { action: "renames", rename } },
@@ -196,8 +224,8 @@ describe("migrationFindings()", () => {
 
   it("reports a column renamed inside a renamed table as two renames and no drop", () => {
     const renames = [columnRename("users", "email", "mail"), tableRename("users", "accounts")];
-    const before = model({ tables: [table("users", [ID, column("email")])] });
-    const after = model({ tables: [table("accounts", [ID, column("mail")])] });
+    const before = model({ tables: [table("users", [fixedId, column("email")])] });
+    const after = model({ tables: [table("accounts", [fixedId, column("mail")])] });
     expect(migrationFindings(before, after, renames, "0002_x")).toEqual(
       renames.map((rename) => ({ migration: "0002_x", severity: "incompatible", change: { action: "renames", rename } })),
     );
@@ -205,22 +233,22 @@ describe("migrationFindings()", () => {
 
   it("reads a column line after a table line against the table's new name, as the lines run in order", () => {
     const renames = [tableRename("users", "accounts"), columnRename("accounts", "email", "mail")];
-    const before = model({ tables: [table("users", [ID, column("email")])] });
-    const after = model({ tables: [table("accounts", [ID, column("mail")])] });
+    const before = model({ tables: [table("users", [fixedId, column("email")])] });
+    const after = model({ tables: [table("accounts", [fixedId, column("mail")])] });
     expect(migrationFindings(before, after, renames, "0002_x").map((finding) => finding.change.action)).toEqual(["renames", "renames"]);
   });
 
   it("matches a line's names without regard to ASCII case", () => {
     const rename = tableRename("USERS", "accounts");
-    const before = model({ tables: [table("users", [ID])] });
-    const after = model({ tables: [table("accounts", [ID])] });
+    const before = model({ tables: [table("users", [fixedId])] });
+    const after = model({ tables: [table("accounts", [fixedId])] });
     expect(migrationFindings(before, after, [rename], "0002_x")).toEqual([
       { migration: "0002_x", severity: "incompatible", change: { action: "renames", rename } },
     ]);
   });
 
   it("refuses a line naming a table or a column the schema before it does not hold, naming the migration", () => {
-    const before = model({ tables: [table("posts", [ID, column("body")])] });
+    const before = model({ tables: [table("posts", [fixedId, column("body")])] });
     expect(() => migrationFindings(before, before, [tableRename("users", "accounts")], "0002_x")).toThrow(
       '0002_x: its forge:renames line names table "users", which is not in the schema before it',
     );
@@ -230,7 +258,7 @@ describe("migrationFindings()", () => {
   });
 
   it("refuses a line whose new name the schema before it already holds", () => {
-    const before = model({ tables: [table("users", [ID, column("email"), column("mail")]), table("accounts", [ID])] });
+    const before = model({ tables: [table("users", [fixedId, column("email"), column("mail")]), table("accounts", [fixedId])] });
     expect(() => migrationFindings(before, before, [tableRename("users", "accounts")], "0002_x")).toThrow(
       '0002_x: its forge:renames line names table "users", whose new name "accounts" the schema before it already holds',
     );
@@ -241,11 +269,11 @@ describe("migrationFindings()", () => {
 
   it("ignores a diff's refusals and its drop dependents, reporting only the drop", () => {
     const fk = { table: "parent", from: ["parent_id"], to: ["id"], onUpdate: "NO ACTION", onDelete: "NO ACTION" };
-    const child = table("child", [ID, column("parent_id", { type: "INTEGER", definition: "PARENT_ID INTEGER REFERENCES PARENT (ID)" })], {
+    const child = table("child", [fixedId, column("parent_id", { type: "INTEGER", definition: "PARENT_ID INTEGER REFERENCES PARENT (ID)" })], {
       foreignKeys: [fk],
     });
-    const before = model({ tables: [table("parent", [ID]), child, table("posts", [ID])] });
-    const after = model({ tables: [child, table("posts", [ID, column("title", { notnull: true, definition: "TITLE TEXT NOT NULL" })])] });
+    const before = model({ tables: [table("parent", [fixedId]), child, table("posts", [fixedId])] });
+    const after = model({ tables: [child, table("posts", [fixedId, column("title", { notnull: true, definition: "TITLE TEXT NOT NULL" })])] });
     const diff = diffSchemaModels(before, after);
     expect(diff.refusals.length).toBeGreaterThan(0);
     expect(diff.dropDependents).toEqual(["child"]);
@@ -371,9 +399,9 @@ function dbConfig(place: Place, entry: Record<string, unknown> = {}): DbConfig {
 }
 
 function context(place: Place = "local", entry: Record<string, unknown> = {}): { run: DbRunContext; io: FakeDbIo } {
-  const io = fakeDbIo();
+  const io = createFakeDbIo();
   const config = dbConfig(place, entry);
-  const run: DbRunContext = { config, home: appHome(config), io, host: {}, json: false, yes: true, style: PLAIN, print: () => {} };
+  const run: DbRunContext = { config, home: appHome(config), io, host: {}, json: false, yes: true, style: stylePlain, print: () => {} };
   return { run, io };
 }
 
@@ -540,14 +568,14 @@ describe("copyTargetSchema()", () => {
   });
 });
 
-describe("analyseMigrations()", () => {
+describe("analyzeMigrations()", () => {
   it("refuses a migration that does not apply to the copy, naming it and loading nothing after it", async () => {
     const { run, io } = context();
     const failing = migrationOf(composed("ALTER TABLE nope ADD COLUMN x TEXT;"));
     const later = migrationOf(composed("CREATE TABLE later (id INTEGER PRIMARY KEY);"), "0003_y");
     const d1 = io.d1.bind(io);
     io.d1 = (home, sql) => (sql[0] === failing.sql ? Promise.reject(new Error("no such table: nope")) : d1(home, sql));
-    await expect(analyseMigrations(run, [failing, later], [])).rejects.toThrow(
+    await expect(analyzeMigrations(run, [failing, later], [])).rejects.toThrow(
       "0002_x does not apply to a copy of app-db (local)'s schema, so it would fail there too — nothing was applied to app-db:\n",
     );
     expect(io.d1Calls.some((call) => call.source === `${ANALYSIS}/0003_y.sql`)).toBe(false);
@@ -556,7 +584,7 @@ describe("analyseMigrations()", () => {
   it("stages each pending migration in the copy's own directory", async () => {
     const { run, io } = context();
     const pending = [migrationOf(composed("CREATE TABLE a (id INTEGER);")), migrationOf(composed("CREATE TABLE b (id INTEGER);"), "0003_y")];
-    expect(await analyseMigrations(run, pending, [])).toEqual([]);
+    expect(await analyzeMigrations(run, pending, [])).toEqual([]);
     expect(io.d1Calls.map((call) => call.source).filter((source) => source?.startsWith(`${ANALYSIS}/000`))).toEqual([
       `${ANALYSIS}/0002_x.sql`,
       `${ANALYSIS}/0003_y.sql`,
@@ -591,7 +619,7 @@ describe("analyseMigrations()", () => {
     const { run, io } = context();
     dropsSummary(io);
     const migration = migrationOf(composed('-- forge:drops column "posts"."summary"\nALTER TABLE posts DROP COLUMN summary;'));
-    expect(await analyseMigrations(run, [migration], [])).toEqual([
+    expect(await analyzeMigrations(run, [migration], [])).toEqual([
       { migration: "0002_x", severity: "destructive", change: dropsColumn("posts", "summary") },
     ]);
   });
@@ -603,7 +631,7 @@ describe("analyseMigrations()", () => {
       migrationOf(composed("ALTER TABLE posts DROP COLUMN summary;")),
       migrationOf(composed("CREATE TABLE later (id INTEGER PRIMARY KEY);"), "0003_y"),
     ];
-    await expect(analyseMigrations(run, pending, [])).rejects.toThrow(
+    await expect(analyzeMigrations(run, pending, [])).rejects.toThrow(
       '0002_x does not match the lines compose wrote for it on app-db (local), so nothing was applied:\n  drops column "posts"."summary" — no `-- forge:drops column "posts"."summary"` line approves it',
     );
     expect(io.d1Calls.some((call) => call.source === `${ANALYSIS}/0003_y.sql`)).toBe(false);
@@ -612,7 +640,7 @@ describe("analyseMigrations()", () => {
   it("refuses a line for a drop the migration does not make", async () => {
     const { run } = context();
     const migration = migrationOf(composed('-- forge:drops table "legacy"\nCREATE TABLE a (id INTEGER);'));
-    await expect(analyseMigrations(run, [migration], [])).rejects.toThrow(
+    await expect(analyzeMigrations(run, [migration], [])).rejects.toThrow(
       '0002_x does not match the lines compose wrote for it on app-db (local), so nothing was applied:\n  `-- forge:drops table "legacy"` — the file makes no such change here',
     );
   });
@@ -620,7 +648,7 @@ describe("analyseMigrations()", () => {
   it("builds no copy when nothing is pending", async () => {
     const { run, io } = context();
     const inventory = inventoryOf([row("table", "search", "CREATE VIRTUAL TABLE search USING fts5(body)")]);
-    expect(await analyseMigrations(run, [], inventory)).toEqual([]);
+    expect(await analyzeMigrations(run, [], inventory)).toEqual([]);
     expect(io.d1Calls).toEqual([]);
     expect(io.closed).toEqual([]);
   });

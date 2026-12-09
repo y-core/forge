@@ -3,15 +3,11 @@ import { type Chunk, type Corpus, CORPORA, type Relation, type SourceDoc } from 
 import { deriveSourceId } from "./ident";
 
 const DEFERS = /^>\s*Defers to:/;
-// What closes a link around the document name, either way it is written: an inline link ends `)`
-// and a reference one ends `][id]`. Neither is required — a bare `X.md §N` in prose is a citation.
 const LINK_CLOSE = "`?(?:\\]\\[([^\\]]+)\\]|\\))?";
 const CITATION = new RegExp(`((?:[A-Za-z0-9_-]+/)?[A-Z_]+\\.md)${LINK_CLOSE}\\s+§([0-9][A-Za-z0-9]*)`, "g");
-// A defers header names its section the way any citation does, so the scan captures one where the
-// prose writes one and resolves to the document otherwise.
 const DEFERRED_DOC = new RegExp(`\\b((?:[A-Za-z0-9_-]+/)?[A-Z_]+\\.md)${LINK_CLOSE}(?:\\s+§([0-9][A-Za-z0-9]*))?`, "g");
 
-function spellingOf(text: string, id: string | undefined, definitions: ReadonlyMap<string, string>): string {
+function readCitedSpelling(text: string, id: string | undefined, definitions: ReadonlyMap<string, string>): string {
   const destination = id === undefined ? undefined : definitions.get(id.toLowerCase());
   if (destination === undefined) return text;
   const segments = (destination.split("#")[0] ?? "").split("/").filter((part) => part !== "" && part !== "." && part !== "..");
@@ -64,9 +60,8 @@ export function resolveDoc(cited: string, sources: readonly SourceDoc[], from?: 
   return resolution.kind === "resolved" ? resolution.id : undefined;
 }
 
-// A deferral wraps across lines and ends at the blank quote line, so the scan is that slice — never
-// the whole header, whose *Owns* paragraph mentions documents it declares no edge to.
-function deferralOf(header: string): string | undefined {
+function readDeferral(header: string): string | undefined {
+  // Only the deferral's own lines, never the whole header, whose *Owns* paragraph mentions documents it declares no edge to.
   const lines = header.split("\n");
   const start = lines.findIndex((line) => DEFERS.test(line));
   if (start === -1) return undefined;
@@ -87,13 +82,13 @@ export function extractRelations(
   const relations: Relation[] = [];
   const docId = deriveSourceId(doc.corpus, doc.path);
 
-  const deferral = deferralOf(header);
+  const deferral = readDeferral(header);
   if (deferral !== undefined) {
     // A markdown link names the document twice — as its text and as its href — and only the href is
     // followed by the `§N`, so keying on the resolved target merges the pair into one edge.
     const targets = new Map<string, { raw: string; to?: string }>();
     for (const match of deferral.matchAll(DEFERRED_DOC)) {
-      const cited = spellingOf(match[1] ?? "", match[2], definitions);
+      const cited = readCitedSpelling(match[1] ?? "", match[2], definitions);
       const section = match[3];
       const target = resolveDoc(cited, sources, doc);
       const to = target === undefined || section === undefined ? target : `${target}#${section}`;
@@ -107,7 +102,7 @@ export function extractRelations(
   for (const chunk of chunks) {
     const seen = new Set<string>();
     for (const match of `${chunk.body}`.matchAll(CITATION)) {
-      const cited = spellingOf(match[1] ?? "", match[2], definitions);
+      const cited = readCitedSpelling(match[1] ?? "", match[2], definitions);
       const raw = `${cited} §${match[3] ?? ""}`;
       if (seen.has(raw)) continue;
       seen.add(raw);
@@ -143,10 +138,4 @@ export function readHeaderBlock(source: string): string {
   const lines = source.split("\n");
   const first = lines.findIndex((line) => line.startsWith("## "));
   return (first === -1 ? lines : lines.slice(0, first)).join("\n");
-}
-
-/** The chunk id a `[tree/]DOC.md §N` citation names, for a corpus that resolves it. @public */
-export function resolveCitationTarget(cited: string, section: string, sources: readonly SourceDoc[], from?: SourceDoc): string | undefined {
-  const id = resolveDoc(cited, sources, from);
-  return id === undefined ? undefined : `${id}#${section}`;
 }

@@ -1,6 +1,6 @@
 import { Box, pdfContainer } from "./components";
 import { roundedBoxCommands, transformCommands } from "./path";
-import { convertToPdfElements } from "./tree";
+import { convertToPdfElements, openPdfElement, sealPdfElement } from "./tree";
 import type { ImageProps, Ink, PanelProps, PathProps, PdfCursor, PdfElement, PdfPathCommand, PdfPathPaint, PdfShading } from "./types";
 
 function isShading(fill: Ink | PdfShading): fill is PdfShading {
@@ -12,13 +12,24 @@ function paintFor(props: { fill?: Ink | PdfShading | undefined; stroke?: Ink | u
   return props.fill === undefined ? "stroke" : "fill-stroke";
 }
 
-// A gradient replaces the fill ink rather than joining it, so only a solid fill reaches `painted`.
+function placeShading(shading: PdfShading, x: number, y: number): PdfShading {
+  if (shading.kind === "axial") {
+    return { ...shading, from: [shading.from[0] + x, shading.from[1] + y], to: [shading.to[0] + x, shading.to[1] + y] };
+  }
+  return {
+    ...shading,
+    from: [shading.from[0] + x, shading.from[1] + y, shading.from[2]],
+    to: [shading.to[0] + x, shading.to[1] + y, shading.to[2]],
+  };
+}
+
 function draw(
   cursor: PdfCursor,
+  origin: { x: number; y: number },
   commands: readonly PdfPathCommand[],
   props: { fill?: Ink | PdfShading | undefined; stroke?: Ink | undefined; weight?: number | undefined; alpha?: number | undefined },
 ): void {
-  const shading = props.fill !== undefined && isShading(props.fill) ? props.fill : undefined;
+  const shading = props.fill !== undefined && isShading(props.fill) ? placeShading(props.fill, origin.x, origin.y) : undefined;
   const solid = props.fill !== undefined && !isShading(props.fill) ? props.fill : undefined;
   const paint: PdfPathPaint = {
     paint: paintFor(props),
@@ -36,7 +47,7 @@ function draw(
 /** Draws a path in the room it is given, filled with an ink or a gradient and stroked with a pen. @public */
 export function Path(props: PathProps): PdfElement {
   const tag = props.tag ?? "artwork";
-  return {
+  return sealPdfElement({
     audit: { drawing: { alt: props.alt !== undefined } },
     measure: () => ({ preferred: 0, minimum: 0, height: props.height }),
     fragments: (box) => [
@@ -47,7 +58,7 @@ export function Path(props: PathProps): PdfElement {
           cursor.tagged(
             tag,
             () => {
-              draw(cursor, transformCommands(props.commands, box.x, cursor.y), props);
+              draw(cursor, { x: box.x, y: cursor.y }, transformCommands(props.commands, box.x, cursor.y), props);
             },
             props.alt,
           );
@@ -55,7 +66,7 @@ export function Path(props: PathProps): PdfElement {
         },
       },
     ],
-  };
+  });
 }
 
 /** Sets an image across its box, scaled at the image's own aspect ratio unless told otherwise. @public */
@@ -65,7 +76,7 @@ export function Image(props: ImageProps): PdfElement {
     const width = props.width ?? available;
     return { width, height: props.height ?? (width * props.image.height) / props.image.width };
   };
-  return {
+  return sealPdfElement({
     audit: { drawing: { alt: props.alt !== undefined } },
     measure: (width) => ({ preferred: props.width ?? props.image.width, minimum: 0, height: drawn(width).height }),
     fragments(box) {
@@ -87,16 +98,16 @@ export function Image(props: ImageProps): PdfElement {
         },
       ];
     },
-  };
+  });
 }
 
-/** Draws a rounded panel behind its children, which it keeps whole rather than breaking. @public */
+/** Draws a rounded panel behind its children, which it keeps whole. @public */
 export function Panel(props: PanelProps): PdfElement {
   const children = convertToPdfElements(props.children);
   const padding = props.padding ?? 0;
-  const inner = Box({ children, gap: props.gap ?? 0, padding });
+  const inner = openPdfElement(Box({ children, gap: props.gap ?? 0, padding }));
   const radius = props.radius ?? 0;
-  return {
+  return sealPdfElement({
     ...pdfContainer(children),
     measure: (width, set) => inner.measure(width, set),
     fragments(box, set) {
@@ -109,7 +120,7 @@ export function Panel(props: PanelProps): PdfElement {
           paint(cursor) {
             const top = cursor.y;
             cursor.tagged("artwork", () => {
-              draw(cursor, roundedBoxCommands(box.x, top, box.width, height, radius), props);
+              draw(cursor, { x: box.x, y: top }, roundedBoxCommands(box.x, top, box.width, height, radius), props);
             });
             for (const fragment of own) fragment.paint(cursor);
             cursor.y = top + height;
@@ -117,5 +128,5 @@ export function Panel(props: PanelProps): PdfElement {
         },
       ];
     },
-  };
+  });
 }

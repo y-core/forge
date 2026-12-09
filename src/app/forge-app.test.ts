@@ -6,6 +6,7 @@ import { createRoutes, get, Route } from "@remix-run/fetch-router/routes";
 import { createMultiMatcher, MatcherResourceError } from "@remix-run/route-pattern/match";
 import type { MatcherResourceErrorDetails } from "@remix-run/route-pattern/match";
 
+import { registerConfig } from "../config/registry";
 import { setPendingHeader } from "../context/pending-headers";
 import { matchedRoutePattern } from "../context/route-pattern";
 import type { AppContext } from "../context/types";
@@ -19,7 +20,7 @@ import { createCors } from "../security/cors";
 import { createRateLimiter, deriveRouteKeySuffix } from "../security/rate-limit";
 import { cfHeadersTrustedCtx } from "../security/request-id";
 import type { RateLimit } from "../security/types";
-import { collectExecutionContext, createMockExecutionContext } from "../testing/context";
+import { collectExecutionContext, createFakeExecutionContext } from "../testing/context";
 import { mapHandler } from "../testing/route";
 import { Forge } from "./forge-app";
 import { createHandlerFactory } from "./handler-factory";
@@ -47,7 +48,7 @@ const probe = (label: string, order: string[]): Middleware => {
   };
 };
 
-const ERROR_PAGE = (detail: string): string => `<!DOCTYPE html><html><body><h1>500 Internal Server Error</h1><p>${detail}</p></body></html>`;
+const renderErrorPage = (detail: string): string => `<!DOCTYPE html><html><body><h1>500 Internal Server Error</h1><p>${detail}</p></body></html>`;
 
 describe("Forge — constructor", () => {
   it("routes unhandled errors to the logger it was constructed with", async () => {
@@ -74,7 +75,7 @@ describe("Forge — constructor", () => {
     expect(records).toEqual([]);
   });
 
-  it("resolves config to an empty object when no config store was registered", async () => {
+  it("resolves config to undefined when no config store was registered", async () => {
     const app = new Forge();
     let config: unknown = "unset";
     mapHandler(app, "GET", "/", (c) => {
@@ -83,21 +84,16 @@ describe("Forge — constructor", () => {
     });
 
     await app.request("/");
-    expect(config).toEqual({});
+    expect(config).toBeUndefined();
   });
 });
 
 describe("Forge.use", () => {
-  it("registers nothing for an empty path list", async () => {
+  it("throws on an empty path list rather than registering handlers that run on no request", () => {
     const app = new Forge();
-    app.use([], () => {
-      throw new Error("a guard registered for no paths must never run");
-    });
-    mapHandler(app, "GET", "/", () => new Response("ok"));
-
-    const res = await app.request("/");
-    expect(res.status).toBe(200);
-    expect(await res.text()).toBe("ok");
+    expect(() => app.use([], (_context, next) => next())).toThrow(
+      'Forge.use: the path list is empty, so these handlers would run on no request — pass "*" for every path, or the paths they guard.',
+    );
   });
 
   it("runs several handlers from one call in the order given", async () => {
@@ -142,8 +138,6 @@ describe("Forge.use", () => {
     expect(hits).toEqual(["/", "/deep/path"]);
   });
 
-  // The correct-form counterpart is `app.test.ts`'s "runs the guard for /admin and /admin/x but not
-  // /administrator", which pins that `/admin/*` leaves `/administrator` unguarded.
   it("refuses a suffix wildcard with no slash rather than silently narrowing it", () => {
     const app = new Forge();
     expect(() =>
@@ -274,7 +268,7 @@ describe("Forge.map", () => {
 describe("Forge.fetch", () => {
   it("passes env and executionCtx through to the handler", async () => {
     const app = new Forge<{ API_KEY: string }>();
-    const executionCtx = createMockExecutionContext();
+    const executionCtx = createFakeExecutionContext();
     let seenEnv: unknown;
     let seenCtx: unknown;
     mapHandler(app, "GET", "/", (c) => {
@@ -325,7 +319,7 @@ describe("Forge.fetch", () => {
 
     const res = await app.fetch(new Request("http://test/boom"), {}, ctx());
     expect(res.status).toBe(500);
-    expect(await res.text()).toBe(ERROR_PAGE("An unexpected error occurred."));
+    expect(await res.text()).toBe(renderErrorPage("An unexpected error occurred."));
     expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
     expect(res.headers.get("content-security-policy")).toBe("default-src 'none'");
@@ -341,7 +335,7 @@ describe("Forge.fetch", () => {
 
     const res = await app.fetch(new Request("http://test/boom"), {}, ctx());
     expect(res.status).toBe(500);
-    expect(await res.text()).toBe(ERROR_PAGE("An unexpected error occurred."));
+    expect(await res.text()).toBe(renderErrorPage("An unexpected error occurred."));
   });
 
   it("builds the router once and reuses it across requests", async () => {
@@ -390,11 +384,11 @@ describe("Forge — client aborts", () => {
     const records: Partial<LogRecord>[] = [];
     const app = new Forge(capturingLogger(records));
     // Config resolution runs before routing, so its throw never reaches the router's boundary.
-    app.configStore = {
+    registerConfig(app, {
       get: () => {
         throw new Error("config exploded");
       },
-    } as unknown as NonNullable<typeof app.configStore>;
+    });
     mapHandler(app, "GET", "/", () => new Response("ok"));
 
     const res = await app.fetch(new Request("http://test/", { signal: AbortSignal.abort() }), {}, ctx());
@@ -455,6 +449,52 @@ describe("Forge.setOnError", () => {
   });
 });
 
+describe("Forge — a forge-built answer inside a chain that queued its own policy", () => {
+  const APP_CSP = "default-src 'self'; style-src 'self'";
+
+  function queuingApp(): Forge {
+    const app = new Forge();
+    app.use("*", (context, next) => {
+      setPendingHeader(context, "content-security-policy", APP_CSP);
+      return next();
+    });
+    mapHandler(app, "GET", "/boom", () => {
+      throw new Error("db offline");
+    });
+    return app;
+  }
+
+  function hardening(res: Response): (string | null)[] {
+    return [res.headers.get("content-security-policy"), res.headers.get("x-content-type-options"), res.headers.get("referrer-policy")];
+  }
+
+  it("serves an onError page that sets no CSP under the queued policy alone, the baseline's other names filled in", async () => {
+    const app = queuingApp();
+    app.setOnError(() => new Response("<p>down</p>", { status: 500, headers: { "content-type": "text/html" } }));
+
+    const res = await app.request("/boom");
+    expect({ status: res.status, hardening: hardening(res) }).toEqual({ status: 500, hardening: [APP_CSP, "nosniff", "no-referrer"] });
+  });
+
+  it("serves the fallback 500 page under the queued policy alone", async () => {
+    const res = await queuingApp().request("/boom");
+    expect({ status: res.status, hardening: hardening(res) }).toEqual({ status: 500, hardening: [APP_CSP, "nosniff", "no-referrer"] });
+  });
+
+  it("serves the default 404 under the queued policy alone", async () => {
+    const res = await queuingApp().request("/missing");
+    expect({ status: res.status, hardening: hardening(res) }).toEqual({ status: 404, hardening: [APP_CSP, "nosniff", "no-referrer"] });
+  });
+
+  it("still stacks a CSP the onError page set itself after the queued policy", async () => {
+    const app = queuingApp();
+    app.setOnError(() => new Response("down", { status: 500, headers: { "content-security-policy": "img-src 'none'" } }));
+
+    const res = await app.request("/boom");
+    expect(res.headers.get("content-security-policy")).toBe(`${APP_CSP}, img-src 'none'`);
+  });
+});
+
 describe("Forge — the Unhandled error record beside an onError override", () => {
   it.each([503, 404, 200])("serves an override's %i Response as given beside exactly one Unhandled error record", async (status) => {
     const records: Partial<LogRecord>[] = [];
@@ -504,7 +544,7 @@ describe("Forge — the Unhandled error record beside an onError override", () =
     const res = await app.request("/boom");
     expect({ status: res.status, body: await res.text(), records }).toStrictEqual({
       status: 500,
-      body: ERROR_PAGE("An unexpected error occurred."),
+      body: renderErrorPage("An unexpected error occurred."),
       records: [
         { level: "error", message: "Unhandled error", data: { thrown: serializeError(thrown) } },
         { level: "error", message: "onError override threw", data: { thrown: serializeError(overrideThrown), original: serializeError(thrown) } },
@@ -522,7 +562,7 @@ describe("Forge — the error detail its fallback 500 discloses", () => {
 
     const res = await app.request("/boom");
     expect(res.status).toBe(500);
-    expect(await res.text()).toBe(ERROR_PAGE("An unexpected error occurred."));
+    expect(await res.text()).toBe(renderErrorPage("An unexpected error occurred."));
   });
 });
 
@@ -664,11 +704,11 @@ describe("Forge — the app logger's error-path flush", () => {
   it("covers the out-of-chain throw, where the app logger holds the only record", async () => {
     const records: LogRecord[] = [];
     const app = appOverAsyncChannel(records);
-    app.configStore = {
+    registerConfig(app, {
       get: () => {
         throw new Error("config exploded");
       },
-    } as unknown as NonNullable<typeof app.configStore>;
+    });
     mapHandler(app, "GET", "/", () => new Response("ok"));
     const collected = collectExecutionContext();
 
@@ -697,8 +737,6 @@ describe("Forge — an abort mid-request", () => {
   });
 });
 
-// Without `limits` every call below still answers, just under route-pattern's own looser defaults.
-// So each test names the limit the refusal cites rather than the answer it produced.
 describe("Forge — the matcher resource budget", () => {
   // Over forge's 4096-byte ceiling, under route-pattern's own 64 KiB default.
   const oversized = `/${"a".repeat(5000)}`;
@@ -747,8 +785,6 @@ describe("Forge — the matcher resource budget", () => {
     expect((await app.request(`/${"b".repeat(250_000)}`)).status).toBe(500);
   });
 
-  // The budget is calibrated to sit above real traffic: twice the URL length Cloudflare delivers,
-  // against more routes than a consumer registers, still matches rather than refusing.
   it("leaves a 32 KiB URL matched against 500 routes inside the budget", async () => {
     const app = new Forge();
     for (let route = 0; route < 500; route++) mapHandler(app, "GET", `/route-${route}/:id`, () => new Response("ok"));
@@ -1102,7 +1138,7 @@ describe("Forge — a context.url rewritten after route resolution", () => {
 
   const refusedAnswer = (from: string, to: string, ran: string[] = []) => ({
     status: 500,
-    body: ERROR_PAGE("An unexpected error occurred."),
+    body: renderErrorPage("An unexpected error occurred."),
     ran,
     logged: [{ message: "Unhandled error", detail: refusalMessage(from, to) }],
   });

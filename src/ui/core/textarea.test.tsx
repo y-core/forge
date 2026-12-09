@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { readAttribute, readAttributes, readClasses, diffClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, diffClasses, findTag } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { Textarea } from "./textarea";
 
@@ -64,7 +64,7 @@ describe("Textarea", () => {
   it("renders a value as its text content, because a browser ignores a value attribute on a textarea", async () => {
     const html = await area({ value: "hello" });
 
-    expect(html.endsWith(">hello</textarea>")).toBe(true);
+    expect(html).toBe(`${findTag(html)}hello</textarea>`);
     expect(readAttributes(html)).toEqual({ "data-slot": "textarea", "data-size": "md" });
   });
 
@@ -77,14 +77,14 @@ describe("Textarea", () => {
 
     expect(readAttribute(html, "name")).toBe("bio");
     expect(Object.hasOwn(readAttributes(html), "value")).toBe(false);
-    expect(html.endsWith(">hi</textarea>")).toBe(true);
+    expect(html).toBe(`${findTag(html)}hi</textarea>`);
   });
 
   it("rejects a value and children together at the type level, and the value is what renders", async () => {
     // @ts-expect-error -- a Textarea's initial text is its value or its children, never both
     const html = await render(<Textarea value='a'>b</Textarea>);
 
-    expect(html.endsWith(">a</textarea>")).toBe(true);
+    expect(html).toBe(`${findTag(html)}a</textarea>`);
   });
 });
 
@@ -118,7 +118,7 @@ describe("Textarea — size, invalid and busy", () => {
     });
   });
 
-  it("keeps state-invalid when the caller supplies a ring of their own, which once silently deleted it", async () => {
+  it("keeps state-invalid when the caller supplies a ring of their own", async () => {
     expect(diffClasses(await area({ class: "ring-primary" }), await area())).toEqual({ added: ["ring-primary"], dropped: [] });
   });
 });

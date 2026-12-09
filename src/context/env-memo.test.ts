@@ -20,7 +20,7 @@ describe("memoizePerEnv()", () => {
     expect({ values, calls }).toEqual({ values: [1, 1, 2], calls: 2 });
   });
 
-  it("hands compute a view of the env it is keyed on, and nothing of the request", async () => {
+  it("hands compute the env it is keyed on, and nothing of the request", async () => {
     const seen: unknown[] = [];
     const memo = memoizePerEnv((env: { readonly NAME: string }) => {
       seen.push(env);
@@ -101,22 +101,6 @@ describe("memoizePerEnv()", () => {
 });
 
 describe("memoizePerEnv() — the env compute is handed", () => {
-  it("lets a real binding named env or get through", async () => {
-    const memo = memoizePerEnv((env: { readonly env: string; readonly get: string }) => `${env.env}/${env.get}`);
-    expect(await memo(contextUnder({ env: "production", get: "a binding" }))).toBe("production/a binding");
-  });
-
-  it("lets a binding's method run against its own binding when read through the view", async () => {
-    const kv = {
-      data: new Map([["k", "v"]]),
-      get(key: string) {
-        return this.data.get(key);
-      },
-    };
-    const memo = memoizePerEnv((env: { readonly KV: typeof kv }) => env.KV.get("k"));
-    expect(await memo(contextUnder({ KV: kv }))).toBe("v");
-  });
-
   it("resolves a correct resolver once per env object across requests, and once more for another", async () => {
     let calls = 0;
     const memo = memoizePerEnv((env: { readonly SECRET: string }) => {

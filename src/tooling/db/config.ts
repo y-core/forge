@@ -12,7 +12,7 @@ export function createUndeclaredEnvError(env: string): CliError {
   return new CliError("invalid-args", `--env ${env} names no \`env.${env}\` block in the wrangler config`);
 }
 
-/** The d1 entries wrangler binds for an environment, refusing one that declares none since wrangler does not inherit them. @internal */
+/** The d1 entries wrangler binds for an environment, refusing one that declares none. @internal */
 export function d1Entries(config: WranglerConfig, env: string | null): D1DatabaseConfig[] {
   const read = readDeployment(config, env);
   if (env === null) return read.ok ? (read.data.effective.d1_databases ?? []) : [];
@@ -55,26 +55,33 @@ export function sharedD1Databases(config: WranglerConfig): string[] {
   return [...new Set(entries.map((entry) => entry.database_name ?? entry.binding))];
 }
 
-/** Picks the d1 entry a run acts on, refusing an ambiguous choice rather than taking the first. */
+function listEntries(entries: readonly D1DatabaseConfig[]): string {
+  return entries.map((e) => `${e.binding}${e.database_name ? ` (${e.database_name})` : ""}`).join(", ");
+}
+
+/** Picks the d1 entry a run acts on, refusing an ambiguous choice. @internal */
 export function selectD1Entry(entries: readonly D1DatabaseConfig[], db: string | null, configPath: string): D1DatabaseConfig {
   if (entries.length === 0) throw new CliError("invalid-args", `${configPath} declares no d1_databases — nothing for forge db to manage`);
   if (db === null) {
     const [only] = entries;
     if (entries.length === 1 && only !== undefined) return only;
-    const names = entries.map((e) => `${e.binding}${e.database_name ? ` (${e.database_name})` : ""}`).join(", ");
     throw new CliError(
       "invalid-args",
-      `${configPath} declares ${entries.length} d1_databases — name one with --db <binding|database_name>: ${names}`,
+      `${configPath} declares ${entries.length} d1_databases — name one with --db <binding|database_name>: ${listEntries(entries)}`,
     );
   }
-  const match = entries.find((e) => e.binding === db || e.database_name === db);
+  const matches = entries.filter((e) => e.binding === db || e.database_name === db);
+  const [match] = matches;
   if (match === undefined) {
     throw new CliError("invalid-args", `--db ${db} matches no d1_databases binding or database_name in ${configPath}`);
+  }
+  if (matches.length > 1) {
+    throw new CliError("invalid-args", `--db ${db} matches ${matches.length} d1_databases in ${configPath}: ${listEntries(matches)}`);
   }
   return match;
 }
 
-/** Normalizes one config entry into the shape every verb reads, with paths made absolute. */
+/** Normalizes one config entry into the shape every verb reads, refusing a `database_name` that is not a D1 database name. @internal */
 export function toD1Entry(entry: D1DatabaseConfig, configPath: string): D1Entry {
   const databaseName = entry.database_name ?? entry.binding;
   // The name becomes part of a backup directory's name, and of the path a standby database lives under.

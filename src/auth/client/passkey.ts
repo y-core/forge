@@ -148,7 +148,7 @@ export function encodeCredential(credential: PublicKeyCredential): Record<string
 }
 
 /** The 32-byte PRF output a credential carries, or `null`. @internal */
-export function passkeyPrfOutput(credential: PublicKeyCredential): Uint8Array<ArrayBuffer> | null {
+export function readPasskeyPrfOutput(credential: PublicKeyCredential): Uint8Array<ArrayBuffer> | null {
   if (typeof credential.getClientExtensionResults !== "function") return null;
   const first = credential.getClientExtensionResults().prf?.results?.first;
   if (first === undefined) return null;
@@ -165,7 +165,7 @@ export function registerPasskeyPrfHandler(handler: PasskeyPrfHandler): () => voi
 }
 
 /** Why `navigator.credentials` refused, mapped from the `DOMException` name it threw. @internal */
-export function ceremonyReason(error: unknown): PasskeyFailureReason {
+export function mapCeremonyReason(error: unknown): PasskeyFailureReason {
   const name = (error as { name?: string } | null)?.name;
   if (name === "NotAllowedError") return "declined";
   if (name === "InvalidStateError") return "already-enrolled";
@@ -240,7 +240,7 @@ export async function runPasskeyCeremony(
     signal?.throwIfAborted();
   } catch (error) {
     signal?.throwIfAborted();
-    return { mode, reason: ceremonyReason(error) };
+    return { mode, reason: mapCeremonyReason(error) };
   }
   if (!credential) return { mode, reason: "ceremony-failed" };
 
@@ -251,7 +251,7 @@ export async function runPasskeyCeremony(
 
   if (publicKey.extensions?.prf !== undefined && prfHandler !== null) {
     try {
-      await prfHandler({ mode, credentialId: credential.id, output: passkeyPrfOutput(credential as PublicKeyCredential) });
+      await prfHandler({ mode, credentialId: credential.id, output: readPasskeyPrfOutput(credential as PublicKeyCredential) });
       signal?.throwIfAborted();
     } catch {
       signal?.throwIfAborted();
@@ -266,8 +266,8 @@ export async function runPasskeyCeremony(
   return { mode };
 }
 
-/** The realm capabilities of the window `root` lives in, so an iframe drives its own ceremony. @internal */
-export function realmOf(win: Window): PasskeyRealm {
+/** The passkey capabilities `win` exposes, and the navigation it performs. @internal */
+export function readPasskeyRealm(win: Window): PasskeyRealm {
   return {
     // `PublicKeyCredential` is a global rather than a `Window` member, so it is read off the realm's
     // window by name — which is also what lets a fake realm withhold it.
@@ -295,7 +295,7 @@ export function mountPasskey(root: HTMLElement): () => void {
   const status = findRef(root, PASSKEY.status);
   const unsupported = findRef(root, PASSKEY.unsupported);
   const nickname = findRef(root, PASSKEY.nickname) as HTMLInputElement | null;
-  const realm = realmOf(readOwnerWindow(root));
+  const realm = readPasskeyRealm(readOwnerWindow(root));
 
   const report = (outcome: PasskeyOutcomeDetail) => {
     const failed = outcome.reason !== undefined;
@@ -320,7 +320,7 @@ export function mountPasskey(root: HTMLElement): () => void {
   const onClick = (event: Event) => {
     event.preventDefault();
     // One ceremony at a time: a second `credentials.get` while the first is open aborts it in every
-    // browser, which the visitor sees as their own press cancelling itself.
+    // browser, which the visitor sees as their own press canceling itself.
     if (running) return;
     running = true;
     trigger.setAttribute("aria-busy", "true");

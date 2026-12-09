@@ -20,15 +20,15 @@ function changelog(unreleased: readonly string[]): string {
 }
 
 /** The changelog a patch was written against. */
-export const WRITTEN_AGAINST = changelog(["- Old."]);
+export const writtenAgainst = changelog(["- Old."]);
 
 /** The same changelog after another change added an `[Unreleased]` entry under the patch's anchor. */
-export const DRIFTED = changelog(["- Drift.", "- Old."]);
+export const fixedDrifted = changelog(["- Drift.", "- Old."]);
 
-/** `DRIFTED` once `ENTRY_PATCH` has applied. */
-export const DRIFTED_WITH_ENTRY = changelog(["- New.", "- Drift.", "- Old."]);
+/** `fixedDrifted` once `ENTRY_PATCH` has applied. */
+export const driftedWithEntry = changelog(["- New.", "- Drift.", "- Old."]);
 
-/** A patch written against `WRITTEN_AGAINST`, adding an entry and a line of source. */
+/** A patch written against `writtenAgainst`, adding an entry and a line of source. */
 export const ENTRY_PATCH = [
   "diff --git a/CHANGELOG.md b/CHANGELOG.md",
   "index 1111111..2222222 100644",
@@ -82,19 +82,19 @@ function releasedBelow(body: readonly string[]): string {
 }
 
 /** A changelog just after a release, its `[Unreleased]` holding only the placeholder promotion writes. */
-export const JUST_RELEASED = releasedBelow(["_Nothing yet._", ""]);
+export const justReleased = releasedBelow(["_Nothing yet._", ""]);
 
 /** A changelog whose `[Unreleased]` holds nothing at all. */
-export const BARE_UNRELEASED = releasedBelow([]);
+export const bareUnreleased = releasedBelow([]);
 
-/** `JUST_RELEASED` and `BARE_UNRELEASED` once `ENTRY_PATCH` has applied. */
-export const RELEASED_WITH_ENTRY = releasedBelow(["### Added", "", "- New.", ""]);
+/** `justReleased` and `bareUnreleased` once `ENTRY_PATCH` has applied. */
+export const releasedWithEntry = releasedBelow(["### Added", "", "- New.", ""]);
 
 /** A changelog whose `[Unreleased]` holds the subsections either side of `### Added`, but not it. */
-export const AROUND_ADDED = releasedBelow(["### Breaking Changes", "", "- Broke.", "", "### Fixed", "", "- Mended.", ""]);
+export const aroundAdded = releasedBelow(["### Breaking Changes", "", "- Broke.", "", "### Fixed", "", "- Mended.", ""]);
 
-/** `AROUND_ADDED` once `ENTRY_PATCH` has applied. */
-export const AROUND_ADDED_WITH_ENTRY = releasedBelow([
+/** `aroundAdded` once `ENTRY_PATCH` has applied. */
+export const aroundAddedWithEntry = releasedBelow([
   "### Breaking Changes",
   "",
   "- Broke.",
@@ -110,12 +110,12 @@ export const AROUND_ADDED_WITH_ENTRY = releasedBelow([
 ]);
 
 /** A changelog whose `[Unreleased]` holds only subsections that precede `### Added`. */
-export const BEFORE_ADDED = releasedBelow(["### Breaking Changes", "", "- Broke.", ""]);
+export const beforeAdded = releasedBelow(["### Breaking Changes", "", "- Broke.", ""]);
 
-/** `BEFORE_ADDED` once `ENTRY_PATCH` has applied. */
-export const BEFORE_ADDED_WITH_ENTRY = releasedBelow(["### Breaking Changes", "", "- Broke.", "", "### Added", "", "- New.", ""]);
+/** `beforeAdded` once `ENTRY_PATCH` has applied. */
+export const beforeAddedWithEntry = releasedBelow(["### Breaking Changes", "", "- Broke.", "", "### Added", "", "- New.", ""]);
 
-/** A patch that takes the `### Added` heading out, so its anchor is a removed line rather than context. */
+/** A patch that takes the `### Added` heading out, anchored on the removed line. */
 export const UNHEADING_PATCH = [
   "diff --git a/CHANGELOG.md b/CHANGELOG.md",
   "--- a/CHANGELOG.md",

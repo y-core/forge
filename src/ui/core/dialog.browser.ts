@@ -80,8 +80,6 @@ test.describe("Dialog", { tag: "@cross-engine" }, () => {
     await expect.poll(() => state(page)).toEqual({ nativeOpen: false });
   });
 
-  // `Drawer` pins the same three; a modal `<dialog>` gets them from `showModal()`, and nothing here
-  // asserted that forge still reaches that path rather than `show()`.
   test("opening puts focus inside the panel, and closing hands it back to the invoker", async ({ page }) => {
     await mount(page, await markup(), EXPOSE);
     await start(page);
@@ -111,8 +109,6 @@ test.describe("Dialog", { tag: "@cross-engine" }, () => {
     await mount(page, await markup(true), EXPOSE);
     await start(page);
 
-    // `dialog.open` alone cannot tell the two apart, which is what let the old divergence hide:
-    // the trigger opened a modal while `open` rendered a non-modal, and both reported `open: true`.
     expect(await page.evaluate(() => document.querySelector<HTMLDialogElement>("#confirm")?.matches(":modal"))).toBe(false);
     expect(await state(page)).toEqual({ nativeOpen: true });
   });
@@ -160,8 +156,6 @@ test.describe("Dialog", { tag: "@cross-engine" }, () => {
     await expect.poll(() => state(page)).toEqual({ nativeOpen: false });
   });
 
-  // `open` + `openModal` used to render both attributes, and `showModal()` on an already-open dialog
-  // throws `InvalidStateError` — a console exception and no dialog, invisible to any markup check.
   test("an SSR modal asked for both openings resumes modal, throwing nothing", async ({ page }) => {
     const thrown: string[] = [];
     page.on("pageerror", (error) => thrown.push(error.message));
@@ -191,7 +185,7 @@ const CALLER_WIDTH = `<style>
   @layer utilities { #confirm { max-width: 20rem; } }
 </style>`;
 
-const OVERSIZED = Array.from({ length: 40 }, () => "Deleting this project removes every environment attached to it.").join(" ");
+const fixedOversized = Array.from({ length: 40 }, () => "Deleting this project removes every environment attached to it.").join(" ");
 
 function near(actual: number, expected: number, tolerance = 1): boolean {
   return Math.abs(actual - expected) <= tolerance;
@@ -271,7 +265,7 @@ test.describe("Dialog and Drawer — an icon-only Close", { tag: "@cross-engine"
 
 test.describe("Dialog — the viewport gutter", { tag: "@cross-engine" }, () => {
   test("a caller's own max-width in a later layer still leaves the gutter, and stays centered", async ({ page }) => {
-    await openDialog(page, CALLER_WIDTH, OVERSIZED);
+    await openDialog(page, CALLER_WIDTH, fixedOversized);
 
     const rect = await box(page);
 
@@ -283,7 +277,7 @@ test.describe("Dialog — the viewport gutter", { tag: "@cross-engine" }, () => 
   });
 
   test("with no caller width, oversized content stays inside the gutter on both axes", async ({ page }) => {
-    await openDialog(page, "", OVERSIZED, 8);
+    await openDialog(page, "", fixedOversized, 8);
 
     const rect = await box(page);
 
@@ -317,11 +311,11 @@ interface MotionRead {
   display: string;
 }
 
-// Read in the same task as the call, so the first frame of a transition is the one observed.
 function actAndRead(page: Page, act: "showModal" | "close" | "none"): Promise<MotionRead> {
   return page.evaluate((call) => {
     const el = document.querySelector("dialog") as HTMLDialogElement;
     if (call !== "none") el[call]();
+    // Read in the same task as the call, so the first frame of a transition is the one observed.
     const running = el.getAnimations({ subtree: true }) as CSSTransition[];
     const on = (pseudo: string | null) =>
       running.filter((animation) => (animation.effect as KeyframeEffect).pseudoElement === pseudo).map((animation) => animation.transitionProperty);
@@ -388,7 +382,6 @@ test.describe("Dialog — open and close motion", { tag: "@cross-engine" }, () =
     });
   });
 
-  // A close leaves a modal and a non-modal dialog in the same `:not([open])` state, so CSS gives both the exit.
   test("closing a non-modal <Dialog open> fades it out like a modal", async ({ page, browserName }) => {
     test.skip(browserName === "firefox", NO_DISPLAY_TRANSITION);
     await mountStyled(page, await markup(true));
@@ -597,7 +590,6 @@ interface ExitFrames {
   closing: Array<{ x: number; y: number; width: number; height: number }>;
 }
 
-// The center rather than the corner, because the exit scale shrinks the panel about it.
 function readExitFrames(page: Page, act: "showModal" | "none"): Promise<ExitFrames> {
   return page.evaluate(
     (call) =>
@@ -605,6 +597,7 @@ function readExitFrames(page: Page, act: "showModal" | "none"): Promise<ExitFram
         const el = document.querySelector("#confirm") as HTMLDialogElement;
         const read = () => {
           const rect = el.getBoundingClientRect();
+          // The center rather than the corner, because the exit scale shrinks the panel about it.
           return { x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2), width: rect.width, height: rect.height };
         };
         if (call === "showModal") el.showModal();

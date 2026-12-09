@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { rmSync } from "node:fs";
 
 import { createFailure } from "../finding";
-import { checkCommentBudget, isBudgetedSource } from "./comment-budget";
+import { checkCommentBudget, isBudgetedSource, measureHelperSummaries, tightenCommentBudgetBaseline } from "./comment-budget";
 import { gateFixtureRoot } from "./gate.fixture";
 
 const roots: string[] = [];
@@ -60,7 +60,7 @@ describe("checkCommentBudget()", () => {
     ]);
   });
 
-  it("walks `.ts` and `.tsx` alike, and honours a `!`-prefixed exclusion", () => {
+  it("walks `.ts` and `.tsx` alike, and honors a `!`-prefixed exclusion", () => {
     const root = fixtureRoot({ "src/a.ts": "/** One.\n */\nexport const a = 1;\n", "src/vendor/b.tsx": "/** Two.\n */\nexport const b = 2;\n" });
 
     expect(checkCommentBudget({ root, sources: ["src", "!src/vendor"] }).findings.map((finding) => finding.file)).toEqual(["src/a.ts"]);
@@ -87,7 +87,7 @@ describe("checkCommentBudget()", () => {
   it("fails a listing with no attribution, because the attribution is what the allowance buys", () => {
     expect(messages({ "src/a.ts": `${LICENSE}export const a = 1;\n` }, new Map([["src/a.ts", "  "]]))).toEqual([
       "`src/a.ts` is listed as carrying a license notice with no attribution — name the upstream, or cut the header",
-      "3 consecutive `//` lines — the comment budget caps an inline why at two",
+      "3 comment lines in one run — the comment budget caps an inline why at two",
     ]);
   });
 });
@@ -133,5 +133,85 @@ describe("checkCommentBudget() — the vacuity refusal", () => {
 
     expect(result.ok).toBe(false);
     expect(result.findings.map((finding) => finding.message)).toEqual(["`sources` entry `srcc` names no file or directory under the root"]);
+  });
+});
+
+const HELPERS = "// Parses it.\nfunction parse(): void {}\n// Checks it.\nfunction check(): void {}\n";
+
+describe("checkCommentBudget() — the helper-summary baseline", () => {
+  const baselined = (counts: Record<string, number>): string =>
+    fixtureRoot({ "src/a.ts": HELPERS, "config/baseline.json": JSON.stringify({ helperSummaries: counts }) });
+  const judged = (root: string): string[] =>
+    checkCommentBudget({ root, sources: ["src"], baseline: "config/baseline.json" }).findings.map((finding) => finding.message);
+
+  it("passes a file holding no more helper summaries than its entry", () => {
+    expect(judged(baselined({ "src/a.ts": 2 }))).toEqual([]);
+    expect(judged(baselined({ "src/a.ts": 3 }))).toEqual([]);
+  });
+
+  it("fails every helper summary in a file that carries more than its entry", () => {
+    expect(judged(baselined({ "src/a.ts": 1 }))).toHaveLength(2);
+    expect(judged(baselined({}))).toHaveLength(2);
+  });
+
+  it("holds only helper summaries to the baseline, never another finding", () => {
+    const root = fixtureRoot({
+      "src/a.ts": "// one\n// two\n// three\nconst a = 1;\n",
+      "config/baseline.json": '{"helperSummaries":{"src/a.ts":3}}',
+    });
+
+    expect(judged(root)).toEqual(["3 comment lines in one run — the comment budget caps an inline why at two"]);
+  });
+
+  it("fails when the named baseline is absent or malformed", () => {
+    expect(judged(fixtureRoot({ "src/a.ts": HELPERS }))).toEqual([
+      "no comment-budget baseline — run the `validate-comment-budget` fixer to write one",
+    ]);
+    expect(judged(fixtureRoot({ "src/a.ts": HELPERS, "config/baseline.json": '{"helperSummaries":{"src/a.ts":0}}' }))).toEqual([
+      "config/baseline.json gives `src/a.ts` a count that is not a positive integer — repair it by hand, since the fixer never overwrites one",
+    ]);
+  });
+});
+
+describe("tightenCommentBudgetBaseline()", () => {
+  it("writes the measured counts, dropping a file that reached zero", () => {
+    expect(
+      tightenCommentBudgetBaseline(
+        new Map([
+          ["src/a.ts", 3],
+          ["src/b.ts", 1],
+        ]),
+        new Map([["src/a.ts", 2]]),
+      ),
+    ).toEqual({ text: '{\n  "helperSummaries": {\n    "src/a.ts": 2\n  }\n}\n', risen: [] });
+  });
+
+  it("keeps a risen file at its current entry and names it, while lowering the rest", () => {
+    const current = new Map([
+      ["src/a.ts", 1],
+      ["src/b.ts", 4],
+    ]);
+    const measured = new Map([
+      ["src/a.ts", 2],
+      ["src/b.ts", 3],
+      ["src/c.ts", 1],
+    ]);
+
+    expect(tightenCommentBudgetBaseline(current, measured)).toEqual({
+      text: '{\n  "helperSummaries": {\n    "src/a.ts": 1,\n    "src/b.ts": 3\n  }\n}\n',
+      risen: ["src/a.ts", "src/c.ts"],
+    });
+  });
+
+  it("takes every measured count as the first baseline", () => {
+    expect(tightenCommentBudgetBaseline(undefined, new Map([["src/a.ts", 2]])).risen).toEqual([]);
+  });
+});
+
+describe("measureHelperSummaries()", () => {
+  it("counts each file's helper summaries, leaving out a file with none", () => {
+    const root = fixtureRoot({ "src/a.ts": HELPERS, "src/b.ts": "export const b = 1;\n" });
+
+    expect([...measureHelperSummaries({ root, sources: ["src"] })]).toEqual([["src/a.ts", 2]]);
   });
 });

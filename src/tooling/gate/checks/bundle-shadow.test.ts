@@ -1,13 +1,13 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { rmSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 
 import { checkBundleShadows, shadowCandidates, validateBundleShadows } from "./bundle-shadow";
+import { gateFixtureRoot } from "./gate.fixture";
 import { packedConsumer } from "./packed-consumer.fixture";
 
-const ROOT = resolve(import.meta.dir, "../../../..");
+const repoRoot = resolve(import.meta.dir, "../../../..");
 
 const roots: string[] = [];
 
@@ -16,12 +16,8 @@ afterAll(() => {
 });
 
 function tree(files: Record<string, string>): string {
-  const root = mkdtempSync(join(tmpdir(), "forge-bundle-shadow-"));
+  const root = gateFixtureRoot(files, "forge-bundle-shadow-");
   roots.push(root);
-  for (const [path, content] of Object.entries(files)) {
-    mkdirSync(dirname(join(root, path)), { recursive: true });
-    writeFileSync(join(root, path), content);
-  }
   return root;
 }
 
@@ -89,9 +85,7 @@ describe("checkBundleShadows()", () => {
   });
 
   it("ignores an import written inside a comment", () => {
-    const root = tree({ "src/a.mjs": "", "src/b.ts": '// import { a } from "./a";\nexport const b = 1;\n' });
-
-    expect(validateBundleShadows(root, "src/b.ts", '// import { a } from "./a";\n')).toEqual([]);
+    expect(validateBundleShadows("src/b.ts", '// import { a } from "./a";\n', (path) => path === "src/a.mjs")).toEqual([]);
   });
 
   it("refuses to pass a source list that names nothing", () => {
@@ -102,7 +96,7 @@ describe("checkBundleShadows()", () => {
   });
 
   it("passes this repository's tree", () => {
-    expect(checkBundleShadows({ root: ROOT, sources: ["src"] }).findings).toEqual([]);
+    expect(checkBundleShadows({ root: repoRoot, sources: ["src"] }).findings).toEqual([]);
   });
 
   it("scans a `.tsx` module as it does a `.ts` one", () => {
@@ -146,9 +140,7 @@ describe("checkBundleShadows()", () => {
   });
 
   it("passes a template literal with a substitution, which Bun cannot resolve statically", () => {
-    const root = tree({ "src/a.mjs": "" });
-
-    expect(validateBundleShadows(root, "src/b.ts", "await import(`./${name}`);\n")).toEqual([]);
+    expect(validateBundleShadows("src/b.ts", "await import(`./${name}`);\n", (path) => path === "src/a.mjs")).toEqual([]);
   });
 
   it("passes a `.mjs` that no import reaches", () => {
@@ -172,8 +164,7 @@ describe("checkBundleShadows()", () => {
 });
 
 describe("validateBundleShadows() — the import shapes it reads", () => {
-  const root = tree({ "src/a.ts": "export const a = 1;\nexport type A = number;\n", "src/a.mjs": "export const a = 1;\n" });
-  const lines = (source: string) => validateBundleShadows(root, "src/b.ts", source).map((finding) => finding.line);
+  const lines = (source: string) => validateBundleShadows("src/b.ts", source, (path) => path === "src/a.mjs").map((finding) => finding.line);
 
   const refused: { name: string; source: string; expected: number[] }[] = [
     { name: "a single-quoted specifier", source: "import { a } from './a';\n", expected: [1] },

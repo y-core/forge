@@ -78,7 +78,7 @@ export function splitDumpStatements(sql: string): string[] {
     .filter((statement) => statement !== "" && statement !== ";");
 }
 
-/** The statements `sql` holds, trimmed and without their `;`, a fragment of only whitespace and comments dropped — the cut every local load runs. @internal */
+/** The statements `sql` holds, trimmed and without their `;`, a fragment of only whitespace and comments dropped. @internal */
 export function cutSqlStatements(sql: string): string[] {
   return sqlStatementSpans(sql)
     .filter((span) => span.useful)

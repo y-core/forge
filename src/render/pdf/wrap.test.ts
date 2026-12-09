@@ -4,8 +4,6 @@ import { Text } from "./components";
 import { describePdfLayout } from "./layout";
 import type { PdfDocument, PdfEmbeddedFont, PdfEmbeddedMetrics, PdfRendererOptions } from "./types";
 
-// Every mark the fixture sets, at one advance, so a width in this file is a character count times a
-// constant — a moved break is then readable as "one word earlier" rather than as a float.
 const CORPUS = " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz.,";
 const ADVANCE = 500;
 
@@ -35,8 +33,6 @@ function setLines(content: PdfDocument["content"], options: PdfRendererOptions =
   );
 }
 
-// Concrete break positions, committed before `Text.measure`
-// was reconciled with `preferredWidth`, so the reconciliation's effect on them is a visible diff.
 const ONE_LINE = "Alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec romeo sierra tango";
 
 const MULTI_LINE =
@@ -51,8 +47,6 @@ describe("where a run breaks, set in an embedded face", () => {
     ]);
   });
 
-  // The case the defect reaches: a run whose own newlines each fit, so its lines are its breaks and
-  // a preferred width that summed them would still have to leave these alone.
   test("keeps a run's own newlines as its breaks where each line fits", () => {
     expect(setLines([Text({ children: MULTI_LINE })], EMBEDDED)).toEqual([
       "Alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima",

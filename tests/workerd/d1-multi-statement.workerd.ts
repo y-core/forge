@@ -7,7 +7,8 @@ import { expect, test } from "@playwright/test";
 import { createD1Client } from "../../src/storage/db/client";
 import { sql } from "../../src/storage/db/sql";
 import { nullLogger } from "../../src/testing/context";
-import { openTestD1, type TestD1 } from "../../src/testing/d1/mod";
+import { openTestD1 } from "../../src/testing/d1/mod";
+import { type TestD1 } from "../../src/testing/d1/types";
 
 let root: string;
 let db: TestD1;

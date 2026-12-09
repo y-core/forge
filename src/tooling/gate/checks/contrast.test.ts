@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 
 import { createFailure } from "../finding";
 import { checkContrast, resolveColor } from "./contrast";
-import type { AcceptedRow, ContrastCheckConfig, ContrastPairInput, ParsedTheme } from "./types";
+import type { AcceptedRow, ContrastCheckOptions, ContrastPairInput, ParsedTheme } from "./types";
 
 const CRITERIA = { "aa-text": { floor: 4.5, name: "WCAG 2.2 AA text" } };
 
@@ -26,7 +26,7 @@ afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-function fixture(light: string, options: FixtureOptions = {}): ContrastCheckConfig {
+function fixture(light: string, options: FixtureOptions = {}): ContrastCheckOptions {
   const css = [
     ":root {",
     "  --gray-1: light-dark(#ffffff, #000000);",
@@ -55,8 +55,7 @@ function fixture(light: string, options: FixtureOptions = {}): ContrastCheckConf
 
 describe("checkContrast() — the floor", () => {
   it("fails a pair below the floor that rounds up to it, which `listLiveRatios` also fails", () => {
-    // 4.4994:1 — `toFixed(2)` prints it as 4.50, so the message reads as a near-miss and the
-    // verdict must still be red. Rounding before the comparison is what made the two disagree.
+    // 4.4994:1 — `toFixed(2)` prints it as 4.50, and the verdict must still be red.
     const result = checkContrast(fixture("#158a00"));
 
     expect(result.findings).toHaveLength(1);
@@ -76,6 +75,19 @@ describe("checkContrast() — the `.dark` declaration-site rule", () => {
 
     expect(result.findings).toHaveLength(1);
     expect(result.findings[0]?.message.startsWith("declares --ink under `.dark`")).toBe(true);
+  });
+
+  it("fails a mode block spelled `:root:where(.dark)`, `[data-theme=dark]` or a dark-scheme media query", () => {
+    const blocks: readonly (readonly [string, string])[] = [
+      [":root:where(.dark)", ":root:where(.dark) {\n  --ink: #ffffff;\n}"],
+      ['[data-theme="dark"]', '[data-theme="dark"] {\n  --ink: #ffffff;\n}'],
+      ["@media (prefers-color-scheme: dark)", "@media (prefers-color-scheme: dark) {\n  :root {\n    --ink: #ffffff;\n  }\n}"],
+    ];
+    for (const [selector, block] of blocks) {
+      const result = checkContrast(fixture("#000000", { extra: block }));
+
+      expect(result.findings.map((finding) => finding.message.split(" — ")[0])).toEqual([`declares --ink under \`${selector}\``]);
+    }
   });
 
   it("leaves a class merely prefixed `dark` alone — `.dark-overlay` is not a mode block", () => {
@@ -177,7 +189,7 @@ describe("checkContrast() — the accepted-exemption table", () => {
     token: "--border",
     step: "--gray-6",
     value: { light: "#cccccc", dark: "#333333" },
-    measured: "1.24 against --surface",
+    measured: { light: { "--surface": 1.24 }, dark: { "--surface": 1.4 } },
     reason: "decorative separation only",
   };
 
@@ -195,7 +207,9 @@ describe("checkContrast() — the accepted-exemption table", () => {
     const result = checkContrast(fixture("#767676", { extra: declared, accepted: [row] }));
 
     expect(result.findings).toHaveLength(1);
-    expect(result.findings[0]?.message).toStartWith("`--gray-6` (light) is `#dddddd` but the exemption records `#cccccc`");
+    expect(result.findings[0]?.message).toBe(
+      "`--gray-6` (light) is `#dddddd` but the exemption records `#cccccc` for `--border` — the exemption states what this measures (1.24 on --surface in light; 1.40 on --surface in dark), so a changed value invalidates it",
+    );
   });
 
   it("passes an exemption that still states what the stylesheet says", () => {
@@ -213,7 +227,7 @@ describe("checkContrast() — the mapping layer is mode-free", () => {
     expect({ file: result.findings[0]?.file, message: result.findings[0]?.message }).toEqual({
       file: "mapping.css",
       message:
-        "declares 1 property under `.dark` — the mapping layer is mode-free by construction, and a mode-varying value belongs in a scheme file",
+        "declares 1 property with `light-dark()` — the mapping layer is mode-free by construction, and a mode-varying value belongs in a scheme file",
     });
   });
 
@@ -233,7 +247,14 @@ describe("checkContrast() — a scheme may not override an audited token", () =>
     });
   });
 
-  // Re-declaring the grey scale is what a scheme is for, so only a token beyond it is reported.
+  it("names a token the scheme overrides with `light-dark()` once, though it sets both modes", () => {
+    const result = checkContrast(fixture("#767676", { files: { "theme-brand.css": ":root { --ink: light-dark(#222222, #eeeeee); }" } }));
+
+    expect(result.findings.map((finding) => finding.message)).toEqual([
+      "overrides audited tokens beyond the scale (--ink) — re-measure against this scheme's values",
+    ]);
+  });
+
   it("passes a scheme re-declaring only the grey scale the audit resolves through", () => {
     const result = checkContrast(fixture("#767676", { files: { "theme-brand.css": ":root { --gray-12: #222222; }" } }));
 

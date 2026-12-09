@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
-import { renderTable } from "../../cf/table";
-import { PLAIN } from "../../term/color";
+import { stylePlain } from "../../term/color";
+import { renderTable } from "../../term/table";
 import type { Migration, StatusReport } from "../types";
 import { migrationStatusExitCode, formatStatus, statusRows } from "./status";
 
@@ -87,13 +87,13 @@ describe("migrationStatusExitCode()", () => {
 describe("formatStatus()", () => {
   it("prints the heading, the table and `up to date` when nothing is outstanding", () => {
     const rows = [{ name: "0001_init", state: "applied" as const, appliedAt: "2026-01-01" }];
-    expect(formatStatus(report({ rows }), PLAIN)).toBe(
+    expect(formatStatus(report({ rows }), stylePlain)).toBe(
       ["app-db (local)", renderTable([{ Migration: "0001_init", State: "applied", Applied: "2026-01-01" }]), "up to date"].join("\n"),
     );
   });
 
   it("says so plainly when there is nothing on disk and nothing recorded", () => {
-    expect(formatStatus(report(), PLAIN)).toBe(["app-db (local)", "no migrations on disk and none recorded", "up to date"].join("\n"));
+    expect(formatStatus(report(), stylePlain)).toBe(["app-db (local)", "no migrations on disk and none recorded", "up to date"].join("\n"));
   });
 
   it("lists every anomaly under the table, in the order a reader would act on them", () => {
@@ -106,7 +106,7 @@ describe("formatStatus()", () => {
       wranglerHistory: { table: "d1_migrations", unapplied: ["0002_hand"] },
       fingerprint: { recorded: "ff", actual: "gg", matches: false },
     });
-    expect(formatStatus(outcome, PLAIN).split("\n").slice(-5)).toEqual([
+    expect(formatStatus(outcome, stylePlain).split("\n").slice(-5)).toEqual([
       "1 pending — apply with `forge db migrate`",
       "edited since it was applied: 0001_init",
       "applied but no longer on disk: 0009_gone",
@@ -118,7 +118,7 @@ describe("formatStatus()", () => {
   it("names the wrangler history table and every migration it records that forge never applied", () => {
     const rows = [{ name: "0001_init", state: "applied" as const, appliedAt: "2026-01-01" }];
     const outcome = report({ rows, wranglerHistory: { table: "schema_migrations", unapplied: ["0002_hand", "0003_more"] } });
-    expect(formatStatus(outcome, PLAIN)).toBe(
+    expect(formatStatus(outcome, stylePlain)).toBe(
       [
         "app-db (local)",
         renderTable([{ Migration: "0001_init", State: "applied", Applied: "2026-01-01" }]),
@@ -129,20 +129,20 @@ describe("formatStatus()", () => {
 
   it("says nothing about a fingerprint that was never recorded when nothing is applied", () => {
     const outcome = report({ fingerprint: { recorded: null, actual: "gg", matches: false } });
-    expect(formatStatus(outcome, PLAIN).split("\n").slice(2)).toEqual(["up to date"]);
+    expect(formatStatus(outcome, stylePlain).split("\n").slice(2)).toEqual(["up to date"]);
   });
 
   it("flags an applied row with no certified fingerprint", () => {
     const rows = [{ name: "0001_init", state: "applied" as const, appliedAt: "t" }];
     const outcome = report({ rows, fingerprint: { recorded: null, actual: "gg", matches: false } });
-    expect(formatStatus(outcome, PLAIN).split("\n").slice(-1)).toEqual([
+    expect(formatStatus(outcome, stylePlain).split("\n").slice(-1)).toEqual([
       "applied, but no schema fingerprint was ever certified — the next apply certifies one",
     ]);
   });
 
   it("writes an absent applied instant as an empty cell", () => {
     const rows = [{ name: "0001_init", state: "pending" as const, appliedAt: null }];
-    expect(formatStatus(report({ rows, pending: 1 }), PLAIN)).toBe(
+    expect(formatStatus(report({ rows, pending: 1 }), stylePlain)).toBe(
       [
         "app-db (local)",
         renderTable([{ Migration: "0001_init", State: "pending", Applied: "" }]),

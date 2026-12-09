@@ -1,13 +1,13 @@
 import { describe, expect, it } from "bun:test";
 
-import { FakeEvent, fakeTree } from "./dom.fixture";
+import { FakeEvent, createFakeTree } from "./dom.fixture";
 import type { FakeElement } from "./dom.fixture";
 import { mountInputFormat } from "./input-format";
 
 const CARD = "#### #### #### ####";
 
 function field(attrs: Record<string, string> = { "data-format": CARD }, value = "") {
-  const { doc, el } = fakeTree();
+  const { doc, el } = createFakeTree();
   const input = el("INPUT", attrs);
   input.value = value;
   doc.root.append(input);
@@ -182,7 +182,7 @@ describe("mountInputFormat", () => {
     expect(input.value).toBe("4111111111111111");
   });
 
-  it("retires itself with one warning when the control's type refuses the formatted value", () => {
+  it("retires itself with one warning when the control's type refuses the formatted value, restoring what was typed", () => {
     const { input } = field({ "data-format": CARD }, "4111111111111111");
     // What `type="number"` does to a value carrying separators: it sanitizes the assignment to "".
     Object.defineProperty(input, "value", {
@@ -202,5 +202,6 @@ describe("mountInputFormat", () => {
 
     expect(warned).toEqual(["[input-format] this control's type refuses a formatted value; formatting is disabled for it"]);
     expect(input.listeners.get("focusout")?.length).toBe(0);
+    expect(input.value).toBe("4111111111111111");
   });
 });

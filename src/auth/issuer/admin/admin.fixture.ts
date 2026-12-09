@@ -19,13 +19,13 @@ import { listAuthEnrollmentPaths } from "../../web/paths";
 import type { AuthWebOptions } from "../../web/types";
 import {
   FAKE_RATE_LIMITS,
-  fakeAdminUserStore,
-  fakeAuthServicesResolver,
-  fakeAuthSessionStore,
-  fakeAuthUser,
-  fakeAuthUserStore,
-  fakeAuthWebOptions,
-  fakeFactorRegistry,
+  createFakeAdminUserStore,
+  createFakeAuthServicesResolver,
+  createFakeAuthSessionStore,
+  createFakeAuthUser,
+  createFakeAuthUserStore,
+  createFakeAuthWebOptions,
+  createFakeFactorRegistry,
   fakeLimiterContribution,
   signedInSession,
 } from "../../web/web.fixture";
@@ -43,7 +43,7 @@ export interface IssuerAdminEnv extends Record<string, unknown> {
 }
 
 /** The administrator every test signs in as. @internal */
-export const ADA = fakeAuthUser({
+export const fixedAda = createFakeAuthUser({
   id: "01920000-0000-7000-8000-00000000000a",
   email: "ada@example.com",
   emailKey: "ada@example.com",
@@ -51,7 +51,11 @@ export const ADA = fakeAuthUser({
 });
 
 /** The account access is granted to, and the non-administrator the refusals are tested with. @internal */
-export const GRACE = fakeAuthUser({ id: "01920000-0000-7000-8000-00000000000b", email: "grace@example.com", emailKey: "grace@example.com" });
+export const fixedGrace = createFakeAuthUser({
+  id: "01920000-0000-7000-8000-00000000000b",
+  email: "grace@example.com",
+  emailKey: "grace@example.com",
+});
 
 /** The registered app the tests manage. @internal */
 export const NOTES: AuthClient = {
@@ -71,13 +75,13 @@ export const NOTES: AuthClient = {
 export const ISSUER_ADMIN_ORIGIN = "http://localhost";
 
 /** The routes the mount registers, under `/admin` as the embedded admin pages sit. @internal */
-export const ADMIN_ROUTES = defineAuthIssuerAdminRoutes("/admin");
+export const adminRoutes = defineAuthIssuerAdminRoutes("/admin");
 
-/** Which store the fake answers every call of with an error, as a D1 that cannot be reached would. @internal */
+/** Which store the fake answers every call of with an error. @internal */
 export type IssuerAdminFailing = "clients" | "grants" | null;
 
 /** In-memory admin stores over `clients` and `grants`, each kept in a map a test reads back. @internal */
-export function fakeIssuerAdminStores(
+export function createFakeIssuerAdminStores(
   clients: readonly AuthClient[] = [NOTES],
   grants: readonly AuthClientGrant[] = [],
   failing: IssuerAdminFailing = null,
@@ -128,10 +132,12 @@ export function fakeIssuerAdminStores(
       return ok();
     },
     find: async (member) => (failing === "grants" ? down("clientGrants.find") : ok(grantRows.get(`${member.userId}/${member.clientId}`) ?? null)),
-    listByUser: async (userId) => {
+    listByUser: async (userId, page = {}) => {
       if (failing === "grants") return down("clientGrants.listByUser");
-      const held = [...grantRows.values()].filter((grant) => grant.userId === userId);
-      return ok(held.sort((left, right) => left.clientId.localeCompare(right.clientId)).slice(0, 50));
+      const held = [...grantRows.values()]
+        .filter((grant) => grant.userId === userId)
+        .sort((left, right) => left.clientId.localeCompare(right.clientId));
+      return ok(held.filter((grant) => page.after === undefined || grant.clientId > page.after).slice(0, page.limit ?? 50));
     },
     listByClient: async (clientId, page = {}) => {
       if (failing === "grants") return down("clientGrants.listByClient");
@@ -163,28 +169,31 @@ export interface IssuerAdminMountOptions {
 }
 
 /** The in-memory stores `fakeIssuerAdminStores` builds, with the maps a test reads back. @internal */
-export type FakeIssuerAdminStores = ReturnType<typeof fakeIssuerAdminStores>;
+export type FakeIssuerAdminStores = ReturnType<typeof createFakeIssuerAdminStores>;
 
-/** The admin pages mounted as a host mounts them, with `GET /test/signin` signing `options.userId`, else `ADA`, in. @internal */
+/** The admin pages mounted as a host mounts them, with `GET /test/signin` signing `options.userId`, else `fixedAda`, in. @internal */
 export function mountIssuerAdmin(options: IssuerAdminMountOptions = {}) {
-  const users = options.users ?? [ADA, GRACE];
-  const sessions = fakeAuthSessionStore(users);
-  const services = fakeAuthServicesResolver<IssuerAdminEnv>({ sessions, users: fakeAuthUserStore(users), admin: fakeAdminUserStore(users) });
-  const web: AuthWebOptions<IssuerAdminEnv> = { ...fakeAuthWebOptions(), resolveServices: services, now: undefined };
-  const stores = options.stores ?? fakeIssuerAdminStores();
+  const users = options.users ?? [fixedAda, fixedGrace];
+  const sessions = createFakeAuthSessionStore(users);
+  const services = createFakeAuthServicesResolver<IssuerAdminEnv>({
+    sessions,
+    users: createFakeAuthUserStore(users),
+    admin: createFakeAdminUserStore(users),
+  });
+  const web: AuthWebOptions<IssuerAdminEnv> = { ...createFakeAuthWebOptions(), resolveServices: services, now: undefined };
+  const stores = options.stores ?? createFakeIssuerAdminStores();
   const returnParam = options.returnParam === undefined ? {} : { returnParam: options.returnParam };
   const auth = { services, signinPath: web.paths.auth.signin() };
-  const factors = () => fakeFactorRegistry(options.mandatory ?? [], options.mandatory);
+  const factors = () => createFakeFactorRegistry(options.mandatory ?? [], options.mandatory);
   const stepUpPath = web.paths.auth.verify.show();
   const contribution = createAuthIssuerAdminGuards<IssuerAdminEnv>({
-    routes: ADMIN_ROUTES,
+    routes: adminRoutes,
     auth,
     web: returnParam,
     enrollment: { factors, enrollmentPaths: listAuthEnrollmentPaths(web.paths.auth), stepUpPath, settledPath: "/" },
     origin: { allowedOrigins: [options.origin ?? ISSUER_ADMIN_ORIGIN] },
     rateLimit: { binding: "LIMITER" },
   });
-  // The same group, its origin check, limit and CSRF cover kept, with `requireAuth` its only guard.
   const authOnly = (full: typeof contribution): typeof contribution => ({
     ...full,
     guards: full.guards.map((group) => ({
@@ -202,10 +211,10 @@ export function mountIssuerAdmin(options: IssuerAdminMountOptions = {}) {
     csrf: { ring: (bindings) => importKeyRing([bindings.CSRF_SECRET]), subject: "session" },
     contributions: [fakeLimiterContribution, options.requireAdmin === false ? authOnly(contribution) : contribution],
   });
-  registerAuthIssuerAdmin(app, ADMIN_ROUTES, { auth: web, stores: () => stores });
+  registerAuthIssuerAdmin(app, adminRoutes, { auth: web, stores: () => stores });
   const stepUpAt = options.stepUpAt === undefined ? Date.now() : (options.stepUpAt ?? undefined);
   mapHandler(app, "GET", "/test/signin", {
-    middleware: [signedInSession(sessions, options.userId ?? ADA.id, stepUpAt)],
+    middleware: [signedInSession(sessions, options.userId ?? fixedAda.id, stepUpAt)],
     handler: () => new Response(null, { status: 204 }),
   });
   // A token for any path, so a refusal past the CSRF check can be proved on a page the visitor cannot open.

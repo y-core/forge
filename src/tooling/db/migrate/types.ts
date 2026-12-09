@@ -1,10 +1,9 @@
 import type { SchemaRename } from "../schema/types";
 import type { Bookmark, LintFinding, Migration, RecordedChecksum, SchemaObject } from "../types";
 
-/** What `planApply` compares: the merged migration set, the names the migrations table holds, and an optional cut. @internal */
+/** What `planApply` compares. @internal */
 export interface ApplyPlanRequest {
   discovered: readonly Migration[];
-  /** The names forge recorded as applied. */
   applied: readonly string[];
   /** A version number or a migration name: nothing ordered after it is applied. */
   to?: string | undefined;
@@ -16,7 +15,7 @@ export interface AppliedMigration {
   readonly appliedAt: string | null;
 }
 
-/** What `statusRows` reads: the files on disk, the history rows, and the names whose checksums disagree. @internal */
+/** What `statusRows` reads. @internal */
 export interface StatusRowsRequest {
   discovered: readonly Migration[];
   applied: readonly AppliedMigration[];
@@ -50,7 +49,6 @@ export interface MigrateOutcome {
   readonly skipped: readonly string[];
   readonly pending?: readonly string[];
   readonly bookmark?: Bookmark;
-  /** What the rehearsal proved, when one was asked for. */
   readonly rehearsed?: RehearsalOutcome;
   readonly dryRun: boolean;
 }

@@ -2,8 +2,7 @@ import { createCfClient, readRetryAfterMs } from "../cf/api/client";
 import { D1_WRITE_PERMISSION, d1DatabasePath } from "../cf/api/endpoints";
 import { classifyCfError } from "../cf/api/errors";
 import { CF_OPERATIONS } from "../cf/api/operations";
-import { CfApiClientError } from "../cf/api/types";
-import type { CfClient } from "../cf/api/types";
+import type { CfApiClientError, CfClient } from "../cf/api/types";
 import type { CfAuth } from "../cf/types";
 import { CliError } from "../cli/errors";
 import { isReadOnlyBatch } from "./sql";
@@ -21,9 +20,7 @@ export const D1_BATCH_MAX_BYTES = 64_000;
 /** The most statements a batch packs into one request. @internal */
 export const D1_BATCH_MAX_STATEMENTS = 100;
 
-const D1_RESULT_OVER_CAP = /\bresult\b.*\b(?:size|too large)\b.*\b(?:limit|exceed)/i;
-
-const EMPTY_BATCH_BYTES = JSON.stringify({ batch: [] }).length;
+const emptyBatchBytes = JSON.stringify({ batch: [] }).length;
 
 /** The credentials `resolveDbContext` resolved for a deployed home, refused for a home it resolved none for. @internal */
 export function deployedAuth(home: Home): CfAuth {
@@ -52,6 +49,18 @@ function failedDeployed(what: string, home: Home, e: CfApiClientError): CliError
   return new CliError("external", `${what} against ${where(home)} failed: ${describeD1Failure(e, home)}`, { cause: e });
 }
 
+/** A failed Cloudflare call named by its HTTP status and Cloudflare error code alone, since its error text can echo the token. @internal */
+export function describeCfRefusal(status: number | undefined, code: number | undefined): string {
+  return `${status === undefined ? "API error" : `HTTP ${status}`}${code === undefined ? "" : `, Cloudflare error ${code}`}`;
+}
+
+/** A failed Cloudflare call in words forge wrote: a network failure and an API refusal quote none of the transport's or Cloudflare's text. @internal */
+export function describeCfApiFailure(e: CfApiClientError): string {
+  if (e.kind === "network") return "network error";
+  if (e.kind !== "api") return e.message;
+  return describeCfRefusal(e.statusCode, e.cfErrors?.[0]?.code);
+}
+
 /** A detail string for a failed D1 REST call against `home`, naming the variable or the config field to check. @internal */
 export function describeD1Failure(e: CfApiClientError, home: Home): string {
   const code = e.cfErrors?.[0]?.code;
@@ -61,16 +70,15 @@ export function describeD1Failure(e: CfApiClientError, home: Home): string {
     case "not-found":
       return `no D1 database ${home.databaseId} in the account ${home.auth?.accountId ?? "resolved"} — check ${home.place === "preview" ? "preview_database_id" : "database_id"}`;
     case "network":
-      return `network error — ${e.message}`;
     case "other":
-      return `${e.message}${code === undefined ? "" : ` (Cloudflare error ${code})`}`;
+      return describeCfApiFailure(e);
   }
 }
 
 function packD1Batches(statements: readonly string[]): string[][] {
   const encoder = new TextEncoder();
   const chunks: string[][] = [];
-  let bytes = EMPTY_BATCH_BYTES;
+  let bytes = emptyBatchBytes;
   for (const sql of statements) {
     const entryBytes = encoder.encode(JSON.stringify({ sql })).length;
     const open = chunks[chunks.length - 1];
@@ -80,7 +88,7 @@ function packD1Batches(statements: readonly string[]): string[][] {
       continue;
     }
     chunks.push([sql]);
-    bytes = EMPTY_BATCH_BYTES + entryBytes;
+    bytes = emptyBatchBytes + entryBytes;
   }
   return chunks;
 }
@@ -111,12 +119,6 @@ export async function queryDeployed(io: DbIo, home: Home, statements: readonly s
   return answers;
 }
 
-/** Whether `error` is D1 refusing a query whose result exceeds its result size cap. @internal */
-export function isD1ResultOverCap(error: unknown): boolean {
-  if (!(error instanceof CliError) || !(error.cause instanceof CfApiClientError) || error.cause.kind !== "api") return false;
-  return (error.cause.cfErrors ?? []).some((cfError) => D1_RESULT_OVER_CAP.test(cfError.message));
-}
-
 /** One body of SQL, however many statements it holds, sent to a deployed home as one request. @internal */
 export async function executeDeployed(io: DbIo, home: Home, sql: string, what: string): Promise<void> {
   const { client, base } = reachDeployed(io, home);
@@ -135,8 +137,8 @@ function zoneOffsetMinutes(zone: string): number {
   return digits.startsWith("-") ? -minutes : minutes;
 }
 
-// `Date` rolls a field that does not exist over into the next one, so 2026-02-30 would restore 2 March.
 function holdsTypedFields(text: string, instant: Date): boolean {
+  // `Date` rolls a field that does not exist over into the next one, so 2026-02-30 would restore 2 March.
   const typed = CALENDAR.exec(text);
   if (typed === null) return true;
   const [, year, month, day, hours, minutes, seconds, zone] = typed;
@@ -148,7 +150,8 @@ function holdsTypedFields(text: string, instant: Date): boolean {
   return [year, month, day, hours, minutes, seconds].every((field, index) => field === undefined || Number(field) === read[index]);
 }
 
-function toIsoInstant(text: string): string {
+/** The ISO 8601 instant a `--timestamp` names, refused when it names no real date-time. @internal */
+export function convertTimestampToIso(text: string): string {
   const instant = /^\d{1,10}$/.test(text) ? new Date(Number(text) * 1000) : new Date(text);
   if (Number.isNaN(instant.getTime()) || !holdsTypedFields(text, instant)) {
     throw new CliError("invalid-args", `--timestamp ${JSON.stringify(text)} is not a date-time`);
@@ -159,7 +162,7 @@ function toIsoInstant(text: string): string {
 /** The Time Travel bookmark of a deployed home for now, or for `timestamp`. @internal */
 export async function readDeployedBookmark(io: DbIo, home: Home, timestamp?: string): Promise<string> {
   const { client, base } = reachDeployed(io, home);
-  const query = timestamp === undefined ? "" : `?${new URLSearchParams({ timestamp: toIsoInstant(timestamp) }).toString()}`;
+  const query = timestamp === undefined ? "" : `?${new URLSearchParams({ timestamp: convertTimestampToIso(timestamp) }).toString()}`;
   const answered = await client.get(`${base}/time_travel/bookmark${query}`, CF_OPERATIONS.getD1Bookmark);
   if (!answered.ok) throw failedDeployed("time-travel info", home, answered.error);
   return answered.data.bookmark;
@@ -185,7 +188,7 @@ function readRestoreFailure(io: DbIo, home: Home, e: CfApiClientError): D1Restor
 /** Sends a deployed home's restore to a bookmark or a timestamp once, answering what D1 replied unless it refused. @internal */
 export async function restoreDeployedBookmark(io: DbIo, home: Home, point: { bookmark: string } | { timestamp: string }): Promise<D1RestoreAnswer> {
   const { client, base } = reachDeployed(io, home);
-  const query = new URLSearchParams("bookmark" in point ? { bookmark: point.bookmark } : { timestamp: toIsoInstant(point.timestamp) });
+  const query = new URLSearchParams("bookmark" in point ? { bookmark: point.bookmark } : { timestamp: convertTimestampToIso(point.timestamp) });
   const answered = await client.post(`${base}/time_travel/restore?${query.toString()}`, undefined, CF_OPERATIONS.restoreD1Bookmark);
   if (!answered.ok) return readRestoreFailure(io, home, answered.error);
   return { kind: "restored", previousBookmark: answered.data.previous_bookmark ?? null };

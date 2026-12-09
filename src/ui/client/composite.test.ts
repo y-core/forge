@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { canTakeFocus, isDisabled, isNativeInput, mountRovingFocus } from "./composite";
-import { FakeEvent, fakeTree } from "./dom.fixture";
+import { FakeEvent, createFakeTree } from "./dom.fixture";
 import type { FakeElement } from "./dom.fixture";
 
 const target = (props: Record<string, unknown>) => ({ nodeType: 1, ...props }) as unknown as EventTarget;
@@ -17,8 +17,6 @@ describe("isNativeInput", () => {
     }
   });
 
-  // `color` edits no text and wants no arrows, so the ring keeps them; `range` edits no text either
-  // and does want them, which is why the list decides arrow ownership rather than text-ness.
   it("leaves the arrows to the ring for the types that have no use for them", () => {
     for (const type of ["checkbox", "radio", "button", "submit", "reset", "image", "file", "hidden", "color"]) {
       expect([type, isNativeInput(target({ tagName: "INPUT", type }))]).toEqual([type, false]);
@@ -34,26 +32,24 @@ describe("isNativeInput", () => {
 
 describe("isDisabled", () => {
   it("is false for a plain enabled element", () => {
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     expect(isDisabled(el("BUTTON") as unknown as HTMLElement)).toBe(false);
   });
 
   it("reads the disabled property", () => {
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     const button = el("BUTTON");
     button.disabled = true;
     expect(isDisabled(button as unknown as HTMLElement)).toBe(true);
   });
 
   it("reads aria-disabled, so a focusable-but-inert item still counts", () => {
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     expect(isDisabled(el("BUTTON", { "aria-disabled": "true" }) as unknown as HTMLElement)).toBe(true);
   });
 
-  // Where the predicates part company: `isDisabled` answers "may this be activated" and `canTakeFocus`
-  // answers "may arrow keys reach it", and `aria-disabled` is exactly the case that separates them.
   it("keeps an aria-disabled item in the ring while still calling it inert", () => {
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     const item = el("BUTTON", { "aria-disabled": "true" }) as unknown as HTMLElement;
 
     expect(isDisabled(item)).toBe(true);
@@ -61,12 +57,12 @@ describe("isDisabled", () => {
   });
 
   it("treats aria-disabled='false' as enabled", () => {
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     expect(isDisabled(el("BUTTON", { "aria-disabled": "false" }) as unknown as HTMLElement)).toBe(false);
   });
 
   it("ignores a disabled property that is not exactly true", () => {
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     const item = el("DIV");
     (item as unknown as { disabled: unknown }).disabled = "";
     expect(isDisabled(item as unknown as HTMLElement)).toBe(false);
@@ -75,7 +71,7 @@ describe("isDisabled", () => {
 
 describe("canTakeFocus", () => {
   const item = (props: Record<string, unknown>, attrs: Record<string, string> = {}) => {
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     return Object.assign(el("BUTTON", attrs), props) as unknown as HTMLElement;
   };
 
@@ -92,11 +88,9 @@ describe("canTakeFocus", () => {
   });
 });
 
-// A key the innermost ring could not place still belongs to it, so the typeahead consumes every
-// printable key — except on a descendant that spends printable keys itself.
 describe("mountRovingFocus — what the typeahead refuses to swallow", () => {
   function ring(extra: (el: (tag: string, attrs?: Record<string, string>) => FakeElement, root: FakeElement) => FakeElement) {
-    const { doc, el } = fakeTree();
+    const { doc, el } = createFakeTree();
     const root = el("DIV", { role: "menu" });
     for (const name of ["alpha", "beta"]) {
       const row = el("BUTTON", { role: "menuitem", id: name });
@@ -154,11 +148,9 @@ describe("mountRovingFocus — what the typeahead refuses to swallow", () => {
   });
 });
 
-// The typeahead buffer timer is the one handle `mountRovingFocus` arms outside an observer, and a
-// disposer that stopped clearing it would leave one pending timer per composite an HTMX swap retires.
 describe("mountRovingFocus — the typeahead buffer timer", () => {
   function ring() {
-    const { doc, el } = fakeTree();
+    const { doc, el } = createFakeTree();
     const root = el("DIV", { role: "menu" });
     const rows = ["alpha", "beta"].map((name) => {
       const row = el("BUTTON", { role: "menuitem", id: name });

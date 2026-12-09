@@ -1,14 +1,13 @@
 import { describe, expect, it } from "bun:test";
 
-import * as securityMod from "./mod";
-import { UNSAFE_CSP_SOURCES, UNSAFE_EVAL, UNSAFE_HASHES, UNSAFE_INLINE, WASM_UNSAFE_EVAL } from "./unsafe";
+import { UNSAFE_CSP_SOURCES, unsafeEval, unsafeHashes, unsafeInline, wasmUnsafeEval } from "./unsafe";
 
 describe("unsafe CSP source placeholders", () => {
   it("are symbols carrying their documented description", () => {
-    expect(UNSAFE_INLINE.description).toBe("@y-core/forge/csp-unsafe-inline");
-    expect(UNSAFE_EVAL.description).toBe("@y-core/forge/csp-unsafe-eval");
-    expect(UNSAFE_HASHES.description).toBe("@y-core/forge/csp-unsafe-hashes");
-    expect(WASM_UNSAFE_EVAL.description).toBe("@y-core/forge/csp-wasm-unsafe-eval");
+    expect(unsafeInline.description).toBe("@y-core/forge/csp-unsafe-inline");
+    expect(unsafeEval.description).toBe("@y-core/forge/csp-unsafe-eval");
+    expect(unsafeHashes.description).toBe("@y-core/forge/csp-unsafe-hashes");
+    expect(wasmUnsafeEval.description).toBe("@y-core/forge/csp-wasm-unsafe-eval");
   });
 
   it("are not interned, so no string can reconstruct one", () => {
@@ -21,7 +20,7 @@ describe("unsafe CSP source placeholders", () => {
 
 describe("UNSAFE_CSP_SOURCES", () => {
   it("covers the four placeholders exactly once each", () => {
-    expect(UNSAFE_CSP_SOURCES.map((s) => s.placeholder)).toEqual([UNSAFE_INLINE, UNSAFE_EVAL, UNSAFE_HASHES, WASM_UNSAFE_EVAL]);
+    expect(UNSAFE_CSP_SOURCES.map((s) => s.placeholder)).toEqual([unsafeInline, unsafeEval, unsafeHashes, wasmUnsafeEval]);
   });
 
   it("is unique by placeholder and by token", () => {
@@ -33,13 +32,6 @@ describe("UNSAFE_CSP_SOURCES", () => {
     for (const { token } of UNSAFE_CSP_SOURCES) {
       expect(token).toBe(token.toLowerCase());
       expect(token).toMatch(/^'[a-z-]+'$/);
-    }
-  });
-
-  it("names an exportName that the namespace barrel actually exports as that placeholder", () => {
-    for (const { placeholder, exportName } of UNSAFE_CSP_SOURCES) {
-      expect(Object.hasOwn(securityMod, exportName)).toBe(true);
-      expect((securityMod as unknown as Record<string, symbol>)[exportName]).toBe(placeholder);
     }
   });
 });

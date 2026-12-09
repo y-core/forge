@@ -124,7 +124,6 @@ describe("Select — rows", () => {
       </Select>,
     );
 
-    expect(html).not.toContain("select-icon");
     expect([...html.matchAll(/data-slot="([^"]+)"/g)].map((match) => match[1])).toEqual(["select-wrapper", "select", "select-option"]);
   });
 

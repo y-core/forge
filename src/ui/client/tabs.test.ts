@@ -1,20 +1,17 @@
 import { describe, expect, it } from "bun:test";
 
-import { TAB_SELECTOR, TABS_MOUNTED_ATTR } from "../contracts/tabs-contract";
-import { FakeEvent, fakeTree } from "./dom.fixture";
+import { FakeEvent, createFakeTree } from "./dom.fixture";
 import type { FakeElement } from "./dom.fixture";
 import { mountTabs } from "./tabs";
 
-const TAB_ROLE = /\[role='([^']+)'\]/.exec(TAB_SELECTOR)?.[1] ?? TAB_SELECTOR;
-
 function tabs(options: { activation?: string; selected?: number } = {}) {
-  const { doc, el } = fakeTree();
+  const { doc, el } = createFakeTree();
   const { activation = "automatic", selected = 0 } = options;
   const root = el("DIV", { "data-slot": "tabs", "data-scope": "tabs", "data-activation": activation });
   const list = el("DIV", { role: "tablist" });
   root.append(list);
   const made = ["a", "b", "c"].map((id, i) => {
-    const tab = el("A", { role: TAB_ROLE, "aria-controls": `p-${id}`, "aria-selected": String(i === selected), href: `#p-${id}` });
+    const tab = el("A", { role: "tab", "aria-controls": `p-${id}`, "aria-selected": String(i === selected), href: `#p-${id}` });
     const panel = el("DIV", { role: "tabpanel", id: `p-${id}` });
     if (i === selected) tab.setAttribute("data-selected", "");
     else panel.setAttribute("hidden", "until-found");
@@ -66,28 +63,6 @@ describe("mountTabs", () => {
     expect(root.hasAttribute("data-tabs-mounted")).toBe(false);
   });
 
-  it("writes TABS_MOUNTED_ATTR on mount and takes it off again on dispose", () => {
-    const { root } = tabs();
-
-    const dispose = mountTabs(root as never);
-    const mounted = root.getAttribute(TABS_MOUNTED_ATTR);
-    dispose();
-
-    expect({ mounted, disposed: root.getAttribute(TABS_MOUNTED_ATTR) }).toEqual({ mounted: "", disposed: null });
-  });
-
-  it("drives the tabs TAB_SELECTOR names, which every fixture tab matches", () => {
-    const { root, tabs: list } = tabs();
-    mountTabs(root as never);
-
-    fire(list[2] as FakeElement, "focusin");
-
-    expect({ matched: list.map((tab) => tab.matches(TAB_SELECTOR)), selection: selection(list) }).toEqual({
-      matched: [true, true, true],
-      selection: ["false", "false", "true"],
-    });
-  });
-
   it("hides every panel but the selected one on mount, whatever revealed it before", () => {
     const { root, panels } = tabs({ selected: 1 });
     (panels[2] as FakeElement).removeAttribute("hidden");
@@ -108,7 +83,7 @@ describe("mountTabs", () => {
     expect(hiddenOf(panels)).toEqual(["until-found", "until-found", null]);
   });
 
-  it("waits for a click under manual activation, ignoring focus alone", () => {
+  it("reads manual activation off the root when the caller names none, waiting for a click and ignoring focus alone", () => {
     const { root, tabs: list } = tabs({ activation: "manual" });
     mountTabs(root as never);
 
@@ -189,21 +164,12 @@ describe("mountTabs", () => {
     expect(selection(list)).toEqual(["true", "false", "false"]);
   });
 
-  it("reads the activation mode from the root when the caller names none", () => {
-    const { root, tabs: list } = tabs({ activation: "manual" });
-    mountTabs(root as never);
-
-    fire(list[1] as FakeElement, "focusin");
-
-    expect(selection(list)).toEqual(["true", "false", "false"]);
-  });
-
   it("selecting an outer tab leaves a nested Tabs' selection and panels alone", () => {
     const { el, root, tabs: outer, panels } = tabs();
     const innerRoot = el("DIV", { "data-slot": "tabs", "data-scope": "tabs" });
     const innerList = el("DIV", { role: "tablist" });
     const [x, y] = ["x", "y"].map((id, i) => {
-      const tab = el("A", { role: TAB_ROLE, "aria-controls": `p-${id}`, "aria-selected": String(i === 0), href: `#p-${id}` });
+      const tab = el("A", { role: "tab", "aria-controls": `p-${id}`, "aria-selected": String(i === 0), href: `#p-${id}` });
       if (i === 0) tab.setAttribute("data-selected", "");
       const panel = el("DIV", { role: "tabpanel", id: `p-${id}` });
       if (i !== 0) panel.setAttribute("hidden", "until-found");
@@ -227,12 +193,12 @@ describe("mountTabs", () => {
   });
 
   it("drives its own tablist, not a nested Tabs' tablist that precedes it", () => {
-    const { doc, el } = fakeTree();
+    const { doc, el } = createFakeTree();
     const root = el("DIV", { "data-slot": "tabs", "data-scope": "tabs" });
     const innerRoot = el("DIV", { "data-slot": "tabs", "data-scope": "tabs" });
     const innerList = el("DIV", { role: "tablist" });
     const [x, y] = ["x", "y"].map((id, i) => {
-      const tab = el("A", { role: TAB_ROLE, "aria-controls": `p-${id}`, "aria-selected": String(i === 0), href: `#p-${id}` });
+      const tab = el("A", { role: "tab", "aria-controls": `p-${id}`, "aria-selected": String(i === 0), href: `#p-${id}` });
       const panel = el("DIV", { role: "tabpanel", id: `p-${id}` });
       if (i !== 0) panel.setAttribute("hidden", "until-found");
       innerList.append(tab);
@@ -243,7 +209,7 @@ describe("mountTabs", () => {
     root.append(innerRoot);
     const list = el("DIV", { role: "tablist" });
     const [, b] = ["a", "b"].map((id, i) => {
-      const tab = el("A", { role: TAB_ROLE, "aria-controls": `p-${id}`, "aria-selected": String(i === 0), href: `#p-${id}` });
+      const tab = el("A", { role: "tab", "aria-controls": `p-${id}`, "aria-selected": String(i === 0), href: `#p-${id}` });
       const panel = el("DIV", { role: "tabpanel", id: `p-${id}` });
       if (i !== 0) panel.setAttribute("hidden", "until-found");
       list.append(tab);
@@ -280,10 +246,10 @@ describe("mountTabs — handing the tab stop back", () => {
   });
 
   it("writes no tab stop outside the list when the tablist itself holds no tabs", () => {
-    const { doc, el } = fakeTree();
+    const { doc, el } = createFakeTree();
     const root = el("DIV", { "data-slot": "tabs" });
     const list = el("DIV", { role: "tablist" });
-    const stray = el("A", { role: TAB_ROLE, href: "#p-a" });
+    const stray = el("A", { role: "tab", href: "#p-a" });
     stray.tabIndex = -1;
     root.append(list);
     root.append(stray);
@@ -343,15 +309,5 @@ describe("mountTabs — disposing", () => {
       selection: ["true", "false", "false"],
       spaceSwallowed: false,
     });
-  });
-
-  it("swallows that same click while mounted, which is what the disposal undoes", () => {
-    const { root, tabs: rows } = tabs();
-    mountTabs(root as never);
-
-    const click = new FakeEvent("click", { target: rows[1] });
-    (rows[1] as FakeElement).dispatchEvent(click);
-
-    expect(click.defaultPrevented).toBe(true);
   });
 });

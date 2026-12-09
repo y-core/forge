@@ -14,7 +14,7 @@ const dots = (html: string): { href: string; label: string; current: boolean }[]
   [...html.matchAll(/<a [^>]*>/g)].map((match) => ({
     href: readAttribute(match[0], "href"),
     label: readAttribute(match[0], "aria-label"),
-    current: match[0].includes('aria-current="location"'),
+    current: readAttribute(match[0], "aria-current") === "location",
   }));
 
 describe("Carousel", () => {
@@ -33,8 +33,6 @@ describe("Carousel", () => {
     expect(readAttributes(await render(<Carousel snap='center' />))).not.toHaveProperty("data-snap");
   });
 
-  // A roledescription and a name are both dropped by the user agent on a roleless element, so the
-  // three attributes are one decision: without the role, neither of the others reaches a reader.
   it("becomes a named region renamed `carousel` when it has a name, and stays a plain wrapper without one", async () => {
     expect(readAttributes(await render(<Carousel label='Featured' />))).toEqual({
       "data-slot": "carousel",
@@ -66,6 +64,12 @@ describe("Carousel", () => {
 
     expect(readAttribute(html, "aria-label")).toBe("Featured");
     expect(readAttribute(html, "aria-label", STRIP)).toBe("Featured slides");
+  });
+
+  it("keeps the strip's name apart from a named root's, so a reader does not hear the one name twice on the way in", async () => {
+    const html = await render(<Carousel label='Featured' />);
+
+    expect([readAttribute(html, "aria-label"), readAttribute(html, "aria-label", STRIP)]).toEqual(["Featured", LABEL_DEFAULTS.carouselStrip]);
   });
 });
 
@@ -106,8 +110,6 @@ describe("Carousel.Item", () => {
     });
   });
 
-  // All-or-nothing, mirroring the root: renaming the role without naming the thing leaves a reader
-  // told "slide" and nothing about which slide.
   it("calls itself a slide only when it has a name", async () => {
     expect(readAttributes(await render(<Carousel.Item label='Rainfall, 1990–2020' />))).toEqual({
       "data-slot": "carousel-item",
@@ -159,8 +161,6 @@ describe("Carousel.Dots", () => {
 });
 
 describe("Carousel.Dots — current outside the slide range", () => {
-  // `current` is a public `number` with no clamp of its own, so `-1` or `9` used to mark no dot at
-  // all — and a row with nothing marked leaves the controller no selected paint to read.
   it("marks exactly one dot whatever index the caller passes", async () => {
     for (const current of [-1, 9, Number.NaN, 1.7]) {
       const html = await render(<Carousel.Dots ids={["a", "b", "c"]} current={current} />);

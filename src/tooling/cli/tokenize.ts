@@ -1,3 +1,4 @@
+import { CliError } from "./errors";
 import type { ArgToken } from "./types";
 
 const DIGITS = /^[0-9]$/;
@@ -16,6 +17,7 @@ function clusterTokens(arg: string, index: number): ArgToken[] {
   const eq = arg.indexOf("=");
   const letters = [...(eq === -1 ? arg.slice(1) : arg.slice(1, eq))];
   const value = eq === -1 ? undefined : arg.slice(eq + 1);
+  if (letters.length === 0) throw new CliError("invalid-args", `"${arg}" names no flag before its "=".`);
 
   return letters.map((letter, position) => {
     const last = position === letters.length - 1;
@@ -24,7 +26,7 @@ function clusterTokens(arg: string, index: number): ArgToken[] {
   });
 }
 
-/** Splits argv into classified tokens, knowing nothing about any command's flags. @public */
+/** Splits argv into classified tokens, knowing nothing about any command's flags, and throws on a `-=value` that names none. @public */
 export function tokenize(argv: readonly string[]): ArgToken[] {
   const tokens: ArgToken[] = [];
 
@@ -44,7 +46,6 @@ export function tokenize(argv: readonly string[]): ArgToken[] {
     }
 
     if (arg.startsWith("--")) {
-      // `--` alone was handled above, so anything left is a name or an empty one.
       tokens.push(longToken(arg, index));
       continue;
     }

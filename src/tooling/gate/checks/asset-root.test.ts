@@ -51,6 +51,32 @@ describe("checkAssetRoot", () => {
     expect(result.findings).toEqual([]);
   });
 
+  it("passes a deployment that serves its assets first, where no request for a generated file reaches the Worker", async () => {
+    writeConfigs(ICONS + SITE, []);
+    writeFileSync(join(root, "wrangler.jsonc"), '{ "name": "app", "assets": { "directory": "./public" } }\n');
+
+    expect(await run()).toMatchObject({ ok: true, findings: [] });
+  });
+
+  it("passes a generated file no worker-first rule matches", async () => {
+    writeConfigs(ICONS, ["/api/*"]);
+
+    expect(await run()).toMatchObject({ ok: true, findings: [] });
+  });
+
+  it("fails a Worker that runs first for every path, which no `!` rule can carve out", async () => {
+    writeConfigs(ICONS, []);
+    writeFileSync(join(root, "wrangler.jsonc"), '{ "name": "app", "assets": { "directory": "./public", "run_worker_first": true } }\n');
+    const result = await run();
+
+    expect(result.findings.map((finding) => [finding.message, finding.detail])).toEqual([
+      [
+        "`/favicon.svg` is written to the asset tree by `icons.outputs` but `run_worker_first` does not exclude it",
+        ['`true` takes no exclusion: set assets.run_worker_first to ["/*", "!/favicon.svg"]'],
+      ],
+    ]);
+  });
+
   it("fails naming a generated file the exclusion list forgot", async () => {
     writeConfigs(ICONS + SITE, ["/*", "!/favicon.svg", "!/robots.txt"]);
     const result = await run();

@@ -9,7 +9,7 @@ import { readMaybe, readUser, storeError, uuidKey } from "./rows";
 import { authSessionRevocation } from "./sessions";
 import type { UserRow } from "./types";
 
-/** Creates the `UserStore` over a SQL database — reads and writes, with no capability to delete a user. @public */
+/** Creates the `UserStore` over a SQL database. @public */
 export function createUserStore(db: D1Client): UserStore {
   return {
     async findById(id) {
@@ -74,18 +74,17 @@ export function createUserStore(db: D1Client): UserStore {
     async changeEmail(id, email, emailKey, at, held) {
       const key = uuidKey(id);
       if (!key) return ok(false);
-      // Answering the mailed link *is* proof of control over the new address, so the statement that moves the row verifies it too.
-      // The compare is the row's own key and stamp: a newer request or a finished move changes one, so an older link writes nothing.
+      const moved = sql`EXISTS (SELECT 1 FROM auth_users WHERE id = ${key} AND email_key = ${emailKey} AND email_change_requested_at = ${held.requestedAt} AND email_verified_at = ${at})`;
       const outcome = await db.batch([
         sql`UPDATE auth_users SET email = ${email}, email_key = ${emailKey}, email_verified_at = ${at}, updated_at = ${at}
             WHERE id = ${key} AND email_key = ${held.emailKey} AND email_change_requested_at = ${held.requestedAt}`,
-        authSecurityEventStatement({ userKey: key, type: "email-changed", factorKind: null, keep: null, adminKey: null, at }, sql`changes() > 0`),
-        authSessionRevocation(key, null, sql`changes() > 0`),
-        accessTokenRevocation(
-          key,
-          at,
-          sql`EXISTS (SELECT 1 FROM auth_users WHERE id = ${key} AND email_key = ${emailKey} AND email_change_requested_at = ${held.requestedAt} AND email_verified_at = ${at})`,
+        authSecurityEventStatement(
+          { userKey: key, type: "email-changed", factorKind: null, sessionTokenHash: null, adminKey: null, at },
+          sql`changes() > 0`,
         ),
+        authSessionRevocation(key, null, sql`changes() > 0`),
+        accessTokenRevocation(key, at, moved),
+        sql`DELETE FROM auth_otp_state WHERE user_id = ${key} AND ${moved}`,
       ]);
       return outcome.ok ? ok((outcome.data[0]?.rowsWritten ?? 0) > 0) : err(storeError("users.changeEmail", outcome.error));
     },
@@ -93,8 +92,6 @@ export function createUserStore(db: D1Client): UserStore {
     async claimEmailChange(id, at, cooldownMs) {
       const key = uuidKey(id);
       if (!key) return ok(false);
-      // The cooldown is the row's own condition, as the code issue's is: read it first and every
-      // parallel request sees the same last stamp, and each one sends its own mail.
       const outcome = await db.execute(
         sql`UPDATE auth_users SET email_change_requested_at = ${at}
             WHERE id = ${key} AND (email_change_requested_at IS NULL OR email_change_requested_at <= ${at - cooldownMs})`,

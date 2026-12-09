@@ -364,7 +364,7 @@ export class FakeMutationObserver {
   }
 }
 
-/** A window whose timers a test drives by hand, so no test ever waits on a real clock. */
+/** A window whose timers a test drives by hand. */
 export class FakeWindow {
   private seq = 0;
   readonly timers = new Map<number, () => void>();
@@ -500,7 +500,7 @@ export class FakeWindow {
     for (const listener of [...(this.listeners.get(event.type) ?? [])]) listener(event);
   }
 
-  /** The real one: a microtask is not a clock, so `await Promise.resolve()` drains it in order. */
+  /** The real `queueMicrotask`, which `await Promise.resolve()` drains in order. */
   queueMicrotask(fn: () => void): void {
     queueMicrotask(fn);
   }
@@ -514,7 +514,7 @@ export class FakeWindow {
     for (const [, fn] of pending) fn();
   }
 
-  /** Per-element writing direction, defaulting to `ltr` so an unregistered element reads as it always did. */
+  /** Per-element writing direction, defaulting to `ltr`. */
   readonly directions = new WeakMap<object, string>();
 
   /** How `localStorage` behaves: available, present but throwing on read, or throwing on the property access itself. */
@@ -530,7 +530,7 @@ export class FakeWindow {
     return { direction: (el && this.directions.get(el)) || "ltr" };
   }
 
-  /** A getter, because `throws-on-access` must fail before any method is reached, as on an opaque origin. */
+  /** The realm's storage, throwing on the property access itself under `throws-on-access`, as on an opaque origin. */
   get localStorage(): Storage {
     if (this.storageMode === "throws-on-access") throw new Error("SecurityError");
     const store = this.store;
@@ -554,7 +554,7 @@ export class FakeWindow {
 }
 
 /** A document with `root` attached, plus a helper to build elements inside it. */
-export function fakeTree(): { doc: FakeDocument; el: (tag?: string, attrs?: Record<string, string>) => FakeElement } {
+export function createFakeTree(): { doc: FakeDocument; el: (tag?: string, attrs?: Record<string, string>) => FakeElement } {
   const doc = new FakeDocument();
   return {
     doc,
@@ -566,7 +566,7 @@ export function fakeTree(): { doc: FakeDocument; el: (tag?: string, attrs?: Reco
   };
 }
 
-/** Installs the CSSOM spec's `CSS.escape` for the Bun test runtime, which ships no `CSS`. @internal */
+/** Installs the CSSOM spec's `CSS.escape` for the Bun test runtime. @internal */
 export function installCssEscape(): void {
   const cssGlobal = globalThis as unknown as { CSS?: { escape: (value: string) => string } };
   if (typeof cssGlobal.CSS === "undefined") {

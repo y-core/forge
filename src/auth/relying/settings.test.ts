@@ -2,13 +2,13 @@ import { describe, expect, it } from "bun:test";
 
 import { Forge } from "../../app/forge-app";
 import { registerAuthRelying } from "./register";
-import { RELYING_ROUTES, relyingOptions, relyingRouteOptions, stubIssuer } from "./relying.fixture";
+import { relyingRoutes, relyingOptions, relyingRouteOptions, createFakeIssuer } from "./relying.fixture";
 import type { RelyingEnv } from "./relying.fixture";
 import { createAuthRelyingServices } from "./services";
 import type { AuthRelyingRouteOptions } from "./types";
 
 function register(overrides: Partial<AuthRelyingRouteOptions<RelyingEnv>>): () => void {
-  return () => registerAuthRelying(new Forge<RelyingEnv>(), RELYING_ROUTES, relyingRouteOptions(stubIssuer().binding, overrides));
+  return () => registerAuthRelying(new Forge<RelyingEnv>(), relyingRoutes, relyingRouteOptions(createFakeIssuer().binding, overrides));
 }
 
 describe("registerAuthRelying — construction", () => {
@@ -32,7 +32,7 @@ describe("registerAuthRelying — construction", () => {
   });
 
   it("refuses services whose client carries a slug in place of its UUID", () => {
-    const binding = stubIssuer().binding;
+    const binding = createFakeIssuer().binding;
     const services = { ...createAuthRelyingServices(relyingOptions(binding)), client: { ...relyingOptions(binding), clientId: "notes" } };
     expect(register({ services })).toThrow(/`clientId` must be/);
   });

@@ -17,6 +17,8 @@ const BUILT_IN_STEMS: readonly string[] = [
   "passwd",
   "passphrase",
   "passcode",
+  "pass",
+  "pwd",
   "secret",
   "token",
   "apikey",
@@ -38,6 +40,7 @@ const BUILT_IN_STEMS: readonly string[] = [
   "recoverycode",
   "assertion",
   "clientdatajson",
+  "codeverifier",
   "sid",
   "jwt",
   "ip",
@@ -50,7 +53,7 @@ const BUILT_IN_STEMS: readonly string[] = [
 
 const ESCAPE = /[.*+?^${}()|[\]\\]/g;
 const WORD = /^[\p{L}\p{N}]+$/u;
-const SEGMENT_STEMS = new Set(["auth", "key"]);
+const SEGMENT_STEMS = new Set(["auth", "key", "pass"]);
 // `otp` is a substring stem: a passcode under `smsotp` or `otpcode` outranks the `footprint` it also masks.
 const SUBSTRING_STEMS = new Set(["otp"]);
 
@@ -59,8 +62,6 @@ interface Stem {
   readonly bySegment: boolean;
 }
 
-// Only a stem whose raw spelling is one segment equal to the whole stem takes the segment pass; `x-id`,
-// `dOB` or `a-a` takes the substring pass, which still masks the key spelled as the stem.
 function bySegment(raw: string, normalized: string): boolean {
   if (!WORD.test(normalized) || SUBSTRING_STEMS.has(normalized)) return false;
   const segments = logKeySegments(raw);
@@ -68,9 +69,8 @@ function bySegment(raw: string, normalized: string): boolean {
   return normalized.length <= 3 || SEGMENT_STEMS.has(normalized);
 }
 
-// Normalized before the empty test, not after: `"-"` and `"_"` normalize to nothing, and an empty
-// alternative matches every key — silently disabling the pass from `allow`.
 function usableStems(stems: readonly string[]): Stem[] {
+  // Normalized before the empty test: `"-"` and `"_"` normalize to nothing, and an empty alternative matches every key.
   return stems
     .map((raw) => ({ raw, normalized: normalizeLogKey(raw) }))
     .filter(({ normalized }) => normalized !== "")
@@ -94,7 +94,7 @@ function matches(keyMatcher: LogKeyMatcher, normalized: string, segments: readon
   return segments.some((segment) => keyMatcher.segments.has(segment) || (segment.endsWith("s") && keyMatcher.segments.has(segment.slice(0, -1))));
 }
 
-/** Compiles a redaction policy; the matchers are built once here, never per record. @public */
+/** Compiles a redaction policy. @public */
 export function defineLogRedaction(options?: LogRedactionOptions): LogRedactionPolicy {
   const allow = usableStems(options?.allow ?? []);
   return {
@@ -105,7 +105,7 @@ export function defineLogRedaction(options?: LogRedactionOptions): LogRedactionP
 }
 
 /** The policy applied when `redact` is omitted: `"mask"`, the built-in stems, nothing allowed back. @public */
-export const DEFAULT_LOG_REDACTION: LogRedactionPolicy = defineLogRedaction();
+export const defaultLogRedaction: LogRedactionPolicy = defineLogRedaction();
 
 function verdict(key: string, policy: LogRedactionPolicy): LogKeyVerdict {
   const normalized = normalizeLogKey(key);

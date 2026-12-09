@@ -6,14 +6,14 @@ import { openBunD1 } from "../../testing/d1/bun";
 import type { TestD1 } from "../../testing/d1/bun";
 import { execute } from "../cli/execute";
 import type { BackupDatabase } from "../db/backup/types";
-import { bufferedIO, cfEnvelope, fakeDbIo, minimalWranglerConfig } from "../db/db.fixture";
-import type { FakeDbIo } from "../db/types";
+import { bufferedIO, cfEnvelope, createFakeDbIo, minimalWranglerConfig } from "../db/db.fixture";
+import type { FakeDbIo } from "../db/db.fixture";
 import { createAuthCommands } from "./commands";
 
-const SECRETS_SOURCE = join(import.meta.dir, "../../config/secrets.ts");
-const VALIDATION_SOURCE = join(import.meta.dir, "../../validation/validation.ts");
-const BASE_SCHEMA = join(import.meta.dir, "../../auth/schema.sql");
-const ISSUER_SCHEMA = join(import.meta.dir, "../../auth/issuer/schema.sql");
+const secretsSource = join(import.meta.dir, "../../config/secrets.ts");
+const validationSource = join(import.meta.dir, "../../validation/validation.ts");
+const baseSchema = join(import.meta.dir, "../../auth/schema.sql");
+const issuerSchema = join(import.meta.dir, "../../auth/issuer/schema.sql");
 
 /** The D1 id the auth host's fixture config names, which a `--target remote` query is addressed by. */
 export const AUTH_DB_ID = "0f8c2a5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a";
@@ -47,8 +47,8 @@ export function relyingAppRoot(declared = true): string {
   const secrets = declared ? `AUTH_CLIENT_SECRET: { kind: "provided", source: "forge auth client add", schema: v.string() },` : "";
   writeFileSync(
     join(root, "src", "app", "secrets.ts"),
-    `import { defineSecrets } from ${JSON.stringify(SECRETS_SOURCE)};
-import { v } from ${JSON.stringify(VALIDATION_SOURCE)};
+    `import { defineSecrets } from ${JSON.stringify(secretsSource)};
+import { v } from ${JSON.stringify(validationSource)};
 
 export default defineSecrets({
   ${secrets}
@@ -69,14 +69,14 @@ export function localSecret(appRoot: string, name = "AUTH_CLIENT_SECRET"): strin
 export async function openIssuerD1(): Promise<TestD1> {
   const root = tempRoot("forge-auth-d1-");
   mkdirSync(join(root, "migrations"));
-  writeFileSync(join(root, "migrations", "0001_auth.sql"), readFileSync(BASE_SCHEMA));
-  writeFileSync(join(root, "migrations", "0002_auth_issuer.sql"), readFileSync(ISSUER_SCHEMA));
+  writeFileSync(join(root, "migrations", "0001_auth.sql"), readFileSync(baseSchema));
+  writeFileSync(join(root, "migrations", "0002_auth_issuer.sql"), readFileSync(issuerSchema));
   return openBunD1({ root, migrations: "migrations" });
 }
 
 /** A fake I/O whose local `DB` is `d1`, and whose D1 REST queries and Worker secret writes are answered: queries run on `d1`, writes succeed. */
 export function authIo(d1: TestD1, env?: Record<string, string>): FakeDbIo {
-  const io = fakeDbIo({}, env === undefined ? {} : { env });
+  const io = createFakeDbIo({}, env === undefined ? {} : { env });
   // The fake types its bindings by the backup verbs' narrower surface; `forge auth` reads this one as D1.
   io.databases.set("DB", d1.binding as unknown as BackupDatabase);
   io.restRules.push({
@@ -103,7 +103,7 @@ export async function runAuth(io: FakeDbIo, argv: string[]): Promise<ReturnType<
   return cli;
 }
 
-/** Everything a run printed or logged, joined, for asserting that a value never appeared. */
+/** Everything a run printed or logged, joined. */
 export function everythingPrinted(io: FakeDbIo, cli: ReturnType<typeof bufferedIO>): string {
   return [...cli.out, ...cli.err, ...io.logs].join("\n");
 }

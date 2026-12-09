@@ -8,7 +8,6 @@ export const a11yLivePoliteness = defineLintRule("forge-ui-a11y-live-politeness"
   create(_context, report) {
     return {
       JSXOpeningElement(node: AstNode): void {
-        // Only a stated literal is judgeable; a `{expr}` value is resolved at render time.
         const value = statedString(attributeNamed(node, "aria-live")?.value);
         if (value === undefined || value === "polite" || value === "off") return;
         report(

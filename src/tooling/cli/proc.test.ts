@@ -97,7 +97,7 @@ describe("run() — on an outcome runUnchecked does not throw for", () => {
 
 describe("capture()", () => {
   type SpawnOpts = { stdio?: (string | number)[]; cwd?: string };
-  function fakeChild(writes: string[], status: number | null = 0, error?: Error) {
+  function createFakeChild(writes: string[], status: number | null = 0, error?: Error) {
     mockSpawnSync.mockClear();
     mockSpawnSync.mockImplementation((_cmd, _args, opts) => {
       const fd = (opts as SpawnOpts).stdio?.[1];
@@ -110,13 +110,13 @@ describe("capture()", () => {
   });
 
   it("returns the child's combined output interleaved in write order", () => {
-    fakeChild(["out-1\n", "err-1\n", "out-2\n"]);
+    createFakeChild(["out-1\n", "err-1\n", "out-2\n"]);
 
     expect(capture("oxfmt", ["--check"], undefined, mockSpawnSync).output).toBe("out-1\nerr-1\nout-2\n");
   });
 
   it("returns a non-zero exit code without throwing", () => {
-    fakeChild(["boom\n"], 2);
+    createFakeChild(["boom\n"], 2);
 
     const result = capture("oxfmt", ["--check"], undefined, mockSpawnSync);
     expect(result.code).toBe(2);
@@ -124,13 +124,13 @@ describe("capture()", () => {
   });
 
   it("reports a null status (signal kill) as exit code 1", () => {
-    fakeChild([], null);
+    createFakeChild([], null);
 
     expect(capture("tsc", ["--noEmit"], undefined, mockSpawnSync).code).toBe(1);
   });
 
   it("appends the spawn error when the process never started", () => {
-    fakeChild([], null, new Error("spawnSync nope ENOENT"));
+    createFakeChild([], null, new Error("spawnSync nope ENOENT"));
 
     const result = capture("nope", [], undefined, mockSpawnSync);
     expect(result.code).toBe(1);
@@ -138,7 +138,7 @@ describe("capture()", () => {
   });
 
   it("points stdout and stderr at one fd and ignores stdin", () => {
-    fakeChild([]);
+    createFakeChild([]);
 
     capture("echo", ["hi"], undefined, mockSpawnSync);
     const stdio = (mockSpawnSync.mock.calls[0]![2] as SpawnOpts).stdio!;
@@ -148,7 +148,7 @@ describe("capture()", () => {
   });
 
   it("passes cwd through when provided and omits it when not", () => {
-    fakeChild([]);
+    createFakeChild([]);
 
     capture("ls", [], { cwd: "/tmp" }, mockSpawnSync);
     capture("ls", [], undefined, mockSpawnSync);
@@ -157,7 +157,7 @@ describe("capture()", () => {
   });
 
   it("spawns with the env it is given, and with the process env when given none", () => {
-    fakeChild([]);
+    createFakeChild([]);
     const env = { PATH: "/bin", FORGE_APP_ROOT: "/tmp/skeleton" };
 
     capture("ls", [], { env }, mockSpawnSync);
@@ -167,7 +167,7 @@ describe("capture()", () => {
   });
 
   it("reports elapsed milliseconds", () => {
-    fakeChild([]);
+    createFakeChild([]);
 
     expect(capture("echo", ["hi"], undefined, mockSpawnSync).ms).toBeGreaterThanOrEqual(0);
   });
@@ -451,8 +451,6 @@ describe("insertPath()", () => {
   });
 });
 
-// No seam passed: these reach the real `spawnSync`, which is what the default argument resolves to.
-// Reaching it needed a child process while this file mocked the module for the whole process.
 describe("isCommandRunnable() and hasTool() — against real processes", () => {
   const MISSING = "forge-no-such-binary-9f3a";
 

@@ -441,11 +441,11 @@ function orphanCtx(options: OrphanOptions = {}, overrides: Partial<HandlerContex
 
 const shopConfig = (block: Partial<WranglerConfig> = {}): WranglerConfig => ({ name: "shop", ...block });
 
-const OLD = ok([{ id: "ns-old", name: "SHOP_OLD" }]);
+const fixedOld = ok([{ id: "ns-old", name: "SHOP_OLD" }]);
 
 describe("createProvisionedHandler — orphans", () => {
   it("reports an undeclared name carrying the prefix as remote-only, naming the flag that deletes it", async () => {
-    const { handler } = harness({ list: OLD });
+    const { handler } = harness({ list: fixedOld });
     const res = await handler.reconcileConfig(shopConfig(), orphanCtx().context);
     expect(res.results).toEqual([
       {
@@ -462,7 +462,7 @@ describe("createProvisionedHandler — orphans", () => {
   });
 
   it("names --prune-data in the remote-only detail of a resource whose delete destroys data", async () => {
-    const { handler } = harness({ list: OLD, destroysData: true });
+    const { handler } = harness({ list: fixedOld, destroysData: true });
     const res = await handler.reconcileConfig(shopConfig(), orphanCtx().context);
     expect(res.results[0]?.detail).toBe("no deployment declares it; kept: name it with --prune-resource SHOP_OLD --prune-data to delete it");
   });
@@ -501,7 +501,7 @@ describe("createProvisionedHandler — orphans", () => {
   });
 
   it("deletes an orphan --prune-resource names under --commit", async () => {
-    const { handler, removed } = harness({ list: OLD });
+    const { handler, removed } = harness({ list: fixedOld });
     const res = await handler.reconcileConfig(shopConfig(), orphanCtx({ prune: ["SHOP_OLD"] }).context);
     expect(removed).toEqual([{ id: "ns-old", name: "SHOP_OLD" }]);
     expect(res.results.map((r) => [r.action, r.remote, r.detail])).toEqual([
@@ -510,7 +510,7 @@ describe("createProvisionedHandler — orphans", () => {
   });
 
   it("reports would-delete on a dry run and deletes nothing", async () => {
-    const { handler, removed } = harness({ list: OLD });
+    const { handler, removed } = harness({ list: fixedOld });
     const res = await handler.reconcileConfig(shopConfig(), orphanCtx({ prune: ["SHOP_OLD"] }, { dryRun: true }).context);
     expect([res.results.map((r) => [r.action, r.detail]), removed]).toEqual([
       [["would-delete", "no deployment declares it; --commit deletes it, as --prune-resource names it"]],
@@ -519,7 +519,7 @@ describe("createProvisionedHandler — orphans", () => {
   });
 
   it.each([{ dryRun: true }, { dryRun: false }])("refuses a data-destroying delete without --prune-data — dryRun $dryRun", async ({ dryRun }) => {
-    const { handler, removed } = harness({ list: OLD, destroysData: true });
+    const { handler, removed } = harness({ list: fixedOld, destroysData: true });
     const res = await handler.reconcileConfig(shopConfig(), orphanCtx({ prune: ["SHOP_OLD"] }, { dryRun }).context);
     expect([res.results.map((r) => [r.action, r.detail]), removed]).toEqual([
       [["refused", "deleting it destroys the data in it; add --prune-data to delete it"]],
@@ -528,7 +528,7 @@ describe("createProvisionedHandler — orphans", () => {
   });
 
   it("refuses a data-destroying delete in a workspace, sending neither the guard nor the delete", async () => {
-    const { handler, removed, guarded } = harness({ list: OLD, destroysData: true, guard: ok(undefined) });
+    const { handler, removed, guarded } = harness({ list: fixedOld, destroysData: true, guard: ok(undefined) });
     const res = await handler.reconcileConfig(shopConfig(), orphanCtx({ prune: ["SHOP_OLD"], pruneData: true, sandboxed: true }).context);
     expect([res.results.map((r) => [r.action, r.detail]), guarded, removed]).toEqual([
       [["refused", "deleting it destroys the data in it, which is done on the host, never in a workspace (IS_SANDBOX=1); nothing was sent"]],
@@ -538,14 +538,14 @@ describe("createProvisionedHandler — orphans", () => {
   });
 
   it("still shows would-delete for a data-destroying delete on a dry run in a workspace", async () => {
-    const { handler } = harness({ list: OLD, destroysData: true });
+    const { handler } = harness({ list: fixedOld, destroysData: true });
     const options = { prune: ["SHOP_OLD"], pruneData: true, sandboxed: true };
     const res = await handler.reconcileConfig(shopConfig(), orphanCtx(options, { dryRun: true }).context);
     expect(res.results.map((r) => r.action)).toEqual(["would-delete"]);
   });
 
   it("deletes a resource whose delete destroys no data, in a workspace too", async () => {
-    const { handler, removed } = harness({ list: OLD });
+    const { handler, removed } = harness({ list: fixedOld });
     const res = await handler.reconcileConfig(shopConfig(), orphanCtx({ prune: ["SHOP_OLD"], sandboxed: true }).context);
     expect([res.results.map((r) => r.action), removed.length]).toEqual([["deleted"], 1]);
   });
@@ -569,7 +569,7 @@ describe("createProvisionedHandler — orphans", () => {
   });
 
   it("reports nothing under --no-prefix and says why, listing nothing", async () => {
-    const { handler, listedAccounts } = harness({ list: OLD });
+    const { handler, listedAccounts } = harness({ list: fixedOld });
     const { context, scriptCalls } = orphanCtx({}, { prefix: "" });
     const res = await handler.reconcileConfig(shopConfig(), context);
     expect(res).toEqual({
@@ -592,7 +592,7 @@ describe("createProvisionedHandler — orphans", () => {
   });
 
   it("lists the account once across reconcile and the orphan pass", async () => {
-    const { handler, listedAccounts } = harness({ list: OLD });
+    const { handler, listedAccounts } = harness({ list: fixedOld });
     const { context } = orphanCtx({}, { dryRun: true });
     await handler.reconcile([{ binding: "CACHE" }], context);
     await handler.reconcileConfig(shopConfig(), context);
@@ -600,7 +600,7 @@ describe("createProvisionedHandler — orphans", () => {
   });
 
   it("reports no orphan when the Worker scripts cannot be listed, and notes why", async () => {
-    const { handler } = harness({ list: OLD });
+    const { handler } = harness({ list: fixedOld });
     const error = new CfApiClientError("api", "boom", { statusCode: 500, cfErrors: cf(1) });
     const res = await handler.reconcileConfig(shopConfig(), orphanCtx({ scripts: err(error) }).context);
     expect(res.results).toEqual([]);
@@ -634,13 +634,13 @@ describe("createProvisionedHandler — orphans", () => {
 
   it("reports a refused delete as a failure row", async () => {
     const error = new CfApiClientError("api", "boom", { statusCode: 500, cfErrors: cf(1) });
-    const { handler } = harness({ list: OLD, remove: err(error) });
+    const { handler } = harness({ list: fixedOld, remove: err(error) });
     const res = await handler.reconcileConfig(shopConfig(), orphanCtx({ prune: ["SHOP_OLD"] }).context);
     expect(res.results.map((r) => [r.action, r.binding, r.remoteName])).toEqual([["error", "SHOP_OLD", "SHOP_OLD"]]);
   });
 
   it("runs no orphan pass when the context carries no orphan inputs", async () => {
-    const { handler, listedAccounts } = harness({ list: OLD });
+    const { handler, listedAccounts } = harness({ list: fixedOld });
     const res = await handler.reconcileConfig(shopConfig(), ctx({ prefix: "SHOP" }));
     expect([res, listedAccounts]).toEqual([{ config: shopConfig(), results: [] }, []]);
   });
@@ -650,26 +650,26 @@ describe("createProvisionedHandler — the guard before a delete", () => {
   const options = { prune: ["SHOP_OLD"], pruneData: true };
 
   it("refuses the delete with the guard's reason", async () => {
-    const { handler, guarded, removed } = harness({ list: OLD, destroysData: true, guard: ok("not empty") });
+    const { handler, guarded, removed } = harness({ list: fixedOld, destroysData: true, guard: ok("not empty") });
     const res = await handler.reconcileConfig(shopConfig(), orphanCtx(options).context);
     expect([res.results.map((r) => [r.action, r.detail]), guarded, removed]).toEqual([[["refused", "not empty"]], ["SHOP_OLD"], []]);
   });
 
   it("deletes once the guard passes", async () => {
-    const { handler, removed } = harness({ list: OLD, destroysData: true, guard: ok(undefined) });
+    const { handler, removed } = harness({ list: fixedOld, destroysData: true, guard: ok(undefined) });
     const res = await handler.reconcileConfig(shopConfig(), orphanCtx(options).context);
     expect([res.results.map((r) => r.action), removed.map((r) => r.name)]).toEqual([["deleted"], ["SHOP_OLD"]]);
   });
 
   it("reports a guard that could not read as a failure row, and deletes nothing", async () => {
     const error = new CfApiClientError("api", "boom", { statusCode: 500, cfErrors: cf(1) });
-    const { handler, removed } = harness({ list: OLD, destroysData: true, guard: err(error) });
+    const { handler, removed } = harness({ list: fixedOld, destroysData: true, guard: err(error) });
     const res = await handler.reconcileConfig(shopConfig(), orphanCtx(options).context);
     expect([res.results.map((r) => r.action), removed]).toEqual([["error"], []]);
   });
 
   it("runs no guard on a dry run", async () => {
-    const { handler, guarded } = harness({ list: OLD, destroysData: true, guard: ok("not empty") });
+    const { handler, guarded } = harness({ list: fixedOld, destroysData: true, guard: ok("not empty") });
     const res = await handler.reconcileConfig(shopConfig(), orphanCtx(options, { dryRun: true }).context);
     expect([res.results.map((r) => r.action), guarded]).toEqual([["would-delete"], []]);
   });

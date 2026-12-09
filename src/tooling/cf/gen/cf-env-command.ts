@@ -3,12 +3,16 @@ import { resolve } from "node:path";
 
 import { createCommand } from "../../cli/command";
 import { loadConfigModule } from "../../cli/config-module";
-import { scopeLogger } from "../../cli/log";
+import { CliError } from "../../cli/errors";
+import { createScopedLogger } from "../../cli/log";
 import { captureStreams, shellQuote } from "../../cli/proc";
 import type { CommandBase, SpawnSync } from "../../cli/types";
+import { findWranglerConfig, locateWranglerConfig } from "../config/locate";
 import { loadWranglerConfig } from "../config/parse";
 import {
   collectBindings,
+  collectNamedEnvBindings,
+  collectNamedEnvSchemas,
   collectNamedEnvVars,
   collectPolicyVars,
   collectRateLimits,
@@ -20,20 +24,25 @@ import {
 import { DEFAULT_OPTIONS } from "./cf-env-registry";
 import type { Entry, GenOptions } from "./types";
 
+const ENV_CONFIG_DEFAULT = "config/env.config.ts";
+
 const GEN_ENV_FLAGS = {
-  wrangler: { type: "string", default: "wrangler.jsonc", description: "Path to wrangler.jsonc" },
+  wrangler: { type: "string", description: "Path to the wrangler config. Defaults to wrangler.json, else wrangler.jsonc, as wrangler reads" },
   out: { type: "string", default: "src/app/env.schema.ts", description: "Output module path" },
-  config: { type: "string", default: "config/env.config.ts", description: "Host-policy module default-exporting defineEnvConfig({...})" },
+  config: {
+    type: "string",
+    description: `Host-policy module default-exporting defineEnvConfig({...}). Defaults to ${ENV_CONFIG_DEFAULT} where present`,
+  },
 } as const;
 
-type GenEnvFlags = Readonly<Record<keyof typeof GEN_ENV_FLAGS, string>>;
+type GenEnvFlags = Readonly<{ wrangler?: string | undefined; out: string; config?: string | undefined }>;
 
-/** The flag values a bare `forge cf gen env` runs with. @internal */
-export function defaultEnvFlags(): Record<keyof typeof GEN_ENV_FLAGS, string> {
-  return { wrangler: GEN_ENV_FLAGS.wrangler.default, out: GEN_ENV_FLAGS.out.default, config: GEN_ENV_FLAGS.config.default };
+/** The flag values a bare `forge cf gen env` run under `root` reads with, its wrangler config found as wrangler finds it. @internal */
+export function defaultEnvFlags(root = "."): { wrangler: string; out: string; config?: string } {
+  return { wrangler: findWranglerConfig(root, undefined) ?? "wrangler.jsonc", out: GEN_ENV_FLAGS.out.default };
 }
 
-/** Loads a `--config` module's `Partial<GenOptions>` merged over `DEFAULT_OPTIONS`, or the defaults when no path is given. @public */
+/** Loads a `--config` module's `Partial<GenOptions>` merged over `DEFAULT_OPTIONS`, or the defaults when no path is given. @internal */
 export async function loadOptions(root: string, configPath?: string): Promise<GenOptions> {
   if (!configPath) return DEFAULT_OPTIONS;
   const loaded = await loadConfigModule<Partial<GenOptions>>({ root, path: configPath, explicit: true, what: "env config" });
@@ -46,10 +55,14 @@ export function defineEnvConfig(config: Partial<GenOptions>): Partial<GenOptions
 }
 
 /** The `forge cf gen env` invocation that rewrites the same module: every flag given a value other than its default, in declaration order. @internal */
-export function regenerateCommand(flags: GenEnvFlags): string {
-  const given = Object.entries(GEN_ENV_FLAGS).filter(([name, flag]) => flags[name as keyof typeof GEN_ENV_FLAGS] !== flag.default);
+export function regenerateCommand(flags: GenEnvFlags, root = "."): string {
   const word = (value: string) => (/^[A-Za-z0-9_./-]+$/.test(value) ? value : shellQuote(value));
-  return ["forge cf gen env", ...given.map(([name]) => `--${name} ${word(flags[name as keyof typeof GEN_ENV_FLAGS])}`)].join(" ");
+  const defaults = { ...defaultEnvFlags(root), config: ENV_CONFIG_DEFAULT };
+  const given = Object.keys(GEN_ENV_FLAGS).flatMap((name) => {
+    const value = flags[name as keyof typeof GEN_ENV_FLAGS];
+    return value === undefined || value === defaults[name as keyof typeof GEN_ENV_FLAGS] ? [] : [`--${name} ${word(value)}`];
+  });
+  return ["forge cf gen env", ...given].join(" ");
 }
 
 function formatSchema(text: string, outPath: string, root: string, spawn?: SpawnSync): string | undefined {
@@ -63,24 +76,32 @@ export async function renderEnvSchema(
   flags: GenEnvFlags,
   spawn?: SpawnSync,
 ): Promise<{ text: string; entries: Entry[]; formatted: boolean; configured: boolean }> {
-  const cfg = loadWranglerConfig(resolve(root, flags.wrangler)).config;
+  const cfg = loadWranglerConfig(resolve(root, locateWranglerConfig(root, flags.wrangler, "--wrangler"))).config;
 
-  const configPath = resolve(root, flags.config);
+  const configPath = resolve(root, flags.config ?? ENV_CONFIG_DEFAULT);
   const configured = existsSync(configPath);
+  if (!configured && flags.config !== undefined) {
+    throw new CliError(
+      "invalid-args",
+      `--config ${flags.config} does not exist; name the host-policy module, or drop --config to use ${ENV_CONFIG_DEFAULT} where present`,
+    );
+  }
   const options = await loadOptions(root, configured ? configPath : undefined);
 
   refuseOptionalVars(cfg.vars ?? {}, options);
-  const declared = [...collectBindings(cfg, options), ...collectVars(collectSecretNames(cfg), cfg.vars ?? {}, options)];
-  const named = [...declared, ...collectNamedEnvVars(cfg, new Set(declared.map((entry) => entry.name)), options)];
+  const envSchemas = collectNamedEnvSchemas(cfg);
+  const declared = [...collectBindings(cfg, options), ...collectVars(collectSecretNames(cfg), cfg.vars ?? {}, options, envSchemas)];
+  const bound = [...declared, ...collectNamedEnvBindings(cfg, new Set(declared.map((entry) => entry.name)), options)];
+  const named = [...bound, ...collectNamedEnvVars(cfg, new Set(bound.map((entry) => entry.name)), options)];
   const entries = [...named, ...collectPolicyVars(new Set(named.map((entry) => entry.name)), options)];
-  const raw = emit(entries, regenerateCommand(flags), collectRateLimits(cfg));
+  const raw = emit(entries, regenerateCommand(flags, root), collectRateLimits(cfg));
   const formatted = formatSchema(raw, resolve(root, flags.out), root, spawn);
   return { text: formatted ?? raw, entries, formatted: formatted !== undefined, configured };
 }
 
 /** Builds the env-schema generator command: read wrangler → collect → emit → format. @public */
 export function createGenEnvCommand(spawn?: SpawnSync): CommandBase {
-  const log = scopeLogger("cf gen env");
+  const log = createScopedLogger("cf gen env");
 
   return createCommand({
     name: "env",
@@ -91,7 +112,7 @@ export function createGenEnvCommand(spawn?: SpawnSync): CommandBase {
       const root = process.cwd();
       const outPath = resolve(root, flags.out);
       const { text, entries, formatted, configured } = await renderEnvSchema(root, flags, spawn);
-      if (!configured) log.info(`no config at ${flags.config}; using built-in defaults`);
+      if (!configured) log.info(`no config at ${ENV_CONFIG_DEFAULT}; using built-in defaults`);
       writeFileSync(outPath, text);
       if (!formatted) log.warn(`bun fmt failed; ${outPath} is unformatted`);
 

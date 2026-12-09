@@ -8,7 +8,6 @@ interface Settings {
   theme: string;
 }
 
-// Never called: each body is checked by the compiler, so a missing overload fails typecheck.
 const readJson = (kv: KVNamespace, id: string) => kv.get<Settings>(id, "json");
 const readJsonUntyped = (kv: KVNamespace, id: string) => kv.get(id, "json");
 const readStream = (kv: KVNamespace, id: string) => kv.get(id, { type: "stream" });

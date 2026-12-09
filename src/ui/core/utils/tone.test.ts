@@ -1,7 +1,8 @@
 import { describe, expect, it } from "bun:test";
 
+import { APPEARANCES, TONES } from "../../contracts/vocabulary";
 import { cn } from "./cn";
-import { APPEARANCES, TONES, resolveToneSurfaceClasses, toneTokens, resolveToneClasses } from "./tone";
+import { resolveToneSurfaceClasses, toneTokens, resolveToneClasses } from "./tone";
 
 const NEUTRAL =
   "[--tone:var(--color-foreground)] [--tone-fg:var(--color-background)] [--tone-text:var(--color-foreground)] [--tone-soft:var(--color-muted)] [--tone-soft-fg:var(--color-foreground)] [--tone-soft-border:var(--color-border)]";
@@ -32,8 +33,6 @@ describe("resolveToneClasses", () => {
     );
   });
 
-  // The reason the ring is not simply `--ring`: it is drawn inside the element, and a gray step
-  // measures 1.03 against `--primary` in light. Only a solid fill has an audited foreground to use.
   it("names the ring color the appearance is read against, and never inherits a solid ancestor's", () => {
     for (const tone of TONES) {
       const cells = APPEARANCES.map((appearance) => {

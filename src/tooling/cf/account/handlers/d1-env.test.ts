@@ -219,4 +219,28 @@ describe("cf sync over a stale top-level preview_database_id", () => {
     ]);
     expect([output.configChanged, output.updatedConfig]).toEqual([false, original]);
   });
+
+  it("reports it on a config with no env block, and --commit writes back the preview database's id", async () => {
+    const original = { name: "app", d1_databases: [{ ...TOP, preview_database_id: "db-stale" }] } as WranglerConfig;
+    const dry = await syncBindings(original, { auth: AUTH, dryRun: true }, [createD1Handler()], account());
+    expect(brief(dry.results)).toEqual([
+      ["DB", "in-sync", undefined],
+      ["DB", "drift", "preview_database_id db-stale names no database on this account; app-db-preview is db-preview — --commit writes it back"],
+    ]);
+    const committed = await syncBindings(original, { auth: AUTH, dryRun: false }, [createD1Handler()], account());
+    expect([committed.configChanged, committed.updatedConfig]).toEqual([
+      true,
+      { name: "app", d1_databases: [{ ...TOP, preview_database_id: "db-preview" }] },
+    ]);
+  });
+
+  it("asks the account nothing for a config with no env block and no preview id", async () => {
+    let requests = 0;
+    const counted: typeof globalThis.fetch = async (...args) => {
+      requests++;
+      return account()(...args);
+    };
+    const pass = await reconcileD1Environments({ name: "app", d1_databases: [TOP] } as WranglerConfig, ctx(true, counted));
+    expect([requests, pass.results]).toEqual([0, []]);
+  });
 });

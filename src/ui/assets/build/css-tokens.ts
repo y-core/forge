@@ -5,8 +5,6 @@ interface CssRule {
   readonly body: string;
 }
 
-// One brace depth at a time: a rule's body is handed back raw, and the declarations at this depth
-// are returned with every nested rule, prelude and all, cut out.
 function readRules(cssText: string): { rules: CssRule[]; declarations: string } {
   const rules: CssRule[] = [];
   let declarations = "";
@@ -54,13 +52,11 @@ function splitSelectorList(prelude: string): string[] {
   return selectors.map((selector) => selector.trim().replace(/\s+/g, " "));
 }
 
-// A theme's tokens are the unconditional ones its selector sets on its own: a block under `@media`
-// applies only sometimes, and a compound or descendant selector styles something else.
-function extractSelectorBlocks(cssText: string, selector: string): string[] {
-  const [wanted = ""] = splitSelectorList(selector);
+function extractSelectorBlocks(cssText: string, wanted: string): string[] {
   const blocks: string[] = [];
   for (const rule of readRules(cssText.replace(/\/\*[\s\S]*?\*\//g, "")).rules) {
     if (/^@layer\b/i.test(rule.prelude)) blocks.push(...extractSelectorBlocks(rule.body, wanted));
+    // A block under `@media` applies only sometimes, and a compound or descendant selector styles something else.
     else if (!rule.prelude.startsWith("@") && splitSelectorList(rule.prelude).includes(wanted)) blocks.push(readRules(rule.body).declarations);
   }
   return blocks;
@@ -88,8 +84,12 @@ export function readThemeTokens(cssText: string, selectors: Record<string, strin
   const result: Record<string, Map<string, string>> = {};
   for (const [theme, selector] of Object.entries(selectors)) {
     const map = new Map(base);
-    if (selector !== ":root") {
-      for (const block of extractSelectorBlocks(cssText, selector)) {
+    const [wanted = "", ...rest] = splitSelectorList(selector);
+    if (rest.length > 0) throw new Error(`[forge-assets] theme "${theme}" selector "${selector}" is a selector list; name one selector`);
+    if (wanted !== ":root") {
+      const blocks = extractSelectorBlocks(cssText, wanted);
+      if (blocks.length === 0) throw new Error(`[forge-assets] theme "${theme}" selector "${wanted}" matches no rule in the compiled CSS`);
+      for (const block of blocks) {
         parseDeclarations(block, map);
       }
     }
@@ -104,22 +104,20 @@ function stripVar(value: string): { token: string; fallback: string | null } | n
   return { token: match[1], fallback: match[2] !== undefined ? match[2].trim() : null };
 }
 
-/** Resolves a CSS custom-property through `var()` chains to its terminal literal. @public */
-export function resolveToken(token: string, map: Map<string, string>): string | null {
-  let current: string | undefined = map.get(token);
-  if (current === undefined) return null;
-
-  for (let hops = 0; hops < MAX_RESOLVE_HOPS; hops++) {
-    const trimmed = current.trim();
+/** Resolves a CSS value through `var()` references and their fallbacks to its terminal literal. @internal */
+export function resolveValue(value: string, map: Map<string, string>): string | null {
+  let current: string | null = value;
+  for (let hops = 0; current !== null && hops < MAX_RESOLVE_HOPS; hops++) {
+    const trimmed: string = current.trim();
     const parsed = stripVar(trimmed);
     if (!parsed) return trimmed;
-
-    const next = map.get(parsed.token);
-    if (next === undefined) {
-      if (parsed.fallback !== null) return parsed.fallback;
-      return null;
-    }
-    current = next;
+    current = map.get(parsed.token) ?? parsed.fallback;
   }
   return null;
+}
+
+/** Resolves a CSS custom-property through `var()` chains to its terminal literal. @public */
+export function resolveToken(token: string, map: Map<string, string>): string | null {
+  const value = map.get(token);
+  return value === undefined ? null : resolveValue(value, map);
 }

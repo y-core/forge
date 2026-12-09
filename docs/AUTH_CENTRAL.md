@@ -72,7 +72,8 @@ against the one it sent and the `iss` against the auth host it uses before it re
 asked, and the `iss` stops a code from another issuer being redeemed here. A visitor without a grant sees an access-denied page on the auth host
 and is not redirected.
 
-**A code is single-use and lives 60 seconds, in `auth_challenges`.** A second redemption of the same code fails, and so does one after 60 seconds.
+**A code is single-use and lives `AUTH_CODE_TTL_SECONDS` (60 seconds), in `auth_challenges`.** A second redemption of the same code fails, and
+so does one after that lifetime.
 
 ## 3. The back channel runs over a service binding
 
@@ -156,9 +157,8 @@ signed in to the others.
 **An app may cache a resolved session for `cacheMs`, which shall not exceed 30 seconds.** That bound is how long a revocation can lag in the app.
 
 **An app's own revocation evicts the session from the cache of the isolate that made it.** A sign-out and a re-sign-in each evict the child they
-revoked once the revoke settles, whatever its outcome. The routes take the client and the cache from the one `services` the guards read, so they
-cannot call the auth host as another client or evict from another cache. Every other isolate may serve that session until its own entry lapses, so
-`cacheMs` stays the bound.
+revoked once the revoke settles, whatever its outcome. Every other isolate may serve that session until its own entry lapses, so `cacheMs` stays
+the bound.
 
 **If the auth host cannot answer, the app shall answer 503.** It never treats the visitor as signed out, and never as signed in past `cacheMs`.
 This is the rule [`AUTH_FLOWS.md`][af-2c] §2c applies to a failed D1 read.
@@ -175,7 +175,8 @@ per-user data outside D1 reads the same log. A trigger belongs in the file that 
 
 **Each app pulls the feed from the last tombstone it read, with a `deletions` call, and removes its own rows for each user listed.** The app keeps
 that position in the deletion cursor of `@y-core/forge/auth/relying/schema.sql`. The auth host never calls an app. An app that was down up to
-90 days catches up from where it stopped on its next pull.
+90 days catches up from where it stopped on its next pull. Any enabled client reads the whole feed, users it never held a grant for included: a
+tombstone carries only an id and an instant, and every client is code the operator deployed behind the service binding (§3).
 
 **The base purge that drops tombstones older than 90 days shall never delete the newest one.** A tombstone's `seq` is the table's rowid, allocated
 one above the highest left, and the migration lint refuses `AUTOINCREMENT`. Deleting the newest would let the next tombstone reuse a `seq` at or
@@ -187,10 +188,12 @@ tombstones it never read. Each `deletions` answer carries `oldest`, the lowest `
 purged tombstones, and `syncAuthDeletions` fails at the `gap` stage without handing any page over or moving the cursor. The report carries
 `oldest`. `oldest` is read after the page, so a purge between the two reports a gap that was not there, never hides one.
 
-**The recovery from a gap is a full reconcile against `userExists`.** The app asks `userExists` for every user id its tables hold, removes the
-rows of each that does not exist, and then writes `oldest - 1` to `last_seq` in `auth_deletion_cursor`. Every tombstone below `oldest` was
-written before the gap was reported, so the reconcile sees its account as gone. Every tombstone from `oldest` on is still in the feed, and the
-next pull hands it over. An app that holds no user rows yet has nothing to reconcile and writes the cursor alone.
+**The recovery from a gap is a full reconcile against `userExists`.** The app asks `checkAuthUserExists` for every user id its tables hold, removes
+the rows of each the auth host answers does not exist, and then writes `oldest - 1` to `last_seq` in `auth_deletion_cursor`. An outage, a refusal or
+an unreadable answer is a failure and never a `false`, so a user the app could not ask about keeps their rows and the cursor waits for the next
+attempt. Every tombstone below `oldest` was written before the gap was reported, so the reconcile sees its account as gone. Every tombstone from
+`oldest` on is still in the feed, and the next pull hands it over. An app that holds no user rows yet has nothing to reconcile and writes the cursor
+alone.
 
 **A deleted account's session cached in an app resolves for at most `cacheMs` in each isolate.** The delete reaches the app's child sessions at
 once on the auth host, but a pull evicts nothing from any app's cache, so the bound is §6's, not the feed's.

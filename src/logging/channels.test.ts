@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 
 import { createConsoleChannel, withLevels, withMinLevel, withRedaction } from "./channels";
 import type { LogChannel, LogRecord } from "./types";
-import { LOG_LEVELS, isLevelAtLeast, parseLogLevel, parseLogLevels } from "./types";
+import { LOG_LEVELS } from "./types";
 
 let captured: string[] = [];
 let originalLog: typeof console.log;
@@ -316,65 +316,6 @@ describe("withRedaction", () => {
     const redacted = withRedaction({ write: () => {} }, (r) => r);
     expect(redacted.read).toBeUndefined();
     expect(redacted.readEntry).toBeUndefined();
-  });
-});
-
-describe("isLevelAtLeast", () => {
-  it("orders debug < info < warn < error", () => {
-    expect(isLevelAtLeast("debug", "info")).toBe(false);
-    expect(isLevelAtLeast("info", "info")).toBe(true);
-    expect(isLevelAtLeast("warn", "info")).toBe(true);
-    expect(isLevelAtLeast("error", "warn")).toBe(true);
-    expect(isLevelAtLeast("warn", "error")).toBe(false);
-  });
-});
-
-describe("parseLogLevel", () => {
-  it("parses a known level", () => {
-    expect(parseLogLevel("warn", "info")).toBe("warn");
-  });
-
-  it("is case-insensitive and trims whitespace", () => {
-    expect(parseLogLevel(" ERROR ", "info")).toBe("error");
-  });
-
-  it("falls back for undefined", () => {
-    expect(parseLogLevel(undefined, "info")).toBe("info");
-  });
-
-  it("falls back for unknown values", () => {
-    expect(parseLogLevel("verbose", "debug")).toBe("debug");
-  });
-});
-
-describe("parseLogLevels", () => {
-  it("parses a comma-separated list in the order given", () => {
-    expect(parseLogLevels("warn,error", LOG_LEVELS)).toStrictEqual(["warn", "error"]);
-  });
-
-  it("tolerates whitespace and mixed case around entries", () => {
-    expect(parseLogLevels(" WARN , Error ", LOG_LEVELS)).toStrictEqual(["warn", "error"]);
-  });
-
-  it("drops unknown entries while keeping the known ones", () => {
-    expect(parseLogLevels("warn,verbose,error", LOG_LEVELS)).toStrictEqual(["warn", "error"]);
-  });
-
-  it("parses the literal 'none' to an empty array — the spelling for silence", () => {
-    expect(parseLogLevels("none", LOG_LEVELS)).toStrictEqual([]);
-  });
-
-  it("falls back when unset", () => {
-    expect(parseLogLevels(undefined, ["info"])).toStrictEqual(["info"]);
-  });
-
-  it("falls back for an empty or whitespace-only value", () => {
-    expect(parseLogLevels("", ["info"])).toStrictEqual(["info"]);
-    expect(parseLogLevels("   ", ["info"])).toStrictEqual(["info"]);
-  });
-
-  it("falls back when no entry is a known level — a typo degrades to the default, not to silence", () => {
-    expect(parseLogLevels("verbose,trace", LOG_LEVELS)).toStrictEqual(LOG_LEVELS);
   });
 });
 

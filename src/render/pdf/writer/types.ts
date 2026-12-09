@@ -10,9 +10,6 @@ import type {
   PdfTagging,
 } from "../types";
 
-// The writer's own object shapes: numbering, containers and the cross-reference rows. Nothing
-// here describes a document — only the file one becomes, which is why they are not the parent's.
-
 /** What the trailer carries beyond the catalog: the information dictionary and the file identifier. @internal */
 export interface PdfFileMetadata {
   info?: string | undefined;
@@ -29,18 +26,18 @@ export interface PdfComposition {
   tagging?: PdfTagging | undefined;
   streams: readonly string[];
   resources: PdfResources;
-  /** The object number each image was given, which the writer allocates against rather than derives. */
+  /** The object number each image was given. */
   images: ReadonlyMap<PdfImage, number>;
   writesBase14: boolean;
   firstPage: number;
   /** The archival level this render declares, which the writer reads for its intent and groups. */
   archival?: PdfArchival | undefined;
   attachments?: readonly PdfAttachment[] | undefined;
-  /** The nested tree, built once here because the writer and the outline both read it. */
+  /** The nested tree, built once because the writer, its link leaves and the outline all read it. */
   structure: PdfStructureNode;
 }
 
-/** An object allocated a number in document order, which is what makes the xref offsets reproducible. @internal */
+/** An object allocated a number in document order. @internal */
 export interface PdfObject {
   id: number;
   body: string | { head: string; bytes: Uint8Array; tail: string };

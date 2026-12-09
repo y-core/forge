@@ -15,7 +15,7 @@ function freezeRules(rules: Record<string, ElementRule>): Readonly<Record<string
   );
 }
 
-/** Every element and attribute the default handlers write, never `style`, for spreading into `HtmlSchema.elements` beside your own `url` policy. */
+/** Every element and attribute the default handlers write, never `style`. */
 export const MARKDOWN_ELEMENTS: Readonly<Record<string, ElementRule>> = freezeRules({
   p: { attributes: ["data-line"] },
   h1: { attributes: ["data-line"] },

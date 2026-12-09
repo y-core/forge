@@ -2,18 +2,18 @@ import { describe, expect, it } from "bun:test";
 
 import { CfApiClientError } from "../cf/api/types";
 import { CliError } from "../cli/errors";
-import { cfEnvelope, cfRefusal, fakeDbIo, REMOTE_AUTH } from "./db.fixture";
+import { cfEnvelope, cfRefusal, createFakeDbIo, REMOTE_AUTH } from "./db.fixture";
+import type { FakeDbIo } from "./db.fixture";
 import {
   D1_BATCH_MAX_BYTES,
   D1_BATCH_MAX_STATEMENTS,
   D1_STATEMENT_MAX_BYTES,
   executeDeployed,
-  isD1ResultOverCap,
   queryDeployed,
   readDeployedBookmark,
   restoreDeployedBookmark,
 } from "./remote";
-import type { FakeDbIo, Home } from "./types";
+import type { Home } from "./types";
 
 const DB_ID = "0f8c2a5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a";
 const PREVIEW_ID = "1a2b3c4d-1b2c-4d3e-8f9a-0b1c2d3e4f5a";
@@ -39,7 +39,7 @@ const QUERY_OPERATION = "POST /accounts/{account_id}/d1/database/{database_id}/q
 const LARGE_PAYLOAD_TIMEOUT_MS = 1_000;
 
 function remoteIo(): FakeDbIo {
-  return fakeDbIo({}, { homes: [REMOTE, PREVIEW] });
+  return createFakeDbIo({}, { homes: [REMOTE, PREVIEW] });
 }
 
 async function capture(run: () => Promise<unknown>): Promise<CliError> {
@@ -267,7 +267,7 @@ describe("queryDeployed()", () => {
     replyTo(io, "/query", cfEnvelope(succeeded), cfRefusal(7500, "no such table: t"), cfEnvelope(succeeded));
     const statements = Array.from({ length: 2 * D1_BATCH_MAX_STATEMENTS + 1 }, (_, index) => `SELECT ${index}`);
     expect((await capture(() => queryDeployed(io, REMOTE, statements, "query"))).message).toBe(
-      "query against remote (app-db) failed: no such table: t (Cloudflare error 7500)",
+      "query against remote (app-db) failed: HTTP 400, Cloudflare error 7500",
     );
     expect(io.restCalls).toHaveLength(2);
   });
@@ -316,12 +316,12 @@ describe("executeDeployed()", () => {
 });
 
 describe("a failure envelope", () => {
-  it("passes D1's SQL error through, carrying the client error as its cause", async () => {
+  it("names a refusal by its status and Cloudflare code alone, quoting none of its text, and carries the client error as its cause", async () => {
     const io = remoteIo();
     replyTo(io, "/query", cfRefusal(7500, "no such table: t: SQLITE_ERROR"));
     const error = await capture(() => queryDeployed(io, REMOTE, ["SELECT * FROM t"], "query `SELECT * FROM t`"));
     expect(error.kind).toBe("external");
-    expect(error.message).toBe("query `SELECT * FROM t` against remote (app-db) failed: no such table: t: SQLITE_ERROR (Cloudflare error 7500)");
+    expect(error.message).toBe("query `SELECT * FROM t` against remote (app-db) failed: HTTP 400, Cloudflare error 7500");
     expect(error.cause).toBeInstanceOf(CfApiClientError);
   });
 
@@ -377,10 +377,12 @@ describe("a failure envelope", () => {
     io.restRules.push({
       match: () => true,
       reply: () => {
-        throw new Error("connection reset");
+        throw new Error("connection reset by tok-secret");
       },
     });
-    expect((await capture(() => queryDeployed(io, REMOTE, ["DELETE FROM t"], "query"))).message).toContain("failed: network error — ");
+    expect((await capture(() => queryDeployed(io, REMOTE, ["DELETE FROM t"], "query"))).message).toBe(
+      "query against remote (app-db) failed: network error",
+    );
   });
 });
 
@@ -395,7 +397,7 @@ describe("missing credentials", () => {
   for (const [name, run] of OPERATIONS) {
     describe(name, () => {
       it("refuses a remote home carrying no credentials before any request, never reading the environment's", async () => {
-        const io = fakeDbIo({}, { env: { CLOUDFLARE_ACCOUNT_ID: "env-acct", CLOUDFLARE_API_TOKEN: "env-tok" }, homes: [REMOTE] });
+        const io = createFakeDbIo({}, { env: { CLOUDFLARE_ACCOUNT_ID: "env-acct", CLOUDFLARE_API_TOKEN: "env-tok" }, homes: [REMOTE] });
         const error = await capture(() => run(io, { ...REMOTE, auth: null }));
         expect([error.kind, error.message, io.restCalls]).toEqual([
           "invalid-args",
@@ -690,33 +692,6 @@ describe("paging", () => {
       expect(new URL(call.url).searchParams.has("cursor")).toBe(false);
     }
   });
-});
-
-describe("isD1ResultOverCap()", () => {
-  const OVER_CAP = "Query result size exceeds the 50 MB limit";
-
-  it("holds for a query D1 refused with a message naming the result size limit", async () => {
-    const io = remoteIo();
-    replyTo(io, "/query", cfRefusal(7500, OVER_CAP));
-    expect(isD1ResultOverCap(await capture(() => queryDeployed(io, REMOTE, ["SELECT * FROM t"], "query")))).toBe(true);
-  });
-
-  it("does not hold for another refusal, nor for the same words outside a Cloudflare refusal", async () => {
-    const io = remoteIo();
-    replyTo(io, "/query", cfRefusal(7500, "no such table: t"));
-    expect(isD1ResultOverCap(await capture(() => queryDeployed(io, REMOTE, ["SELECT * FROM t"], "query")))).toBe(false);
-    expect(isD1ResultOverCap(new CliError("external", OVER_CAP))).toBe(false);
-    expect(isD1ResultOverCap(new CliError("external", "x", { cause: new CfApiClientError("network", OVER_CAP) }))).toBe(false);
-    expect(isD1ResultOverCap(new Error(OVER_CAP))).toBe(false);
-  });
-
-  for (const message of ["no such column: result", 'near "result": syntax error', "D1_ERROR: result set is empty", "string or blob too big"]) {
-    it(`does not hold for a Cloudflare refusal that is not about the result cap: ${message}`, async () => {
-      const io = remoteIo();
-      replyTo(io, "/query", cfRefusal(7500, message));
-      expect(isD1ResultOverCap(await capture(() => queryDeployed(io, REMOTE, ["SELECT * FROM t"], "query")))).toBe(false);
-    });
-  }
 });
 
 describe("queryDeployed() — the API token in a refusal", () => {

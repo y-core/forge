@@ -10,6 +10,7 @@ import type { NavbarAction } from "../contracts/types";
 import { slotToken } from "../core/utils/as-child";
 import { cn } from "../core/utils/cn";
 import { Resumable } from "../server/resumable";
+import { barIdBase } from "./bar-id";
 import { renderSection } from "./navbar-items";
 import type { NavCollapsible, NavDrawerEdge, NavPlacement, NavRenderCtx, NavSectionItem } from "./types";
 import type { NavbarProps } from "./types";
@@ -47,10 +48,10 @@ const BAR_ROW_DESKTOP_CLASS = "md:h-(--forge-navbar-row)";
 
 const DRAWER_BAR_CLASS = "max-md:bg-transparent max-md:backdrop-blur-none";
 
-const DRAWER_RAIL_CLASS = cn(`${DRAWER_BAR_CLASS} max-md:max-h-none max-md:overflow-visible`);
+const drawerRailClass = cn(`${DRAWER_BAR_CLASS} max-md:max-h-none max-md:overflow-visible`);
 
-const DRAWER_PANEL_BASE = cn(
-  "max-md:invisible max-md:fixed max-md:inset-y-0 max-md:z-40 max-md:flex max-md:w-72 max-md:max-w-[85vw] max-md:flex-col max-md:overflow-y-auto max-md:border-border max-md:bg-background max-md:p-4 max-md:shadow-xl max-md:transition-[translate,opacity,visibility] max-md:duration-(--forge-motion-exit) max-md:ease-out max-md:group-open:visible max-md:group-open:transition-[translate,opacity] max-md:group-open:duration-(--forge-motion-enter) motion-safe:max-md:group-open:translate-x-0 motion-reduce:max-md:opacity-0 motion-reduce:max-md:group-open:opacity-100",
+const drawerPanelBase = cn(
+  "max-md:invisible max-md:fixed max-md:inset-y-0 max-md:z-40 max-md:flex max-md:w-72 max-md:max-w-[85vw] max-md:flex-col max-md:overflow-y-auto max-md:border-border max-md:bg-background max-md:p-4 max-md:shadow-lg max-md:transition-[translate,opacity,visibility] max-md:duration-(--forge-motion-exit) max-md:ease-out max-md:group-open:visible max-md:group-open:transition-[translate,opacity] max-md:group-open:duration-(--forge-motion-enter) motion-safe:max-md:group-open:translate-x-0 motion-reduce:max-md:opacity-0 motion-reduce:max-md:group-open:opacity-100",
 );
 
 const DRAWER_CLEARANCE_CLASS: Record<NavBlockEdge, string> = {
@@ -66,8 +67,8 @@ const DRAWER_EDGE_CLASS: Record<NavDrawerEdge, string> = {
 const DRAWER_GLYPH_CLASS: Record<NavDrawerEdge, string> = { leading: "rtl:-scale-x-100", trailing: "-scale-x-100 rtl:scale-x-100" };
 
 // A `<div>` rather than a `<button>`: it duplicates the summary's affordance, so it must not be a second tab stop.
-const DRAWER_BACKDROP_CLASS = cn(
-  "hidden max-md:invisible max-md:fixed max-md:inset-0 max-md:z-30 max-md:block max-md:bg-foreground/40 max-md:opacity-0 max-md:duration-(--forge-motion-exit) max-md:ease-out max-md:group-open:visible max-md:group-open:opacity-100 max-md:group-open:duration-(--forge-motion-enter) motion-safe:max-md:transition-[opacity,visibility] motion-reduce:max-md:transition-[opacity,visibility]",
+const drawerBackdropClass = cn(
+  "hidden max-md:invisible max-md:fixed max-md:inset-0 max-md:z-30 max-md:block max-md:opacity-0 max-md:duration-(--forge-motion-exit) max-md:ease-out max-md:group-open:visible max-md:group-open:opacity-100 max-md:group-open:duration-(--forge-motion-enter) motion-safe:max-md:transition-[opacity,visibility] motion-reduce:max-md:transition-[opacity,visibility]",
 );
 
 // Lifted above the scrim and the panel, which start at the same edge and would otherwise cover the one control that shuts them.
@@ -115,14 +116,18 @@ function renderToggleGlyphs(props: NavbarProps, edge: NavDrawerEdge): JSXNode {
 function refuseToggleLabel(items: readonly NavSectionItem[], toggleLabel: string): void {
   const taken = toggleLabel.trim().toLowerCase();
   for (const item of items) {
-    // The collapse toggle owns this accessible name; a second control sharing it is ambiguous to a screen reader.
     if ("label" in item && item.label?.trim().toLowerCase() === taken) {
-      throw new Error(`Navbar: a nav entry may not be labelled "${item.label}"; the bar's toggle owns that name.`);
+      throw new Error(`Navbar: a nav entry may not be labeled "${item.label}"; the bar's toggle owns that name.`);
     }
     if ("items" in item) refuseToggleLabel(item.items, toggleLabel);
     if ("group" in item) refuseToggleLabel(item.group, toggleLabel);
     if ("groups" in item) refuseToggleLabel(item.groups, toggleLabel);
   }
+}
+
+function landmarkName(label: string | undefined, labelledby: string | undefined): string | undefined {
+  if (labelledby !== undefined) return `labelledby:${labelledby}`;
+  return label === undefined ? undefined : `label:${label}`;
 }
 
 /** A configuration-driven, responsive navbar built from a {@link NavDefinition}; throws on an entry named as its toggle is. @public */
@@ -153,7 +158,7 @@ export const Navbar: FC<NavbarProps> = (props) => {
     slots,
     activeFilters,
     icon: Icon,
-    idBase: id ?? resolvedPlacement,
+    idBase: barIdBase(resolvedPlacement, id, landmarkName(ariaLabel, ariaLabelledby)),
     seq: { n: 0 },
     disclosureSeq: { n: 0 },
     collapsible,
@@ -168,7 +173,7 @@ export const Navbar: FC<NavbarProps> = (props) => {
   const edge =
     (collapsible === "always" ? undefined : drawerEdge) ??
     (resolvedPlacement === "right" || resolvedPlacement === "bottom" ? "trailing" : "leading");
-  const drawerBar = collapsible === "always" ? DRAWER_RAIL_CLASS : DRAWER_BAR_CLASS;
+  const drawerBar = collapsible === "always" ? drawerRailClass : DRAWER_BAR_CLASS;
   return (
     <Resumable name={NAVBAR_SCOPE} state={{ filters: activeFilters }} class={cn(pinsBar ? undefined : pinClass, heightLink.class)}>
       <nav aria-label={ariaLabel} aria-labelledby={ariaLabelledby} {...heightLink}>
@@ -192,7 +197,7 @@ export const Navbar: FC<NavbarProps> = (props) => {
               data-slot={NAVBAR_BACKDROP_SLOT}
               {...createScopeAttrs<NavbarAction>({ onClick: "closeNav" })}
               aria-hidden='true'
-              class={DRAWER_BACKDROP_CLASS}
+              class={drawerBackdropClass}
             />
           ) : null}
           <div
@@ -201,7 +206,7 @@ export const Navbar: FC<NavbarProps> = (props) => {
                 ? cn(
                     DRAWER_PANEL_CLASS[collapsible],
                     rowDesktop,
-                    DRAWER_PANEL_BASE,
+                    drawerPanelBase,
                     DRAWER_EDGE_CLASS[edge],
                     DRAWER_CLEARANCE_CLASS[narrowEdge ?? "top"],
                   )

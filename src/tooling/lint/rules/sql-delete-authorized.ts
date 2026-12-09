@@ -1,10 +1,10 @@
 import { defineLintRule } from "../report.ts";
 import type { AstNode } from "../types.ts";
-import { sqlStatementVerb, sqlTemplateText, trackSqlTag } from "./sql-text.ts";
+import { sqlStatements, sqlStatementVerb, sqlTemplateText, trackSqlTag } from "./sql-text.ts";
 
 const AUTHORIZATION = /^\s*row-removal-authorized-by:\s*\S/;
 
-/** A `sql` fragment whose statement is a `DELETE`, with no `// row-removal-authorized-by: <who or why>` on the line before it. */
+/** A `sql` fragment any of whose statements is a `DELETE`, with no `// row-removal-authorized-by: <who or why>` on the line before it. */
 export const sqlDeleteAuthorized = defineLintRule("forge-sql-delete-authorised", {
   meta: {
     type: "problem",
@@ -22,9 +22,10 @@ export const sqlDeleteAuthorized = defineLintRule("forge-sql-delete-authorised",
     const tag = trackSqlTag();
     return {
       ImportDeclaration: tag.ImportDeclaration,
+      VariableDeclarator: tag.VariableDeclarator,
       TaggedTemplateExpression(node: AstNode) {
         const text = sqlTemplateText(node, tag.isSqlTag);
-        if (text === undefined || sqlStatementVerb(text) !== "DELETE") return;
+        if (text === undefined || !sqlStatements(text).some((statement) => sqlStatementVerb(statement) === "DELETE")) return;
         if (authorizedLines.has(node.loc.start.line - 1)) return;
         report(
           "a `sql` DELETE removes rows for good — say who authorized it in a `// row-removal-authorized-by: <who or why>` comment on the line before the fragment.",

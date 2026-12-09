@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { CliError } from "../../cli/errors";
-import { fakeDbIo } from "../db.fixture";
+import { createFakeDbIo } from "../db.fixture";
 import { sha256 } from "../digest";
 import { formatComposeHeader, parseMigrationHeader } from "../schema/header";
 import { discoverMigrations, migrationChecksum, migrationFileName, migrationsDigest, nextMigrationNumber, readMigrationFiles } from "./files";
@@ -13,7 +13,7 @@ const files = [ADD_INDEX, INIT];
 
 describe("readMigrationFiles()", () => {
   it("reads only <NNNN>_<name>.sql files and treats an absent directory as empty", () => {
-    const io = fakeDbIo({ "/m/0002_b.sql": "B", "/m/0001_a.sql": "A", "/m/README.md": "x", "/m/notes.sql": "n" });
+    const io = createFakeDbIo({ "/m/0002_b.sql": "B", "/m/0001_a.sql": "A", "/m/README.md": "x", "/m/notes.sql": "n" });
     expect(discoverMigrations(readMigrationFiles(io, "/m")).map((m) => m.name)).toEqual(["0001_a", "0002_b"]);
     expect(readMigrationFiles(io, "/absent")).toEqual([]);
   });
@@ -114,5 +114,9 @@ describe("migrationFileName()", () => {
   it("reduces the name to what a file name and wrangler both accept", () => {
     expect(migrationFileName(1, "add notes!")).toBe("0001_add_notes_.sql");
     expect(migrationFileName(1, "keep-it_2")).toBe("0001_keep-it_2.sql");
+  });
+
+  it("refuses an empty name, which would make a file no verb reads as a migration", () => {
+    expect(() => migrationFileName(1, "")).toThrow("a migration needs a name");
   });
 });

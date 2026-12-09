@@ -1,12 +1,12 @@
 import { describe, expect, it, mock } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { buildIcons, listIconLinks, resolveIconTarget } from "./icons";
+import { buildIcons, buildIconsWith, listIconLinks, resolveIconTarget } from "./icons";
 import type { IconsConfig } from "./types";
 
-async function stubSharp(): Promise<{ inputs: string[] }> {
+async function createFakeSharp(): Promise<{ inputs: string[] }> {
   const captured: { inputs: string[] } = { inputs: [] };
   await mock.module("sharp", () => ({
     default: (input: Uint8Array) => {
@@ -19,7 +19,7 @@ async function stubSharp(): Promise<{ inputs: string[] }> {
 
 describe("buildIcons()", () => {
   it("writes a PNG file per configured png/ico size and the svg + manifest outputs", async () => {
-    await stubSharp();
+    await createFakeSharp();
     const tmpDir = join(tmpdir(), `forge-icons-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     const outDir = join(tmpDir, "icons");
     mkdirSync(tmpDir, { recursive: true });
@@ -47,10 +47,17 @@ describe("buildIcons()", () => {
       expect(readFileSync(join(outDir, "icon-32.png"), "utf-8")).toBe("PNG");
 
       expect(readFileSync(join(outDir, "favicon.svg"), "utf-8")).toBe(
-        `<svg viewBox="0 0 24 24"><style>path{fill:#163030}</style><path d="M12 12" fill="currentColor"/></svg>`,
+        `<svg viewBox="0 0 24 24"><style>path,circle,ellipse,polygon,polyline,rect{fill:#163030}</style><path d="M12 12" fill="currentColor"/></svg>`,
       );
 
-      expect(existsSync(join(outDir, "favicon.ico"))).toBe(true);
+      const png = [0x50, 0x4e, 0x47];
+      expect([...readFileSync(join(outDir, "favicon.ico"))]).toEqual([
+        ...[0, 0, 1, 0, 2, 0],
+        ...[16, 16, 0, 0, 1, 0, 32, 0, 3, 0, 0, 0, 38, 0, 0, 0],
+        ...[32, 32, 0, 0, 1, 0, 32, 0, 3, 0, 0, 0, 41, 0, 0, 0],
+        ...png,
+        ...png,
+      ]);
 
       const manifest = JSON.parse(readFileSync(join(outDir, "manifest.webmanifest"), "utf-8"));
       expect(manifest.name).toBe("Demo");
@@ -62,10 +69,12 @@ describe("buildIcons()", () => {
     }
   });
 
-  // The size gate is what keeps sharp an optional peer: an icons block emitting no raster must
-  // never reach the import, so a consumer who configures none never has to install it.
   it("writes the svg and manifest without ever loading sharp when no png or ico output is configured", async () => {
-    const sharpStub = await stubSharp();
+    const loads: string[] = [];
+    const loadRasterizer = async (configKey: string): Promise<never> => {
+      loads.push(configKey);
+      throw new Error("sharp was loaded");
+    };
     const tmpDir = join(tmpdir(), `forge-icons-noraster-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     const outDir = join(tmpDir, "icons");
     mkdirSync(tmpDir, { recursive: true });
@@ -84,21 +93,51 @@ describe("buildIcons()", () => {
         ],
       };
 
-      await buildIcons(config);
+      await buildIconsWith(config, loadRasterizer);
 
       expect(readFileSync(join(outDir, "favicon.svg"), "utf-8")).toBe(
-        `<svg viewBox="0 0 24 24"><style>path{fill:#163030}</style><path d="M12 12" fill="currentColor"/></svg>`,
+        `<svg viewBox="0 0 24 24"><style>path,circle,ellipse,polygon,polyline,rect{fill:#163030}</style><path d="M12 12" fill="currentColor"/></svg>`,
       );
       expect(JSON.parse(readFileSync(join(outDir, "manifest.webmanifest"), "utf-8")).icons).toEqual([]);
-      expect(sharpStub.inputs).toEqual([]);
+      expect(loads).toEqual([]);
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
       mock.restore();
     }
   });
 
+  it("colors a master drawn without a path, its style the root's first child", async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "forge-icons-shapes-"));
+    try {
+      const srcPath = join(tmpDir, "icon.svg");
+      writeFileSync(srcPath, `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><rect width="4" height="4"/></svg>`);
+      const outDir = join(tmpDir, "icons");
+      await buildIcons({ src: srcPath, outDir, lightColor: "#163030", outputs: [{ kind: "svg", file: "favicon.svg" }] });
+      expect(readFileSync(join(outDir, "favicon.svg"), "utf-8")).toBe(
+        `<svg viewBox="0 0 24 24"><style>path,circle,ellipse,polygon,polyline,rect{fill:#163030}</style><circle cx="12" cy="12" r="10"/><rect width="4" height="4"/></svg>`,
+      );
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a master with no svg root to color, writing nothing", async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "forge-icons-noroot-"));
+    try {
+      const srcPath = join(tmpDir, "icon.svg");
+      writeFileSync(srcPath, `<svg viewBox="0 0 24 24"/>`);
+      const outDir = join(tmpDir, "icons");
+      await expect(buildIcons({ src: srcPath, outDir, lightColor: "#163030", outputs: [{ kind: "svg", file: "favicon.svg" }] })).rejects.toThrow(
+        `[forge-assets] icons.src ${srcPath} holds no \`<svg>\` root with content, so lightColor has nothing to color`,
+      );
+      expect(existsSync(outDir)).toBe(false);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   it("injects a dark-mode media rule into the svg when darkColor is set", async () => {
-    await stubSharp();
+    await createFakeSharp();
     const tmpDir = join(tmpdir(), `forge-icons-dark-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     const outDir = join(tmpDir, "icons");
     mkdirSync(tmpDir, { recursive: true });
@@ -117,7 +156,7 @@ describe("buildIcons()", () => {
       await buildIcons(config);
 
       expect(readFileSync(join(outDir, "favicon.svg"), "utf-8")).toBe(
-        `<svg><style>path{fill:#000000}@media(prefers-color-scheme:dark){path{fill:#ffffff}}</style><path d="M0 0"/></svg>`,
+        `<svg><style>path,circle,ellipse,polygon,polyline,rect{fill:#000000}@media(prefers-color-scheme:dark){path,circle,ellipse,polygon,polyline,rect{fill:#ffffff}}</style><path d="M0 0"/></svg>`,
       );
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
@@ -126,7 +165,7 @@ describe("buildIcons()", () => {
   });
 
   it("resolves every currentColor in the bytes handed to sharp, not just the first", async () => {
-    const sharpStub = await stubSharp();
+    const sharpStub = await createFakeSharp();
     const tmpDir = join(tmpdir(), `forge-icons-color-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     const outDir = join(tmpDir, "icons");
     mkdirSync(tmpDir, { recursive: true });
@@ -164,7 +203,7 @@ describe("buildIcons()", () => {
   });
 
   it("writes a prefixed output under the prefix and a root-pinned one at the asset root", async () => {
-    await stubSharp();
+    await createFakeSharp();
     const tmpDir = join(tmpdir(), `forge-icons-prefix-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     const outDir = join(tmpDir, "public");
     mkdirSync(tmpDir, { recursive: true });

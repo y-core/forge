@@ -1,6 +1,7 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC, JSX } from "../../render/jsx/types";
+import { createPresentationAttrs } from "../contracts/vocabulary";
 import type { IndicatorPlacement } from "./types";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
@@ -28,7 +29,11 @@ const IndicatorRoot: FC<JSX.IntrinsicElements["div"]> = ({ class: cls, children,
 );
 
 const IndicatorItem: FC<IndicatorItemProps> = ({ placement = "top-end", class: cls, children, "data-slot": inherited, ...rest }) => (
-  <span data-slot={slotToken("indicator-item", inherited)} data-placement={placement} class={cn(indicatorItem({ placement }), cls)} {...rest}>
+  <span
+    data-slot={slotToken("indicator-item", inherited)}
+    {...createPresentationAttrs({ placement })}
+    class={cn(indicatorItem({ placement }), cls)}
+    {...rest}>
     {children}
   </span>
 );

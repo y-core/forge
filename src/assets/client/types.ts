@@ -32,7 +32,7 @@ export interface FetchEventLike extends ExtendableEventLike {
   respondWith(response: Promise<Response>): void;
 }
 
-/** The part of a `ServiceWorkerGlobalScope` that `attachPrecache` uses, so a worker typechecks under the app's own `tsconfig`. @public */
+/** The part of a `ServiceWorkerGlobalScope` that `attachPrecache` uses. @public */
 export interface ServiceWorkerScope {
   readonly caches: CacheStorageLike;
   readonly clients: { claim(): Promise<void> };

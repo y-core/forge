@@ -1,6 +1,6 @@
 import type { RequestContext } from "@remix-run/fetch-router";
 
-import { memoizePerEnv } from "../context/env-memo";
+import { cachePendingUntilRejected, memoizePerEnv } from "../context/env-memo";
 import { base64DecodeOrNull, base64Encode } from "../crypto/primitives/base64";
 import { concatBytes, utf8Encode } from "../crypto/primitives/bytes";
 import { hmacSign, importHmacKey } from "../crypto/primitives/hmac";
@@ -40,17 +40,9 @@ function decodeWebhookSecrets(operation: string, secrets: readonly string[]): Ui
 }
 
 function createWebhookKeyCache(raws: readonly Uint8Array<ArrayBuffer>[]): () => Promise<CryptoKey[]> {
-  const keys: (Promise<CryptoKey> | undefined)[] = raws.map(() => undefined);
-  function keyFor(index: number, raw: Uint8Array<ArrayBuffer>): Promise<CryptoKey> {
-    const cached = keys[index];
-    if (cached) return cached;
-    const pending = importHmacKey(raw);
-    keys[index] = pending;
-    pending.catch(() => {
-      if (keys[index] === pending) keys[index] = undefined;
-    });
-    return pending;
-  }
+  const keys = new Map<number, Promise<CryptoKey>>();
+  const keyFor = (index: number, raw: Uint8Array<ArrayBuffer>): Promise<CryptoKey> =>
+    keys.get(index) ?? cachePendingUntilRejected(keys, index, importHmacKey(raw));
   return () => Promise.all(raws.map((raw, index) => keyFor(index, raw)));
 }
 
@@ -59,7 +51,7 @@ function assertWholeAtLeastOne(operation: string, knob: string, value: number, u
   if (value < 1) throw new Error(`${operation}: ${knob} is ${value}, below the 1-${unit} floor — ${why}.`);
 }
 
-function epochSeconds(now: (() => number) | undefined): number {
+function readEpochSeconds(now: (() => number) | undefined): number {
   return Math.floor((now?.() ?? Date.now()) / 1000);
 }
 
@@ -73,7 +65,7 @@ async function signWebhookHeaders(
   message: WebhookSignOptions,
   now: (() => number) | undefined,
 ): Promise<WebhookSignatureHeaders> {
-  const timestamp = epochSeconds(now);
+  const timestamp = readEpochSeconds(now);
   const body = typeof message.body === "string" ? utf8Encode(message.body) : message.body;
   const content = { id: message.id, timestamp, body };
   const macs = await Promise.all((await keys).map((key) => computeWebhookSignature(key, content)));
@@ -90,7 +82,7 @@ function parseWebhookTimestamp(value: string): number | null {
   return Number.isSafeInteger(seconds) ? seconds : null;
 }
 
-function webhookSignatureCandidates(header: string): Uint8Array<ArrayBuffer>[] {
+function parseWebhookSignatureCandidates(header: string): Uint8Array<ArrayBuffer>[] {
   return header
     .split(" ")
     .filter((entry) => entry !== "")
@@ -141,11 +133,11 @@ async function readVerifiedWebhook(
 
   const timestamp = parseWebhookTimestamp(stamp);
   if (timestamp === null) return err("invalid-timestamp");
-  const nowSeconds = epochSeconds(limits.now);
+  const nowSeconds = readEpochSeconds(limits.now);
   if (nowSeconds - timestamp > limits.toleranceSeconds) return err("timestamp-too-old");
   if (timestamp - nowSeconds > limits.toleranceSeconds) return err("timestamp-too-new");
 
-  const candidates = webhookSignatureCandidates(signature);
+  const candidates = parseWebhookSignatureCandidates(signature);
   if (candidates.length === 0) return err("invalid-signature");
 
   const declared = Number(request.headers.get("content-length") ?? Number.NaN);

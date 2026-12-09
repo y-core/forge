@@ -6,7 +6,7 @@ import { Image } from "./graphics";
 import { createPdfImage } from "./image";
 import { jpegBytes } from "./image.fixture";
 import { Link } from "./link";
-import { paginate } from "./paginate";
+import { paginateWithin } from "./paginate";
 import { preparePdfRender } from "./prepare";
 import type {
   PdfArchival,
@@ -37,11 +37,9 @@ const CONFORMANT: PdfRendererOptions = {
   info: { title: "Declaration", created: new Date(Date.UTC(2026, 8, 21)) },
 };
 
-// Laid out through the same typesetting the renderer resolves, because whether a run is left in the
-// base-14 pair is decided there — a default face the layout never saw makes the table read wrong.
 function pagesFor(content: PdfContent, options: PdfRendererOptions): readonly PdfPage[] {
   const doc: PdfDocument = { title: "Declaration", content };
-  return paginate(doc, {}, undefined, {}, resolveTypesetting(options.fonts, options.defaultFont));
+  return paginateWithin(doc, {}, undefined, {}, resolveTypesetting(options.fonts, options.defaultFont)).pages;
 }
 
 function rules(content: PdfContent, options: PdfRendererOptions = CONFORMANT, level: PdfArchival = "a-2b"): PdfConformanceRule[] {
@@ -100,6 +98,9 @@ describe("the one table the audit reports from and the renderer refuses on", () 
   test("refuses a link scheme an archive cannot follow on its own", () => {
     const mail = [Link({ to: { uri: "mailto:records@example.org" }, children: [Text({ children: "Write to us" })] })];
     expect(rules(mail)).toContain("link-scheme");
+    expect(conformanceViolations(pagesFor(mail, CONFORMANT), CONFORMANT, "a-2b").find((found) => found.rule === "link-scheme")?.message).toBe(
+      "PDF/A admits only http and https links, and link 1 on page 1 is not one — drop it or rewrite it",
+    );
     const web = [Link({ to: { uri: "https://example.org/terms" }, children: [Text({ children: "The terms" })] })];
     expect(rules(web)).not.toContain("link-scheme");
   });

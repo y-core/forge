@@ -46,7 +46,12 @@ audience: consumer
 
 ## 2. Mount controllers are idempotent and disposable
 
-Every mount controller is **idempotent per element and returns a disposer**, so calling one twice is safe and a controller can be torn down (§2d).
+Every mount controller **returns a disposer**, so it can be torn down (§2d), and every public one is **idempotent per element**, so calling it twice
+is safe.
+
+**A misuse the call site fixes throws; a fault in the page's markup warns.** A missing required root is the same on every run and is found at
+once, so the call throws. A selector matching nothing, or a `data-field` naming no signal, is a property of the markup the server sent, so it is
+reported with `console.warn` and that element is left unmounted.
 
 **What a controller addresses decides whether it is exported.** A controller pointed at markup the consumer wrote is public and carries its own
 per-root guard, and the barrel `src/ui/client/mod.ts` names each one. A controller that is a registered scope's `setup` body is not exported,
@@ -190,7 +195,8 @@ These consequences follow, each the rule rather than a special case:
   `unsupported` sibling for the one cause the general text misleads on — a browser Turnstile cannot run, where "disable your ad blocker" is advice
   the visitor cannot act on. **The slots are not one per cause**, because the text is the app's and the controller cannot invent English of its own.
   `retry` defaults to `auto`, so a transient fault the widget then solves takes its own message back down.
-- **A theme flip re-renders the widget, but never at the cost of a solved token**: once a token is issued the widget keeps its color. It observes
+- **A theme flip re-renders the widget, but never at the cost of a solved or a running challenge**: once a token is issued, or while a held
+  press waits on one (§2g), the widget keeps its color. It observes
   the `dark` class because `ui/chrome`'s theme signal would be a cross-namespace dependency ([`NAMESPACE_DESIGN.md`][nd-3] §3).
 
 ### 2g. Turnstile — submit mode holds the press
@@ -200,11 +206,13 @@ These consequences follow, each the rule rather than a special case:
   token, where a backgrounded tab can miss the auto-refresh and hand siteverify a `timeout-or-duplicate`. `"submit"` runs exactly one challenge at
   the press, from `htmx:config:request`; it is opt-in because render-time is the prevalent configuration. `appearance` stays an independent axis,
   as Cloudflare treats it; `src/ui/README.md` gives Cloudflare's documented pairing for submit mode.
-- **In submit mode the press is deferred, for a bounded window that always ends, and never on a widget that cannot answer.** The submitter is
-  `disabled` and `aria-busy` for the window; a render that threw, a pre-press `error-callback` or a script that never loaded lets the press through
-  unheld for `verifyTurnstile` to refuse; an interactive challenge swaps the budget to `TURNSTILE_INTERACTIVE_TIMEOUT_MS`; and on failure the held
-  request is dropped, because a tokenless POST answers with a validation error the reader cannot act on. The fallback is revealed and a second press
-  retries.
+- **In submit mode the press is deferred, for a bounded window that always ends, and never on a widget that cannot answer.** While a non-interactive
+  challenge runs, the submitter is `aria-disabled` and `aria-busy`, never natively `disabled`, which would drop a keyboard reader's focus to the
+  page; an interactive challenge releases it, since the reader is answering the widget. A second press of the held submitter is refused by
+  `resume()`'s inert-click guard, and a press of another rides the challenge in flight (§2h); a render that threw, a pre-press `error-callback` or a
+  script that never loaded lets the press through unheld for `verifyTurnstile` to refuse; an interactive challenge swaps the budget to
+  `TURNSTILE_INTERACTIVE_TIMEOUT_MS`; and on failure the held request is dropped, because a tokenless POST answers with a validation error the
+  reader cannot act on. The fallback is revealed and a second press retries.
 - **The press is held at `htmx:config:request` and replayed when the token arrives.** The controller cancels htmx's request and records the control
   pressed; on the token it dispatches the press again — a `submit` carrying that control as its submitter for a form, a `click` for a control — and
   the replayed press goes through because the token input is now filled. **Holding inside htmx's request instead would fail on each count**: htmx
@@ -225,9 +233,10 @@ These consequences follow, each the rule rather than a special case:
   `TURNSTILE_ABANDONED_EVENT` on the **form**, bubbling and not cancelable, its detail a `TurnstileAbandonedDetail`; the submitter is un-busied
   before dispatch so a handler that focuses it finds a live target. It deliberately carries no way to release the held press: reviving it is the
   tokenless POST the drop exists to prevent. Teardown is the one silent exception, since it runs mid-swap into a page already going away.
-- **Submit mode needs an htmx submission, and refuses without one.** A form with no htmx request attribute — a verb or `hx-action` — fires no
-  `htmx:config:request` and has no request to hold, so the controller reports the authoring error and falls back to `challenge="render"` — a
-  degraded form, never a dead submit button.
+- **Submit mode needs an htmx submission, and refuses without one.** The submission is an htmx request attribute — a verb or `hx-action` — on
+  the form itself or on one of its submit controls, the same elements the hold accepts. A field's or a `type="button"` control's own request
+  does not count. A form with no such submission has no request to hold, so the controller reports the authoring error and falls back to
+  `challenge="render"` — a degraded form, never a dead submit button.
 
 ### 2i. `openPopoverAt` — coordinate placement
 
@@ -316,15 +325,18 @@ first frames of the page takes the reader's first tap. A later collapse across t
 
 **It stops driving the disclosure the moment the user does, for the lifetime of the mount.** A rail that slams shut every time a phone rotates is
 worse than no controller at all. The decision is per mount and **deliberately not persisted** — a persisted override would outlive the situation
-that produced it. **The override is tracked by a counter of the controller's own writes, not by comparing state**: every programmatic write fires
-exactly one `toggle`, in order, whereas a comparison reads the user toggling _back_ to the controller's last value as the controller's own echo.
+that produced it. **A `toggle` is the controller's own only while a write of its is unreported, and only when it lands on the state that write
+set.** The platform coalesces the `toggle` of every write made in one task into a single event, so a counter of writes runs ahead of the events
+and spends the user's next toggle as the controller's echo. Each event settles every write before it, so the user toggling _back_ to the
+controller's last value reads as the user.
 
 **The disposer restores the state it found — unless the user has taken over.** Once they have, what is on screen is theirs, and restoring the
 server's state at teardown would be a second override at the worst possible moment.
 
 It throws when the element is absent or is not a disclosure, naming itself and the selector. Where the realm has no `matchMedia`, or a
 `MediaQueryList` without `addEventListener`, it warns and returns a no-op disposer, leaving the disclosure as the markup rendered it. The element is
-duck-typed on its `open` property rather than through `instanceof`, for the cross-realm reason `src/ui/README.md`'s controller primitives give.
+duck-typed on its `open` property rather than through `instanceof`: every realm has its own `HTMLDetailsElement` constructor, so `instanceof` is
+`false` for a disclosure from an iframe, and it would also refuse a disclosure a consumer implemented another way.
 
 ### 2m. `announce` — the page's one voice
 
@@ -353,6 +365,10 @@ announced: the reader hears the spinner's label only for a wait long enough to n
 <!-- rule:forge-busy-cancel-events --> htmx fires `htmx:after:request` when the response arrives and before it swaps, and `htmx:error` covers a
 network failure, which never reaches `htmx:after:request`. `htmx:finally:request` fires only after the swap, so a cancel there would silence the
 spinner the swapped content had just queued.
+
+**An open nav drawer leaves the Announcer out of the `inert` it puts on the rest of the page**, so an announcement made while the drawer is open
+still reaches the accessibility tree; every other sibling on the path from the drawer to `<body>` is inerted as before. **A native modal `<dialog>`
+is out of scope**: the browser makes everything outside it inert, the Announcer included, and forge does not move the regions into the dialog.
 
 **Without an `<Announcer />` the call is a no-op that warns once per document.** A missing announcer is one layout mistake, and a warning per call
 would bury every other one. **The state is per document**, so a frame's announcer is its own, and `within` takes any node in the document to speak
@@ -396,7 +412,8 @@ than the first line: an effect that writes the signal it reads is refused by the
 ### 3b. `registerLazyImport` loads a module on intersection
 
 `registerLazyImport` defers a dynamic import until the element carrying its `data-ref` **intersects the viewport** — an IntersectionObserver, not
-an idle callback.
+an idle callback. Any intersecting entry in a delivered batch starts the load. **A second registration for an element already registered returns
+the first one's disposer**, so `init` runs once per element (§2).
 
 **A missing anchor and a missing IntersectionObserver both report.** Either leaves the module never loaded, which is indistinguishable from never
 having been scheduled unless it is said out loud.
@@ -427,7 +444,8 @@ would otherwise never be visited, and its `setup` never run. `resume(within)` ac
 subtree.
 
 **Installing the listeners and resuming a tree are two jobs, and `resume` keeps them apart.** The delegation is installed once per **document**; the
-eager pass runs on **every** call, over the root it was given, so `resume()` followed by `resume(shadowRoot)` still visits the shadow subtree.
+eager pass runs on **every** call, over the root it was given — an element, a shadow root or a document, and the whole document when none is
+given — so `resume()` followed by `resume(shadowRoot)` still visits the shadow subtree, and `resume(element)` takes no scope outside that element.
 
 **Each call also listens inside every open shadow root it finds**, because `change`, `submit`, `reset` and `command` are not composed and never
 reach a listener on the document from inside a shadow tree. A shadow root is listened in once however many calls find it, and the listeners go with
@@ -505,7 +523,9 @@ rules replace it, and also hide an indicator on a page whose script never ran.
 
 **A 4xx `text/html` response swaps into its target, and so does a 5xx carrying `FAILURE_FRAGMENT_HEADER`; no other failure does.** An unmarked 5xx
 never swaps, even when it sends `HX-Reswap`, and a 4xx of any other type swaps nothing, `HX-Reswap` or not, and has its text spoken on the `failure`
-channel (§2m) — for an `application/problem+json` body, its `title`.
+channel (§2m) — for an `application/problem+json` body, its `title`. Any other body is spoken as sent, unbounded: forge's own refusals of that
+kind are one-line status texts, and an app that answers a swap request with JSON or another long body owns what a reader hears, as it owns the
+body of an HTML 4xx.
 
 **An HTML 4xx swaps because forge answers a refused submission with a fragment written for the target**: `defineAction`'s 422 of validation errors,
 and the `auth` actions' form re-rendered at 422 with a `FieldError`. Suppressing it would leave the reader no word of what was wrong.
@@ -522,6 +542,11 @@ in, either would replace the form or card it answers.
 
 **An element's `hx-status:` attribute overrides both rules**, because htmx reads it after `htmx:after:request`: `hx-status:403` swaps a 403 whatever
 its type, and `hx-status:5xx` swaps an unmarked 5xx. A handler that answers a swap request with an HTML 4xx owns the body it sends.
+
+**An HTML 4xx the Cloudflare edge answers with — a WAF block, a rate-limit page — swaps like the app's own, and that is accepted.** The entry
+cannot tell an edge page from a fragment the app wrote for the target without a marker on every app 4xx, which would break each handler that
+answers a swap with an HTML 4xx today. An app that wants otherwise has two routes: point the swap elsewhere on its own error pages with
+`HX-Retarget` and `HX-Reswap`, or cancel the swap in an `htmx:before:swap` listener that tests the response for a header its own fragments carry.
 
 ### 4b. Why the entry listens on `document`
 

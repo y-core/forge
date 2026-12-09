@@ -9,7 +9,7 @@ import { createUserStore } from "../../src/auth/stores/users";
 import type { AuthSessionStore } from "../../src/auth/types";
 import { createD1Client } from "../../src/storage/db/client";
 import { convertUuidToBytes, generateUuidv7 } from "../../src/storage/db/uuid";
-import type { TestD1 } from "../../src/testing/d1/mod";
+import type { TestD1 } from "../../src/testing/d1/types";
 import { claimedEmailChange, insertSession, openAuthD1, securityEvents, sessionCount, signedUp, tokenHash } from "./auth-d1.fixture";
 
 const SIGNED_IN_AT = 1_000;
@@ -277,10 +277,14 @@ test("setDeactivated(true) deletes the user's sessions and leaves another user's
   await signedIn(owner);
   await signedIn(owner);
   await signedIn(other);
-  expect(await createAdminUserStore(createD1Client(db.binding)).setDeactivated(owner, true, SIGNED_IN_AT + 1, generateUuidv7())).toEqual({
-    ok: true,
-    data: "changed",
-  });
+  expect(
+    await createAdminUserStore(createD1Client(db.binding)).setDeactivated({
+      id: owner,
+      deactivated: true,
+      at: SIGNED_IN_AT + 1,
+      adminId: generateUuidv7(),
+    }),
+  ).toEqual({ ok: true, data: "changed" });
   expect([await sessionCount(db, owner), await sessionCount(db, other)]).toEqual([0, 1]);
 });
 
@@ -311,37 +315,37 @@ test.describe("revocation", () => {
 
   test("revoke deletes the owner's named session and records sessions-revoked naming the acting one", async () => {
     const { owner, keep, ids } = await scene();
-    expect(await sessions.revoke(owner, ids.first, AT, { keep })).toEqual({ ok: true, data: true });
+    expect(await sessions.revoke(owner, ids.first, AT, { sessionTokenHash: keep })).toEqual({ ok: true, data: true });
     expect((await liveIds(sessions, owner, AT)).sort()).toEqual([ids.keep, ids.second].sort());
     expect(await securityEvents(db, owner)).toEqual([revokedBy(owner, ids.keep)]);
   });
 
   test("revoke of another user's session deletes nothing and records nothing", async () => {
     const { owner, other, keep, ids } = await scene();
-    expect(await sessions.revoke(owner, ids.others, AT, { keep })).toEqual({ ok: true, data: false });
+    expect(await sessions.revoke(owner, ids.others, AT, { sessionTokenHash: keep })).toEqual({ ok: true, data: false });
     expect([await sessionCount(db, owner), await sessionCount(db, other)]).toEqual([3, 1]);
     expect([await securityEvents(db, owner), await securityEvents(db, other)]).toEqual([[], []]);
   });
 
   test("revoke of the acting session itself deletes nothing and records nothing", async () => {
     const { owner, keep, ids } = await scene();
-    expect(await sessions.revoke(owner, ids.keep, AT, { keep })).toEqual({ ok: true, data: false });
+    expect(await sessions.revoke(owner, ids.keep, AT, { sessionTokenHash: keep })).toEqual({ ok: true, data: false });
     expect(await sessionCount(db, owner)).toBe(3);
     expect(await securityEvents(db, owner)).toEqual([]);
   });
 
   test("revokeOthers spares the kept session and records one sessions-revoked naming it, and a second call that deletes nothing records nothing", async () => {
     const { owner, other, keep, ids } = await scene();
-    expect(await sessions.revokeOthers(owner, AT, { keep })).toEqual({ ok: true, data: 2 });
+    expect(await sessions.revokeOthers(owner, AT, { sessionTokenHash: keep })).toEqual({ ok: true, data: 2 });
     expect(await liveIds(sessions, owner, AT)).toEqual([ids.keep]);
     expect(await sessionCount(db, other)).toBe(1);
-    expect(await sessions.revokeOthers(owner, AT, { keep })).toEqual({ ok: true, data: 0 });
+    expect(await sessions.revokeOthers(owner, AT, { sessionTokenHash: keep })).toEqual({ ok: true, data: 0 });
     expect(await securityEvents(db, owner)).toEqual([revokedBy(owner, ids.keep)]);
   });
 
   test("revokeOthers with no kept session deletes every one the owner holds and records an event naming none", async () => {
     const { owner, other } = await scene();
-    expect(await sessions.revokeOthers(owner, AT, { keep: null })).toEqual({ ok: true, data: 3 });
+    expect(await sessions.revokeOthers(owner, AT, { sessionTokenHash: null })).toEqual({ ok: true, data: 3 });
     expect([await sessionCount(db, owner), await sessionCount(db, other)]).toEqual([0, 1]);
     expect(await securityEvents(db, owner)).toEqual([revokedBy(owner, null)]);
   });
@@ -353,12 +357,12 @@ test.describe("revocation", () => {
     await signedIn(owner);
     await signedIn(owner);
     const bystander = await signedIn(other);
-    expect(await sessions.revokeOthers(owner, SIGNED_IN_AT, { keep: kept })).toEqual({ ok: true, data: 2 });
+    expect(await sessions.revokeOthers(owner, SIGNED_IN_AT, { sessionTokenHash: kept })).toEqual({ ok: true, data: 2 });
     expect([await sessionCount(db, owner), await sessionCount(db, other)]).toEqual([1, 1]);
     const survivor = await sessions.resolve(kept, SIGNED_IN_AT);
     expect(survivor.ok && survivor.data?.user.id).toBe(owner);
     // Another user's token as `keep` revokes the caller's own sessions and none of that user's.
-    expect(await sessions.revokeOthers(owner, SIGNED_IN_AT, { keep: bystander })).toEqual({ ok: true, data: 1 });
+    expect(await sessions.revokeOthers(owner, SIGNED_IN_AT, { sessionTokenHash: bystander })).toEqual({ ok: true, data: 1 });
     expect([await sessionCount(db, owner), await sessionCount(db, other)]).toEqual([0, 1]);
   });
 
@@ -368,7 +372,7 @@ test.describe("revocation", () => {
     const credential = await credentials.create(
       { userId: holder, credentialId: `credential-${generateUuidv7()}`, publicKey: new Uint8Array(65), algorithm: -7, signCount: 0 },
       SIGNED_IN_AT,
-      { keep: null },
+      { sessionTokenHash: null },
     );
     if (!credential.ok) throw credential.error;
     const holderEvents = await securityEvents(db, holder);
@@ -380,7 +384,10 @@ test.describe("revocation", () => {
     await insertSession(db, { tokenHash: keep, userId: intruder, ...row });
     await insertSession(db, { tokenHash: tokenHash(), userId: intruder, ...row });
 
-    expect(await credentials.removeForUser(credential.data.id, intruder, AT, { keep }, [])).toEqual({ ok: true, data: "not-found" });
+    expect(await credentials.removeForUser(credential.data.id, intruder, AT, { sessionTokenHash: keep }, [])).toEqual({
+      ok: true,
+      data: "not-found",
+    });
     const kept = await credentials.findByCredentialId(credential.data.credentialId);
     expect(kept.ok && kept.data?.userId).toBe(holder);
     expect([await sessionCount(db, holder), await sessionCount(db, intruder)]).toEqual([2, 2]);

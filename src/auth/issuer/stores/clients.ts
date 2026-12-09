@@ -103,8 +103,15 @@ export function createAuthClientStore(db: D1Client): AuthClientStore {
       return updateClient(db, "clients.retirePreviousSecret", clientId, sql`previous_secret_hash = NULL, updated_at = ${at}`);
     },
 
-    setDisabled(clientId, disabled, at) {
-      return updateClient(db, "clients.setDisabled", clientId, sql`disabled_at = ${disabled ? at : null}, updated_at = ${at}`);
+    async setDisabled(clientId, disabled, at) {
+      if (!disabled) return updateClient(db, "clients.setDisabled", clientId, sql`disabled_at = NULL, updated_at = ${at}`);
+      const key = uuidKey(clientId);
+      if (!key) return ok(false);
+      const outcome = await db.batch([
+        sql`UPDATE auth_clients SET disabled_at = ${at}, updated_at = ${at} WHERE id = ${key}`,
+        sql`DELETE FROM auth_client_sessions WHERE client_id = ${key}`,
+      ]);
+      return outcome.ok ? ok((outcome.data[0]?.rowsWritten ?? 0) > 0) : err(storeError("clients.setDisabled", outcome.error));
     },
   };
 }

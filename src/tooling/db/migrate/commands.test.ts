@@ -6,9 +6,10 @@ import { join } from "node:path";
 import { INVENTORY_SELECT } from "../../../storage/db/schema";
 import { execute } from "../../cli/execute";
 import { createDbCommands } from "../commands";
-import { bufferedIO, cfEnvelope, composed, fakeDbIo, minimalWranglerConfig, schemaModelRows, REMOTE_AUTH } from "../db.fixture";
+import { bufferedIO, cfEnvelope, composed, createFakeDbIo, minimalWranglerConfig, schemaModelRows, REMOTE_AUTH } from "../db.fixture";
+import type { FakeDbIo } from "../db.fixture";
 import { formatComposeHeader } from "../schema/header";
-import type { DbHostConfig, FakeDbIo, Home } from "../types";
+import type { DbHostConfig, Home } from "../types";
 import { RECORDED_CHECKSUM_SELECT } from "./checksum";
 import { migrationChecksum, migrationsDigest } from "./files";
 import { schemaFingerprint } from "./fingerprint";
@@ -19,11 +20,11 @@ afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-const NOW = new Date("2026-09-11T10:00:00Z");
-const INIT = composed("CREATE TABLE users (id INTEGER PRIMARY KEY) STRICT;");
-const GENERATED_INIT = `${formatComposeHeader({ desired: {}, baseline: migrationsDigest([]), forge: "test" }, INIT)}${INIT}`;
-const INVENTORY = [{ type: "table", name: "users", tbl_name: "users", sql: INIT }];
-const FINGERPRINT = schemaFingerprint([{ type: "table", name: "users", tblName: "users", sql: INIT }]);
+const fixedNow = new Date("2026-09-11T10:00:00Z");
+const fixedInit = composed("CREATE TABLE users (id INTEGER PRIMARY KEY) STRICT;");
+const GENERATED_INIT = `${formatComposeHeader({ desired: {}, baseline: migrationsDigest([]), forge: "test" }, fixedInit)}${fixedInit}`;
+const INVENTORY = [{ type: "table", name: "users", tbl_name: "users", sql: fixedInit }];
+const fixedFingerprint = schemaFingerprint([{ type: "table", name: "users", tblName: "users", sql: fixedInit }]);
 
 const REMOTE_HOME: Home = {
   label: "remote",
@@ -55,7 +56,10 @@ function wire(io: FakeDbIo, over: { recorded?: Record<string, unknown>[] } = {})
     { match: (statement) => statement === RECORDED_CHECKSUM_SELECT, reply: () => over.recorded ?? (noTable() as never) },
     { match: (statement) => statement === INVENTORY_SELECT, reply: INVENTORY },
   );
-  io.restRules.push({ match: (url) => url.includes("/time_travel/bookmark"), reply: () => cfEnvelope({ bookmark: "bm-1" }) });
+  io.restRules.push({
+    match: (url) => url.includes("/time_travel/bookmark"),
+    reply: () => cfEnvelope({ bookmark: "00000085-0000024c-00004c6d-8e61117bf38d7ab1" }),
+  });
 }
 
 const noTable = () => {
@@ -84,7 +88,7 @@ describe("forge db migrate", () => {
 
   it("applies the pending migrations and names them", async () => {
     const root = appRoot();
-    const io = fakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: INIT }, { now: NOW });
+    const io = createFakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: fixedInit }, { now: fixedNow });
     wire(io);
 
     const result = await drive(io, ["migrate", "apply", "--root", root, "--yes"]);
@@ -95,7 +99,7 @@ describe("forge db migrate", () => {
 
   it("applies from the bare verb too, which is `migrate apply` under another name", async () => {
     const root = appRoot();
-    const io = fakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: INIT }, { now: NOW });
+    const io = createFakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: fixedInit }, { now: fixedNow });
     wire(io);
 
     const result = await drive(io, ["migrate", "--root", root, "--yes"]);
@@ -106,7 +110,7 @@ describe("forge db migrate", () => {
 
   it("prints one JSON document and nothing else under --json", async () => {
     const root = appRoot();
-    const io = fakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: INIT }, { now: NOW });
+    const io = createFakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: fixedInit }, { now: fixedNow });
     wire(io);
 
     const result = await drive(io, ["migrate", "--root", root, "--yes", "--json"]);
@@ -117,7 +121,7 @@ describe("forge db migrate", () => {
 
   it("changes nothing under --dry-run", async () => {
     const root = appRoot();
-    const io = fakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: INIT }, { now: NOW });
+    const io = createFakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: fixedInit }, { now: fixedNow });
     wire(io);
 
     const result = await drive(io, ["migrate", "--root", root, "--yes", "--dry-run"]);
@@ -128,12 +132,12 @@ describe("forge db migrate", () => {
 
   it("reports what a --to cut left behind", async () => {
     const root = appRoot();
-    const io = fakeDbIo(
+    const io = createFakeDbIo(
       {
-        [join(root, "config", "db", "migrations", "0001_init.sql")]: INIT,
+        [join(root, "config", "db", "migrations", "0001_init.sql")]: fixedInit,
         [join(root, "config", "db", "migrations", "0002_next.sql")]: "CREATE TABLE notes (id) STRICT;",
       },
-      { now: NOW },
+      { now: fixedNow },
     );
     wire(io);
 
@@ -144,7 +148,7 @@ describe("forge db migrate", () => {
 
   it("exits 1 and says why when a migration will not lint", async () => {
     const root = appRoot();
-    const io = fakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: composed("DROP TABLE users;") }, { now: NOW });
+    const io = createFakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: composed("DROP TABLE users;") }, { now: fixedNow });
     wire(io);
 
     const result = await drive(io, ["migrate", "--root", root, "--yes"]);
@@ -156,7 +160,7 @@ describe("forge db migrate", () => {
   for (const flag of ["--no-lint", "--allow-warnings", "--allow-drift"]) {
     it(`rejects ${flag} as an unknown flag, applying nothing`, async () => {
       const root = appRoot();
-      const io = fakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: composed("DROP TABLE users;") }, { now: NOW });
+      const io = createFakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: composed("DROP TABLE users;") }, { now: fixedNow });
       wire(io);
 
       const result = await drive(io, ["migrate", "--root", root, "--yes", flag]);
@@ -190,7 +194,7 @@ describe("forge db migrate", () => {
       const root = appRoot();
       const config = minimalWranglerConfig(root, { d1_databases: databases });
       writeFileSync(config.path, config.text, "utf-8");
-      const io = fakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: INIT }, { now: NOW });
+      const io = createFakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: fixedInit }, { now: fixedNow });
       wire(io);
 
       const result = await drive(io, ["migrate", "--root", root, "--yes", ...extra]);
@@ -223,7 +227,10 @@ describe("forge db migrate against the deployed database", () => {
   ] as const) {
     it(`reaches the database under ${flag} only through DbIo.fetch, never the global fetch`, async () => {
       const root = appRoot();
-      const io = fakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: GENERATED_INIT }, { now: NOW, homes: [REMOTE_HOME] });
+      const io = createFakeDbIo(
+        { [join(root, "config", "db", "migrations", "0001_init.sql")]: GENERATED_INIT },
+        { now: fixedNow, homes: [REMOTE_HOME] },
+      );
       wire(io);
 
       const { sent, value: result } = await recordingGlobalFetch(() => drive(io, ["migrate", "--root", root, "--target", "remote", flag]));
@@ -233,21 +240,42 @@ describe("forge db migrate against the deployed database", () => {
     });
   }
 
-  it("prints the same --dry-run --json document it always has, with no pending list", async () => {
+  it("prints the pending list in the --dry-run --json document", async () => {
     const root = appRoot();
-    const io = fakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: GENERATED_INIT }, { now: NOW, homes: [REMOTE_HOME] });
+    const io = createFakeDbIo(
+      { [join(root, "config", "db", "migrations", "0001_init.sql")]: GENERATED_INIT },
+      { now: fixedNow, homes: [REMOTE_HOME] },
+    );
     wire(io);
 
     const result = await drive(io, ["migrate", "--root", root, "--target", "remote", "--dry-run", "--json"]);
 
-    expect(result.out).toEqual(['{"target":"remote","database":"app-db","applied":[],"skipped":[],"dryRun":true}']);
+    expect(result.out).toEqual(['{"target":"remote","database":"app-db","applied":[],"skipped":[],"pending":["0001_init"],"dryRun":true}']);
+  });
+
+  it("rehearses under --dump alone, which names the dump --rehearse restores", async () => {
+    const root = appRoot();
+    const io = createFakeDbIo(
+      { [join(root, "config", "db", "migrations", "0001_init.sql")]: GENERATED_INIT },
+      { now: fixedNow, homes: [REMOTE_HOME] },
+    );
+    wire(io);
+
+    const result = await drive(io, ["migrate", "--root", root, "--target", "remote", "--yes", "--dump", "d1-backups/x/y.sql"]);
+
+    expect({ code: result.code, out: result.out, writes: sentBatches(io).filter((sql) => !sql.startsWith("SELECT")) }).toEqual({
+      code: 1,
+      out: [],
+      writes: [],
+    });
+    expect(result.err.join("\n")).toContain("--rehearse restores a dump into a local scratch database, and remote is deployed");
   });
 
   it("refuses before any request when CLOUDFLARE_API_TOKEN is not set", async () => {
     const root = appRoot();
-    const io = fakeDbIo(
+    const io = createFakeDbIo(
       { [join(root, "config", "db", "migrations", "0001_init.sql")]: GENERATED_INIT },
-      { now: NOW, homes: [REMOTE_HOME], env: { CLOUDFLARE_ACCOUNT_ID: "acct" } },
+      { now: fixedNow, homes: [REMOTE_HOME], env: { CLOUDFLARE_ACCOUNT_ID: "acct" } },
     );
     wire(io);
 
@@ -262,7 +290,7 @@ describe("forge db migrate against the deployed database", () => {
 describe("forge db migrate compose", () => {
   it("refuses --custom as a flag it does not know, writing nothing", async () => {
     const root = appRoot();
-    const io = fakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: INIT }, { now: NOW });
+    const io = createFakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: fixedInit }, { now: fixedNow });
     wire(io);
 
     const result = await drive(io, ["migrate", "compose", "add_notes", "--custom", "--root", root]);
@@ -279,7 +307,7 @@ describe("forge db migrate compose", () => {
     expect(compose?.flags["allow-destructive"]?.type).toBe("string");
 
     const root = appRoot();
-    const io = fakeDbIo({}, { now: NOW });
+    const io = createFakeDbIo({}, { now: fixedNow });
     wire(io);
     const result = await drive(io, ["migrate", "compose", "x", "--allow-destructive", "--root", root]);
     expect(result.code).toBe(1);
@@ -288,7 +316,7 @@ describe("forge db migrate compose", () => {
 
   it("refuses to compose when a declared schema's file is missing, and names it", async () => {
     const root = appRoot();
-    const io = fakeDbIo({}, { now: NOW });
+    const io = createFakeDbIo({}, { now: fixedNow });
     wire(io);
     const result = await drive(io, ["migrate", "compose", "--root", root]);
     expect(result).toEqual({ out: [], err: ["Error: schema.sql is declared in config/db.config.ts and no file is there to read"], code: 1 });
@@ -296,7 +324,7 @@ describe("forge db migrate compose", () => {
 
   it("refuses to compose when one of two declared schemas is missing, names only that one, and writes nothing", async () => {
     const root = appRoot();
-    const io = fakeDbIo({ [join(root, "a.sql")]: "CREATE TABLE a (id INTEGER PRIMARY KEY) STRICT;\n" }, { now: NOW });
+    const io = createFakeDbIo({ [join(root, "a.sql")]: "CREATE TABLE a (id INTEGER PRIMARY KEY) STRICT;\n" }, { now: fixedNow });
     wire(io);
     const before = [...io.files.keys()];
     const result = await drive(io, ["migrate", "compose", "--root", root], { schemas: ["a.sql", "b.sql"] });
@@ -306,7 +334,7 @@ describe("forge db migrate compose", () => {
 
   it("exits 0 with nothing to compose when config/db.config.ts names no schemas and there is no history", async () => {
     const root = appRoot();
-    const io = fakeDbIo({}, { now: NOW });
+    const io = createFakeDbIo({}, { now: fixedNow });
     wire(io);
     const result = await drive(io, ["migrate", "compose", "--root", root], {});
     expect(result).toEqual({
@@ -334,13 +362,13 @@ describe("forge db migrate compose", () => {
     const USERS_SCHEMA = { schemas: ["users.sql"] };
 
     function composeIo(root: string): FakeDbIo {
-      const io = fakeDbIo(
+      const io = createFakeDbIo(
         {
           [join(root, "config", "db", "migrations", "0001_init.sql")]: `${USERS_DDL};\n${NOTES_DDL};\n`,
           [join(root, "users.sql")]: `${USERS_DDL};\n`,
           [join(root, "notes.sql")]: `${NOTES_DDL};\n`,
         },
-        { now: NOW },
+        { now: fixedNow },
       );
       const ran = (file: string) => io.d1Calls.some((call) => call.source?.endsWith(file) === true);
       const declared = () => {
@@ -404,7 +432,7 @@ describe("forge db migrate compose", () => {
 
   it("exits 1 when config/db.config.ts names no schemas and a migration is on disk", async () => {
     const root = appRoot();
-    const io = fakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: INIT }, { now: NOW });
+    const io = createFakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: fixedInit }, { now: fixedNow });
     wire(io);
     const result = await drive(io, ["migrate", "compose", "--root", root], {});
     expect(result.code).toBe(1);
@@ -417,7 +445,7 @@ describe("forge db migrate compose", () => {
 describe("forge db migrate status", () => {
   it("reports a pending migration and exits 0 without --check", async () => {
     const root = appRoot();
-    const io = fakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: INIT }, { now: NOW });
+    const io = createFakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: fixedInit }, { now: fixedNow });
     wire(io);
 
     const result = await drive(io, ["migrate", "status", "--root", root]);
@@ -428,7 +456,7 @@ describe("forge db migrate status", () => {
 
   it("exits 1 under --check while anything is pending", async () => {
     const root = appRoot();
-    const io = fakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: INIT }, { now: NOW });
+    const io = createFakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: fixedInit }, { now: fixedNow });
     wire(io);
 
     const result = await drive(io, ["migrate", "status", "--root", root, "--check"]);
@@ -439,8 +467,8 @@ describe("forge db migrate status", () => {
 
   it("exits 0 under --check when every migration is applied and its fingerprint certified", async () => {
     const root = appRoot();
-    const io = fakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: INIT }, { now: NOW });
-    wire(io, { recorded: [{ name: "0001_init", sha256: migrationChecksum(INIT), applied_at: 1, fingerprint: FINGERPRINT }] });
+    const io = createFakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: fixedInit }, { now: fixedNow });
+    wire(io, { recorded: [{ name: "0001_init", sha256: migrationChecksum(fixedInit), applied_at: 1, fingerprint: fixedFingerprint }] });
 
     const result = await drive(io, ["migrate", "status", "--root", root, "--check"]);
 
@@ -450,8 +478,8 @@ describe("forge db migrate status", () => {
 
   it("exits 1 under --check when the schema fingerprint has moved since it was certified", async () => {
     const root = appRoot();
-    const io = fakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: INIT }, { now: NOW });
-    wire(io, { recorded: [{ name: "0001_init", sha256: migrationChecksum(INIT), applied_at: 1, fingerprint: "ff" }] });
+    const io = createFakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: fixedInit }, { now: fixedNow });
+    wire(io, { recorded: [{ name: "0001_init", sha256: migrationChecksum(fixedInit), applied_at: 1, fingerprint: "ff" }] });
 
     const result = await drive(io, ["migrate", "status", "--root", root, "--check"]);
 
@@ -460,8 +488,8 @@ describe("forge db migrate status", () => {
 
   it("exits 1 under --check when an applied file was edited since", async () => {
     const root = appRoot();
-    const io = fakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: INIT }, { now: NOW });
-    wire(io, { recorded: [{ name: "0001_init", sha256: "stale-hash", applied_at: 1, fingerprint: FINGERPRINT }] });
+    const io = createFakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: fixedInit }, { now: fixedNow });
+    wire(io, { recorded: [{ name: "0001_init", sha256: "stale-hash", applied_at: 1, fingerprint: fixedFingerprint }] });
 
     const result = await drive(io, ["migrate", "status", "--root", root, "--check"]);
 
@@ -479,8 +507,8 @@ describe("forge db migrate status", () => {
     const certified = schemaFingerprint(WITH_HISTORY.map(({ type, name, tbl_name, sql }) => ({ type, name, tblName: tbl_name, sql })));
 
     function historyIo(root: string, names: readonly string[]): FakeDbIo {
-      const io = fakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: INIT }, { now: NOW });
-      wire(io, { recorded: [{ name: "0001_init", sha256: migrationChecksum(INIT), applied_at: 1, fingerprint: certified }] });
+      const io = createFakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: fixedInit }, { now: fixedNow });
+      wire(io, { recorded: [{ name: "0001_init", sha256: migrationChecksum(fixedInit), applied_at: 1, fingerprint: certified }] });
       io.d1Rules.unshift(
         { match: (statement) => statement === INVENTORY_SELECT, reply: WITH_HISTORY },
         { match: (statement) => statement === 'SELECT name FROM "d1_migrations" ORDER BY id', reply: names.map((name) => ({ name })) },
@@ -518,7 +546,7 @@ describe("forge db migrate status", () => {
 
   it("prints the report as one JSON document under --json", async () => {
     const root = appRoot();
-    const io = fakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: INIT }, { now: NOW });
+    const io = createFakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: fixedInit }, { now: fixedNow });
     wire(io);
 
     const result = await drive(io, ["migrate", "status", "--root", root, "--json"]);
@@ -535,11 +563,11 @@ describe("forge db migrate status", () => {
 
 describe("forge db lint", () => {
   const migration = (root: string, name: string) => join(root, "config", "db", "migrations", `${name}.sql`);
-  const APPLIED_INIT = { name: "0001_init", sha256: migrationChecksum(INIT), applied_at: 1, fingerprint: null };
+  const APPLIED_INIT = { name: "0001_init", sha256: migrationChecksum(fixedInit), applied_at: 1, fingerprint: null };
 
   it("lints the migrations the local database does not hold yet, failing on a finding", async () => {
     const root = appRoot();
-    const io = fakeDbIo({ [migration(root, "0001_init")]: composed("DELETE FROM users;") }, { now: NOW });
+    const io = createFakeDbIo({ [migration(root, "0001_init")]: composed("DELETE FROM users;") }, { now: fixedNow });
     wire(io);
 
     const result = await drive(io, ["lint", "--root", root]);
@@ -554,7 +582,7 @@ describe("forge db lint", () => {
   it("judges only the files absent from the target's history", async () => {
     const root = appRoot();
     const applied = composed("DELETE FROM users;");
-    const io = fakeDbIo({ [migration(root, "0001_init")]: applied, [migration(root, "0002_next")]: GENERATED_INIT }, { now: NOW });
+    const io = createFakeDbIo({ [migration(root, "0001_init")]: applied, [migration(root, "0002_next")]: GENERATED_INIT }, { now: fixedNow });
     wire(io, { recorded: [{ ...APPLIED_INIT, sha256: migrationChecksum(applied) }] });
 
     const result = await drive(io, ["lint", "--root", root]);
@@ -564,13 +592,13 @@ describe("forge db lint", () => {
 
   const uncomposed: [string, string][] = [
     ["with no compose stamp", "CREATE TABLE strays (id INTEGER PRIMARY KEY) STRICT;\n"],
-    ["whose body digest fails", `${INIT}SELECT 1;\n`],
+    ["whose body digest fails", `${fixedInit}SELECT 1;\n`],
   ];
   for (const [what, sql] of uncomposed) {
     it(`fails on a migration ${what}, naming the file and telling the developer to compose it`, async () => {
       const root = appRoot();
       const path = migration(root, "0001_init");
-      const io = fakeDbIo({ [path]: sql }, { now: NOW });
+      const io = createFakeDbIo({ [path]: sql }, { now: fixedNow });
       wire(io);
 
       const result = await drive(io, ["lint", "--root", root]);
@@ -589,7 +617,7 @@ describe("forge db lint", () => {
   ] as const) {
     it(`refuses ${what}, as the CLI refuses any input a verb does not take, reading nothing`, async () => {
       const root = appRoot();
-      const io = fakeDbIo({ [migration(root, "0001_init")]: INIT }, { now: NOW });
+      const io = createFakeDbIo({ [migration(root, "0001_init")]: fixedInit }, { now: fixedNow });
       wire(io);
 
       const result = await drive(io, ["lint", ...extra, "--root", root]);
@@ -609,7 +637,7 @@ describe("forge db lint", () => {
       ],
     });
     writeFileSync(config.path, config.text, "utf-8");
-    const io = fakeDbIo({ [migration(root, "0001_init")]: INIT }, { now: NOW });
+    const io = createFakeDbIo({ [migration(root, "0001_init")]: fixedInit }, { now: fixedNow });
     wire(io);
 
     const result = await drive(io, ["lint", "--root", root]);
@@ -625,7 +653,7 @@ describe("forge db lint", () => {
       d1_databases: [{ binding: "DB", database_name: "app-db", database_id: "app-db-local", migrations_dir: "config/db/migrations" }],
     });
     writeFileSync(config.path, config.text, "utf-8");
-    const io = fakeDbIo({ [migration(root, "0001_init")]: INIT }, { now: NOW });
+    const io = createFakeDbIo({ [migration(root, "0001_init")]: fixedInit }, { now: fixedNow });
     wire(io);
 
     const result = await drive(io, ["lint", "--root", root, "--target", "remote"]);
@@ -636,7 +664,7 @@ describe("forge db lint", () => {
 
   it("reads a remote target over the D1 REST API", async () => {
     const root = appRoot();
-    const io = fakeDbIo({ [migration(root, "0001_init")]: GENERATED_INIT }, { now: NOW, homes: [REMOTE_HOME] });
+    const io = createFakeDbIo({ [migration(root, "0001_init")]: GENERATED_INIT }, { now: fixedNow, homes: [REMOTE_HOME] });
     wire(io);
 
     const result = await drive(io, ["lint", "--root", root, "--target", "remote"]);
@@ -653,7 +681,7 @@ describe("forge db lint", () => {
       columns: [{ tbl: "users", cid: 0, name: "id", type: "INTEGER", notnull: 0, dflt_value: null, pk: 1, hidden: 0 }],
     };
     const lintWith = async (sql: string) => {
-      const io = fakeDbIo({ [migration(root, "0001_init")]: INIT, [migration(root, "0002_drop")]: sql }, { now: NOW });
+      const io = createFakeDbIo({ [migration(root, "0001_init")]: fixedInit, [migration(root, "0002_drop")]: sql }, { now: fixedNow });
       wire(io, { recorded: [APPLIED_INIT] });
       const staged = () =>
         io.d1Calls.some(
@@ -679,7 +707,7 @@ describe("forge db lint", () => {
 
   it("prints one JSON document naming the target, the pending files, the findings and the approved ones", async () => {
     const root = appRoot();
-    const io = fakeDbIo({ [migration(root, "0001_init")]: composed("DELETE FROM users;") }, { now: NOW });
+    const io = createFakeDbIo({ [migration(root, "0001_init")]: composed("DELETE FROM users;") }, { now: fixedNow });
     wire(io);
 
     const result = await drive(io, ["lint", "--root", root, "--json"]);
@@ -693,12 +721,12 @@ describe("forge db lint", () => {
 
   it("checks the seeds instead of the migrations under --seeds, and exits 1 on a finding", async () => {
     const root = appRoot();
-    const io = fakeDbIo(
+    const io = createFakeDbIo(
       {
         [join(root, "config", "db", "migrations", "0001_init.sql")]: "DELETE FROM users;",
         [join(root, "seeds", "0001_users.sql")]: "INSERT INTO users (id) VALUES (1);",
       },
-      { now: NOW },
+      { now: fixedNow },
     );
     wire(io);
 
@@ -713,7 +741,10 @@ describe("forge db lint", () => {
 
   it("refuses an unbounded DELETE in a seed, and prints one JSON document holding only the findings", async () => {
     const root = appRoot();
-    const io = fakeDbIo({ [migration(root, "0001_init")]: INIT, [join(root, "seeds", "0001_wipe.sql")]: "DELETE FROM users;" }, { now: NOW });
+    const io = createFakeDbIo(
+      { [migration(root, "0001_init")]: fixedInit, [join(root, "seeds", "0001_wipe.sql")]: "DELETE FROM users;" },
+      { now: fixedNow },
+    );
     wire(io);
 
     const result = await drive(io, ["lint", "--root", root, "--seeds"]);
@@ -730,12 +761,12 @@ describe("forge db lint", () => {
 
   it("lints a seed holding an unset variable with no environment at all", async () => {
     const root = appRoot();
-    const io = fakeDbIo(
+    const io = createFakeDbIo(
       {
-        [join(root, "config", "db", "migrations", "0001_init.sql")]: INIT,
+        [join(root, "config", "db", "migrations", "0001_init.sql")]: fixedInit,
         [join(root, "seeds", "0001_users.sql")]: "INSERT OR IGNORE INTO users (id, email) VALUES (1, '${UNSET}');",
       },
-      { now: NOW },
+      { now: fixedNow },
     );
     wire(io);
 
@@ -747,12 +778,12 @@ describe("forge db lint", () => {
 
   it("passes a seed whose INSERT is safe to run twice", async () => {
     const root = appRoot();
-    const io = fakeDbIo(
+    const io = createFakeDbIo(
       {
-        [join(root, "config", "db", "migrations", "0001_init.sql")]: INIT,
+        [join(root, "config", "db", "migrations", "0001_init.sql")]: fixedInit,
         [join(root, "seeds", "0001_users.sql")]: "INSERT INTO users (id) VALUES (1) ON CONFLICT DO NOTHING;",
       },
-      { now: NOW },
+      { now: fixedNow },
     );
     wire(io);
 

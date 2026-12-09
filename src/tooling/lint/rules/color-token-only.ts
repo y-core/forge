@@ -15,7 +15,15 @@ const BARE_TOKENS = new Set(COLOR_TOKENS.filter((token) => !PALETTE_TOKEN.test(t
 // in its explicit `shadow-(color:--x)` form, which `CUSTOM_PROPERTY` does not match.
 const SHADOW_ROOTS = new Set(["shadow", "inset-shadow", "drop-shadow", "text-shadow"]);
 
-const COLOR_LITERAL = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch)\(/g;
+const COLOR_LITERAL = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb|color)\(/g;
+
+const NAMED_COLORS = new Set(
+  "aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen".split(
+    " ",
+  ),
+);
+
+const ARBITRARY_NAME = /(?<![\w-])(?:[a-z][a-z0-9-]*:)*(-?[a-z][a-z0-9-]*)-\[(color:)?([a-z]+)\]/g;
 
 // `tone.ts` declares these with `[--tone:…]` utilities, which never reach the compiled `@theme` and
 // so never appear in the generated scale; oxlint runs per file, so the declaration is unreachable.
@@ -34,6 +42,9 @@ export const colorTokenOnly = defineLintRule("forge-ui-color-token-only", {
     return classLiteralVisitor((found) => {
       const literals = new Set<string>();
       for (const match of found.text.matchAll(COLOR_LITERAL)) literals.add(match[0]);
+      for (const [, root = "", hinted, name = ""] of found.text.matchAll(ARBITRARY_NAME)) {
+        if (NAMED_COLORS.has(name) && (hinted !== undefined || ROOTS.has(root.replace(/^-/, "")))) literals.add(name);
+      }
       for (const literal of literals) {
         report(`raw color literal \`${literal}\` in a class string — resolve the color through a semantic token`, found.loc);
       }

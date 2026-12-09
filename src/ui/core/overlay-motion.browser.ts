@@ -16,7 +16,7 @@ declare global {
   }
 }
 
-const ICON = createIcon("/sprite.svg");
+const fixedIcon = createIcon("/sprite.svg");
 
 const FIXTURE = `<style>
   body { margin: 0; }
@@ -58,9 +58,9 @@ async function open(page: Page): Promise<void> {
 const panelOpacity = (page: Page) => page.evaluate(() => Number(getComputedStyle(document.querySelector("#tips") as HTMLElement).opacity));
 
 test.describe("overlay motion is the platform's", { tag: "@cross-engine" }, () => {
-  // The UA applies `@starting-style` inside the style engine, so the first painted frame is already
-  // the starting one — no frame of scheduling is needed to produce a from-value.
   test("@starting-style supplies the enter's from-value in the same task as the click", async ({ page }) => {
+    // The UA applies `@starting-style` inside the style engine, so the first painted frame is already
+    // the starting one — no frame of scheduling is needed to produce a from-value.
     await mountPopover(page);
     const enter = await page.evaluate(() => {
       const panel = document.querySelector("#tips") as HTMLElement;
@@ -95,9 +95,9 @@ test.describe("overlay motion is the platform's", { tag: "@cross-engine" }, () =
     await expect.poll(() => panelOpacity(page)).toBe(1);
   });
 
-  // Only `transition-behavior: allow-discrete` on `display` and `overlay` can hold the element in
-  // the top layer through the exit; no script can.
   test("Escape leaves the panel painted and in the top layer for the whole exit", async ({ page, browserName }) => {
+    // Only `transition-behavior: allow-discrete` on `display` and `overlay` can hold the element in
+    // the top layer through the exit; no script can.
     test.skip(
       browserName === "firefox",
       "Firefox implements neither overlay nor a display transition, so a closing popup leaves the top layer and stops rendering at once",
@@ -177,11 +177,11 @@ interface OpeningFrame {
   duration: string;
 }
 
-// A `null` trigger shows the popup directly: a tooltip has no invoker to click.
 function clickAndRead(page: Page, trigger: string | null, popup: string): Promise<OpeningFrame> {
   return page.evaluate(
     ([triggerSelector, popupSelector]) => {
       const el = document.querySelector(popupSelector) as HTMLElement;
+      // A `null` trigger shows the popup directly: a tooltip has no invoker to click.
       if (triggerSelector === null) el.showPopover();
       else (document.querySelector(triggerSelector) as HTMLElement).click();
       return {
@@ -469,8 +469,8 @@ interface Origin {
   height: number;
 }
 
-// Read once the enter has settled, so the rect is the unscaled box.
 async function originOf(page: Page, selector: string): Promise<Origin> {
+  // Read once the enter has settled, so the rect is the unscaled box.
   await expect.poll(() => opacityOf(page, selector)).toBe(1);
   return page.evaluate((target) => {
     const el = document.querySelector(target) as HTMLElement;
@@ -605,15 +605,13 @@ test.describe("the scale grows from the anchor side", { tag: "@cross-engine" }, 
 });
 
 test.describe("the disclosure height animation", { tag: "@cross-engine" }, () => {
-  // The one place `forge-ui-interaction-no-motion-on-layout` permits animating a layout property,
-  // and it is only expressible because `interpolate-size` makes `auto` an interpolable keyword.
   test("::details-content interpolates to auto rather than snapping open", async ({ page, browserName }) => {
     test.skip(browserName === "firefox", "no interpolate-size: Firefox cannot transition block-size to auto");
     test.skip(browserName === "webkit", "no interpolate-size: WebKit cannot transition block-size to auto");
     const html = await render(
       Collapsible({
         children: [
-          Collapsible.Trigger({ icon: ICON, children: "More" }),
+          Collapsible.Trigger({ icon: fixedIcon, children: "More" }),
           Collapsible.Content({ children: "Body copy that occupies real height." }),
         ],
       }),

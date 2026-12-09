@@ -4,7 +4,7 @@ import { get, route } from "@remix-run/fetch-router/routes";
 
 import { createHref, CreateHrefError, joinPatterns } from "./mod";
 
-describe("createHref re-export (F4)", () => {
+describe("createHref re-export", () => {
   it("substitutes path params into the pattern", () => {
     expect(createHref("/users/:id", { id: "42" })).toBe("/users/42");
   });
@@ -17,7 +17,6 @@ describe("createHref re-export (F4)", () => {
     expect(createHref("/search", undefined, { searchParams: new URLSearchParams({ q: "a b&c" }) })).toBe("/search?q=a+b%26c");
   });
 
-  // A dot is a pathname delimiter now, so a param carrying one escapes rather than splitting.
   it("percent-encodes a dot inside a param value", () => {
     expect(createHref("/files/:name", { name: "report.pdf" })).toBe("/files/report%2Epdf");
   });
@@ -58,7 +57,7 @@ describe("createHref re-export (F4)", () => {
   });
 });
 
-describe("joinPatterns re-export (F4)", () => {
+describe("joinPatterns re-export", () => {
   const separators: readonly { base: string; next: string; joined: string }[] = [
     { base: "a", next: "b", joined: "/a/b" },
     { base: "a/", next: "b", joined: "/a/b" },

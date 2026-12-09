@@ -12,10 +12,10 @@ export const ANNOUNCER_REGION_SLOTS: Readonly<Record<AnnouncePoliteness, string>
 /** How long a channel waits for a later message before it speaks its latest one. @public */
 export const ANNOUNCE_SETTLE_MS = 200;
 
-/** How long a spoken message stays in its region before it is removed, so a browse-mode reader never meets stale text. @public */
+/** How long a spoken message stays in its region before it is removed. @public */
 export const ANNOUNCE_LINGER_MS = 7000;
 
-/** The channel a busy indicator's label is announced on, and cancelled on when the wait ends. @public */
+/** The channel a busy indicator's label is announced on, and canceled on when the wait ends. @public */
 export const ANNOUNCE_BUSY_CHANNEL = "busy";
 
 /** The channel the first field error of a failed submission is announced on. @public */

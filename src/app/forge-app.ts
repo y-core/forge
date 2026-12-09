@@ -5,8 +5,8 @@ import { createMatcher, createMultiMatcher, MatcherResourceError } from "@remix-
 
 import { disclosedErrorMessage } from "#relax/error-page";
 
-import type { Config } from "../config/config";
 import { resolveConfig } from "../config/config";
+import { retrieveConfig } from "../config/registry";
 import { createContextVar } from "../context/accessor";
 import { mergePendingHeaders } from "../context/pending-headers";
 import { matchedRoutePattern } from "../context/route-pattern";
@@ -23,7 +23,7 @@ import { convertToError } from "../result/result";
 import { createRefusalAnswer } from "../security/refusal";
 import { requestIdCtx } from "../security/request-id";
 import { fallbackErrorDocument } from "./error-page";
-import { BASELINE_HEADERS, hardenedText, withBaselineHeaders } from "./hardened-response";
+import { baselineHeadersFor, hardenedText, withBaselineHeaders } from "./hardened-response";
 import { shellCtx } from "./shell";
 import type { PageShell } from "./types";
 import type { GlobalMiddlewareEntry, MethodMismatch, RequestState } from "./types";
@@ -47,7 +47,6 @@ function foldMergedVary(response: Response, headers: Headers): void {
   headers.set("vary", vary.has("*") ? "*" : vary.toString());
 }
 
-// forge governs every matcher to hold a consumer's routing to a Workers-shaped budget.
 const MATCHER_LIMITS: MatcherLimits = { maxPatternSize: 4096, maxMatcherSize: 1024 * 1024, maxMatchWork: 200_000 };
 
 function toPatternSource(path: string): string {
@@ -152,8 +151,6 @@ export class Forge<Bindings extends object = Record<string, unknown>> {
   private _onError?: (err: Error, c: AppContext<Bindings>) => Response | Promise<Response>;
   private _notFound?: (c: AppContext<Bindings>, config: unknown) => Response | Promise<Response>;
   private _methodMismatch: MethodMismatch = "notFound";
-  /** Config store attached by `registerConfig`. @internal */
-  configStore?: Config<unknown>;
   private _shell?: PageShell<Bindings>;
 
   constructor(logger?: Logger | ((env: Bindings) => Logger)) {
@@ -162,6 +159,7 @@ export class Forge<Bindings extends object = Record<string, unknown>> {
     this._setup = createRouter({ matcher: checkingRoutes(this._matcher) });
   }
 
+  /** Registers the answer to an error a request throws, in place of forge's `500` page; if it throws too, that page answers. */
   setOnError(fn: (err: Error, c: AppContext<Bindings>) => Response | Promise<Response>): void {
     this._onError = fn;
   }
@@ -179,7 +177,7 @@ export class Forge<Bindings extends object = Record<string, unknown>> {
   /** Renders the app's not-found answer, or forge's default when none is registered. @internal */
   notFound(c: AppContext<Bindings>, config: unknown): Response | Promise<Response> {
     if (this._notFound) return this._notFound(c, config);
-    return hardenedText("Not Found", 404);
+    return hardenedText(c, "Not Found", 404);
   }
 
   /** Registers the document shell every mounted page renders into — the single writer of that slot. */
@@ -187,7 +185,7 @@ export class Forge<Bindings extends object = Record<string, unknown>> {
     this._shell = shell;
   }
 
-  /** Register path-scoped middleware. `"*"` matches all paths; `"/api/*"` matches the prefix; an array matches any of them. */
+  /** Registers middleware on a path pattern, or on any pattern of an array; an empty array throws. */
   use(path: string | readonly string[], ...handlers: Middleware[]): void {
     if (this._router) {
       throw new Error(
@@ -195,7 +193,11 @@ export class Forge<Bindings extends object = Record<string, unknown>> {
       );
     }
     const paths = typeof path === "string" ? [path] : path;
-    if (paths.length === 0) return;
+    if (paths.length === 0) {
+      throw new Error(
+        'Forge.use: the path list is empty, so these handlers would run on no request — pass "*" for every path, or the paths they guard.',
+      );
+    }
     this._globals.push({ matcher: compileGuardMatcher(paths), handlers });
   }
 
@@ -291,7 +293,7 @@ export class Forge<Bindings extends object = Record<string, unknown>> {
         const c = getAppContext<Bindings>(context);
         return this.notFound(c, c.config);
       }
-      return hardenedText("Method Not Allowed", 405, allow === null ? undefined : { allow });
+      return hardenedText(context, "Method Not Allowed", 405, allow === null ? undefined : { allow });
     };
 
     // Ahead of dispatch, whose `matchAll` would read a replacement URL object as a fresh request's.
@@ -340,7 +342,7 @@ export class Forge<Bindings extends object = Record<string, unknown>> {
     try {
       // Inside the try so a deployment defect produces the app's own error page rather than
       // escaping `fetch` and letting the runtime render its own untouchable one.
-      const config = resolveConfig(this.configStore, (env ?? {}) as object);
+      const config = resolveConfig(retrieveConfig(this), (env ?? {}) as object);
       this._requestState.set(req, { env, executionCtx, config });
       this._router ??= this._buildRouter();
 
@@ -352,21 +354,17 @@ export class Forge<Bindings extends object = Record<string, unknown>> {
     }
   }
 
-  /** Strips the body from a derived GET response, cancelling the stream it abandons. */
+  /** Strips the body from a derived GET response, canceling the stream it abandons. */
   private async _toHeadResponse(res: Response): Promise<Response> {
     await res.body?.cancel();
     return new Response(null, { status: res.status, headers: res.headers });
   }
 
   private async _handleError(err: Error, context: AppContext<Bindings>): Promise<Response> {
-    // A disconnected client is cancellation, not a failure: nothing to report and nobody to render
-    // for. Checked before the override so a consumer's page is not built for a gone request.
     if (context.request.signal.aborted) return new Response(null, { status: 499 });
     const log = requestLog.getOptional(context)?.child({ source: "app" }) ?? this._fallbackLogger(context.env);
     log.error("Unhandled error", { thrown: serializeError(err) });
-    // An `onError` page is the consumer's markup, built without the baseline; out of the chain nothing
-    // else would add it, and in the chain `applyHeaders` still set-overwrites it with the queued policy.
-    const res = withBaselineHeaders(await this._renderError(err, context, log));
+    const res = withBaselineHeaders(context, await this._renderError(err, context, log));
     // Nothing else covers the core: `createRequestLogger`'s `finally` has already run on the guard-throw path,
     // and the fallback logger has no middleware to flush it at all.
     const flush = log.flush();
@@ -398,11 +396,10 @@ export class Forge<Bindings extends object = Record<string, unknown>> {
         log.error("onError override threw", { thrown: serializeError(overrideErr), original: serializeError(err) });
       }
     }
-    // Only ever echoed, never generated here: an id exists only where `createRequestIdMiddleware` ran.
     const reference = requestIdCtx.getOptional(context);
     return new Response(fallbackErrorDocument(err, reference, disclosedErrorMessage), {
       status: 500,
-      headers: { ...BASELINE_HEADERS, "content-type": "text/html; charset=utf-8", ...(reference ? { "x-request-id": reference } : {}) },
+      headers: { ...baselineHeadersFor(context), "content-type": "text/html; charset=utf-8", ...(reference ? { "x-request-id": reference } : {}) },
     });
   }
 

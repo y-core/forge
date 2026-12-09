@@ -4,7 +4,7 @@ import { getAppContext } from "../context/types";
 import type { Forge } from "./forge-app";
 import type { HasAssets } from "./types";
 
-/** Registers the static-asset catch-all handler onto a Forge app, which must be the last registration. @public */
+/** Registers the static-asset catch-all handler onto a Forge app. @public */
 export function applyAssets<Bindings extends HasAssets = HasAssets>(app: Forge<Bindings>, path = "*"): void {
   app.map(path, serveAssets(app));
 }

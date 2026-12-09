@@ -53,15 +53,25 @@ const HX_SELECTOR_ATTRS: ReadonlySet<string> = new Set([
 
 const HX_REQUEST_ATTRS: ReadonlySet<string> = new Set(["hx-action", "hx-get", "hx-post", "hx-put", "hx-patch", "hx-delete", "hx-query"]);
 
-function hxBaseName(attribute: string): string {
+// htmx's `metaCharacter` may replace the default `:`, so a modifier is stripped after any separator.
+const HX_MODIFIER_SUFFIX = /(?:[^a-z0-9](?:inherited|append|[0-9][0-9x]{0,2}))+$/;
+
+/** An htmx attribute's base name as htmx reads it: lowercased, without a `data-` prefix or any modifier suffix, under any `metaCharacter`. @internal */
+export function hxBaseName(attribute: string): string {
   const lower = attribute.toLowerCase();
   const unprefixed = lower.startsWith("data-") ? lower.slice("data-".length) : lower;
-  return unprefixed.split(":")[0] ?? unprefixed;
+  return (unprefixed.split(":")[0] ?? unprefixed).replace(HX_MODIFIER_SUFFIX, "");
 }
 
 /** Whether an attribute names an event handler: a bare `on*` name or any `hx-on` spelling, in any casing or prefix. @internal */
 export function isHandlerAttr(attribute: string): boolean {
   return attribute.toLowerCase().startsWith("on") || hxBaseName(attribute).startsWith("hx-on");
+}
+
+/** Whether an `hx-confirm` value is script htmx evaluates: one that begins `js:` or `javascript:`, in any casing after trimming. @internal */
+export function isScriptConfirm(value: string): boolean {
+  const normalized = value.trim().toLowerCase();
+  return normalized.startsWith("js:") || normalized.startsWith("javascript:");
 }
 
 /** Whether an attribute may never be driven by a signal: a handler name, bare or any `hx-on` spelling, an htmx attribute htmx evaluates as script or swap configuration or reads as a selector, plus `srcdoc` and `style`. @public */

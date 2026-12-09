@@ -3,7 +3,7 @@ import { sql } from "../../storage/db/sql";
 import type { D1Client, SqlFragment } from "../../storage/db/types";
 import { deriveUuidv7Floor } from "../../storage/db/uuid";
 import { AUTH_LAPSED_ACCESS_TOKEN_TTL_MS, AUTH_SECURITY_EVENT_TTL_MS, AUTH_UNVERIFIED_USER_TTL_MS, AUTH_USER_TOMBSTONE_TTL_MS } from "../config";
-import { authLimit } from "../limits";
+import { resolveAuthLimit } from "../limits";
 import type { AuthStoreResult } from "../types";
 import { isAppKeyDeleteRefusal, storeError } from "./rows";
 import type { AuthEphemeraPurgeOptions, AuthEphemeraPurgeReport } from "./types";
@@ -20,7 +20,7 @@ const PURGE_USER_STEP_ROWS = 100;
 
 const PURGE_STEPS_PER_TABLE = 8;
 
-type PurgedTable = keyof AuthEphemeraPurgeReport["deleted"];
+type PurgedTable = AuthEphemeraPurgeReport["deleted"][number]["table"];
 
 interface PurgeStep {
   readonly table: PurgedTable;
@@ -37,7 +37,7 @@ interface PurgedRows {
 /** The separator between an ephemeral store's prefix and the caller's key. @internal */
 export const EPHEMERAL_SEPARATOR = "||";
 
-/** Joins a store's prefix to a caller's key; `assertEphemeralPrefix` keeps the separator out of the prefix, so the first one in a key ends it and two stores over one table cannot collide. @internal */
+/** Joins a store's prefix to a caller's key. @internal */
 export function ephemeralKey(prefix: string, key: string): string {
   return `${prefix}${EPHEMERAL_SEPARATOR}${key}`;
 }
@@ -71,25 +71,25 @@ export function ephemeralExpiry(ttlSeconds: number): number {
 
 // A dead ephemeral row is already inert, since every read holds it against the clock; an unverified
 // account is not, because sign-up writes one for any address asked about and nothing else removes it.
-/** Deletes, in bounded steps, the challenge, nonce and session rows that expired at or before `at`, every security event older than `securityEventTtlMs`, every access token revoked or expired `lapsedAccessTokenTtlMs` before `at`, every tombstone but the newest older than `AUTH_USER_TOMBSTONE_TTL_MS`, and every account but an administrator still unverified `unverifiedUserTtlMs` after it was created, reporting what it deleted, which tables a constraint blocked, and whether any lapsed row remains. Call it from a scheduled handler. @public */
+/** Deletes, in bounded steps, the challenge, nonce and session rows that expired at or before `at`, every security event older than `securityEventTtlMs`, every access token revoked or expired `lapsedAccessTokenTtlMs` before `at`, every tombstone but the newest older than `AUTH_USER_TOMBSTONE_TTL_MS`, and every account but an administrator still unverified `unverifiedUserTtlMs` after it was created, reporting what it deleted, which tables a constraint blocked, and whether any lapsed row remains. @public */
 export async function purgeAuthEphemera(
   db: D1Client,
   at: number,
   options: AuthEphemeraPurgeOptions = {},
 ): Promise<AuthStoreResult<AuthEphemeraPurgeReport>> {
-  const unverifiedUserTtlMs = authLimit("purgeAuthEphemera", "unverifiedUserTtlMs", options.unverifiedUserTtlMs, {
+  const unverifiedUserTtlMs = resolveAuthLimit("purgeAuthEphemera", "unverifiedUserTtlMs", options.unverifiedUserTtlMs, {
     fallback: AUTH_UNVERIFIED_USER_TTL_MS,
     min: MIN_UNVERIFIED_USER_TTL_MS,
     unit: "millisecond",
     floor: "an account deleted inside an hour can lose the sign-up whose code is still on its way",
   });
-  const securityEventTtlMs = authLimit("purgeAuthEphemera", "securityEventTtlMs", options.securityEventTtlMs, {
+  const securityEventTtlMs = resolveAuthLimit("purgeAuthEphemera", "securityEventTtlMs", options.securityEventTtlMs, {
     fallback: AUTH_SECURITY_EVENT_TTL_MS,
     min: MIN_SECURITY_EVENT_TTL_MS,
     unit: "millisecond",
     floor: "a record kept under thirty days is gone before most account holders notice a change they did not make",
   });
-  const lapsedAccessTokenTtlMs = authLimit("purgeAuthEphemera", "lapsedAccessTokenTtlMs", options.lapsedAccessTokenTtlMs, {
+  const lapsedAccessTokenTtlMs = resolveAuthLimit("purgeAuthEphemera", "lapsedAccessTokenTtlMs", options.lapsedAccessTokenTtlMs, {
     fallback: AUTH_LAPSED_ACCESS_TOKEN_TTL_MS,
     min: MIN_LAPSED_ACCESS_TOKEN_TTL_MS,
     unit: "millisecond",
@@ -117,7 +117,7 @@ export async function purgeAuthEphemera(
         sql`DELETE FROM auth_nonces WHERE rowid IN (SELECT rowid FROM auth_nonces WHERE expires_at <= ${at} ORDER BY expires_at LIMIT ${limit}) RETURNING rowid`,
     },
     {
-      table: "signIns",
+      table: "sessions",
       rows: PURGE_STEP_ROWS,
       statement: (limit) =>
         sql`DELETE FROM auth_sessions WHERE rowid IN (SELECT rowid FROM auth_sessions WHERE expires_at <= ${at} ORDER BY expires_at LIMIT ${limit}) RETURNING rowid`,
@@ -129,7 +129,7 @@ export async function purgeAuthEphemera(
         sql`DELETE FROM auth_security_events WHERE rowid IN (SELECT rowid FROM auth_security_events WHERE id < ${eventFloor} ORDER BY id LIMIT ${limit}) RETURNING rowid`,
     },
     {
-      table: "accessGrants",
+      table: "accessTokens",
       rows: PURGE_STEP_ROWS,
       // The predicate restates `auth_access_tokens_lapsed`'s own, which is what lets SQLite read the partial index.
       statement: (limit) =>
@@ -140,7 +140,6 @@ export async function purgeAuthEphemera(
     {
       table: "tombstones",
       rows: PURGE_STEP_ROWS,
-      // `seq` has no AUTOINCREMENT, so SQLite issues one above the highest left: deleting the newest would reissue a seq at or below an app's cursor.
       statement: (limit) =>
         sql`DELETE FROM auth_user_tombstones WHERE seq IN (SELECT seq FROM auth_user_tombstones
               WHERE deleted_at < ${tombstoneCutoff} AND seq < (SELECT MAX(seq) FROM auth_user_tombstones)
@@ -153,13 +152,13 @@ export async function purgeAuthEphemera(
         sql`DELETE FROM auth_users WHERE rowid IN (SELECT rowid FROM auth_users WHERE email_verified_at IS NULL AND is_admin = 0 AND created_at <= ${userCutoff} ORDER BY created_at LIMIT ${limit}) RETURNING rowid`,
     },
   ];
-  const deleted = { challenges: 0, nonces: 0, signIns: 0, users: 0, securityEvents: 0, accessGrants: 0, tombstones: 0 };
+  const deleted: { table: PurgedTable; rows: number }[] = [];
   const blocked: PurgedTable[] = [];
   let complete = true;
   for (const step of steps) {
     const purged = await purgeTable(db, step);
     if (!purged.ok) return purged;
-    deleted[step.table] = purged.data.deleted;
+    deleted.push({ table: step.table, rows: purged.data.deleted });
     complete &&= purged.data.complete;
     if (purged.data.blocked) blocked.push(step.table);
   }

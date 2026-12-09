@@ -7,7 +7,7 @@ import { readDeployment } from "../cf/config/environment";
 import type { CfAuth } from "../cf/types";
 import { CliError } from "../cli/errors";
 import type { CliContext } from "../cli/types";
-import { PLAIN } from "../term/color";
+import { stylePlain } from "../term/color";
 import { d1Entries, resolveDbConfig } from "./config";
 import { DEFAULT_DB_CONFIG, loadHostConfig, migrationsDirRefusal } from "./declared";
 import { resolveHome } from "./home";
@@ -46,14 +46,14 @@ export async function resolveDbContext(flags: SharedDbFlags, ctx?: CliContext, o
   const config = resolveDbConfig({ root, config: flags.config, db: flags.db, env: flags.env, target: flags.target });
   const home = resolveHome(config, io, isRemotePlace(config.target.place) ? await deployedCredentials(config, io) : null);
   const host = overrides.host ?? (await loadHostConfig(root, DEFAULT_DB_CONFIG, false));
-  const run: DbRunContext = { config, home, io, host, json, yes: Boolean(flags.yes), style: json ? PLAIN : (ctx?.out ?? PLAIN), print };
+  const run: DbRunContext = { config, home, io, host, json, yes: Boolean(flags.yes), style: json ? stylePlain : (ctx?.out ?? stylePlain), print };
   const entry = d1Entries(config.config, config.env).find((candidate) => candidate.binding === config.entry.binding);
   const refusal = migrationsDirRefusal(run, entry?.migrations_dir, entry?.migrations_pattern);
   if (refusal !== null) throw new CliError("invalid-args", refusal);
   return run;
 }
 
-/** The lifetime of one `forge db` verb: every handle it opened over local state is released before it returns, since an open one keeps a workerd process alive and the process would never exit. @public */
+/** The lifetime of one `forge db` verb: every handle it opened over local state is released before it returns. @public */
 export async function withDbRun<T>(
   flags: SharedDbFlags,
   ctx: CliContext | undefined,
@@ -68,7 +68,7 @@ export async function withDbRun<T>(
   }
 }
 
-/** Where a confirmation prints: stderr under `--json`, so stdout stays the one JSON document, and stdout otherwise. @public */
+/** Where a confirmation prints: stderr under `--json`, else stdout. @public */
 export function resolveConfirmPrinter(run: DbRunContext): (line: string) => void {
   return run.json ? (line) => run.io.log(line) : run.print;
 }

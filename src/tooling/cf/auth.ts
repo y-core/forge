@@ -33,7 +33,7 @@ function refuseMissing(missing: readonly string[], scope: string): never {
   );
 }
 
-/** The Cloudflare API token from `CLOUDFLARE_API_TOKEN`, refused naming the variable and the `scope` the token needs, never a value. @internal */
+/** The Cloudflare API token from `CLOUDFLARE_API_TOKEN`, refused naming the variable and the `scope` the token needs. @internal */
 export function readCfApiToken(env: CfCredentialEnv, scope: string): string {
   const apiToken = present(env, "CLOUDFLARE_API_TOKEN");
   if (apiToken === null) refuseMissing(["CLOUDFLARE_API_TOKEN"], scope);
@@ -105,7 +105,7 @@ function chooseAccount(accounts: readonly CfAccount[], env: CfCredentialEnv, sco
   );
 }
 
-/** The Cloudflare credentials as wrangler resolves them: the token from `CLOUDFLARE_API_TOKEN`, and the account from the config's `account_id`, else `CLOUDFLARE_ACCOUNT_ID`, else the one account the token reaches. @internal */
+/** The Cloudflare credentials, resolved as wrangler resolves them. @internal */
 export async function resolveCfAuth(request: CfAuthRequest): Promise<CfAuth> {
   const { env, scope } = request;
   const apiToken = readCfApiToken(env, scope);

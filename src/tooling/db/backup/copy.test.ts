@@ -1,28 +1,29 @@
 import { describe, expect, it } from "bun:test";
 
-import { fakeBackupBucket } from "../../../storage/backup/backup.fixture";
+import { createFakeBackupBucket } from "../../../storage/backup/backup.fixture";
 import type { FakeBackupBucket } from "../../../storage/backup/backup.fixture";
-import { sidecarKey } from "../../../storage/backup/list";
+import { deriveSidecarKey } from "../../../storage/backup/list";
 import type { D1BackupSidecar } from "../../../storage/backup/types";
 import type { WranglerConfig } from "../../cf/types";
-import { PLAIN } from "../../term/color";
-import { fakeDbIo, r2RestRules, REMOTE_AUTH } from "../db.fixture";
+import { stylePlain } from "../../term/color";
+import { createFakeDbIo, r2RestRules, REMOTE_AUTH } from "../db.fixture";
+import type { FakeDbIo } from "../db.fixture";
 import { sha256 } from "../digest";
 import { appHome } from "../home";
-import type { DbConfig, DbRunContext, FakeDbIo, Home } from "../types";
+import type { DbConfig, DbRunContext, Home } from "../types";
 import { listDumps, pullDump, pushDump } from "./copy";
 import { resolveDumpSource } from "./dumps";
 import { restBackupBucket } from "./rest-bucket";
 import { backupKey } from "./store";
 
 const DB_ID = "0f8c2a5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a";
-const KEY = backupKey(undefined, DB_ID, new Date("2026-09-11T09:00:00Z"), "local-1");
-const FILE = KEY.split("/").at(-1) ?? "";
+const fixedKey = backupKey({ databaseId: DB_ID, at: new Date("2026-09-11T09:00:00Z"), bookmark: "local-1" });
+const fixedFile = fixedKey.split("/").at(-1) ?? "";
 const DUMP = `PRAGMA defer_foreign_keys=TRUE;\nCREATE TABLE notes (body TEXT);\n${"INSERT INTO \"notes\" VALUES('BEGIN TRANSACTION; ü');\n".repeat(40)}`;
 
 function sidecarOf(dump: string, over: Partial<D1BackupSidecar> = {}): D1BackupSidecar {
   return {
-    key: KEY,
+    key: fixedKey,
     databaseId: DB_ID,
     bookmark: "local-1",
     takenAt: "2026-09-11T09:00:00.000Z",
@@ -37,8 +38,9 @@ function sidecarOf(dump: string, over: Partial<D1BackupSidecar> = {}): D1BackupS
   };
 }
 
-// Key order differs from the schema's, so a copy that re-serialized the sidecar would show.
-const SIDECAR_TEXT = ({ rows, ...rest }: D1BackupSidecar) => JSON.stringify({ rows, ...rest });
+const formatSidecarText = ({ rows, ...rest }: D1BackupSidecar) =>
+  // Key order differs from the schema's, so a copy that re-serialized the sidecar would show.
+  JSON.stringify({ rows, ...rest });
 
 const CONFIG: DbConfig = {
   root: "/app",
@@ -61,15 +63,15 @@ async function context(
   dump: string | null = DUMP,
   sidecar: D1BackupSidecar | null = sidecarOf(DUMP),
 ): Promise<{ run: DbRunContext; io: FakeDbIo; bucket: FakeBackupBucket }> {
-  const io = fakeDbIo();
-  const bucket = fakeBackupBucket(1);
-  if (dump !== null) await bucket.put(KEY, dump);
-  if (sidecar !== null) await bucket.put(sidecarKey(KEY), SIDECAR_TEXT(sidecar));
+  const io = createFakeDbIo();
+  const bucket = createFakeBackupBucket(1);
+  if (dump !== null) await bucket.put(fixedKey, dump);
+  if (sidecar !== null) await bucket.put(deriveSidecarKey(fixedKey), formatSidecarText(sidecar));
   if (where === "local") io.buckets.set("BACKUPS", bucket);
   else io.restRules.push(...r2RestRules(bucket));
   const home = where === "local" ? appHome(CONFIG) : REMOTE_HOME;
   const config = where === "local" ? CONFIG : { ...CONFIG, target: { place: "remote" as const, database: null } };
-  return { run: { config, home, io, host: {}, json: false, yes: true, style: PLAIN, print: () => {} }, io, bucket };
+  return { run: { config, home, io, host: {}, json: false, yes: true, style: stylePlain, print: () => {} }, io, bucket };
 }
 
 const source = (run: DbRunContext) => resolveDumpSource(run, {});
@@ -79,11 +81,11 @@ const puts = (io: FakeDbIo) => io.restCalls.filter((call) => call.method === "PU
 describe("listDumps()", () => {
   it("lists the remote bucket across truncated pages, newest first, marking a dump with no sidecar incomplete", async () => {
     const { run, io, bucket } = await context("remote");
-    const older = backupKey(undefined, DB_ID, new Date("2026-09-10T09:00:00Z"), "local-0");
+    const older = backupKey({ databaseId: DB_ID, at: new Date("2026-09-10T09:00:00Z"), bookmark: "local-0" });
     await bucket.put(older, "x");
     const records = await listDumps(run, source(run));
     expect(records.map(({ key, complete, size }) => ({ key, complete, size }))).toEqual([
-      { key: KEY, complete: true, size: sidecarOf(DUMP).size },
+      { key: fixedKey, complete: true, size: sidecarOf(DUMP).size },
       { key: older, complete: false, size: 1 },
     ]);
     expect(io.restCalls.filter((call) => call.url.includes("cursor=")).length).toBeGreaterThan(0);
@@ -101,36 +103,36 @@ describe("pullDump()", () => {
   for (const where of ["local", "remote"] as const) {
     it(`copies a ${where} dump and its sidecar to disk byte for byte`, async () => {
       const { run, io } = await context(where);
-      const copy = await pullDump(run, source(run), KEY, "/out");
+      const copy = await pullDump(run, source(run), fixedKey, "/out");
       expect(copy).toEqual({
-        key: KEY,
-        path: `/out/${FILE}`,
-        sidecar: `/out/${FILE.replace(/\.sql$/, ".json")}`,
+        key: fixedKey,
+        path: `/out/${fixedFile}`,
+        sidecar: `/out/${fixedFile.replace(/\.sql$/, ".json")}`,
         size: sidecarOf(DUMP).size,
         sha256: sha256(DUMP),
       });
-      expect([io.files.get(copy.path), io.files.get(copy.sidecar)]).toEqual([DUMP, SIDECAR_TEXT(sidecarOf(DUMP))]);
+      expect([io.files.get(copy.path), io.files.get(copy.sidecar)]).toEqual([DUMP, formatSidecarText(sidecarOf(DUMP))]);
     });
   }
 
   it("leaves no file and refuses when a byte of the dump differs from what its sidecar records", async () => {
     const corrupted = `${DUMP.slice(0, 40)}X${DUMP.slice(41)}`;
     const { run, io } = await context("remote", corrupted, sidecarOf(DUMP));
-    await expect(pullDump(run, source(run), KEY, "/out")).rejects.toThrow(
-      `${KEY} arrived as sha256 ${sha256(corrupted)} where its sidecar records ${sha256(DUMP)}`,
+    await expect(pullDump(run, source(run), fixedKey, "/out")).rejects.toThrow(
+      `${fixedKey} arrived as sha256 ${sha256(corrupted)} where its sidecar records ${sha256(DUMP)}`,
     );
     expect([...io.files.keys()]).toEqual([]);
   });
 
   it("refuses a size that differs from the sidecar's before it compares the digest", async () => {
     const { run, io } = await context("local", `${DUMP}\n`, sidecarOf(DUMP));
-    await expect(pullDump(run, source(run), KEY, "/out")).rejects.toThrow(`bytes where its sidecar records ${sidecarOf(DUMP).size}`);
+    await expect(pullDump(run, source(run), fixedKey, "/out")).rejects.toThrow(`bytes where its sidecar records ${sidecarOf(DUMP).size}`);
     expect([...io.files.keys()]).toEqual([]);
   });
 
   it("fails a pull whose body stalls mid-stream on the idle timeout, leaving no file at the target path", async () => {
     const { run, io } = await context("local", null, null);
-    io.restRules.push({ match: (url) => url.endsWith(".json"), reply: () => new Response(SIDECAR_TEXT(sidecarOf(DUMP))) });
+    io.restRules.push({ match: (url) => url.endsWith(".json"), reply: () => new Response(formatSidecarText(sidecarOf(DUMP))) });
     io.restRules.push({
       match: (url) => url.endsWith(".sql"),
       reply: () =>
@@ -143,27 +145,29 @@ describe("pullDump()", () => {
         ),
     });
     io.buckets.set("BACKUPS", restBackupBucket(io, REMOTE_AUTH, "app-backups", { requestMs: 20, idleMs: 20 }));
-    await expect(pullDump(run, source(run), KEY, "/out")).rejects.toThrow("sent nothing within 0.02 s");
+    await expect(pullDump(run, source(run), fixedKey, "/out")).rejects.toThrow("sent nothing within 0.02 s");
     expect([...io.files.keys()]).toEqual([]);
   });
 
   it("refuses a file already on disk, reading nothing from the bucket", async () => {
     const { run, io } = await context("remote");
-    io.files.set(`/out/${FILE}`, "mine");
-    await expect(pullDump(run, source(run), KEY, "/out")).rejects.toThrow(`/out/${FILE} already exists`);
-    expect([io.files.get(`/out/${FILE}`), io.restCalls]).toEqual(["mine", []]);
+    io.files.set(`/out/${fixedFile}`, "mine");
+    await expect(pullDump(run, source(run), fixedKey, "/out")).rejects.toThrow(`/out/${fixedFile} already exists`);
+    expect([io.files.get(`/out/${fixedFile}`), io.restCalls]).toEqual(["mine", []]);
   });
 
   it("refuses a dump whose sidecar was never written", async () => {
     const { run } = await context("remote", DUMP, null);
-    await expect(pullDump(run, source(run), KEY, "/out")).rejects.toThrow(`${KEY} has no sidecar in BACKUPS, so its backup never finished`);
+    await expect(pullDump(run, source(run), fixedKey, "/out")).rejects.toThrow(
+      `${fixedKey} has no sidecar in BACKUPS, so its backup never finished`,
+    );
   });
 });
 
 describe("pushDump()", () => {
   async function pulled(where: "local" | "remote"): Promise<{ run: DbRunContext; io: FakeDbIo; bucket: FakeBackupBucket; path: string }> {
     const from = await context(where);
-    const copy = await pullDump(from.run, source(from.run), KEY, "/out");
+    const copy = await pullDump(from.run, source(from.run), fixedKey, "/out");
     const to = await context(where, null, null);
     for (const path of [copy.path, copy.sidecar]) to.io.files.set(path, from.io.files.get(path) ?? "");
     return { ...to, path: copy.path };
@@ -172,12 +176,12 @@ describe("pushDump()", () => {
   for (const where of ["local", "remote"] as const) {
     it(`uploads a pulled dump and its sidecar to a ${where} bucket under the original key, byte for byte`, async () => {
       const { run, bucket, path } = await pulled(where);
-      expect((await pushDump(run, source(run), path)).key).toBe(KEY);
+      expect((await pushDump(run, source(run), path)).key).toBe(fixedKey);
       const text = (key: string) => new TextDecoder().decode(bucket.objects.get(key)?.bytes);
-      expect([[...bucket.objects.keys()].sort(), text(KEY), text(sidecarKey(KEY))]).toEqual([
-        [KEY, sidecarKey(KEY)].sort(),
+      expect([[...bucket.objects.keys()].sort(), text(fixedKey), text(deriveSidecarKey(fixedKey))]).toEqual([
+        [fixedKey, deriveSidecarKey(fixedKey)].sort(),
         DUMP,
-        SIDECAR_TEXT(sidecarOf(DUMP)),
+        formatSidecarText(sidecarOf(DUMP)),
       ]);
     });
   }
@@ -185,9 +189,9 @@ describe("pushDump()", () => {
   it("sends the dump to a deployed bucket as a stream of its stated length", async () => {
     const { run, io, path } = await pulled("remote");
     await pushDump(run, source(run), path);
-    expect(puts(io).map((call) => [decodeURIComponent(call.url).endsWith(FILE), call.headers["content-length"]])).toEqual([
+    expect(puts(io).map((call) => [decodeURIComponent(call.url).endsWith(fixedFile), call.headers["content-length"]])).toEqual([
       [true, String(sidecarOf(DUMP).size)],
-      [false, String(SIDECAR_TEXT(sidecarOf(DUMP)).length)],
+      [false, String(formatSidecarText(sidecarOf(DUMP)).length)],
     ]);
   });
 
@@ -202,7 +206,7 @@ describe("pushDump()", () => {
     const { run, io, path } = await pulled("remote");
     const sidecarPath = path.replace(/\.sql$/, ".json");
     io.files.set(sidecarPath, JSON.stringify(sidecarOf(DUMP, { key: `d1-backups/${DB_ID}/other.sql` })));
-    await expect(pushDump(run, source(run), path)).rejects.toThrow(`is the sidecar of d1-backups/${DB_ID}/other.sql, not of ${FILE}`);
+    await expect(pushDump(run, source(run), path)).rejects.toThrow(`is the sidecar of d1-backups/${DB_ID}/other.sql, not of ${fixedFile}`);
   });
 
   for (const where of ["local", "remote"] as const) {
@@ -240,22 +244,22 @@ describe("pushDump()", () => {
 
   it("refuses a sidecar whose key lies outside the database's prefix, before any request", async () => {
     const { run, io, path } = await pulled("remote");
-    io.files.set(path.replace(/\.sql$/, ".json"), JSON.stringify(sidecarOf(DUMP, { key: `elsewhere/${DB_ID}/${FILE}` })));
+    io.files.set(path.replace(/\.sql$/, ".json"), JSON.stringify(sidecarOf(DUMP, { key: `elsewhere/${DB_ID}/${fixedFile}` })));
     await expect(pushDump(run, source(run), path)).rejects.toThrow(`which is not under d1-backups/${DB_ID}/`);
     expect(io.restCalls).toEqual([]);
   });
 
   it("refuses a key the bucket already holds, before any PUT", async () => {
     const { run, io, bucket, path } = await pulled("remote");
-    await bucket.put(KEY, "already here");
-    await expect(pushDump(run, source(run), path)).rejects.toThrow(`BACKUPS already holds ${KEY} — push never replaces an object`);
-    expect([puts(io), new TextDecoder().decode(bucket.objects.get(KEY)?.bytes)]).toEqual([[], "already here"]);
+    await bucket.put(fixedKey, "already here");
+    await expect(pushDump(run, source(run), path)).rejects.toThrow(`BACKUPS already holds ${fixedKey} — push never replaces an object`);
+    expect([puts(io), new TextDecoder().decode(bucket.objects.get(fixedKey)?.bytes)]).toEqual([[], "already here"]);
   });
 
   it("refuses a sidecar key the bucket already holds, before any PUT", async () => {
     const { run, io, bucket, path } = await pulled("remote");
-    await bucket.put(sidecarKey(KEY), "{}");
-    await expect(pushDump(run, source(run), path)).rejects.toThrow(`already holds ${sidecarKey(KEY)}`);
+    await bucket.put(deriveSidecarKey(fixedKey), "{}");
+    await expect(pushDump(run, source(run), path)).rejects.toThrow(`already holds ${deriveSidecarKey(fixedKey)}`);
     expect(puts(io)).toEqual([]);
   });
 });

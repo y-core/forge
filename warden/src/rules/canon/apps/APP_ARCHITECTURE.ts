@@ -8,7 +8,7 @@ export default defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`^export\s+(?:default\s+(?:createApp\b|app\b)|const\s+app\s*=\s*createApp\b)`,
+        pattern: String.raw`^(?:export\s+default\s+(?:createApp\b|app\b)|(?:export\s+)?(?:const|let|var)\s+\w+\s*=\s*createApp\b)`,
         paths: ["src/"],
         level: "fail",
         examples: {
@@ -16,10 +16,13 @@ export default defineRules([
             ["src/worker.ts", "export default createApp<Bindings>({ config: appConfig });"],
             ["src/worker.ts", "export const app = createApp<Bindings>({ config: appConfig });"],
             ["src/worker.ts", "export default app;"],
+            ["src/worker.ts", "const worker = createApp<Bindings>({ config: appConfig });"],
+            ["src/worker.ts", "let app = createApp<Bindings>({ config: appConfig });"],
           ],
           passes: [
             ["src/worker.ts", "export default createWorker(securityHeaders);"],
             ["src/worker.ts", "export function createWorker(security: SecurityHeadersOptions) {"],
+            ["src/worker.ts", "  const app = createApp<Bindings>({ config: appConfig, security });"],
           ],
         },
       },

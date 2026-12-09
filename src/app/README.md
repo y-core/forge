@@ -25,12 +25,13 @@ import { applyMiddlewareChain, createApp, createHandlerFactory, createHealthChec
 ```ts
 import { applyMiddlewareChain, createApp, type AssetsFetcher } from "@y-core/forge/app";
 import { createConsoleChannel } from "@y-core/forge/logging";
-import { NONCE } from "@y-core/forge/security";
+import { nonceKey } from "@y-core/forge/security";
 
 import type { KVNamespace } from "@y-core/forge/storage/kv";
 
 import { appConfig } from "./config";
 import { EnvSchema } from "./env.schema";
+import { csrfRing } from "./keys"; // the `APP_KEY` ring resolver, as the form README builds it
 import { registerRoutes } from "./register";
 
 export interface Bindings {
@@ -44,8 +45,9 @@ export default createApp<Bindings>({
   middleware: (app) =>
     applyMiddlewareChain(app, {
       logging: { channels: () => [createConsoleChannel()] },
-      securityHeaders: { scriptSrc: ["'self'", NONCE] },
+      securityHeaders: { scriptSrc: ["'self'", nonceKey] },
       bindings: EnvSchema,
+      csrf: { ring: csrfRing, subject: false },
     }),
   routes: registerRoutes,
   assets: true,
@@ -54,18 +56,18 @@ export default createApp<Bindings>({
 
 What that expression settles:
 
-- **The wiring hooks run in a fixed order** — `middleware`, `routes`, `finalize`, then `assets` — so the asset catch-all cannot shadow a route,
-  whatever order you wrote the fields in. `finalize` is for late registrations that still go before the catch-all, such as a route only a
-  development build registers.
+- **The wiring hooks run in a fixed order** — `middleware`, `routes`, `finalize`, then `assets` — whatever order you wrote the fields in. The
+  router answers the most specific pattern, so no route depends on that order. It settles one tie: a `*` route of your own, in `routes` or
+  `finalize`, wins over the asset catch-all. `finalize` is for late registrations, such as a route only a development build registers.
 - **`Bindings` types `c.env` everywhere downstream**, in middleware, loaders, views and handlers alike.
-- **The chain refuses every mutation until it has a `csrf` policy.** This example takes no form posts; an app that does passes `csrf` (the
-  [`@y-core/forge/form`][form-readme] README has the policy), and one that verifies its posts another way passes `csrf: false`. Each refusal
-  is a `403` whose reason is `no-policy` ([`ROUTING_AND_MIDDLEWARE.md`][ram-3f] §3f).
+- **The chain refuses every mutation until it has a `csrf` policy**, so the example passes one (the [`@y-core/forge/form`][form-readme] README
+  builds it). An app that verifies its posts another way passes `csrf: false`. Without either, each mutation is refused with a `403` whose
+  reason is `no-policy` ([`ROUTING_AND_MIDDLEWARE.md`][ram-3f] §3f).
 - **`config` is resolved once per request** and reaches handlers as their `config` argument, and the context as `c.config`. Pass a store built with
   `createConfig` from [`@y-core/forge/config`][config-readme].
 
 Everything is optional: `createApp()` with no arguments is a valid app. Wiring by hand stays supported for a layout the hooks cannot express:
-`createApp()`, then `app.use`, `app.map` and `applyAssets`, in that order. The rest of this document shows that form piecemeal.
+`createApp()`, then `app.use`, `app.map` and `applyAssets`. The rest of this document shows that form piecemeal.
 
 ---
 
@@ -77,14 +79,14 @@ when.
 ```ts
 import { applyMiddlewareChain } from "@y-core/forge/app";
 import { createConsoleChannel } from "@y-core/forge/logging";
-import { NONCE } from "@y-core/forge/security";
+import { nonceKey } from "@y-core/forge/security";
 import { createSessionMiddleware } from "@y-core/forge/session";
 
 applyMiddlewareChain<Bindings>(app, {
   requestId: true, // on unless you set it false — the id the 500 page quotes
   trustCfHeaders: true, // behind Cloudflare only: every rateLimit keys by CF-Connecting-IP; a group's throws at registration without it
   logging: { channels: (c) => [createConsoleChannel()] },
-  securityHeaders: { scriptSrc: ["'self'", NONCE] }, // the one required member
+  securityHeaders: { scriptSrc: ["'self'", nonceKey] }, // the one required member
   bindings: EnvSchema,
   rateLimits: RATELIMITS, // generated beside EnvSchema by `forge cf gen env`
   session: createSessionMiddleware(storage, sessionCookie),
@@ -123,7 +125,7 @@ app.use("*", createRequestIdMiddleware());
 app.use(["/admin/*", "/internal/*"], adminOnly);
 ```
 
-Those two are the only wildcard forms, and `use` throws at registration on any other — `"/admin*"` included.
+Those two are the only wildcard forms, and `use` throws at registration on any other — `"/admin*"` included — and on an empty array.
 
 **`exclude` carves a subtree out of a guard group, or out of one global**, so the middleware does not test the path itself:
 
@@ -132,6 +134,7 @@ import { applyMiddlewareChain } from "@y-core/forge/app";
 
 applyMiddlewareChain(app, {
   securityHeaders: {},
+  csrf: { ring: csrfRing, subject: false },
   globals: [{ middleware: navIdentity, exclude: ["/api/*"] }],
   guards: [{ paths: ["/admin/*"], exclude: ["/admin/health"], guards: [adminOnly] }],
 });
@@ -182,6 +185,7 @@ const asFragment = refuseAsFragment({ target: "#form-status", render: (_c, refus
 
 applyMiddlewareChain(app, {
   securityHeaders: {},
+  csrf: { ring: csrfRing, subject: false },
   onRefuse: (c, refusal) => (isHxRequest(c) ? asFragment(c, refusal) : createHtmlResponse(refusedPage(refusal.status), refusal.status)),
   guards: [{ paths: ["/api/*"], origin: { allowedOrigins: ["https://example.com"] }, onRefuse: refuseAsProblem() }],
 });
@@ -433,6 +437,7 @@ applyMiddlewareChain<Bindings>(app, {
   securityHeaders: {},
   trustCfHeaders: true,
   rateLimits: RATELIMITS,
+  csrf: { ring: csrfRing, subject: false },
   guards: [{ paths: ["/notebooks/*"], rateLimit: { binding: "ADDRESS_LIMITER" } }],
 });
 
@@ -507,8 +512,9 @@ never reaches the shell ([§6c][ram-6c]).
 
 ## Serving static files and unmatched URLs
 
-`assets: true` on `createApp` registers the catch-all over the `ASSETS` binding as the last route. Registering it by hand is the same thing, and the
-same rule applies — **after every `app.map` call**, or it shadows them.
+`assets: true` on `createApp` registers the catch-all over the `ASSETS` binding as the last route, and `applyAssets` registers it by hand. **A route
+registered after the catch-all still wins**, because the router answers the most specific pattern. Only a pattern as broad as `*` ties with it, and
+then the one registered first answers.
 
 ```tsx
 import { applyAssets, createApp } from "@y-core/forge/app";
@@ -600,10 +606,9 @@ const actions = {
 };
 ```
 
-**The deep result is held for 30 seconds per `env`.** Requests in that window, concurrent ones included, share one run of the checks, so a
-monitor polling every few seconds costs one run per window. Each check is handed the context of the request that started the run, so a check
-reads bindings, never the request. A failing result is held as long as a passing one. If that request ends before the run settles, workerd
-will never settle the run for anyone else, so the next request drops it and runs the checks itself.
+**The deep result is held per `env` for 30 seconds.** Requests in that window, concurrent ones included,
+share one run of the checks, so a monitor polling every few seconds costs one run per window. Each check is handed the context of the request that
+started the run, so a check reads bindings, never the request. A failing result is held as long as a passing one.
 
 **Cloudflare Access keeps the secret out of an outside monitor.** Put the deep route behind an Access application and give the
 monitor a service token: it sends `CF-Access-Client-Id` and `CF-Access-Client-Secret`, and Access refuses anyone else before the Worker
@@ -697,12 +702,11 @@ export default createApp<Bindings>({
 });
 ```
 
-`createErrorPage` works as `definePage`'s `onError` too, and keeps the default boundary's guarantees. Everything interpolated is escaped. The
-thrown message appears **only** in an armed Worker ([armed builds][cf-dev]), so you see what broke locally and a deployed
-Worker never says. It takes no
+`createErrorPage` works as `definePage`'s `onError` too, and keeps the default boundary's guarantees. Everything interpolated is escaped. The thrown
+message appears **only** in an armed Worker ([armed builds][cf-dev]), so you see what broke locally and a deployed Worker never says. It takes no
 option for this. A `stylesheetHref` resolver that throws yields the page without the link rather than no page. The page carries its own CSP,
-`default-src 'none'; style-src 'self'`, wherever your chain's security headers do not replace it, so a stylesheet on another origin does not
-load on a throw outside the chain.
+`default-src 'none'; style-src 'self'`, wherever your chain's security headers do not replace it, so a stylesheet on another origin does not load on
+a throw outside the chain.
 
 A `Reference: <id>` line appears when `createRequestIdMiddleware` ran, matching the `x-request-id` header for a user to quote. Neither page mints an
 id, so without that middleware the line is absent.
@@ -739,7 +743,7 @@ A bare path is resolved against `http://localhost`; a full URL is used as given.
 export default { fetch: (request: Request, env: Env, ctx: ExecutionContext) => app.fetch(request, env, ctx) };
 ```
 
-`fetch` refuses a missing `ctx` rather than degrading. Outside a Worker, `@y-core/forge/testing` supplies `createMockExecutionContext()` and
+`fetch` refuses a missing `ctx` rather than degrading. Outside a Worker, `@y-core/forge/testing` supplies `createFakeExecutionContext()` and
 `collectExecutionContext()`.
 
 ---
@@ -749,8 +753,9 @@ export default { fetch: (request: Request, env: Env, ctx: ExecutionContext) => a
 **A `HEAD` request never reaches a handler as itself.** The app copy-constructs it into a `GET`, runs the full chain, then strips the body — so
 handlers never special-case it, and `router` ships no `head` verb ([`ROUTING_AND_MIDDLEWARE.md`][ram-1d] §1d).
 
-**A submission option without a `schema` throws at registration.** `definePage` refuses each key in `PIPELINE_ONLY_KEYS` by name rather than
-ignoring it ([§2d][ram-2d]).
+**A submission option without a `schema` throws at registration.** `definePage` refuses each of `rateLimit`, `turnstile`, `onBotDetected`,
+`onValidationError` and `maxBytes` by name rather than ignoring it ([§2d][ram-2d]). A `schema` without an `action` throws too, because
+nothing would consume the body its guards protect.
 
 **Raising `maxBytes` on the handler is half the change.** The app's CSRF policy parses the body first, so its cap, which is app-wide, is what a
 large submission meets — see [`src/form/README.md`][form-readme].

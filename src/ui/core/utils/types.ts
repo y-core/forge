@@ -17,6 +17,7 @@ export interface AsChildOptions {
 /** One compound rule: every named axis must match (a list matches any of its members) for `class` to apply. @public */
 export type CompoundVariant<V extends VariantConfig> = { [K in keyof V]?: keyof V[K] | ReadonlyArray<keyof V[K]> } & { class: string };
 
+/** The config a `cva` resolver is built from: a base, its variant axes, their defaults and the compound rules. @internal */
 export interface CVADefinition<V extends VariantConfig> {
   base?: string;
   variants?: V;
@@ -24,6 +25,7 @@ export interface CVADefinition<V extends VariantConfig> {
   compoundVariants?: ReadonlyArray<CompoundVariant<V>>;
 }
 
+/** What a `cva` resolver accepts: one value per variant axis, and a trailing `class`. @internal */
 export type CVAProps<V extends VariantConfig> = { [K in keyof V]?: keyof V[K] | undefined } & { class?: string | undefined };
 
 /** One variant axis: every value it accepts, mapped to the classes that value adds. @internal */

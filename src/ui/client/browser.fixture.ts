@@ -7,7 +7,7 @@ import { build } from "esbuild";
 
 import { stylesheetPath } from "../../tooling/assets/css-declaration";
 
-const SRC_ROOT = new URL("../../", import.meta.url).pathname;
+const srcRoot = new URL("../../", import.meta.url).pathname;
 
 /** What {@link mount} loads into the page beside the markup. */
 export interface MountOptions {
@@ -19,13 +19,14 @@ export interface MountOptions {
   origin?: string;
 }
 
-/** `@playwright/test`'s `test`, re-exported so a spec takes its harness and its runner from one module. */
+/** `@playwright/test`'s `test`, re-exported beside the harness. */
 export { test };
 
 const bundles = new Map<string, Promise<string>>();
 
-/** Bundles every requested module into one IIFE, so they share a single copy of `signal.ts`. @internal */
+/** Bundles every requested module into one IIFE. @internal */
 export function bundleModules(expose: Record<string, string>): Promise<string> {
+  // One bundle, so every module shares a single copy of `signal.ts`.
   const entries = Object.entries(expose).sort(([a], [b]) => a.localeCompare(b));
   const key = JSON.stringify(entries);
   const cached = bundles.get(key);
@@ -36,7 +37,7 @@ export function bundleModules(expose: Record<string, string>): Promise<string> {
     .join("\n");
 
   const pending = build({
-    stdin: { contents, resolveDir: SRC_ROOT, loader: "ts", sourcefile: "browser-test-entry.ts" },
+    stdin: { contents, resolveDir: srcRoot, loader: "ts", sourcefile: "browser-test-entry.ts" },
     bundle: true,
     format: "iife",
     target: "chrome120",
@@ -53,7 +54,7 @@ export async function mount(page: Page, html: string, options: MountOptions = {}
   await givePageAnOrigin(page, options.origin ?? ORIGIN);
   await page.setContent(/^\s*<!doctype/i.test(html) ? html : `<!doctype html>${html}`);
   for (const href of options.css ?? []) {
-    await page.addStyleTag({ path: new URL(href, `file://${SRC_ROOT}`).pathname });
+    await page.addStyleTag({ path: new URL(href, `file://${srcRoot}`).pathname });
   }
   const expose = options.expose;
   if (expose && Object.keys(expose).length > 0) {
@@ -61,8 +62,9 @@ export async function mount(page: Page, html: string, options: MountOptions = {}
   }
 }
 
-/** Pastes `text` into the focused element through the real clipboard, so the page sees a trusted paste. */
+/** Pastes `text` into the focused element through the real clipboard. */
 export async function pasteText(page: Page, text: string): Promise<void> {
+  // The real clipboard, so the page sees a trusted paste.
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(page.url()).origin });
   await page.evaluate((value) => navigator.clipboard.writeText(value), text);
   await page.keyboard.press("ControlOrMeta+V");
@@ -115,27 +117,27 @@ export function paintedHex(page: Page, value: string): Promise<string> {
   }, value);
 }
 
-/** `CSS.escape` for a utility class name, which the page has and the test runtime does not. */
+/** `CSS.escape` for a utility class name. */
 export function escapeClass(cls: string): string {
   return cls.replace(/[[\]:&~=.*>+,()#%'"^$|{}/\\?!@`\s]/g, (ch) => `\\${ch}`);
 }
 
 const ORIGIN = "http://forge.test/";
 
-/** The same host over https, which is what makes the page a secure context. @internal */
+/** The same host over https, a secure context. @internal */
 export const SECURE_ORIGIN = "https://forge.test/";
 
-// `setContent` alone leaves the document on `about:blank`, whose opaque origin makes any
-// `localStorage` read throw `SecurityError`.
 async function givePageAnOrigin(page: Page, origin: string): Promise<void> {
   if (page.url().startsWith(origin)) return;
+  // `setContent` alone leaves the document on `about:blank`, whose opaque origin makes any
+  // `localStorage` read throw `SecurityError`.
   await page.route(`${origin}**`, (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html><html><body></body></html>" }));
   await page.goto(origin);
 }
 
-const TAILWIND_ENTRY = resolve(SRC_ROOT, "ui/assets/css/tailwind.css");
+const tailwindEntry = resolve(srcRoot, "ui/assets/css/tailwind.css");
 
-/** The stylesheet compiled against exactly `candidates` — the browser suite ships no Tailwind build of its own. */
+/** The stylesheet compiled against exactly `candidates`. */
 export async function compiledCss(candidates: readonly string[]): Promise<string> {
   const { compile } = (await import("tailwindcss")) as {
     compile: (css: string, options: unknown) => Promise<{ build: (candidates: string[]) => string }>;
@@ -144,7 +146,7 @@ export async function compiledCss(candidates: readonly string[]): Promise<string
     const path = stylesheetPath(id, base);
     return { path, base: dirname(path), content: readFileSync(path, "utf-8") };
   };
-  const sheet = await compile(readFileSync(TAILWIND_ENTRY, "utf-8"), { base: dirname(TAILWIND_ENTRY), loadStylesheet });
+  const sheet = await compile(readFileSync(tailwindEntry, "utf-8"), { base: dirname(tailwindEntry), loadStylesheet });
   return sheet.build([...candidates]);
 }
 

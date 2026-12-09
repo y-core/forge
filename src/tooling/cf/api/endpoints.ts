@@ -1,137 +1,167 @@
+import { CliError } from "../../cli/errors";
 import type { CfTokenPermission } from "./types";
 
-/** The accounts a token reaches — GET lists each with its `id` and `name`. */
+/** The accounts a token reaches — GET lists each with its `id` and `name`. @internal */
 export const ACCOUNTS_PATH = "/accounts";
 
-/** The user's account memberships — GET lists each with the account it grants; an account-scoped token is refused it. */
+/** The user's account memberships — GET lists each with the account it grants; an account-scoped token is refused it. @internal */
 export const MEMBERSHIPS_PATH = "/memberships";
 
 const acct = (accountId: string) => `/accounts/${encodeURIComponent(accountId)}`;
 
-/** Worker script settings — GET returns metadata and bindings; PATCH takes a multipart body. */
+/** Worker script settings — GET returns metadata and bindings; PATCH takes a multipart body. @internal */
 export const workerSettings = (accountId: string, scriptName: string) =>
   `${acct(accountId)}/workers/scripts/${encodeURIComponent(scriptName)}/settings`;
 
-/** The account's Worker scripts — GET lists each with its `id` (the script name) and `tag`. */
+/** The account's Worker scripts — GET lists each with its `id` (the script name) and `tag`. @internal */
 export const workerScripts = (accountId: string) => `${acct(accountId)}/workers/scripts`;
 
-/** A Worker's Workers Builds settings, addressed by script tag — GET reads them; PATCH merges into them. */
+/** A Worker's Workers Builds settings, addressed by script tag — GET reads them; PATCH merges into them. @internal */
 export const workerBuildSettings = (accountId: string, tag: string) => `${acct(accountId)}/builds/workers/${encodeURIComponent(tag)}`;
 
-/** A Worker's Workers Builds Previews — GET lists each with its branch and whether pushes build it. */
+/** A Worker's Workers Builds Previews — GET lists each with its branch and whether pushes build it. @internal */
 export const workerPreviews = (accountId: string, tag: string) => `${workerBuildSettings(accountId, tag)}/previews`;
 
-/** One Workers Builds Preview — GET returns the build settings it currently uses. */
+/** One Workers Builds Preview — GET returns the build settings it currently uses. @internal */
 export const workerPreview = (accountId: string, tag: string, previewId: string) =>
   `${workerPreviews(accountId, tag)}/${encodeURIComponent(previewId)}`;
 
-/** One Worker script — PUT uploads it as a multipart body of `metadata` and its modules. */
+/** One Worker script — PUT uploads it as a multipart body of `metadata` and its modules. @internal */
 export const workerScript = (accountId: string, scriptName: string) => `${acct(accountId)}/workers/scripts/${encodeURIComponent(scriptName)}`;
 
-/** A Worker's deployments, newest first — GET lists each with its `created_on` and the versions it splits traffic across. */
+/** A Worker's deployments, newest first — GET lists each with its `created_on` and the versions it splits traffic across. @internal */
 export const workerDeployments = (accountId: string, scriptName: string) => `${workerScript(accountId, scriptName)}/deployments`;
 
-/** One version of a Worker — GET returns its bindings, a plain-text var with its text and a secret by name only. */
+/** One version of a Worker — GET returns its bindings, a plain-text var with its text and a secret by name only. @internal */
 export const workerVersion = (accountId: string, scriptName: string, versionId: string) =>
   `${workerScript(accountId, scriptName)}/versions/${encodeURIComponent(versionId)}`;
 
-/** Worker secrets — GET lists `{ name, type }`. Values are never returned. */
+/** Worker secrets — GET lists `{ name, type }`, never a value. @internal */
 export const workerSecrets = (accountId: string, scriptName: string) => `${workerScript(accountId, scriptName)}/secrets`;
 
-/** A Worker's secrets in bulk — PATCH merges a `{ secrets }` map in one version, `null` deleting a name. */
+/** A Worker's secrets in bulk — PATCH merges a `{ secrets }` map in one version, `null` deleting a name. @internal */
 export const workerSecretsBulk = (accountId: string, scriptName: string) => `${workerScript(accountId, scriptName)}/secrets-bulk`;
 
-/** A Worker's `workers.dev` route — POST turns it and its preview URLs on or off. */
+/** A Worker's `workers.dev` route — POST turns it and its preview URLs on or off. @internal */
 export const workerSubdomain = (accountId: string, scriptName: string) => `${workerScript(accountId, scriptName)}/subdomain`;
 
+/** The account's Hyperdrive configs — GET lists them. @internal */
 export const hyperdriveConfigsPath = (accountId: string) => `${acct(accountId)}/hyperdrive/configs`;
+/** The account's Vectorize indexes — GET lists them. @internal */
 export const vectorizeIndexesPath = (accountId: string) => `${acct(accountId)}/vectorize/v2/indexes`;
+/** The account's Workers for Platforms dispatch namespaces — GET lists them. @internal */
 export const dispatchNamespacesPath = (accountId: string) => `${acct(accountId)}/workers/dispatch/namespaces`;
+/** The account's mTLS certificates — GET lists them. @internal */
 export const mtlsCertificatesPath = (accountId: string) => `${acct(accountId)}/mtls_certificates`;
+/** The account's Pipelines streams — GET lists them. @internal */
 export const pipelineStreamsPath = (accountId: string) => `${acct(accountId)}/pipelines/v1/streams`;
+/** The account's workflows — GET lists them. @internal */
 export const workflowsPath = (accountId: string) => `${acct(accountId)}/workflows`;
+/** The account's Email Routing destination addresses — GET lists them. @internal */
 export const emailAddressesPath = (accountId: string) => `${acct(accountId)}/email/routing/addresses`;
 
-/** The account's D1 databases — GET lists them; POST creates one. */
+/** The account's D1 databases — GET lists them; POST creates one. @internal */
 export const d1Path = (accountId: string) => `${acct(accountId)}/d1/database`;
 
-/** One D1 database by UUID — the base of its query, export and time_travel operations. */
+/** One D1 database by UUID — the base of its query, export and time_travel operations. @internal */
 export const d1DatabasePath = (accountId: string, databaseId: string) => `${d1Path(accountId)}/${encodeURIComponent(databaseId)}`;
 
-/** One R2 bucket's object lifecycle rules — GET reads them; PUT replaces the whole list. */
-export const r2LifecyclePath = (accountId: string, bucket: string) => `${acct(accountId)}/r2/buckets/${encodeURIComponent(bucket)}/lifecycle`;
+/** The account's KV namespaces — GET lists them; POST creates one. @internal */
+export const kvNamespacesPath = (accountId: string) => `${acct(accountId)}/storage/kv/namespaces`;
 
-/** One R2 bucket's objects — GET lists them a page at a time, by prefix and cursor. */
-export const r2ObjectsPath = (accountId: string, bucket: string) => `${acct(accountId)}/r2/buckets/${encodeURIComponent(bucket)}/objects`;
+/** One KV namespace by id — DELETE removes it. @internal */
+export const kvNamespacePath = (accountId: string, namespaceId: string) => `${kvNamespacesPath(accountId)}/${encodeURIComponent(namespaceId)}`;
 
-/** One R2 object, each `/`-separated segment of its key encoded — GET streams its body; PUT replaces it. */
-export const r2ObjectPath = (accountId: string, bucket: string, key: string) =>
-  `${r2ObjectsPath(accountId, bucket)}/${key.split("/").map(encodeURIComponent).join("/")}`;
+/** The account's queues — GET lists them; POST creates one. @internal */
+export const queuesPath = (accountId: string) => `${acct(accountId)}/queues`;
+
+/** One queue by id — DELETE removes it. @internal */
+export const queuePath = (accountId: string, queueId: string) => `${queuesPath(accountId)}/${encodeURIComponent(queueId)}`;
+
+/** The account's R2 buckets — GET lists them. @internal */
+export const r2BucketsPath = (accountId: string) => `${acct(accountId)}/r2/buckets`;
+
+/** One R2 bucket by name — PUT creates it; DELETE removes it. @internal */
+export const r2BucketPath = (accountId: string, bucket: string) => `${r2BucketsPath(accountId)}/${encodeURIComponent(bucket)}`;
+
+/** One R2 bucket's object lifecycle rules — GET reads them; PUT replaces the whole list. @internal */
+export const r2LifecyclePath = (accountId: string, bucket: string) => `${r2BucketPath(accountId, bucket)}/lifecycle`;
+
+/** One R2 bucket's objects — GET lists them a page at a time, by prefix and cursor. @internal */
+export const r2ObjectsPath = (accountId: string, bucket: string) => `${r2BucketPath(accountId, bucket)}/objects`;
+
+/** One R2 object, each `/`-separated segment of its key encoded and an empty, `.` or `..` one refused — GET streams its body; PUT replaces it. @internal */
+export function r2ObjectPath(accountId: string, bucket: string, key: string): string {
+  const segments = key.split("/");
+  if (segments.some((segment) => segment === "" || segment === "." || segment === "..")) {
+    throw new CliError("invalid-args", `${key} is not an object key this tool addresses — a key holds no empty, . or .. segment`);
+  }
+  return `${r2ObjectsPath(accountId, bucket)}/${segments.map(encodeURIComponent).join("/")}`;
+}
 
 const zone = (zoneId: string) => `/zones/${encodeURIComponent(zoneId)}`;
 
-/** The phase entry point ruleset for a zone — GET reads the latest version, PUT replaces it. */
+/** The phase entry point ruleset for a zone — GET reads the latest version, PUT replaces it. @internal */
 export const zoneRulesetEntrypoint = (zoneId: string, phase: string) => `${zone(zoneId)}/rulesets/phases/${encodeURIComponent(phase)}/entrypoint`;
 
-// `http_request_dynamic_redirect` is the first application-layer request phase and runs nine phases
-// ahead of `http_request_firewall_custom`, so a terminating redirect answers before the WAF sees it.
-/** The zone phases this tool writes. */
-export const ZONE_PHASES = {
-  /** Single Redirects. First application-layer request phase. */
-  redirect: "http_request_dynamic_redirect",
-  /** WAF custom rules. Runs after `ddos_l7`, before `http_ratelimit`. */
-  firewall: "http_request_firewall_custom",
-} as const;
+/** The zone phases this tool writes. @internal */
+export const ZONE_PHASES = { redirect: "http_request_dynamic_redirect", firewall: "http_request_firewall_custom" } as const;
 
-// HTTP status is not a reliable discriminator here: an authentication failure arrives as 400 and a
-// missing target as 404, so classification keys off the envelope `code` and treats status as a hint.
-/** The Cloudflare error codes each failure class is recognized by. */
+/** The Cloudflare error codes each failure class is recognized by. @internal */
 export const CF_ERROR_CODES = {
   /** The addressed object does not exist, or the path could not be routed to it. */
   notFound: [7000, 7003, 10009] as const,
   /** Credentials are missing, malformed, or lack the scope for this call. */
   auth: [9106, 9107, 9109, 10000] as const,
-  /** The addressed Worker script does not exist yet. */
   workerMissing: [10007] as const,
   /** A secret write refused because the Worker's latest version is not the one fully deployed: a gradual deployment (10214) or an undeployed upload (10215). */
   versionNotDeployed: [10214, 10215] as const,
-  /** The token cannot list memberships, as an account-scoped one cannot, so its accounts are read from `/accounts` alone. */
+  /** The token cannot list memberships, so its accounts are read from `/accounts` alone. */
   membershipsInaccessible: [9106, 10000] as const,
 } as const;
 
-/** The API-token permission a Worker's settings and secrets need. */
+/** The API-token permission a Worker's settings and secrets need. @internal */
 export const WORKER_PERMISSION: CfTokenPermission = { name: "Workers Scripts", grants: "Read to report, Edit to change" };
 
-/** The API-token permission the Workers Builds API needs, which the dashboard labels "Workers Builds Configuration". */
+/** The API-token permission the Workers Builds API needs, which the dashboard labels "Workers Builds Configuration". @internal */
 export const WORKERS_CI_PERMISSION: CfTokenPermission = {
   name: "Workers CI",
   grants: "Read to report, Write to change, on a user-scoped token — an account-scoped one is refused as invalid",
 };
 
+/** The API-token permission a read of the account's Hyperdrive configs needs. @internal */
 export const HYPERDRIVE_PERMISSION: CfTokenPermission = { name: "Hyperdrive", grants: "Read to report" };
+/** The API-token permission a read of the account's Vectorize indexes needs. @internal */
 export const VECTORIZE_PERMISSION: CfTokenPermission = { name: "Vectorize", grants: "Read to report" };
+/** The API-token permission a read of the account's mTLS certificates needs. @internal */
 export const MTLS_PERMISSION: CfTokenPermission = {
   name: "SSL and Certificates",
   grants: "Read to report, granted on the account rather than a zone",
 };
+/** The API-token permission a read of the account's Pipelines streams needs. @internal */
 export const PIPELINES_PERMISSION: CfTokenPermission = { name: "Pipelines", grants: "Read to report" };
+/** The API-token permission a read of the account's Email Routing addresses needs. @internal */
 export const EMAIL_ADDRESSES_PERMISSION: CfTokenPermission = { name: "Email Routing Addresses", grants: "Read to report" };
+/** The API-token permission listing, creating and pruning KV namespaces needs. @internal */
 export const KV_STORAGE_PERMISSION: CfTokenPermission = { name: "Workers KV Storage", grants: "Read to report, Edit to create or prune" };
+/** The API-token permission listing, creating and pruning D1 databases needs. @internal */
 export const D1_PERMISSION: CfTokenPermission = { name: "D1", grants: "Read to report, Edit to create or prune" };
+/** The API-token permission listing, creating and pruning R2 buckets needs. @internal */
 export const R2_STORAGE_PERMISSION: CfTokenPermission = { name: "Workers R2 Storage", grants: "Read to report, Edit to create or prune" };
+/** The API-token permission listing, creating and pruning queues needs. @internal */
 export const QUEUES_PERMISSION: CfTokenPermission = { name: "Queues", grants: "Read to report, Edit to create or prune" };
 
-/** The API-token permission an R2 object read or write needs, as the dashboard names it. */
-export const R2_PERMISSION = "Account → Workers R2 Storage → Edit";
+/** The API-token permission an R2 object read or write needs, as the dashboard names it. @internal */
+export const R2_PERMISSION = `Account → ${R2_STORAGE_PERMISSION.name} → Edit`;
 
-/** The API-token permission a read of a Worker's secret names needs, as the dashboard names it. */
-export const WORKERS_SCRIPTS_READ_PERMISSION = "Account → Workers Scripts → Read";
+/** The API-token permission a read of a Worker's secret names needs, as the dashboard names it. @internal */
+export const WORKERS_SCRIPTS_READ_PERMISSION = `Account → ${WORKER_PERMISSION.name} → Read`;
 
-/** The API-token permission a write of a Worker's secrets needs, as the dashboard names it. */
-export const WORKERS_SCRIPTS_EDIT_PERMISSION = "Account → Workers Scripts → Edit";
+/** The API-token permission a write of a Worker's secrets needs, as the dashboard names it. @internal */
+export const WORKERS_SCRIPTS_EDIT_PERMISSION = `Account → ${WORKER_PERMISSION.name} → Edit`;
 
-/** The API-token permissions the zone rules need, as the dashboard names them. */
+/** The API-token permissions the zone rules need, as the dashboard names them. @internal */
 export const ZONE_RULES_PERMISSION = "Zone → Zone WAF:Edit and Dynamic Redirect:Edit, plus Zone:Read";
 
-/** The API-token permission a D1 write needs, as the dashboard names it. */
-export const D1_WRITE_PERMISSION = "Account → D1 → Edit";
+/** The API-token permission a D1 write needs, as the dashboard names it. @internal */
+export const D1_WRITE_PERMISSION = `Account → ${D1_PERMISSION.name} → Edit`;

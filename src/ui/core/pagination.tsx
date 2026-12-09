@@ -1,5 +1,6 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
+import { cloneElement, isValidElement } from "../../render/jsx/element";
 import type { FC, JSX, JSXNode } from "../../render/jsx/types";
 import { LABEL_DEFAULTS } from "../contracts/labels";
 import { createCurrentAttrs } from "../contracts/state-attrs";
@@ -10,7 +11,7 @@ import { cloneAsChild, slotToken } from "./utils/as-child";
 
 interface PaginationRootProps extends Omit<JSX.IntrinsicElements["nav"], "children"> {
   label?: string | undefined;
-  /** Render as a landmark the reader can jump to. Turn it off where the row is not site navigation; defaults to `true`. */
+  /** Renders the row as a landmark; defaults to `true`. */
   landmark?: boolean | undefined;
   children?: JSXNode | undefined;
 }
@@ -26,7 +27,7 @@ interface PaginationItemProps extends Omit<JSX.IntrinsicElements["a"], "children
 
 interface PaginationPreviousProps extends Omit<JSX.IntrinsicElements["a"], "children"> {
   icon: ForgeIcon<"chevron-left">;
-  /** Accessible name, rendered `sr-only`. Required: `Icon` is `aria-hidden` and `children` is not. */
+  /** Accessible name, rendered `sr-only`; it replaces visible children, so it should contain their text. */
   label: string;
   size?: Size | undefined;
   asChild?: boolean | undefined;
@@ -35,7 +36,7 @@ interface PaginationPreviousProps extends Omit<JSX.IntrinsicElements["a"], "chil
 
 interface PaginationNextProps extends Omit<JSX.IntrinsicElements["a"], "children"> {
   icon: ForgeIcon<"chevron-right">;
-  /** Accessible name, rendered `sr-only`. Required: `Icon` is `aria-hidden` and `children` is not. */
+  /** Accessible name, rendered `sr-only`; it replaces visible children, so it should contain their text. */
   label: string;
   size?: Size | undefined;
   asChild?: boolean | undefined;
@@ -111,6 +112,14 @@ const PaginationItem: FC<PaginationItemProps> = ({
   );
 };
 
+function visibleOnly(children: unknown): JSXNode {
+  return children == null || children === false ? null : <span aria-hidden='true'>{children as JSXNode}</span>;
+}
+
+function hideChildText(children: JSXNode | undefined): JSXNode | undefined {
+  return isValidElement(children) ? cloneElement(children, { children: visibleOnly(children.props.children) }) : children;
+}
+
 const PaginationPrevious: FC<PaginationPreviousProps> = ({
   icon: PreviousIcon,
   label,
@@ -127,7 +136,7 @@ const PaginationPrevious: FC<PaginationPreviousProps> = ({
   if (asChild) {
     return (
       <li>
-        {cloneAsChild(children, {
+        {cloneAsChild(hideChildText(children), {
           slot,
           class: className,
           props: { ...rest },
@@ -144,7 +153,7 @@ const PaginationPrevious: FC<PaginationPreviousProps> = ({
     <li>
       <a data-slot={slot} class={className} {...rest}>
         <PreviousIcon name='chevron-left' width={16} height={16} />
-        {children}
+        {visibleOnly(children)}
         <span class='sr-only'>{label}</span>
       </a>
     </li>
@@ -167,7 +176,7 @@ const PaginationNext: FC<PaginationNextProps> = ({
   if (asChild) {
     return (
       <li>
-        {cloneAsChild(children, {
+        {cloneAsChild(hideChildText(children), {
           slot,
           class: className,
           props: { ...rest },
@@ -183,7 +192,7 @@ const PaginationNext: FC<PaginationNextProps> = ({
   return (
     <li>
       <a data-slot={slot} class={className} {...rest}>
-        {children}
+        {visibleOnly(children)}
         <span class='sr-only'>{label}</span>
         <NextIcon name='chevron-right' width={16} height={16} />
       </a>

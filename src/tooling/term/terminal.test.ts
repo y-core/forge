@@ -15,7 +15,7 @@ describe("readTerminalWidth()", () => {
     expect(readTerminalWidth({ columns: 0 })).toBe(DEFAULT_WIDTH);
   });
 
-  it("honours an explicit fallback", () => {
+  it("honors an explicit fallback", () => {
     expect(readTerminalWidth({}, 100)).toBe(100);
   });
 });

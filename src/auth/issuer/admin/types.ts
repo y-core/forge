@@ -16,7 +16,7 @@ export interface AuthIssuerAdminStores {
 
 /** What `registerAuthIssuerAdmin` mounts the app and access pages with. @public */
 export interface AuthIssuerAdminOptions<Bindings = Record<string, unknown>> {
-  /** The options the auth host's own pages are registered with: its services, paths, icon and clock. */
+  /** The options the auth host's own pages are registered with. */
   readonly auth: AuthWebOptions<Bindings>;
   /** Built per request, since the stores are built over a Worker binding. */
   readonly stores: (c: AppContext<Bindings>) => AuthIssuerAdminStores | Promise<AuthIssuerAdminStores>;

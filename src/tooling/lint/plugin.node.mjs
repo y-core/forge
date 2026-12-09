@@ -102,7 +102,7 @@ var MODERN_CSS_RULES = {
     tier: "B",
     severity: "warn",
     replacement: "scroll-behavior with scroll-margin",
-    verify: "scroll-behavior is honoured for user-initiated scrolls too, which a per-call option was not"
+    verify: "scroll-behavior is honored for user-initiated scrolls too, which a per-call option was not"
   },
   "forge-ui-platform-ticker": {
     tier: "B",
@@ -466,7 +466,7 @@ var a11yHeadingSizeByClass = defineLintRule("forge-ui-a11y-heading-size-by-class
       const tag = headingTag(found.node);
       if (tag === void 0 || TEXT_SIZE.test(found.text)) return;
       report(
-        `\`<${tag}>\` takes its size from the tag \u2014 set the size with a \`text-*\` class and the level from the section's position`,
+        `\`<${tag}>\` names no \`text-*\` size, so it inherits one \u2014 set the size with a \`text-*\` class and the level from the section's position`,
         found.loc
       );
     });
@@ -493,6 +493,10 @@ function attributeNamed(node, name) {
 function statedString(value) {
   if (value == null) return void 0;
   const inner = value.type === "JSXExpressionContainer" ? value.expression ?? void 0 : value;
+  if (inner?.type === "TemplateLiteral") {
+    const { quasis, expressions } = inner;
+    return (expressions?.length ?? 0) === 0 && quasis.length === 1 ? quasis[0]?.value.cooked ?? quasis[0]?.value.raw : void 0;
+  }
   if (inner === void 0 || inner.type !== "Literal") return void 0;
   const stated = inner.value;
   return typeof stated === "string" ? stated : void 0;
@@ -527,8 +531,11 @@ var LABEL_CONTROLS = /* @__PURE__ */ new Set([
   "Switch",
   "Slider",
   "NumberField",
-  "Toggle"
+  "Toggle",
+  "FileInput",
+  "OtpInput"
 ]);
+var isControl = (tag) => LABEL_CONTROLS.has(tag.slice(tag.lastIndexOf(".") + 1));
 var a11yLabelAssociation = defineLintRule("forge-ui-a11y-label-association", {
   meta: { type: "problem", docs: { description: "A label names a control, by `for` or by wrapping it; otherwise it labels nothing." } },
   create(_context, report) {
@@ -536,8 +543,9 @@ var a11yLabelAssociation = defineLintRule("forge-ui-a11y-label-association", {
       JSXOpeningElement(node) {
         if (openingTag(node) !== "label") return;
         if (attributeNamed(node, "for") !== void 0 || attributeNamed(node, "htmlFor") !== void 0) return;
+        if (attributesOf(node).some((attribute) => attribute.type === "JSXSpreadAttribute")) return;
         const element = enclosingElement(node);
-        if (element !== void 0 && containsTag(element, (tag) => LABEL_CONTROLS.has(tag))) return;
+        if (element !== void 0 && containsTag(element, isControl)) return;
         report("`<label>` with neither a `for` nor a wrapped control \u2014 it labels nothing", node.loc);
       }
     };
@@ -676,7 +684,13 @@ var BOUND_CONTROL_NAMES = /* @__PURE__ */ new Set([
   "Toggle",
   "ToggleGroup"
 ]);
-function barrelOf(specifier) {
+var BARREL_DIR = /\/ui\/(core|controls)\/[^/]+$/;
+function barrelOf(specifier, importer = "") {
+  if (specifier.startsWith("./")) {
+    const dir = BARREL_DIR.exec(importer.replaceAll("\\", "/"))?.[1];
+    if (dir === void 0) return void 0;
+    return dir === "core" ? "ui/core" : "ui/controls";
+  }
   if (/(?:^|\/)ui\/core(?:\/|$)|^\.\.\/core\//.test(specifier)) return "ui/core";
   if (/(?:^|\/)ui\/controls(?:\/|$)|^\.\.\/controls\//.test(specifier)) return "ui/controls";
   return void 0;
@@ -739,29 +753,6 @@ var catalogWrongUnboundInput = defineLintRule("forge-ui-catalog-wrong-unbound-in
         report(`\`<${tag}>\` from \`ui/core\` is bound by hand \u2014 render \`${name}\` from \`ui/controls\` and pass \`bind\``, node.loc);
       }
     };
-  }
-});
-
-// src/tooling/lint/rules/color-theme-no-raw-utility.ts
-var PALETTE_HUES = "red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|slate|gray|zinc|neutral|stone";
-var COLOR_UTILITIES = "bg|text|border|ring|from|via|to|fill|stroke|divide|outline|decoration|accent|caret|placeholder|shadow";
-var PALETTE_UTILITY = new RegExp(`(?<![\\w-])((?:[a-z][a-z0-9-]*:)*)(${COLOR_UTILITIES})-(${PALETTE_HUES})-(?:50|[1-9]00|950)(?![\\w-])`, "g");
-var colorThemeNoRawUtility = defineLintRule("forge-ui-color-theme-no-raw-utility", {
-  meta: { type: "problem", docs: { description: "A raw palette utility is paired with its `dark:` counterpart, or replaced by a theme token." } },
-  create(_context, report) {
-    return classExpressionVisitor((found) => {
-      const paired = /* @__PURE__ */ new Set();
-      const bare = /* @__PURE__ */ new Map();
-      for (const match of found.text.matchAll(PALETTE_UTILITY)) {
-        const family = `${match[2]}-${match[3]}`;
-        if ((match[1] ?? "").split(":").includes("dark")) paired.add(family);
-        else if (!bare.has(family)) bare.set(family, match[0]);
-      }
-      for (const [family, written] of bare) {
-        if (paired.has(family)) continue;
-        report(`\`${written}\` has no \`dark:${family}-*\` counterpart beside it \u2014 a raw palette utility survives the theme switch`, found.loc);
-      }
-    });
   }
 });
 
@@ -1303,13 +1294,42 @@ var COLOR_TOKENS = [
   "zinc-950"
 ];
 
+// src/tooling/lint/rules/color-theme-no-raw-utility.ts
+var PALETTE_HUES = [...new Set(COLOR_TOKENS.flatMap((token) => /^([a-z]+)-\d+$/.exec(token)?.[1] ?? []))].join("|");
+var COLOR_UTILITIES = [...COLOR_ROOTS].sort((a, b) => b.length - a.length).join("|");
+var PALETTE_UTILITY = new RegExp(`(?<![\\w-])((?:[a-z][a-z0-9-]*:)*)(${COLOR_UTILITIES})-(${PALETTE_HUES})-(?:50|[1-9]00|950)(?![\\w-])`, "g");
+var colorThemeNoRawUtility = defineLintRule("forge-ui-color-theme-no-raw-utility", {
+  meta: { type: "problem", docs: { description: "A raw palette utility is paired with its `dark:` counterpart, or replaced by a theme token." } },
+  create(_context, report) {
+    return classExpressionVisitor((found) => {
+      const paired = /* @__PURE__ */ new Set();
+      const bare = /* @__PURE__ */ new Map();
+      for (const match of found.text.matchAll(PALETTE_UTILITY)) {
+        const family = `${match[2]}-${match[3]}`;
+        if ((match[1] ?? "").split(":").includes("dark")) paired.add(family);
+        else if (!bare.has(family)) bare.set(family, match[0]);
+      }
+      for (const [family, written] of bare) {
+        if (paired.has(family)) continue;
+        report(`\`${written}\` has no \`dark:${family}-*\` counterpart beside it \u2014 a raw palette utility survives the theme switch`, found.loc);
+      }
+    });
+  }
+});
+
 // src/tooling/lint/rules/color-token-only.ts
 var ROOTS = new Set(COLOR_ROOTS);
 var TOKENS = new Set(COLOR_TOKENS);
 var PALETTE_TOKEN = /^(?:black|white)$|-\d+$/;
 var BARE_TOKENS = new Set(COLOR_TOKENS.filter((token) => !PALETTE_TOKEN.test(token)));
 var SHADOW_ROOTS = /* @__PURE__ */ new Set(["shadow", "inset-shadow", "drop-shadow", "text-shadow"]);
-var COLOR_LITERAL = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch)\(/g;
+var COLOR_LITERAL = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb|color)\(/g;
+var NAMED_COLORS = new Set(
+  "aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen".split(
+    " "
+  )
+);
+var ARBITRARY_NAME = /(?<![\w-])(?:[a-z][a-z0-9-]*:)*(-?[a-z][a-z0-9-]*)-\[(color:)?([a-z]+)\]/g;
 var DECLARED_PROPERTIES = /* @__PURE__ */ new Set(["--tone", "--tone-fg", "--tone-text", "--tone-soft", "--tone-soft-fg", "--tone-soft-border"]);
 var CUSTOM_PROPERTY = /(?<![\w-])(?:[a-z][a-z0-9-]*:)*(-?[a-z][a-z0-9-]*)-[[(](--[a-z0-9-]+)[\])]/g;
 var colorTokenOnly = defineLintRule("forge-ui-color-token-only", {
@@ -1321,6 +1341,9 @@ var colorTokenOnly = defineLintRule("forge-ui-color-token-only", {
     return classLiteralVisitor((found) => {
       const literals = /* @__PURE__ */ new Set();
       for (const match of found.text.matchAll(COLOR_LITERAL)) literals.add(match[0]);
+      for (const [, root = "", hinted, name = ""] of found.text.matchAll(ARBITRARY_NAME)) {
+        if (NAMED_COLORS.has(name) && (hinted !== void 0 || ROOTS.has(root.replace(/^-/, "")))) literals.add(name);
+      }
       for (const literal of literals) {
         report(`raw color literal \`${literal}\` in a class string \u2014 resolve the color through a semantic token`, found.loc);
       }
@@ -1347,14 +1370,14 @@ var controlOneBarrel = defineLintRule("forge-ui-control-one-barrel", {
     type: "problem",
     docs: { description: "`ui/controls` shadows the `ui/core` control names, so a module takes each name from one of the two barrels." }
   },
-  create(_context, report) {
+  create(context, report) {
     const firstSeen = /* @__PURE__ */ new Map();
     return {
       ImportDeclaration(node) {
         const declaration = node;
         const source = declaration.source?.value;
         if (declaration.importKind === "type" || typeof source !== "string") return;
-        const barrel = barrelOf(source);
+        const barrel = barrelOf(source, context.filename);
         if (barrel === void 0) return;
         for (const specifier of declaration.specifiers ?? []) {
           const name = importedName(specifier);
@@ -1410,6 +1433,10 @@ var SUBSTRING_MATCHERS = /* @__PURE__ */ new Set(["toContain", "toMatch", "toInc
 var ASYMMETRIC_MATCHERS = /* @__PURE__ */ new Set(["stringContaining", "stringMatching"]);
 var LIST_METHODS = /* @__PURE__ */ new Set(["split", "map", "filter", "flatMap", "concat", "matchAll"]);
 var LIST_HELPERS = ["readClasses", "findTags", "findElements", "readAttributeValues"];
+var BOOLEAN_SEARCHES = /* @__PURE__ */ new Set(["includes", "startsWith", "endsWith"]);
+var POSITION_SEARCHES = /* @__PURE__ */ new Set(["indexOf", "lastIndexOf", "search"]);
+var PRESENT_MATCHERS = /* @__PURE__ */ new Set(["toBeTruthy", "toBeDefined"]);
+var ABSENT_MATCHERS = /* @__PURE__ */ new Set(["toBeFalsy", "toBeNull", "toBeUndefined"]);
 var nameOf = (node) => node?.type === "Identifier" ? node.name : void 0;
 function memberName(node) {
   if (node?.type !== "MemberExpression" || node.computed === true) return void 0;
@@ -1517,25 +1544,49 @@ var isMinusOne = (node) => {
   const negation = node;
   return node?.type === "UnaryExpression" && negation?.operator === "-" && negation.argument?.type === "Literal" && negation.argument.value === 1;
 };
-function assertsAbsence(node) {
-  if (isLiteral(expectedInSlot(node), false)) return true;
+function expectation(node) {
   const asserted = node.parent;
-  if (asserted?.type !== "CallExpression" || nameOf(asserted.callee) !== "expect") return false;
+  if (asserted?.type !== "CallExpression" || nameOf(asserted.callee) !== "expect" || asserted.arguments[0] !== node) {
+    return void 0;
+  }
   const negated = memberName(asserted.parent) === "not";
   const matcher = negated ? asserted.parent?.parent : asserted.parent;
-  if (memberName(matcher) !== "toBe") return false;
-  return isLiteral(matcherArgument(matcher), negated);
+  const name = memberName(matcher);
+  return name === void 0 ? void 0 : { matcher: name, negated, argument: matcherArgument(matcher) };
 }
-var PRESENCE_COMPARISONS = /* @__PURE__ */ new Set(["!==", "!=", ">"]);
-function claimsPresence(node) {
+function assertsAbsence(node) {
+  if (isLiteral(expectedInSlot(node), false)) return true;
+  const asserted = expectation(node);
+  if (asserted === void 0) return false;
+  if (asserted.matcher === "toBe") return isLiteral(asserted.argument, asserted.negated);
+  return asserted.negated ? PRESENT_MATCHERS.has(asserted.matcher) : ABSENT_MATCHERS.has(asserted.matcher);
+}
+var isZero = (node) => node?.type === "Literal" && node.value === 0;
+var isNothing = (node) => node?.type === "Literal" && node.value === null || nameOf(node) === "undefined";
+var MIRRORED = { "<": ">", "<=": ">=", ">": "<", ">=": "<=" };
+function comparedTo(node) {
   const holder = node.parent;
-  if (holder?.type === "BinaryExpression") {
-    const { operator, left, right } = holder;
-    return PRESENCE_COMPARISONS.has(operator) && isMinusOne(left === node ? right : left);
+  if (holder?.type !== "BinaryExpression") return void 0;
+  const { operator, left, right } = holder;
+  return left === node ? { operator, other: right } : { operator: MIRRORED[operator] ?? operator, other: left };
+}
+function claimsPresence(node) {
+  const compared = comparedTo(node);
+  if (compared !== void 0) {
+    const { operator, other } = compared;
+    return ["!==", "!=", ">"].includes(operator) && isMinusOne(other) || operator === ">=" && isZero(other);
   }
-  if (holder?.type !== "CallExpression" || nameOf(holder.callee) !== "expect" || memberName(holder.parent) !== "not") return false;
-  const matcher = holder.parent?.parent;
-  return memberName(matcher) === "toBe" && isMinusOne(matcherArgument(matcher));
+  const asserted = expectation(node);
+  if (asserted === void 0) return false;
+  if (asserted.negated) return asserted.matcher === "toBe" && isMinusOne(asserted.argument);
+  return asserted.matcher === "toBeGreaterThan" && isMinusOne(asserted.argument) || asserted.matcher === "toBeGreaterThanOrEqual" && isZero(asserted.argument);
+}
+function claimsMatch(node) {
+  const compared = comparedTo(node);
+  if (compared !== void 0) return ["!==", "!="].includes(compared.operator) && isNothing(compared.other);
+  const asserted = expectation(node);
+  if (asserted === void 0) return false;
+  return asserted.negated ? ABSENT_MATCHERS.has(asserted.matcher) : PRESENT_MATCHERS.has(asserted.matcher);
 }
 function asymmetricSubject(node) {
   for (let at = node.parent; at != null; at = at.parent) {
@@ -1610,13 +1661,13 @@ function returnsMarkup(node, markup, resolve) {
   const returned = body.type === "BlockStatement" ? blockReturns(body) : [resultOf(body)];
   return returned.some((expression) => markup.responseText && readsText(expression) || reachesMarkup(expression, markup, resolve));
 }
+var DESTRUCTURING = /* @__PURE__ */ new Set(["ObjectPattern", "ArrayPattern"]);
 var exactMarkupAssertion = defineLintRule("libs-testing-exact-match", {
   meta: {
     type: "problem",
     docs: {
-      description: "A substring assertion \u2014 `toContain`, `toMatch`, `.includes` and their kin \u2014 on rendered markup passes on markup that moved."
+      description: "A substring assertion \u2014 `toContain`, `toMatch`, a string search or a `RegExp.test` and their kin \u2014 on rendered markup passes on markup that moved."
     },
-    // `responseText: false` is for a tree whose responses are not all markup, where a 429's plain-text body is not.
     schema: [{ type: "object", properties: { responseText: { type: "boolean" } }, additionalProperties: false }]
   },
   create(context, report) {
@@ -1642,12 +1693,23 @@ var exactMarkupAssertion = defineLintRule("libs-testing-exact-match", {
       const method = memberName(callee);
       if (method === void 0) return;
       const receiver = callee.object;
-      if (method === "includes") {
-        if (receiver !== void 0 && !assertsAbsence(node)) candidates.push({ subject: receiver, matcher: ".includes", loc: node.loc });
+      const searched = node.arguments[0];
+      if (BOOLEAN_SEARCHES.has(method)) {
+        if (receiver !== void 0 && !assertsAbsence(node)) candidates.push({ subject: receiver, matcher: `.${method}`, loc: node.loc });
         return;
       }
-      if (method === "indexOf") {
-        if (receiver !== void 0 && claimsPresence(node)) candidates.push({ subject: receiver, matcher: ".indexOf", loc: node.loc });
+      if (POSITION_SEARCHES.has(method)) {
+        if (receiver !== void 0 && claimsPresence(node)) candidates.push({ subject: receiver, matcher: `.${method}`, loc: node.loc });
+        return;
+      }
+      if (method === "test") {
+        if (searched !== void 0 && !assertsAbsence(node)) candidates.push({ subject: searched, matcher: "RegExp.test", loc: node.loc });
+        return;
+      }
+      if (method === "match" || method === "exec") {
+        const subject2 = method === "match" ? receiver : searched;
+        if (subject2 !== void 0 && claimsMatch(node))
+          candidates.push({ subject: subject2, matcher: method === "match" ? ".match" : "RegExp.exec", loc: node.loc });
         return;
       }
       if (ASYMMETRIC_MATCHERS.has(method) && nameOf(receiver) === "expect") {
@@ -1667,8 +1729,11 @@ var exactMarkupAssertion = defineLintRule("libs-testing-exact-match", {
       },
       VariableDeclarator(node) {
         const declarator = node;
-        if (nameOf(declarator.id) === void 0 || declarator.init == null) return;
-        bindings.push({ declaration: node, body: declarator.init, fn: isFunction(unwrap(declarator.init)) });
+        if (declarator.init == null) return;
+        if (nameOf(declarator.id) !== void 0)
+          bindings.push({ declaration: node, body: declarator.init, fn: isFunction(unwrap(declarator.init)) });
+        else if (DESTRUCTURING.has(declarator.id?.type ?? ""))
+          bindings.push({ declaration: node, body: declarator.init, fn: false, destructured: true });
       },
       FunctionDeclaration(node) {
         const declared = node;
@@ -1680,6 +1745,10 @@ var exactMarkupAssertion = defineLintRule("libs-testing-exact-match", {
         for (let size = -1; size !== markup.functions.size + markup.values.size + lists.size; ) {
           size = markup.functions.size + markup.values.size + lists.size;
           for (const binding of bindings) {
+            if (binding.destructured === true) {
+              if (reachesMarkup(binding.body, markup, resolve)) markup.values.add(binding.declaration);
+              continue;
+            }
             if (annotatesList(binding.returnType) || yieldsList(binding.body, isList)) lists.add(binding.declaration);
             if (binding.fn) {
               if (returnsMarkup(binding.body, markup, resolve)) markup.functions.add(binding.declaration);
@@ -1733,7 +1802,6 @@ function scopeKey(value) {
   const stated = statedString(value);
   if (stated !== void 0) return `"${stated}"`;
   const inner = value?.type === "JSXExpressionContainer" ? value.expression : value;
-  if (inner?.type === "Literal" && typeof inner.value === "string") return `"${String(inner.value)}"`;
   return inner?.type === "Identifier" ? inner.name : "?";
 }
 function attributeScope(opening) {
@@ -1801,6 +1869,26 @@ var formScopeConsistent = defineLintRule("forge-ui-form-scope-consistent", {
         }
       }
     };
+  }
+});
+
+// src/tooling/lint/rules/icon-shape-no-size.ts
+var BOX_SIZING = /(?<![\w-])(?:size|p[xytrblse]?)-/;
+var iconShapeNoSize = defineLintRule("forge-icon-shape-no-size", {
+  meta: {
+    type: "problem",
+    docs: { description: 'An icon-only trigger takes `shape="icon"`, not a `size-` or padding class that fights the box it sets.' }
+  },
+  create(_context, report) {
+    return classExpressionVisitor((found) => {
+      const element = found.node.type === "JSXAttribute" ? found.node.parent : void 0;
+      if (element?.type !== "JSXOpeningElement") return;
+      if (statedString(attributeNamed(element, "shape")?.value) !== "icon" || !BOX_SIZING.test(found.text)) return;
+      report(
+        `\`<${openingTag(element)}>\` takes \`shape="icon"\` and a \`size-\` or padding class \u2014 drop the class, the shape sets the box`,
+        found.loc
+      );
+    });
   }
 });
 
@@ -1929,24 +2017,50 @@ var interactionFocusVisible = defineLintRule("forge-ui-interaction-focus-visible
 // src/tooling/lint/rules/loader-no-header-mutation.ts
 var MUTATORS = /* @__PURE__ */ new Set(["set", "append", "delete"]);
 var FUNCTION = /* @__PURE__ */ new Set(["FunctionExpression", "ArrowFunctionExpression"]);
-function headerMutation(call) {
+var isHeadersMember = (node) => node?.type === "MemberExpression" && node.property?.name === "headers";
+function headerMutation(call, aliases) {
   const callee = call.callee;
   if (callee.type !== "MemberExpression" || !MUTATORS.has(callee.property?.name ?? "")) return void 0;
   const owner = callee.object;
-  return owner?.type === "MemberExpression" && owner.property?.name === "headers" ? callee.property?.name : void 0;
+  const aliased = owner?.type === "Identifier" && aliases.has(owner.name ?? "");
+  return isHeadersMember(owner) || aliased ? callee.property?.name : void 0;
+}
+function headersAliases(id, init) {
+  if (id?.type === "Identifier") return isHeadersMember(init) && id.name !== void 0 ? [id.name] : [];
+  if (id?.type !== "ObjectPattern") return [];
+  return (id.properties ?? []).flatMap(
+    (property) => keyName2(property) === "headers" && property.value?.type === "Identifier" && property.value.name !== void 0 ? [property.value.name] : []
+  );
+}
+function keyName2(property) {
+  const key = property?.key;
+  if (key?.type === "Identifier") return key.name;
+  return key?.type === "Literal" && typeof key.value === "string" ? key.value : void 0;
 }
 function isDefinePage(call) {
   if (call?.type !== "CallExpression") return false;
   const callee = call.callee;
   return callee.type === "Identifier" ? callee.name === "definePage" : callee.property?.name === "definePage";
 }
-function insideLoader(node) {
+function isDefinitionLoader(property) {
+  const definition = property.parent;
+  return keyName2(property) === "loader" && definition?.type === "ObjectExpression" && isDefinePage(definition.parent);
+}
+function boundName(fn) {
+  const own = fn.id?.name;
+  if (fn.type === "FunctionDeclaration") return own;
+  const declarator = fn.parent;
+  return declarator?.type === "VariableDeclarator" && declarator.init === fn && declarator.id?.type === "Identifier" ? declarator.id.name : void 0;
+}
+function insideLoader(node, named2) {
   for (let child = node, current = node.parent; current != null; child = current, current = current.parent) {
+    if (FUNCTION.has(child.type) || child.type === "FunctionDeclaration") {
+      const name = boundName(child);
+      if (name !== void 0 && named2.has(name)) return true;
+    }
     if (current.type !== "Property" || !FUNCTION.has(child.type)) continue;
     const property = current;
-    if (property.value !== child || property.key?.name !== "loader") continue;
-    const definition = current.parent;
-    if (definition?.type === "ObjectExpression" && isDefinePage(definition.parent)) return true;
+    if (property.value === child && isDefinitionLoader(property)) return true;
   }
   return false;
 }
@@ -1958,14 +2072,31 @@ var loaderNoHeaderMutation = defineLintRule("forge-loader-no-header-mutation", {
     }
   },
   create(_context, report) {
+    const aliases = /* @__PURE__ */ new Set();
+    const named2 = /* @__PURE__ */ new Set();
+    const calls = [];
     return {
+      Property(node) {
+        const property = node;
+        if (property.value?.type === "Identifier" && property.value.name !== void 0 && isDefinitionLoader(property))
+          named2.add(property.value.name);
+      },
+      VariableDeclarator(node) {
+        const declarator = node;
+        for (const name of headersAliases(declarator.id, declarator.init)) aliases.add(name);
+      },
       CallExpression(node) {
-        const method = headerMutation(node);
-        if (method === void 0 || !insideLoader(node)) return;
-        report(
-          `\`.headers.${method}(\u2026)\` inside a \`definePage\` loader \u2014 declare the header in the page's \`headers\` or \`cache\`, or set it in \`app.use\` middleware.`,
-          node.loc
-        );
+        calls.push(node);
+      },
+      "Program:exit"() {
+        for (const node of calls) {
+          const method = headerMutation(node, aliases);
+          if (method === void 0 || !insideLoader(node, named2)) continue;
+          report(
+            `\`.headers.${method}(\u2026)\` inside a \`definePage\` loader \u2014 declare the header in the page's \`headers\` or \`cache\`, or set it in \`app.use\` middleware.`,
+            node.loc
+          );
+        }
       }
     };
   }
@@ -2096,8 +2227,12 @@ function isClassListCall(node) {
   const owner = callee.object;
   return owner.type === "MemberExpression" && nameOf2(owner.property) === "classList";
 }
+var FRAME = "requestAnimationFrame";
 function isFrameCall(node) {
-  return node.type === "CallExpression" && nameOf2(node.callee) === "requestAnimationFrame";
+  if (node.type !== "CallExpression") return false;
+  const callee = node.callee;
+  if (nameOf2(callee) === FRAME) return true;
+  return callee.type === "MemberExpression" && nameOf2(callee.property) === FRAME;
 }
 var platformEntryMotion = defineLintRule("forge-ui-platform-entry-motion", {
   meta: {
@@ -2192,16 +2327,22 @@ var platformTextPretty = defineLintRule("forge-ui-platform-text-pretty", {
   create(_context, report) {
     return classExpressionVisitor((found) => {
       const prose = PROSE_CLASS.exec(found.text);
-      if (prose === null || PRETTY.test(found.text)) return;
+      if (prose === null || PRETTY.test(found.text) || HEADING_SIZE.test(found.text) || BALANCED.test(found.text)) return;
       report(`\`${prose[0]}\` prose with no \`text-pretty\` \u2014 avoid the orphan with \`text-wrap: pretty\``, found.loc);
     });
   }
 });
 
 // src/tooling/lint/rules/reduced-motion.ts
-var MOTION_BASE = /^(?:animate-|transition)/;
 var SETTLED = /* @__PURE__ */ new Set(["animate-none", "transition-none"]);
 var GATED = /(?<![\w-])motion-(?:safe|reduce):/;
+function readUtility(token) {
+  return token.slice(token.lastIndexOf(":") + 1);
+}
+function readMotionFamily(utility) {
+  if (utility.startsWith("animate-")) return "animate";
+  return utility.startsWith("transition") ? "transition" : void 0;
+}
 var reducedMotion = defineLintRule("forge-ui-reduced-motion", {
   meta: {
     type: "problem",
@@ -2209,11 +2350,14 @@ var reducedMotion = defineLintRule("forge-ui-reduced-motion", {
   },
   create(_context, report) {
     return classExpressionVisitor((found) => {
-      if (GATED.test(found.text)) return;
+      const tokens = found.text.split(/\s+/);
+      const gates = tokens.filter((token) => GATED.test(token));
+      const gated = { transition: gates.length > 0, animate: gates.some((token) => readMotionFamily(readUtility(token)) === "animate") };
       const hits = /* @__PURE__ */ new Set();
-      for (const token of found.text.split(/\s+/)) {
-        const base = token.slice(token.lastIndexOf(":") + 1);
-        if (MOTION_BASE.test(base) && !SETTLED.has(base)) hits.add(token);
+      for (const token of tokens) {
+        const utility = readUtility(token);
+        const family = readMotionFamily(utility);
+        if (family !== void 0 && !SETTLED.has(utility) && !gated[family]) hits.add(token);
       }
       for (const hit of hits) {
         report(
@@ -2240,6 +2384,8 @@ function stepFor(value) {
   const length = LENGTH.exec(value);
   if (length === null || Number.isNaN(unitPx)) return void 0;
   const pixels = Number(length[1]) * (length[2] === "rem" ? PIXELS_PER_REM : 1);
+  if (pixels === 0) return { step: "0", negative: false };
+  if (Math.abs(pixels) === 1) return { step: "px", negative: pixels < 0 };
   const multiple = Math.abs(pixels) / unitPx;
   return STEPS.has(String(multiple)) ? { step: String(multiple), negative: pixels < 0 } : void 0;
 }
@@ -2273,6 +2419,12 @@ var isBareSql = (tag) => tag?.type === "Identifier" && tag.name === "sql";
 function trackSqlTag() {
   const aliases = /* @__PURE__ */ new Set(["sql"]);
   const namespaces = /* @__PURE__ */ new Set();
+  const isSqlTag = (tag) => {
+    if (tag?.type === "Identifier") return aliases.has(tag.name ?? "");
+    const member = tag;
+    if (tag?.type !== "MemberExpression" || member?.computed === true || member?.property?.name !== "sql") return false;
+    return member.object?.type === "Identifier" && namespaces.has(member.object.name ?? "");
+  };
   return {
     ImportDeclaration(node) {
       for (const specifier of node.specifiers ?? []) {
@@ -2283,12 +2435,11 @@ function trackSqlTag() {
         if (specifier.type === "ImportNamespaceSpecifier") namespaces.add(local);
       }
     },
-    isSqlTag(tag) {
-      if (tag?.type === "Identifier") return aliases.has(tag.name ?? "");
-      const member = tag;
-      if (tag?.type !== "MemberExpression" || member?.computed === true || member?.property?.name !== "sql") return false;
-      return member.object?.type === "Identifier" && namespaces.has(member.object.name ?? "");
-    }
+    VariableDeclarator(node) {
+      const { id, init } = node;
+      if (id?.type === "Identifier" && id.name !== void 0 && isSqlTag(init)) aliases.add(id.name);
+    },
+    isSqlTag
   };
 }
 function sqlTemplateText(node, isSqlTag = isBareSql) {
@@ -2318,18 +2469,18 @@ function sqlStatements(sql) {
   }
   return statements;
 }
+var AFTER_CTE_PART = /^\s*(,|AS\b)/i;
 function sqlStatementVerb(sql) {
   const text = sql.replace(PROSE, (match) => " ".repeat(match.length));
   if (!/^WITH\b/i.test(text)) return /^(\w+)/.exec(text)?.[1]?.toUpperCase();
   let depth = 0;
   for (let i = 4; i < text.length; i += 1) {
-    const char = text[i];
-    if (char === "(") depth += 1;
-    else if (char === ")") depth -= 1;
-    else if (depth === 0 && /\w/.test(char ?? "") && !/\w/.test(text[i - 1] ?? "")) {
-      const verb = STATEMENT_KEYWORD.exec(text.slice(i))?.[1];
-      if (verb !== void 0) return verb.toUpperCase();
-    }
+    if (text[i] === "(") depth += 1;
+    if (text[i] !== ")") continue;
+    depth -= 1;
+    if (depth > 0) continue;
+    const rest = text.slice(i + 1);
+    if (!AFTER_CTE_PART.test(rest)) return STATEMENT_KEYWORD.exec(rest.trimStart())?.[1]?.toUpperCase();
   }
   return void 0;
 }
@@ -2350,9 +2501,10 @@ var sqlDeleteAuthorized = defineLintRule("forge-sql-delete-authorised", {
     const tag = trackSqlTag();
     return {
       ImportDeclaration: tag.ImportDeclaration,
+      VariableDeclarator: tag.VariableDeclarator,
       TaggedTemplateExpression(node) {
         const text = sqlTemplateText(node, tag.isSqlTag);
-        if (text === void 0 || sqlStatementVerb(text) !== "DELETE") return;
+        if (text === void 0 || !sqlStatements(text).some((statement) => sqlStatementVerb(statement) === "DELETE")) return;
         if (authorizedLines.has(node.loc.start.line - 1)) return;
         report(
           "a `sql` DELETE removes rows for good \u2014 say who authorized it in a `// row-removal-authorized-by: <who or why>` comment on the line before the fragment.",
@@ -2376,6 +2528,7 @@ var sqlExplicitTransaction = defineLintRule("forge-sql-explicit-transaction", {
     const tag = trackSqlTag();
     return {
       ImportDeclaration: tag.ImportDeclaration,
+      VariableDeclarator: tag.VariableDeclarator,
       TaggedTemplateExpression(node) {
         const text = sqlTemplateText(node, tag.isSqlTag);
         const keyword = sqlStatements(text ?? "").map((statement) => TRANSACTION_KEYWORD.exec(statement)?.[1]?.toUpperCase()).find((found) => found !== void 0);
@@ -2390,25 +2543,42 @@ var sqlExplicitTransaction = defineLintRule("forge-sql-explicit-transaction", {
 });
 
 // src/tooling/lint/rules/sql-in-loop.ts
-var D1_CALL = /* @__PURE__ */ new Set(["query", "queryOne", "execute"]);
+var D1_CALL = /* @__PURE__ */ new Set(["query", "queryOne", "execute", "batch"]);
 var LOOP = /* @__PURE__ */ new Set(["ForStatement", "ForOfStatement", "ForInStatement", "WhileStatement", "DoWhileStatement"]);
 var FUNCTION2 = /* @__PURE__ */ new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"]);
-var PER_ITEM = /* @__PURE__ */ new Set(["map", "flatMap", "forEach"]);
+var PER_ITEM = /* @__PURE__ */ new Set([
+  "map",
+  "flatMap",
+  "forEach",
+  "filter",
+  "some",
+  "every",
+  "find",
+  "findIndex",
+  "findLast",
+  "findLastIndex",
+  "reduce",
+  "reduceRight"
+]);
 function methodOf(call) {
   const callee = call.callee;
   return callee?.type === "MemberExpression" ? callee.property?.name : void 0;
 }
+function isPerItemCallback(host, fn) {
+  if (host?.type !== "CallExpression" || host.callee === fn) return false;
+  const method = methodOf(host);
+  if (PER_ITEM.has(method ?? "")) return true;
+  const owner = host.callee.object;
+  return method === "from" && owner?.name === "Array" && host.arguments[1] === fn;
+}
 function repeatingScope(call) {
-  const awaited = call.parent?.type === "AwaitExpression";
   for (let child = call, current = call.parent; current != null; child = current, current = current.parent) {
     if (LOOP.has(current.type)) {
       const once = child === current.init || child === current.right;
-      return awaited && !once ? "loop" : void 0;
+      return once ? void 0 : "loop";
     }
     if (!FUNCTION2.has(current.type)) continue;
-    const host = current.parent;
-    const isCallback = host?.type === "CallExpression" && host.callee !== child && PER_ITEM.has(methodOf(host) ?? "");
-    return isCallback ? "callback" : void 0;
+    return isPerItemCallback(current.parent, current) ? "callback" : void 0;
   }
   return void 0;
 }
@@ -2436,6 +2606,12 @@ var sqlInLoop = defineLintRule("forge-sql-in-loop", {
 });
 
 // src/tooling/lint/rules/sql-tag-called-directly.ts
+var INVOKERS = /* @__PURE__ */ new Set(["call", "apply", "bind"]);
+function invokedTag(callee) {
+  const member = callee;
+  if (callee.type !== "MemberExpression" || member.computed === true || !INVOKERS.has(member.property?.name ?? "")) return void 0;
+  return member.object;
+}
 var sqlTagCalledDirectly = defineLintRule("forge-sql-tag-called-directly", {
   meta: {
     type: "problem",
@@ -2447,8 +2623,10 @@ var sqlTagCalledDirectly = defineLintRule("forge-sql-tag-called-directly", {
     const tag = trackSqlTag();
     return {
       ImportDeclaration: tag.ImportDeclaration,
+      VariableDeclarator: tag.VariableDeclarator,
       CallExpression(node) {
-        if (!tag.isSqlTag(node.callee)) return;
+        const { callee } = node;
+        if (!tag.isSqlTag(callee) && !tag.isSqlTag(invokedTag(callee))) return;
         report(
           "`sql(\u2026)` called as a function builds a fragment from caller text that no `?` binds \u2014 write the statement as a `sql`\u2026`` template, and map a column or direction onto fixed fragments.",
           node.loc
@@ -2544,15 +2722,37 @@ var typeImportExternal = defineLintRule("forge-type-import-external", {
     }
   },
   create(_context, report) {
+    const declaredTypes = /* @__PURE__ */ new Map();
+    const listed = [];
+    const refuse = (type, name, loc) => report(
+      `\`export ${kindOf(type)} ${name}\` is declared outside \`types.ts\` \u2014 move it to the \`types.ts\` beside this file and import it with its own \`import type\` line.`,
+      loc
+    );
+    const recordDeclared = (node) => {
+      const name = node.id?.name;
+      if (name !== void 0 && node.parent?.type !== "ExportNamedDeclaration") declaredTypes.set(name, node.type);
+    };
     return {
+      TSInterfaceDeclaration: recordDeclared,
+      TSTypeAliasDeclaration: recordDeclared,
       ExportNamedDeclaration(node) {
-        const declaration = node.declaration;
-        if (declaration === void 0 || declaration === null || !DECLARED.has(declaration.type)) return;
-        const name = declaration.id?.name ?? "this type";
-        report(
-          `\`export ${kindOf(declaration.type)} ${name}\` is declared outside \`types.ts\` \u2014 move it to the \`types.ts\` beside this file and import it with its own \`import type\` line.`,
-          node.loc
-        );
+        const exported = node;
+        const declaration = exported.declaration;
+        if (declaration !== void 0 && declaration !== null) {
+          if (DECLARED.has(declaration.type)) refuse(declaration.type, declaration.id?.name ?? "this type", node.loc);
+          return;
+        }
+        if (exported.source != null) return;
+        for (const specifier of exported.specifiers ?? []) {
+          const name = specifier.local?.name;
+          if (name !== void 0) listed.push({ name, loc: node.loc });
+        }
+      },
+      "Program:exit"() {
+        for (const { name, loc } of listed) {
+          const type = declaredTypes.get(name);
+          if (type !== void 0) refuse(type, name, loc);
+        }
       }
     };
   }
@@ -2593,6 +2793,7 @@ function literalText(node) {
   if (node?.type === "TemplateLiteral") return node.quasis.map((quasi) => quasi.value.cooked ?? quasi.value.raw).join(" ");
   return void 0;
 }
+var CHECK = "createVouchedCheck";
 var vouchedMessageEnvKey = defineLintRule("forge-vouched-message-env-key", {
   meta: {
     type: "problem",
@@ -2601,10 +2802,27 @@ var vouchedMessageEnvKey = defineLintRule("forge-vouched-message-env-key", {
     }
   },
   create(_context, report) {
+    const names = /* @__PURE__ */ new Set([CHECK]);
+    const namespaces = /* @__PURE__ */ new Set();
+    const namesCheck = (callee) => {
+      if (callee?.type === "Identifier") return names.has(callee.name ?? "");
+      const member = callee;
+      if (member?.type !== "MemberExpression" || member.computed === true || member.property?.name !== CHECK) return false;
+      return member.object?.type === "Identifier" && namespaces.has(member.object.name ?? "");
+    };
     return {
+      ImportDeclaration(node) {
+        for (const specifier of node.specifiers ?? []) {
+          const local = specifier.local?.name;
+          if (local === void 0) continue;
+          const imported = specifier.imported?.name ?? specifier.imported?.value;
+          if (specifier.type === "ImportSpecifier" && imported === CHECK) names.add(local);
+          if (specifier.type === "ImportNamespaceSpecifier") namespaces.add(local);
+        }
+      },
       CallExpression(node) {
         const { callee, arguments: args } = node;
-        if (callee?.type !== "Identifier" || callee.name !== "createVouchedCheck") return;
+        if (!namesCheck(callee)) return;
         const key = ENV_KEY.exec(literalText(args?.[1]) ?? "")?.[0];
         if (key === void 0) return;
         report(
@@ -2636,6 +2854,7 @@ var lintPlugin = {
     "exact-markup-assertion": exactMarkupAssertion,
     "focus-ring": focusRing,
     "form-scope-consistent": formScopeConsistent,
+    "icon-shape-no-size": iconShapeNoSize,
     "interaction-filter-collapses": interactionFilterCollapses,
     "interaction-filter-group-required": interactionFilterGroupRequired,
     "interaction-focus-visible": interactionFocusVisible,

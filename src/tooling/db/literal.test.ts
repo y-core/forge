@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
 
 import { insertStatement, SqlReal, sqlValueExpression, UnsupportedValue } from "./literal";
@@ -12,16 +13,15 @@ function capture(run: () => unknown): unknown {
   }
 }
 
-const NUL = String.fromCharCode(0);
+const nul = String.fromCharCode(0);
 const BACKSLASH_N = `${String.fromCharCode(92)}n`;
 
-const REPLACE_CALL = /^replace\((.+),'(~~[NR]\d*~~)',char\((10|13)\)\)$/;
+const sqlite = new Database(":memory:");
 
 function evaluateSqlText(expression: string): string {
-  const call = REPLACE_CALL.exec(expression);
-  if (call !== null) return evaluateSqlText(call[1] ?? "").replaceAll(call[2] ?? "", call[3] === "10" ? "\n" : "\r");
-  if (!expression.startsWith("'") || !expression.endsWith("'")) throw new Error(`not a SQL string literal: ${expression}`);
-  return expression.slice(1, -1).replaceAll("''", "'");
+  const row = sqlite.query(`SELECT ${expression} AS value`).get() as { value: unknown };
+  if (typeof row.value !== "string") throw new Error(`not a SQL text expression: ${expression}`);
+  return row.value;
 }
 
 const ROUND_TRIPS: readonly { readonly why: string; readonly value: string }[] = [
@@ -139,10 +139,10 @@ describe("sqlValueExpression() — what it refuses", () => {
   });
 
   it("refuses a NUL byte on the plain path and on the token path", () => {
-    expect((capture(() => sqlValueExpression("details", `a${NUL}b`)) as Error).message).toBe(
+    expect((capture(() => sqlValueExpression("details", `a${nul}b`)) as Error).message).toBe(
       "details: a NUL byte cannot appear in a SQL string literal",
     );
-    expect((capture(() => sqlValueExpression("details", `a${NUL}b\nc`)) as Error).message).toBe(
+    expect((capture(() => sqlValueExpression("details", `a${nul}b\nc`)) as Error).message).toBe(
       "details: a NUL byte cannot appear in a SQL string literal",
     );
   });

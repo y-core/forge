@@ -9,8 +9,8 @@ import { formatComposeHeader } from "../tooling/db/schema/header";
 import { assembleSchemaModel, schemaModelSelects } from "../tooling/db/schema/introspect";
 import type { SchemaModel } from "../tooling/db/schema/types";
 
-const BASELINE = new URL("../../tests/evals/forge-auth-revoked-reason/baseline.sql", import.meta.url);
-const DESIRED = new URL("./schema.sql", import.meta.url);
+const baselineUrl = new URL("../../tests/evals/forge-auth-revoked-reason/baseline.sql", import.meta.url);
+const desiredUrl = new URL("./schema.sql", import.meta.url);
 
 function modelOf(ddl: string): SchemaModel {
   const sqlite = new Database(":memory:");
@@ -31,8 +31,8 @@ function modelOf(ddl: string): SchemaModel {
 }
 
 describe("the migration an app composes for this schema change", () => {
-  const baseline = modelOf(readFileSync(BASELINE, "utf-8"));
-  const desired = modelOf(readFileSync(DESIRED, "utf-8"));
+  const baseline = modelOf(readFileSync(baselineUrl, "utf-8"));
+  const desired = modelOf(readFileSync(desiredUrl, "utf-8"));
   const diff = diffSchemaModels(baseline, desired);
 
   it("is one the composer does not refuse", () => {

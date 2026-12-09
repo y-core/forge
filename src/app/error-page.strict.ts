@@ -1,4 +1,4 @@
 import type { RelaxErrorDisclosure } from "./types";
 
-/** Discloses nothing, so the error page stays fixed. @internal */
+/** Discloses nothing. @internal */
 export const disclosedErrorMessage: RelaxErrorDisclosure = () => undefined;

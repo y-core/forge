@@ -8,13 +8,13 @@ import {
   FieldDescription,
   FieldError,
   FieldLabel,
-  fieldControlId,
+  deriveFieldControlId,
   mergeFieldControlProps,
   deriveFieldDescribedBy,
   deriveFieldDescriptionId,
   deriveFieldErrorId,
   deriveFieldId,
-  fieldItemId,
+  deriveFieldItemId,
 } from "./field";
 import { FormField } from "./field-layout";
 import { Field } from "./field-stack";
@@ -60,7 +60,7 @@ describe("deriveFieldId helpers", () => {
   });
 });
 
-describe("fieldControlId", () => {
+describe("deriveFieldControlId", () => {
   const cases: ReadonlyArray<{
     label: string;
     id: string | undefined;
@@ -83,12 +83,12 @@ describe("fieldControlId", () => {
 
   for (const { label, id, field, expected } of cases) {
     it(label, () => {
-      expect(fieldControlId(id, field)).toBe(expected);
+      expect(deriveFieldControlId(id, field)).toBe(expected);
     });
   }
 });
 
-describe("fieldItemId — an item never takes a group message's id", () => {
+describe("deriveFieldItemId — an item never takes a group message's id", () => {
   const reserved: ReadonlyArray<readonly [value: string, scope: string | undefined]> = [
     ["error", undefined],
     ["description", undefined],
@@ -97,11 +97,14 @@ describe("fieldItemId — an item never takes a group message's id", () => {
   ];
 
   it("derives no id for an item valued 'error' or 'description', scoped or not", () => {
-    expect(reserved.map(([value, scope]) => fieldItemId("level", value, scope))).toEqual([undefined, undefined, undefined, undefined]);
+    expect(reserved.map(([value, scope]) => deriveFieldItemId("level", value, scope))).toEqual([undefined, undefined, undefined, undefined]);
   });
 
   it("still derives an id for any other value, so only the two message suffixes are reserved", () => {
-    expect([fieldItemId("level", "warn"), fieldItemId("level", "warn", "signup")]).toEqual(["field-level-warn", "field-signup-level-warn"]);
+    expect([deriveFieldItemId("level", "warn"), deriveFieldItemId("level", "warn", "signup")]).toEqual([
+      "field-level-warn",
+      "field-signup-level-warn",
+    ]);
   });
 });
 
@@ -248,7 +251,7 @@ describe("Field primitives", () => {
       "separator",
       "field-separator-content",
     ]);
-    expect(readAttributes(html, 'data-slot="field-separator"')).toEqual({ "data-content": "true", "data-slot": "field-separator" });
+    expect(readAttributes(html, 'data-slot="field-separator"')).toEqual({ "data-slot": "field-separator" });
     expect(readInnerMarkup(findElement(html, "span"))).toBe("or");
   });
 
@@ -395,8 +398,8 @@ function declaredIds(html: string): string[] {
   return [...html.matchAll(/(?:^|\s)id="([^"]*)"/g)].map((match) => match[1] ?? "");
 }
 
-// Split on a single space, not `\s+`: an empty IDREF token must survive into the list.
 function referencedIds(html: string): string[] {
+  // Split on a single space, not `\s+`: an empty IDREF token must survive into the list.
   return [...html.matchAll(/(?:^|\s)(?:for|aria-describedby|aria-labelledby)="([^"]*)"/g)].flatMap((match) => (match[1] ?? "").split(" "));
 }
 
@@ -479,6 +482,7 @@ const fullField = (name: string) =>
 describe("Field ids — an empty or whitespace-only name is no name at all", () => {
   it("mergeFieldControlProps derives neither an id nor an aria-describedby for an empty name", () => {
     expect(mergeFieldControlProps({}, { name: "", description: true, error: "Required" })).toStrictEqual({
+      id: undefined,
       name: "",
       disabled: undefined,
       "aria-invalid": true,
@@ -487,6 +491,7 @@ describe("Field ids — an empty or whitespace-only name is no name at all", () 
 
   it("a whitespace-only name is the same no-name as the empty string", () => {
     expect(mergeFieldControlProps({}, { name: " ", description: true, error: "Required" })).toStrictEqual({
+      id: undefined,
       name: " ",
       disabled: undefined,
       "aria-invalid": true,
@@ -583,6 +588,7 @@ const ASCII_WS_CHARS: ReadonlyArray<readonly [label: string, ws: string]> = [
 describe("Field ids — a name or scope must be a single id token", () => {
   it("mergeFieldControlProps derives neither an id nor an aria-describedby for a name with a space", () => {
     expect(mergeFieldControlProps({}, { name: "first name", description: true, error: "Required" })).toStrictEqual({
+      id: undefined,
       name: "first name",
       disabled: undefined,
       "aria-invalid": true,
@@ -595,7 +601,9 @@ describe("Field ids — a name or scope must be a single id token", () => {
       mergeFieldControlProps({}, { name: `a${ws}b`, description: true, error: "Required" }),
     ]);
 
-    expect(derived).toStrictEqual(ASCII_WS_CHARS.map(([label, ws]) => [label, { name: `a${ws}b`, disabled: undefined, "aria-invalid": true }]));
+    expect(derived).toStrictEqual(
+      ASCII_WS_CHARS.map(([label, ws]) => [label, { id: undefined, name: `a${ws}b`, disabled: undefined, "aria-invalid": true }]),
+    );
   });
 
   it("deriveFieldDescribedBy derives nothing from a name containing a tab or a newline", () => {
@@ -608,6 +616,7 @@ describe("Field ids — a name or scope must be a single id token", () => {
   it("a scope containing whitespace suppresses derivation as surely as the name does", () => {
     expect(deriveFieldDescribedBy("email", { scope: "sign up", description: true })).toBe(undefined);
     expect(mergeFieldControlProps({}, { name: "email", scope: "sign up", description: true })).toStrictEqual({
+      id: undefined,
       name: "email",
       disabled: undefined,
       "aria-invalid": undefined,

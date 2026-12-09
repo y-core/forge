@@ -46,8 +46,23 @@ function excluding(exclude: readonly string[] | undefined): (handlers: readonly 
     );
 }
 
+const CATCH_ALL_PATTERNS = new Set(["*", "/*"]);
+
+function catchAllEntry(exclude: readonly string[] | undefined): string | undefined {
+  if (exclude === undefined) return undefined;
+  compileGuardMatcher(exclude);
+  return exclude.find((entry) => CATCH_ALL_PATTERNS.has(entry));
+}
+
 function globalStage(entry: Middleware | MiddlewareGlobal): Middleware[] {
-  return typeof entry === "function" ? [entry] : excluding(entry.exclude)([entry.middleware]);
+  if (typeof entry === "function") return [entry];
+  const everything = catchAllEntry(entry.exclude);
+  if (everything !== undefined) {
+    throw new Error(
+      `applyMiddlewareChain: a globals entry's exclude entry \`${everything}\` skips every path, so its middleware would run on none — narrow the entry, or drop the globals entry.`,
+    );
+  }
+  return excluding(entry.exclude)([entry.middleware]);
 }
 
 function withGroupHook<Options extends { onRefuse?: RefuseHook<Bindings> }, Bindings>(
@@ -102,6 +117,28 @@ function unboundTargets(unboundPaths: readonly string[] | undefined): (target: U
 
 // oxlint-disable-next-line typescript/no-explicit-any -- context shape varies
 const sessionSubject = (context: RequestContext<any, any>): string => sessionCtx.get(context).id;
+
+function assertCsrfPolicyChecksAPath<Bindings>(policy: MiddlewareCsrfPolicy<Bindings>): void {
+  if (policy.paths?.length === 0) {
+    throw new Error(
+      "applyMiddlewareChain: the csrf policy's paths is empty, so it would mint and verify on no path and leave every form post unchecked — list the paths it covers, omit paths to cover every one, or pass csrf: false to opt out.",
+    );
+  }
+  const everything = policy.exclude?.find((entry) => CATCH_ALL_PATTERNS.has(entry));
+  if (everything !== undefined) {
+    throw new Error(
+      `applyMiddlewareChain: the csrf policy's exclude entry \`${everything}\` skips every path, so it would mint and verify on none and leave every form post unchecked — narrow the entry, or pass csrf: false to opt out.`,
+    );
+  }
+}
+
+function assertGroupsHavePaths<Bindings>(groups: readonly MiddlewareGuardGroup<Bindings>[]): void {
+  if (groups.some((group) => group.paths.length === 0)) {
+    throw new Error(
+      "applyMiddlewareChain: a guard group lists no paths, so its stages would run on none — list the paths it guards, or drop the group.",
+    );
+  }
+}
 
 function csrfPolicyMint<Bindings>({ paths = ["*"], exclude, unboundPaths, subject, ...options }: MiddlewareCsrfPolicy<Bindings>): {
   paths: readonly string[];
@@ -262,9 +299,21 @@ function assertLimitBindingsDeclared<Bindings>(
   }
 }
 
-/** Expands one guard group into the ordered chain `app.use` takes: shape, origin, rate limit, then — when it has an origin check, a rate limit or guards — armed CSRF verification and its own guards. @internal */
+function guardStages<Bindings extends object>(group: MiddlewareGuardGroup<Bindings>): { pre: Middleware[]; guarded: Middleware[] } {
+  const everything = catchAllEntry(group.exclude);
+  if (everything !== undefined) {
+    throw new Error(
+      `guard group \`${group.paths.join(", ")}\`: its exclude entry \`${everything}\` skips every path, so the group would guard none — narrow the entry, or drop the group.`,
+    );
+  }
+  const skipExcluded = excluding(group.exclude);
+  return { pre: skipExcluded(guardPreStages(group)), guarded: skipExcluded(guardPostStages(group)) };
+}
+
+/** Expands one guard group into the stages `applyMiddlewareChain` registers for it, in order: shape, origin, rate limit, then — when it has an origin check, a rate limit or guards — armed CSRF verification and its own guards. @internal */
 export function buildGuardChain<Bindings extends object = Record<string, unknown>>(group: MiddlewareGuardGroup<Bindings>): Middleware[] {
-  return excluding(group.exclude)([...guardPreStages(group), ...guardPostStages(group)]);
+  const { pre, guarded } = guardStages(group);
+  return [...pre, ...guarded];
 }
 
 function upgradeOriginStage<Bindings extends object>(upgradeOrigin: MiddlewareChainOptions<Bindings>["upgradeOrigin"]): Middleware | null {
@@ -309,6 +358,8 @@ export function applyMiddlewareChain<Bindings extends object = Record<string, un
   if (policy?.subject === "session" && session === undefined) {
     throw new Error('applyMiddlewareChain: the csrf policy\'s subject is "session", but no source supplies a session slot to bind it to.');
   }
+  if (policy !== undefined) assertCsrfPolicyChecksAPath(policy);
+  assertGroupsHavePaths(guards);
   const mint = policy === undefined ? null : csrfPolicyMint(policy);
 
   for (const paths of [...guards.map((group) => group.paths), ...(mint ? [mint.paths] : [])]) compileGuardMatcher(paths);
@@ -318,36 +369,39 @@ export function applyMiddlewareChain<Bindings extends object = Record<string, un
 
   const globalStages = globals.flatMap(globalStage);
   const upgradeStage = upgradeOriginStage(options.upgradeOrigin);
-  const stages = guards.map((group) => {
-    const skipExcluded = excluding(group.exclude);
-    const guarded = guardPostStages(group);
-    return { pre: skipExcluded(guardPreStages(group)), guarded: skipExcluded(guarded) };
-  });
+  const stages = guards.map(guardStages);
 
+  const registrations: [paths: string | readonly string[], handlers: Middleware[]][] = [];
   const { onRefuse, rateLimits } = options;
   if (trustCfHeaders || onRefuse || rateLimits || policyRequired) {
-    app.use("*", (context, next) => {
-      if (policyRequired) csrfPolicyRequiredCtx.set(context, true);
-      if (trustCfHeaders) cfHeadersTrustedCtx.set(context, true);
-      if (onRefuse) refuseHookCtx.set(context, onRefuse);
-      if (rateLimits) rateLimitsCtx.set(context, rateLimits);
-      return next();
-    });
+    registrations.push([
+      "*",
+      [
+        (context, next) => {
+          if (policyRequired) csrfPolicyRequiredCtx.set(context, true);
+          if (trustCfHeaders) cfHeadersTrustedCtx.set(context, true);
+          if (onRefuse) refuseHookCtx.set(context, onRefuse);
+          if (rateLimits) rateLimitsCtx.set(context, rateLimits);
+          return next();
+        },
+      ],
+    ]);
   }
-  if (options.before?.length) app.use("*", ...options.before);
-  if (options.requestId !== false) app.use("*", createRequestIdMiddleware({ trustCfHeaders }));
-  app.use("*", createSecurityHeaders(options.securityHeaders));
-  if (options.logging) app.use("*", createRequestLogger<Bindings>(options.logging));
-  if (options.bindings) app.use("*", validateBindings(options.bindings));
-  if (specs.length > 0) app.use("*", validateBindings(createBindingSetSchema(specs)));
-  if (upgradeStage) app.use("*", upgradeStage);
-  if (session) app.use("*", session, assertSessionSet);
-  if (mint) app.use(mint.paths, ...mint.stages);
-  if (globalStages.length) app.use("*", ...globalStages);
-
-  guards.forEach((group, index) => app.use(group.paths, ...(stages[index]?.pre ?? [])));
+  if (options.before?.length) registrations.push(["*", [...options.before]]);
+  if (options.requestId !== false) registrations.push(["*", [createRequestIdMiddleware({ trustCfHeaders })]]);
+  registrations.push(["*", [createSecurityHeaders(options.securityHeaders)]]);
+  if (options.logging) registrations.push(["*", [createRequestLogger<Bindings>(options.logging)]]);
+  if (options.bindings) registrations.push(["*", [validateBindings(options.bindings)]]);
+  if (specs.length > 0) registrations.push(["*", [validateBindings(createBindingSetSchema(specs))]]);
+  if (upgradeStage) registrations.push(["*", [upgradeStage]]);
+  if (session) registrations.push(["*", [session, assertSessionSet]]);
+  if (mint) registrations.push([mint.paths, mint.stages]);
+  if (globalStages.length) registrations.push(["*", globalStages]);
+  guards.forEach((group, index) => registrations.push([group.paths, stages[index]?.pre ?? []]));
   guards.forEach((group, index) => {
     const guarded = stages[index]?.guarded ?? [];
-    if (guarded.length) app.use(group.paths, ...guarded);
+    if (guarded.length) registrations.push([group.paths, guarded]);
   });
+
+  for (const [paths, handlers] of registrations) app.use(paths, ...handlers);
 }

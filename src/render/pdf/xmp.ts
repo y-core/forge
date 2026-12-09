@@ -16,10 +16,9 @@ function element(name: string, value: string | undefined): string {
   return value === undefined ? "" : `\n      <${name}>${escaped(value)}</${name}>`;
 }
 
-// `dc:title` and `dc:description` are language alternatives and `dc:creator` an ordered sequence:
-// PDF/A checks the RDF form as well as the value, so a simple element for either is a refusal.
 function alternative(name: string, value: string | undefined): string {
   if (value === undefined) return "";
+  // PDF/A checks the RDF form as well as the value, so a simple element in place of an `rdf:Alt` or an `rdf:Seq` is refused.
   return `\n      <${name}>\n        <rdf:Alt>\n          <rdf:li xml:lang="x-default">${escaped(value)}</rdf:li>\n        </rdf:Alt>\n      </${name}>`;
 }
 
@@ -28,8 +27,7 @@ function sequence(name: string, value: string | undefined): string {
   return `\n      <${name}>\n        <rdf:Seq>\n          <rdf:li>${escaped(value)}</rdf:li>\n        </rdf:Seq>\n      </${name}>`;
 }
 
-// PDF/A admits only its predefined schemas, so declaring `pdfuaid` beside `pdfaid` needs the
-// extension description below — which makes a tagged archival file the case that would fail without it.
+// PDF/A admits only its predefined schemas, so `pdfuaid` beside `pdfaid` needs this extension description.
 const UA_EXTENSION = [
   "\n      <pdfaExtension:schemas>",
   "        <rdf:Bag>",
@@ -65,8 +63,6 @@ const ARCHIVAL_NAMESPACES = [
   'xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/"',
 ];
 
-// Declared from what the packet actually says: a namespace bound for a standard the file does not
-// claim reads as a claim it does not make, and is the kind of noise a checker has to discount.
 function namespaces(tagged: boolean, archival: PdfArchival | undefined): string {
   return [
     ...COMMON,
@@ -80,8 +76,6 @@ function archivalIdentification(archival: PdfArchival): string {
   return `\n      <pdfaid:part>${part}</pdfaid:part>\n      <pdfaid:conformance>${letter.toUpperCase()}</pdfaid:conformance>`;
 }
 
-// Every value comes from the same `info` the dictionary takes, because two metadata blocks
-// disagreeing is the ordinary way an otherwise correct file fails a conformance check.
 /** The XMP packet a document carries beside its information dictionary. @internal */
 export function xmpPacket(info: PdfInfo | undefined, tagged: boolean, archival?: PdfArchival): string {
   const named = alternative("dc:title", info?.title);

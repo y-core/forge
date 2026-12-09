@@ -1,4 +1,4 @@
-import { hasAnsi, RESET, SGR_PATTERN } from "./ansi";
+import { ESC, hasAnsi, RESET, SGR_PATTERN } from "./ansi";
 import type { WidthOptions } from "./types";
 import type { Align } from "./types";
 import { measureStringWidth, truncate } from "./width";
@@ -19,19 +19,13 @@ function hardBreak(word: string, width: number, options: WidthOptions | undefine
   let rest = word;
   while (measureStringWidth(rest, options) > width) {
     const head = truncate(rest, width, { ...options, ellipsis: "" });
-    // A zero-width head would loop forever — it means `width` cannot hold even one cell, and the
-    // caller gets the remainder whole rather than an empty line per character.
     if (head.index === 0) return rest;
-    out.push(head.text);
-    // Sliced by the cut offset, not by `head.text.length`: the text carries a RESET this call never
-    // asked for whenever the head bears an escape, and slicing by its length eats four characters.
+    out.push(rest.slice(0, head.index));
     rest = rest.slice(head.index);
   }
   return rest;
 }
 
-// SGR sequences only: the ones that change how the following text is drawn, and so the only ones
-// whose state has to survive a line break.
 const RE_SGR = new RegExp(SGR_PATTERN, "g");
 
 function cancels(closer: number, open: number): boolean {
@@ -44,16 +38,28 @@ function cancels(closer: number, open: number): boolean {
 
 const CLOSERS = new Set([0, 22, 23, 24, 27, 28, 29, 39, 49]);
 
+function parseSgrParameters(list: string): { raw: string; code: number }[] {
+  const codes = list.split(";").map((part) => Number.parseInt(part, 10) || 0);
+  const parameters: { raw: string; code: number }[] = [];
+  for (let i = 0; i < codes.length; i++) {
+    const code = codes[i] ?? 0;
+    const extended = code === 38 || code === 48 ? (codes[i + 1] === 5 ? 2 : codes[i + 1] === 2 ? 4 : 0) : 0;
+    parameters.push({ raw: `${ESC}[${codes.slice(i, i + 1 + extended).join(";")}m`, code });
+    i += extended;
+  }
+  return parameters;
+}
+
 function rebalance(lines: readonly string[]): string[] {
   let active: { raw: string; code: number }[] = [];
 
   return lines.map((line) => {
     const prefix = active.map((entry) => entry.raw).join("");
     for (const match of line.matchAll(RE_SGR)) {
-      const raw = match[0];
-      const code = Number.parseInt(match[1] ?? "0", 10) || 0;
-      if (CLOSERS.has(code)) active = active.filter((entry) => !cancels(code, entry.code));
-      else active.push({ raw, code });
+      for (const parameter of parseSgrParameters(match[1] ?? "")) {
+        if (CLOSERS.has(parameter.code)) active = active.filter((entry) => !cancels(parameter.code, entry.code));
+        else active.push(parameter);
+      }
     }
     return active.length === 0 && prefix === "" ? line : `${prefix}${line}${active.length === 0 ? "" : RESET}`;
   });

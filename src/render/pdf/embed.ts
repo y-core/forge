@@ -9,29 +9,25 @@ function hex(value: number, digits = CID_DIGITS): string {
   return value.toString(16).toUpperCase().padStart(digits, "0");
 }
 
-/** A run split where the face covering it changes, so one missing glyph falls back for itself. @internal */
+/** A run split where the face covering it changes. @internal */
 export function splitByFace(run: string, faces: readonly PdfFaceCoverage[]): PdfFaceRun[] {
   const out: PdfFaceRun[] = [];
   for (const character of run) {
     const code = character.codePointAt(0) ?? 0;
     const face = faces.find((one) => one.covers(code));
     const last = out.at(-1);
-    // A run drags no neighbour onto another face: the split is at the code point that needs it, so a
-    // document with one missing glyph keeps every other character on the face it was set in.
     if (last !== undefined && last.face === face?.name) last.run += character;
     else out.push({ face: face?.name, run: character });
   }
   return out;
 }
 
-/** A run as the glyph ids `Identity-H` addresses, which is what the content stream carries. @internal */
+/** A run as the glyph ids `Identity-H` addresses. @internal */
 export function glyphString(run: string, glyphs: ReadonlyMap<number, number>): string {
   return [...run]
     .map((character) => {
       const code = character.codePointAt(0) ?? 0;
       const glyph = glyphs.get(code);
-      // The renderer refuses an uncovered document before a byte is written, so reaching this is a
-      // broken invariant — and notdef would print a box where a word should be.
       if (glyph === undefined) throw new Error(`glyphString: the face has no glyph for U+${code.toString(16).toUpperCase().padStart(4, "0")}`);
       return hex(glyph);
     })
@@ -47,8 +43,7 @@ export function kernedArray(run: string, font: PdfEmbeddedFont): string {
   let previous: number | undefined;
   for (const character of run) {
     const code = character.codePointAt(0) ?? 0;
-    // A `TJ` number moves the pen back in thousandths of the em, so the sign is the negation of the
-    // adjustment the pair table records — which is what makes the drawn run match the measured one.
+    // A `TJ` number moves the pen back in thousandths of the em, so it is the pair adjustment negated.
     const adjustment = previous === undefined ? 0 : (kerning.get(`${previous},${code}`) ?? 0);
     if (adjustment !== 0) {
       parts.push(`<${group}>`, num(-adjustment));
@@ -61,16 +56,14 @@ export function kernedArray(run: string, font: PdfEmbeddedFont): string {
   return `[${parts.join(" ")}]`;
 }
 
-// A `bfchar` destination is UTF-16BE, so a code point above U+FFFF is written as its surrogate pair.
 function utf16Hex(code: number): string {
+  // A `bfchar` destination is UTF-16BE, so a code point above U+FFFF is written as its surrogate pair.
   const text = String.fromCodePoint(code);
   let out = "";
   for (let at = 0; at < text.length; at++) out += hex(text.charCodeAt(at));
   return out;
 }
 
-// `Identity-H` maps a two-byte code straight to a glyph id, so the file needs a second map back to
-// Unicode or the text is unsearchable and uncopyable — which for a legal document is a defect.
 function toUnicodeCMap(glyphs: ReadonlyMap<number, number>): string {
   const pairs = [...glyphs].map(([code, glyph]) => `<${hex(glyph)}> <${utf16Hex(code)}>`);
   return [
@@ -91,9 +84,9 @@ function toUnicodeCMap(glyphs: ReadonlyMap<number, number>): string {
   ].join("\n");
 }
 
-// A CMap may declare at most 100 mappings per block, which is the format's own limit.
 function chunked(pairs: readonly string[]): string[] {
   const out: string[] = [];
+  // A CMap block declares at most 100 mappings, the format's own limit.
   for (let at = 0; at < pairs.length; at += 100) {
     const block = pairs.slice(at, at + 100);
     out.push(`${block.length} beginbfchar`, ...block, "endbfchar");

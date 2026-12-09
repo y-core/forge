@@ -58,8 +58,6 @@ function build(level: ColorLevel): Colorize {
     descriptors[name] = {
       get(this: { props?: Props }) {
         const style = createStyle(this, code);
-        // Memoized onto the instance the getter was reached through, so a chain built once is not
-        // rebuilt on every cell of a table.
         Object.defineProperty(this, name, { value: style });
         return style;
       },
@@ -97,9 +95,9 @@ function buildPlain(): Colorize {
 }
 
 /** The level-0 styler: every chain is itself, and every call returns its input. @public */
-export const PLAIN: Colorize = buildPlain();
+export const stylePlain: Colorize = buildPlain();
 
-/** Builds a styler for `level`. Level 0 is `PLAIN`. @public */
+/** Builds a styler for `level`. Level 0 is `stylePlain`. @public */
 export function createColorize(level: ColorLevel): Colorize {
-  return level === 0 ? PLAIN : build(level);
+  return level === 0 ? stylePlain : build(level);
 }

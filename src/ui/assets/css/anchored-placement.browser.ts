@@ -28,7 +28,7 @@ const FIXTURE_STYLE = `<style>
 </style>`;
 
 const GAP = 6;
-const RAIL_GAP = 8;
+const RAIL_GAP = 6;
 
 interface Rect {
   top: number;
@@ -58,7 +58,7 @@ function measurePlacement(page: Page, trigger: string, panel: string): Promise<P
 }
 
 function expectNear(actual: number, expected: number, what: string): void {
-  expect(Math.abs(actual - expected), `${what}: ${actual} vs ${expected}`).toBeLessThanOrEqual(2);
+  expect(Math.abs(actual - expected), `${what}: ${actual} vs ${expected}`).toBeLessThanOrEqual(1);
 }
 
 test.describe("Anchored placement — every engine resolves the invoker's implicit anchor", { tag: "@cross-engine" }, () => {

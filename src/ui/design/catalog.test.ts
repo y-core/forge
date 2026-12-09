@@ -4,11 +4,8 @@ import { resolve } from "node:path";
 
 import { barrelComponents } from "../../testing/coverage/components";
 import { rootIdentifiers } from "../../tooling/gate/checks/design-parse";
-// oxlint-disable-next-line eslint/no-restricted-imports -- the subject is the published surface: the catalog is checked against every component this barrel exports
 import * as chrome from "../chrome/mod";
-// oxlint-disable-next-line eslint/no-restricted-imports -- the subject is the published surface: the catalog is checked against every component this barrel exports
 import * as controls from "../controls/mod";
-// oxlint-disable-next-line eslint/no-restricted-imports -- the subject is the published surface: the catalog is checked against every component this barrel exports
 import * as core from "../core/mod";
 import { CATALOG_MISSING } from "./catalog-missing.fixture";
 

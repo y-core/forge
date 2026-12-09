@@ -61,7 +61,7 @@ function countInputs(textarea: Locator): Promise<void> {
   });
 }
 
-function stubExecCommand(page: Page): Promise<void> {
+function createFakeExecCommand(page: Page): Promise<void> {
   return page.evaluate(() => {
     document.execCommand = () => false;
   });
@@ -121,7 +121,7 @@ test.describe("a wrap shortcut on a marked textarea", () => {
     expect(await stateOf(body(page))).toEqual(selecting("say hello world", "hello"));
   });
 
-  test("leaves a keydown another listener already cancelled", async ({ page }) => {
+  test("leaves a keydown another listener already canceled", async ({ page }) => {
     await prime(body(page), "say hello world", 4, 9);
     await body(page).evaluate((el: HTMLTextAreaElement) => {
       const cancelB = (event: KeyboardEvent): void => {
@@ -319,7 +319,7 @@ test.describe("Mod-Enter", () => {
 
 test.describe("the setRangeText fallback when execCommand refuses", () => {
   test("Control+b still wraps, selects the word, and fires exactly one input event", async ({ page }) => {
-    await stubExecCommand(page);
+    await createFakeExecCommand(page);
     await prime(body(page), "say hello world", 4, 9);
     await countInputs(body(page));
 
@@ -330,7 +330,7 @@ test.describe("the setRangeText fallback when execCommand refuses", () => {
   });
 
   test("Enter still continues a list item", async ({ page }) => {
-    await stubExecCommand(page);
+    await createFakeExecCommand(page);
     await prime(body(page), "- one", 5);
 
     await page.keyboard.press("Enter");
@@ -342,7 +342,7 @@ test.describe("the setRangeText fallback when execCommand refuses", () => {
 test.describe("a readonly marked textarea", () => {
   for (const fallback of [false, true]) {
     test(`takes neither a wrap nor a continuation${fallback ? " when execCommand refuses" : ""}`, async ({ page }) => {
-      if (fallback) await stubExecCommand(page);
+      if (fallback) await createFakeExecCommand(page);
       const ro = page.locator("#ro");
 
       await prime(ro, "say hello world", 4, 9);
@@ -407,6 +407,19 @@ test.describe("the disposer", () => {
 
     expect(await stateOf(body(page))).toEqual(selecting("say **hello** world", "hello"));
   });
+});
+
+test("mounting the same root again keeps the first mount's onSubmit, discarding the options it passes", async ({ page }) => {
+  await page.evaluate(() =>
+    window.forgeTextarea.mountMarkdownTextarea(document.getElementById("form") as HTMLElement, {
+      onSubmit: () => window.textareaSubmitted.push("second"),
+    }),
+  );
+  await prime(body(page), "- one", 5);
+
+  await page.keyboard.press("Control+Enter");
+
+  expect(await page.evaluate(() => window.textareaSubmitted)).toEqual(["body"]);
 });
 
 test("mounting the same root again returns the first disposer, and the keys still wrap once", async ({ page }) => {

@@ -22,6 +22,8 @@ function stepFor(value: string): { step: string; negative: boolean } | undefined
   const length = LENGTH.exec(value);
   if (length === null || Number.isNaN(unitPx)) return undefined;
   const pixels = Number(length[1]) * (length[2] === "rem" ? PIXELS_PER_REM : 1);
+  if (pixels === 0) return { step: "0", negative: false };
+  if (Math.abs(pixels) === 1) return { step: "px", negative: pixels < 0 };
   const multiple = Math.abs(pixels) / unitPx;
   return STEPS.has(String(multiple)) ? { step: String(multiple), negative: pixels < 0 } : undefined;
 }

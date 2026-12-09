@@ -8,7 +8,7 @@ import { base64DecodeOrNull, base64Encode } from "../crypto/primitives/base64";
 import { randomBytes, utf8Encode } from "../crypto/primitives/bytes";
 import { importHmacKey } from "../crypto/primitives/hmac";
 import * as timing from "../crypto/primitives/timing";
-import { v } from "../validation/mod";
+import { v } from "../validation/validation";
 import { parseWebhookSecrets, WebhookSecretSchema } from "./config";
 import type { WebhookSigningOptions } from "./types";
 import { computeWebhookSignature, createWebhookSigning, createWebhookSigningResolver } from "./webhook";

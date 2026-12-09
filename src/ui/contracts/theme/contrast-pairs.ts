@@ -1,5 +1,4 @@
-import type { Mode } from "./types";
-import type { ContrastPair, ContrastSide, Criterion, ScalePair, ScaleSide } from "./types";
+import type { ContrastPair, ContrastSide, Criterion, Mode, ScalePair, ScaleSide } from "./types";
 
 /** The contrast-ratio floor and title of each criterion the audit enforces. @public */
 export const CRITERION: Readonly<Record<Criterion, { floor: number; name: string }>> = {
@@ -7,7 +6,7 @@ export const CRITERION: Readonly<Record<Criterion, { floor: number; name: string
   "1.4.11": { floor: 3, name: "Non-text Contrast — UI components" },
 };
 
-/** The step a side resolves to in one mode — the only reader of {@link SideStep}. @public */
+/** The step a side resolves to in one mode. @public */
 export function resolveSideStep(side: ScaleSide, mode: Mode): number {
   return typeof side.step === "number" ? side.step : side.step[mode];
 }
@@ -113,7 +112,7 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
   },
   {
     token: "--ring",
-    role: "the focus indicator — and it must sit one stop beyond --input, or `focus:border-ring` is a no-op in light and a focused control recedes in dark",
+    role: "the focus indicator the `focus-ring` utility draws, one stop beyond --input so a focused control stands apart from its resting border",
     step: "--gray-11",
     foreground: gray(10),
     background: gray(2),

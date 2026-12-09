@@ -1,4 +1,4 @@
-import { FILTER_SLOTS } from "../contracts/toggle-contract";
+import { FILTER_SLOTS } from "../contracts/filter-contract";
 import { findClosestAcross, readEventTarget } from "./dom";
 
 const RESET_SELECTOR = `[data-slot~='${FILTER_SLOTS.reset}']`;

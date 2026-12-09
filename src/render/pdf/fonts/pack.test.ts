@@ -43,16 +43,16 @@ const DATA: PdfFontPackData = {
   ],
 };
 
-const BYTES = new Uint8Array([0x00, 0x01, 0x00, 0x00]);
+const fixedBytes = new Uint8Array([0x00, 0x01, 0x00, 0x00]);
 
-function read(data: unknown, sfnt: (path: string) => Uint8Array | undefined = () => BYTES): PdfFontPack {
+function read(data: unknown, sfnt: (path: string) => Uint8Array | undefined = () => fixedBytes): PdfFontPack {
   const result = readPdfFontPack(data, sfnt);
   if (!result.ok) throw new Error(result.error.message);
   return result.data;
 }
 
 function refusalOf(data: unknown): PdfRenderError {
-  const result = readPdfFontPack(data, () => BYTES);
+  const result = readPdfFontPack(data, () => fixedBytes);
   if (result.ok) throw new Error("the pack was accepted");
   return result.error;
 }
@@ -76,7 +76,7 @@ describe("readPdfFontPack", () => {
   });
 
   test("attaches the bytes the loader resolved, and leaves the face without them where it cannot", () => {
-    expect(pack.faces[0]?.sfnt).toEqual(BYTES);
+    expect(pack.faces[0]?.sfnt).toEqual(fixedBytes);
     expect(read(DATA, () => undefined).faces[0]?.sfnt).toBeUndefined();
   });
 
@@ -121,6 +121,13 @@ describe("readPdfFontPack refuses a pack the engine cannot read", () => {
       { input: withMetrics({ unitsPerEm: -1000 }), expected: "the font pack is malformed at faces.0.metrics.unitsPerEm" },
     ];
     expect(cases.map(({ input }) => refusalOf(input))).toEqual(cases.map(({ expected }) => ({ kind: "font-pack", message: expected })));
+  });
+
+  test("refuses a glyph id that a two-byte Identity-H code cannot address", () => {
+    for (const glyph of [-1, 3.5, 0x10000]) {
+      expect(refusalOf(withMetrics({ glyphs: { "65": glyph } })).message).toBe("the font pack is malformed at faces.0.metrics.glyphs");
+    }
+    expect(read(withMetrics({ glyphs: { "65": 0xffff } })).faces[0]?.metrics.glyphs.get(65)).toBe(0xffff);
   });
 
   test("refuses a style outside the three a face can have", () => {

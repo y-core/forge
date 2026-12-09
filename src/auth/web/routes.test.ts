@@ -92,7 +92,6 @@ describe("AUTH_ROUTE_GROUPS", () => {
 
   it("orders `require-auth` before every guard that reads the identity it establishes", () => {
     for (const group of AUTH_ROUTE_GROUPS) {
-      // `resolve-auth` establishes rather than reads, so a group carrying only it depends on nothing.
       const dependents = group.guards.filter((guard) => guard !== "require-auth" && guard !== "resolve-auth");
       if (dependents.length === 0) continue;
       expect({ group: group.path.join("."), first: group.guards[0] }).toEqual({ group: group.path.join("."), first: "require-auth" });
@@ -117,7 +116,7 @@ describe("defineAuthRoutes", () => {
         "/auth/signout",
         "/auth/signout/site-data",
         "/auth/unlock",
-        "/auth/unlock/:token",
+        "/auth/unlock",
         "/auth/enroll/passkey",
         "/auth/enroll/totp",
         "/auth/enroll/totp",

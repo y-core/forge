@@ -1,8 +1,10 @@
-import { v } from "../../validation/mod";
-import { D1BackupError } from "./errors";
-import type { BackupBucket, D1RestoreReport } from "./types";
+import { D1BackupError } from "../../../storage/backup/errors";
+import { deriveDatabasePrefix } from "../../../storage/backup/list";
+import type { BackupBucket, D1BackupListOptions } from "../../../storage/backup/types";
+import { v } from "../../../validation/mod";
+import type { D1RestoreReport } from "./types";
 
-const REPORT = v.object({
+const reportSchema = v.object({
   databaseId: v.string(),
   name: v.string(),
   key: v.string(),
@@ -11,9 +13,14 @@ const REPORT = v.object({
   mismatches: v.array(v.string()),
 });
 
+/** The key a restore's report is kept under, beside the dumps of the database it restored: `<prefix>/<database id>/restores/<restored id>.json`. @internal */
+export function restoreReportKey({ restoredId, ...dumps }: D1BackupListOptions & { readonly restoredId: string }): string {
+  return `${deriveDatabasePrefix(dumps)}restores/${restoredId}.json`;
+}
+
 /** `value` as a restore report, or `null` when it is not one `forge db restore` wrote. @internal */
 export function readRestoreReportValue(value: unknown): D1RestoreReport | null {
-  const checked = v.safeParse(REPORT, value);
+  const checked = v.safeParse(reportSchema, value);
   return checked.success ? checked.output : null;
 }
 

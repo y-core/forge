@@ -13,6 +13,20 @@ describe("color-theme-no-raw-utility", () => {
     expect(found[0]).toContain("`bg-red-500` has no `dark:bg-red-*` counterpart beside it");
   });
 
+  it.each([
+    ["bg-mauve-500", "bg-mauve"],
+    ["text-olive-700", "text-olive"],
+    ["bg-mist-100", "bg-mist"],
+    ["border-taupe-300", "border-taupe"],
+    ["border-t-red-500", "border-t-red"],
+    ["ring-offset-red-500", "ring-offset-red"],
+    ["inset-ring-red-500", "inset-ring-red"],
+  ])("reports `%s`, a hue or root the generated design scale declares", (written, family) => {
+    expect(runRule(colorThemeNoRawUtility, classes(written))).toEqual([
+      `[forge-ui-color-theme-no-raw-utility] \`${written}\` has no \`dark:${family}-*\` counterpart beside it — a raw palette utility survives the theme switch`,
+    ]);
+  });
+
   it("reads the pair across two arguments of one `cn()`, which forge splits a class list over", () => {
     expect(runRule(colorThemeNoRawUtility, classes("bg-red-500", "dark:bg-red-300"))).toEqual([]);
   });

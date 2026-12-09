@@ -1,23 +1,23 @@
 import { describe, expect, it } from "bun:test";
 
 import { createColorize } from "../term/color";
-import { checkResult, createFailure, formatCheckResult, formatFinding, createEmptyScanResult, createWarning } from "./finding";
+import { createCheckResult, createFailure, formatCheckResult, formatFinding, createEmptyScanResult, createWarning } from "./finding";
 
-describe("checkResult() — deriving the verdict", () => {
+describe("createCheckResult() — deriving the verdict", () => {
   it("is green when there is nothing to report", () => {
-    expect(checkResult([], "12 files scanned.").ok).toBe(true);
+    expect(createCheckResult([], "12 files scanned.").ok).toBe(true);
   });
 
   it("is red when any finding is a fail", () => {
-    expect(checkResult([createWarning("a"), createFailure("b")], "…").ok).toBe(false);
+    expect(createCheckResult([createWarning("a"), createFailure("b")], "…").ok).toBe(false);
   });
 
   it("stays green when every finding is a warning", () => {
-    expect(checkResult([createWarning("a"), createWarning("b")], "…").ok).toBe(true);
+    expect(createCheckResult([createWarning("a"), createWarning("b")], "…").ok).toBe(true);
   });
 
   it("keeps findings in the order they were found", () => {
-    const result = checkResult([createFailure("first"), createWarning("second")], "…");
+    const result = createCheckResult([createFailure("first"), createWarning("second")], "…");
 
     expect(result.findings.map((finding) => finding.message)).toEqual(["first", "second"]);
   });
@@ -66,17 +66,17 @@ describe("formatFinding()", () => {
 
 describe("formatCheckResult()", () => {
   it("prints the summary on a pass, so a green never reads as a check that walked nothing", () => {
-    expect(formatCheckResult(checkResult([], "58 .tsx files carry every pragma."))).toBe("  ok 58 .tsx files carry every pragma.");
+    expect(formatCheckResult(createCheckResult([], "58 .tsx files carry every pragma."))).toBe("  ok 58 .tsx files carry every pragma.");
   });
 
   it("prints the findings and withholds the summary on a failure", () => {
-    const rendered = formatCheckResult(checkResult([createFailure("broken", { file: "src/a.ts" })], "1 file scanned."));
+    const rendered = formatCheckResult(createCheckResult([createFailure("broken", { file: "src/a.ts" })], "1 file scanned."));
 
     expect(rendered).toBe("FAIL src/a.ts: broken");
   });
 
   it("still prints the summary when only warnings were reported", () => {
-    const rendered = formatCheckResult(checkResult([createWarning("noted")], "3 files scanned."));
+    const rendered = formatCheckResult(createCheckResult([createWarning("noted")], "3 files scanned."));
 
     expect(rendered).toBe("warn: noted\n  ok 3 files scanned.");
   });
@@ -94,7 +94,7 @@ describe("finding color", () => {
   });
 
   it("greens the ok that closes a passing result", () => {
-    expect(formatCheckResult(checkResult([], "walked 3 files"), style)).toBe(`  ${style.green("ok")} walked 3 files`);
+    expect(formatCheckResult(createCheckResult([], "walked 3 files"), style)).toBe(`  ${style.green("ok")} walked 3 files`);
   });
 
   it("emits nothing but text when no styler is given", () => {

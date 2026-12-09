@@ -20,7 +20,7 @@ export function isAuthIdentifyingFactor(kind: AuthFactorKind): kind is AuthIdent
   return (AUTH_IDENTIFYING_FACTORS as readonly AuthFactorKind[]).includes(kind);
 }
 
-/** The refusal an offer of a non-identifying kind as primary earns, built from the const so it cannot drift. @internal */
+/** The refusal an offer of a non-identifying kind as primary earns. @internal */
 export function authPrimaryRefusal(kind: AuthFactorKind): string {
   const identifying = AUTH_IDENTIFYING_FACTORS.map((named) => `"${named}"`).join(", ");
   return `createFactorRegistry: "${kind}" cannot be a primary factor — a primary factor must identify the visitor, which only ${identifying} does`;
@@ -30,7 +30,6 @@ function isSecondFactorKind(kind: AuthFactorKind): kind is AuthSecondFactorKind 
   return (AUTH_SECOND_FACTORS as readonly AuthFactorKind[]).includes(kind);
 }
 
-// The types already forbid each of these; the checks are what a consumer casting past them meets.
 function pickPrimary(options: AuthFactorsOptions): AuthIdentifyingFactorService {
   const { primary } = options;
   if (!isAuthIdentifyingFactor(primary.kind)) throw new Error(authPrimaryRefusal(primary.kind));
@@ -109,8 +108,6 @@ export function createFactorRegistry(store: FactorStore, options: AuthFactorsOpt
       const owed = mandatory.filter((kind) => !enrolled.data.includes(kind));
       const codes: readonly AuthFactorKind[] = enrolled.data.includes("recovery-code") ? ["recovery-code"] : [];
 
-      // A success, not an `err`: enrolling is onboarding. A held optional factor is stepped up with
-      // first, so a session alone never mints a second factor.
       if (owed.length > 0) return ok({ status: "enrollment-required", kinds: owed, stepUpKinds: [...held, ...codes] });
       if (held.length > 0) return ok({ status: "step-up-required", kinds: [...held, ...codes] });
       return ok({ status: "satisfied" });

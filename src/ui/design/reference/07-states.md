@@ -35,12 +35,13 @@ Everything here is a **Default** — rebuttable only by an explicit written brie
 | The wait lives inside a control rather than a region | `Spinner` |
 | The work is measurable and the total is known | `Progress` |
 
-`Skeleton` is `aria-hidden`, so it is a visual placeholder only. Its classes live in `src/ui/core/skeleton.tsx`.
+`Skeleton` is `aria-hidden`, so it is a visual placeholder only.
 
-<!-- rule:forge-ui-state-spinner-scope --> `Spinner` requires an `icon` (`ForgeIcon<"spinner">`) and renders an `sr-only` label with no role. The
-label defaults to `LABEL_DEFAULTS.spinner` (`src/ui/contracts/labels.ts`), and under reduced motion it is shown in place of the spin.
+<!-- rule:forge-ui-state-spinner-scope --> A visible spinner tells the reader where a wait is, and a region whose shape is known already says that
+with its skeleton.
 
-<!-- rule:forge-ui-state-spinner-label --> The busy channel announces that label, and the default names no wait: a reader hears that something
+<!-- rule:forge-ui-state-spinner-label --> The busy channel announces the `Spinner`'s label, and the default names no wait: a reader hears that
+something
 loads, not what.
 
 <!-- rule:forge-ui-state-preserve-layout --> A skeleton shorter than its content makes the page jump when the content lands. The jump costs a click
@@ -54,7 +55,7 @@ more often than the wait did.
 // Wrong — a centered spinner where the shape is fully known.
 import { Card, createIcon, Spinner } from "@y-core/forge/ui/core";
 
-const AppIcon = createIcon("/assets/icons.svg");
+const AppIcon = createIcon(assets.path("sprites/ui.svg"));
 
 <Card.Content class='flex items-center justify-center py-12'>
   <Spinner icon={AppIcon} size='lg' />
@@ -84,9 +85,6 @@ different moments.
 ---
 
 ## 2. Empty: compose the state, never omit it
-
-An empty collection is a state to compose, not markup to omit. The pattern is a sentence that says what would be here, and the one control that
-puts something here.
 
 <!-- rule:forge-ui-state-empty-composed --> The Floor rule [`forge-ui-empty-state`][floor-1g] requires the empty state; this rule fixes
 its _composition_.
@@ -132,13 +130,13 @@ import { Button, EmptyState } from "@y-core/forge/ui/core";
 
 <!-- rule:forge-ui-state-error-retry --> The retry is a `Button` with `tone='neutral' appearance='outline'`, in the same `Alert`.
 
-`Alert` and `Toast` take the colors of their status tones from the `--status-*` family, not from `--destructive` / `--success` / `--warning`.
-They take them through the soft appearance that each tone resolves to. That is the shipped behavior. It is also why `forge-ui-foreground-pairing`
-has nothing to pair here: the surface, its foreground and its border are one audited triple, chosen inside the tone.
+`Alert` and `Toast` default to the soft appearance, which takes each status tone's colors from the `--status-*` family. The surface, its
+foreground and its border are one audited triple, chosen inside the tone, so `forge-ui-foreground-pairing` has nothing to pair here.
+`appearance='solid'` paints from `--destructive` / `--info` / `--success` / `--warning` instead, the fills the app owns, so a solid status panel
+follows the brand.
 
-Do not "fix" it by passing `class="bg-destructive"`. The objection is the ownership split in [`04-color.md`][color-7a] §7a, not the pairing.
-`--destructive` is also a _fill_, held across modes so that a near-white foreground clears it. Error **text** is `text-destructive-text`, which is
-the step that flips ([`THEME_GENERATION.md`][tg-4] §4).
+Keep a failure panel soft, and do not "fix" it by passing `class="bg-destructive"`. The objection to both is the ownership split in
+[`04-color.md`][color-7a] §7a, not the pairing.
 
 ---
 
@@ -166,9 +164,7 @@ the flash cookie to the next page. The `ui` README shows the calls, and which re
 
 When `Progress` may render at all is a Floor rule: `forge-ui-state-progress-determinate`, in [`floor.md`][floor-2j] §2j.
 
-<!-- rule:forge-ui-state-meter-composed --> `Meter.Label` requires `for`, because an unassociated label is decoration. The bar is drawn from `low` /
-`high` / `optimum` and needs no indicator element. Forge paints it in the theme's own `--success` / `--warning` / `--destructive`, on the same
-quiet track that `Progress` uses.
+<!-- rule:forge-ui-state-meter-composed --> `Meter.Label` requires `for`, because an unassociated label is decoration.
 
 ```tsx
 import { Meter } from "@y-core/forge/ui/core";
@@ -200,5 +196,4 @@ because a surface with no data and no mutation — a static footer — owes none
 [color-7a]: ./04-color.md#7a-the-ownership-split
 [floor-1g]: ../floor.md#1g-the-designed-empty-state
 [floor-2j]: ../floor.md#2j-a-control-chosen-for-what-it-claims
-[tg-4]: ../../../../docs/THEME_GENERATION.md#4-a-status-hue-holds-its-fill
 [ui-flash]: ../../README.md#show-a-message-after-a-redirect

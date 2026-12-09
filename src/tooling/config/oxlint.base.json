@@ -12,12 +12,14 @@
     "forge/a11y-live-politeness": "error",
     "forge/a11y-no-aria-readonly-on-button": "error",
     "forge/a11y-one-live-region": "error",
+    "forge/catalog-wrong-raw-input": "error",
     "forge/catalog-wrong-unbound-input": "error",
     "forge/color-theme-no-raw-utility": "error",
     "forge/color-token-only": "error",
     "forge/data-slot-before-spread": "error",
     "forge/focus-ring": "error",
     "forge/interaction-filter-collapses": "error",
+    "forge/interaction-filter-group-required": "error",
     "forge/interaction-focus-visible": "error",
     "forge/no-inline-style": "error",
     "forge/no-nested-card": "error",
@@ -53,8 +55,7 @@
     // A spread is how a conditional property is added under `exactOptionalPropertyTypes`, which the
     // rule reads as useless.
     "unicorn/no-useless-spread": "off",
-    // The role is what an assistive technology reads; swapping in the tag changes the markup a spec
-    // asserts on for no gain here.
+    // Its substitutions (`<output>` for `role="status"`, `fieldset` for `role="group"`) change the element's meaning (FORGE_REVIEW.md §7c).
     "jsx-a11y/prefer-tag-over-role": "off",
     // A Worker has none of these globals; `no-restricted-imports` refuses the node modules that supply them.
     "eslint/no-restricted-globals": [
@@ -343,12 +344,14 @@
         "forge/a11y-live-politeness": "off",
         "forge/a11y-no-aria-readonly-on-button": "off",
         "forge/a11y-one-live-region": "off",
+        "forge/catalog-wrong-raw-input": "off",
         "forge/catalog-wrong-unbound-input": "off",
         "forge/color-theme-no-raw-utility": "off",
         "forge/color-token-only": "off",
         "forge/data-slot-before-spread": "off",
         "forge/focus-ring": "off",
         "forge/interaction-filter-collapses": "off",
+        "forge/interaction-filter-group-required": "off",
         "forge/interaction-focus-visible": "off",
         "forge/no-inline-style": "off",
         "forge/no-nested-card": "off",
@@ -422,7 +425,18 @@
       }
     },
     // Worker source only: a spec's fixture deletes rows with no actor to authorize, by design.
-    { "files": ["src/**/*.ts"], "rules": { "forge/sql-delete-authorized": "error" } },
+    { "files": ["src/**/*.ts", "src/**/*.tsx"], "rules": { "forge/sql-delete-authorized": "error" } },
+    {
+      "files": [
+        "src/**/*.test.ts",
+        "src/**/*.test.tsx",
+        "src/**/*.browser.ts",
+        "src/**/*.browser.tsx",
+        "src/**/*.fixture.ts",
+        "src/**/*.fixture.tsx"
+      ],
+      "rules": { "forge/sql-delete-authorized": "off" }
+    },
     {
       // A spec runs under Bun, which has node's globals; only `Bun` stays banned, so a spec imports it from "bun".
       "files": ["**/*.test.ts", "**/*.test.tsx"],

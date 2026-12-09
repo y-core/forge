@@ -77,8 +77,6 @@ function renameStatements(renames: readonly SchemaRename[]): string[] {
 
 /** The SQL that takes the baseline to the desired model, in the one order every step is safe in. @internal */
 export function emitMigrationSql(diff: SchemaDiff, baseline: SchemaModel, desired: SchemaModel, renames: readonly SchemaRename[] = []): string {
-  // Every name is keyed the way SQLite resolves one, so a baseline and a desired table that differ
-  // only in case are the same table here — and a rebuild copies its rows rather than none.
   const desiredTable = new Map(desired.tables.map((table) => [sqlIdentifierKey(table.name), table]));
   const baselineTable = new Map(baseline.tables.map((table) => [sqlIdentifierKey(table.name), table]));
   const rebuiltRoots = [...diff.tables.filter((change) => change.kind === "rebuild").map((change) => change.name), ...diff.dropDependents];
@@ -93,7 +91,6 @@ export function emitMigrationSql(diff: SchemaDiff, baseline: SchemaModel, desire
   const out: string[] = [];
   out.push(...renameStatements(renames));
 
-  // A view or trigger that names a rebuilt table makes the rename into place fail, so every one goes and comes back around a rebuild.
   const viewsToDrop = rebuilding ? baseline.views.map((view) => view.name) : [...diff.views.dropped, ...diff.views.changed];
   const triggersToDrop = rebuilding ? baseline.triggers.map((trigger) => trigger.name) : [...diff.triggers.dropped, ...diff.triggers.changed];
   for (const name of viewsToDrop) out.push(`DROP VIEW IF EXISTS ${quoteSqlIdentifier(name)};`);
@@ -128,10 +125,7 @@ export function emitMigrationSql(diff: SchemaDiff, baseline: SchemaModel, desire
     if (columns.length > 0)
       out.push(`INSERT INTO ${replacement} (${columns.join(", ")}) SELECT ${columns.join(", ")} FROM ${quoteSqlIdentifier(table.name)};`);
   }
-  // Children first: a table with no remaining referrer is dropped without a FOREIGN KEY action firing into anything.
   for (const table of [...ordered].reverse()) out.push(`DROP TABLE ${quoteSqlIdentifier(table.name)};`);
-  // After the old tables, so no ON DELETE fires into a kept row; before the renames, as a dropped child clears the
-  // deferred FOREIGN KEY count its rebuilt parent's DROP raised only while that parent's name is absent.
   for (const table of orderTablesByForeignKeys(baseline.tables.filter((candidate) => dropped.has(sqlIdentifierKey(candidate.name)))).reverse())
     out.push(`DROP TABLE IF EXISTS ${quoteSqlIdentifier(table.name)};`);
   for (const table of ordered)
@@ -158,7 +152,6 @@ export function emitMigrationSql(diff: SchemaDiff, baseline: SchemaModel, desire
   for (const view of desired.views) if (wantView.has(sqlIdentifierKey(view.name))) out.push(createStatement(view.sql));
 
   if (out.length === 0) return "";
-  // The planner reads `sqlite_stat1`, which nothing refreshes after a new index but `optimize`.
   if (indexed) out.push("PRAGMA optimize;");
   return `PRAGMA defer_foreign_keys = true;\n\n${out.join("\n\n")}\n`;
 }

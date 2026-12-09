@@ -3,7 +3,6 @@ name: cc-test
 description: >
   Testing specialist for a namespace-based Cloudflare Workers library. Use after cc-dev completes implementation, to author
   unit and integration tests that cover the happy path and every failure scenario.
-  It closes its work on the task check, the `unit` tier, which it runs itself; the full gate is cc-tester's.
 
   Not for fixing the implementation defects it finds, and not for running the full gate.
 

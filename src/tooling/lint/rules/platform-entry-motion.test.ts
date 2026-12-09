@@ -11,6 +11,14 @@ describe("platform-entry-motion", () => {
     expect(runRule(platformEntryMotion, call("requestAnimationFrame", methodCall("el.classList.add", literal("open"))))).toEqual([DETAIL]);
   });
 
+  it("reports a frame requested through `window` or `globalThis`", () => {
+    for (const owner of ["window", "globalThis", "self"]) {
+      expect(runRule(platformEntryMotion, methodCall(`${owner}.requestAnimationFrame`, methodCall("el.classList.add", literal("open"))))).toEqual([
+        DETAIL,
+      ]);
+    }
+  });
+
   it("reports `.remove` and `.toggle` too", () => {
     for (const method of ["remove", "toggle"]) {
       expect(runRule(platformEntryMotion, call("requestAnimationFrame", methodCall(`el.classList.${method}`, literal("open"))))).toHaveLength(1);

@@ -47,7 +47,7 @@ function renameLookup(renames: readonly SchemaRename[]): RenameLookup {
 }
 
 function leftOutTables(baseline: SchemaModel, steps: readonly DataDependentStep[], renamed: RenameLookup): Set<string> {
-  const blocked = new Set(steps.filter((step) => step.kind !== "not-null").map((step) => sqlIdentifierKey(step.table)));
+  const blocked = new Set(steps.filter((step) => step.kind !== "not-null" && step.kind !== "affinity").map((step) => sqlIdentifierKey(step.table)));
   const tightened = new Set(
     steps.flatMap((step) => (step.kind === "not-null" ? [`${sqlIdentifierKey(step.table)}\0${sqlIdentifierKey(step.column)}`] : [])),
   );
@@ -195,7 +195,6 @@ interface KeptColumn {
 interface SurvivalCheck {
   readonly table: string;
   readonly columns: readonly KeptColumn[];
-  /** Positions in `columns` of the baseline primary key, empty when the table has none or the desired schema drops a part of it. */
   readonly key: readonly number[];
   readonly before: string;
   readonly after: string;

@@ -44,7 +44,7 @@ function compileOriginPolicy(origins: readonly string[], credentials: boolean): 
   return { acaoConstant: wildcard ? "*" : undefined, isAllowed: (origin) => wildcard || matchesOrigin(origin) };
 }
 
-function originPolicySource<Bindings>(
+function resolveOriginPolicySource<Bindings>(
   origins: CorsOptions<Bindings>["origins"],
   credentials: boolean,
 ): OriginPolicy | ((context: RequestContext) => Promise<OriginPolicy>) {
@@ -84,7 +84,7 @@ export function createCors<Bindings = Record<string, unknown>>(options: CorsOpti
     maxAge = 86400,
   } = options;
 
-  const policySource = originPolicySource(origins, credentials);
+  const policySource = resolveOriginPolicySource(origins, credentials);
   refuseNonTokenHeaderNames("allowedHeaders", allowedHeaders, "Access-Control-Allow-Headers");
   refuseNonTokenHeaderNames("exposedHeaders", exposedHeaders, "Access-Control-Expose-Headers");
   if (credentials && exposedHeaders.includes("*")) {

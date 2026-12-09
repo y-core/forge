@@ -27,92 +27,71 @@ Warden serves only the repositories that depend on `@y-core/forge`. It ships ins
 taking forge whole. A repository outside that set keeps its governing documents as markdown it owns, and it gets no `warden sync`, so its agent
 definitions and skills are its own to maintain.
 
-## Layout
+## Running a command
 
-| Path | What it holds |
-| --- | --- |
-| `canon/shared/` | The documents both kinds share, byte-identical |
-| `canon/libs/` | The library corpus |
-| `canon/apps/` | The application corpus |
-| `claude/agents/` | Agent definitions — whole agents and shared bodies in `shared/`, and each kind's overlays filling those bodies |
-| `claude/skills/` | Skills, in `shared/`; a kind tree, where one exists, layers over it |
-| `claude/settings.json` | The fleet's harness policy, synced to `.claude/settings.json` and overwritten. Its Read deny on `.forge/secrets/provided.json` is advisory: an agent can still read the file through Bash, so a value there is a sandbox or least-scope key |
-| `claude/codex/` | The Codex example, synced to `.codex/config.toml.example` and overwritten |
-| `claude/seed/` | `CLAUDE.md` and `AGENTS.md`, written only when absent |
-| `share/` | Example editor configuration `warden show` writes to stdout |
-| `src/` | Every module — the command, the sync, the checks, the gate's index |
-
-**The canon is never copied into a consumer.** It is read from the installed `node_modules/@y-core/forge/warden/canon/`. A sync writes `claude/` and
-nothing else, so a rule can never be edited in a consumer and silently reverted by the next sync.
-
-## Commands
-
-Every command but `show` takes `--root=<path>` to name the repository it acts on; warden derives the default from its own install path. Every
-command that reads the canon takes `--kind=<libs|apps>` to override the tree selection.
+Every command but `show` takes `--root=<path>` to name the repository it acts on; warden derives the default from its own install path. `sync`,
+`rules` and `check` take `--kind=<libs|apps>` to override the tree selection. `warden <command> --help` lists each command's flags.
 
 ### Keeping a repository in step
 
 ```bash
-warden sync                  # replace .claude/agents, .claude/skills, .claude/settings.json and .codex/config.toml.example
-warden sync --init           # also seed CLAUDE.md and AGENTS.md if absent
-warden sync --check          # report drift and exit 1 if any, writing nothing
-
-warden natives               # place the editor architecture's prebuilt native bindings
-  --arch=<platform-arch>     # the target to fetch, overriding this machine's
-
-warden show --zed            # write the Zed user settings to stdout, to merge by hand
-
+warden sync
 ```
+
+**The canon is never copied into a consumer.** It is read from the installed `node_modules/@y-core/forge/warden/canon/`. A sync writes what
+`warden/claude/` holds and nothing else, so a rule can never be edited in a consumer and silently reverted by the next sync. `CLAUDE.md` and
+`AGENTS.md` are seeded from `claude/seed/` only by `--init`, and only when absent.
 
 **A synced tree is layered from more than one source, and replaced as one.** `.claude/agents` is `agents/shared/` then `agents/<kind>/`, and
 `.claude/skills` is layered the same way. A file that both trees carry lands as the kind tree's copy. **A kind's `X.overlay.md` fills the slots of
 the shared `X.md` rather than replacing it**: each `{{slot:name}}` line of the body becomes the overlay's block between `<!-- slot:name -->` and
 `<!-- /slot -->`. A slot left unfilled, a block the body has no slot for, and an overlay with no body beneath it each stop the sync. So text that
-the two kinds share is written once, and only what differs lives per kind. The whole destination is staged and renamed over, so it is only ever a
-complete tree or the one that was already there.
+the two kinds share is written once, and only what differs lives per kind.
 
 A sync deletes each of those directories wholesale. If a repository-local agent or skill is inside them, the next sync deletes it. Keep one outside
 them.
-`.claude/settings.json` is overwritten the same way, so a repository's own setting, such as an extra MCP server, goes in the untracked
-`.claude/settings.local.json`. Nothing else under `.claude/` is touched, written or deleted.
+`.claude/settings.json` and `.codex/config.toml.example` are overwritten the same way, so a repository's own setting, such as an extra MCP server,
+goes in the untracked `.claude/settings.local.json`. Nothing else under `.claude/` is touched, written or deleted. The synced settings deny a Read
+of `.forge/secrets/provided.json`, but that deny is advisory: an agent can still read the file through Bash, so a value there is a sandbox or
+least-scope key.
 
 **`{{repo}}` in any synced or seeded file becomes the repository's slug**: the name of the directory it is checked out in, never its
 `package.json` name. That is what gives each repository's agents its own `/src/` checkout path and its Codex example its own ledger URL.
 
-**`--check` also holds the repository's git hygiene**, reading git and never writing it. Its `.gitignore` shall ignore every path in
-`MUST_IGNORE`. It shall not ignore a file that the sync writes for it to commit. No `settings.local.json` shall be tracked.
-Only a `.gitignore` inside the repository counts: a pattern from `.git/info/exclude` or the global excludes file is one machine's.
+**`--check` also holds the repository's git hygiene**, reading git and never writing it. It fails when the `.gitignore` misses a path in
+`MUST_IGNORE` or ignores a file the sync writes for you to commit, and when a `settings.local.json` is tracked. Only a `.gitignore` inside the
+repository counts: a pattern from `.git/info/exclude` or the global excludes file is one machine's.
+
+`warden natives` places the editor's prebuilt native bindings into `node_modules`, and `warden show --zed` writes the example Zed settings from
+`share/` to stdout, to merge by hand.
 
 ### Checking against the corpus
 
 ```bash
-warden rules                 # print every registered rule with its statement
-  --stats                    # count rules by detector class, and the corpus's words per document
-
-warden check                 # the register's rg patterns over the tree: each hit with its rule, rationale and triage
-  --files a.ts,b.ts | --diff <ref>   --rules <id,…>   --json
-
-warden catalogue             # print the canon catalogue
-warden catalogue --write     # write it to <root>/warden/CATALOGUE.md instead
+warden check --diff main
 ```
+
+Each hit prints with its rule, its level, the rule's rationale and triage, and the `rg` command that reproduces it. `--files` takes
+repository-relative paths and refuses one that names no file. `warden rules` lists the register, and `warden catalogue` prints the canon
+catalog.
 
 **Only the canon's home repository commits a catalog**, which `createWardenStep` asserts where `catalogue` is configured. Both forms read every
 canon tree off disk, and `--write` refuses a target inside `node_modules`.
 
 ## Choosing a subpath
 
-Warden's subpaths of `@y-core/forge` are each a barrel. `validate-exports` proves every `@public` symbol reaches the barrel it belongs
-to, in both directions, so the barrel is the export list — there is no table here to go stale beside it.
+Warden's subpaths of `@y-core/forge` are each a barrel, and the barrel is the export list.
 
 **`@y-core/forge/warden/steps`** is the one to reach for: gate steps ready to merge into a repository's `config/steps.config.ts`. `warden check`
-exits 1 on a `fail` hit, which is what the `warden:check` row of `createWardenAppSteps` holds.
+exits 1 on a `fail` hit and on a register entry whose marker does not join it, which is what the `warden:check` row of `createWardenAppSteps`
+holds.
 
 **`@y-core/forge/warden/checks`** publishes each check as a pure function from a config to a result, plus the document parsers they are built out of
 — link definitions, numbered sections, fence stripping, frontmatter, the no-rot scan. Take it when you are calling a check outside a step, or
 building a repository-specific check on the same parsers rather than writing a second markdown reader.
 
 **Take `steps` unless you have a reason not to.** It is the whole of what a consuming repository needs: `createWardenAppSteps` declares the rows
-every application merges onto its table. `createCloudflareWorkerSteps()` cannot emit them because it lives under `src/`, where no module shall
+every application merges onto its table. `createCloudflareWorkerSteps()` cannot emit them because it lives under `src/`, where no module may
 import warden.
 
 ```ts

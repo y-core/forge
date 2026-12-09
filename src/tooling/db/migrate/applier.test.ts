@@ -1,10 +1,11 @@
 import { describe, expect, it } from "bun:test";
 
-import { fakeDbIo } from "../db.fixture";
-import type { DbConfig, DbRunContext, FakeDbIo, Home, Migration } from "../types";
+import { createFakeDbIo } from "../db.fixture";
+import type { FakeDbIo } from "../db.fixture";
+import type { DbConfig, DbRunContext, Home, Migration } from "../types";
 import { applyMigrations } from "./applier";
 
-const NOW = new Date("2026-09-11T10:00:00Z");
+const fixedNow = new Date("2026-09-11T10:00:00Z");
 
 const HOME: Home = {
   label: "local",
@@ -42,7 +43,7 @@ const ready = (io: FakeDbIo): FakeDbIo => io;
 
 describe("applyMigrations()", () => {
   it("stages every migration in list order, one file each", async () => {
-    const io = ready(fakeDbIo({}, { now: NOW }));
+    const io = ready(createFakeDbIo({}, { now: fixedNow }));
     await applyMigrations(context(io), HOME, THREE, { label: "migrate", record: false });
     expect(staged(io)).toEqual([
       "/app/.forge/scratch/migrate/0001_init.sql",
@@ -52,13 +53,13 @@ describe("applyMigrations()", () => {
   });
 
   it("leaves the companion tables to its caller, so a recorded apply sends no DDL of its own", async () => {
-    const io = ready(fakeDbIo({}, { now: NOW }));
+    const io = ready(createFakeDbIo({}, { now: fixedNow }));
     await applyMigrations(context(io), HOME, THREE, { label: "migrate", record: true });
     expect(io.d1Calls[0]?.source).toBe("/app/.forge/scratch/migrate/0001_init.sql");
   });
 
-  it("stages a plain INSERT under each body, which a duplicate name is refused by", async () => {
-    const io = ready(fakeDbIo({}, { now: NOW }));
+  it("stages a plain INSERT recording the migration under each body", async () => {
+    const io = ready(createFakeDbIo({}, { now: fixedNow }));
     await applyMigrations(context(io), HOME, THREE.slice(0, 1), { label: "migrate", record: true });
     expect(io.files.get("/app/.forge/scratch/migrate/0001_init.sql")).toBe(
       "CREATE TABLE users (id INTEGER);\nINSERT INTO _forge_migrations (name, sha256, applied_at) VALUES ('0001_init', '0001_init-hash', 1789120800000);",
@@ -66,14 +67,14 @@ describe("applyMigrations()", () => {
   });
 
   it("writes no history row at all when recording is off, so a replay does not collide with the rows it restored", async () => {
-    const io = ready(fakeDbIo({}, { now: NOW }));
+    const io = ready(createFakeDbIo({}, { now: fixedNow }));
     await applyMigrations(context(io), HOME, THREE.slice(0, 1), { label: "restore-verify-migrations", record: false });
     expect(io.files.get("/app/.forge/scratch/restore-verify-migrations/0001_init.sql")).toBe("CREATE TABLE users (id INTEGER);");
     expect(io.d1Calls.every((call) => call.source !== null)).toBe(true);
   });
 
   it("stops at the migration that failed, naming it, and never reaches the one after it", async () => {
-    const io = fakeDbIo({}, { now: NOW });
+    const io = createFakeDbIo({}, { now: fixedNow });
     io.d1Rules.push({
       match: (statement) => statement.includes("CREATE TABLE posts"),
       reply: () => {
@@ -87,7 +88,7 @@ describe("applyMigrations()", () => {
   });
 
   it("names the foreign key a local migration's commit was refused on, ahead of the opaque refusal", async () => {
-    const io = fakeDbIo({}, { now: NOW });
+    const io = createFakeDbIo({}, { now: fixedNow });
     const orphan = migration("0002_orphan", "PRAGMA defer_foreign_keys = true;\nINSERT INTO child (id, parent_id) VALUES (1, 99);");
     let calls = 0;
     io.d1 = () =>
@@ -107,7 +108,7 @@ describe("applyMigrations()", () => {
   });
 
   it("reaches the database not at all for an empty list, not even the companion tables", async () => {
-    const io = ready(fakeDbIo({}, { now: NOW }));
+    const io = ready(createFakeDbIo({}, { now: fixedNow }));
     await applyMigrations(context(io), HOME, [], { label: "migrate", record: true });
     expect(io.d1Calls).toEqual([]);
     expect(io.files.size).toBe(0);

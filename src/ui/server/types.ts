@@ -6,10 +6,10 @@ import type { KeyRingResolver } from "../../crypto/keyring/types";
 export interface FlashCookieOptions<Bindings = Record<string, unknown>> {
   /** Resolves the key ring that signs the cookie from the request env; its active key signs and every key on it verifies. */
   ring: KeyRingResolver<Bindings>;
-  name?: string;
-  path?: string;
-  maxAge?: number;
-  sameSite?: "Strict" | "Lax";
+  name?: string | undefined;
+  path?: string | undefined;
+  maxAge?: number | undefined;
+  sameSite?: "Strict" | "Lax" | undefined;
 }
 
 /** Reads and writes flash messages on a signed, single-read cookie. @public */
@@ -35,14 +35,14 @@ export type FlashType = "success" | "info" | "warning" | "error";
 export interface FlashMessage {
   type: FlashType;
   text: string;
-  title?: string;
+  title?: string | undefined;
 }
 
-/** Props for {@link Resumable}. `children` is injected by `FC`. @public */
+/** Props for {@link Resumable}, beside the `children` that `FC` adds. @public */
 export interface ResumableProps {
   /** The scope's registered name — must match the client-side `registerScope`. */
   name: string;
-  /** Optional element id on the scope root, so it can serve as a `commandfor` sink. */
+  /** Element id on the scope root, usable as a `commandfor` sink. */
   id?: string | undefined;
   /** Serializable initial state, rehydrated into signals on first interaction. */
   state?: Record<string, unknown> | undefined;

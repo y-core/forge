@@ -8,15 +8,14 @@ import { DEFAULT_ORPHANS, DEFAULT_WIDOWS } from "./limits";
 import { computePdfContentBox, resolvePdfPage } from "./page";
 import type { PdfBox, PdfElement, PdfTextNode } from "./types";
 
-const PAPER = resolvePdfPage();
-const CONTENT = computePdfContentBox(PAPER);
-const MEASURE: PdfBox = { x: MARGIN, width: PAGE_WIDTH - MARGIN * 2, height: CONTENT.bottom - CONTENT.top };
+const paper = resolvePdfPage();
+const content = computePdfContentBox(paper);
+const MEASURE: PdfBox = { x: MARGIN, width: PAGE_WIDTH - MARGIN * 2, height: content.bottom - content.top };
 
-// Lays `element` out with only `room` points left on the page, which is what puts the break inside it.
 function pagesOf(element: PdfElement, room: number, limits: { orphans?: number; widows?: number }): PdfTextNode[][] {
   const cursor = createCursor(undefined);
   cursor.newPage();
-  cursor.y = CONTENT.bottom - room;
+  cursor.y = content.bottom - room;
   place(cursor, element, MEASURE, limits);
   return cursor.pages.map((page) => page.nodes.filter((node) => node.kind === "text"));
 }

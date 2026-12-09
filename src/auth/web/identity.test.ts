@@ -26,15 +26,15 @@ import {
   resolveAuthIdentity,
   revokeOtherAuthSessions,
 } from "./identity";
-import { fakeAuthSessionStore, fakeAuthUser } from "./web.fixture";
+import { createFakeAuthSessionStore, createFakeAuthUser } from "./web.fixture";
 
 const NOW = 1_700_000_000_000;
-const ADA = fakeAuthUser({ id: "u1", email: "ada@example.com", isAdmin: true });
+const fixedAda = createFakeAuthUser({ id: "u1", email: "ada@example.com", isAdmin: true });
 
 type Method = keyof AuthSessionStore;
 
-function recordingStore(users: readonly AuthUser[] = [ADA], overrides: Partial<AuthSessionStore> = {}, options?: AuthSessionStoreOptions) {
-  const inner = fakeAuthSessionStore(users, new Map(), options);
+function recordingStore(users: readonly AuthUser[] = [fixedAda], overrides: Partial<AuthSessionStore> = {}, options?: AuthSessionStoreOptions) {
+  const inner = createFakeAuthSessionStore(users, new Map(), options);
   const calls: Method[] = [];
   const wrap = <M extends Method>(method: M): AuthSessionStore[M] =>
     ((...args: Parameters<AuthSessionStore[M]>) => {
@@ -154,7 +154,7 @@ describe("establishAuthSession", () => {
   });
 
   it("answers the store's failure and leaves the session exactly as it was — no token, no new id, nothing cleared", async () => {
-    const { store, rows } = recordingStore([ADA], { create: failure("create") });
+    const { store, rows } = recordingStore([fixedAda], { create: failure("create") });
     const session = loaded({ [AUTH_PENDING_SIGNIN_SESSION_KEY]: "ada@example.com", [AUTH_SITE_DATA_OWED_SESSION_KEY]: true });
     const result = await establishAuthSession(session, store, "u1", NOW, NOW, { kind: "email-otp" });
     expect({
@@ -219,7 +219,7 @@ describe("markAuthStepUp", () => {
   });
 
   it("answers the store's failure, leaving the session on the token it held", async () => {
-    const { store } = recordingStore([ADA], { rotate: failure("rotate") });
+    const { store } = recordingStore([fixedAda], { rotate: failure("rotate") });
     const token = await signedInToken(store);
     const session = loaded({ [AUTH_SESSION_TOKEN_KEY]: token });
     const result = await markAuthStepUp(session, store, NOW, NOW, "email-otp");
@@ -332,7 +332,7 @@ describe("clearAuthSession", () => {
     ["with keepVisitorData", KEEP],
   ] as const) {
     it(`answers the store's failure ${mode} and leaves the session untouched, so the visitor can retry and no copied cookie outlives a false sign-out`, async () => {
-      const { store, rows } = recordingStore([ADA], { remove: failure("remove") });
+      const { store, rows } = recordingStore([fixedAda], { remove: failure("remove") });
       const token = await signedInToken(store);
       const session = loaded({
         [AUTH_SESSION_TOKEN_KEY]: token,
@@ -399,16 +399,16 @@ describe("authOtpBinding and authFactorCaller", () => {
     const before = await authFactorCaller(anonymous);
     expect({
       binding: caller.binding === signedIn.get(AUTH_OTP_BINDING_SESSION_KEY),
-      keep: caller.keep === null ? null : bytesToHex(caller.keep),
-      anonymous: { binding: before.binding === anonymous.get(AUTH_OTP_BINDING_SESSION_KEY), keep: before.keep },
-    }).toEqual({ binding: true, keep: await keyOf(token), anonymous: { binding: true, keep: null } });
+      sessionTokenHash: caller.sessionTokenHash === null ? null : bytesToHex(caller.sessionTokenHash),
+      anonymous: { binding: before.binding === anonymous.get(AUTH_OTP_BINDING_SESSION_KEY), sessionTokenHash: before.sessionTokenHash },
+    }).toEqual({ binding: true, sessionTokenHash: await keyOf(token), anonymous: { binding: true, sessionTokenHash: null } });
   });
 });
 
 describe("revokeOtherAuthSessions", () => {
   it("deletes every other row the user holds, spares this session's and another user's, and answers how many went", async () => {
-    const grace = fakeAuthUser({ id: "u2", email: "grace@example.com" });
-    const { store, rows } = recordingStore([ADA, grace]);
+    const grace = createFakeAuthUser({ id: "u2", email: "grace@example.com" });
+    const { store, rows } = recordingStore([fixedAda, grace]);
     const current = await signedInToken(store);
     await signedInToken(store);
     await signedInToken(store);
@@ -431,13 +431,13 @@ describe("revokeOtherAuthSessions", () => {
     const token = await signedInToken(store);
     const spy = { revokeOthers: async (...args: Parameters<AuthSessionStore["revokeOthers"]>) => (seen.push(args), store.revokeOthers(...args)) };
     await revokeOtherAuthSessions(loaded({ [AUTH_SESSION_TOKEN_KEY]: token }), spy, "u1", NOW);
-    expect(seen.map(([userId, at, origin]) => [userId, at, bytesToHex((origin as { keep: Uint8Array }).keep)])).toEqual([
+    expect(seen.map(([userId, at, origin]) => [userId, at, bytesToHex((origin as { sessionTokenHash: Uint8Array }).sessionTokenHash)])).toEqual([
       ["u1", NOW, await keyOf(token)],
     ]);
   });
 
   it("answers the store's failure", async () => {
-    const { store } = recordingStore([ADA], { revokeOthers: failure("revokeOthers") });
+    const { store } = recordingStore([fixedAda], { revokeOthers: failure("revokeOthers") });
     const result = await revokeOtherAuthSessions(loaded({ [AUTH_SESSION_TOKEN_KEY]: await signedInToken(store) }), store, "u1", NOW);
     expect(result.ok ? null : result.error.code).toBe("unavailable");
   });
@@ -482,7 +482,7 @@ describe("resolveAuthIdentity", () => {
   }
 
   it("finds the row one millisecond before it expires, and refuses it at the instant it does, dropping the token", async () => {
-    const { store } = recordingStore([ADA], {}, { idleTimeoutMs: null });
+    const { store } = recordingStore([fixedAda], {}, { idleTimeoutMs: null });
     const token = await signedInToken(store);
     const live = loaded({ [AUTH_SESSION_TOKEN_KEY]: token });
     const expired = loaded({ [AUTH_SESSION_TOKEN_KEY]: token });
@@ -496,7 +496,7 @@ describe("resolveAuthIdentity", () => {
   });
 
   it("refuses a row whose owner is deactivated, dropping the token", async () => {
-    const { store } = recordingStore([fakeAuthUser({ id: "u1", deactivatedAt: 99 })]);
+    const { store } = recordingStore([createFakeAuthUser({ id: "u1", deactivatedAt: 99 })]);
     const session = loaded({ [AUTH_SESSION_TOKEN_KEY]: await signedInToken(store) });
     expect(await resolveAuthIdentity(session, store, NOW)).toEqual(ok(null));
     expect(session.get(AUTH_SESSION_TOKEN_KEY)).toBeUndefined();
@@ -505,7 +505,7 @@ describe("resolveAuthIdentity", () => {
   it("refuses a token naming no row, dropping it without rotating the id", async () => {
     const { store } = recordingStore();
     const scratch = createSession("scratch");
-    await establishAuthSession(scratch, fakeAuthSessionStore([ADA]), "u1", NOW, NOW, { kind: "email-otp" });
+    await establishAuthSession(scratch, createFakeAuthSessionStore([fixedAda]), "u1", NOW, NOW, { kind: "email-otp" });
     const session = loaded({ [AUTH_SESSION_TOKEN_KEY]: scratch.get(AUTH_SESSION_TOKEN_KEY) });
     expect(await resolveAuthIdentity(session, store, NOW)).toEqual(ok(null));
     expect({ token: session.get(AUTH_SESSION_TOKEN_KEY), id: session.id, deleteId: session.deleteId }).toEqual({
@@ -516,7 +516,7 @@ describe("resolveAuthIdentity", () => {
   });
 
   it("answers the store's failure rather than nobody when the store is unavailable, keeping the token and the session clean so an outage signs nobody out", async () => {
-    const { store } = recordingStore([ADA], { resolve: failure("resolve") });
+    const { store } = recordingStore([fixedAda], { resolve: failure("resolve") });
     const token = await signedInToken(store);
     const session = loaded({ [AUTH_SESSION_TOKEN_KEY]: token });
     const resolved = await resolveAuthIdentity(session, store, NOW);

@@ -2,11 +2,11 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import type { EsbuildModule } from "../../assets/types";
-import { checkResult, createFailure } from "../finding";
+import { createCheckResult, createFailure } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { listModuleImports } from "./packaging";
 import { collectFiles } from "./source-scan";
-import type { BundleCheckConfig, ExportsMap, NodeBundle, NodeExportsCheckConfig, NodeManifest } from "./types";
+import type { BundleCheckOptions, ExportsMap, NodeBundle, NodeExportsCheckOptions, NodeManifest } from "./types";
 
 /** The verb that regenerates every bundle, named in each one's banner and in its drift finding. @internal */
 export const BUNDLE_FIXER = "bun run gen:bundles";
@@ -31,7 +31,7 @@ export async function importEsbuild(): Promise<EsbuildModule> {
 }
 
 /** Bundles an entry into the single self-contained ES module node loads. @public */
-export async function bundleSource(config: BundleCheckConfig): Promise<string> {
+export async function bundleSource(config: BundleCheckOptions): Promise<string> {
   const esbuild = await importEsbuild();
   const result = await esbuild.build({
     entryPoints: [resolve(config.root, config.entry)],
@@ -41,15 +41,17 @@ export async function bundleSource(config: BundleCheckConfig): Promise<string> {
     packages: "external",
     conditions: [NODE_BUNDLE_CONDITION],
     write: false,
-    // Node refuses to strip types under `node_modules`, so a consumer can only load a plain `.mjs`.
-    // The banner is what tells a reader of that file not to edit it.
     banner: { js: `// Generated from ${config.entry} by \`${config.fixer}\` — do not edit.` },
   });
   return result.outputFiles?.[0]?.text ?? "";
 }
 
+function lineCount(text: string): number {
+  return text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
+}
+
 /** Rebuilds a bundle and reports any drift from the committed copy. @public */
-export async function checkBundle(config: BundleCheckConfig): Promise<CheckResult> {
+export async function checkBundle(config: BundleCheckOptions): Promise<CheckResult> {
   const expected = await bundleSource(config);
   const path = resolve(config.root, config.bundle);
 
@@ -57,12 +59,12 @@ export async function checkBundle(config: BundleCheckConfig): Promise<CheckResul
   try {
     actual = readFileSync(path, "utf-8");
   } catch {
-    return checkResult([createFailure("the committed bundle is missing", { file: config.bundle, detail: [`run \`${config.fixer}\``] })], "");
+    return createCheckResult([createFailure("the committed bundle is missing", { file: config.bundle, detail: [`run \`${config.fixer}\``] })], "");
   }
 
-  if (actual === expected) return checkResult([], `${config.bundle} matches a fresh bundle of ${config.entry}`);
+  if (actual === expected) return createCheckResult([], `${lineCount(actual)} lines of ${config.bundle} match a fresh bundle of ${config.entry}`);
 
-  return checkResult(
+  return createCheckResult(
     [
       createFailure("the committed bundle no longer matches its source", {
         file: config.bundle,
@@ -77,7 +79,7 @@ export async function checkBundle(config: BundleCheckConfig): Promise<CheckResul
 }
 
 /** Writes a fresh bundle over the committed one. @public */
-export async function writeBundle(config: BundleCheckConfig): Promise<void> {
+export async function writeBundle(config: BundleCheckOptions): Promise<void> {
   writeFileSync(resolve(config.root, config.bundle), await bundleSource(config), "utf-8");
 }
 
@@ -85,7 +87,7 @@ export async function writeBundle(config: BundleCheckConfig): Promise<void> {
 export async function writeBundles(
   root: string,
   bundles: readonly NodeBundle[],
-  write: (config: BundleCheckConfig) => Promise<void> = writeBundle,
+  write: (config: BundleCheckOptions) => Promise<void> = writeBundle,
 ): Promise<void> {
   for (const { entry, bundle } of bundles) {
     await write({ root, entry, bundle, fixer: BUNDLE_FIXER });
@@ -191,7 +193,7 @@ function nodeExportFinding(subpath: string, target: ExportsMap[string] | undefin
 }
 
 /** Checks every `forge.node` export points `import` at a generated `.mjs`, and every `.mjs` export is listed there. @public */
-export function checkNodeExports(config: NodeExportsCheckConfig): CheckResult {
+export function checkNodeExports(config: NodeExportsCheckOptions): CheckResult {
   const listed = config.node.flatMap((subpath) => nodeExportFinding(subpath, config.exports[subpath], config.fixer));
   const unlisted = Object.entries(config.exports)
     .filter(([subpath, target]) => nodeTarget(target)?.endsWith(".mjs") === true && !config.node.includes(subpath))
@@ -201,7 +203,10 @@ export function checkNodeExports(config: NodeExportsCheckConfig): CheckResult {
         detail: [`add \`${subpath}\` to \`forge.node\` so \`${config.fixer}\` regenerates it and the gate checks it`],
       }),
     );
-  return checkResult([...listed, ...unlisted], "every `forge.node` export points `import` at a generated `.mjs`");
+  return createCheckResult(
+    [...listed, ...unlisted],
+    `${config.node.length} \`forge.node\` exports, each pointing \`import\` at a generated \`.mjs\``,
+  );
 }
 
 if (import.meta.main) {

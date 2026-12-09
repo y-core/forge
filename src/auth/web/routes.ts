@@ -2,11 +2,9 @@ import { del, get, patch, post, route } from "@remix-run/fetch-router/routes";
 
 import type { AuthRouteGroup } from "./types";
 
-/** Every group the builders below produce — a nested group exists only where its guards or medium differ from its parent's. @public */
+/** Every group the builders below produce. @public */
 export const AUTH_ROUTE_GROUPS: readonly AuthRouteGroup[] = [
   { path: ["auth"], guards: [], medium: "html" },
-  // Both admit an anonymous visitor and a signed-in one, and both are where a session clears an
-  // owed step-up — so `clearsStepUp`, or a `require-auth` that refused one would deadlock it.
   { path: ["auth", "verify"], guards: ["resolve-auth"], medium: "html", clearsStepUp: true },
   { path: ["auth", "verify", "ceremony"], guards: ["require-auth"], medium: "json", clearsStepUp: true },
   { path: ["auth", "enroll"], guards: ["require-auth", "require-pending-enrollment"], medium: "html" },
@@ -28,7 +26,7 @@ export function defineAuthRoutes<base extends string>(basePath: base) {
     signoutConfirm: get("/signout"),
     signout: post("/signout"),
     signoutSiteData: post("/signout/site-data"),
-    unlock: get("/unlock/:token"),
+    unlock: get("/unlock"),
     unlockSubmit: post("/unlock"),
     verify: {
       show: get("/verify"),
@@ -75,7 +73,7 @@ export function defineAccountRoutes<base extends string>(basePath: base) {
   });
 }
 
-/** Builds the admin user-management routes and the deliberately not admin-gated elevation routes under `basePath`. @public */
+/** Builds the admin user-management routes and the elevation routes, which are not admin-gated, under `basePath`. @public */
 export function defineAdminRoutes<base extends string>(basePath: base) {
   return route(basePath, {
     users: {

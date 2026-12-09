@@ -7,11 +7,12 @@ import { loadDesignSystem } from "../../tooling/gate/checks/design-system";
 import { extractStringLiterals } from "../../tooling/gate/checks/source-scan";
 import { utilityOf } from "./utils/cn";
 
-const UI_DIR = resolve(import.meta.dir, "..");
-const CSS_DIR = resolve(UI_DIR, "assets/css");
+const uiDir = resolve(import.meta.dir, "..");
+const cssDir = resolve(uiDir, "assets/css");
 
-// `class-groups.ts` is the table of utility names `cn` merges by, not a recipe anything renders.
-const SCANNED = (name: string): boolean => /\.tsx?$/.test(name) && !/\.(test|browser)\.tsx?$/.test(name) && !name.endsWith("class-groups.ts");
+const isScannedSource = (name: string): boolean =>
+  // `class-groups.ts` is the table of utility names `cn` merges by, not a recipe anything renders.
+  /\.tsx?$/.test(name) && !/\.(test|browser)\.tsx?$/.test(name) && !name.endsWith("class-groups.ts");
 
 function shapeBlock(css: string): string {
   const at = css.indexOf("--radius:");
@@ -19,16 +20,16 @@ function shapeBlock(css: string): string {
 }
 
 const SHAPE_RADII = new Set(
-  [...shapeBlock(readFileSync(resolve(CSS_DIR, "theme-base.css"), "utf-8")).matchAll(/^\s*(--radius[a-z0-9-]*)\s*:/gm)].map(
+  [...shapeBlock(readFileSync(resolve(cssDir, "theme-base.css"), "utf-8")).matchAll(/^\s*(--radius[a-z0-9-]*)\s*:/gm)].map(
     (match) => match[1] as string,
   ),
 );
 
-const designSystem = await loadDesignSystem(resolve(CSS_DIR, "tailwind.css"));
+const designSystem = await loadDesignSystem(resolve(cssDir, "tailwind.css"));
 
-// `rounded-full` is the one literal a shape theme must not reach: a pill stays a pill when corners go square.
-// `inherit` passes on the parent's corner, which this same check governs.
 function followsShape(value: string): boolean {
+  // `rounded-full` is the one literal a shape theme must not reach: a pill stays a pill when corners go square.
+  // `inherit` passes on the parent's corner, which this same check governs.
   if (value === "0" || value === "calc(infinity * 1px)" || value === "inherit") return true;
   const read = [...value.matchAll(/var\((--[a-z0-9-]+)/g)].map((match) => match[1] as string);
   return read.length > 0 && read.every((name) => SHAPE_RADII.has(name));
@@ -73,9 +74,9 @@ function borderOffenders(file: string, source: string): string[] {
 }
 
 // Scope is string literals in TypeScript: forge's CSS carries no `@apply rounded…`, so none is parsed.
-const sources = (readdirSync(UI_DIR, { recursive: true }) as string[])
-  .filter(SCANNED)
-  .map((path) => ({ file: relative(UI_DIR, resolve(UI_DIR, path)), source: readFileSync(resolve(UI_DIR, path), "utf-8") }));
+const sources = (readdirSync(uiDir, { recursive: true }) as string[])
+  .filter(isScannedSource)
+  .map((path) => ({ file: relative(uiDir, resolve(uiDir, path)), source: readFileSync(resolve(uiDir, path), "utf-8") }));
 
 describe("the radius a ui recipe reads", () => {
   it("derives a non-empty shape set, so an unparsed block cannot pass every token", () => {

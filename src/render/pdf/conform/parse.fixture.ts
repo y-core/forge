@@ -1,8 +1,6 @@
 import { decodePdfBytes, decodedPayloadOf, indexPdfObjects, topLevelObjects } from "../attachments/parse";
 import type { PdfParsedFile } from "./types.fixture";
 
-// Resolution is by scan and not by offset, which is deliberate: `writer.test.ts` is what holds the
-// cross-reference rows, and a reader driven by them could not be used to check them.
 /** Every object a file carries, found by scanning object headers and unpacking each `/ObjStm`. @internal */
 export async function parsePdfObjects(bytes: Uint8Array<ArrayBuffer>): Promise<PdfParsedFile> {
   const text = decodePdfBytes(bytes);

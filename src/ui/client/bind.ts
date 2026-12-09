@@ -20,8 +20,8 @@ interface ControlElement extends HTMLElement {
 
 const FIELD_SELECTOR = "[data-field]";
 
-// Tag-name rather than `instanceof`: a control inside a shadow tree may come from another document.
 function isMultiSelect(el: ControlElement): el is ControlElement & HTMLSelectElement {
+  // Tag-name rather than `instanceof`: a control inside a shadow tree may come from another document.
   return el.tagName === "SELECT" && (el as ControlElement & HTMLSelectElement).multiple;
 }
 
@@ -49,8 +49,14 @@ export function readControl(el: ControlElement, current: unknown): unknown {
   return raw;
 }
 
-/** Whether a group item is the one `value` selects. @internal */
+/** Spells a bound value as the text a control or a text node shows; `null` and `undefined` are unset, so they spell as empty. @internal */
+export function spellBoundValue(value: unknown): string {
+  return value === null || value === undefined ? "" : String(value);
+}
+
+/** Whether a group item is the one `value` selects; an unset value selects none. @internal */
 export function isChosen(item: ControlElement, value: unknown): boolean {
+  if (value === null || value === undefined) return false;
   const tagged = item.dataset.value ?? "";
   if (Array.isArray(value)) return value.includes(tagged);
   return String(value) === tagged;
@@ -86,25 +92,30 @@ export function paintControl(el: ControlElement, value: unknown): void {
   }
   if (isMultiSelect(el)) {
     // `el.value = "a,b"` matches no option and wipes the server-rendered selection.
-    const wanted = new Set((Array.isArray(value) ? value : [value]).map(String));
+    const wanted = new Set((Array.isArray(value) ? value : [value]).map(spellBoundValue));
     for (const option of el.options) {
       const chosen = wanted.has(option.value);
       if (option.selected !== chosen) option.selected = chosen;
     }
     return;
   }
-  const next = String(value);
+  const next = spellBoundValue(value);
   if (el.value !== next) el.value = next;
 }
 
-/** Two-way-binds every `[data-field]` control under `root` to `signals`, and returns a disposer. @public */
+const boundRoots = new WeakMap<HTMLElement, () => void>();
+
+/** Two-way-binds every `[data-field]` control under `root` to `signals`, and returns a disposer; a root already bound returns its first disposer. @public */
 export function bindControls<T extends Record<string, unknown>>(root: HTMLElement, signals: SignalRecord<T>): () => void {
+  const existing = boundRoots.get(root);
+  if (existing) return existing;
+
   const onInteract = (event: Event) => {
     const el = findClosestAcross<ControlElement>(convertToElement(readEventTarget(event)), FIELD_SELECTOR);
     if (!el || !hasDescendant(root, el)) return;
     const field = el.dataset.field as keyof T | undefined;
     if (field === undefined) return;
-    const signal = signals[field];
+    const signal = Object.hasOwn(signals, field) ? signals[field] : undefined;
     if (signal === undefined) {
       console.warn(`[bindControls] data-field="${String(field)}" names no signal in this scope`);
       return;
@@ -134,7 +145,9 @@ export function bindControls<T extends Record<string, unknown>>(root: HTMLElemen
   const disposers = (Object.keys(signals) as Array<keyof T>).map((field) => createEffect(() => paintField(field, signals[field].value)));
 
   const doc = readOwnerDocument(root);
+  const win = readOwnerWindow(root);
   const lifetime = new AbortController();
+  let repaintId: number | undefined;
   const onReset = (event: Event) => {
     const form = event.target as Node | null;
     if (!form) return;
@@ -142,8 +155,8 @@ export function bindControls<T extends Record<string, unknown>>(root: HTMLElemen
     if (!governed) return;
     // A reset the reader clicks drains microtasks between firing `reset` and reverting the controls,
     // so the repaint waits a task, which runs after the revert either way.
-    readOwnerWindow(root).setTimeout(() => {
-      if (lifetime.signal.aborted) return;
+    win.clearTimeout(repaintId);
+    repaintId = win.setTimeout(() => {
       trees = findShadowTrees(root);
       for (const field of Object.keys(signals) as Array<keyof T>) paintField(field, signals[field].value);
     }, 0);
@@ -159,8 +172,12 @@ export function bindControls<T extends Record<string, unknown>>(root: HTMLElemen
   root.addEventListener("change", onInteract, { signal: lifetime.signal });
   root.addEventListener("click", onInteract, { signal: lifetime.signal });
 
-  return () => {
-    for (const dispose of disposers) dispose();
+  const dispose = () => {
+    if (boundRoots.get(root) === dispose) boundRoots.delete(root);
+    for (const disposeEffect of disposers) disposeEffect();
     lifetime.abort();
+    win.clearTimeout(repaintId);
   };
+  boundRoots.set(root, dispose);
+  return dispose;
 }

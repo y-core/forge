@@ -1,7 +1,8 @@
 import type { Middleware } from "@remix-run/fetch-router";
 
-import { createVouchedCheck, v } from "../validation/mod";
 import { parseEnv } from "../validation/parse-env";
+import { createVouchedCheck } from "../validation/safe-check";
+import { v } from "../validation/validation";
 import { getAppContext } from "./types";
 import type { BindingSpec } from "./types";
 
@@ -24,14 +25,14 @@ export function validateBindings(schema: v.BaseSchema<unknown, unknown, v.BaseIs
 }
 
 function bindingEntry(spec: BindingSpec): v.BaseSchema<unknown, unknown, v.BaseIssue<unknown>> {
-  // `createVouchedCheck`, not `v.check`: the message names the binding and its kind and never the value, so
-  // the failure reads `LOGS_KV must be …` instead of the bare issue type `check`.
+  // `createVouchedCheck`, not `v.check`: the message names the binding's kind and never the value, so
+  // the failure reads `LOGS_KV: must be …` instead of the bare issue type `check`.
   const shape = v.pipe(
     v.unknown(),
     createVouchedCheck(
       (val) =>
         typeof val === "object" && val !== null && spec.methods.every((method) => typeof (val as Record<string, unknown>)[method] === "function"),
-      `${spec.name} must be ${spec.label}`,
+      `must be ${spec.label}`,
     ),
   );
   return spec.optional === true ? v.optional(shape) : shape;
@@ -47,7 +48,7 @@ export function createBindingSchema(
   return v.object({ [name]: bindingEntry({ name, methods, label, optional: options.optional }) });
 }
 
-/** Builds one schema covering several bindings, so an env is validated in a single pass. @public */
+/** Builds one schema covering several bindings. @public */
 export function createBindingSetSchema(specs: readonly BindingSpec[]): v.BaseSchema<unknown, unknown, v.BaseIssue<unknown>> {
   return v.object(Object.fromEntries(specs.map((spec) => [spec.name, bindingEntry(spec)])));
 }

@@ -74,7 +74,7 @@ function spawned(): { cmd: string; args: string[]; opts: SpawnOptions } {
   return { cmd: call[0], args: call[1], opts: call[2] };
 }
 
-const ARMED = ["deploy", "--dry-run", "--outdir", OUTDIR, "--define", "__FORGE_DEV__:true"];
+const ARMED = ["deploy", "--dry-run", `--outdir=${OUTDIR}`, "--define", "__FORGE_DEV__:true"];
 
 describe("createBuildCommand — the child process", () => {
   it("runs a wrangler dry-run deploy to the outdir with the define, inherited stdio and the command's cwd", async () => {
@@ -98,7 +98,12 @@ describe("createBuildCommand — the child process", () => {
 
   it("passes --config, --env and every --alias on to wrangler, short forms included", async () => {
     await runBuild(["--dev", "--outdir", OUTDIR, "-c", "wrangler.jsonc", "-e", "staging", "--alias", "a:./a.ts", "--alias", "b:./b.ts"]);
-    expect(spawned().args).toEqual([...ARMED, "--config", "wrangler.jsonc", "--env", "staging", "--alias", "a:./a.ts", "--alias", "b:./b.ts"]);
+    expect(spawned().args).toEqual([...ARMED, "--config=wrangler.jsonc", "--env=staging", "--alias=a:./a.ts", "--alias=b:./b.ts"]);
+  });
+
+  it("binds each forwarded value to its own flag, so one spelled as a flag cannot reach wrangler as a second --outdir", async () => {
+    await runBuild(["--dev", "--outdir", OUTDIR, "--alias=--outdir=dist", "--config=--outdir=dist"]);
+    expect(spawned().args.filter((arg) => arg === "--outdir" || arg.startsWith("--outdir="))).toEqual([`--outdir=${OUTDIR}`]);
   });
 });
 

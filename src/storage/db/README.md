@@ -83,10 +83,10 @@ read.meta.servedBy; // { region, primary }
 ```
 
 With no `logger`, a client writes only `warn` records and drops the per-call `debug` record. Any client raises a `d1.query` record to `warn`
-past `slowQueryMs`. A client that `resolveD1Client` or `defineD1Binding` builds also counts the request's calls, and writes a `d1.request.budget`
-warning when one statement repeats past the budget or the request nears D1's per-invocation query cap; tune both thresholds with the
-`queryBudget` option (`D1QueryBudget`). A client that `resolveD1Client` or `defineD1Binding` builds writes these records to the request logger;
-any other client writes them to the console. Pass `{ logger }` as `createD1Client`'s second argument, or as `resolveD1Client`'s `client` option,
+past `slowQueryMs`. A client that `resolveD1Client` or `defineD1Binding` builds also counts every statement the request sends, a retry included,
+and writes a `d1.request.budget` warning when one statement repeats past the budget or the request nears D1's per-invocation query cap; tune both
+thresholds with the `queryBudget` option (`D1QueryBudget`). Where that client's records go is [`STORAGE_BINDINGS.md`][sb-1c] §1c's. Pass
+`{ logger }` as `createD1Client`'s second argument, or as `resolveD1Client`'s `client` option,
 to log one `d1.query` record per call with the SQL text, cost and placement. The record never carries a bound value; why that matters is
 [`STORAGE_BINDINGS.md`][sb-1a] §1a's.
 
@@ -292,15 +292,10 @@ import { createHealthCheck } from "@y-core/forge/app";
 const health = createHealthCheck<Bindings>({ ...db.health }, { access: monitorAccess }); // checks `DB` and `DB:schema` behind `access`
 ```
 
-The boot check refuses every request while `DB` is missing or is not a D1 binding. The monitor logs one `d1.schema.health` record per isolate, and
-another each time `recheckMs` has passed (`SCHEMA_RECHECK_MS` in [`health.ts`](health.ts) by default). The health route answers 503 while the
-schema differs from the one `forge db migrate` certified, and re-reads it on the same interval, so drift that starts mid-isolate shows up within one
-interval. Every part reads the binding by `name`; pass `client` for the client's options and `logger` for the monitor's records and the client's,
-unless `client.logger` names another. The monitor and the health route share that read, so polling the health route adds no D1 reads while the
-schema matches. A shared read whose request ended before it settled is one workerd will never settle elsewhere, so the next reader drops it and
-reads again.
+The boot check refuses every request while `DB` is missing or is not a D1 binding. Every part reads the binding by `name`; pass `client` for the
+client's options and `logger` for the monitor's records and the client's, unless `client.logger` names another.
 
-Which schema states fail the check, what the monitor logs at which level, and why nothing here ever repairs the schema are
+What the monitor logs and how often, which schema states fail the health route, and why nothing here ever repairs the schema are
 [`STORAGE_BINDINGS.md`][sb-1f] §1f's. The repair is `forge db migrate` on the CLI ([`DATABASE_MANAGEMENT.md`][dm]). The low-level pieces
 `defineD1Binding` is built from are exported beside it, for a mount it cannot express.
 
@@ -347,6 +342,7 @@ fakes themselves are [`TEST_RUNNERS.md`][tr-7b] §7b's.
 [sb]: ../../../docs/STORAGE_BINDINGS.md
 [sb-1a]: ../../../docs/STORAGE_BINDINGS.md#1a-created1client-logs-each-query-without-values
 [sb-1b]: ../../../docs/STORAGE_BINDINGS.md#1b-sql-tagged-template-for-queries
+[sb-1c]: ../../../docs/STORAGE_BINDINGS.md#1c-resolved1client--from-the-request-context
 [sb-1e]: ../../../docs/STORAGE_BINDINGS.md#1e-generateuuidv7--time-ordered-primary-keys
 [sb-1f]: ../../../docs/STORAGE_BINDINGS.md#1f-checkschemahealth-compares-the-stored-fingerprint
 [sb-1g]: ../../../docs/STORAGE_BINDINGS.md#1g-transactions--batch-is-the-boundary

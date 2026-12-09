@@ -5,9 +5,9 @@ import { createScopeAttrs } from "../contracts/scope-attrs";
 import { SLIDER_OUTPUT_SLOT, SLIDER_SCOPE } from "../contracts/slider-contract";
 import { createStateAttrs } from "../contracts/state-attrs";
 import type { SliderAction } from "../contracts/types";
-import type { Size } from "../contracts/types";
+import type { Orientation, Size } from "../contracts/types";
 import { createPresentationAttrs } from "../contracts/vocabulary";
-import { mergeFieldControlProps, fieldStateProps } from "./field";
+import { mergeFieldControlProps, createFieldStateProps } from "./field";
 import type { FieldDescriptor } from "./types";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
@@ -16,7 +16,7 @@ import { FIELD_SIZE } from "./utils/recipes";
 type SliderProps = Omit<JSX.IntrinsicElements["input"], "children" | "size" | "type"> & {
   field?: FieldDescriptor | undefined;
   output?: boolean | undefined;
-  orientation?: "horizontal" | "vertical" | undefined;
+  orientation?: Orientation | undefined;
   size?: Size | undefined;
   invalid?: boolean | undefined;
   busy?: boolean | undefined;
@@ -33,8 +33,8 @@ function toNumber(raw: string | number | readonly string[] | undefined): number 
   return Number.isFinite(n) ? n : undefined;
 }
 
-// `17 * 0.3` is `5.1000000000000005`, but the browser shows `5.1`.
 function scrub(n: number): number {
+  // `17 * 0.3` is `5.1000000000000005`, but the browser shows `5.1`.
   return Number(n.toPrecision(15));
 }
 
@@ -64,8 +64,7 @@ export function sanitizeRangeValue(attrs: Pick<JSX.IntrinsicElements["input"], "
   return String(snapped);
 }
 
-// The track and thumb are painted by the `::-webkit-slider-runnable-track` / `::-moz-range-track`
-// rules in `forge-ui.css`, and `cursor-pointer` stays out of the `state-busy` literal it conflicts with.
+// `cursor-pointer` is a `cn` argument of its own, never part of this literal: it conflicts with `state-busy`.
 const SLIDER_BASE = "state-disabled state-busy state-invalid w-full appearance-none rounded-full bg-transparent focus-ring";
 const SLIDER_VERTICAL = "[writing-mode:vertical-lr] [direction:rtl] h-22 w-8";
 
@@ -87,7 +86,7 @@ export const Slider: FC<SliderProps> = ({
   // Published beside the class rather than left to it: whether an engine derives orientation for its
   // accessibility tree from `writing-mode` is unverified, and the attribute costs nothing.
   const axis = isVertical ? { "aria-orientation": "vertical", ...createStateAttrs({ orientation }) } : {};
-  const state = fieldStateProps(invalid, busy);
+  const state = createFieldStateProps(invalid, busy);
   if (!output) {
     return (
       <input

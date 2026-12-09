@@ -1,16 +1,17 @@
 import { describe, expect, it } from "bun:test";
 
 import type { WranglerConfig } from "../cf/types";
-import { PLAIN } from "../term/color";
-import { composed, fakeDbIo, schemaModelRows } from "./db.fixture";
+import { stylePlain } from "../term/color";
+import { composed, createFakeDbIo, schemaModelRows } from "./db.fixture";
+import type { FakeDbIo } from "./db.fixture";
 import { resolveHome } from "./home";
 import { RECORDED_CHECKSUM_SELECT } from "./migrate/checksum";
 import { migrationChecksum } from "./migrate/files";
 import { runStandbyReset } from "./standby";
-import type { DbConfig, DbRunContext, FakeDbIo, Place } from "./types";
+import type { DbConfig, DbRunContext, Place } from "./types";
 
 const STATE = "/app/.forge/standby/app-db-standby/.wrangler/state/v3/d1/miniflare-D1DatabaseObject/db.sqlite";
-const INIT = composed("CREATE TABLE users (id INTEGER PRIMARY KEY) STRICT;");
+const init = composed("CREATE TABLE users (id INTEGER PRIMARY KEY) STRICT;");
 const SEED = "-- forge:places standby\nINSERT OR IGNORE INTO users (id) VALUES (1);";
 
 function dbConfig(place: Place): DbConfig {
@@ -25,7 +26,7 @@ function dbConfig(place: Place): DbConfig {
 }
 
 function context(place: Place = "standby"): { run: DbRunContext; io: FakeDbIo } {
-  const io = fakeDbIo({ "/app/config/db/migrations/0001_init.sql": INIT, "/app/seeds/0001_users.sql": SEED, [STATE]: "" });
+  const io = createFakeDbIo({ "/app/config/db/migrations/0001_init.sql": init, "/app/seeds/0001_users.sql": SEED, [STATE]: "" });
   const config = dbConfig(place);
   const run: DbRunContext = {
     config,
@@ -34,7 +35,7 @@ function context(place: Place = "standby"): { run: DbRunContext; io: FakeDbIo } 
     host: { seeds: ["seeds"] },
     json: false,
     yes: true,
-    style: PLAIN,
+    style: stylePlain,
     print: () => {},
   };
   return { run, io };
@@ -48,7 +49,7 @@ function wire(io: FakeDbIo): void {
   const applied = () => staged(io).some((file) => file.startsWith("migrate/"));
   io.d1Rules.push({
     match: (statement) => statement === RECORDED_CHECKSUM_SELECT,
-    reply: () => (applied() ? [{ name: "0001_init", sha256: migrationChecksum(INIT), applied_at: 1, fingerprint: null }] : (noTable() as never)),
+    reply: () => (applied() ? [{ name: "0001_init", sha256: migrationChecksum(init), applied_at: 1, fingerprint: null }] : (noTable() as never)),
   });
 }
 

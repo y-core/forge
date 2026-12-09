@@ -1,32 +1,15 @@
 import type { Middleware } from "@remix-run/fetch-router";
-import type { Session, SessionStorage } from "@remix-run/session";
-import { createCookieSessionStorage } from "@remix-run/session/cookie-storage";
 
 import { getAppContext } from "../context/types";
 import { assertUnwrappedKeyRing } from "../crypto/keyring/resolver";
 import { createSignedCookie } from "./cookie";
+import { createCookieSessionStorage } from "./cookie-storage";
 import { assertKVSessionTtl, createKVSessionStorage } from "./kv-storage";
 import { brandSessionMiddleware, createSessionMiddleware } from "./session";
 import type { AnonymousSessionOptions, SessionMiddleware } from "./types";
 
-/** How long an anonymous session cookie lives by default, in seconds: 365 days. @public */
-export const ANONYMOUS_SESSION_MAX_AGE_SECONDS_DEFAULT = 60 * 60 * 24 * 365;
-
-function withoutDeleteId(session: Session): Session {
-  return new Proxy(session, {
-    get(target, prop) {
-      if (prop === "deleteId") return undefined;
-      const value = Reflect.get(target, prop);
-      return typeof value === "function" ? value.bind(target) : value;
-    },
-  });
-}
-
-// Upstream cookie storage has no record to delete, so on `regenerateId(true)` it can only `console.warn` the old session id.
-function createQuietCookieSessionStorage(): SessionStorage {
-  const storage = createCookieSessionStorage();
-  return { read: (cookie) => storage.read(cookie), save: (session) => storage.save(withoutDeleteId(session)) };
-}
+/** How long an anonymous session cookie lives by default, in seconds: 180 days. @public */
+export const ANONYMOUS_SESSION_MAX_AGE_SECONDS_DEFAULT = 60 * 60 * 24 * 180;
 
 /** Anonymous per-visitor session middleware over a signed id cookie, with data in KV or in the cookie. @public */
 export function createAnonymousSession<Bindings = Record<string, unknown>>(options: AnonymousSessionOptions<Bindings>): SessionMiddleware {
@@ -47,7 +30,7 @@ export function createAnonymousSession<Bindings = Record<string, unknown>>(optio
   }
   const ttlSeconds = options.ttlSeconds ?? maxAge;
   if (options.kv !== undefined)
-    assertKVSessionTtl("createAnonymousSession", options.ttlSeconds === undefined ? "maxAge" : "ttlSeconds", ttlSeconds);
+    assertKVSessionTtl({ operation: "createAnonymousSession", knob: options.ttlSeconds === undefined ? "maxAge" : "ttlSeconds", ttlSeconds });
   if (!Number.isFinite(maxAge)) throw new Error(`createAnonymousSession: maxAge is ${maxAge}, which is not a finite number.`);
   if (maxAge < 1)
     throw new Error(
@@ -70,8 +53,7 @@ export function createAnonymousSession<Bindings = Record<string, unknown>>(optio
     const cookie = createSignedCookie(cookieName, { ring, sameSite: "Lax", maxAge });
     const storage = options.kv
       ? createKVSessionStorage(options.kv(env), { ...(options.prefix !== undefined ? { prefix: options.prefix } : {}), ttlSeconds })
-      : createQuietCookieSessionStorage();
-    // A caller's `rotating` rides in `options`; left unset, the middleware takes it from the cookie's ring.
+      : createCookieSessionStorage();
     const mw = createSessionMiddleware(storage, cookie, options);
     // No env to key on: build per request rather than share one instance across unrelated envs.
     if (cacheKey) cache.set(cacheKey, mw);

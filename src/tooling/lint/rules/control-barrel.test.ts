@@ -6,7 +6,7 @@ import { nextLoc } from "../lint.fixture.ts";
 import type { SpecifierNode } from "../types.ts";
 import { BOUND_CONTROL_NAMES, barrelOf, importedName } from "./control-barrel.ts";
 
-const UI_DIR = resolve(import.meta.dir, "../../../ui");
+const uiDir = resolve(import.meta.dir, "../../../ui");
 
 const specifier = (type: string, fields: Record<string, unknown> = {}): SpecifierNode =>
   ({ type, loc: nextLoc(), local: { type: "Identifier", loc: nextLoc(), name: "Local" }, ...fields }) as unknown as SpecifierNode;
@@ -27,6 +27,14 @@ describe("barrelOf", () => {
 
   it.each(["./widgets", "@y-core/forge/ui/server", "../corelike/x"])("reads %s as neither barrel", (source) => {
     expect(barrelOf(source)).toBeUndefined();
+  });
+
+  it.each([
+    ["/app/src/ui/controls/form.test.tsx", "ui/controls"],
+    ["C:\\app\\src\\ui\\core\\form.tsx", "ui/core"],
+    ["/app/src/ui/server/form.tsx", undefined],
+  ] as const)("reads a `./` source imported from %s as %s", (importer, barrel) => {
+    expect(barrelOf("./radio-group", importer)).toBe(barrel);
   });
 });
 
@@ -52,10 +60,8 @@ describe("importedName", () => {
 
 describe("BOUND_CONTROL_NAMES", () => {
   it("lists exactly the controls `ui/controls` exports, each of which `ui/core` also exports", () => {
-    const controls = [...readFileSync(resolve(UI_DIR, "controls/mod.ts"), "utf-8").matchAll(/^export \{ (\w+) \} from /gm)].map(
-      (match) => match[1],
-    );
-    const core = readFileSync(resolve(UI_DIR, "core/mod.ts"), "utf-8");
+    const controls = [...readFileSync(resolve(uiDir, "controls/mod.ts"), "utf-8").matchAll(/^export \{ (\w+) \} from /gm)].map((match) => match[1]);
+    const core = readFileSync(resolve(uiDir, "core/mod.ts"), "utf-8");
 
     expect({
       names: [...BOUND_CONTROL_NAMES].sort(),

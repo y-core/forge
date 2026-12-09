@@ -10,7 +10,7 @@ const DEFAULT_TTL_SECONDS = 60 * 60 * 24 * 365;
 export const KV_MIN_TTL_SECONDS = 60;
 
 /** Throws where a KV session TTL is not finite or is below the shortest `expirationTtl` Workers KV accepts. @internal */
-export function assertKVSessionTtl(operation: string, knob: string, ttlSeconds: number): void {
+export function assertKVSessionTtl({ operation, knob, ttlSeconds }: { operation: string; knob: string; ttlSeconds: number }): void {
   if (!Number.isFinite(ttlSeconds)) {
     throw new Error(
       `${operation}: ${knob} is ${ttlSeconds}, which is not a finite number — Workers KV refuses it as an expirationTtl, so every save would throw.`,
@@ -31,7 +31,7 @@ export function createKVSessionStorage(kv: SessionKVBinding, options?: KVSession
   }
   const prefix = options?.prefix ?? "session";
   const ttlSeconds = options?.ttlSeconds ?? DEFAULT_TTL_SECONDS;
-  assertKVSessionTtl("createKVSessionStorage", "ttlSeconds", ttlSeconds);
+  assertKVSessionTtl({ operation: "createKVSessionStorage", knob: "ttlSeconds", ttlSeconds });
   const keyFor = (id: string) => `${prefix}:${id}`;
 
   return {

@@ -1,14 +1,14 @@
-import { checkResult, createEmptyScanResult, createWarning } from "../../../src/tooling/gate/finding";
+import { createCheckResult, createEmptyScanResult, createWarning } from "../../../src/tooling/gate/finding";
 import type { CheckResult, Finding } from "../../../src/tooling/gate/types";
 import { type DependencyOptions, resolveDependencyRoot } from "../corpus/dependency";
 import { hashFnv1a } from "../corpus/hash";
-import { discover } from "../corpus/source";
-import { load } from "../index/build";
-import { ruleStatements } from "../rules/render";
+import { deriveRepoRelativePath, discoverCorpusSources } from "../corpus/source";
+import { loadCorpusDocuments } from "../index/build";
+import { readRuleStatements } from "../rules/render";
 import type { Tree } from "../types";
 
 /** What the duplication check needs to know about the project. @public */
-export interface DuplicateCheckConfig extends DependencyOptions {
+export interface DuplicateCheckOptions extends DependencyOptions {
   root: string;
   /** The canon tree this repository is subject to. */
   kind: Tree;
@@ -33,9 +33,15 @@ const CAP = 20;
 interface Section {
   id: string;
   path: string;
+  file: string;
   corpus: string;
   shingles: Set<number>;
 }
+
+/** Which corpora a reported pair spans; the check reports the categories in this order. @public */
+export type DuplicateCategory = "docs-against-canon" | "readme-against-document" | "other" | "against-dependency";
+
+const CATEGORY_ORDER: readonly DuplicateCategory[] = ["docs-against-canon", "readme-against-document", "other", "against-dependency"];
 
 interface Pair {
   a: Section;
@@ -43,84 +49,88 @@ interface Pair {
   score: number;
 }
 
-/** One reported pair, with the class it sorts under. @public */
+interface CategorizedPair extends Pair {
+  category: DuplicateCategory;
+}
+
+/** One reported pair, with the category it sorts under. @public */
 export interface DuplicatePair {
   a: string;
   b: string;
   score: number;
-  /** 0 a `docs/` section against the canon, 1 a README against a document, 2 anything else. */
-  klass: number;
+  category: DuplicateCategory;
 }
 
-/** Every pair at or above the threshold, classified and ordered exactly as the check reports them. @public */
-export function findDuplicatePairs(config: DuplicateCheckConfig): DuplicatePair[] {
+function scanDuplicates(config: DuplicateCheckOptions): { sections: Section[]; pairs: CategorizedPair[]; highest: number } | undefined {
   const dependencyRoot = resolveDependencyRoot(config, config.root);
-  const sources = discover(config.root, config.kind, {
+  const sources = discoverCorpusSources(config.root, config.kind, {
     ...(config.docsDir === undefined ? {} : { docsDir: config.docsDir }),
     ...(config.canonRoot === undefined ? {} : { canonRoot: config.canonRoot }),
     ...(dependencyRoot === undefined ? {} : { dependencyRoot }),
   });
+  if (sources.length === 0) return undefined;
   const docsDir = config.docsDir ?? "docs";
-  const statements = ruleStatements({ root: config.root, kind: config.kind, ...(dependencyRoot === undefined ? {} : { dependencyRoot }) });
-  const { pairs } = score(shingle(sources, statements), config.threshold ?? THRESHOLD);
-  return pairs
-    .map((pair) => ({ a: pair.a.id, b: pair.b.id, score: pair.score, klass: klass(pair, docsDir) }))
-    .sort((left, right) => left.klass - right.klass || right.score - left.score || (left.a < right.a ? -1 : 1));
+  const statements = readRuleStatements({ root: config.root, kind: config.kind, ...(dependencyRoot === undefined ? {} : { dependencyRoot }) });
+  const sections = shingle(sources, statements);
+  const { pairs, highest } = scoreSections(sections, config.threshold ?? THRESHOLD);
+  const categorized = pairs
+    .map((pair) => ({ ...pair, category: categorize(pair, docsDir) }))
+    .sort(
+      (left, right) =>
+        CATEGORY_ORDER.indexOf(left.category) - CATEGORY_ORDER.indexOf(right.category) ||
+        right.score - left.score ||
+        (left.a.id < right.a.id ? -1 : 1),
+    );
+  return { sections, pairs: categorized, highest };
+}
+
+/** Every pair at or above the threshold, categorized and ordered exactly as the check reports them. @public */
+export function findDuplicatePairs(config: DuplicateCheckOptions): DuplicatePair[] {
+  return (scanDuplicates(config)?.pairs ?? []).map(({ a, b, score, category }) => ({ a: a.id, b: b.id, score, category }));
 }
 
 /** Reports two sections that say the same thing, which the single-home rule forbids. @public */
-export function checkDuplicates(config: DuplicateCheckConfig): CheckResult {
+export function checkDuplicates(config: DuplicateCheckOptions): CheckResult {
   const threshold = config.threshold ?? THRESHOLD;
-  const dependencyRoot = resolveDependencyRoot(config, config.root);
-  const sources = discover(config.root, config.kind, {
-    ...(config.docsDir === undefined ? {} : { docsDir: config.docsDir }),
-    ...(config.canonRoot === undefined ? {} : { canonRoot: config.canonRoot }),
-    ...(dependencyRoot === undefined ? {} : { dependencyRoot }),
-  });
-
-  if (sources.length === 0) {
+  const scan = scanDuplicates(config);
+  if (scan === undefined) {
     return createEmptyScanResult("discovery found no document to compare — the corpus roots are wrong", "warden:duplicates", "read");
   }
-
-  const statements = ruleStatements({ root: config.root, kind: config.kind, ...(dependencyRoot === undefined ? {} : { dependencyRoot }) });
-  const sections = shingle(sources, statements);
-  const { pairs, highest } = score(sections, threshold);
-  const docsDir = config.docsDir ?? "docs";
-  pairs.sort((left, right) => klass(left, docsDir) - klass(right, docsDir) || right.score - left.score);
+  const { sections, pairs, highest } = scan;
 
   const findings: Finding[] = pairs
     .slice(0, CAP)
     .map((pair) =>
       createWarning(
         `\`${pair.a.id}\` and \`${pair.b.id}\` overlap ${pair.score.toFixed(3)} — one of them should narrow the other, not restate it`,
-        { file: pair.a.path },
+        { file: deriveRepoRelativePath(config.root, ([pair.a, pair.b].find((section) => section.corpus === "project") ?? pair.a).file) },
       ),
     );
 
   const suppressed = pairs.length - findings.length;
-  return checkResult(
+  return createCheckResult(
     findings,
     `${sections.length} comparable sections, ${pairs.length} pair${pairs.length === 1 ? "" : "s"} at or above ${threshold.toFixed(2)}, highest ${highest.toFixed(3)}${suppressed > 0 ? `, ${suppressed} not shown` : ""}.`,
   );
 }
 
-function shingle(sources: Parameters<typeof load>[0], statements: ReadonlyMap<string, string>): Section[] {
+function shingle(sources: Parameters<typeof loadCorpusDocuments>[0], statements: ReadonlyMap<string, string>): Section[] {
   const sections: Section[] = [];
-  for (const entry of load(sources, undefined, statements)) {
+  for (const entry of loadCorpusDocuments(sources, undefined, statements)) {
     for (const chunk of entry.chunks) {
-      if (!chunk.searchable || chunk.section.endsWith(NAVIGATIONAL)) continue;
-      const words = chunk.searchBody.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+      if (!chunk.comparable || chunk.section.endsWith(NAVIGATIONAL)) continue;
+      const words = chunk.prose.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
       const shingles = new Set<number>();
       for (let i = 0; i + WIDTH <= words.length; i++) {
         shingles.add(Number.parseInt(hashFnv1a(words.slice(i, i + WIDTH).join(" ")), 16));
       }
-      if (shingles.size >= FLOOR) sections.push({ id: chunk.id, path: entry.doc.path, corpus: entry.doc.corpus, shingles });
+      if (shingles.size >= FLOOR) sections.push({ id: chunk.id, path: entry.doc.path, file: entry.doc.file, corpus: entry.doc.corpus, shingles });
     }
   }
   return sections;
 }
 
-function score(sections: readonly Section[], threshold: number): { pairs: Pair[]; highest: number } {
+function scoreSections(sections: readonly Section[], threshold: number): { pairs: Pair[]; highest: number } {
   const postings = new Map<number, number[]>();
   sections.forEach((section, index) => {
     for (const hash of section.shingles) {
@@ -150,14 +160,12 @@ function score(sections: readonly Section[], threshold: number): { pairs: Pair[]
   return { pairs, highest };
 }
 
-function klass(pair: Pair, docsDir: string): number {
+function categorize(pair: Pair, docsDir: string): DuplicateCategory {
   const corpora = [pair.a.corpus, pair.b.corpus];
   const canon = corpora.filter((corpus) => corpus === "canon").length;
   const docs = [pair.a, pair.b].filter((section) => section.path.startsWith(`${docsDir}/`)).length;
-  if (canon === 1 && docs === 1) return 0;
-  // Tested before the README class: the library serves READMEs too, so that class would otherwise
-  // claim an advisory pair first and fill the reporting cap with it.
-  if (corpora.includes("dependency")) return 3;
+  if (canon === 1 && docs === 1) return "docs-against-canon";
+  if (corpora.includes("dependency")) return "against-dependency";
   const readmes = [pair.a, pair.b].filter((section) => section.path.endsWith("README.md")).length;
-  return readmes === 1 ? 1 : 2;
+  return readmes === 1 ? "readme-against-document" : "other";
 }

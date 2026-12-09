@@ -60,20 +60,20 @@ describe("meterDump()", () => {
     expect(() => meterDump(new Response("x").body ?? new ReadableStream(), 1000).measure()).toThrow("before every chunk");
   });
 
-  it("cancels the source when the body is cancelled", async () => {
-    let cancelled = false;
-    const source = new ReadableStream<Uint8Array>({ pull: (controller) => controller.enqueue(encode("x")), cancel: () => void (cancelled = true) });
+  it("cancels the source when the body is canceled", async () => {
+    let canceled = false;
+    const source = new ReadableStream<Uint8Array>({ pull: (controller) => controller.enqueue(encode("x")), cancel: () => void (canceled = true) });
     const reader = meterDump(source, 1000).body.getReader();
     await reader.read();
     await reader.cancel();
-    expect(cancelled).toBe(true);
+    expect(canceled).toBe(true);
   });
 
-  it("fails a source that sends nothing for `idleMs`, cancelling it", async () => {
-    let cancelled = false;
-    const source = new ReadableStream<Uint8Array>({ pull: () => new Promise(() => {}), cancel: () => void (cancelled = true) });
+  it("fails a source that sends nothing for `idleMs`, canceling it", async () => {
+    let canceled = false;
+    const source = new ReadableStream<Uint8Array>({ pull: () => new Promise(() => {}), cancel: () => void (canceled = true) });
     const error = await new Response(meterDump(source, 5).body).arrayBuffer().catch((thrown: unknown) => thrown);
-    expect([error instanceof CliError, (error as CliError).kind, (error as CliError).message, cancelled]).toEqual([
+    expect([error instanceof CliError, (error as CliError).kind, (error as CliError).message, canceled]).toEqual([
       true,
       "external",
       "the D1 export download sent nothing for 5 ms",

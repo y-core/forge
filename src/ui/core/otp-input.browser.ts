@@ -96,7 +96,6 @@ test.describe("OtpInput", { tag: "@cross-engine" }, () => {
     expect(state.scrollLeft).toBeLessThanOrEqual(1);
   });
 
-  // Pins `overflow-x: clip` over `hidden` on the frame: `UI_SSR_COMPONENTS.md` §1i.
   test("typing a full code leaves every digit on its cell: the frame is clipped, not scrolled", async ({ page }) => {
     await mountOtp(page);
     await page.focus("#field-code");
@@ -115,9 +114,9 @@ test.describe("OtpInput", { tag: "@cross-engine" }, () => {
     expect(hit).toBe("otp-input");
   });
 
-  // The frame's width is a function of length and cell, never of its container: stretched, the slack
-  // would land after the last rule and paint a wider final cell.
   test("a container that sizes its children cannot stretch the frame past its grid", async ({ page }) => {
+    // The frame's width is a function of length and cell, never of its container: stretched, the slack
+    // would land after the last rule and paint a wider final cell.
     await mountOtp(page);
     const intrinsic = await frameWidth(page);
 

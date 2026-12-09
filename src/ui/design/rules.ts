@@ -1,35 +1,21 @@
-import type { RuleEntry } from "../../../warden/src/rules/types";
-
-/** Every `forge-ui-*` rule whose marker sits in the design corpus. */
-export const UI_DESIGN_RULES: readonly RuleEntry[] = [
-  {
-    id: "forge-ui-catalog-action-pyramid",
-    statement:
-      'Default: a surface should carry one primary `Button`, with every other action `appearance="outline"` or `appearance="ghost"`, unless a surface genuinely presents two equal terminal paths with no default, as an accept/decline pair does.',
-    detectors: [{ kind: "guidance" }],
-  },
+/** Every `forge-ui-*` rule the design corpus argues, with those on forge's own scheme files and source that `UI_CLASS_COMPOSITION.md` §2g argues. */
+export const UI_DESIGN_RULES = [
   {
     id: "forge-ui-catalog-destructive-confirm",
     statement:
-      'Default: a destructive confirmation should be a `Dialog` carrying an `Alert` `tone="destructive"` that names what is lost, with the confirm control labeled with the verb rather than "OK", unless the action is reversible from the same surface within the session — then perform it and report with a `Toast`, since a confirmation on an undoable action trains the user to dismiss confirmations.',
-    detectors: [{ kind: "guidance" }],
-  },
-  {
-    id: "forge-ui-catalog-skeleton-over-spinner",
-    statement:
-      "Default: when the awaited content has a known shape, a surface should use `Skeleton` in that shape, unless the wait has no layout to preserve — a submit button in flight, a background job with no slot — where `Spinner` is correct and `Skeleton` would invent a shape.",
+      'Default: a destructive confirmation should be a `Dialog` carrying an `Alert` `tone="destructive"` that names what is lost, with the confirm control labeled with the verb rather than "OK", unless the action is reversible from the same surface within the session — then perform it and report with a `Toast`.',
     detectors: [{ kind: "guidance" }],
   },
   {
     id: "forge-ui-catalog-alert-vs-toast",
     statement:
-      "Default: a condition still awaiting the user's action should be an `Alert` in the flow; a result of something already finished should be a `Toast`, unless a persistent condition is genuinely global to the app rather than to a surface, and has nowhere in the flow to sit.",
+      "Default: a condition still awaiting the user's action should be an `Alert` in the flow, not a `Toast`, unless the condition is genuinely global to the app rather than to a surface, and has nowhere in the flow to sit.",
     detectors: [{ kind: "guidance" }],
   },
   {
     id: "forge-ui-catalog-overlay-weight",
     statement:
-      "Default: an author should pick the lightest overlay the job survives — `Collapsible` when the content belongs to the page, `Popover` when it is anchored to a trigger, `Dialog` only when the task truly blocks, unless nothing else can proceed until the content is read, or when losing it to a light dismiss would lose work.",
+      "Default: an author should pick the lightest overlay the job survives — `Collapsible` when the content belongs to the page, `Popover` when it is anchored to a trigger, `Dialog` only when the task truly blocks, unless losing the content to a light dismiss would lose work the reader entered, where a `Dialog` holds it although nothing else is blocked.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -59,7 +45,7 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-catalog-bound-controls",
     statement:
-      "Default: a module should import a control from `@y-core/forge/ui/core` when nothing binds it and from `@y-core/forge/ui/controls` when a `bind` target does, unless the module also imports that name bound and does not alias either import, where both uses come from `ui/controls` per `forge-ui-form-one-barrel`.",
+      "Default: a module should import a control from `@y-core/forge/ui/core` when nothing binds it and from `@y-core/forge/ui/controls` when a `bind` target does, unless the module also needs that name bound, where the unbound use moves to a module of its own, since `forge/control-one-barrel` refuses one name from both barrels.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -72,30 +58,6 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
     id: "forge-ui-catalog-scroll-area",
     statement:
       "Default: a surface should bound a list to a height with `ScrollArea` when the surrounding layout is meant to stay fixed, unless the page itself is the scroll container, where a nested scroll region traps the wheel and hides content below the fold.",
-    detectors: [{ kind: "guidance" }],
-  },
-  {
-    id: "forge-ui-catalog-wrong-spinner",
-    statement:
-      "Default: a slot whose shape is known should wait on a `Skeleton` matching that shape, not a `Spinner`, unless the wait is very short, where a skeleton flash is more disruptive than a small spinner.",
-    detectors: [{ kind: "guidance" }],
-  },
-  {
-    id: "forge-ui-catalog-wrong-dialog",
-    statement:
-      "Default: a small anchored form or an optional detail that blocks nothing should take a `Popover`, or a `Collapsible` when it belongs to the page, not a `Dialog`, unless nothing else can proceed until the content is read, or losing it to a light dismiss would lose work.",
-    detectors: [{ kind: "guidance" }],
-  },
-  {
-    id: "forge-ui-catalog-wrong-alert",
-    statement:
-      "Default: the outcome of an action just completed should be a `Toast`, not an `Alert`, unless the result changes what the surface _is_ — a subscription that just ended — where a persistent `Alert` is the honest rendering.",
-    detectors: [{ kind: "guidance" }],
-  },
-  {
-    id: "forge-ui-catalog-wrong-toast",
-    statement:
-      "Default: a condition that is still true and still awaits the user's action should be an `Alert` in the flow, not a `Toast`, unless the condition is genuinely global to the app rather than to a surface, and has nowhere in the flow to sit.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -410,12 +372,6 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
     detectors: [{ kind: "guidance" }],
   },
   {
-    id: "forge-ui-type-measure-target",
-    statement:
-      "Default: a body-copy column should target a line length of 45–75 characters — `max-w-prose` lands inside that band at the default font size — unless the region is a table or a code block, where wrapping costs more than the long line does.",
-    detectors: [{ kind: "guidance" }],
-  },
-  {
     id: "forge-ui-type-leading-inverse",
     statement:
       "Default: leading should tighten as size increases and loosen as size decreases, following the leading table in this section, unless the text sits in a fixed-height row where the line box matches a control's height.",
@@ -442,7 +398,7 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-type-label-class",
     statement:
-      "Default: a form label should render through `Label` or `FormField.Label`, and any bespoke label-shaped element should apply `FIELD_LABEL_CLASSES` through `cn` rather than restating its classes, unless the element is a decorative caption with no control to name — the case `Field`'s own label span already covers.",
+      "Default: a form label should render through `Label` or `FormField.Label`, and any bespoke label-shaped element should apply `fieldLabelClasses` through `cn` rather than restating its classes, unless the element is a decorative caption with no control to name — the case `Field`'s own label span already covers.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -523,25 +479,13 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-color-scale-no-adhoc-tint",
     statement:
-      'Default: a surface that needs "slightly lighter" or "slightly darker" should move one step along the scale rather than applying an opacity modifier to the current color, unless the element is genuinely translucent over content that stays visible through it — a scrim or an overlay, which is what `--overlay` and the absolute `--black-a1` … `--black-a12` and `--white-a1` … `--white-a12` ramps are for.',
+      'Default: a surface that needs "slightly lighter" or "slightly darker" should not take it from an opacity tint of a scale color — a `/NN` alpha modifier or an `opacity-` utility — and should move one step along the scale, or mix the shade from its token per `forge-ui-platform-color-mix`, unless the element is genuinely translucent over content that stays visible through it — a scrim or an overlay, which is what `--overlay` and the absolute `--black-a1` … `--black-a12` and `--white-a1` … `--white-a12` ramps are for.',
     detectors: [{ kind: "guidance" }],
   },
   {
     id: "forge-ui-color-semantic-accent-interactive",
     statement:
       "Default: interactive feedback — hover, open, selected — should be expressed with `--accent` and its paired foreground, as `resolveButtonClasses` does for a `neutral` `outline` or `ghost` button, unless the element's resting state is already `--accent`, in which case it moves to `--primary`.",
-    detectors: [{ kind: "guidance" }],
-  },
-  {
-    id: "forge-ui-color-semantic-pairing",
-    statement:
-      "Default: a background token should be set together with its paired foreground token and never with a foreground from a different pair, unless the element inherits a foreground from a parent that has already set the matching one.",
-    detectors: [{ kind: "guidance" }],
-  },
-  {
-    id: "forge-ui-color-semantic-support-only",
-    statement:
-      'Default: every state distinguished by color should also be distinguished by a word, an icon, or a position — a `Badge` says "Failed" as well as being red, an `Alert` carries an `Alert.Title` — as required by the Floor rule `forge-ui-not-color-alone`, unless the color is decorative and encodes no state at all.',
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -704,7 +648,7 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
       {
         kind: "rg",
         pattern: String.raw`(?<![\w-])rounded-(?:md|lg|xl|2xl|3xl)(?![\w-])`,
-        paths: ["src/ui/"],
+        paths: ["src/"],
         include: ["*.ts", "*.tsx"],
         exclude: ["src/ui/core/utils/class-groups.ts", "src/ui/design/rules.ts", "*.test.*", "*.browser.ts", "*.md", "*.mjs"],
         pcre: true,
@@ -712,8 +656,14 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
         triage:
           "An element with no control, surface or selector role, such as an image inside a card, may take a fixed step; a control, surface or selector takes its role's step.",
         examples: {
-          hits: [["src/ui/core/card.tsx", 'const CARD = "rounded-lg border bg-card shadow-sm";']],
-          passes: [["src/ui/core/card.tsx", 'const CARD = "rounded-box border bg-card shadow-sm";']],
+          hits: [
+            ["src/ui/core/card.tsx", 'const CARD = "rounded-lg border bg-card shadow-sm";'],
+            ["src/render/htmx/fragment.ts", 'const BANNER_CLASSES = "relative grid gap-1.5 rounded-lg border-field py-3 ps-4 pe-4 text-sm";'],
+          ],
+          passes: [
+            ["src/ui/core/card.tsx", 'const CARD = "rounded-box border bg-card shadow-sm";'],
+            ["src/render/htmx/fragment.ts", 'const BANNER_CLASSES = "relative grid gap-1.5 rounded-box border-field py-3 ps-4 pe-4 text-sm";'],
+          ],
         },
       },
     ],
@@ -728,7 +678,7 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-form-bare-label",
     statement:
-      "Default: an author should reach for `Label` only when you are placing the label yourself and own the control's id, unless the markup is not shaped by forge at all and has no row and no fieldset to put the label in.",
+      "Default: an author should reach for `Label` only when the author places the label and owns the control's id, unless the markup is not shaped by forge at all and has no row and no fieldset to put the label in.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -774,7 +724,7 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-form-label-classes",
     statement:
-      "Default: when building a label-alike that is not a `<label>`, an author should style it with `FIELD_LABEL_CLASSES`, unless it heads a group of fields rather than one, where it is a section heading and takes the `legend` variant per `forge-ui-form-legend-variant`.",
+      "Default: when building a label-alike that is not a `<label>`, an author should style it with `fieldLabelClasses`, unless it heads a group of fields rather than one, where it is a section heading and takes the `legend` variant per `forge-ui-form-legend-variant`.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -793,12 +743,6 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
     id: "forge-ui-form-bind-when-client",
     statement:
       "Default: a surface should reach for the `ui/core` base until a client signal actually reads the value, unless the surface is a `Resumable` island whose state drives other rendering.",
-    detectors: [{ kind: "guidance" }],
-  },
-  {
-    id: "forge-ui-form-one-barrel",
-    statement:
-      "Default: one module should import a given control name from exactly one of `ui/core` and `ui/controls`, unless it aliases the second import explicitly.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -857,13 +801,13 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-state-skeleton-shape",
     statement:
-      "Default: a region whose result shape is known should render `Skeleton` blocks in that shape, unless the region may resolve to an empty state, and a skeleton would promise rows that never arrive.",
+      "Default: a region whose result shape is known should render `Skeleton` blocks in that shape, not a `Spinner`, however short the wait, unless the region may resolve to an empty state, and a skeleton would promise rows that never arrive.",
     detectors: [{ kind: "guidance" }],
   },
   {
     id: "forge-ui-state-spinner-scope",
     statement:
-      "Default: a visible `Spinner` should mark a wait inside a control or a wait of unknown shape, never a region whose layout you can already draw — a `Spinner` hidden with `sr-only` to announce a `Skeleton` region's wait marks nothing, and is the region's announcer rather than its indicator — unless the wait in a known-shape region is very short, where a skeleton flash is more disruptive than a small spinner.",
+      "Default: a visible `Spinner` should mark a wait inside a control or a wait of unknown shape — a `Spinner` hidden with `sr-only` to announce a `Skeleton` region's wait marks nothing, and is the region's announcer rather than its indicator — unless the region may resolve to an empty state, which `forge-ui-state-skeleton-shape` hands to a visible `Spinner`.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -1027,7 +971,7 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-nav-rail-flex-item",
     statement:
-      "Default: the rail's width and `shrink-0` should go on the flex item, which is the `Resumable` scope root, unless the rail's parent is not a flex row: a grid parent sizes the track, and the width belongs to the track definition rather than to either box.",
+      "Default: the rail's width and `shrink-0` should go on the flex item, a plain box wrapping `Navbar`, unless the rail's parent is not a flex row: a grid parent sizes the track, and the width belongs to the track definition rather than to either box.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -1184,13 +1128,13 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-interaction-ring-token",
     statement:
-      "Default: a component should draw focus with `focus-visible:ring-2 focus-visible:ring-ring`, and reach for no other treatment — unless a brief specifies a distinct focus style for a named surface.",
+      "Default: a component should draw focus with the `focus-ring` utility, or `focus-ring-outset` on a control whose box is its content, and reach for no other treatment — unless a brief specifies a distinct focus style for a named surface.",
     detectors: [{ kind: "guidance" }],
   },
   {
     id: "forge-ui-interaction-focus-visible",
     statement:
-      "Default: a component should use the `focus-visible` variant, never bare `focus` — unless the control is reachable _only_ by pointer, which in practice never happens.",
+      "Default: a component should use the `focus-visible` variant, never bare `focus`, unless the focus lands on a visually hidden radio on WebKit, which does not match it as `:focus-visible`, where the `focus-ring` utility's `:has(:focus)` fallback carries the ring.",
     detectors: [
       { kind: "lint", key: "forge/interaction-focus-visible" },
       { kind: "step", label: "validate-modern-css" },
@@ -1200,6 +1144,12 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
     id: "forge-ui-interaction-size-from-button",
     statement:
       "Default: an author should fix an undersized target by moving up the `resolveButtonClasses` size scale, never by adding padding to a smaller one — unless the control is not a button at all and the brief names its box.",
+    detectors: [{ kind: "guidance" }],
+  },
+  {
+    id: "forge-ui-interaction-rehome-dismissed-focus",
+    statement:
+      "Default: a notification that leaves without the reader asking — a toast on its timer — should hand the focus it held to a stable target in its region, never drop it to `<body>` — unless the notification is `Toast`, which already does.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -1327,19 +1277,19 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-a11y-label-element",
     statement:
-      "Default: an author should name a control with a visible `Label` or `FormField.Label` — unless the design genuinely has no room for a visible label, in which case see the screen-reader-only rule below.",
+      "Default: an author should name a control with a visible `Label` or `FormField.Label` — unless the design genuinely has no room for a visible label, in which case the control takes an `aria-label`, as an icon-only `Button` does under `forge-ui-icon-button-label`.",
     detectors: [{ kind: "guidance" }],
   },
   {
     id: "forge-ui-a11y-icon-plus-text",
     statement:
-      'Default: when a control genuinely has no visible text — an icon-only `Button shape="icon"` — an author should pair a decorative `Icon` with visually-hidden text rather than an `aria-label`, wherever the layout allows it — unless the sr-only span would be read twice because the control already has a name.',
+      "Default: an author should give a control visible text beside its decorative `Icon` wherever the layout has room for it, rather than making it icon-only, unless the control is one of a rail of peer tools, as a `Toolbar` rail's items are, which are icon-only by design and named per `forge-ui-icon-button-label`.",
     detectors: [{ kind: "guidance" }],
   },
   {
     id: "forge-ui-icon-button-label",
     statement:
-      'Default: an icon-only `Button` — `shape="icon"` or `shape="circle"` — should carry an `aria-label` naming the action it performs, unless the visually-hidden span above is used instead, which is the preferred form wherever the layout allows it.',
+      'Default: an icon-only `Button` — `shape="icon"` or `shape="circle"` — should carry an `aria-label` naming the action it performs, unless a `Tooltip` whose trigger is `kind="label"` already names it.',
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -1369,7 +1319,7 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-a11y-heading-size-by-class",
     statement:
-      "Default: an author should choose the heading level from the section's position in the document and set its size with a class — unless the component's own compound already fixes the tag, as `Card.Title` does.",
+      "Default: an author should choose the heading level from the section's position in the document and set its size with a class — unless the component's own compound already fixes the tag, as `Card.Title` does, or the heading carries no class and takes its size from a `prose` container.",
     detectors: [{ kind: "lint", key: "forge/a11y-heading-size-by-class" }],
   },
   {
@@ -1519,7 +1469,7 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-density-floor-holds",
     statement:
-      "Default: a density increase should be implemented by lowering spacing steps and control sizes down to the `sm` floor and no further, unless the brief supplies a different mechanism for fitting the content — pagination, a `ScrollArea`, or fewer columns — which it should, because the rules a further squeeze would break are Floor and no brief reaches them.",
+      "Default: a density increase should be implemented by lowering spacing steps and control sizes down to the `sm` floor and no further, unless the brief supplies a different mechanism for fitting the content — pagination, a `ScrollArea`, or fewer columns.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -1621,7 +1571,7 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-review-dimension-pass",
     statement:
-      "Default: a review should walk every dimension in the order of the dimension table in this section before reporting any of them, because a hierarchy finding often explains a color finding and reporting the color one first sends the fix to the wrong place — unless the review is explicitly scoped to one dimension by the request.",
+      "Default: a review should walk every dimension in the order of the dimension table in this section before reporting any of them, unless the review is explicitly scoped to one dimension by the request.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -1633,7 +1583,7 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-review-severity-scale",
     statement:
-      "Default: a review should assign severity by the severity table in this section, never by how visible the problem is — a failing contrast pair in a footer is P0 and a slightly tight hero gap is P3, however the two look on screen — unless the review was commissioned against an external scale its brief names, as a WCAG conformance audit grading by level is, where that scale's grades replace these and a Floor finding still reports at P0.",
+      "Default: a review should assign severity by the severity table in this section, never by how visible the problem is, unless the review was commissioned against an external scale its brief names, as a WCAG conformance audit grading by level is, where that scale's grades replace these and a Floor finding still reports at P0.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -1645,7 +1595,7 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-review-p3-budget",
     statement:
-      "Default: a P3 finding should be reported at most three times per review, because a report where taste notes outnumber defects gets read as a taste document and the P0s go unfixed — unless the review was explicitly requested as a polish pass.",
+      "Default: a P3 finding should be reported at most three times per review, unless the review was explicitly requested as a polish pass.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -1657,7 +1607,7 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-review-a11y-personas-always",
     statement:
-      "Default: the keyboard-only and screen-reader passes should be run on every review regardless of scope, because both surface P0s and neither is inferable from reading markup alone, unless the surface renders no interactive element at all.",
+      "Default: the keyboard-only and screen-reader passes should be run on every review regardless of scope, unless the surface renders no interactive element at all.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -1687,19 +1637,19 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-review-new-rule-lands-in-corpus",
     statement:
-      "Default: a newly minted rule should be added to the `reference/` file owning its dimension rather than stated inline in the report, so the next review inherits it, unless the reviewer does not own the corpus, in which case the proposed rule is reported as such with its intended file.",
+      "Default: a newly minted rule should be added to the `reference/` file owning its dimension rather than stated inline in the report, unless the reviewer does not own the corpus, in which case the proposed rule is reported as such with its intended file.",
     detectors: [{ kind: "guidance" }],
   },
   {
     id: "forge-ui-media-text-scrim",
     statement:
-      "Default: text laid over a photograph should sit above an `absolute inset-0` scrim carrying a background token at reduced opacity — `bg-background/70` under dark text, `bg-foreground/60` under light — so the ratio is once again token against token, unless the text sits beside the image rather than on it, which is the composition that needs no scrim at all.",
+      "Default: text laid over a photograph should sit on an opaque token plate — a `bg-background` panel behind the caption, which keeps its `text-foreground` — so the ratio is token against token and the gate can measure it, unless the text sits beside the image rather than on it, which is the composition that needs no plate at all.",
     detectors: [{ kind: "guidance" }],
   },
   {
     id: "forge-ui-media-no-text-shadow",
     statement:
-      "Default: where a scrim would flatten detail the image is there to show, the _image_ should be treated instead — `grayscale`, or a `mix-blend-multiply` against a token surface behind it — and never the text, which keeps its token color, unless the image is decorative enough to crop the text off it entirely.",
+      "Default: where a plate would hide detail the image is there to show, the _image_ should be treated instead — `grayscale`, or a `mix-blend-multiply` against a token surface behind it — and never the text, which keeps its token color, unless the image is decorative enough to crop the text off it entirely.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -2157,18 +2107,6 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
     detectors: [{ kind: "guidance" }],
   },
   {
-    id: "forge-ui-tell-spinner-reflex",
-    statement:
-      "Default: an author should render `Skeleton` blocks in a region's known shape, per `forge-ui-state-skeleton-shape`, and keep `Spinner` for a wait inside a control or of unknown shape, per `forge-ui-state-spinner-scope`, unless the wait is very short, where a skeleton flash is the more disruptive of the two.",
-    detectors: [{ kind: "guidance" }],
-  },
-  {
-    id: "forge-ui-tell-modal-reflex",
-    statement:
-      "Default: an author should take the lightest overlay the job survives — `Collapsible` when the content belongs to the page, `Popover` when it is anchored to a trigger — rather than a `Dialog` for content that blocks nothing, unless nothing else can proceed until it is read or a light dismiss would lose the reader's work.",
-    detectors: [{ kind: "guidance" }],
-  },
-  {
     id: "forge-ui-tell-motion-everywhere",
     statement:
       "Default: an author should author one motion moment per interaction, on `transform` and `opacity` only and for a state change the reader caused, rather than add motion per element, unless a brief raises the motion dial for a named marketing surface.",
@@ -2182,11 +2120,11 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   },
   {
     id: "forge-ui-no-h-screen",
-    statement: "A component shall size a full-height surface with a `dvh` unit, not `h-screen`, `min-h-screen` or `w-screen`.",
+    statement: "A component shall size a full-height surface with a `dvh` unit, not `h-screen` or `min-h-screen`.",
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`(?<![\w-])(?:min-)?[hw]-screen\b`,
+        pattern: String.raw`(?<![\w-])(?:min-)?h-screen\b`,
         paths: ["src/"],
         exclude: ["src/ui/core/utils/class-groups.ts", "src/ui/design/rules.ts", "*.test.*", "*.browser.ts", "*.md", "*.mjs"],
         pcre: true,
@@ -2196,7 +2134,10 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
             ["src/ui/chrome/shell.tsx", '<main class="h-screen">'],
             ["src/ui/chrome/shell.tsx", '<main class="min-h-screen">'],
           ],
-          passes: [["src/ui/chrome/shell.tsx", '<main class="min-h-dvh max-h-screen">']],
+          passes: [
+            ["src/ui/chrome/shell.tsx", '<main class="min-h-dvh max-h-screen">'],
+            ["src/ui/chrome/shell.tsx", '<div class="w-screen">'],
+          ],
         },
       },
     ],
@@ -2204,19 +2145,22 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-label-classes-spelled-once",
     statement:
-      "Default: an author should spell `FIELD_LABEL_CLASSES`' class string only in `src/ui/core/field.tsx`, unless an element that is not a label — a title, a caption — shares its leading and weight.",
+      "Default: an author should spell `fieldLabelClasses`' class string only in `src/ui/core/field.tsx`, unless an element that is not a label — a title, a caption — shares its leading and weight.",
     detectors: [
       {
         kind: "rg",
         pattern: String.raw`leading-snug font-medium|font-medium leading-snug`,
         paths: ["src/"],
-        exclude: ["src/ui/core/field.tsx", "src/ui/design/rules.ts", "*.test.*", "*.browser.ts", "*.md", "*.mjs"],
+        exclude: ["src/ui/core/field.tsx", "src/ui/design/rules.ts", "*.test.*", "*.browser.ts", "*.fixture.ts", "*.md", "*.mjs"],
         level: "warn",
         triage:
-          "An element that is not a label — a title, a caption — sharing the label's leading and weight is legitimate; a label-shaped element restating `FIELD_LABEL_CLASSES` is the defect.",
+          "An element that is not a label — a title, a caption — sharing the label's leading and weight is legitimate; a label-shaped element restating `fieldLabelClasses` is the defect.",
         examples: {
           hits: [["src/ui/core/fieldset.tsx", '<span class="text-sm leading-snug font-medium">']],
-          passes: [["src/ui/core/fieldset.tsx", "<span class={FIELD_LABEL_CLASSES}>"]],
+          passes: [
+            ["src/ui/core/fieldset.tsx", "<span class={fieldLabelClasses}>"],
+            ["src/auth/issuer/admin/views.fixture.ts", 'const FIELD_LABEL = "text-sm leading-snug font-medium";'],
+          ],
         },
       },
     ],
@@ -2236,4 +2180,4 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
       },
     ],
   },
-];
+] as const;

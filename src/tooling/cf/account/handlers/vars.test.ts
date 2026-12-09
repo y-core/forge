@@ -18,16 +18,8 @@ function cfError(code: number, message: string, status: number): Response {
   return new Response(JSON.stringify({ success: false, errors: [{ code, message }], messages: [], result: null }), { status });
 }
 
-function makeFetch(remoteBindings: unknown[], patchOk = true): typeof globalThis.fetch {
-  return async (_url, init) => {
-    const method = (init?.method ?? "GET").toUpperCase();
-    if (method === "PATCH") {
-      if (!(init?.body instanceof FormData)) throw new Error("PATCH must use FormData body");
-      if (!patchOk) return cfError(1, "patch failed", 400);
-      return ok({});
-    }
-    return ok({ bindings: remoteBindings });
-  };
+function makeFetch(remoteBindings: unknown[]): typeof globalThis.fetch {
+  return async () => ok({ bindings: remoteBindings });
 }
 
 const handler = createVarsHandler();
@@ -35,6 +27,14 @@ const handler = createVarsHandler();
 describe("varsHandler.extract()", () => {
   it("returns empty when no vars", () => {
     expect(handler.extract({ name: "t" } as WranglerConfig)).toEqual([]);
+  });
+
+  it("keeps a non-string var's value as written", () => {
+    const config: WranglerConfig = { name: "t", vars: { PORT: 8080, FLAGS: { beta: true } } };
+    expect(handler.extract(config)).toEqual([
+      { name: "PORT", value: 8080 },
+      { name: "FLAGS", value: { beta: true } },
+    ]);
   });
 
   it("converts vars object to entries", () => {
@@ -46,7 +46,7 @@ describe("varsHandler.extract()", () => {
 });
 
 describe("varsHandler.reconcile() — worker script", () => {
-  it("reports exists when the value matches remotely", async () => {
+  it("reports in-sync when the value matches remotely", async () => {
     const fetchFn = makeFetch([{ type: "plain_text", name: "EMAIL", text: "x@y.com" }]);
     const res = await handler.reconcile([{ name: "EMAIL", value: "x@y.com" }], makeCtx({ fetch: fetchFn }));
     expect(res.results[0]?.action).toBe("in-sync");
@@ -66,6 +66,38 @@ describe("varsHandler.reconcile() — worker script", () => {
     expect(res.results[0]?.detail).toBe('"https://old.test" → "https://new.test"');
   });
 
+  it("reads a non-string var from its json binding, whatever the key order", async () => {
+    const fetchFn = makeFetch([
+      { type: "json", name: "PORT", json: 8080 },
+      { type: "json", name: "LIMITS", json: { burst: 2, rate: 1 } },
+    ]);
+    const entries = [
+      { name: "PORT", value: 8080 },
+      { name: "LIMITS", value: { rate: 1, burst: 2 } },
+    ];
+    const res = await handler.reconcile(entries, makeCtx({ fetch: fetchFn }));
+    expect(res.results.map((r) => [r.binding, r.action, r.detail])).toEqual([
+      ["PORT", "in-sync", ""],
+      ["LIMITS", "in-sync", ""],
+    ]);
+  });
+
+  it("reports a json binding whose value differs as drift, and a string var that became a number", async () => {
+    const fetchFn = makeFetch([
+      { type: "json", name: "DEBUG", json: false },
+      { type: "plain_text", name: "PORT", text: "8080" },
+    ]);
+    const entries = [
+      { name: "DEBUG", value: true },
+      { name: "PORT", value: 8080 },
+    ];
+    const res = await handler.reconcile(entries, makeCtx({ fetch: fetchFn }));
+    expect(res.results.map((r) => [r.binding, r.action, r.detail])).toEqual([
+      ["DEBUG", "drift", "false → true"],
+      ["PORT", "drift", '"8080" → 8080'],
+    ]);
+  });
+
   it("abbreviates a value too long for a table cell", async () => {
     const long = "x".repeat(60);
     const fetchFn = makeFetch([{ type: "plain_text", name: "BLOB", text: "old" }]);
@@ -75,8 +107,6 @@ describe("varsHandler.reconcile() — worker script", () => {
   });
 
   it("issues no write at all, with or without --commit", async () => {
-    // A var is pushed by `wrangler deploy`, which rewrites bindings from the config, so writing
-    // one here would be undone — the assertion is on requests, not on rows.
     const methods: string[] = [];
     const fetchFn: typeof globalThis.fetch = async (_url, init) => {
       methods.push((init?.method ?? "GET").toUpperCase());
@@ -115,8 +145,6 @@ describe("varsHandler.reconcile() — a missing target is not an auth failure", 
   });
 
   it("reports a rejected token as an error", async () => {
-    // Note the HTTP 400: Cloudflare does not use 401/403 here, which is why the
-    // envelope's error code is what classification keys off.
     const badAuth: typeof globalThis.fetch = async () => cfError(9106, "Authentication failed", 400);
     const res = await handler.reconcile(entries, makeCtx({ fetch: badAuth }));
     expect(res.results[0]?.action).toBe("error");
@@ -150,8 +178,6 @@ describe("varsHandler — a plain-text var only the remote knows about", () => {
   });
 
   it("is found even when the config declares no vars at all", async () => {
-    // Which is why this handler opts into reportsEmpty: an empty `vars` block is
-    // exactly the case where every remote var is about to be dropped.
     expect(handler.reportsEmpty).toBe(true);
     const res = await handler.reconcile([], makeCtx({ fetch: makeFetch([{ type: "plain_text", name: "LEGACY_FLAG", text: "on" }]) }));
     expect(res.results.map((r) => r.binding)).toEqual(["LEGACY_FLAG"]);

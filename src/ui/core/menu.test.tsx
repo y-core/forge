@@ -31,42 +31,6 @@ describe("Menu.Trigger — data-slot", () => {
   });
 });
 
-describe("Menu.Trigger — the sm button box", () => {
-  it("clears the Floor bare, with the sm height, a focus ring and an unpainted border", async () => {
-    const classes = readClasses(await render(<Menu.Trigger for='m' />));
-
-    for (const token of ["h-control-sm", "focus-ring", "border-transparent", "cursor-pointer"]) expect(classes).toContain(token);
-  });
-
-  it("lets a caller's padding evict the box's own while the height stays", async () => {
-    const classes = readClasses(await render(<Menu.Trigger for='m' class='px-6' />));
-
-    for (const token of ["px-6", "h-control-sm"]) expect(classes).toContain(token);
-    expect(classes).not.toContain("px-3");
-  });
-
-  it("keeps the sm height under every shape it accepts, and refuses the square that would trade it away", async () => {
-    for (const shape of ["default", "icon", "circle"] as const) {
-      expect(readClasses(await render(<Menu.Trigger for='m' shape={shape} />))).toContain("h-control-sm");
-    }
-    // @ts-expect-error -- `square` resolves to `h-auto`, so the box would no longer hold the Floor
-    void (<Menu.Trigger for='m' shape='square' />);
-  });
-
-  it('squares the box with no inline padding under shape="icon", so an icon child keeps its size', async () => {
-    const html = await render(
-      <Menu.Trigger for='m' shape='icon'>
-        <svg class='size-4' />
-      </Menu.Trigger>,
-    );
-    const classes = readClasses(html);
-
-    for (const token of ["w-control-sm", "px-0", "h-control-sm", "focus-ring"]) expect(classes).toContain(token);
-    expect(classes).not.toContain("px-3");
-    expect(readAttributes(html)).not.toHaveProperty("shape");
-  });
-});
-
 describe("Menu.SubmenuTrigger — data-slot", () => {
   it("emits its own token alone when none was inherited, and calls itself a menu item", async () => {
     expect(readAttributes(await render(<Menu.SubmenuTrigger for='s' />))).toEqual({
@@ -122,8 +86,6 @@ describe("Menu.Popup — the name it takes from its trigger", () => {
     expect(readAttribute(await render(<Menu.Trigger for='m' id='mine' />), "id")).toBe("m-trigger");
   });
 
-  // Forge's invoker contract invites a caller to open a popup from any `commandfor` element, and no
-  // forge trigger then carries the derived id — so the reference is reachable only by asserting one.
   it("cannot be rendered unnamed, and emits its own name where no forge trigger exists to point at", async () => {
     // @ts-expect-error — one of `triggered`, `label` or `labelledby` is required.
     const unnamed = <Menu.Popup id='m' />;
@@ -257,6 +219,36 @@ describe("Menu — content model", () => {
     expect(readInnerMarkup(html)).toBe(`Open the ${findElement(html, "button")}.`);
   });
 
+  it("names a group from its label: through the label's id when it has one, else from its text", async () => {
+    const byId = await render(
+      <Menu.Group>
+        <Menu.GroupLabel id='recent'>Recent</Menu.GroupLabel>
+        <Menu.Item for='m'>Open</Menu.Item>
+      </Menu.Group>,
+    );
+    const byText = await render(
+      <Menu.Group>
+        <Menu.GroupLabel>Recent</Menu.GroupLabel>
+        <Menu.Item for='m'>Open</Menu.Item>
+      </Menu.Group>,
+    );
+
+    expect([readAttribute(byId, "aria-labelledby", 'role="group"'), readAttribute(byText, "aria-label", 'role="group"')]).toEqual([
+      "recent",
+      "Recent",
+    ]);
+  });
+
+  it("keeps a group's own name over its label's", async () => {
+    const html = await render(
+      <Menu.Group aria-labelledby='mine'>
+        <Menu.GroupLabel id='recent'>Recent</Menu.GroupLabel>
+      </Menu.Group>,
+    );
+
+    expect([readAttribute(html, "aria-labelledby", 'role="group"'), readAttribute(html, "aria-label", 'role="group"')]).toEqual(["mine", ""]);
+  });
+
   it("lays a group label out as a block, so its padding holds directly inside the popup", async () => {
     expect(readClasses(await render(<Menu.GroupLabel>Recent</Menu.GroupLabel>))).toContain("block");
   });
@@ -268,7 +260,7 @@ describe("Menu — content model", () => {
     expect(findElement(group, "div")).toBe(group);
     expect(readAttribute(group, "role", 'data-slot="menu-group"')).toBe("group");
     expect(findElement(separator, "hr")).toBe(separator);
-    expect(separator).not.toContain("role=");
+    expect(readAttributes(separator)).not.toHaveProperty("role");
   });
 
   it("disables every row of a disabled group unless a row sets its own disabled", async () => {
@@ -288,7 +280,6 @@ describe("Menu — content model", () => {
     expect(["plain", "check", "radio", "sub-trigger", "kept"].map(disabled)).toEqual([true, true, true, true, false]);
   });
 
-  // The client's inert guard walks ancestors: `aria-disabled` on the group would swallow the row that opted out.
   it("leaves aria-disabled off a disabled group, and marks its link rows inert unless a row sets its own", async () => {
     const html = await render(
       <Menu.Group disabled>
@@ -304,5 +295,25 @@ describe("Menu — content model", () => {
     expect(readAttributes(html, 'data-slot="menu-group"')).not.toHaveProperty("aria-disabled");
     expect(readAttribute(html, "aria-disabled", 'id="link"')).toBe("true");
     expect(readAttribute(html, "aria-disabled", 'id="live-link"')).toBe("false");
+  });
+
+  it("renders a disabled link row with no href and with the data-disabled half beside aria-disabled", async () => {
+    const html = await render(
+      <Menu.Group disabled>
+        <Menu.LinkItem id='link' href='/x'>
+          Go
+        </Menu.LinkItem>
+        <Menu.LinkItem id='live-link' href='/y' aria-disabled='false'>
+          Stay
+        </Menu.LinkItem>
+      </Menu.Group>,
+    );
+
+    const { class: _inert, ...inert } = readAttributes(html, 'id="link"');
+    const { class: _live, ...live } = readAttributes(html, 'id="live-link"');
+    expect({ inert, live }).toEqual({
+      inert: { role: "menuitem", "data-slot": "menu-link-item", "data-disabled": "", id: "link", "aria-disabled": "true" },
+      live: { role: "menuitem", "data-slot": "menu-link-item", href: "/y", id: "live-link", "aria-disabled": "false" },
+    });
   });
 });

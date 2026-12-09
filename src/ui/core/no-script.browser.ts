@@ -67,7 +67,7 @@ function cue(page: Page, id: string): Promise<{ fill: string; text: string; bar:
   }, id);
 }
 
-test.describe("the four components that used to be inert without script", { tag: "@cross-engine" }, () => {
+test.describe("components that work with script disabled", { tag: "@cross-engine" }, () => {
   test.use({ javaScriptEnabled: false });
 
   test("Tabs: every panel is reachable by following a tab's fragment", async ({ page }) => {

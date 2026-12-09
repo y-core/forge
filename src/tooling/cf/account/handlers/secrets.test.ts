@@ -34,7 +34,7 @@ interface Sent {
   body: string;
 }
 
-function fakeAccount(
+function createFakeAccount(
   deployed: Record<string, readonly string[] | null | "unreadable">,
   write?: () => Response,
 ): { fetch: typeof globalThis.fetch; sent: Sent[] } {
@@ -57,7 +57,7 @@ async function reconcile(
   deployed: Record<string, readonly string[] | null | "unreadable">,
   options: { env?: string | null; write?: () => Response; processEnv?: Record<string, string>; prune?: readonly string[] } = {},
 ) {
-  const { fetch, sent } = fakeAccount(deployed, options.write);
+  const { fetch, sent } = createFakeAccount(deployed, options.write);
   const handler = createSecretsHandler({
     definitions,
     env: options.env,
@@ -74,7 +74,7 @@ const SET_UP = { app: ["APP_KEY_A", "APP_KEY_B", "API_KEY"], "app-staging": ["AP
 
 describe("createSecretsHandler — what each target reports", () => {
   it("sends no request without a declaration", async () => {
-    const { fetch, sent } = fakeAccount({});
+    const { fetch, sent } = createFakeAccount({});
     const output = await syncBindings({ name: "worker" }, { auth: AUTH, dryRun: false, resources: ["secrets"] }, [createSecretsHandler()], fetch);
     expect([sent, output.results]).toEqual([[], []]);
   });
@@ -408,8 +408,8 @@ describe("createSecretsHandler — under --commit inside a workspace (IS_SANDBOX
   });
 });
 
-const SECRETS_SOURCE = join(import.meta.dir, "../../../../config/secrets.ts");
-const VALIDATION_SOURCE = join(import.meta.dir, "../../../../validation/validation.ts");
+const secretsSource = join(import.meta.dir, "../../../../config/secrets.ts");
+const validationSource = join(import.meta.dir, "../../../../validation/validation.ts");
 
 function appWithLocalValue(): string {
   const root = mkdtempSync(join(tmpdir(), "forge-secrets-handler-"));
@@ -420,8 +420,8 @@ function appWithLocalValue(): string {
   writeFileSync(join(app, "wrangler.jsonc"), JSON.stringify({ name: "app" }));
   writeFileSync(
     join(app, "src", "app", "secrets.ts"),
-    `import { defineSecrets } from ${JSON.stringify(SECRETS_SOURCE)};
-import { v } from ${JSON.stringify(VALIDATION_SOURCE)};
+    `import { defineSecrets } from ${JSON.stringify(secretsSource)};
+import { v } from ${JSON.stringify(validationSource)};
 export default defineSecrets({
   APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] },
   API_KEY: { kind: "provided", source: "the provider's dashboard", schema: v.string() },
@@ -433,7 +433,7 @@ export default defineSecrets({
 }
 
 async function runSyncCommit(app: string, sandbox: string | undefined) {
-  const { fetch, sent } = fakeAccount({ app: [] });
+  const { fetch, sent } = createFakeAccount({ app: [] });
   const names = ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN", "IS_SANDBOX"] as const;
   const saved = { fetch: globalThis.fetch, log: console.log, exitCode: process.exitCode, env: names.map((name) => process.env[name]) };
   const printed: string[] = [];

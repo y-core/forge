@@ -10,7 +10,7 @@ export const EXPRESSION_MAX_CHARS = 4096;
 
 const REFUSAL_MESSAGES: Record<ZonePatternRefusal, string> = {
   "catch-all":
-    "the route's first segment is dynamic, so it would match nearly every path; give it a static first segment or leave it out of `paths`",
+    "would match nearly every path: a route needs a static first segment, and a prefix needs one ending in `/`; give it one or leave it out",
   host: "the route names a host; the allow-list matches paths on the apex only",
   search: "the route carries a search constraint; the allow-list matches paths only",
   malformed: "not a route pattern",
@@ -42,6 +42,11 @@ const BROWSER_ENCODED = /[^\x21-\x7e]|["#<>?`{}]/u;
 function assertVerbatimPath(path: string): string {
   if (BROWSER_ENCODED.test(path)) throw new ZonePatternError(path, "encoding");
   return path;
+}
+
+function assertBoundedPrefix(prefix: string): string {
+  if (!STATIC_FIRST_SEGMENT.test(prefix)) throw new ZonePatternError(prefix, "catch-all");
+  return assertVerbatimPath(prefix);
 }
 
 function isWildcardToken(token: RouteToken | undefined): token is "segment" | "splat" {
@@ -170,13 +175,13 @@ function allowLimitAdvice(surface: ZoneSurface): string {
   return dynamicRoutes === 0 ? split : `It holds ${dynamicRoutes} dynamic routes, at about 110 to 160 characters each. ${split}`;
 }
 
-/** Builds the predicate true for every request the surface accounts for; a dynamic route costs about 110 to 160 characters, capping a zone near 25 to 35 of them. @public */
+/** Builds the predicate true for every request the surface accounts for. @public */
 export function buildAllowExpression(surface: ZoneSurface): string {
   const expanded = surface.paths.filter(isDynamicRoute).map(routeWildcards);
   const staticPaths = surface.paths.filter((path) => !isDynamicRoute(path));
   const exact = unique([...[...staticPaths, ...surface.files].map(assertVerbatimPath), ...expanded.flatMap((route) => route.exact)]);
   const wildcards = unique(expanded.flatMap((route) => route.wildcards));
-  const prefixes = unique([...surface.prefixes.map(assertVerbatimPath), ...RESERVED_PREFIXES]);
+  const prefixes = unique([...surface.prefixes.map(assertBoundedPrefix), ...RESERVED_PREFIXES]);
 
   if (exact.length === 0 && wildcards.length === 0 && surface.prefixes.length === 0) {
     throw new Error("buildAllowExpression: the served surface is empty — the resulting rule would action every real request.");

@@ -6,7 +6,7 @@ import { createKVSessionStorage } from "./kv-storage";
 import { trackSessionId } from "./tracked";
 import type { SessionKVBinding } from "./types";
 
-function fakeSessionKV(seed?: Record<string, string>) {
+function createFakeSessionKV(seed?: Record<string, string>) {
   const data = new Map<string, { value: string; ttl?: number }>(Object.entries(seed ?? {}).map(([k, v]) => [k, { value: v }]));
   const gets: string[] = [];
   const puts: string[] = [];
@@ -30,7 +30,7 @@ function fakeSessionKV(seed?: Record<string, string>) {
 
 describe("createKVSessionStorage — read", () => {
   it("returns a fresh session for a null or empty cookie", async () => {
-    const { kv } = fakeSessionKV();
+    const { kv } = createFakeSessionKV();
     const storage = createKVSessionStorage(kv);
     const fresh = await storage.read(null);
     expect(typeof fresh.id).toBe("string");
@@ -38,7 +38,7 @@ describe("createKVSessionStorage — read", () => {
   });
 
   it("restores an unknown id under the same id, holding no data", async () => {
-    const { kv } = fakeSessionKV();
+    const { kv } = createFakeSessionKV();
     const storage = createKVSessionStorage(kv);
     const session = await storage.read("no-such-id");
     expect(session.id).toBe("no-such-id");
@@ -46,7 +46,7 @@ describe("createKVSessionStorage — read", () => {
   });
 
   it("fails soft on a corrupt stored record", async () => {
-    const { kv } = fakeSessionKV({ "session:bad": "not json {" });
+    const { kv } = createFakeSessionKV({ "session:bad": "not json {" });
     const storage = createKVSessionStorage(kv);
     const session = await storage.read("bad");
     expect(session.id).not.toBe("bad");
@@ -56,7 +56,7 @@ describe("createKVSessionStorage — read", () => {
 
 describe("createKVSessionStorage — save/read round-trip", () => {
   it("persists dirty sessions under the prefixed id and reads them back", async () => {
-    const { kv, data } = fakeSessionKV();
+    const { kv, data } = createFakeSessionKV();
     const storage = createKVSessionStorage(kv);
 
     const session = createSession();
@@ -71,13 +71,13 @@ describe("createKVSessionStorage — save/read round-trip", () => {
   });
 
   it("returns null (no Set-Cookie) for an unchanged session", async () => {
-    const { kv } = fakeSessionKV();
+    const { kv } = createFakeSessionKV();
     const storage = createKVSessionStorage(kv);
     expect(await storage.save(createSession())).toBeNull();
   });
 
   it("deletes the record and clears the cookie when destroyed", async () => {
-    const { kv, data } = fakeSessionKV();
+    const { kv, data } = createFakeSessionKV();
     const storage = createKVSessionStorage(kv);
     const session = createSession();
     session.set("k", "v");
@@ -86,35 +86,35 @@ describe("createKVSessionStorage — save/read round-trip", () => {
 
     session.destroy();
     const cookieValue = await storage.save(session);
-    expect(cookieValue).toBe(""); // empty value → cookie cleared
+    expect(cookieValue).toBe("");
     expect(data.size).toBe(0);
   });
 
   it("refuses an empty prefix, which would key every session under a bare `:id`", () => {
-    expect(() => createKVSessionStorage(fakeSessionKV().kv, { prefix: "" })).toThrow(
+    expect(() => createKVSessionStorage(createFakeSessionKV().kv, { prefix: "" })).toThrow(
       "createKVSessionStorage: `prefix` must not be an empty string",
     );
   });
 
   it("refuses a ttlSeconds below KV's 60-second floor at construction, and accepts 60", () => {
-    expect(() => createKVSessionStorage(fakeSessionKV().kv, { ttlSeconds: 59 })).toThrow(
+    expect(() => createKVSessionStorage(createFakeSessionKV().kv, { ttlSeconds: 59 })).toThrow(
       "createKVSessionStorage: ttlSeconds is 59, below the 60-second floor — the shortest expirationTtl Workers KV accepts, so every save would throw.",
     );
-    expect(() => createKVSessionStorage(fakeSessionKV().kv, { ttlSeconds: 60 })).not.toThrow();
+    expect(() => createKVSessionStorage(createFakeSessionKV().kv, { ttlSeconds: 60 })).not.toThrow();
   });
 
   for (const ttlSeconds of [59.5, 0, -60, Number.NaN, Number.POSITIVE_INFINITY]) {
     it(`refuses a ttlSeconds of ${ttlSeconds} at construction, which KV would refuse on every save`, () => {
-      expect(() => createKVSessionStorage(fakeSessionKV().kv, { ttlSeconds })).toThrow(`createKVSessionStorage: ttlSeconds is ${ttlSeconds}`);
+      expect(() => createKVSessionStorage(createFakeSessionKV().kv, { ttlSeconds })).toThrow(`createKVSessionStorage: ttlSeconds is ${ttlSeconds}`);
     });
   }
 
   it("accepts a fractional ttlSeconds above the floor, which KV truncates to whole seconds", () => {
-    expect(() => createKVSessionStorage(fakeSessionKV().kv, { ttlSeconds: 60.5 })).not.toThrow();
+    expect(() => createKVSessionStorage(createFakeSessionKV().kv, { ttlSeconds: 60.5 })).not.toThrow();
   });
 
   it("applies the configured prefix and sliding TTL on every save", async () => {
-    const { kv, data } = fakeSessionKV();
+    const { kv, data } = createFakeSessionKV();
     const storage = createKVSessionStorage(kv, { prefix: "sess", ttlSeconds: 3600 });
     const session = createSession();
     session.set("a", 1);
@@ -126,7 +126,7 @@ describe("createKVSessionStorage — save/read round-trip", () => {
 
 describe("createKVSessionStorage — a session holding no data", () => {
   it("skips the put for a dirty session holding no data, and still returns its id", async () => {
-    const { kv, data, puts } = fakeSessionKV();
+    const { kv, data, puts } = createFakeSessionKV();
     const storage = createKVSessionStorage(kv);
     const session = createSession();
     session.set("k", "v");
@@ -139,7 +139,7 @@ describe("createKVSessionStorage — a session holding no data", () => {
   });
 
   it("writes no record and deletes nothing for a first-visit session dirtied only by reading its id", async () => {
-    const { kv, data, puts, deletes } = fakeSessionKV();
+    const { kv, data, puts, deletes } = createFakeSessionKV();
     const storage = createKVSessionStorage(kv);
     const session = trackSessionId(createSession(), null);
     const id = session.id;
@@ -152,7 +152,7 @@ describe("createKVSessionStorage — a session holding no data", () => {
   });
 
   it("restores the unwritten first-visit id on the next request, empty and not dirty", async () => {
-    const { kv, puts } = fakeSessionKV();
+    const { kv, puts } = createFakeSessionKV();
     const storage = createKVSessionStorage(kv);
     const first = trackSessionId(createSession(), null);
     const id = first.id;
@@ -168,7 +168,7 @@ describe("createKVSessionStorage — a session holding no data", () => {
   });
 
   it("deletes the stored record when a persisted session is emptied", async () => {
-    const { kv, data, puts, deletes } = fakeSessionKV({ "session:abc": JSON.stringify([{ k: "v" }, {}]) });
+    const { kv, data, puts, deletes } = createFakeSessionKV({ "session:abc": JSON.stringify([{ k: "v" }, {}]) });
     const storage = createKVSessionStorage(kv);
     const session = await storage.read("abc");
     expect(session.get("k")).toBe("v");
@@ -181,7 +181,7 @@ describe("createKVSessionStorage — a session holding no data", () => {
   });
 
   it("deletes nothing when an emptied session never had a stored record", async () => {
-    const { kv, gets, puts, deletes } = fakeSessionKV();
+    const { kv, gets, puts, deletes } = createFakeSessionKV();
     const storage = createKVSessionStorage(kv);
     const session = await storage.read("ghost");
     session.set("k", "v");
@@ -194,7 +194,7 @@ describe("createKVSessionStorage — a session holding no data", () => {
   });
 
   it("still writes a session holding only outgoing flash", async () => {
-    const { kv, puts } = fakeSessionKV();
+    const { kv, puts } = createFakeSessionKV();
     const storage = createKVSessionStorage(kv);
     const session = createSession();
     session.flash("notice", "saved");

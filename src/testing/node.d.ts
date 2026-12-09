@@ -1,6 +1,3 @@
-// The node surface `testing/snapshot`, `testing/d1` and `testing/harness` reach, and the one a forge app's tests call. Not `@types/node`, which
-// declares node's globals into scope so a Worker program typechecks code that cannot run. Every entry is a `declare module`, so none adds a global.
-
 declare module "node:buffer" {
   type BufferEncoding = "utf8" | "utf-8" | "utf16le" | "hex" | "base64" | "base64url" | "latin1" | "binary" | "ascii";
   export interface Buffer extends Uint8Array<ArrayBuffer> {

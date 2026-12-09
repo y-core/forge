@@ -15,9 +15,8 @@ function refused(code: AuthBackChannelErrorCode) {
   return ok(err(code));
 }
 
-// The owner's `isAdmin` is the auth host's own flag, never an app's: an app's administrator is a grant
-// whose role is `admin` (`AUTH_CENTRAL.md` §4), so the flag is left out of the answer rather than misread there.
 function describeChildSession(resolved: AuthClientSessionResolved): AuthBackChannelSession {
+  // No `isAdmin`: it is the auth host's own flag, and an app's administrator is a grant role (`AUTH_CENTRAL.md` §4).
   return {
     user: { id: resolved.user.id, email: resolved.user.email },
     role: resolved.role,
@@ -35,7 +34,7 @@ interface TokenInput {
 
 // The code is taken before anything is checked, so a redemption that fails has spent it: a wrong verifier
 // or redirect URI cannot be retried against the same code (RFC 9700 §4.5.3).
-/** `token` — redeems a code with its verifier and redirect URI, and writes the app's child session under the code's parent. @internal */
+/** Serves `AuthBackChannelService.token`. @internal */
 export const redeemAuthCode: AuthBackChannelEndpoint<TokenInput, AuthBackChannelSession> = async (input, { client, stores, at }) => {
   const taken = await stores.codes.take(input.code);
   if (!taken.ok) return taken;
@@ -55,7 +54,7 @@ export const redeemAuthCode: AuthBackChannelEndpoint<TokenInput, AuthBackChannel
   // Resolving the child just written holds it to every bound a later resolve will: the parent live, the client enabled, the grant held.
   const resolved = await stores.clientSessions.resolveForClient(tokenHash, client.id, at);
   if (!resolved.ok) return resolved;
-  if (resolved.data === null) {
+  if (resolved.data === null || resolved.data.user.id !== grant.userId) {
     const removed = await stores.clientSessions.remove(tokenHash, client.id);
     return removed.ok ? refused("invalid_grant") : removed;
   }
@@ -66,14 +65,14 @@ interface SessionInput {
   readonly tokenHash: Uint8Array<ArrayBuffer>;
 }
 
-/** `resolve` — the child the hash names, only when this client holds it and its parent is live; `null` otherwise. @internal */
+/** Serves `AuthBackChannelService.resolve`. @internal */
 export const resolveChildSession: AuthBackChannelEndpoint<SessionInput, AuthBackChannelSession | null> = async (input, { client, stores, at }) => {
   const resolved = await stores.clientSessions.resolveForClient(input.tokenHash, client.id, at);
   if (!resolved.ok) return resolved;
   return ok(ok(resolved.data === null ? null : describeChildSession(resolved.data)));
 };
 
-/** `revoke` — deletes the child the hash names when this client holds it, answering whether one went. @internal */
+/** Serves `AuthBackChannelService.revoke`. @internal */
 export const revokeChildSession: AuthBackChannelEndpoint<SessionInput, AuthBackChannelRevoked> = async (input, { client, stores }) => {
   const removed = await stores.clientSessions.remove(input.tokenHash, client.id);
   return removed.ok ? ok(ok({ revoked: removed.data })) : removed;
@@ -84,9 +83,7 @@ interface DeletionsInput {
   readonly limit?: number | undefined;
 }
 
-// `more` means a full page came back, so a feed that ends on a page boundary costs one empty pull. `oldest` is read
-// after the page: a purge between the two can only raise it, which reports a gap that was not there, never hides one.
-/** `deletions` — the tombstones after `after`, oldest first, with the cursor to pull from next and the oldest `seq` still held. @internal */
+/** Serves `AuthBackChannelService.deletions`. @internal */
 export const listDeletions: AuthBackChannelEndpoint<DeletionsInput, AuthBackChannelDeletions> = async ({ after, limit }, { stores }) => {
   const page = pageLimit(limit);
   const listed = await stores.tombstones.listAfter(after, page);
@@ -103,7 +100,7 @@ interface UserExistsInput {
 
 // An account that is deactivated, or holds no grant for this client, still exists: an app removes a
 // user's rows only for a tombstone (`AUTH_CENTRAL.md` §7), never because this answered `false` for a revoked grant.
-/** `userExists` — whether the account the id names exists on the auth host. @internal */
+/** Serves `AuthBackChannelService.userExists`. @internal */
 export const findUserExists: AuthBackChannelEndpoint<UserExistsInput, AuthBackChannelUserExists> = async (input, { stores }) => {
   const found = await stores.users.findById(input.userId);
   return found.ok ? ok(ok({ exists: found.data !== null })) : err(found.error);

@@ -32,22 +32,10 @@ const clients = createAuthClientStore(db);
 const grants = createAuthClientGrantStore(db);
 ```
 
-`createAuthClientSessionStore` takes an `AuthSessionStoreOptions`, and a child session is held to its parent's bounds only when that is the
-same options the `AuthSessionStore` over the same rows was given. Every field is optional and takes its default when omitted, so `{}` type-checks
-and holds a child to the default bounds whatever the parent's are. `createAuthBackChannelService` reads the options from the auth host's
-`createAuthRequestServices` resolver, so a child session it serves never outlives the bounds its parent is held to
-([`AUTH_CENTRAL.md`][ac-4] §4). A store built by hand is held to that only by passing the same options.
-
----
-
-## Verifying a client
-
-A client authenticates with its 256-bit secret, stored only as its SHA-256 in two slots, so a rotation keeps the old secret valid until every app
-holds the new one. `generateClientSecret` mints one, `hashClientSecret` is the only form a slot stores, and `verifyClientSecret` names the slot a
-presented secret matched. `createAuthorizeQuerySchema` reads an `/authorize` query, `matchClientRedirectUri` admits a redirect URI only when it
-equals a registered one, and `verifyPkceProof` checks a verifier against the stored `S256` challenge ([`AUTH_CENTRAL.md`][ac-2] §2).
-
-**`auth/web` imports nothing from this subpath, and neither does `auth`.** An embedded app never loads it ([`NAMESPACES.md`][n-5h] §5h).
+`createAuthClientSessionStore` requires both bounds, `absoluteLifetimeMs` and `idleTimeoutMs`, and a child session is held to its parent's
+bounds only when they are the ones the `AuthSessionStore` over the same rows holds. `createAuthBackChannelService` reads them from the auth
+host's `createAuthRequestServices` resolver, so a child session it serves never outlives the bounds its parent is held to
+([`AUTH_CENTRAL.md`][ac-4] §4). A store built by hand is held to that only by passing the same two values.
 
 ---
 
@@ -64,9 +52,16 @@ import { createAuthIssuerGuards, defineAuthIssuerRoutes, registerAuthIssuer } fr
 const issuerMap = defineAuthIssuerRoutes("/");
 
 applyMiddlewareChain<Env>(app, {
-  // session, csrf, rateLimits and trustCfHeaders: true, as the auth mount has them
+  // session, csrf, rateLimits, trustCfHeaders: true and `limit`, as the auth mount has them
   contributions: [
-    createAuthGuards<Env>({ routes: { auth: authMap, account: accountMap }, auth, enrollment, origin, web: options }),
+    createAuthGuards<Env>({
+      routes: { auth: authMap, account: accountMap },
+      auth,
+      enrollment,
+      origin,
+      web: options,
+      rateLimit: { auth: limit, account: limit },
+    }),
     createAuthIssuerGuards<Env>({ routes: issuerMap, auth, enrollment, origin, web: options, rateLimit: { binding: "ISSUER_LIMITER" } }),
   ],
 });
@@ -81,10 +76,8 @@ registerAuthIssuer(app, issuerMap, {
 });
 ```
 
-**`/authorize` sits behind the auth host's own `requireAuth` and `requireEnrollment`**, so a visitor who is not signed in signs in first, and one
-who owes an enrollment enrolls first, after a step-up if they hold another factor. Either way they return to the same request, query included,
-before any code is issued.
-It then answers in this order:
+**`/authorize` first signs the visitor in, and clears any enrollment or step-up they owe**, then resumes the same request
+([`AUTH_CENTRAL.md`][ac-2] §2). It then answers in this order:
 
 1. **A request no address in it is trusted for is refused on the auth host's own page**, with 400 and no redirect: one failing the query schema or
    repeating a parameter, one naming an unknown or disabled client, and one whose `redirect_uri` is not registered character for character. The
@@ -92,16 +85,16 @@ It then answers in this order:
 2. **A visitor whose account holds no grant for the client sees the access-denied page**, with 403 and a link to sign out and switch account.
 3. **A `max_age` the session's last step-up is not inside sends the visitor to the verify page**, returning to the same `/authorize` without
    `max_age`, since the step-up just made satisfies it. A session that never stepped up is outside every `max_age`, and `max_age=0` always asks.
-4. **Otherwise the visitor is sent to the `redirect_uri` with a fresh 256-bit `code`, the `state` and `iss`**, the auth host's own origin. The code
-   is bound to the client, the `redirect_uri`, the PKCE challenge and the parent session's id, and is redeemable once within 60 seconds.
+4. **Otherwise the visitor is sent to the `redirect_uri` with a fresh `code`, the `state` and `iss`**, the auth host's own origin
+   ([`AUTH_CENTRAL.md`][ac-2] §2).
 
 A store that cannot answer is a 503 at any step, and nobody is redirected.
 
-**`/signout` is a confirm page and its form.** The submission deletes the parent session, and the schema's cascade deletes every app's child
-session with it ([`AUTH_CENTRAL.md`][ac-5] §5). It then lands on `post_logout_redirect_uri` when `client_id` names an enabled client that
-registered that address exactly, and on the auth host's sign-in page when the request named neither. Any other pairing is refused on the
-auth host's own page and the session is kept. Sign-out carries no `requireAuth`, because an app may send a browser the auth host has already
-signed out. It keeps `options.auth.signOut`, and does not send `Clear-Site-Data`.
+**`/signout` is a confirm page and its form**, and its submission signs the browser out of every app ([`AUTH_CENTRAL.md`][ac-5] §5). It
+then lands on `post_logout_redirect_uri` when `client_id` names an enabled client that registered that address exactly, and on the auth
+host's sign-in page when the request named neither. Any other pairing is refused on the auth host's own page and the session is kept.
+Sign-out carries no `requireAuth`, because an app may send a browser the auth host has already signed out. It keeps `options.auth.signOut`,
+and does not send `Clear-Site-Data`.
 
 **The per-IP limit is required, and both routes spend it.** `rateLimit` is keyed by the client IP unless it names a `key` of its own, so the
 chain needs `trustCfHeaders: true` and throws at registration without it. The sign-out form is covered by the chain's CSRF policy and the
@@ -111,12 +104,10 @@ chain needs `trustCfHeaders: true` and throws at registration without it. The si
 
 ## Serving the back channel
 
-Every call an app makes to the auth host is a Workers RPC call over its `AUTH` service binding ([`AUTH_CENTRAL.md`][ac-3] §3).
-`createAuthBackChannelService` builds the back channel's calls as a plain service. forge imports no `cloudflare:workers`, so the Worker declares the
-`WorkerEntrypoint` itself, and each method hands its input, `env` and `waitUntil` to the service. The class declares no `fetch`, so nothing
-reaches it over HTTP, and the Worker keeps its public `fetch` for the pages. Pass as `services` the resolver `createAuthRequestServices` built
-for the auth host's own pages: the back channel has no session bounds of its own, and holds every parent to that resolver's
-([`AUTH_MOUNTING.md`][am-5] §5).
+`createAuthBackChannelService` builds the back channel's calls as a plain service. The Worker declares the `WorkerEntrypoint` itself, with no
+`fetch`, and each method hands its input, `env` and `waitUntil` to the service ([`AUTH_CENTRAL.md`][ac-3] §3). Pass as `services` the
+resolver `createAuthRequestServices` built for the auth host's own pages: the back channel has no session bounds of its own, and holds every
+parent to that resolver's ([`AUTH_MOUNTING.md`][am-5] §5).
 
 ```ts nocheck
 import { WorkerEntrypoint } from "cloudflare:workers";
@@ -150,35 +141,8 @@ export class AuthBackChannel extends WorkerEntrypoint<Env> {
 An app binds it with `services = [{ binding = "AUTH", service = "auth-forge", entrypoint = "AuthBackChannel" }]` and calls
 `env.AUTH.resolve({ clientId, clientSecret, tokenHash })`.
 
-Every call carries the client's id and secret, checked against both secret slots before the rest of the input is read. An unknown, disabled or
-wrong client is refused `invalid_client`. The input is typed as `unknown` and read through a schema, because the app may have been built against
-another version.
-
-| Call | Input besides `clientId` and `clientSecret` | Answer |
-| --- | --- | --- |
-| `token` | `code`, `codeVerifier`, `redirectUri`, `tokenHash` | the child session |
-| `resolve` | `tokenHash` | the child session, or `null` |
-| `revoke` | `tokenHash` | `{ revoked }` |
-| `deletions` | `after`, and an optional `limit` | `{ deletions, cursor, more, oldest }` |
-| `userExists` | `userId` | `{ exists }` |
-
-`tokenHash` is the 32 bytes of the SHA-256 of the token the app minted, which never leaves the app ([`AUTH_CENTRAL.md`][ac-4] §4).
-A child session answers `{ user: { id, email }, role, session, clientSession }`: the grant's role, the parent's lifetimes and step-up, and the
-child's own row. The auth host's own `isAdmin` is not sent, because an app's administrator is a grant whose role is `admin`.
-
-`token` spends the code before it checks anything, so a wrong verifier, redirect URI or client fails with `invalid_grant` and the code is gone.
-The code is stored only as its SHA-256, so a read of D1 yields no code anyone could redeem. `deletions` pages forward from the last `seq` the
-app read; `more` is `true` while a full page came back, `cursor` is where the next pull starts, and `oldest` is the lowest `seq` the feed still
-holds, so an app whose cursor sits below `oldest - 1` knows the purge took tombstones it never read ([`AUTH_CENTRAL.md`][ac-7] §7).
-
-Every call answers a result and never throws, because an exception crossing RPC loses its type. A refusal is `{ ok: false, error }` with one
-stable code, the `AuthBackChannelErrorCode` type: `invalid_client`, `invalid_grant`, `invalid_request`, `server_error` for a throw the service
-caught, and `unavailable` for a store failure. The service logs only store failures and caught throws, each by its kind alone, never a refusal
-such as `invalid_client`. An app fails closed because its client reads every refusal, an unreadable result and a timeout as a 503
-([`AUTH_CENTRAL.md`][ac-6] §6).
-
-The inputs' schemas and the answers' types are defined once, in `src/auth/clients/`, and `@y-core/forge/auth/relying` builds its calls from the
-same definition, so the two halves cannot drift. An app resolves its sessions through `createAuthRelyingServices`
+What each call checks and answers is [`AUTH_CENTRAL.md`][ac-3] §3. **Watch the logs for store failures and caught throws**: the service logs
+each by its kind alone, and never logs a refusal such as `invalid_client`. An app resolves its sessions through `createAuthRelyingServices`
 ([`src/auth/relying/README.md`][relying-readme]).
 
 ---
@@ -197,7 +161,14 @@ const issuerAdminMap = defineAuthIssuerAdminRoutes("/admin");
 
 applyMiddlewareChain<Env>(app, {
   contributions: [
-    createAuthGuards<Env>({ routes: { auth: authMap, account: accountMap, admin: adminMap }, auth, enrollment, origin, web: options }),
+    createAuthGuards<Env>({
+      routes: { auth: authMap, account: accountMap, admin: adminMap },
+      auth,
+      enrollment,
+      origin,
+      web: options,
+      rateLimit: { auth: limit, account: limit, admin: limit },
+    }),
     createAuthIssuerAdminGuards<Env>({ routes: issuerAdminMap, auth, enrollment, origin, web: options, rateLimit: { binding: "ADMIN_LIMITER" } }),
   ],
 });
@@ -226,21 +197,21 @@ policy and the `origin` allowlist, and spends the `rateLimit` the host names.
 | Members | `GET /admin/clients/:id/members` | lists who holds a grant and in what role, and grants an account access by its email address |
 | One account's access | `GET /admin/users/:id/grants` | lists every app against the account, and grants, changes the role of, or revokes each |
 
-**A secret is shown on the response that made it and never again**, since only its SHA-256 is stored. A new secret moves the old one into the
-previous slot, so the app keeps working until every deployment holds the new one. The previous secret is then retired on the app's page; until
-it is, a new secret is refused with 409, so a secret a deployment still holds is never discarded. Revoking a grant signs that account out
-of that app everywhere ([`AUTH_CENTRAL.md`][ac-4] §4).
+**A secret is shown on the response that made it and never again.** A new secret takes the old one's place in the previous slot
+([`AUTH_CENTRAL.md`][ac-3] §3), and is refused with 409 until that previous secret is retired on the app's page;
+[`forge auth client rotate`][auth-cli-readme] rotates it from the command line. Revoking a grant signs the account out of that app
+([`AUTH_CENTRAL.md`][ac-5] §5).
 
-**One set of registration rules holds here and in `forge auth client`**, defined once in `isClientSlug`, `checkClientName` and
-`checkClientUris`, so neither path registers a client the other refuses. A slug is 1 to 64 lowercase letters, digits and hyphens, neither
-starting nor ending with a hyphen. A name is 1 to 100 characters. Each address list holds at most 10 addresses, none repeated and each at most
-2048 characters. A return address must be https, carry no fragment and no user name, and is matched character for character.
+**The admin pages and `forge auth client` refuse the same registrations**, because both check through `isClientSlug`, `checkClientName` and
+`checkClientUris`; `src/auth/clients/registration.ts` holds the limits. A return address must be https with no fragment and no user name, and is
+matched character for character ([`AUTH_CENTRAL.md`][ac-2] §2).
 
 ---
 
 ## See also
 
 - [`docs/AUTH_CENTRAL.md`][ac-1] §1 — what central mode does, channel by channel
+- [`docs/NAMESPACES.md`][n-5h] §5h — why `auth` and `auth/web` never import this subpath
 - [`src/auth/relying/README.md`][relying-readme] — the app's half of central mode
 - [`src/auth/README.md`][auth-readme] — the identity domain both halves build on
 
@@ -249,10 +220,9 @@ starting nor ending with a hyphen. A name is 1 to 100 characters. Each address l
 [ac-3]: ../../../docs/AUTH_CENTRAL.md#3-the-back-channel-runs-over-a-service-binding
 [ac-4]: ../../../docs/AUTH_CENTRAL.md#4-each-app-holds-a-child-session
 [ac-5]: ../../../docs/AUTH_CENTRAL.md#5-step-up-and-sign-out-act-on-the-parent
-[ac-6]: ../../../docs/AUTH_CENTRAL.md#6-an-app-resolves-live-and-fails-closed
-[ac-7]: ../../../docs/AUTH_CENTRAL.md#7-deletions-are-pulled-from-a-tombstone-feed
 [am-1]: ../../../docs/AUTH_MOUNTING.md#1-the-mount-in-order
 [am-5]: ../../../docs/AUTH_MOUNTING.md#5-what-mounting-costs-you
+[auth-cli-readme]: ../../tooling/auth/README.md#rotating-a-secret
 [auth-readme]: ../README.md
 [n-5h]: ../../../docs/NAMESPACES.md#5h-auth--identity-and-only-the-domain-of-it
 [relying-readme]: ../relying/README.md

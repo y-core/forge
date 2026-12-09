@@ -4,6 +4,7 @@ import type { FC, JSX, JSXElement, JSXNode } from "../../render/jsx/types";
 import type { ForgeIcon } from "./types";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
+import { DISCLOSURE_CHEVRON, DISCLOSURE_TRIGGER } from "./utils/recipes";
 
 interface AccordionRootProps extends Omit<JSX.IntrinsicElements["div"], "children"> {
   children?: JSXNode | undefined;
@@ -48,20 +49,10 @@ const AccordionTrigger = <N extends string = string>({
   "data-slot": inherited,
   ...rest
 }: AccordionTriggerProps<N>): JSXElement => (
-  <summary
-    data-slot={slotToken("accordion-trigger", inherited)}
-    class={cn(
-      "flex cursor-pointer list-none items-center gap-2 rounded-sm px-1 py-2 text-sm font-medium focus-ring select-none hover:bg-muted/40",
-      cls,
-    )}
-    {...rest}>
+  <summary data-slot={slotToken("accordion-trigger", inherited)} class={cn(DISCLOSURE_TRIGGER, cls)} {...rest}>
     {iconName ? <Icon name={iconName} viewBox='0 0 24 24' class='size-4 shrink-0 text-muted-foreground' /> : null}
     <span class='flex-1 ps-1'>{children}</span>
-    <Icon
-      name='chevron-down'
-      viewBox='0 0 24 24'
-      class='size-4 shrink-0 text-muted-foreground motion-safe:transition-transform motion-safe:duration-200 [[open]>summary>&]:rotate-180'
-    />
+    <Icon name='chevron-down' viewBox='0 0 24 24' class={DISCLOSURE_CHEVRON} />
   </summary>
 );
 

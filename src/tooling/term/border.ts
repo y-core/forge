@@ -1,23 +1,19 @@
 import type { BorderSlot, BorderStyle } from "./types";
 
-const SKIP: BorderSlot = { char: "", width: 0 };
-
-function slot(char: string): BorderSlot {
-  return { char, width: 1 };
+function createSlot(char: string): BorderSlot {
+  return Object.freeze({ char, width: char === "" ? 0 : 1 });
 }
 
-function style(chars: Record<keyof BorderStyle, string>): BorderStyle {
+function createStyle(chars: Record<keyof BorderStyle, string>): BorderStyle {
   const built = {} as Record<keyof BorderStyle, BorderSlot>;
-  for (const [name, char] of Object.entries(chars)) {
-    built[name as keyof BorderStyle] = char === "" ? SKIP : slot(char);
-  }
-  return built;
+  for (const [name, char] of Object.entries(chars)) built[name as keyof BorderStyle] = createSlot(char);
+  return Object.freeze(built);
 }
 
 /** The border presets `renderGrid` accepts. @public */
 export const BORDERS: Readonly<Record<"none" | "ascii" | "single" | "markdown", BorderStyle>> = Object.freeze({
   /** No rules and no verticals — columns separated by the grid's `gap`. */
-  none: style({
+  none: createStyle({
     topLeft: "",
     topBody: "",
     topJoin: "",
@@ -35,7 +31,7 @@ export const BORDERS: Readonly<Record<"none" | "ascii" | "single" | "markdown", 
     bottomRight: "",
   }),
   /** A fully boxed grid in characters every terminal has. */
-  ascii: style({
+  ascii: createStyle({
     topLeft: "+",
     topBody: "-",
     topJoin: "+",
@@ -53,7 +49,7 @@ export const BORDERS: Readonly<Record<"none" | "ascii" | "single" | "markdown", 
     bottomRight: "+",
   }),
   /** A fully boxed grid in single-line box-drawing characters — what `forge cf sync` prints. */
-  single: style({
+  single: createStyle({
     topLeft: "┌",
     topBody: "─",
     topJoin: "┬",
@@ -71,7 +67,7 @@ export const BORDERS: Readonly<Record<"none" | "ascii" | "single" | "markdown", 
     bottomRight: "┘",
   }),
   /** Pipes and one rule under the header, with no line above or below — a Markdown table. */
-  markdown: style({
+  markdown: createStyle({
     topLeft: "",
     topBody: "",
     topJoin: "",

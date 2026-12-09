@@ -8,9 +8,9 @@ import { jsBuildOptions, jsBuildShape } from "./js";
 import { joinWithinBase } from "./paths";
 import { bundler } from "./peers";
 import { SERVICE_WORKER_FILE, serviceWorkerBuildOptions } from "./service-worker";
+import { isRemoteSource } from "./types";
 import type { EsbuildBuildOptions, ResolvedConfig } from "./types";
 
-const REMOTE_SOURCE = /^https?:\/\//i;
 const VIRTUAL_MODULE = /^[\w-]+:/;
 
 function repoRelative(root: string, path: string): string | undefined {
@@ -59,7 +59,7 @@ async function cssInputs(config: ResolvedConfig, files: readonly string[]): Prom
 
 function statedInputs(config: ResolvedConfig): string[] {
   const local = (source: { path: string; files: readonly (string | { file: string })[] }): string[] =>
-    REMOTE_SOURCE.test(source.path) ? [] : source.files.map((entry) => join(source.path, typeof entry === "string" ? entry : entry.file));
+    isRemoteSource(source.path) ? [] : source.files.map((entry) => join(source.path, typeof entry === "string" ? entry : entry.file));
   const stated = [
     ...config.copy.map((entry) => entry.from),
     ...config.rasters.map((entry) => entry.from),

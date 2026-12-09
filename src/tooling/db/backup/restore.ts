@@ -1,9 +1,9 @@
 import { readD1Backup } from "../../../storage/backup/sidecar";
-import type { D1BackupSidecar, D1RestoredDatabase, D1RestoreReport } from "../../../storage/backup/types";
+import type { D1BackupSidecar } from "../../../storage/backup/types";
 import { CliError } from "../../cli/errors";
 import { quoteSqlIdentifier } from "../sql";
 import { isAppObject, readSchemaRow, SCHEMA_SELECT, schemaDigest } from "./census";
-import type { D1ImportState, D1RestoreOptions } from "./types";
+import type { D1ImportState, D1RestoredDatabase, D1RestoreOptions, D1RestoreReport } from "./types";
 
 function checkOptions(options: D1RestoreOptions): void {
   const missing = [
@@ -55,7 +55,7 @@ async function awaitImport(options: D1RestoreOptions, target: D1RestoredDatabase
 /** Every way a restored database, read through `query`, differs from the sidecar of the dump it was restored from. @internal */
 export async function compareWithSidecar(query: (sql: string) => Promise<Record<string, unknown>[]>, sidecar: D1BackupSidecar): Promise<string[]> {
   const mismatches: string[] = [];
-  const digest = await schemaDigest((await query(SCHEMA_SELECT)).map(readSchemaRow));
+  const digest = schemaDigest((await query(SCHEMA_SELECT)).map(readSchemaRow));
   if (digest !== sidecar.schemaDigest) mismatches.push(`the schema digests ${digest}, but the sidecar recorded ${sidecar.schemaDigest}`);
   for (const [table, rows] of Object.entries(sidecar.rows)) {
     const counted = await query(`SELECT COUNT(*) AS n FROM ${quoteSqlIdentifier(table)}`).catch(() => null);

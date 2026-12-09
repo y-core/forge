@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { PLAIN } from "../../term/color";
+import { stylePlain } from "../../term/color";
 import { buildSyncSections } from "../account/commands";
 import { renderApplyReport, summarizeApply, toApplyJson } from "./plan";
 import type { ApplyReport, ApplyStepReport } from "./types";
@@ -9,7 +9,7 @@ const account = buildSyncSections(
   [{ resourceType: "kv_namespaces", binding: "CACHE", local: true, remote: false, action: "would-create" }],
   "APP",
   [],
-  PLAIN,
+  stylePlain,
 );
 
 const plan: ApplyReport = {

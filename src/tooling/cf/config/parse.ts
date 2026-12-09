@@ -117,12 +117,14 @@ export function validateWranglerConfig(tree: unknown, origin: string): WranglerC
   return tree as WranglerConfig;
 }
 
+/** Reads and validates a wrangler config, keeping the source bytes that write-back splices against. @public */
 export function loadWranglerConfig(configPath: string): LoadedWranglerConfig {
   const abs = resolve(configPath);
   const source = readFileSync(abs, "utf-8");
   return { path: abs, source, config: validateWranglerConfig(decodeWranglerSource(source, abs), abs) };
 }
 
+/** Reads and validates a wrangler config, returning only the parsed config. @public */
 export function parseWranglerConfig(configPath: string): WranglerConfig {
   return loadWranglerConfig(configPath).config;
 }

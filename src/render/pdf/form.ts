@@ -11,7 +11,7 @@ export function Field(props: FieldProps): PdfElement {
   return fieldsElement(props.fields);
 }
 
-/** A paragraph of explanatory copy, which breaks a line at a time rather than whole. @public */
+/** A paragraph of explanatory copy, broken a line at a time. @public */
 export function Note(props: NoteProps): PdfElement {
   return noteElement(props.children);
 }

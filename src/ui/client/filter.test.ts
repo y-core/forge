@@ -1,11 +1,11 @@
 import { describe, expect, it } from "bun:test";
 
-import { FakeEvent, fakeTree } from "./dom.fixture";
+import { FakeEvent, createFakeTree } from "./dom.fixture";
 import type { FakeElement } from "./dom.fixture";
 import { mountFilter } from "./filter";
 
 function filter(chips: Array<{ id: string; checked?: boolean; disabled?: boolean }>) {
-  const { doc, el } = fakeTree();
+  const { doc, el } = createFakeTree();
   const root = el("FORM", { "data-slot": "filter", "data-scope": "filter" });
   const glyph = el("SPAN", { "aria-hidden": "true" });
   const reset = el("BUTTON", { "data-slot": "filter-reset", id: "reset" }).append(glyph);

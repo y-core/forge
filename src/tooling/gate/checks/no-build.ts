@@ -1,9 +1,9 @@
-import { checkResult, createFailure } from "../finding";
+import { createCheckResult, createFailure } from "../finding";
 import type { CheckResult, Step } from "../types";
 
 const BUILDS = /^(esbuild|tsc|tsup|rollup|vite|webpack)$|^build(:|$)/;
 
-/** Fails every row whose command runs a bundler, the compiler's emit, or a `build` script, read from the resolved rows rather than the table's text. @public */
+/** Fails every resolved row whose command runs a bundler, the compiler's emit, or a `build` script. @public */
 export function checkNoBuild(steps: readonly Step[]): CheckResult {
   const findings = steps.flatMap((step) => {
     const tool = step.cmd?.find((arg) => BUILDS.test(arg));
@@ -15,5 +15,5 @@ export function checkNoBuild(steps: readonly Step[]): CheckResult {
           }),
         ];
   });
-  return checkResult(findings, `${steps.length} rows, none of them a build`);
+  return createCheckResult(findings, `${steps.length} rows, none of them a build`);
 }

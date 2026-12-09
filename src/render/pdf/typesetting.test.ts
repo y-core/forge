@@ -5,9 +5,7 @@ import { textWidth, wrapText } from "./text";
 import type { PdfEmbeddedFont, PdfEmbeddedMetrics } from "./types";
 import { BASE14_TYPESETTING, resolveTypesetting } from "./typesetting";
 
-// Every mark the base-14 pair sets, in one string: the whole WinAnsi repertoire is what the
-// delegation has to agree over, not a sample of it that could miss the one character that drifts.
-const CORPUS = [
+const WIN_ANSI_REPERTOIRE = [
   " !\"#$%&'()*+,-./0123456789:;<=>?@",
   "ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`",
   "abcdefghijklmnopqrstuvwxyz{|}~",
@@ -22,7 +20,7 @@ const METRICS: PdfEmbeddedMetrics = {
   ascent: 1193,
   descent: -289,
   bbox: [-100, -300, 1100, 1200],
-  advances: new Map([...CORPUS].map((character) => [character.codePointAt(0) ?? 0, 900])),
+  advances: new Map([...WIN_ANSI_REPERTOIRE].map((character) => [character.codePointAt(0) ?? 0, 900])),
 };
 
 const REGULAR: PdfEmbeddedFont = {
@@ -37,7 +35,7 @@ const BOLD: PdfEmbeddedFont = {
   ...REGULAR,
   name: "display-bold",
   postScriptName: "Display-Bold",
-  metrics: { ...METRICS, advances: new Map([...CORPUS].map((character) => [character.codePointAt(0) ?? 0, 1100])) },
+  metrics: { ...METRICS, advances: new Map([...WIN_ANSI_REPERTOIRE].map((character) => [character.codePointAt(0) ?? 0, 1100])) },
 };
 
 const FONTS = [REGULAR, BOLD];
@@ -45,15 +43,15 @@ const PAIR = { regular: "display", bold: "display-bold" };
 
 describe("BASE14_TYPESETTING", () => {
   test("measures every mark of the repertoire exactly as `textWidth` does, in both weights", () => {
-    for (const character of CORPUS) {
+    for (const character of WIN_ANSI_REPERTOIRE) {
       expect(BASE14_TYPESETTING.width(character, 10)).toBe(textWidth(character, 10));
       expect(BASE14_TYPESETTING.width(character, 10, { bold: true })).toBe(textWidth(character, 10, { bold: true }));
     }
   });
 
   test("breaks a run exactly where `wrapText` breaks it, `breakWord` and all", () => {
-    expect(BASE14_TYPESETTING.wrap(CORPUS, 9, 120)).toEqual(wrapText(CORPUS, 9, 120));
-    expect(BASE14_TYPESETTING.wrap(CORPUS, 9, 20, {}, true)).toEqual(wrapText(CORPUS, 9, 20, {}, true));
+    expect(BASE14_TYPESETTING.wrap(WIN_ANSI_REPERTOIRE, 9, 120)).toEqual(wrapText(WIN_ANSI_REPERTOIRE, 9, 120));
+    expect(BASE14_TYPESETTING.wrap(WIN_ANSI_REPERTOIRE, 9, 20, {}, true)).toEqual(wrapText(WIN_ANSI_REPERTOIRE, 9, 20, {}, true));
   });
 
   test("answers `preferred` and `minimum` with the functions that own them", () => {

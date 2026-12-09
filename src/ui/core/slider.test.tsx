@@ -82,8 +82,6 @@ describe("Slider", () => {
     });
   });
 
-  // A touch-AT user told the control is horizontal swipes across the axis it actually moves on, so
-  // the axis is published for a reader as well as painted — and only where it is not the default.
   it("announces the vertical axis beside the class that turns it, and says nothing on a horizontal one", async () => {
     const vertical = readAttributes(await render(<Slider orientation='vertical' />));
     const horizontal = readAttributes(await render(<Slider />));

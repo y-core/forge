@@ -83,21 +83,21 @@ import type { SigninViewProps } from "./views/types";
 import type { AuthViewChrome } from "./views/types";
 import {
   admitAuthIdentity,
-  fakeAdminGuardChain,
-  fakeAdminUserStore,
-  fakeAuthCredential,
-  fakeAuthCredentialStore,
-  fakeAuthServices,
-  fakeAuthServicesResolver,
-  fakeAuthSessionStore,
-  fakeAuthUser,
-  fakeAuthUserStore,
-  fakeAuthWebOptions,
-  fakeFactorRegistry,
-  fakeFactorService,
-  fakeFactorStore,
-  fakeRecoveryCodeService,
-  fakeSecondFactorOffering,
+  createFakeAdminGuardChain,
+  createFakeAdminUserStore,
+  createFakeAuthCredential,
+  createFakeAuthCredentialStore,
+  createFakeAuthServices,
+  createFakeAuthServicesResolver,
+  createFakeAuthSessionStore,
+  createFakeAuthUser,
+  createFakeAuthUserStore,
+  createFakeAuthWebOptions,
+  createFakeFactorRegistry,
+  createFakeFactorService,
+  createFakeFactorStore,
+  createFakeRecoveryCodeService,
+  createFakeSecondFactorOffering,
   fakeSessionCookie,
   signedInSession,
   attrOf,
@@ -111,15 +111,15 @@ import {
 
 type Loader = (c: never, options: AuthWebOptions, state?: AuthPageState) => Promise<Response>;
 
-const viewer = fakeAuthUser({ id: "u9", email: "grace@example.com" });
+const viewer = createFakeAuthUser({ id: "u9", email: "grace@example.com" });
 
 const admin: AuthIdentity = { userId: "u9", email: "grace@example.com", isAdmin: true, sessionId: "s1", stepUpAt: 1, stepUpKind: "email-otp" };
 
 const member: AuthIdentity = { ...admin, isAdmin: false };
 
 function optionsWith(overrides: Partial<AuthRequestServices>): AuthWebOptions {
-  const services = fakeAuthServices(overrides);
-  return fakeAuthWebOptions({ resolveServices: () => services });
+  const services = createFakeAuthServices(overrides);
+  return createFakeAuthWebOptions({ resolveServices: () => services });
 }
 
 function guardedApp(
@@ -154,30 +154,34 @@ function loaderApp(
   ]);
 }
 
-const roster = [fakeAuthUser({ id: "u1", email: "ada@example.com" }), fakeAuthUser({ id: "u2", email: "bob@example.com", isAdmin: true })];
+const roster = [
+  createFakeAuthUser({ id: "u1", email: "ada@example.com" }),
+  createFakeAuthUser({ id: "u2", email: "bob@example.com", isAdmin: true }),
+];
 
-const credentials = [fakeAuthCredential({ id: "c1", userId: "u9", label: "Work laptop" }), fakeAuthCredential({ id: "c2", userId: "u9" })];
+const credentials = [
+  createFakeAuthCredential({ id: "c1", userId: "u9", label: "Work laptop" }),
+  createFakeAuthCredential({ id: "c2", userId: "u9" }),
+];
 
 const totpService = {
-  ...fakeFactorService("totp-app"),
+  ...createFakeFactorService("totp-app"),
   peekEnrollment: async () => ok({ kind: "totp-app" as const, expiresAt: 1_000, options: { secret: "JBSWY3DP", uri: "otpauth://totp/x" } }),
 } as TotpAppFactorService;
 
-const totpRegistry = createFactorRegistry(fakeFactorStore([]), {
-  primary: fakeFactorService("email-otp"),
-  second: fakeSecondFactorOffering([totpService]),
+const totpRegistry = createFactorRegistry(createFakeFactorStore([]), {
+  primary: createFakeFactorService("email-otp"),
+  second: createFakeSecondFactorOffering([totpService]),
 });
 
-const stepUpRegistry = fakeFactorRegistry(["totp-app"], [], fakeFactorStore(["totp-app"]));
+const stepUpRegistry = createFakeFactorRegistry(["totp-app"], [], createFakeFactorStore(["totp-app"]));
 
-const owedTotpRegistry = createFactorRegistry(fakeFactorStore([]), {
-  primary: fakeFactorService("email-otp"),
-  second: fakeSecondFactorOffering([totpService], ["totp-app"]),
+const owedTotpRegistry = createFactorRegistry(createFakeFactorStore([]), {
+  primary: createFakeFactorService("email-otp"),
+  second: createFakeSecondFactorOffering([totpService], ["totp-app"]),
 });
 
-// The onboarding pages admit only an owed kind, on a session signed in inside the fresh window — here
-// at the fake options' own clock.
-const onboardingSessions = fakeAuthSessionStore([viewer]);
+const onboardingSessions = createFakeAuthSessionStore([viewer]);
 const signedInJustNow = signedInSession(onboardingSessions, viewer.id, undefined, 1_000);
 
 interface Case {
@@ -192,13 +196,7 @@ interface Case {
   readonly guards?: readonly Middleware[];
 }
 
-const freshForAdmin = requireFreshStepUp({
-  factors: () => ({ resolve: async () => ok({ status: "satisfied" as const }) }),
-  enrollmentPaths: { kinds: {} },
-  stepUpPath: "/auth/verify",
-  settledPath: "/account",
-  now: () => admin.stepUpAt ?? 0,
-});
+const freshForAdmin = requireFreshStepUp({ stepUpPath: "/auth/verify", now: () => admin.stepUpAt ?? 0 });
 
 const replaceableTotp = {
   ...totpService,
@@ -208,30 +206,30 @@ const replaceableTotp = {
 } as TotpReplaceableFactorService;
 
 const CASES: readonly Case[] = [
-  { label: "signin", name: "signin", load: loadSignin, options: fakeAuthWebOptions() },
+  { label: "signin", name: "signin", load: loadSignin, options: createFakeAuthWebOptions() },
   {
     label: "signin+refusal",
     name: "signin",
     load: loadSignin,
-    options: fakeAuthWebOptions(),
+    options: createFakeAuthWebOptions(),
     state: { email: "ada@example.com", fieldError: "Try again.", error: "Too many attempts.", status: 422 },
   },
-  { label: "signup", name: "signup", load: loadSignup, options: fakeAuthWebOptions() },
-  { label: "signoutConfirm", name: "signoutConfirm", load: loadSignoutConfirm, options: fakeAuthWebOptions() },
-  { label: "unlock", name: "unlock", load: loadUnlock, options: fakeAuthWebOptions(), pattern: "/page/:token", path: "/page/t0k3n" },
+  { label: "signup", name: "signup", load: loadSignup, options: createFakeAuthWebOptions() },
+  { label: "signoutConfirm", name: "signoutConfirm", load: loadSignoutConfirm, options: createFakeAuthWebOptions() },
+  { label: "unlock", name: "unlock", load: loadUnlock, options: createFakeAuthWebOptions(), pattern: "/page/:token", path: "/page/t0k3n" },
   {
     label: "signup+refusal",
     name: "signup",
     load: loadSignup,
-    options: fakeAuthWebOptions(),
+    options: createFakeAuthWebOptions(),
     state: { email: "ada@example.com", fieldError: "No." },
   },
-  { label: "verify", name: "verify", load: loadVerify, options: fakeAuthWebOptions(), state: { email: "ada@example.com" } },
+  { label: "verify", name: "verify", load: loadVerify, options: createFakeAuthWebOptions(), state: { email: "ada@example.com" } },
   {
     label: "verify+stepup",
     name: "verify",
     load: loadVerify,
-    options: optionsWith({ users: fakeAuthUserStore([viewer]), factors: stepUpRegistry }),
+    options: optionsWith({ users: createFakeAuthUserStore([viewer]), factors: stepUpRegistry }),
     identity: admin,
   },
   {
@@ -239,9 +237,9 @@ const CASES: readonly Case[] = [
     name: "enrollPasskey",
     load: loadPasskeyEnroll,
     options: optionsWith({
-      users: fakeAuthUserStore([viewer]),
+      users: createFakeAuthUserStore([viewer]),
       sessions: onboardingSessions,
-      factors: fakeFactorRegistry(["passkey"], ["passkey"]),
+      factors: createFakeFactorRegistry(["passkey"], ["passkey"]),
     }),
     identity: admin,
     guards: [signedInJustNow],
@@ -250,7 +248,7 @@ const CASES: readonly Case[] = [
     label: "accountPasskeyEnroll",
     name: "accountPasskeyEnroll",
     load: loadAccountPasskeyEnroll,
-    options: optionsWith({ users: fakeAuthUserStore([viewer]), factors: fakeFactorRegistry(["passkey"]) }),
+    options: optionsWith({ users: createFakeAuthUserStore([viewer]), factors: createFakeFactorRegistry(["passkey"]) }),
     identity: admin,
     guards: [freshForAdmin],
   },
@@ -259,9 +257,9 @@ const CASES: readonly Case[] = [
     name: "accountPasskeys",
     load: loadPasskeyList,
     options: optionsWith({
-      users: fakeAuthUserStore([viewer]),
-      credentials: fakeAuthCredentialStore(credentials),
-      factors: fakeFactorRegistry(["passkey"]),
+      users: createFakeAuthUserStore([viewer]),
+      credentials: createFakeAuthCredentialStore(credentials),
+      factors: createFakeFactorRegistry(["passkey"]),
     }),
     identity: admin,
   },
@@ -270,9 +268,9 @@ const CASES: readonly Case[] = [
     name: "accountPasskeys",
     load: loadPasskeyList,
     options: optionsWith({
-      users: fakeAuthUserStore([viewer]),
-      credentials: fakeAuthCredentialStore([]),
-      factors: fakeFactorRegistry(["passkey"]),
+      users: createFakeAuthUserStore([viewer]),
+      credentials: createFakeAuthCredentialStore([]),
+      factors: createFakeFactorRegistry(["passkey"]),
     }),
     identity: admin,
   },
@@ -281,9 +279,9 @@ const CASES: readonly Case[] = [
     name: "accountPasskey",
     load: loadPasskey,
     options: optionsWith({
-      users: fakeAuthUserStore([viewer]),
-      credentials: fakeAuthCredentialStore(credentials),
-      factors: fakeFactorRegistry(["passkey"]),
+      users: createFakeAuthUserStore([viewer]),
+      credentials: createFakeAuthCredentialStore(credentials),
+      factors: createFakeFactorRegistry(["passkey"]),
     }),
     pattern: "/page/:id",
     path: "/page/c2",
@@ -294,9 +292,9 @@ const CASES: readonly Case[] = [
     name: "accountPasskeyEdit",
     load: loadPasskeyEdit,
     options: optionsWith({
-      users: fakeAuthUserStore([viewer]),
-      credentials: fakeAuthCredentialStore(credentials),
-      factors: fakeFactorRegistry(["passkey"]),
+      users: createFakeAuthUserStore([viewer]),
+      credentials: createFakeAuthCredentialStore(credentials),
+      factors: createFakeFactorRegistry(["passkey"]),
     }),
     pattern: "/page/:id",
     path: "/page/c1",
@@ -306,14 +304,14 @@ const CASES: readonly Case[] = [
     label: "accountTotp",
     name: "accountTotp",
     load: loadTotpEnroll,
-    options: optionsWith({ users: fakeAuthUserStore([viewer]), factors: totpRegistry }),
+    options: optionsWith({ users: createFakeAuthUserStore([viewer]), factors: totpRegistry }),
     identity: admin,
   },
   {
     label: "enrollTotp",
     name: "enrollTotp",
     load: loadEnrollTotp,
-    options: optionsWith({ users: fakeAuthUserStore([viewer]), sessions: onboardingSessions, factors: owedTotpRegistry }),
+    options: optionsWith({ users: createFakeAuthUserStore([viewer]), sessions: onboardingSessions, factors: owedTotpRegistry }),
     identity: admin,
     guards: [signedInJustNow],
   },
@@ -322,10 +320,10 @@ const CASES: readonly Case[] = [
     name: "accountTotpReplace",
     load: loadTotpReplace,
     options: optionsWith({
-      users: fakeAuthUserStore([viewer]),
-      factors: createFactorRegistry(fakeFactorStore(["totp-app"]), {
-        primary: fakeFactorService("email-otp"),
-        second: fakeSecondFactorOffering([replaceableTotp]),
+      users: createFakeAuthUserStore([viewer]),
+      factors: createFactorRegistry(createFakeFactorStore(["totp-app"]), {
+        primary: createFakeFactorService("email-otp"),
+        second: createFakeSecondFactorOffering([replaceableTotp]),
       }),
     }),
     identity: admin,
@@ -335,23 +333,29 @@ const CASES: readonly Case[] = [
     label: "accountEmailChange",
     name: "accountEmailChange",
     load: loadEmailChange,
-    options: optionsWith({ users: fakeAuthUserStore([viewer]) }),
+    options: optionsWith({ users: createFakeAuthUserStore([viewer]) }),
     identity: admin,
   },
   {
     label: "accountEmailChange+sent",
     name: "accountEmailChange",
     load: loadEmailChange,
-    options: optionsWith({ users: fakeAuthUserStore([viewer]) }),
+    options: optionsWith({ users: createFakeAuthUserStore([viewer]) }),
     state: { sentTo: "new@example.com" },
     identity: admin,
   },
-  { label: "adminUsers", name: "adminUsers", load: loadAdminUsers, options: optionsWith({ admin: fakeAdminUserStore(roster) }), identity: admin },
+  {
+    label: "adminUsers",
+    name: "adminUsers",
+    load: loadAdminUsers,
+    options: optionsWith({ admin: createFakeAdminUserStore(roster) }),
+    identity: admin,
+  },
   {
     label: "adminUsers+search",
     name: "adminUsers",
     load: loadAdminUsers,
-    options: optionsWith({ admin: fakeAdminUserStore(roster) }),
+    options: optionsWith({ admin: createFakeAdminUserStore(roster) }),
     path: "/page?q=zz",
     identity: admin,
   },
@@ -359,7 +363,7 @@ const CASES: readonly Case[] = [
     label: "adminUser",
     name: "adminUser",
     load: loadAdminUser,
-    options: optionsWith({ admin: fakeAdminUserStore(roster) }),
+    options: optionsWith({ admin: createFakeAdminUserStore(roster) }),
     pattern: "/page/:id",
     path: "/page/u2",
     identity: admin,
@@ -368,7 +372,7 @@ const CASES: readonly Case[] = [
     label: "adminUserEdit",
     name: "adminUserEdit",
     load: loadAdminUserEdit,
-    options: optionsWith({ admin: fakeAdminUserStore(roster) }),
+    options: optionsWith({ admin: createFakeAdminUserStore(roster) }),
     pattern: "/page/:id",
     path: "/page/u2",
     state: { outcome: "last-admin-demote", status: 409 },
@@ -378,21 +382,21 @@ const CASES: readonly Case[] = [
     label: "accountFactors",
     name: "accountFactors",
     load: loadAccountFactors,
-    options: optionsWith({ factors: totpRegistry, credentials: fakeAuthCredentialStore(credentials) }),
+    options: optionsWith({ factors: totpRegistry, credentials: createFakeAuthCredentialStore(credentials) }),
     identity: member,
   },
   {
     label: "accountRecoveryCodes",
     name: "accountRecoveryCodes",
     load: loadRecoveryCodes,
-    options: optionsWith({ users: fakeAuthUserStore([viewer]), factors: fakeFactorRegistry(["totp-app"]) }),
+    options: optionsWith({ users: createFakeAuthUserStore([viewer]), factors: createFakeFactorRegistry(["totp-app"]) }),
     identity: member,
   },
   {
     label: "accountRecoveryCodes+issued",
     name: "accountRecoveryCodes",
     load: loadRecoveryCodes,
-    options: optionsWith({ users: fakeAuthUserStore([viewer]), factors: fakeFactorRegistry(["totp-app"]) }),
+    options: optionsWith({ users: createFakeAuthUserStore([viewer]), factors: createFakeFactorRegistry(["totp-app"]) }),
     state: { issuedCodes: ["AAAA-BBBB"] },
     identity: member,
   },
@@ -400,14 +404,18 @@ const CASES: readonly Case[] = [
     label: "accountSessions",
     name: "accountSessions",
     load: loadAccountSessions,
-    options: optionsWith({ users: fakeAuthUserStore([viewer]) }),
+    options: optionsWith({ users: createFakeAuthUserStore([viewer]) }),
     identity: member,
   },
   {
     label: "adminUserFactors",
     name: "adminUserFactors",
     load: loadAdminUserFactors,
-    options: optionsWith({ admin: fakeAdminUserStore(roster), factors: totpRegistry, credentials: fakeAuthCredentialStore(credentials) }),
+    options: optionsWith({
+      admin: createFakeAdminUserStore(roster),
+      factors: totpRegistry,
+      credentials: createFakeAuthCredentialStore(credentials),
+    }),
     pattern: "/page/:id",
     path: "/page/u2",
     identity: admin,
@@ -416,20 +424,18 @@ const CASES: readonly Case[] = [
     label: "adminElevate",
     name: "adminElevate",
     load: loadAdminElevate,
-    options: optionsWith({ admin: fakeAdminUserStore([viewer]) }),
+    options: optionsWith({ admin: createFakeAdminUserStore([viewer]) }),
     identity: admin,
   },
   {
     label: "adminElevate+taken",
     name: "adminElevate",
     load: loadAdminElevate,
-    options: optionsWith({ admin: fakeAdminUserStore([fakeAuthUser({ isAdmin: true })]) }),
+    options: optionsWith({ admin: createFakeAdminUserStore([createFakeAuthUser({ isAdmin: true })]) }),
     identity: admin,
   },
 ];
 
-// The tables answer different questions — which guards a route runs, and which a page's data
-// assumes — and the mapping is not mechanical: `adminElevate` is deliberately not admin-gated.
 const VIEW_GROUP: Readonly<Record<AuthViewName, readonly string[]>> = {
   signin: ["auth"],
   signup: ["auth"],
@@ -525,26 +531,26 @@ describe("resolveAuthView refusals", () => {
     return { status: res.status, location: res.headers.get("location"), body: await res.text() };
   }
 
-  const signin = { status: 302, location: "/auth/signin", body: "" };
+  const signin = (path = "/page") => ({ status: 302, location: `/auth/signin?next=${encodeURIComponent(path)}`, body: "" });
   const absent = { status: 404, location: null, body: "Not Found" };
   const down = { status: 503, location: null, body: "Service Unavailable" };
 
   it("sends an anonymous request to sign-in on every page whose route runs `require-auth`", async () => {
-    const options = optionsWith({ users: fakeAuthUserStore([viewer]), factors: fakeFactorRegistry(["passkey"]) });
-    expect(await refusalOf(loadPasskeyEnroll, options, null)).toEqual(signin);
-    expect(await refusalOf(loadPasskeyList, options, null)).toEqual(signin);
-    expect(await refusalOf(loadPasskey, options, null, "/page/:id", "/page/c1")).toEqual(signin);
-    expect(await refusalOf(loadPasskeyEdit, options, null, "/page/:id", "/page/c1")).toEqual(signin);
-    expect(await refusalOf(loadTotpEnroll, options, null)).toEqual(signin);
-    expect(await refusalOf(loadEmailChange, options, null)).toEqual(signin);
-    expect(await refusalOf(loadAccountSessions, options, null)).toEqual(signin);
-    expect(await refusalOf(loadAdminUsers, options, null)).toEqual(signin);
-    expect(await refusalOf(loadAdminUser, options, null, "/page/:id", "/page/u2")).toEqual(signin);
-    expect(await refusalOf(loadAdminElevate, options, null)).toEqual(signin);
+    const options = optionsWith({ users: createFakeAuthUserStore([viewer]), factors: createFakeFactorRegistry(["passkey"]) });
+    expect(await refusalOf(loadPasskeyEnroll, options, null)).toEqual(signin());
+    expect(await refusalOf(loadPasskeyList, options, null)).toEqual(signin());
+    expect(await refusalOf(loadPasskey, options, null, "/page/:id", "/page/c1")).toEqual(signin("/page/c1"));
+    expect(await refusalOf(loadPasskeyEdit, options, null, "/page/:id", "/page/c1")).toEqual(signin("/page/c1"));
+    expect(await refusalOf(loadTotpEnroll, options, null)).toEqual(signin());
+    expect(await refusalOf(loadEmailChange, options, null)).toEqual(signin());
+    expect(await refusalOf(loadAccountSessions, options, null)).toEqual(signin());
+    expect(await refusalOf(loadAdminUsers, options, null)).toEqual(signin());
+    expect(await refusalOf(loadAdminUser, options, null, "/page/:id", "/page/u2")).toEqual(signin("/page/u2"));
+    expect(await refusalOf(loadAdminElevate, options, null)).toEqual(signin());
   });
 
   it("navigates an anonymous htmx request to sign-in with HX-Redirect, and a plain one with 302", async () => {
-    const app = loaderApp(loadPasskeyList, optionsWith({ users: fakeAuthUserStore([viewer]) }), null);
+    const app = loaderApp(loadPasskeyList, optionsWith({ users: createFakeAuthUserStore([viewer]) }), null);
     const answers = await Promise.all(
       [{ "HX-Request": "true" }, {}].map(async (headers) => {
         const res = await app.request("/page", { headers });
@@ -553,74 +559,77 @@ describe("resolveAuthView refusals", () => {
     );
     expect(answers).toEqual([
       { status: 204, location: null, redirect: "/auth/signin" },
-      { status: 302, location: "/auth/signin", redirect: null },
+      { status: 302, location: "/auth/signin?next=%2Fpage", redirect: null },
     ]);
   });
 
   it("answers 404 on the elevate page to a signed-in viewer that no `requireApproval` admitted", async () => {
     const identified: Middleware = (context, next) => admitAuthIdentity(context, member, next);
-    const options = optionsWith({ admin: fakeAdminUserStore([viewer]) });
+    const options = optionsWith({ admin: createFakeAdminUserStore([viewer]) });
     const res = await guardedApp((c) => loadAdminElevate(c as never, options), null, "/page", [identified]).request("/page");
     expect({ status: res.status, body: await res.text() }).toEqual({ status: 404, body: "Not Found" });
   });
 
-  // Swapped, an anonymous prober learns from the status whether this deployment offers passkeys.
   it("refuses an anonymous request before it reports that the passkey service is unconfigured", async () => {
-    const options = optionsWith({ users: fakeAuthUserStore([viewer]) });
-    expect(await refusalOf(loadPasskeyEnroll, options, null)).toEqual(signin);
+    const options = optionsWith({ users: createFakeAuthUserStore([viewer]) });
+    expect(await refusalOf(loadPasskeyEnroll, options, null)).toEqual(signin());
     expect(await refusalOf(loadPasskeyEnroll, options, admin)).toEqual(absent);
   });
 
   it("refuses an anonymous request before it reports that no authenticator app is offered", async () => {
-    const options = optionsWith({ users: fakeAuthUserStore([viewer]) });
-    expect(await refusalOf(loadTotpEnroll, options, null)).toEqual(signin);
+    const options = optionsWith({ users: createFakeAuthUserStore([viewer]) });
+    expect(await refusalOf(loadTotpEnroll, options, null)).toEqual(signin());
     expect(await refusalOf(loadTotpEnroll, options, admin)).toEqual(absent);
   });
 
   it("refuses an anonymous request before it reports that a credential is unknown", async () => {
-    const options = optionsWith({ users: fakeAuthUserStore([viewer]), credentials: fakeAuthCredentialStore([]) });
-    expect(await refusalOf(loadPasskeyEdit, options, null, "/page/:id", "/page/c1")).toEqual(signin);
+    const options = optionsWith({ users: createFakeAuthUserStore([viewer]), credentials: createFakeAuthCredentialStore([]) });
+    expect(await refusalOf(loadPasskeyEdit, options, null, "/page/:id", "/page/c1")).toEqual(signin("/page/c1"));
     expect(await refusalOf(loadPasskeyEdit, options, admin, "/page/:id", "/page/c1")).toEqual(absent);
   });
 
   it("answers 503 for every store outage a page reads through", async () => {
     const downCredentials = optionsWith({
-      users: fakeAuthUserStore([viewer]),
-      credentials: { ...fakeAuthCredentialStore([]), listByUser: async () => err(new Error("kv down") as never) },
-      factors: fakeFactorRegistry(["passkey"]),
+      users: createFakeAuthUserStore([viewer]),
+      credentials: { ...createFakeAuthCredentialStore([]), listByUser: async () => err(new Error("kv down") as never) },
+      factors: createFakeFactorRegistry(["passkey"]),
     });
     expect(await refusalOf(loadPasskeyList, downCredentials, admin)).toEqual(down);
     expect(await refusalOf(loadPasskeyEdit, downCredentials, admin, "/page/:id", "/page/c1")).toEqual(down);
 
-    const downAdmin = optionsWith({ admin: fakeAdminUserStore(roster, { list: async () => err(new Error("db down") as never) }) });
+    const downAdmin = optionsWith({ admin: createFakeAdminUserStore(roster, { list: async () => err(new Error("db down") as never) }) });
     expect(await refusalOf(loadAdminUsers, downAdmin, admin)).toEqual(down);
 
-    const downView = optionsWith({ admin: fakeAdminUserStore(roster, { findById: async () => err(new Error("db down") as never) }) });
+    const downView = optionsWith({ admin: createFakeAdminUserStore(roster, { findById: async () => err(new Error("db down") as never) }) });
     expect(await refusalOf(loadAdminUser, downView, admin, "/page/:id", "/page/u2")).toEqual(down);
 
-    const downCount = optionsWith({ admin: fakeAdminUserStore(roster, { countAdmins: async () => err(new Error("db down") as never) }) });
+    const downCount = optionsWith({ admin: createFakeAdminUserStore(roster, { countAdmins: async () => err(new Error("db down") as never) }) });
     expect(await refusalOf(loadAdminUserEdit, downCount, admin, "/page/:id", "/page/u2")).toEqual(down);
     expect(await refusalOf(loadAdminElevate, downCount, admin)).toEqual(down);
 
     const downEnrollments = optionsWith({
-      users: fakeAuthUserStore([viewer]),
-      enrollments: fakeFactorStore([], { down: true }),
-      factors: createFactorRegistry(fakeFactorStore([]), {
-        primary: fakeFactorService("email-otp"),
-        second: fakeSecondFactorOffering([totpService]),
+      users: createFakeAuthUserStore([viewer]),
+      enrollments: createFakeFactorStore([], { down: true }),
+      factors: createFactorRegistry(createFakeFactorStore([]), {
+        primary: createFakeFactorService("email-otp"),
+        second: createFakeSecondFactorOffering([totpService]),
       }),
     });
     expect(await refusalOf(loadTotpEnroll, downEnrollments, admin)).toEqual(down);
 
     const downSessions = optionsWith({
-      users: fakeAuthUserStore([viewer]),
-      sessions: { ...fakeAuthSessionStore([viewer]), listByUser: async () => err(new Error("db down") as never) },
+      users: createFakeAuthUserStore([viewer]),
+      sessions: { ...createFakeAuthSessionStore([viewer]), listByUser: async () => err(new Error("db down") as never) },
     });
     expect(await refusalOf(loadAccountSessions, downSessions, admin)).toEqual(down);
   });
 
   it("answers 404 for an account, a credential and a path segment that are not there", async () => {
-    const empty = optionsWith({ users: fakeAuthUserStore([viewer]), credentials: fakeAuthCredentialStore([]), admin: fakeAdminUserStore([]) });
+    const empty = optionsWith({
+      users: createFakeAuthUserStore([viewer]),
+      credentials: createFakeAuthCredentialStore([]),
+      admin: createFakeAdminUserStore([]),
+    });
     expect(await refusalOf(loadPasskey, empty, admin, "/page/:id", "/page/c1")).toEqual(absent);
     expect(await refusalOf(loadPasskey, empty, admin)).toEqual(absent);
     expect(await refusalOf(loadPasskeyEdit, empty, admin)).toEqual(absent);
@@ -631,9 +640,9 @@ describe("resolveAuthView refusals", () => {
   it("links a full search page onward by the last email key shown, and a full listing by the last id", async () => {
     const full = Array.from({ length: 25 }, (_, index) => {
       const key = `ada${String(index).padStart(2, "0")}@example.com`;
-      return fakeAuthUser({ id: `0190c7a4-0000-7000-8000-0000000000${String(index).padStart(2, "0")}`, email: key, emailKey: key });
+      return createFakeAuthUser({ id: `0190c7a4-0000-7000-8000-0000000000${String(index).padStart(2, "0")}`, email: key, emailKey: key });
     });
-    const options = optionsWith({ admin: fakeAdminUserStore(full) });
+    const options = optionsWith({ admin: createFakeAdminUserStore(full) });
     const searched = await (await loaderApp(loadAdminUsers, options, admin).request("/page?q=ada")).text();
     const listed = await (await loaderApp(loadAdminUsers, options, admin).request("/page")).text();
     expect([attrOf(searched, 'data-ref="admin-user-next"', "href"), attrOf(listed, 'data-ref="admin-user-next"', "href")]).toEqual([
@@ -643,20 +652,20 @@ describe("resolveAuthView refusals", () => {
   });
 
   it("accepts an email key as the cursor of a search", async () => {
-    const options = optionsWith({ admin: fakeAdminUserStore(roster) });
+    const options = optionsWith({ admin: createFakeAdminUserStore(roster) });
     const res = await loaderApp(loadAdminUsers, options, admin).request("/page?q=ada&after=ada%40example.com");
     expect(res.status).toBe(200);
   });
 
   it("sends a malformed administrative query back to the plain listing", async () => {
-    const options = optionsWith({ admin: fakeAdminUserStore(roster) });
+    const options = optionsWith({ admin: createFakeAdminUserStore(roster) });
     const res = await loaderApp(loadAdminUsers, options, admin).request(`/page?after=${"x".repeat(500)}`);
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe("/admin/users");
   });
 
   it("navigates an htmx request with a malformed administrative query to the plain listing with HX-Redirect", async () => {
-    const options = optionsWith({ admin: fakeAdminUserStore(roster) });
+    const options = optionsWith({ admin: createFakeAdminUserStore(roster) });
     const res = await loaderApp(loadAdminUsers, options, admin).request(`/page?after=${"x".repeat(500)}`, { headers: { "HX-Request": "true" } });
     expect({ status: res.status, location: res.headers.get("location"), redirect: res.headers.get("hx-redirect") }).toEqual({
       status: 204,
@@ -673,7 +682,7 @@ describe("resolveAuthView refusals", () => {
     it(`navigates an anonymous htmx request for ${name} to sign-in with HX-Redirect, and a plain one with 302`, async () => {
       const app = guardedApp(
         async (c) => {
-          const view = await resolveAuthView(c, fakeAuthWebOptions(), { name, guarded: AUTH_VIEW_GUARDS[name] });
+          const view = await resolveAuthView(c, createFakeAuthWebOptions(), { name, guarded: AUTH_VIEW_GUARDS[name] });
           return view.ok ? new Response("resolved") : view.error;
         },
         null,
@@ -687,7 +696,7 @@ describe("resolveAuthView refusals", () => {
       );
       expect(answers).toEqual([
         { status: 204, location: null, redirect: "/auth/signin" },
-        { status: 302, location: "/auth/signin", redirect: null },
+        { status: 302, location: "/auth/signin?next=%2Fpage%2Fc1", redirect: null },
       ]);
     });
   }
@@ -699,16 +708,16 @@ describe("no configuration makes a passkey start a sign-in", () => {
   }
 
   it("renders no passkey scope on the sign-in page, whether or not the passkey is offered", async () => {
-    const seconds = fakeFactorRegistry(["passkey"]);
+    const seconds = createFakeFactorRegistry(["passkey"]);
     expect(tagOf(await signinPage(optionsWith({ factors: seconds })), `data-scope="${PASSKEY_SCOPE}"`)).toBe("");
-    expect(tagOf(await signinPage(fakeAuthWebOptions()), `data-scope="${PASSKEY_SCOPE}"`)).toBe("");
+    expect(tagOf(await signinPage(createFakeAuthWebOptions()), `data-scope="${PASSKEY_SCOPE}"`)).toBe("");
   });
 
   it("refuses at runtime to build a registry offering the passkey as primary", () => {
     expect(() =>
-      createFactorRegistry(fakeFactorStore([]), {
+      createFactorRegistry(createFakeFactorStore([]), {
         // @ts-expect-error a passkey identifies nobody, so the offer does not typecheck either
-        primary: fakeFactorService("passkey"),
+        primary: createFakeFactorService("passkey"),
       }),
     ).toThrow(
       'createFactorRegistry: "passkey" cannot be a primary factor — a primary factor must identify the visitor, which only "email-otp" does',
@@ -717,7 +726,7 @@ describe("no configuration makes a passkey start a sign-in", () => {
 });
 
 describe("a deployment offering no passkey factor serves no passkey management page", () => {
-  const withdrawn = optionsWith({ users: fakeAuthUserStore([viewer]), credentials: fakeAuthCredentialStore([]) });
+  const withdrawn = optionsWith({ users: createFakeAuthUserStore([viewer]), credentials: createFakeAuthCredentialStore([]) });
 
   const gone = { status: 404, body: "Not Found" };
 
@@ -730,11 +739,9 @@ describe("a deployment offering no passkey factor serves no passkey management p
     expect(await answerOf(loadPasskeyList, withdrawn)).toEqual(gone);
   });
 
-  // A stored credential under a withdrawn offering is a dead row an operator clears at the store,
-  // so holding one keeps none of these pages alive.
   const holder = optionsWith({
-    users: fakeAuthUserStore([viewer]),
-    credentials: fakeAuthCredentialStore([fakeAuthCredential({ id: "c1", userId: "u9" })]),
+    users: createFakeAuthUserStore([viewer]),
+    credentials: createFakeAuthCredentialStore([createFakeAuthCredential({ id: "c1", userId: "u9" })]),
   });
 
   it("answers 404 for the list a visitor still holds a stored credential in", async () => {
@@ -750,14 +757,12 @@ describe("a deployment offering no passkey factor serves no passkey management p
   });
 });
 
-// `loadAdminUsers` reads `services.admin.list` having read no identity, so an auth view embedded on
-// an unguarded consumer route would serve the whole user table to a visitor.
 const ADMIN_VIEWS = ["adminUsers", "adminUser", "adminUserEdit", "adminUserFactors"] as const;
 
 type AdminViewName = (typeof ADMIN_VIEWS)[number];
 
 describe("resolveAuthView holds a host to the guards the page's data assumes", () => {
-  const options = optionsWith({ admin: fakeAdminUserStore(roster) });
+  const options = optionsWith({ admin: createFakeAdminUserStore(roster) });
 
   it("throws rather than resolving a guarded page for a route that claims no guards", async () => {
     const c = getAppContext(await contextOf());
@@ -774,7 +779,7 @@ describe("resolveAuthView holds a host to the guards the page's data assumes", (
 
     const res = await app.request("/page");
     expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe("/auth/signin");
+    expect(res.headers.get("location")).toBe("/auth/signin?next=%2Fpage");
   });
 
   it("refuses a signed-in non-admin with the status `requireAdmin` itself answers", async () => {
@@ -789,7 +794,7 @@ describe("resolveAuthView holds a host to the guards the page's data assumes", (
   });
 
   function adminViewApp(onRefuse: AuthAdminGuardOptions["onRefuse"], demoted: boolean, name: AdminViewName = "adminUsers"): Forge {
-    const guards = [...fakeAdminGuardChain(onRefuse), ...(demoted ? [demoteAuthIdentity] : [])];
+    const guards = [...createFakeAdminGuardChain(onRefuse), ...(demoted ? [demoteAuthIdentity] : [])];
     return guardedApp(
       async (c) => {
         const view = await resolveAuthView(c, options, { name, guarded: AUTH_VIEW_GUARDS[name] } as AuthViewRequest<typeof name>);
@@ -833,7 +838,7 @@ describe("resolveAuthView holds a host to the guards the page's data assumes", (
 
   it("needs no claim for a page whose route runs no guards", async () => {
     const app = guardedApp(async (c) => {
-      const view = await resolveAuthView(c, fakeAuthWebOptions(), { name: "signin" });
+      const view = await resolveAuthView(c, createFakeAuthWebOptions(), { name: "signin" });
       return view.ok ? new Response(String(await renderToString(view.data.node))) : view.error;
     }, null);
 
@@ -842,25 +847,25 @@ describe("resolveAuthView holds a host to the guards the page's data assumes", (
 });
 
 describe("resolveAuthView admits a guarded page only for a request `requireAuth` admitted", () => {
-  const owner = fakeAuthUser({ id: "u9", email: "grace@example.com", isAdmin: true });
+  const owner = createFakeAuthUser({ id: "u9", email: "grace@example.com", isAdmin: true });
   const owing = { resolve: async () => ok({ status: "step-up-required" as const, kinds: ["totp-app" as const], stepUpKinds: [] }) };
 
   function sessionViewApp(name: "adminUsers" | "accountEmailChange", stepUpAt: number | undefined, required: boolean) {
-    const sessions = fakeAuthSessionStore([owner]);
+    const sessions = createFakeAuthSessionStore([owner]);
     const listed: string[] = [];
     const options = optionsWith({
-      users: fakeAuthUserStore([owner]),
+      users: createFakeAuthUserStore([owner]),
       sessions,
-      admin: fakeAdminUserStore(roster, { list: async () => (listed.push("list"), ok(roster)) }),
+      admin: createFakeAdminUserStore(roster, { list: async () => (listed.push("list"), ok(roster)) }),
     });
     const app = new Forge();
     app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie), signedInSession(sessions, owner.id, stepUpAt));
-    app.use("*", resolveAuth({ services: fakeAuthServicesResolver({ sessions }) }));
+    app.use("*", resolveAuth({ services: createFakeAuthServicesResolver({ sessions }) }));
     if (required) {
       app.use(
         "*",
         requireAuth({
-          services: fakeAuthServicesResolver({ sessions }),
+          services: createFakeAuthServicesResolver({ sessions }),
           signinPath: "/auth/signin",
           factors: () => owing,
           stepUpPath: "/auth/verify",
@@ -892,12 +897,12 @@ describe("resolveAuthView admits a guarded page only for a request `requireAuth`
 
   it("sends an administrator owing a step-up to sign-in from the admin user list behind `resolveAuth` alone, reading no roster", async () => {
     const { answer } = sessionViewApp("adminUsers", undefined, false);
-    expect(await answer()).toEqual({ status: 302, location: "/auth/signin", body: "", listed: [] });
+    expect(await answer()).toEqual({ status: 302, location: "/auth/signin?next=%2Fpage", body: "", listed: [] });
   });
 
   it("refuses the admin user list behind `resolveAuth` alone even to an administrator who has stepped up, since no `requireAuth` admitted the request", async () => {
     const { answer } = sessionViewApp("adminUsers", Date.now(), false);
-    expect(await answer()).toEqual({ status: 302, location: "/auth/signin", body: "", listed: [] });
+    expect(await answer()).toEqual({ status: 302, location: "/auth/signin?next=%2Fpage", body: "", listed: [] });
   });
 
   it("renders the admin user list behind `requireAuth` for an administrator who has stepped up", async () => {
@@ -908,7 +913,7 @@ describe("resolveAuthView admits a guarded page only for a request `requireAuth`
 
   it("sends a session owing a step-up to sign-in from the email-change page behind `resolveAuth` alone", async () => {
     const { answer } = sessionViewApp("accountEmailChange", undefined, false);
-    expect(await answer()).toEqual({ status: 302, location: "/auth/signin", body: "", listed: [] });
+    expect(await answer()).toEqual({ status: 302, location: "/auth/signin?next=%2Fpage", body: "", listed: [] });
   });
 
   it("renders the email-change page behind `requireAuth` for a session that has stepped up", async () => {
@@ -932,7 +937,7 @@ function contextOf(): Promise<Parameters<typeof getAppContext>[0]> {
 describe("resolveAuthView hands a host the props, the node and the status", () => {
   it("returns the same props forge's own loader renders from, and a node built off them", async () => {
     const app = guardedApp(async (c) => {
-      const view = await resolveAuthView(c, fakeAuthWebOptions(), { name: "signin", state: { email: "ada@example.com", status: 422 } });
+      const view = await resolveAuthView(c, createFakeAuthWebOptions(), { name: "signin", state: { email: "ada@example.com", status: 422 } });
       if (!view.ok) return view.error;
       return Response.json({
         name: view.data.name,
@@ -960,10 +965,10 @@ describe("resolveAuthView hands a host the props, the node and the status", () =
       return (await (await app.request("/page")).json()) as boolean | null;
     };
     expect({
-      none: await adds(fakeFactorRegistry([])),
-      optional: await adds(fakeFactorRegistry(["totp-app", "passkey"], [])),
-      app: await adds(fakeFactorRegistry(["totp-app", "passkey"], ["totp-app"])),
-      passkey: await adds(fakeFactorRegistry(["totp-app", "passkey"], ["passkey"])),
+      none: await adds(createFakeFactorRegistry([])),
+      optional: await adds(createFakeFactorRegistry(["totp-app", "passkey"], [])),
+      app: await adds(createFakeFactorRegistry(["totp-app", "passkey"], ["totp-app"])),
+      passkey: await adds(createFakeFactorRegistry(["totp-app", "passkey"], ["passkey"])),
     }).toEqual({ none: false, optional: false, app: true, passkey: true });
   });
 
@@ -976,7 +981,7 @@ describe("resolveAuthView hands a host the props, the node and the status", () =
       stepUpAt: 1,
       stepUpKind: "email-otp",
     };
-    const options = optionsWith({ users: fakeAuthUserStore([viewer]) });
+    const options = optionsWith({ users: createFakeAuthUserStore([viewer]) });
     const app = guardedApp(async (c) => {
       const view = await resolveAuthView(c, options, { name: "accountEmailChange", guarded: AUTH_VIEW_GUARDS.accountEmailChange });
       return view.ok ? Response.json(view.data.props.turnstile) : view.error;
@@ -987,7 +992,7 @@ describe("resolveAuthView hands a host the props, the node and the status", () =
 
   it("builds the node off a consumer's own view when the mount replaced this page", async () => {
     const Own: FC<SigninViewProps> = ({ submitPath }) => <section data-view='consumer'>{submitPath}</section>;
-    const options = fakeAuthWebOptions({ views: { signin: Own } });
+    const options = createFakeAuthWebOptions({ views: { signin: Own } });
     const app = guardedApp(async (c) => {
       const view = await resolveAuthView(c, options, { name: "signin" });
       return view.ok ? new Response(String(await renderToString(view.data.node))) : view.error;
@@ -1000,7 +1005,7 @@ describe("resolveAuthView hands a host the props, the node and the status", () =
 describe("AuthViewChrome", () => {
   async function chromed(chrome: { class?: string; level?: 2 }): Promise<string> {
     const app = guardedApp(async (c) => {
-      const view = await resolveAuthView(c, fakeAuthWebOptions(), { name: "signin" });
+      const view = await resolveAuthView(c, createFakeAuthWebOptions(), { name: "signin" });
       if (!view.ok) return view.error;
       return new Response(String(await renderToString(<SigninView {...view.data.props} {...chrome} />)));
     }, null);
@@ -1051,6 +1056,8 @@ describe("the factors page served as an htmx fragment", () => {
 });
 
 describe("every view places its heading where the host says", () => {
+  const headingsOf = (html: string) => [...html.matchAll(/<(h[1-6])(?=[\s>])/g)].map((heading) => heading[1]);
+
   async function rendered<Name extends AuthViewName>(one: Case, name: Name, chrome: AuthViewChrome): Promise<string> {
     let html = "";
     const app = guardedApp(
@@ -1073,15 +1080,12 @@ describe("every view places its heading where the host says", () => {
 
   for (const one of CASES) {
     it(`opens ${one.label} on an h1 when its host asks for no level`, async () => {
-      expect(/<h[1-6][\s>]/.exec(await rendered(one, one.name, {}))?.[0]).toBe("<h1 ");
+      expect(headingsOf(await rendered(one, one.name, {}))[0]).toBe("h1");
     });
 
     it(`moves ${one.label}'s heading to the level its host asked for`, async () => {
-      const html = await rendered(one, one.name, { level: 2 });
-
-      expect(html).not.toMatch(/<h1[\s>]/);
-      // The first heading is the view's own; a page with an empty state renders a second below it.
-      expect(/<h[1-6][\s>]/.exec(html)?.[0]).toBe("<h2 ");
+      const headings = headingsOf(await rendered(one, one.name, { level: 2 }));
+      expect({ first: headings[0], h1: headings.filter((heading) => heading === "h1") }).toEqual({ first: "h2", h1: [] });
     });
 
     it(`renders ${one.label} identically whether the chrome props are absent or undefined`, async () => {
@@ -1092,7 +1096,7 @@ describe("every view places its heading where the host says", () => {
 
 describe("the passkey enrollment page's rendered redirect", () => {
   const owing = (seconds: readonly AuthSecondFactorKind[], mandatory: readonly AuthSecondFactorKind[]) =>
-    optionsWith({ users: fakeAuthUserStore([viewer]), sessions: onboardingSessions, factors: fakeFactorRegistry(seconds, mandatory) });
+    optionsWith({ users: createFakeAuthUserStore([viewer]), sessions: onboardingSessions, factors: createFakeFactorRegistry(seconds, mandatory) });
   const redirectOf = async (options: AuthWebOptions) => {
     const html = await (await loaderApp(loadPasskeyEnroll, options, member, "/page", {}, [signedInJustNow]).request("/page")).text();
     return attrOf(html, `data-scope="${PASSKEY_SCOPE}"`, PASSKEY_REDIRECT_ATTR);
@@ -1125,16 +1129,16 @@ function holdingServices(
   { mandatory = [], passkey = false, remaining = 10, storeDown = false, onRead = () => {}, locked = [] }: Holding = {},
 ): Pick<AuthRequestServices, "factors" | "enrollments"> {
   const rows = held.map((kind) => (locked.includes(kind) ? { kind, lockedAt: 1 } : kind));
-  const store = fakeFactorStore(rows, { down: storeDown, onRead });
-  const codes = Object.assign(fakeRecoveryCodeService(), {
+  const store = createFakeFactorStore(rows, { down: storeDown, onRead });
+  const codes = Object.assign(createFakeRecoveryCodeService(), {
     remaining: async () => {
       onRead();
       return ok(remaining);
     },
   });
   const factors = createFactorRegistry(store, {
-    primary: fakeFactorService("email-otp"),
-    second: fakeSecondFactorOffering(passkey ? ["totp-app", "passkey"] : ["totp-app"], mandatory, codes),
+    primary: createFakeFactorService("email-otp"),
+    second: createFakeSecondFactorOffering(passkey ? ["totp-app", "passkey"] : ["totp-app"], mandatory, codes),
   });
   return { factors, enrollments: store };
 }
@@ -1146,7 +1150,7 @@ const choicesOf = (html: string) =>
 
 describe("the verify page's step-up picker", () => {
   const verifyOf = async (held: readonly AuthFactorKind[], path: string) => {
-    const options = optionsWith({ users: fakeAuthUserStore([viewer]), ...holdingServices(held) });
+    const options = optionsWith({ users: createFakeAuthUserStore([viewer]), ...holdingServices(held) });
     const html = await (await loaderApp(loadVerify, options, unproved).request(path)).text();
     return {
       prompt: textOf(html, "div", 'data-slot="card-description"'),
@@ -1191,7 +1195,7 @@ describe("the verify page's step-up picker", () => {
 
 describe("the verify page's step-up picker over a locked authenticator app", () => {
   const verifyOf = async (held: readonly AuthFactorKind[], path: string, locked: readonly AuthFactorKind[] = ["totp-app"]) => {
-    const options = optionsWith({ users: fakeAuthUserStore([viewer]), ...holdingServices(held, { passkey: true, locked }) });
+    const options = optionsWith({ users: createFakeAuthUserStore([viewer]), ...holdingServices(held, { passkey: true, locked }) });
     const res = await loaderApp(loadVerify, options, unproved).request(path);
     const html = await res.text();
     return {
@@ -1274,14 +1278,14 @@ describe("the verify page's lock read", () => {
 
   it("reads no factor rows for a step-up by emailed code alone, which no row can lock", async () => {
     const { services, listed } = counted(holdingServices([]));
-    const res = await loaderApp(loadVerify, optionsWith({ users: fakeAuthUserStore([viewer]), ...services }), unproved).request("/page");
+    const res = await loaderApp(loadVerify, optionsWith({ users: createFakeAuthUserStore([viewer]), ...services }), unproved).request("/page");
     expect({ status: res.status, listed: listed() }).toEqual({ status: 200, listed: 0 });
   });
 
   it("answers 503 when the factor rows behind a second-factor step-up cannot be read", async () => {
     const down = async () => err(new AuthStoreError("unavailable", "test"));
     const { services, listed } = counted(holdingServices(["totp-app", "recovery-code"]), down);
-    const res = await loaderApp(loadVerify, optionsWith({ users: fakeAuthUserStore([viewer]), ...services }), unproved).request("/page");
+    const res = await loaderApp(loadVerify, optionsWith({ users: createFakeAuthUserStore([viewer]), ...services }), unproved).request("/page");
     expect({ status: res.status, listed: listed() }).toEqual({ status: 503, listed: 1 });
   });
 });
@@ -1289,7 +1293,7 @@ describe("the verify page's lock read", () => {
 describe("the verify page's recovery-standing lookup", () => {
   const verifyReading = async (held: readonly AuthFactorKind[], holding: Holding) => {
     let reads = 0;
-    const options = optionsWith({ users: fakeAuthUserStore([viewer]), ...holdingServices(held, { ...holding, onRead: () => (reads += 1) }) });
+    const options = optionsWith({ users: createFakeAuthUserStore([viewer]), ...holdingServices(held, { ...holding, onRead: () => (reads += 1) }) });
     const html = await (await loaderApp(loadVerify, options, unproved).request("/page?next=%2Fapp")).text();
     return { html, reads };
   };
@@ -1335,9 +1339,9 @@ describe("the verify page's resend control after a `?resent` stamp", () => {
   const ASKED = "If another code was due, it is on its way — check your inbox.";
 
   function signinWith(reissueAfterMs: number | null): AuthWebOptions {
-    const primary = { ...fakeFactorService("email-otp"), reissueAfterMs };
-    const services = fakeAuthServices({ factors: createFactorRegistry(fakeFactorStore([]), { primary }) });
-    return fakeAuthWebOptions({ resolveServices: () => services, now: () => NOW });
+    const primary = { ...createFakeFactorService("email-otp"), reissueAfterMs };
+    const services = createFakeAuthServices({ factors: createFactorRegistry(createFakeFactorStore([]), { primary }) });
+    return createFakeAuthWebOptions({ resolveServices: () => services, now: () => NOW });
   }
 
   async function resendControl(query: string, reissueAfterMs: number | null = WINDOW_MS) {
@@ -1408,8 +1412,8 @@ describe("the verify page for a session holding no second factor", () => {
       defer: (work) => void deferred.push(work),
       unlockUrl: (token) => token,
     });
-    const users = fakeAuthUserStore([viewer]);
-    const factors = createFactorRegistry(fakeFactorStore([]), { primary: emailOtp });
+    const users = createFakeAuthUserStore([viewer]);
+    const factors = createFactorRegistry(createFakeFactorStore([]), { primary: emailOtp });
     const signin = createSigninFlow({ keys, users, state, factors, defer: (work) => void deferred.push(work) });
     return { options: optionsWith({ users, factors, signin }), sent, deferred };
   }
@@ -1457,10 +1461,13 @@ describe("the verify page for a session holding no second factor", () => {
 });
 
 describe("the verify page for an owed enrollment beside a confirmed second factor", () => {
-  const owing = optionsWith({ users: fakeAuthUserStore([viewer]), ...holdingServices(["recovery-code"], { mandatory: ["totp-app"] }) });
+  const owing = optionsWith({ users: createFakeAuthUserStore([viewer]), ...holdingServices(["recovery-code"], { mandatory: ["totp-app"] }) });
 
   const verifyMarked = async (stepUpAt: number | null) => {
-    const guard = resolveAuth({ services: fakeAuthServicesResolver({ sessions: fakeAuthSessionStore([viewer]) }), stepUpMaxAgeMs: 30_000 });
+    const guard = resolveAuth({
+      services: createFakeAuthServicesResolver({ sessions: createFakeAuthSessionStore([viewer]) }),
+      stepUpMaxAgeMs: 30_000,
+    });
     const res = await guardedApp((c) => loadVerify(c as never, owing), { ...member, stepUpAt }, "/page", [guard]).request("/page");
     return { status: res.status, location: res.headers.get("location"), prompt: textOf(await res.text(), "div", 'data-slot="card-description"') };
   };
@@ -1483,7 +1490,10 @@ describe("the verify page for an owed enrollment beside a confirmed second facto
   });
 
   it("navigates an htmx request on to the enrollment it still owes with HX-Redirect, and a plain one with 303", async () => {
-    const guard = resolveAuth({ services: fakeAuthServicesResolver({ sessions: fakeAuthSessionStore([viewer]) }), stepUpMaxAgeMs: 30_000 });
+    const guard = resolveAuth({
+      services: createFakeAuthServicesResolver({ sessions: createFakeAuthSessionStore([viewer]) }),
+      stepUpMaxAgeMs: 30_000,
+    });
     const app = guardedApp((c) => loadVerify(c as never, owing), { ...member, stepUpAt: Date.now() - 5_000 }, "/page", [guard]);
     const answers = await Promise.all(
       [{ "HX-Request": "true" }, {}].map(async (headers) => {
@@ -1513,17 +1523,10 @@ describe("the account passkey enrollment page's step-up check", () => {
   const RENDERED = { status: 200, location: null };
 
   const holding = (held: readonly AuthFactorKind[]) =>
-    optionsWith({ users: fakeAuthUserStore([viewer]), ...holdingServices(held, { passkey: true }) });
+    optionsWith({ users: createFakeAuthUserStore([viewer]), ...holdingServices(held, { passkey: true }) });
 
   function enrollApp(options: AuthWebOptions, stepUpAt: number | null, guarded = true): Forge {
-    const guard = requireFreshStepUp({
-      factors: () => holdingServices([]).factors,
-      enrollmentPaths: { kinds: {} },
-      stepUpPath: "/auth/verify",
-      settledPath: "/account/passkeys",
-      freshStepUpMaxAgeMs: WINDOW_MS,
-      now: () => NOW,
-    });
+    const guard = requireFreshStepUp({ stepUpPath: "/auth/verify", freshStepUpMaxAgeMs: WINDOW_MS, now: () => NOW });
     return guardedApp((c) => loadAccountPasskeyEnroll(c as never, options), { ...member, stepUpAt }, "/page", guarded ? [guard] : []);
   }
 
@@ -1559,8 +1562,8 @@ describe("the account passkey enrollment page's step-up check", () => {
   });
 
   it("carries the return-to under the parameter the mount renamed it to", async () => {
-    const services = fakeAuthServices({ users: fakeAuthUserStore([viewer]), ...holdingServices(STEP_UP_HELD, { passkey: true }) });
-    const options = fakeAuthWebOptions({ resolveServices: () => services, returnParam: "back" });
+    const services = createFakeAuthServices({ users: createFakeAuthUserStore([viewer]), ...holdingServices(STEP_UP_HELD, { passkey: true }) });
+    const options = createFakeAuthWebOptions({ resolveServices: () => services, returnParam: "back" });
     expect(await answerOf(enrollApp(options, null))).toEqual({ status: 303, location: "/auth/verify?back=%2Faccount%2Fpasskeys%2Fnew" });
   });
 
@@ -1575,7 +1578,7 @@ describe("the account passkey enrollment page's step-up check", () => {
   it("judges the mark alone, so a fresh one is not sent to verify while the factor demand cannot be read, and the page answers 503", async () => {
     const held = holdingServices(STEP_UP_HELD, { passkey: true });
     const down = { ...held.factors, resolve: async () => err(new Error("store down") as never) };
-    expect(await answerOf(enrollApp(optionsWith({ users: fakeAuthUserStore([viewer]), ...held, factors: down }), NOW))).toEqual({
+    expect(await answerOf(enrollApp(optionsWith({ users: createFakeAuthUserStore([viewer]), ...held, factors: down }), NOW))).toEqual({
       status: 503,
       location: null,
     });
@@ -1603,9 +1606,9 @@ describe("the account passkey enrollment page's step-up check", () => {
 describe("the passkey list's enrollment links", () => {
   it("point both the header action and the empty state at the account enrollment page, which a settled visitor can reach", async () => {
     const options = optionsWith({
-      users: fakeAuthUserStore([viewer]),
-      credentials: fakeAuthCredentialStore([]),
-      factors: fakeFactorRegistry(["passkey"]),
+      users: createFakeAuthUserStore([viewer]),
+      credentials: createFakeAuthCredentialStore([]),
+      factors: createFakeFactorRegistry(["passkey"]),
     });
     const html = await (await loaderApp(loadPasskeyList, options, admin).request("/page")).text();
     expect([attrOf(html, 'data-ref="passkey-enroll"', "href"), attrOf(html, 'data-ref="passkey-enroll-empty"', "href")]).toEqual([
@@ -1618,9 +1621,9 @@ describe("the passkey list's enrollment links", () => {
 describe("the passkey backup prompt", () => {
   it("is left off the one-passkey page, which shows a single row whatever the visitor holds", async () => {
     const options = optionsWith({
-      users: fakeAuthUserStore([viewer]),
-      credentials: fakeAuthCredentialStore([fakeAuthCredential({ id: "c1", userId: "u9" })]),
-      factors: fakeFactorRegistry(["passkey"]),
+      users: createFakeAuthUserStore([viewer]),
+      credentials: createFakeAuthCredentialStore([createFakeAuthCredential({ id: "c1", userId: "u9" })]),
+      factors: createFakeFactorRegistry(["passkey"]),
     });
     const app = guardedApp(
       async (c) => {
@@ -1636,7 +1639,7 @@ describe("the passkey backup prompt", () => {
 
 describe("authAfterStepUpTarget", () => {
   const targetOf = async (held: ReturnType<typeof holdingServices>, verified: AuthFactorKind) => {
-    const options = optionsWith({ users: fakeAuthUserStore([viewer]), ...held });
+    const options = optionsWith({ users: createFakeAuthUserStore([viewer]), ...held });
     const app = guardedApp(async (c) => targetResponse(await authAfterStepUpTarget(c, options, member, verified, "/otherwise")), member);
     return (await app.request("/page?next=%2Fapp")).text();
   };
@@ -1681,23 +1684,30 @@ describe("authAfterStepUpTarget", () => {
   }
 
   it("answers 503 when the store cannot say where they stand, never the page they were going to", async () => {
-    const options = optionsWith({ users: fakeAuthUserStore([viewer]), ...holdingServices(["totp-app"], { storeDown: true }) });
+    const options = optionsWith({ users: createFakeAuthUserStore([viewer]), ...holdingServices(["totp-app"], { storeDown: true }) });
     expect(await statusTo((c) => authAfterStepUpTarget(c, options, member, "totp-app", "/otherwise"))).toBe(503);
+  });
+
+  it("keeps an onward page that already carries its return-to as it is, rather than wrapping the page around itself", async () => {
+    const options = optionsWith({ users: createFakeAuthUserStore([viewer]), ...holdingServices(["totp-app"]) });
+    const otherwise = "/account/recovery-codes?next=%2Fsettings";
+    const app = guardedApp(async (c) => targetResponse(await authAfterStepUpTarget(c, options, member, "totp-app", otherwise)), member);
+    expect(await (await app.request("/page?next=%2Fapp")).text()).toBe(otherwise);
   });
 });
 
 describe("the recovery-code resolvers", () => {
   it("keeps a mandatory passkey's removal disabled however many recovery codes stand beside it", async () => {
     const options = optionsWith({
-      users: fakeAuthUserStore([viewer]),
-      credentials: fakeAuthCredentialStore([fakeAuthCredential({ id: "c1", userId: "u9" })]),
+      users: createFakeAuthUserStore([viewer]),
+      credentials: createFakeAuthCredentialStore([createFakeAuthCredential({ id: "c1", userId: "u9" })]),
       ...holdingServices(["passkey", "recovery-code"], { passkey: true, mandatory: ["passkey"] }),
     });
     expect(await mandatoryOn("accountPasskeys", options)).toBe(true);
   });
 
   it("lists an implicit factor on the factors panel as always on, and an explicit one without a row as not set up", async () => {
-    const options = optionsWith({ ...holdingServices([]), credentials: fakeAuthCredentialStore([]) });
+    const options = optionsWith({ ...holdingServices([]), credentials: createFakeAuthCredentialStore([]) });
     const app = guardedApp(async (c) => {
       const view = await resolveAuthView(c, options, { name: "accountFactors", guarded: AUTH_VIEW_GUARDS.accountFactors });
       return view.ok ? Response.json(view.data.props.factors) : view.error;
@@ -1724,14 +1734,14 @@ describe("the recovery-code resolvers", () => {
   });
 
   it("offers an administrator the reset of someone else's factors, posted with a token minted for that account's reset path", async () => {
-    const options = optionsWith({ admin: fakeAdminUserStore([...roster, viewer]), ...holdingServices(["totp-app"]) });
+    const options = optionsWith({ admin: createFakeAdminUserStore([...roster, viewer]), ...holdingServices(["totp-app"]) });
     const html = await (await loaderApp(loadAdminUserFactors, options, admin, "/page/:id").request("/page/u2")).text();
     const form = elementOf(html, "form", 'action="/admin/users/u2/factors/reset"');
     expect(attrOf(form, 'name="_csrf"', "value")).toBe("csrf-for:/admin/users/u2/factors/reset");
   });
 
   it("offers an administrator the lock clearing of someone else's factors, on its own path and token beside the reset", async () => {
-    const options = optionsWith({ admin: fakeAdminUserStore([...roster, viewer]), ...holdingServices(["totp-app"]) });
+    const options = optionsWith({ admin: createFakeAdminUserStore([...roster, viewer]), ...holdingServices(["totp-app"]) });
     const html = await (await loaderApp(loadAdminUserFactors, options, admin, "/page/:id").request("/page/u2")).text();
     const form = elementOf(html, "form", 'action="/admin/users/u2/factors/unlock"');
     expect({ token: attrOf(form, 'name="_csrf"', "value"), button: tagOf(form, 'data-ref="factors-clear-locks"') !== "" }).toEqual({
@@ -1741,13 +1751,13 @@ describe("the recovery-code resolvers", () => {
   });
 
   it("titles an administrator's view of someone else's factors by the same word the holder's own page uses", async () => {
-    const options = optionsWith({ admin: fakeAdminUserStore([...roster, viewer]), ...holdingServices(["totp-app"]) });
+    const options = optionsWith({ admin: createFakeAdminUserStore([...roster, viewer]), ...holdingServices(["totp-app"]) });
     const html = await (await loaderApp(loadAdminUserFactors, options, admin, "/page/:id").request("/page/u2")).text();
     expect(/<title>([^<]*)<\/title>/.exec(html)?.[1]).toBe("Factors");
   });
 
   it("offers neither the reset nor the lock clearing on an administrator's own factors", async () => {
-    const options = optionsWith({ admin: fakeAdminUserStore([...roster, viewer]), ...holdingServices(["totp-app"]) });
+    const options = optionsWith({ admin: createFakeAdminUserStore([...roster, viewer]), ...holdingServices(["totp-app"]) });
     const html = await (await loaderApp(loadAdminUserFactors, options, admin, "/page/:id").request("/page/u9")).text();
     expect(elementsOf(html, "form", 'action="/admin/users/u9/factors/reset"')).toEqual([]);
     expect(tagOf(html, 'data-ref="factors-reset"')).toBe("");
@@ -1756,7 +1766,7 @@ describe("the recovery-code resolvers", () => {
   });
 
   it("counts the confirmed set's unused codes on the codes page, and posts each form on its own path and token", async () => {
-    const options = optionsWith({ users: fakeAuthUserStore([viewer]), ...holdingServices(["totp-app", "recovery-code"], { remaining: 3 }) });
+    const options = optionsWith({ users: createFakeAuthUserStore([viewer]), ...holdingServices(["totp-app", "recovery-code"], { remaining: 3 }) });
     const html = await (
       await loaderApp(loadRecoveryCodes, options, member, "/page", { issuedCodes: ["AAAA-BBBB"] }).request("/page?next=%2Fapp")
     ).text();
@@ -1773,7 +1783,7 @@ describe("the recovery-code resolvers", () => {
   });
 
   it("reports no codes for an account whose set was never confirmed, whatever a staged set holds", async () => {
-    const options = optionsWith({ users: fakeAuthUserStore([viewer]), ...holdingServices(["totp-app"], { remaining: 7 }) });
+    const options = optionsWith({ users: createFakeAuthUserStore([viewer]), ...holdingServices(["totp-app"], { remaining: 7 }) });
     const html = await (await loaderApp(loadRecoveryCodes, options, member).request("/page")).text();
     expect(textOf(html, "span", 'data-ref="recovery-remaining"')).toBe("You have no recovery codes yet.");
   });
@@ -1781,9 +1791,9 @@ describe("the recovery-code resolvers", () => {
 
 describe("the factors panel's enrollment rows", () => {
   it("lists a begun enrollment that was never confirmed as pending since it began", async () => {
-    const store = fakeFactorStore([{ kind: "totp-app", confirmedAt: null, createdAt: 42 }]);
-    const factors = fakeFactorRegistry(["totp-app"], [], store);
-    const options = optionsWith({ factors, enrollments: store, credentials: fakeAuthCredentialStore([]) });
+    const store = createFakeFactorStore([{ kind: "totp-app", confirmedAt: null, createdAt: 42 }]);
+    const factors = createFakeFactorRegistry(["totp-app"], [], store);
+    const options = optionsWith({ factors, enrollments: store, credentials: createFakeAuthCredentialStore([]) });
     const app = guardedApp(async (c) => {
       const view = await resolveAuthView(c, options, { name: "accountFactors", guarded: AUTH_VIEW_GUARDS.accountFactors });
       return view.ok ? Response.json(view.data.props.factors) : view.error;
@@ -1796,7 +1806,7 @@ describe("the factors panel's enrollment rows", () => {
   });
 
   it("answers 503 when the enrollment rows cannot be read", async () => {
-    const options = optionsWith({ ...holdingServices(["totp-app"], { storeDown: true }), credentials: fakeAuthCredentialStore([]) });
+    const options = optionsWith({ ...holdingServices(["totp-app"], { storeDown: true }), credentials: createFakeAuthCredentialStore([]) });
     expect((await loaderApp(loadAccountFactors, options, member).request("/page")).status).toBe(503);
   });
 });
@@ -1819,13 +1829,13 @@ function storedOptions(held: readonly FakeAuthFactor[], { offered = ["totp-app"]
   const listing = <kind extends AuthSecondFactorKind | "recovery-code">(kind: kind): EnrollableFactorService<kind> =>
     refuseListing
       ? {
-          ...fakeFactorService(kind),
+          ...createFakeFactorService(kind),
           listEnrollments: () => {
             throw new Error(`listEnrollments consulted for "${kind}"`);
           },
         }
       : {
-          ...fakeFactorService(kind),
+          ...createFakeFactorService(kind),
           listEnrollments: async (userId: string) => {
             const listed = await enrollments.listByUser(userId);
             return listed.ok ? ok(listed.data.filter((factor) => factor.kind === kind)) : listed;
@@ -1833,8 +1843,8 @@ function storedOptions(held: readonly FakeAuthFactor[], { offered = ["totp-app"]
         };
   const codes = Object.assign(listing("recovery-code"), { remaining: async () => ok(4) });
   const factors = createFactorRegistry(enrollments, {
-    primary: fakeFactorService("email-otp"),
-    second: fakeSecondFactorOffering(offered.map(listing), [], codes),
+    primary: createFakeFactorService("email-otp"),
+    second: createFakeSecondFactorOffering(offered.map(listing), [], codes),
   });
   const options = optionsWith({ factors, enrollments, credentials: createCredentialStore(client) });
   return { options, statements: () => db.calls.map((call) => squashSql(call.sql)).toSorted() };
@@ -1942,22 +1952,22 @@ interface Laying {
 }
 
 function laidOut(
-  rows: Parameters<typeof fakeFactorStore>[0],
+  rows: Parameters<typeof createFakeFactorStore>[0],
   { seconds = ["totp-app", "passkey"], mandatory = [], remaining = 5, storeDown = false, credentialsDown = false }: Laying = {},
 ): AuthWebOptions {
-  const store = fakeFactorStore(rows, { down: storeDown });
-  const codes = Object.assign(fakeRecoveryCodeService(), {
+  const store = createFakeFactorStore(rows, { down: storeDown });
+  const codes = Object.assign(createFakeRecoveryCodeService(), {
     remaining: async () => (remaining === "down" ? err(new AuthStoreError("unavailable", "remaining")) : ok(remaining)),
   });
   const factors = createFactorRegistry(store, {
-    primary: fakeFactorService("email-otp"),
-    second: fakeSecondFactorOffering(seconds, mandatory, codes),
+    primary: createFakeFactorService("email-otp"),
+    second: createFakeSecondFactorOffering(seconds, mandatory, codes),
   });
-  const listed = fakeAuthCredentialStore([fakeAuthCredential({ id: "c1", userId: "u9" })]);
+  const listed = createFakeAuthCredentialStore([createFakeAuthCredential({ id: "c1", userId: "u9" })]);
   const passkeys = credentialsDown
     ? { ...listed, listByUser: async () => err(new AuthStoreError("unavailable", "credentials.listByUser")) }
     : listed;
-  return optionsWith({ users: fakeAuthUserStore([viewer]), factors, enrollments: store, credentials: passkeys });
+  return optionsWith({ users: createFakeAuthUserStore([viewer]), factors, enrollments: store, credentials: passkeys });
 }
 
 async function panelFactorsOf(options: AuthWebOptions): Promise<unknown> {
@@ -2003,9 +2013,9 @@ async function statusTo(target: (c: AppContext) => Promise<Result<string, Respon
 describe("the passkey and authenticator-app pages disable removing a mandatory factor", () => {
   const pageOptions = (mandatory: readonly AuthSecondFactorKind[], held: readonly AuthFactorKind[], passkeys = 1) =>
     optionsWith({
-      users: fakeAuthUserStore([viewer]),
-      credentials: fakeAuthCredentialStore(
-        Array.from({ length: passkeys }, (_, index) => fakeAuthCredential({ id: `c${index + 1}`, userId: "u9" })),
+      users: createFakeAuthUserStore([viewer]),
+      credentials: createFakeAuthCredentialStore(
+        Array.from({ length: passkeys }, (_, index) => createFakeAuthCredential({ id: `c${index + 1}`, userId: "u9" })),
       ),
       ...holdingServices(held, { passkey: true, mandatory }),
     });
@@ -2117,8 +2127,8 @@ describe("the factor resolvers reading one account's rows at once", () => {
   });
 
   it("holds no standing on rows left behind by a deployment that has stopped offering second factors", async () => {
-    const store = fakeFactorStore(["totp-app", "passkey", "recovery-code"]);
-    const factors = fakeFactorRegistry([], [], store);
+    const store = createFakeFactorStore(["totp-app", "passkey", "recovery-code"]);
+    const factors = createFakeFactorRegistry([], [], store);
     expect(await standingOf(optionsWith({ factors, enrollments: store }))).toEqual({ recoverable: false, confirmed: false, remaining: null });
   });
 
@@ -2136,10 +2146,10 @@ describe("the factor resolvers reading one account's rows at once", () => {
   });
 
   it("answers 503 after an enrollment when the factor demand cannot be read, rather than guessing a page", async () => {
-    const store = fakeFactorStore([]);
-    const factors = fakeFactorRegistry(["totp-app"], [], store);
+    const store = createFakeFactorStore([]);
+    const factors = createFakeFactorRegistry(["totp-app"], [], store);
     const down = { ...factors, resolve: async () => err(new AuthStoreError("unavailable", "factors.resolve")) };
-    const failing = optionsWith({ users: fakeAuthUserStore([viewer]), factors: down, enrollments: store });
+    const failing = optionsWith({ users: createFakeAuthUserStore([viewer]), factors: down, enrollments: store });
     expect(await statusTo((c) => authAfterEnrollTarget(c, failing, member, "totp-app", "/otherwise"))).toBe(503);
   });
 
@@ -2183,13 +2193,14 @@ describe("the pages rendering a passkey's onward redirect answer 503 when the fa
   const answerOf = async (res: Response) => ({ status: res.status, location: res.headers.get("location"), body: await res.text() });
 
   it("answers the owed passkey enrollment page with 503", async () => {
-    const registry = fakeFactorRegistry(["passkey"], ["passkey"]);
+    const registry = createFakeFactorRegistry(["passkey"], ["passkey"]);
     const down = { ...registry, resolve: async () => err(new AuthStoreError("unavailable", "factors.resolve")) };
-    const res = await loaderApp(loadPasskeyEnroll, optionsWith({ users: fakeAuthUserStore([viewer]), factors: down }), member).request("/page");
+    const res = await loaderApp(loadPasskeyEnroll, optionsWith({ users: createFakeAuthUserStore([viewer]), factors: down }), member).request(
+      "/page",
+    );
     expect(await answerOf(res)).toEqual({ status: 503, location: null, body: "Service Unavailable" });
   });
 
-  // The onward target reuses the demand's own resolution, so the read left to fail is the code count.
   it("answers the passkey step-up page with 503 when the recovery codes it would weigh cannot be counted", async () => {
     const options = laidOut([{ kind: "passkey" }, { kind: "recovery-code" }], { remaining: "down" });
     const res = await loaderApp(loadVerify, options, unproved).request("/page?factor=passkey");
@@ -2209,23 +2220,17 @@ describe("the authenticator-app replacement page", () => {
   } as TotpReplaceableFactorService;
 
   function replaceOptions(service: AuthSecondFactorService = replaceable): AuthWebOptions {
-    const store = fakeFactorStore(["totp-app"]);
-    const services = fakeAuthServices({
-      users: fakeAuthUserStore([viewer]),
-      factors: createFactorRegistry(store, { primary: fakeFactorService("email-otp"), second: fakeSecondFactorOffering([service]) }),
+    const store = createFakeFactorStore(["totp-app"]);
+    const services = createFakeAuthServices({
+      users: createFakeAuthUserStore([viewer]),
+      factors: createFactorRegistry(store, { primary: createFakeFactorService("email-otp"), second: createFakeSecondFactorOffering([service]) }),
       enrollments: store,
     });
-    return fakeAuthWebOptions({ resolveServices: () => services, now: () => NOW });
+    return createFakeAuthWebOptions({ resolveServices: () => services, now: () => NOW });
   }
 
   function page(load: Loader, options: AuthWebOptions, stepUpAt: number | null, path = "/page"): Promise<Response> {
-    const guard = requireFreshStepUp({
-      factors: () => holdingServices([]).factors,
-      enrollmentPaths: { kinds: {} },
-      stepUpPath: "/auth/verify",
-      settledPath: "/account/passkeys",
-      now: () => NOW,
-    });
+    const guard = requireFreshStepUp({ stepUpPath: "/auth/verify", now: () => NOW });
     const session = createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie);
     return guardedApp((c) => load(c as never, options), { ...member, stepUpAt }, "/page", [session, guard]).request(path);
   }
@@ -2250,7 +2255,6 @@ describe("the authenticator-app replacement page", () => {
     });
   });
 
-  // The guard lets a `GET` through on any step-up, so the page is what holds a stale one back.
   it("sends a stale step-up to verify, returning here, before reading anything", async () => {
     let peeked = 0;
     const counted = {
@@ -2307,7 +2311,6 @@ describe("the authenticator-app replacement page", () => {
     ]);
   });
 
-  // A second app row is impossible, so "add a new one before you remove the old one" leads a TOTP-only user nowhere.
   it("sends a visitor back from a recovery code to replace their app, rather than to add a second one", async () => {
     const html = await (await page(loadAccountFactors, replaceOptions(), NOW - 1, "/page?recovered=1")).text();
     expect({
@@ -2333,7 +2336,6 @@ describe("the authenticator-app pages on a GET, over the real factor", () => {
   const REUSE_MS = 15 * 60_000;
   const FRESH_MS = 900_000;
   const SECRET = new Uint8Array(20).fill(7);
-  // The length a minted session token has, so the session reads it as signed in and hands the factor its hash.
   const SESSION_TOKEN = "t".repeat(43);
   type Seeded = "none" | { readonly confirmedAt: number | null; readonly createdAt: number };
 
@@ -2359,7 +2361,7 @@ describe("the authenticator-app pages on a GET, over the real factor", () => {
             },
           ];
     const writes: string[] = [];
-    const base = fakeFactorStore([]);
+    const base = createFakeFactorStore([]);
     const factorStore: FactorStore = {
       ...base,
       listByUser: async (userId) => ok(rows.filter((row) => row.userId === userId)),
@@ -2404,26 +2406,19 @@ describe("the authenticator-app pages on a GET, over the real factor", () => {
       peek: async (key) => ok(held.get(key) ?? null),
     };
     const real = createTotpAppFactor({ keys, factors: factorStore, challenges, issuer: "Forge", account: () => viewer.email });
-    // Owed and signed in just now, so the onboarding mount admits the session as the account mount does.
-    const sessions = fakeAuthSessionStore([viewer]);
+    const sessions = createFakeAuthSessionStore([viewer]);
     await sessions.create({ tokenHash: await sha256(SESSION_TOKEN), userId: member.userId, signedInAt: at - 1, signedInWith: "email-otp" }, null);
-    const services = fakeAuthServices({
-      users: fakeAuthUserStore([viewer]),
+    const services = createFakeAuthServices({
+      users: createFakeAuthUserStore([viewer]),
       sessions,
       factors: createFactorRegistry(factorStore, {
-        primary: fakeFactorService("email-otp"),
-        second: fakeSecondFactorOffering([service === undefined ? real : service(real)], ["totp-app"]),
+        primary: createFakeFactorService("email-otp"),
+        second: createFakeSecondFactorOffering([service === undefined ? real : service(real)], ["totp-app"]),
       }),
       enrollments: factorStore,
     });
-    const options = fakeAuthWebOptions({ resolveServices: () => services, now: () => at });
-    const guard = requireFreshStepUp({
-      factors: () => holdingServices([]).factors,
-      enrollmentPaths: { kinds: {} },
-      stepUpPath: "/auth/verify",
-      settledPath: "/account/passkeys",
-      now: () => at,
-    });
+    const options = createFakeAuthWebOptions({ resolveServices: () => services, now: () => at });
+    const guard = requireFreshStepUp({ stepUpPath: "/auth/verify", now: () => at });
     const session = createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie);
     const signedInToken: Middleware = (context, next) => {
       sessionCtx.get(context).set(AUTH_SESSION_TOKEN_KEY, SESSION_TOKEN);
@@ -2434,8 +2429,8 @@ describe("the authenticator-app pages on a GET, over the real factor", () => {
       const res = await app.request("/page");
       return { status: res.status, location: res.headers.get("location"), html: await res.text() };
     };
-    const begin = async (keep: Uint8Array<ArrayBuffer>) => real.beginEnrollment(member.userId, at, { binding: null, keep });
-    const beginReplacement = async () => real.beginReplacement(member.userId, at, { binding: null, keep: await sha256(SESSION_TOKEN) });
+    const begin = async (sessionTokenHash: Uint8Array<ArrayBuffer>) => real.beginEnrollment(member.userId, at, { binding: null, sessionTokenHash });
+    const beginReplacement = async () => real.beginReplacement(member.userId, at, { binding: null, sessionTokenHash: await sha256(SESSION_TOKEN) });
     return { writes, held, spends, get, begin, beginReplacement };
   }
 

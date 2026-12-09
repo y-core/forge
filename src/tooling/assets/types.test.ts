@@ -3,17 +3,15 @@ import { describe, expect, it } from "bun:test";
 import type { BuildOptions, BuildResult, Metafile } from "esbuild";
 import type { Blob, Face } from "harfbuzzjs";
 
-import { SITE_FILES } from "../../site/robots";
-import { v } from "../../validation/mod";
-import { AssetsConfigSchema, SITE_OUTPUTS } from "./types";
+import { v } from "../../validation/validation";
+import { AssetsConfigSchema, siteOutputs } from "./types";
 import type { EsbuildBuildOptions, EsbuildBuildResult, EsbuildMetafile, EsbuildModule, HarfbuzzModule, SharpRasterizer } from "./types";
 
 const parse = (value: unknown) => v.safeParse(AssetsConfigSchema, value);
 
-describe("SITE_OUTPUTS", () => {
+describe("siteOutputs", () => {
   it("names the site files a site block writes into its outDir, relative to it", () => {
-    expect(SITE_OUTPUTS).toEqual(SITE_FILES.map((file) => file.slice(1)));
-    expect(SITE_OUTPUTS).toEqual(["robots.txt", "sitemap.xml"]);
+    expect(siteOutputs).toEqual(["robots.txt", "sitemap.xml"]);
   });
 });
 
@@ -84,8 +82,6 @@ describe("AssetsConfigSchema — js bundles", () => {
     expect(parse({ js: { bundles: [{ entry: "a.ts", outdir: "js/islands" }] } }).success).toBe(true);
   });
 
-  // The build cleans this directory before writing into it, so an outdir naming the asset root
-  // would delete every sibling group's output alongside its own.
   it("rejects an outdir that is the asset root, empty, upward or absolute", () => {
     for (const outdir of [".", "", "..", "../elsewhere", "/etc", "js/../.."]) {
       expect(parse({ js: { bundles: [{ entry: "a.ts", outdir }] } }).success).toBe(false);
@@ -157,13 +153,29 @@ describe("AssetsConfigSchema — sprites and cursors", () => {
     expect(parse({ sprites: { icons: { target: "s.svg", sources: unpinned } } }).success).toBe(false);
   });
 
+  it("rejects a sprite target that is not an .svg file, naming the rule", () => {
+    const result = parse({ sprites: { ui: { target: "sprites/ui", sources: [] } } });
+    expect(result.issues?.map((issue) => issue.message)).toEqual(["a sprite target is an `.svg` file"]);
+  });
+
+  it("rejects a sprite group key that cannot name an export, and two keys naming the same one", () => {
+    const group = { target: "s.svg", sources: [] };
+    expect(parse({ sprites: { "24px": group } }).success).toBe(false);
+    const twins = parse({ sprites: { "ui-x": group, ui_x: { target: "t.svg", sources: [] } } });
+    expect(twins.issues?.map((issue) => issue.message)).toEqual(['sprite group keys "ui-x" and "ui_x" generate the same export name']);
+  });
+
   it("rejects a sprite group missing its target", () => {
     expect(parse({ sprites: { icons: { sources: [] } } }).success).toBe(false);
   });
 
+  it("accepts a cursors block with no target, since nothing reads one", () => {
+    const cursors = { themes: { light: ":root" }, sources: [{ path: "cur", files: ["a.svg"], template: { path: "tpl", file: "t.svg" } }] };
+    expect(parse({ cursors }).success).toBe(true);
+  });
+
   it("accepts a cursors block with themes, per-theme vars and a template", () => {
     const cursors = {
-      target: "cursors",
       css: "cursors.css",
       themes: { light: "#000" },
       sources: [{ path: "cur", files: ["a.svg"], template: { path: "tpl", file: "t.svg" } }],
@@ -173,7 +185,7 @@ describe("AssetsConfigSchema — sprites and cursors", () => {
   });
 
   it("rejects a cursor source with no template", () => {
-    expect(parse({ cursors: { target: "c", themes: {}, sources: [{ path: "cur", files: [] }] } }).success).toBe(false);
+    expect(parse({ cursors: { themes: {}, sources: [{ path: "cur", files: [] }] } }).success).toBe(false);
   });
 });
 
@@ -332,8 +344,6 @@ describe("AssetsConfigSchema — site", () => {
   });
 });
 
-// Each binding is typed by the local interface and assigned the installed peer, so a peer release
-// that drops or reshapes a member forge calls fails `bun check` here.
 describe("optional peer surfaces", () => {
   it("are met by the installed esbuild", async () => {
     const esbuild: EsbuildModule = await import("esbuild");

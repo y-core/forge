@@ -1,10 +1,14 @@
 import { base64urlEncode, randomBytes } from "../../crypto/primitives/mod";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
-import { AUTH_PASSKEY_ASSERTION_ID_MAX, AUTH_PASSKEY_ASSERTION_ID_SHAPE } from "../config";
 import { AuthStoreError } from "../errors";
 import { verifyPasskeyAuthentication } from "../passkey/authenticate";
-import { createPasskeyRegistrationOptions, createPasskeyRequestOptions, passkeyAlgorithms, passkeyTtlSeconds } from "../passkey/options";
+import {
+  createPasskeyRegistrationOptions,
+  createPasskeyRequestOptions,
+  resolvePasskeyAlgorithms,
+  resolvePasskeyTtlSeconds,
+} from "../passkey/options";
 import { verifyPasskeyRegistration } from "../passkey/register";
 import type { PasskeyAssertionCredential, PasskeyAuthenticationReason } from "../passkey/types";
 import type { PasskeyCeremonyOptions } from "../passkey/types";
@@ -48,8 +52,6 @@ function parseRegistrationCredential(presented: unknown): PasskeyRegistrationCre
   };
 }
 
-// The name the visitor typed rides in the factor's own opaque payload rather than in a fourth
-// parameter on `completeEnrollment`, which every other factor would then carry for nothing.
 function parseEnrollment(presented: string): { credential: PasskeyRegistrationCredential; label: string | null } | null {
   const envelope = jsonObject(presented);
   const credential = parseRegistrationCredential(envelope?.credential);
@@ -62,10 +64,6 @@ function parseEnrollment(presented: string): { credential: PasskeyRegistrationCr
 function parseAssertionCredential(presented: string): PasskeyAssertionCredential | null {
   const fields = ceremonyFields(jsonObject(presented));
   if (!fields) return null;
-  // Bounded and shaped before the store: an id of any length and any alphabet otherwise reaches
-  // `findByCredentialId` as a bind parameter.
-  if (fields.id.length === 0 || fields.id.length > AUTH_PASSKEY_ASSERTION_ID_MAX) return null;
-  if (!AUTH_PASSKEY_ASSERTION_ID_SHAPE.test(fields.id)) return null;
   const { clientDataJSON, authenticatorData, signature, userHandle } = fields.response;
   if (typeof clientDataJSON !== "string" || typeof authenticatorData !== "string" || typeof signature !== "string") return null;
   return { id: fields.id, response: { clientDataJSON, authenticatorData, signature, ...(typeof userHandle === "string" ? { userHandle } : {}) } };
@@ -84,14 +82,16 @@ function ceremonyReason(error: PasskeyAuthenticationReason | PasskeyRegistration
   return error === "challenge-not-found" ? "expired" : "unrecognized";
 }
 
-// A passkey only ever steps up, and a step-up exists to demand a fresh human gesture — so
-// verification is required, with no role left to weaken it.
+function registrationReason(error: PasskeyRegistrationReason | AuthStoreError): AuthFactorReason {
+  return error instanceof AuthStoreError && error.code === "conflict" ? "already-enrolled" : ceremonyReason(error);
+}
+
 /** Runs the passkey ceremonies behind the factor contract, always requiring the authenticator to verify the user. @public */
 export function createPasskeyFactor(options: PasskeyFactorOptions): EnrollableFactorService<"passkey"> {
   const userVerification = "required";
   const requireUserVerification = true;
-  const ttlSeconds = passkeyTtlSeconds("createPasskeyFactor", options.ttlSeconds);
-  const algorithms = passkeyAlgorithms("createPasskeyFactor", options.algorithms);
+  const ttlSeconds = resolvePasskeyTtlSeconds("createPasskeyFactor", options.ttlSeconds);
+  const algorithms = resolvePasskeyAlgorithms("createPasskeyFactor", options.algorithms);
 
   function ceremonyOptions(): PasskeyCeremonyOptions {
     return {
@@ -161,7 +161,7 @@ export function createPasskeyFactor(options: PasskeyFactorOptions): EnrollableFa
     if (!credential) return err("unrecognized");
     const verified = await verifyPasskeyAuthentication(
       { ...verifyOptions(), users: options.users },
-      { sessionId: options.sessionId, credential, origin: { keep: caller.keep } },
+      { sessionId: options.sessionId, credential, origin: { sessionTokenHash: caller.sessionTokenHash } },
       at,
     );
     if (!verified.ok) return err(ceremonyReason(verified.error));
@@ -196,21 +196,19 @@ export function createPasskeyFactor(options: PasskeyFactorOptions): EnrollableFa
   ): Promise<Result<AuthFactor, AuthFactorReason>> {
     const enrollment = parseEnrollment(presented);
     if (!enrollment) return err("unrecognized");
-    const origin = { keep: caller.keep };
+    const origin = { sessionTokenHash: caller.sessionTokenHash };
     const verified = await verifyPasskeyRegistration(
       verifyOptions(),
       { sessionId: options.sessionId, userId, credential: enrollment.credential, label: enrollment.label, origin },
       at,
     );
-    if (!verified.ok) return err(ceremonyReason(verified.error));
+    if (!verified.ok) return err(registrationReason(verified.error));
 
-    // The ceremony is the confirmation: the user held the authenticator and answered its prompt,
-    // which is the same proof a later step-up would ask for.
     const existing = await options.factors.find(userId, "passkey");
     if (!existing.ok) return err("unavailable");
     if (existing.data?.confirmedAt != null) return ok(existing.data);
     if (existing.data) {
-      const confirmed = await options.factors.confirm(existing.data.id, userId, at, origin);
+      const confirmed = await options.factors.confirm({ id: existing.data.id, userId, at, origin });
       if (!confirmed.ok) return err("unavailable");
       return ok({ ...existing.data, confirmedAt: at, updatedAt: at });
     }
@@ -231,7 +229,6 @@ export function createPasskeyFactor(options: PasskeyFactorOptions): EnrollableFa
     enrollment: "explicit",
     capabilities: { stepUp: true },
     challengeTtlMs: ttlSeconds * 1000,
-    // A ceremony, not a code: there is no field for a page to size.
     codeDigits: null,
     codePeriodSeconds: null,
     reissueAfterMs: null,

@@ -5,16 +5,17 @@ import process, { exit } from "node:process";
 
 import { CliError } from "../../cli/errors";
 import type { CliContext, SpawnSync } from "../../cli/types";
-import { PLAIN } from "../../term/color";
+import { stylePlain } from "../../term/color";
+import type { TableSection } from "../../term/types";
 import { buildSyncSections, commitSyncConfig, isRunFailing, reconcileSyncAccount } from "../account/commands";
 import type { SyncReport } from "../account/types";
+import { loadWranglerConfig } from "../config/parse";
 import { inWorkersBuilds, runDeployVerb } from "../dev/deploy";
 import type { JudgedRun } from "../dev/types";
 import { readDeployedSecretStatus } from "../secrets/commands";
 import { SECRETS_MODULE_DEFAULT } from "../secrets/fixtures";
 import { BUILD_DEPLOY_STEP, describeSecretStatus } from "../secrets/status";
-import type { TableSection } from "../types";
-import { buildZoneSections, describeZoneReport, loadSiteConfigModule, reconcileZone, zoneRunFailed } from "../zone/commands";
+import { buildZoneSections, describeZoneReport, loadSiteConfigModule, reconcileZone, SITE_CONFIG_DEFAULT, zoneRunFailed } from "../zone/commands";
 import type { ApplyCommandDeps, ApplyInput, ApplyMigrate, ApplyStep, ApplyStepOutcome } from "./types";
 
 function secretsStep(deps: ApplyCommandDeps): ApplyStep {
@@ -43,16 +44,15 @@ function writtenSection(path: string, edits: number): TableSection {
   return { title: `Updated ${path}`, rows: [], footers: [`${edits} value${edits === 1 ? "" : "s"} spliced in; every other byte is unchanged`] };
 }
 
-function syncStep(): ApplyStep {
+function syncStep(deps: ApplyCommandDeps): ApplyStep {
   return {
     name: "sync",
     command: "forge cf sync --commit",
     run: async (input) => {
-      const pass = await reconcileSyncAccount({
-        config: input.config,
-        commit: input.commit,
-        ...(input.secrets === undefined ? {} : { secrets: input.secrets }),
-      });
+      const pass = await reconcileSyncAccount(
+        { config: input.config, env: null, commit: input.commit, ...(input.secrets === undefined ? {} : { secrets: input.secrets }) },
+        deps.remote,
+      );
       const sections = buildSyncSections(pass.report.results, pass.report.prefix, pass.report.notes, input.style);
       let write: ReturnType<typeof commitSyncConfig>;
       try {
@@ -73,9 +73,7 @@ function syncStep(): ApplyStep {
   };
 }
 
-const SITE_CONFIG_DEFAULT = "config/site.config.ts";
-
-function zoneStep(): ApplyStep {
+function zoneStep(deps: ApplyCommandDeps): ApplyStep {
   return {
     name: "zone",
     command: "forge cf sync zone --commit",
@@ -86,7 +84,7 @@ function zoneStep(): ApplyStep {
         return { kind: "failing", reason: `No site config at ${site}, the path --site names`, sections: [], report: undefined };
       }
       if ((await loadSiteConfigModule(input.root, site)).zone === null) return { kind: "skipped", reason: `${site} declares no \`zone\`` };
-      const run = await reconcileZone({ config: site, wrangler: input.config, commit: input.commit }, input.root);
+      const run = await reconcileZone({ config: site, wrangler: input.config, commit: input.commit }, input.root, deps.remote);
       const sections = buildZoneSections(run, input.style);
       const report = describeZoneReport(run);
       if (!zoneRunFailed(run)) return { kind: "done", sections, report };
@@ -98,7 +96,7 @@ function zoneStep(): ApplyStep {
 function migrateStep(migrate: ApplyMigrate): ApplyStep {
   return {
     name: "migrate",
-    command: "forge db migrate --target remote --yes",
+    command: MIGRATE_COMMAND,
     run: async (input) => {
       const outcome = await migrate({ commit: input.commit, root: input.root, config: input.config, ctx: input.ctx });
       if (outcome.kind === "skipped") return { kind: "skipped", reason: outcome.reason };
@@ -114,6 +112,22 @@ function migrateStep(migrate: ApplyMigrate): ApplyStep {
   };
 }
 
+const MIGRATE_COMMAND = "forge db migrate --target remote --yes";
+
+function unwiredMigrateStep(): ApplyStep {
+  return {
+    name: "migrate",
+    command: MIGRATE_COMMAND,
+    run: async (input) => {
+      if ((loadWranglerConfig(resolve(input.root, input.config)).config.d1_databases ?? []).length === 0) {
+        return { kind: "skipped", reason: `${input.config} declares no d1_databases` };
+      }
+      const reason = `${input.config} declares d1_databases, and this \`forge cf\` has no migration runner to apply them before the deploy — build it with \`createCfCommands({ migrate })\`, as the \`forge\` bin does with \`createDeployedMigrate()\``;
+      return { kind: "failing", reason, sections: [], report: undefined };
+    },
+  };
+}
+
 const spawnWithNode: SpawnSync = (command, args, options) => spawnSync(command, args, { ...options, encoding: "utf-8" });
 
 function spawnToStderr(spawn: SpawnSync | undefined): SpawnSync {
@@ -122,11 +136,27 @@ function spawnToStderr(spawn: SpawnSync | undefined): SpawnSync {
 
 function contextToStderr(ctx: CliContext | undefined): CliContext {
   const stderr = ctx?.io.stderr ?? ((message: string) => process.stderr.write(`${message}\n`));
-  return { io: { stdout: stderr, stderr, exit: ctx?.io.exit ?? exit }, out: ctx?.err ?? PLAIN, err: ctx?.err ?? PLAIN, width: ctx?.width ?? 80 };
+  return {
+    io: { stdout: stderr, stderr, exit: ctx?.io.exit ?? exit },
+    out: ctx?.err ?? stylePlain,
+    err: ctx?.err ?? stylePlain,
+    width: ctx?.width ?? 80,
+  };
 }
 
 function judgedRun(input: ApplyInput, deps: ApplyCommandDeps, check: boolean): JudgedRun {
-  return { env: undefined, config: input.config, check, secrets: input.secrets, verbOnly: [], root: input.root, remote: deps.remote ?? {} };
+  // A plan has not run the sync step that generates missing slots, so its deploy step judges the bundle alone; the secrets step reports the rest.
+  const judgesSecrets = input.commit;
+  return {
+    env: undefined,
+    config: input.config,
+    check,
+    secrets: input.secrets,
+    judgesSecrets,
+    verbOnly: [],
+    root: input.root,
+    remote: deps.remote ?? {},
+  };
 }
 
 async function judgeBundle(input: ApplyInput, deps: ApplyCommandDeps): Promise<ApplyStepOutcome> {
@@ -168,6 +198,8 @@ function deployStep(deps: ApplyCommandDeps): ApplyStep {
   };
 }
 
+/** Builds the ordered apply steps; with no migration runner wired, the migrate step fails a config that declares D1 rather than deploy past it. @internal */
 export function createApplySteps(deps: ApplyCommandDeps): ApplyStep[] {
-  return [secretsStep(deps), syncStep(), zoneStep(), ...(deps.migrate === undefined ? [] : [migrateStep(deps.migrate)]), deployStep(deps)];
+  const migrate = deps.migrate === undefined ? unwiredMigrateStep() : migrateStep(deps.migrate);
+  return [secretsStep(deps), syncStep(deps), zoneStep(deps), migrate, deployStep(deps)];
 }

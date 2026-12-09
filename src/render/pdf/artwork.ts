@@ -2,38 +2,38 @@ import { err, ok } from "../../result/result";
 import { v } from "../../validation/mod";
 import type { Ink, PdfArtwork, PdfResult } from "./types";
 
-const COORDINATE = v.pipe(v.number(), v.finite());
+const coordinate = v.pipe(v.number(), v.finite());
 
-const EXTENT = v.pipe(v.number(), v.finite(), v.gtValue(0));
+const extent = v.pipe(v.number(), v.finite(), v.gtValue(0));
 
-const CHANNEL = v.pipe(v.number(), v.finite(), v.minValue(0), v.maxValue(1));
+const channel = v.pipe(v.number(), v.finite(), v.minValue(0), v.maxValue(1));
 
-const INK = v.pipe(
-  v.union([v.strictTuple([CHANNEL, CHANNEL, CHANNEL]), v.strictTuple([CHANNEL, CHANNEL, CHANNEL, CHANNEL])]),
+const inkSchema = v.pipe(
+  v.union([v.strictTuple([channel, channel, channel]), v.strictTuple([channel, channel, channel, channel])]),
   v.transform((ink): Ink => ink),
 );
 
-const COMMAND = v.variant("op", [
-  v.object({ op: v.literal("move"), x: COORDINATE, y: COORDINATE }),
-  v.object({ op: v.literal("line"), x: COORDINATE, y: COORDINATE }),
-  v.object({ op: v.literal("curve"), x1: COORDINATE, y1: COORDINATE, x2: COORDINATE, y2: COORDINATE, x: COORDINATE, y: COORDINATE }),
-  v.object({ op: v.literal("rect"), x: COORDINATE, y: COORDINATE, width: COORDINATE, height: COORDINATE }),
+const command = v.variant("op", [
+  v.object({ op: v.literal("move"), x: coordinate, y: coordinate }),
+  v.object({ op: v.literal("line"), x: coordinate, y: coordinate }),
+  v.object({ op: v.literal("curve"), x1: coordinate, y1: coordinate, x2: coordinate, y2: coordinate, x: coordinate, y: coordinate }),
+  v.object({ op: v.literal("rect"), x: coordinate, y: coordinate, width: coordinate, height: coordinate }),
   v.object({ op: v.literal("close") }),
 ]);
 
-const PATH = v.object({
-  commands: v.pipe(v.array(COMMAND), v.readonly()),
-  fill: v.optional(INK),
-  stroke: v.optional(INK),
+const path = v.object({
+  commands: v.pipe(v.array(command), v.readonly()),
+  fill: v.optional(inkSchema),
+  stroke: v.optional(inkSchema),
   weight: v.optional(v.pipe(v.number(), v.finite(), v.minValue(0))),
 });
 
 /** The shape a mark must have before this engine draws it. @internal */
-export const ARTWORK = v.object({ width: EXTENT, height: EXTENT, paths: v.pipe(v.array(PATH), v.readonly()), alt: v.optional(v.string()) });
+export const artworkSchema = v.object({ width: extent, height: extent, paths: v.pipe(v.array(path), v.readonly()), alt: v.optional(v.string()) });
 
 /** `value` as artwork this engine can draw, or a refusal naming the field of `subject` that is not. @internal */
 export function checkArtwork(value: unknown, subject: string): PdfResult<PdfArtwork> {
-  const checked = v.safeParse(ARTWORK, value);
+  const checked = v.safeParse(artworkSchema, value);
   if (checked.success) return ok(checked.output);
   const [issue] = checked.issues;
   // Every key is a schema key or an array index, since v.object strips unknown keys, so no input value reaches the message.

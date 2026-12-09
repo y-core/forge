@@ -19,8 +19,6 @@ afterAll(() => {
 });
 
 describe("DEFAULT_GATE_COMMAND", () => {
-  // What a consuming app gets with no `config/release.config.ts`, which is why it names the one script
-  // every forge app declares. Forge's own gate is `config/release.config.ts`'s, asserted beside it.
   it("names a script a consuming app is certain to have, rather than a tier it may not declare", () => {
     expect([...DEFAULT_GATE_COMMAND]).toEqual(["bun", "run", "verify"]);
   });
@@ -40,9 +38,9 @@ describe("runGate()", () => {
     expect(runGate(project({ check: "exit 1" }), ["bun", "run", "check"])).toBe("failed");
   });
 
-  // Every package runner reports a missing script as exit 1, which is also how a failing gate
-  // exits — so the manifest is the only place the two can still be told apart.
   it("reads a script the manifest does not declare as unrunnable, not as a failure", () => {
+    // Every package runner reports a missing script as exit 1, which is also how a failing gate
+    // exits — so the manifest is the only place the two can still be told apart.
     expect(runGate(project({ other: "exit 0" }))).toBe("unrunnable");
     expect(runGate(project({ verify: "exit 0" }), ["bun", "run", "check"])).toBe("unrunnable");
   });

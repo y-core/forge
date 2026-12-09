@@ -3,32 +3,39 @@ import { fileURLToPath } from "node:url";
 import { CliError } from "../cli/errors";
 import type { EsbuildModule, HarfbuzzModule, SharpRasterizer } from "./types";
 
-function absent(pkg: string, configKey: string, demand: string, cause: unknown): CliError {
-  return new CliError(
-    "external",
-    `[forge-assets] ${configKey} asks for ${demand}, which needs the optional peer "${pkg}". Install it: bun add -d ${pkg}`,
-    { cause },
-  );
+function namesMissingPeer(pkg: string, cause: unknown): boolean {
+  if (!(cause instanceof Error) || (cause as { code?: unknown }).code !== "ERR_MODULE_NOT_FOUND") return false;
+  return cause.message.includes(`'${pkg}'`) || cause.message.includes(`'${pkg}/`);
 }
 
-/** Loads an optional peer, failing with the config that demanded it and the command that installs it. @internal */
+function explainPeerFailure(pkg: string, configKey: string, demand: string, cause: unknown): CliError {
+  if (namesMissingPeer(pkg, cause)) {
+    const message = `[forge-assets] ${configKey} asks for ${demand}, which needs the optional peer "${pkg}". Install it: bun add -d ${pkg}`;
+    return new CliError("external", message, { cause });
+  }
+  const reason = cause instanceof Error ? cause.message : String(cause);
+  return new CliError("external", `[forge-assets] ${configKey} asks for ${demand}, and the optional peer "${pkg}" failed to load: ${reason}`, {
+    cause,
+  });
+}
+
+/** Loads an optional peer, failing with the config that demanded it and, when the peer is not installed, the command that installs it, else the load error. @internal */
 export async function peer<T>(pkg: string, configKey: string, demand: string): Promise<T> {
   try {
     // A dynamic import is what keeps the peer optional — a config asking for none loads none.
     return (await import(pkg)) as T;
   } catch (cause) {
-    throw absent(pkg, configKey, demand, cause);
+    throw explainPeerFailure(pkg, configKey, demand, cause);
   }
 }
 
-// Resolution runs from this module rather than the working directory, so the file is found wherever
-// the installer put the peer — a nested `node_modules`, a workspace root, or a linked checkout.
 /** Locates a file an optional peer ships, failing the same way a missing peer import does. @internal */
 export function peerFile(pkg: string, subpath: string, configKey: string, demand: string): string {
   try {
+    // From this module, not the working directory, so the file is found wherever the installer put the peer.
     return fileURLToPath(import.meta.resolve(`${pkg}/${subpath}`));
   } catch (cause) {
-    throw absent(pkg, configKey, demand, cause);
+    throw explainPeerFailure(pkg, configKey, demand, cause);
   }
 }
 

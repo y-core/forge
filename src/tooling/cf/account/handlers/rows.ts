@@ -5,12 +5,12 @@ import type { ResourceType, SyncResult } from "../../types";
 import type { HandlerContext } from "./types";
 import type { FailureRowOptions, RowIdentity } from "./types";
 
-/** The note a row carries when the config named an id that the account does not have. */
+/** The note a row carries when the config named an id that the account does not have. @internal */
 export function describeStaleId(localId: string | undefined): string | undefined {
   return localId ? `local id ${localId} not found on this account` : undefined;
 }
 
-/** The rows for a lookup that failed before any per-binding work could happen. */
+/** The rows for a lookup that failed before any per-binding work could happen. @internal */
 export function createFailureRows(
   resourceType: ResourceType,
   identities: RowIdentity[],

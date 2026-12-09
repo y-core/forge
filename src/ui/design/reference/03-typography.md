@@ -21,7 +21,7 @@ wide, and how tight.
 - §5 Tighten tracking at large sizes: `tracking-tight` above `text-2xl`, and none at all on body copy
 - §6 Numerals that align: why a value without `tabular-nums` jitters, and where `tabular-nums` is owed
 - §6a Before / after — a stat row: a count that shifts sideways on every update
-- §7 Labels reuse `FIELD_LABEL_CLASSES`: `FIELD_LABEL_CLASSES` through `cn`, and the properties that drift when retyped
+- §7 Labels reuse `fieldLabelClasses`: `fieldLabelClasses` through `cn`, and the properties that drift when retyped
 
 ---
 
@@ -41,9 +41,8 @@ any width the pair counts as the one step it resolves to.
 
 ## 2. At most two weights
 
-<!-- rule:forge-ui-type-two-weights --> Forge's primitives already choose the heavier weights. `resolveButtonClasses`, `Badge`,
-`FIELD_LABEL_CLASSES` and `Alert.Title` set `font-medium` for the control layer, which the budget does not count, and `Card.Title` sets
-`font-semibold`. A surface that adopts `font-semibold` as its emphasis weight adds no weight that the primitives do not already set.
+<!-- rule:forge-ui-type-two-weights --> Forge's primitives already set the heavier weights, so a surface that adopts `font-semibold` as its
+emphasis weight adds no weight that the primitives do not already set.
 
 <!-- rule:forge-ui-type-weight-over-size --> A larger size inside a run of body copy adds a step to the surface's scale, which
 `forge-ui-type-scale-jump` counts, and it raises the line box of the line it sits on, which breaks the leading that §4 sets. Weight and
@@ -77,9 +76,8 @@ In the second version, with no classes added, `Card.Title` is `font-semibold` on
 
 ## 3. Measure targets a readable line
 
-<!-- rule:forge-ui-type-measure-target --> `forge-ui-measure-cap` is the Floor that requires _some_ ceiling. This rule sets the aesthetic target
-inside that ceiling. A column much narrower than 45 characters breaks the reading rhythm as badly as a column much wider than 75 loses the eye's
-return to the next line.
+`forge-ui-measure-cap`, in [`floor.md`][floor-1b] §1b, is the rule, and `max-w-prose` lands inside its band at the default font size. A column
+much narrower than 45 characters breaks the reading rhythm as badly as a column much wider than 75 loses the eye's return to the next line.
 
 ## 4. Leading runs inverse to size
 
@@ -89,7 +87,7 @@ back across relative to the letterforms.
 | Text | Leading | Where forge already does this |
 | --- | --- | --- |
 | A large heading | `leading-none` or `leading-tight` | `Card.Title` sets `leading-none` |
-| A label or a compact line | `leading-snug` | `FIELD_LABEL_CLASSES` sets `leading-snug` |
+| A label or a compact line | `leading-snug` | `fieldLabelClasses` sets `leading-snug` |
 | Body copy | `leading-normal` | `FormField.Description` sets `leading-normal` |
 | A paragraph the user reads through | `leading-relaxed` | `Alert.Description` sets `leading-relaxed` |
 
@@ -126,16 +124,16 @@ import { Field } from "@y-core/forge/ui/core";
 </Field>;
 ```
 
-## 7. Labels reuse `FIELD_LABEL_CLASSES`
+## 7. Labels reuse `fieldLabelClasses`
 
-<!-- rule:forge-ui-type-label-class --> `Label` and `FormField.Label` render `FIELD_LABEL_CLASSES`, so a bespoke element that
+<!-- rule:forge-ui-type-label-class --> `Label` and `FormField.Label` render `fieldLabelClasses`, so a bespoke element that
 applies the constant reads as the same label. `cn` resolves a conflict in favor of the later class: in the sample, the added color replaces
 the constant's own color and every other property stays.
 
 ```tsx
-import { cn, FIELD_LABEL_CLASSES } from "@y-core/forge/ui/core";
+import { cn, fieldLabelClasses } from "@y-core/forge/ui/core";
 
-<span class={cn(FIELD_LABEL_CLASSES, "text-muted-foreground")}>Delivery window</span>;
+<span class={cn(fieldLabelClasses, "text-muted-foreground")}>Delivery window</span>;
 ```
 
 <!-- rule:forge-ui-label-classes-spelled-once --> Once the class string is retyped, the size, the weight, the leading, the icon gap and the
@@ -143,3 +141,5 @@ disabled-state opacity each drift independently.
 
 `Label` also takes `required`, which renders its own marker. A hand-written asterisk duplicates that decision. Color alone does not carry the
 required state (`forge-ui-not-color-alone`).
+
+[floor-1b]: ../floor.md#1b-measure-and-contrast

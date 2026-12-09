@@ -9,14 +9,17 @@ import { AuthStoreError } from "../../errors";
 export type FakeStoreDb = ReturnType<typeof createFakeD1>;
 
 /** A client over `createFakeD1` answering `rows` to every read, beside the fake that records its calls. @internal */
-export function fakeStoreClient(rows: (sql: string, params: unknown[]) => unknown[] = () => [], options?: FakeD1Options): [D1Client, FakeStoreDb] {
+export function createFakeStoreClient(
+  rows: (sql: string, params: unknown[]) => unknown[] = () => [],
+  options?: FakeD1Options,
+): [D1Client, FakeStoreDb] {
   const db = createFakeD1(rows, options);
   return [createD1Client(db, { logger: nullLogger }), db];
 }
 
 /** A client whose every statement fails as a lost D1 connection. @internal */
-export function failingStoreClient(): D1Client {
-  return fakeStoreClient(undefined, { failOn: () => new Error("D1_ERROR: network connection lost") })[0];
+export function createFakeFailingStoreClient(): D1Client {
+  return createFakeStoreClient(undefined, { failOn: () => new Error("D1_ERROR: network connection lost") })[0];
 }
 
 /** The code and operation of a failed store result, or `null` where it succeeded or failed otherwise. @internal */

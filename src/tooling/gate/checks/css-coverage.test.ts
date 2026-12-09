@@ -25,13 +25,13 @@ afterAll(() => {
   for (const dir of roots) rmSync(dir, { recursive: true, force: true });
 });
 
-const TAILWIND = resolve(import.meta.dir, "../../../../node_modules/tailwindcss");
+const tailwind = resolve(import.meta.dir, "../../../../node_modules/tailwindcss");
 
 function repo(files: Record<string, string>): string {
   const root = worktreeFixture({ ".gitignore": "node_modules\n", ...files });
   roots.push(root);
   mkdirSync(join(root, "node_modules"));
-  symlinkSync(TAILWIND, join(root, "node_modules/tailwindcss"));
+  symlinkSync(tailwind, join(root, "node_modules/tailwindcss"));
   return root;
 }
 
@@ -183,13 +183,14 @@ describe("checkCssCoverage — uncovered files", () => {
   for (const { file, line } of suggestions) {
     it(`names \`${file}\` with the line \`${line}\`, and that line clears it`, async () => {
       const root = repo({ "src/css/app.css": `${DETECTION_OFF}@source "../ui";\n`, "src/ui/card.tsx": CLASSES, [file]: CLASSES });
+      const sources = file.startsWith("app/") ? ["src/", "app/"] : ["src/"];
 
-      expect(await findingsIn(root, ["src/", "app/"])).toEqual([uncovered(file, line)]);
+      expect(await findingsIn(root, sources)).toEqual([uncovered(file, line)]);
 
       const stylesheet = join(root, "src/css/app.css");
       writeFileSync(stylesheet, `${readFileSync(stylesheet, "utf-8")}${line}\n`);
 
-      expect(await findingsIn(root, ["src/", "app/"])).toEqual([]);
+      expect(await findingsIn(root, sources)).toEqual([]);
     });
   }
 });
@@ -289,6 +290,19 @@ describe("checkCssCoverage — refusals", () => {
       findings: [{ level: "fail", message: "`docs/` matched no source — refusing to report a green css-coverage gate that scanned nothing" }],
       summary: "",
     });
+  });
+
+  it("fails a `sources` entry naming nothing, even beside one that finds files", async () => {
+    const result = await checkCssCoverage({
+      root: repo({ "src/css/app.css": `${DETECTION_OFF}@source "../ui";\n`, "src/ui/card.tsx": CLASSES }),
+      stylesheet: "src/css/app.css",
+      sources: ["src/", "src/uii/"],
+    });
+
+    expect([result.ok, result.findings.map((finding) => finding.message)]).toEqual([
+      false,
+      ["`sources` entry `src/uii/` names no file or directory under the root"],
+    ]);
   });
 
   it("rejects a stylesheet that loads a `@plugin`, naming the module", async () => {

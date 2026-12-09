@@ -7,13 +7,12 @@ export function ownedNames(claim: OwnershipClaim): Set<string> {
   return new Set((claim.declared ?? []).map((object) => sqlIdentifierKey(object.name)));
 }
 
-/** Each declared schema's object names as its file writes them, sorted — what the snapshot remembers so a later compose can name who declared a dropped object. @internal */
+/** Each declared schema's object names as its file writes them, sorted. @internal */
 export function declaredNamesBySource(claims: readonly OwnershipClaim[]): Record<string, string[]> {
   const written = (claim: OwnershipClaim) => new Map((claim.declared ?? []).map((object) => [sqlIdentifierKey(object.name), object.name]));
   return Object.fromEntries(claims.map((claim) => [claim.source, [...written(claim).values()].sort()]));
 }
 
-// These names explain a drop the diff already decided on; nothing here keeps an object out of the diff or refuses one.
 /** Each dropped object a source in the snapshot declared that `config/db.config.ts` does not declare now, sources in snapshot order. @internal */
 export function attributeDrops(
   snapshot: SchemaSnapshot | null,

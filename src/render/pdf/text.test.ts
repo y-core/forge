@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { WIN_ANSI_CHARACTERS, num, pdfName, pdfString, pdfTextString, textWidth, uncovered, winAnsiByte, wrapText } from "./text";
+import { minimumWidth } from "./measure";
+import { winAnsiCharacters, capitals, num, pdfName, pdfString, pdfTextString, textWidth, uncovered, winAnsiByte, wrapBy, wrapText } from "./text";
 
-// The WinAnsi points above U+00FF, which a Latin-1 range walk never reaches.
 const ABOVE_LATIN1 = [
   0x20ac, 0x201a, 0x192, 0x201e, 0x2026, 0x2020, 0x2021, 0x2c6, 0x2030, 0x160, 0x2039, 0x152, 0x17d, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013,
   0x2014, 0x2dc, 0x2122, 0x161, 0x203a, 0x153, 0x17e, 0x178,
@@ -16,10 +16,12 @@ describe("num", () => {
     expect(num(1.1)).toBe("1.1");
     expect(num(30.517578125)).toBe("30.518");
   });
+
+  test("throws on a non-finite number rather than writing an operand no reader parses", () => {
+    for (const value of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) expect(() => num(value)).toThrow(RangeError);
+  });
 });
 
-// A text string is not a content-stream string: a literal with no marker is read as PDFDocEncoding,
-// which disagrees with WinAnsi exactly where a real title's quotes and dashes live.
 describe("pdfTextString", () => {
   test("stays a bare literal while it is ASCII, so nothing already written moves", () => {
     expect(pdfTextString("Declaration of interest")).toBe("(Declaration of interest)");
@@ -78,8 +80,8 @@ describe("textWidth", () => {
     expect(textWidth("AAA", 10, { tracking: 2 })).toBeCloseTo(textWidth("AAA", 10) + 6, 6);
   });
 
-  // Every number below is the `WX` its glyph carries in Adobe's `Helvetica.afm`.
   test("measures an accented capital to its own AFM advance", () => {
+    // Every number below is the `WX` its glyph carries in Adobe's `Helvetica.afm`.
     expect(textWidth("Ö", 10)).toBeCloseTo(7.78, 6);
     expect(textWidth("Ä", 10)).toBeCloseTo(6.67, 6);
     expect(textWidth("Ü", 10)).toBeCloseTo(7.22, 6);
@@ -123,6 +125,16 @@ describe("wrapText", () => {
     expect(wrapText("aaaaaaaaaa", 10, 30, {}, true)).toEqual(["aaaaa", "aaaaa"]);
   });
 
+  test("cuts a word one character a line at a negative width, and stops at the word's end", () => {
+    let measured = 0;
+    const counted = (run: string): number => {
+      measured += 1;
+      if (measured > 1_000) throw new Error("wrapBy is still measuring after 1,000 runs");
+      return run.length;
+    };
+    expect(wrapBy("hello", -1, counted, true)).toEqual(["h", "e", "l", "l", "o", ""]);
+  });
+
   test("keeps the words around an over-long one on their own lines either way", () => {
     expect(wrapText("one aaaaaaaaaa two", 10, 30)).toEqual(["one", "aaaaaaaaaa", "two"]);
   });
@@ -141,8 +153,6 @@ describe("coverage", () => {
     expect(uncovered("a 価 b")).toBe(0x4fa1);
   });
 
-  // Walks what `winAnsiByte` accepts rather than a Unicode range, so the 0x80-0x9F block — where
-  // WinAnsi and Latin-1 differ, and where an omission hides — is visited too.
   test("covers every code point WinAnsi carries, in both faces", () => {
     const points = [...Array.from({ length: 0xe0 }, (_value, at) => at + 0x20), ...ABOVE_LATIN1];
     let checked = 0;
@@ -179,8 +189,8 @@ describe("a name object ends at the first delimiter, so everything else is writt
   });
 });
 
-describe("WIN_ANSI_CHARACTERS", () => {
-  const characters = [...WIN_ANSI_CHARACTERS];
+describe("winAnsiCharacters", () => {
+  const characters = [...winAnsiCharacters];
 
   test("round-trips every character through winAnsiByte to a distinct byte, in byte order", () => {
     const bytes = characters.map((character) => winAnsiByte(character.codePointAt(0) ?? -1));
@@ -193,5 +203,49 @@ describe("WIN_ANSI_CHARACTERS", () => {
     const accepted = Array.from({ length: 0x10000 }, (_unit, code) => code).filter((code) => winAnsiByte(code) !== undefined);
     expect(characters.map((character) => character.codePointAt(0)).toSorted((left, right) => (left ?? 0) - (right ?? 0))).toEqual(accepted);
     expect(characters.length).toBe(0x5f + 0x60 + ABOVE_LATIN1.length);
+  });
+});
+
+describe("the spaces a line may break at", () => {
+  test("breaks at an ordinary space but never at a no-break space, which it keeps as written", () => {
+    const run = "Mr\u00A0Smith R\u2007250\u202F000 paid";
+    expect(wrapBy(run, 1, (line) => line.length)).toEqual(["Mr\u00A0Smith", "R\u2007250\u202F000", "paid"]);
+  });
+
+  test("measures a run's narrowest width across its no-break spaces, which hold the words either side together", () => {
+    expect(minimumWidth("a\u00A0b c", 10)).toBeCloseTo(textWidth("a\u00A0b", 10), 9);
+  });
+});
+
+describe("breaking a word wider than its column", () => {
+  test("measures each piece it cuts rather than the rest of the word, so the cost grows with the word's length and not its square", () => {
+    const word = "a".repeat(20_000);
+    let measured = 0;
+    const lines = wrapBy(
+      word,
+      10,
+      (run) => {
+        measured += run.length;
+        return run.length;
+      },
+      true,
+    );
+    expect(lines.join("")).toBe(word);
+    expect(lines.every((line) => line.length <= 10)).toBe(true);
+    expect(measured).toBeLessThan(word.length * 20);
+  });
+
+  test("still cuts one character at a time where not even one fits", () => {
+    expect(wrapBy("abc", 0.5, (run) => run.length, true)).toEqual(["a", "b", "c", ""]);
+  });
+});
+
+describe("capitals", () => {
+  test("upper-cases what WinAnsi carries in capitals, and keeps a character whose capital it cannot carry", () => {
+    expect(capitals("dose 5 µg, ƒ/2, straße, œuvre")).toBe("DOSE 5 µG, ƒ/2, STRASSE, ŒUVRE");
+  });
+
+  test("upper-cases a character outside WinAnsi as it always did, leaving its refusal to the face", () => {
+    expect(capitals("ω")).toBe("Ω");
   });
 });

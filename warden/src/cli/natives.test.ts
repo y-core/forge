@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { CliError } from "../../../src/tooling/cli/errors";
 import { listNativeBindings, readDeclaredVersion, listNativeExecutables, readInstalledVersion } from "./natives";
 
 const roots: string[] = [];
@@ -54,6 +55,13 @@ describe("readDeclaredVersion()", () => {
     const noRoot = mkdtempSync(join(tmpdir(), "warden-noroot-"));
     roots.push(noRoot);
     expect(() => readDeclaredVersion(noRoot, "oxlint")).toThrow("run this from a repository root");
+  });
+
+  it("names a manifest it cannot parse rather than raising a bare SyntaxError", () => {
+    const root = tree({ "package.json": '{"dependencies":' }, "warden-unparseable-");
+
+    expect(() => readDeclaredVersion(root, "oxlint")).toThrow(CliError);
+    expect(() => readDeclaredVersion(root, "oxlint")).toThrow(`${join(root, "package.json")} is not valid JSON`);
   });
 });
 

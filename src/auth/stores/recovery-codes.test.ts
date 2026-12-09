@@ -13,13 +13,13 @@ import { createRecoveryCodeStore } from "./recovery-codes";
 import { openAuthSqlite } from "./schema.fixture";
 import type { AuthSqlite } from "./schema.fixture";
 import { createAuthSessionStore } from "./sessions";
-import { ACTING_SESSION, OTHER_SESSION, seededSessions } from "./sessions.fixture";
+import { actingSession, otherSession, seededSessions } from "./sessions.fixture";
 
-const USER_ID = generateUuidv7();
-const FACTOR_ID = generateUuidv7();
-const HASH = new Uint8Array(32).fill(7);
-const KEEP = new Uint8Array(32).fill(9);
-const ORIGIN = { keep: KEEP };
+const fixedUserId = generateUuidv7();
+const fixedFactorId = generateUuidv7();
+const fixedHash = new Uint8Array(32).fill(7);
+const keep = new Uint8Array(32).fill(9);
+const ORIGIN = { sessionTokenHash: keep };
 
 type FakeDb = ReturnType<typeof createFakeD1>;
 
@@ -36,14 +36,14 @@ describe("createRecoveryCodeStore — stage", () => {
   it("drops the staged set and inserts every new hash as staged, in one batch that leaves the live set alone", async () => {
     const [client, db] = clientOf();
     const hashes = [new Uint8Array(32).fill(1), new Uint8Array(32).fill(2)];
-    expect(await createRecoveryCodeStore(client).stage(USER_ID, hashes, 5_000)).toEqual({ ok: true, data: undefined });
+    expect(await createRecoveryCodeStore(client).stage(fixedUserId, hashes, 5_000)).toEqual({ ok: true, data: undefined });
     expect(db.calls.map((call) => call.sql.replace(/\s+/g, " ").trim())).toEqual([
       "DELETE FROM auth_recovery_codes WHERE user_id = ? AND staged = 1",
       "INSERT INTO auth_recovery_codes (id, user_id, code_hash, staged, used_at, created_at) VALUES (?, ?, ?, 1, ?, ?), (?, ?, ?, 1, ?, ?)",
     ]);
     expect(rowsOf(db.calls[1]?.params ?? []).map((row) => row.slice(1))).toEqual([
-      [convertUuidToBytes(USER_ID), hashes[0], null, 5_000],
-      [convertUuidToBytes(USER_ID), hashes[1], null, 5_000],
+      [convertUuidToBytes(fixedUserId), hashes[0], null, 5_000],
+      [convertUuidToBytes(fixedUserId), hashes[1], null, 5_000],
     ]);
     expect(db.calls.every((call) => !call.sql.includes("staged = 0"))).toBe(true);
   });
@@ -51,20 +51,20 @@ describe("createRecoveryCodeStore — stage", () => {
   it("stages a full set of codes in one multi-row insert behind the drop", async () => {
     const [client, db] = clientOf();
     const hashes = Array.from({ length: 10 }, (_, index) => new Uint8Array(32).fill(index));
-    await createRecoveryCodeStore(client).stage(USER_ID, hashes, 5_000);
+    await createRecoveryCodeStore(client).stage(fixedUserId, hashes, 5_000);
     expect(db.calls.map((call) => call.params.length)).toEqual([1, 50]);
     expect(rowsOf(db.calls[1]?.params ?? []).map((row) => row.slice(1))).toEqual(
-      hashes.map((hash) => [convertUuidToBytes(USER_ID), hash, null, 5_000]),
+      hashes.map((hash) => [convertUuidToBytes(fixedUserId), hash, null, 5_000]),
     );
   });
 
   it("splits more than twenty codes into inserts of at most twenty rows, every row binding its own five params", async () => {
     const [client, db] = clientOf();
     const hashes = Array.from({ length: 21 }, (_, index) => new Uint8Array(32).fill(index));
-    await createRecoveryCodeStore(client).stage(USER_ID, hashes, 5_000);
+    await createRecoveryCodeStore(client).stage(fixedUserId, hashes, 5_000);
     expect(db.calls.map((call) => call.params.length)).toEqual([1, 100, 5]);
     const rows = db.calls.slice(1).flatMap((call) => rowsOf(call.params));
-    expect(rows.map((row) => row.slice(1))).toEqual(hashes.map((hash) => [convertUuidToBytes(USER_ID), hash, null, 5_000]));
+    expect(rows.map((row) => row.slice(1))).toEqual(hashes.map((hash) => [convertUuidToBytes(fixedUserId), hash, null, 5_000]));
     expect(new Set(rows.map((row) => String(row[0]))).size).toBe(21);
   });
 
@@ -78,7 +78,7 @@ describe("createRecoveryCodeStore — stage", () => {
     for (const { codes } of cases) {
       const [client, db] = clientOf();
       const hashes = Array.from({ length: codes }, (_, index) => new Uint8Array(32).fill(index));
-      const staged = await createRecoveryCodeStore(client).stage(USER_ID, hashes, 5_000);
+      const staged = await createRecoveryCodeStore(client).stage(fixedUserId, hashes, 5_000);
       observed.push({ codes, params: staged.ok ? db.calls.map((call) => call.params.length) : staged });
     }
     expect(observed).toEqual(cases);
@@ -86,9 +86,9 @@ describe("createRecoveryCodeStore — stage", () => {
 
   it("clears the staged set with the drop alone when given no codes, sending no empty insert", async () => {
     const [client, db] = clientOf();
-    expect(await createRecoveryCodeStore(client).stage(USER_ID, [], 5_000)).toEqual({ ok: true, data: undefined });
+    expect(await createRecoveryCodeStore(client).stage(fixedUserId, [], 5_000)).toEqual({ ok: true, data: undefined });
     expect(db.calls.map((call) => ({ sql: call.sql, params: call.params }))).toEqual([
-      { sql: "DELETE FROM auth_recovery_codes WHERE user_id = ? AND staged = 1", params: [convertUuidToBytes(USER_ID)] },
+      { sql: "DELETE FROM auth_recovery_codes WHERE user_id = ? AND staged = 1", params: [convertUuidToBytes(fixedUserId)] },
     ]);
   });
 
@@ -101,7 +101,7 @@ describe("createRecoveryCodeStore — stage", () => {
       return batch(statements);
     };
     await createRecoveryCodeStore(client).stage(
-      USER_ID,
+      fixedUserId,
       Array.from({ length: 21 }, (_, index) => new Uint8Array(32).fill(index)),
       5_000,
     );
@@ -113,7 +113,7 @@ describe("createRecoveryCodeStore — stage", () => {
       failOn: (sql, params) => (sql.startsWith("INSERT") && params.length === 5 ? new Error("D1_ERROR: network lost") : null),
     });
     const hashes = Array.from({ length: 21 }, (_, index) => new Uint8Array(32).fill(index));
-    const staged = await createRecoveryCodeStore(client).stage(USER_ID, hashes, 5_000);
+    const staged = await createRecoveryCodeStore(client).stage(fixedUserId, hashes, 5_000);
     expect(staged.ok === false && [staged.error.code, staged.error.operation]).toEqual(["unavailable", "recoveryCodes.stage"]);
   });
 
@@ -124,13 +124,13 @@ describe("createRecoveryCodeStore — stage", () => {
           ? new Error("D1_ERROR: FOREIGN KEY constraint failed: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_FOREIGNKEY)")
           : null,
     });
-    const staged = await createRecoveryCodeStore(client).stage(USER_ID, [HASH], 5_000);
+    const staged = await createRecoveryCodeStore(client).stage(fixedUserId, [fixedHash], 5_000);
     expect(staged.ok === false && [staged.error.code, staged.error.operation]).toEqual(["reference", "recoveryCodes.stage"]);
   });
 
   it("refuses an owner id that is not a UUID without issuing a statement", async () => {
     const [client, db] = clientOf();
-    const staged = await createRecoveryCodeStore(client).stage("not-a-uuid", [HASH], 5_000);
+    const staged = await createRecoveryCodeStore(client).stage("not-a-uuid", [fixedHash], 5_000);
     expect({ ok: staged.ok, calls: db.calls.length }).toEqual({ ok: false, calls: 0 });
   });
 });
@@ -138,32 +138,32 @@ describe("createRecoveryCodeStore — stage", () => {
 describe("createRecoveryCodeStore — holdsStaged", () => {
   it("matches only a staged row of the same owner", async () => {
     const [client, db] = clientOf((sql) => (sql.includes("staged = 1") ? [{ held: 1 }] : []));
-    expect(await createRecoveryCodeStore(client).holdsStaged(USER_ID, HASH)).toEqual({ ok: true, data: true });
-    expect(db.calls[0]?.params).toEqual([convertUuidToBytes(USER_ID), HASH]);
+    expect(await createRecoveryCodeStore(client).holdsStaged(fixedUserId, fixedHash)).toEqual({ ok: true, data: true });
+    expect(db.calls[0]?.params).toEqual([convertUuidToBytes(fixedUserId), fixedHash]);
   });
 
   it("answers `false` when no staged row carries the hash", async () => {
     const [client] = clientOf(() => []);
-    expect(await createRecoveryCodeStore(client).holdsStaged(USER_ID, HASH)).toEqual({ ok: true, data: false });
+    expect(await createRecoveryCodeStore(client).holdsStaged(fixedUserId, fixedHash)).toEqual({ ok: true, data: false });
   });
 });
 
 describe("createRecoveryCodeStore — commit", () => {
   it("replaces the live set only where the staged one still holds the confirmed code, and confirms the factor with its guesses cleared", async () => {
     const [client, db] = clientOf();
-    expect(await createRecoveryCodeStore(client).commit(USER_ID, FACTOR_ID, HASH, 6_000, ORIGIN)).toEqual({ ok: true, data: false });
+    expect(await createRecoveryCodeStore(client).commit(fixedUserId, fixedFactorId, fixedHash, 6_000, ORIGIN)).toEqual({ ok: true, data: false });
     const [, , dropLive, promote, confirm] = db.calls.map((call) => call.sql.replace(/\s+/g, " "));
     expect(dropLive).toContain("DELETE FROM auth_recovery_codes WHERE user_id = ? AND staged = 0 AND EXISTS");
     expect(promote).toContain("UPDATE auth_recovery_codes SET staged = 0 WHERE user_id = ? AND staged = 1");
     expect(confirm).toContain("confirmed_at = COALESCE(confirmed_at, ?), failed_attempts = 0");
     expect(confirm).toEndWith("WHERE id = ? AND user_id = ? AND changes() > 0");
-    expect(db.calls[4]?.params).toEqual([6_000, 6_000, convertUuidToBytes(FACTOR_ID), convertUuidToBytes(USER_ID)]);
+    expect(db.calls[4]?.params).toEqual([6_000, 6_000, convertUuidToBytes(fixedFactorId), convertUuidToBytes(fixedUserId)]);
   });
 
   it("signs every other session out when a staged set is swapped in, keeping the acting one, and none when there was no staged set", async () => {
     const committedWith = async (staged: number) => {
-      const seeded = await seededSessions(USER_ID, (sql) => (sql.includes("WHERE EXISTS (SELECT 1 FROM auth_recovery_codes") ? staged : null));
-      await createRecoveryCodeStore(seeded.client).commit(USER_ID, FACTOR_ID, HASH, 6_000, { keep: ACTING_SESSION });
+      const seeded = await seededSessions(fixedUserId, (sql) => (sql.includes("WHERE EXISTS (SELECT 1 FROM auth_recovery_codes") ? staged : null));
+      await createRecoveryCodeStore(seeded.client).commit(fixedUserId, fixedFactorId, fixedHash, 6_000, { sessionTokenHash: actingSession });
       return seeded.live();
     };
     expect([await committedWith(1), await committedWith(0)]).toEqual([
@@ -177,9 +177,9 @@ describe("createRecoveryCodeStore — commit, statement by statement", () => {
   it("answers whether a staged set was there to swap in, which is what its event records", async () => {
     const answerWith = async (recorded: number) =>
       createRecoveryCodeStore(clientOf(() => [], { rowsWritten: (sql) => (sql.includes("auth_security_events") ? recorded : 1) })[0]).commit(
-        USER_ID,
-        FACTOR_ID,
-        HASH,
+        fixedUserId,
+        fixedFactorId,
+        fixedHash,
         6_000,
         ORIGIN,
       );
@@ -193,7 +193,7 @@ describe("createRecoveryCodeStore — commit, statement by statement", () => {
 
   it("records the issue from the acting session first, only where the owner's staged set holds the confirmed code", async () => {
     const [client, db] = clientOf();
-    await createRecoveryCodeStore(client).commit(USER_ID, FACTOR_ID, HASH, 6_000, ORIGIN);
+    await createRecoveryCodeStore(client).commit(fixedUserId, fixedFactorId, fixedHash, 6_000, ORIGIN);
     expect({ sql: flat(db.calls[0]?.sql), params: eventParams(db.calls[0]?.params) }).toEqual({
       sql: securityEventText({
         session: true,
@@ -201,52 +201,55 @@ describe("createRecoveryCodeStore — commit, statement by statement", () => {
       }),
       params: [
         "event-id",
-        convertUuidToBytes(USER_ID),
+        convertUuidToBytes(fixedUserId),
         "recovery-codes-issued",
         "recovery-code",
-        KEEP,
+        keep,
         null,
         6_000,
-        convertUuidToBytes(USER_ID),
-        HASH,
+        convertUuidToBytes(fixedUserId),
+        fixedHash,
       ],
     });
   });
 
   it("revokes every other session directly behind the record, so it goes only where the record landed", async () => {
     const [client, db] = clientOf();
-    await createRecoveryCodeStore(client).commit(USER_ID, FACTOR_ID, HASH, 6_000, ORIGIN);
+    await createRecoveryCodeStore(client).commit(fixedUserId, fixedFactorId, fixedHash, 6_000, ORIGIN);
     expect({ sql: flat(db.calls[1]?.sql), params: db.calls[1]?.params }).toEqual({
       sql: "DELETE FROM auth_sessions WHERE user_id = ? AND token_hash != ? AND changes() > 0",
-      params: [convertUuidToBytes(USER_ID), KEEP],
+      params: [convertUuidToBytes(fixedUserId), keep],
     });
   });
 
   it("drops the live set and promotes the staged one only while it still holds the confirmed code", async () => {
     const [client, db] = clientOf();
-    await createRecoveryCodeStore(client).commit(USER_ID, FACTOR_ID, HASH, 6_000, ORIGIN);
+    await createRecoveryCodeStore(client).commit(fixedUserId, fixedFactorId, fixedHash, 6_000, ORIGIN);
     expect(db.calls.slice(2, 4).map((call) => ({ sql: flat(call.sql), params: call.params }))).toEqual([
       {
         sql: "DELETE FROM auth_recovery_codes WHERE user_id = ? AND staged = 0 AND EXISTS (SELECT 1 FROM auth_recovery_codes WHERE user_id = ? AND staged = 1 AND code_hash = ?)",
-        params: [convertUuidToBytes(USER_ID), convertUuidToBytes(USER_ID), HASH],
+        params: [convertUuidToBytes(fixedUserId), convertUuidToBytes(fixedUserId), fixedHash],
       },
       {
         sql: "UPDATE auth_recovery_codes SET staged = 0 WHERE user_id = ? AND staged = 1 AND EXISTS (SELECT 1 FROM auth_recovery_codes WHERE user_id = ? AND staged = 1 AND code_hash = ?)",
-        params: [convertUuidToBytes(USER_ID), convertUuidToBytes(USER_ID), HASH],
+        params: [convertUuidToBytes(fixedUserId), convertUuidToBytes(fixedUserId), fixedHash],
       },
     ]);
   });
 
   it("confirms only a factor row the same user owns, and only behind a promotion that wrote", async () => {
     const [client, db] = clientOf();
-    await createRecoveryCodeStore(client).commit(USER_ID, FACTOR_ID, HASH, 6_000, ORIGIN);
+    await createRecoveryCodeStore(client).commit(fixedUserId, fixedFactorId, fixedHash, 6_000, ORIGIN);
     expect(flat(db.calls[4]?.sql)).toEndWith("WHERE id = ? AND user_id = ? AND changes() > 0");
   });
 
   it("refuses an owner or factor id that is not a UUID without issuing a statement", async () => {
     const [client, db] = clientOf();
     const store = createRecoveryCodeStore(client);
-    const outcomes = [await store.commit("nope", FACTOR_ID, HASH, 6_000, ORIGIN), await store.commit(USER_ID, "nope", HASH, 6_000, ORIGIN)];
+    const outcomes = [
+      await store.commit("nope", fixedFactorId, fixedHash, 6_000, ORIGIN),
+      await store.commit(fixedUserId, "nope", fixedHash, 6_000, ORIGIN),
+    ];
     expect({ refused: outcomes.map((outcome) => outcome.ok === false && outcome.error.operation), calls: db.calls.length }).toEqual({
       refused: ["recoveryCodes.commit", "recoveryCodes.commit"],
       calls: 0,
@@ -259,16 +262,16 @@ describe("createRecoveryCodeStore — consume, statement by statement", () => {
 
   it("stamps only the owner's own live, unused code", async () => {
     const [client, db] = clientOf(() => [], { rowsWritten: () => 1 });
-    await createRecoveryCodeStore(client).consume(USER_ID, FACTOR_ID, HASH, 7_000, 5, ORIGIN);
+    await createRecoveryCodeStore(client).consume(fixedUserId, fixedFactorId, fixedHash, 7_000, 5, ORIGIN);
     expect({ sql: flat(db.calls[0]?.sql), params: db.calls[0]?.params }).toEqual({
       sql: "UPDATE auth_recovery_codes SET used_at = ? WHERE user_id = ? AND code_hash = ? AND staged = 0 AND used_at IS NULL",
-      params: [7_000, convertUuidToBytes(USER_ID), HASH],
+      params: [7_000, convertUuidToBytes(fixedUserId), fixedHash],
     });
   });
 
   it("clears guesses only on a factor row the same user owns, and only where this call's own use was recorded", async () => {
     const [client, db] = clientOf(() => [], { rowsWritten: () => 1 });
-    await createRecoveryCodeStore(client).consume(USER_ID, FACTOR_ID, HASH, 7_000, 5, ORIGIN);
+    await createRecoveryCodeStore(client).consume(fixedUserId, fixedFactorId, fixedHash, 7_000, 5, ORIGIN);
     expect({ sql: flat(db.calls[3]?.sql), recorded: db.calls[3]?.params.at(-1) }).toEqual({
       sql: "UPDATE auth_factors SET failed_attempts = 0 WHERE id = ? AND user_id = ? AND EXISTS (SELECT 1 FROM auth_security_events WHERE id = ?)",
       recorded: db.calls[1]?.params[0],
@@ -277,35 +280,35 @@ describe("createRecoveryCodeStore — consume, statement by statement", () => {
 
   it("records the use from the acting session directly after the stamp, so only the call that stamped the code records it", async () => {
     const [client, db] = clientOf(() => [], { rowsWritten: () => 1 });
-    await createRecoveryCodeStore(client).consume(USER_ID, FACTOR_ID, HASH, 7_000, 5, ORIGIN);
+    await createRecoveryCodeStore(client).consume(fixedUserId, fixedFactorId, fixedHash, 7_000, 5, ORIGIN);
     expect({ sql: flat(db.calls[1]?.sql), params: eventParams(db.calls[1]?.params) }).toEqual({
       sql: securityEventText({ session: true, guard: "changes() > 0" }),
-      params: ["event-id", convertUuidToBytes(USER_ID), "recovery-code-used", "recovery-code", KEEP, null, 7_000],
+      params: ["event-id", convertUuidToBytes(fixedUserId), "recovery-code-used", "recovery-code", keep, null, 7_000],
     });
   });
 
   it("revokes every other session directly behind the record, so it goes only where this call stamped the code", async () => {
     const [client, db] = clientOf(() => [], { rowsWritten: () => 1 });
-    await createRecoveryCodeStore(client).consume(USER_ID, FACTOR_ID, HASH, 7_000, 5, ORIGIN);
+    await createRecoveryCodeStore(client).consume(fixedUserId, fixedFactorId, fixedHash, 7_000, 5, ORIGIN);
     expect({ sql: flat(db.calls[2]?.sql), params: db.calls[2]?.params }).toEqual({
       sql: "DELETE FROM auth_sessions WHERE user_id = ? AND token_hash != ? AND changes() > 0",
-      params: [convertUuidToBytes(USER_ID), KEEP],
+      params: [convertUuidToBytes(fixedUserId), keep],
     });
   });
 
   it("revokes every access token the user holds last, only where this call's own use was recorded", async () => {
     const [client, db] = clientOf(() => [], { rowsWritten: () => 1 });
-    await createRecoveryCodeStore(client).consume(USER_ID, FACTOR_ID, HASH, 7_000, 5, ORIGIN);
+    await createRecoveryCodeStore(client).consume(fixedUserId, fixedFactorId, fixedHash, 7_000, 5, ORIGIN);
     expect({ sql: flat(db.calls.at(-1)?.sql), params: db.calls.at(-1)?.params }).toEqual({
       sql: "UPDATE auth_access_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM auth_security_events WHERE id = ?)",
-      params: [7_000, convertUuidToBytes(USER_ID), db.calls[1]?.params[0]],
+      params: [7_000, convertUuidToBytes(fixedUserId), db.calls[1]?.params[0]],
     });
   });
 
   it("signs every other session out when a code is spent, keeping the acting one, and none for a code already used", async () => {
     const spentWith = async (stamped: number) => {
-      const seeded = await seededSessions(USER_ID, (sql) => (sql.startsWith("UPDATE auth_recovery_codes") ? stamped : null));
-      await createRecoveryCodeStore(seeded.client).consume(USER_ID, FACTOR_ID, HASH, 7_000, 5, { keep: ACTING_SESSION });
+      const seeded = await seededSessions(fixedUserId, (sql) => (sql.startsWith("UPDATE auth_recovery_codes") ? stamped : null));
+      await createRecoveryCodeStore(seeded.client).consume(fixedUserId, fixedFactorId, fixedHash, 7_000, 5, { sessionTokenHash: actingSession });
       return seeded.live();
     };
     expect([await spentWith(1), await spentWith(0)]).toEqual([
@@ -316,7 +319,7 @@ describe("createRecoveryCodeStore — consume, statement by statement", () => {
 
   it("answers from the stamp alone, so a guess reset reported without one is not a use", async () => {
     const [client] = clientOf(() => [], { rowsWritten: (sql) => (sql.includes("SET used_at") ? 0 : 1) });
-    expect(await createRecoveryCodeStore(client).consume(USER_ID, FACTOR_ID, HASH, 7_000, 5, ORIGIN)).toEqual({
+    expect(await createRecoveryCodeStore(client).consume(fixedUserId, fixedFactorId, fixedHash, 7_000, 5, ORIGIN)).toEqual({
       ok: true,
       data: { consumed: false, guesses: null },
     });
@@ -325,7 +328,10 @@ describe("createRecoveryCodeStore — consume, statement by statement", () => {
   it("answers `false` for an owner or factor id that is not a UUID, without a statement", async () => {
     const [client, db] = clientOf();
     const store = createRecoveryCodeStore(client);
-    const outcomes = [await store.consume("nope", FACTOR_ID, HASH, 7_000, 5, ORIGIN), await store.consume(USER_ID, "nope", HASH, 7_000, 5, ORIGIN)];
+    const outcomes = [
+      await store.consume("nope", fixedFactorId, fixedHash, 7_000, 5, ORIGIN),
+      await store.consume(fixedUserId, "nope", fixedHash, 7_000, 5, ORIGIN),
+    ];
     expect({ outcomes, calls: db.calls.length }).toEqual({
       outcomes: [
         { ok: true, data: { consumed: false, guesses: null } },
@@ -341,11 +347,11 @@ describe("createRecoveryCodeStore — a failing database", () => {
     const [client] = clientOf(() => [], { failOn: () => new Error("D1_ERROR: network lost") });
     const store = createRecoveryCodeStore(client);
     const outcomes = [
-      await store.stage(USER_ID, [HASH], 1),
-      await store.holdsStaged(USER_ID, HASH),
-      await store.commit(USER_ID, FACTOR_ID, HASH, 1, ORIGIN),
-      await store.consume(USER_ID, FACTOR_ID, HASH, 1, 5, ORIGIN),
-      await store.remaining(USER_ID),
+      await store.stage(fixedUserId, [fixedHash], 1),
+      await store.holdsStaged(fixedUserId, fixedHash),
+      await store.commit(fixedUserId, fixedFactorId, fixedHash, 1, ORIGIN),
+      await store.consume(fixedUserId, fixedFactorId, fixedHash, 1, 5, ORIGIN),
+      await store.remaining(fixedUserId),
     ];
     expect(outcomes.map((outcome) => outcome.ok === false && `${outcome.error.code} ${outcome.error.operation}`)).toEqual([
       "unavailable recoveryCodes.stage",
@@ -358,7 +364,7 @@ describe("createRecoveryCodeStore — a failing database", () => {
 
   it("answers `false` from `holdsStaged` for an owner id that is not a UUID, without a statement", async () => {
     const [client, db] = clientOf();
-    expect({ held: await createRecoveryCodeStore(client).holdsStaged("nope", HASH), calls: db.calls.length }).toEqual({
+    expect({ held: await createRecoveryCodeStore(client).holdsStaged("nope", fixedHash), calls: db.calls.length }).toEqual({
       held: { ok: true, data: false },
       calls: 0,
     });
@@ -368,19 +374,19 @@ describe("createRecoveryCodeStore — a failing database", () => {
 describe("createRecoveryCodeStore — consume", () => {
   it("answers `true` when the one live, unused code was stamped, and clears the guesses in the same batch", async () => {
     const [client, db] = clientOf(() => [], { rowsWritten: (sql) => (sql.includes("SET used_at") ? 1 : 0) });
-    expect(await createRecoveryCodeStore(client).consume(USER_ID, FACTOR_ID, HASH, 7_000, 5, ORIGIN)).toEqual({
+    expect(await createRecoveryCodeStore(client).consume(fixedUserId, fixedFactorId, fixedHash, 7_000, 5, ORIGIN)).toEqual({
       ok: true,
       data: { consumed: true, guesses: null },
     });
     expect(db.calls).toHaveLength(8);
     expect(db.calls[0]?.sql).toContain("staged = 0 AND used_at IS NULL");
     expect(db.calls[3]?.sql).toContain("SET failed_attempts = 0");
-    expect(db.calls[3]?.params).toEqual([convertUuidToBytes(FACTOR_ID), convertUuidToBytes(USER_ID), db.calls[1]?.params[0]]);
+    expect(db.calls[3]?.params).toEqual([convertUuidToBytes(fixedFactorId), convertUuidToBytes(fixedUserId), db.calls[1]?.params[0]]);
   });
 
   it("answers `false` for a code that was already used, staged, or another user's", async () => {
     const [client] = clientOf(() => [], { rowsWritten: () => 0 });
-    expect(await createRecoveryCodeStore(client).consume(USER_ID, FACTOR_ID, HASH, 7_000, 5, ORIGIN)).toEqual({
+    expect(await createRecoveryCodeStore(client).consume(fixedUserId, fixedFactorId, fixedHash, 7_000, 5, ORIGIN)).toEqual({
       ok: true,
       data: { consumed: false, guesses: null },
     });
@@ -390,7 +396,7 @@ describe("createRecoveryCodeStore — consume", () => {
 describe("createRecoveryCodeStore — remaining", () => {
   it("counts the live codes not yet used", async () => {
     const [client, db] = clientOf(() => [{ remaining: 4 }]);
-    expect(await createRecoveryCodeStore(client).remaining(USER_ID)).toEqual({ ok: true, data: 4 });
+    expect(await createRecoveryCodeStore(client).remaining(fixedUserId)).toEqual({ ok: true, data: 4 });
     expect(db.calls[0]?.sql).toContain("staged = 0 AND used_at IS NULL");
   });
 
@@ -411,8 +417,8 @@ describe("createRecoveryCodeStore — commit against SQLite", () => {
 
   beforeEach(async () => {
     await sqlite.d1.reset();
-    await sqlite.signUp(USER_ID);
-    const enrolled = await createFactorStore(sqlite.client).enroll({ userId: USER_ID, kind: "recovery-code", confirmedAt: null }, 1_000);
+    await sqlite.signUp(fixedUserId);
+    const enrolled = await createFactorStore(sqlite.client).enroll({ userId: fixedUserId, kind: "recovery-code", confirmedAt: null }, 1_000);
     if (!enrolled.ok) throw new Error("enroll failed");
     factorId = enrolled.data.id;
     await sqlite.d1.binding.prepare("UPDATE auth_factors SET failed_attempts = 3").run();
@@ -433,26 +439,26 @@ describe("createRecoveryCodeStore — commit against SQLite", () => {
 
   it("promotes the staged set holding the confirmed code, confirms the factor and clears its guesses", async () => {
     const store = createRecoveryCodeStore(sqlite.client);
-    await store.stage(USER_ID, [first], 2_000);
-    expect(await store.commit(USER_ID, factorId, first, 3_000, { keep: null })).toEqual({ ok: true, data: true });
+    await store.stage(fixedUserId, [first], 2_000);
+    expect(await store.commit(fixedUserId, factorId, first, 3_000, { sessionTokenHash: null })).toEqual({ ok: true, data: true });
     expect(await state()).toEqual({ factor: { confirmed_at: 3_000, failed_attempts: 0 }, staged: [0], events: 1 });
   });
 
   it("commits nothing when a re-stage replaced the set after the code was checked, leaving the guesses spent", async () => {
     const store = createRecoveryCodeStore(sqlite.client);
-    await store.stage(USER_ID, [first], 2_000);
-    expect(await store.holdsStaged(USER_ID, first)).toEqual({ ok: true, data: true });
-    await store.stage(USER_ID, [second], 2_500);
-    expect(await store.commit(USER_ID, factorId, first, 3_000, { keep: null })).toEqual({ ok: true, data: false });
+    await store.stage(fixedUserId, [first], 2_000);
+    expect(await store.holdsStaged(fixedUserId, first)).toEqual({ ok: true, data: true });
+    await store.stage(fixedUserId, [second], 2_500);
+    expect(await store.commit(fixedUserId, factorId, first, 3_000, { sessionTokenHash: null })).toEqual({ ok: true, data: false });
     expect(await state()).toEqual({ factor: { confirmed_at: null, failed_attempts: 3 }, staged: [1], events: 0 });
   });
 
   it("leaves the live set and the guesses alone when a second commit finds the staged set already promoted", async () => {
     const store = createRecoveryCodeStore(sqlite.client);
-    await store.stage(USER_ID, [first], 2_000);
-    await store.commit(USER_ID, factorId, first, 3_000, { keep: null });
+    await store.stage(fixedUserId, [first], 2_000);
+    await store.commit(fixedUserId, factorId, first, 3_000, { sessionTokenHash: null });
     await sqlite.d1.binding.prepare("UPDATE auth_factors SET failed_attempts = 2").run();
-    expect(await store.commit(USER_ID, factorId, first, 4_000, { keep: null })).toEqual({ ok: true, data: false });
+    expect(await store.commit(fixedUserId, factorId, first, 4_000, { sessionTokenHash: null })).toEqual({ ok: true, data: false });
     expect(await state()).toEqual({ factor: { confirmed_at: 3_000, failed_attempts: 2 }, staged: [0], events: 1 });
   });
 });
@@ -472,13 +478,13 @@ describe("createRecoveryCodeStore — consume clears a factor lock, against SQLi
     await sqlite.d1.reset();
     const factors = createFactorStore(sqlite.client);
     const codes = createRecoveryCodeStore(sqlite.client);
-    for (const userId of [USER_ID, SECOND_USER]) {
+    for (const userId of [fixedUserId, SECOND_USER]) {
       await sqlite.signUp(userId);
       const recovery = await factors.enroll({ userId, kind: "recovery-code", confirmedAt: null }, 1_000);
       if (!recovery.ok) throw new Error("enroll failed");
-      if (userId === USER_ID) factorId = recovery.data.id;
+      if (userId === fixedUserId) factorId = recovery.data.id;
       await codes.stage(userId, [live], 1_000);
-      await codes.commit(userId, recovery.data.id, live, 1_500, { keep: null });
+      await codes.commit(userId, recovery.data.id, live, 1_500, { sessionTokenHash: null });
       await factors.enroll({ userId, kind: "totp-app", secret: new Uint8Array([1]), confirmedAt: 1_000 }, 1_000);
     }
     await sqlite.d1.binding.prepare("UPDATE auth_factors SET failed_total = 30, locked_at = 2_000 WHERE kind = 'totp-app'").run();
@@ -496,33 +502,39 @@ describe("createRecoveryCodeStore — consume clears a factor lock, against SQLi
   }
 
   it("clears the owner's authenticator-app count and lock when a live code is spent", async () => {
-    expect(await createRecoveryCodeStore(sqlite.client).consume(USER_ID, factorId, live, 3_000, 5, { keep: null })).toEqual({
+    expect(await createRecoveryCodeStore(sqlite.client).consume(fixedUserId, factorId, live, 3_000, 5, { sessionTokenHash: null })).toEqual({
       ok: true,
       data: { consumed: true, guesses: 30 },
     });
-    expect(await totpLock(USER_ID)).toEqual({ failed_total: 0, locked_at: null });
+    expect(await totpLock(fixedUserId)).toEqual({ failed_total: 0, locked_at: null });
   });
 
   it("clears nothing for a wrong code or one already spent", async () => {
     const store = createRecoveryCodeStore(sqlite.client);
-    expect(await store.consume(USER_ID, factorId, wrong, 3_000, 5, { keep: null })).toEqual({ ok: true, data: { consumed: false, guesses: null } });
-    expect(await totpLock(USER_ID)).toEqual({ failed_total: 30, locked_at: 2_000 });
+    expect(await store.consume(fixedUserId, factorId, wrong, 3_000, 5, { sessionTokenHash: null })).toEqual({
+      ok: true,
+      data: { consumed: false, guesses: null },
+    });
+    expect(await totpLock(fixedUserId)).toEqual({ failed_total: 30, locked_at: 2_000 });
 
-    await store.consume(USER_ID, factorId, live, 3_000, 5, { keep: null });
+    await store.consume(fixedUserId, factorId, live, 3_000, 5, { sessionTokenHash: null });
     await sqlite.d1.binding.prepare("UPDATE auth_factors SET failed_total = 30, locked_at = 4_000 WHERE kind = 'totp-app'").run();
-    expect(await store.consume(USER_ID, factorId, live, 5_000, 5, { keep: null })).toEqual({ ok: true, data: { consumed: false, guesses: null } });
-    expect(await totpLock(USER_ID)).toEqual({ failed_total: 30, locked_at: 4_000 });
+    expect(await store.consume(fixedUserId, factorId, live, 5_000, 5, { sessionTokenHash: null })).toEqual({
+      ok: true,
+      data: { consumed: false, guesses: null },
+    });
+    expect(await totpLock(fixedUserId)).toEqual({ failed_total: 30, locked_at: 4_000 });
   });
 
   it("leaves another user's lock in place", async () => {
-    await createRecoveryCodeStore(sqlite.client).consume(USER_ID, factorId, live, 3_000, 5, { keep: null });
+    await createRecoveryCodeStore(sqlite.client).consume(fixedUserId, factorId, live, 3_000, 5, { sessionTokenHash: null });
     expect(await totpLock(SECOND_USER)).toEqual({ failed_total: 30, locked_at: 2_000 });
   });
 
   async function guessEvents() {
     const listed = await sqlite.d1.binding
       .prepare("SELECT user_id = ? AS owned, factor_kind, at FROM auth_security_events WHERE type = 'factor-guesses'")
-      .bind(convertUuidToBytes(USER_ID))
+      .bind(convertUuidToBytes(fixedUserId))
       .all<Record<string, unknown>>();
     return listed.results;
   }
@@ -533,28 +545,28 @@ describe("createRecoveryCodeStore — consume clears a factor lock, against SQLi
 
   it("records one factor-guesses row for the authenticator app in the spending batch where the cleared count reaches the floor, and answers it", async () => {
     await setTotpFailedTotal(5);
-    expect(await createRecoveryCodeStore(sqlite.client).consume(USER_ID, factorId, live, 3_000, 5, { keep: null })).toEqual({
+    expect(await createRecoveryCodeStore(sqlite.client).consume(fixedUserId, factorId, live, 3_000, 5, { sessionTokenHash: null })).toEqual({
       ok: true,
       data: { consumed: true, guesses: 5 },
     });
     expect(await guessEvents()).toEqual([{ owned: 1, factor_kind: "totp-app", at: 3_000 }]);
-    expect(await totpLock(USER_ID)).toEqual({ failed_total: 0, locked_at: null });
+    expect(await totpLock(fixedUserId)).toEqual({ failed_total: 0, locked_at: null });
   });
 
   it("records nothing where the cleared count is one below the floor, and still clears it", async () => {
     await setTotpFailedTotal(4);
-    expect(await createRecoveryCodeStore(sqlite.client).consume(USER_ID, factorId, live, 3_000, 5, { keep: null })).toEqual({
+    expect(await createRecoveryCodeStore(sqlite.client).consume(fixedUserId, factorId, live, 3_000, 5, { sessionTokenHash: null })).toEqual({
       ok: true,
       data: { consumed: true, guesses: null },
     });
     expect(await guessEvents()).toEqual([]);
-    expect(await totpLock(USER_ID)).toEqual({ failed_total: 0, locked_at: null });
+    expect(await totpLock(fixedUserId)).toEqual({ failed_total: 0, locked_at: null });
   });
 
   it("records nothing and answers no count for an unconfirmed authenticator app, however many codes its enrollment refused", async () => {
     await setTotpFailedTotal(30);
     await sqlite.d1.binding.prepare("UPDATE auth_factors SET confirmed_at = NULL WHERE kind = 'totp-app'").run();
-    expect(await createRecoveryCodeStore(sqlite.client).consume(USER_ID, factorId, live, 3_000, 5, { keep: null })).toEqual({
+    expect(await createRecoveryCodeStore(sqlite.client).consume(fixedUserId, factorId, live, 3_000, 5, { sessionTokenHash: null })).toEqual({
       ok: true,
       data: { consumed: true, guesses: null },
     });
@@ -563,16 +575,19 @@ describe("createRecoveryCodeStore — consume clears a factor lock, against SQLi
 
   it("records, clears and revokes nothing for a code spent again in the same millisecond", async () => {
     const store = createRecoveryCodeStore(sqlite.client);
-    expect(await store.consume(USER_ID, factorId, live, 3_000, 5, { keep: null })).toEqual({ ok: true, data: { consumed: true, guesses: 30 } });
+    expect(await store.consume(fixedUserId, factorId, live, 3_000, 5, { sessionTokenHash: null })).toEqual({
+      ok: true,
+      data: { consumed: true, guesses: 30 },
+    });
     await createAccessTokenStore(sqlite.client).create(
-      { userId: USER_ID, tokenHash: new Uint8Array(32).fill(80), label: "since", scopes: [], expiresAt: null },
+      { userId: fixedUserId, tokenHash: new Uint8Array(32).fill(80), label: "since", scopes: [], expiresAt: null },
       3_000,
     );
     await sqlite.d1.binding.prepare("UPDATE auth_factors SET failed_total = 30, locked_at = 2_000 WHERE kind = 'totp-app'").run();
     expect({
-      again: await store.consume(USER_ID, factorId, live, 3_000, 5, { keep: null }),
+      again: await store.consume(fixedUserId, factorId, live, 3_000, 5, { sessionTokenHash: null }),
       events: await guessEvents(),
-      lock: await totpLock(USER_ID),
+      lock: await totpLock(fixedUserId),
       revoked: await sqlite.d1.rows<{ revoked_at: number | null }>("SELECT revoked_at FROM auth_access_tokens"),
     }).toEqual({
       again: { ok: true, data: { consumed: false, guesses: null } },
@@ -584,10 +599,13 @@ describe("createRecoveryCodeStore — consume clears a factor lock, against SQLi
 
   it("records nothing for a wrong code or one already spent, however high the count", async () => {
     const store = createRecoveryCodeStore(sqlite.client);
-    await store.consume(USER_ID, factorId, wrong, 3_000, 5, { keep: null });
-    await store.consume(USER_ID, factorId, live, 3_000, 5, { keep: null });
+    await store.consume(fixedUserId, factorId, wrong, 3_000, 5, { sessionTokenHash: null });
+    await store.consume(fixedUserId, factorId, live, 3_000, 5, { sessionTokenHash: null });
     await setTotpFailedTotal(30);
-    expect(await store.consume(USER_ID, factorId, live, 5_000, 5, { keep: null })).toEqual({ ok: true, data: { consumed: false, guesses: null } });
+    expect(await store.consume(fixedUserId, factorId, live, 5_000, 5, { sessionTokenHash: null })).toEqual({
+      ok: true,
+      data: { consumed: false, guesses: null },
+    });
     expect(await guessEvents()).toEqual([{ owned: 1, factor_kind: "totp-app", at: 3_000 }]);
   });
 });
@@ -609,26 +627,26 @@ describe("createRecoveryCodeStore — consume revokes access tokens, against SQL
     const factors = createFactorStore(sqlite.client);
     const codes = createRecoveryCodeStore(sqlite.client);
     for (const [userId, code] of [
-      [USER_ID, mine],
+      [fixedUserId, mine],
       [OTHER_ID, theirs],
     ] as const) {
       await sqlite.signUp(userId);
       const recovery = await factors.enroll({ userId, kind: "recovery-code", confirmedAt: null }, 1_000);
       if (!recovery.ok) throw new Error("enroll failed");
-      if (userId === USER_ID) factorId = recovery.data.id;
+      if (userId === fixedUserId) factorId = recovery.data.id;
       await codes.stage(userId, [code], 1_000);
-      await codes.commit(userId, recovery.data.id, code, 1_200, { keep: null });
+      await codes.commit(userId, recovery.data.id, code, 1_200, { sessionTokenHash: null });
     }
     const tokens = createAccessTokenStore(sqlite.client);
-    await issue("first", USER_ID, 1_000);
-    await issue("second", USER_ID, 1_000);
-    const revoked = await issue("revoked", USER_ID, 1_000);
-    if (revoked.ok) await tokens.revoke(revoked.data.id, USER_ID, 1_500);
+    await issue("first", fixedUserId, 1_000);
+    await issue("second", fixedUserId, 1_000);
+    const revoked = await issue("revoked", fixedUserId, 1_000);
+    if (revoked.ok) await tokens.revoke(revoked.data.id, fixedUserId, 1_500);
     await issue("other", OTHER_ID, 1_000);
     const sessions = createAuthSessionStore(sqlite.client);
     for (const [userId, tokenHash] of [
-      [USER_ID, ACTING_SESSION],
-      [USER_ID, OTHER_SESSION],
+      [fixedUserId, actingSession],
+      [fixedUserId, otherSession],
       [OTHER_ID, OTHER_USER_SESSION],
     ] as const) {
       await sessions.create({ tokenHash, userId, signedInAt: 1_000, signedInWith: "email-otp" }, null);
@@ -657,7 +675,7 @@ describe("createRecoveryCodeStore — consume revokes access tokens, against SQL
       .first<number>("n");
     return {
       tokens: Object.fromEntries(tokens.map((row) => [row.label, row.revoked_at])),
-      sessions: { acting: holds(ACTING_SESSION), other: holds(OTHER_SESSION), otherUser: holds(OTHER_USER_SESSION) },
+      sessions: { acting: holds(actingSession), other: holds(otherSession), otherUser: holds(OTHER_USER_SESSION) },
       events,
     };
   };
@@ -669,7 +687,9 @@ describe("createRecoveryCodeStore — consume revokes access tokens, against SQL
   };
 
   it("revokes every live access token the user holds when a code is spent, sparing an earlier stamp and another user's tokens", async () => {
-    const consumed = await createRecoveryCodeStore(sqlite.client).consume(USER_ID, factorId, mine, 7_000, 5, { keep: ACTING_SESSION });
+    const consumed = await createRecoveryCodeStore(sqlite.client).consume(fixedUserId, factorId, mine, 7_000, 5, {
+      sessionTokenHash: actingSession,
+    });
     expect({ consumed, state: await state() }).toEqual({
       consumed: { ok: true, data: { consumed: true, guesses: null } },
       state: {
@@ -681,17 +701,17 @@ describe("createRecoveryCodeStore — consume revokes access tokens, against SQL
   });
 
   it("revokes nothing for a wrong code", async () => {
-    const consumed = await createRecoveryCodeStore(sqlite.client).consume(USER_ID, factorId, new Uint8Array(32).fill(9), 7_000, 5, {
-      keep: ACTING_SESSION,
+    const consumed = await createRecoveryCodeStore(sqlite.client).consume(fixedUserId, factorId, new Uint8Array(32).fill(9), 7_000, 5, {
+      sessionTokenHash: actingSession,
     });
     expect({ consumed, state: await state() }).toEqual({ consumed: { ok: true, data: { consumed: false, guesses: null } }, state: untouched });
   });
 
   it("revokes nothing for a code already spent, leaving a token issued since live", async () => {
     const store = createRecoveryCodeStore(sqlite.client);
-    await store.consume(USER_ID, factorId, mine, 7_000, 5, { keep: ACTING_SESSION });
-    await issue("since", USER_ID, 7_500);
-    expect(await store.consume(USER_ID, factorId, mine, 8_000, 5, { keep: ACTING_SESSION })).toEqual({
+    await store.consume(fixedUserId, factorId, mine, 7_000, 5, { sessionTokenHash: actingSession });
+    await issue("since", fixedUserId, 7_500);
+    expect(await store.consume(fixedUserId, factorId, mine, 8_000, 5, { sessionTokenHash: actingSession })).toEqual({
       ok: true,
       data: { consumed: false, guesses: null },
     });
@@ -699,7 +719,9 @@ describe("createRecoveryCodeStore — consume revokes access tokens, against SQL
   });
 
   it("revokes nothing for either user when one spends the other's code", async () => {
-    const consumed = await createRecoveryCodeStore(sqlite.client).consume(USER_ID, factorId, theirs, 7_000, 5, { keep: ACTING_SESSION });
+    const consumed = await createRecoveryCodeStore(sqlite.client).consume(fixedUserId, factorId, theirs, 7_000, 5, {
+      sessionTokenHash: actingSession,
+    });
     expect({ consumed, state: await state() }).toEqual({ consumed: { ok: true, data: { consumed: false, guesses: null } }, state: untouched });
   });
 
@@ -708,10 +730,10 @@ describe("createRecoveryCodeStore — consume revokes access tokens, against SQL
       .prepare("CREATE TRIGGER refuse_token_revoke BEFORE UPDATE ON auth_access_tokens BEGIN SELECT RAISE(ABORT, 'refused'); END")
       .run();
     const store = createRecoveryCodeStore(sqlite.client);
-    const consumed = await store.consume(USER_ID, factorId, mine, 7_000, 5, { keep: ACTING_SESSION });
+    const consumed = await store.consume(fixedUserId, factorId, mine, 7_000, 5, { sessionTokenHash: actingSession });
     expect({
       failure: !consumed.ok && `${consumed.error.code} ${consumed.error.operation}`,
-      remaining: await store.remaining(USER_ID),
+      remaining: await store.remaining(fixedUserId),
       state: await state(),
     }).toEqual({ failure: "unavailable recoveryCodes.consume", remaining: { ok: true, data: 1 }, state: untouched });
   });

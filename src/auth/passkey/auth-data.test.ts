@@ -1,6 +1,8 @@
 import { describe, expect, it } from "bun:test";
 
-import { base64urlEncode, bytesToHex, hexToBytes, sha256 } from "../../crypto/primitives/mod";
+import { base64urlEncode } from "../../crypto/primitives/base64";
+import { bytesToHex, hexToBytes } from "../../crypto/primitives/bytes";
+import { sha256 } from "../../crypto/primitives/digest";
 import { parseAuthData, verifyAuthData } from "./auth-data";
 import type { AuthDataExpectation } from "./types";
 
@@ -96,8 +98,6 @@ describe("parseAuthData — the attested credential segment", () => {
 describe("parseAuthData — what may follow the last segment", () => {
   const EXTENSIONS_HEX = "a16b6372656450726f7465637402";
 
-  // The ED flag is the only declaration of what follows: clear, the data ends at the key (or the header);
-  // set, exactly one extensions map follows and ends it.
   it("accepts data that ends where its flags say, and refuses every other ending as malformed", async () => {
     const rows: readonly { name: string; flags: number; attested: boolean; trailing: string; expected: string }[] = [
       { name: "AT, ED clear, ends at the key", flags: FLAG.up | FLAG.at, attested: true, trailing: "", expected: "accepted" },

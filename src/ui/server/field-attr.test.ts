@@ -7,7 +7,7 @@ describe("createFieldAttr", () => {
     expect(createFieldAttr("gridVisible")).toEqual({ "data-field": "gridVisible" });
   });
 
-  it("preserves the exact name (no transformation)", () => {
-    expect(createFieldAttr("sensitivityZoom")).toEqual({ "data-field": "sensitivityZoom" });
+  it("keeps a name verbatim that a case or separator normalization would change", () => {
+    expect(createFieldAttr("Grid_visible-2")).toEqual({ "data-field": "Grid_visible-2" });
   });
 });

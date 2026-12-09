@@ -3,7 +3,7 @@ import type { Result } from "../../../result/types";
 import { describeValidationIssue } from "../../../validation/format-issues";
 import { v } from "../../../validation/validation";
 import type { CfAuth } from "../types";
-import { CF_ENVELOPE } from "./operations";
+import { cfEnvelope } from "./operations";
 import { CfApiClientError } from "./types";
 import type { CfApiError } from "./types";
 import type { CfClient } from "./types";
@@ -20,7 +20,7 @@ const RETRY_BASE_DELAY_MS = 1_000;
 const RETRY_MAX_DELAY_MS = 30_000;
 const HTTP_DATE = /^[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT$/;
 
-type CfEnvelope = v.InferOutput<typeof CF_ENVELOPE>;
+type CfEnvelope = v.InferOutput<typeof cfEnvelope>;
 type CfEnvelopeError = CfEnvelope["errors"][number];
 type CfResultInfo = CfEnvelope["result_info"];
 
@@ -49,6 +49,7 @@ function readListStep(paging: CfPaging, info: CfResultInfo, at: ListPage, seenCu
     if (cursor && seenCursors.has(cursor))
       return { kind: "refuse", reason: `page ${page} returned cursor ${cursor}, which an earlier page already returned` };
     if (cursor) return { kind: "cursor", cursor };
+    if (info?.is_truncated === true) return { kind: "refuse", reason: `page ${page} says the listing is truncated but returned no cursor` };
     return info ? { kind: "done" } : unpaged;
   }
 
@@ -73,8 +74,8 @@ function describeShapeField(issue: v.BaseIssue<unknown>, root: string): string {
   return issue.expected !== null ? `${field} (expected ${issue.expected})` : field;
 }
 
-// Built from field paths and expected types alone: an issue's `message` and `input` quote the received value.
 function shapeRefusal(operation: string, issues: readonly v.BaseIssue<unknown>[], root: string, statusCode: number): CfApiClientError {
+  // Field paths alone: an issue's `message` and `input` quote the received value.
   const fields = [...new Set(issues.map((issue) => describeShapeField(issue, root)))].join(", ");
   return new CfApiClientError("schema", `${operation}: unexpected response shape at ${fields}`, { statusCode });
 }
@@ -95,7 +96,7 @@ async function readEnvelope(
     return err(new CfApiClientError("parse", `Failed to parse response (HTTP ${res.status})`, refusal));
   }
 
-  const parsed = v.safeParse(CF_ENVELOPE, data);
+  const parsed = v.safeParse(cfEnvelope, data);
   if (!parsed.success) {
     if (!res.ok) return err(new CfApiClientError("api", `API error (HTTP ${res.status})`, refusal));
     return err(shapeRefusal(operation, parsed.issues, "body", res.status));
@@ -112,7 +113,6 @@ async function readEnvelope(
 
 const WITHHELD_TOKEN = "[CLOUDFLARE_API_TOKEN withheld]";
 
-// A transport's thrown text and Cloudflare's error text can both echo the token, and a refusal is printed into CI logs.
 function withholdToken(error: CfApiClientError, token: string): CfApiClientError {
   const echoed = (text: string): boolean => token !== "" && text.includes(token);
   if (!echoed(error.message) && !(error.cfErrors ?? []).some((cfError) => echoed(cfError.message))) return error;
@@ -160,6 +160,7 @@ function parseResult<T>(operation: CfOperation<T>, reply: CfReply): Result<T, Cf
   return parsed.success ? ok(parsed.output) : err(shapeRefusal(operation.name, parsed.issues, "result", reply.status));
 }
 
+/** Creates a Cloudflare API client that validates each reply against its operation and retries idempotent calls. @public */
 export function createCfClient(
   auth: Pick<CfAuth, "apiToken">,
   fetchFn: typeof globalThis.fetch = globalThis.fetch,

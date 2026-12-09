@@ -16,20 +16,20 @@ import { openAuthSqlite } from "./schema.fixture";
 import type { AuthSqlite } from "./schema.fixture";
 import type { OtpStateRow } from "./types";
 
-const USER_ID = generateUuidv7();
-const OTHER_ID = generateUuidv7();
+const fixedUserId = generateUuidv7();
+const otherId = generateUuidv7();
 const NOW = 1_700_000_000_000;
 const TTL_MS = 600_000;
 const COOLDOWN_MS = 60_000;
 const WINDOW_MS = 900_000;
-const BINDING = new Uint8Array(32).fill(7);
+const fixedBinding = new Uint8Array(32).fill(7);
 const MAX_PENDING = 5;
 const SELECTED =
   "auth_otp_state.token AS token, auth_otp_budget.attempts AS attempts, auth_otp_state.issued_at AS issued_at, auth_otp_state.expires_at AS expires_at";
 const JOINED = "FROM auth_otp_state JOIN auth_otp_budget ON auth_otp_budget.user_id = auth_otp_state.user_id";
 
 const BUDGET: AuthOtpGuessBudget = { maxAttempts: 3, windowMs: WINDOW_MS, ceiling: AUTH_OTP_GUESS_CEILING };
-const NO_ORIGIN = { keep: null };
+const NO_ORIGIN = { sessionTokenHash: null };
 
 const STATE: OtpState = { token: "c2VhbGVk", attempts: 0, issuedAt: NOW, expiresAt: NOW + TTL_MS };
 const ROW: OtpStateRow = { token: STATE.token, attempts: 1, issued_at: STATE.issuedAt, expires_at: STATE.expiresAt };
@@ -48,7 +48,7 @@ function normalized(sql: string | undefined): string {
 describe("createOtpStateStore — issuing", () => {
   it("prunes expired codes, claims the identity's cooldown and pending cap in the budget upsert, writes only that binding's code unless the account is locked, then reads the lock", async () => {
     const [client, db] = clientOf(() => [], { rowsWritten: () => 1 });
-    expect(await createOtpStateStore(client).issue(USER_ID, STATE, COOLDOWN_MS, BINDING, MAX_PENDING)).toEqual({
+    expect(await createOtpStateStore(client).issue(fixedUserId, STATE, COOLDOWN_MS, fixedBinding, MAX_PENDING)).toEqual({
       ok: true,
       data: { status: "issued" },
     });
@@ -62,18 +62,18 @@ describe("createOtpStateStore — issuing", () => {
         "ON CONFLICT (user_id, binding) DO UPDATE SET token = excluded.token, issued_at = excluded.issued_at, expires_at = excluded.expires_at",
       "SELECT locked_at FROM auth_otp_budget WHERE user_id = ?",
     ]);
-    const key = convertUuidToBytes(USER_ID);
+    const key = convertUuidToBytes(fixedUserId);
     expect(db.calls.map((call) => call.params)).toEqual([
       [key, NOW],
-      [key, NOW, key, BINDING, MAX_PENDING, NOW - COOLDOWN_MS],
-      [key, BINDING, STATE.token, NOW, NOW + TTL_MS, key],
+      [key, NOW, key, fixedBinding, MAX_PENDING, NOW - COOLDOWN_MS],
+      [key, fixedBinding, STATE.token, NOW, NOW + TTL_MS, key],
       [key],
     ]);
   });
 
   it("reports the cooldown or the cap holding as refused rather than as a failure", async () => {
     const [client] = clientOf(() => [], { rowsWritten: () => 0 });
-    expect(await createOtpStateStore(client).issue(USER_ID, STATE, COOLDOWN_MS, BINDING, MAX_PENDING)).toEqual({
+    expect(await createOtpStateStore(client).issue(fixedUserId, STATE, COOLDOWN_MS, fixedBinding, MAX_PENDING)).toEqual({
       ok: true,
       data: { status: "refused" },
     });
@@ -83,8 +83,8 @@ describe("createOtpStateStore — issuing", () => {
     const locked = (claimed: number) =>
       clientOf(() => [{ locked_at: 5_000 }], { rowsWritten: (sql) => (sql.includes("INSERT INTO auth_otp_budget") ? claimed : 0) })[0];
     const outcomes = [
-      await createOtpStateStore(locked(1)).issue(USER_ID, STATE, COOLDOWN_MS, BINDING, MAX_PENDING),
-      await createOtpStateStore(locked(0)).issue(USER_ID, STATE, COOLDOWN_MS, BINDING, MAX_PENDING),
+      await createOtpStateStore(locked(1)).issue(fixedUserId, STATE, COOLDOWN_MS, fixedBinding, MAX_PENDING),
+      await createOtpStateStore(locked(0)).issue(fixedUserId, STATE, COOLDOWN_MS, fixedBinding, MAX_PENDING),
     ];
     expect(outcomes).toEqual([
       { ok: true, data: { status: "locked", lockedAt: 5_000 } },
@@ -99,7 +99,7 @@ describe("createOtpStateStore — spending a guess", () => {
     const [client, db] = clientOf((sql) => (sql.includes("AS spent") ? [guessed] : []), {
       rowsWritten: (sql) => (sql.includes("SET locked_at") ? 0 : 1),
     });
-    expect(await createOtpStateStore(client).countAttempt(USER_ID, NOW, BUDGET, BINDING, NO_ORIGIN)).toEqual({
+    expect(await createOtpStateStore(client).countAttempt(fixedUserId, NOW, BUDGET, fixedBinding, NO_ORIGIN)).toEqual({
       ok: true,
       data: {
         state: { token: STATE.token, attempts: 1, issuedAt: STATE.issuedAt, expiresAt: STATE.expiresAt },
@@ -121,13 +121,13 @@ describe("createOtpStateStore — spending a guess", () => {
         "FROM auth_otp_budget LEFT JOIN auth_otp_state ON auth_otp_state.user_id = auth_otp_budget.user_id " +
         "AND auth_otp_state.binding = ? AND auth_otp_state.expires_at > ? WHERE auth_otp_budget.user_id = ?",
     ]);
-    const key = convertUuidToBytes(USER_ID);
+    const key = convertUuidToBytes(fixedUserId);
     const lapsed = NOW - WINDOW_MS;
     expect(db.calls.map((call, index) => (index === 1 ? eventParams(call.params) : call.params))).toEqual([
       [NOW, key, AUTH_OTP_GUESS_CEILING],
       ["event-id", key, "otp-locked", "email-otp", null, NOW],
-      [lapsed, lapsed, NOW, key, AUTH_OTP_GUESS_CEILING, lapsed, 3, key, BINDING, NOW],
-      [BINDING, NOW, key],
+      [lapsed, lapsed, NOW, key, AUTH_OTP_GUESS_CEILING, lapsed, 3, key, fixedBinding, NOW],
+      [fixedBinding, NOW, key],
     ]);
   });
 
@@ -135,7 +135,7 @@ describe("createOtpStateStore — spending a guess", () => {
     const [client] = clientOf((sql) => (sql.includes("AS spent") ? [{ ...ROW, locked_at: NOW, spent: 0 }] : []), {
       rowsWritten: (sql) => (sql.includes("SET locked_at") ? 1 : 0),
     });
-    expect(await createOtpStateStore(client).countAttempt(USER_ID, NOW, BUDGET, BINDING, NO_ORIGIN)).toEqual({
+    expect(await createOtpStateStore(client).countAttempt(fixedUserId, NOW, BUDGET, fixedBinding, NO_ORIGIN)).toEqual({
       ok: true,
       data: { state: null, lockStarted: true, lockedAt: NOW },
     });
@@ -143,7 +143,7 @@ describe("createOtpStateStore — spending a guess", () => {
 
   it("reports a refused guess as no code, which is the budget and the expiry collapsed into one answer", async () => {
     const [client] = clientOf(() => []);
-    expect(await createOtpStateStore(client).countAttempt(USER_ID, NOW, BUDGET, BINDING, NO_ORIGIN)).toEqual({
+    expect(await createOtpStateStore(client).countAttempt(fixedUserId, NOW, BUDGET, fixedBinding, NO_ORIGIN)).toEqual({
       ok: true,
       data: { state: null, lockStarted: false, lockedAt: null },
     });
@@ -151,8 +151,8 @@ describe("createOtpStateStore — spending a guess", () => {
 
   it("clears the guess count and the lock only while the lock is the stamp given, recording locks-cleared where it did", async () => {
     const [client, db] = clientOf(() => [], { rowsWritten: () => 1 });
-    expect(await createOtpStateStore(client).unlock(USER_ID, 5_000, NOW)).toEqual({ ok: true, data: true });
-    const key = convertUuidToBytes(USER_ID);
+    expect(await createOtpStateStore(client).unlock(fixedUserId, 5_000, NOW)).toEqual({ ok: true, data: true });
+    const key = convertUuidToBytes(fixedUserId);
     expect(db.calls.map((call, index) => ({ sql: normalized(call.sql), params: index === 1 ? eventParams(call.params) : call.params }))).toEqual([
       { sql: "UPDATE auth_otp_budget SET failed_total = 0, locked_at = NULL WHERE user_id = ? AND locked_at = ?", params: [key, 5_000] },
       { sql: securityEventText({ guard: "changes() > 0" }), params: ["event-id", key, "locks-cleared", "email-otp", null, NOW] },
@@ -161,29 +161,29 @@ describe("createOtpStateStore — spending a guess", () => {
 
   it("holds a read against the clock and the binding, so an expired code or another browser's is no code at all", async () => {
     const [client, db] = clientOf(() => []);
-    expect(await createOtpStateStore(client).read(USER_ID, NOW, BINDING)).toEqual({ ok: true, data: null });
+    expect(await createOtpStateStore(client).read(fixedUserId, NOW, fixedBinding)).toEqual({ ok: true, data: null });
     expect(normalized(db.calls[0]?.sql)).toBe(
       `SELECT ${SELECTED} ${JOINED} WHERE auth_otp_state.user_id = ? AND auth_otp_state.binding = ? AND auth_otp_state.expires_at > ? LIMIT 1`,
     );
-    expect(db.calls[0]?.params).toEqual([convertUuidToBytes(USER_ID), BINDING, NOW]);
+    expect(db.calls[0]?.params).toEqual([convertUuidToBytes(fixedUserId), fixedBinding, NOW]);
   });
 
   it("reads the live code without spending a guess", async () => {
     const [client] = clientOf(() => [ROW]);
-    const live = await createOtpStateStore(client).read(USER_ID, NOW, BINDING);
+    const live = await createOtpStateStore(client).read(fixedUserId, NOW, fixedBinding);
     expect(live).toEqual({ ok: true, data: { token: STATE.token, attempts: 1, issuedAt: STATE.issuedAt, expiresAt: STATE.expiresAt } });
   });
 
   it("clears one identity's codes and budget by its own key", async () => {
     const [client, db] = clientOf(() => [], { rowsWritten: () => 1 });
-    expect(await createOtpStateStore(client).clear(OTHER_ID, NOW, 3, NO_ORIGIN)).toEqual({ ok: true, data: null });
+    expect(await createOtpStateStore(client).clear(otherId, NOW, 3, NO_ORIGIN)).toEqual({ ok: true, data: null });
     expect(db.calls.map((call) => normalized(call.sql))).toEqual([
       "SELECT failed_total - 1 AS guesses FROM auth_otp_budget WHERE user_id = ?",
       securityEventText({ guard: "EXISTS (SELECT 1 FROM auth_otp_budget WHERE user_id = ? AND failed_total - 1 >= ?)" }),
       "DELETE FROM auth_otp_state WHERE user_id = ?",
       "DELETE FROM auth_otp_budget WHERE user_id = ?",
     ]);
-    const key = convertUuidToBytes(OTHER_ID);
+    const key = convertUuidToBytes(otherId);
     expect(db.calls.map((call, index) => (index === 1 ? eventParams(call.params) : call.params))).toEqual([
       [key],
       ["event-id", key, "factor-guesses", "email-otp", null, NOW, key, 3],
@@ -193,18 +193,16 @@ describe("createOtpStateStore — spending a guess", () => {
   });
 });
 
-// `clear` is an unconditional delete, so rolling an undeliverable issue back with it would wipe a
-// second issue that raced it and did reach the address.
 describe("createOtpStateStore — discarding one named code", () => {
   it("names the token in both statements, and gives the cooldown back only where that code was the identity's last issue", async () => {
     const [client, db] = clientOf(() => [], { rowsWritten: () => 1 });
-    expect(await createOtpStateStore(client).discard(USER_ID, STATE.token)).toEqual({ ok: true, data: undefined });
+    expect(await createOtpStateStore(client).discard(fixedUserId, STATE.token)).toEqual({ ok: true, data: undefined });
     expect(db.calls.map((call) => normalized(call.sql))).toEqual([
       "UPDATE auth_otp_budget SET last_issued_at = 0 WHERE user_id = ? " +
         "AND last_issued_at = (SELECT issued_at FROM auth_otp_state WHERE user_id = ? AND token = ?)",
       "DELETE FROM auth_otp_state WHERE user_id = ? AND token = ?",
     ]);
-    const key = convertUuidToBytes(USER_ID);
+    const key = convertUuidToBytes(fixedUserId);
     expect(db.calls.map((call) => call.params)).toEqual([
       [key, key, STATE.token],
       [key, STATE.token],
@@ -213,7 +211,7 @@ describe("createOtpStateStore — discarding one named code", () => {
 
   it("reports success when the code was already replaced, since the rollback has nothing left to undo", async () => {
     const [client] = clientOf(() => [], { rowsWritten: () => 0 });
-    expect(await createOtpStateStore(client).discard(USER_ID, STATE.token)).toEqual({ ok: true, data: undefined });
+    expect(await createOtpStateStore(client).discard(fixedUserId, STATE.token)).toEqual({ ok: true, data: undefined });
   });
 });
 
@@ -229,7 +227,7 @@ describe("createOtpStateStore — against SQLite", () => {
 
   beforeEach(async () => {
     await sqlite.d1.reset();
-    await sqlite.signUp(USER_ID);
+    await sqlite.signUp(fixedUserId);
   });
 
   afterAll(async () => {
@@ -239,15 +237,15 @@ describe("createOtpStateStore — against SQLite", () => {
   const bindingOf = (fill: number) => new Uint8Array(32).fill(fill);
   const codeAt = (token: string, issuedAt: number, ttlMs = TTL_MS): OtpState => ({ token, attempts: 0, issuedAt, expiresAt: issuedAt + ttlMs });
   const issue = async (token: string, at: number, binding: Uint8Array<ArrayBuffer>, maxPending = MAX_PENDING, ttlMs = TTL_MS) => {
-    const outcome = await store.issue(USER_ID, codeAt(token, at, ttlMs), COOLDOWN_MS, binding, maxPending);
+    const outcome = await store.issue(fixedUserId, codeAt(token, at, ttlMs), COOLDOWN_MS, binding, maxPending);
     return outcome.ok ? outcome.data.status === "issued" : "unavailable";
   };
   const tokenRead = async (binding: Uint8Array<ArrayBuffer>, at: number) => {
-    const found = await store.read(USER_ID, at, binding);
+    const found = await store.read(fixedUserId, at, binding);
     return found.ok ? (found.data?.token ?? null) : "unavailable";
   };
   const guess = async (binding: Uint8Array<ArrayBuffer>, at: number) => {
-    const spent = await store.countAttempt(USER_ID, at, BUDGET, binding, NO_ORIGIN);
+    const spent = await store.countAttempt(fixedUserId, at, BUDGET, binding, NO_ORIGIN);
     return spent.ok ? (spent.data.state?.attempts ?? null) : "unavailable";
   };
   const budget = async () =>
@@ -259,7 +257,7 @@ describe("createOtpStateStore — against SQLite", () => {
   it("leaves the first browser's pending code readable and guessable when another browser asks once the cooldown has run", async () => {
     const [first, second] = [bindingOf(1), bindingOf(2)];
     const issued = [await issue("Zmlyc3Q", NOW, first), await issue("c2Vjb25k", NOW + COOLDOWN_MS, second)];
-    const spent = await store.countAttempt(USER_ID, NOW + COOLDOWN_MS, BUDGET, first, NO_ORIGIN);
+    const spent = await store.countAttempt(fixedUserId, NOW + COOLDOWN_MS, BUDGET, first, NO_ORIGIN);
     expect({
       issued,
       first: await tokenRead(first, NOW + COOLDOWN_MS),
@@ -369,9 +367,9 @@ describe("createOtpStateStore — against SQLite", () => {
     await issue("Zmlyc3Q", NOW, first);
     await guess(first, NOW);
     await issue("c2Vjb25k", NOW + COOLDOWN_MS, second);
-    await store.discard(USER_ID, "Zmlyc3Q");
+    await store.discard(fixedUserId, "Zmlyc3Q");
     const older = { codes: await codes(), budget: await budget() };
-    await store.discard(USER_ID, "c2Vjb25k");
+    await store.discard(fixedUserId, "c2Vjb25k");
     expect({ older, latest: { codes: await codes(), budget: await budget() } }).toEqual({
       older: { codes: ["c2Vjb25k"], budget: [{ last_issued_at: NOW + COOLDOWN_MS, attempts: 1, window_started_at: NOW }] },
       latest: { codes: [], budget: [{ last_issued_at: 0, attempts: 1, window_started_at: NOW }] },
@@ -382,7 +380,7 @@ describe("createOtpStateStore — against SQLite", () => {
     await issue("Zmlyc3Q", NOW, bindingOf(1));
     await issue("c2Vjb25k", NOW + COOLDOWN_MS, bindingOf(2));
     await guess(bindingOf(1), NOW + COOLDOWN_MS);
-    await store.clear(USER_ID, NOW, 3, NO_ORIGIN);
+    await store.clear(fixedUserId, NOW, 3, NO_ORIGIN);
     const cleared = { codes: await codes(), budget: await budget() };
     const again = await issue("YWdhaW4", NOW + COOLDOWN_MS, bindingOf(1));
     expect({ cleared, again, budget: await budget() }).toEqual({
@@ -395,12 +393,12 @@ describe("createOtpStateStore — against SQLite", () => {
   it("refuses a binding that is not 32 bytes as invalid, and a code with no binding at all", async () => {
     const outcomes = [];
     for (const length of [31, 33]) {
-      const refused = await store.issue(USER_ID, STATE, COOLDOWN_MS, new Uint8Array(length), MAX_PENDING);
+      const refused = await store.issue(fixedUserId, STATE, COOLDOWN_MS, new Uint8Array(length), MAX_PENDING);
       outcomes.push(refused.ok ? refused : `${refused.error.code} ${refused.error.operation}`);
     }
     const unbound = await sqlite.d1.binding
       .prepare("INSERT INTO auth_otp_state (user_id, token, issued_at, expires_at) VALUES (?, 'otp', 1, 2)")
-      .bind(convertUuidToBytes(USER_ID))
+      .bind(convertUuidToBytes(fixedUserId))
       .run()
       .then(
         () => "written",
@@ -415,7 +413,7 @@ describe("createOtpStateStore — against SQLite", () => {
   });
 
   it("reports an issue for an identity with no user row as a reference failure — what the decoy's write meets", async () => {
-    const refused = await store.issue(OTHER_ID, STATE, COOLDOWN_MS, BINDING, MAX_PENDING);
+    const refused = await store.issue(otherId, STATE, COOLDOWN_MS, fixedBinding, MAX_PENDING);
     expect(refused.ok ? refused : `${refused.error.code} ${refused.error.operation}`).toBe("reference otpState.issue");
   });
 });
@@ -432,8 +430,8 @@ describe("createOtpStateStore — the guess ceiling, against SQLite on a fake cl
 
   beforeEach(async () => {
     await sqlite.d1.reset();
-    await sqlite.signUp(USER_ID);
-    await sqlite.signUp(OTHER_ID);
+    await sqlite.signUp(fixedUserId);
+    await sqlite.signUp(otherId);
   });
 
   afterAll(async () => {
@@ -445,13 +443,13 @@ describe("createOtpStateStore — the guess ceiling, against SQLite on a fake cl
       userId,
       { token: `dG9r${at}`, attempts: 0, issuedAt: at, expiresAt: at + CODE_TTL_MS },
       COOLDOWN_MS,
-      BINDING,
+      fixedBinding,
       MAX_PENDING,
     );
     return outcome.ok ? outcome.data : "unavailable";
   };
-  const guessAt = async (at: number, origin: { readonly keep: Uint8Array<ArrayBuffer> | null } = NO_ORIGIN, userId = USER_ID) => {
-    const spent = await store.countAttempt(userId, at, BUDGET, BINDING, origin);
+  const guessAt = async (at: number, origin: { readonly sessionTokenHash: Uint8Array<ArrayBuffer> | null } = NO_ORIGIN, userId = fixedUserId) => {
+    const spent = await store.countAttempt(userId, at, BUDGET, fixedBinding, origin);
     return spent.ok ? spent.data : "unavailable";
   };
   const budgetOf = (userId: string) =>
@@ -472,7 +470,7 @@ describe("createOtpStateStore — the guess ceiling, against SQLite on a fake cl
         .bind(convertUuidToBytes(userId))
         .first<{ held: number }>()
     )?.held;
-  const spendAdmitted = async (count: number, userId = USER_ID): Promise<{ readonly admitted: number; readonly next: number }> => {
+  const spendAdmitted = async (count: number, userId = fixedUserId): Promise<{ readonly admitted: number; readonly next: number }> => {
     let admitted = 0;
     let window = 0;
     while (admitted < count) {
@@ -486,7 +484,7 @@ describe("createOtpStateStore — the guess ceiling, against SQLite on a fake cl
     }
     return { admitted, next: NOW + window * WINDOW_MS };
   };
-  const lock = async (userId = USER_ID): Promise<number> => {
+  const lock = async (userId = fixedUserId): Promise<number> => {
     const { next } = await spendAdmitted(AUTH_OTP_GUESS_CEILING, userId);
     await issueAt(userId, next);
     await guessAt(next, NO_ORIGIN, userId);
@@ -495,10 +493,10 @@ describe("createOtpStateStore — the guess ceiling, against SQLite on a fake cl
 
   it("admits every one of thirty wrong guesses across ten windows and their reissues, then locks on the thirty-first", async () => {
     const { admitted, next } = await spendAdmitted(AUTH_OTP_GUESS_CEILING);
-    const atCeiling = await budgetOf(USER_ID);
-    await issueAt(USER_ID, next);
+    const atCeiling = await budgetOf(fixedUserId);
+    await issueAt(fixedUserId, next);
     const refused = await guessAt(next);
-    expect({ admitted, failed: atCeiling?.failed_total, unlocked: atCeiling?.locked_at, refused, after: await budgetOf(USER_ID) }).toEqual({
+    expect({ admitted, failed: atCeiling?.failed_total, unlocked: atCeiling?.locked_at, refused, after: await budgetOf(fixedUserId) }).toEqual({
       admitted: AUTH_OTP_GUESS_CEILING,
       failed: AUTH_OTP_GUESS_CEILING,
       unlocked: null,
@@ -509,22 +507,22 @@ describe("createOtpStateStore — the guess ceiling, against SQLite on a fake cl
 
   it("admits the thirtieth guess after twenty-nine, so the ceiling is not reached one guess early", async () => {
     const { next } = await spendAdmitted(AUTH_OTP_GUESS_CEILING - 1);
-    const before = (await budgetOf(USER_ID))?.failed_total;
-    await issueAt(USER_ID, next);
+    const before = (await budgetOf(fixedUserId))?.failed_total;
+    await issueAt(fixedUserId, next);
     const thirtieth = await guessAt(next);
     expect({
       before,
       admitted: thirtieth !== "unavailable" && thirtieth.state !== null,
       lockStarted: thirtieth !== "unavailable" && thirtieth.lockStarted,
-      after: (await budgetOf(USER_ID))?.failed_total,
+      after: (await budgetOf(fixedUserId))?.failed_total,
     }).toEqual({ before: AUTH_OTP_GUESS_CEILING - 1, admitted: true, lockStarted: false, after: AUTH_OTP_GUESS_CEILING });
   });
 
   it("adds nothing to the count for a guess the window refuses", async () => {
-    await issueAt(USER_ID, NOW);
+    await issueAt(fixedUserId, NOW);
     for (let guess = 0; guess < BUDGET.maxAttempts; guess++) await guessAt(NOW + guess);
     const refused = await guessAt(NOW + BUDGET.maxAttempts);
-    expect({ refused, budget: await budgetOf(USER_ID) }).toEqual({
+    expect({ refused, budget: await budgetOf(fixedUserId) }).toEqual({
       refused: { state: null, lockStarted: false, lockedAt: null },
       budget: expect.objectContaining({ attempts: BUDGET.maxAttempts, failed_total: BUDGET.maxAttempts, locked_at: null }),
     });
@@ -534,19 +532,19 @@ describe("createOtpStateStore — the guess ceiling, against SQLite on a fake cl
     const keep = new Uint8Array(32).fill(9);
     await sqlite.d1.binding
       .prepare("INSERT INTO auth_sessions (id, token_hash, user_id, signed_in_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)")
-      .bind(convertUuidToBytes(OTHER_ID), keep, convertUuidToBytes(USER_ID), NOW, NOW, NOW + 86_400_000)
+      .bind(convertUuidToBytes(otherId), keep, convertUuidToBytes(fixedUserId), NOW, NOW, NOW + 86_400_000)
       .run();
-    await issueAt(USER_ID, NOW);
+    await issueAt(fixedUserId, NOW);
     await sqlite.d1.binding
       .prepare("UPDATE auth_otp_budget SET failed_total = ? WHERE user_id = ?")
-      .bind(AUTH_OTP_GUESS_CEILING, convertUuidToBytes(USER_ID))
+      .bind(AUTH_OTP_GUESS_CEILING, convertUuidToBytes(fixedUserId))
       .run();
-    const outcomes = await Promise.all(Array.from({ length: 8 }, () => guessAt(NOW + 1, { keep })));
+    const outcomes = await Promise.all(Array.from({ length: 8 }, () => guessAt(NOW + 1, { sessionTokenHash: keep })));
     const started = outcomes.filter((outcome) => outcome !== "unavailable" && outcome.lockStarted);
-    const events = await eventsOf(USER_ID, "otp-locked");
+    const events = await eventsOf(fixedUserId, "otp-locked");
     expect({ started: started.length, events }).toEqual({
       started: 1,
-      events: [{ factor_kind: "email-otp", session_id: Array.from(convertUuidToBytes(OTHER_ID)), admin_id: null, at: NOW + 1 }],
+      events: [{ factor_kind: "email-otp", session_id: Array.from(convertUuidToBytes(otherId)), admin_id: null, at: NOW + 1 }],
     });
   });
 
@@ -555,12 +553,12 @@ describe("createOtpStateStore — the guess ceiling, against SQLite on a fake cl
     const guesses = [];
     for (const later of [WINDOW_MS, 86_400_000, 30 * 86_400_000]) guesses.push(await guessAt(lockedAt + later));
     const reissues = [
-      await issueAt(USER_ID, lockedAt + 30 * 86_400_000 + 1),
-      await issueAt(USER_ID, lockedAt + 30 * 86_400_000 + 2),
-      await issueAt(USER_ID, lockedAt + 30 * 86_400_000 + 1 + COOLDOWN_MS),
+      await issueAt(fixedUserId, lockedAt + 30 * 86_400_000 + 1),
+      await issueAt(fixedUserId, lockedAt + 30 * 86_400_000 + 2),
+      await issueAt(fixedUserId, lockedAt + 30 * 86_400_000 + 1 + COOLDOWN_MS),
     ];
     const refused = { state: null, lockStarted: false, lockedAt };
-    expect({ guesses, reissues, failed: (await budgetOf(USER_ID))?.failed_total, codes: await codeRows(USER_ID) }).toEqual({
+    expect({ guesses, reissues, failed: (await budgetOf(fixedUserId))?.failed_total, codes: await codeRows(fixedUserId) }).toEqual({
       guesses: [refused, refused, refused],
       reissues: [{ status: "locked", lockedAt }, { status: "refused" }, { status: "locked", lockedAt }],
       failed: AUTH_OTP_GUESS_CEILING,
@@ -570,13 +568,13 @@ describe("createOtpStateStore — the guess ceiling, against SQLite on a fake cl
 
   it("records one factor-guesses row when the clear follows at least the floor of wrong guesses, answers their count and still drops the budget", async () => {
     const { next } = await spendAdmitted(5);
-    const cleared = await store.clear(USER_ID, next, 3, NO_ORIGIN);
+    const cleared = await store.clear(fixedUserId, next, 3, NO_ORIGIN);
     expect({
       cleared,
-      events: await eventsOf(USER_ID, "factor-guesses"),
-      budget: await budgetOf(USER_ID),
-      reissued: await issueAt(USER_ID, next),
-      fresh: await budgetOf(USER_ID),
+      events: await eventsOf(fixedUserId, "factor-guesses"),
+      budget: await budgetOf(fixedUserId),
+      reissued: await issueAt(fixedUserId, next),
+      fresh: await budgetOf(fixedUserId),
     }).toEqual({
       cleared: { ok: true, data: 4 },
       events: [{ factor_kind: "email-otp", session_id: null, admin_id: null, at: next }],
@@ -588,10 +586,10 @@ describe("createOtpStateStore — the guess ceiling, against SQLite on a fake cl
 
   it("records at exactly the floor of wrong guesses and not one below it", async () => {
     const atFloor = await spendAdmitted(4);
-    const recorded = await store.clear(USER_ID, atFloor.next, 3, NO_ORIGIN);
+    const recorded = await store.clear(fixedUserId, atFloor.next, 3, NO_ORIGIN);
     const below = await spendAdmitted(3);
-    const unrecorded = await store.clear(USER_ID, below.next + 1, 3, NO_ORIGIN);
-    expect({ recorded, unrecorded, events: (await eventsOf(USER_ID, "factor-guesses")).map((event) => event.at) }).toEqual({
+    const unrecorded = await store.clear(fixedUserId, below.next + 1, 3, NO_ORIGIN);
+    expect({ recorded, unrecorded, events: (await eventsOf(fixedUserId, "factor-guesses")).map((event) => event.at) }).toEqual({
       recorded: { ok: true, data: 3 },
       unrecorded: { ok: true, data: null },
       events: [atFloor.next],
@@ -599,7 +597,7 @@ describe("createOtpStateStore — the guess ceiling, against SQLite on a fake cl
   });
 
   it("records nothing and answers no count for a clear with no budget row", async () => {
-    expect({ cleared: await store.clear(USER_ID, NOW, 3, NO_ORIGIN), events: await eventsOf(USER_ID, "factor-guesses") }).toEqual({
+    expect({ cleared: await store.clear(fixedUserId, NOW, 3, NO_ORIGIN), events: await eventsOf(fixedUserId, "factor-guesses") }).toEqual({
       cleared: { ok: true, data: null },
       events: [],
     });
@@ -607,8 +605,8 @@ describe("createOtpStateStore — the guess ceiling, against SQLite on a fake cl
 
   it("lets a correct code's clear lift the lock, so the next issue writes a code", async () => {
     const lockedAt = await lock();
-    await store.clear(USER_ID, NOW, 3, NO_ORIGIN);
-    expect({ budget: await budgetOf(USER_ID), next: await issueAt(USER_ID, lockedAt + COOLDOWN_MS) }).toEqual({
+    await store.clear(fixedUserId, NOW, 3, NO_ORIGIN);
+    expect({ budget: await budgetOf(fixedUserId), next: await issueAt(fixedUserId, lockedAt + COOLDOWN_MS) }).toEqual({
       budget: null,
       next: { status: "issued" },
     });
@@ -616,19 +614,19 @@ describe("createOtpStateStore — the guess ceiling, against SQLite on a fake cl
 
   it("unlocks only for the stamp the lock carries, clearing the count and the lock and recording locks-cleared once, and leaves the guess window alone", async () => {
     const lockedAt = await lock();
-    const window = await budgetOf(USER_ID);
-    const wrong = await store.unlock(USER_ID, lockedAt - 1, lockedAt + 10);
-    const unchanged = await budgetOf(USER_ID);
-    const right = await store.unlock(USER_ID, lockedAt, lockedAt + 20);
-    const again = await store.unlock(USER_ID, lockedAt, lockedAt + 30);
+    const window = await budgetOf(fixedUserId);
+    const wrong = await store.unlock(fixedUserId, lockedAt - 1, lockedAt + 10);
+    const unchanged = await budgetOf(fixedUserId);
+    const right = await store.unlock(fixedUserId, lockedAt, lockedAt + 20);
+    const again = await store.unlock(fixedUserId, lockedAt, lockedAt + 30);
     expect({
       wrong,
       unchanged,
       right,
       again,
-      after: await budgetOf(USER_ID),
-      events: await eventsOf(USER_ID, "locks-cleared"),
-      next: await issueAt(USER_ID, lockedAt + COOLDOWN_MS),
+      after: await budgetOf(fixedUserId),
+      events: await eventsOf(fixedUserId, "locks-cleared"),
+      next: await issueAt(fixedUserId, lockedAt + COOLDOWN_MS),
     }).toEqual({
       wrong: { ok: true, data: false },
       unchanged: window,
@@ -642,33 +640,33 @@ describe("createOtpStateStore — the guess ceiling, against SQLite on a fake cl
 
   it("leaves the count and the lock as they were when a code is discarded, locked or not", async () => {
     const { next } = await spendAdmitted(12);
-    await issueAt(USER_ID, next);
-    const partway = await budgetOf(USER_ID);
-    await store.discard(USER_ID, `dG9r${next}`);
-    const afterPartway = await budgetOf(USER_ID);
+    await issueAt(fixedUserId, next);
+    const partway = await budgetOf(fixedUserId);
+    await store.discard(fixedUserId, `dG9r${next}`);
+    const afterPartway = await budgetOf(fixedUserId);
     await sqlite.d1.reset();
-    await sqlite.signUp(USER_ID);
+    await sqlite.signUp(fixedUserId);
     await lock();
-    const locked = await budgetOf(USER_ID);
-    await store.discard(USER_ID, "anything");
+    const locked = await budgetOf(fixedUserId);
+    await store.discard(fixedUserId, "anything");
     expect({
       partway: [partway?.failed_total, partway?.locked_at],
       afterPartway: [afterPartway?.failed_total, afterPartway?.locked_at],
       locked: [locked?.failed_total, typeof locked?.locked_at],
-      afterLocked: await budgetOf(USER_ID),
+      afterLocked: await budgetOf(fixedUserId),
     }).toEqual({ partway: [12, null], afterPartway: [12, null], locked: [AUTH_OTP_GUESS_CEILING, "number"], afterLocked: locked });
   });
 
   it("leaves another account's budget row exactly as it was through a lock, an unlock, a clear and an administrator's reset", async () => {
-    await issueAt(OTHER_ID, NOW);
-    await guessAt(NOW + 1, NO_ORIGIN, OTHER_ID);
-    const other = await budgetOf(OTHER_ID);
+    await issueAt(otherId, NOW);
+    await guessAt(NOW + 1, NO_ORIGIN, otherId);
+    const other = await budgetOf(otherId);
     const lockedAt = await lock();
-    await store.unlock(USER_ID, lockedAt, lockedAt + 1);
+    await store.unlock(fixedUserId, lockedAt, lockedAt + 1);
     await lock();
-    await store.clear(USER_ID, NOW, 3, NO_ORIGIN);
-    await createAdminUserStore(sqlite.client).resetFactors(USER_ID, NOW, OTHER_ID);
-    expect({ other: await budgetOf(OTHER_ID), events: await eventsOf(OTHER_ID, "otp-locked") }).toEqual({ other, events: [] });
+    await store.clear(fixedUserId, NOW, 3, NO_ORIGIN);
+    await createAdminUserStore(sqlite.client).resetFactors({ id: fixedUserId, at: NOW, adminId: otherId });
+    expect({ other: await budgetOf(otherId), events: await eventsOf(otherId, "otp-locked") }).toEqual({ other, events: [] });
   });
 });
 
@@ -677,12 +675,12 @@ describe("createOtpStateStore — failures", () => {
     const [client] = clientOf(() => [], { failOn: () => new Error("D1 unreachable") });
     const store = createOtpStateStore(client);
     const outcomes = [
-      ["otpState.issue", await store.issue(USER_ID, STATE, COOLDOWN_MS, BINDING, MAX_PENDING)],
-      ["otpState.countAttempt", await store.countAttempt(USER_ID, NOW, BUDGET, BINDING, NO_ORIGIN)],
-      ["otpState.read", await store.read(USER_ID, NOW, BINDING)],
-      ["otpState.discard", await store.discard(USER_ID, STATE.token)],
-      ["otpState.clear", await store.clear(USER_ID, NOW, 3, NO_ORIGIN)],
-      ["otpState.unlock", await store.unlock(USER_ID, NOW, NOW)],
+      ["otpState.issue", await store.issue(fixedUserId, STATE, COOLDOWN_MS, fixedBinding, MAX_PENDING)],
+      ["otpState.countAttempt", await store.countAttempt(fixedUserId, NOW, BUDGET, fixedBinding, NO_ORIGIN)],
+      ["otpState.read", await store.read(fixedUserId, NOW, fixedBinding)],
+      ["otpState.discard", await store.discard(fixedUserId, STATE.token)],
+      ["otpState.clear", await store.clear(fixedUserId, NOW, 3, NO_ORIGIN)],
+      ["otpState.unlock", await store.unlock(fixedUserId, NOW, NOW)],
     ] as const;
 
     for (const [operation, outcome] of outcomes) {

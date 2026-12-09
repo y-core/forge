@@ -3,11 +3,12 @@ import { basename } from "node:path";
 
 import type { WranglerConfig } from "../../cf/types";
 import { CliError } from "../../cli/errors";
-import { PLAIN } from "../../term/color";
+import { stylePlain } from "../../term/color";
 import { foreignKeyWatch } from "../d1";
-import { fakeDbIo, schemaModelRows } from "../db.fixture";
+import { createFakeDbIo, schemaModelRows } from "../db.fixture";
+import type { FakeDbIo } from "../db.fixture";
 import { appHome } from "../home";
-import type { DbConfig, DbRunContext, FakeDbIo } from "../types";
+import type { DbConfig, DbRunContext } from "../types";
 import { assembleSchemaModel } from "./introspect";
 import { proveComposed, seedRows } from "./proof";
 import type { DataDependentStep, SchemaColumn, SchemaForeignKey, SchemaInputs, SchemaModel, SchemaRename, SchemaTable } from "./types";
@@ -212,6 +213,10 @@ describe("seedRows()", () => {
       expect(seededTables(baseline, [{ kind: "not-null", table: "t", column: "a", defaulted: false }])).toEqual(["other", "t"]);
     });
 
+    it("keeps a table whose only step is an affinity change, which converts the seeded value rather than refusing it", () => {
+      expect(seededTables(baseline, [{ kind: "affinity", table: "t", column: "a", from: "TEXT", to: "INTEGER" }])).toEqual(["other", "t"]);
+    });
+
     it("leaves out a table by the name a table --rename gives it", () => {
       const step: DataDependentStep = { kind: "becomes-strict", table: "renamed", column: null };
 
@@ -383,7 +388,7 @@ const CHILD: DeclaredTable = {
   ],
   references: [{ from: "parent_id", parent: "parent", to: "id" }],
 };
-const FAMILY = introspected([CHILD, PARENT]);
+const fixedFamily = introspected([CHILD, PARENT]);
 
 type Stored = Record<string, Record<string, string>[]>;
 
@@ -417,9 +422,9 @@ function proving(sides: {
   proofFails?: Error;
   watchFails?: Error;
 }): Fake {
-  const io = fakeDbIo();
+  const io = createFakeDbIo();
   const config = dbConfig();
-  const run: DbRunContext = { config, home: appHome(config), io, host: {}, json: false, yes: true, style: PLAIN, print: () => {} };
+  const run: DbRunContext = { config, home: appHome(config), io, host: {}, json: false, yes: true, style: stylePlain, print: () => {} };
   const timeline: string[] = [];
   const reads: Fake["reads"] = { empty: [], seeded: [], migrated: [] };
   let state: keyof Fake["reads"] = "empty";
@@ -480,10 +485,10 @@ const proof = (baseline: SchemaModel, desired: SchemaModel, over: { renames?: Sc
 const constraintError = (detail: string, extended: string) => new Error(`D1_ERROR: ${detail}: SQLITE_CONSTRAINT (extended: ${extended})`);
 
 describe("proveComposed()", () => {
-  const family = assembled(FAMILY);
+  const family = assembled(fixedFamily);
 
   it("commits the seed, reads every seeded table in one batch, applies the migration, then reads the model and the seeded tables again, answering no warning", async () => {
-    const { run, io, timeline, reads } = proving({ after: FAMILY, stored: SEEDED_FAMILY });
+    const { run, io, timeline, reads } = proving({ after: fixedFamily, stored: SEEDED_FAMILY });
 
     const outcome = await proveComposed(run, INPUTS, proof(family, family));
 
@@ -503,7 +508,7 @@ describe("proveComposed()", () => {
   });
 
   it("writes no seed for a baseline with no tables, and runs no survival read", async () => {
-    const { run, io, timeline } = proving({ after: FAMILY });
+    const { run, io, timeline } = proving({ after: fixedFamily });
 
     await expect(proveComposed(run, INPUTS, proof(model([]), family))).resolves.toEqual({ model: family, warnings: [] });
     expect(timeline).toEqual(["replay", "proof.sql", "query"]);
@@ -511,7 +516,7 @@ describe("proveComposed()", () => {
   });
 
   it("sends no seed statement through a pragma_ table-valued read", async () => {
-    const { run, io } = proving({ after: FAMILY, stored: SEEDED_FAMILY });
+    const { run, io } = proving({ after: fixedFamily, stored: SEEDED_FAMILY });
 
     await proveComposed(run, INPUTS, proof(family, family));
 
@@ -563,7 +568,7 @@ describe("proveComposed()", () => {
 
     for (const { name, error, warning, watched } of cases) {
       it(`falls back to an empty replay and warns once: ${name}`, async () => {
-        const { run, timeline } = proving({ after: FAMILY, seedFails: (statement) => (statement.startsWith("INSERT") ? error : null) });
+        const { run, timeline } = proving({ after: fixedFamily, seedFails: (statement) => (statement.startsWith("INSERT") ? error : null) });
 
         const outcome = await proveComposed(run, INPUTS, proof(guarded, family));
 
@@ -583,7 +588,7 @@ describe("proveComposed()", () => {
       it(`falls back to an empty replay and warns once, naming the table the watch found the orphan in (${shape} refusal)`, async () => {
         const watchFails = new Error(`D1_ERROR: bad JSON path: 'forge-fk 2 "audit" "parent"': SQLITE_ERROR`);
         const refused = (statement: string) => (statement.startsWith("INSERT") ? new Error(refusal) : null);
-        const { run, timeline } = proving({ after: FAMILY, seedFails: refused, watchFails });
+        const { run, timeline } = proving({ after: fixedFamily, seedFails: refused, watchFails });
 
         const outcome = await proveComposed(run, INPUTS, proof(family, family));
 
@@ -593,7 +598,7 @@ describe("proveComposed()", () => {
     }
 
     it("rethrows the opaque refusal, applying nothing, when the watch reaches its sentinel", async () => {
-      const { run, timeline } = proving({ after: FAMILY, seedFails });
+      const { run, timeline } = proving({ after: fixedFamily, seedFails });
 
       await expect(proveComposed(run, INPUTS, proof(family, family))).rejects.toThrow(
         new CliError("external", `loading ${SEED_FILE} against scratch:compose-baseline (app-db-compose-baseline) failed:\n${DEFERRED_FK_OPAQUE}`),
@@ -610,7 +615,7 @@ describe("proveComposed()", () => {
 
     for (const { name, error } of cases) {
       it(`rethrows ${name}, applying nothing`, async () => {
-        const { run, timeline } = proving({ after: FAMILY, seedFails: () => error });
+        const { run, timeline } = proving({ after: fixedFamily, seedFails: () => error });
 
         await expect(proveComposed(run, INPUTS, proof(family, family))).rejects.toThrow(
           new CliError("external", `loading ${SEED_FILE} against scratch:compose-baseline (app-db-compose-baseline) failed:\n${error.message}`),
@@ -621,7 +626,7 @@ describe("proveComposed()", () => {
   });
 
   it("refuses a migration that does not apply to the seeded baseline", async () => {
-    const { run } = proving({ after: FAMILY, proofFails: new Error("D1_ERROR: FOREIGN KEY constraint failed: SQLITE_CONSTRAINT") });
+    const { run } = proving({ after: fixedFamily, proofFails: new Error("D1_ERROR: FOREIGN KEY constraint failed: SQLITE_CONSTRAINT") });
 
     await expect(proveComposed(run, INPUTS, proof(family, family))).rejects.toThrow(
       new CliError(
@@ -644,7 +649,7 @@ describe("proveComposed()", () => {
     ];
     for (const { name, detail } of named) {
       it(`replays the proof under the watch and names the violation ahead of ${name}`, async () => {
-        const { run, io, timeline } = proving({ after: FAMILY, proofFails: new Error(detail), watchFails: new Error(WATCH_MARKED) });
+        const { run, io, timeline } = proving({ after: fixedFamily, proofFails: new Error(detail), watchFails: new Error(WATCH_MARKED) });
 
         await expect(proveComposed(run, INPUTS, rebuild())).rejects.toThrow(
           new CliError("invalid-args", `${REFUSED}\n${loading(`${DIAGNOSIS}\n${detail}`)}`),
@@ -655,7 +660,7 @@ describe("proveComposed()", () => {
     }
 
     it("keeps the original detail alone when the watch reaches its sentinel", async () => {
-      const { run, timeline } = proving({ after: FAMILY, proofFails: new Error(DEFERRED_FK_OPAQUE) });
+      const { run, timeline } = proving({ after: fixedFamily, proofFails: new Error(DEFERRED_FK_OPAQUE) });
 
       await expect(proveComposed(run, INPUTS, rebuild())).rejects.toThrow(
         new CliError("invalid-args", `${REFUSED}\n${loading(DEFERRED_FK_OPAQUE)}`),
@@ -669,7 +674,7 @@ describe("proveComposed()", () => {
     ];
     for (const { name, detail } of unwatched) {
       it(`runs no watch for ${name}, keeping the original detail`, async () => {
-        const { run, timeline } = proving({ after: FAMILY, proofFails: new Error(detail), watchFails: new Error(WATCH_MARKED) });
+        const { run, timeline } = proving({ after: fixedFamily, proofFails: new Error(detail), watchFails: new Error(WATCH_MARKED) });
 
         await expect(proveComposed(run, INPUTS, rebuild())).rejects.toThrow(new CliError("invalid-args", `${REFUSED}\n${loading(detail)}`));
         expect(timeline).toEqual(["replay", "seed.sql", "survival read", "proof.sql"]);
@@ -697,13 +702,13 @@ describe("proveComposed()", () => {
       );
 
     it("refuses a seeded value that reads back changed, naming the table, column, seeded and read values", async () => {
-      const { run } = proving({ after: FAMILY, stored: { ...SEEDED_FAMILY, parent: [{ id: "1", a: "NULL" }] } });
+      const { run } = proving({ after: fixedFamily, stored: { ...SEEDED_FAMILY, parent: [{ id: "1", a: "NULL" }] } });
 
       await expect(proveComposed(run, INPUTS, proof(family, family))).rejects.toThrow(lost(["parent.a was seeded 'forge-seed' and reads NULL"]));
     });
 
     it("refuses a seeded row that is gone", async () => {
-      const { run } = proving({ after: FAMILY, stored: { parent: SEEDED_FAMILY.parent ?? [] } });
+      const { run } = proving({ after: fixedFamily, stored: { parent: SEEDED_FAMILY.parent ?? [] } });
 
       await expect(proveComposed(run, INPUTS, proof(family, family))).rejects.toThrow(
         lost(["a row seeded into child is gone: id = 1, parent_id = 1, note = 'forge-seed'"]),

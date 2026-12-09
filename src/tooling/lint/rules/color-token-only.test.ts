@@ -13,9 +13,21 @@ describe("color-token-only", () => {
   });
 
   it("reports each color function form", () => {
-    for (const hit of ["rgb(", "rgba(", "hsl(", "oklch("]) {
+    for (const hit of ["rgb(", "rgba(", "hsl(", "oklch(", "oklab(", "lab(", "lch(", "hwb(", "color("]) {
       expect(runRule(colorTokenOnly, attribute("class", literal(`bg-[${hit}0 0 0)]`)))).toEqual([raw(hit)]);
     }
+  });
+
+  it("reports a named color in an arbitrary value on a color root, or under a `color:` hint on any root", () => {
+    expect(runRule(colorTokenOnly, attribute("class", literal("bg-[red] hover:text-[tomato] stroke-[color:navy]")))).toEqual([
+      raw("red"),
+      raw("tomato"),
+      raw("navy"),
+    ]);
+  });
+
+  it("leaves a keyword that names no color, and a named color on a root that paints none, alone", () => {
+    expect(runRule(colorTokenOnly, attribute("class", literal("bg-[transparent] text-[inherit] grid-cols-[red] bg-[url(x.png)]")))).toEqual([]);
   });
 
   it("reports each distinct literal once", () => {
@@ -32,7 +44,7 @@ describe("color-token-only", () => {
     expect(runRule(colorTokenOnly, attribute("class", literal("bg-red-50 dark:bg-red-950")))).toEqual([]);
   });
 
-  it("leaves a hex outside every class position alone, which is what the line scan could not do", () => {
+  it("leaves a hex outside every class position alone", () => {
     expect(runRule(colorTokenOnly, other("JSXAttribute", literal("#163030")))).toEqual([]);
   });
 

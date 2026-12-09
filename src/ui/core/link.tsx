@@ -8,12 +8,8 @@ import { cn } from "./utils/cn";
 import { cva } from "./utils/cva";
 import { toneTokens } from "./utils/tone";
 
-// Module-level, as `tone.ts` writes its recipes: `--tone-text` is set by `toneTokens` on the same
-// element, which the class-position color rule cannot see.
-const LINK_BASE = "rounded-sm text-(--tone-text) focus-ring-outset";
-
 const linkBox = cva({
-  base: LINK_BASE,
+  base: "rounded-sm text-(--tone-text) focus-ring-outset",
   variants: { decoration: { underline: "underline underline-offset-4", hover: "no-underline hover:underline", plain: "no-underline" } },
   defaultVariants: { decoration: "underline" },
 });
@@ -35,14 +31,14 @@ export const Link: FC<LinkProps> = ({
     return cloneAsChild(children, {
       slot,
       class: className,
-      props: { ...createPresentationAttrs({ tone }), "data-decoration": decoration, ...rest },
+      props: { ...createPresentationAttrs({ tone, decoration }), ...rest },
       message:
         "Link with asChild requires exactly one JSX element child (e.g. an <a> from a router); received a string, number, fragment, array, or empty child instead.",
     }) as ReturnType<FC<LinkProps>>;
   }
 
   return (
-    <a data-slot={slot} {...createPresentationAttrs({ tone })} data-decoration={decoration} class={className} {...rest}>
+    <a data-slot={slot} {...createPresentationAttrs({ tone, decoration })} class={className} {...rest}>
       {children}
     </a>
   );

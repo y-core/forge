@@ -19,7 +19,16 @@ import type {
 } from "../factors/types";
 import type { AuthSecondFactorKind } from "../factors/types";
 import type { AuthFactor, AuthFactorKind } from "../types";
-import { adminRefusalCtx, approvalCtx, authAdmitted, authFreshStepUpWindow, authStepUpOwed, authStepUpWindow, stepUpHolds } from "./guards";
+import {
+  adminRefusalCtx,
+  approvalCtx,
+  authAdmitted,
+  authFreshStepUpWindow,
+  authStepUpOwed,
+  authStepUpWindow,
+  redirectWithReturn,
+  stepUpHolds,
+} from "./guards";
 import { authCtx, authFactorCaller, authSignedInAt, NO_SESSION } from "./identity";
 import {
   authNow,
@@ -33,8 +42,17 @@ import {
   authSettledPath,
   authTotpApp,
   authTurnstileWidget,
+  notFound,
+  unavailable,
 } from "./options";
-import { AUTH_FACTOR_PARAM, AUTH_RECOVERED_PARAM, AUTH_RESENT_PARAM, AUTH_TOTP_REMOVED_PARAM, AUTH_UNLOCKED_PARAM } from "./paths";
+import {
+  AUTH_FACTOR_PARAM,
+  AUTH_RECOVERED_PARAM,
+  AUTH_RESENT_PARAM,
+  AUTH_TOTP_REMOVED_PARAM,
+  AUTH_UNLOCKED_PARAM,
+  AUTH_UNLOCK_TOKEN_PARAM,
+} from "./paths";
 import { authEnrollTarget, listAuthEnrollmentPaths, authWithQuery } from "./paths";
 import { createAuthRedirect } from "./redirect";
 import { AUTH_VIEWS } from "./render";
@@ -53,30 +71,16 @@ import type { TotpEnrollState, TotpEnrollViewProps } from "./views/types";
 
 const ADMIN_PAGE_SIZE = 25;
 
-const UNAVAILABLE = "Service Unavailable";
-
-const NOT_FOUND = "Not Found";
-
 const FORBIDDEN = "Forbidden";
 
 const TOTP_REMOVED = "Your authenticator app was removed before the replacement finished. Add one again below.";
 
-/** What a refused code says once the setup it answered has lapsed, so the page has no code field to retry it in. @internal */
+/** What a refused code says once the setup it answered has lapsed. @internal */
 export const AUTH_TOTP_SETUP_RESTARTED = "That setup expired. Remove the entry you just added to your app, then start again below.";
 
 /** What the verify page says of a factor its wrong codes have locked, on its GET and on a refused code. @internal */
 export const AUTH_FACTOR_LOCKED_NOTICE =
   "Too many wrong codes, so this method is locked. Choose another method below, or ask an administrator to reset your account if you have none.";
-
-/** The refusal every resolver gives when the store behind the page it is reading is down. @internal */
-export function unavailable(): Response {
-  return new Response(UNAVAILABLE, { status: 503 });
-}
-
-/** @internal */
-export function notFound(): Response {
-  return new Response(NOT_FOUND, { status: 404 });
-}
 
 /** The refusal an authenticated request without the role its target demands gets: the one `requireAdmin` published, or a plain-text 403 where none ran. @internal */
 export function forbidden<Bindings>(c: AppContext<Bindings>): Response | Promise<Response> {
@@ -108,7 +112,6 @@ function confirmedKindsOf(enrollments: readonly AuthFactor[]): AuthFactorKind[] 
   return enrollments.filter((factor) => factor.confirmedAt !== null).map((factor) => factor.kind);
 }
 
-// Only a second factor's row can carry a lock, so a step-up offering none reads nothing.
 async function lockedKindsOf(
   services: AuthRequestSurface,
   userId: string,
@@ -122,8 +125,6 @@ async function lockedKindsOf(
     .map((factor) => factor.kind);
 }
 
-// Recovery codes are never the default a locked kind is passed over for: they sit beside the second
-// factors, so a user whose only second factor is locked is shown it, with the notice and the codes as a choice.
 function stepUpDemand<Bindings>(
   c: AppContext<Bindings>,
   services: AuthRequestSurface,
@@ -217,14 +218,10 @@ function heldSecondKinds(resolution: AuthFactorResolution): readonly AuthFactorK
   return [];
 }
 
-// A guard that sent the visitor off `page` already wrote its return-to onto `otherwise`, so wrapping
-// `page` around it again would return them to `page` a second time.
 function onwardTo<Bindings>(c: AppContext<Bindings>, options: AuthWebOptions<Bindings>, page: string, otherwise: string): string {
   return new URL(otherwise, c.url).pathname === page ? otherwise : authReturnQuery(c, options, page);
 }
 
-// `enrolled` is a second factor the resolution has not seen yet, so it is struck from the kinds still
-// owed; whatever mandatory kind remains is enrolled next, in offer order.
 async function afterFactorTarget<Bindings>(
   c: AppContext<Bindings>,
   options: AuthWebOptions<Bindings>,
@@ -273,8 +270,6 @@ export function authAfterEnrollTarget<Bindings>(
   return afterFactorTarget(c, options, identity, enrolled, otherwise);
 }
 
-// `signin.stepUp` takes the primary factor only from a user owing no second one, so rendering the code
-// field for an owed enrollment builds a form nothing accepts: a correct code would read as "that did not match".
 /** Where an established identity that owes no step-up belongs instead, or `null` when the page stands. @internal */
 export function authVerifyDetour<Bindings>(c: AppContext<Bindings>, options: AuthWebOptions<Bindings>, demand: AuthVerifyDemand): Response | null {
   if (demand.owed === null || demand.owed === "step-up") return null;
@@ -337,8 +332,6 @@ export function authStaleStepUpDetour<Bindings>(
   return createAuthRedirect(c, options.paths.auth.verify.show({}, { searchParams: { [options.returnParam ?? "next"]: next } }));
 }
 
-// Both code factors are bounded 6–8 at construction, so this narrows rather than clamps: a width the
-// field cannot render is one no factor can be configured with.
 const FIELD_WIDTHS: readonly OtpLength[] = [4, 5, 6, 7, 8];
 
 function codeWidth(digits: number | null): OtpLength | undefined {
@@ -423,7 +416,6 @@ async function resolveSignoutConfirm<Bindings>(
   return ok({ submitPath, csrfToken: await issueCsrfToken(c, submitPath), ...authCsrfHeader(c) });
 }
 
-// A `POST /unlock` re-render has no `:token`, so a refused submission shows the refusal and no form.
 async function resolveUnlock<Bindings>(
   c: AppContext<Bindings>,
   options: AuthWebOptions<Bindings>,
@@ -431,8 +423,8 @@ async function resolveUnlock<Bindings>(
   _state: AuthPageState,
 ): Promise<Result<AuthViewProps["unlock"], Response>> {
   const submitPath = options.paths.auth.unlockSubmit();
-  const token = c.params.token;
-  const valid = token !== undefined && (await (await authServices(c, options)).otpUnlock.inspect(token, authNow(options))).ok;
+  const token = c.url.searchParams.get(AUTH_UNLOCK_TOKEN_PARAM);
+  const valid = token !== null && (await (await authServices(c, options)).otpUnlock.inspect(token, authNow(options))).ok;
   return ok({
     submitPath,
     signinPath: options.paths.auth.signin(),
@@ -472,14 +464,12 @@ async function resolveVerify<Bindings>(
   const resendWaitMs = resendWaitFor(c.url.searchParams.get(AUTH_RESENT_PARAM), reissueAfterMs, authNow(options));
   const turnstile = await authTurnstileWidget(c, options, "verify");
   const resendTurnstile = resendPath === undefined ? undefined : await authTurnstileWidget(c, options, "resend");
-  // Always the step-up pair, including for the second half of a sign-in: a passkey never starts one.
   const ceremony = auth.verify.ceremony.begin();
   const ceremonyFinish = auth.verify.ceremony.finish();
   const stepUp = demand.owed === "step-up" && demand.identity !== null ? demand.identity : null;
   const asking = (path: string, kind: AuthFactorKind) => authWithQuery(authReturnQuery(c, options, path), AUTH_FACTOR_PARAM, kind);
   const choices: AuthFactorChoice[] = demand.kinds.map((kind) => ({ kind, href: asking(auth.verify.show(), kind) }));
   const passkeyContract = async (): Promise<Result<AuthPasskeyContract, Response>> => {
-    // The rendered target is the one the controller follows: a step-up changes nothing the next page is chosen by.
     const redirect =
       stepUp === null
         ? ok(authReturnPath(c, options))
@@ -503,12 +493,10 @@ async function resolveVerify<Bindings>(
     ...(resendPath === undefined ? {} : { resendToken: await issueCsrfToken(c, resendPath) }),
     resent: c.url.searchParams.has(AUTH_RESENT_PARAM),
     ...(reproof && c.method === "GET" && !c.url.searchParams.has(AUTH_RESENT_PARAM) ? { codeSent: false } : {}),
-    // The factor's own number, so the page cannot promise a wait it does not enforce.
     ...(resendWaitMs === undefined ? {} : { resendWaitMs }),
     ...authCsrfHeader(c),
     email: state.email,
     fieldError: state.fieldError,
-    // A POST's own refusal wins, so a refused code on a locked factor says it once.
     error: state.error ?? (demand.locked && c.method === "GET" ? AUTH_FACTOR_LOCKED_NOTICE : undefined),
     turnstile,
     ...(resendTurnstile === undefined ? {} : { resendTurnstile }),
@@ -587,8 +575,7 @@ async function passkeyPage<Bindings>(
     rows: await Promise.all(
       credentials.map(async (credential) => ({
         credential,
-        // `passkeyRename` and `passkeyRemove` are one pathname under two methods, and
-        // The CSRF policy keys on the pathname, so this token authorizes both writes on this row.
+        // The CSRF policy keys on the pathname, and `passkeyRename` and `passkeyRemove` share one, so this token authorizes both writes.
         csrfToken: await issueCsrfToken(c, account.passkeyRemove({ id: credential.id })),
       })),
     ),
@@ -680,8 +667,6 @@ async function totpViewProps<Bindings>(
     csrfToken: await issueCsrfToken(c, new URL(posts, c.url).pathname),
     ...authCsrfHeader(c),
     mandatory,
-    // Read off the factor, never restated here: a page asking for a width or promising a refresh
-    // the factor does not use is a page whose copy the factor can be reconfigured out from under.
     ...(codeWidth(service.codeDigits) === undefined ? {} : { codeDigits: codeWidth(service.codeDigits) }),
     ...(service.codePeriodSeconds === null ? {} : { codePeriodSeconds: service.codePeriodSeconds }),
     fieldError: state.fieldError,
@@ -724,8 +709,6 @@ async function totpPage<Bindings>(
   return ok(await totpViewProps(c, options, service, unstarted, targets, false, lapsedSetupState(state)));
 }
 
-// Decided here, where the page is, rather than by the refusing action, for the enroll and replace pages
-// alike: whatever a refused code was told, its setup has lapsed and the page offers no field to retry in.
 function lapsedSetupState(state: AuthPageState): AuthPageState {
   return state.fieldError === undefined ? state : { ...state, fieldError: AUTH_TOTP_SETUP_RESTARTED };
 }
@@ -779,8 +762,6 @@ async function resolveTotpReplace<Bindings>(
   return ok(await totpViewProps(c, options, replaceable.data, replacing, targets, false, pending.data === null ? lapsedSetupState(state) : state));
 }
 
-// The same page outside the `account` group, which `require-enrollment` refuses precisely while the
-// enrollment is owed — so this is the only mount an owed authenticator-app enrollment can be cleared on.
 async function resolveEnrollTotp<Bindings>(
   c: AppContext<Bindings>,
   options: AuthWebOptions<Bindings>,
@@ -851,7 +832,6 @@ async function factorsPanel<Bindings>(
   const confirmedKinds = confirmedKindsOf(enrollments);
   const standing = recovered ? await standingOf(services, userId, confirmedKinds) : null;
   if (recovered && standing === null) return err(unavailable());
-  // A second app row is impossible, so the repair for a lost app is replacing it, never adding beside it.
   const replaceAppPath =
     standing !== null && extra.manage !== undefined && confirmedKinds.includes("totp-app") && authReplaceableTotp(services).ok
       ? extra.manage.totpReplace()
@@ -876,8 +856,6 @@ function resolveAccountFactors<Bindings>(
   return factorsPanel(c, options, identity.userId, { manage: options.paths.account }, c.url.searchParams.has(AUTH_RECOVERED_PARAM));
 }
 
-// No `manage` here, deliberately: those pages act on whoever is signed in, so offering an
-// administrator a "Manage" link against someone else's account would point at their own factors.
 async function resolveAdminUserFactors<Bindings>(
   c: AppContext<Bindings>,
   options: AuthWebOptions<Bindings>,
@@ -891,7 +869,6 @@ async function resolveAdminUserFactors<Bindings>(
   if (!found.ok) return err(unavailable());
   const error = state.outcome === undefined ? undefined : ADMIN_REFUSAL_REASON[state.outcome];
   const refusal = error === undefined ? {} : { error };
-  // A refused write answers with the panel it was pressed in, so a reset racing the account's deletion reads as refused in place.
   if (found.data === null) return error === undefined ? err(notFound()) : factorsPanel(c, options, id, refusal);
   if (viewer.userId === found.data.id) return factorsPanel(c, options, found.data.id, refusal);
 
@@ -1009,7 +986,7 @@ async function adminUserPage<Bindings>(
     self: viewer.userId === found.data.id,
     outcome: state.outcome ?? null,
     paths: admin,
-    csrfToken: await issueCsrfToken(c, admin.users.update({ id })),
+    csrfToken: await issueCsrfToken(c, admin.users.update({ id: found.data.id })),
     ...authCsrfHeader(c),
     icon: options.icon,
   });
@@ -1035,8 +1012,6 @@ async function resolveAdminElevate<Bindings>(
   });
 }
 
-// A mapped table rather than a `switch`: TypeScript does not narrow a generic return type from a
-// parameter discriminant, so every branch of a switch would need an unchecked cast.
 const AUTH_VIEW_RESOLVERS: { readonly [Name in AuthViewName]: AuthViewResolver<Name> } = {
   signin: resolveSignin,
   signup: resolveSignup,
@@ -1062,8 +1037,6 @@ const AUTH_VIEW_RESOLVERS: { readonly [Name in AuthViewName]: AuthViewResolver<N
   adminElevate: resolveAdminElevate,
 };
 
-// Kept by hand and checked against `AUTH_ROUTE_GROUPS` by `resolve.test.tsx`, not derived: the
-// name-to-group mapping is not mechanical — `adminElevate` is deliberately not admin-gated.
 /** The guards each page's data assumes have already run. @public */
 export const AUTH_VIEW_GUARDS = {
   signin: [],
@@ -1090,8 +1063,6 @@ export const AUTH_VIEW_GUARDS = {
   adminElevate: ["require-auth", "require-enrollment", "require-fresh-step-up", "require-approval"],
 } as const satisfies { readonly [Name in AuthViewName]: readonly AuthGuardName[] };
 
-// `require-auth`, `require-admin` and `require-approval` are re-checked here; for the enrollment pair and
-// `require-fresh-step-up`, `guarded` is the whole check — the host's route must run them (AUTH_MOUNTING.md).
 async function refuseUnguarded<Bindings>(
   c: AppContext<Bindings>,
   options: AuthWebOptions<Bindings>,
@@ -1099,7 +1070,8 @@ async function refuseUnguarded<Bindings>(
 ): Promise<Result<AuthIdentity | null, Response>> {
   const viewer = resolveAuthViewer(c);
   const admitted = resolveAdmittedViewer(c);
-  if (guards.includes("require-auth") && admitted === null) return err(createAuthRedirect(c, options.paths.auth.signin(), 302));
+  if (guards.includes("require-auth") && admitted === null)
+    return err(redirectWithReturn(c, options.paths.auth.signin(), options.returnParam ?? "next"));
   if (guards.includes("require-admin") && admitted?.isAdmin !== true) return err(await forbidden(c));
   if (guards.includes("require-approval") && approvalCtx.getOptional(c) === undefined) return err(notFound());
   return ok(viewer);
@@ -1113,8 +1085,6 @@ export async function resolveAuthView<Name extends AuthViewName, Bindings>(
 ): Promise<Result<AuthViewResolved<Name>, Response>> {
   const { name } = request;
   const guards: readonly AuthGuardName[] = AUTH_VIEW_GUARDS[name];
-  // A throw and not a 403: this is a wiring mistake, not a request to refuse. It 500s, which leaks
-  // nothing, and the message names the one line that fixes it.
   if (guards.length > 0 && request.guarded === undefined) {
     throw new Error(
       `auth/web: \`${name}\` renders data its route's guards establish (${guards.join(", ")}) — ` +

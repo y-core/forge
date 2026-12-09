@@ -17,7 +17,7 @@ export interface AuthSqlite {
   dispose(): Promise<void>;
 }
 
-/** Opens `schema.sql` as the one migration of a fresh in-memory D1, so a store runs its own statements against the shipped DDL. @internal */
+/** Opens `schema.sql` as the one migration of a fresh in-memory D1. @internal */
 export async function openAuthSqlite(): Promise<AuthSqlite> {
   const root = mkdtempSync(join(tmpdir(), "forge-auth-schema-"));
   mkdirSync(join(root, "migrations"));

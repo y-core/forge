@@ -12,8 +12,8 @@ const RESTORED_SIGNALS = ["SIGTERM", "SIGHUP"] as const;
 type RestoredSignal = (typeof RESTORED_SIGNALS)[number];
 type KeystrokeRead =
   | { readonly kind: "entered"; readonly value: string }
-  | { readonly kind: "cancelled" }
-  | { readonly kind: "signalled"; readonly signal: RestoredSignal };
+  | { readonly kind: "canceled" }
+  | { readonly kind: "signaled"; readonly signal: RestoredSignal };
 type EscapeState = "text" | "escape" | "csi" | "ss3";
 
 function utf8Chunks(): (chunk: Uint8Array | string) => string {
@@ -21,8 +21,8 @@ function utf8Chunks(): (chunk: Uint8Array | string) => string {
   return (chunk) => (typeof chunk === "string" ? chunk : decoder.decode(chunk, { stream: true }));
 }
 
-function cancelled(): CliError {
-  return new CliError("invalid-args", "Cancelled; nothing was written.");
+function canceled(): CliError {
+  return new CliError("invalid-args", "Canceled; nothing was written.");
 }
 
 function afterEscape(state: Exclude<EscapeState, "text">, key: string): EscapeState {
@@ -50,13 +50,13 @@ function readKeystrokes(input: SecretInputStream, signals: SecretInputSignals): 
       resolve(read);
     };
     const onSignal: Record<RestoredSignal, () => void> = {
-      SIGTERM: () => finish({ kind: "signalled", signal: "SIGTERM" }),
-      SIGHUP: () => finish({ kind: "signalled", signal: "SIGHUP" }),
+      SIGTERM: () => finish({ kind: "signaled", signal: "SIGTERM" }),
+      SIGHUP: () => finish({ kind: "signaled", signal: "SIGHUP" }),
     };
-    const onEnd = () => finish({ kind: "cancelled" });
+    const onEnd = () => finish({ kind: "canceled" });
     const onData = (chunk: Uint8Array | string) => {
       for (const key of decode(chunk)) {
-        if (key === INTERRUPT) return finish({ kind: "cancelled" });
+        if (key === INTERRUPT) return finish({ kind: "canceled" });
         if (ENTER.has(key)) return finish({ kind: "entered", value: typed.join("") });
         if (key === ESCAPE) state = "escape";
         else if (state !== "text") state = afterEscape(state, key);
@@ -80,7 +80,7 @@ async function readToEnd(input: SecretInputStream): Promise<string> {
   return text.endsWith("\n") ? text.slice(0, -1) : text;
 }
 
-/** Reads one secret value: typed at a terminal in raw mode, so nothing is echoed, control keys dropped and the terminal restored before a SIGTERM or SIGHUP is re-raised, or piped in to EOF with one trailing newline dropped. @public */
+/** Reads one secret value, typed at a terminal without echo or piped in to EOF with one trailing newline dropped. @public */
 export async function readSecretInput(options: SecretInputOptions): Promise<string> {
   const input = options.input ?? stdin;
   const output = options.output ?? stderr;
@@ -96,7 +96,7 @@ export async function readSecretInput(options: SecretInputOptions): Promise<stri
     input.setRawMode(false);
     output.write("\n");
   }
-  if (read.kind === "signalled") signals.kill(signals.pid, read.signal);
-  if (read.kind !== "entered") throw cancelled();
+  if (read.kind === "signaled") signals.kill(signals.pid, read.signal);
+  if (read.kind !== "entered") throw canceled();
   return read.value;
 }

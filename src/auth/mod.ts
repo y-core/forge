@@ -30,14 +30,13 @@ export {
   AUTH_OTP_UNLOCK_TTL_MS,
   AUTH_SESSION_IDLE_MS,
   AUTH_SESSION_MAX_MS,
-  AUTH_STAND_IN_TTL_MS,
   AUTH_STEP_UP_MAX_MS,
   AUTH_SUPPORTED_ALGORITHMS,
   AUTH_TOTP_LOCKOUT_MS,
   AUTH_UNVERIFIED_USER_TTL_MS,
   AUTH_USER_TOMBSTONE_TTL_MS,
 } from "./config";
-export type { AdminUserService, AdminUserServiceOptions } from "./admin/types";
+export type { AdminUserService } from "./admin/types";
 export { isLastAdminRefusal } from "./admin/service";
 export type { AttestedCredential, AuthData, AuthDataExpectation, AuthDataFlags, AuthDataReason } from "./passkey/types";
 export { verifyAuthData } from "./passkey/auth-data";
@@ -172,6 +171,7 @@ export type {
   AccessTokenStore,
   AdminUserOutcome,
   AdminUserStore,
+  AdminUserWrite,
   AuthAccessToken,
   AuthAccessTokenInput,
   AuthAlgorithm,
@@ -182,6 +182,8 @@ export type {
   AuthFactorInput,
   AuthFactorKind,
   AuthFactorRemoval,
+  AuthFactorVerification,
+  AuthFactorWrite,
   AuthGuessBudget,
   AuthGuessSpent,
   AuthIdentityLink,

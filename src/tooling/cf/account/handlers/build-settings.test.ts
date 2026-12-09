@@ -107,7 +107,7 @@ describe("readPreviews", () => {
   });
 
   it("reports any other listing failure as list-failed", async () => {
-    const { read } = previewsWith(() => failure(500, 1234));
+    const { read } = previewsWith(() => failure(409, 1234));
     expect((await read).kind).toBe("list-failed");
   });
 });

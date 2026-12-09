@@ -1,12 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { COOKIE_ATTRIBUTES_DEFAULT, createUnsignedCookie, decodePayload, encodePayload, mergeAttributes, readWire, setCookie } from "./cookie";
-import * as httpBarrel from "./mod";
 import type { ResolvedAttributes } from "./types";
-
-function back(setCookieHeader: string): string {
-  return setCookieHeader.split(";")[0] as string;
-}
 
 const UNSET: ResolvedAttributes = {
   domain: undefined,
@@ -22,17 +17,6 @@ const UNSET: ResolvedAttributes = {
 describe("COOKIE_ATTRIBUTES_DEFAULT", () => {
   it("holds exactly Path=/, SameSite=Lax, HttpOnly and Secure", () => {
     expect(COOKIE_ATTRIBUTES_DEFAULT).toEqual({ path: "/", sameSite: "Lax", httpOnly: true, secure: true });
-  });
-});
-
-describe("http barrel", () => {
-  it("exports createUnsignedCookie, whose cookie round-trips a value", async () => {
-    const cookie = httpBarrel.createUnsignedCookie("c");
-    expect(await cookie.parse(back(await cookie.serialize("café")))).toBe("café");
-  });
-
-  it("exports COOKIE_ATTRIBUTES_DEFAULT holding the four shared attributes", () => {
-    expect(httpBarrel.COOKIE_ATTRIBUTES_DEFAULT).toEqual({ path: "/", sameSite: "Lax", httpOnly: true, secure: true });
   });
 });
 

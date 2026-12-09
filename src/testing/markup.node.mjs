@@ -23,8 +23,14 @@ function rx(literal) {
   return literal.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 var ANY_TAG = "[A-Za-z][A-Za-z0-9-]*";
+var ATTRIBUTE = `[^\\s"'>/=]+(?:="[^"]*")?`;
+function selectorPattern(selector) {
+  const openValue = selector.split('"').length % 2 === 0;
+  return openValue ? `${rx(selector)}[^"]*"` : `${rx(selector)}(?=[\\s/>=])(?:="[^"]*")?`;
+}
 function openTagPattern(tag, selector) {
-  return selector === "" ? `<${tag}(?:\\s[^>]*)?>` : `<${tag}(?=\\s)[^>]*\\s${rx(selector)}(?=[\\s>=])[^>]*>`;
+  if (selector === "") return `<${tag}(?:\\s[^>]*)?>`;
+  return `<${tag}(?:\\s+${ATTRIBUTE})*?\\s+${selectorPattern(selector)}(?:\\s+${ATTRIBUTE})*\\s*/?>`;
 }
 function findTag(html, selector = "") {
   return new RegExp(openTagPattern(ANY_TAG, selector)).exec(html)?.[0] ?? "";

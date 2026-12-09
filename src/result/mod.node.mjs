@@ -1,8 +1,14 @@
 // Generated from src/result/mod.ts by `bun run gen:bundles` — do not edit.
 
 // src/result/result.ts
+var UNCONVERTIBLE_MESSAGE = "a thrown value with no string form";
 function convertToError(thrown) {
-  return thrown instanceof Error ? thrown : new Error(String(thrown));
+  if (thrown instanceof Error) return thrown;
+  try {
+    return new Error(String(thrown));
+  } catch {
+    return new Error(UNCONVERTIBLE_MESSAGE, { cause: thrown });
+  }
 }
 function ok(data) {
   return { ok: true, data };

@@ -12,8 +12,6 @@ export function computeCompositeColor(foreground: string, background: string, al
   return `#${channel(0)}${channel(1)}${channel(2)}`;
 }
 
-// An alpha component is rejected rather than dropped: a translucent color has no single contrast
-// ratio, and measuring it at full opacity reports a number wrong in the safe-looking direction.
 /** Parses `oklch(50.5% 0.213 27.518)` into its three numbers, or `null` when the value is not one. @public */
 export function parseOklch(value: string): { l: number; c: number; h: number } | null {
   const match = /^oklch\(\s*([0-9.]+)(%?)\s+([0-9.]+)\s+([0-9.]+)\s*\)$/i.exec(value.trim());
@@ -26,12 +24,11 @@ export function parseOklch(value: string): { l: number; c: number; h: number } |
   return { l: percent === "%" ? l / 100 : l, c, h };
 }
 
-// Per-channel clipping, not CSS Color 4 chroma reduction: a browser clips, and a conformance
-// measurement must match what is painted — `ui/contracts/theme` gamut-maps because it generates.
 /** Converts OKLCh to the `#rrggbb` a browser paints. @public */
 export function convertOklchToPaintedHex(l: number, c: number, h: number): string {
   const hRad = (h * Math.PI) / 180;
   const linear = convertOklabToLinearSrgb(l, c * Math.cos(hRad), c * Math.sin(hRad));
+  // Per-channel clipping, not CSS Color 4 chroma reduction, because a browser clips and this measures what is painted.
   const channel = (value: number): string =>
     Math.round(Math.min(1, Math.max(0, applySrgbGamma(Math.max(value, 0)))) * 255)
       .toString(16)

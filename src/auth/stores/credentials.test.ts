@@ -12,12 +12,12 @@ import { createFactorStore } from "./factors";
 import { openAuthSqlite } from "./schema.fixture";
 import type { AuthSqlite } from "./schema.fixture";
 import { createAuthSessionStore } from "./sessions";
-import { ACTING_SESSION, seededSessions } from "./sessions.fixture";
+import { actingSession, seededSessions } from "./sessions.fixture";
 
-const USER_ID = generateUuidv7();
-const OTHER_ID = generateUuidv7();
-const KEEP = new Uint8Array(32).fill(7);
-const ORIGIN = { keep: KEEP };
+const fixedUserId = generateUuidv7();
+const otherId = generateUuidv7();
+const keep = new Uint8Array(32).fill(7);
+const ORIGIN = { sessionTokenHash: keep };
 const HELD = "EXISTS (SELECT 1 FROM auth_credentials WHERE id = ? AND user_id = ?)";
 const COUNTED = "user_id = ? AND confirmed_at IS NOT NULL AND kind IN (SELECT value FROM json_each(?))";
 const LAST_PASSKEY = "kind = ? AND NOT EXISTS (SELECT 1 FROM auth_credentials WHERE user_id = ? AND id != ?)";
@@ -48,7 +48,7 @@ describe("createCredentialStore", () => {
     const [client, db] = clientOf();
     await createCredentialStore(client).create(
       {
-        userId: USER_ID,
+        userId: fixedUserId,
         credentialId: "Y3JlZA",
         publicKey: new Uint8Array([4, 5]),
         algorithm: -7,
@@ -62,8 +62,8 @@ describe("createCredentialStore", () => {
 
     const [reader] = clientOf(() => [
       {
-        id: convertUuidToBytes(OTHER_ID),
-        user_id: convertUuidToBytes(USER_ID),
+        id: convertUuidToBytes(otherId),
+        user_id: convertUuidToBytes(fixedUserId),
         credential_id: "Y3JlZA",
         public_key: [4, 5],
         algorithm: -7,
@@ -79,8 +79,8 @@ describe("createCredentialStore", () => {
     ]);
     const found = await createCredentialStore(reader).findByCredentialId("Y3JlZA");
     expect(found.ok && found.data).toEqual({
-      id: OTHER_ID,
-      userId: USER_ID,
+      id: otherId,
+      userId: fixedUserId,
       credentialId: "Y3JlZA",
       publicKey: new Uint8Array([4, 5]),
       algorithm: -7,
@@ -103,16 +103,16 @@ describe("createCredentialStore", () => {
 
   it("records a use with the new sign count, the backup flag and the timestamp", async () => {
     const [client, db] = writerOf(() => 1);
-    expect(await createCredentialStore(client).recordUse(OTHER_ID, 12, true, 8_000, 5, ORIGIN)).toEqual({
+    expect(await createCredentialStore(client).recordUse(otherId, 12, true, 8_000, 5, ORIGIN)).toEqual({
       ok: true,
       data: { used: true, guesses: null },
     });
-    expect(db.calls[2]?.params).toEqual([12, 1, 8_000, 8_000, convertUuidToBytes(OTHER_ID), 12, 12]);
+    expect(db.calls[2]?.params).toEqual([12, 1, 8_000, 8_000, convertUuidToBytes(otherId), 12, 12]);
   });
 
   it("reports a use recorded against a missing credential, rather than returning success", async () => {
     const [client] = writerOf(() => 0);
-    expect(await createCredentialStore(client).recordUse(OTHER_ID, 12, true, 8_000, 5, ORIGIN)).toEqual({
+    expect(await createCredentialStore(client).recordUse(otherId, 12, true, 8_000, 5, ORIGIN)).toEqual({
       ok: true,
       data: { used: false, guesses: null },
     });
@@ -120,7 +120,7 @@ describe("createCredentialStore", () => {
 
   it("carries the sign-count rule in the statement, so the database and not the caller refuses a repeat", async () => {
     const [client, db] = writerOf(() => 1);
-    await createCredentialStore(client).recordUse(OTHER_ID, 12, true, 8_000, 5, ORIGIN);
+    await createCredentialStore(client).recordUse(otherId, 12, true, 8_000, 5, ORIGIN);
     expect(db.calls[2]?.sql.replace(/\s+/g, " ")).toBe(
       "UPDATE auth_credentials SET sign_count = ?, backed_up = ?, last_used_at = ?, updated_at = ? WHERE id = ? AND (sign_count < ? OR (sign_count = 0 AND ? = 0))",
     );
@@ -141,30 +141,30 @@ describe("createCredentialStore — ownership-scoped writes", () => {
   }
 
   it("deletes the owner's credential and reports `not-found` for another user's", async () => {
-    const owner = convertUuidToBytes(USER_ID);
+    const owner = convertUuidToBytes(fixedUserId);
     const [client] = clientOf(
       (sql, params) => (squashSql(sql).startsWith(PROBE) ? [{ present: Number(sameBytes(params[1], owner)), removable: 1 }] : []),
       { rowsWritten: (sql, params) => (sql.startsWith("DELETE FROM auth_credentials") && sameBytes(params[1], owner) ? 1 : 0) },
     );
     const credentials = createCredentialStore(client);
-    expect(await credentials.removeForUser(OTHER_ID, USER_ID, 8_000, ORIGIN, [])).toEqual({ ok: true, data: "changed" });
-    expect(await credentials.removeForUser(OTHER_ID, OTHER_ID, 8_000, ORIGIN, [])).toEqual({ ok: true, data: "not-found" });
+    expect(await credentials.removeForUser(otherId, fixedUserId, 8_000, ORIGIN, [])).toEqual({ ok: true, data: "changed" });
+    expect(await credentials.removeForUser(otherId, otherId, 8_000, ORIGIN, [])).toEqual({ ok: true, data: "not-found" });
   });
 
   it("probes, then revokes the owner's other sessions and records the removal only where the floor still holds, deletes the credential under the same guard, then drops the passkey factor and the recovery codes once nothing is left to hold them", async () => {
     const [client, db] = probed(1, 1, (sql) => Number(sql.startsWith("DELETE FROM auth_credentials")));
-    expect(await createCredentialStore(client).removeForUser(OTHER_ID, USER_ID, 8_000, ORIGIN, FLOOR)).toEqual({ ok: true, data: "changed" });
-    const owner = convertUuidToBytes(USER_ID);
-    const credential = convertUuidToBytes(OTHER_ID);
+    expect(await createCredentialStore(client).removeForUser(otherId, fixedUserId, 8_000, ORIGIN, FLOOR)).toEqual({ ok: true, data: "changed" });
+    const owner = convertUuidToBytes(fixedUserId);
+    const credential = convertUuidToBytes(otherId);
     const floor = '["totp-app","passkey"]';
     const remains = [owner, floor, "passkey", owner, credential];
     const held = [credential, owner, ...remains];
     expect(db.calls.map((call, index) => [squashSql(call.sql), index === 2 ? eventParams(call.params, 6) : call.params])).toEqual([
       [`${PROBE}, ${REMAINS} AS removable`, [credential, owner, ...remains]],
-      [`DELETE FROM auth_sessions WHERE user_id = ? AND token_hash != ? AND ${HELD} AND ${REMAINS}`, [owner, KEEP, ...held]],
+      [`DELETE FROM auth_sessions WHERE user_id = ? AND token_hash != ? AND ${HELD} AND ${REMAINS}`, [owner, keep, ...held]],
       [
         securityEventText({ session: true, guard: `${HELD} AND ${REMAINS}` }),
-        ["event-id", owner, "factor-removed", "passkey", KEEP, null, "now", ...held],
+        ["event-id", owner, "factor-removed", "passkey", keep, null, "now", ...held],
       ],
       [`DELETE FROM auth_credentials WHERE id = ? AND user_id = ? AND ${REMAINS}`, [credential, owner, ...remains]],
       [
@@ -181,7 +181,7 @@ describe("createCredentialStore — ownership-scoped writes", () => {
 
   it("drops the spared-session term when no session is kept, rather than binding a NULL that would spare every one", async () => {
     const [client, db] = probed(1, 1, () => 1);
-    await createCredentialStore(client).removeForUser(OTHER_ID, USER_ID, 8_000, { keep: null }, []);
+    await createCredentialStore(client).removeForUser(otherId, fixedUserId, 8_000, { sessionTokenHash: null }, []);
     expect(db.calls.map((call) => squashSql(call.sql)).slice(1, 3)).toEqual([
       `DELETE FROM auth_sessions WHERE user_id = ? AND ${HELD} AND 1`,
       securityEventText({ guard: `${HELD} AND 1` }),
@@ -191,7 +191,7 @@ describe("createCredentialStore — ownership-scoped writes", () => {
   it("answers `changed`, `not-found` and `second-factor-required` from the probe and the delete", async () => {
     const outcome = async (present: number, removable: number) => {
       const [client] = probed(present, removable, (sql) => (sql.startsWith("DELETE FROM auth_credentials") ? present * removable : 0));
-      const removed = await createCredentialStore(client).removeForUser(OTHER_ID, USER_ID, 8_000, ORIGIN, FLOOR);
+      const removed = await createCredentialStore(client).removeForUser(otherId, fixedUserId, 8_000, ORIGIN, FLOOR);
       return removed.ok ? removed.data : removed.error.code;
     };
     expect([await outcome(1, 1), await outcome(0, 1), await outcome(1, 0)]).toEqual(["changed", "not-found", "second-factor-required"]);
@@ -203,7 +203,7 @@ describe("createCredentialStore — ownership-scoped writes", () => {
     const batch = db.batch;
     db.batch = (statements) => (batches.push(statements.length), batch(statements));
     const created = await createCredentialStore(client).create(
-      { userId: USER_ID, credentialId: "Y3JlZA", publicKey: new Uint8Array([4]), algorithm: -7, signCount: 0 },
+      { userId: fixedUserId, credentialId: "Y3JlZA", publicKey: new Uint8Array([4]), algorithm: -7, signCount: 0 },
       7_000,
       ORIGIN,
     );
@@ -215,17 +215,17 @@ describe("createCredentialStore — ownership-scoped writes", () => {
     }).toEqual({
       ok: true,
       batches: [3],
-      event: [securityEventText({ session: true }), [convertUuidToBytes(USER_ID), "factor-added", "passkey", KEEP, null, 7_000]],
-      revocation: ["DELETE FROM auth_sessions WHERE user_id = ? AND token_hash != ?", [convertUuidToBytes(USER_ID), KEEP]],
+      event: [securityEventText({ session: true }), [convertUuidToBytes(fixedUserId), "factor-added", "passkey", keep, null, 7_000]],
+      revocation: ["DELETE FROM auth_sessions WHERE user_id = ? AND token_hash != ?", [convertUuidToBytes(fixedUserId), keep]],
     });
   });
 
   it("signs every other session out once a passkey is registered, keeping the acting one", async () => {
-    const seeded = await seededSessions(USER_ID, (sql) => (sql.startsWith("INSERT INTO auth_credentials") ? 1 : null));
+    const seeded = await seededSessions(fixedUserId, (sql) => (sql.startsWith("INSERT INTO auth_credentials") ? 1 : null));
     await createCredentialStore(seeded.client).create(
-      { userId: USER_ID, credentialId: "Y3JlZA", publicKey: new Uint8Array([4]), algorithm: -7, signCount: 0 },
+      { userId: fixedUserId, credentialId: "Y3JlZA", publicKey: new Uint8Array([4]), algorithm: -7, signCount: 0 },
       7_000,
-      { keep: ACTING_SESSION },
+      { sessionTokenHash: actingSession },
     );
     expect(await seeded.live()).toEqual([true, false]);
   });
@@ -233,7 +233,7 @@ describe("createCredentialStore — ownership-scoped writes", () => {
   it("surfaces a failed registration batch as unavailable, naming the operation", async () => {
     const [client] = clientOf(() => [], { failOn: (sql) => (sql.includes("auth_security_events") ? new Error("D1_ERROR: network") : null) });
     const outcome = await createCredentialStore(client).create(
-      { userId: USER_ID, credentialId: "Y3JlZA", publicKey: new Uint8Array([4]), algorithm: -7, signCount: 0 },
+      { userId: fixedUserId, credentialId: "Y3JlZA", publicKey: new Uint8Array([4]), algorithm: -7, signCount: 0 },
       7_000,
       ORIGIN,
     );
@@ -242,38 +242,38 @@ describe("createCredentialStore — ownership-scoped writes", () => {
 
   it("answers by the credential's own deletion, so an owner holding no other session still sees it removed", async () => {
     const [client] = probed(1, 1, (sql) => (sql.includes("DELETE FROM auth_credentials") ? 1 : 0));
-    expect(await createCredentialStore(client).removeForUser(OTHER_ID, USER_ID, 8_000, ORIGIN, FLOOR)).toEqual({ ok: true, data: "changed" });
+    expect(await createCredentialStore(client).removeForUser(otherId, fixedUserId, 8_000, ORIGIN, FLOOR)).toEqual({ ok: true, data: "changed" });
   });
 
   it("reports a probe that allowed the removal but a delete that removed nothing as unavailable, not as a change", async () => {
     const [client] = probed(1, 1, (sql) => (sql.includes("DELETE FROM auth_credentials") ? 0 : 1));
-    const outcome = await createCredentialStore(client).removeForUser(OTHER_ID, USER_ID, 8_000, ORIGIN, FLOOR);
+    const outcome = await createCredentialStore(client).removeForUser(otherId, fixedUserId, 8_000, ORIGIN, FLOOR);
     expect(outcome.ok === false && [outcome.error.code, outcome.error.operation]).toEqual(["unavailable", "credentials.removeForUser"]);
   });
 
   it("answers `not-found` for a credential that is gone, however many sessions the batch would have reached", async () => {
     const [client] = probed(0, 1, (sql) => (sql.includes("DELETE FROM auth_sessions") ? 4 : 0));
-    expect(await createCredentialStore(client).removeForUser(OTHER_ID, USER_ID, 8_000, ORIGIN, FLOOR)).toEqual({ ok: true, data: "not-found" });
+    expect(await createCredentialStore(client).removeForUser(otherId, fixedUserId, 8_000, ORIGIN, FLOOR)).toEqual({ ok: true, data: "not-found" });
   });
 
   it("surfaces a failed batch as unavailable, naming the operation", async () => {
     const [client] = clientOf(() => [], { failOn: () => new Error("D1_ERROR: network") });
-    const outcome = await createCredentialStore(client).removeForUser(OTHER_ID, USER_ID, 8_000, ORIGIN, FLOOR);
+    const outcome = await createCredentialStore(client).removeForUser(otherId, fixedUserId, 8_000, ORIGIN, FLOOR);
     expect(outcome.ok === false && [outcome.error.code, outcome.error.operation]).toEqual(["unavailable", "credentials.removeForUser"]);
   });
 
   it("relabels the owner's credential and reports false for another user's", async () => {
-    const [client, db] = ownedBy(USER_ID);
+    const [client, db] = ownedBy(fixedUserId);
     const credentials = createCredentialStore(client);
-    expect(await credentials.relabel(OTHER_ID, USER_ID, "Work laptop", 8_000)).toEqual({ ok: true, data: true });
-    expect(await credentials.relabel(OTHER_ID, OTHER_ID, "Work laptop", 8_000)).toEqual({ ok: true, data: false });
-    expect(db.calls[0]?.params).toEqual(["Work laptop", 8_000, convertUuidToBytes(OTHER_ID), convertUuidToBytes(USER_ID)]);
+    expect(await credentials.relabel(otherId, fixedUserId, "Work laptop", 8_000)).toEqual({ ok: true, data: true });
+    expect(await credentials.relabel(otherId, otherId, "Work laptop", 8_000)).toEqual({ ok: true, data: false });
+    expect(db.calls[0]?.params).toEqual(["Work laptop", 8_000, convertUuidToBytes(otherId), convertUuidToBytes(fixedUserId)]);
     expect(db.calls[0]?.sql.replace(/\s+/g, " ")).toContain("WHERE id = ? AND user_id = ?");
   });
 
   it("clears a label when asked for one, rather than refusing null", async () => {
-    const [client, db] = ownedBy(USER_ID);
-    expect(await createCredentialStore(client).relabel(OTHER_ID, USER_ID, null, 8_000)).toEqual({ ok: true, data: true });
+    const [client, db] = ownedBy(fixedUserId);
+    expect(await createCredentialStore(client).relabel(otherId, fixedUserId, null, 8_000)).toEqual({ ok: true, data: true });
     expect(db.calls[0]?.params[0]).toBeNull();
   });
 
@@ -294,14 +294,14 @@ describe("createCredentialStore — recordUse clears a factor lock, against SQLi
 
   beforeEach(async () => {
     await sqlite.d1.reset();
-    for (const userId of [USER_ID, SECOND_USER]) {
+    for (const userId of [fixedUserId, SECOND_USER]) {
       await sqlite.signUp(userId);
       await createFactorStore(sqlite.client).enroll({ userId, kind: "totp-app", secret: new Uint8Array([1]), confirmedAt: 1_000 }, 1_000);
     }
     const created = await createCredentialStore(sqlite.client).create(
-      { userId: USER_ID, credentialId: "cred-1", publicKey: new Uint8Array([1, 2]), algorithm: -7, signCount: 5 },
+      { userId: fixedUserId, credentialId: "cred-1", publicKey: new Uint8Array([1, 2]), algorithm: -7, signCount: 5 },
       1_000,
-      { keep: null },
+      { sessionTokenHash: null },
     );
     if (!created.ok) throw new Error("create failed");
     credentialId = created.data.id;
@@ -325,7 +325,7 @@ describe("createCredentialStore — recordUse clears a factor lock, against SQLi
         `SELECT user_id = ? AS owned, factor_kind, session_id IS NOT NULL AND session_id = (SELECT id FROM auth_sessions WHERE token_hash = ?) AS acting, at
          FROM auth_security_events WHERE type = 'factor-guesses'`,
       )
-      .bind(convertUuidToBytes(USER_ID), ACTING_SESSION)
+      .bind(convertUuidToBytes(fixedUserId), actingSession)
       .all<Record<string, unknown>>();
     return listed.results;
   }
@@ -335,53 +335,53 @@ describe("createCredentialStore — recordUse clears a factor lock, against SQLi
   }
 
   it("clears the owner's authenticator-app count and lock when the sign count advances, and no other user's", async () => {
-    expect(await createCredentialStore(sqlite.client).recordUse(credentialId, 6, false, 3_000, 5, { keep: null })).toEqual({
+    expect(await createCredentialStore(sqlite.client).recordUse(credentialId, 6, false, 3_000, 5, { sessionTokenHash: null })).toEqual({
       ok: true,
       data: { used: true, guesses: 30 },
     });
-    expect([await totpLock(USER_ID), await totpLock(SECOND_USER)]).toEqual([
+    expect([await totpLock(fixedUserId), await totpLock(SECOND_USER)]).toEqual([
       { failed_total: 0, locked_at: null },
       { failed_total: 30, locked_at: 2_000 },
     ]);
   });
 
   it("clears nothing, records nothing and answers false for a reused sign count", async () => {
-    expect(await createCredentialStore(sqlite.client).recordUse(credentialId, 5, false, 3_000, 5, { keep: null })).toEqual({
+    expect(await createCredentialStore(sqlite.client).recordUse(credentialId, 5, false, 3_000, 5, { sessionTokenHash: null })).toEqual({
       ok: true,
       data: { used: false, guesses: null },
     });
-    expect(await totpLock(USER_ID)).toEqual({ failed_total: 30, locked_at: 2_000 });
+    expect(await totpLock(fixedUserId)).toEqual({ failed_total: 30, locked_at: 2_000 });
     expect(await guessEvents()).toEqual([]);
   });
 
   it("records one factor-guesses row for the authenticator app, from the acting session, where the cleared count reaches the floor", async () => {
     await createAuthSessionStore(sqlite.client).create(
-      { tokenHash: ACTING_SESSION, userId: USER_ID, signedInAt: 1_000, signedInWith: "email-otp" },
+      { tokenHash: actingSession, userId: fixedUserId, signedInAt: 1_000, signedInWith: "email-otp" },
       null,
     );
     await setFailedTotal(5);
-    expect(await createCredentialStore(sqlite.client).recordUse(credentialId, 6, false, 3_000, 5, { keep: ACTING_SESSION })).toEqual({
+    expect(await createCredentialStore(sqlite.client).recordUse(credentialId, 6, false, 3_000, 5, { sessionTokenHash: actingSession })).toEqual({
       ok: true,
       data: { used: true, guesses: 5 },
     });
     expect(await guessEvents()).toEqual([{ owned: 1, factor_kind: "totp-app", acting: 1, at: 3_000 }]);
-    expect(await totpLock(USER_ID)).toEqual({ failed_total: 0, locked_at: null });
+    expect(await totpLock(fixedUserId)).toEqual({ failed_total: 0, locked_at: null });
   });
 
   it("records nothing and answers no count where the cleared count is one below the floor, and still clears it", async () => {
     await setFailedTotal(4);
-    expect(await createCredentialStore(sqlite.client).recordUse(credentialId, 6, false, 3_000, 5, { keep: null })).toEqual({
+    expect(await createCredentialStore(sqlite.client).recordUse(credentialId, 6, false, 3_000, 5, { sessionTokenHash: null })).toEqual({
       ok: true,
       data: { used: true, guesses: null },
     });
     expect(await guessEvents()).toEqual([]);
-    expect(await totpLock(USER_ID)).toEqual({ failed_total: 0, locked_at: null });
+    expect(await totpLock(fixedUserId)).toEqual({ failed_total: 0, locked_at: null });
   });
 
   it("records nothing and answers no count for an unconfirmed authenticator app, however many codes its enrollment refused", async () => {
     await setFailedTotal(30);
     await sqlite.d1.binding.prepare("UPDATE auth_factors SET confirmed_at = NULL WHERE kind = 'totp-app'").run();
-    expect(await createCredentialStore(sqlite.client).recordUse(credentialId, 6, false, 3_000, 5, { keep: null })).toEqual({
+    expect(await createCredentialStore(sqlite.client).recordUse(credentialId, 6, false, 3_000, 5, { sessionTokenHash: null })).toEqual({
       ok: true,
       data: { used: true, guesses: null },
     });

@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { posix, relative, resolve, sep } from "node:path";
+import { isAbsolute, posix, relative, resolve, sep } from "node:path";
 
 import { err, ok } from "../../../src/result/result";
 import type { Result } from "../../../src/result/types";
@@ -32,6 +32,8 @@ export interface CheckReport {
   readonly rules: readonly CheckedRule[];
   /** How many files the detectors read. */
   readonly scanned: number;
+  /** Text files a detector reaches that hold a NUL byte, which `rg` reads as binary and so no pattern checks. */
+  readonly skipped: readonly string[];
 }
 
 /** What `check` matches, and over which files. @public */
@@ -53,14 +55,13 @@ const LOOKAROUND = /\(\?<?[=!]|\\[1-9]/;
 
 const MATCH_CAP = 200;
 
-/** The `rg` command a detector stands for, so a reviewer can rerun it by hand. @public */
+/** The `rg` command a detector stands for. @public */
 export function buildRgArgv(detector: RgDetector): string[] {
   return [
     "rg",
     "-n",
     ...(detector.pcre === true ? ["-P"] : []),
     ...(detector.ignoreCase === true ? ["-i"] : []),
-    // `-e` keeps a pattern that opens with `-` from being read as a flag.
     "-e",
     detector.pattern,
     ...detector.paths,
@@ -79,7 +80,7 @@ export function compileDetector(detector: RgDetector): Result<RegExp, string> {
   }
 }
 
-function globSource(glob: string): string {
+function translateGlob(glob: string): string {
   let out = "";
   for (let i = 0; i < glob.length; i++) {
     const char = glob[i] ?? "";
@@ -108,7 +109,7 @@ function globSource(glob: string): string {
         out += `(?:${glob
           .slice(i + 1, close)
           .split(",")
-          .map(globSource)
+          .map(translateGlob)
           .join("|")})`;
         i = close;
       }
@@ -118,9 +119,9 @@ function globSource(glob: string): string {
 }
 
 /** An rg `--glob` as a test of a repository-relative path: anchored when it holds a `/`, else against any one segment. @internal */
-export function globMatcher(glob: string, mode: "include" | "exclude"): (path: string) => boolean {
+export function compileGlobMatcher(glob: string, mode: "include" | "exclude"): (path: string) => boolean {
   const trimmed = glob.replace(/^\//, "").replace(/\/$/, "");
-  const pattern = new RegExp(`^${globSource(trimmed)}$`);
+  const pattern = new RegExp(`^${translateGlob(trimmed)}$`);
   if (trimmed.includes("/")) {
     return (path) => {
       if (pattern.test(path)) return true;
@@ -135,7 +136,7 @@ export function globMatcher(glob: string, mode: "include" | "exclude"): (path: s
   };
 }
 
-function git(root: string, args: readonly string[]): string | undefined {
+function runGit(root: string, args: readonly string[]): string | undefined {
   const run = spawnSync("git", args, { cwd: root, encoding: "utf-8", maxBuffer: 64 * 1024 * 1024 });
   return run.status === 0 ? run.stdout : undefined;
 }
@@ -154,23 +155,33 @@ function walk(root: string): string[] {
   return out;
 }
 
-/** The files `rg` could search under `root`, hidden ones included: git's tracked and untracked-but-not-ignored files where `root` is a work tree, else a walk skipping `.git` and `node_modules`. `detectorReaches` drops the hidden ones a detector's paths do not name. @internal */
+/** The files `rg` could search under `root`, hidden ones included: git's tracked and untracked-but-not-ignored files where `root` is a work tree, else a walk skipping `.git` and `node_modules`. @internal */
 export function searchableFiles(root: string): string[] {
-  const listed = git(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]);
+  const listed = runGit(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]);
   if (listed === undefined) return walk(root).sort();
   return [...new Set(listed.split("\0"))].filter((path) => path !== "" && existsSync(resolve(root, path))).sort();
 }
 
-function changedFiles(root: string, ref: string): Result<string[], string> {
-  // `--relative` names paths from `root`, not from the top level, which is what every other path here is relative to.
-  const changed = git(root, ["diff", "-z", "--name-only", "--relative", "--diff-filter=d", ref]);
+function listChangedFiles(root: string, ref: string): Result<string[], string> {
+  const changed = runGit(root, ["diff", "-z", "--name-only", "--relative", "--diff-filter=d", ref]);
   if (changed === undefined) return err(`\`git diff ${ref}\` failed — is \`${ref}\` a ref in ${root}?`);
-  const untracked = git(root, ["ls-files", "-z", "--others", "--exclude-standard"]) ?? "";
+  const untracked = runGit(root, ["ls-files", "-z", "--others", "--exclude-standard"]) ?? "";
   return ok([...new Set([...changed.split("\0"), ...untracked.split("\0")])].filter((path) => path !== "").sort());
 }
 
-// Like rg, a hidden entry is searched when the path names it and skipped when only a walk below the path reaches it.
-function underPath(file: string, path: string): boolean {
+function normalizeFileList(root: string, files: readonly string[]): Result<string[], string> {
+  const normalized: string[] = [];
+  for (const file of files) {
+    const full = resolve(root, file);
+    const within = relative(root, full);
+    if (within === "" || within.startsWith("..") || isAbsolute(within)) return err(`\`${file}\` is not a file under ${root}`);
+    if (!existsSync(full) || !statSync(full).isFile()) return err(`\`${file}\` names no file under ${root}`);
+    normalized.push(within.split(sep).join(posix.sep));
+  }
+  return ok([...new Set(normalized)]);
+}
+
+function isUnderPath(file: string, path: string): boolean {
   const base = posix.normalize(path.split(sep).join(posix.sep)).replace(/\/$/, "");
   if (file === base) return true;
   const below = base === "." ? file : file.startsWith(`${base}/`) ? file.slice(base.length + 1) : undefined;
@@ -179,23 +190,35 @@ function underPath(file: string, path: string): boolean {
 
 /** Whether a detector's paths and globs reach `file`. @internal */
 export function detectorReaches(detector: RgDetector, file: string): boolean {
-  if (!detector.paths.some((path) => underPath(file, path))) return false;
+  if (!detector.paths.some((path) => isUnderPath(file, path))) return false;
   const include = detector.include ?? [];
-  if (include.length > 0 && !include.some((glob) => globMatcher(glob, "include")(file))) return false;
-  return !(detector.exclude ?? []).some((glob) => globMatcher(glob, "exclude")(file));
+  if (include.length > 0 && !include.some((glob) => compileGlobMatcher(glob, "include")(file))) return false;
+  return !(detector.exclude ?? []).some((glob) => compileGlobMatcher(glob, "exclude")(file));
 }
 
-function readText(path: string): string | undefined {
+const strictUtf8 = new TextDecoder("utf-8", { fatal: true });
+
+function isUtf8(bytes: Uint8Array): boolean {
+  try {
+    strictUtf8.decode(bytes);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function readText(path: string): string | "nul" | undefined {
   try {
     if (!statSync(path).isFile()) return undefined;
-    const text = readFileSync(path, "utf-8");
-    return text.includes("\0") ? undefined : text;
+    const bytes = readFileSync(path);
+    if (!bytes.includes(0)) return bytes.toString("utf-8");
+    return isUtf8(bytes) ? "nul" : undefined;
   } catch {
     return undefined;
   }
 }
 
-/** Matches every `rg` detector of `rules` over the tree, a file list or a diff, line by line as `rg -n` does. @public */
+/** Matches every `rg` detector of `rules` over the tree, a file list or a diff, line by line as `rg -n` does, naming each text file it skips for a NUL byte. @public */
 export function matchRulePatterns(options: CheckOptions): Result<CheckReport, string> {
   const { root } = options;
   const ids = options.ids === undefined ? undefined : new Set(options.ids);
@@ -217,18 +240,25 @@ export function matchRulePatterns(options: CheckOptions): Result<CheckReport, st
 
   let candidates: string[];
   if (options.diff !== undefined) {
-    const changed = changedFiles(root, options.diff);
+    const changed = listChangedFiles(root, options.diff);
     if (!changed.ok) return changed;
     candidates = changed.data;
-  } else candidates = options.files === undefined ? searchableFiles(root) : options.files.map((file) => file.split(sep).join(posix.sep));
+  } else if (options.files === undefined) candidates = searchableFiles(root);
+  else {
+    const listed = normalizeFileList(root, options.files);
+    if (!listed.ok) return listed;
+    candidates = listed.data;
+  }
 
   const findings: CheckFinding[] = [];
+  const skipped: string[] = [];
   let scanned = 0;
   for (const file of candidates) {
     const reaching = detectors.filter(({ detector }) => detectorReaches(detector, file));
     if (reaching.length === 0) continue;
     const text = readText(resolve(root, file));
-    if (text === undefined) continue;
+    if (text === "nul") skipped.push(file);
+    if (text === undefined || text === "nul") continue;
     scanned++;
     const lines = text.split("\n");
     for (const { rule, detector, pattern } of reaching) {
@@ -246,5 +276,5 @@ export function matchRulePatterns(options: CheckOptions): Result<CheckReport, st
       const triage = rule.detectors.find((detector): detector is RgDetector => detector.kind === "rg" && detector.triage !== undefined)?.triage;
       return { id: rule.id, statement: rule.statement, rationale: rule.rationale.chunk, ...(triage === undefined ? {} : { triage }) };
     });
-  return ok({ findings, rules, scanned });
+  return ok({ findings, rules, scanned, skipped });
 }

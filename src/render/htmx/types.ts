@@ -50,7 +50,7 @@ export interface HxResponseProps {
   reswap?: string;
 }
 
-/** Class-name overrides for the success/error/validation fragment renderers. @public */
+/** Overrides for the success/error/validation fragment renderers: class names, and the success marker attribute's name. @public */
 export interface FragmentOptions {
   class?: string;
   successAttr?: string;

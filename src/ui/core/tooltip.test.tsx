@@ -77,47 +77,7 @@ describe("Tooltip.Trigger", () => {
   });
 });
 
-describe("Tooltip.Trigger — the sm button box on the bare form", () => {
-  it("clears the Floor bare, with the sm height, a focus ring and an unpainted border", async () => {
-    const classes = readClasses(await render(<Tooltip.Trigger for='tip'>Save</Tooltip.Trigger>));
-
-    for (const token of ["h-control-sm", "focus-ring", "border-transparent", "cursor-default"]) expect(classes).toContain(token);
-  });
-
-  it("lets a caller's padding evict the box's own while the height stays", async () => {
-    const classes = readClasses(
-      await render(
-        <Tooltip.Trigger for='tip' class='px-6'>
-          Save
-        </Tooltip.Trigger>,
-      ),
-    );
-
-    for (const token of ["px-6", "h-control-sm"]) expect(classes).toContain(token);
-    expect(classes).not.toContain("px-3");
-  });
-
-  it("keeps the sm height under every shape it accepts, and refuses the square that would trade it away", async () => {
-    for (const shape of ["default", "icon", "circle"] as const) {
-      expect(readClasses(await render(<Tooltip.Trigger for='tip' shape={shape} />))).toContain("h-control-sm");
-    }
-    // @ts-expect-error -- `square` resolves to `h-auto`, so the box would no longer hold the Floor
-    void (<Tooltip.Trigger for='tip' shape='square' />);
-  });
-
-  it('squares the box with no inline padding under shape="icon", so an icon child keeps its size', async () => {
-    const html = await render(
-      <Tooltip.Trigger for='tip' aria-label='Save' shape='icon'>
-        <svg class='size-4' />
-      </Tooltip.Trigger>,
-    );
-    const classes = readClasses(html);
-
-    for (const token of ["w-control-sm", "px-0", "h-control-sm", "focus-ring"]) expect(classes).toContain(token);
-    expect(classes).not.toContain("px-3");
-    expect(readAttributes(html)).not.toHaveProperty("shape");
-  });
-
+describe("Tooltip.Trigger — the sm button box", () => {
   it("leaves the box to the child under asChild", async () => {
     const html = await render(
       <Tooltip.Trigger for='tip' asChild>

@@ -4,8 +4,9 @@ import type { Page } from "@playwright/test";
 import { compiledCss, mount, paintedHex } from "../../client/browser.fixture";
 import { computeContrastRatio } from "../../contracts/theme/color";
 import { CRITERION } from "../../contracts/theme/contrast-pairs";
-import { APPEARANCES, TONES, resolveToneClasses } from "./tone";
-import type { Appearance, Tone } from "./tone";
+import type { Appearance, Tone } from "../../contracts/types";
+import { APPEARANCES, TONES } from "../../contracts/vocabulary";
+import { resolveToneClasses } from "./tone";
 
 interface Cell {
   tone: Tone;

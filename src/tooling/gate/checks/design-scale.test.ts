@@ -6,12 +6,12 @@ import { resolve } from "node:path";
 import { checkDesignScale, compareDesignScale } from "./design-scale";
 import { renderDesignScale } from "./design-scale-parse";
 import { hasTailwind } from "./design-system";
-import type { DesignScale, DesignScaleCheckConfig } from "./types";
+import type { DesignScale, DesignScaleCheckOptions } from "./types";
 
-const ROOT = resolve(import.meta.dir, "../../../..");
+const repoRoot = resolve(import.meta.dir, "../../../..");
 
-const CONFIG: DesignScaleCheckConfig = {
-  root: ROOT,
+const CONFIG: DesignScaleCheckOptions = {
+  root: repoRoot,
   stylesheet: "src/ui/assets/css/tailwind.css",
   table: "src/tooling/lint/data/design-scale.ts",
   fixer: "bun run gen:design-scale",
@@ -36,11 +36,9 @@ function committedModule(edit: (rendered: string) => string, fixer = CONFIG.fixe
   return path;
 }
 
-// oxlint loads the plugin through Node's ESM resolver, so an import in the generated module would
-// break every forge rule at once.
 describe("the generated module's dependency-free property", () => {
   it("imports nothing", () => {
-    const source = readFileSync(resolve(ROOT, CONFIG.table), "utf-8");
+    const source = readFileSync(resolve(repoRoot, CONFIG.table), "utf-8");
 
     expect(source.match(/^\s*import\b/m)).toBeNull();
   });

@@ -41,7 +41,7 @@ export function isHttpsOrLoopback(url: URL): boolean {
   return url.protocol === "https:" || (url.protocol === "http:" && (url.hostname === "localhost" || url.hostname === "127.0.0.1"));
 }
 
-/** Parses a URL string and returns structured origin/hostname/protocol. Throws on invalid input. @public */
+/** Parses a URL string into its origin, hostname and protocol; throws on invalid input. @public */
 export function parseUrl(input: string): ParsedUrl {
   const url = new URL(input);
   return { origin: url.origin, hostname: url.hostname, protocol: url.protocol };

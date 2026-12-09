@@ -15,7 +15,7 @@ import type { AdminUsersViewProps } from "./types";
 
 const AppIcon = createIcon("/assets/icons.svg") as ForgeIcon<"chevron-right">;
 
-const ADMIN = createAuthPaths(defineAdminRoutes("/admin"));
+const fixedAdmin = createAuthPaths(defineAdminRoutes("/admin"));
 
 const CREATED_AT = 1735689600000;
 
@@ -36,7 +36,7 @@ function user(overrides: Partial<AuthUser> = {}): AuthUser {
 }
 
 function users(props: Partial<AdminUsersViewProps> = {}) {
-  return render(<AdminUsersView users={[user()]} query='' nextCursor={null} paths={ADMIN} icon={AppIcon} {...props} />);
+  return render(<AdminUsersView users={[user()]} query='' nextCursor={null} paths={fixedAdmin} icon={AppIcon} {...props} />);
 }
 
 describe("AdminUsersView listing", () => {
@@ -74,8 +74,6 @@ describe("AdminUsersView listing", () => {
   });
 });
 
-// Two emptinesses, and telling them apart is the point: "nobody has signed up" and "your search
-// matched nothing" need different words and only one of them offers a way back.
 describe("AdminUsersView when there is nothing to list", () => {
   it("says the deployment is new when the listing is unfiltered", async () => {
     const html = await users({ users: [] });

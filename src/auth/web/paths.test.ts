@@ -45,7 +45,9 @@ describe("authWithQuery", () => {
 
 describe("listAuthEnrollmentPaths", () => {
   it("never names recovery codes as an enrollment page, since they are issued after a step-up", () => {
-    expect(Object.keys(listAuthEnrollmentPaths(createAuthPaths(defineAuthRoutes("/auth"))).kinds)).not.toContain("recovery-code");
+    expect(listAuthEnrollmentPaths(createAuthPaths(defineAuthRoutes("/auth")))).toEqual({
+      kinds: { passkey: "/auth/enroll/passkey", "totp-app": "/auth/enroll/totp" },
+    });
   });
 });
 

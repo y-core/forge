@@ -30,7 +30,7 @@ export interface AuthClientUris {
   readonly postLogoutUris: readonly string[];
 }
 
-/** What a secret rotation did: rotated it, found no such client, or refused while the previous secret is still accepted, since rotating would discard it. @public */
+/** What a secret rotation did: rotated it, found no such client, or refused while the previous secret is still accepted. @public */
 export type AuthClientSecretRotation = "changed" | "not-found" | "previous-secret-live";
 
 /** Registered clients, keyed by id and by slug. @public */
@@ -46,7 +46,7 @@ export interface AuthClientStore {
   rotateSecret(clientId: string, secretHash: Uint8Array<ArrayBuffer>, at: number): Promise<AuthStoreResult<AuthClientSecretRotation>>;
   /** Empties the previous secret slot once every app holds the current secret; `false` when there was no such client. */
   retirePreviousSecret(clientId: string, at: number): Promise<AuthStoreResult<boolean>>;
-  /** Stamps `disabled_at` with `at`, or clears it; `false` when there was no such client. */
+  /** Stamps `disabled_at` with `at` and deletes every session the client holds in the same batch, or clears it; `false` when there was no such client. */
   setDisabled(clientId: string, disabled: boolean, at: number): Promise<AuthStoreResult<boolean>>;
 }
 
@@ -68,15 +68,15 @@ export interface AuthClientGrantStore {
   /** Admits `member` to the client in `role`, or changes the role of a grant already held. */
   put(member: AuthClientMember, role: string, at: number): Promise<AuthStoreResult<void>>;
   find(member: AuthClientMember): Promise<AuthStoreResult<AuthClientGrant | null>>;
-  /** The user's grants ordered by client id, at most 50 and with no later page: a reader that needs every grant past the 50th asks `find` for each client. */
-  listByUser(userId: string): Promise<AuthStoreResult<readonly AuthClientGrant[]>>;
+  /** The user's grants ordered by client id, at most a page, starting after the client id `page.after` names. */
+  listByUser(userId: string, page?: AuthUserPage): Promise<AuthStoreResult<readonly AuthClientGrant[]>>;
   /** The client's grants ordered by user id, at most a page, starting after the user id `page.after` names. */
   listByClient(clientId: string, page?: AuthUserPage): Promise<AuthStoreResult<readonly AuthClientGrant[]>>;
   /** Deletes the grant and, in the same batch, every child session the user holds for that client; `false` when there was no grant. */
   revoke(member: AuthClientMember): Promise<AuthStoreResult<boolean>>;
 }
 
-/** What a one-shot authorization code is bound to: the client and address it was issued for, the PKCE challenge and the parent session. @public */
+/** What a one-shot authorization code is bound to: the client and address it was issued for, the user and parent session it names, and the PKCE challenge. @public */
 export interface AuthCodeGrant {
   readonly clientId: string;
   readonly userId: string;

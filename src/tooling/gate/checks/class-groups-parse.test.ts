@@ -111,8 +111,7 @@ describe("reach", () => {
   });
 });
 
-// A stub, so each derivation rule is falsifiable against stated design-system answers.
-function fakeDesignSystem(spec: {
+function createFakeDesignSystem(spec: {
   statics?: Record<string, string[]>;
   functional?: Record<string, string[]>;
   classes?: Record<string, string[]>;
@@ -143,29 +142,29 @@ function fakeDesignSystem(spec: {
 
 describe("deriveClassGroups", () => {
   it("claims a static utility by its own name", () => {
-    const table = deriveClassGroups(fakeDesignSystem({ statics: { block: ["display"] } }));
+    const table = deriveClassGroups(createFakeDesignSystem({ statics: { block: ["display"] } }));
     expect(table.statics.get("block")).toBe("display");
   });
 
   it("claims a functional root that is a utility on its own, which the class list may not list", () => {
-    const table = deriveClassGroups(fakeDesignSystem({ functional: { rounded: ["border-radius"] } }));
+    const table = deriveClassGroups(createFakeDesignSystem({ functional: { rounded: ["border-radius"] } }));
     expect(table.statics.get("rounded")).toBe("border-radius");
   });
 
   it("folds a negative utility onto its positive form, because `cn` strips the sign before lookup", () => {
-    const table = deriveClassGroups(fakeDesignSystem({ statics: { "-mt-2": ["margin-top"], "mt-2": ["margin-top"] } }));
+    const table = deriveClassGroups(createFakeDesignSystem({ statics: { "-mt-2": ["margin-top"], "mt-2": ["margin-top"] } }));
     expect(table.statics.get("mt-2")).toBe("margin-top");
     expect(table.statics.has("-mt-2")).toBe(false);
   });
 
   it("refuses a fold that would change the group, because that would make sign-stripping unsound", () => {
-    const ds = fakeDesignSystem({ statics: { "-x": ["color"], x: ["display"] } });
+    const ds = createFakeDesignSystem({ statics: { "-x": ["color"], x: ["display"] } });
     expect(() => deriveClassGroups(ds)).toThrow(/resolves to two signatures/);
   });
 
   it("takes the majority signature as a root's default", () => {
     const table = deriveClassGroups(
-      fakeDesignSystem({
+      createFakeDesignSystem({
         functional: { bg: ["background-color"] },
         classes: { "bg-red": ["background-color"], "bg-blue": ["background-color"], "bg-none": ["background-image"] },
       }),
@@ -175,7 +174,7 @@ describe("deriveClassGroups", () => {
 
   it("enumerates the minority values as the root's exceptions", () => {
     const table = deriveClassGroups(
-      fakeDesignSystem({
+      createFakeDesignSystem({
         functional: { bg: ["background-color"] },
         classes: { "bg-red": ["background-color"], "bg-blue": ["background-color"], "bg-none": ["background-image"] },
       }),
@@ -185,7 +184,7 @@ describe("deriveClassGroups", () => {
 
   it("reserves `text-size` for the size group `text` itself states, so an app's own step is not read as a color", () => {
     const table = deriveClassGroups(
-      fakeDesignSystem({
+      createFakeDesignSystem({
         functional: { text: ["color"] },
         classes: { "text-red": ["color"], "text-blue": ["color"], "text-2xl": ["font-size", "line-height"] },
       }),
@@ -195,7 +194,7 @@ describe("deriveClassGroups", () => {
 
   it("gives `text-size` the group an arbitrary length takes under `text`, so its two spellings meet", () => {
     const table = deriveClassGroups(
-      fakeDesignSystem({
+      createFakeDesignSystem({
         functional: { text: ["color"] },
         classes: { "text-red": ["color"], "text-blue": ["color"], "text-2xl": ["font-size", "line-height"] },
         compiles: { "text-[#abcdef]": ["color"], "text-[3px]": ["font-size"] },
@@ -206,7 +205,7 @@ describe("deriveClassGroups", () => {
 
   it("reserves `font-face` for the family group `font` itself states, so an app's own face is not read as a weight", () => {
     const table = deriveClassGroups(
-      fakeDesignSystem({
+      createFakeDesignSystem({
         functional: { font: ["--tw-font-weight"] },
         classes: { "font-bold": ["--tw-font-weight"], "font-semibold": ["--tw-font-weight"], "font-sans": ["font-family"] },
       }),
@@ -216,7 +215,7 @@ describe("deriveClassGroups", () => {
 
   it("gives `font-face` the group an arbitrary family takes under `font`, so its two spellings meet", () => {
     const table = deriveClassGroups(
-      fakeDesignSystem({
+      createFakeDesignSystem({
         functional: { font: ["--tw-font-weight"] },
         classes: { "font-bold": ["--tw-font-weight"], "font-semibold": ["--tw-font-weight"], "font-sans": ["font-family"] },
         compiles: { "font-[3]": ["--tw-font-weight"], "font-[foo]": ["font-family"] },
@@ -227,14 +226,14 @@ describe("deriveClassGroups", () => {
 
   it("reserves nothing when the design system states no family group under `font`", () => {
     const table = deriveClassGroups(
-      fakeDesignSystem({ functional: { font: ["--tw-font-weight"] }, classes: { "font-bold": ["--tw-font-weight"] } }),
+      createFakeDesignSystem({ functional: { font: ["--tw-font-weight"] }, classes: { "font-bold": ["--tw-font-weight"] } }),
     );
     expect(table.roots.has("font-face")).toBe(false);
   });
 
   it("takes a root's named group from a scale probe when the class list enumerates none, as with `start-*`", () => {
     const table = deriveClassGroups(
-      fakeDesignSystem({
+      createFakeDesignSystem({
         functional: { start: ["inset-inline-start"] },
         compiles: { "start-0": ["inset-inline-start"], "start-4": ["inset-inline-start"] },
       }),
@@ -243,35 +242,35 @@ describe("deriveClassGroups", () => {
   });
 
   it("leaves a root without a named group when it compiles no scale value, so a bespoke class survives", () => {
-    const table = deriveClassGroups(fakeDesignSystem({ functional: { cursor: ["cursor"] }, compiles: { "cursor-[foo]": ["cursor"] } }));
+    const table = deriveClassGroups(createFakeDesignSystem({ functional: { cursor: ["cursor"] }, compiles: { "cursor-[foo]": ["cursor"] } }));
     expect(table.roots.get("cursor")).toEqual({ arbitrary: "cursor" });
   });
 
   it("leaves a root without a named group when its scale probes disagree", () => {
-    const table = deriveClassGroups(fakeDesignSystem({ functional: { x: ["a"] }, compiles: { "x-0": ["a"], "x-4": ["b"] } }));
+    const table = deriveClassGroups(createFakeDesignSystem({ functional: { x: ["a"] }, compiles: { "x-0": ["a"], "x-4": ["b"] } }));
     expect(table.roots.has("x")).toBe(false);
   });
 
   it("refuses two groups whose reach is equal, because the override edge between them would run both ways", () => {
-    const ds = fakeDesignSystem({
+    const ds = createFakeDesignSystem({
       statics: { a: ["padding-inline"], b: ["padding-inline", "padding-left", "padding-right", "padding-inline-start", "padding-inline-end"] },
     });
     expect(() => deriveClassGroups(ds)).toThrow(/reach the same properties/);
   });
 
   it("reserves nothing when the design system states no size group under `text`", () => {
-    const table = deriveClassGroups(fakeDesignSystem({ functional: { text: ["color"] }, classes: { "text-red": ["color"] } }));
+    const table = deriveClassGroups(createFakeDesignSystem({ functional: { text: ["color"] }, classes: { "text-red": ["color"] } }));
     expect(table.roots.has("text-size")).toBe(false);
   });
 
   it("refuses a root that spans three signatures, which the emitted row cannot encode", () => {
-    const ds = fakeDesignSystem({ functional: { x: ["a"] }, classes: { "x-1": ["a"], "x-2": ["a"], "x-3": ["b"], "x-4": ["c"] } });
+    const ds = createFakeDesignSystem({ functional: { x: ["a"] }, classes: { "x-1": ["a"], "x-2": ["a"], "x-3": ["b"], "x-4": ["c"] } });
     expect(() => deriveClassGroups(ds)).toThrow(/spans 3 signatures/);
   });
 
   it("merges `sr-only` with `not-sr-only`, and gives the merged group no override edges", () => {
     const table = deriveClassGroups(
-      fakeDesignSystem({ statics: { "sr-only": ["position", "width"], "not-sr-only": ["position"], "w-4": ["width"] } }),
+      createFakeDesignSystem({ statics: { "sr-only": ["position", "width"], "not-sr-only": ["position"], "w-4": ["width"] } }),
     );
     expect(table.statics.get("sr-only")).toBe("sr-only");
     expect(table.statics.get("not-sr-only")).toBe("sr-only");
@@ -279,13 +278,13 @@ describe("deriveClassGroups", () => {
   });
 
   it("derives an override edge wherever one signature's reach contains another's", () => {
-    const table = deriveClassGroups(fakeDesignSystem({ statics: { a: ["padding"], b: ["padding-left"] } }));
+    const table = deriveClassGroups(createFakeDesignSystem({ statics: { a: ["padding"], b: ["padding-left"] } }));
     expect(table.overrides.get("padding")).toEqual(["padding-left"]);
   });
 
   it("derives no edge onto a group whose every property is a `--tw-*` variable, so `space-x-reverse` survives `space-x-4`", () => {
     const table = deriveClassGroups(
-      fakeDesignSystem({ statics: { reverse: ["--tw-space-x-reverse"], space: ["--tw-space-x-reverse", "margin-inline-start"] } }),
+      createFakeDesignSystem({ statics: { reverse: ["--tw-space-x-reverse"], space: ["--tw-space-x-reverse", "margin-inline-start"] } }),
     );
     expect(table.statics.get("space")).toBe("--tw-space-x-reverse,margin-inline-start");
     expect(table.overrides.get("--tw-space-x-reverse,margin-inline-start")).toBeUndefined();
@@ -293,7 +292,7 @@ describe("deriveClassGroups", () => {
 
   it("takes an integer group when two integer probes beyond the class list agree and differ from the named default", () => {
     const table = deriveClassGroups(
-      fakeDesignSystem({
+      createFakeDesignSystem({
         functional: { border: ["border-width"] },
         classes: { "border-red": ["border-color"], "border-blue": ["border-color"] },
         compiles: { "border-3": ["border-width"], "border-13": ["border-width"] },
@@ -304,7 +303,7 @@ describe("deriveClassGroups", () => {
 
   it("takes no integer group when the integer probes disagree", () => {
     const table = deriveClassGroups(
-      fakeDesignSystem({
+      createFakeDesignSystem({
         functional: { border: ["border-width"] },
         classes: { "border-red": ["border-color"] },
         compiles: { "border-3": ["border-width"], "border-13": ["border-style"] },
@@ -315,14 +314,18 @@ describe("deriveClassGroups", () => {
 
   it("takes no integer group when an integer resolves to the named default already", () => {
     const table = deriveClassGroups(
-      fakeDesignSystem({ functional: { p: ["padding"] }, classes: { "p-1": ["padding"] }, compiles: { "p-3": ["padding"], "p-13": ["padding"] } }),
+      createFakeDesignSystem({
+        functional: { p: ["padding"] },
+        classes: { "p-1": ["padding"] },
+        compiles: { "p-3": ["padding"], "p-13": ["padding"] },
+      }),
     );
     expect(table.roots.get("p")?.integer).toBeUndefined();
   });
 
   it("derives no edge between partially overlapping signatures, so both utilities survive", () => {
     const table = deriveClassGroups(
-      fakeDesignSystem({
+      createFakeDesignSystem({
         statics: { a: ["border-top-left-radius", "border-top-right-radius"], b: ["border-top-left-radius", "border-bottom-left-radius"] },
       }),
     );
@@ -332,7 +335,7 @@ describe("deriveClassGroups", () => {
 
 describe("renderClassGroups", () => {
   const table: ClassGroupTable = deriveClassGroups(
-    fakeDesignSystem({
+    createFakeDesignSystem({
       statics: { block: ["display"] },
       functional: { bg: ["background-color"] },
       classes: { "bg-red": ["background-color"], "bg-none": ["background-image"] },
@@ -351,7 +354,16 @@ describe("renderClassGroups", () => {
   });
 
   it("emits the static table sorted, so the output is a function of the design system alone", () => {
-    expect(rendered).toContain('["block", "display"]');
+    const reversed: ClassGroupTable = {
+      ...table,
+      statics: new Map([
+        ["flex", "display"],
+        ["block", "display"],
+      ]),
+    };
+    const output = renderClassGroups(reversed, module);
+
+    expect(output.match(/\["(?:block|flex)", "display"\]/g)).toEqual(['["block", "display"]', '["flex", "display"]']);
   });
 
   it("is deterministic across two renders of the same table", () => {
@@ -360,7 +372,7 @@ describe("renderClassGroups", () => {
 
   it("breaks a tie on the group id, so the table is a function of the stylesheet and never of enumeration order", () => {
     const emit = (classes: Record<string, string[]>): string =>
-      renderClassGroups(deriveClassGroups(fakeDesignSystem({ functional: { x: ["a"] }, classes })), module);
+      renderClassGroups(deriveClassGroups(createFakeDesignSystem({ functional: { x: ["a"] }, classes })), module);
     expect(emit({ "x-1": ["a"], "x-2": ["b"] })).toBe(emit({ "x-2": ["b"], "x-1": ["a"] }));
   });
 });

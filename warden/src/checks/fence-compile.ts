@@ -50,7 +50,7 @@ const DYNAMIC_IMPORT = /\bimport\s*\(\s*(["'])([^"']+)\1/g;
 
 type ModuleUse = Set<string> | undefined;
 
-function ambientIncludes(tsconfig: string): Result<string[], string> {
+function readAmbientIncludes(tsconfig: string): Result<string[], string> {
   try {
     const parsed = JSON.parse(stripJsonc(readFileSync(tsconfig, "utf-8"))) as { include?: unknown };
     const include = Array.isArray(parsed.include) ? (parsed.include as unknown[]) : [];
@@ -65,7 +65,7 @@ function ambientIncludes(tsconfig: string): Result<string[], string> {
   }
 }
 
-function nearestNodeModules(dir: string): string | undefined {
+function findNearestNodeModules(dir: string): string | undefined {
   for (let current = resolve(dir); ; current = dirname(current)) {
     const candidate = join(current, "node_modules");
     if (existsSync(candidate)) return candidate;
@@ -80,13 +80,12 @@ function mappedReferences(body: string, paths: FenceProject["paths"]): string {
   });
 }
 
-// An augmentation resolves only a module already in the program, so a mapped module that a fence augments without importing it is included by path.
 function augmentedFiles(fences: readonly FenceSource[], paths: FenceProject["paths"]): string[] {
   const files = fences.flatMap(({ body }) => [...body.matchAll(AUGMENTATION)].map((match) => paths[match[2] ?? ""]?.[0]));
   return [...new Set(files.filter((path): path is string => path !== undefined))];
 }
 
-function clauseNames(clause: string): string[] | undefined {
+function parseClauseNames(clause: string): string[] | undefined {
   if (clause.includes("*")) return undefined;
   const braced = /\{([^}]*)\}/.exec(clause)?.[1] ?? "";
   const named = braced
@@ -107,7 +106,7 @@ function clauseNames(clause: string): string[] | undefined {
   return bare.length > 0 ? [...named, "default"] : named;
 }
 
-function moduleUses(fences: readonly FenceSource[], modules: readonly string[]): Map<string, ModuleUse> {
+function collectModuleUses(fences: readonly FenceSource[], modules: readonly string[]): Map<string, ModuleUse> {
   const uses = new Map<string, ModuleUse>(modules.map((name) => [name, new Set<string>()]));
   const take = (name: string, names: string[] | undefined): void => {
     if (!uses.has(name)) return;
@@ -116,15 +115,15 @@ function moduleUses(fences: readonly FenceSource[], modules: readonly string[]):
     else for (const each of names) held.add(each);
   };
   for (const { body } of fences) {
-    for (const match of body.matchAll(STATIC_IMPORT)) take(match[3] ?? "", clauseNames(match[1] ?? ""));
+    for (const match of body.matchAll(STATIC_IMPORT)) take(match[3] ?? "", parseClauseNames(match[1] ?? ""));
     for (const match of body.matchAll(DYNAMIC_IMPORT)) take(match[2] ?? "", undefined);
   }
   return uses;
 }
 
-// A shorthand declaration types every import as a value, so a name the fences use as a type fails TS2709; naming each export as both keeps it `any`.
-function moduleDeclaration(name: string, use: ModuleUse): string {
+function declareUntypedModule(name: string, use: ModuleUse): string {
   if (use === undefined || use.size === 0) return `declare module ${JSON.stringify(name)};\n`;
+  // A shorthand declaration types every import as a value, failing a type use with TS2709, so each export is declared as both.
   const exported = [...use]
     .sort()
     .map((each) =>
@@ -142,12 +141,11 @@ export function compileFences(
   ambient: ReadonlyMap<number, readonly string[]> = new Map(),
   modules: readonly string[] = [],
 ): Result<FenceDiagnostic[], string> {
-  const ambientFiles = ambientIncludes(project.tsconfig);
+  const ambientFiles = readAmbientIncludes(project.tsconfig);
   if (!ambientFiles.ok) return ambientFiles;
   const dir = mkdtempSync(join(tmpdir(), "forge-fences-"));
   try {
-    // The fences resolve packages from the step tsconfig's tree, so an installed package keeps its real types and is never declared untyped.
-    const installed = nearestNodeModules(dirname(project.tsconfig));
+    const installed = findNearestNodeModules(dirname(project.tsconfig));
     if (installed !== undefined) symlinkSync(installed, join(dir, "node_modules"), "dir");
     fences.forEach((fence, index) => {
       const declarations = (ambient.get(index) ?? []).map((name) => `declare const ${name}: any; type ${name} = any;\n`);
@@ -157,8 +155,8 @@ export function compileFences(
       );
     });
     if (modules.length > 0) {
-      const uses = moduleUses(fences, modules);
-      writeFileSync(join(dir, "modules.d.ts"), modules.map((name) => moduleDeclaration(name, uses.get(name))).join(""));
+      const uses = collectModuleUses(fences, modules);
+      writeFileSync(join(dir, "modules.d.ts"), modules.map((name) => declareUntypedModule(name, uses.get(name))).join(""));
     }
     const tsconfig = {
       extends: project.tsconfig,
@@ -220,25 +218,26 @@ export function isParseDiagnostic(code: number): boolean {
 }
 
 /** The name a "cannot find name" diagnostic is about. @internal */
-export function unresolvedName(diagnostic: FenceDiagnostic): string | undefined {
+export function findUnresolvedName(diagnostic: FenceDiagnostic): string | undefined {
   if (!UNRESOLVED_CODES.has(diagnostic.code)) return undefined;
   return QUOTED_NAME.exec(diagnostic.message)?.[1];
 }
 
 /** The runtime global, such as `Bun` or `process`, a diagnostic says has no type declarations in scope. @internal */
-export function missingRuntimeGlobal(diagnostic: FenceDiagnostic): string | undefined {
+export function findMissingRuntimeGlobal(diagnostic: FenceDiagnostic): string | undefined {
   if (!RUNTIME_GLOBAL_CODES.has(diagnostic.code)) return undefined;
   return QUOTED_NAME.exec(diagnostic.message)?.[1];
 }
 
 /** The module specifier a "cannot find module" diagnostic is about. @internal */
-export function unresolvedModule(diagnostic: FenceDiagnostic): string | undefined {
+export function findUnresolvedModule(diagnostic: FenceDiagnostic): string | undefined {
   if (diagnostic.code !== MISSING_MODULE) return undefined;
   return QUOTED_NAME.exec(diagnostic.message)?.[1];
 }
 
-/** The fence's body with each relative import specifier made bare, since only a bare module name can be declared ambient. @internal */
-export function bareRelativeImports(body: string): string {
+/** The fence's body with each relative import specifier made bare. @internal */
+export function rewriteBareRelativeImports(body: string): string {
+  // Only a bare module name can be declared ambient.
   return body.replace(
     RELATIVE_SPECIFIER,
     (_, keyword: string, quote: string, specifier: string) => `${keyword}${quote}${APP_MODULE_PREFIX}${specifier}${quote}`,

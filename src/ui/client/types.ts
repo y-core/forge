@@ -4,7 +4,7 @@ import type { AnnouncePoliteness } from "../contracts/types";
 export interface AnnounceOptions {
   /** The stream a message coalesces within: a later message on it replaces one still settling; defaults to `"default"`. */
   channel?: string | undefined;
-  /** Which announcer region speaks it; `assertive` interrupts, so keep it for a failure that stops the reader's task; defaults to `"polite"`. */
+  /** Which announcer region speaks it; `assertive` interrupts; defaults to `"polite"`. */
   politeness?: AnnouncePoliteness | undefined;
   /** Speaks a message identical to the one this channel last spoke, which is otherwise skipped; defaults to `false`. */
   repeat?: boolean | undefined;
@@ -12,9 +12,9 @@ export interface AnnounceOptions {
   within?: Node | undefined;
 }
 
-/** Options for {@link bindText}. */
+/** Options for {@link bindText}. @public */
 export interface BindTextOptions {
-  /** Renders a signal's value as the text to write; defaults to `String`. */
+  /** Renders a signal's value as the text to write; defaults to `String`, with `null` and `undefined` written as empty text. */
   format?: (value: unknown) => string;
 }
 
@@ -118,7 +118,7 @@ export interface LazyImportOptions<T> {
   threshold?: number | number[];
   /** Any node in the document to search. Omit for the top-level page. */
   within?: Node;
-  /** Invoked when `load()` rejects and when `init` throws. */
+  /** Invoked when `load()` rejects or throws, and when `init` throws. */
   onError?: (error: unknown) => void;
 }
 
@@ -128,7 +128,7 @@ export interface MenuOptions {
   loop?: boolean;
 }
 
-/** Options for {@link openPopoverAt}. */
+/** Options for {@link openPopoverAt}. @public */
 export interface OpenPopoverAtOptions {
   /** Keep this many pixels between the popup and each viewport edge; defaults to `0`. */
   margin?: number;
@@ -189,11 +189,13 @@ export interface OwnedRun<T> {
   dispose: () => void;
 }
 
+/** Options for {@link mountTabs}. */
 export interface TabsOptions {
-  /** Select a tab as soon as focus reaches it; defaults to the root's `data-activation`. */
+  /** Whether a tab is selected when focus reaches it or only when it is activated; defaults to the root's `data-activation`. */
   activation?: "automatic" | "manual";
 }
 
+/** Options for {@link mountTooltip}. */
 export interface TooltipOptions {
   /** Defaults to `400`. */
   showDelayMs?: number;

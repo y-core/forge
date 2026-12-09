@@ -4,7 +4,7 @@ import type { FC, JSX, JSXNode } from "../../render/jsx/types";
 import type { Size } from "../contracts/types";
 import { createPresentationAttrs } from "../contracts/vocabulary";
 import { buttonBox } from "./button";
-import { fieldStateProps } from "./field";
+import { createFieldStateProps } from "./field";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
 import { PRESSED_PAINT } from "./utils/recipes";
@@ -19,13 +19,13 @@ type ToggleProps = Omit<JSX.IntrinsicElements["input"], "children" | "size" | "t
 
 // Every state hook keys on `:has(:checked)` rather than on an attribute a controller would have to
 // maintain, which is what lets the paint stay truthful with no script running at all.
-const TOGGLE_PAINT = cn(
+const togglePaint = cn(
   "state-invalid border-input bg-transparent text-foreground hover:bg-accent hover:text-accent-foreground",
   PRESSED_PAINT,
   "cursor-pointer",
 );
 
-/** A two-state button backed by a native checkbox, so it toggles and submits with no script. @public */
+/** A two-state button backed by a native checkbox. @public */
 export const Toggle: FC<ToggleProps> = ({
   pressed = false,
   size = "md",
@@ -36,7 +36,7 @@ export const Toggle: FC<ToggleProps> = ({
   "data-slot": inherited,
   ...rest
 }) => (
-  <label data-slot='toggle' {...createPresentationAttrs({ size })} class={cn(buttonBox({ size }), TOGGLE_PAINT, cls)}>
+  <label data-slot='toggle' {...createPresentationAttrs({ size })} class={cn(buttonBox({ size }), togglePaint, cls)}>
     {/* `sr-only`, not `hidden`: the input has to stay focusable and stay in the form's submission. */}
     <input
       data-slot={slotToken("toggle-input", inherited)}
@@ -44,7 +44,7 @@ export const Toggle: FC<ToggleProps> = ({
       class='sr-only'
       {...(pressed ? { checked: true } : {})}
       {...rest}
-      {...fieldStateProps(invalid, busy)}
+      {...createFieldStateProps(invalid, busy)}
     />
     {children}
   </label>

@@ -24,9 +24,7 @@ const ANY_FIELD = `<div id="root" data-slot="number-field">
   <button id="inc" type="button" data-slot="number-field-increment">+</button>
 </div>`;
 
-// `FakeWindow` supplies no `MutationObserver`, so under `bun test` the observer is always `null` and
-// both the reflection it drives and its disconnect are no-ops. Only a real realm exercises them.
-test.describe("the disabled reflection", () => {
+test.describe("the disabled reflection, which only a realm with a MutationObserver drives", () => {
   test.beforeEach(async ({ page }) => {
     await mount(page, FIELD, EXPOSE);
     await page.evaluate(() => {
@@ -61,8 +59,6 @@ test.describe("the disabled reflection", () => {
     await expect(page.locator("#inc")).toBeEnabled();
   });
 
-  // The disposer's `observer?.disconnect()`: without it the callback outlives the mount and keeps
-  // writing `disabled` onto buttons no controller is behind any more.
   test("stops reflecting once disposed, so the observer is disconnected rather than merely idle", async ({ page }) => {
     await page.evaluate(() => window.disposeNumberField?.());
     await page.evaluate(() => document.querySelector<HTMLInputElement>("#n")?.setAttribute("disabled", ""));

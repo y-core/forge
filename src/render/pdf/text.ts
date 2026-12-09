@@ -1,7 +1,6 @@
 import type { TextStyle } from "./types";
 
-// Adobe's Core 14 advance widths, per 1000 units of the em, taken from `Helvetica.afm` and
-// `Helvetica-Bold.afm` and keyed by WinAnsi code point — the encoding these faces are written with.
+// Adobe's Core 14 advance widths per 1000 em units, from `Helvetica.afm` and `Helvetica-Bold.afm`, keyed by WinAnsi code point.
 const HELVETICA: readonly (readonly [number, string])[] = [
   [191, "\u0027"],
   [222, "\u0069\u006a\u006c\u2018\u2019\u201a"],
@@ -87,8 +86,8 @@ function widths(groups: readonly (readonly [number, string])[]): ReadonlyMap<num
   return table;
 }
 
-const REGULAR_WIDTHS = widths(HELVETICA);
-const BOLD_WIDTHS = widths(HELVETICA_BOLD);
+const regularWidths = widths(HELVETICA);
+const boldWidths = widths(HELVETICA_BOLD);
 
 // The WinAnsi code points that are not Latin-1, so a document's dashes and curly quotes survive.
 const WIN_ANSI: ReadonlyMap<number, number> = new Map([
@@ -121,8 +120,7 @@ const WIN_ANSI: ReadonlyMap<number, number> = new Map([
   [0x0178, 0x9f],
 ]);
 
-// A text string carrying no byte-order marker is read as PDFDocEncoding, which disagrees with
-// WinAnsi across 0x80-0x9F — where the curly quotes and dashes a real title carries live.
+// A text string with no byte-order marker reads as PDFDocEncoding, which disagrees with WinAnsi across 0x80–0x9F.
 /** A text string as PDF reads one: a bare literal while it is ASCII, UTF-16BE with a marker past it. @internal */
 export function pdfTextString(value: string): string {
   if (!/[^ -~]/.test(value)) return `(${pdfString(value)})`;
@@ -130,8 +128,7 @@ export function pdfTextString(value: string): string {
   return `<FEFF${units.join("").toUpperCase()}>`;
 }
 
-// A name object ends at the first delimiter or space, so `Arimo Regular` written raw is `/Arimo` and
-// a stray token after it — which is a dictionary the reader mis-parses rather than one it refuses.
+// A name object ends at the first delimiter or space, so `Arimo Regular` written raw reads as `/Arimo` and a stray token.
 /** A PDF name object's body, with everything outside the regular ASCII range written `#xx`. @internal */
 export function pdfName(value: string): string {
   return [...value]
@@ -143,22 +140,32 @@ export function pdfName(value: string): string {
     .join("");
 }
 
-/** A number as a PDF operand: three decimals, with a trailing zero run trimmed. @internal */
+/** A number as a PDF operand: three decimals, with a trailing zero run trimmed; a non-finite one throws. @internal */
 export function num(value: number): string {
+  if (!Number.isFinite(value)) throw new RangeError(`a PDF operand must be a finite number — got ${value}`);
   return value.toFixed(3).replace(/\.?0+$/, "");
 }
 
 /** The WinAnsi byte for a code point, or nothing where the encoding cannot carry it. @internal */
 export function winAnsiByte(code: number): number | undefined {
-  // The control range and DEL are not text: they carry no glyph and no advance, so a stray one is
-  // refused by name rather than measuring as nothing and printing as an escape.
   if (code < 0x20 || code === 0x7f) return undefined;
   if (code < 0x80 || (code >= 0xa0 && code <= 0xff)) return code;
   return WIN_ANSI.get(code);
 }
 
+/** `text` in capitals, keeping each WinAnsi character whose capital WinAnsi cannot carry, such as µ and ƒ, as it stands. @internal */
+export function capitals(text: string): string {
+  let out = "";
+  for (const character of text) {
+    const upper = character.toUpperCase();
+    const carried = [...upper].every((one) => winAnsiByte(one.codePointAt(0) ?? 0) !== undefined);
+    out += carried || winAnsiByte(character.codePointAt(0) ?? 0) === undefined ? upper : character;
+  }
+  return out;
+}
+
 /** Every character the WinAnsi encoding carries, in byte order — a `covering` corpus for a base-14-compatible subset. */
-export const WIN_ANSI_CHARACTERS: string = String.fromCodePoint(
+export const winAnsiCharacters: string = String.fromCodePoint(
   ...[...Array.from({ length: 0x100 }, (_unit, code) => code), ...WIN_ANSI.keys()]
     .filter((code) => winAnsiByte(code) !== undefined)
     .sort((left, right) => (winAnsiByte(left) ?? 0) - (winAnsiByte(right) ?? 0)),
@@ -170,8 +177,6 @@ export function pdfString(text: string): string {
   for (const character of text) {
     const code = character.codePointAt(0) ?? 0;
     const byte = winAnsiByte(code);
-    // Page runs and `lang` are refused upstream and link addresses percent-encoded, so reaching this is a
-    // broken invariant rather than bad input — and substituting would print a different word.
     if (byte === undefined) throw new Error(`pdfString: WinAnsi cannot carry U+${code.toString(16).toUpperCase().padStart(4, "0")}`);
     if (byte === 0x28 || byte === 0x29 || byte === 0x5c) out += `\\${String.fromCharCode(byte)}`;
     else if (byte < 0x20 || byte > 0x7e) out += `\\${byte.toString(8).padStart(3, "0")}`;
@@ -182,7 +187,7 @@ export function pdfString(text: string): string {
 
 /** What one run occupies, in points, at the face and size it is set in. @internal */
 export function textWidth(text: string, size: number, style: TextStyle = {}): number {
-  const table = style.bold === true ? BOLD_WIDTHS : REGULAR_WIDTHS;
+  const table = style.bold === true ? boldWidths : regularWidths;
   let units = 0;
   let count = 0;
   for (const character of text) {
@@ -196,35 +201,38 @@ export function textWidth(text: string, size: number, style: TextStyle = {}): nu
 export function uncovered(text: string): number | undefined {
   for (const character of text) {
     const code = character.codePointAt(0) ?? 0;
-    if (winAnsiByte(code) === undefined || !REGULAR_WIDTHS.has(code) || !BOLD_WIDTHS.has(code)) return code;
+    if (winAnsiByte(code) === undefined || !regularWidths.has(code) || !boldWidths.has(code)) return code;
   }
   return undefined;
 }
 
-/** Greedy word wrap against any measurer, so every face breaks by the same rule. @internal */
+/** A run's words, broken at whitespace other than the no-break spaces U+00A0, U+2007 and U+202F. @internal */
+export function splitWords(text: string): string[] {
+  return text.split(/[^\S\u00A0\u2007\u202F]+/).filter((word) => word !== "");
+}
+
+/** Greedy word wrap against any measurer. @internal */
 export function wrapBy(text: string, width: number, widthOf: (run: string) => number, breakWord = false): string[] {
   const fits = (candidate: string): boolean => widthOf(candidate) <= width;
   const lines: string[] = [];
   for (const paragraph of text.split("\n")) {
     let line = "";
-    for (const word of paragraph.split(/\s+/).filter((part) => part !== "")) {
+    for (const word of splitWords(paragraph)) {
       const candidate = line === "" ? word : `${line} ${word}`;
       if (fits(candidate)) {
         line = candidate;
         continue;
       }
       if (line !== "") lines.push(line);
-      // A word wider than its column overflows the measure unless the caller asks otherwise: in a
-      // legal document a word silently cut in half reads as a different word.
-      let rest = word;
-      // The cut is at least one character, so a column narrower than a single glyph still terminates.
-      while (breakWord && !fits(rest)) {
-        let cut = 1;
-        while (cut < rest.length && fits(rest.slice(0, cut + 1))) cut += 1;
-        lines.push(rest.slice(0, cut));
-        rest = rest.slice(cut);
+      let from = 0;
+      while (breakWord && from < word.length) {
+        let to = from + 1;
+        while (to < word.length && fits(word.slice(from, to + 1))) to += 1;
+        if (to >= word.length && fits(word.slice(from))) break;
+        lines.push(word.slice(from, to));
+        from = to;
       }
-      line = rest;
+      line = word.slice(from);
     }
     lines.push(line);
   }

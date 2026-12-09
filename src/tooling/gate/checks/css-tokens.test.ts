@@ -4,12 +4,12 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import { deriveClassGroups } from "./class-groups-parse";
-import { checkCssTokens, findThemeTokens, findOverloadedRoots, scanCssTokens } from "./css-tokens";
+import { checkCssTokens, checkCssTokensAgainst, findThemeTokens, findOverloadedRoots } from "./css-tokens";
 import { loadDesignSystem } from "./design-system";
-import type { ClassGroupTable, CssTokensCheckConfig } from "./types";
+import type { ClassGroupTable, CssTokensCheckOptions } from "./types";
 
-const ROOT = resolve(import.meta.dir, "../../../..");
-const CONFIG: CssTokensCheckConfig = { root: ROOT, stylesheet: "src/ui/assets/css/tailwind.css", cssDir: "src/ui/assets/css" };
+const repoRoot = resolve(import.meta.dir, "../../../..");
+const CONFIG: CssTokensCheckOptions = { root: repoRoot, stylesheet: "src/ui/assets/css/tailwind.css", cssDir: "src/ui/assets/css" };
 const TABLE: ClassGroupTable = {
   statics: new Map(),
   roots: new Map([
@@ -69,7 +69,7 @@ describe("findOverloadedRoots", () => {
   });
 
   it("finds Tailwind's `text` root overloaded and the reserved `text-size` root not", async () => {
-    const roots = findOverloadedRoots(deriveClassGroups(await loadDesignSystem(resolve(ROOT, CONFIG.stylesheet))));
+    const roots = findOverloadedRoots(deriveClassGroups(await loadDesignSystem(resolve(repoRoot, CONFIG.stylesheet))));
 
     expect(roots.get("text")?.has("2xl")).toBe(true);
     expect(roots.get("text")?.has("hero")).toBe(false);
@@ -77,7 +77,7 @@ describe("findOverloadedRoots", () => {
   });
 });
 
-describe("checkCssTokens and scanCssTokens", () => {
+describe("checkCssTokens and checkCssTokensAgainst", () => {
   it("passes against forge's own stylesheets", async () => {
     const result = await checkCssTokens(CONFIG);
     expect(result.ok).toBe(true);
@@ -86,7 +86,7 @@ describe("checkCssTokens and scanCssTokens", () => {
 
   it("fails a font-size step declared as `--text-*`", () => {
     const dir = fixture("@theme {\n  --text-hero: 3rem;\n}\n");
-    const result = scanCssTokens({ ...CONFIG, cssDir: dir }, TABLE);
+    const result = checkCssTokensAgainst({ ...CONFIG, cssDir: dir }, TABLE);
 
     expect(result.ok).toBe(false);
     expect(result.findings.map((finding) => finding.line)).toEqual([2]);
@@ -96,12 +96,12 @@ describe("checkCssTokens and scanCssTokens", () => {
   });
 
   it("passes the same step declared under the reserved scale namespace", () => {
-    const result = scanCssTokens({ ...CONFIG, cssDir: fixture("@theme {\n  --text-size-hero: 3rem;\n}\n") }, TABLE);
+    const result = checkCssTokensAgainst({ ...CONFIG, cssDir: fixture("@theme {\n  --text-size-hero: 3rem;\n}\n") }, TABLE);
     expect(result.findings).toEqual([]);
   });
 
   it("passes a name the design system itself enumerates, and a namespace no utility root claims", () => {
-    const result = scanCssTokens(
+    const result = checkCssTokensAgainst(
       { ...CONFIG, cssDir: fixture("@theme {\n  --text-2xl: 3rem;\n  --color-brand: red;\n  --radius: 1rem;\n}\n") },
       TABLE,
     );
@@ -109,14 +109,14 @@ describe("checkCssTokens and scanCssTokens", () => {
   });
 
   it("ignores the same declaration outside an `@theme` block, where it creates no utility", () => {
-    const result = scanCssTokens({ ...CONFIG, cssDir: fixture(":root {\n  --text-hero: 3rem;\n}\n") }, TABLE);
+    const result = checkCssTokensAgainst({ ...CONFIG, cssDir: fixture(":root {\n  --text-hero: 3rem;\n}\n") }, TABLE);
     expect(result.findings).toEqual([]);
   });
 
   it("refuses a green verdict when the directory holds no stylesheet", () => {
     const dir = mkdtempSync(resolve(tmpdir(), "forge-css-tokens-empty-"));
     fixtureDirs.push(dir);
-    const result = scanCssTokens({ ...CONFIG, cssDir: dir }, TABLE);
+    const result = checkCssTokensAgainst({ ...CONFIG, cssDir: dir }, TABLE);
 
     expect(result.ok).toBe(false);
     expect(result.findings.map((finding) => finding.message)).toEqual([
@@ -128,7 +128,7 @@ describe("checkCssTokens and scanCssTokens", () => {
     const parent = mkdtempSync(resolve(tmpdir(), "forge-css-tokens-gone-"));
     fixtureDirs.push(parent);
     const dir = resolve(parent, "missing");
-    const result = scanCssTokens({ ...CONFIG, cssDir: dir }, TABLE);
+    const result = checkCssTokensAgainst({ ...CONFIG, cssDir: dir }, TABLE);
 
     expect(result.ok).toBe(false);
     expect(result.findings.map((finding) => finding.message)).toEqual([
@@ -141,7 +141,7 @@ describe("checkCssTokens and scanCssTokens", () => {
     fixtureDirs.push(dir);
     mkdirSync(resolve(dir, "theme"));
     writeFileSync(resolve(dir, "theme/hero.css"), "@theme {\n  --text-hero: 3rem;\n}\n", "utf-8");
-    const result = scanCssTokens({ ...CONFIG, cssDir: dir }, TABLE);
+    const result = checkCssTokensAgainst({ ...CONFIG, cssDir: dir }, TABLE);
 
     expect(result.ok).toBe(false);
     expect(result.findings.map((finding) => finding.file)).toEqual([`${dir}/theme/hero.css`]);

@@ -1,20 +1,20 @@
 import { describe, expect, it } from "bun:test";
 
-import { NONCE, TURNSTILE_CSP } from "./nonce";
+import { nonceKey, TURNSTILE_CSP } from "./nonce";
 
-describe("NONCE", () => {
+describe("nonceKey", () => {
   it("is a symbol with stable referential identity", () => {
-    expect(typeof NONCE).toBe("symbol");
-    const alias = NONCE;
-    expect(alias).toBe(NONCE);
+    expect(typeof nonceKey).toBe("symbol");
+    const alias = nonceKey;
+    expect(alias).toBe(nonceKey);
   });
 
   it("carries the documented description", () => {
-    expect(NONCE.description).toBe("@y-core/forge/csp-nonce");
+    expect(nonceKey.description).toBe("@y-core/forge/csp-nonce");
   });
 
   it("is a unique (non-global) symbol — a fresh Symbol with the same description is not equal", () => {
-    expect(Symbol("@y-core/forge/csp-nonce")).not.toBe(NONCE);
+    expect(Symbol("@y-core/forge/csp-nonce")).not.toBe(nonceKey);
   });
 });
 

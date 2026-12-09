@@ -13,8 +13,6 @@ export interface MarkPathData {
   weight?: number | undefined;
 }
 
-// Written as plain JSON and read back as a `PdfArtwork`: the file on disk is the contract, and the
-// test beside the converter holds this type in step with that one.
 /** An SVG converted to paths, with the coordinate space its commands are drawn out of. @public */
 export interface MarkData {
   width: number;

@@ -5,8 +5,6 @@ import type { PlaywrightServerStatus } from "./types";
 
 const TIMEOUT_MS = 3000;
 
-// `fetch` and `WebSocket` can set neither `Upgrade` nor `User-Agent`, and the server answers a version
-// mismatch only to the `User-Agent` it reads. The upgrade opens no browser: the socket is dropped on 101.
 /** Asks the server at `endpoint` whether a client at `clientVersion` may connect. @internal */
 export function playwrightServerStatus(
   endpoint: string,
@@ -21,6 +19,7 @@ export function playwrightServerStatus(
   url.protocol = secure ? "https:" : "http:";
   const send = secure ? httpsRequest : httpRequest;
 
+  // Not `fetch` or `WebSocket`, which can set neither `Upgrade` nor the `User-Agent` the server reads the version from.
   return new Promise((settle) => {
     const req = send(url, {
       headers: {

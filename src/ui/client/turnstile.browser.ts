@@ -175,7 +175,7 @@ const pressSubmit = (page: Page, options: { elt?: string; submitter?: string } =
     if (window.turnstileReplayed === undefined) {
       window.turnstileReplayed = [];
       // Untrusted only, so a replayed `click`'s native follow-on `submit` is not counted twice; no htmx is
-      // loaded here to cancel that submission, so every one is cancelled before it navigates.
+      // loaded here to cancel that submission, so every one is canceled before it navigates.
       document.addEventListener("submit", (event) => {
         event.preventDefault();
         if (event.isTrusted) return;
@@ -212,7 +212,7 @@ const submitState = (page: Page) =>
     return {
       replayed: window.turnstileReplayed ?? [],
       executes: window.turnstileCalls.executes,
-      disabled: button?.disabled ?? null,
+      disabled: button ? button.getAttribute("aria-disabled") === "true" : null,
       busy: button?.getAttribute("aria-busy"),
       token: document.querySelector<HTMLInputElement>("[name='cf-turnstile-response']")?.value ?? null,
     };
@@ -262,9 +262,9 @@ const stealsFocusAfter = (delay: number) => `${FAKE_SCRIPT}
   };
 `;
 
-const FAKE_SCRIPT_STEALING_FOCUS_ASYNC = stealsFocusAfter(50);
+const fakeScriptStealingFocusAsync = stealsFocusAfter(50);
 
-const FAKE_SCRIPT_STEALING_FOCUS_LATE = stealsFocusAfter(TURNSTILE_FOCUS_GUARD_MS + 1000);
+const fakeScriptStealingFocusLate = stealsFocusAfter(TURNSTILE_FOCUS_GUARD_MS + 1000);
 
 const FAKE_SCRIPT_BLURRING_FOCUS_ASYNC = `${FAKE_SCRIPT}
   window.turnstileFocusActs = [];
@@ -321,9 +321,9 @@ const FAKE_SCRIPT_BODIES: Record<Exclude<ScriptOutcome, "abort" | "hang">, strin
   "throws-on-render": FAKE_SCRIPT_THROWING_ON_RENDER,
   "throws-on-remove": FAKE_SCRIPT_THROWING_ON_REMOVE,
   "steals-focus": FAKE_SCRIPT_STEALING_FOCUS,
-  "steals-focus-async": FAKE_SCRIPT_STEALING_FOCUS_ASYNC,
+  "steals-focus-async": fakeScriptStealingFocusAsync,
   "steals-focus-on-cue": FAKE_SCRIPT_STEALING_FOCUS_ON_CUE,
-  "steals-focus-late": FAKE_SCRIPT_STEALING_FOCUS_LATE,
+  "steals-focus-late": fakeScriptStealingFocusLate,
   "blurs-focus-async": FAKE_SCRIPT_BLURRING_FOCUS_ASYNC,
 };
 
@@ -366,8 +366,25 @@ const abandonments = (page: Page) => page.evaluate(() => window.turnstileAbandon
 const buttonState = (page: Page, selector: string) =>
   page.evaluate((one) => {
     const button = document.querySelector<HTMLButtonElement>(one);
-    return { disabled: button?.disabled ?? null, busy: button?.getAttribute("aria-busy") };
+    return { disabled: button ? button.getAttribute("aria-disabled") === "true" : null, busy: button?.getAttribute("aria-busy") };
   }, selector);
+
+function addRootClass(page: Page, name: string): Promise<void> {
+  return page.evaluate(
+    (className) =>
+      new Promise<void>((resolve) => {
+        const root = document.documentElement;
+        // Mutation observers are notified in creation order, so this one runs after any re-render the controller's makes.
+        const observer = new MutationObserver(() => {
+          observer.disconnect();
+          resolve();
+        });
+        observer.observe(root, { attributeFilter: ["class"] });
+        root.classList.add(className);
+      }),
+    name,
+  );
+}
 
 async function engage(page: Page): Promise<void> {
   await page.evaluate(() => document.querySelector("#field")?.dispatchEvent(new FocusEvent("focusin", { bubbles: true })));
@@ -796,9 +813,7 @@ test.describe("mountTurnstile — rendering", () => {
     await page.waitForFunction(() => window.turnstileCalls?.renders.length === 1);
     await completeChallenge(page);
 
-    await page.evaluate(() => document.documentElement.classList.add("dark"));
-    // One observer tick and one settle beat: enough for a re-render to have happened if it were going to.
-    await page.waitForTimeout(50);
+    await addRootClass(page, "dark");
 
     expect(await page.evaluate(() => ({ renders: window.turnstileCalls.renders.length, removes: window.turnstileCalls.removes }))).toEqual({
       renders: 1,
@@ -813,8 +828,7 @@ test.describe("mountTurnstile — rendering", () => {
     await engage(page);
     await page.waitForFunction(() => window.turnstileCalls?.renders.length === 1);
 
-    await page.evaluate(() => document.documentElement.classList.add("has-sidebar"));
-    await page.waitForTimeout(50);
+    await addRootClass(page, "has-sidebar");
 
     expect(await page.evaluate(() => window.turnstileCalls.renders.length)).toBe(1);
   });
@@ -827,8 +841,7 @@ test.describe("mountTurnstile — rendering", () => {
     await page.waitForFunction(() => window.turnstileCalls?.renders.length === 1);
 
     await page.evaluate(() => window.turnstileCleanup?.());
-    await page.evaluate(() => document.documentElement.classList.add("dark"));
-    await page.waitForTimeout(50);
+    await addRootClass(page, "dark");
 
     expect(await page.evaluate(() => window.turnstileCalls.renders.length)).toBe(1);
   });
@@ -876,7 +889,7 @@ test.describe("mountTurnstile — the post-render focus guard", () => {
     await expect.poll(() => focusState(page)).toEqual({ acts: ["blurred"], focused: "field" });
   });
 
-  test("honours a deliberate move to another field and stays armed", async ({ page }) => {
+  test("honors a deliberate move to another field and stays armed", async ({ page }) => {
     await page.clock.install();
     await serveScript(page);
     await mount(page, await twoFieldFormMarkup(), EXPOSE);
@@ -893,7 +906,7 @@ test.describe("mountTurnstile — the post-render focus guard", () => {
     expect(await timersAt(page, TURNSTILE_FOCUS_GUARD_MS)).toEqual({ scheduled: 1, fired: 0 });
   });
 
-  test("honours a deliberate move made after the guard window has closed", async ({ page }) => {
+  test("honors a deliberate move made after the guard window has closed", async ({ page }) => {
     await page.clock.install();
     await serveScript(page);
     await mount(page, await twoFieldFormMarkup(), EXPOSE);
@@ -972,7 +985,7 @@ test.describe("mountTurnstile — the post-render focus guard", () => {
     await expect.poll(() => focusState(page)).toEqual({ acts: ["stole"], focused: "field" });
   });
 
-  test("honours a click into the widget once the guard has spent its one restore", async ({ page }) => {
+  test("honors a click into the widget once the guard has spent its one restore", async ({ page }) => {
     await serveScript(page, "steals-focus-async");
     await mount(page, await formMarkup(), EXPOSE);
     await mountController(page);
@@ -1264,6 +1277,37 @@ test.describe("mountTurnstile — the challenge runs at submit under challenge='
 
     await completeChallenge(page);
 
+    expect(await submitState(page)).toEqual({ replayed: ["submit"], executes: 1, disabled: false, busy: null, token: "token-1" });
+  });
+
+  test("leaves keyboard focus on the submitter it holds, which a native disabled would drop to the page", async ({ page }) => {
+    await serveScript(page);
+    await mount(page, await submitModeMarkup(), EXPOSE);
+    await mountController(page);
+    await expect.poll(() => rendered(page)).toBe(1);
+    await page.focus("#submit");
+
+    await pressSubmit(page, { submitter: "#submit" });
+
+    expect(
+      await page.evaluate(() => ({ focused: document.activeElement?.id, native: document.querySelector<HTMLButtonElement>("#submit")?.disabled })),
+    ).toEqual({ focused: "submit", native: false });
+  });
+
+  test("keeps a held challenge through a theme flip, and answers the press once the token exists", async ({ page }) => {
+    await serveScript(page);
+    await mount(page, await submitModeMarkup(), EXPOSE);
+    await mountController(page);
+    await expect.poll(() => rendered(page)).toBe(1);
+
+    await pressSubmit(page);
+    await addRootClass(page, "dark");
+
+    expect(await page.evaluate(() => ({ renders: window.turnstileCalls.renders.length, removes: window.turnstileCalls.removes }))).toEqual({
+      renders: 1,
+      removes: 0,
+    });
+    await completeChallenge(page);
     expect(await submitState(page)).toEqual({ replayed: ["submit"], executes: 1, disabled: false, busy: null, token: "token-1" });
   });
 
@@ -2019,8 +2063,6 @@ test.describe("mountTurnstile — the teardown surface", () => {
     await engage(page);
     await page.waitForFunction(() => window.turnstileCalls?.renders.length === 1);
 
-    // Both in one task, because the settle tick is armed at zero delay: let the page breathe between
-    // them and it fires, and there is nothing pending left for the disposer to clear.
     const settle = await page.evaluate(() => {
       const before = window.turnstileTeardown.timers.length;
       document.querySelector("#field-b")?.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: null }));

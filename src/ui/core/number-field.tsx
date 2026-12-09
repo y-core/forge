@@ -6,7 +6,7 @@ import { NUMBER_FIELD_INPUT_SLOT, NUMBER_FIELD_SCOPE, NUMBER_FIELD_STEPPER_SLOTS
 import type { Size } from "../contracts/types";
 import { createPresentationAttrs } from "../contracts/vocabulary";
 import { buttonBox } from "./button";
-import { fieldStateProps } from "./field";
+import { createFieldStateProps } from "./field";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
 import { FIELD_SIZE } from "./utils/recipes";
@@ -22,7 +22,7 @@ type NumberFieldInputProps = Omit<JSX.IntrinsicElements["input"], "children" | "
 };
 
 interface NumberFieldButtonProps extends Omit<JSX.IntrinsicElements["button"], "children"> {
-  /** Accessible name for the stepper. Defaults to `"Decrement"` / `"Increment"`. */
+  /** Accessible name for the stepper. Defaults to `LABEL_DEFAULTS.numberFieldDecrement` / `.numberFieldIncrement`. */
   label?: string | undefined;
   size?: Size | undefined;
   children?: JSXNode | undefined;
@@ -50,7 +50,7 @@ const NumberFieldInput: FC<NumberFieldInputProps> = ({
     {...createPresentationAttrs({ size })}
     class={cn("state-busy state-disabled field-chrome w-20 state-invalid text-end tabular-nums focus-ring", FIELD_SIZE[size], cls)}
     {...rest}
-    {...fieldStateProps(invalid, busy)}
+    {...createFieldStateProps(invalid, busy)}
   />
 );
 

@@ -3,6 +3,16 @@ import { describe, expect, it } from "bun:test";
 import { buildRequest } from "./request";
 
 describe("buildRequest", () => {
+  for (const [opts, named] of [
+    [{ formData: { a: "1" }, json: { a: 1 } }, "formData and json"],
+    [{ json: { a: 1 }, body: "raw" }, "json and body"],
+    [{ formData: { a: "1" }, json: { a: 1 }, body: "raw" }, "formData and json and body"],
+  ] as const) {
+    it(`throws on ${named} together, naming each`, () => {
+      expect(() => buildRequest("/x", opts)).toThrow(`buildRequest: pass one body helper, not ${named} — the request carries a single body.`);
+    });
+  }
+
   it("defaults to GET against http://test", () => {
     const req = buildRequest("/settings");
     expect(req.method).toBe("GET");

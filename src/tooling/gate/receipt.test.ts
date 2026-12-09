@@ -1,13 +1,15 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { worktreeHash } from "../cli/worktree";
 import { cloneWorktree, worktreeFixture } from "../cli/worktree.fixture";
 import { gateFixtureRoot } from "./checks/gate.fixture";
-import { readReceipt, readStamps, receiptCovers, recordReceipt, withdrawReceipt } from "./receipt";
-import type { GateReceipt } from "./types";
+import { createCheckResult } from "./finding";
+import { readReceipt, readStamps, receiptCovers, recordReceipt, stepTableDigest, withdrawReceipt } from "./receipt";
+import { createTierRef, resolveTiers } from "./tiers";
+import type { GateReceipt, Step, StepTiers } from "./types";
 
 const roots: string[] = [];
 
@@ -27,10 +29,10 @@ function worktreeRoot(...args: Parameters<typeof worktreeFixture>): string {
   return root;
 }
 
-const TEMPLATE = worktreeRoot();
+const template = worktreeRoot();
 
 function worktreeClone(): string {
-  const root = cloneWorktree(TEMPLATE);
+  const root = cloneWorktree(template);
   roots.push(root);
   return root;
 }
@@ -38,9 +40,12 @@ function worktreeClone(): string {
 const TREE = "a".repeat(40);
 const OTHER = "b".repeat(40);
 const RECEIPT_PATH = ".git/forge-verify-receipt.json";
+const ROOT = "/repo/apps/a";
+const TABLE = "d".repeat(64);
+const PLACE = { root: ROOT, table: TABLE };
 
 function receipt(overrides: Partial<GateReceipt> = {}): GateReceipt {
-  return { tree: TREE, tier: "unit", labels: ["typecheck", "lint"], ...overrides };
+  return { tree: TREE, tier: "unit", ...PLACE, labels: ["typecheck", "lint"], ...overrides };
 }
 
 function status(root: string): string {
@@ -65,14 +70,17 @@ describe("readReceipt()", () => {
 
   const malformed: readonly [string, string][] = [
     ["malformed JSON", "{not json"],
-    ["an unknown tier", JSON.stringify({ tree: TREE, tier: "full", labels: [] })],
-    ["a receipt written under the retired `mode` key", JSON.stringify({ tree: TREE, mode: "standard", labels: [] })],
-    ["a non-hex base", JSON.stringify({ tree: TREE, tier: "runtime", base: "HEAD", labels: [] })],
-    ["a non-hex tree", JSON.stringify({ tree: "z".repeat(40), tier: "unit", labels: [] })],
-    ["a non-array labels", JSON.stringify({ tree: TREE, tier: "unit", labels: "lint" })],
-    ["stamps as an array", JSON.stringify({ tree: TREE, tier: "unit", labels: [], stamps: ["1.0.0"] })],
-    ["a stamp that is not a string", JSON.stringify({ tree: TREE, tier: "unit", labels: [], stamps: { db: 1 } })],
+    ["an unknown tier", JSON.stringify({ tree: TREE, tier: "full", ...PLACE, labels: [] })],
+    ["a receipt written under the retired `mode` key", JSON.stringify({ tree: TREE, mode: "standard", ...PLACE, labels: [] })],
+    ["a non-hex base", JSON.stringify({ tree: TREE, tier: "runtime", ...PLACE, base: "HEAD", labels: [] })],
+    ["a non-hex tree", JSON.stringify({ tree: "z".repeat(40), tier: "unit", ...PLACE, labels: [] })],
+    ["a non-array labels", JSON.stringify({ tree: TREE, tier: "unit", ...PLACE, labels: "lint" })],
+    ["stamps as an array", JSON.stringify({ tree: TREE, tier: "unit", ...PLACE, labels: [], stamps: ["1.0.0"] })],
+    ["a stamp that is not a string", JSON.stringify({ tree: TREE, tier: "unit", ...PLACE, labels: [], stamps: { db: 1 } })],
     ["a withdrawn receipt, its stamps alone", JSON.stringify({ stamps: { db: "1.0.0" } })],
+    ["a receipt naming no root, as one written before roots were", JSON.stringify({ tree: TREE, tier: "unit", table: TABLE, labels: [] })],
+    ["a receipt naming no table digest", JSON.stringify({ tree: TREE, tier: "unit", root: ROOT, labels: [] })],
+    ["a non-hex table digest", JSON.stringify({ tree: TREE, tier: "unit", root: ROOT, table: "z".repeat(64), labels: [] })],
   ];
   for (const [name, contents] of malformed) {
     it(`reads ${name} as no receipt`, () => {
@@ -92,7 +100,7 @@ describe("readReceipt()", () => {
 
   it("reads a receipt with no stamps as having none", () => {
     const root = worktreeClone();
-    writeFileSync(join(root, RECEIPT_PATH), JSON.stringify({ tree: TREE, tier: "unit", labels: ["lint"] }));
+    writeFileSync(join(root, RECEIPT_PATH), JSON.stringify({ tree: TREE, tier: "unit", ...PLACE, labels: ["lint"] }));
 
     expect(readReceipt(root)?.stamps).toBeUndefined();
   });
@@ -130,6 +138,22 @@ describe("recordReceipt()", () => {
     expect(readReceipt(root)?.tier).toBe("scheduled");
   });
 
+  it("replaces a runtime receipt from another base with a lower-tier pass, which the standing receipt no longer vouches for", () => {
+    const root = worktreeClone();
+    recordReceipt(root, receipt({ tier: "runtime", base: "c".repeat(40) }));
+    recordReceipt(root, receipt({ tier: "unit", base: "e".repeat(40) }));
+
+    expect(readReceipt(root)?.tier).toBe("unit");
+  });
+
+  it("replaces a higher-tier receipt that never ran a step the lower-tier pass ran", () => {
+    const root = worktreeClone();
+    recordReceipt(root, receipt({ tier: "scheduled", labels: ["typecheck"] }));
+    recordReceipt(root, receipt({ tier: "static", labels: ["typecheck", "lint"] }));
+
+    expect(readReceipt(root)?.tier).toBe("static");
+  });
+
   it("keeps a higher-tier receipt for the same tree when the stamps are equal, and replaces it when they differ", () => {
     const root = worktreeClone();
     recordReceipt(root, receipt({ tier: "scheduled", stamps: { db: "1.0.0" } }));
@@ -146,7 +170,7 @@ describe("recordReceipt()", () => {
     const root = worktreeClone();
     const runtime = receipt({ tier: "runtime", base: OTHER, stamps: { "db:lint": "0.7.8", "db:schema:digests": "0.7.8" } });
     recordReceipt(root, runtime);
-    recordReceipt(root, receipt({ stamps: { "db:schema:digests": "0.7.8" } }));
+    recordReceipt(root, receipt({ base: OTHER, stamps: { "db:schema:digests": "0.7.8" } }));
 
     expect(readReceipt(root)).toEqual(runtime);
   });
@@ -177,6 +201,14 @@ describe("recordReceipt()", () => {
     recordReceipt(root, receipt({ tree: OTHER, tier: "static" }));
 
     expect(readReceipt(root)).toEqual(receipt({ tree: OTHER, tier: "static" }));
+  });
+
+  it("replaces a higher-tier receipt that another gate root recorded over the same tree", () => {
+    const root = worktreeClone();
+    recordReceipt(root, receipt({ tier: "scheduled" }));
+    recordReceipt(root, receipt({ tier: "static", root: "/repo/apps/b" }));
+
+    expect(readReceipt(root)).toEqual(receipt({ tier: "static", root: "/repo/apps/b" }));
   });
 
   it("replaces a receipt for the same tree with a higher-tier one", () => {
@@ -240,6 +272,21 @@ describe("withdrawReceipt()", () => {
     expect(readStamps(root)).toEqual({ "db:lint": "0.7.8" });
   });
 
+  it("removes a stamped receipt it cannot rewrite, so the red tree's verdict is withdrawn at the cost of the stamps", () => {
+    const root = worktreeClone();
+    recordReceipt(root, receipt({ stamps: { "db:lint": "0.7.8" } }));
+    mkdirSync(join(root, `${RECEIPT_PATH}.${process.pid}.tmp`));
+
+    expect([withdrawReceipt(root), readReceipt(root), existsSync(join(root, RECEIPT_PATH))]).toEqual([true, undefined, false]);
+  });
+
+  it("answers false when the receipt can be neither rewritten nor removed", () => {
+    const root = worktreeClone();
+    mkdirSync(join(root, RECEIPT_PATH, "held"), { recursive: true });
+
+    expect(withdrawReceipt(root)).toBe(false);
+  });
+
   it("does nothing when there is no receipt", () => {
     const root = worktreeClone();
 
@@ -273,7 +320,7 @@ describe("readStamps()", () => {
 });
 
 describe("receiptCovers()", () => {
-  const wanted = { tree: TREE, tier: "unit" as const, labels: ["lint"] };
+  const wanted = { tree: TREE, tier: "unit" as const, ...PLACE, labels: ["lint"] };
 
   it("covers the same tree and tier when the request's labels are a subset", () => {
     expect(receiptCovers(receipt(), wanted)).toBe(true);
@@ -307,5 +354,38 @@ describe("receiptCovers()", () => {
 
   it("refuses when the request selects a label the receipt never ran", () => {
     expect(receiptCovers(receipt(), { ...wanted, labels: ["lint", "test"] })).toBe(false);
+  });
+
+  it("refuses a receipt another gate root ran, as a second app in the same repository", () => {
+    expect(receiptCovers(receipt(), { ...wanted, root: "/repo/apps/b" })).toBe(false);
+  });
+
+  it("refuses a receipt another step table ran", () => {
+    expect(receiptCovers(receipt(), { ...wanted, table: "e".repeat(64) })).toBe(false);
+  });
+});
+
+describe("stepTableDigest()", () => {
+  const passing = (label: string): Step => ({ label, run: () => createCheckResult([], "") });
+
+  function digestOf(tiers: StepTiers): string {
+    const resolved = resolveTiers(tiers);
+    if (!resolved.ok) throw new Error(resolved.error);
+    return stepTableDigest(resolved.data);
+  }
+
+  it("is stable for the same table and differs for another step or another tier layout", () => {
+    const table: StepTiers = { static: [passing("lint")], unit: [createTierRef("static"), passing("test")] };
+
+    expect(digestOf(table)).toBe(digestOf({ static: [passing("lint")], unit: [createTierRef("static"), passing("test")] }));
+    expect(digestOf(table)).not.toBe(digestOf({ static: [passing("lint")], unit: [createTierRef("static"), passing("types")] }));
+    expect(digestOf(table)).not.toBe(digestOf({ static: [passing("lint"), passing("test")] }));
+    expect(digestOf(table)).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("differs when a command step's command differs", () => {
+    const command = (cmd: readonly [string, ...string[]]): StepTiers => ({ static: [{ label: "lint", cmd, tail: 10 }] });
+
+    expect(digestOf(command(["oxlint", "src"]))).not.toBe(digestOf(command(["oxlint", "lib"])));
   });
 });

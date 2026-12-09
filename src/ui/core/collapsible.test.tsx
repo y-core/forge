@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { readAttribute, readAttributes, readClasses, findTag } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, findElement } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { Collapsible } from "./collapsible";
 import { createIcon } from "./icon";
@@ -64,7 +64,7 @@ describe("Collapsible.Trigger", () => {
   it("renders a summary, which is what makes the disclosure work without script", async () => {
     const html = await render(<Collapsible.Trigger icon={icon}>Advanced</Collapsible.Trigger>);
 
-    expect(findTag(html).startsWith("<summary ")).toBe(true);
+    expect(findElement(html, "summary")).toBe(html);
     expect(readAttributes(html)).toEqual({ "data-slot": "collapsible-trigger" });
   });
 
@@ -113,7 +113,7 @@ describe("Collapsible.Content", () => {
   it("renders the panel as a plain div carrying only its slot", async () => {
     const html = await render(<Collapsible.Content>Nothing here yet.</Collapsible.Content>);
 
-    expect(findTag(html).startsWith("<div ")).toBe(true);
+    expect(findElement(html, "div")).toBe(html);
     expect(readAttributes(html)).toEqual({ "data-slot": "collapsible-content" });
   });
 

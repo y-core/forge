@@ -84,3 +84,24 @@ test.describe("Table — pinned header", { tag: "@cross-engine" }, () => {
       .toEqual({ pageScrolled: true, wrapperScrollTop: 0, headMovedWithPage: true });
   });
 });
+
+test.describe("Table — a selected row is not color alone", { tag: "@cross-engine" }, () => {
+  test("the selected row's leading cell draws a 2px inset bar on its start edge in either direction, and a plain row draws none", async ({
+    page,
+  }) => {
+    const row = (selected: boolean) => Table.Row({ selected, children: [Table.Cell({ children: "a" }), Table.Cell({ children: "b" })] });
+    const table = await render(Table({ label: "Projects", children: Table.Body({ children: [row(true), row(false)] }) }));
+    await mount(page, await withCompiledCss(`<div dir="ltr">${table}</div><div dir="rtl">${table}</div>`));
+
+    const shadows = await page.evaluate(() =>
+      [...document.querySelectorAll("[dir] tbody tr")].map((tr) => [...tr.children].map((cell) => getComputedStyle(cell).boxShadow)),
+    );
+
+    expect(shadows.map((cells) => cells.map((shadow) => / (-?2px) 0px 0px 0px inset/.exec(shadow)?.[1] ?? "none"))).toEqual([
+      ["2px", "none"],
+      ["none", "none"],
+      ["-2px", "none"],
+      ["none", "none"],
+    ]);
+  });
+});

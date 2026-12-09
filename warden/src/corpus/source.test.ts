@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { listCanonSources, discover, listLocalSources, deriveRepoRelativePath } from "./source";
+import { listCanonSources, discoverCorpusSources, listLocalSources, deriveRepoRelativePath } from "./source";
 
 const roots: string[] = [];
 afterAll(() => {
@@ -28,7 +28,7 @@ describe("listCanonSources()", () => {
     expect(listCanonSources("libs", canon).map((doc) => `${doc.tree}/${doc.path}`)).toEqual(["shared/AGENT_GUIDE.md", "libs/CODE_RULES.md"]);
   });
 
-  it("indexing the other tree would return two hits for every shared rule, so it does not", () => {
+  it("takes `shared` and the apps tree for an apps repository", () => {
     expect(listCanonSources("apps", canon).map((doc) => doc.tree)).toEqual(["shared", "apps"]);
   });
 
@@ -69,7 +69,7 @@ describe("discover()", () => {
     const canonRoot = tree(["libs/CODE_RULES.md"], "warden-discover-canon-");
     const root = tree(["docs/NAMESPACES.md"], "warden-discover-repo-");
 
-    expect(discover(root, "libs", { canonRoot }).map((doc) => `${doc.corpus}:${doc.path}`)).toEqual([
+    expect(discoverCorpusSources(root, "libs", { canonRoot }).map((doc) => `${doc.corpus}:${doc.path}`)).toEqual([
       "canon:CODE_RULES.md",
       "project:docs/NAMESPACES.md",
     ]);

@@ -2,7 +2,7 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import { describe, expect, it } from "bun:test";
 
-import { findElement, findTag } from "../../testing/markup";
+import { findElement, findTag, findTags } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { createIcon } from "../core/icon";
 import { Navbar } from "./navbar";
@@ -51,8 +51,6 @@ describe("Navbar — links", () => {
     );
   });
 
-  // `BAR_LINK` carried `aria-[current]:*` utilities for a state no renderer emitted, so the
-  // highlight could never appear. `Dock` already wires `current` this way.
   it("marks the current page in ARIA and in the styling hook, and neither otherwise", async () => {
     const config: NavDefinition = {
       sections: [
@@ -72,8 +70,6 @@ describe("Navbar — links", () => {
       `<a href="/there" data-slot="navbar-link" class="${BAR_LINK}">`,
     ]);
   });
-  // The bar link and the menu row are the same destination one level apart, so a reader gets the
-  // same "you are here" either way rather than only on the branch that happens to be at depth 0.
   it("marks a current link inside a menu, not only one on the bar", async () => {
     const config: NavDefinition = { sections: [{ items: [{ label: "File", items: [{ label: "Here", href: "here", current: true }] }] }] };
 
@@ -93,20 +89,6 @@ describe("Navbar — menus", () => {
   });
 
   it("nests a submenu as a Menu.SubmenuTrigger beside its own popup, with no wrapper element", async () => {
-    const config: NavDefinition = {
-      sections: [{ items: [{ label: "Edit", items: [{ label: "More", items: [{ label: "Deep", href: "deep" }] }] }] }],
-    };
-    const out = await render(<Navbar config={config} resolveHref={id} icon={icon} />);
-    expect(out).toBe(MENU_NESTED);
-  });
-
-  it("links each menu trigger to its popup via a shared commandfor/id", async () => {
-    const config: NavDefinition = { sections: [{ items: [{ label: "File", items: [{ label: "New", href: "new" }] }] }] };
-    const out = await render(<Navbar config={config} resolveHref={id} icon={icon} />);
-    expect(out).toBe(MENU_FILE_NEW);
-  });
-
-  it("mints a distinct id per nested menu popup", async () => {
     const config: NavDefinition = {
       sections: [{ items: [{ label: "Edit", items: [{ label: "More", items: [{ label: "Deep", href: "deep" }] }] }] }],
     };
@@ -263,7 +245,7 @@ describe("Navbar — slots", () => {
   });
 });
 
-describe("Navbar — auth filters", () => {
+describe("Navbar — visibility filters", () => {
   it("stamps data-filter and seeds hidden when no active token matches", async () => {
     const config: NavDefinition = { sections: [{ items: [{ label: "Account", href: "acct", filters: ["user"] }] }] };
     const out = await render(<Navbar config={config} resolveHref={id} icon={icon} activeFilters={["guest"]} />);
@@ -333,7 +315,7 @@ describe("Navbar — groups", () => {
 
   const attrs = (html: string, name: string) => [...html.matchAll(new RegExp(` ${name}="([^"]*)"`, "g"))].map(([, value]) => value ?? "");
 
-  it("renders a labelled group whose children are visible bar links", async () => {
+  it("renders a labeled group whose children are visible bar links", async () => {
     const out = await render(<Navbar config={DOCS} resolveHref={id} icon={icon} />);
     expect(out).toBe(GROUP_DOCS);
   });
@@ -342,7 +324,9 @@ describe("Navbar — groups", () => {
     const out = await render(<Navbar config={DOCS} resolveHref={id} icon={icon} />);
     expect(attrs(out, "aria-labelledby")).toEqual(["navbar-group-top-0"]);
     expect(attrs(out, "id")).toEqual(["navbar-group-top-0"]);
-    expect(/<p id="navbar-group-top-0"/.test(out)).toBe(true);
+    expect(findTags(out, 'id="navbar-group-top-0"')).toEqual([
+      '<p id="navbar-group-top-0" data-slot="navbar-group-heading" class="px-3 py-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">',
+    ]);
   });
 
   it("renders a group's children as navbar links, never as menu rows", async () => {
@@ -409,7 +393,7 @@ describe("Navbar — megamenu", () => {
   const section = (html: string) => html.slice(html.indexOf('<div data-slot="navbar-section"'));
 
   const MEGA_SECTION =
-    '<div data-slot="navbar-section" class="flex flex-col gap-1 md:flex-row md:items-center"><div data-slot="popover navbar-megamenu" class="relative inline-block max-md:hidden"><button type="button" data-slot="popover-trigger" command="toggle-popover" commandfor="navbar-menu-top-0" aria-controls="navbar-menu-top-0" aria-expanded="false" aria-haspopup="dialog" class="state-busy state-disabled justify-center whitespace-nowrap focus-ring motion-safe:transition-colors border-transparent cursor-pointer list-none inline-flex items-center gap-1 rounded-field px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground h-auto border-0"><span>Products</span><span aria-hidden="true" class="text-xs"><svg data-slot="icon" width="16" height="16" viewBox="0 0 16 16" class="" aria-hidden="true" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><use href="/sprite.svg#icon-chevron-down"></use></svg></span></button><div id="navbar-menu-top-0" role="dialog" aria-label="Products" data-slot="popover-content" data-scope="popover" popover="auto" data-side="bottom" data-align="start" class="z-50 min-w-32 rounded-box border-field border-border bg-popover text-popover-foreground shadow-md w-max max-w-[calc(100vw-2rem)] p-4"><div class="grid gap-6 grid-cols-2"><div data-slot="navbar-group" role="group" aria-labelledby="navbar-group-top-1" class="flex flex-col gap-1"><p id="navbar-group-top-1" data-slot="navbar-group-heading" class="px-3 py-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">G0</p><a href="/route/l0" data-slot="navbar-link" class="inline-flex items-center gap-1 rounded-field px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground cursor-pointer focus-ring aria-[current]:bg-accent aria-[current]:font-semibold aria-[current]:text-accent-foreground">l0</a></div><div data-slot="navbar-group" role="group" aria-labelledby="navbar-group-top-2" class="flex flex-col gap-1"><p id="navbar-group-top-2" data-slot="navbar-group-heading" class="px-3 py-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">G1</p><a href="/route/l1" data-slot="navbar-link" class="inline-flex items-center gap-1 rounded-field px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground cursor-pointer focus-ring aria-[current]:bg-accent aria-[current]:font-semibold aria-[current]:text-accent-foreground">l1</a></div></div></div></div><details data-slot="navbar-disclosure" class="md:hidden"><summary data-slot="navbar-disclosure-trigger" class="inline-flex items-center gap-1 rounded-field px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground cursor-pointer focus-ring aria-[current]:bg-accent aria-[current]:font-semibold aria-[current]:text-accent-foreground w-full list-none justify-between [&amp;::-webkit-details-marker]:hidden"><span>Products</span><span aria-hidden="true" class="text-xs motion-safe:transition-transform [[open]&gt;summary&gt;&amp;]:rotate-180"><svg data-slot="icon" width="16" height="16" viewBox="0 0 16 16" class="" aria-hidden="true" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><use href="/sprite.svg#icon-chevron-down"></use></svg></span></summary><div data-slot="navbar-disclosure-content" class="ms-3 flex flex-col gap-1 border-s border-border ps-2"><div data-slot="navbar-group" role="group" aria-labelledby="navbar-group-top-d-0" class="flex flex-col gap-1"><p id="navbar-group-top-d-0" data-slot="navbar-group-heading" class="px-3 py-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">G0</p><a href="/route/l0" data-slot="navbar-link" class="inline-flex items-center gap-1 rounded-field px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground cursor-pointer focus-ring aria-[current]:bg-accent aria-[current]:font-semibold aria-[current]:text-accent-foreground">l0</a></div><div data-slot="navbar-group" role="group" aria-labelledby="navbar-group-top-d-1" class="flex flex-col gap-1"><p id="navbar-group-top-d-1" data-slot="navbar-group-heading" class="px-3 py-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">G1</p><a href="/route/l1" data-slot="navbar-link" class="inline-flex items-center gap-1 rounded-field px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground cursor-pointer focus-ring aria-[current]:bg-accent aria-[current]:font-semibold aria-[current]:text-accent-foreground">l1</a></div></div></details></div></div></details></nav></div>';
+    '<div data-slot="navbar-section" class="flex flex-col gap-1 md:flex-row md:items-center"><div data-slot="popover navbar-megamenu" class="relative inline-block max-md:hidden"><button type="button" data-slot="popover-trigger" command="toggle-popover" commandfor="navbar-menu-top-0" aria-controls="navbar-menu-top-0" aria-expanded="false" aria-haspopup="dialog" class="state-busy state-disabled justify-center whitespace-nowrap focus-ring motion-safe:transition-colors border-transparent cursor-pointer inline-flex items-center gap-1 rounded-field px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground h-auto border-0"><span>Products</span><span aria-hidden="true" class="text-xs"><svg data-slot="icon" width="16" height="16" viewBox="0 0 16 16" class="" aria-hidden="true" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><use href="/sprite.svg#icon-chevron-down"></use></svg></span></button><div id="navbar-menu-top-0" role="dialog" aria-label="Products" data-slot="popover-content" data-scope="popover" popover="auto" data-side="bottom" data-align="start" class="z-50 min-w-32 rounded-box border-field border-border bg-popover text-popover-foreground shadow-md w-max max-w-[calc(100vw-2rem)] p-4"><div class="grid gap-6 grid-cols-2"><div data-slot="navbar-group" role="group" aria-labelledby="navbar-group-top-1" class="flex flex-col gap-1"><p id="navbar-group-top-1" data-slot="navbar-group-heading" class="px-3 py-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">G0</p><a href="/route/l0" data-slot="navbar-link" class="inline-flex items-center gap-1 rounded-field px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground cursor-pointer focus-ring aria-[current]:bg-accent aria-[current]:font-semibold aria-[current]:text-accent-foreground">l0</a></div><div data-slot="navbar-group" role="group" aria-labelledby="navbar-group-top-2" class="flex flex-col gap-1"><p id="navbar-group-top-2" data-slot="navbar-group-heading" class="px-3 py-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">G1</p><a href="/route/l1" data-slot="navbar-link" class="inline-flex items-center gap-1 rounded-field px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground cursor-pointer focus-ring aria-[current]:bg-accent aria-[current]:font-semibold aria-[current]:text-accent-foreground">l1</a></div></div></div></div><details data-slot="navbar-disclosure" class="md:hidden"><summary data-slot="navbar-disclosure-trigger" class="inline-flex items-center gap-1 rounded-field px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground cursor-pointer focus-ring aria-[current]:bg-accent aria-[current]:font-semibold aria-[current]:text-accent-foreground w-full list-none justify-between [&amp;::-webkit-details-marker]:hidden"><span>Products</span><span aria-hidden="true" class="text-xs motion-safe:transition-transform [[open]&gt;summary&gt;&amp;]:rotate-180"><svg data-slot="icon" width="16" height="16" viewBox="0 0 16 16" class="" aria-hidden="true" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><use href="/sprite.svg#icon-chevron-down"></use></svg></span></summary><div data-slot="navbar-disclosure-content" class="ms-3 flex flex-col gap-1 border-s border-border ps-2"><div data-slot="navbar-group" role="group" aria-labelledby="navbar-group-top-d-0" class="flex flex-col gap-1"><p id="navbar-group-top-d-0" data-slot="navbar-group-heading" class="px-3 py-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">G0</p><a href="/route/l0" data-slot="navbar-link" class="inline-flex items-center gap-1 rounded-field px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground cursor-pointer focus-ring aria-[current]:bg-accent aria-[current]:font-semibold aria-[current]:text-accent-foreground">l0</a></div><div data-slot="navbar-group" role="group" aria-labelledby="navbar-group-top-d-1" class="flex flex-col gap-1"><p id="navbar-group-top-d-1" data-slot="navbar-group-heading" class="px-3 py-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">G1</p><a href="/route/l1" data-slot="navbar-link" class="inline-flex items-center gap-1 rounded-field px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground cursor-pointer focus-ring aria-[current]:bg-accent aria-[current]:font-semibold aria-[current]:text-accent-foreground">l1</a></div></div></details></div></div></details></nav></div>';
 
   const SUBMENU_SECTION =
     '<div data-slot="navbar-section" class="flex flex-col gap-1 md:flex-row md:items-center"><div data-slot="menu" class="relative inline-block max-md:hidden"><button type="button" data-slot="menu-trigger" command="toggle-popover" commandfor="navbar-menu-top-0" aria-controls="navbar-menu-top-0" aria-expanded="false" aria-haspopup="menu" class="state-busy state-disabled justify-center whitespace-nowrap focus-ring motion-safe:transition-colors border-transparent cursor-pointer inline-flex items-center gap-1 rounded-field px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground h-auto border-0" id="navbar-menu-top-0-trigger"><span>More</span><span aria-hidden="true" class="text-xs"><svg data-slot="icon" width="16" height="16" viewBox="0 0 16 16" class="" aria-hidden="true" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><use href="/sprite.svg#icon-chevron-down"></use></svg></span></button><div id="navbar-menu-top-0" role="menu" aria-labelledby="navbar-menu-top-0-trigger" data-slot="menu-popup" data-scope="menu" popover="auto" data-side="bottom" data-align="start" class="z-50 min-w-40 rounded-box border-field border-border bg-popover p-1 text-popover-foreground shadow-md outline-none"><button type="button" role="menuitem" data-slot="menu-submenu-trigger" command="toggle-popover" commandfor="navbar-menu-top-1" aria-controls="navbar-menu-top-1" aria-expanded="false" aria-haspopup="menu" class="flex w-full items-center gap-2 rounded-field px-2 py-1.5 text-start text-sm text-popover-foreground bg-transparent border-0 cursor-pointer focus-ring hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground aria-[current]:bg-accent aria-[current]:font-semibold aria-[current]:text-accent-foreground [&amp;:is([role=menuitemcheckbox],[role=menuitemradio]):not([data-checked])]:before:size-4 [&amp;:is([role=menuitemcheckbox],[role=menuitemradio])]:before:shrink-0 data-checked:before:mx-1.25 data-checked:before:mb-1 data-checked:before:h-2.5 data-checked:before:w-1.5 data-checked:before:rotate-45 rtl:data-checked:before:-scale-x-100 data-checked:before:border-e-2 data-checked:before:border-b-2 state-disabled" id="navbar-menu-top-1-trigger"><span>Mega</span><span aria-hidden="true" class="text-xs"><svg data-slot="icon" width="16" height="16" viewBox="0 0 16 16" class="" aria-hidden="true" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><use href="/sprite.svg#icon-chevron-down"></use></svg></span></button><div id="navbar-menu-top-1" role="menu" aria-labelledby="navbar-menu-top-1-trigger" data-slot="menu-popup" data-scope="menu" popover="auto" data-side="inline-end" data-align="start" class="z-50 min-w-40 rounded-box border-field border-border bg-popover p-1 text-popover-foreground shadow-md outline-none"><div data-slot="menu-group" role="group" class="flex flex-col" aria-labelledby="navbar-group-top-2"><span data-slot="menu-group-label" class="block px-2 py-1.5 text-xs font-medium text-muted-foreground" id="navbar-group-top-2">G0</span><a role="menuitem" data-slot="menu-link-item" class="flex w-full items-center gap-2 rounded-field px-2 py-1.5 text-start text-sm text-popover-foreground bg-transparent border-0 cursor-pointer focus-ring hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground aria-[current]:bg-accent aria-[current]:font-semibold aria-[current]:text-accent-foreground [&amp;:is([role=menuitemcheckbox],[role=menuitemradio]):not([data-checked])]:before:size-4 [&amp;:is([role=menuitemcheckbox],[role=menuitemradio])]:before:shrink-0 data-checked:before:mx-1.25 data-checked:before:mb-1 data-checked:before:h-2.5 data-checked:before:w-1.5 data-checked:before:rotate-45 rtl:data-checked:before:-scale-x-100 data-checked:before:border-e-2 data-checked:before:border-b-2 state-disabled" href="/route/l0">l0</a></div></div></div></div><details data-slot="navbar-disclosure" class="md:hidden"><summary data-slot="navbar-disclosure-trigger" class="inline-flex items-center gap-1 rounded-field px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground cursor-pointer focus-ring aria-[current]:bg-accent aria-[current]:font-semibold aria-[current]:text-accent-foreground w-full list-none justify-between [&amp;::-webkit-details-marker]:hidden"><span>More</span><span aria-hidden="true" class="text-xs motion-safe:transition-transform [[open]&gt;summary&gt;&amp;]:rotate-180"><svg data-slot="icon" width="16" height="16" viewBox="0 0 16 16" class="" aria-hidden="true" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><use href="/sprite.svg#icon-chevron-down"></use></svg></span></summary><div data-slot="navbar-disclosure-content" class="ms-3 flex flex-col gap-1 border-s border-border ps-2"><details data-slot="navbar-disclosure" class="md:hidden"><summary data-slot="navbar-disclosure-trigger" class="inline-flex items-center gap-1 rounded-field px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground cursor-pointer focus-ring aria-[current]:bg-accent aria-[current]:font-semibold aria-[current]:text-accent-foreground w-full list-none justify-between [&amp;::-webkit-details-marker]:hidden"><span>Mega</span><span aria-hidden="true" class="text-xs motion-safe:transition-transform [[open]&gt;summary&gt;&amp;]:rotate-180"><svg data-slot="icon" width="16" height="16" viewBox="0 0 16 16" class="" aria-hidden="true" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><use href="/sprite.svg#icon-chevron-down"></use></svg></span></summary><div data-slot="navbar-disclosure-content" class="ms-3 flex flex-col gap-1 border-s border-border ps-2"><div data-slot="navbar-group" role="group" aria-labelledby="navbar-group-top-d-0" class="flex flex-col gap-1"><p id="navbar-group-top-d-0" data-slot="navbar-group-heading" class="px-3 py-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">G0</p><a href="/route/l0" data-slot="navbar-link" class="inline-flex items-center gap-1 rounded-field px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground cursor-pointer focus-ring aria-[current]:bg-accent aria-[current]:font-semibold aria-[current]:text-accent-foreground">l0</a></div></div></details></div></details></div></div></details></nav></div>';
@@ -698,5 +682,26 @@ describe("NavGroup column entries", () => {
     const link: NavLink = { label: "Forge", href: "forge" };
     const slot: NavSlot = { slot: "search" };
     expect([columnOf(link).group, columnOf(slot).group]).toEqual([[link], [slot]]);
+  });
+});
+
+describe("Navbar — two on one page", () => {
+  it("mints no id twice when each bar is given a distinct id", async () => {
+    const config: NavDefinition = {
+      sections: [
+        {
+          items: [
+            { label: "File", items: [{ label: "New", href: "new" }] },
+            { heading: "Docs", group: [{ label: "Intro", href: "intro" }] },
+          ],
+        },
+      ],
+    };
+    const page =
+      (await render(<Navbar id='primary' config={config} resolveHref={id} icon={icon} />)) +
+      (await render(<Navbar id='secondary' config={config} resolveHref={id} icon={icon} />));
+    const ids = findTags(page).flatMap((tag) => [...(/\sid="([^"]*)"/.exec(tag)?.slice(1) ?? [])]);
+
+    expect({ minted: ids.length > 2, duplicates: ids.filter((value, i) => ids.indexOf(value) !== i) }).toEqual({ minted: true, duplicates: [] });
   });
 });

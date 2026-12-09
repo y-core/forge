@@ -1,6 +1,5 @@
 import { childrenOf } from "./ast.ts";
-import type { AstNode, IdentifierNode, JsxAttributeNode, LiteralNode } from "./types.ts";
-import type { JsxOpeningElementNode } from "./types.ts";
+import type { AstNode, IdentifierNode, JsxAttributeNode, JsxOpeningElementNode, LiteralNode, TemplateLiteralNode } from "./types.ts";
 
 interface JsxNameNode extends AstNode {
   name?: string | AstNode | undefined;
@@ -37,6 +36,10 @@ export function attributeNamed(node: AstNode, name: string): JsxAttributeNode | 
 export function statedString(value: AstNode | null | undefined): string | undefined {
   if (value == null) return undefined;
   const inner = value.type === "JSXExpressionContainer" ? ((value as { expression?: AstNode }).expression ?? undefined) : value;
+  if (inner?.type === "TemplateLiteral") {
+    const { quasis, expressions } = inner as TemplateLiteralNode;
+    return (expressions?.length ?? 0) === 0 && quasis.length === 1 ? (quasis[0]?.value.cooked ?? quasis[0]?.value.raw) : undefined;
+  }
   if (inner === undefined || inner.type !== "Literal") return undefined;
   const stated = (inner as LiteralNode).value;
   return typeof stated === "string" ? stated : undefined;
@@ -48,7 +51,7 @@ export function spreadName(node: AstNode): string | undefined {
   return argument?.type === "Identifier" ? (argument as IdentifierNode).name : undefined;
 }
 
-/** The nearest enclosing `JSXElement`, so an opening tag can be judged against its own body. */
+/** The nearest enclosing `JSXElement`. */
 export function enclosingElement(node: AstNode): AstNode | undefined {
   return node.parent?.type === "JSXElement" ? node.parent : undefined;
 }

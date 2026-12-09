@@ -76,14 +76,19 @@ describe("applyMiddlewareChain — a WebSocket upgrade on a route in no guard gr
       expected: refused("missing"),
     },
     {
-      name: "refuses Sec-Fetch-Site: cross-site beside the app's own Origin",
-      headers: { ...UPGRADE, origin: OWN, "sec-fetch-site": "cross-site" },
+      name: "refuses Sec-Fetch-Site: cross-site beside a foreign Origin",
+      headers: { ...UPGRADE, origin: EVIL, "sec-fetch-site": "cross-site" },
       expected: refused("cross-site"),
     },
     {
-      name: "refuses Sec-Fetch-Site: same-site beside the app's own Origin",
-      headers: { ...UPGRADE, origin: OWN, "sec-fetch-site": "same-site" },
+      name: "refuses Sec-Fetch-Site: same-site beside a sibling subdomain's Origin",
+      headers: { ...UPGRADE, origin: "http://sub.localhost", "sec-fetch-site": "same-site" },
       expected: refused("same-site"),
+    },
+    {
+      name: "passes the app's own Origin whatever Sec-Fetch-Site says, since the handshake's Origin decides",
+      headers: { ...UPGRADE, origin: OWN, "sec-fetch-site": "cross-site" },
+      expected: passed,
     },
     {
       name: "refuses the app's own host on another port",
@@ -153,8 +158,12 @@ describe("applyMiddlewareChain — upgradeOrigin", () => {
         expect(await socketApp({ upgradeOrigin })({ ...UPGRADE, origin: EVIL }, { env })).toEqual(refused("disallowed"));
       });
 
-      it("still refuses Sec-Fetch-Site: cross-site beside the origin it lists", async () => {
-        expect(await socketApp({ upgradeOrigin })({ ...UPGRADE, origin: PARTNER, "sec-fetch-site": "cross-site" }, { env })).toEqual(
+      it("passes a browser's upgrade from the origin it lists, which carries Sec-Fetch-Site: cross-site", async () => {
+        expect(await socketApp({ upgradeOrigin })({ ...UPGRADE, origin: PARTNER, "sec-fetch-site": "cross-site" }, { env })).toEqual(passed);
+      });
+
+      it("still refuses Sec-Fetch-Site: cross-site from an origin it does not list", async () => {
+        expect(await socketApp({ upgradeOrigin })({ ...UPGRADE, origin: EVIL, "sec-fetch-site": "cross-site" }, { env })).toEqual(
           refused("cross-site"),
         );
       });
@@ -190,6 +199,11 @@ describe("applyMiddlewareChain — an upgrade on a route in a guard group with i
 
   it("passes once upgradeOrigin lists the origin too", async () => {
     expect(await socketApp({ ...partnerGroup, upgradeOrigin: [PARTNER] })({ ...UPGRADE, origin: PARTNER })).toEqual(passed);
+  });
+
+  it("passes a browser's upgrade from that origin, which carries Sec-Fetch-Site: cross-site, through both checks", async () => {
+    const headers = { ...UPGRADE, origin: PARTNER, "sec-fetch-site": "cross-site" };
+    expect(await socketApp({ ...partnerGroup, upgradeOrigin: [PARTNER] })(headers)).toEqual(passed);
   });
 
   it("is still refused by the group for an origin only upgradeOrigin lists", async () => {

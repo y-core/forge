@@ -7,10 +7,10 @@ import { Dock } from "../chrome/dock";
 import { compiledCss, mount, paintedHex, renderedClasses } from "../client/browser.fixture";
 import { computeContrastRatio } from "../contracts/theme/color";
 import { CRITERION } from "../contracts/theme/contrast-pairs";
+import { TONES } from "../contracts/vocabulary";
 import { FlashContainer } from "../server/flash";
 import { createIcon } from "./icon";
 import { Toast } from "./toast";
-import { TONES } from "./utils/tone";
 
 declare global {
   interface Window {

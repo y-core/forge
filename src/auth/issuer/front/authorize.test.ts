@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { findElement, readAttribute, readInnerMarkup } from "../../../testing/markup";
 import type { AuthSessionStore } from "../../types";
-import { ADA, authorizeUrl, CHALLENGE, fakeIssuerStores, issuerBrowser, mountIssuer, NOTES } from "./front.fixture";
+import { fixedAda, authorizeUrl, CHALLENGE, createFakeIssuerStores, issuerBrowser, mountIssuer, NOTES } from "./front.fixture";
 import type { IssuerMountOptions } from "./front.fixture";
 
 const CALLBACK = NOTES.redirectUris[0] ?? "";
@@ -64,7 +64,7 @@ describe("/authorize — refusals before the redirect_uri is trusted render here
   });
 
   it("refuses a disabled client as it refuses an unknown one", async () => {
-    const { browser } = await signedIn({ stores: fakeIssuerStores([{ ...NOTES, disabledAt: 5 }]) });
+    const { browser } = await signedIn({ stores: createFakeIssuerStores([{ ...NOTES, disabledAt: 5 }]) });
     const res = await browser.get(authorizeUrl());
     const html = await res.clone().text();
     expect([await refusalOf(res), descriptionOf(html)]).toEqual([
@@ -87,7 +87,7 @@ describe("/authorize — refusals before the redirect_uri is trusted render here
 
 describe("/authorize — a signed-in visitor", () => {
   it("without a grant sees the access-denied page naming the app and the account, and is sent nowhere", async () => {
-    const stores = fakeIssuerStores([NOTES], []);
+    const stores = createFakeIssuerStores([NOTES], []);
     const { browser } = await signedIn({ stores });
     const res = await browser.get(authorizeUrl());
     const html = await res.clone().text();
@@ -107,7 +107,7 @@ describe("/authorize — a signed-in visitor", () => {
   });
 
   it("with a grant is sent to the exact redirect_uri with a code, the state and the auth host as iss", async () => {
-    const stores = fakeIssuerStores();
+    const stores = createFakeIssuerStores();
     const { browser } = await signedIn({ stores });
     const res = await browser.get(authorizeUrl());
     expect([res.status, res.headers.get("cache-control")]).toEqual([302, "no-store"]);
@@ -122,13 +122,13 @@ describe("/authorize — a signed-in visitor", () => {
   });
 
   it("binds the code to the client, the redirect_uri, the challenge and the parent session", async () => {
-    const stores = fakeIssuerStores();
+    const stores = createFakeIssuerStores();
     const { browser, sessions } = await signedIn({ stores });
     const location = new URL((await browser.get(authorizeUrl())).headers.get("location") ?? "");
     const parent = [...sessions.rows.values()][0];
     expect(stores.codes.issued.get(location.searchParams.get("code") ?? "")).toEqual({
       clientId: NOTES.id,
-      userId: ADA.id,
+      userId: fixedAda.id,
       sessionId: parent?.id ?? "",
       redirectUri: CALLBACK,
       codeChallenge: CHALLENGE,
@@ -136,7 +136,7 @@ describe("/authorize — a signed-in visitor", () => {
   });
 
   it("mints a fresh code on every request", async () => {
-    const stores = fakeIssuerStores();
+    const stores = createFakeIssuerStores();
     const { browser } = await signedIn({ stores });
     await browser.get(authorizeUrl());
     await browser.get(authorizeUrl());
@@ -151,7 +151,7 @@ describe("/authorize — a signed-in visitor", () => {
 
 describe("/authorize — max_age", () => {
   it("max_age=0 forces a step-up even on a session stepped up a moment ago, returning to /authorize without it", async () => {
-    const stores = fakeIssuerStores();
+    const stores = createFakeIssuerStores();
     const { browser } = await signedIn({ stores, stepUpAt: Date.now() - 1 });
     const res = await browser.get(authorizeUrl({ max_age: "0" }));
     expect(res.status).toBe(302);
@@ -178,14 +178,14 @@ describe("/authorize — max_age", () => {
   });
 
   it("checks the grant before demanding a step-up, so a visitor without one is not sent to verify first", async () => {
-    const { browser } = await signedIn({ stores: fakeIssuerStores([NOTES], []) });
+    const { browser } = await signedIn({ stores: createFakeIssuerStores([NOTES], []) });
     expect((await browser.get(authorizeUrl({ max_age: "0" }))).status).toBe(403);
   });
 });
 
 describe("/authorize — a store that cannot answer", () => {
   it.each(["clients", "grants", "codes"] as const)("answers 503 when the %s store is down, redirecting nowhere", async (failing) => {
-    const { browser } = await signedIn({ stores: fakeIssuerStores(undefined, undefined, failing) });
+    const { browser } = await signedIn({ stores: createFakeIssuerStores(undefined, undefined, failing) });
     const res = await browser.get(authorizeUrl());
     expect([res.status, res.headers.get("location")]).toEqual([503, null]);
   });

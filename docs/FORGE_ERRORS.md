@@ -293,15 +293,16 @@ an error boundary as a global middleware, at two depths: one innermost, one wrap
   | `Referrer-Policy` | `no-referrer` |
   | `X-Request-Id` | this request's id — **only when `createRequestIdMiddleware` already ran** |
 
-  On the in-chain path `mergePendingHeaders` set-overwrites these with the consumer's policy. An `onError` page, `createErrorPage` included,
-  gets each of the three it does not set itself, so a CSP of its own survives. `createErrorPage` sets `default-src 'none'; style-src 'self'`,
-  so its stylesheet loads from the app's own origin. No error path ships an unprotected response.
+  On the in-chain path the boundary leaves off each of the three the chain has already queued, so the queued header alone answers it; a
+  baseline `default-src 'none'` never stacks under the consumer's policy. An `onError` page, `createErrorPage` included, gets each of the
+  remaining three it does not set itself, so a CSP of its own survives, stacked after a queued one. `createErrorPage` sets
+  `default-src 'none'; style-src 'self'`, so its stylesheet loads from the app's own origin. No error path ships an unprotected response.
 
 - **The `404` and, under `methodMismatch: "advertise"`, the `405`** are not errors, but they are forge-built responses carrying the baseline headers
   above. Both are built in-chain — the `405` by the innermost middleware, which replaces the one fetch-router would otherwise return unhardened
-  ([`ROUTING_AND_MIDDLEWARE.md`][ram-1e] §1e) — so a consumer's queued policy set-overwrites the baseline on each. A handler that rewrites
-  `context.url`, in place or by assigning a new `URL`, and returns a `405` gets neither: the method-mismatch check refuses the rewrite, and
-  the boundary answers and logs a `500` ([`ROUTING_AND_MIDDLEWARE.md`][ram-3a] §3a).
+  ([`ROUTING_AND_MIDDLEWARE.md`][ram-1e] §1e) — so each leaves off a baseline name the consumer's chain has queued, and the queued header
+  answers it. A handler that rewrites `context.url`, in place or by assigning a new `URL`, and returns a `405` gets neither: the
+  method-mismatch check refuses the rewrite, and the boundary answers and logs a `500` ([`ROUTING_AND_MIDDLEWARE.md`][ram-3a] §3a).
 
 **Both error pages quote the request id when there is one to quote.** The default page and `createErrorPage` render a short `Reference: <id>` line
 from `requestIdCtx`, escaped — the opaque internal identifier [`ERROR_HANDLING.md`][eh-3b] §3b permits, and what a user can paste into a support
@@ -401,10 +402,11 @@ the same stack frame as the mistake, and a function typed `Promise<Result<…>>`
     ${operation}: ${knob} is ${value}, which is not a whole number.
 
 `unit` is omitted where the number has none, giving `below the 1 floor`. `why` states the reason the bound exists, not the bound again —
-`the shortest expiration the nonce store accepts, below which a code outlives its own replay guard`, never `the minimum is 60000`.
+`below a minute a mailed code can lapse before it arrives and is typed`, never `the minimum is 60000`.
 
-**`operation` is the function the consumer called** — `createEmailOtpFactor`, not `auth/passkey`. Helpers wrapping `authLimit` take the label as a
-parameter and never supply their own (`passkeyTtlSeconds(operation, requested)`), because the wrapper's name is not one a consumer has ever typed.
+**`operation` is the function the consumer called** — `createEmailOtpFactor`, not `auth/passkey`. Helpers wrapping `resolveAuthLimit` take the
+label as a parameter and never supply their own (`resolvePasskeyTtlSeconds(operation, requested)`), because the wrapper's name is not one a
+consumer has ever typed.
 
 **`createAuthGuards` asserts that its group table covers every route its maps hold**, because a group's stack covers only its own map's direct
 leaves and a route outside every group mounts with no guard ([`AUTH_MOUNTING.md`][am-2] §2). The two shapes, each naming the first route found:

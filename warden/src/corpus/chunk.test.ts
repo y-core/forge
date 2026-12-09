@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import type { SourceDoc } from "../types";
-import { chunkDocument, parseFrontmatter, opening, extractProse, extractRuleClauses } from "./chunk";
+import { chunkDocument, extractProse, extractRuleClauses, parseFrontmatter } from "./chunk";
 
 const DOC: SourceDoc = { corpus: "canon", tree: "libs", path: "CODE_RULES.md", file: "/nowhere/CODE_RULES.md" };
 
@@ -47,32 +47,16 @@ describe("parseFrontmatter()", () => {
   });
 });
 
-describe("opening()", () => {
-  it("takes a frontmatter-less document's heading as its title and its first sentence as its description", () => {
-    const readme = "# `@y-core/forge`\n\nforge is a **Web** platform for `Workers`. It deploys anywhere.\n\nMore.\n";
-
-    expect(opening(readme)).toEqual({ title: "@y-core/forge", description: "forge is a Web platform for Workers." });
-  });
-
-  it("returns empties for a document with no heading", () => {
-    expect(opening("Just text.\n")).toEqual({ title: "", description: "" });
-  });
-});
-
 describe("extractRuleClauses()", () => {
-  it("collects the bolded clauses, and drops the sentence punctuation the tokenizer would keep", () => {
-    expect(extractRuleClauses(["**One rule.** Prose.", "And **another**."])).toBe("One rule another");
+  it("collects the bolded clauses", () => {
+    expect(extractRuleClauses(["**One rule.** Prose.", "And **another**."])).toBe("One rule. another");
   });
 });
 
 describe("extractProse()", () => {
-  it("flattens a link to its text, so a URL never outranks a sentence", () => {
-    expect(extractProse(["See [`BOUNDARIES.md`](./BOUNDARIES.md) §1."])).toBe("See `BOUNDARIES.md` §1");
-  });
-
-  it("strips a sentence-final period and keeps one inside an identifier", () => {
-    expect(extractProse(["The budget. Declared in `assets.config.ts` and read by `mod.ts`."])).toBe(
-      "The budget Declared in `assets.config.ts` and read by `mod.ts`",
+  it("flattens an inline and a reference link to its text, and drops a definition line", () => {
+    expect(extractProse(["See [`BOUNDARIES.md`](./BOUNDARIES.md) §1 and [the guide][ag].", "", "[ag]: ./AGENT_GUIDE.md"])).toBe(
+      "See `BOUNDARIES.md` §1 and the guide.",
     );
   });
 });
@@ -80,7 +64,7 @@ describe("extractProse()", () => {
 describe("chunkDocument()", () => {
   const chunks = chunkDocument(DOC, SOURCE);
 
-  it("never emits the Quick Reference as a chunk — it would match every query", () => {
+  it("never emits the Quick Reference as a chunk, which maps the document rather than being a section of it", () => {
     expect(chunks.map((chunk) => chunk.section)).toEqual(["1", "1a", "2"]);
   });
 
@@ -97,17 +81,13 @@ describe("chunkDocument()", () => {
     expect(chunks[1]?.gloss).toBe("No Module-Level Mutable Variables: the rule itself");
   });
 
-  it("carries the heading trail, so a `Na` hit says which `N` it refines", () => {
-    expect(chunks[1]?.headingPath).toBe("1. Zero Global State › 1a. No Module-Level Mutable Variables");
-  });
-
-  it("keeps the fence in `body` and strips it from what is searched", () => {
+  it("keeps the fence in `body` and strips it from the prose the duplicates check compares", () => {
     expect(chunks[1]?.body).toContain("let counter = 0;");
-    expect(chunks[1]?.searchBody).not.toContain("let counter = 0;");
+    expect(chunks[1]?.prose).not.toContain("let counter = 0;");
   });
 
-  it("lifts the bolded clause into its own column", () => {
-    expect(chunks[1]?.rules).toBe("A module-level `let` outlives the request");
+  it("lifts the bolded clause into its own field", () => {
+    expect(chunks[1]?.rules).toBe("A module-level `let` outlives the request.");
   });
 });
 
@@ -122,12 +102,12 @@ describe("chunkDocument() — a document numbering two sections the same", () =>
 describe("chunkDocument() — a fence-only section that carries a gloss", () => {
   const source = ["## 0. Quick Reference", "", "- §1 Usage: how to call it", "", "## 1. Usage", "", "```ts", "run();", "```", ""].join("\n");
 
-  it("is searchable on the columns that outrank the body, not discarded with the bodyless", () => {
+  it("stays comparable on its gloss though its prose is empty", () => {
     const [chunk] = chunkDocument(DOC, source);
 
-    expect(chunk?.searchBody).toBe("");
+    expect(chunk?.prose).toBe("");
     expect(chunk?.gloss).toBe("Usage: how to call it");
-    expect(chunk?.searchable).toBe(true);
+    expect(chunk?.comparable).toBe(true);
   });
 });
 
@@ -157,82 +137,42 @@ describe("chunkDocument() — a document with no section numbers", () => {
     ]);
   });
 
-  it("keeps a parent whose children carry everything, but out of the search index", () => {
+  it("keeps a parent whose children carry everything, but out of the duplicates comparison", () => {
     const byName = new Map(chunkDocument(readme, source).map((chunk) => [chunk.section, chunk]));
 
-    expect(byName.get("~sub-path-a")?.searchable).toBe(false);
+    expect(byName.get("~sub-path-a")?.comparable).toBe(false);
     expect(byName.get("~sub-path-a")?.body).toBe("");
-    expect(byName.get("~sub-path-a~exports")?.searchable).toBe(true);
+    expect(byName.get("~sub-path-a~exports")?.comparable).toBe(true);
   });
 
-  it("keeps a fence-only section readable but out of the search index", () => {
+  it("keeps a fence-only section addressable but out of the duplicates comparison", () => {
     const fenced = ["# UI", "", "## Usage", "", "```ts", "run();", "```", ""].join("\n");
     const [chunk] = chunkDocument(readme, fenced);
 
-    expect(chunk?.searchable).toBe(false);
+    expect(chunk?.comparable).toBe(false);
     expect(chunk?.body).toContain("run();");
   });
 
-  // In a consumer an export table competes with every question about any identifier it names at
-  // once; it is taken out of ranking only, staying readable and outlined.
-  it("keeps the library's export table out of a consumer's search index but not out of the corpus", () => {
+  it("keeps the library's export table out of a consumer's duplicates comparison but not out of the corpus", () => {
     const library: SourceDoc = { corpus: "dependency", path: "forge/src/ui/README.md", file: "/n/forge/src/ui/README.md" };
     const byName = new Map(chunkDocument(library, source).map((chunk) => [chunk.section, chunk]));
     const exports = byName.get("~sub-path-a~exports");
 
-    expect(exports?.searchable).toBe(false);
+    expect(exports?.comparable).toBe(false);
     expect(exports?.id).toBe("dependency:forge/src/ui/README.md#~sub-path-a~exports");
     expect(exports?.body).toBe("One.");
   });
 
-  it("leaves a section of the library that is not an export table searchable", () => {
+  it("leaves a section of the library that is not an export table comparable", () => {
     const library: SourceDoc = { corpus: "dependency", path: "forge/src/ui/README.md", file: "/n/forge/src/ui/README.md" };
     const prose = ["# UI", "", "## Usage", "", "Mount the controller in the layout.", ""].join("\n");
 
-    expect(chunkDocument(library, prose)[0]?.searchable).toBe(true);
+    expect(chunkDocument(library, prose)[0]?.comparable).toBe(true);
   });
 
   it("keeps every id unique, which is what makes one an address", () => {
     const ids = chunkDocument(readme, source).map((chunk) => chunk.id);
 
     expect(new Set(ids).size).toBe(ids.length);
-  });
-});
-
-describe("chunkDocument() — the line span each section carries", () => {
-  const readme: SourceDoc = { corpus: "project", path: "src/ui/README.md", file: "/nowhere/README.md" };
-
-  it("records the 1-indexed heading line and the last line of the block", () => {
-    // 1: # UI  2: (blank)  3: ## One  4: (blank)  5: First.  6: (blank)  7: ## Two  8: (blank)  9: Second.
-    const source = ["# UI", "", "## One", "", "First.", "", "## Two", "", "Second."].join("\n");
-
-    expect(chunkDocument(readme, source).map((chunk) => `${chunk.section} ${chunk.line}-${chunk.endLine}`)).toEqual(["~one 3-6", "~two 7-9"]);
-  });
-
-  it("counts a heading quoted inside a fence as a line of the block, not a boundary", () => {
-    const source = ["# UI", "", "## One", "", "```md", "## Fake Heading", "```", "", "After."].join("\n");
-    const [chunk] = chunkDocument(readme, source);
-
-    expect([chunk?.line, chunk?.endLine]).toEqual([3, 9]);
-  });
-
-  it("skips the Quick Reference, so the first span belongs to §1 and not to §0", () => {
-    const source = [
-      "---",
-      "title: A",
-      'description: "One."',
-      "---",
-      "",
-      "## 0. Quick Reference",
-      "",
-      "- §1 One: it",
-      "",
-      "## 1. One",
-      "",
-      "Body.",
-    ].join("\n");
-    const doc: SourceDoc = { corpus: "project", path: "docs/A.md", file: "/nowhere/A.md" };
-
-    expect(chunkDocument(doc, source).map((chunk) => `${chunk.section} ${chunk.line}-${chunk.endLine}`)).toEqual(["1 10-12"]);
   });
 });

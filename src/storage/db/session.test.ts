@@ -6,7 +6,7 @@ import { createTestContext } from "../../testing/context";
 import { createFakeD1 } from "../../testing/fakes";
 import { mapHandler } from "../../testing/route";
 import { resolveD1Client } from "./bindings";
-import { createD1Sessions, incomingBookmark, queryableFor } from "./session";
+import { createD1Sessions, readIncomingBookmark, resolveQueryable } from "./session";
 import { sql } from "./sql";
 import type { D1Client, D1DatabaseLike, D1DatabaseSession, D1PreparedStatement, D1SessionsOptions } from "./types";
 
@@ -15,8 +15,8 @@ type Env = { DB?: D1DatabaseLike };
 const BOOKMARK_1 = `00000000-00000001-00000000-${"0".repeat(32)}`;
 const BOOKMARK_2 = `00000000-00000002-00000000-${"0".repeat(32)}`;
 
-// Bun's Request rewrites a non-canonical method to GET; Workers hands `patch` or an extension method through as sent.
 function deliveredAs(method: string, init: RequestInit = {}): Request {
+  // Bun's Request rewrites a non-canonical method to GET; Workers hands `patch` or an extension method through as sent.
   return Object.defineProperty(new Request("http://x/", init), "method", { value: method });
 }
 
@@ -149,9 +149,9 @@ describe("createD1Sessions()", () => {
     const travel = "00000085-0000027c-00004f1e-90dbd1f2b0a54cfd";
     const request = (headers: Record<string, string>) => new Request("http://x/", { headers });
     expect([
-      incomingBookmark(request({ "x-b": local }), { header: "x-b" }),
-      incomingBookmark(request({ cookie: `a=1; b=${travel}` }), { cookie: "b" }),
-      incomingBookmark(request({}), { header: "x-b" }),
+      readIncomingBookmark(request({ "x-b": local }), { header: "x-b" }),
+      readIncomingBookmark(request({ cookie: `a=1; b=${travel}` }), { cookie: "b" }),
+      readIncomingBookmark(request({}), { header: "x-b" }),
     ]).toEqual([local, travel, null]);
   });
 
@@ -160,11 +160,11 @@ describe("createD1Sessions()", () => {
     const other = "00000085-0000027c-00004f1e-00000000000000ff";
     const request = (headers: Record<string, string>) => new Request("http://x/", { headers });
     expect([
-      incomingBookmark(request({ cookie: `xb=${travel}` }), { cookie: "b" }),
-      incomingBookmark(request({ cookie: `b=${travel}; b=${other}` }), { cookie: "b" }),
-      incomingBookmark(request({ cookie: `a=1;b=${travel}` }), { cookie: "b" }),
-      incomingBookmark(request({}), { cookie: "b" }),
-      incomingBookmark(request({ cookie: `b=${travel}x` }), { cookie: "b" }),
+      readIncomingBookmark(request({ cookie: `xb=${travel}` }), { cookie: "b" }),
+      readIncomingBookmark(request({ cookie: `b=${travel}; b=${other}` }), { cookie: "b" }),
+      readIncomingBookmark(request({ cookie: `a=1;b=${travel}` }), { cookie: "b" }),
+      readIncomingBookmark(request({}), { cookie: "b" }),
+      readIncomingBookmark(request({ cookie: `b=${travel}x` }), { cookie: "b" }),
     ]).toEqual([null, travel, travel, null, null]);
   });
 
@@ -196,15 +196,15 @@ describe("createD1Sessions()", () => {
     const context = createTestContext(new Request("http://x/"), { env: { DB: db } });
     const resolved: unknown[] = [];
     await createD1Sessions<Env>({ binding: (c) => c.env.DB })(context as never, async () => {
-      resolved.push(queryableFor(context as never, db) === db, queryableFor(context as never, other) === other);
+      resolved.push(resolveQueryable(context as never, db) === db, resolveQueryable(context as never, other) === other);
       return new Response("ok");
     });
     expect([resolved, db.sessions]).toEqual([[false, true], ["first-primary"]]);
   });
 
   it("passes a binding with no withSession through untouched", async () => {
-    const { exec, prepare, batch } = createFakeD1();
-    const { forge, env } = app({ exec, prepare, batch });
+    const { prepare, batch } = createFakeD1();
+    const { forge, env } = app({ prepare, batch });
     const res = await forge.request("/", { method: "POST" }, env);
     expect([res.status, res.headers.get("x-d1-bookmark")]).toEqual([200, null]);
   });
@@ -277,13 +277,6 @@ function refusingBookmark(
           .prepare(query)
           .bind(...params)
           .all<T>(),
-      ),
-    first: <T>(column?: string) =>
-      answer(() =>
-        db
-          .prepare(query)
-          .bind(...params)
-          .first<T>(column),
       ),
     run: () =>
       answer(() =>

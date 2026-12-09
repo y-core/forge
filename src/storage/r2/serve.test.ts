@@ -116,6 +116,27 @@ describe("serveObject — 304 (conditional GET)", () => {
     expect(res.headers.get("Last-Modified")).toBe(UPLOADED_HTTP_DATE);
   });
 
+  it("carries on a 304 the Cache-Control option a 200 would carry", async () => {
+    const res = await serveObject(
+      makeBackend(makeObjectBody({ cacheControl: "public, max-age=60" })),
+      conditional({ "If-None-Match": '"abc123"' }),
+      "test.txt",
+      { cacheControl: "private, no-store" },
+    );
+    expect(res.status).toBe(304);
+    expect(res.headers.get("Cache-Control")).toBe("private, no-store");
+  });
+
+  it("carries on a 304 the stored Cache-Control when no option overrides it", async () => {
+    const res = await serveObject(
+      makeBackend(makeObjectBody({ cacheControl: "public, max-age=60" })),
+      conditional({ "If-None-Match": '"abc123"' }),
+      "test.txt",
+    );
+    expect(res.status).toBe(304);
+    expect(res.headers.get("Cache-Control")).toBe("public, max-age=60");
+  });
+
   it("answers 304 for a matching If-None-Match even when a Range is present", async () => {
     const res = await serveObject(makeBackend(makeObjectBody()), conditional({ "If-None-Match": '"abc123"', Range: "bytes=0-4" }), "test.txt");
     expect(res.status).toBe(304);
@@ -220,16 +241,24 @@ describe("serveObject — Range on methods other than GET (RFC 9110 §14.2)", ()
       expect(res.status).toBe(200);
       expect(res.headers.get("Content-Range")).toBeNull();
       expect(res.headers.get("Content-Length")).toBe("11");
-      expect(counters).toEqual({ gets: 1, heads: 0 });
+      expect(counters).toEqual(method === "HEAD" ? { gets: 0, heads: 1 } : { gets: 1, heads: 0 });
     });
   }
 
-  it("spends no head on If-Range when the method is HEAD", async () => {
+  it("reads one head and no body on a HEAD carrying If-Range", async () => {
     const { backend, counters } = countingBackend(makeObjectBody());
     const req = new Request("http://x/test.txt", { method: "HEAD", headers: { Range: "bytes=0-4", "If-Range": '"abc123"' } });
     const res = await serveObject(backend, req, "test.txt");
     expect(res.status).toBe(200);
-    expect(counters).toEqual({ gets: 1, heads: 0 });
+    expect(counters).toEqual({ gets: 0, heads: 1 });
+  });
+
+  it("answers a conditional HEAD from the one head it judged", async () => {
+    const { backend, counters } = countingBackend(makeObjectBody());
+    const req = new Request("http://x/test.txt", { method: "HEAD", headers: { "If-Match": '"abc123"' } });
+    const res = await serveObject(backend, req, "test.txt");
+    expect([res.status, res.headers.get("ETag"), res.headers.get("Content-Length")]).toEqual([200, '"abc123"', "11"]);
+    expect(counters).toEqual({ gets: 0, heads: 1 });
   });
 
   it("does not answer 416 on HEAD for a range past the end", async () => {
@@ -550,16 +579,16 @@ describe("serveObject — range contract", () => {
   });
 
   it("cancels the body it fetched when the range proves unsatisfiable", async () => {
-    let cancelled = false;
+    let canceled = false;
     const obj = makeObjectBody({ size: 10 });
     const body = new ReadableStream({
       cancel() {
-        cancelled = true;
+        canceled = true;
       },
     });
     const res = await serveObject(makeBackend({ ...obj, body }), new Request("http://x/t", { headers: { Range: "bytes=20-30" } }), "test.txt");
     expect(res.status).toBe(416);
-    expect(cancelled).toBe(true);
+    expect(canceled).toBe(true);
   });
 
   it("spends no head on a satisfiable ranged get", async () => {
@@ -612,8 +641,6 @@ describe("serveObject — headers", () => {
 });
 
 describe("serveObject — active content types", () => {
-  // `nosniff` stops a sniff *into* a type and does nothing once the stored type already is one the
-  // browser renders, which is the case an app reaches by storing an attacker-supplied MIME type.
   const cases: ReadonlyArray<{ key: string; contentType: string; served?: string }> = [
     { key: "page.html", contentType: "text/html; charset=utf-8" },
     { key: "page.htm", contentType: "text/html; charset=utf-8" },
@@ -621,8 +648,7 @@ describe("serveObject — active content types", () => {
     { key: "feed.xml", contentType: "application/xml; charset=utf-8" },
     { key: "app.js", contentType: "text/javascript; charset=utf-8", served: "application/octet-stream" },
     { key: "mod.mjs", contentType: "text/javascript; charset=utf-8", served: "application/octet-stream" },
-    // Caller-supplied spellings `inferContentType` never emits, each of which a browser parses as a
-    // document on this origin or runs outright.
+    // Caller-supplied spellings `inferContentType` never emits.
     { key: "feed.atom", contentType: "application/atom+xml" },
     { key: "transform.xsl", contentType: "text/xsl" },
     { key: "legacy.script", contentType: "application/x-javascript", served: "application/octet-stream" },
@@ -674,8 +700,6 @@ describe("serveObject — active content types", () => {
 });
 
 describe("serveObject — stored JavaScript MIME types", () => {
-  // A `<script src>` runs a response under any JavaScript MIME type whatever its disposition or
-  // sandbox, so the type itself is withheld; `nosniff` then refuses the octet-stream as a script.
   const essences = [
     "application/ecmascript",
     "application/javascript",
@@ -818,5 +842,75 @@ describe("serveObject — against the R2 fake", () => {
     expect(res.status).toBe(206);
     expect(res.headers.get("Content-Range")).toBe("bytes 2-4/10");
     expect(await res.text()).toBe("cde");
+  });
+});
+
+describe("serveObject — Cache-Control", () => {
+  const cacheControlOf = async (stored: string | undefined, option: string | undefined) => {
+    const backend = makeBackend(makeObjectBody(stored === undefined ? {} : { cacheControl: stored }));
+    const res = await serveObject(
+      backend,
+      new Request("https://example.com/o"),
+      "test.txt",
+      option === undefined ? undefined : { cacheControl: option },
+    );
+    return res.headers.get("Cache-Control");
+  };
+
+  it("takes the option over the stored value, the stored value with no option, and sets none with neither", async () => {
+    expect({
+      optionOverStored: await cacheControlOf("public, max-age=3600", "private, no-store"),
+      storedAlone: await cacheControlOf("public, max-age=3600", undefined),
+      neither: await cacheControlOf(undefined, undefined),
+    }).toEqual({ optionOverStored: "private, no-store", storedAlone: "public, max-age=3600", neither: null });
+  });
+});
+
+describe("serveObject — stored header values outside printable ASCII", () => {
+  for (const [field, header] of [
+    ["cacheControl", "Cache-Control"],
+    ["contentLanguage", "Content-Language"],
+    ["contentEncoding", "Content-Encoding"],
+  ] as const) {
+    it(`drops a stored ${field} that \`Headers.set\` would refuse, and still serves the object`, async () => {
+      const req = new Request("http://x/test.txt");
+      const res = await serveObject(makeBackend(makeObjectBody({ [field]: "v ☃" })), req, "test.txt");
+      expect([res.status, res.headers.get(header)]).toEqual([200, null]);
+    });
+  }
+});
+
+function overwrittenBackend(versions: string[]): ObjectStorageBackend {
+  let heads = 0;
+  let gets = 0;
+  const at = (n: number): string => versions[Math.min(n, versions.length - 1)] ?? "";
+  return {
+    ...makeBackend(null),
+    async head() {
+      return makeObjectBody({ etag: at(heads), httpEtag: `"${at(heads++)}"` });
+    },
+    async get() {
+      return makeObjectBody({ etag: at(gets + 1), httpEtag: `"${at(++gets)}"` });
+    },
+  };
+}
+
+describe("serveObject — an object overwritten between the head and the get", () => {
+  it("judges If-Match again on the version it serves, and refuses it", async () => {
+    const req = new Request("http://x/test.txt", { headers: { "If-Match": '"v1"' } });
+    const res = await serveObject(overwrittenBackend(["v1", "v2"]), req, "test.txt");
+    expect(res.status).toBe(412);
+  });
+
+  it("answers an If-Range whose version was replaced with the whole new object, not a 206 from it", async () => {
+    const req = new Request("http://x/test.txt", { headers: { Range: "bytes=0-4", "If-Range": '"v1"' } });
+    const res = await serveObject(overwrittenBackend(["v1", "v2"]), req, "test.txt");
+    expect([res.status, res.headers.get("ETag"), res.headers.get("Content-Range")]).toEqual([200, '"v2"', null]);
+  });
+
+  it("answers 503 with Retry-After when every read races a write", async () => {
+    const req = new Request("http://x/test.txt", { headers: { "If-Match": '"v1", "v2", "v3", "v4"' } });
+    const res = await serveObject(overwrittenBackend(["v1", "v2", "v3", "v4"]), req, "test.txt");
+    expect([res.status, res.headers.get("Retry-After")]).toEqual([503, "1"]);
   });
 });

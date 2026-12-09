@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { BASELINE_SEED, BASELINE_VIRTUAL_SEED } from "../db/backup/baseline-seed.fixture";
 import type { BackupDatabase, BackupStatement } from "../db/backup/types";
-import { fakeDbIo } from "../db/db.fixture";
+import { createFakeDbIo } from "../db/db.fixture";
 import type { Home } from "../db/types";
 import { captureD1Baseline, renderD1Baseline } from "./d1-baseline";
 
@@ -41,7 +41,7 @@ function recordingDatabase(exported: () => Promise<unknown[][]>): BackupDatabase
 }
 
 function bindings(virtualExport: () => Promise<unknown[][]>) {
-  const io = fakeDbIo();
+  const io = createFakeDbIo();
   const baseline = recordingDatabase(async () => [["A;", "B;"]]);
   const virtual = recordingDatabase(virtualExport);
   io.databases.set("BASELINE", baseline);

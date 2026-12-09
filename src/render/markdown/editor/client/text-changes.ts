@@ -1,6 +1,7 @@
 import type { TextChange } from "./types";
 
 const MAX_LINE_EDITS = 1000;
+const MAX_LINE_COMPARISONS = 2_000_000;
 
 interface LineHunk {
   readonly fromA: number;
@@ -64,11 +65,10 @@ function backtrack(trace: readonly Int32Array[], fromA: number, fromB: number, t
   return hunks.reverse();
 }
 
-// Myers' O(ND) shortest edit script, bounded so a wholesale rewrite costs one hunk rather than a quadratic search.
 function lineHunks(a: readonly string[], b: readonly string[], fromA: number, fromB: number, toA: number, toB: number): LineHunk[] {
   const n = toA - fromA;
   const m = toB - fromB;
-  const max = Math.min(n + m, MAX_LINE_EDITS);
+  const max = Math.min(n + m, MAX_LINE_EDITS, Math.floor(MAX_LINE_COMPARISONS / Math.max(1, n + m)));
   const offset = max + 1;
   const v = new Int32Array(2 * max + 3);
   const trace: Int32Array[] = [];
@@ -92,7 +92,7 @@ function lineHunks(a: readonly string[], b: readonly string[], fromA: number, fr
 }
 
 /** Answers the changes, in order and against `before`, that turn it into `after`, matched line by line and trimmed to the characters that differ. @internal */
-export function textChanges(before: string, after: string): TextChange[] {
+export function computeTextChanges(before: string, after: string): TextChange[] {
   const a = splitLines(before);
   const b = splitLines(after);
   let fromA = 0;

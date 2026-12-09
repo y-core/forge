@@ -33,8 +33,8 @@ describe("findComments() — the lexer, not a regex", () => {
     expect(findComments("// don't\nconst a = 1;\n").map((span) => span.text)).toEqual(["// don't"]);
   });
 
-  // The regex holds three backticks, so a lexer blind to regex literals opens a template on the odd one.
   it("opens no template literal on a backtick inside a regex", () => {
+    // The regex holds three backticks, so a lexer blind to regex literals opens a template on the odd one.
     const source = "const B = /`([^`]+)`/g;\n/** One.\n *  Two. */\nexport const a = 1;\n";
 
     expect(findComments(source).map((span) => span.line)).toEqual([2]);
@@ -69,6 +69,14 @@ describe("findComments() — the lexer, not a regex", () => {
 describe("isToolingDirective() — outside the budget entirely", () => {
   it("is true of a lint suppression, in either comment spelling", () => {
     expect([only("// oxlint-disable-next-line no-explicit-any"), only("/* oxlint-disable */")].map(isToolingDirective)).toEqual([true, true]);
+  });
+
+  it("is false of a block that opens with a directive and runs on into prose", () => {
+    const source =
+      "/* oxlint-disable no-explicit-any\n   because the upstream types are wrong\n   and nothing here can fix them */\nconst a = 1;\n";
+
+    expect(isToolingDirective(only(source))).toBe(false);
+    expect(messages(source)).toEqual(["inline why spans 3 lines — the comment budget caps one at two"]);
   });
 
   it("is true of a JSX pragma", () => {
@@ -121,6 +129,13 @@ describe("isToolingDirective() — outside the budget entirely", () => {
 
   it("is false of a triple-slash XML doc tag, which is prose in directive clothing", () => {
     expect(isToolingDirective(only("/// <summary>"))).toBe(false);
+  });
+
+  it("is true of each `@ts-` directive TypeScript reads, and false of prose that opens with the prefix", () => {
+    for (const directive of ["// @ts-ignore", "// @ts-expect-error", "// @ts-nocheck", "// @ts-check"]) {
+      expect(isToolingDirective(only(directive))).toBe(true);
+    }
+    expect(isToolingDirective(only("// @ts-rationale: the cast below narrates what the code does"))).toBe(false);
   });
 
   it("is false of prose that merely opens with a word", () => {
@@ -242,6 +257,26 @@ describe("validateCommentBudget() — §5a form 1, TSDoc sits on an exported sym
     expect(messages(source)).toEqual([]);
   });
 
+  it("passes a member of an unexported holder an exported signature names, by parameter, return or annotation", () => {
+    const row = "interface Row {\n  /** Clamped to the viewport. */\n  width: number;\n}\n";
+
+    expect(messages(`${row}export function measure(row: Row): number {\n  return row.width;\n}\n`)).toEqual([]);
+    expect(messages(`${row}export function first(): Row {\n  return { width: 1 };\n}\n`)).toEqual([]);
+    expect(messages(`${row}export const ROWS: readonly Row[] = [];\n`)).toEqual([]);
+    expect(messages(`${row}export const toRow = (width: number): Row => ({ width });\n`)).toEqual([]);
+  });
+
+  it("fails a member of an unexported holder only an exported function's body names, which no consumer's editor shows", () => {
+    const reach = "TSDoc on a member of `Row`, which no export reaches — the comment budget permits TSDoc only on an exported symbol";
+    const row = "interface Row {\n  /** Clamped to the viewport. */\n  width: number;\n}\n";
+
+    expect(messages(`${row}export function measure(): number {\n  const row: Row = { width: 1 };\n  return row.width;\n}\n`)).toEqual([reach]);
+    expect(messages(`${row}export const measure = (): number => {\n  const row: Row = { width: 1 };\n  return row.width;\n};\n`)).toEqual([reach]);
+    expect(
+      messages(`${row}export class Ruler {\n  measure(): number {\n    const row: Row = { width: 1 };\n    return row.width;\n  }\n}\n`),
+    ).toEqual([reach]);
+  });
+
   it("fails a member of an unexported holder no export reaches, as in a test's fixture shape", () => {
     const source = "interface Seed {\n  /** Whether the seeded identity is an administrator. */\n  admin?: boolean;\n}\nconst seed: Seed = {};\n";
 
@@ -348,7 +383,7 @@ describe("validateCommentBudget() — §5a form 3, a one-or-two-line inline why"
   it("fails three, and reports the line the run opens on", () => {
     const source = "const a = 1;\n// one\n// two\n// three\nconst b = 2;\n";
 
-    expect(messages(source)).toEqual(["3 consecutive `//` lines — the comment budget caps an inline why at two"]);
+    expect(messages(source)).toEqual(["3 comment lines in one run — the comment budget caps an inline why at two"]);
     expect(lines(source)).toEqual([2]);
   });
 
@@ -366,10 +401,70 @@ describe("validateCommentBudget() — §5a form 3, a one-or-two-line inline why"
     ).toEqual([]);
   });
 
+  it("joins a run across blank lines with no code between, so a why split into paragraphs is one why", () => {
+    expect(messages("// one\n// two\n\n// three\nconst a = 1;\n")).toEqual([
+      "3 comment lines in one run — the comment budget caps an inline why at two",
+    ]);
+  });
+
+  it("joins stacked one-line blocks into a run, and a block beside `//` lines", () => {
+    expect(messages("/* one */\n/* two */\n/* three */\nconst a = 1;\n// four\n/* five\n   six */\nconst b = 2;\n")).toEqual([
+      "3 comment lines in one run — the comment budget caps an inline why at two",
+      "3 comment lines in one run — the comment budget caps an inline why at two",
+    ]);
+  });
+
   it("passes a two-line block-form why, and fails a three-line one", () => {
     expect(messages("/* one\n   two */\nconst a = 1;\n/* one\n   two\n   three */\nconst b = 2;\n")).toEqual([
       "inline why spans 3 lines — the comment budget caps one at two",
     ]);
+  });
+});
+
+describe("validateCommentBudget() — §5d, a test-intent comment in a test", () => {
+  const ABOVE = "test-intent comment above a test case — a test's name says what it proves";
+  const ON_ASSERTION = "test-intent comment on an assertion — a test's name says what it proves";
+  const SELF = "test-intent comment naming the test's own claim — a test's name says what it proves";
+
+  it("fails a `//` run above a test case, at the line the run opens on, in every test suffix", () => {
+    const source = 'describe("x", () => {\n  // The platform folds case,\n  // so the decoy is live.\n  it("strips it", () => {});\n});\n';
+    for (const file of ["src/a.test.ts", "src/a.test.tsx", "src/a.browser.ts", "tests/workerd/a.workerd.ts", "tests/a.accept.ts"]) {
+      expect(validateCommentBudget(file, source).map((finding) => [finding.message, finding.line])).toEqual([[ABOVE, 2]]);
+    }
+  });
+
+  it("fails one above a modified or table-driven case, and above a Playwright `test`", () => {
+    expect(messagesIn("src/a.test.ts", '// why\nit.each([1])("n %d", () => {});\n// why\nit.skip("n", () => {});\n')).toEqual([ABOVE, ABOVE]);
+    expect(messagesIn("tests/a.workerd.ts", '// why\ntest("n", async () => {});\n')).toEqual([ABOVE]);
+  });
+
+  it("fails a trailing note on an assertion line", () => {
+    expect(messagesIn("src/a.test.ts", 'it("n", () => {\n  expect(f()).toBe(3); // three, because two rounds up\n});\n')).toEqual([ON_ASSERTION]);
+  });
+
+  it("fails a note inside a case that names the test's own claim", () => {
+    const source =
+      'it("n", async () => {\n  // Draining here is what this test must not do.\n  await run();\n  // so reaching this line proves it\n});\n';
+    expect(messagesIn("src/a.test.ts", source)).toEqual([SELF, SELF]);
+  });
+
+  it("passes a one-line note on an adversarial fixture, beside a `describe` and outside a case", () => {
+    const source =
+      'describe("x", () => {\n  // NUL becomes U+FFFD in an HTML parser.\n  const href = "\\u0000#a";\n  it("n", () => {\n    // a mixed-case handler HTML lowercases\n    const input = "OnClick";\n    expect(f(input, href)).toBe(1);\n  });\n});\n';
+    expect(messagesIn("src/a.test.ts", source)).toEqual([]);
+  });
+
+  it("passes a note above a `test.skip(condition, reason)` inside a case, which opens no case", () => {
+    const source = 'test("n", async ({ browserName }) => {\n  // Firefox lacks it.\n  test.skip(browserName === "firefox", "no overlay");\n});\n';
+    expect(messagesIn("tests/a.browser.ts", source)).toEqual([]);
+  });
+
+  it("passes a `//` above a test case in a source that is not a test", () => {
+    expect(messagesIn("src/a.ts", '// why\nit("n", () => {});\n')).toEqual([]);
+  });
+
+  it("passes a run separated from the case by code, and a `test.describe` block", () => {
+    expect(messagesIn("tests/a.workerd.ts", '// why\nconst a = 1;\ntest("n", () => {});\n// why\ntest.describe("g", () => {});\n')).toEqual([]);
   });
 });
 
@@ -394,6 +489,12 @@ describe("validateCommentBudget() — §5b, forbidden outright", () => {
     expect(
       messages("// if the header is absent, the platform supplies one\n// return the first match rather than the longest\nconst a = 1;\n"),
     ).toEqual([]);
+  });
+
+  it("fails `TODO` in a directive's reason, which is a comment like any other", () => {
+    expect(messages("// oxlint-disable-next-line no-console -- TODO remove\nconsole.log(1);\n")).toEqual([
+      "`TODO`/`FIXME`/`XXX` in a comment — open a ledger task",
+    ]);
   });
 
   it("fails `TODO`, `FIXME` and `XXX`, whichever comment carries them", () => {
@@ -455,6 +556,12 @@ describe("validateCommentBudget() — §5f, a field gloss that earns nothing", (
     ]);
   });
 
+  it("fails a gloss whose comma opens no clause, only the field's name and one word", () => {
+    expect(messages(field("/** The engines, verbatim. */", "engines?: Readonly<Record<string, string>>;"))).toEqual([
+      "`engines` — the gloss spells the field name back, which the comment budget has no room for",
+    ]);
+  });
+
   it("passes a gloss whose second clause adds a fact", () => {
     expect(messages(field("/** Repository root; every reported path is relative to it. */", "root: string;"))).toEqual([]);
   });
@@ -472,20 +579,138 @@ describe("validateCommentBudget() — §5f, a field gloss that earns nothing", (
   });
 
   it("splits a camel-case field name before comparing", () => {
-    expect(messages(field("/** The maximum bytes. */", "maxBytes?: number;"))).toEqual([]);
+    expect(messages(field("/** The largest bytes. */", "maxBytes?: number;"))).toEqual([]);
     expect(messages(field("/** Max bytes. */", "maxBytes?: number;"))).toEqual([
       "`maxBytes` — the gloss spells the field name back, which the comment budget has no room for",
     ]);
+  });
+
+  it("reads an expanded abbreviation as the field's own name", () => {
+    expect(messages(field("/** The maximum bytes. */", "maxBytes?: number;"))).toEqual([
+      "`maxBytes` — the gloss spells the field name back, which the comment budget has no room for",
+    ]);
+    expect(messages(field("/** Creates the tag on HEAD. */", "create: (tag: string) => void;"))).toEqual([]);
+  });
+
+  it("fails a gloss whose only addition restates the declared type", () => {
+    expect(messages(field("/** The query-string parameter. */", "readonly param: string;"))).toEqual([
+      "`param` — the gloss spells the field name back, which the comment budget has no room for",
+    ]);
+    expect(messages(field("/** Fills string-keyed slots. */", "slots?: Record<string, JSXNode | NavSlotRender> | undefined;"))).toEqual([
+      "`slots` — the gloss spells the field name back, which the comment budget has no room for",
+    ]);
+    expect(messages(field("/** The list of tags. */", "tags: readonly string[];"))).toEqual([
+      "`tags` — the gloss spells the field name back, which the comment budget has no room for",
+    ]);
+  });
+
+  it("reads the type only up to the end of the field's own declaration", () => {
+    expect(messages(field("/** The query-string parameter. */", "readonly param: number;\n  string: string;"))).toEqual([]);
   });
 
   it("judges a field, not an export — a declaration is not a property signature", () => {
     expect(messages("/** Repository root. */\nexport const root = 1;\n")).toEqual([]);
   });
 
+  it("fails a method gloss whose words reduce to the method's name and the verb it performs", () => {
+    expect(messages(field("/** Draws page furniture. */", "furniture(kind: PdfArtifact, draw: () => void): void;"))).toEqual([
+      "`furniture` — the gloss spells the field name back, which the comment budget has no room for",
+    ]);
+  });
+
+  it("fails a gloss whose words only restate the declared type, plural or singular", () => {
+    expect(messages(field("/** The elements this one contains. */", "children?: readonly PdfElement[] | undefined;"))).toEqual([
+      "`children` — the gloss restates the declared type, which the comment budget has no room for",
+    ]);
+  });
+
+  it("passes a filter gloss whose added word is the fact the name lacks", () => {
+    expect(messages(field("/** Only detectors at this level. */", 'readonly level?: RgDetector["level"];'))).toEqual([]);
+  });
+
+  it("judges no control-flow keyword as a member", () => {
+    expect(messages("export function a(x: boolean): void {\n  /** The guard. */ if (x) return;\n}\n")).not.toContain(
+      "`if` — the gloss spells the field name back, which the comment budget has no room for",
+    );
+  });
+
   it("reads past the visibility tags, which are markers rather than words", () => {
     expect(messages(field("/** Repository root. @internal */", "root: string;"))).toEqual([
       "`root` — the gloss spells the field name back, which the comment budget has no room for",
     ]);
+  });
+});
+
+describe("validateCommentBudget() — §5f, one gloss per member", () => {
+  const doubled = (name: string): string =>
+    `\`//\` beside the TSDoc gloss on \`${name}\` — one symbol earns one gloss, which the comment budget counts across both`;
+
+  it("fails a `//` run directly above a member's TSDoc gloss, at the run's first line", () => {
+    const source =
+      "export interface Props {\n  // Required: a dot carries its meaning in color,\n  // and an unnamed image announces nothing.\n  /** Accessible name for what the dot reports. */\n  label: string;\n}\n";
+    expect(validateCommentBudget("src/a.ts", source).map((finding) => [finding.line, finding.message])).toEqual([[2, doubled("label")]]);
+  });
+
+  it("passes a `//` above a member with no gloss, and one a blank line parts from the gloss", () => {
+    expect(messages("export interface Props {\n  // Required by the wire format.\n  label: string;\n}\n")).toEqual([]);
+    expect(
+      messages(
+        "export interface Props {\n  // Required by the wire format.\n\n  /** Accessible name for what the dot reports. */\n  label: string;\n}\n",
+      ),
+    ).toEqual([]);
+  });
+
+  it("leaves a `//` above a top-level export's TSDoc to the inline-why budget", () => {
+    expect(
+      messages('// The platform rewrites this header at the edge.\n/** The header a request is traced by. */\nexport const TRACE = "x-trace";\n'),
+    ).toEqual([]);
+  });
+});
+
+describe("validateCommentBudget() — TSDoc on a re-export", () => {
+  it("fails TSDoc on a re-export of several symbols or of a whole module, which documents no one of them", () => {
+    expect(messages('/** Server utilities for `pkg/htmx`. @public */\n\nexport { createHxAttrs, hxBoost } from "./htmx-attrs";\n')).toEqual([
+      "TSDoc on a re-export list, which documents no one symbol — the comment budget permits TSDoc only on an exported symbol",
+    ]);
+    expect(messages('/** Everything. */\nexport * from "./a";\n')).toEqual([
+      "TSDoc on a re-export list, which documents no one symbol — the comment budget permits TSDoc only on an exported symbol",
+    ]);
+  });
+
+  it("passes TSDoc on a re-export of one symbol, which documents that symbol", () => {
+    expect(messages('/** Result of a validation pass. @public */\nexport type { ValidationResult } from "../result/types";\n')).toEqual([]);
+  });
+
+  it("passes TSDoc on a local export list's own declaration", () => {
+    expect(messages("/** The answer. */\nconst a = 1;\nexport { a };\n")).toEqual([]);
+  });
+});
+
+describe("validateCommentBudget() — a `//` summary on an unexported helper", () => {
+  const refused = (name: string): string =>
+    `\`//\` on \`${name}\`, which is not exported — the comment budget permits a summary only on an exported symbol`;
+
+  it("fails a `//` run directly above an unexported function, at the run's first line", () => {
+    const result = validateCommentBudget("src/a.ts", "const a = 1;\n// Parses the header.\n// Then checks it.\nfunction parse(): void {}\n");
+
+    expect(result.map((finding) => [finding.line, finding.message])).toEqual([[2, refused("parse")]]);
+  });
+
+  it("fails one above an unexported arrow-function constant", () => {
+    expect(messages("// Doubles it.\nconst double = (n: number): number => n * 2;\n")).toEqual([refused("double")]);
+    expect(messages("// Waits.\nconst wait = async (): Promise<void> => {};\n")).toEqual([refused("wait")]);
+  });
+
+  it("passes a `//` above an exported function, a value constant, or a helper it does not touch", () => {
+    expect(messages("// The platform rewrites this.\nexport function parse(): void {}\n")).toEqual([]);
+    expect(messages("// The platform rewrites this.\nconst parse = (): void => {};\nexport default parse;\n")).toEqual([]);
+    expect(messages("// The platform rewrites this.\nconst LIMIT = 4;\n")).toEqual([]);
+    expect(messages("// The platform rewrites this.\n\nfunction parse(): void {}\n")).toEqual([]);
+    expect(messages("function parse(): void {\n  // The platform rewrites this.\n  return;\n}\n")).toEqual([]);
+  });
+
+  it("passes a helper whose only comment is a tooling directive", () => {
+    expect(messages("// oxlint-disable-next-line no-unused-vars\nfunction parse(): void {}\n")).toEqual([]);
   });
 });
 
@@ -551,12 +776,12 @@ describe("validateCommentBudget() — the license allowance", () => {
   });
 
   it("holds the same run when it is not", () => {
-    expect(messages(`${header}const a = 1;\n`)).toEqual(["3 consecutive `//` lines — the comment budget caps an inline why at two"]);
+    expect(messages(`${header}const a = 1;\n`)).toEqual(["3 comment lines in one run — the comment budget caps an inline why at two"]);
   });
 
   it("waives the leading run alone — a later one is prose, listed or not", () => {
     expect(messages(`${header}const a = 1;\n// one\n// two\n// three\n`, true)).toEqual([
-      "3 consecutive `//` lines — the comment budget caps an inline why at two",
+      "3 comment lines in one run — the comment budget caps an inline why at two",
     ]);
   });
 });
@@ -570,6 +795,12 @@ describe("validateCommentBudget() — the rule each finding reports under", () =
     expect(rules("/** Renders. @example */\nexport const a = 1;\n")).toEqual(["code-rules-comment-budget"]);
     expect(rules("const a = 1;\n/* one\n   two\n   three */\n")).toEqual(["code-rules-comment-budget"]);
     expect(rules("// one\n// two\n// three\nconst a = 1;\n")).toEqual(["code-rules-comment-budget"]);
+  });
+
+  it("reports a test-intent comment under the budget rule", () => {
+    expect(validateCommentBudget("src/a.test.ts", '// why\nit("n", () => {});\n').map((finding) => finding.rule)).toEqual([
+      "code-rules-comment-budget",
+    ]);
   });
 
   it("reports a gloss that spells the field back under the field-gloss rule", () => {

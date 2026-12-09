@@ -26,13 +26,13 @@ describe("base64urlEncode / base64urlDecode", () => {
     }
   });
 
-  it("decodes padded base64url (1-byte input)", () => {
+  it("decodes unpadded base64url (1-byte input)", () => {
     const bytes = new Uint8Array([42]);
     const encoded = base64urlEncode(bytes);
     expect(base64urlDecode(encoded)).toEqual(bytes);
   });
 
-  it("decodes padded base64url (2-byte input)", () => {
+  it("decodes unpadded base64url (2-byte input)", () => {
     const bytes = new Uint8Array([0xde, 0xad]);
     expect(base64urlDecode(base64urlEncode(bytes))).toEqual(bytes);
   });
@@ -137,7 +137,6 @@ describe("base64DecodeCanonicalOrNull", () => {
     expect(base64DecodeCanonicalOrNull("+/+/AQ")).toEqual(new Uint8Array([0xfb, 0xff, 0xbf, 0x01]));
   });
 
-  // Each spelling is one `atob` decodes to the same bytes as the canonical one, which is what makes it a second spelling.
   const respelled: { name: string; input: string; sameBytesAs: string }[] = [
     { name: "two padding characters", input: "Zg==", sameBytesAs: "f" },
     { name: "one padding character", input: "Zm8=", sameBytesAs: "fo" },

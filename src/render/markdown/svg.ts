@@ -10,7 +10,7 @@ const NAME = /[A-Za-z_][\w:.-]*/y;
 const WHITESPACE = /[ \t\r\n]*/y;
 const REFERENCE = /&(?:#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|([A-Za-z][A-Za-z0-9]{0,31}));/y;
 const STRIPPED: ReadonlySet<string> = new Set(["script", "style", "foreignobject"]);
-// HTML's parser leaves an svg on these tags outside an integration point, so legacy rendered such a fence as code; rejecting them keeps that.
+// HTML's parser ends an svg at any of these tags outside an integration point, so an svg holding one is refused as unparseable.
 const BREAKOUT: ReadonlySet<string> = new Set(
   "b big blockquote body br center code dd div dl dt em embed h1 h2 h3 h4 h5 h6 head hr i img li listing menu meta nobr ol p pre ruby s small span strike strong sub sup table tt u ul var font".split(
     " ",
@@ -188,40 +188,52 @@ export function tokenizeSvg(source: string): SvgElement | null {
   return createTokenizer(source).parse();
 }
 
-function secureLink(attributes: Map<string, string>): void {
+/** The id prefix one drawing's ids and references share: `gv-` and a 53-bit digest of the drawing's source. @internal */
+export function deriveDrawingPrefix(source: string): string {
+  let [high, low] = [0xdeadbeef, 0x41c6ce57];
+  for (let at = 0; at < source.length; at++) {
+    const unit = source.charCodeAt(at);
+    high = Math.imul(high ^ unit, 2654435761);
+    low = Math.imul(low ^ unit, 1597334677);
+  }
+  high = Math.imul(high ^ (high >>> 16), 2246822507) ^ Math.imul(low ^ (low >>> 13), 3266489909);
+  low = Math.imul(low ^ (low >>> 16), 2246822507) ^ Math.imul(high ^ (high >>> 13), 3266489909);
+  return `gv-${(4294967296 * (2097151 & low) + (high >>> 0)).toString(36)}-`;
+}
+
+function secureLink(attributes: Map<string, string>, prefix: string): void {
   const linked = attributes.get("xlink:href");
   if (linked !== undefined && !attributes.has("href")) attributes.set("href", linked);
-  const target = attributes.get("target");
-  if (target === undefined) return;
-  if (target.toLowerCase() !== "_blank") {
-    attributes.delete("target");
-    return;
+  for (const key of ["href", "xlink:href"]) {
+    const name = FRAGMENT_REFERENCE.exec(attributes.get(key) ?? "")?.[1];
+    if (name !== undefined) attributes.set(key, `#${prefix}${name}`);
   }
+  if (!attributes.has("target")) return;
   attributes.set("target", "_blank");
   attributes.set("rel", "noopener noreferrer");
 }
 
-function secureReferences(tag: string, attributes: Map<string, string>): void {
+function secureReferences(tag: string, attributes: Map<string, string>, prefix: string): void {
   if (tag === "use" || tag === "pattern") {
     const href = attributes.get("href") ?? attributes.get("xlink:href");
     attributes.delete("xlink:href");
     const name = href === undefined ? undefined : FRAGMENT_REFERENCE.exec(href)?.[1];
     if (name === undefined) attributes.delete("href");
-    else attributes.set("href", `#gv-${name}`);
+    else attributes.set("href", `#${prefix}${name}`);
   }
   const keep = (key: string, allowed: RegExp) => {
     const value = attributes.get(key);
     if (value === undefined) return;
     const trimmed = value.trim();
     const name = URL_REFERENCE.exec(trimmed)?.[2];
-    if (name !== undefined) attributes.set(key, `url(#gv-${name})`);
+    if (name !== undefined) attributes.set(key, `url(#${prefix}${name})`);
     else if (!allowed.test(trimmed)) attributes.delete(key);
   };
   PAINT_ATTRIBUTES.forEach((key) => keep(key, PAINT_COLOR));
   RESOURCE_ATTRIBUTES.forEach((key) => keep(key, NONE));
 }
 
-function sanitizeAttributes(tag: string, written: readonly [string, string][]): Map<string, string> {
+function sanitizeAttributes(tag: string, written: readonly [string, string][], prefix: string): Map<string, string> {
   const allowed = ATTRIBUTE_BY_NAME.get(tag);
   const attributes = new Map<string, string>();
   for (const [name, value] of written) {
@@ -230,15 +242,14 @@ function sanitizeAttributes(tag: string, written: readonly [string, string][]): 
     if (canonical === "role" && value !== "img") continue;
     if (canonical === "target" && !/^_blank$/i.test(value)) continue;
     if ((canonical === "href" || canonical === "xlink:href") && !isSafeUrl({ value, attribute: canonical })) continue;
-    attributes.set(canonical, canonical === "id" ? `gv-${value}` : value);
+    attributes.set(canonical, canonical === "id" ? `${prefix}${value}` : value);
   }
-  if (tag === "a") secureLink(attributes);
-  secureReferences(tag, attributes);
+  if (tag === "a") secureLink(attributes, prefix);
+  secureReferences(tag, attributes, prefix);
   return attributes;
 }
 
-// A browser parses an element inside an integration point as HTML, where `<title>` is raw text, so such an element keeps only its text.
-function sanitizeChildren(children: readonly SvgNode[]): (SanitizedSvg | string)[] {
+function sanitizeChildren(children: readonly SvgNode[], prefix: string): (SanitizedSvg | string)[] {
   const out: (SanitizedSvg | string)[] = [];
   const pending: { node: SvgNode; into: (SanitizedSvg | string)[]; integrated: boolean }[] = children
     .map((node) => ({ node, into: out, integrated: false }))
@@ -251,9 +262,10 @@ function sanitizeChildren(children: readonly SvgNode[]): (SanitizedSvg | string)
     }
     const lower = node.name.toLowerCase();
     if (STRIPPED.has(lower)) continue;
+    // A browser parses an element inside an integration point as HTML, where `<title>` is raw text, so such an element keeps only its text.
     const tag = integrated ? undefined : TAG_BY_NAME.get(lower);
     const target = tag === undefined ? into : [];
-    if (tag !== undefined) into.push({ tag, attributes: [...sanitizeAttributes(tag, node.attributes)], children: target });
+    if (tag !== undefined) into.push({ tag, attributes: [...sanitizeAttributes(tag, node.attributes, prefix)], children: target });
     const inside = integrated || INTEGRATION_POINTS.has(lower);
     for (let index = node.children.length - 1; index >= 0; index--)
       pending.push({ node: node.children[index] as SvgNode, into: target, integrated: inside });
@@ -265,7 +277,7 @@ function sanitizeChildren(children: readonly SvgNode[]): (SanitizedSvg | string)
 export function sanitizeSvg(source: string): Result<SanitizedSvg, "unparseable"> {
   const root = tokenizeSvg(source);
   if (root === null) return err("unparseable");
-  const [svg] = sanitizeChildren([root]);
+  const [svg] = sanitizeChildren([root], deriveDrawingPrefix(source));
   return ok(svg as SanitizedSvg);
 }
 

@@ -1,6 +1,6 @@
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
-const BASE32_VALUES: Record<string, number> = Object.fromEntries([...BASE32_ALPHABET].map((ch, i) => [ch, i]));
+const base32Values: Record<string, number> = Object.fromEntries([...BASE32_ALPHABET].map((ch, i) => [ch, i]));
 
 /** Encodes bytes as unpadded RFC 4648 base32. @internal */
 export function base32Encode(bytes: Uint8Array): string {
@@ -36,7 +36,7 @@ export function base32Decode(text: string): Uint8Array<ArrayBuffer> {
   let bits = 0;
   let written = 0;
   for (const ch of body) {
-    const value = Object.hasOwn(BASE32_VALUES, ch) ? BASE32_VALUES[ch] : undefined;
+    const value = Object.hasOwn(base32Values, ch) ? base32Values[ch] : undefined;
     // Skipping an unknown character would make `MZXW6!` and `MZXW6` decode alike, so a shared
     // secret typed with one stray keystroke would silently authenticate.
     if (value === undefined) throw new Error(`base32Decode: "${ch}" is not a base32 character`);

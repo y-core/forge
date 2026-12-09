@@ -3,10 +3,10 @@ import { describe, expect, it } from "bun:test";
 import { ensureSyntaxTree } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 
-import { markdownSyntax, topLevelUnits } from "./syntax";
+import { createMarkdownSyntax, topLevelUnits } from "./syntax";
 
 function stateOf(doc: string): EditorState {
-  return EditorState.create({ doc, extensions: markdownSyntax() });
+  return EditorState.create({ doc, extensions: createMarkdownSyntax() });
 }
 
 function strikethroughText(doc: string): string[] {
@@ -17,7 +17,7 @@ function strikethroughText(doc: string): string[] {
   return struck;
 }
 
-describe("markdownSyntax strikethrough", () => {
+describe("createMarkdownSyntax strikethrough", () => {
   it("strikes text between two-tilde runs", () => {
     expect(strikethroughText("a ~~x~~ b")).toEqual(["~~x~~"]);
   });

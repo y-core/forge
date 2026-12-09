@@ -7,8 +7,6 @@ import { AUTH_KEY_DOMAIN } from "../keys/ring";
 import type { AuthKeyPurpose } from "../keys/types";
 import type { TotpSecretOpened } from "./types";
 
-// Bound to the owner as associated data, so a sealed secret copied into another user's row will not
-// open — a database write is then not enough to move a working factor between accounts.
 function sealBinding(userId: string): AtRestBinding {
   return { purpose: "totpWrap" satisfies AuthKeyPurpose, context: utf8Encode(`totp-app ${userId}`) };
 }

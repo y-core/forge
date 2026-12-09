@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
@@ -96,17 +96,26 @@ describe("realDbIo() — filesystem", () => {
     expect(io.readText(join(root, "copy.sql"))).toBe("short");
   });
 
+  it("replaces a file another tool left readable by others with an owner-only one", async () => {
+    const root = tempRoot();
+    const io = realDbIo();
+    writeFileSync(join(root, "copy.sql"), "older");
+    chmodSync(join(root, "copy.sql"), 0o644);
+    await io.writeStream(join(root, "copy.sql"), new Response("dump").body as ReadableStream<Uint8Array>);
+    expect([io.readText(join(root, "copy.sql")), statSync(join(root, "copy.sql")).mode & 0o777]).toEqual(["dump", 0o600]);
+  });
+
   it("cancels the body when the file cannot be opened, and throws the open's error", async () => {
     const root = tempRoot();
     const io = realDbIo();
-    let cancelled: unknown = null;
+    let canceled: unknown = null;
     const body = new ReadableStream<Uint8Array>({
       cancel(reason) {
-        cancelled = reason;
+        canceled = reason;
       },
     });
     await expect(io.writeStream(join(root, "absent", "copy.sql"), body)).rejects.toThrow("ENOENT");
-    expect(String(cancelled)).toContain("ENOENT");
+    expect(String(canceled)).toContain("ENOENT");
   });
 
   it("errors a read stream over a file that is not there", async () => {
@@ -180,7 +189,7 @@ const BUSY_REFUSAL = "D1_ERROR: Failed to parse body as JSON, got: Error: intern
 let refusals: string[] = [];
 const batches: string[][] = [];
 
-const stubDb = () => ({
+const createFakeDb = () => ({
   prepare: (sql: string) => sql,
   batch: (statements: string[]) => {
     batches.push(statements);
@@ -190,7 +199,7 @@ const stubDb = () => ({
   },
 });
 
-const DUMP = new Uint8Array([0x41, 0x3b, 0x0a, 0xff, 0x42, 0x3b]);
+const fixedDump = new Uint8Array([0x41, 0x3b, 0x0a, 0xff, 0x42, 0x3b]);
 
 const proxyBucket = {
   put: () => Promise.resolve(null),
@@ -201,9 +210,9 @@ const proxyBucket = {
       key !== "dump.sql"
         ? null
         : {
-            size: DUMP.byteLength,
+            size: fixedDump.byteLength,
             body: new ReadableStream({ pull: () => Promise.reject(new DOMException("Found invalid value in transferList.", "DataCloneError")) }),
-            arrayBuffer: () => Promise.resolve(DUMP.slice().buffer),
+            arrayBuffer: () => Promise.resolve(fixedDump.slice().buffer),
           },
     ),
 };
@@ -212,9 +221,8 @@ const opened: Record<string, unknown>[] = [];
 let opens = 0;
 let disposals = 0;
 let refuseOpen = false;
-let holdOpen: ((error: Error) => void) | null = null;
 
-const loadFakeWrangler = async (): Promise<WranglerD1Module> => ({
+const createFakeWrangler = async (): Promise<WranglerD1Module> => ({
   getPlatformProxy: platformProxy as unknown as Required<WranglerD1Module>["getPlatformProxy"],
 });
 
@@ -222,10 +230,8 @@ function platformProxy(options: Record<string, unknown>) {
   opened.push({ ...options, derived: readFileSync(String(options.configPath), "utf-8") });
   opens += 1;
   if (refuseOpen) return Promise.reject(new Error("Unexpected token } in JSON at position 0"));
-  // Left pending until the test rejects it, so a sweep can reach an open that has not settled.
-  if (holdOpen !== null) return new Promise((_resolve, reject) => (holdOpen = reject));
   return Promise.resolve({
-    env: { DB: stubDb(), STANDBY: stubDb(), BACKUPS: proxyBucket },
+    env: { DB: createFakeDb(), STANDBY: createFakeDb(), BACKUPS: proxyBucket },
     dispose: () => {
       disposals += 1;
       return Promise.resolve();
@@ -250,7 +256,6 @@ function localHome(root: string): Home {
 }
 
 describe("wranglerUnreachable()", () => {
-  // A broken install reported as an absent one sends the user to reinstall a package that is there.
   it("keeps the module's own error text for a wrangler that would not load", () => {
     const cause = new Error("Cannot find module '@cloudflare/workerd-linux-64'");
     const error = wranglerUnreachable(localHome("/app"), { error: cause });
@@ -320,19 +325,17 @@ describe("realDbIo() — the local D1 port", () => {
 
   it("opens the binding over the home's own `v3` state, with remote bindings off", async () => {
     const root = appRoot();
-    const io = realDbIo(undefined, loadFakeWrangler);
+    const io = realDbIo(undefined, createFakeWrangler);
     await io.d1(localHome(root), ["SELECT 1"]);
     await io.closeD1(null);
 
-    // `remoteBindings` defaults to true, and a binding marked remote would open a network session
-    // from a handle that answers for local state alone.
     expect(opened.at(-1)).toMatchObject({ persist: { path: join(root, ".wrangler", "state", "v3") }, remoteBindings: false, envFiles: [] });
     expect(opened.at(-1)?.environment).toBeUndefined();
   });
 
   it("opens through a config under `.forge/` holding the app's D1 and R2 entries alone, never its Durable Object or queue", async () => {
     const root = appRoot();
-    const io = realDbIo(undefined, loadFakeWrangler);
+    const io = realDbIo(undefined, createFakeWrangler);
     await io.d1(localHome(root), ["SELECT 1"]);
     await io.closeD1(null);
 
@@ -350,7 +353,7 @@ describe("realDbIo() — the local D1 port", () => {
 
   it("removes the derived config when the handle closes, when the open fails, and when the binding is missing", async () => {
     const root = appRoot();
-    const io = realDbIo(undefined, loadFakeWrangler);
+    const io = realDbIo(undefined, createFakeWrangler);
     const leftover = () => readdirSync(join(root, ".forge"));
 
     await io.d1(localHome(root), ["SELECT 1"]);
@@ -369,7 +372,7 @@ describe("realDbIo() — the local D1 port", () => {
 
   it("gives handles open at once over one app a derived config each", async () => {
     const root = appRoot();
-    const io = realDbIo(undefined, loadFakeWrangler);
+    const io = realDbIo(undefined, createFakeWrangler);
     await Promise.all([io.d1(localHome(root), ["SELECT 1"]), io.d1({ ...localHome(root), persistTo: join(root, "other") }, ["SELECT 1"])]);
     expect(new Set(opened.slice(-2).map((options) => options.configPath)).size).toBe(2);
     expect(readdirSync(join(root, ".forge"))).toHaveLength(2);
@@ -379,7 +382,7 @@ describe("realDbIo() — the local D1 port", () => {
 
   it("opens one handle for repeated calls against the same state, and none after it is closed", async () => {
     const root = appRoot();
-    const io = realDbIo(undefined, loadFakeWrangler);
+    const io = realDbIo(undefined, createFakeWrangler);
     const before = opens;
     await io.d1(localHome(root), ["SELECT 1"]);
     await io.d1(localHome(root), ["SELECT 2"]);
@@ -398,7 +401,7 @@ describe("realDbIo() — the local D1 port", () => {
       join(root, "wrangler.other.jsonc"),
       JSON.stringify({ name: "other", d1_databases: [{ binding: "DB", database_id: "other-local" }] }),
     );
-    const io = realDbIo(undefined, loadFakeWrangler);
+    const io = realDbIo(undefined, createFakeWrangler);
     const before = opens;
     await io.d1(localHome(root), ["SELECT 1"]);
     await io.d1({ ...localHome(root), configPath: join(root, "wrangler.other.jsonc") }, ["SELECT 1"]);
@@ -411,18 +414,15 @@ describe("realDbIo() — the local D1 port", () => {
     await io.closeD1(null);
   });
 
-  // A failed open is a bad `wrangler.jsonc` away, and every caller releases from a `finally`: the
-  // sweep must reach the handles after it, and must not replace the error the run is failing on.
   it("keeps no handle for an open that failed, and sweeps past it to release the ones that opened", async () => {
     const failing = appRoot();
     const working = appRoot();
-    const io = realDbIo(undefined, loadFakeWrangler);
+    const io = realDbIo(undefined, createFakeWrangler);
 
     refuseOpen = true;
     await expect(io.d1(localHome(failing), ["SELECT 1"])).rejects.toThrow("Unexpected token }");
     refuseOpen = false;
 
-    // Nothing was kept, so this opens again rather than meeting the first failure a second time.
     await io.d1(localHome(failing), ["SELECT 1"]);
     const disposedBefore = disposals;
     await io.d1(localHome(working), ["SELECT 1"]);
@@ -433,7 +433,7 @@ describe("realDbIo() — the local D1 port", () => {
 
   it("refuses a deployed home, which nothing reaches in process", async () => {
     const root = appRoot();
-    const io = realDbIo(undefined, loadFakeWrangler);
+    const io = realDbIo(undefined, createFakeWrangler);
     await expect(io.d1({ ...localHome(root), persistTo: null, place: "remote", label: "remote" }, ["SELECT 1"])).rejects.toThrow(
       "remote (app-db) is deployed, and nothing reaches a deployed database in process",
     );
@@ -443,13 +443,13 @@ describe("realDbIo() — the local D1 port", () => {
 describe("realDbIo() — bucket", () => {
   it("answers an object whose body reads, byte for byte, where the proxy's own body refuses every read", async () => {
     const root = appRoot();
-    const io = realDbIo(undefined, loadFakeWrangler);
+    const io = realDbIo(undefined, createFakeWrangler);
     const object = await (await io.bucket(localHome(root), "BACKUPS")).get("dump.sql");
     const absent = await (await io.bucket(localHome(root), "BACKUPS")).get("missing.sql");
     await io.closeD1(null);
 
-    expect(object?.size).toBe(DUMP.byteLength);
-    expect(new Uint8Array(await new Response(object?.body).arrayBuffer())).toEqual(DUMP);
+    expect(object?.size).toBe(fixedDump.byteLength);
+    expect(new Uint8Array(await new Response(object?.body).arrayBuffer())).toEqual(fixedDump);
     expect(absent).toBeNull();
   });
 });
@@ -457,7 +457,7 @@ describe("realDbIo() — bucket", () => {
 describe("realDbIo() — database", () => {
   it("answers a binding the home's config declares, through the handle `d1` opens", async () => {
     const root = appRoot();
-    const io = realDbIo(undefined, loadFakeWrangler);
+    const io = realDbIo(undefined, createFakeWrangler);
     const before = opens;
     await io.d1(localHome(root), ["SELECT 1"]);
     const standby = await io.database(localHome(root), "STANDBY");
@@ -470,7 +470,7 @@ describe("realDbIo() — database", () => {
 
   it("refuses a binding the config does not declare", async () => {
     const root = appRoot();
-    const io = realDbIo(undefined, loadFakeWrangler);
+    const io = realDbIo(undefined, createFakeWrangler);
     const error = await io.database(localHome(root), "MISSING").catch((thrown: unknown) => thrown);
     await io.closeD1(null);
 
@@ -483,7 +483,7 @@ describe("realDbIo() — database", () => {
 
   it("refuses a deployed home, opening nothing", async () => {
     const root = appRoot();
-    const io = realDbIo(undefined, loadFakeWrangler);
+    const io = realDbIo(undefined, createFakeWrangler);
     const before = opens;
     const error = await io
       .database({ ...localHome(root), persistTo: null, place: "remote", label: "remote" }, "STANDBY")
@@ -500,7 +500,7 @@ describe("realDbIo() — database", () => {
 describe("realDbIo() — splitD1", () => {
   it("answers the cut d1 runs, with blank statements dropped, and opens no handle to make it", async () => {
     const root = appRoot();
-    const io = realDbIo(undefined, loadFakeWrangler);
+    const io = realDbIo(undefined, createFakeWrangler);
     const opened0 = opens;
     expect(await io.splitD1(localHome(root), "INSERT INTO t VALUES (1);  ;\nDROP VIEW v;")).toEqual(["INSERT INTO t VALUES (1)", "DROP VIEW v"]);
     expect(opens - opened0).toBe(0);
@@ -508,7 +508,7 @@ describe("realDbIo() — splitD1", () => {
 
   it("refuses a deployed home with the words d1 refuses it in", async () => {
     const root = appRoot();
-    const io = realDbIo(undefined, loadFakeWrangler);
+    const io = realDbIo(undefined, createFakeWrangler);
     const opened0 = opens;
     await expect(io.splitD1({ ...localHome(root), persistTo: null, place: "remote", label: "remote" }, "SELECT 1;")).rejects.toThrow(
       "remote (app-db) is deployed, and nothing reaches a deployed database in process",
@@ -531,7 +531,7 @@ describe("isD1BusyRefusal()", () => {
 describe("realDbIo() — a batch refused for the lock", () => {
   it("disposes the refused handle and replays the batch on a new one", async () => {
     const root = appRoot();
-    const io = realDbIo(undefined, loadFakeWrangler);
+    const io = realDbIo(undefined, createFakeWrangler);
     const [opened0, disposed0, batched0] = [opens, disposals, batches.length];
     refusals = [BUSY_REFUSAL];
     expect(await io.d1(localHome(root), ["INSERT INTO t VALUES (1)"])).toEqual([[]]);
@@ -545,7 +545,7 @@ describe("realDbIo() — a batch refused for the lock", () => {
 
   it("replays a read batch on a new handle even after the handle has answered", async () => {
     const root = appRoot();
-    const io = realDbIo(undefined, loadFakeWrangler);
+    const io = realDbIo(undefined, createFakeWrangler);
     await io.d1(localHome(root), ["SELECT 1"]);
     const [opened0, disposed0, batched0] = [opens, disposals, batches.length];
     refusals = [BUSY_REFUSAL];
@@ -556,7 +556,7 @@ describe("realDbIo() — a batch refused for the lock", () => {
 
   it("never replays a write batch on a handle that has already answered", async () => {
     const root = appRoot();
-    const io = realDbIo(undefined, loadFakeWrangler);
+    const io = realDbIo(undefined, createFakeWrangler);
     await io.d1(localHome(root), ["SELECT 1"]);
     const [opened0, batched0] = [opens, batches.length];
     refusals = [BUSY_REFUSAL];
@@ -567,7 +567,7 @@ describe("realDbIo() — a batch refused for the lock", () => {
 
   it("does not retry a first batch that failed on its SQL", async () => {
     const root = appRoot();
-    const io = realDbIo(undefined, loadFakeWrangler);
+    const io = realDbIo(undefined, createFakeWrangler);
     const [opened0, batched0] = [opens, batches.length];
     refusals = ["D1_ERROR: no such table: t: SQLITE_ERROR"];
     await expect(io.d1(localHome(root), ["INSERT INTO t VALUES (1)"])).rejects.toThrow("no such table: t");
@@ -634,7 +634,7 @@ describe("cutSqlStatements() against wrangler's splitter", () => {
 describe("realDbIo() — a literal holding transaction text", () => {
   it("batches a seed whose literal holds BEGIN TRANSACTION and COMMIT byte for byte", async () => {
     const root = appRoot();
-    const io = realDbIo(undefined, loadFakeWrangler);
+    const io = realDbIo(undefined, createFakeWrangler);
     const insert = "INSERT INTO notes (body) VALUES ('BEGIN TRANSACTION; step; COMMIT;')";
     const batched0 = batches.length;
     await io.d1(localHome(root), [`${insert};\n${insert};`]);

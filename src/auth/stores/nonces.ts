@@ -8,7 +8,7 @@ import type { NonceStoreOptions } from "./types";
 
 const DEFAULT_PREFIX = "auth:nonce";
 
-/** Creates the `NonceStore` over a SQL database — the primary key, not a prior read, decides who was first. @public */
+/** Creates the `NonceStore` over a SQL database. @public */
 export function createNonceStore(db: D1Client, options: NonceStoreOptions = {}): NonceStore {
   const prefix = options.prefix ?? DEFAULT_PREFIX;
   assertEphemeralPrefix("createNonceStore", prefix);

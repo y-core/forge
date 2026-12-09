@@ -19,51 +19,34 @@ function root(): string {
   mkdirSync(join(dir, "design"), { recursive: true });
   mkdirSync(join(dir, "css"), { recursive: true });
   mkdirSync(join(dir, "src"), { recursive: true });
-  // The corpus may not be empty, or the check refuses before it reads anything else.
   writeFileSync(join(dir, "design", "floor.md"), "# Floor\n\nOne rule, stated in prose.\n", "utf-8");
-  // Nor may the source walk, which the check refuses as well.
-  writeFileSync(join(dir, "src", "ok.tsx"), "export const Ok = () => null;\n", "utf-8");
   return dir;
 }
 
-describe("checkDesign() — the two vacuity refusals", () => {
-  function tree(options: { corpus: boolean; sources: boolean }): string {
+describe("checkDesign() — the corpus scope", () => {
+  function tree(corpus: boolean): string {
     const dir = mkdtempSync(join(tmpdir(), "forge-design-vacuity-"));
     roots.push(dir);
     mkdirSync(join(dir, "design"), { recursive: true });
     mkdirSync(join(dir, "css"), { recursive: true });
-    mkdirSync(join(dir, "src"), { recursive: true });
-    if (options.corpus) writeFileSync(join(dir, "design", "floor.md"), "# Floor\n", "utf-8");
-    if (options.sources) writeFileSync(join(dir, "src", "ok.tsx"), "export const Ok = () => null;\n", "utf-8");
+    if (corpus) writeFileSync(join(dir, "design", "floor.md"), "# Floor\n\nOne rule, stated in prose.\n", "utf-8");
     return dir;
   }
 
-  const check = (dir: string) =>
-    checkDesign({ root: dir, packageName: "@y-core/forge", exports: {}, designDir: "design", cssDir: "css", sourceDir: "src" });
+  const check = (dir: string) => checkDesign({ root: dir, packageName: "@y-core/forge", exports: {}, designDir: "design", cssDir: "css" });
 
   it("refuses an empty corpus, which is the half that registers the rules", () => {
-    const result = check(tree({ corpus: false, sources: true }));
+    const result = check(tree(false));
 
     expect(result.ok).toBe(false);
     expect(result.findings).toEqual([createFailure("`design` matched no markdown — refusing to report a green design gate that scanned nothing")]);
   });
 
-  it("refuses an empty source walk, which is the half the rules are enforced against", () => {
-    const result = check(tree({ corpus: true, sources: false }));
+  it("judges a corpus in a tree holding no `.tsx` source, and counts only corpus files", () => {
+    const result = check(tree(true));
 
-    expect(result.ok).toBe(false);
-    expect(result.findings).toEqual([
-      createFailure("`src` matched no `.tsx` source — refusing to report a green design gate that scanned nothing"),
-    ]);
-  });
-
-  it("counts no test-only `.tsx` toward the source walk, a fixture included", () => {
-    const dir = tree({ corpus: true, sources: false });
-    for (const name of ["a.test.tsx", "a.browser.tsx", "a.fixture.tsx"]) writeFileSync(join(dir, "src", name), "export const A = 1;\n", "utf-8");
-
-    expect(check(dir).findings).toEqual([
-      createFailure("`src` matched no `.tsx` source — refusing to report a green design gate that scanned nothing"),
-    ]);
+    expect(result.findings).toEqual([]);
+    expect(result.summary).toBe("1 corpus files agree on 0 rules; 0 tsx fences compile.");
   });
 });
 
@@ -85,11 +68,9 @@ describe("checkDesign() — tsx fences compile against the exports", () => {
       exports: fenceExports,
       designDir: "design",
       cssDir: "css",
-      sourceDir: "src",
       fencedDocs,
       tsconfig: consumerTsconfig,
     });
-    // A fixture opens on its fence, so the opening finding is dropped: these tests are about the fences.
     return result.findings
       .filter(({ file, message }) => file?.endsWith(".md") && !message.startsWith("opens with a"))
       .map(({ file, line, message }) => ({ file, line, message }));
@@ -231,7 +212,6 @@ describe("checkDesign() — a Floor rule sits in the Floor document", () => {
       exports: {},
       designDir: "design",
       cssDir: "css",
-      sourceDir: "src",
       floor: { file: "floor.md", statements },
     }).findings;
   }
@@ -261,7 +241,7 @@ describe("checkDesign() — a corpus file opens with its purpose paragraph", () 
   function openingFindings(source: string): readonly Finding[] {
     const dir = root();
     writeFileSync(join(dir, "design", "cards.md"), source, "utf-8");
-    return checkDesign({ root: dir, packageName: "@y-core/forge", exports: {}, designDir: "design", cssDir: "css", sourceDir: "src" }).findings;
+    return checkDesign({ root: dir, packageName: "@y-core/forge", exports: {}, designDir: "design", cssDir: "css" }).findings;
   }
 
   it("fails a corpus file whose first block after the H1 is a blockquote", () => {

@@ -4,10 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { assertCodeModeAccepted, driveSession, NODE_SESSION_FS, seedTrust, sessionEnv, stripAnsi, unseedTrust } from "./session";
-import type { PtyProcess, PtySpawnOptions, PtyTerminal, SessionDeps, SessionRequest } from "./types";
+import type { PtyProcess, PtySpawnOptions, PtyTerminal, SessionDeps, SessionFs, SessionRequest } from "./types";
 
 const SESSION = "5d1c2b3a-4f5e-4a6b-8c7d-9e0f1a2b3c4d";
-const ESC = String.fromCharCode(27);
+const esc = String.fromCharCode(27);
 
 const roots: string[] = [];
 afterAll(() => {
@@ -50,7 +50,7 @@ function append(request: SessionRequest, ...records: object[]): void {
   writeFileSync(path, before + records.map((record) => JSON.stringify(record) + "\n").join(""), "utf-8");
 }
 
-function fakeClock(steps: [number, () => void][] = []): SessionDeps["clock"] & { at: (ms: number, step: () => void) => void } {
+function createFakeClock(steps: [number, () => void][] = []): SessionDeps["clock"] & { at: (ms: number, step: () => void) => void } {
   let now = 0;
   const pending = [...steps];
   return {
@@ -80,7 +80,7 @@ interface FakePty {
   closed: () => boolean;
 }
 
-function fakePty(clock: SessionDeps["clock"], honours: { exit: boolean; term: boolean } = { exit: true, term: true }): FakePty {
+function createFakePty(clock: SessionDeps["clock"], honors: { exit: boolean; term: boolean } = { exit: true, term: true }): FakePty {
   let spawned: { argv: string[]; options: PtySpawnOptions } | undefined;
   let finish: (code: number) => void = () => {};
   let closed = false;
@@ -89,7 +89,7 @@ function fakePty(clock: SessionDeps["clock"], honours: { exit: boolean; term: bo
   const terminal: PtyTerminal = {
     write: (data) => {
       writes.push({ at: clock.now(), data });
-      if (data === "/exit\r" && honours.exit) finish(0);
+      if (data === "/exit\r" && honors.exit) finish(0);
       return data.length;
     },
     close: () => {
@@ -104,7 +104,7 @@ function fakePty(clock: SessionDeps["clock"], honours: { exit: boolean; term: bo
     exited,
     kill: (signal) => {
       kills.push(signal);
-      if (signal === "SIGKILL" || honours.term) finish(signal === "SIGKILL" ? 137 : 143);
+      if (signal === "SIGKILL" || honors.term) finish(signal === "SIGKILL" ? 137 : 143);
     },
   };
   return {
@@ -129,8 +129,8 @@ function deps(clock: SessionDeps["clock"], pty: FakePty, env: Record<string, str
 describe("driveSession()", () => {
   it("types /exit once the turn has settled and the transcript has held still for 5 s, and reports a settled exit", async () => {
     const { request } = place();
-    const clock = fakeClock([[3_000, () => append(request, PROMPT, REPLY, TURN_DURATION, COST_STATE)]]);
-    const pty = fakePty(clock);
+    const clock = createFakeClock([[3_000, () => append(request, PROMPT, REPLY, TURN_DURATION, COST_STATE)]]);
+    const pty = createFakePty(clock);
     const result = await driveSession(request, deps(clock, pty));
     expect(result).toEqual({ settled: true, exitCode: 0, timedOut: false, stalled: null });
     expect(pty.writes).toEqual([{ at: 8_000, data: "/exit\r" }]);
@@ -140,8 +140,8 @@ describe("driveSession()", () => {
 
   it("settles on an end_turn reply when no turn_duration record follows it", async () => {
     const { request } = place();
-    const clock = fakeClock([[1_000, () => append(request, PROMPT, REPLY)]]);
-    const pty = fakePty(clock);
+    const clock = createFakeClock([[1_000, () => append(request, PROMPT, REPLY)]]);
+    const pty = createFakePty(clock);
     expect((await driveSession(request, deps(clock, pty))).settled).toBe(true);
     expect(pty.writes.map((write) => write.data)).toEqual(["/exit\r"]);
   });
@@ -149,7 +149,7 @@ describe("driveSession()", () => {
   it("restarts the quiet window each time a transcript file changes, a subagent's included", async () => {
     const { request } = place();
     const subagent = join(request.projectsDir, "-tree", SESSION, "subagents", "agent-a.jsonl");
-    const clock = fakeClock([
+    const clock = createFakeClock([
       [1_000, () => append(request, PROMPT, REPLY, TURN_DURATION)],
       [4_000, () => append(request, COST_STATE)],
       [
@@ -160,18 +160,18 @@ describe("driveSession()", () => {
         },
       ],
     ]);
-    const pty = fakePty(clock);
+    const pty = createFakePty(clock);
     await driveSession(request, deps(clock, pty));
     expect(pty.writes).toEqual([{ at: 12_000, data: "/exit\r" }]);
   });
 
   it("waits out a pending tool call, however long it runs, rather than calling it a stall", async () => {
     const { request } = place();
-    const clock = fakeClock([
+    const clock = createFakeClock([
       [1_000, () => append(request, PROMPT, TOOL_CALL)],
       [300_000, () => append(request, TOOL_RESULT, REPLY, TURN_DURATION)],
     ]);
-    const pty = fakePty(clock);
+    const pty = createFakePty(clock);
     const result = await driveSession(request, deps(clock, pty));
     expect(result.stalled).toBeNull();
     expect(pty.writes).toEqual([{ at: 305_000, data: "/exit\r" }]);
@@ -179,35 +179,55 @@ describe("driveSession()", () => {
 
   it("does not settle on a turn_duration while a tool call is unanswered", async () => {
     const { request } = place();
-    const clock = fakeClock([
+    const clock = createFakeClock([
       [1_000, () => append(request, PROMPT, TOOL_CALL, TURN_DURATION)],
       [20_000, () => append(request, TOOL_RESULT, REPLY)],
     ]);
-    const pty = fakePty(clock);
+    const pty = createFakePty(clock);
     await driveSession(request, deps(clock, pty));
     expect(pty.writes).toEqual([{ at: 25_000, data: "/exit\r" }]);
   });
 
   it.each([
-    ["trust", `${ESC}[1mDo you trust the files in this folder?${ESC}[0m`],
-    ["permission", `Do${ESC}[1Cyou${ESC}[1Cwant${ESC}[1Cto${ESC}[1Cproceed?`],
+    ["trust", `${esc}[1mDo you trust the files in this folder?${esc}[0m`],
+    ["permission", `Do${esc}[1Cyou${esc}[1Cwant${esc}[1Cto${esc}[1Cproceed?`],
   ])("kills the session as stalled when a %s dialog is on screen, and saves the screen as plain text", async (kind, screen) => {
     const { request } = place();
-    const clock = fakeClock();
-    const pty = fakePty(clock);
-    clock.at(2_000, () => pty.emit(`${ESC}[2Jworking\n${screen}\n`));
+    const clock = createFakeClock();
+    const pty = createFakePty(clock);
+    clock.at(2_000, () => pty.emit(`${esc}[2Jworking\n${screen}\n`));
     const result = await driveSession(request, deps(clock, pty));
     expect(result).toMatchObject({ settled: false, timedOut: false, stalled: `${kind} dialog on screen` });
     expect(pty.kills).toEqual(["SIGTERM"]);
     const saved = readFileSync(request.screenLog, "utf-8");
     expect(saved).toContain("working");
-    expect(saved).not.toContain(ESC);
+    expect(saved).not.toContain(esc);
+  });
+
+  it("sees a permission dialog whose escapes arrive split across two chunks", async () => {
+    const { request } = place();
+    const clock = createFakeClock([[1_000, () => append(request, PROMPT, TOOL_CALL)]]);
+    const pty = createFakePty(clock);
+    clock.at(2_000, () => pty.emit(`Do${esc}[1`));
+    clock.at(2_500, () => pty.emit(`Cyou${esc}[1Cwant${esc}[1Cto${esc}[1Cproceed?\n`));
+    const result = await driveSession(request, deps(clock, pty));
+    expect(result).toMatchObject({ settled: false, stalled: "permission dialog on screen" });
+    expect(clock.now()).toBeLessThan(10_000);
+  });
+
+  it("settles a turn whose reply asks the user a question in a dialog's words", async () => {
+    const { request } = place();
+    const clock = createFakeClock([[3_000, () => append(request, PROMPT, REPLY, TURN_DURATION, COST_STATE)]]);
+    const pty = createFakePty(clock);
+    clock.at(3_500, () => pty.emit("Do you want to proceed with a commit?\n"));
+    const result = await driveSession(request, deps(clock, pty));
+    expect(result).toEqual({ settled: true, exitCode: 0, timedOut: false, stalled: null });
   });
 
   it("kills the session as stalled when no transcript has appeared after 60 s", async () => {
     const { request } = place();
-    const clock = fakeClock();
-    const pty = fakePty(clock);
+    const clock = createFakeClock();
+    const pty = createFakePty(clock);
     const result = await driveSession(request, deps(clock, pty));
     expect(result.stalled).toBe("no transcript after 60 s");
     expect(clock.now()).toBeLessThan(70_000);
@@ -216,8 +236,8 @@ describe("driveSession()", () => {
 
   it("kills the session as stalled after 120 s with no transcript change and no tool call pending", async () => {
     const { request } = place();
-    const clock = fakeClock([[1_000, () => append(request, PROMPT)]]);
-    const pty = fakePty(clock);
+    const clock = createFakeClock([[1_000, () => append(request, PROMPT)]]);
+    const pty = createFakePty(clock);
     const result = await driveSession(request, deps(clock, pty));
     expect(result.stalled).toBe("no progress for 120 s");
     expect(pty.writes).toEqual([]);
@@ -225,8 +245,8 @@ describe("driveSession()", () => {
 
   it("kills a session that outlives the task's timeout and reports it timed out, not stalled", async () => {
     const { request } = place();
-    const clock = fakeClock([[1_000, () => append(request, PROMPT, TOOL_CALL)]]);
-    const pty = fakePty(clock);
+    const clock = createFakeClock([[1_000, () => append(request, PROMPT, TOOL_CALL)]]);
+    const pty = createFakePty(clock);
     const result = await driveSession({ ...request, timeoutMs: 30_000 }, deps(clock, pty));
     expect(result).toMatchObject({ settled: false, timedOut: true, stalled: null, exitCode: 143 });
     expect(pty.kills).toEqual(["SIGTERM"]);
@@ -235,8 +255,8 @@ describe("driveSession()", () => {
 
   it("sends SIGTERM and then SIGKILL when the session ignores /exit and SIGTERM, and still reports it settled", async () => {
     const { request } = place();
-    const clock = fakeClock([[1_000, () => append(request, PROMPT, REPLY, TURN_DURATION)]]);
-    const pty = fakePty(clock, { exit: false, term: false });
+    const clock = createFakeClock([[1_000, () => append(request, PROMPT, REPLY, TURN_DURATION)]]);
+    const pty = createFakePty(clock, { exit: false, term: false });
     const result = await driveSession(request, deps(clock, pty));
     expect(result).toEqual({ settled: true, exitCode: 137, timedOut: false, stalled: null });
     expect(pty.writes.map((write) => write.data)).toEqual(["/exit\r"]);
@@ -245,8 +265,8 @@ describe("driveSession()", () => {
 
   it("reports a session that exited on its own before its turn settled, as neither settled nor stalled", async () => {
     const { request } = place();
-    const clock = fakeClock([[1_000, () => append(request, PROMPT, TOOL_CALL)]]);
-    const pty = fakePty(clock);
+    const clock = createFakeClock([[1_000, () => append(request, PROMPT, TOOL_CALL)]]);
+    const pty = createFakePty(clock);
     clock.at(5_000, () => pty.exit(1));
     const result = await driveSession(request, deps(clock, pty));
     expect(result).toEqual({ settled: false, exitCode: 1, timedOut: false, stalled: null });
@@ -256,8 +276,8 @@ describe("driveSession()", () => {
 
   it("spawns the argv in the tree on a 200 × 50 PTY", async () => {
     const { request } = place();
-    const clock = fakeClock([[1_000, () => append(request, PROMPT, REPLY)]]);
-    const pty = fakePty(clock);
+    const clock = createFakeClock([[1_000, () => append(request, PROMPT, REPLY)]]);
+    const pty = createFakePty(clock);
     await driveSession(request, deps(clock, pty));
     expect(pty.argv()).toEqual(request.argv);
     expect(pty.options()).toMatchObject({ cwd: request.tree, terminal: { cols: 200, rows: 50 } });
@@ -267,8 +287,8 @@ describe("driveSession()", () => {
     const { root, tree, request } = place();
     const linked = join(root, "linked-tree");
     symlinkSync(tree, linked);
-    const clock = fakeClock([[1_000, () => append(request, PROMPT, REPLY)]]);
-    const pty = fakePty(clock);
+    const clock = createFakeClock([[1_000, () => append(request, PROMPT, REPLY)]]);
+    const pty = createFakePty(clock);
     let trustedAtSpawn: unknown;
     await driveSession(
       { ...request, tree: linked },
@@ -288,16 +308,16 @@ describe("driveSession()", () => {
   it("refuses the Code Mode arm, spawning nothing, when the user has not accepted Code Mode's caveats", async () => {
     const { request } = place();
     writeFileSync(request.claudeJson, JSON.stringify({ codeModeCaveatsAcceptedV1: false }), "utf-8");
-    const clock = fakeClock();
-    const pty = fakePty(clock);
+    const clock = createFakeClock();
+    const pty = createFakePty(clock);
     await expect(driveSession({ ...request, codeMode: true }, deps(clock, pty))).rejects.toThrow(/has not accepted Code Mode's caveats/);
     expect(() => pty.argv()).toThrow();
   });
 
   it("runs the Code Mode arm once the caveats are accepted, and never sets the acceptance itself", async () => {
     const { request } = place();
-    const clock = fakeClock([[1_000, () => append(request, PROMPT, REPLY)]]);
-    const pty = fakePty(clock);
+    const clock = createFakeClock([[1_000, () => append(request, PROMPT, REPLY)]]);
+    const pty = createFakePty(clock);
     await expect(driveSession({ ...request, codeMode: true }, deps(clock, pty))).rejects.toThrow(/has not accepted/);
     expect(existsSync(request.claudeJson)).toBe(false);
     writeFileSync(request.claudeJson, JSON.stringify({ codeModeCaveatsAcceptedV1: true }), "utf-8");
@@ -367,6 +387,73 @@ describe("seedTrust() and unseedTrust()", () => {
   });
 });
 
+describe("seedTrust() and unseedTrust() — a concurrent writer", () => {
+  const CONFIG = "/home/u/.claude.json";
+
+  function racingFs(
+    initial: string,
+    writer: (read: number, text: string) => string,
+  ): { fs: SessionFs; files: Map<string, string>; renames: number } {
+    const files = new Map([[CONFIG, initial]]);
+    const state = { reads: 0, renames: 0 };
+    const fs: SessionFs = {
+      exists: (path) => files.has(path),
+      read: (path) => {
+        state.reads++;
+        const current = files.get(path) ?? "";
+        const raced = path === CONFIG ? writer(state.reads, current) : current;
+        files.set(path, raced);
+        return raced;
+      },
+      write: (path, text) => void files.set(path, text),
+      rename: (from, to) => {
+        state.renames++;
+        files.set(to, files.get(from) ?? "");
+        files.delete(from);
+      },
+      realpath: (path) => path,
+      stamp: () => "0:0",
+      mkdir: () => {},
+    };
+    return {
+      fs,
+      files,
+      get renames() {
+        return state.renames;
+      },
+    };
+  }
+
+  it("keeps a key another process wrote between the read and the write", () => {
+    const raced = racingFs(JSON.stringify({ numStartups: 1 }), (read, text) =>
+      read === 2 ? JSON.stringify({ ...JSON.parse(text), tipsHistory: { a: 1 } }) : text,
+    );
+    seedTrust(CONFIG, "/tree", raced.fs);
+
+    expect(JSON.parse(raced.files.get(CONFIG) ?? "")).toEqual({
+      numStartups: 1,
+      tipsHistory: { a: 1 },
+      projects: { "/tree": { hasTrustDialogAccepted: true } },
+    });
+    expect([...raced.files.keys()]).toEqual([CONFIG]);
+  });
+
+  it("keeps a concurrent write on removal too", () => {
+    const seeded = JSON.stringify({ projects: { "/tree": { hasTrustDialogAccepted: true } } });
+    const raced = racingFs(seeded, (read, text) => (read === 2 ? JSON.stringify({ ...JSON.parse(text), numStartups: 9 }) : text));
+    unseedTrust(CONFIG, "/tree", raced.fs);
+
+    expect(JSON.parse(raced.files.get(CONFIG) ?? "")).toEqual({ projects: {}, numStartups: 9 });
+  });
+
+  it("refuses rather than overwrites when the file changes under every attempt", () => {
+    const raced = racingFs("{}", (read, text) => (read % 2 === 0 ? JSON.stringify({ ...JSON.parse(text), [`k${read}`]: read }) : text));
+
+    expect(() => seedTrust(CONFIG, "/tree", raced.fs)).toThrow("changed under every one of 5 attempts");
+    expect(raced.renames).toBe(0);
+  });
+});
+
 describe("assertCodeModeAccepted()", () => {
   it("passes only when codeModeCaveatsAcceptedV1 is true", () => {
     const { request } = place();
@@ -380,6 +467,6 @@ describe("assertCodeModeAccepted()", () => {
 
 describe("stripAnsi()", () => {
   it("turns a cursor-forward into the spaces it skips and drops color, OSC and other escapes", () => {
-    expect(stripAnsi(`${ESC}[31mred${ESC}[0m${ESC}[3Cgap${ESC}]0;title${String.fromCharCode(7)}${ESC}[?25lend`)).toBe("red   gapend");
+    expect(stripAnsi(`${esc}[31mred${esc}[0m${esc}[3Cgap${esc}]0;title${String.fromCharCode(7)}${esc}[?25lend`)).toBe("red   gapend");
   });
 });

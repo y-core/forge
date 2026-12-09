@@ -3,7 +3,7 @@ import { chmodSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { gateFixtureRoot } from "./gate.fixture";
-import { checkMarkdown, repairMarkdown, resolveMarkdownFiles } from "./markdown";
+import { checkMarkdown, fixMarkdown, resolveMarkdownFiles } from "./markdown";
 
 const CLEAN = "# Title\n\nProse with **strong** and _em_.\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n";
 const PADDED = "# Title\n\n| A   | B |\n| --- | --- |\n| 1   | 2 |\n";
@@ -27,7 +27,7 @@ describe("resolveMarkdownFiles()", () => {
     expect(resolveMarkdownFiles({ root, sources: ["docs", "README.md", "docs"] })).toEqual(["README.md", "docs/a.md", "docs/b.md"]);
   });
 
-  it("honours a `!`-prefixed source and the exclude list alike", () => {
+  it("honors a `!`-prefixed source and the exclude list alike", () => {
     const root = fixture({ "src/a.md": CLEAN, "src/gen/b.md": CLEAN, "CHANGELOG.md": CLEAN });
 
     expect(resolveMarkdownFiles({ root, sources: ["src", "!src/gen", "CHANGELOG.md"], exclude: ["CHANGELOG.md"] })).toEqual(["src/a.md"]);
@@ -81,28 +81,26 @@ describe("checkMarkdown()", () => {
   });
 });
 
-describe("repairMarkdown()", () => {
+describe("fixMarkdown()", () => {
   it("rewrites a file the rules change", () => {
     const root = fixture({ "docs/a.md": PADDED });
-    repairMarkdown({ root, sources: ["docs"] });
+    fixMarkdown({ root, sources: ["docs"] });
 
     expect(readFileSync(join(root, "docs/a.md"), "utf-8")).toBe("# Title\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n");
     expect(checkMarkdown({ root, sources: ["docs"] }).ok).toBe(true);
   });
 
-  // Read-only rather than a timestamp: a write the fixer had no reason to make is then an error it
-  // cannot swallow, and the assertion does not depend on the clock's resolution.
   it("does not write a file the rules would not change", () => {
     const root = fixture({ "docs/a.md": CLEAN });
     chmodSync(join(root, "docs/a.md"), 0o444);
 
-    expect(() => repairMarkdown({ root, sources: ["docs"] })).not.toThrow();
+    expect(() => fixMarkdown({ root, sources: ["docs"] })).not.toThrow();
     expect(readFileSync(join(root, "docs/a.md"), "utf-8")).toBe(CLEAN);
   });
 
   it("never reaches a file the config excluded", () => {
     const root = fixture({ "docs/a.md": PADDED, "gen/b.md": PADDED });
-    repairMarkdown({ root, sources: ["docs", "gen"], exclude: ["gen"] });
+    fixMarkdown({ root, sources: ["docs", "gen"], exclude: ["gen"] });
 
     expect(readFileSync(join(root, "gen/b.md"), "utf-8")).toBe(PADDED);
   });

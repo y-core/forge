@@ -20,14 +20,13 @@ import { generateSecret } from "./random";
 import { BUILD_DEPLOY_STEP, pruneFlag, assessRemoteSecrets } from "./status";
 import type { SecretsPlan, SecretsPlanRow, SecretsTarget, SecretStatusReport, SecretsWriteFailure } from "./types";
 
-/** The environment served by `forge cf dev` alone, which a bare `forge cf sync` never reconciles. @internal */
+/** The environment served by `forge cf dev` alone. @internal */
 export const LOCAL_ENVIRONMENT = "dev";
 
 /** The most secrets Cloudflare takes in one bulk write. @internal */
 export const SECRETS_BULK_MAX = 100;
 
 const STUB_MODULE = "stub.js";
-// Every request answers 404 with no body, so a drafted Worker serves nothing until its first real deploy.
 const STUB_SOURCE = "export default { fetch() { return new Response(null, { status: 404 }); } };";
 
 function codeIn(error: CfApiClientError, codes: readonly number[]): number | undefined {
@@ -45,7 +44,7 @@ function toTarget(config: WranglerConfig, deployment: ResolvedDeployment): Secre
   };
 }
 
-/** The deployed Workers a reconcile addresses: the one `env` names (`null` the top level), or every deployment but `dev` when `env` is undefined. @public */
+/** The deployed Workers a reconcile addresses: the one `env` names (`null` the top level), or every deployment but `dev` when `env` is undefined. @internal */
 export function resolveSecretsTargets(
   config: WranglerConfig,
   env: string | null | undefined,
@@ -68,7 +67,7 @@ export async function readRemoteSecretNames(
   return codeIn(listed.error, CF_ERROR_CODES.workerMissing) === undefined ? err(listed.error) : ok(null);
 }
 
-/** Compares a deployed Worker's secret names with the declaration: each root's missing slots, whether each provided secret is set, and each name no declaration holds, deleting only the stale names `prune` holds. @public */
+/** Compares a deployed Worker's secret names with the declaration, deleting only the stale names `prune` holds. @internal */
 export function planSecrets(input: {
   definitions: SecretDefinitions;
   target: SecretsTarget;
@@ -95,7 +94,7 @@ export function planSecrets(input: {
   };
 }
 
-/** The deployed names `--prune` and `--prune-key` name, deduplicated, or every reason one cannot be deleted: declared, key material under `--prune`, or not key material under `--prune-key`. @internal */
+/** The deployed names `--prune` and `--prune-key` name, or every reason one cannot be deleted. @internal */
 export function resolvePruneNames(
   definitions: SecretDefinitions | undefined,
   named: { readonly prune: readonly string[]; readonly pruneKeys: readonly string[] },
@@ -182,7 +181,7 @@ const WRITE_STEPS: Readonly<Record<"draft" | "subdomain" | "write", string>> = {
   write: "writing the secrets",
 };
 
-/** One line naming why a secrets write to the target's Worker failed and the safe next step, never the upstream message, which can echo a value. @internal */
+/** One line naming why a secrets write to the target's Worker failed and the safe next step. @internal */
 export function describeSecretsWriteFailure(failure: SecretsWriteFailure, target: Pick<SecretsTarget, "scriptName" | "env">): string {
   const { scriptName } = target;
   switch (failure.kind) {

@@ -10,7 +10,7 @@ export function createSignalRecord<T extends Record<string, unknown>>(initial: T
   return out;
 }
 
-/** Typed per-key writer — threads `T[K]` so a union key type-checks against its own value type. @public */
+/** Writes one key of a signal record, typed against that key's own value type. @public */
 export function writeSignal<T, K extends keyof T>(rec: SignalRecord<T>, key: K, value: T[K]): void {
   rec[key].value = value;
 }

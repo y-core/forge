@@ -16,8 +16,15 @@ export const BOUND_CONTROL_NAMES: ReadonlySet<string> = new Set([
   "ToggleGroup",
 ]);
 
-/** Which shadowing barrel a specifier reaches, published subpath or relative source alike. @internal */
-export function barrelOf(specifier: string): ControlBarrel | undefined {
+const BARREL_DIR = /\/ui\/(core|controls)\/[^/]+$/;
+
+/** Which shadowing barrel a specifier reaches, published subpath or relative source alike; a `./` source is read against the importing file. @internal */
+export function barrelOf(specifier: string, importer = ""): ControlBarrel | undefined {
+  if (specifier.startsWith("./")) {
+    const dir = BARREL_DIR.exec(importer.replaceAll("\\", "/"))?.[1];
+    if (dir === undefined) return undefined;
+    return dir === "core" ? "ui/core" : "ui/controls";
+  }
   if (/(?:^|\/)ui\/core(?:\/|$)|^\.\.\/core\//.test(specifier)) return "ui/core";
   if (/(?:^|\/)ui\/controls(?:\/|$)|^\.\.\/controls\//.test(specifier)) return "ui/controls";
   return undefined;

@@ -1,5 +1,5 @@
 import { describe, expect, it, mock } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -8,7 +8,7 @@ import { buildCSS } from "./css";
 
 const CSS_BUILD = { tool: "tailwindcss", input: "src/app.css", output: "css/app.css" } as const;
 
-function stubTailwind(content = "/* built css */") {
+function createFakeTailwind(content = "/* built css */") {
   return mock((_cmd: string, args: string[], _opts: SpawnOptions): SpawnOutcome => {
     const out = args.indexOf("-o");
     if (out !== -1) writeFileSync(args[out + 1] as string, content);
@@ -20,7 +20,7 @@ describe("buildCSS()", () => {
   it("invokes tailwindcss and writes the output file (no hashing)", () => {
     const tmpDir = join(tmpdir(), `forge-css-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     mkdirSync(tmpDir, { recursive: true });
-    const spawn = stubTailwind();
+    const spawn = createFakeTailwind();
     try {
       const manifest = buildCSS(CSS_BUILD, { outDir: tmpDir }, spawn);
 
@@ -41,7 +41,7 @@ describe("buildCSS()", () => {
   it("passes --minify when minify is enabled", () => {
     const tmpDir = join(tmpdir(), `forge-css-min-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     mkdirSync(tmpDir, { recursive: true });
-    const spawn = stubTailwind();
+    const spawn = createFakeTailwind();
     try {
       buildCSS(CSS_BUILD, { outDir: tmpDir, minify: true }, spawn);
       const args = spawn.mock.calls[1]![1] as string[];
@@ -54,7 +54,7 @@ describe("buildCSS()", () => {
   it("renames output to a content-hashed filename when hash is enabled", () => {
     const tmpDir = join(tmpdir(), `forge-css-hash-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     mkdirSync(tmpDir, { recursive: true });
-    const spawn = stubTailwind("body{color:red}");
+    const spawn = createFakeTailwind("body{color:red}");
     try {
       const manifest = buildCSS(CSS_BUILD, { outDir: tmpDir, hash: true }, spawn);
 
@@ -73,7 +73,7 @@ describe("buildCSS()", () => {
     mkdirSync(outDir, { recursive: true });
     writeFileSync(join(outDir, "app.0123abcd.css"), "stale");
     writeFileSync(join(outDir, "keep.txt"), "not css");
-    const spawn = stubTailwind();
+    const spawn = createFakeTailwind();
     try {
       buildCSS(CSS_BUILD, { outDir: tmpDir }, spawn);
 
@@ -88,7 +88,7 @@ describe("buildCSS()", () => {
     const tmpDir = join(tmpdir(), `forge-css-two-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     const outDir = join(tmpDir, "css");
     mkdirSync(outDir, { recursive: true });
-    const spawn = stubTailwind("body{color:red}");
+    const spawn = createFakeTailwind("body{color:red}");
     try {
       const app = buildCSS(CSS_BUILD, { outDir: tmpDir, hash: true }, spawn);
       const print = buildCSS({ tool: "tailwindcss", input: "src/print.css", output: "css/print.css" }, { outDir: tmpDir, hash: true }, spawn);
@@ -107,7 +107,7 @@ describe("buildCSS()", () => {
     const tmpDir = join(tmpdir(), `forge-css-two-plain-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     const outDir = join(tmpDir, "css");
     mkdirSync(outDir, { recursive: true });
-    const spawn = stubTailwind();
+    const spawn = createFakeTailwind();
     try {
       buildCSS(CSS_BUILD, { outDir: tmpDir }, spawn);
       buildCSS({ tool: "tailwindcss", input: "src/print.css", output: "css/print.css" }, { outDir: tmpDir }, spawn);
@@ -123,7 +123,7 @@ describe("buildCSS()", () => {
       const tmpDir = join(tmpdir(), `forge-css-overlap-${Date.now()}-${Math.random().toString(36).slice(2)}`);
       const outDir = join(tmpDir, "css");
       mkdirSync(outDir, { recursive: true });
-      const spawn = stubTailwind(`body{color:${hash ? "red" : "blue"}}`);
+      const spawn = createFakeTailwind(`body{color:${hash ? "red" : "blue"}}`);
       try {
         const print = buildCSS({ tool: "tailwindcss", input: "src/print.css", output: "css/app.print.css" }, { outDir: tmpDir, hash }, spawn);
         const app = buildCSS(CSS_BUILD, { outDir: tmpDir, hash }, spawn);
@@ -142,7 +142,7 @@ describe("buildCSS()", () => {
     const outDir = join(tmpDir, "css");
     mkdirSync(outDir, { recursive: true });
     writeFileSync(join(outDir, ".keep.css"), "hidden");
-    const spawn = stubTailwind();
+    const spawn = createFakeTailwind();
     try {
       buildCSS(CSS_BUILD, { outDir: tmpDir }, spawn);
 
@@ -173,5 +173,23 @@ describe("buildCSS()", () => {
     });
     expect(spawn.mock.calls.map(([, args]) => args)).toEqual([["--help"]]);
     expect(existsSync(join(tmpdir(), "forge-css-never-written"))).toBe(false);
+  });
+});
+
+describe("buildCSS() — a stale output it cannot remove", () => {
+  it("fails the build rather than leaving the stale stylesheet in the deploy tree", () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "forge-css-stale-"));
+    const cssDir = join(tmpDir, "css");
+    mkdirSync(cssDir, { recursive: true });
+    writeFileSync(join(cssDir, "app.0123abcd.css"), "stale");
+    chmodSync(cssDir, 0o555);
+    const spawn = createFakeTailwind();
+    try {
+      expect(() => buildCSS(CSS_BUILD, { outDir: tmpDir }, spawn)).toThrow(/EACCES/);
+      expect(spawn.mock.calls.map(([, args]) => args[0])).toEqual(["--help"]);
+    } finally {
+      chmodSync(cssDir, 0o755);
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

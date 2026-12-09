@@ -8,7 +8,6 @@ declare global {
   interface Window {
     forgeViewport: typeof import("./mount");
     forgeViewportDialect: typeof import("./dialect.fixture");
-    codemirrorView: typeof import("@codemirror/view");
     viewport: ViewportController;
     changes: number;
     htmlCalls: boolean[];
@@ -178,7 +177,7 @@ test("draws the injected dialect when styled: a chip for a link it resolves, its
 });
 
 test("colors a callout with the dialect's theme over the viewport's base callout style", { tag: "@cross-engine" }, async ({ page }) => {
-  await mount(page, FIXTURE, { expose: { ...EXPOSE, codemirrorView: "@codemirror/view" } });
+  await mount(page, FIXTURE, { expose: EXPOSE });
 
   const color = await page.evaluate(() => {
     const host = document.getElementById("host") as HTMLElement;
@@ -189,11 +188,7 @@ test("colors a callout with the dialect's theme over the viewport's base callout
       label: "Body",
       scroller: document.getElementById("scroller") as HTMLElement,
       onChange: () => {},
-      dialect: {
-        calloutKinds: ["note"],
-        spans: () => [],
-        theme: window.codemirrorView.EditorView.theme({ ".cm-md-callout-note": { borderInlineStartColor: "rgb(1, 2, 3)" } }),
-      },
+      dialect: { calloutKinds: ["note"], spans: () => [], theme: { ".cm-md-callout-note": { borderInlineStartColor: "rgb(1, 2, 3)" } } },
     });
     const line = host.shadowRoot?.querySelector<HTMLElement>(".cm-md-callout-note");
     return line === null || line === undefined ? null : getComputedStyle(line).borderInlineStartColor;
@@ -290,7 +285,7 @@ test("refuses to switch to html without a dialect that renders it", async ({ pag
   expect(refused).toEqual([true, "a", 0]);
 });
 
-const LONG = Array.from({ length: 200 }, (_, line) => `line ${line + 1} with *marks*`).join("\n\n");
+const long = Array.from({ length: 200 }, (_, line) => `line ${line + 1} with *marks*`).join("\n\n");
 
 const settledAnchor = (page: Page) =>
   page.evaluate(async () => {
@@ -309,7 +304,7 @@ async function scrolledAnchor(page: Page): Promise<number> {
 }
 
 test("keeps the reader's line at the top when the rendering changes", { tag: "@cross-engine" }, async ({ page }) => {
-  await mountViewport(page, LONG, "view", "raw");
+  await mountViewport(page, long, "view", "raw");
   const before = await scrolledAnchor(page);
   expect(before).toBeGreaterThan(1);
 
@@ -319,7 +314,7 @@ test("keeps the reader's line at the top when the rendering changes", { tag: "@c
 });
 
 test("anchors on the next line holding text when a blank line is at the top", { tag: "@cross-engine" }, async ({ page }) => {
-  await mountViewport(page, LONG, "view", "raw");
+  await mountViewport(page, long, "view", "raw");
   for (const scrollTop of [2000, 2010, 2020, 2030]) {
     await page.evaluate((top) => {
       (document.getElementById("scroller") as HTMLElement).scrollTop = top;
@@ -330,7 +325,7 @@ test("anchors on the next line holding text when a blank line is at the top", { 
 });
 
 test("keeps the reader's line at the top from html to raw and back", { tag: "@cross-engine" }, async ({ page }) => {
-  await mountViewport(page, LONG, "view", "html");
+  await mountViewport(page, long, "view", "html");
   const before = await scrolledAnchor(page);
   expect(before).toBeGreaterThan(1);
 
@@ -342,7 +337,7 @@ test("keeps the reader's line at the top from html to raw and back", { tag: "@cr
 });
 
 test("never moves focus when the mode or the rendering switches", async ({ page }) => {
-  await mountViewport(page, LONG, "edit", "styled");
+  await mountViewport(page, long, "edit", "styled");
   const focused = await page.evaluate(() => {
     const outside = document.createElement("input");
     outside.id = "outside";
@@ -370,7 +365,7 @@ test("never moves focus when the mode or the rendering switches", async ({ page 
 const lineAtTop = (line: number) => `{ line: ${line}, top: document.getElementById("scroller").getBoundingClientRect().top }` as const;
 
 test("lands only the latest of two scrollTo calls", { tag: "@cross-engine" }, async ({ page }) => {
-  await mountViewport(page, LONG, "view", "raw");
+  await mountViewport(page, long, "view", "raw");
 
   await page.evaluate(`window.viewport.scrollTo(${lineAtTop(301)}); window.viewport.scrollTo(${lineAtTop(101)});`);
 
@@ -378,7 +373,7 @@ test("lands only the latest of two scrollTo calls", { tag: "@cross-engine" }, as
 });
 
 test("lands no scrollTo once the host is hidden", { tag: "@cross-engine" }, async ({ page }) => {
-  await mountViewport(page, LONG, "view", "raw");
+  await mountViewport(page, long, "view", "raw");
   await page.evaluate(() => {
     const room = document.createElement("div");
     room.style.height = "20000px";
@@ -398,7 +393,7 @@ for (const [name, takeOver] of [
   ["a scrolling key", `document.dispatchEvent(new KeyboardEvent("keydown", { key: "PageDown" }))`],
 ] as const)
   test(`gives a placement way to ${name}, ending it where the reader took over`, async ({ page }) => {
-    await mountViewport(page, LONG, "view", "raw");
+    await mountViewport(page, long, "view", "raw");
 
     await page.evaluate(`window.viewport.scrollTo(${lineAtTop(301)}); ${takeOver};`);
     await settledAnchor(page);

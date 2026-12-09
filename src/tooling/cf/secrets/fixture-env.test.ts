@@ -6,11 +6,11 @@ import process from "node:process";
 
 import { loadFixtureEnv } from "./fixture-env";
 
-const AUTH_WEB = join(import.meta.dir, "../../../../tests/fixtures/auth-web/wrangler.jsonc");
+const authWeb = join(import.meta.dir, "../../../../tests/fixtures/auth-web/wrangler.jsonc");
 
 describe("loadFixtureEnv", () => {
   it("returns every fixture with each root's selector, and an empty --env-file", async () => {
-    const { env, args } = await loadFixtureEnv(AUTH_WEB);
+    const { env, args } = await loadFixtureEnv(authWeb);
     expect([Object.keys(env), args[0]]).toEqual([
       ["APP_KEY_A", "APP_KEY_B", "AUTH_KEY_A", "AUTH_KEY_B", "APP_KEY_ACTIVE", "AUTH_KEY_ACTIVE"],
       "--env-file",
@@ -18,8 +18,8 @@ describe("loadFixtureEnv", () => {
   });
 });
 
-const SECRETS_SOURCE = join(import.meta.dir, "../../../config/secrets.ts");
-const VALIDATION_SOURCE = join(import.meta.dir, "../../../validation/validation.ts");
+const secretsSource = join(import.meta.dir, "../../../config/secrets.ts");
+const validationSource = join(import.meta.dir, "../../../validation/validation.ts");
 
 const FIXTURE_A = "0123456789abcdef".repeat(4);
 const FIXTURE_B = "fedcba9876543210".repeat(4);
@@ -30,8 +30,8 @@ const LOCAL_TURNSTILE = "turnstile-local-value";
 const DEV_VARS_TURNSTILE = "turnstile-dev-vars-value";
 const NOT_FIXTURES = [LOCAL_A, LOCAL_B, LOCAL_TURNSTILE, DEV_VARS_TURNSTILE];
 
-const DECLARATION = `import { defineSecrets } from ${JSON.stringify(SECRETS_SOURCE)};
-import { v } from ${JSON.stringify(VALIDATION_SOURCE)};
+const DECLARATION = `import { defineSecrets } from ${JSON.stringify(secretsSource)};
+import { v } from ${JSON.stringify(validationSource)};
 
 export default defineSecrets({
   APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] },

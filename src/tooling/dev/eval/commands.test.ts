@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, it, mock } from "bun:test";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { execute } from "../../cli/execute";
@@ -8,13 +9,13 @@ import { createEvalCommand, defaultEvalEnv, listTaskIds } from "./commands";
 import { serializeRound } from "./results";
 import { roundFile, runRecord, taskResult } from "./round.fixture";
 import { removeAll, SAMPLE_FILES, sampleSpec, writeTaskDir } from "./task.fixture";
-import { callsTo, fakeWorld, sessionRequests } from "./world.fixture";
+import { answerChecksCleanly, callsTo, createFakeWorld, sessionRequests } from "./world.fixture";
 
 const roots: string[] = [];
 afterAll(() => removeAll(roots));
 
-function world(): ReturnType<typeof fakeWorld> {
-  const made = fakeWorld();
+function world(): ReturnType<typeof createFakeWorld> {
+  const made = createFakeWorld();
   roots.push(made.root);
   return made;
 }
@@ -52,13 +53,13 @@ async function exitCode(run: Promise<void>): Promise<number> {
   }
 }
 
-function writeRounds(w: ReturnType<typeof fakeWorld>, before: string, after: string): void {
+function writeRounds(w: ReturnType<typeof createFakeWorld>, before: string, after: string): void {
   mkdirSync(join(w.env.evalsDir, "results"), { recursive: true });
   writeFileSync(join(w.env.evalsDir, "results", "a.json"), before, "utf-8");
   writeFileSync(join(w.env.evalsDir, "results", "b.json"), after, "utf-8");
 }
 
-function addTask(w: ReturnType<typeof fakeWorld>, id: string): void {
+function addTask(w: ReturnType<typeof createFakeWorld>, id: string): void {
   const { root, dir } = writeTaskDir(sampleSpec(id), SAMPLE_FILES);
   roots.push(root);
   cpSync(dir, join(w.env.evalsDir, id), { recursive: true });
@@ -97,6 +98,14 @@ describe("eval compare", () => {
 });
 
 describe("eval check", () => {
+  it("exits 0 for a task that checks clean, spending no session", async () => {
+    const w = world();
+    addTask(w, "sample-task");
+    answerChecksCleanly(w);
+    expect(await exitCode(execute(createEvalCommand(w.env), ["check", "--task", "sample-task"], io()))).toBe(0);
+    expect(w.spawn.mock.calls.some(([command]) => command === "claude")).toBe(false);
+  });
+
   it("spends no session, and exits 1 when a task has a problem", async () => {
     const w = world();
     addTask(w, "sample-task");
@@ -205,5 +214,9 @@ describe("defaultEvalEnv()", () => {
     expect(env.evalsDir).toBe(join(env.checkout, "tests", "evals"));
     expect(env.treesDir.startsWith(env.checkout)).toBe(false);
     expect(env.cacheDir.startsWith(env.checkout)).toBe(false);
+  });
+
+  it("keeps the trees under the user's home, where no other local user can pre-create the directory", () => {
+    expect(defaultEvalEnv().treesDir.startsWith(`${homedir()}/`)).toBe(true);
   });
 });

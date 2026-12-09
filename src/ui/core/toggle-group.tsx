@@ -79,8 +79,6 @@ const ToggleGroupItem: FC<PropsWithChildren<ToggleGroupItemProps>> = ({
   <label
     data-slot='toggle-group-item'
     class={resolveButtonClasses({ tone: "neutral", appearance: "ghost", size, class: cn(ITEM_BASE, PRESSED_PAINT, cls) })}>
-    {/* A radio group is one tab stop with native arrow-key navigation; a checkbox group is not, which
-        is why only `type="multiple"` mounts roving focus. */}
     <input
       data-slot={slotToken("toggle-group-input", inherited)}
       type={type === "multiple" ? "checkbox" : "radio"}

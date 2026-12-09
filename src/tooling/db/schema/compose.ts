@@ -1,14 +1,14 @@
 import { dirname, join } from "node:path";
 
 import { D1_LIMITS } from "../../../storage/db/limits";
+import { isManagedObject, MANAGED_TABLE_PREFIXES } from "../../../storage/db/schema";
 import { CliError } from "../../cli/errors";
 import { executeFile } from "../d1";
 import { composesRelyingAuth, declaredMigrations, declaredSchemas, NO_SCHEMAS, rowTypesPath, snapshotPath } from "../declared";
 import { sha256 } from "../digest";
 import { formatApprovalLine, migrationFindings } from "../migrate/analysis";
 import { migrationChecksum, migrationFileName, migrationsDigest, nextMigrationNumber, readMigrations } from "../migrate/files";
-import { isManagedObject, MANAGED_TABLE_PREFIXES } from "../migrate/fingerprint";
-import { formatLintFinding, lintCentralMigration, lintMigration } from "../migrate/lint";
+import { formatLintFinding, lintCentralMigration, lintMigration, lintStatements } from "../migrate/lint";
 import type { DbRunContext } from "../types";
 import { readDesiredState } from "./desired";
 import {
@@ -28,7 +28,7 @@ import { declaredObjectNames } from "./normalize";
 import { assignOwnership, attributeDrops, declaredNamesBySource } from "./ownership";
 import { proveComposed } from "./proof";
 import { emitRowTypes } from "./row-types";
-import { cachedSchemaModel, forgeVersion, loadDesired, readScratchModel, replayBaseline, scratchModelKey } from "./scratch";
+import { cachedSchemaModel, forgeVersion, loadDesired, replayBaseline, scratchModelKey } from "./scratch";
 import { buildSchemaSnapshot, readSchemaSnapshot, writeSchemaSnapshot } from "./snapshot";
 import type { ComposeOptions, ComposeOutcome, DesiredState, OwnershipClaim, SchemaInputs, SchemaModel, SchemaRename } from "./types";
 
@@ -56,6 +56,19 @@ export function refuseWideTables(desired: SchemaModel): void {
   );
 }
 
+/** Refuses an AUTOINCREMENT a declared schema writes, naming the file and line, before anything is replayed or composed. @internal */
+export function refuseDeclaredAutoincrement(states: readonly DesiredState[]): void {
+  const findings = states.flatMap((state) => lintStatements(state.path, state.text, ["autoincrement"]));
+  if (findings.length === 0) return;
+  throw new CliError(
+    "invalid-args",
+    [
+      "a declared schema writes AUTOINCREMENT, so nothing was composed — change it there:",
+      ...findings.map((f) => `  ${formatLintFinding(f)}`),
+    ].join("\n"),
+  );
+}
+
 /** Reads the migrations on disk, every declared schema, and the snapshot. @internal */
 export function readSchemaInputs(run: DbRunContext): SchemaInputs {
   const schemas = declaredSchemas(run);
@@ -69,7 +82,7 @@ export function readSchemaInputs(run: DbRunContext): SchemaInputs {
   return { migrations: readMigrations(run), schemas, states, snapshotPath: path, snapshot: readSchemaSnapshot(run.io, path), claims };
 }
 
-/** Each declared schema with no file to read — dropped from the states on the way in, so nothing downstream can tell it was declared. @internal */
+/** Each declared schema with no file to read, dropped from the states. @internal */
 export function missingSchemas(inputs: SchemaInputs): string[] {
   return inputs.schemas
     .filter((source) => !inputs.states.some((state) => state.source === source.declared))
@@ -79,7 +92,7 @@ export function missingSchemas(inputs: SchemaInputs): string[] {
 /** The replayed model of every migration on disk, from the cache when the migrations have not changed. @internal */
 export function baselineSchemaModel(run: DbRunContext, inputs: SchemaInputs, cache: boolean): Promise<SchemaModel> {
   const key = scratchModelKey(run.io.wranglerVersion(), migrationsDigest(inputs.migrations));
-  return cachedSchemaModel(run, "baseline", key, cache, async () => readScratchModel(run, await replayBaseline(run, inputs.migrations)));
+  return cachedSchemaModel(run, "baseline", key, cache, async () => readSchemaModel(run.io, await replayBaseline(run, inputs.migrations)));
 }
 
 /** Each declared schema's digest, keyed as `config/db.config.ts` declared it — what the snapshot records and `--check` compares against. @internal */
@@ -90,7 +103,7 @@ export function declaredDigests(states: readonly DesiredState[]): Record<string,
 /** The model every declared schema builds together, from the cache when none of them has changed. @internal */
 export function desiredSchemaModel(run: DbRunContext, inputs: SchemaInputs, cache: boolean): Promise<SchemaModel> {
   const key = scratchModelKey(run.io.wranglerVersion(), sha256(inputs.states.map((state) => `${state.source}\0${state.digest}`).join("\0\0")));
-  return cachedSchemaModel(run, "desired", key, cache, async () => readScratchModel(run, await loadDesired(run, inputs.states)));
+  return cachedSchemaModel(run, "desired", key, cache, async () => readSchemaModel(run.io, await loadDesired(run, inputs.states)));
 }
 
 function restampMigration(run: DbRunContext, inputs: SchemaInputs, name: string, dryRun: boolean): ComposeOutcome {
@@ -118,11 +131,7 @@ function restampMigration(run: DbRunContext, inputs: SchemaInputs, name: string,
   const say = (line: string) => {
     if (!run.json) run.print(line);
   };
-  const stamp = {
-    desired: declaredDigests(inputs.states),
-    baseline: migrationsDigest(inputs.migrations.slice(0, index)),
-    forge: forgeVersion(run.io),
-  };
+  const stamp = { desired: target.stamp.desired, baseline: migrationsDigest(inputs.migrations.slice(0, index)), forge: target.stamp.forge };
   const sql = `${formatComposeHeader(stamp, header.body)}${header.body}`;
   const plan = [`restamped ${target.name}`];
   if (dryRun) {
@@ -168,6 +177,7 @@ export async function composeMigration(run: DbRunContext, options: ComposeOption
   if (missing.length > 0) throw new CliError("invalid-args", missing.join("\n"));
   if (options.restamp !== undefined) return restampMigration(run, inputs, options.restamp, options.dryRun);
   if (inputs.schemas.length === 0) return composeFromNoSchema(run, inputs, options.dryRun);
+  refuseDeclaredAutoincrement(inputs.states);
 
   const renames: SchemaRename[] = options.renames.map(parseSchemaRename);
   const migrationsDir = declaredMigrations(run).path;
@@ -182,7 +192,6 @@ export async function composeMigration(run: DbRunContext, options: ComposeOption
   const renameProblems = checkSchemaRenames(baseline, renames);
   if (renameProblems.length > 0) throw new CliError("invalid-args", renameProblems.join("\n"));
   if (renames.length > 0) {
-    // The rename runs on a real SQLite, which rewrites every index, trigger and REFERENCES that names the old name.
     const home = await replayBaseline(run, inputs.migrations);
     const file = join(home.dir, "renames.sql");
     run.io.writeText(
@@ -311,7 +320,6 @@ export async function composeMigration(run: DbRunContext, options: ComposeOption
   run.io.mkdir(migrationsDir);
   run.io.writeText(path, sql);
   const next = [...inputs.migrations, { name: file.slice(0, -".sql".length), sha256: migrationChecksum(sql) }];
-  // The proof's replay is exactly the baseline the next compose or `--check --replay` will want, so it is cached under that key now.
   await cachedSchemaModel(run, "baseline", scratchModelKey(run.io.wranglerVersion(), migrationsDigest(next)), false, () =>
     Promise.resolve(proven.model),
   );

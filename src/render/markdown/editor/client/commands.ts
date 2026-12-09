@@ -17,7 +17,7 @@ export const viewportDraft = StateField.define<DraftCell>({
 });
 
 /** Answers the editing core's draft of `state`'s text, revising the held draft at most once per text. @internal */
-export function draftOf(state: EditorState): EditorDraft {
+export function readDraft(state: EditorState): EditorDraft {
   const cell = state.field(viewportDraft);
   if (cell.draft === undefined) {
     const text = state.doc.toString();
@@ -27,7 +27,7 @@ export function draftOf(state: EditorState): EditorDraft {
 }
 
 /** Answers the transaction that applies an edit of the editing core under `userEvent`. @internal */
-export function editTransaction(edit: EditorEdit, userEvent: string): TransactionSpec {
+export function createEditTransaction(edit: EditorEdit, userEvent: string): TransactionSpec {
   return {
     changes: { from: edit.from, to: edit.to, insert: edit.insert },
     ...(edit.selection === null ? {} : { selection: { anchor: edit.selection.from, head: edit.selection.to } }),
@@ -66,7 +66,7 @@ function lineBreak(range: SelectionRange): EditorEdit {
 /** Continues the list at each caret on Enter, breaking the line plainly at the others, or declines where no caret ends an item. @internal */
 export const continueListCommand: StateCommand = ({ state, dispatch }) => {
   if (state.readOnly) return false;
-  const draft = draftOf(state);
+  const draft = readDraft(state);
   return runEdits(state, dispatch, "input", (range) => continueList(draft, range), lineBreak);
 };
 

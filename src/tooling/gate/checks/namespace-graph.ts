@@ -1,18 +1,18 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
-import { checkResult, createFailure, createEmptyScanResult } from "../finding";
+import { createCheckResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { buildGraph, diffEdgeModules, diffGraph, findEnumerations, publishedSubpaths } from "./namespace-graph-parse";
-import { readPackageImports } from "./package-imports";
+import { readPackageImports, unreadableImports } from "./package-imports";
 import { collectFiles, isTestSource } from "./source-scan";
 import { readTsconfigPaths } from "./tsconfig-paths";
 import type { ExportsMap } from "./types";
 import type { DeclaredGraph, GraphFinding, SourceFile } from "./types";
-import type { NamespaceGraphCheckConfig } from "./types";
+import type { NamespaceGraphCheckOptions } from "./types";
 
 /** The directory of every `mod.ts` the exports map names, plus the sealed-internal barrels. @public */
-export function resolveNamespaces(map: ExportsMap, sealedInternal: readonly string[] = [], sourceDir = "src"): string[] {
+export function findNamespaces(map: ExportsMap, sealedInternal: readonly string[] = [], sourceDir = "src"): string[] {
   const dirs = new Set<string>();
   const targets = Object.values(map)
     .map((entry) => (typeof entry === "string" ? entry : (entry.import ?? entry.types)))
@@ -27,7 +27,7 @@ export function resolveNamespaces(map: ExportsMap, sealedInternal: readonly stri
   return [...dirs].sort();
 }
 
-function resolveSources(root: string, sourceDir: string): SourceFile[] {
+function readSourceFiles(root: string, sourceDir: string): SourceFile[] {
   return collectFiles(root, sourceDir, (name) => /\.tsx?$/.test(name))
     .filter((path) => !isTestSource(path))
     .map((path) => ({ path, source: readFileSync(resolve(root, path), "utf-8") }));
@@ -118,27 +118,29 @@ export function validateNoEnumeration(lines: readonly string[], doc: string, nam
   return findings;
 }
 
-/** Run all three checks. @public */
-export function checkNamespaceGraph(config: NamespaceGraphCheckConfig): CheckResult {
+/** Diffs the observed cross-namespace imports against the declared graph. @public */
+export function checkNamespaceGraph(config: NamespaceGraphCheckOptions): CheckResult {
   const sourceDir = config.sourceDir ?? "src";
-  const namespaces = resolveNamespaces(config.exports, config.sealedInternal ?? [], sourceDir);
+  const namespaces = findNamespaces(config.exports, config.sealedInternal ?? [], sourceDir);
   if (namespaces.length === 0) return createEmptyScanResult(`\`${sourceDir}\` resolved no namespace from the export map`, "namespace-graph");
 
-  const sources = resolveSources(config.root, sourceDir);
+  const sources = readSourceFiles(config.root, sourceDir);
   if (sources.length === 0) return createEmptyScanResult(`\`${sourceDir}\` matched no source`, "namespace-graph");
   const aliases = readTsconfigPaths(config.root);
   if (!aliases.ok)
-    return checkResult(
+    return createCheckResult(
       [createFailure(aliases.error, { file: "tsconfig.json", detail: ["an alias the gate cannot read may hide a cross-namespace edge"] })],
       "",
     );
-  const imports = readPackageImports(config.root);
+  const read = readPackageImports(config.root);
+  if (!read.ok) return createCheckResult([unreadableImports(read.error, "hide a cross-namespace edge")], "");
+  const imports = read.data;
   const published = publishedSubpaths(config.packageName, config.exports);
-  const observed = buildGraph(sources, namespaces, imports, published, aliases.data);
+  const observed = buildGraph(sources, namespaces, imports, published, aliases.data, sourceDir);
 
   const findings: Finding[] = [
     ...diffGraph(observed, config.graph, namespaces),
-    ...diffEdgeModules(sources, config.graph, namespaces, imports, published, aliases.data),
+    ...diffEdgeModules(sources, config.graph, namespaces, imports, published, aliases.data, sourceDir),
   ].map(graphFindingToFailure);
 
   findings.push(...validateNoValueCycles(config.graph.edges));
@@ -154,5 +156,5 @@ export function checkNamespaceGraph(config: NamespaceGraphCheckConfig): CheckRes
 
   const edgeCount = namespaces.reduce((total, namespace) => total + Object.keys(config.graph.edges[namespace] ?? {}).length, 0);
 
-  return checkResult(findings, `${namespaces.length} namespaces, ${edgeCount} declared edges — every import matches the declaration.`);
+  return createCheckResult(findings, `${namespaces.length} namespaces, ${edgeCount} declared edges — every import matches the declaration.`);
 }

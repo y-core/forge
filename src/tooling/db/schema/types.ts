@@ -1,4 +1,4 @@
-import type { DeclaredPath, Migration } from "../types";
+import type { DeclaredPath, Migration, SqlAffinity } from "../types";
 
 /** What one piece of SQL text is: prose, a literal, a name, a word, or punctuation. @internal */
 export type SqlTokenKind = "space" | "comment" | "string" | "identifier" | "word" | "punct";
@@ -90,7 +90,7 @@ export interface SchemaIndex {
   readonly normalized: string;
 }
 
-/** One trigger. @internal */
+/** @internal */
 export interface SchemaTrigger {
   readonly name: string;
   readonly table: string;
@@ -98,7 +98,7 @@ export interface SchemaTrigger {
   readonly normalized: string;
 }
 
-/** One view. @internal */
+/** @internal */
 export interface SchemaView {
   readonly name: string;
   readonly sql: string;
@@ -113,7 +113,7 @@ export interface SchemaModel {
   readonly views: readonly SchemaView[];
 }
 
-/** Bumped when the model's shape or normalization changes, so a cached model is rebuilt rather than misread. @internal */
+/** Bumped when the model's shape or normalization changes. @internal */
 export const SCHEMA_MODEL_VERSION = 3;
 
 /** One `--rename`: a table, or a column of one. @internal */
@@ -149,6 +149,7 @@ export type DataDependentStep =
   | { readonly kind: "not-null"; readonly table: string; readonly column: string; readonly defaulted: boolean }
   | { readonly kind: "column-check"; readonly table: string; readonly column: string; readonly check: string }
   | { readonly kind: "strict-type"; readonly table: string; readonly column: string; readonly from: string; readonly to: string }
+  | { readonly kind: "affinity"; readonly table: string; readonly column: string; readonly from: SqlAffinity; readonly to: SqlAffinity }
   | { readonly kind: "table-check"; readonly table: string; readonly column: null; readonly check: string }
   | { readonly kind: "becomes-strict"; readonly table: string; readonly column: null };
 
@@ -164,11 +165,11 @@ export interface SchemaDiff {
   readonly refusals: readonly string[];
   /** Each rebuild step whose success depends on the rows already there; advisory. */
   readonly dataDependent: readonly DataDependentStep[];
-  /** Baseline tables whose FOREIGN KEY points at a dropped table; each is rebuilt before the drop, so no ON DELETE action fires into it. */
+  /** Baseline tables whose FOREIGN KEY points at a dropped table, each rebuilt before the drop. */
   readonly dropDependents: readonly string[];
 }
 
-/** Which scratch database a step uses — the replayed migrations, the desired files, a fixture's own, or the target's schema copied for the migration analysis — each kept apart so one cannot wipe another's. @internal */
+/** Which scratch database a step uses: the replayed migrations, the desired files, a fixture's own, or the target's schema copy. @internal */
 export type ScratchSide = "baseline" | "desired" | "fixture" | "analysis" | "seed";
 
 /** Everything the schema verbs read from disk before any database is touched. @internal */
@@ -183,7 +184,7 @@ export interface SchemaInputs {
   readonly claims: readonly OwnershipClaim[];
 }
 
-/** What compose hands its proof: the emitted SQL, the models before the renames and after the migration, and the plan's renames and row-dependent steps. @internal */
+/** What compose hands its proof. @internal */
 export interface ComposeProofInput {
   readonly sql: string;
   readonly baseline: SchemaModel;
@@ -216,12 +217,12 @@ export interface DesiredState {
   readonly digest: string;
 }
 
-/** `schema.snapshot.json`: what the last compose or snapshot saw, which is what the deletion rule and `--check` read. @internal */
+/** `schema.snapshot.json`: what the last compose or snapshot saw. @internal */
 export interface SchemaSnapshot {
   readonly version: number;
   /** Every declared schema it was written from, keyed as `config/db.config.ts` declared it. */
   readonly desired: Readonly<Record<string, string>>;
-  /** The object names each declared schema held, as written and sorted — read to name who declared a dropped object, and never to decide what is dropped. */
+  /** The object names each declared schema held, as written and sorted. */
   readonly declared: Readonly<Record<string, readonly string[]>>;
   /** Digest over the migrations as they stood after the compose. */
   readonly migrationsDigest: string;
@@ -269,7 +270,7 @@ export interface SchemaCheckReport {
   readonly snapshotPath: string | null;
   /** Each declared schema, as `config/db.config.ts` names it. */
   readonly schemas: readonly string[];
-  /** Null when nothing is declared and no snapshot exists, so there is nothing to hold in step. */
+  /** Null when nothing is declared and no snapshot exists. */
   readonly problems: readonly string[] | null;
 }
 

@@ -44,7 +44,7 @@ describe("kvHandler.reconcile()", () => {
     expect(res.results).toHaveLength(0);
   });
 
-  it("reports exists when remote namespace found", async () => {
+  it("reports in-sync when the remote namespace is found", async () => {
     const fetchFn = makeFetch([{ id: "ns-1", title: "MY_KV" }]);
     const ctx = makeCtx({ fetch: fetchFn });
     const res = await kvHandler.reconcile([{ binding: "MY_KV" }], ctx);
@@ -112,8 +112,6 @@ describe("kvHandler.reconcile()", () => {
 
 describe("kvHandler.reconcile() — the id is the identity", () => {
   it("matches by id even when the namespace is titled something else", async () => {
-    // The duplicate-creation bug: a title-only lookup misses a namespace provisioned
-    // outside this tool, and --commit would create a second namespace beside it.
     const fetchFn = makeFetch([{ id: "ns-legacy", title: "hand-made-cache" }]);
     const ctx = makeCtx({ fetch: fetchFn, prefix: "PROJ" });
 

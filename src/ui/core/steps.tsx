@@ -29,7 +29,6 @@ interface StepProps extends Omit<JSX.IntrinsicElements["li"], "children"> {
 const StepsRoot: FC<StepsRootProps> = ({ orientation = "horizontal", tone = "primary", class: cls, children, "data-slot": inherited, ...rest }) => (
   <ol
     data-slot={slotToken("steps", inherited)}
-    {...createStateAttrs({ orientation })}
     class={cn(toneTokens(tone), orientation === "vertical" ? "flex flex-col gap-4" : "flex gap-4", cls)}
     {...rest}>
     {children}
@@ -46,8 +45,6 @@ const Step: FC<StepProps> = ({ state = "upcoming", marker, stateLabel, class: cl
     <span data-slot='steps-marker' aria-hidden='true' class={cn(STEP_MARKER, STEP_MARKER_TONE)}>
       {marker}
     </span>
-    {/* The states differ only in color, and the marker is `aria-hidden`. `aria-current` marks
-        where the reader *is*; nothing else marked what is finished. */}
     <span class='sr-only'>{stateLabel ?? STEP_STATE_LABELS[state]}</span>
     <span data-slot='steps-label'>{children}</span>
   </li>

@@ -1,18 +1,30 @@
-import { createLogger } from "../../logging/logger";
 import type { Logger } from "../../logging/types";
+import type { Result } from "../../result/types";
 import { sql } from "../../storage/db/sql";
 import type { D1Client } from "../../storage/db/types";
 import { summarizeAuthFailure } from "../errors";
-import { authLimit } from "../limits";
-import { assertAuthClientId, authBackChannelTimeout, createAuthBackChannelClient, logAuthBackChannelFailure } from "./back-channel";
-import type { AuthDeletionSyncOptions, AuthDeletionSyncReport } from "./types";
+import { resolveAuthLimit } from "../limits";
+import {
+  assertAuthClientId,
+  resolveAuthBackChannelTimeout,
+  createAuthBackChannelClient,
+  logAuthBackChannelFailure,
+  relyingFallbackLogger,
+} from "./back-channel";
+import type { AuthBackChannelFailure, AuthDeletionSyncOptions, AuthDeletionSyncReport, AuthUserExistsOptions } from "./types";
 
 const OPERATION = "syncAuthDeletions";
 
 const MAX_PAGES_DEFAULT = 20;
 const MAX_PAGES_CEILING = 1_000;
 
-const fallbackLogger = createLogger("auth/relying");
+/** Asks the auth host whether `userId` still names an account: `false` only on its answer, and a failure for an outage or a refusal. @public */
+export async function checkAuthUserExists(options: AuthUserExistsOptions, userId: string): Promise<Result<boolean, AuthBackChannelFailure>> {
+  assertAuthClientId("checkAuthUserExists", options.clientId);
+  const { binding, clientId, clientSecret } = options;
+  const timeoutMs = resolveAuthBackChannelTimeout("checkAuthUserExists", options.timeoutMs);
+  return createAuthBackChannelClient({ binding, clientId, clientSecret, timeoutMs }).userExists(userId);
+}
 
 async function readCursor(db: D1Client): Promise<number | null> {
   const read = await db.queryOne<{ last_seq: number }>(sql`SELECT last_seq FROM auth_deletion_cursor WHERE id = 1`);
@@ -20,9 +32,9 @@ async function readCursor(db: D1Client): Promise<number | null> {
   return read.data?.last_seq ?? 0;
 }
 
-// Never moved backwards: two overlapping runs each hand the same page over, and whichever writes
-// last must not rewind the other's progress.
 async function advanceCursor(db: D1Client, seq: number, at: number): Promise<boolean> {
+  // Never moved backwards: two overlapping runs each hand the same page over, and whichever writes
+  // last must not rewind the other's progress.
   const written = await db.execute(
     sql`INSERT INTO auth_deletion_cursor (id, last_seq, updated_at) VALUES (1, ${seq}, ${at})
         ON CONFLICT (id) DO UPDATE SET last_seq = excluded.last_seq, updated_at = excluded.updated_at
@@ -42,12 +54,10 @@ async function failed(
   return { status: "failed", ...report };
 }
 
-// The cursor is written only after `onDeletions` returns for the page, so a crash or a throw between
-// the two hands the same page over again next run: at least once, never skipped (`AUTH_CENTRAL.md` §7).
 /** Pulls the auth host's deletion feed from the app's cursor, hands each page to `onDeletions`, and advances the cursor past a page only once `onDeletions` returned for it. @public */
 export async function syncAuthDeletions(options: AuthDeletionSyncOptions): Promise<AuthDeletionSyncReport> {
   assertAuthClientId(OPERATION, options.clientId);
-  const maxPages = authLimit(OPERATION, "maxPages", options.maxPages, {
+  const maxPages = resolveAuthLimit(OPERATION, "maxPages", options.maxPages, {
     fallback: MAX_PAGES_DEFAULT,
     min: 1,
     max: MAX_PAGES_CEILING,
@@ -55,8 +65,13 @@ export async function syncAuthDeletions(options: AuthDeletionSyncOptions): Promi
     ceiling: "one run must end inside a cron's time limit; the next run continues from the cursor",
   });
   const { binding, clientId, clientSecret, db } = options;
-  const client = createAuthBackChannelClient({ binding, clientId, clientSecret, timeoutMs: authBackChannelTimeout(OPERATION, options.timeoutMs) });
-  const log = options.logger ?? fallbackLogger;
+  const client = createAuthBackChannelClient({
+    binding,
+    clientId,
+    clientSecret,
+    timeoutMs: resolveAuthBackChannelTimeout(OPERATION, options.timeoutMs),
+  });
+  const log = options.logger ?? relyingFallbackLogger;
   const now = options.now ?? Date.now;
 
   const start = await readCursor(db);

@@ -3,8 +3,8 @@ import { describe, expect, it } from "bun:test";
 import type { RefuseHook } from "../../../context/types";
 import { AUTH_SESSION_MAX_MS } from "../../config";
 import type { AuthSessionStore } from "../../types";
-import { fakeAuthServicesResolver, fakeFactorRegistry, fakeFactorStore } from "../../web/web.fixture";
-import { authorizeUrl, fakeIssuerStores, issuerBrowser, ISSUER_ROUTES, mountIssuer, NOTES } from "./front.fixture";
+import { createFakeAuthServicesResolver, createFakeFactorRegistry, createFakeFactorStore } from "../../web/web.fixture";
+import { authorizeUrl, createFakeIssuerStores, issuerBrowser, issuerRoutes, mountIssuer, NOTES } from "./front.fixture";
 import type { IssuerMountOptions } from "./front.fixture";
 import { createAuthIssuerGuards } from "./guards";
 import type { AuthIssuerGuardOptions } from "./types";
@@ -13,10 +13,10 @@ const onRefuse: RefuseHook = () => undefined;
 
 function contributionOptions(): AuthIssuerGuardOptions {
   return {
-    routes: ISSUER_ROUTES,
-    auth: { services: fakeAuthServicesResolver(), signinPath: "/auth/signin" },
+    routes: issuerRoutes,
+    auth: { services: createFakeAuthServicesResolver(), signinPath: "/auth/signin" },
     enrollment: {
-      factors: () => fakeFactorRegistry([]),
+      factors: () => createFakeFactorRegistry([]),
       enrollmentPaths: { kinds: { passkey: "/auth/enroll/passkey" } },
       stepUpPath: "/auth/verify",
       settledPath: "/",
@@ -77,9 +77,9 @@ describe("createAuthIssuerGuards — construction", () => {
   it("refuses enrollment paths that name no page, since every owed enrollment would have nowhere to go", () => {
     expect(() =>
       createAuthIssuerGuards({
-        routes: ISSUER_ROUTES,
-        auth: { services: fakeAuthServicesResolver(), signinPath: "/auth/signin" },
-        enrollment: { factors: () => fakeFactorRegistry([]), enrollmentPaths: { kinds: {} }, stepUpPath: "/auth/verify", settledPath: "/" },
+        routes: issuerRoutes,
+        auth: { services: createFakeAuthServicesResolver(), signinPath: "/auth/signin" },
+        enrollment: { factors: () => createFakeFactorRegistry([]), enrollmentPaths: { kinds: {} }, stepUpPath: "/auth/verify", settledPath: "/" },
         web: {},
         origin: { allowedOrigins: ["https://auth.example.test"] },
         rateLimit: { binding: "LIMITER" },
@@ -89,7 +89,7 @@ describe("createAuthIssuerGuards — construction", () => {
 });
 
 async function signedInWith(options: Omit<IssuerMountOptions<AuthSessionStore>, "sessions" | "userId">) {
-  const stores = fakeIssuerStores();
+  const stores = createFakeIssuerStores();
   const browser = issuerBrowser(mountIssuer({ ...options, stores }).app);
   expect((await browser.signIn()).status).toBe(204);
   return { browser, stores };
@@ -101,7 +101,7 @@ function redirectOf(res: Response): [number, string, Record<string, string>] {
 }
 
 describe("/authorize — a signed-in user who owes a second-factor enrollment", () => {
-  const owesTotp = () => fakeFactorRegistry(["totp-app"], ["totp-app"]);
+  const owesTotp = () => createFakeFactorRegistry(["totp-app"], ["totp-app"]);
 
   it("is refused a code and sent to enroll, returning to the same /authorize request", async () => {
     const { browser, stores } = await signedInWith({ factors: owesTotp() });
@@ -122,7 +122,7 @@ describe("/authorize — a signed-in user who owes a second-factor enrollment", 
   });
 
   it("who holds another second factor verifies first, and enrolls once stepped up, returning to /authorize each time", async () => {
-    const factors = fakeFactorRegistry(["passkey", "totp-app"], ["totp-app"], fakeFactorStore(["passkey"]));
+    const factors = createFakeFactorRegistry(["passkey", "totp-app"], ["totp-app"], createFakeFactorStore(["passkey"]));
     const stale = await signedInWith({ factors });
     const fresh = await signedInWith({ factors, stepUpAt: Date.now() });
     expect([
@@ -134,7 +134,7 @@ describe("/authorize — a signed-in user who owes a second-factor enrollment", 
 
   it("is refused with 503 and no redirect when the factor store cannot say what is owed", async () => {
     const { browser, stores } = await signedInWith({
-      factors: fakeFactorRegistry(["totp-app"], ["totp-app"], fakeFactorStore([], { down: true })),
+      factors: createFakeFactorRegistry(["totp-app"], ["totp-app"], createFakeFactorStore([], { down: true })),
     });
     const res = await browser.get(authorizeUrl());
     expect([res.status, res.headers.get("location"), await res.text(), stores.codes.issued.size]).toEqual([503, null, "Service Unavailable", 0]);
@@ -162,7 +162,7 @@ describe("createAuthIssuerGuards — one return parameter", () => {
 
 describe("/authorize — a signed-in user who owes no enrollment", () => {
   it.each([
-    ["has enrolled every mandatory factor", fakeFactorRegistry(["totp-app"], ["totp-app"], fakeFactorStore(["totp-app"]))],
+    ["has enrolled every mandatory factor", createFakeFactorRegistry(["totp-app"], ["totp-app"], createFakeFactorStore(["totp-app"]))],
     ["is offered no mandatory factor", undefined],
   ])("receives a code when the user %s", async (_name, factors) => {
     const { browser, stores } = await signedInWith({ stepUpAt: Date.now(), ...(factors === undefined ? {} : { factors }) });

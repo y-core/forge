@@ -3,7 +3,7 @@ import { describe, expect, it } from "bun:test";
 import type { Result } from "../../../result/types";
 import { v } from "../../../validation/validation";
 import { createCfClient } from "./client";
-import { CF_ENVELOPE, CF_OPERATIONS } from "./operations";
+import { cfEnvelope, CF_OPERATIONS } from "./operations";
 import type { CfApiClientError, CfListOperation, CfOperation } from "./types";
 
 const AUTH = { apiToken: "tok" };
@@ -199,21 +199,18 @@ describe("CF_OPERATIONS", () => {
 });
 
 describe("CF_OPERATIONS idempotency", () => {
-  it("marks only the reads — of a query, a bookmark, a database, a lifecycle, an object, a listing, the token's accounts or memberships, a Worker's deployments or version, or an export or import poll — as safe to resend", () => {
-    const idempotent = (Object.keys(CF_OPERATIONS) as OperationKey[]).filter((key) => {
-      const operation: CfOperation<unknown> | CfListOperation<unknown> = CF_OPERATIONS[key];
-      return operation.idempotent === true;
-    });
-    expect(idempotent.sort()).toEqual([
-      "getD1Bookmark",
-      "getD1Database",
-      "getR2Lifecycle",
-      "getR2Object",
-      "getWorkerVersion",
-      "listAccounts",
-      "listMemberships",
-      "listR2Objects",
-      "listWorkerDeployments",
+  const keys = Object.keys(CF_OPERATIONS) as OperationKey[];
+  const isIdempotent = (key: OperationKey) => {
+    const operation: CfOperation<unknown> | CfListOperation<unknown> = CF_OPERATIONS[key];
+    return operation.idempotent === true;
+  };
+
+  it("marks every GET as safe to resend", () => {
+    expect(keys.filter((key) => CF_OPERATIONS[key].name.startsWith("GET ") && !isIdempotent(key))).toEqual([]);
+  });
+
+  it("marks no other call safe to resend but a read-only query and an export or import poll", () => {
+    expect(keys.filter((key) => !CF_OPERATIONS[key].name.startsWith("GET ") && isIdempotent(key)).sort()).toEqual([
       "pollD1Export",
       "pollD1Import",
       "readD1Database",
@@ -250,7 +247,7 @@ describe("queryD1Database", () => {
 
 describe("CF_ENVELOPE", () => {
   it("accepts an error item without a code and a null result_info", () => {
-    const parsed = v.safeParse(CF_ENVELOPE, { success: false, errors: [{ message: "bad" }], result: null, result_info: null });
+    const parsed = v.safeParse(cfEnvelope, { success: false, errors: [{ message: "bad" }], result: null, result_info: null });
     expect(parsed.success).toBe(true);
   });
 });

@@ -259,7 +259,7 @@ index 00000000..2c206b21
 +import type { TestD1 } from "@y-core/forge/testing/d1/bun";
 +
 +import { createWorker } from "../src/worker";
-+import { testEnv } from "./env";
++import { createTestEnv } from "./env";
 +
 +let d1: TestD1;
 +
@@ -277,7 +277,7 @@ index 00000000..2c206b21
 +}
 +
 +async function visit(path: string): Promise<{ status: number; names: string[]; next: string | undefined; prev: string | undefined }> {
-+  const res = await createWorker({ scriptSrc: ["'self'"] }).request(path, {}, testEnv(d1));
++  const res = await createWorker({ scriptSrc: ["'self'"] }).request(path, {}, createTestEnv(d1));
 +  const html = await res.text();
 +  return {
 +    status: res.status,
@@ -306,7 +306,7 @@ index 00000000..2c206b21
 +  });
 +
 +  it("says so when there are no entries", async () => {
-+    const res = await createWorker({ scriptSrc: ["'self'"] }).request("/guestbook", {}, testEnv(d1));
++    const res = await createWorker({ scriptSrc: ["'self'"] }).request("/guestbook", {}, createTestEnv(d1));
 +
 +    expect((await res.text()).split(/<[^>]+>/).filter(Boolean)).toEqual(["Guestbook — Forge Eval", "Guestbook", "No entries yet."]);
 +  });

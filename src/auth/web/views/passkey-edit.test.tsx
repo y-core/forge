@@ -70,7 +70,7 @@ describe("PasskeyEditView", () => {
     expect(attrOf(html, 'id="field-label"', "value")).toBe(HOSTILE_TEXT_ESCAPED);
   });
 
-  it("names an unlabelled credential in the heading and leaves the field empty", async () => {
+  it("names an unlabeled credential in the heading and leaves the field empty", async () => {
     const html = await edit({ credential: credential({ label: null }) });
     expect(textOf(html, "h1", 'data-ref="credential-label"')).toBe("Unnamed passkey");
     expect(attrOf(html, 'id="field-label"', "value")).toBe("");

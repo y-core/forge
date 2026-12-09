@@ -3,8 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { WARDEN_ROOT } from "../paths";
-import { seed, seedFiles } from "./seed";
+import { wardenRoot } from "../paths";
+import { writeSeedFiles, listSeedFiles } from "./seed";
 
 const roots: string[] = [];
 afterAll(() => {
@@ -24,7 +24,7 @@ function tree(files: Record<string, string>, prefix: string): string {
 
 describe("seedFiles()", () => {
   it("selects the CLAUDE.md seed by kind and shares AGENTS.md — settings.json is synced, never seeded", () => {
-    expect(seedFiles("/warden/claude", "apps")).toEqual([
+    expect(listSeedFiles("/warden/claude", "apps")).toEqual([
       { file: "CLAUDE.md", from: "/warden/claude/seed/CLAUDE.apps.md" },
       { file: "AGENTS.md", from: "/warden/claude/seed/AGENTS.md" },
     ]);
@@ -36,7 +36,7 @@ describe("seed()", () => {
     const source = tree({ "CLAUDE.md": "corpus", "AGENTS.md": "corpus" }, "warden-seed-from-");
     const repo = tree({ "CLAUDE.md": "the repository's own" }, "warden-seed-repo-");
 
-    const results = seed(
+    const results = writeSeedFiles(
       repo,
       [
         { file: "CLAUDE.md", from: join(source, "CLAUDE.md") },
@@ -58,7 +58,7 @@ describe("seed()", () => {
     const repo = mkdtempSync(join(tmpdir(), "warden-seed-nested-repo-"));
     roots.push(repo);
 
-    seed(repo, [{ file: ".claude/settings.json", from: join(source, "settings.json") }], "forge");
+    writeSeedFiles(repo, [{ file: ".claude/settings.json", from: join(source, "settings.json") }], "forge");
 
     expect(readFileSync(join(repo, ".claude/settings.json"), "utf-8")).toBe("{}");
   });
@@ -67,7 +67,7 @@ describe("seed()", () => {
     const repo = mkdtempSync(join(tmpdir(), "warden-seed-missing-"));
     roots.push(repo);
 
-    expect(seed(repo, [{ file: "AGENTS.md", from: join(tmpdir(), "warden-absent-seed") }], "forge")).toEqual([]);
+    expect(writeSeedFiles(repo, [{ file: "AGENTS.md", from: join(tmpdir(), "warden-absent-seed") }], "forge")).toEqual([]);
   });
 
   it("renders the slug into a seeded file", () => {
@@ -75,18 +75,17 @@ describe("seed()", () => {
     const repo = mkdtempSync(join(tmpdir(), "warden-seed-render-repo-"));
     roots.push(repo);
 
-    seed(repo, [{ file: "CLAUDE.md", from: join(source, "CLAUDE.md") }], "starter");
+    writeSeedFiles(repo, [{ file: "CLAUDE.md", from: join(source, "CLAUDE.md") }], "starter");
 
     expect(readFileSync(join(repo, "CLAUDE.md"), "utf-8")).toBe("/mcp/starter");
   });
 
-  // AGENT_WORKFLOW.md §4b puts every agent in the repository's own checkout; a shared literal would point two repositories at one.
-  it("names the repository's own checkout in each shipped CLAUDE.md seed", () => {
+  it("names the repository's own checkout in each shipped CLAUDE.md seed, never another repository's", () => {
     for (const kind of ["libs", "apps"] as const) {
       const repo = mkdtempSync(join(tmpdir(), `warden-seed-checkout-${kind}-`));
       roots.push(repo);
 
-      seed(repo, seedFiles(join(WARDEN_ROOT, "claude"), kind), "cornellaw");
+      writeSeedFiles(repo, listSeedFiles(join(wardenRoot, "claude"), kind), "cornellaw");
 
       const text = readFileSync(join(repo, "CLAUDE.md"), "utf-8");
       expect([kind, text.includes("`/src/cornellaw`"), text.includes("/src/forge"), text.includes("~/work/")]).toEqual([kind, true, false, false]);

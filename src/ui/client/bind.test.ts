@@ -2,7 +2,7 @@ import { describe, expect, it, spyOn } from "bun:test";
 
 import { applyStateToElement } from "../contracts/state-attrs";
 import { bindControls, isChosen, paintControl, readControl } from "./bind";
-import { FakeEvent, fakeTree, installCssEscape } from "./dom.fixture";
+import { FakeEvent, createFakeTree, installCssEscape } from "./dom.fixture";
 import type { FakeElement } from "./dom.fixture";
 import { createSignal } from "./signal";
 
@@ -37,7 +37,7 @@ function multiSelect(values: string[], selected: string[]): Control {
 }
 
 const checkbox = (value: string, checked: boolean) => {
-  const { el } = fakeTree();
+  const { el } = createFakeTree();
   const input = el("INPUT", { "data-value": value });
   input.checked = checked;
   return input as unknown as Control;
@@ -46,7 +46,7 @@ const checkbox = (value: string, checked: boolean) => {
 describe("readControl", () => {
   it("leaves a multi-select untouched when the control carries no data-value", () => {
     const current = ["a"];
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     expect(readControl(el("INPUT") as unknown as Control, current)).toBe(current);
   });
 
@@ -82,7 +82,7 @@ describe("readControl", () => {
     expect(readControl(checkbox("false", true), true)).toBe(false);
     expect(readControl(checkbox("", true), false)).toBe(false);
     expect(readControl(surrogate("false") as unknown as Control, true)).toBe(false);
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     const plain = el("INPUT");
     plain.checked = true;
     expect(readControl(plain as unknown as Control, false)).toBe(true);
@@ -91,7 +91,7 @@ describe("readControl", () => {
   });
 
   it("coerces to the type the signal already holds", () => {
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     const numeric = el("INPUT", { "data-value": "42" });
     expect(readControl(numeric as unknown as Control, 0)).toBe(42);
     const text = el("INPUT");
@@ -100,7 +100,7 @@ describe("readControl", () => {
   });
 
   it("reports NaN rather than 0 for a numeric field the reader has emptied", () => {
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     const numeric = el("INPUT");
     numeric.value = "";
     expect(readControl(numeric as unknown as Control, 7)).toBeNaN();
@@ -109,7 +109,7 @@ describe("readControl", () => {
   });
 
   it("reports NaN for an unparseable number, leaving the signal a number", () => {
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     const numeric = el("INPUT");
     for (const partial of ["-", "e", "1.2.3"]) {
       numeric.value = partial;
@@ -137,6 +137,13 @@ describe("isChosen", () => {
 
   it("treats a control with no data-value as tagged with the empty string", () => {
     expect(isChosen(surrogate() as unknown as Control, "")).toBe(true);
+  });
+
+  it("chooses no item for an unset value, even one tagged with its string form", () => {
+    expect([isChosen(surrogate("null") as unknown as Control, null), isChosen(surrogate("undefined") as unknown as Control, undefined)]).toEqual([
+      false,
+      false,
+    ]);
   });
 });
 
@@ -184,8 +191,26 @@ describe("paintControl", () => {
     expect(writes).toBe(1);
   });
 
+  it.each([null, undefined])("paints an unset %p value as an empty field, never its string form", (unset) => {
+    const { el } = createFakeTree();
+    const input = el("INPUT");
+    input.value = "typed";
+    paintControl(input as unknown as Control, unset);
+    expect(input.value).toBe("");
+  });
+
+  it("paints an unset value onto a multi-select as only its empty option chosen", () => {
+    const select = multiSelect(["", "null", "a"], ["null", "a"]);
+    paintControl(select, null);
+    expect((select as unknown as { options: Array<{ value: string; selected: boolean }> }).options).toEqual([
+      { value: "", selected: true },
+      { value: "null", selected: false },
+      { value: "a", selected: false },
+    ]);
+  });
+
   it("paints a boolean signal onto an untagged control", () => {
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     const input = el("INPUT");
     paintControl(input as unknown as Control, true);
     expect(input.checked).toBe(true);
@@ -259,7 +284,7 @@ describe("paintControl", () => {
 
 describe("bindControls — mounting and disposing", () => {
   function scope() {
-    const { doc, el } = fakeTree();
+    const { doc, el } = createFakeTree();
     const form = el("FORM");
     const root = el("DIV");
     const input = el("INPUT", { "data-field": "name" });
@@ -287,6 +312,15 @@ describe("bindControls — mounting and disposing", () => {
     });
   });
 
+  it("paints a field seeded with null as empty, so the form does not submit the text null", () => {
+    const { root, input } = scope();
+    input.value = "server";
+
+    bindControls(root as unknown as HTMLElement, { name: createSignal<string | null>(null) });
+
+    expect(input.value).toBe("");
+  });
+
   it("repaints from the signals a task after a form reset has reverted the controls", () => {
     const { doc, form, root, input } = scope();
     bindControls(root as unknown as HTMLElement, { name: createSignal("ada") });
@@ -312,7 +346,7 @@ describe("bindControls — mounting and disposing", () => {
   });
 
   it("repaints after resetting a form the root wraps, which owns the control without containing the root", () => {
-    const { doc, el } = fakeTree();
+    const { doc, el } = createFakeTree();
     const root = el("DIV");
     const form = el("FORM");
     const input = el("INPUT", { "data-field": "name" });
@@ -330,7 +364,7 @@ describe("bindControls — mounting and disposing", () => {
   });
 
   it("leaves the controls alone when a form that neither contains the root nor owns a bound control resets", () => {
-    const { doc, el } = fakeTree();
+    const { doc, el } = createFakeTree();
     const root = el("DIV");
     const sibling = el("FORM");
     const input = el("INPUT", { "data-field": "name" });
@@ -346,7 +380,7 @@ describe("bindControls — mounting and disposing", () => {
   });
 
   it("picking No on a boolean Yes/No radio pair writes false", () => {
-    const { doc, el } = fakeTree();
+    const { doc, el } = createFakeTree();
     const root = el("DIV");
     const yes = el("INPUT", { "data-field": "answer", "data-value": "true" });
     const no = el("INPUT", { "data-field": "answer", "data-value": "false" });
@@ -360,6 +394,27 @@ describe("bindControls — mounting and disposing", () => {
     no.dispatchEvent(new FakeEvent("change"));
 
     expect({ signal: answer.value, yes: yes.checked, no: no.checked }).toEqual({ signal: false, yes: false, no: true });
+  });
+
+  it("is idempotent per root — a second bind returns the first disposer and adds no listener", () => {
+    const { doc, root } = scope();
+    const signals = { name: createSignal("ada") };
+
+    const first = bindControls(root as unknown as HTMLElement, signals);
+    const second = bindControls(root as unknown as HTMLElement, signals);
+
+    expect({ same: second === first, click: count(root, "click"), reset: count(doc, "reset") }).toEqual({ same: true, click: 1, reset: 1 });
+  });
+
+  it("binds the root afresh once its first binding is disposed", () => {
+    const { root } = scope();
+    const signals = { name: createSignal("ada") };
+    const first = bindControls(root as unknown as HTMLElement, signals);
+    first();
+
+    const second = bindControls(root as unknown as HTMLElement, signals);
+
+    expect({ same: second === first, click: count(root, "click") }).toEqual({ same: false, click: 1 });
   });
 
   it("removes every listener on dispose, the document-level one included", () => {
@@ -412,11 +467,22 @@ describe("bindControls — mounting and disposing", () => {
 
     expect(input.value).toBe("");
   });
+
+  it("clears the repaint a reset queued when it is disposed, leaving no timer behind", () => {
+    const { doc, form, root } = scope();
+    const dispose = bindControls(root as unknown as HTMLElement, { name: createSignal("ada") });
+
+    doc.dispatchEvent(new FakeEvent("reset", { target: form }));
+    const queued = doc.defaultView.timers.size;
+    dispose();
+
+    expect({ queued, left: doc.defaultView.timers.size }).toEqual({ queued: 1, left: 0 });
+  });
 });
 
 describe("bindControls — one field at a time", () => {
   function twoFields() {
-    const { doc, el } = fakeTree();
+    const { doc, el } = createFakeTree();
     const form = el("FORM");
     const root = el("DIV");
     const nameInput = el("INPUT", { "data-field": "name" });
@@ -447,6 +513,33 @@ describe("bindControls — one field at a time", () => {
       });
     } finally {
       warn.mockRestore();
+    }
+  });
+
+  it("treats a data-field naming an Object.prototype key as naming no signal, and writes nothing onto the prototype", () => {
+    const { el, root } = twoFields();
+    const proto = el("INPUT", { "data-field": "__proto__" });
+    const ctor = el("INPUT", { "data-field": "constructor" });
+    root.append(proto, ctor);
+    bindControls(root as unknown as HTMLElement, { name: createSignal("ada"), age: createSignal("36") });
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+
+    try {
+      proto.value = "typed";
+      proto.dispatchEvent(new FakeEvent("input"));
+      ctor.value = "typed";
+      ctor.dispatchEvent(new FakeEvent("input"));
+
+      expect({ leaked: Object.hasOwn(Object.prototype, "value"), warnings: warn.mock.calls }).toEqual({
+        leaked: false,
+        warnings: [
+          ['[bindControls] data-field="__proto__" names no signal in this scope'],
+          ['[bindControls] data-field="constructor" names no signal in this scope'],
+        ],
+      });
+    } finally {
+      warn.mockRestore();
+      delete (Object.prototype as { value?: unknown }).value;
     }
   });
 
@@ -481,7 +574,7 @@ describe("bindControls — one field at a time", () => {
 
 describe("bindControls — the shadow-root walk on the paint path", () => {
   function counted() {
-    const { doc, el } = fakeTree();
+    const { doc, el } = createFakeTree();
     const root = el("DIV");
     const input = el("INPUT", { "data-field": "name" });
     root.children.push(input);
@@ -525,7 +618,7 @@ describe("bindControls — the shadow-root walk on the paint path", () => {
 });
 
 describe("bindControls — a shadow host replaced after mount", () => {
-  function hosted(doc: ReturnType<typeof fakeTree>["doc"], el: ReturnType<typeof fakeTree>["el"], root: FakeElement) {
+  function hosted(doc: ReturnType<typeof createFakeTree>["doc"], el: ReturnType<typeof createFakeTree>["el"], root: FakeElement) {
     const host = el("QTY-FIELD");
     const shadow = el();
     const input = el("INPUT", { "data-field": "qty" });
@@ -537,7 +630,7 @@ describe("bindControls — a shadow host replaced after mount", () => {
   }
 
   it("paints the new host's control and leaves the detached one behind", () => {
-    const { doc, el } = fakeTree();
+    const { doc, el } = createFakeTree();
     const root = el("DIV");
     doc.body.append(root);
     root.append(el("INPUT", { "data-field": "qty" }));
@@ -555,7 +648,7 @@ describe("bindControls — a shadow host replaced after mount", () => {
   });
 
   it("leaves a host that is still attached in the cache, so the walk is not re-run for nothing", () => {
-    const { doc, el } = fakeTree();
+    const { doc, el } = createFakeTree();
     const root = el("DIV");
     doc.body.append(root);
     const only = hosted(doc, el, root);

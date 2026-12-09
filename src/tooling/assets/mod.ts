@@ -19,7 +19,7 @@ export { buildRasters } from "./rasters";
 export { buildServiceWorker } from "./service-worker";
 export { buildSite } from "./site";
 export type { SpriteBuildResult, SpriteGroupResult } from "./types";
-export { buildSprites, SPRITE_CACHE_DIR } from "./sprites";
+export { buildSprites, spriteCacheDir } from "./sprites";
 export type { BuildState } from "./types";
 export { hasChanged, loadState, markBuilt, saveState } from "./state";
 export type {
@@ -29,7 +29,6 @@ export type {
   CursorSource,
   CursorsConfig,
   DefineValue,
-  FontBuild,
   FontDownload,
   FontEmit,
   FontMetricsData,
@@ -53,4 +52,4 @@ export type {
   Sprites,
   SubsetRequest,
 } from "./types";
-export { AssetsConfigSchema, SITE_OUTPUTS } from "./types";
+export { AssetsConfigSchema, siteOutputs } from "./types";

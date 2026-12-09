@@ -21,8 +21,7 @@ function failed(status: number, stderr: string, stdout = ""): SpawnOutcome {
   return { status, stderr, stdout };
 }
 
-const gitExec = (args: string[], cwd: string) => git.gitExec(args, cwd, mockSpawnSync);
-const isWorkingTreeClean = (cwd: string) => git.isWorkingTreeClean(cwd, mockSpawnSync);
+const gitExec = (cwd: string, args: string[]) => git.gitExec(cwd, args, mockSpawnSync);
 const getLatestTag = (cwd: string, prefix: string) => git.getLatestTag(cwd, prefix, mockSpawnSync);
 const getCommitsSinceTag = (cwd: string, tag: string) => git.getCommitsSinceTag(cwd, tag, mockSpawnSync);
 const getLastCommitMessage = (cwd: string) => git.getLastCommitMessage(cwd, mockSpawnSync);
@@ -38,57 +37,79 @@ const defaultBranch = (cwd: string, remote?: string) => git.defaultBranch(cwd, r
 describe("gitExec()", () => {
   it("returns trimmed stdout", () => {
     mockSpawnSync.mockReturnValue(answered("  hello world  "));
-    expect(gitExec(["status"], "/cwd")).toBe("hello world");
+    expect(gitExec("/cwd", ["status"])).toBe("hello world");
   });
 
   it("captures stderr rather than letting git print it to the terminal", () => {
     mockSpawnSync.mockReturnValue(answered(""));
     mockSpawnSync.mockClear();
-    gitExec(["show", "v1.0.0:package.json"], "/cwd");
+    gitExec("/cwd", ["show", "v1.0.0:package.json"]);
     expect(mockSpawnSync.mock.calls[0]![2]).toMatchObject({ stdio: ["ignore", "pipe", "pipe"] });
   });
 
   it("throws ReleaseError when git exits non-zero", () => {
     mockSpawnSync.mockReturnValue(failed(128, ""));
-    expect(() => gitExec(["status"], "/cwd")).toThrow("git status failed:");
+    expect(() => gitExec("/cwd", ["status"])).toThrow("git status failed:");
     mockSpawnSync.mockReturnValue(answered(""));
   });
 
   it("uses stderr text when git wrote to stderr", () => {
     mockSpawnSync.mockReturnValue(failed(1, "nothing to commit, working tree clean"));
-    expect(() => gitExec(["commit", "-m", "test"], "/cwd")).toThrow("git commit failed: nothing to commit, working tree clean");
+    expect(() => gitExec("/cwd", ["commit", "-m", "test"])).toThrow("git commit failed: nothing to commit, working tree clean");
     mockSpawnSync.mockReturnValue(answered(""));
   });
 
   it("falls back to stdout when stderr is empty", () => {
     mockSpawnSync.mockReturnValue(failed(1, "", "some stdout text"));
-    expect(() => gitExec(["commit", "-m", "test"], "/cwd")).toThrow("git commit failed: some stdout text");
+    expect(() => gitExec("/cwd", ["commit", "-m", "test"])).toThrow("git commit failed: some stdout text");
     mockSpawnSync.mockReturnValue(answered(""));
   });
 
   it("falls back to the exit code when both stderr and stdout are empty", () => {
     mockSpawnSync.mockReturnValue(failed(128, ""));
-    expect(() => gitExec(["commit", "-m", "test"], "/cwd")).toThrow("git commit failed: exit 128");
+    expect(() => gitExec("/cwd", ["commit", "-m", "test"])).toThrow("git commit failed: exit 128");
     mockSpawnSync.mockReturnValue(answered(""));
   });
 
   it("throws a ReleaseError carrying the spawn error when git never started", () => {
     mockSpawnSync.mockReturnValue({ status: null, error: new Error("spawnSync git ENOENT") });
-    expect(() => gitExec(["status"], "/cwd")).toThrow(new ReleaseError("git-error", "git status failed: spawnSync git ENOENT"));
-    expect(() => gitExec(["status"], "/cwd")).toThrow(ReleaseError);
+    expect(() => gitExec("/cwd", ["status"])).toThrow(new ReleaseError("git-error", "git status failed: spawnSync git ENOENT"));
+    expect(() => gitExec("/cwd", ["status"])).toThrow(ReleaseError);
     mockSpawnSync.mockReturnValue(answered(""));
   });
 });
 
-describe("isWorkingTreeClean()", () => {
-  it("returns true for empty porcelain output", () => {
-    mockSpawnSync.mockReturnValue(answered(""));
-    expect(isWorkingTreeClean("/cwd")).toBe(true);
-  });
-
-  it("returns false when there are uncommitted changes", () => {
-    mockSpawnSync.mockReturnValue(answered(" M src/file.ts\n"));
-    expect(isWorkingTreeClean("/cwd")).toBe(false);
+describe("the repository every release git call reads", () => {
+  it("never passes an inherited GIT_DIR or GIT_INDEX_FILE to git, in gitExec, the ancestry check, readFileAtRef or remoteTags", () => {
+    const inherited = { dir: process.env["GIT_DIR"], index: process.env["GIT_INDEX_FILE"] };
+    const seen: (string | undefined)[][] = [];
+    mockSpawnSync.mockImplementation((_cmd, _args, options) => {
+      seen.push([options.env["GIT_DIR"], options.env["GIT_INDEX_FILE"]]);
+      return answered("");
+    });
+    process.env["GIT_DIR"] = "/elsewhere/.git";
+    process.env["GIT_INDEX_FILE"] = "/elsewhere/index";
+    try {
+      gitExec("/cwd", ["status"]);
+      tagIsAncestorOfHead("/cwd", "v1.0.0");
+      readFileAtRef("/cwd", "HEAD", "package.json");
+      remoteTags("/cwd");
+    } finally {
+      for (const [name, value] of [
+        ["GIT_DIR", inherited.dir],
+        ["GIT_INDEX_FILE", inherited.index],
+      ] as const) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+      mockSpawnSync.mockReturnValue(answered(""));
+    }
+    expect(seen).toEqual([
+      [undefined, undefined],
+      [undefined, undefined],
+      [undefined, undefined],
+      [undefined, undefined],
+    ]);
   });
 });
 
@@ -128,24 +149,21 @@ describe("getCommitsSinceTag()", () => {
   it("answers the bare sha and subject in a repository whose color.ui is always, so the bump prefix is read", () => {
     const root = worktreeFixture();
     try {
-      git.gitExec(["config", "color.ui", "always"], root);
-      git.gitExec(["tag", "v1.0.0"], root);
-      git.gitExec(
-        [
-          "-c",
-          "user.name=gate",
-          "-c",
-          "user.email=gate@fixture.invalid",
-          "-c",
-          "commit.gpgsign=false",
-          "commit",
-          "-q",
-          "--allow-empty",
-          "-m",
-          "minor: add a thing",
-        ],
-        root,
-      );
+      git.gitExec(root, ["config", "color.ui", "always"]);
+      git.gitExec(root, ["tag", "v1.0.0"]);
+      git.gitExec(root, [
+        "-c",
+        "user.name=gate",
+        "-c",
+        "user.email=gate@fixture.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "minor: add a thing",
+      ]);
 
       const entries = git.getCommitsSinceTag(root, "v1.0.0");
 
@@ -158,27 +176,24 @@ describe("getCommitsSinceTag()", () => {
   it("puts the subject straight after the sha in a repository whose log.decorate names the refs, so the bump prefix is read", () => {
     const root = worktreeFixture();
     const commitEmpty = (subject: string) =>
-      git.gitExec(
-        [
-          "-c",
-          "user.name=gate",
-          "-c",
-          "user.email=gate@fixture.invalid",
-          "-c",
-          "commit.gpgsign=false",
-          "commit",
-          "-q",
-          "--allow-empty",
-          "-m",
-          subject,
-        ],
-        root,
-      );
+      git.gitExec(root, [
+        "-c",
+        "user.name=gate",
+        "-c",
+        "user.email=gate@fixture.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        subject,
+      ]);
     try {
-      git.gitExec(["config", "log.decorate", "short"], root);
-      git.gitExec(["tag", "v1.0.0"], root);
+      git.gitExec(root, ["config", "log.decorate", "short"]);
+      git.gitExec(root, ["tag", "v1.0.0"]);
       commitEmpty("major: drop a thing");
-      git.gitExec(["tag", "v2.0.0-rc"], root);
+      git.gitExec(root, ["tag", "v2.0.0-rc"]);
 
       const entries = git.getCommitsSinceTag(root, "v1.0.0");
 
@@ -254,6 +269,15 @@ describe("remoteTags()", () => {
   it("returns null when the remote cannot be reached", () => {
     mockSpawnSync.mockReturnValue(failed(128, "Could not resolve host: github.com"));
     expect(remoteTags("/cwd")).toBeNull();
+    mockSpawnSync.mockReturnValue(answered(""));
+  });
+
+  it("bounds the ask by a deadline and turns git's credential prompt off, so a silent remote reads as unreachable", () => {
+    mockSpawnSync.mockReturnValue({ status: null, error: new Error("spawnSync git ETIMEDOUT") });
+    mockSpawnSync.mockClear();
+    expect(remoteTags("/cwd")).toBeNull();
+    const options = mockSpawnSync.mock.calls[0]![2];
+    expect([options.timeout, options.env?.["GIT_TERMINAL_PROMPT"]]).toEqual([git.REMOTE_TAGS_TIMEOUT_MS, "0"]);
     mockSpawnSync.mockReturnValue(answered(""));
   });
 });
@@ -484,7 +508,7 @@ describe("commit() against a real repository", () => {
     return root;
   }
 
-  const readGit = (root: string, args: string[]) => git.gitExec(args, root, undefined, worktreeGitEnv());
+  const readGit = (root: string, args: string[]) => git.gitExec(root, args, undefined, worktreeGitEnv());
 
   it("commits HEAD's whole tree plus the release files when the index is gone, and reports the index the reset left", () => {
     const root = releaseFixture("[commit]\n\tgpgsign = false\n");
@@ -537,7 +561,7 @@ describe("resolveTree() against a real repository", () => {
     return root;
   }
 
-  const readGit = (root: string, args: string[]) => git.gitExec(args, root, undefined, worktreeGitEnv());
+  const readGit = (root: string, args: string[]) => git.gitExec(root, args, undefined, worktreeGitEnv());
 
   it("answers what `git log -1 --format=%T` prints for HEAD", () => {
     const root = twoCommitFixture();
@@ -632,7 +656,7 @@ function linkedFixture(): { root: string; linked: string; scratch: string } {
   const root = worktreeFixture({ "src/a.txt": "a\n" });
   const scratch = mkdtempSync(join(tmpdir(), "forge-linked-"));
   const linked = join(scratch, "linked");
-  git.gitExec(["worktree", "add", "-q", "--detach", linked, "HEAD"], root, undefined, worktreeGitEnv());
+  git.gitExec(root, ["worktree", "add", "-q", "--detach", linked, "HEAD"], undefined, worktreeGitEnv());
   return { root, linked, scratch };
 }
 

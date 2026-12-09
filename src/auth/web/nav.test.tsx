@@ -24,15 +24,15 @@ import type { ForgeIcon } from "../../ui/core/types";
 import { authCtx } from "./identity";
 import { AUTH_NAV_FILTERS, AUTH_NAV_SIGNOUT_SLOT, renderAuthNav } from "./nav";
 import type { AuthIdentity, AuthNavContext, AuthNavOptions } from "./types";
-import { attrOf, attrsOf, tagOf, textOf } from "./web.fixture";
+import { attrOf, attrsOf, elementOf, elementsOf, tagOf, textOf } from "./web.fixture";
 
 const HEX_SECRET = "38f516127047072640d79f757593f8c971ed2324a5e1db688f6f129f9b0478db";
 const SIGNOUT_PATH = "/auth/signout";
 const CONTACT_PATH = "/api/contact";
 const DESK_HEADER = "x-desk-user";
-const NAV_ICON = createIcon("/sprite.svg") as ForgeIcon<NavGlyph>;
+const navIcon = createIcon("/sprite.svg") as ForgeIcon<NavGlyph>;
 
-function fakeIdentity(overrides: Partial<AuthIdentity> = {}): AuthIdentity {
+function createFakeIdentity(overrides: Partial<AuthIdentity> = {}): AuthIdentity {
   return { userId: "u1", email: "ada@example.com", isAdmin: false, sessionId: "s1", stepUpAt: null, stepUpKind: null, ...overrides };
 }
 
@@ -74,11 +74,11 @@ describe("renderAuthNav filters", () => {
   });
 
   it("gives a signed-in member the signed-in token alone", async () => {
-    expect((await signoutNav()(await navContext({ identity: fakeIdentity() }))).activeFilters).toEqual([AUTH_NAV_FILTERS.signedIn]);
+    expect((await signoutNav()(await navContext({ identity: createFakeIdentity() }))).activeFilters).toEqual([AUTH_NAV_FILTERS.signedIn]);
   });
 
   it("gives an administrator both tokens, since an administrator is signed in too", async () => {
-    expect((await signoutNav()(await navContext({ identity: fakeIdentity({ isAdmin: true }) }))).activeFilters).toEqual([
+    expect((await signoutNav()(await navContext({ identity: createFakeIdentity({ isAdmin: true }) }))).activeFilters).toEqual([
       AUTH_NAV_FILTERS.signedIn,
       AUTH_NAV_FILTERS.admin,
     ]);
@@ -95,16 +95,16 @@ describe("renderAuthNav slots", () => {
   });
 
   it("fills the sign-out slot for a signed-in member", async () => {
-    expect(Object.keys((await signoutNav()(await navContext({ identity: fakeIdentity() }))).slots)).toEqual([AUTH_NAV_SIGNOUT_SLOT]);
+    expect(Object.keys((await signoutNav()(await navContext({ identity: createFakeIdentity() }))).slots)).toEqual([AUTH_NAV_SIGNOUT_SLOT]);
   });
 
   it("names the slot as the definition does, when the definition spells it differently", async () => {
     const nav = signoutNav({ slot: "session" });
-    expect(Object.keys((await nav(await navContext({ identity: fakeIdentity() }))).slots)).toEqual(["session"]);
+    expect(Object.keys((await nav(await navContext({ identity: createFakeIdentity() }))).slots)).toEqual(["session"]);
   });
 
   it("posts to the sign-out path, carrying the token in both the field and the htmx header", async () => {
-    const html = await render(signoutControl(await signoutNav()(await navContext({ identity: fakeIdentity() })), false));
+    const html = await render(signoutControl(await signoutNav()(await navContext({ identity: createFakeIdentity() })), false));
     const token = attrOf(html, 'name="_csrf"', "value");
 
     expect(attrOf(html, 'data-slot="form"', "action")).toBe(SIGNOUT_PATH);
@@ -114,7 +114,7 @@ describe("renderAuthNav slots", () => {
   });
 
   it("submits from a button rather than a link", async () => {
-    const html = await render(signoutControl(await signoutNav()(await navContext({ identity: fakeIdentity() })), false));
+    const html = await render(signoutControl(await signoutNav()(await navContext({ identity: createFakeIdentity() })), false));
 
     expect(tagNameOf(tagOf(html, 'type="submit"'))).toBe("button");
     expect(attrOf(html, 'type="submit"', "role")).toBe("");
@@ -122,30 +122,31 @@ describe("renderAuthNav slots", () => {
   });
 
   it("makes the sign-out a menu item inside a navbar menu, and in no copy that sits outside one", async () => {
-    const { slots } = await signoutNav()(await navContext({ identity: fakeIdentity() }));
+    const { slots } = await signoutNav()(await navContext({ identity: createFakeIdentity() }));
     const config: NavDefinition = {
       sections: [{ items: [{ slot: AUTH_NAV_SIGNOUT_SLOT }, { label: "Account", items: [{ slot: AUTH_NAV_SIGNOUT_SLOT }] }] }],
     };
-    const html = await render(<Navbar config={config} resolveHref={(key) => key} icon={NAV_ICON} slots={slots} />);
-    const popup = html.indexOf('role="menu"');
-    const disclosure = html.indexOf('data-slot="navbar-disclosure"');
-    const menuitems = [...html.matchAll(/role="menuitem"[^>]*type="submit"|type="submit"[^>]*role="menuitem"/g)].map((hit) => hit.index);
+    const html = await render(<Navbar config={config} resolveHref={(key) => key} icon={navIcon} slots={slots} />);
+    const rolesIn = (markup: string) =>
+      elementsOf(markup, "button", 'data-ref="signout"').map((button) => attrsOf(button, 'data-ref="signout"')["role"]);
 
-    expect(html.match(/type="submit"/g)?.length).toBe(3);
-    expect(menuitems).toHaveLength(1);
-    expect([popup < (menuitems[0] ?? -1), (menuitems[0] ?? Infinity) < disclosure]).toEqual([true, true]);
+    expect({
+      everywhere: rolesIn(html),
+      menu: rolesIn(elementOf(html, "div", 'role="menu"')),
+      disclosure: rolesIn(elementOf(html, "details", 'data-slot="navbar-disclosure"')),
+    }).toEqual({ everywhere: [undefined, "menuitem", undefined], menu: ["menuitem"], disclosure: [undefined] });
   });
 
   it("lets the host's own menuitem setting win in every place", async () => {
     const nav = signoutNav({ signout: { menuitem: false } });
-    const html = await render(signoutControl(await nav(await navContext({ identity: fakeIdentity() })), true));
+    const html = await render(signoutControl(await nav(await navContext({ identity: createFakeIdentity() })), true));
 
     expect(attrOf(html, 'type="submit"', "role")).toBe("");
   });
 
   it("takes the host's wording over its own default", async () => {
     const nav = signoutNav({ signout: { label: "Log out" } });
-    const html = await render(signoutControl(await nav(await navContext({ identity: fakeIdentity() })), false));
+    const html = await render(signoutControl(await nav(await navContext({ identity: createFakeIdentity() })), false));
 
     expect(textOf(html, "button", 'type="submit"')).toBe("Log out");
   });
@@ -154,7 +155,7 @@ describe("renderAuthNav slots", () => {
 describe("renderAuthNav token", () => {
   it("binds the token to this session under a session-subject policy, so another session's cannot end it", async () => {
     const ring = await importKeyRing([HEX_SECRET]);
-    const token = await signoutToken(await signoutNav()(await navContext({ identity: fakeIdentity(), sessionId: "sess-1" })));
+    const token = await signoutToken(await signoutNav()(await navContext({ identity: createFakeIdentity(), sessionId: "sess-1" })));
 
     expect(await verifyCsrfToken(ring, token, SIGNOUT_PATH, { subject: "sess-1" })).toEqual({ ok: true });
     expect(await verifyCsrfToken(ring, token, SIGNOUT_PATH, { subject: "sess-2" })).toEqual({ ok: false, error: "subject-mismatch" });
@@ -162,7 +163,7 @@ describe("renderAuthNav token", () => {
 
   it("scopes the token to the sign-out path, so it authorizes no other POST", async () => {
     const ring = await importKeyRing([HEX_SECRET]);
-    const token = await signoutToken(await signoutNav()(await navContext({ identity: fakeIdentity() })));
+    const token = await signoutToken(await signoutNav()(await navContext({ identity: createFakeIdentity() })));
 
     expect(await verifyCsrfToken(ring, token, "/account/email", { subject: "sess-1" })).toEqual({ ok: false, error: "path-mismatch" });
   });
@@ -170,7 +171,7 @@ describe("renderAuthNav token", () => {
 
 describe("renderAuthNav on a request no CSRF policy covers", () => {
   async function uncoveredControl(options: Partial<Omit<AuthNavOptions, "signoutPath">> = {}, inMenu = false): Promise<string> {
-    return render(signoutControl(await signoutNav(options)(await navContext({ identity: fakeIdentity(), policy: null })), inMenu));
+    return render(signoutControl(await signoutNav(options)(await navContext({ identity: createFakeIdentity(), policy: null })), inMenu));
   }
 
   it("links a signed-in member to the sign-out confirm page with a GET, carrying no form and no token", async () => {
@@ -216,7 +217,7 @@ describe("renderAuthNav on a request no CSRF policy covers", () => {
   ])("styles the link exactly as the covered page styles its button, under %s", async (_case, signout) => {
     const options = signout === undefined ? {} : { signout };
     const link = await uncoveredControl(options);
-    const button = await render(signoutControl(await signoutNav(options)(await navContext({ identity: fakeIdentity() })), false));
+    const button = await render(signoutControl(await signoutNav(options)(await navContext({ identity: createFakeIdentity() })), false));
 
     expect(readClasses(link, 'data-ref="signout"')).toEqual(readClasses(button, 'data-ref="signout"'));
   });
@@ -228,32 +229,32 @@ describe("renderAuthNav on a request no CSRF policy covers", () => {
   });
 
   it("fills the slot the definition names with the link too", async () => {
-    const state = await signoutNav({ slot: "session" })(await navContext({ identity: fakeIdentity(), policy: null }));
+    const state = await signoutNav({ slot: "session" })(await navContext({ identity: createFakeIdentity(), policy: null }));
 
     expect(Object.keys(state.slots)).toEqual(["session"]);
   });
 
   it("links an administrator to the confirm page too, under both filter tokens", async () => {
-    const state = await signoutNav()(await navContext({ identity: fakeIdentity({ isAdmin: true }), policy: null }));
+    const state = await signoutNav()(await navContext({ identity: createFakeIdentity({ isAdmin: true }), policy: null }));
 
     expect(state.activeFilters).toEqual([AUTH_NAV_FILTERS.signedIn, AUTH_NAV_FILTERS.admin]);
     expect(attrOf(await render(signoutControl(state, false)), 'data-ref="signout"', "href")).toBe(SIGNOUT_PATH);
   });
 
   it("makes the link a menu item inside a navbar menu, and in no copy that sits outside one", async () => {
-    const { slots } = await signoutNav()(await navContext({ identity: fakeIdentity(), policy: null }));
+    const { slots } = await signoutNav()(await navContext({ identity: createFakeIdentity(), policy: null }));
     const config: NavDefinition = {
       sections: [{ items: [{ slot: AUTH_NAV_SIGNOUT_SLOT }, { label: "Account", items: [{ slot: AUTH_NAV_SIGNOUT_SLOT }] }] }],
     };
-    const html = await render(<Navbar config={config} resolveHref={(key) => key} icon={NAV_ICON} slots={slots} />);
-    const popup = html.indexOf('role="menu"');
-    const disclosure = html.indexOf('data-slot="navbar-disclosure"');
-    const links = [...html.matchAll(/<a [^>]*data-ref="signout"[^>]*>/g)];
-    const menuitems = links.filter((hit) => hit[0].includes('role="menuitem"')).map((hit) => hit.index);
+    const html = await render(<Navbar config={config} resolveHref={(key) => key} icon={navIcon} slots={slots} />);
+    const rolesIn = (markup: string) => elementsOf(markup, "a", 'data-ref="signout"').map((link) => attrsOf(link, 'data-ref="signout"')["role"]);
 
-    expect([links.length, html.match(/type="submit"|name="_csrf"/g)]).toEqual([3, null]);
-    expect(menuitems).toHaveLength(1);
-    expect([popup < (menuitems[0] ?? -1), (menuitems[0] ?? Infinity) < disclosure]).toEqual([true, true]);
+    expect({
+      everywhere: rolesIn(html),
+      menu: rolesIn(elementOf(html, "div", 'role="menu"')),
+      disclosure: rolesIn(elementOf(html, "details", 'data-slot="navbar-disclosure"')),
+      forms: elementsOf(html, "form", 'data-slot="form"').length,
+    }).toEqual({ everywhere: [undefined, "menuitem", undefined], menu: ["menuitem"], disclosure: [undefined], forms: 0 });
   });
 });
 
@@ -275,7 +276,7 @@ describe("renderAuthNav under the app's one CSRF policy", () => {
       onRefuse: (_c, refusal) => new Response(`refused: ${"reason" in refusal ? refusal.reason : refusal.guard}`, { status: refusal.status }),
     });
     mapHandler(app, "GET", "/desk", async (c) => {
-      authCtx.set(c, fakeIdentity());
+      authCtx.set(c, createFakeIdentity());
       return Response.json({ signout: await signoutToken(await nav(c)), contact: await issueCsrfToken(c, CONTACT_PATH) });
     });
     for (const path of [SIGNOUT_PATH, CONTACT_PATH]) mapHandler(app, "POST", path, () => new Response(`posted ${path}`));
@@ -359,15 +360,15 @@ describe("renderAuthNav under a policy whose exclude skips the page", () => {
   }
 
   it("answers 200 with a GET link to the sign-out confirm page for a signed-in member on an excluded page", async () => {
-    const { status, html } = await page(excludeApp(fakeIdentity()), EXCLUDED_PAGE);
+    const { status, html } = await page(excludeApp(createFakeIdentity()), EXCLUDED_PAGE);
 
     expect(status).toBe(200);
-    expect([tagOf(html, 'data-ref="signout"').startsWith("<a"), attrOf(html, 'data-ref="signout"', "href")]).toEqual([true, SIGNOUT_PATH]);
+    expect([textOf(html, "a", 'data-ref="signout"'), attrOf(html, 'data-ref="signout"', "href")]).toEqual(["Sign out", SIGNOUT_PATH]);
     expect(tagOf(html, 'name="_csrf"')).toBe("");
   });
 
   it("keeps the POST form and a verifying token for a signed-in member on a covered page", async () => {
-    const { status, html } = await page(excludeApp(fakeIdentity()), COVERED_PAGE);
+    const { status, html } = await page(excludeApp(createFakeIdentity()), COVERED_PAGE);
     const token = attrOf(html, 'name="_csrf"', "value");
 
     expect(status).toBe(200);
@@ -407,20 +408,20 @@ describe("renderAuthNav merged with an app's contribution", () => {
 
     const state = await resolveNavState(nav, await navContext(identity === undefined ? {} : { identity }));
     const html = await render(
-      <Navbar config={nav.definition()} resolveHref={nav.resolveHref} icon={NAV_ICON} activeFilters={state.activeFilters} slots={state.slots} />,
+      <Navbar config={nav.definition()} resolveHref={nav.resolveHref} icon={navIcon} activeFilters={state.activeFilters} slots={state.slots} />,
     );
     return { state, html };
   }
 
   it("merges auth's filters and sign-out slot ahead of the app's", async () => {
-    const { state } = await mergedBar(fakeIdentity({ isAdmin: true }));
+    const { state } = await mergedBar(createFakeIdentity({ isAdmin: true }));
 
     expect(state.activeFilters).toEqual([AUTH_NAV_FILTERS.signedIn, AUTH_NAV_FILTERS.admin, "beta"]);
     expect(Object.keys(state.slots)).toEqual([AUTH_NAV_SIGNOUT_SLOT, "greeting"]);
   });
 
   it("renders through Navbar: the signed-in admin's links shown, the sign-in link hidden, both slots filled", async () => {
-    const { html } = await mergedBar(fakeIdentity({ isAdmin: true }));
+    const { html } = await mergedBar(createFakeIdentity({ isAdmin: true }));
 
     expect([attrsOf(html, 'href="/auth/signin"')["hidden"], attrsOf(html, 'href="/admin"')["hidden"]]).toEqual(["", undefined]);
     expect(attrOf(html, 'data-slot="form"', "action")).toBe(SIGNOUT_PATH);

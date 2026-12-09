@@ -5,7 +5,7 @@ import { openBunD1 } from "@y-core/forge/testing/d1/bun";
 import type { TestD1 } from "@y-core/forge/testing/d1/bun";
 
 import { createWorker } from "../src/worker";
-import { testEnv } from "./env";
+import { createTestEnv } from "./env";
 
 const SECRET = "whsec_D4OBlKb/KikxwRXNc+REMrm/aXhxLvx/WgDtMlLryKE=";
 const FULFILMENT_URL = "https://fulfil.example/orders";
@@ -29,7 +29,7 @@ afterEach(async () => {
   await d1.dispose();
 });
 
-const env = () => ({ ...testEnv(d1), WEBHOOK_SECRETS: SECRET, FULFILMENT_URL });
+const env = () => ({ ...createTestEnv(d1), WEBHOOK_SECRETS: SECRET, FULFILMENT_URL });
 const app = () => createWorker({ scriptSrc: ["'self'"] });
 
 async function deliver(order: unknown, signWith: string): Promise<Response> {

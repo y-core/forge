@@ -215,7 +215,7 @@ describe("findPhysicalSpacing() — stylesheets", () => {
     expect(findPhysicalSpacing(".a {\n  border-left: 1px solid red;\n}", CSS)).toEqual([]);
   });
 
-  it("honours a suppression marker on the line above", () => {
+  it("honors a suppression marker on the line above", () => {
     const source =
       ".a {\n  /* modern-css-allow: forge-ui-platform-logical-spacing — the caller asked for a physical side */\n  margin-left: 1rem;\n}";
 

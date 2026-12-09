@@ -1,15 +1,17 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
+import { err, ok } from "../../../src/result/result";
+import type { Result } from "../../../src/result/types";
 import { captureStreams } from "../../../src/tooling/cli/proc";
 import { deriveChangelogSectionDigest, parseChangelog } from "../../../src/tooling/gate/changelog";
-import { checkResult, createFailure, createWarning } from "../../../src/tooling/gate/finding";
+import { createCheckResult, createFailure, createWarning } from "../../../src/tooling/gate/finding";
 import { compareSemVer, parseSemVer } from "../../../src/tooling/gate/semver";
 import type { ChangelogDocument } from "../../../src/tooling/gate/types";
 import type { CheckResult, Finding, SemVer } from "../../../src/tooling/gate/types";
 
 /** What the changelog check needs to know about the project. @public */
-export interface ChangelogCheckConfig {
+export interface ChangelogCheckOptions {
   root: string;
   /** The version `package.json` currently carries — the value the topmost heading must equal. */
   packageVersion: string;
@@ -23,9 +25,7 @@ export interface ChangelogCheckConfig {
   tagPrefix?: string;
 }
 
-// The manifest is what makes "a released section is not edited by hand" checkable offline: the
-// release command records each section's digest as it promotes, so a later edit no longer matches.
-function sectionFindings(parsed: ChangelogDocument, sections: Readonly<Record<string, string>> | undefined, file: string): Finding[] {
+function validateSectionDigests(parsed: ChangelogDocument, sections: Readonly<Record<string, string>> | undefined, file: string): Finding[] {
   if (sections === undefined) return [];
   const findings: Finding[] = [];
   for (const heading of parsed.versions) {
@@ -55,7 +55,7 @@ function sectionFindings(parsed: ChangelogDocument, sections: Readonly<Record<st
   return findings;
 }
 
-function releaseGapFindings(parsed: ChangelogDocument, releasedVersions: readonly string[] | undefined, file: string): Finding[] {
+function validateReleaseGaps(parsed: ChangelogDocument, releasedVersions: readonly string[] | undefined, file: string): Finding[] {
   if (releasedVersions === undefined) return [];
   const headings = parsed.versions.map((heading) => parseSemVer(heading.version)).filter((version) => version !== null);
   const oldest = headings.reduce<SemVer | undefined>(
@@ -86,7 +86,7 @@ export function validateChangelog(
   sections?: Readonly<Record<string, string>>,
   releasedVersions?: readonly string[],
 ): Finding[] {
-  const findings: Finding[] = [...sectionFindings(parsed, sections, file), ...releaseGapFindings(parsed, releasedVersions, file)];
+  const findings: Finding[] = [...validateSectionDigests(parsed, sections, file), ...validateReleaseGaps(parsed, releasedVersions, file)];
 
   const seen = new Map<string, number>();
   for (const heading of parsed.versions) {
@@ -152,12 +152,25 @@ export function validateChangelog(
   return findings;
 }
 
-// Absent rather than empty when the file is missing: a project that has not adopted the manifest
-// gets the checks it had, where an empty record would report every released section as unrecorded.
-function readSections(config: ChangelogCheckConfig): Record<string, string> | undefined {
-  const path = resolve(config.root, config.sectionsFile ?? "config/changelog-sections.json");
-  if (!existsSync(path)) return undefined;
-  return JSON.parse(readFileSync(path, "utf-8")) as Record<string, string>;
+function parseSectionDigests(text: string): Record<string, string> | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
+  return Object.values(parsed).every((digest) => typeof digest === "string") ? (parsed as Record<string, string>) : undefined;
+}
+
+function readSections(config: ChangelogCheckOptions): Result<Record<string, string> | undefined, Finding> {
+  const sectionsFile = config.sectionsFile ?? "config/changelog-sections.json";
+  const path = resolve(config.root, sectionsFile);
+  if (!existsSync(path)) return ok(undefined);
+  const sections = parseSectionDigests(readFileSync(path, "utf-8"));
+  return sections === undefined
+    ? err(createFailure("not a section-digest manifest — expected a JSON object mapping each version to its digest string", { file: sectionsFile }))
+    : ok(sections);
 }
 
 function readReleasedVersions(root: string, prefix: string): string[] | undefined {
@@ -171,12 +184,12 @@ function readReleasedVersions(root: string, prefix: string): string[] | undefine
 }
 
 /** Reads the changelog and judges it. @public */
-export function checkChangelog(config: ChangelogCheckConfig): CheckResult {
+export function checkChangelog(config: ChangelogCheckOptions): CheckResult {
   const file = config.file ?? "CHANGELOG.md";
   const title = config.title ?? "# Changelog";
   const path = resolve(config.root, file);
 
-  if (!existsSync(path)) return checkResult([createFailure("file does not exist", { file })], "");
+  if (!existsSync(path)) return createCheckResult([createFailure("file does not exist", { file })], "");
 
   const source = readFileSync(path, "utf-8");
   const findings: Finding[] = [];
@@ -186,11 +199,13 @@ export function checkChangelog(config: ChangelogCheckConfig): CheckResult {
   const parsed = parseChangelog(source);
   if (!parsed.ok) {
     findings.push(...parsed.error.map((error) => createFailure(error, { file })));
-    return checkResult(findings, "");
+    return createCheckResult(findings, "");
   }
 
+  const sections = readSections(config);
+  if (!sections.ok) return createCheckResult([...findings, sections.error], "");
   const released = readReleasedVersions(config.root, config.tagPrefix ?? "v");
-  findings.push(...validateChangelog(parsed.data, config.packageVersion, file, readSections(config), released));
+  findings.push(...validateChangelog(parsed.data, config.packageVersion, file, sections.data, released));
 
-  return checkResult(findings, `${file} verified — ${parsed.data.versions.length} released versions, newest first, matching package.json.`);
+  return createCheckResult(findings, `${file} verified — ${parsed.data.versions.length} released versions, newest first, matching package.json.`);
 }

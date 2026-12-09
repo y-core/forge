@@ -159,7 +159,7 @@ matching prop that overrides them; `createInfiniteScrollAttrs`'s `revealed` trig
 - `createFormSubmitAttrs({ post, target })` — a submitting form. It writes `hx-sync="this:drop"`, so a second submit while the first is in flight
   is dropped. A `<form>` has no disabled state, so to disable its button as well pass `disable: "find [type=submit]"`.
 - `createLiveSearchAttrs({ get, target })` — an input that searches as it is typed, debounced, swapping inner HTML.
-- `inlineValidation({ get, target })` — a field validated on change and blur. It aborts its own in-flight request.
+- `createInlineValidationAttrs({ get, target })` — a field validated on change and blur. It aborts its own in-flight request.
 - `createInfiniteScrollAttrs({ get, target })` — appends the next page when the element is revealed.
 - `createPaginatedTableLinkAttrs({ get, target, page })` — a pagination link. It adds `?page=N` to the URL and keeps any query string that the URL
   has.
@@ -177,7 +177,7 @@ import { createFormSubmitAttrs, createPaginatedTableLinkAttrs } from "@y-core/fo
 </>
 ```
 
-By default, `inlineValidation` aborts only the field's own request, not the form's. Inside a form, and only there, pass
+By default, `createInlineValidationAttrs` aborts only the field's own request, not the form's. Inside a form, and only there, pass
 `sync: "closest form:abort"`. Why that is not the default is [`HTMX.md`][h-8] §8's.
 
 ---
@@ -251,36 +251,34 @@ one option that is inserted verbatim instead of escaped. Write it as a literal i
 mutation route first, and check the htmx predicate only after it:
 
 ```ts
+import { applyMiddlewareChain } from "@y-core/forge/app";
 import { createFragmentResponse, createHtmlResponse } from "@y-core/forge/http";
 import { isPartial } from "@y-core/forge/render/htmx";
-import { createOriginProtection } from "@y-core/forge/security";
 
-app.use("/form/*", createOriginProtection({ allowedOrigins: config.allowedOrigins }));
-// plus the app's CSRF policy, the `csrf` slot of applyMiddlewareChain, on routes that accept a form body
+applyMiddlewareChain(app, {
+  securityHeaders: {},
+  csrf: { ring: csrfRing, subject: false },
+  guards: [{ paths: ["/form/*"], origin: { allowedOrigins: config.allowedOrigins } }],
+});
 
 export const handler = (c) => (isPartial(c) ? createFragmentResponse(fragment) : createHtmlResponse(page));
 ```
 
-Which origin guard to reach for is [`SECURITY_HARDENING.md`][sh-3e] §3e's; the token half is the `form` namespace's.
-
-## Allowing Turnstile through the CSP
-
-If an htmx form posts to a route that Cloudflare Turnstile protects, permit the widget in your Content-Security-Policy. Otherwise the browser
-blocks the iframe and its verification calls, and the submission fails the challenge with nothing in the response to say so. The directives and
-the `TURNSTILE_CSP` constant are in the security README, [Widening the policy for a third-party origin][security-readme-widen].
+The origin check goes in a guard group of the chain, never in `app.use` or the handler, so it runs before the chain's CSRF verify. Which origin
+guard to reach for is [`SECURITY_HARDENING.md`][sh-3e] §3e's; the token half is the `form` namespace's.
 
 ---
 
 ## Gotchas
 
-**Every value you pass to `createHxAttrs` and the pattern helpers is emitted exactly as written, except that `createPaginatedTableLinkAttrs` adds
-its page parameter to `get`.** Build selectors, trigger and `sync` expressions, the
+**Every value you pass to `createHxAttrs` and the pattern helpers is emitted exactly as written or dropped, except that
+`createPaginatedTableLinkAttrs` adds its page parameter to `get`.** Build selectors, trigger and `sync` expressions, the
 JSON in `values` and `headers`, and the verbs' URLs from route definitions and static configuration, never from request data
 ([`HTMX.md`][h-7] §7, [`HTMX.md`][h-7a] §7a).
 
 **The JSX renderer drops every `hx-on` attribute, so write an `hx-on` handler only inside `markSafeHtml` markup, and it and any `js:` value of
 `hx-vals` or `hx-headers` as literal source of your own**, because htmx runs them as JavaScript ([`HTMX.md`][h-7b] §7b). `createHxAttrs`
-JSON-encodes `values` and `headers`, so it cannot emit a `js:` value.
+emits none of these: it JSON-encodes `values` and `headers`, and drops a `js:` `confirm` and any `trigger` that contains `[`.
 
 **An empty string is the same as omitting a prop.** Both `createHxAttrs` and `createHxHeaders` drop `undefined` and `""`, so a value computed as
 empty produces no attribute and no header, not an empty one.
@@ -319,5 +317,4 @@ and `../items` still resolve against the page that carries the link.
 [http-readme]: ../../http/README.md
 [jsx-readme]: ../jsx/README.md
 [security-readme]: ../../security/README.md
-[security-readme-widen]: ../../security/README.md#widening-the-policy-for-a-third-party-origin
 [sh-3e]: ../../../docs/SECURITY_HARDENING.md#3e-origin-guard-tiering--which-guard-when

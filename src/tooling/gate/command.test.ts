@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
@@ -7,15 +7,15 @@ import { parseArgs } from "../cli/parse";
 import type { CliContext } from "../cli/types";
 import { worktreeHash, worktreeHead } from "../cli/worktree";
 import { cloneWorktree, worktreeFixture } from "../cli/worktree.fixture";
-import { PLAIN } from "../term/color";
-import { browserRequired, COMPAT_SERVER, createStraySecretFilesStep, PRIMARY_SERVER } from "./builders";
+import { stylePlain } from "../term/color";
+import { createBrowserRequirement, COMPAT_SERVER, createStraySecretFilesStep, PRIMARY_SERVER } from "./builders";
 import { gateFixtureRoot } from "./checks/gate.fixture";
 import { createGateCommand } from "./command";
-import { checkResult, createFailure } from "./finding";
+import { createCheckResult, createFailure } from "./finding";
 import { PLAYWRIGHT_RESULTS } from "./playwright-results";
 import { createCloudflareWorkerSteps } from "./presets";
-import { withdrawReceipt, readReceipt, recordReceipt } from "./receipt";
-import { createTierRef } from "./tiers";
+import { withdrawReceipt, readReceipt, recordReceipt, stepTableDigest } from "./receipt";
+import { createTierRef, resolveTiers } from "./tiers";
 import type { CommandStep, GateRunReport, Step, StepResults, StepTiers, TestFailure } from "./types";
 
 const roots: string[] = [];
@@ -36,8 +36,6 @@ function worktreeRoot(...args: Parameters<typeof worktreeFixture>): string {
   return root;
 }
 
-// The fake exit throws so the run stops exactly where the real process would; `node:process` is
-// deliberately not mocked, since it is process-global and imported across the CLI.
 class Exited extends Error {
   code: number;
 
@@ -52,11 +50,11 @@ const PRESENT = { tool: "tailwindcss", probe: () => true, hint: "run `bun add -d
 
 const passing = (label: string, requires?: Step["requires"]): Step => ({
   label,
-  run: () => checkResult([], ""),
+  run: () => createCheckResult([], ""),
   ...(requires === undefined ? {} : { requires }),
 });
 
-const failing = (label: string): Step => ({ label, run: () => checkResult([createFailure("no good")], "") });
+const failing = (label: string): Step => ({ label, run: () => createCheckResult([createFailure("no good")], "") });
 
 function context(): { ctx: CliContext; logs: string[] } {
   const logs: string[] = [];
@@ -70,8 +68,8 @@ function context(): { ctx: CliContext; logs: string[] } {
           throw new Exited(code);
         },
       },
-      out: PLAIN,
-      err: PLAIN,
+      out: stylePlain,
+      err: stylePlain,
       width: 80,
     },
   };
@@ -83,6 +81,12 @@ function isStepRows(table: readonly Step[] | StepTiers): table is readonly Step[
 
 function ladder(statics: readonly Step[], runtime: readonly Step[] = []): StepTiers {
   return { static: statics, unit: [createTierRef("static")], runtime: [createTierRef("unit"), ...runtime], scheduled: [createTierRef("runtime")] };
+}
+
+function placeOf(table: readonly Step[] | StepTiers, cwd: string): { root: string; table: string } {
+  const resolved = resolveTiers(isStepRows(table) ? ladder(table) : table);
+  if (!resolved.ok) throw new Error(resolved.error);
+  return { root: cwd, table: stepTableDigest(resolved.data) };
 }
 
 async function run(
@@ -100,7 +104,6 @@ async function run(
   const original = console.log;
   const originalError = console.error;
   console.log = (msg: string) => logs.push(msg);
-  // A refusal is written to stderr, so a test asserting one has to see both streams.
   console.error = (msg: string) => logs.push(msg);
   let code: number | undefined;
   try {
@@ -121,7 +124,7 @@ describe("createGateCommand() — the tier reaches a check", () => {
     label: "validate-thing",
     run: (runTier) => {
       seen.push(runTier);
-      return checkResult([], "");
+      return createCheckResult([], "");
     },
   };
 
@@ -141,12 +144,12 @@ describe("createGateCommand() — the tier reaches a check", () => {
 });
 
 describe("createGateCommand() — resolving the tier", () => {
-  const trivial: Step = { label: "alpha", run: () => checkResult([], "") };
+  const trivial: Step = { label: "alpha", run: () => createCheckResult([], "") };
   const flags = createGateCommand({ cwd: "/nowhere", tiers: { static: [trivial] } }).flags;
 
   it("refuses an unrecognized --tier, the retired `deploy` included, naming the four it knows and running nothing", async () => {
     const called: string[] = [];
-    const recording: Step = { label: "alpha", run: () => (called.push("alpha"), checkResult([], "")) };
+    const recording: Step = { label: "alpha", run: () => (called.push("alpha"), createCheckResult([], "")) };
     const { logs, code } = await run([recording], { tier: "deploy" });
 
     expect({ logs, code, called }).toEqual({
@@ -179,7 +182,7 @@ describe("createGateCommand() — resolving the tier", () => {
 
   it("refuses a label the resolved table holds twice, in any tier, before any step runs", async () => {
     const called: string[] = [];
-    const recording: Step = { label: "alpha", run: () => (called.push("alpha"), checkResult([], "")) };
+    const recording: Step = { label: "alpha", run: () => (called.push("alpha"), createCheckResult([], "")) };
     const { logs, code } = await run({ static: [recording], scheduled: [createTierRef("static"), passing("alpha")] }, { tier: "static" });
 
     expect({ logs, code, called }).toEqual({
@@ -254,7 +257,7 @@ describe("createGateCommand() — a step whose dependency is absent", () => {
       serverStatus: () => Promise.resolve({ state: "mismatch" as const, server: "1.64" }),
     };
     const { logs } = await run(
-      [passing("journey", browserRequired(PRIMARY_SERVER, probes)), passing("layout", browserRequired(PRIMARY_SERVER, probes))],
+      [passing("journey", createBrowserRequirement(PRIMARY_SERVER, probes)), passing("layout", createBrowserRequirement(PRIMARY_SERVER, probes))],
       { tier: "unit" },
     );
     const skips = logs.filter((line) => line.startsWith("○ journey") || line.startsWith("○ layout"));
@@ -269,7 +272,7 @@ describe("createGateCommand() — a step whose dependency is absent", () => {
       serverStatus: () => Promise.resolve({ state: "mismatch" as const, server: "1.64" }),
     };
     const { logs } = await run(
-      [passing("firefox", browserRequired(COMPAT_SERVER, probes)), passing("webkit", browserRequired(COMPAT_SERVER, probes))],
+      [passing("firefox", createBrowserRequirement(COMPAT_SERVER, probes)), passing("webkit", createBrowserRequirement(COMPAT_SERVER, probes))],
       { tier: "unit" },
     );
     const skips = logs.filter((line) => line.startsWith("○ firefox") || line.startsWith("○ webkit"));
@@ -378,13 +381,11 @@ describe("createGateCommand() — --fix", () => {
     expect(code).toBe(1);
   });
 
-  // A step with no fixer was never going to spawn, so probing it would report a dependency this run
-  // does not need.
   it("asks the fixer question before the dependency question, even at the scheduled tier", async () => {
     const probed: string[] = [];
     const check: Step = {
       label: "validate-thing",
-      run: () => checkResult([], ""),
+      run: () => createCheckResult([], ""),
       requires: {
         tool: "tailwindcss",
         probe: () => {
@@ -401,8 +402,12 @@ describe("createGateCommand() — --fix", () => {
     expect(code).toBeUndefined();
   });
 
-  // Nothing here asserts a fixer's exit status: a fixer spawns a real tool, so what it exits with
-  // belongs to the machine running the suite rather than to this file.
+  it("runs the formatter's fixer last, though the table lists a fixer after it", async () => {
+    const { logs } = await run([fixable("format"), fixable("lint:types")], { fix: true });
+
+    expect(logs.filter((line) => line.includes("fix:")).map((line) => /fix:(\S+)/.exec(line)?.[1])).toEqual(["lint:types", "format"]);
+  });
+
   it("runs every fixer the selection holds rather than stopping at the first", async () => {
     const { logs } = await run([fixable("beta"), fixable("alpha")], { fix: true });
 
@@ -415,7 +420,7 @@ describe("createGateCommand() — --fix", () => {
       label: "validate-markdown",
       run: () => {
         called.push("run");
-        return checkResult([], "");
+        return createCheckResult([], "");
       },
       fix: () => {
         called.push("fix");
@@ -429,6 +434,12 @@ describe("createGateCommand() — --fix", () => {
     expect(code).toBeUndefined();
   });
 
+  it("names a runnable command in the closing line when the tier is inherited", async () => {
+    const { logs } = await run({ static: [passing("validate-thing")], unit: [createTierRef("static")] }, { fix: true });
+
+    expect(logs.at(-1)).toBe("0 fixed, 1 without a fixer — re-run `bun run verify` to confirm.");
+  });
+
   it("counts a check without a fixer unfixable, as it always did", async () => {
     const { logs } = await run([passing("validate-thing")], { fix: true });
 
@@ -439,7 +450,7 @@ describe("createGateCommand() — --fix", () => {
   it("fails the run when a fixer throws, naming the step and printing what it said", async () => {
     const step: Step = {
       label: "validate-markdown",
-      run: () => checkResult([], ""),
+      run: () => createCheckResult([], ""),
       fix: () => {
         throw new Error("EACCES: docs/a.md");
       },
@@ -455,7 +466,7 @@ describe("createGateCommand() — --fix", () => {
     const called: string[] = [];
     const step: Step = {
       label: "validate-markdown",
-      run: () => checkResult([], ""),
+      run: () => createCheckResult([], ""),
       fix: () => {
         called.push("fix");
       },
@@ -516,7 +527,7 @@ describe("createGateCommand() — the receipt a passing run records", () => {
         label,
         run: () => {
           calls.push(label);
-          return checkResult([], "");
+          return createCheckResult([], "");
         },
       }),
     };
@@ -540,6 +551,7 @@ describe("createGateCommand() — the receipt a passing run records", () => {
     expect(readReceipt(root)).toEqual({
       tree: worktreeHash(root) ?? "",
       tier: "runtime",
+      ...placeOf([step("alpha"), step("beta")], root),
       base: worktreeHead(root) ?? "",
       labels: ["alpha", "beta"],
     });
@@ -631,19 +643,19 @@ describe("createGateCommand() — the receipt a passing run records", () => {
     expect(readReceipt(root)).toBeUndefined();
   });
 
-  it("lets a deploy receipt answer a runtime --reuse, and refuses a unit one", async () => {
+  it("lets a scheduled receipt answer a runtime --reuse, and refuses a unit one", async () => {
     const root = worktreeClone();
     const tree = worktreeHash(root) ?? "";
     const { calls, step } = counting();
     const steps = [step("alpha")];
 
-    recordReceipt(root, { tree, tier: "unit", labels: ["alpha"] });
+    recordReceipt(root, { tree, tier: "unit", ...placeOf(steps, root), labels: ["alpha"] });
     await run(steps, { reuse: true }, { cwd: root });
     expect(calls).toEqual(["alpha"]);
 
     withdrawReceipt(root);
     calls.length = 0;
-    recordReceipt(root, { tree, tier: "scheduled", base: "0".repeat(40), labels: ["alpha"] });
+    recordReceipt(root, { tree, tier: "scheduled", ...placeOf(steps, root), base: "0".repeat(40), labels: ["alpha"] });
     const { logs } = await run(steps, { reuse: true }, { cwd: root });
     expect(calls).toEqual([]);
     expect(logs).toEqual([`✓ verify — reused the passing scheduled run of tree ${tree}; no step ran`]);
@@ -655,7 +667,7 @@ describe("createGateCommand() — the receipt a passing run records", () => {
     const { calls, step } = counting();
     const steps = [step("alpha")];
 
-    recordReceipt(root, { tree, tier: "runtime", base: "0".repeat(40), labels: ["alpha"] });
+    recordReceipt(root, { tree, tier: "runtime", ...placeOf(steps, root), base: "0".repeat(40), labels: ["alpha"] });
     await run(steps, { reuse: true }, { cwd: root });
     expect(calls).toEqual(["alpha"]);
 
@@ -669,6 +681,34 @@ describe("createGateCommand() — the receipt a passing run records", () => {
     await run([passing("alpha"), passing("beta", ABSENT)], {}, { cwd: root });
 
     expect(readReceipt(root)).toBeUndefined();
+  });
+
+  it("runs a second app's --reuse in the same repository rather than answering from the first app's receipt", async () => {
+    const root = worktreeClone();
+    const first = join(root, "apps", "a");
+    const second = join(root, "apps", "b");
+    mkdirSync(first, { recursive: true });
+    mkdirSync(second, { recursive: true });
+    const { calls, step } = counting();
+    const steps = [step("alpha"), step("beta")];
+    await run(steps, {}, { cwd: first });
+    calls.length = 0;
+
+    expect(worktreeHash(second)).toBe(worktreeHash(first));
+
+    const { logs } = await run(steps, { reuse: true }, { cwd: second });
+
+    expect(calls).toEqual(["alpha", "beta"]);
+    expect(logs[0]).toStartWith("○ no passing run of tree");
+  });
+
+  it("runs --reuse rather than answering from a receipt that another step table recorded", async () => {
+    const { root, calls, steps } = await recorded();
+    const commanded: Step = { label: "alpha", cmd: ["sh", "-c", "exit 0"], tail: 5 };
+    const { logs } = await run([commanded, ...steps.slice(1)], { reuse: true }, { cwd: root });
+
+    expect(logs[0]).toStartWith("○ no passing run of tree");
+    expect(calls).toEqual(["beta"]);
   });
 
   it("runs when the table now selects a label the receipt never ran", async () => {
@@ -685,7 +725,7 @@ describe("createGateCommand() — the receipt a passing run records", () => {
       label: "writer",
       run: () => {
         writeFileSync(join(root, "generated.txt"), "made\n");
-        return checkResult([], "");
+        return createCheckResult([], "");
       },
     };
     const { logs } = await run([writer], {}, { cwd: root });
@@ -740,7 +780,7 @@ describe("createGateCommand() — --affected", () => {
         label,
         run: () => {
           calls.push(label);
-          return checkResult([], "");
+          return createCheckResult([], "");
         },
         ...(watches === undefined ? {} : { watches }),
       }),
@@ -808,7 +848,7 @@ describe("createGateCommand() — --affected", () => {
     const fixed: string[] = [];
     const fixable = (label: string, watches: readonly string[]): Step => ({
       label,
-      run: () => checkResult([], ""),
+      run: () => createCheckResult([], ""),
       fix: () => {
         fixed.push(label);
       },
@@ -878,7 +918,6 @@ describe("createGateCommand() — the runtime tier's reach", () => {
     return root;
   }
 
-  // Each row writes the arguments it was spawned with outside the tree, so a test reads back how the runner reached it.
   const out = fixtureRoot();
   const recording = (label: string, watches: readonly string[]): CommandStep => ({
     label,
@@ -923,6 +962,18 @@ describe("createGateCommand() — the runtime tier's reach", () => {
     expect(readReceipt(root)?.labels).toEqual(["lint"]);
   });
 
+  it("is a gate green on a clean tree whose runtime tier holds only untouched rows, and records a receipt naming none", async () => {
+    const root = worktreeClone();
+    const tiers: StepTiers = { static: [], unit: [], runtime: [recording("db", ["db/**"])], scheduled: [createTierRef("runtime")] };
+    const { logs, code } = await run(tiers, {}, { cwd: root });
+
+    expect([logs.at(-1)?.replace(/, [^)]+\)$/, ")"), code, readReceipt(root)?.labels]).toEqual([
+      "✓ verify — every step untouched by the pending changes (0 of 1 ran)",
+      undefined,
+      [],
+    ]);
+  });
+
   it("runs an untouched row that --only names, and leaves the receipt to the unscoped run", async () => {
     const root = worktreeClone();
     await run(table(), {}, { cwd: root });
@@ -953,6 +1004,7 @@ describe("createGateCommand() — the runtime tier's reach", () => {
     expect(readReceipt(root)).toEqual({
       tree: worktreeHash(root) ?? "",
       tier: "runtime",
+      ...placeOf(table(), root),
       base: worktreeHead(root) ?? "",
       labels: ["lint", "browser"],
     });
@@ -1172,7 +1224,6 @@ describe("createGateCommand() — a runtime row whose `stamp` names an input out
 
   const table = (stamp?: Step["stamp"]): StepTiers => ladder([passing("lint")], [stamped(stamp)]);
 
-  // Reads and removes the row's args file, so a later run in the same clone answers for itself.
   const spawned = (root: string): string | undefined => {
     const args = join(out, `${basename(root)}.args`);
     if (!existsSync(args)) return undefined;
@@ -1231,10 +1282,72 @@ describe("createGateCommand() — a runtime row whose `stamp` names an input out
     expect(readReceipt(root)?.stamps).toEqual({ db: "1.0.1" });
   });
 
+  it("selects the row under --affected when its stamp changed, though no change touches its watches", async () => {
+    const root = cleanClone();
+    await run(
+      table(() => "1.0.0"),
+      {},
+      { cwd: root },
+    );
+    spawned(root);
+    writeFileSync(join(root, "src/ui/a.ts"), "edited\n");
+    await run(
+      table(() => "1.0.1"),
+      { affected: true },
+      { cwd: root },
+    );
+
+    expect(spawned(root)).toBe("whole");
+  });
+
+  it("selects the row under --affected on a clean tree when its stamp changed", async () => {
+    const root = cleanClone();
+    await run(
+      table(() => "1.0.0"),
+      {},
+      { cwd: root },
+    );
+    spawned(root);
+    await run(
+      table(() => "1.0.1"),
+      { affected: true },
+      { cwd: root },
+    );
+
+    expect(spawned(root)).toBe("whole");
+  });
+
+  it("leaves the row out under --affected when its stamp matches and no change touches its watches", async () => {
+    const root = cleanClone();
+    await run(
+      table(() => "1.0.0"),
+      {},
+      { cwd: root },
+    );
+    spawned(root);
+    writeFileSync(join(root, "src/ui/a.ts"), "edited\n");
+    await run(
+      table(() => "1.0.0"),
+      { affected: true },
+      { cwd: root },
+    );
+
+    expect(spawned(root)).toBeUndefined();
+  });
+
   it("runs the row whole when the receipt records no stamps, as one written before stamps were", async () => {
     const root = cleanClone();
     const base = worktreeHead(root);
-    recordReceipt(root, { tree: worktreeHash(root) ?? "", tier: "runtime", ...(base === undefined ? {} : { base }), labels: ["lint", "db"] });
+    recordReceipt(root, {
+      tree: worktreeHash(root) ?? "",
+      tier: "runtime",
+      ...placeOf(
+        table(() => "1.0.0"),
+        root,
+      ),
+      ...(base === undefined ? {} : { base }),
+      labels: ["lint", "db"],
+    });
     await run(
       table(() => "1.0.0"),
       {},
@@ -1343,7 +1456,6 @@ describe("createGateCommand() — a runtime row whose `stamp` names an input out
     const tiered = (stamp: string, statics: readonly Step[] = [digests()]): StepTiers => ladder(statics, [stamped(() => stamp)]);
     const red = (stamp: string): StepTiers => tiered(stamp, [digests(), failing("lint")]);
 
-    // A green runtime run, an edit, then a red static run: the write loop's lint failure.
     async function redStaticAfterRuntime(): Promise<string> {
       const root = cleanClone();
       await run(tiered("1.0.0"), {}, { cwd: root });
@@ -1398,6 +1510,16 @@ describe("createGateCommand() — a runtime row whose `stamp` names an input out
       expect(readReceipt(root)).toBeUndefined();
       expect(logs[0]).toBe(`○ no passing run of tree ${worktreeHash(root) ?? ""} on record at runtime or above; running the gate`);
       expect(code).toBe(1);
+    });
+
+    it("says so when a red run cannot withdraw the receipt, since --reuse may then answer from the earlier green", async () => {
+      const root = cleanClone();
+      mkdirSync(join(root, ".git/forge-verify-receipt.json/held"), { recursive: true });
+      const { logs } = await run(red("1.0.0"), {}, { cwd: root });
+
+      expect(logs).toContain(
+        `✗ the receipt could not be withdrawn — \`--reuse\` may answer from an earlier green run until \`${join(root, ".git/forge-verify-receipt.json")}\` is removed`,
+      );
     });
 
     it("never records the red run's own stamps, so the changed row stays whole until a green run passes it", async () => {
@@ -1638,7 +1760,6 @@ describe("createGateCommand() — a spawned step's temp dir", () => {
 });
 
 describe("createGateCommand() — --report", () => {
-  // A red step also writes its log under the system TMPDIR, so each case gets one of its own.
   const saved = process.env.TMPDIR;
   let systemTmp = "";
 
@@ -1806,7 +1927,6 @@ describe("createGateCommand() — --report", () => {
 });
 
 describe("createGateCommand() — --json", () => {
-  // A failed command step keeps its full log under the system temp, so the suite points that at a directory it removes.
   const saved = process.env.TMPDIR;
   let systemTmp = "";
   beforeEach(() => {
@@ -1821,7 +1941,10 @@ describe("createGateCommand() — --json", () => {
   const located: Step = {
     label: "validate-thing",
     run: () =>
-      checkResult([createFailure("never do a", { file: "src/a.ts", line: 3, rule: "forge-a" }), { level: "warn", message: "only a warning" }], ""),
+      createCheckResult(
+        [createFailure("never do a", { file: "src/a.ts", line: 3, rule: "forge-a" }), { level: "warn", message: "only a warning" }],
+        "",
+      ),
   };
 
   it("prints nothing but the failures, each with its step, rule, file and line, and exits 1", async () => {
@@ -1853,5 +1976,21 @@ describe("createGateCommand() — --json", () => {
   it("refuses --fix and --list, which print no run's failures", async () => {
     expect((await run([passing("lint")], { json: true, fix: true })).logs).toEqual(["--json prints a run's failures, so it takes no --fix."]);
     expect((await run([passing("lint")], { json: true, list: true })).code).toBe(1);
+  });
+});
+
+describe("the test suite's temp-directory discipline", () => {
+  it("builds no path under a hard-coded `/tmp`, which the gate's per-step TMPDIR would never see", () => {
+    const src = join(import.meta.dir, "../..");
+    const hardCoded = /\b(?:join|resolve|mkdtempSync|mkdirSync|writeFileSync|cpSync|rmSync|mkdtemp|writeFile|mkdir)\(\s*["'`]\/tmp(?:\/|["'`])/;
+    const offenders = readdirSync(src, { recursive: true })
+      .filter((path) => /\.test\.tsx?$/.test(path))
+      .flatMap((path) =>
+        readFileSync(join(src, path), "utf-8")
+          .split("\n")
+          .flatMap((line, index) => (hardCoded.test(line) ? [`${path}:${index + 1}`] : [])),
+      );
+
+    expect(offenders).toEqual([]);
   });
 });

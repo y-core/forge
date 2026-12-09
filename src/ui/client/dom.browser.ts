@@ -159,8 +159,6 @@ test.describe("findClosestAcross", () => {
     expect(result).toEqual({ hit: null, rootHost: "example.com", connected: false, error: null });
   });
 
-  // A detached anchor resolves a relative href against the document base and reports the page's own
-  // origin, so a relative href is no safer here than an absolute one.
   test("terminates on a detached subtree rooted at an <a href> with a relative URL", async ({ page }) => {
     await mount(page, "<div></div>", EXPOSE);
 
@@ -181,7 +179,7 @@ test.describe("findClosestAcross", () => {
   });
 });
 
-test.describe("contains", () => {
+test.describe("hasDescendant", () => {
   test("climbs the shadow host where Node.contains stops at the boundary", async ({ page }) => {
     await mount(page, SHADOW_FIXTURE, EXPOSE);
 
@@ -285,8 +283,6 @@ test.describe("readOwnerDocument / readOwnerWindow", () => {
         await new Promise((resolve) => frame.addEventListener("load", resolve, { once: true }));
       }
       const frameDoc = frame.contentDocument;
-      // A Document's own `ownerDocument` is null; without the identity check this would silently
-      // resolve to the top-level document.
       return frameDoc ? window.forgeDom.readOwnerDocument(frameDoc) === frameDoc : null;
     });
 
@@ -361,8 +357,6 @@ test.describe("findElementInTree", () => {
     expect(result).toEqual({ utility: "target", bareGlobal: "target" });
   });
 
-  // A detached subtree's `getRootNode()` is its topmost ancestor element, which has no
-  // `getElementById` at all.
   test("falls back to the owner document for a detached subtree, whose root is an Element", async ({ page }) => {
     await mount(page, '<div id="wrap"><button id="target">go</button></div>', EXPOSE);
 
@@ -403,8 +397,8 @@ const EXIT_FADE_FIXTURE = `
 `;
 
 test.describe("registerAfterTransitions", { tag: "@cross-engine" }, () => {
-  // Only Chromium transitions `overlay`, so elsewhere the popover leaves the top layer at once, no fade runs, and nothing is pending.
   test("keeps a reopen's content when the handle settles the pending teardown first", async ({ page, browserName }) => {
+    // Only Chromium transitions `overlay`, so elsewhere the popover leaves the top layer at once, no fade runs, and nothing is pending.
     await mount(page, EXIT_FADE_FIXTURE, EXPOSE);
 
     const result = await page.evaluate(async () => {

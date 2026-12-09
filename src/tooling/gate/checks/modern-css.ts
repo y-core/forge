@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { MODERN_CSS_RULES, getModernCssRule } from "../../lint/modern-css-rules";
-import { checkResult, createFailure, createEmptyScanResult, createWarning } from "../finding";
+import { createCheckResult, createFailure, createEmptyScanResult, createWarning } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { MODERN_CSS_DEFERRED } from "./modern-css-deferred";
 import { findModernCssViolations } from "./modern-css-parse";
@@ -10,53 +10,42 @@ import { declaresCrossDocumentTransition, findModernCssSourceViolations } from "
 import { isTestSource, resolveSources, unresolvedSourceEntries } from "./source-scan";
 import type { DeferredFinding } from "./types";
 import type { ModernCssFinding } from "./types";
-import type { ModernCssCheckConfig } from "./types";
+import type { ModernCssCheckOptions } from "./types";
 
-const SCANNED = (name: string): boolean => /\.(?:css|scss|sass|tsx?)$/.test(name) && !isTestSource(name);
+const isScannedSource = (name: string): boolean => /\.(?:css|scss|sass|tsx?)$/.test(name) && !isTestSource(name);
 
-const PREPROCESSED = (name: string): boolean => /\.(?:scss|sass)$/.test(name);
+const isPreprocessedSheet = (name: string): boolean => /\.(?:scss|sass)$/.test(name);
 
 function covers(entry: DeferredFinding, finding: ModernCssFinding): boolean {
   return entry.ruleId === finding.ruleId && (finding.file === entry.path || finding.file.startsWith(`${entry.path}/`));
 }
 
-/** Run every Tier A rule over the configured sources. @public */
-export function checkModernCss(config: ModernCssCheckConfig): CheckResult {
+/** Run every modern-platform rule over the configured sources. @public */
+export function checkModernCss(config: ModernCssCheckOptions): CheckResult {
   const { root, sources } = config;
   const deferrals = config.deferred ?? MODERN_CSS_DEFERRED;
   const owned = deferrals.filter((entry) => entry.owner.trim() !== "");
-  const files = resolveSources(root, sources, SCANNED);
+  const files = resolveSources(root, sources, isScannedSource);
 
   if (files.length === 0) return createEmptyScanResult(`\`${sources.join("`, `")}\` matched no stylesheet or source`, "modern-CSS");
   const unresolved = unresolvedSourceEntries(root, sources, "file or directory");
-  if (unresolved.length > 0) return checkResult(unresolved, "");
+  if (unresolved.length > 0) return createCheckResult(unresolved, "");
 
-  // One read per file, not two: both passes below want the same text.
   const sourced = files.map((file) => [file, readFileSync(resolve(root, file), "utf-8")] as const);
-  // A preprocessor stylesheet is only ever reported for being one, so no textual rule reads it.
-  const violations = sourced.filter(([file]) => !PREPROCESSED(file)).flatMap(([file, text]) => findModernCssViolations(text, file));
+  const violations = sourced.filter(([file]) => !isPreprocessedSheet(file)).flatMap(([file, text]) => findModernCssViolations(text, file));
   const context = { crossDocumentTransition: sourced.some(([file, text]) => file.endsWith(".css") && declaresCrossDocumentTransition(text)) };
   const adoption = sourced.flatMap(([file, text]) => findModernCssSourceViolations(text, file, context));
+  const judged = [...violations, ...adoption];
   const findings: Finding[] = [];
   let deferred = 0;
 
-  for (const violation of violations) {
+  for (const violation of judged) {
     if (owned.some((entry) => covers(entry, violation))) {
       deferred += 1;
       continue;
     }
-    const rule = getModernCssRule(violation.ruleId);
-    findings.push(
-      (rule.severity === "fail" ? createFailure : createWarning)(violation.detail, {
-        file: violation.file,
-        line: violation.line,
-        rule: violation.ruleId,
-      }),
-    );
-  }
-
-  for (const violation of adoption) {
-    findings.push(createWarning(violation.detail, { file: violation.file, line: violation.line, rule: violation.ruleId }));
+    const create = getModernCssRule(violation.ruleId).severity === "fail" ? createFailure : createWarning;
+    findings.push(create(violation.detail, { file: violation.file, line: violation.line, rule: violation.ruleId }));
   }
 
   for (const entry of deferrals) {
@@ -64,11 +53,11 @@ export function checkModernCss(config: ModernCssCheckConfig): CheckResult {
       findings.push(createFailure(`\`${entry.path}\` defers \`${entry.ruleId}\` with no owner — a deferral names the task that closes it`));
       continue;
     }
-    if (violations.some((violation) => covers(entry, violation))) continue;
+    if (judged.some((violation) => covers(entry, violation))) continue;
     findings.push(
       createFailure(`\`${entry.path}\` defers \`${entry.ruleId}\`, which it no longer violates — delete the entry, the list only shrinks`),
     );
   }
 
-  return checkResult(findings, `${files.length} files scanned against ${Object.keys(MODERN_CSS_RULES).length} rules, ${deferred} deferred.`);
+  return createCheckResult(findings, `${files.length} files scanned against ${Object.keys(MODERN_CSS_RULES).length} rules, ${deferred} deferred.`);
 }

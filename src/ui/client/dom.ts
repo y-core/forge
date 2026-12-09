@@ -44,7 +44,7 @@ export function readEventTarget(event: Event): EventTarget | null {
   return event.composedPath()[0] ?? event.target;
 }
 
-/** Narrows an event target to an element without `instanceof`, so a cross-realm element is accepted. @public */
+/** Narrows an event target to an element, accepting one from another realm. @public */
 export function convertToElement(target: EventTarget | null | undefined): HTMLElement | null {
   return (target as Node | null)?.nodeType === 1 ? (target as HTMLElement) : null;
 }
@@ -82,12 +82,8 @@ export function hasDescendant(parent?: Node | null, child?: Node | null): boolea
   return false;
 }
 
-// Split out because discovery costs a `querySelectorAll("*")` per tree while the query itself is one
-// native call, so a caller on a per-frame path can hold the list between paints.
-/** `root` and every open shadow root at or below it — the expensive half of {@link queryAcross}. @public */
+/** `root` and every open shadow root at or below it — the expensive half of {@link queryAcross}. @internal */
 export function findShadowTrees(root: Element | Document | DocumentFragment): Array<Element | Document | DocumentFragment> {
-  // Breadth-first over a growing list rather than recursion — a shadow root nested inside a shadow
-  // root is just another tree to visit, at any depth.
   const trees: Array<Element | Document | DocumentFragment> = [root];
   for (let i = 0; i < trees.length; i += 1) {
     const tree = trees[i];
@@ -99,10 +95,9 @@ export function findShadowTrees(root: Element | Document | DocumentFragment): Ar
   return trees;
 }
 
-/** Every element matching `selector` across trees a caller already discovered. @public */
+/** Every element matching `selector` across trees a caller already discovered. @internal */
 export function queryTrees<E extends Element>(trees: readonly (Element | Document | DocumentFragment)[], selector: string): E[] {
   const found: E[] = [];
-  // One native query per tree rather than an `el.matches()` per element.
   for (const tree of trees) for (const el of tree.querySelectorAll<E>(selector)) found.push(el);
   return found;
 }

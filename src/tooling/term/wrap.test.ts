@@ -48,7 +48,7 @@ describe("wrapLines()", () => {
     expect(wrapLines("the quick brown fox jumps over", 10)).toEqual(["the quick", "brown fox", "jumps over"]);
   });
 
-  it("honours an existing newline as a hard break", () => {
+  it("honors an existing newline as a hard break", () => {
     expect(wrapLines("one\ntwo", 10)).toEqual(["one", "two"]);
   });
 
@@ -75,8 +75,6 @@ describe("wrapLines()", () => {
 
 describe("wrapLines() across a style", () => {
   it("closes and reopens a style the wrap itself broke", () => {
-    // Without this the open sits on one line and the close on the next, so anything drawn between
-    // them — a grid's border, most visibly — is painted in the cell's color.
     expect(wrapLines(`${RED}create on --commit${DEFAULT_FG}`, 10)).toEqual([`${RED}create on${RESET}`, `${RED}--commit${DEFAULT_FG}`]);
   });
 
@@ -91,7 +89,7 @@ describe("wrapLines() across a style", () => {
     ]);
   });
 
-  it("drops a style a reset had already cancelled", () => {
+  it("drops a style a reset had already canceled", () => {
     expect(wrapLines(`${RED}aaa${RESET} bbb ccc`, 7)).toEqual([`${RED}aaa${RESET} bbb`, "ccc"]);
   });
 
@@ -99,16 +97,27 @@ describe("wrapLines() across a style", () => {
     expect(wrapLines("aaa bbb", 3)).toEqual(["aaa", "bbb"]);
   });
 
-  it("hard-breaks a styled word without eating the characters behind the reset", () => {
-    // Each cut used to be sliced by the head's byte length, which includes a reset `truncate`
-    // appends and `hardBreak` never asked for — four visible characters lost per break.
+  it("hard-breaks a styled word, carrying its style onto every continuation line and losing no character", () => {
     expect(wrapLines(`${RED}abcdefghijklmnopqrstuvwxyz${DEFAULT_FG}`, 5)).toEqual([
       `${RED}abcde${RESET}`,
-      "fghij",
-      "klmno",
-      "pqrst",
-      "uvwxy",
-      `z${DEFAULT_FG}`,
+      `${RED}fghij${RESET}`,
+      `${RED}klmno${RESET}`,
+      `${RED}pqrst${RESET}`,
+      `${RED}uvwxy${RESET}`,
+      `${RED}z${DEFAULT_FG}`,
     ]);
+  });
+
+  it("reads each parameter of a compound SGR, so a reset joined to a color leaves the color open", () => {
+    const resetRed = `${ESC}[0;31m`;
+    const boldTrueColor = `${ESC}[1;38;2;255;0;0m`;
+    expect([wrapLines(`${resetRed}aaa bbb${RESET}`, 3), wrapLines(`${boldTrueColor}aaa bbb${RESET}`, 3)]).toEqual([
+      [`${resetRed}aaa${RESET}`, `${RED}bbb${RESET}`],
+      [`${boldTrueColor}aaa${RESET}`, `${ESC}[1m${ESC}[38;2;255;0;0mbbb${RESET}`],
+    ]);
+  });
+
+  it("gives back whole a word too wide for a column that cannot hold one of its cells, rather than looping", () => {
+    expect(wrapLines("漢字 ab", 1)).toEqual(["漢字", "a", "b"]);
   });
 });

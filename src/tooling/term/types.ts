@@ -1,26 +1,26 @@
 /** One drawing position, whose `width` of zero means the engine skips the slot entirely. @public */
 export interface BorderSlot {
-  char: string;
-  width: number;
+  readonly char: string;
+  readonly width: number;
 }
 
 /** The fifteen positions a rectangular grid can draw. @public */
 export interface BorderStyle {
-  topLeft: BorderSlot;
-  topBody: BorderSlot;
-  topJoin: BorderSlot;
-  topRight: BorderSlot;
-  joinLeft: BorderSlot;
-  joinBody: BorderSlot;
-  joinJoin: BorderSlot;
-  joinRight: BorderSlot;
-  bodyLeft: BorderSlot;
-  bodyJoin: BorderSlot;
-  bodyRight: BorderSlot;
-  bottomLeft: BorderSlot;
-  bottomBody: BorderSlot;
-  bottomJoin: BorderSlot;
-  bottomRight: BorderSlot;
+  readonly topLeft: BorderSlot;
+  readonly topBody: BorderSlot;
+  readonly topJoin: BorderSlot;
+  readonly topRight: BorderSlot;
+  readonly joinLeft: BorderSlot;
+  readonly joinBody: BorderSlot;
+  readonly joinJoin: BorderSlot;
+  readonly joinRight: BorderSlot;
+  readonly bodyLeft: BorderSlot;
+  readonly bodyJoin: BorderSlot;
+  readonly bodyRight: BorderSlot;
+  readonly bottomLeft: BorderSlot;
+  readonly bottomBody: BorderSlot;
+  readonly bottomJoin: BorderSlot;
+  readonly bottomRight: BorderSlot;
 }
 
 /** How much color a stream can carry: none, 16, 256, or 24-bit. @public */
@@ -28,11 +28,9 @@ export type ColorLevel = 0 | 1 | 2 | 3;
 
 /** Everything the resolver is allowed to look at. @public */
 export interface CapabilityInput {
-  /** The environment, passed in rather than read — see `resolveColorLevel`. */
   env: Readonly<Record<string, string | undefined>>;
-  /** Whether the stream being resolved for is attached to a terminal. */
   isTTY?: boolean;
-  /** Command line, for the `--color` family of flags. */
+  /** Read for the `--color` family of flags. */
   argv?: readonly string[];
 }
 
@@ -109,7 +107,6 @@ export interface Colorize extends Chain {
   /** The sequences this chain opens and closes with — empty at level 0. */
   readonly open: string;
   readonly close: string;
-  /** The level this styler was built for. */
   readonly level: ColorLevel;
   /** Removes every escape sequence, whatever produced it. */
   strip(input: string): string;
@@ -123,7 +120,6 @@ export interface Colorize extends Chain {
 
 /** One column of a grid: which key it reads, what it is headed, and how it behaves when space runs out. @public */
 export interface GridColumn {
-  /** Row key this column reads. */
   key: string;
   /** Heading text. Defaults to `key`. */
   header?: string;
@@ -198,3 +194,25 @@ export interface TruncateOptions extends WidthOptions {
 
 /** Where the shorter side's padding goes when a cell is wider than its content. @public */
 export type Align = "left" | "center" | "right";
+
+/** One row of a rendered table, its cells keyed by column heading. @internal */
+export type TableRow = Record<string, string>;
+
+/** How to render a grid: what to style it with, and what it has to fit in. @internal */
+export interface TableOptions {
+  /** Styler for the headings. Defaults to `stylePlain`. */
+  style?: Colorize;
+  /** Columns the grid must fit in; omitted, it is as wide as its content. */
+  width?: number;
+  /** Columns permitted to wrap when `width` forces a shrink; every other column is truncated instead. */
+  wrap?: readonly string[];
+}
+
+/** One heading, an optional one-line rule that governs every row under it, and the rows. @internal */
+export interface TableSection {
+  title: string;
+  note?: string;
+  rows: TableRow[];
+  /** Lines printed under the grid — remarks about the section rather than about any binding in it. */
+  footers?: string[];
+}

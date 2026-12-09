@@ -15,12 +15,12 @@ const stubNs = {
 } as unknown as KVNamespace;
 
 describe("resolveKVStore", () => {
-  it("returns a KVStore when the binding is present", async () => {
+  it("returns a KVStore, typed non-null under the default, when the binding is present", async () => {
     const app = new Forge<{ KV: KVNamespace }>();
     mapHandler(app, "GET", "/", (c) => {
       const ctx = c as AppContext<{ KV: KVNamespace }>;
       const store = resolveKVStore(ctx, { binding: (appCtx) => (appCtx.env as { KV?: KVNamespace }).KV });
-      return Response.json({ hasStore: store !== null });
+      return Response.json({ hasStore: typeof store.get === "function" });
     });
     const res = await app.request("/", {}, { KV: stubNs });
     expect(await res.json()).toEqual({ hasStore: true });

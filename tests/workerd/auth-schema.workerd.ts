@@ -6,30 +6,37 @@ import { AUTH_FACTOR_GUESS_CEILING, AUTH_OTP_GUESS_CEILING, AUTH_OTP_MAX_ATTEMPT
 import { createAdminUserStore } from "../../src/auth/stores/admin-users";
 import { createD1Client } from "../../src/storage/db/client";
 import { convertUuidToBytes, generateUuidv7 } from "../../src/storage/db/uuid";
-import type { TestD1 } from "../../src/testing/d1/mod";
+import type { TestD1 } from "../../src/testing/d1/types";
 import { openAuthD1, signedUp, tokenHash } from "./auth-d1.fixture";
 import { expect, harnessTest } from "./harness.fixture";
 
 const test = harnessTest({ config: new URL("../fixtures/auth-d1/wrangler.jsonc", import.meta.url).pathname });
-const SCHEMA = readFileSync(new URL("../../src/auth/schema.sql", import.meta.url).pathname, "utf-8");
+const fixedSchema = readFileSync(new URL("../../src/auth/schema.sql", import.meta.url).pathname, "utf-8");
 
 function get(origin: string, path: string): Promise<Record<string, unknown>> {
   return fetch(`${origin}${path}`).then((res) => res.json() as Promise<Record<string, unknown>>);
 }
 
+interface Applied {
+  failures: number;
+  outcomes: { statement: string; error: string | null }[];
+}
+
+function applySchema(origin: string): Promise<Applied> {
+  return fetch(`${origin}/apply`, { method: "POST", body: fixedSchema }).then((res) => res.json() as Promise<Applied>);
+}
+
 test.describe("src/auth/schema.sql against real D1", () => {
   test("applies every statement in the shipped DDL without one failure", async ({ served }) => {
-    const applied = (await fetch(`${served.origin}/apply`, { method: "POST", body: SCHEMA }).then((res) => res.json())) as {
-      failures: number;
-      outcomes: { statement: string; error: string | null }[];
-    };
+    const applied = await applySchema(served.origin);
     expect(applied.outcomes.filter((outcome) => outcome.error !== null)).toEqual([]);
     expect(applied.failures).toBe(0);
   });
 
   test("is idempotent, because every statement is IF NOT EXISTS", async ({ served }) => {
-    const again = (await fetch(`${served.origin}/apply`, { method: "POST", body: SCHEMA }).then((res) => res.json())) as { failures: number };
-    expect(again.failures).toBe(0);
+    await applySchema(served.origin);
+    const again = await applySchema(served.origin);
+    expect(again.outcomes.filter((outcome) => outcome.error !== null)).toEqual([]);
   });
 });
 
@@ -90,19 +97,16 @@ test.describe("D1 open question — which field a write reports rows-affected in
   });
 
   test("counts a matched row whose value did not change, so re-stamping a state is `changed` and not a refusal", async ({ served }) => {
-    // `setAdmin(false)` on a non-admin rests on this: the row matched the guard, so the write was
-    // allowed, whatever it wrote.
     const probe = (await get(served.origin, "/rows-written")) as Record<string, { resolved: number }>;
     expect(probe.updateNoOp?.resolved).toBe(1);
   });
 });
 
-// `src/auth/stores/*.test.ts` proves each statement's text against a fake; this proves the statement,
-// so mutating `NOT_LAST_ADMIN` turns these red where a fake's would stay green.
 test.describe("the shipped store adapters against real D1", () => {
   let guards: Record<string, Record<string, unknown>>;
 
   test.beforeAll(async ({ served }) => {
+    expect((await applySchema(served.origin)).failures).toBe(0);
     guards = (await get(served.origin, "/guards")) as Record<string, Record<string, unknown>>;
   });
 
@@ -125,21 +129,17 @@ test.describe("the shipped store adapters against real D1", () => {
     });
   });
 
-  test("scopes every factor and credential write to its owner, spends the TOTP budget, refuses a replayed step, and clears every child table", () => {
+  test("scopes every factor and credential write to its owner, spends the TOTP budget in a window from the last admitted guess, refuses a replayed step, and clears every child table", () => {
     expect(guards.ownership).toEqual({
       removeByStranger: "not-found",
       removeByOwner: "changed",
-      // The count each guess reports is the count that guess wrote, straight out of `RETURNING`.
       spendFirst: 1,
       spendSecond: 2,
       spendRefused: null,
       spendByStranger: null,
-      // The lockout is a window from the last admitted guess: refused a millisecond inside it,
-      // admitted at its edge with the count reset to one rather than carried on from the cap.
       spendInsideWindow: null,
       spendAfterWindow: 1,
       spentAfterWindow: 1,
-      // The sealed secret rides out of the spend, so no second `find` reads the row again.
       spentSecretCarried: 9,
       unlinkByStranger: false,
       unlinkByOwner: true,
@@ -150,7 +150,6 @@ test.describe("the shipped store adapters against real D1", () => {
       confirmByStranger: false,
       removeFactorByStranger: "not-found",
       removeUser: "changed",
-      // Only `frank` is left: the delete batch took the user and every child row together.
       leftBehind: {
         auth_access_tokens: 0,
         auth_credentials: 0,
@@ -321,6 +320,7 @@ test.describe("the guess locks and the token revocations against real D1", () =>
   let locks: Record<string, Record<string, unknown>>;
 
   test.beforeAll(async ({ served }) => {
+    expect((await applySchema(served.origin)).failures).toBe(0);
     locks = (await get(served.origin, "/locks")) as Record<string, Record<string, unknown>>;
   });
 
@@ -419,12 +419,11 @@ test.describe("the guess locks and the token revocations against real D1", () =>
   });
 });
 
-// The whole reason the challenge and nonce stores left KV. A fake settles neither: both rest on the
-// database serializing writers, which is exactly what a fake stands in for.
-test.describe("the ephemeral stores against real D1", () => {
+test.describe("the ephemeral stores against real D1, which serializes their writers as no fake does", () => {
   let guards: Record<string, Record<string, unknown>>;
 
   test.beforeAll(async ({ served }) => {
+    expect((await applySchema(served.origin)).failures).toBe(0);
     guards = (await get(served.origin, "/guards")) as Record<string, Record<string, unknown>>;
   });
 

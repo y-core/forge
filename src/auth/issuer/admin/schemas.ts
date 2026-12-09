@@ -2,11 +2,13 @@ import { createFormMultilineText, createFormText } from "../../../validation/for
 import { v } from "../../../validation/validation";
 import {
   CLIENT_NAME_MAX,
+  CLIENT_SLUG_MAX,
   CLIENT_URIS_MAX,
   createClientNameSchema,
   createClientSlugSchema,
   createClientUrisSchema,
 } from "../../clients/registration";
+import { AUTH_UUID_SHAPE } from "../../config";
 
 // Each app matches a role in its own code, so it is held to one plain spelling.
 const ROLE = /^[a-z][a-z0-9_-]{0,31}$/;
@@ -14,12 +16,10 @@ const ROLE = /^[a-z][a-z0-9_-]{0,31}$/;
 // Longest address the RFC 5321 path allows, so a hostile field cannot become an unbounded read.
 const EMAIL_MAX = 254;
 
-const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 /** The wording each refused field is answered with, by its form name. @internal */
 export const AUTH_ISSUER_FIELD_REFUSALS: Readonly<Record<string, string>> = {
   name: `Enter a name of at most ${CLIENT_NAME_MAX} characters.`,
-  slug: "Use 1 to 64 lowercase letters, digits and dashes, neither starting nor ending with a dash.",
+  slug: `Use 1 to ${CLIENT_SLUG_MAX} lowercase letters, digits and dashes, neither starting nor ending with a dash.`,
   redirect_uris: `Enter one to ${CLIENT_URIS_MAX} https addresses, one per line, none with a # fragment or a user name.`,
   post_logout_uris: `Enter up to ${CLIENT_URIS_MAX} https addresses, one per line, none with a # fragment or a user name.`,
   email: "Enter the email address of an existing account.",
@@ -60,7 +60,7 @@ export function createAuthIssuerClientSchema() {
   });
 }
 
-/** The status form: the state the app is moved to, a closed choice rather than a checkbox. @internal */
+/** The status form: the state the app is moved to. @internal */
 export function createAuthIssuerStatusSchema() {
   return v.strictObject({ status: v.picklist(["enabled", "disabled"]) });
 }
@@ -72,10 +72,10 @@ export function createAuthIssuerMemberSchema() {
 
 /** The grant form on an account's access page: the app and the role, granted or changed in one write. @internal */
 export function createAuthIssuerGrantSchema() {
-  return v.strictObject({ client_id: v.pipe(createFormText(), v.regex(CANONICAL_UUID)), role: roleField() });
+  return v.strictObject({ client_id: v.pipe(createFormText(), v.regex(AUTH_UUID_SHAPE)), role: roleField() });
 }
 
 /** The revoke form on an account's access page: the app whose grant is removed. @internal */
 export function createAuthIssuerRevokeSchema() {
-  return v.strictObject({ client_id: v.pipe(createFormText(), v.regex(CANONICAL_UUID)) });
+  return v.strictObject({ client_id: v.pipe(createFormText(), v.regex(AUTH_UUID_SHAPE)) });
 }

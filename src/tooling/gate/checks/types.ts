@@ -2,8 +2,8 @@ import type { FeatureManifest } from "../../curate/types";
 import type { ModernCssRuleId } from "../../lint/types";
 import type { ModernCssReportedId } from "../../lint/types";
 /** What the asset-manifest check needs to find the emitted module and the tree it describes. @public */
-export interface AssetManifestCheckConfig {
-  /** Application root. Both paths resolve against it. */
+export interface AssetManifestCheckOptions {
+  /** Application root; both paths resolve against it. */
   root: string;
   /** Assets config path, relative to `root`. */
   assetConfig: string;
@@ -12,8 +12,8 @@ export interface AssetManifestCheckConfig {
 }
 
 /** What the service-worker check needs to find the assets config and the record its build wrote beside the emitted module. @public */
-export interface ServiceWorkerCheckConfig {
-  /** Application root. Both paths resolve against it. */
+export interface ServiceWorkerCheckOptions {
+  /** Application root; both paths resolve against it. */
   root: string;
   /** Assets config path, relative to `root`. */
   assetConfig: string;
@@ -22,8 +22,8 @@ export interface ServiceWorkerCheckConfig {
 }
 
 /** What the asset-root check needs to find both halves of the coupling. @public */
-export interface AssetRootCheckConfig {
-  /** Application root. Both config paths resolve against it. */
+export interface AssetRootCheckOptions {
+  /** Application root; both config paths resolve against it. */
   root: string;
   /** Assets config path, relative to `root`. */
   assetConfig: string;
@@ -32,8 +32,8 @@ export interface AssetRootCheckConfig {
 }
 
 /** What the consumer `sources.css` check needs to find the app's imports, its stylesheet entries and the installed library. @public */
-export interface ConsumerCssSourcesCheckConfig {
-  /** Application root. Every path resolves against it. */
+export interface ConsumerCssSourcesCheckOptions {
+  /** Application root; every path resolves against it. */
   root: string;
   /** Assets config path, relative to `root`; each `css[].input` it names is judged. */
   assetConfig: string;
@@ -55,15 +55,15 @@ export interface ScannedModule {
   markupNamespace: string | null;
 }
 
-/** What one run's markup walks share, so each module is read and each specifier resolved once. @internal */
+/** What one run's markup walks share. @internal */
 export interface MarkupScan {
   modules: Map<string, ScannedModule>;
   resolved: Map<string, string | null>;
 }
 
 /** What the deployment-exposure check needs to find the Worker config it reads intent from. @public */
-export interface ExposureCheckConfig {
-  /** Application root. The worker config path resolves against it. */
+export interface ExposureCheckOptions {
+  /** Application root; the worker config path resolves against it. */
   root: string;
   /** Wrangler config path, relative to `root`. Defaults to `wrangler.jsonc`. */
   workerConfig?: string;
@@ -71,12 +71,12 @@ export interface ExposureCheckConfig {
   require?: ExposurePosture;
 }
 
-/** `"stated"`: any explicit value passes. `"unroutable"`: the value must be the one that keeps the Worker off the public internet. @public */
+/** What satisfies an exposure key: any explicit value under `"stated"`, only the value that keeps the Worker off the public internet under `"unroutable"`. @public */
 export type ExposurePosture = "stated" | "unroutable";
 
 /** What the compatibility-flag check needs to find the Worker configs it reads the runtime posture from. @public */
-export interface CompatibilityCheckConfig {
-  /** Application root. Each worker config path resolves against it. */
+export interface CompatibilityCheckOptions {
+  /** Application root; each worker config path resolves against it. */
   root: string;
   /** Every Wrangler config to judge, relative to `root` — the deployed Worker and any local one beside it. Defaults to `["wrangler.jsonc"]`. */
   workerConfigs?: readonly string[];
@@ -85,15 +85,15 @@ export interface CompatibilityCheckConfig {
 }
 
 /** What the import-boundary check needs to know about the project. @public */
-export interface ImportBoundaryCheckConfig {
+export interface ImportBoundaryCheckOptions {
   /** Repository root; every reported path is relative to it. */
   root: string;
   /** Directories or source files nothing outside them may import at value, relative to `root`. */
   guarded: readonly string[];
   /** Directories walked for source files, relative to `root`. Defaults to `["src"]`. */
   sources?: readonly string[];
-  /** Sources exempt from the rule, as exact root-relative paths the walk reports — `src/router.tsx`, never a directory. */
-  crossings?: readonly string[];
+  /** Sources exempt from the rule, each an exact root-relative path the walk reports (`src/router.tsx`, never a directory) mapped to a non-empty reason. */
+  crossings?: ReadonlyMap<string, string>;
   /** This package's own name, so a self-import by published subpath is recognized as one. */
   packageName?: string;
   /** The `exports` map, verbatim from `package.json` — which subpaths are guarded is *derived* from it. */
@@ -102,8 +102,15 @@ export interface ImportBoundaryCheckConfig {
   features?: FeatureManifest["features"];
 }
 
+/** An installed dependency's manifest path, its `forge.devOnly` subpaths and its export map. @internal */
+export interface DevOnlyManifest {
+  path: string;
+  devOnly: readonly string[];
+  exports: Readonly<Record<string, string | Readonly<Record<string, unknown>>>>;
+}
+
 /** What the dev-boundary check needs to know about the project. @public */
-export interface DevBoundaryCheckConfig {
+export interface DevBoundaryCheckOptions {
   /** Repository root; every reported path is relative to it. */
   root: string;
   /** Directories walked for source files, relative to `root`. Defaults to `["src"]`. */
@@ -126,8 +133,8 @@ export interface RelaxPair {
 }
 
 /** What a bundle-drift check needs to know about the project. @public */
-export interface BundleCheckConfig {
-  /** Application root. Every reported path is relative to it. */
+export interface BundleCheckOptions {
+  /** Application root; every reported path is relative to it. */
   root: string;
   /** The TypeScript entry, relative to `root`. */
   entry: string;
@@ -159,8 +166,8 @@ export interface ClassGroupTable {
 }
 
 /** What the class-groups check needs to know about the project. @public */
-export interface ClassGroupsCheckConfig {
-  /** Application root. Every reported path is relative to it. */
+export interface ClassGroupsCheckOptions {
+  /** Application root; every reported path is relative to it. */
   root: string;
   /** The stylesheet the design system is compiled from, relative to `root`. */
   stylesheet: string;
@@ -173,16 +180,30 @@ export interface ClassGroupsCheckConfig {
 }
 
 /** What the class-order check needs to know about the project. @public */
-export interface ClassOrderCheckConfig {
-  /** Application root. Every reported path is relative to it. */
+export interface ClassOrderCheckOptions {
+  /** Application root; every reported path is relative to it. */
   root: string;
   /** Files and directories to scan, relative to `root`; a `!`-prefixed entry excludes a subtree. */
   sources: readonly string[];
 }
 
+/** What the test-import, constant-casing and fake-name checks need to know about the project. @public */
+export interface SourceConventionCheckOptions {
+  /** Repository root; every reported path is relative to it. */
+  root: string;
+  /** Files and directories to scan, relative to `root`; a `!`-prefixed entry excludes a subtree. */
+  sources: readonly string[];
+}
+
+/** What the test-import check needs to know about the project. @public */
+export interface TestImportsCheckOptions extends SourceConventionCheckOptions {
+  /** Specs whose subject is a whole published surface, each mapped to why it reads the barrels. */
+  exempt?: ReadonlyMap<string, string>;
+}
+
 /** What the class-token check needs to know about the project. @public */
-export interface ClassTokensCheckConfig {
-  /** Application root. Every reported path is relative to it. */
+export interface ClassTokensCheckOptions {
+  /** Application root; every reported path is relative to it. */
   root: string;
   /** Files and directories to scan, relative to `root`; a `!`-prefixed entry excludes a subtree. */
   sources: readonly string[];
@@ -197,7 +218,7 @@ export interface SourceLiteral {
 }
 
 /** What the co-location check needs to know about the project. @public */
-export interface CoLocationCheckConfig {
+export interface CoLocationCheckOptions {
   /** Repository root; every reported path is relative to it. */
   root: string;
   /** Directories walked for source modules, relative to `root`. */
@@ -216,7 +237,7 @@ export interface CommentSpan {
 }
 
 /** What the comment-budget check needs to hold a source tree to `CODE_RULES.md` §5a. @public */
-export interface CommentBudgetCheckConfig {
+export interface CommentBudgetCheckOptions {
   /** Repository root; every reported path is relative to it. */
   root: string;
   /** Files and directories to scan, relative to `root`; a `!`-prefixed entry excludes a subtree. */
@@ -225,10 +246,12 @@ export interface CommentBudgetCheckConfig {
   licenses?: ReadonlyMap<string, string>;
   /** Also fail every `.ts`, `.tsx` and `.css` file in the git work tree that `sources` leaves unscanned. */
   coverTracked?: boolean;
+  /** JSON file, relative to `root`, of how many `//` summaries on unexported helpers each file may still carry; the step's fixer only lowers it. */
+  baseline?: string;
 }
 
 /** What the packaging check needs to judge a module against the published tarball. @public */
-export interface PackagingCheckConfig {
+export interface PackagingCheckOptions {
   /** Repository root; every reported path is relative to it. */
   root: string;
   /** Directories walked for source modules, relative to `root`. Defaults to `["src"]`. */
@@ -245,7 +268,6 @@ export interface PackagingCheckConfig {
   scripts?: Readonly<Record<string, string>>;
   /** `packageManager`, verbatim; a `bun@x.y.z` pin requires `engines.bun` to be `>=x.y.z`. */
   packageManager?: string;
-  /** The `engines` map, verbatim. */
   engines?: Readonly<Record<string, string>>;
   /** The packages `peerDependenciesMeta` marks optional; a published subpath may load one only through a dynamic `import()`. */
   optionalPeers?: readonly string[];
@@ -262,7 +284,7 @@ export interface Declaration {
   value: string;
   /** 1-indexed line the declaration sits on. */
   line: number;
-  /** Which stylesheet it came from. Set by `mergeThemes`; absent when a single sheet was parsed. */
+  /** Which stylesheet it came from, set by `mergeThemes` and absent when a single sheet was parsed. */
   file?: string;
 }
 
@@ -272,7 +294,7 @@ export interface ParsedTheme {
   dark: Map<string, Declaration>;
 }
 
-/** One mode's half of a contract row: the value a step must carry, and the measurement against it. */
+/** A contract row no contrast criterion binds, exempted at its step's value in each mode. */
 export interface AcceptedRow {
   /** The custom property the exemption is about. */
   token: string;
@@ -280,9 +302,9 @@ export interface AcceptedRow {
   step: string;
   /** The value the step is exempted at, per mode. */
   value: Readonly<Record<Mode, string>>;
-  /** Worst-case measured ratios. */
-  measured: string;
-  /** Why no criterion binds. Mandatory and non-empty. */
+  /** The ratio to two places on each background it is measured against, per mode. */
+  measured: Readonly<Record<Mode, Readonly<Record<string, number>>>>;
+  /** Why no criterion binds, never empty. */
   reason: string;
 }
 
@@ -308,7 +330,7 @@ export interface ContrastCriterion {
 }
 
 /** What the contrast check needs to know about the project. @public */
-export interface ContrastCheckConfig {
+export interface ContrastCheckOptions {
   root: string;
   /** Directory of stylesheets, relative to `root`. */
   cssDir: string;
@@ -326,7 +348,7 @@ export interface ContrastCheckConfig {
 }
 
 /** What the faded-text check reads. @public */
-export interface FadedTextCheckConfig {
+export interface FadedTextCheckOptions {
   root: string;
   /** Files and directories to scan, relative to `root`; a `!`-prefixed entry excludes a subtree. */
   sources: readonly string[];
@@ -361,21 +383,21 @@ export interface ClassDeclaration {
   anchors: string[];
 }
 
-/** What the `@source` coverage check needs to know about the project. @public */
-export interface CssSourcesCheckConfig {
-  /** Application root. Every reported path is relative to it. */
+/** What the `@source` registration check needs to know about the project. @public */
+export interface CssSourcesCheckOptions {
+  /** Application root; every reported path is relative to it. */
   root: string;
   /** The component root whose every subdirectory must be scanned or registered, relative to `root`. */
   uiDir: string;
   /** Directory of stylesheets whose `@source` directives are read, relative to `root`. */
   cssDir: string;
-  /** Source root swept by pass C for class-bearing siblings, relative to `root`. */
+  /** Source root swept for namespaces outside `uiDir` whose classes ship, relative to `root`. */
   sourceDir: string;
   /** README that must publish each `consumerScanned` line verbatim, relative to `root`. */
   readme: string;
-  /** Directories under `uiDir` that emit no utility class, each mapped to the reason — a claim pass B re-checks. */
+  /** Directories under `uiDir` that emit no utility class, each mapped to the reason — a claim the registration sweep re-checks. */
   classFree?: ReadonlyMap<string, string>;
-  /** Files, relative to `root`, whose class-shaped strings are quoted as data and never rendered, each mapped to the reason; pass B skips them. */
+  /** Files, relative to `root`, whose class-shaped strings are quoted as data and never rendered, each mapped to the reason; the registration sweep skips them. */
   quotedClasses?: ReadonlyMap<string, string>;
   /** Directories under `uiDir` that declare classes but are opt-in, each mapped to the exact `@source` line an app must add. */
   consumerScanned?: ReadonlyMap<string, string>;
@@ -386,8 +408,8 @@ export interface CssSourcesCheckConfig {
 }
 
 /** What the `@source` coverage check needs to know about the project. @public */
-export interface CssCoverageCheckConfig {
-  /** Application root, inside a git work tree. Every reported path is relative to it. */
+export interface CssCoverageCheckOptions {
+  /** Application root, inside a git work tree; every reported path is relative to it. */
   root: string;
   /** The stylesheet whose `@source` declaration is read, relative to `root`. */
   stylesheet: string;
@@ -396,8 +418,8 @@ export interface CssCoverageCheckConfig {
 }
 
 /** What the theme-token namespace check needs to know about the project. @public */
-export interface CssTokensCheckConfig {
-  /** Application root. Every reported path is relative to it. */
+export interface CssTokensCheckOptions {
+  /** Application root; every reported path is relative to it. */
   root: string;
   /** The stylesheet the design system is compiled from, relative to `root`. */
   stylesheet: string;
@@ -419,7 +441,6 @@ export interface BarrelImport {
   line: number;
   /** The exports-map key form of the barrel — e.g. `./ui/core`. */
   subpath: string;
-  /** The names the statement asks the barrel for. */
   symbols: string[];
 }
 
@@ -464,8 +485,8 @@ export interface DesignScale {
 }
 
 /** What the design-scale check needs to know about the project. @public */
-export interface DesignScaleCheckConfig {
-  /** Application root. Every reported path is relative to it. */
+export interface DesignScaleCheckOptions {
+  /** Application root; every reported path is relative to it. */
   root: string;
   /** The stylesheet the design system is compiled from, relative to `root`. */
   stylesheet: string;
@@ -498,9 +519,9 @@ export interface DesignSystem {
 /** A package's `exports` map as it appears in `package.json`. */
 export type ExportsMap = Record<string, { import?: string; types?: string; workerd?: string; bun?: string; node?: string } | string>;
 
-/** A package's `imports` map as it appears in `package.json`, each value a target or a nested conditions object. @public */
+/** A package's `imports` map as it appears in `package.json`, each value a target, `null` to exclude, a fallback array or a nested conditions object. @public */
 export interface PackageImports {
-  readonly [key: string]: string | PackageImports;
+  readonly [key: string]: string | null | readonly (string | PackageImports)[] | PackageImports;
 }
 
 /** A root tsconfig's effective `paths`, the absolute directory its targets resolve against, its absolute `baseUrl` or `null`, and the absolute root reported paths are relative to. @public */
@@ -512,8 +533,8 @@ export interface TsconfigPaths {
 }
 
 /** What the exports check needs to know about the project. @public */
-export interface ExportsCheckConfig {
-  /** Application root. Every path is resolved against it, and reported relative to it. */
+export interface ExportsCheckOptions {
+  /** Application root; every path is resolved against it, and reported relative to it. */
   root: string;
   /** The package name consumers import under, e.g. `@y-core/forge`. */
   packageName: string;
@@ -534,17 +555,17 @@ export interface ExportsCheckConfig {
 }
 
 /** What the JSX check needs to know about the project. @public */
-export interface JsxCheckConfig {
+export interface JsxCheckOptions {
   /** Repository root; every reported path is relative to it. */
   root: string;
   /** Directories walked for `.tsx` files, relative to `root`. Defaults to `["src"]`. */
   sources?: readonly string[];
-  /** Pragma lines every shipped `.tsx` file must contain, matched as substrings; defaults to forge's own pair. */
+  /** Pragmas every shipped `.tsx` file must state, each as a block comment of its own among those opening the file, matched exactly; defaults to forge's own pair. */
   pragmas?: readonly string[];
 }
 
 /** What the menu-naming check walks. @public */
-export interface MenuNamingCheckConfig {
+export interface MenuNamingCheckOptions {
   /** Repository root; every reported path is relative to it. */
   root: string;
   /** Directories walked for modules rendering menus, relative to `root`. Defaults to `["src"]`. */
@@ -552,7 +573,7 @@ export interface MenuNamingCheckConfig {
 }
 
 /** What the cross-engine-tags check walks. @public */
-export interface CrossEngineTagsCheckConfig {
+export interface CrossEngineTagsCheckOptions {
   /** Repository root; every reported path is relative to it. */
   root: string;
   /** Directories walked for `*.browser.ts` specs, relative to `root`. Defaults to `["src"]`. */
@@ -571,7 +592,7 @@ export interface CrossEngineUnit {
 }
 
 /** What the stub-globals check compares: the private declaration stubs against the shipped modules. @public */
-export interface StubGlobalsCheckConfig {
+export interface StubGlobalsCheckOptions {
   /** Repository root; every reported path is relative to it. */
   root: string;
   /** The `.d.ts` files or directories the repository type-checks against and does not ship. */
@@ -583,7 +604,7 @@ export interface StubGlobalsCheckConfig {
 }
 
 /** What the declared-imports check walks, judged against the root `package.json` and its `tsconfig*.json` `paths`. @public */
-export interface DeclaredImportsCheckConfig {
+export interface DeclaredImportsCheckOptions {
   root: string;
   /** Directories or files walked for modules, relative to `root`; a `!` entry drops a subtree. */
   sources: readonly string[];
@@ -690,7 +711,7 @@ export interface EmphasisRule {
 /** How code fences are written, and what their info strings must say. @public */
 export interface FenceRule {
   style: "backtick" | "tilde";
-  /** Reports a fence with no language. Report-only: a fixer cannot guess one. */
+  /** Reports a fence with no language, which no fixer can guess. */
   requireLanguage: boolean;
   /** Info strings rewritten to the corpus's majority spelling, e.g. `typescript` → `ts`. */
   aliases: Readonly<Record<string, string>>;
@@ -715,7 +736,7 @@ export interface LineLengthRule {
 /** A line kind the wrap limit does not bind. @public */
 export type LineLengthExemption = "link" | "table" | "heading" | "fence";
 
-/** The house markdown conventions. Every key is optional, and every one accepts `"off"`. @public */
+/** The house markdown conventions, every key optional and accepting `"off"`. @public */
 export interface MarkdownRules {
   /** Collapse table cell padding to one space per side. */
   tables?: "compact" | "off";
@@ -728,16 +749,16 @@ export interface MarkdownRules {
   hardTabs?: "forbid" | "off";
   trailingWhitespace?: TrailingWhitespaceRule | "off";
   thematicBreak?: "---" | "***" | "___" | "off";
-  /** Which link form the corpus is written in — the other one is reported. Report-only. */
+  /** Which link form the corpus is written in, the other one reported and never rewritten; under `"reference"` only an inline link to a document is reported. */
   linkStyle?: "inline" | "reference" | "off";
-  /** Reports a URL written without `<>` or a link. Report-only. */
+  /** Reports, without fixing, a URL written without `<>` or a link. */
   bareUrls?: "warn" | "fail" | "off";
-  /** Reports a second level-1 heading. Report-only. */
+  /** Reports, without fixing, a second level-1 heading. */
   singleH1?: boolean;
   /** Block kinds that must be surrounded by a blank line. */
   blankLineAround?: readonly BlockSpan["kind"][] | "off";
   lineLength?: LineLengthRule | false;
-  /** Reports a backslash-escaped backtick outside a code span. Report-only. */
+  /** Reports, without fixing, a backslash-escaped backtick outside a code span. */
   escapedBackticks?: "fail" | "off";
 }
 
@@ -745,8 +766,8 @@ export interface MarkdownRules {
 export type ResolvedMarkdownRules = Required<Omit<MarkdownRules, "lineLength">> & { lineLength: LineLengthRule | false };
 
 /** What the markdown check needs to know about the project. @public */
-export interface MarkdownCheckConfig {
-  /** Application root. Every reported path is relative to it. */
+export interface MarkdownCheckOptions {
+  /** Application root; every reported path is relative to it. */
   root: string;
   /** Files and directories to scan, relative to `root`; a `!`-prefixed entry excludes a subtree. Defaults to `["src"]`. */
   sources?: readonly string[];
@@ -761,7 +782,7 @@ export interface DeferredFinding {
   /** Repo-relative file, or the directory prefix, the deferral covers. */
   path: string;
   ruleId: ModernCssRuleId;
-  /** The ledger task that closes it. Mandatory and non-empty. */
+  /** The ledger task that closes it, never empty. */
   owner: string;
 }
 
@@ -793,8 +814,8 @@ export interface CssBlock {
 }
 
 /** What the modern-CSS check needs to know about the project. @public */
-export interface ModernCssCheckConfig {
-  /** Application root. Every reported path is relative to it. */
+export interface ModernCssCheckOptions {
+  /** Application root; every reported path is relative to it. */
   root: string;
   /** Files and directories to scan, relative to `root`; a `!`-prefixed entry excludes a subtree. */
   sources: readonly string[];
@@ -802,7 +823,7 @@ export interface ModernCssCheckConfig {
   deferred?: readonly DeferredFinding[];
 }
 
-/** Whether an edge survives type erasure. A `type` edge exists only in the type checker. */
+/** Whether an edge survives type erasure, a `type` edge existing only in the type checker. */
 export type EdgeKind = "value" | "type";
 
 /** One import site: a single specifier as it appears in one file. */
@@ -819,7 +840,6 @@ export interface ImportRef {
 export interface SourceFile {
   /** Repo-relative posix path, e.g. `src/ui/core/card.tsx`. */
   path: string;
-  /** The file's full text. */
   source: string;
 }
 
@@ -873,7 +893,7 @@ export interface GraphFinding {
 /** The ways the document can carry an enumeration the data files or a namespace's README own. */
 export type EnumerationFindingKind = "composes-table" | "classification-column" | "catalog-table";
 
-/** One enumeration finding, carrying no message because its remedy is a fixed string the caller emits. */
+/** One enumeration finding, whose fixed remedy the caller emits. */
 export interface EnumerationFinding {
   kind: EnumerationFindingKind;
   /** 1-indexed. */
@@ -881,7 +901,7 @@ export interface EnumerationFinding {
 }
 
 /** What the namespace-graph check needs to know about the project. @public */
-export interface NamespaceGraphCheckConfig {
+export interface NamespaceGraphCheckOptions {
   root: string;
   /** The `exports` map, verbatim from `package.json` — the namespace set is *derived* from it. */
   exports: ExportsMap;
@@ -893,12 +913,12 @@ export interface NamespaceGraphCheckConfig {
   sourceDir?: string;
   /** Unpublished barrels that are still namespaces for layering purposes. */
   sealedInternal?: readonly string[];
-  /** Governing document guarded against a returning enumeration, relative to `root`; omit to skip check 3. */
+  /** Governing document guarded against a returning enumeration, relative to `root`; omit to skip the guard. */
   enumerationDoc?: string;
 }
 
 /** What the SSR-boundary check needs to know about the project. @public */
-export interface SsrBoundaryCheckConfig {
+export interface SsrBoundaryCheckOptions {
   /** Repository root; every reported path is relative to it. */
   root: string;
   /** The browser-only directories, relative to `root` — nothing outside them may import from within one, directly or through any chain of imports. */
@@ -933,7 +953,7 @@ export interface NodeBundle {
 }
 
 /** Where the bundle-shadow check looks for relative imports. @public */
-export interface BundleShadowCheckConfig {
+export interface BundleShadowCheckOptions {
   /** Repository root; every reported path is relative to it. */
   root: string;
   /** Directories or files scanned for `.ts` and `.tsx` sources, relative to `root`; a `!` prefix excludes one. */
@@ -941,7 +961,7 @@ export interface BundleShadowCheckConfig {
 }
 
 /** What the node-exports check needs to know about the package. @public */
-export interface NodeExportsCheckConfig {
+export interface NodeExportsCheckOptions {
   exports: ExportsMap;
   /** The `forge.node` declaration, verbatim. */
   node: readonly string[];
@@ -949,8 +969,8 @@ export interface NodeExportsCheckConfig {
   fixer: string;
 }
 
-/** Where the committed ICC module and the profile it is generated from live. @public */
-export interface IccProfileCheckConfig {
+/** Where the committed ICC module and the profile it is generated from live. @internal */
+export interface IccProfileCheckOptions {
   root: string;
   profile: string;
   module: string;
@@ -963,7 +983,7 @@ export interface BundleMetafile {
 }
 
 /** What the secrets-config and stray-secret-files rows read: the app root, its wrangler config and its secrets declaration. @public */
-export interface SecretsCheckConfig {
+export interface SecretsCheckOptions {
   /** Application root; every reported path is relative to it. */
   root: string;
   /** Worker config judged, and beside which stray files are sought. Defaults to `wrangler.jsonc`. */
@@ -973,7 +993,7 @@ export interface SecretsCheckConfig {
 }
 
 /** What the static secrets-boundary row scans: Worker-reachable source, with `!`-prefixed exclusions, and the manifest a bare specifier is read against. @public */
-export interface SecretsBoundaryCheckConfig {
+export interface SecretsBoundaryCheckOptions {
   /** Repository root; every reported path is relative to it. */
   root: string;
   /** Directories walked, relative to `root`, a `!` entry excluding one. Defaults to `["src", "!src/tooling"]`. */
@@ -988,19 +1008,19 @@ export interface SecretsBoundaryCheckConfig {
 export type WorkerBundler = (root: string, entry: string) => Promise<BundleMetafile>;
 
 /** What the dev-bundle check needs to know about the project. @public */
-export interface DevBundleCheckConfig {
+export interface DevBundleCheckOptions {
   /** Repository root; every reported path is relative to it. */
   root: string;
   /** Worker config read for `main`. Defaults to `wrangler.jsonc`. */
   workerConfig?: string;
   /** Dependencies whose `package.json` declares `forge.devOnly`; the directories their subpaths export from are forbidden. */
   packages?: readonly string[];
-  /** Replaces the esbuild run, so a test can judge a fixed metafile. */
+  /** Replaces the esbuild run. */
   bundler?: WorkerBundler;
 }
 
 /** What the deploy-unarmed check reads. @public */
-export interface DeployUnarmedCheckConfig {
+export interface DeployUnarmedCheckOptions {
   /** Repository root; every reported path is relative to it. */
   root: string;
   /** Worker config judged; defaults to `wrangler.jsonc`; `null` judges the shell and the deploy command lines alone. */
@@ -1013,7 +1033,7 @@ export interface DeployUnarmedCheckConfig {
 export type PlaywrightServerStatus = { state: "ready" } | { state: "unreachable"; reason: string } | { state: "mismatch"; server: string };
 
 /** What the config-file check reads. @public */
-export interface ConfigFileCheckConfig {
+export interface ConfigFileCheckOptions {
   /** Repository root; the check reads the `*.config.ts` files directly under its `config/`. */
   root: string;
   /** Also hold `.oxlintrc.json`, `.oxfmtrc.json` and `tsconfig.json` to forge's application bases, `tsconfig.node.json` to extending `./tsconfig.json` with an `include` of its own and nothing else, the manifest's toolchain pins to forge's, and `bunfig.toml` to an `[install] minimumReleaseAge` of at least three days; without it, every root tsconfig sets `types: []`. */
@@ -1022,7 +1042,7 @@ export interface ConfigFileCheckConfig {
   stateFiles?: readonly string[];
   /** Repository-relative directories under `config/` a tool writes, whose contents are its own. Defaults to `CONFIG_STATE_DIRS`. */
   stateDirs?: readonly string[];
-  /** The table runs `validate-markdown`, so `.oxfmtrc.json` must ignore `**\/*.md` and the two never rewrite the same bytes. */
+  /** The table runs `validate-markdown`, so `.oxfmtrc.json` must ignore `**\/*.md`. */
   markdown?: boolean;
   /** The subpaths `forge.node` lists; `playwright.config.ts` reaches forge only through one, by specifier or by its source directory. */
   nodeSubpaths?: readonly string[];

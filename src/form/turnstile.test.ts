@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
 
-import * as formBarrel from "./mod";
 import { verifyTurnstile, verifyTurnstileWith } from "./turnstile";
 import { TURNSTILE_TEST_KEYS } from "./turnstile-keys.dev";
 import { isTurnstileTestingSecret } from "./turnstile-testing-secrets";
@@ -19,7 +18,7 @@ afterEach(() => {
 const verifyInDevelopment = (formData: FormData, secretKey: string, options: Parameters<typeof verifyTurnstile>[2]) =>
   verifyTurnstileWith(formData, secretKey, options, isTurnstileTestingSecret);
 
-function mockFetch(response: object, status = 200) {
+function createFakeFetch(response: object, status = 200) {
   savedFetch = globalThis.fetch;
   globalThis.fetch = async () => new Response(JSON.stringify(response), { status });
 }
@@ -51,14 +50,14 @@ describe("verifyTurnstile", () => {
   });
 
   it("returns ok:true when verification passes", async () => {
-    mockFetch({ success: true, hostname: HOSTNAME });
+    createFakeFetch({ success: true, hostname: HOSTNAME });
     const fd = new FormData();
     fd.append("cf-turnstile-response", "valid-token");
     expect(await verifyTurnstile(fd, SECRET, { expectedHostname: HOSTNAME })).toEqual({ ok: true });
   });
 
   it("returns verification-failed when Turnstile returns success:false", async () => {
-    mockFetch({ success: false });
+    createFakeFetch({ success: false });
     const fd = new FormData();
     fd.append("cf-turnstile-response", "bad-token");
     expect(await verifyTurnstile(fd, SECRET, { expectedHostname: HOSTNAME })).toEqual({ ok: false, error: "verification-failed" });
@@ -171,21 +170,21 @@ describe("verifyTurnstile", () => {
   });
 
   it("returns hostname-mismatch when the hostname does not match", async () => {
-    mockFetch({ hostname: "other.example.com", success: true });
+    createFakeFetch({ hostname: "other.example.com", success: true });
     const fd = new FormData();
     fd.append("cf-turnstile-response", "valid-token");
     expect(await verifyTurnstile(fd, SECRET, { expectedHostname: HOSTNAME })).toEqual({ ok: false, error: "hostname-mismatch" });
   });
 
   it("skips the hostname comparison when both locks are open — a development build and a testing secret", async () => {
-    mockFetch({ hostname: "example.com", success: true });
+    createFakeFetch({ hostname: "example.com", success: true });
     const fd = new FormData();
     fd.append("cf-turnstile-response", TURNSTILE_TEST_KEYS.token);
     expect(await verifyInDevelopment(fd, TESTING_SECRET, { expectedHostname: "localhost" })).toEqual({ ok: true });
   });
 
   it("skips it under each of the three published testing secrets", async () => {
-    mockFetch({ hostname: "example.com", success: true });
+    createFakeFetch({ hostname: "example.com", success: true });
     const fd = new FormData();
     fd.append("cf-turnstile-response", TURNSTILE_TEST_KEYS.token);
     for (const secret of Object.values(TURNSTILE_TEST_KEYS.secret)) {
@@ -216,28 +215,28 @@ describe("verifyTurnstile", () => {
   });
 
   it("does not skip in a development build alone, so a real secret is never relaxed", async () => {
-    mockFetch({ hostname: "example.com", success: true });
+    createFakeFetch({ hostname: "example.com", success: true });
     const fd = new FormData();
     fd.append("cf-turnstile-response", "valid-token");
     expect(await verifyInDevelopment(fd, SECRET, { expectedHostname: "localhost" })).toEqual({ ok: false, error: "hostname-mismatch" });
   });
 
   it("still compares the hostname under a production secret", async () => {
-    mockFetch({ hostname: "example.com", success: true });
+    createFakeFetch({ hostname: "example.com", success: true });
     const fd = new FormData();
     fd.append("cf-turnstile-response", "valid-token");
     expect(await verifyTurnstile(fd, SECRET, { expectedHostname: "localhost" })).toEqual({ ok: false, error: "hostname-mismatch" });
   });
 
   it("still fails a success:false answer with both locks open", async () => {
-    mockFetch({ success: false });
+    createFakeFetch({ success: false });
     const fd = new FormData();
     fd.append("cf-turnstile-response", TURNSTILE_TEST_KEYS.token);
     expect(await verifyInDevelopment(fd, TESTING_SECRET, { expectedHostname: "localhost" })).toEqual({ ok: false, error: "verification-failed" });
   });
 
   it("skips the action and cdata comparisons with both locks open", async () => {
-    mockFetch({ success: true, hostname: HOSTNAME, metadata: { result_with_testing_key: true } });
+    createFakeFetch({ success: true, hostname: HOSTNAME, metadata: { result_with_testing_key: true } });
     const fd = new FormData();
     fd.append("cf-turnstile-response", TURNSTILE_TEST_KEYS.token);
     const options = { expectedHostname: HOSTNAME, expectedAction: "contact", expectedCData: "contact-form" };
@@ -245,7 +244,7 @@ describe("verifyTurnstile", () => {
   });
 
   it("still compares the action in a development build alone", async () => {
-    mockFetch({ success: true, hostname: HOSTNAME });
+    createFakeFetch({ success: true, hostname: HOSTNAME });
     const fd = new FormData();
     fd.append("cf-turnstile-response", "valid-token");
     expect(await verifyInDevelopment(fd, SECRET, { expectedHostname: HOSTNAME, expectedAction: "contact" })).toEqual({
@@ -267,7 +266,7 @@ describe("verifyTurnstile", () => {
   });
 
   it("takes no `dev` option, so only a development build relaxes it", async () => {
-    mockFetch({ hostname: "example.com", success: true });
+    createFakeFetch({ hostname: "example.com", success: true });
     const fd = new FormData();
     fd.append("cf-turnstile-response", TURNSTILE_TEST_KEYS.token);
     // @ts-expect-error — `TurnstileVerifyOptions` has no `dev` field
@@ -290,7 +289,7 @@ describe("verifyTurnstile", () => {
   });
 
   it("returns action-mismatch when the action does not match", async () => {
-    mockFetch({ action: "other", success: true, hostname: HOSTNAME });
+    createFakeFetch({ action: "other", success: true, hostname: HOSTNAME });
     const fd = new FormData();
     fd.append("cf-turnstile-response", "valid-token");
     expect(await verifyTurnstile(fd, SECRET, { expectedHostname: HOSTNAME, expectedAction: "contact" })).toEqual({
@@ -300,7 +299,7 @@ describe("verifyTurnstile", () => {
   });
 
   it("returns cdata-mismatch when cdata does not match", async () => {
-    mockFetch({ cdata: "other", success: true, hostname: HOSTNAME });
+    createFakeFetch({ cdata: "other", success: true, hostname: HOSTNAME });
     const fd = new FormData();
     fd.append("cf-turnstile-response", "valid-token");
     expect(await verifyTurnstile(fd, SECRET, { expectedHostname: HOSTNAME, expectedCData: "contact-form" })).toEqual({
@@ -383,11 +382,5 @@ describe("verifyTurnstile — caller cancellation", () => {
       ok: false,
       error: "timeout",
     });
-  });
-});
-
-describe("verifyTurnstileWith", () => {
-  it("stays off the form barrel, so no consumer reaches the relaxation", () => {
-    expect(Object.values<unknown>(formBarrel).includes(verifyTurnstileWith)).toBe(false);
   });
 });

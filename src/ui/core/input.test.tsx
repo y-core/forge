@@ -159,9 +159,9 @@ describe("Input — size, invalid and busy", () => {
     });
   });
 
-  // `state-invalid` sets `border-color` *and* `--tw-ring-color`, so without a group key of its own
-  // it shares `ring-*`'s slot and a caller's ring deletes it.
   it("keeps state-invalid when the caller supplies a ring of their own", async () => {
+    // `state-invalid` sets `border-color` *and* `--tw-ring-color`, so without a group key of its own
+    // it shares `ring-*`'s slot and a caller's ring deletes it.
     expect(diffClasses(await render(<Input class='ring-primary' />), await render(<Input />))).toEqual({ added: ["ring-primary"], dropped: [] });
   });
 });

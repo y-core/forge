@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
 
-import { base64urlDecode, base64urlEncode } from "../../crypto/primitives/mod";
-import { FakeEvent, fakeTree } from "../../ui/client/dom.fixture";
+import { base64urlDecode, base64urlEncode } from "../../crypto/primitives/base64";
+import { FakeEvent, createFakeTree } from "../../ui/client/dom.fixture";
 import type { FakeElement, FakeWindow } from "../../ui/client/dom.fixture";
 import { ANNOUNCER_REGION_SLOTS } from "../../ui/contracts/announcer-contract";
 import {
@@ -18,11 +18,11 @@ import {
 } from "../passkey-contract";
 import type { PasskeyOutcomeDetail } from "../types";
 import {
-  ceremonyReason,
+  mapCeremonyReason,
   encodeCredential,
   mountPasskey,
   registerPasskeyPrfHandler,
-  passkeyPrfOutput,
+  readPasskeyPrfOutput,
   readPasskeyContract,
   runPasskeyCeremony,
 } from "./passkey";
@@ -90,7 +90,7 @@ interface CredentialCall {
   signal: AbortSignal | undefined;
 }
 
-function fakeRealm(options: {
+function createFakeRealm(options: {
   replies?: Record<string, { status?: number; body?: unknown; raw?: string; headers?: Record<string, string> }>;
   hang?: string[];
   answer?: unknown;
@@ -146,7 +146,7 @@ const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0
 
 describe("runPasskeyCeremony — the DOM-free ceremony core", () => {
   it("runs an authentication end to end and navigates to the guarded redirect target", async () => {
-    const { realm, requests, navigations, calls } = fakeRealm({
+    const { realm, requests, navigations, calls } = createFakeRealm({
       replies: { [OPTIONS_PATH]: { body: REQUEST_OPTIONS }, [VERIFY_PATH]: { body: { ok: true } } },
       answer: ASSERTION,
     });
@@ -169,7 +169,7 @@ describe("runPasskeyCeremony — the DOM-free ceremony core", () => {
   });
 
   it("runs a registration end to end, decoding the user handle and the exclude list", async () => {
-    const { realm, requests, navigations, calls } = fakeRealm({
+    const { realm, requests, navigations, calls } = createFakeRealm({
       replies: { [OPTIONS_PATH]: { body: CREATION_OPTIONS }, [VERIFY_PATH]: { body: { ok: true } } },
       answer: ATTESTATION,
     });
@@ -190,7 +190,7 @@ describe("runPasskeyCeremony — the DOM-free ceremony core", () => {
   });
 
   it("sends each endpoint its own token and never the other's", async () => {
-    const { realm, requests } = fakeRealm({
+    const { realm, requests } = createFakeRealm({
       replies: { [OPTIONS_PATH]: { body: REQUEST_OPTIONS }, [VERIFY_PATH]: { body: { ok: true } } },
       answer: ASSERTION,
     });
@@ -204,7 +204,7 @@ describe("runPasskeyCeremony — the DOM-free ceremony core", () => {
   });
 
   it("sends both tokens on the configured header when the app renamed it", async () => {
-    const { realm, requests } = fakeRealm({
+    const { realm, requests } = createFakeRealm({
       replies: { [OPTIONS_PATH]: { body: REQUEST_OPTIONS }, [VERIFY_PATH]: { body: { ok: true } } },
       answer: ASSERTION,
       header: "X-Csrf",
@@ -216,7 +216,7 @@ describe("runPasskeyCeremony — the DOM-free ceremony core", () => {
   });
 
   it("refuses an unsupported browser before it asks the server for a challenge", async () => {
-    const { realm, requests, calls } = fakeRealm({ supported: false });
+    const { realm, requests, calls } = createFakeRealm({ supported: false });
 
     expect(await runPasskeyCeremony(CEREMONY, realm)).toEqual({ mode: "authentication", reason: "unsupported" });
     expect(requests).toEqual([]);
@@ -224,24 +224,24 @@ describe("runPasskeyCeremony — the DOM-free ceremony core", () => {
   });
 
   it("reports a dismissed prompt as a stated outcome rather than an unhandled rejection", async () => {
-    const { realm, navigations } = fakeRealm({ replies: { [OPTIONS_PATH]: { body: REQUEST_OPTIONS } }, answer: "NotAllowedError" });
+    const { realm, navigations } = createFakeRealm({ replies: { [OPTIONS_PATH]: { body: REQUEST_OPTIONS } }, answer: "NotAllowedError" });
 
     expect(await runPasskeyCeremony(CEREMONY, realm)).toEqual({ mode: "authentication", reason: "declined" });
     expect(navigations).toEqual([]);
   });
 
   it("reports an authenticator that already holds a credential as its own reason", async () => {
-    const { realm } = fakeRealm({ replies: { [OPTIONS_PATH]: { body: CREATION_OPTIONS } }, answer: "InvalidStateError" });
+    const { realm } = createFakeRealm({ replies: { [OPTIONS_PATH]: { body: CREATION_OPTIONS } }, answer: "InvalidStateError" });
 
     expect(await runPasskeyCeremony({ ...CEREMONY, mode: "registration" }, realm)).toEqual({ mode: "registration", reason: "already-enrolled" });
   });
 
   it("separates a failed options call from a failed verification, and navigates on neither", async () => {
-    const noOptions = fakeRealm({ answer: ASSERTION });
+    const noOptions = createFakeRealm({ answer: ASSERTION });
     expect(await runPasskeyCeremony(CEREMONY, noOptions.realm)).toEqual({ mode: "authentication", reason: "options-failed" });
     expect(noOptions.calls).toEqual([]);
 
-    const refused = fakeRealm({
+    const refused = createFakeRealm({
       replies: { [OPTIONS_PATH]: { body: REQUEST_OPTIONS }, [VERIFY_PATH]: { status: 403, body: {} } },
       answer: ASSERTION,
     });
@@ -253,7 +253,7 @@ describe("runPasskeyCeremony — the DOM-free ceremony core", () => {
     const hostile = ["https://evil.test/steal", "//evil.test/steal", "/\\evil.test", "javascript:alert(1)"];
 
     for (const redirect of hostile) {
-      const { realm, navigations } = fakeRealm({
+      const { realm, navigations } = createFakeRealm({
         replies: { [OPTIONS_PATH]: { body: REQUEST_OPTIONS }, [VERIFY_PATH]: { body: { ok: true } } },
         answer: ASSERTION,
       });
@@ -263,7 +263,7 @@ describe("runPasskeyCeremony — the DOM-free ceremony core", () => {
   });
 
   it("keeps a same-origin target's query and fragment intact", async () => {
-    const { realm, navigations } = fakeRealm({
+    const { realm, navigations } = createFakeRealm({
       replies: { [OPTIONS_PATH]: { body: REQUEST_OPTIONS }, [VERIFY_PATH]: { body: { ok: true } } },
       answer: ASSERTION,
     });
@@ -279,7 +279,7 @@ describe("runPasskeyCeremony — a guard's problem+json refusal (FORGE_ERRORS.md
   const LEAK = "reason: expired token for subject 0190f3a0";
 
   function refusedAt(step: "options" | "verify", reply: { status: number; body?: unknown; raw?: string; headers?: Record<string, string> }) {
-    return fakeRealm({
+    return createFakeRealm({
       replies: step === "options" ? { [OPTIONS_PATH]: reply } : { [OPTIONS_PATH]: { body: REQUEST_OPTIONS }, [VERIFY_PATH]: reply },
       answer: ASSERTION,
     });
@@ -371,7 +371,7 @@ describe("runPasskeyCeremony — a guard's problem+json refusal (FORGE_ERRORS.md
   });
 });
 
-describe("encodeCredential / ceremonyReason", () => {
+describe("encodeCredential / mapCeremonyReason", () => {
   it("round-trips every buffer through base64url", () => {
     const encoded = encodeCredential(ASSERTION);
 
@@ -399,10 +399,10 @@ describe("encodeCredential / ceremonyReason", () => {
   it("maps only the two named DOMException names, and everything else to one reason", () => {
     const named = (name: string) => Object.assign(new Error(name), { name });
 
-    expect(ceremonyReason(named("NotAllowedError"))).toBe("declined");
-    expect(ceremonyReason(named("InvalidStateError"))).toBe("already-enrolled");
-    expect(ceremonyReason(named("SecurityError"))).toBe("ceremony-failed");
-    expect(ceremonyReason(null)).toBe("ceremony-failed");
+    expect(mapCeremonyReason(named("NotAllowedError"))).toBe("declined");
+    expect(mapCeremonyReason(named("InvalidStateError"))).toBe("already-enrolled");
+    expect(mapCeremonyReason(named("SecurityError"))).toBe("ceremony-failed");
+    expect(mapCeremonyReason(null)).toBe("ceremony-failed");
   });
 });
 
@@ -413,7 +413,7 @@ function fixture(overrides: Record<string, string> = {}): {
   polite: FakeElement;
   assertive: FakeElement;
 } {
-  const { doc, el } = fakeTree();
+  const { doc, el } = createFakeTree();
   const root = el("DIV", {
     "data-scope": "passkey",
     [PASSKEY_MODE_ATTR]: "authentication",
@@ -619,7 +619,7 @@ describe("mountPasskey — the outcome is spoken through the page's announcer", 
 
 const PRF_SALT = [7, 8, 9];
 const OTHER_PRF_SALT = [4, 5];
-const PRF_OUTPUT = Array.from({ length: 32 }, (_, index) => index + 0xc0);
+const prfOutput = Array.from({ length: 32 }, (_, index) => index + 0xc0);
 
 const withPrf = <T extends object>(credential: T, results: unknown): T => ({ ...credential, getClientExtensionResults: () => results }) as T;
 
@@ -652,7 +652,7 @@ afterEach(() => {
 });
 
 function answering(options: unknown, answer: unknown, verifyStatus = 200) {
-  return fakeRealm({ replies: { [OPTIONS_PATH]: { body: options }, [VERIFY_PATH]: { status: verifyStatus, body: { ok: true } } }, answer });
+  return createFakeRealm({ replies: { [OPTIONS_PATH]: { body: options }, [VERIFY_PATH]: { status: verifyStatus, body: { ok: true } } }, answer });
 }
 
 describe("runPasskeyCeremony — PRF salts reach the authenticator as bytes", () => {
@@ -703,7 +703,7 @@ describe("registerPasskeyPrfHandler — the page receives the output before it n
   it("hands the handler the mode, the credential id and the 32-byte output after verification and before navigation", async () => {
     const { realm, requests, navigations } = answering(
       PRF_REQUEST_OPTIONS,
-      withPrf(ASSERTION, { prf: { results: { first: new Uint8Array(PRF_OUTPUT).buffer } } }),
+      withPrf(ASSERTION, { prf: { results: { first: new Uint8Array(prfOutput).buffer } } }),
     );
     const seen: Array<{ result: PasskeyPrfResult; posted: string[]; navigated: string[] }> = [];
     handlePrf((result) => {
@@ -714,7 +714,7 @@ describe("registerPasskeyPrfHandler — the page receives the output before it n
 
     expect(seen).toEqual([
       {
-        result: { mode: "authentication", credentialId: "credential-id", output: new Uint8Array(PRF_OUTPUT) },
+        result: { mode: "authentication", credentialId: "credential-id", output: new Uint8Array(prfOutput) },
         posted: [OPTIONS_PATH, VERIFY_PATH],
         navigated: [],
       },
@@ -725,7 +725,7 @@ describe("registerPasskeyPrfHandler — the page receives the output before it n
   it("awaits an async handler before it navigates", async () => {
     const { realm, navigations } = answering(
       PRF_CREATION_OPTIONS,
-      withPrf(ATTESTATION, { prf: { enabled: true, results: { first: new Uint8Array(PRF_OUTPUT).buffer } } }),
+      withPrf(ATTESTATION, { prf: { enabled: true, results: { first: new Uint8Array(prfOutput).buffer } } }),
     );
     const navigatedWhenSettled: string[][] = [];
     handlePrf(async () => {
@@ -761,7 +761,7 @@ describe("registerPasskeyPrfHandler — the page receives the output before it n
   it("does not call the handler when the options asked for no PRF, whatever the credential carries", async () => {
     const { realm, navigations } = answering(
       REQUEST_OPTIONS,
-      withPrf(ASSERTION, { prf: { results: { first: new Uint8Array(PRF_OUTPUT).buffer } } }),
+      withPrf(ASSERTION, { prf: { results: { first: new Uint8Array(prfOutput).buffer } } }),
     );
     const results: PasskeyPrfResult[] = [];
     handlePrf((result) => {
@@ -774,7 +774,7 @@ describe("registerPasskeyPrfHandler — the page receives the output before it n
   });
 
   it("does not call the handler when the server refused the verification", async () => {
-    const { realm } = answering(PRF_REQUEST_OPTIONS, withPrf(ASSERTION, { prf: { results: { first: new Uint8Array(PRF_OUTPUT).buffer } } }), 403);
+    const { realm } = answering(PRF_REQUEST_OPTIONS, withPrf(ASSERTION, { prf: { results: { first: new Uint8Array(prfOutput).buffer } } }), 403);
     const results: PasskeyPrfResult[] = [];
     handlePrf((result) => {
       results.push(result);
@@ -799,18 +799,18 @@ describe("registerPasskeyPrfHandler — the page receives the output before it n
       try {
         const { realm, navigations } = answering(
           PRF_REQUEST_OPTIONS,
-          withPrf(ASSERTION, { prf: { results: { first: new Uint8Array(PRF_OUTPUT).buffer } } }),
+          withPrf(ASSERTION, { prf: { results: { first: new Uint8Array(prfOutput).buffer } } }),
         );
         const dispose = handlePrf(handler);
 
         const outcome = await runPasskeyCeremony(CEREMONY, realm);
         dispose();
 
-        expect({ label, outcome, navigations, warned: warn.mock.calls.length }).toEqual({
+        expect({ label, outcome, navigations, warned: warn.mock.calls }).toEqual({
           label,
           outcome: { mode: "authentication" },
           navigations: ["/account"],
-          warned: 1,
+          warned: [["[passkey] the PRF handler threw; the ceremony still succeeded"]],
         });
       } finally {
         warn.mockRestore();
@@ -846,37 +846,37 @@ describe("registerPasskeyPrfHandler — the page receives the output before it n
   });
 });
 
-describe("passkeyPrfOutput", () => {
+describe("readPasskeyPrfOutput", () => {
   const carrying = (first: unknown) => withPrf(ASSERTION, { prf: { results: { first } } });
 
   it("copies a 32-byte ArrayBuffer, so a later write to the source does not reach the result", () => {
-    const source = new Uint8Array(PRF_OUTPUT);
+    const source = new Uint8Array(prfOutput);
 
-    const output = passkeyPrfOutput(carrying(source.buffer));
+    const output = readPasskeyPrfOutput(carrying(source.buffer));
     source.fill(0);
 
-    expect(output).toEqual(new Uint8Array(PRF_OUTPUT));
+    expect(output).toEqual(new Uint8Array(prfOutput));
   });
 
   it("reads a view at a non-zero offset as exactly its own 32 bytes", () => {
     const backing = new Uint8Array(40).fill(0xee);
-    backing.set(PRF_OUTPUT, 4);
+    backing.set(prfOutput, 4);
 
-    const output = passkeyPrfOutput(carrying(new Uint8Array(backing.buffer, 4, 32)));
+    const output = readPasskeyPrfOutput(carrying(new Uint8Array(backing.buffer, 4, 32)));
 
-    expect({ output, backing: output?.buffer.byteLength }).toEqual({ output: new Uint8Array(PRF_OUTPUT), backing: 32 });
+    expect({ output, backing: output?.buffer.byteLength }).toEqual({ output: new Uint8Array(prfOutput), backing: 32 });
   });
 
   it("answers null for any length but 32", () => {
     for (const length of [0, 31, 33, 64]) {
-      expect(`${length}: ${passkeyPrfOutput(carrying(new Uint8Array(length).buffer))}`).toBe(`${length}: null`);
+      expect(`${length}: ${readPasskeyPrfOutput(carrying(new Uint8Array(length).buffer))}`).toBe(`${length}: null`);
     }
   });
 
   it("answers null for a credential with no `getClientExtensionResults` at all", () => {
     const { getClientExtensionResults: _dropped, ...bare } = ASSERTION as unknown as Record<string, unknown>;
 
-    expect(passkeyPrfOutput(bare as unknown as PublicKeyCredential)).toBeNull();
+    expect(readPasskeyPrfOutput(bare as unknown as PublicKeyCredential)).toBeNull();
   });
 });
 
@@ -911,14 +911,14 @@ describe("mountPasskey — the PRF output stays in the page", () => {
 
 describe("runPasskeyCeremony — deadlines and cancellation", () => {
   it("reports options-failed when the options request outlives its deadline, and prompts for nothing", async () => {
-    const { realm, calls, navigations } = fakeRealm({ hang: [OPTIONS_PATH], answer: ASSERTION, requestTimeoutMs: 5 });
+    const { realm, calls, navigations } = createFakeRealm({ hang: [OPTIONS_PATH], answer: ASSERTION, requestTimeoutMs: 5 });
 
     expect(await runPasskeyCeremony(CEREMONY, realm)).toEqual({ mode: "authentication", reason: "options-failed" });
     expect({ calls, navigations }).toEqual({ calls: [], navigations: [] });
   });
 
   it("reports verification-failed when the verification request outlives its deadline, and does not navigate", async () => {
-    const { realm, requests, navigations } = fakeRealm({
+    const { realm, requests, navigations } = createFakeRealm({
       replies: { [OPTIONS_PATH]: { body: REQUEST_OPTIONS } },
       hang: [VERIFY_PATH],
       answer: ASSERTION,
@@ -931,14 +931,14 @@ describe("runPasskeyCeremony — deadlines and cancellation", () => {
 
   it("still holds a request to its deadline when the caller passed a signal that never aborts", async () => {
     const caller = new AbortController();
-    const { realm } = fakeRealm({ hang: [OPTIONS_PATH], requestTimeoutMs: 5 });
+    const { realm } = createFakeRealm({ hang: [OPTIONS_PATH], requestTimeoutMs: 5 });
 
     expect(await runPasskeyCeremony(CEREMONY, realm, undefined, caller.signal)).toEqual({ mode: "authentication", reason: "options-failed" });
   });
 
   it("gives both requests a signal, and hands the authenticator the caller's own", async () => {
     const caller = new AbortController();
-    const { realm, fetchSignals, calls } = fakeRealm({
+    const { realm, fetchSignals, calls } = createFakeRealm({
       replies: { [OPTIONS_PATH]: { body: REQUEST_OPTIONS }, [VERIFY_PATH]: { body: { ok: true } } },
       answer: ASSERTION,
     });
@@ -958,19 +958,24 @@ describe("runPasskeyCeremony — deadlines and cancellation", () => {
     expect(calls.map((call) => [call.method, call.signal])).toEqual([["create", caller.signal]]);
   });
 
-  const abortPoints: Array<{ label: string; realm: () => ReturnType<typeof fakeRealm>; posted: string[]; prompted: number }> = [
-    { label: "the options request", realm: () => fakeRealm({ hang: [OPTIONS_PATH], answer: ASSERTION }), posted: [OPTIONS_PATH], prompted: 0 },
+  const abortPoints: Array<{ label: string; realm: () => ReturnType<typeof createFakeRealm>; posted: string[]; prompted: string[] }> = [
+    {
+      label: "the options request",
+      realm: () => createFakeRealm({ hang: [OPTIONS_PATH], answer: ASSERTION }),
+      posted: [OPTIONS_PATH],
+      prompted: [],
+    },
     {
       label: "the authenticator prompt",
-      realm: () => fakeRealm({ replies: { [OPTIONS_PATH]: { body: REQUEST_OPTIONS } }, pendingCredential: true }),
+      realm: () => createFakeRealm({ replies: { [OPTIONS_PATH]: { body: REQUEST_OPTIONS } }, pendingCredential: true }),
       posted: [OPTIONS_PATH],
-      prompted: 1,
+      prompted: ["get"],
     },
     {
       label: "the verification request",
-      realm: () => fakeRealm({ replies: { [OPTIONS_PATH]: { body: REQUEST_OPTIONS } }, hang: [VERIFY_PATH], answer: ASSERTION }),
+      realm: () => createFakeRealm({ replies: { [OPTIONS_PATH]: { body: REQUEST_OPTIONS } }, hang: [VERIFY_PATH], answer: ASSERTION }),
       posted: [OPTIONS_PATH, VERIFY_PATH],
-      prompted: 1,
+      prompted: ["get"],
     },
   ];
 
@@ -985,7 +990,7 @@ describe("runPasskeyCeremony — deadlines and cancellation", () => {
       caller.abort(reason);
 
       await expect(running).rejects.toBe(reason);
-      expect({ posted: requests.map((r) => r.url), prompted: calls.length, navigations }).toEqual({
+      expect({ posted: requests.map((r) => r.url), prompted: calls.map((call) => call.method), navigations }).toEqual({
         posted: point.posted,
         prompted: point.prompted,
         navigations: [],
@@ -996,7 +1001,7 @@ describe("runPasskeyCeremony — deadlines and cancellation", () => {
   it("rejects rather than reporting declined when the caller's abort cancels the prompt", async () => {
     const caller = new AbortController();
     const declinedShaped = new DOMException("The operation either timed out or was not allowed.", "NotAllowedError");
-    const { realm } = fakeRealm({ replies: { [OPTIONS_PATH]: { body: REQUEST_OPTIONS } }, pendingCredential: true });
+    const { realm } = createFakeRealm({ replies: { [OPTIONS_PATH]: { body: REQUEST_OPTIONS } }, pendingCredential: true });
 
     const running = runPasskeyCeremony(CEREMONY, realm, undefined, caller.signal);
     await tick();
@@ -1116,7 +1121,7 @@ describe("mountPasskey — disposal and the request deadline", () => {
   });
 
   it("drives a ceremony from a scope root that is itself the trigger", async () => {
-    const { doc, el } = fakeTree();
+    const { doc, el } = createFakeTree();
     const root = el("BUTTON", {
       "data-scope": "passkey",
       "data-ref": PASSKEY.trigger,

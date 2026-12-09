@@ -34,6 +34,12 @@ describe("control-one-barrel", () => {
     expect(runRule(controlOneBarrel, program)).toEqual([message("Input", "ui/core", "ui/controls")]);
   });
 
+  it("reads a sibling source inside `ui/controls` as that barrel", () => {
+    const program = other("Program", importFrom("../core/radio-group", [named("RadioGroup")]), importFrom("./radio-group", [named("RadioGroup")]));
+
+    expect(runRule(controlOneBarrel, program, "/app/src/ui/controls/form.test.tsx")).toEqual([message("RadioGroup", "ui/core", "ui/controls")]);
+  });
+
   it("reads a relative source as the barrel its path names", () => {
     const program = other("Program", importFrom("../controls/input", [named("Input")]), importFrom("../../ui/core/mod", [named("Input")]));
 

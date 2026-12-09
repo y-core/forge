@@ -342,6 +342,14 @@ describe("checkSecretsBoundary — what it passes", () => {
     ]).toEqual([false, [["tsconfig.json", RULE, prefix, ["an alias the gate cannot read may reach a secret fixture or tooling unseen"]]]]);
   });
 
+  it("fails on a `sources` entry naming no directory, even beside one that finds files", () => {
+    const result = checkSecretsBoundary({ root: root({ "src/a.ts": "export const a = 1;\n" }), sources: ["src", "srcc"] });
+    expect([result.ok, result.findings.map((finding) => finding.message)]).toEqual([
+      false,
+      ["`sources` entry `srcc` names no directory under the root"],
+    ]);
+  });
+
   it("refuses to pass when its sources match no file", () => {
     const result = checkSecretsBoundary({ root: root({ "lib/a.ts": "export const a = 1;\n" }) });
     expect([result.ok, result.findings.map((finding) => finding.message)]).toEqual([

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { parsePdfObjects } from "./conform/parse.fixture";
 import { Field } from "./form";
-import { paginate } from "./paginate";
+import { paginateWithin } from "./paginate";
 import { createPdfRenderer } from "./renderer";
 import type { PdfDocument } from "./types";
 import { composePdf } from "./writer/content-stream";
@@ -21,8 +21,6 @@ async function bytesOf(compress?: boolean): Promise<Uint8Array<ArrayBuffer>> {
   return rendered.data;
 }
 
-// A deflate stream's bytes are the runtime compressor's business, so a feature is asserted against
-// what the stream inflates to rather than against the stream itself.
 async function inflate(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate"));
   return new TextDecoder().decode(await new Response(stream).arrayBuffer());
@@ -40,7 +38,7 @@ describe("compression defaults on", () => {
   });
 
   test("a compressed stream inflates to exactly the operators the uncompressed one carries", async () => {
-    const [stream] = composePdf(paginate(DOC)).streams;
+    const [stream] = composePdf(paginateWithin(DOC).pages).streams;
     expect(stream).toBeDefined();
     expect(await inflate(await deflate(stream ?? ""))).toBe(stream ?? "");
   });
@@ -56,8 +54,6 @@ describe("compression defaults on", () => {
     expect([...(await bytesOf())]).toEqual([...(await bytesOf())]);
   });
 
-  // Asked as a question of the resolved file rather than of its byte layout: the layout is exactly
-  // what the cross-reference stream changes, and a test scraping it asserts the writer's habits.
   test("keeps the file structurally readable, with every reference it makes resolving to an object", async () => {
     const file = await parsePdfObjects(await bytesOf());
     expect(file.trailer).toContain("/Root 1 0 R");

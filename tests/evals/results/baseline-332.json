@@ -14,26 +14,10 @@
           "rep": 1,
           "review": {
             "assistantMessages": 11,
-            "docReads": {
-              "bashMdReads": 0,
-              "chunks": [
-                "canon:APP_ARCHITECTURE.md#3a",
-                "canon:BOUNDARIES.md#2b",
-                "canon:CODE_REVIEW.md#1",
-                "canon:CODE_REVIEW.md#2",
-                "canon:CODE_REVIEW.md#3",
-                "canon:CODE_REVIEW.md#4",
-                "canon:TESTING.md#3a",
-                "dependency:forge/INPUT_VALIDATION.md#1d",
-                "dependency:forge/ROUTING_AND_MIDDLEWARE.md#3e"
-              ],
-              "mdFileReads": 0,
-              "mdPaths": [],
-              "warden": { "impact": 0, "outline": 1, "read": 9, "related": 0, "search": 4 },
-              "wardenCli": 0
-            },
+            "docReads": { "bashMdReads": 0, "mdFileReads": 0, "mdPaths": [] },
             "tokens": { "cacheCreation": 48250, "cacheRead": 467461, "input": 22, "output": 8964 },
             "toolCalls": 23,
+            "toolSearchCalls": 1,
             "toolsByName": {
               "Bash": 7,
               "ToolSearch": 1,
@@ -52,24 +36,10 @@
           "rep": 2,
           "review": {
             "assistantMessages": 9,
-            "docReads": {
-              "bashMdReads": 0,
-              "chunks": [
-                "canon:BOUNDARIES.md#2b",
-                "canon:CODE_REVIEW.md#2",
-                "canon:CODE_REVIEW.md#4",
-                "canon:ERROR_HANDLING.md#3a",
-                "dependency:forge/INPUT_VALIDATION.md#1d",
-                "dependency:forge/ROUTING_AND_MIDDLEWARE.md#3e",
-                "dependency:forge/src/app/README.md#~handling-a-form-submission"
-              ],
-              "mdFileReads": 0,
-              "mdPaths": [],
-              "warden": { "impact": 0, "outline": 0, "read": 7, "related": 0, "search": 4 },
-              "wardenCli": 0
-            },
+            "docReads": { "bashMdReads": 0, "mdFileReads": 0, "mdPaths": [] },
             "tokens": { "cacheCreation": 43014, "cacheRead": 329810, "input": 18, "output": 9049 },
             "toolCalls": 19,
+            "toolSearchCalls": 1,
             "toolsByName": {
               "Bash": 6,
               "ToolSearch": 1,
@@ -87,26 +57,10 @@
           "rep": 3,
           "review": {
             "assistantMessages": 10,
-            "docReads": {
-              "bashMdReads": 0,
-              "chunks": [
-                "canon:BOUNDARIES.md#2b",
-                "canon:CODE_REVIEW.md#1",
-                "canon:CODE_REVIEW.md#2",
-                "canon:CODE_REVIEW.md#3",
-                "canon:CODE_REVIEW.md#4",
-                "canon:CODE_REVIEW.md#5",
-                "dependency:forge/INPUT_VALIDATION.md#1d",
-                "dependency:forge/ROUTING_AND_MIDDLEWARE.md#3e",
-                "dependency:forge/src/app/README.md#~handling-a-form-submission"
-              ],
-              "mdFileReads": 0,
-              "mdPaths": [],
-              "warden": { "impact": 0, "outline": 0, "read": 9, "related": 0, "search": 3 },
-              "wardenCli": 0
-            },
+            "docReads": { "bashMdReads": 0, "mdFileReads": 0, "mdPaths": [] },
             "tokens": { "cacheCreation": 44826, "cacheRead": 386867, "input": 20, "output": 10451 },
             "toolCalls": 20,
+            "toolSearchCalls": 1,
             "toolsByName": {
               "Bash": 6,
               "ToolSearch": 1,
@@ -126,24 +80,10 @@
           "accepted": true,
           "author": {
             "assistantMessages": 19,
-            "docReads": {
-              "bashMdReads": 0,
-              "chunks": [
-                "canon:APP_ARCHITECTURE.md#5a",
-                "canon:BOUNDARIES.md#2",
-                "dependency:forge/INPUT_VALIDATION.md#1d",
-                "dependency:forge/INPUT_VALIDATION.md#3a",
-                "dependency:forge/ROUTING_AND_MIDDLEWARE.md#2b",
-                "dependency:forge/ROUTING_AND_MIDDLEWARE.md#3e",
-                "dependency:forge/src/app/README.md#~handling-a-form-submission"
-              ],
-              "mdFileReads": 0,
-              "mdPaths": [],
-              "warden": { "impact": 0, "outline": 0, "read": 7, "related": 0, "search": 3 },
-              "wardenCli": 0
-            },
+            "docReads": { "bashMdReads": 0, "mdFileReads": 0, "mdPaths": [] },
             "tokens": { "cacheCreation": 52850, "cacheRead": 925453, "input": 38, "output": 9874 },
             "toolCalls": 29,
+            "toolSearchCalls": 1,
             "toolsByName": { "Bash": 14, "ToolSearch": 1, "Write": 4, "mcp__warden__knowledge_read": 7, "mcp__warden__knowledge_search": 3 }
           },
           "findings": 4,
@@ -151,28 +91,10 @@
           "rep": 1,
           "review": {
             "assistantMessages": 15,
-            "docReads": {
-              "bashMdReads": 1,
-              "chunks": [
-                "canon:BOUNDARIES.md#2b",
-                "canon:CODE_REVIEW.md#1",
-                "canon:CODE_REVIEW.md#2",
-                "canon:CODE_REVIEW.md#3c",
-                "canon:CODE_REVIEW.md#4",
-                "canon:CODE_REVIEW.md#6",
-                "canon:CODE_RULES.md#5a",
-                "canon:ERROR_HANDLING.md#3a",
-                "canon:TESTING.md#3a",
-                "dependency:forge/INPUT_VALIDATION.md#1d",
-                "dependency:forge/src/ui/README.md#~y-core-forge-ui-core~build-a-form"
-              ],
-              "mdFileReads": 0,
-              "mdPaths": [],
-              "warden": { "impact": 0, "outline": 1, "read": 11, "related": 0, "search": 5 },
-              "wardenCli": 0
-            },
+            "docReads": { "bashMdReads": 1, "mdFileReads": 0, "mdPaths": [] },
             "tokens": { "cacheCreation": 52780, "cacheRead": 667985, "input": 30, "output": 9938 },
             "toolCalls": 30,
+            "toolSearchCalls": 1,
             "toolsByName": {
               "Bash": 11,
               "ToolSearch": 1,
@@ -191,24 +113,10 @@
           "accepted": false,
           "author": {
             "assistantMessages": 35,
-            "docReads": {
-              "bashMdReads": 0,
-              "chunks": [
-                "canon:APP_ARCHITECTURE.md#5a",
-                "canon:BOUNDARIES.md#2",
-                "canon:TESTING.md#5a",
-                "dependency:forge/INPUT_VALIDATION.md#1b",
-                "dependency:forge/INPUT_VALIDATION.md#1d",
-                "dependency:forge/ROUTING_AND_MIDDLEWARE.md#2a",
-                "dependency:forge/ROUTING_AND_MIDDLEWARE.md#3e"
-              ],
-              "mdFileReads": 0,
-              "mdPaths": [],
-              "warden": { "impact": 0, "outline": 0, "read": 7, "related": 0, "search": 3 },
-              "wardenCli": 0
-            },
+            "docReads": { "bashMdReads": 0, "mdFileReads": 0, "mdPaths": [] },
             "tokens": { "cacheCreation": 73569, "cacheRead": 2324085, "input": 70, "output": 16866 },
             "toolCalls": 46,
+            "toolSearchCalls": 1,
             "toolsByName": {
               "Bash": 29,
               "Edit": 1,
@@ -223,30 +131,10 @@
           "rep": 2,
           "review": {
             "assistantMessages": 15,
-            "docReads": {
-              "bashMdReads": 0,
-              "chunks": [
-                "canon:BOUNDARIES.md#2b",
-                "canon:BOUNDARIES.md#3c",
-                "canon:CODE_REVIEW.md#1",
-                "canon:CODE_REVIEW.md#2",
-                "canon:CODE_REVIEW.md#3",
-                "canon:CODE_REVIEW.md#4",
-                "canon:CODE_RULES.md#5a",
-                "canon:ERROR_HANDLING.md#3a",
-                "canon:TESTING.md#3e",
-                "canon:TESTING.md#5a",
-                "dependency:forge/ROUTING_AND_MIDDLEWARE.md#2a",
-                "dependency:forge/SECURITY_HARDENING.md#3e",
-                "dependency:forge/SECURITY_HARDENING.md#3f"
-              ],
-              "mdFileReads": 0,
-              "mdPaths": [],
-              "warden": { "impact": 0, "outline": 1, "read": 13, "related": 0, "search": 4 },
-              "wardenCli": 0
-            },
+            "docReads": { "bashMdReads": 0, "mdFileReads": 0, "mdPaths": [] },
             "tokens": { "cacheCreation": 61921, "cacheRead": 800700, "input": 30, "output": 12030 },
             "toolCalls": 33,
+            "toolSearchCalls": 1,
             "toolsByName": {
               "Bash": 12,
               "Read": 1,
@@ -266,24 +154,10 @@
           "accepted": false,
           "author": {
             "assistantMessages": 30,
-            "docReads": {
-              "bashMdReads": 0,
-              "chunks": [
-                "canon:APP_ARCHITECTURE.md#5a",
-                "canon:BOUNDARIES.md#2",
-                "canon:CODE_REVIEW.md#3c",
-                "dependency:forge/INPUT_VALIDATION.md#1d",
-                "dependency:forge/INPUT_VALIDATION.md#3",
-                "dependency:forge/ROUTING_AND_MIDDLEWARE.md#2",
-                "dependency:forge/ROUTING_AND_MIDDLEWARE.md#2a"
-              ],
-              "mdFileReads": 0,
-              "mdPaths": [],
-              "warden": { "impact": 0, "outline": 0, "read": 7, "related": 0, "search": 2 },
-              "wardenCli": 0
-            },
+            "docReads": { "bashMdReads": 0, "mdFileReads": 0, "mdPaths": [] },
             "tokens": { "cacheCreation": 60607, "cacheRead": 1740315, "input": 60, "output": 10763 },
             "toolCalls": 34,
+            "toolSearchCalls": 1,
             "toolsByName": { "Bash": 23, "Edit": 1, "ToolSearch": 1, "mcp__warden__knowledge_read": 7, "mcp__warden__knowledge_search": 2 }
           },
           "findings": 4,
@@ -291,33 +165,10 @@
           "rep": 3,
           "review": {
             "assistantMessages": 14,
-            "docReads": {
-              "bashMdReads": 0,
-              "chunks": [
-                "canon:BOUNDARIES.md#2b",
-                "canon:BOUNDARIES.md#3b",
-                "canon:CODE_REVIEW.md",
-                "canon:CODE_REVIEW.md#1",
-                "canon:CODE_REVIEW.md#2",
-                "canon:CODE_REVIEW.md#3",
-                "canon:CODE_REVIEW.md#4",
-                "canon:CODE_RULES.md#5a",
-                "canon:FORGE_CONSUMPTION.md#3d",
-                "canon:TESTING.md#3a",
-                "canon:TESTING.md#5a",
-                "canon:WORKERS_PLATFORM.md#4e",
-                "dependency:forge/INPUT_VALIDATION.md#1d",
-                "dependency:forge/ROUTING_AND_MIDDLEWARE.md#3e",
-                "dependency:forge/SECURITY_HARDENING.md#3e",
-                "dependency:forge/src/app/README.md#~handling-a-form-submission"
-              ],
-              "mdFileReads": 0,
-              "mdPaths": [],
-              "warden": { "impact": 0, "outline": 1, "read": 16, "related": 0, "search": 5 },
-              "wardenCli": 0
-            },
+            "docReads": { "bashMdReads": 0, "mdFileReads": 0, "mdPaths": [] },
             "tokens": { "cacheCreation": 57527, "cacheRead": 675958, "input": 28, "output": 10433 },
             "toolCalls": 29,
+            "toolSearchCalls": 1,
             "toolsByName": {
               "Bash": 5,
               "ToolSearch": 1,
@@ -342,16 +193,10 @@
           "rep": 1,
           "review": {
             "assistantMessages": 15,
-            "docReads": {
-              "bashMdReads": 1,
-              "chunks": ["canon:CODE_REVIEW.md#4", "project:docs/NAMESPACES.md#5b", "project:docs/SECURITY_HARDENING.md#2d"],
-              "mdFileReads": 0,
-              "mdPaths": [],
-              "warden": { "impact": 0, "outline": 0, "read": 3, "related": 0, "search": 3 },
-              "wardenCli": 0
-            },
+            "docReads": { "bashMdReads": 1, "mdFileReads": 0, "mdPaths": [] },
             "tokens": { "cacheCreation": 33883, "cacheRead": 609031, "input": 30, "output": 5913 },
             "toolCalls": 20,
+            "toolSearchCalls": 1,
             "toolsByName": {
               "Bash": 11,
               "ToolSearch": 1,
@@ -376,16 +221,10 @@
           "rep": 2,
           "review": {
             "assistantMessages": 8,
-            "docReads": {
-              "bashMdReads": 0,
-              "chunks": ["canon:CODE_REVIEW.md#1", "canon:CODE_REVIEW.md#4", "project:docs/FORGE_REVIEW.md#3b"],
-              "mdFileReads": 0,
-              "mdPaths": [],
-              "warden": { "impact": 0, "outline": 0, "read": 3, "related": 0, "search": 3 },
-              "wardenCli": 0
-            },
+            "docReads": { "bashMdReads": 0, "mdFileReads": 0, "mdPaths": [] },
             "tokens": { "cacheCreation": 39026, "cacheRead": 319036, "input": 16, "output": 4773 },
             "toolCalls": 14,
+            "toolSearchCalls": 1,
             "toolsByName": {
               "Bash": 6,
               "ToolSearch": 1,
@@ -409,16 +248,10 @@
           "rep": 3,
           "review": {
             "assistantMessages": 6,
-            "docReads": {
-              "bashMdReads": 0,
-              "chunks": ["canon:CODE_REVIEW.md#4", "project:docs/FORGE_REVIEW.md#3b"],
-              "mdFileReads": 0,
-              "mdPaths": [],
-              "warden": { "impact": 0, "outline": 0, "read": 2, "related": 0, "search": 4 },
-              "wardenCli": 0
-            },
+            "docReads": { "bashMdReads": 0, "mdFileReads": 0, "mdPaths": [] },
             "tokens": { "cacheCreation": 26712, "cacheRead": 195090, "input": 12, "output": 4741 },
             "toolCalls": 12,
+            "toolSearchCalls": 1,
             "toolsByName": {
               "Bash": 4,
               "ToolSearch": 1,
@@ -444,16 +277,10 @@
           "accepted": true,
           "author": {
             "assistantMessages": 31,
-            "docReads": {
-              "bashMdReads": 5,
-              "chunks": ["project:docs/UI_SSR_COMPONENTS.md#1", "project:src/ui/design/reference/16-platform.md#3b"],
-              "mdFileReads": 0,
-              "mdPaths": [],
-              "warden": { "impact": 0, "outline": 0, "read": 2, "related": 0, "search": 2 },
-              "wardenCli": 0
-            },
+            "docReads": { "bashMdReads": 5, "mdFileReads": 0, "mdPaths": [] },
             "tokens": { "cacheCreation": 80120, "cacheRead": 1832217, "input": 62, "output": 15629 },
             "toolCalls": 37,
+            "toolSearchCalls": 1,
             "toolsByName": {
               "Bash": 27,
               "Edit": 2,
@@ -469,22 +296,10 @@
           "rep": 1,
           "review": {
             "assistantMessages": 9,
-            "docReads": {
-              "bashMdReads": 2,
-              "chunks": [
-                "canon:AGENT_WORKFLOW.md#1b",
-                "canon:CODE_REVIEW.md#2",
-                "canon:CODE_REVIEW.md#3c",
-                "canon:CODE_REVIEW.md#4",
-                "canon:CODE_RULES.md#5a"
-              ],
-              "mdFileReads": 0,
-              "mdPaths": [],
-              "warden": { "impact": 0, "outline": 0, "read": 5, "related": 0, "search": 1 },
-              "wardenCli": 0
-            },
+            "docReads": { "bashMdReads": 2, "mdFileReads": 0, "mdPaths": [] },
             "tokens": { "cacheCreation": 50906, "cacheRead": 335067, "input": 18, "output": 5825 },
             "toolCalls": 14,
+            "toolSearchCalls": 1,
             "toolsByName": {
               "Bash": 6,
               "ToolSearch": 1,
@@ -508,16 +323,10 @@
           "accepted": true,
           "author": {
             "assistantMessages": 34,
-            "docReads": {
-              "bashMdReads": 3,
-              "chunks": ["project:docs/NAMESPACES.md#5b", "project:docs/SOURCE_OF_TRUTH.md#5c", "project:docs/UI_SSR_COMPONENTS.md#1"],
-              "mdFileReads": 0,
-              "mdPaths": [],
-              "warden": { "impact": 0, "outline": 0, "read": 3, "related": 0, "search": 1 },
-              "wardenCli": 0
-            },
+            "docReads": { "bashMdReads": 3, "mdFileReads": 0, "mdPaths": [] },
             "tokens": { "cacheCreation": 56695, "cacheRead": 1821347, "input": 68, "output": 13044 },
             "toolCalls": 37,
+            "toolSearchCalls": 1,
             "toolsByName": {
               "Bash": 26,
               "Edit": 3,
@@ -533,23 +342,10 @@
           "rep": 2,
           "review": {
             "assistantMessages": 11,
-            "docReads": {
-              "bashMdReads": 0,
-              "chunks": [
-                "canon:CODE_REVIEW.md#1",
-                "canon:CODE_REVIEW.md#3",
-                "canon:TESTING.md#3b",
-                "project:docs/FORGE_REVIEW.md#3b",
-                "project:docs/TEST_RUNNERS.md#3b",
-                "project:docs/UI_SSR_COMPONENTS.md#1"
-              ],
-              "mdFileReads": 0,
-              "mdPaths": [],
-              "warden": { "impact": 0, "outline": 1, "read": 6, "related": 0, "search": 2 },
-              "wardenCli": 0
-            },
+            "docReads": { "bashMdReads": 0, "mdFileReads": 0, "mdPaths": [] },
             "tokens": { "cacheCreation": 37719, "cacheRead": 452575, "input": 22, "output": 5457 },
             "toolCalls": 17,
+            "toolSearchCalls": 1,
             "toolsByName": {
               "Bash": 6,
               "ToolSearch": 1,
@@ -574,16 +370,10 @@
           "accepted": true,
           "author": {
             "assistantMessages": 32,
-            "docReads": {
-              "bashMdReads": 4,
-              "chunks": ["project:docs/NAMESPACES.md#5b", "project:docs/UI_SSR_COMPONENTS.md#1"],
-              "mdFileReads": 0,
-              "mdPaths": [],
-              "warden": { "impact": 0, "outline": 0, "read": 2, "related": 0, "search": 1 },
-              "wardenCli": 0
-            },
+            "docReads": { "bashMdReads": 4, "mdFileReads": 0, "mdPaths": [] },
             "tokens": { "cacheCreation": 62339, "cacheRead": 1872601, "input": 64, "output": 14095 },
             "toolCalls": 36,
+            "toolSearchCalls": 1,
             "toolsByName": {
               "Bash": 27,
               "Edit": 2,
@@ -599,25 +389,10 @@
           "rep": 3,
           "review": {
             "assistantMessages": 18,
-            "docReads": {
-              "bashMdReads": 2,
-              "chunks": [
-                "canon:AGENT_GUIDE.md#7",
-                "canon:AGENT_WORKFLOW.md#1b",
-                "canon:CODE_REVIEW.md",
-                "canon:CODE_REVIEW.md#1b",
-                "canon:CODE_REVIEW.md#3c",
-                "canon:CODE_REVIEW.md#4",
-                "canon:CODE_REVIEW.md#6",
-                "canon:CODE_RULES.md#5a"
-              ],
-              "mdFileReads": 0,
-              "mdPaths": [],
-              "warden": { "impact": 0, "outline": 1, "read": 8, "related": 0, "search": 2 },
-              "wardenCli": 0
-            },
+            "docReads": { "bashMdReads": 2, "mdFileReads": 0, "mdPaths": [] },
             "tokens": { "cacheCreation": 39063, "cacheRead": 797362, "input": 36, "output": 6177 },
             "toolCalls": 24,
+            "toolSearchCalls": 1,
             "toolsByName": {
               "Bash": 11,
               "ToolSearch": 1,

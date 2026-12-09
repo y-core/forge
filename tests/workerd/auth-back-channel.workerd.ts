@@ -19,7 +19,7 @@ import { ok } from "../../src/result/result";
 import { createD1Client } from "../../src/storage/db/client";
 import type { D1Client } from "../../src/storage/db/types";
 import { convertUuidToBytes, generateUuidv7 } from "../../src/storage/db/uuid";
-import type { TestD1 } from "../../src/testing/d1/mod";
+import type { TestD1 } from "../../src/testing/d1/types";
 import { insertSession, openAuthD1, signedUp, tokenHash } from "./auth-d1.fixture";
 
 const SIGNED_IN_AT = 1_000;
@@ -43,7 +43,7 @@ test.beforeAll(async () => {
     notifier: () => ({ send: () => Promise.resolve(ok()) }),
     defer: () => () => {},
     confirmUrl: (_c, token) => `https://auth.example.test/confirm?t=${token}`,
-    unlockUrl: (_c, token) => `https://auth.example.test/auth/unlock/${token}`,
+    unlockUrl: (_c, token) => `https://auth.example.test/auth/unlock?token=${token}`,
     sessionOptions: BOUNDS,
   });
   service = createAuthBackChannelService({ db: () => client, services: hostServices, now: () => SIGNED_IN_AT + 1 });
@@ -95,8 +95,8 @@ async function issued(clientId: string): Promise<{ userId: string; code: string;
   return { userId, code, verifier };
 }
 
-function as(registered: Registered, secret = registered.secret): { clientId: string; clientSecret: string } {
-  return { clientId: registered.id, clientSecret: secret };
+function as(entry: Registered, secret = entry.secret): { clientId: string; clientSecret: string } {
+  return { clientId: entry.id, clientSecret: secret };
 }
 
 async function childCount(): Promise<number> {
@@ -183,7 +183,6 @@ test.describe("deletions and userExists", () => {
     const users = [await signedUp(db, SIGNED_IN_AT), await signedUp(db, SIGNED_IN_AT), await signedUp(db, SIGNED_IN_AT)];
     const before = await service.userExists({ ...as(notes), userId: users[0] }, CALL);
     for (const userId of users) {
-      // oxlint-disable-next-line forge/sql-in-loop -- three deletions, each firing the trigger the feed is read from
       await db.binding.prepare("DELETE FROM auth_users WHERE id = ?").bind(convertUuidToBytes(userId)).run();
     }
     const first = await service.deletions({ ...as(notes), after: 0, limit: 2 }, CALL);
@@ -205,7 +204,6 @@ test.describe("deletions and userExists", () => {
     const notes = await registered("notes");
     const users = [await signedUp(db, SIGNED_IN_AT), await signedUp(db, SIGNED_IN_AT), await signedUp(db, SIGNED_IN_AT)];
     for (const userId of users) {
-      // oxlint-disable-next-line forge/sql-in-loop -- three deletions, each firing the trigger the feed is read from
       await db.binding.prepare("DELETE FROM auth_users WHERE id = ?").bind(convertUuidToBytes(userId)).run();
     }
     await db.binding.prepare("UPDATE auth_user_tombstones SET deleted_at = ?").bind(SIGNED_IN_AT).run();
@@ -215,7 +213,11 @@ test.describe("deletions and userExists", () => {
     if (!behind.ok) throw new Error(`deletions refused: ${behind.error}`);
     const { oldest } = behind.data;
     const resumed = await service.deletions({ ...as(notes), after: oldest - 1 }, CALL);
-    expect([purged.data.deleted.tombstones, oldest > 1, behind.data.deletions.map((tombstone) => tombstone.userId)]).toEqual([2, true, [users[2]]]);
+    expect([
+      purged.data.deleted.find((entry) => entry.table === "tombstones")?.rows,
+      oldest > 1,
+      behind.data.deletions.map((tombstone) => tombstone.userId),
+    ]).toEqual([2, true, [users[2]]]);
     expect(resumed).toEqual({ ok: true, data: { deletions: behind.data.deletions, cursor: oldest, more: false, oldest } });
   });
 });

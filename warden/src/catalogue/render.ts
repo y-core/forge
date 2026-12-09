@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 
 import { collectFiles } from "../../../src/tooling/gate/checks/source-scan";
 import { parseFrontmatter } from "../corpus/chunk";
-import { CANON_ROOT } from "../paths";
+import { canonDir } from "../paths";
 import type { Tree } from "../types";
 
 const FOOTNOTE = "\nGenerated — run `warden catalogue --write` after adding, removing or re-describing a document.\n";
@@ -17,8 +17,8 @@ ${FOOTNOTE}`;
 
 const TREE_TITLES: Record<string, string> = { shared: "Shared — every repository, whatever its kind", libs: "Libraries", apps: "Applications" };
 
-/** The committed catalogue, read off the canon on disk rather than out of an index. @public */
-export function renderCanon(canonRoot = CANON_ROOT): string {
+/** The committed catalogue, read off the canon on disk. @public */
+export function renderCanon(canonRoot = canonDir): string {
   const sections: string[] = [HEADER];
   for (const tree of ["apps", "libs", "shared"] as Tree[]) {
     const files = collectFiles(canonRoot, tree, (name) => name.endsWith(".md")).sort();

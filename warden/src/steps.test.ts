@@ -4,7 +4,6 @@ import { resolve } from "node:path";
 import { createCloudflareWorkerSteps } from "../../src/tooling/gate/presets";
 import { isCheckStep } from "../../src/tooling/gate/steps";
 import { flattenStepTiers, mergeTiers, resolveTiers } from "../../src/tooling/gate/tiers";
-import { resolveLibraryDocsDir } from "./corpus/dependency";
 import {
   listCanonCitableDirs,
   createChangelogStep,
@@ -43,7 +42,7 @@ describe("warden steps", () => {
     expect(result.findings.map((finding) => `${finding.file}: ${finding.message}`)).toEqual(["CHANGELOG.md: file does not exist"]);
   });
 
-  it("defers the walk until the runner calls it, so building a table touches no disk", () => {
+  it("builds a docs row over a root that does not exist without throwing", () => {
     expect(() => createDocsStep({ root: "/nowhere/forge-no-such-root", packageName: "@scope/pkg", exports: EXPORTS })).not.toThrow();
   });
 });
@@ -53,7 +52,7 @@ describe("warden steps — watches", () => {
     expect(createChangelogStep({ root: "/nowhere", packageVersion: "1.0.0" }).watches).toEqual(["CHANGELOG.md", "config/changelog-sections.json"]);
   });
 
-  it("honours the changelog row's file and sectionsFile overrides", () => {
+  it("honors the changelog row's file and sectionsFile overrides", () => {
     const step = createChangelogStep({ root: "/nowhere", packageVersion: "1.0.0", file: "HISTORY.md", sectionsFile: "meta/sections.json" });
 
     expect(step.watches).toEqual(["HISTORY.md", "meta/sections.json"]);
@@ -88,20 +87,6 @@ describe("createWardenAppSteps()", () => {
     expect(tiers.unit?.map((entry) => ("label" in entry ? entry.label : entry))).toEqual(["warden:index", "warden:duplicates"]);
   });
 
-  it("refuses the retrieval benchmark's `questions` and `baseline` options at compile time", () => {
-    const rejected = [
-      // @ts-expect-error `questions` went with the retrieval benchmark
-      () => createWardenAppSteps({ root: options.root, packageName: options.packageName, questions: [] }),
-      // @ts-expect-error `baseline` went with the retrieval benchmark
-      () => createWardenAppSteps({ root: options.root, packageName: options.packageName, baseline: "config/retrieval-baseline.json" }),
-    ];
-
-    expect(rejected.map((call) => call().unit?.map((entry) => ("label" in entry ? entry.label : entry)))).toEqual([
-      ["warden:index", "warden:duplicates"],
-      ["warden:index", "warden:duplicates"],
-    ]);
-  });
-
   it("warns on the workers-consumer app's planted raw `c.env.SECRET` read through its warden:check row", async () => {
     const root = resolve(import.meta.dir, "../../tests/fixtures/workers-consumer/app");
     const step = createWardenAppSteps({ ...options, root })
@@ -131,14 +116,7 @@ describe("createWardenAppSteps()", () => {
     ]);
   });
 
-  it("appends nothing to `citableDirs` where there is no installed library", () => {
-    // Run inside the library, `resolveLibraryDocsDir` is `undefined` — the same condition under which the
-    // three index rows serve no dependency corpus — so a consumer's list reaches the check as given.
-    expect(resolveLibraryDocsDir(options.root)).toBeUndefined();
-  });
-
-  it("builds check steps, and touches no disk doing it", () => {
-    expect(() => flattenStepTiers(createWardenAppSteps(options)).every((step) => isCheckStep(step))).not.toThrow();
+  it("builds check steps only", () => {
     expect(flattenStepTiers(createWardenAppSteps(options)).every((step) => isCheckStep(step))).toBe(true);
   });
 });

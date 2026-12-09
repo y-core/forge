@@ -1,11 +1,11 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import type { CliContext } from "../cli/types";
 import { worktreeFixture } from "../cli/worktree.fixture";
-import { createReleaseBinCommand } from "../release/release";
-import { PLAIN } from "../term/color";
+import { createReleaseBinCommand, DEFAULT_RELEASE_CONFIG } from "../release/release";
+import { stylePlain } from "../term/color";
 import { createGateBinCommand, createGateCommand, DEFAULT_STEPS_CONFIG } from "./command";
 import { readReceipt } from "./receipt";
 
@@ -15,82 +15,52 @@ afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-const GATE = createGateBinCommand();
-const RELEASE = createReleaseBinCommand();
+const fixedGate = createGateBinCommand();
+const fixedRelease = createReleaseBinCommand();
 
 describe("createGateBinCommand()", () => {
   it("is named for the bin it backs, since the name is what --help prints", () => {
-    expect(GATE.name).toBe("verify");
+    expect(fixedGate.name).toBe("verify");
   });
 
   it("keeps every flag the handed-a-table command takes, so the bin is not a lesser gate", () => {
     const inner = Object.keys(createGateCommand({ cwd: "/nowhere", tiers: { static: [{ label: "x", tail: 1, cmd: ["x"] }] } }).flags);
 
-    expect(inner.every((flag) => Object.hasOwn(GATE.flags, flag))).toBe(true);
+    expect(inner.every((flag) => Object.hasOwn(fixedGate.flags, flag))).toBe(true);
   });
 
   it("adds exactly the two flags a config-loading bin needs, and no more", () => {
     const inner = Object.keys(createGateCommand({ cwd: "/nowhere", tiers: { static: [{ label: "x", tail: 1, cmd: ["x"] }] } }).flags);
 
-    expect(Object.keys(GATE.flags).filter((flag) => !inner.includes(flag))).toEqual(["config", "root"]);
+    expect(Object.keys(fixedGate.flags).filter((flag) => !inner.includes(flag))).toEqual(["config", "root"]);
   });
 
   it("takes no positional argument, so a stray word is refused rather than read as a step", () => {
-    expect(GATE.args).toEqual({ kind: "none" });
+    expect(fixedGate.args).toEqual({ kind: "none" });
   });
 
   it("names the default config path in --config's description, so --help answers where it looks", () => {
-    expect(GATE.flags.config.description).toContain(DEFAULT_STEPS_CONFIG);
-  });
-});
-
-describe("createReleaseBinCommand()", () => {
-  it("is named for the bin it backs", () => {
-    expect(RELEASE.name).toBe("release");
-  });
-
-  it("keeps the optional explicit-version argument the release command accepts", () => {
-    expect(RELEASE.args).toEqual({ kind: "range", min: 0, max: 1 });
-  });
-
-  it("carries the release flags alongside the two config-loading ones", () => {
-    expect(Object.keys(RELEASE.flags).sort()).toEqual([
-      "allow-branch",
-      "allow-dirty",
-      "allow-empty-changelog",
-      "allow-unverified",
-      "config",
-      "dry",
-      "root",
-    ]);
-  });
-
-  it("keeps --dry's short form, which is what a release is most often invoked with", () => {
-    expect(RELEASE.flags.dry.short).toBe("n");
+    expect(fixedGate.flags.config.description).toContain(DEFAULT_STEPS_CONFIG);
   });
 });
 
 describe("the two bins agree on how a config module is named", () => {
   it("spells the flags identically, so one habit serves both", () => {
-    expect(GATE.flags.config.type).toBe(RELEASE.flags.config.type);
-    expect(GATE.flags.root.type).toBe(RELEASE.flags.root.type);
+    expect(fixedGate.flags.config.type).toBe(fixedRelease.flags.config.type);
+    expect(fixedGate.flags.root.type).toBe(fixedRelease.flags.root.type);
   });
 
   it("defaults both config paths into the same directory", () => {
-    expect(DEFAULT_STEPS_CONFIG.startsWith("config/")).toBe(true);
+    expect([dirname(DEFAULT_STEPS_CONFIG), dirname(DEFAULT_RELEASE_CONFIG)]).toEqual(["config", "config"]);
   });
 });
 
 // This checkout sits under no `node_modules`, so with no root stated there is nothing to derive one from (BUILD_TOOLING.md §2h).
-describe("the two bins refuse to guess a root", () => {
+describe("createGateBinCommand() — no guessed root", () => {
   const UNSTATED = "Cannot determine the application root";
 
   it("refuses a gate run with neither --root nor a stated root, rather than walking the working directory", async () => {
-    await expect(GATE.run?.([], { list: true, fix: false, only: [] } as never)).rejects.toThrow(UNSTATED);
-  });
-
-  it("refuses a release with neither --root nor a stated root", async () => {
-    await expect(RELEASE.run?.([], { dry: true } as never)).rejects.toThrow(UNSTATED);
+    await expect(fixedGate.run?.([], { list: true, fix: false, only: [] } as never)).rejects.toThrow(UNSTATED);
   });
 
   it("runs the gate in the root its factory states when --root is absent", async () => {
@@ -130,8 +100,8 @@ describe("createGateBinCommand() — the table module's inputs", () => {
           throw new Error("exit");
         },
       },
-      out: PLAIN,
-      err: PLAIN,
+      out: stylePlain,
+      err: stylePlain,
       width: 80,
     };
     const original = console.log;
@@ -139,7 +109,7 @@ describe("createGateBinCommand() — the table module's inputs", () => {
     console.log = (msg: string) => logs.push(msg);
     console.error = (msg: string) => logs.push(msg);
     try {
-      await GATE.run?.([], { root, config: "gate/steps.ts", affected: true, full: false, list: false, fix: false, only: [] } as never, ctx);
+      await fixedGate.run?.([], { root, config: "gate/steps.ts", affected: true, list: false, fix: false, only: [] } as never, ctx);
     } catch (error) {
       if (code === undefined) throw error;
     } finally {
@@ -196,8 +166,8 @@ describe("createGateBinCommand() — a table other than config/steps.config.ts",
           throw new Error("exit");
         },
       },
-      out: PLAIN,
-      err: PLAIN,
+      out: stylePlain,
+      err: stylePlain,
       width: 80,
     };
     const original = console.log;
@@ -205,7 +175,7 @@ describe("createGateBinCommand() — a table other than config/steps.config.ts",
     console.log = () => undefined;
     console.error = (msg: string) => errors.push(msg);
     try {
-      await GATE.run?.([], { root, ...(config === undefined ? {} : { config }), list: false, fix: false, only: [] } as never, ctx);
+      await fixedGate.run?.([], { root, ...(config === undefined ? {} : { config }), list: false, fix: false, only: [] } as never, ctx);
     } catch (error) {
       if (code === undefined) throw error;
     } finally {

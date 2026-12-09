@@ -11,7 +11,7 @@ import {
   AUTH_SUPPORTED_ALGORITHMS,
 } from "../config";
 import type { AuthStoreError } from "../errors";
-import { authLimit } from "../limits";
+import { resolveAuthLimit } from "../limits";
 import type { AuthAlgorithm, AuthChallenge } from "../types";
 import type {
   PasskeyCeremonyOptions,
@@ -30,7 +30,7 @@ function descriptorsOf(credentials: readonly { credentialId: string; transports:
 }
 
 function challengeBytes(operation: string, requested: number | undefined): number {
-  return authLimit(operation, "challengeBytes", requested, {
+  return resolveAuthLimit(operation, "challengeBytes", requested, {
     fallback: AUTH_PASSKEY_CHALLENGE_BYTES,
     min: AUTH_PASSKEY_CHALLENGE_MIN_BYTES,
     max: AUTH_PASSKEY_CHALLENGE_MAX_BYTES,
@@ -41,8 +41,8 @@ function challengeBytes(operation: string, requested: number | undefined): numbe
 }
 
 /** Seconds a ceremony this deployment starts stays answerable, refused outside the range a ceremony can use. @internal */
-export function passkeyTtlSeconds(operation: string, requested: number | undefined): number {
-  return authLimit(operation, "ttlSeconds", requested, {
+export function resolvePasskeyTtlSeconds(operation: string, requested: number | undefined): number {
+  return resolveAuthLimit(operation, "ttlSeconds", requested, {
     fallback: AUTH_PASSKEY_TTL_SECONDS,
     min: AUTH_PASSKEY_TTL_MIN_SECONDS,
     max: AUTH_PASSKEY_TTL_MAX_SECONDS,
@@ -53,7 +53,7 @@ export function passkeyTtlSeconds(operation: string, requested: number | undefin
 }
 
 /** The COSE algorithms a ceremony offers and accepts, refused when the configured list is empty. @internal */
-export function passkeyAlgorithms(operation: string, requested: readonly AuthAlgorithm[] | undefined): readonly AuthAlgorithm[] {
+export function resolvePasskeyAlgorithms(operation: string, requested: readonly AuthAlgorithm[] | undefined): readonly AuthAlgorithm[] {
   if (requested?.length === 0) {
     throw new Error(`${operation}: \`algorithms\` is empty — name at least one COSE algorithm, or omit it for AUTH_SUPPORTED_ALGORITHMS`);
   }
@@ -61,7 +61,7 @@ export function passkeyAlgorithms(operation: string, requested: readonly AuthAlg
 }
 
 /** The key a ceremony's challenge is stored under, bound to the session that started it. @internal */
-export function passkeyChallengeKey(ceremony: "register" | "authenticate", sessionId: string): string {
+export function derivePasskeyChallengeKey(ceremony: "register" | "authenticate", sessionId: string): string {
   return `passkey:${ceremony}:${sessionId}`;
 }
 
@@ -70,32 +70,24 @@ export async function createPasskeyRegistrationOptions(
   options: PasskeyCeremonyOptions,
   subject: PasskeyRegistrationSubject,
 ): Promise<Result<PasskeyRegistrationOptions, AuthStoreError>> {
-  const algorithms = passkeyAlgorithms("createPasskeyRegistrationOptions", options.algorithms);
+  const algorithms = resolvePasskeyAlgorithms("createPasskeyRegistrationOptions", options.algorithms);
   const existing = await options.credentials.listByUser(subject.userId);
   if (!existing.ok) return err(existing.error);
 
   const challenge = base64urlEncode(randomBytes(challengeBytes("createPasskeyRegistrationOptions", options.challengeBytes)));
-  const ttlSeconds = passkeyTtlSeconds("createPasskeyRegistrationOptions", options.ttlSeconds);
+  const ttlSeconds = resolvePasskeyTtlSeconds("createPasskeyRegistrationOptions", options.ttlSeconds);
   const record: AuthChallenge = { challenge, sessionId: subject.sessionId, userId: subject.userId };
-  const stored = await options.challenges.put(passkeyChallengeKey("register", subject.sessionId), record, ttlSeconds);
+  const stored = await options.challenges.put(derivePasskeyChallengeKey("register", subject.sessionId), record, ttlSeconds);
   if (!stored.ok) return err(stored.error);
 
   return ok({
     rp: { id: options.rpId, name: options.rpName },
     user: { id: subject.userHandle, name: subject.name, displayName: subject.displayName },
     challenge,
-    // Built from the configured set, so the browser is never offered an algorithm this deployment
-    // cannot verify — enrolling one would lock the user out of the account they just created.
     pubKeyCredParams: algorithms.map((alg) => ({ type: "public-key" as const, alg })),
     timeout: ttlSeconds * 1000,
-    // `none` only: every attestation format forge would otherwise have to parse is a verification
-    // path it does not implement, and a format it cannot check is one it must not claim to.
     attestation: "none",
-    // The browser refuses a re-enrollment of an authenticator already registered here, so the
-    // conflict surfaces in the ceremony rather than as a unique-constraint failure afterwards.
     excludeCredentials: descriptorsOf(existing.data),
-    // `required`, matching the verifier's own default: a ceremony that only prefers UV can produce a
-    // presence-only assertion the browser accepts and `verifyPasskeyRegistration` then refuses.
     authenticatorSelection: { residentKey: options.residentKey ?? "preferred", userVerification: options.userVerification ?? "required" },
   });
 }
@@ -109,9 +101,9 @@ export async function createPasskeyRequestOptions(
   if (!allow.ok) return err(allow.error);
 
   const challenge = base64urlEncode(randomBytes(challengeBytes("createPasskeyRequestOptions", options.challengeBytes)));
-  const ttlSeconds = passkeyTtlSeconds("createPasskeyRequestOptions", options.ttlSeconds);
+  const ttlSeconds = resolvePasskeyTtlSeconds("createPasskeyRequestOptions", options.ttlSeconds);
   const record: AuthChallenge = { challenge, sessionId: subject.sessionId, userId: subject.userId };
-  const stored = await options.challenges.put(passkeyChallengeKey("authenticate", subject.sessionId), record, ttlSeconds);
+  const stored = await options.challenges.put(derivePasskeyChallengeKey("authenticate", subject.sessionId), record, ttlSeconds);
   if (!stored.ok) return err(stored.error);
 
   return ok({

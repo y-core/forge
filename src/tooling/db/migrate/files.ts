@@ -1,13 +1,13 @@
 import { join } from "node:path";
 
-import { inMigrationOrder, isMigrationFileName } from "../../../storage/db/migrations";
 import { CliError } from "../../cli/errors";
 import { declaredMigrations } from "../declared";
 import { sha256 } from "../digest";
+import { inMigrationOrder, isMigrationFileName } from "../migrations";
 import { parseMigrationHeader } from "../schema/header";
 import type { DbIo, DbRunContext, Migration, MigrationFile } from "../types";
 
-/** Reads every `.sql` file in a migrations directory, in no promised order. An absent directory is an empty list. @internal */
+/** Reads every `.sql` file in a migrations directory, in no promised order; an absent directory is an empty list. @internal */
 export function readMigrationFiles(io: DbIo, dir: string): MigrationFile[] {
   if (!io.exists(dir)) return [];
   return io
@@ -37,7 +37,7 @@ export function discoverMigrations(files: readonly MigrationFile[]): Migration[]
   });
 }
 
-/** A migration's identity: SHA-256 over its bytes with the compose stamp's JSON blanked, so a restamp moves no checksum. @internal */
+/** A migration's identity: SHA-256 over its bytes with the compose stamp's JSON blanked. @internal */
 export function migrationChecksum(sql: string): string {
   return sha256(parseMigrationHeader(sql).covered);
 }
@@ -57,7 +57,8 @@ export function nextMigrationNumber(migrations: readonly Migration[]): number {
   return Math.max(1, ...migrations.map((migration) => migration.version + 1));
 }
 
-/** `<NNNN>_<name>.sql`, with the name reduced to what a file name and wrangler both accept. @internal */
+/** `<NNNN>_<name>.sql`, with the name reduced to what a file name and wrangler both accept, refusing an empty name. @internal */
 export function migrationFileName(number: number, name: string): string {
+  if (name === "") throw new CliError("invalid-args", "a migration needs a name — `NNNN_.sql` is not a file any verb reads as a migration");
   return `${String(number).padStart(4, "0")}_${name.replace(/[^A-Za-z0-9_-]+/g, "_")}.sql`;
 }

@@ -1,5 +1,4 @@
 import type { syntaxTree } from "@codemirror/language";
-import type { Extension } from "@codemirror/state";
 
 import type { createMarkdownDraft, wrapSelection } from "../../editing";
 
@@ -54,7 +53,8 @@ export type DialectSpan =
 export interface ViewportDialect {
   readonly spans: (text: string) => readonly DialectSpan[];
   readonly calloutKinds: readonly string[];
-  readonly theme?: Extension | undefined;
+  /** Declarations by selector, as `EditorView.theme` takes them, ranked ahead of the viewport's own styles. */
+  readonly theme?: Readonly<Record<string, Readonly<Record<string, string>>>> | undefined;
   /** The whole document as `renderMarkdownHtml` writes it under an allowlist schema with `lineAnchors: true`; the `html` rendering needs it. */
   readonly html?: ((markdown: string) => string) | undefined;
 }
@@ -78,7 +78,7 @@ export interface ViewportReplaceOptions {
   readonly preserveSelection?: boolean | undefined;
 }
 
-/** The only surface through which the app drives the viewport, which is created once and never re-created. */
+/** The only surface through which the app drives the viewport. */
 export interface ViewportController {
   setMode(mode: ViewportMode): void;
   setRendering(rendering: ViewportRendering): void;
@@ -116,10 +116,10 @@ export interface TextChange extends DocumentSpan {
 /** The dialect spans of each unit decorated last pass, keyed by the unit text. @internal */
 export type DialectSpanCache = ReadonlyMap<string, readonly DialectSpan[]>;
 
-/** A node of the editor's markdown syntax tree, typed off `syntaxTree` so no parser package is imported. @internal */
+/** A node of the editor's markdown syntax tree, typed off `syntaxTree`. @internal */
 export type EditorSyntaxNode = ReturnType<ReturnType<typeof syntaxTree>["resolveInner"]>;
 
-/** The editing core's draft, typed off `createMarkdownDraft` so the editor imports nothing from the core but its functions. @internal */
+/** The editing core's draft, typed off `createMarkdownDraft`. @internal */
 export type EditorDraft = ReturnType<typeof createMarkdownDraft>;
 
 /** One edit the editing core answers. @internal */

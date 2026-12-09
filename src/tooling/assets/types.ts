@@ -3,6 +3,7 @@ import type { SecurityHeadersOptions } from "../../security/types";
 import { SITE_FILES } from "../../site/robots";
 import { SiteConfigSchema } from "../../site/types";
 import { v } from "../../validation/mod";
+import { findSpriteNameCollisions } from "./sprite-names";
 
 /** A deferred read of a build-environment variable, resolved when a bundle's defines are resolved. @internal */
 export type EnvRef = { readonly __env: string };
@@ -41,8 +42,6 @@ const JsBundleSchema = v.object({
   precache: v.optional(v.union([v.literal(false), v.picklist(["shell", "all"] as const)])),
 });
 
-// Built after every other bundle, so its precache list can name what they emitted; never hashed,
-// because a service worker's URL is its identity and a new one registers a second worker.
 const ServiceWorkerSchema = v.object({
   entry: v.string(),
   minify: v.optional(v.boolean()),
@@ -50,8 +49,6 @@ const ServiceWorkerSchema = v.object({
   conditions: v.optional(v.array(v.pipe(v.string(), v.minLength(1)))),
 });
 
-// `root: true` pins an output to the asset root, where a browser with no HTML head to read probes
-// for it — a PDF, image, JSON or platform error-page tab, and every unfurler that never parses HTML.
 const IconOutputSchema = v.union([
   v.object({ kind: v.literal("svg"), file: v.string(), root: v.optional(v.boolean()) }),
   v.object({
@@ -125,22 +122,46 @@ const SpriteFileEntrySchema = v.union([v.string(), v.object({ key: v.string(), f
 
 // A remote source is a supply-chain edge into the deploy directory, so each of its files pins the
 // bytes it expects; a local one reads from the repository, where the review already happened.
+/** Whether a source path is a remote URL prefix rather than a local directory, its scheme read in any letter case. @internal */
+export function isRemoteSource(path: string): boolean {
+  return /^https?:\/\//i.test(path);
+}
+
 const SpriteSourceSchema = v.pipe(
   v.object({ path: v.string(), files: v.array(SpriteFileEntrySchema) }),
   v.check(
-    (source) => !/^https?:\/\//i.test(source.path) || source.files.every((file) => typeof file !== "string" && file.sha256 !== undefined),
+    (source) => !isRemoteSource(source.path) || source.files.every((file) => typeof file !== "string" && file.sha256 !== undefined),
     "a remote sprite source needs a { key, file, sha256 } entry for every file",
   ),
 );
 
-const SpriteGroupSchema = v.object({ target: v.string(), sources: v.array(SpriteSourceSchema), prefix: v.optional(v.string()) });
+const SpriteGroupSchema = v.object({
+  target: v.pipe(v.string(), v.endsWith(".svg", "a sprite target is an `.svg` file")),
+  sources: v.array(SpriteSourceSchema),
+  prefix: v.optional(v.string()),
+});
+
+const SpriteKeySchema = v.pipe(
+  v.string(),
+  v.regex(/^[A-Za-z]/, "a sprite group key names the generated module's exports, so it starts with an ASCII letter"),
+);
+
+const SpritesSchema = v.pipe(
+  v.record(SpriteKeySchema, SpriteGroupSchema),
+  v.check(
+    (sprites) => findSpriteNameCollisions(Object.keys(sprites)).length === 0,
+    (issue) =>
+      `sprite group keys ${findSpriteNameCollisions(Object.keys(issue.input))
+        .map(([a, b]) => `"${a}" and "${b}"`)
+        .join(", ")} generate the same export name`,
+  ),
+);
 
 const TemplateRefSchema = v.object({ path: v.string(), file: v.string() });
 
 const CursorSourceSchema = v.object({ path: v.string(), files: v.array(SpriteFileEntrySchema), template: TemplateRefSchema });
 
 const CursorsConfigSchema = v.object({
-  target: v.string(),
   css: v.optional(v.string()),
   themes: v.record(v.string(), v.string()),
   sources: v.array(CursorSourceSchema),
@@ -149,8 +170,6 @@ const CursorsConfigSchema = v.object({
 
 const FontDownloadSchema = v.object({ url: v.string(), to: v.string(), sha256: v.string() });
 
-// A subset is declared by the text it must set rather than by code points, because a corpus is what
-// a caller actually has — and the set it implies is derived rather than kept in step by hand.
 const FontSubsetSchema = v.object({
   family: v.string(),
   from: v.string(),
@@ -165,8 +184,7 @@ const FontSubsetSchema = v.object({
 // is held to an identifier here — anything else would be a config that writes a syntax error.
 const EmittedNameSchema = v.pipe(v.string(), v.regex(/^[A-Za-z_$][A-Za-z0-9_$]*$/, "not a TypeScript identifier"));
 
-// A Worker cannot import from the asset tree, so a document's faces travel as a module instead of a
-// pack read off disk: `faces` names each built weight the way the document refers to it.
+// A Worker cannot import from the asset tree, so a document's faces travel as a module.
 const FontEmitSchema = v.object({
   to: v.string(),
   faces: v.record(v.string(), v.record(v.string(), v.string())),
@@ -178,20 +196,19 @@ const MarkBuildSchema = v.object({ from: v.string(), to: v.string() });
 
 const PathsConfigSchema = v.object({ sourceDir: v.optional(v.string()), publicDir: v.optional(v.string()), publicPrefix: v.optional(v.string()) });
 
-// `outDir` is the asset-tree root, not `paths.publicDir` — `robots.txt` and `sitemap.xml` are only
-// meaningful at the root of the origin. This mirrors `icons`, the one other block allowed there.
 const SiteBuildConfigSchema = v.object({ outDir: v.string(), config: SiteConfigSchema });
 
 /** The files a configured `site` block writes into its `outDir`. @public */
-export const SITE_OUTPUTS: readonly string[] = SITE_FILES.map((file) => file.slice(1));
+export const siteOutputs: readonly string[] = SITE_FILES.map((file) => file.slice(1));
 
+/** The schema `loadConfig` validates `assets.config.ts`'s default export against. @public */
 export const AssetsConfigSchema = v.object({
   paths: v.optional(PathsConfigSchema),
   js: v.optional(v.object({ bundles: v.optional(v.array(JsBundleSchema)), serviceWorker: v.optional(ServiceWorkerSchema) })),
   css: v.optional(v.array(CssBuildSchema)),
   copy: v.optional(v.array(CopyEntrySchema)),
   rasters: v.optional(v.array(RasterEntrySchema)),
-  sprites: v.optional(v.record(v.string(), SpriteGroupSchema)),
+  sprites: v.optional(SpritesSchema),
   fonts: v.optional(
     v.object({
       downloads: v.optional(v.array(FontDownloadSchema)),
@@ -211,6 +228,7 @@ export const AssetsConfigSchema = v.object({
   ),
 });
 
+/** One esbuild entry, written under `outdir` in the asset tree. @public */
 export type JsBundle = v.InferOutput<typeof JsBundleSchema>;
 /** A `JsBundle` whose defines have been resolved to JavaScript source literals. @public */
 export type ResolvedJsBundle = Omit<JsBundle, "define"> & { define?: Record<string, string> };
@@ -251,33 +269,47 @@ export type JsBuildShape = {
   minify: boolean;
 };
 
+/** One Tailwind stylesheet, compiled from `input` to `output` in the asset tree. @public */
 export type CssBuild = v.InferOutput<typeof CssBuildSchema>;
+/** A file copied into the asset tree as it is; a directory is refused. @public */
 export type CopyEntry = v.InferOutput<typeof CopyEntrySchema>;
 /** One SVG-to-PNG rasterization; the unset dimension is derived from the source's intrinsic ratio. @public */
 export type RasterEntry = v.InferOutput<typeof RasterEntrySchema>;
 /** One sprite source file, as a bare filename whose symbol key is its basename or an explicit key/file pair. @internal */
 export type SpriteFileEntry = v.InferOutput<typeof SpriteFileEntrySchema>;
+/** A local directory or a remote URL prefix, and the SVG files a sprite takes from it. @public */
 export type SpriteSource = v.InferOutput<typeof SpriteSourceSchema>;
+/** One sprite sheet: where it is written, the sources its symbols come from, and their id prefix. @public */
 export type SpriteGroup = v.InferOutput<typeof SpriteGroupSchema>;
+/** Every sprite sheet, keyed by the name the generated module exposes it under. @public */
 export type Sprites = Record<string, SpriteGroup>;
+/** A font file fetched into the asset tree and checked against its pinned digest. @public */
 export type FontDownload = v.InferOutput<typeof FontDownloadSchema>;
 /** Which built faces a document embeds, under which names, and where the module saying so is written. @public */
 export type FontEmit = v.InferOutput<typeof FontEmitSchema>;
+/** Where sources are read, where built assets are written, and the URL prefix they are served under. @public */
 export type PathsConfig = v.InferOutput<typeof PathsConfigSchema>;
+/** One favicon, touch icon or manifest icon rendered from the icon source. @public */
 export type IconOutput = v.InferOutput<typeof IconOutputSchema>;
+/** The icon source and every output rendered from it, written outside the hashed asset tree. @public */
 export type IconsConfig = v.InferOutput<typeof IconsConfigSchema>;
+/** A directory, the cursor SVGs read from it, and the template each is baked through. @public */
 export type CursorSource = v.InferOutput<typeof CursorSourceSchema>;
+/** The cursor sources, the themes each is baked in, and the stylesheet whose tokens they read. @public */
 export type CursorsConfig = v.InferOutput<typeof CursorsConfigSchema>;
 /** Where the generated `robots.txt` and `sitemap.xml` are written, and the site config they render from. @public */
 export type SiteBuildConfig = v.InferOutput<typeof SiteBuildConfigSchema>;
+/** What `assets.config.ts` exports by default, before `loadConfig` resolves its paths. @public */
 export type AssetsConfig = v.InferInput<typeof AssetsConfigSchema>;
 
+/** `PathsConfig` with the source and public directories made absolute. @public */
 export interface ResolvedPaths {
   sourceDir: string;
   publicDir: string;
   publicPrefix: string;
 }
 
+/** An `AssetsConfig` after `loadConfig`: defaults filled and every read path resolved against the root. @public */
 export interface ResolvedConfig {
   /** The application root every path below was resolved against. */
   root: string;
@@ -303,6 +335,7 @@ export interface LoadConfigOptions {
   env?: Record<string, string | undefined>;
 }
 
+/** How `buildAll` builds: `minify` also content-hashes, and `assetsPath` is where the generated module goes. @public */
 export interface BuildOptions {
   minify?: boolean;
   assetsPath?: string;
@@ -331,11 +364,11 @@ export type BuildState = Record<string, string>;
 export interface SubsetRequest {
   sfnt: Uint8Array;
   codePoints: Iterable<number>;
-  /** Path to `harfbuzz-subset.wasm`; build-time only, and never bundled into a Worker. Omitted resolves the one `harfbuzzjs` ships. */
+  /** Path to `harfbuzz-subset.wasm`, defaulting to the one `harfbuzzjs` ships. */
   wasm?: string | undefined;
 }
 
-/** What one built face ships beside its bytes, so the engine never parses a font at runtime. @public */
+/** What one built face ships beside its bytes. @public */
 export interface FontMetricsData {
   unitsPerEm: number;
   ascent: number;
@@ -349,9 +382,6 @@ export interface FontMetricsData {
   /** Pair adjustments per 1000 units, keyed `"<left>,<right>"` by code point. */
   kerning: Record<string, number>;
 }
-
-/** One face to build: the sfnt it starts from and the code points it must cover. @public */
-export interface FontBuild extends SubsetRequest {}
 
 /** One face the asset pipeline subsets, declared by the text it must be able to set. @public */
 export interface FontSubset {

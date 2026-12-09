@@ -3,9 +3,11 @@ import type { AppContext, RequestHandler } from "../../../context/types";
 import { err } from "../../../result/result";
 import type { Result } from "../../../result/types";
 import { v } from "../../../validation/validation";
+import { AUTH_UUID_SHAPE } from "../../config";
 import { readAuthSubmission } from "../../web/actions";
+import { notFound, unavailable } from "../../web/options";
 import { createAuthRedirect } from "../../web/redirect";
-import { forbidden, notFound, resolveAdmittedViewer, unavailable } from "../../web/resolve";
+import { forbidden, resolveAdmittedViewer } from "../../web/resolve";
 import type { AuthIdentity } from "../../web/types";
 import type { AuthClient } from "../types";
 import { AUTH_ISSUER_FIELD_REFUSALS, AUTH_ISSUER_FORM_REFUSAL } from "./schemas";
@@ -14,12 +16,10 @@ import type { AuthIssuerAdminOptions, AuthIssuerRefusedSubmission } from "./type
 /** How many rows one listing page holds. @internal */
 export const AUTH_ISSUER_PAGE_SIZE = 25;
 
-const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 // Judged in the handler as well as by the group's `requireAdmin`, as `createAdminUserActions` does:
 // a page mounted without the contribution must refuse rather than hand an app's secret to anyone.
 /** The administrator this request was admitted as, or the answer refusing it. @internal */
-export function admittedAdmin<Bindings>(
+export function resolveAdmittedAdmin<Bindings>(
   c: AppContext<Bindings>,
   options: AuthIssuerAdminOptions<Bindings>,
 ): AuthIdentity | Response | Promise<Response> {
@@ -35,16 +35,16 @@ export function withAdmittedClient<Bindings>(
 ): RequestHandler {
   return async (context) => {
     const c = getAppContext<Bindings>(context);
-    const admin = await admittedAdmin(c, options);
+    const admin = await resolveAdmittedAdmin(c, options);
     if (admin instanceof Response) return admin;
-    const found = await (await options.stores(c)).clients.findById(routeId(c));
+    const found = await (await options.stores(c)).clients.findById(readRouteId(c));
     if (!found.ok) return unavailable();
     return found.data === null ? notFound() : handle(c, found.data);
   };
 }
 
 /** The `:id` the route matched, or `""`, which no store holds. @internal */
-export function routeId<Bindings>(c: AppContext<Bindings>): string {
+export function readRouteId<Bindings>(c: AppContext<Bindings>): string {
   return c.params.id ?? "";
 }
 
@@ -52,11 +52,11 @@ export function routeId<Bindings>(c: AppContext<Bindings>): string {
 export function readCursor<Bindings>(c: AppContext<Bindings>): string | undefined | null {
   const after = c.url.searchParams.get("after");
   if (after === null) return undefined;
-  return CANONICAL_UUID.test(after) ? after : null;
+  return AUTH_UUID_SHAPE.test(after) ? after : null;
 }
 
 /** The cursor to the next page: the last row's key when the page came back full. @internal */
-export function nextCursorOf(keys: readonly string[]): string | null {
+export function deriveNextCursor(keys: readonly string[]): string | null {
   return keys.length === AUTH_ISSUER_PAGE_SIZE ? (keys[keys.length - 1] ?? null) : null;
 }
 

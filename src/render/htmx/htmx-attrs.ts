@@ -1,3 +1,4 @@
+import { isScriptConfirm } from "../../ui/contracts/bind-contract";
 import type { HxAttrs, HxAttrsProps } from "./types";
 
 function encodeMap(m: Record<string, string>): string | undefined {
@@ -5,7 +6,7 @@ function encodeMap(m: Record<string, string>): string | undefined {
   return JSON.stringify(m);
 }
 
-/** Converts a typed `HxAttrsProps` object into a flat `hx-*` attribute map, omitting undefined and empty values. @public */
+/** Converts a typed `HxAttrsProps` object into a flat `hx-*` attribute map, omitting undefined and empty values and any value htmx would evaluate as script. @public */
 export function createHxAttrs(p: HxAttrsProps): HxAttrs {
   const out: HxAttrs = {};
   const add = (key: string, val: string | undefined) => {
@@ -20,12 +21,12 @@ export function createHxAttrs(p: HxAttrsProps): HxAttrs {
   add("hx-swap", p.swap);
   add("hx-select", p.select);
   add("hx-select-oob", p.selectOob);
-  add("hx-trigger", p.trigger);
+  if (p.trigger?.includes("[") !== true) add("hx-trigger", p.trigger);
   add("hx-include", p.include);
   add("hx-indicator", p.indicator);
   add("hx-disable", p.disable);
   add("hx-sync", p.sync);
-  add("hx-confirm", p.confirm);
+  if (p.confirm === undefined || !isScriptConfirm(p.confirm)) add("hx-confirm", p.confirm);
   add("hx-encoding", p.encoding);
   add("hx-push-url", p.pushUrl);
   add("hx-replace-url", p.replaceUrl);

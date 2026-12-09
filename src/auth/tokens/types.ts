@@ -2,7 +2,7 @@ import type { Result } from "../../result/types";
 import type { AuthStoreError } from "../errors";
 import type { AccessTokenStore, AuthAccessToken, AuthStoreResult } from "../types";
 
-/** Why a presented token was refused. Never echoed to a client. @public */
+/** Why a presented token was refused. @public */
 export type AccessTokenReason = "checksum-mismatch" | "expired" | "insufficient-scope" | "malformed" | "revoked" | "unknown";
 
 /** Why an access token was not issued. @public */

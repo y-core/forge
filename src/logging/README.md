@@ -92,9 +92,8 @@ _guarantees_ an entry is gone.
 the default space. Apps that share one KV namespace and one prefix share one key space: each lists the others' records, and a
 purge trims them all.
 
-`persistStack` is the one option whose default reverses what you might expect: it is `false`, so `stack` is stripped from a _clone_ of `record.data`
-before the put — a stack embeds argument values and file paths, and a persisted log outlives a console line. Your record is untouched, so the
-console still shows the full stack. Set `persistStack: true` only for a short-retention debug namespace ([`STRUCTURED_LOGGING.md`][sl-2e] §2e).
+`persistStack` is the one option whose default reverses what you might expect: it is `false`, so KV stores each record without its `stack`, while
+the console still shows the full stack. Set `persistStack: true` only for a short-retention debug namespace ([`STRUCTURED_LOGGING.md`][sl-2e] §2e).
 
 The defaults for all of these live in `src/logging/kv-channel.ts`.
 
@@ -172,9 +171,10 @@ app.map(
 );
 ```
 
-The summary record's message is the static label `request.completed`, or `request.failed` when a throw escaped `next()`. It carries `method`, `path`
-(no query string), `routePattern`, `status` and `duration` in milliseconds, plus your `bindings`. Its level comes from the response status, so 404s
-and 422s do not page anyone; the mapping is [`STRUCTURED_LOGGING.md`][sl-4a] §4a's.
+The summary record's message is the static label `request.completed`, or `request.failed` when a throw escaped `next()`. Both carry `method`,
+`path` (no query string), `routePattern` and `duration` in milliseconds, plus your `bindings`. `request.completed` adds the response's `status`,
+and its level comes from it, so 404s and 422s do not page anyone; the mapping is [`STRUCTURED_LOGGING.md`][sl-4a] §4a's. `request.failed` is an
+`error` and adds `thrown`, the serialized error, in place of a status.
 
 `prefix` defaults to `"request"` if you do not set one, and `minLevel` may be a level or a per-request function of the context.
 
@@ -226,23 +226,10 @@ try {
 The field classes that are kept out of every record, and why console output counts as a retained log exactly as KV does, are
 [`BOUNDARIES.md`][b-4] §4's. **You get most of it by writing nothing.**
 
-**Every logger redacts every record, on every channel, with no configuration.** A long stem matches by normalized substring — lowercased, `_` and
-`-` dropped — so `email`, `emailAddress`, `user_email` and a nested `user.email` are all masked, at any depth, inside arrays and `Map`s too. The
-masked value becomes the fixed literal `"[redacted]"`, never a length-preserving one.
-
-**A short stem matches only a whole key segment.** A stem of three characters or fewer, or `auth` or `key`, takes this rule. The key is split at
-camelCase humps, acronym runs, digit boundaries and any non-alphanumeric character, and an acronym run before a lowercase letter also counts whole;
-a segment that is a stem plus a plural `s` matches it. So `ip` takes `clientIp`, `cf-connecting-ip`, `IPAddress` and `clientIPv4` but not `zip`, and
-`pin` leaves `pinnedAt`.
-
-**Your `also` and `allow` stems follow the same rules, judged on how you spell them.** A stem that is itself one segment matches by segment, and one
-that spans several (`x-id`, `dOB`) or is `otp` matches by substring.
-
-**The default set is `BUILT_IN_STEMS` in `src/logging/redact.ts`, and it does not cover the whole of §4a.** A bare `name` and a bare `message` are
-deliberately absent ([`STRUCTURED_LOGGING.md`][sl-2e] §2e), so an application whose own fields are spelled that way adds them through `also`. Doing
-so is safe for error records: `serializeError` emits `type` and `detail`, and forge files a serialized error under `thrown`, a refusal's reason and
-guard under `refusal` and `refusedBy`, and a skip's or budget warning's why under `cause`, so no forge record field collides with `name` or
-`message` — nor with an application's own `error`, `reason` or `guard`.
+**Every logger redacts every record, on every channel, with no configuration.** A key whose name matches a stem of the default set is masked
+at any depth, and its value becomes the literal `"[redacted]"`. How a key matches a stem, and which stems the default set holds, are
+[`STRUCTURED_LOGGING.md`][sl-2e] §2e's. A bare `name` and a bare `message` are not in it, so add them through `also` if your own fields are spelled
+that way.
 
 The controls that adjust it are both bare key stems:
 
@@ -257,14 +244,14 @@ const log = createLogger("billing", {
 
 The default set over-captures on purpose — `tokenCount` and `emailVerifiedAt` are masked — and `allow` is the hatch for the ones you miss.
 `mode: "remove"` drops the key instead of masking it, at the cost of the signal that something was suppressed.
-`redact: "allow-unredacted-logs"` turns the pass off for the whole logger, and is spelled that way so it is greppable in review.
+`redact: "allow-unredacted-logs"` turns the pass off for the whole logger.
 
 **If the redaction itself fails, you lose the fields and keep the line.** A getter that throws, a `toJSON` that throws, or a structure too deep to
 walk is reported through `onChannelError`, and the record is written with its `data` replaced by `{ redactionFailed: true }` — the exported
 `LOG_REDACTION_FAILED`. Your logging call never throws, and a half-redacted payload is never written.
 
-**`withRedaction(channel, redact)` can only tighten.** It runs after the logger-wide pass, on a record whose masked values are already gone, so it
-cannot put one back — use it to hold one sink to a stricter standard than the rest:
+**`withRedaction(channel, redact)` can only tighten** ([`STRUCTURED_LOGGING.md`][sl-2e] §2e). Use it to hold one sink to a stricter standard
+than the rest:
 
 ```ts
 import { createConsoleChannel, createKvLogChannel, withRedaction } from "@y-core/forge/logging";
@@ -295,8 +282,8 @@ function reportFailure(err: Error, userId: string, requestId: string) {
 
 ## Knowing when a log write failed
 
-`flush()` **never rejects**, and that is deliberate: logging describes work, so it never fails the work it describes. The consequence is that
-`onChannelError` is the only thing that ever sees a failed write — the full contract is [`STRUCTURED_LOGGING.md`][sl-2f] §2f's.
+`flush()` **never rejects**, so `onChannelError` is the only thing that ever sees a failed write. The full contract is
+[`STRUCTURED_LOGGING.md`][sl-2f] §2f's.
 
 A default hook is built in. With no hook configured, a failed write prints a single structured `console.error` line, so a `LOGS_KV` outage shows up
 in `wrangler tail` with no setup at all. Pass a hook when you want it somewhere else — a counter, a health route, an alerting channel:
@@ -386,7 +373,8 @@ A channel is an object, not a function. `write` is the only required member; imp
 you want the viewer to show it. The full contract is [`STRUCTURED_LOGGING.md`][sl-2a] §2a's.
 
 **The `record.data` you receive is already redacted and already a JSON-stable clone** — never the caller's live object, in the forms
-[`STRUCTURED_LOGGING.md`][sl-2h] §2h gives each value. Do not write a channel that expects a live instance. Do not mutate what you are handed:
+[`STRUCTURED_LOGGING.md`][sl-2h] §2h gives each value. The exception is a logger built with `redact: "allow-unredacted-logs"`, which hands
+every channel the caller's merged data as logged. Do not write a channel that expects a live instance. Do not mutate what you are handed:
 every channel gets the same object.
 
 ```ts
@@ -418,19 +406,15 @@ matches.
 the newest 1,000 pending writes; an older one is evicted, still runs and still reports a failure to `onChannelError`, but nothing holds the
 isolate open for it ([`STRUCTURED_LOGGING.md`][sl-2f] §2f).
 
-**A selected purge is inside the `write` promise, not detached**, so `flush()` and `waitUntil()` hold the isolate open until the sweep finishes. On
-the small fraction of writes that trigger one, that window covers a `list` and a series of delete batches, post-response under `waitUntil`. A
-purge that fails rejects that write — a failed delete only once every batch has run — so it reaches `onChannelError` rather than vanishing.
+**A selected purge is inside the `write` promise, not detached**, so `flush()` and `waitUntil()` hold the isolate open until the sweep finishes,
+and a purge that fails reaches `onChannelError` as a failed write.
 
 **A value's own `toJSON` decides its logged form, on every channel.** Give a domain object a `toJSON` that drops its secret, and what you verified
-on the console is what persists. A `URL` is the exception: it logs as `origin + pathname`, so log a query parameter you need as its own named field.
-A URL string under a `url`, `href`, `location`, `referer` or `referrer` key segment, or its plural, logs the same way when it parses as an absolute
-URL; one with a leading `/` or `\` keeps only its path, or `//host` plus the path, and each string in an array under such a key narrows too. Both
-narrow on every channel while redaction is on, but under `allow-unredacted-logs` only on the console and `createKvLogChannel`; a third-party channel
-then receives the value as logged ([`STRUCTURED_LOGGING.md`][sl-2h] §2h).
+on the console is what persists. A `URL`, and a URL string under a URL-named key, logs as `origin + pathname`, so log a query parameter you need as
+its own named field ([`STRUCTURED_LOGGING.md`][sl-2h] §2h).
 
-**Row metadata is bounded by KV's limit, not by your message.** A long message is truncated, then the prefix, then the request id is dropped — the
-list view degrades, the full record in the value does not.
+**Row metadata is bounded by KV's limit, not by your message.** A long message is truncated, then the prefix, and the request id and timestamp are
+kept — the list view degrades, the full record in the value does not.
 
 **`readEntry` refuses a key outside the channel's prefix** and returns `null` for it ([`STRUCTURED_LOGGING.md`][sl-2a] §2a).
 

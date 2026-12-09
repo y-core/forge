@@ -57,9 +57,10 @@ md5 is the etag D1's import takes, so a restore never re-reads the dump to compu
 every index, trigger and view, so a line count is exact at the export's bookmark, where a `COUNT(*)` beside the export drifts while the app writes.
 
 **A dump can leave Cloudflare and come back, checked by sha256 both ways.** `forge db backup pull <key>` streams the dump and its sidecar to disk
-and keeps neither unless the bytes match the sidecar's size and sha256. `forge db backup push <file>` checks the file against its sidecar the same
-way, then uploads both under the dump's own key, refusing a key the bucket already holds. A dump over the REST object endpoint's upload cap
-(§3) goes back through R2's S3 API.
+and keeps neither unless the bytes match the sidecar's size and sha256. `forge db backup push <file>` uploads both under the dump's own key, given
+the `--prefix` the dump was taken under, and refuses a key the bucket already holds. It checks the file against its sidecar before a local upload,
+and as the bytes stream to a deployed bucket, deleting an upload that differs. The sidecar goes up last, only once the bytes match. A dump over the
+REST object endpoint's upload cap (§3) goes back through R2's S3 API.
 
 ---
 
@@ -68,8 +69,9 @@ way, then uploads both under the dump's own key, refusing a key the bucket alrea
 **Some values do not survive D1's dumper, and the census names them before the export.** It reads every table, over D1's REST query for a
 deployed database and through the binding for a local one, and counts these per column:
 
-- **A text value holding both a real newline and the two characters `\n`.** The dumper writes the newline as `\n` and wraps the value in
-  `replace(…,'\n',char(10))`, which turns the literal `\n` into a newline too.
+- **A text value holding both a real newline and the two characters `\n`, or a carriage return and `\r`.** The dumper writes the newline as
+  `\n` and wraps the value in `replace(…,'\n',char(10))`, which turns the literal `\n` into a newline too; a carriage return goes the same way
+  through `\r` and `char(13)`.
 - **An integer past ±2^53**, which the dumper rounds through a JavaScript number.
 - **A whole-number REAL in a column without REAL affinity**, which reads back as INTEGER.
 
@@ -123,11 +125,15 @@ that D1 still reports running after `D1_TRANSFER_DEADLINE_MS` (an hour, in `src/
 documents no upper bound and would otherwise be polled for ever. What a failed run leaves is safe to leave:
 
 - **A failed backup** leaves nothing, or a dump with no sidecar. Listing marks that dump incomplete, and nothing that reads dumps relies on it.
+  A failed `backup push` leaves the same: it writes the sidecar last, and deletes a dump whose bytes do not match it.
 - **A failed restore** leaves a database that is not the live one (§4a), so the next run goes into a new or empty database.
 
 A refusal of the request itself, such as a bad flag or a dump too large to upload, is not a failed run, and says what to change instead. A backup
 whose prune past `--keep` fails is not a failed run either. Its dump and sidecar are stored, so it exits 1 and says so. The next backup with the
 same `--keep` prunes again, and this backup is not repeated.
+
+**Run one backup of a database at a time.** A `--keep` prune reads an unfinished dump older than the newest `n` complete ones as a failed run's
+leftover and deletes it, so a prune that overlaps a slower run deletes the dump that run is still writing.
 
 ---
 
@@ -153,7 +159,7 @@ database, so locally only a standby binding is accepted. `forge db standby reset
 `--target standby --into standby:<binding>`.
 
 **A fresh database is named `<database>-restore-<epoch ms>`, and a name D1 would refuse is refused before anything is sent.** D1 caps the length of
-a database name (`D1_NAME_LIMIT` in `src/tooling/db/backup/commands.ts`), and promotion refuses a name past it. So restore builds the name first and
+a database name (`DATABASE_NAME` in `src/tooling/db/target.ts`), and promotion refuses a name past it. So restore builds the name first and
 refuses it while nothing has been created; the standby route has no such limit.
 
 **A fresh database takes the jurisdiction of the database it would replace.** Restore reads the binding's database first and creates the fresh one
@@ -167,6 +173,9 @@ against the same target could import the dump twice. The target is disposable, s
 empty database.
 
 ### 4b. What a restore checks
+
+**The dump is held to its sidecar's md5 before anything is imported.** A deployed import names the md5 as the etag D1's import store must answer;
+a local import hashes the bytes it read and refuses a dump that hashes otherwise, so neither imports a dump that changed since it was taken.
 
 The restored database is read back and held to the sidecar. Its schema digest is computed over the same objects in the same way
 (`schemaDigest` in `src/tooling/db/backup/census.ts`). Each table shall hold the rows the dump holds. The last row of `_forge_migrations` shall be
@@ -184,7 +193,8 @@ never listed or pruned as a dump.
 
 **`forge db reset` refuses a database holding rows unless a dump still describes them, not merely because a dump exists.** It reads the newest
 complete dump in the local R2 bucket (`BACKUPS`, or `--bucket`), which on `standby` is the app's own. The dump shall be younger than
-`RESET_DUMP_MAX_AGE_MS` in `src/tooling/db/backup/reset.ts`. Each table's live row count shall equal the rows its sidecar recorded. Otherwise the
+`RESET_DUMP_MAX_AGE_MS` in `src/tooling/db/backup/reset.ts`. Its object shall hold the size and md5 its sidecar recorded, so a sidecar whose dump is
+gone or truncated proves nothing. Each table's live row count shall equal the rows its sidecar recorded. Otherwise the
 reset is refused, naming each table that moved. A count cannot see an update that leaves it unchanged; that is the price of a dump forge does not
 read row by row. `--dump <key>` names the dump to rely on. A dump of another database is refused. `--allow-unbacked` skips all of it.
 

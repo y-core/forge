@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { readAttributes, readClasses, diffClasses } from "../../testing/markup";
+import { readAttributes, readClasses, diffClasses, findElement } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { Button } from "./button";
 import { createIcon } from "./icon";
@@ -42,11 +42,24 @@ describe("Button", () => {
   });
 
   it("swaps the whole tone palette rather than overlaying a second one", async () => {
-    const { added, dropped } = diffClasses(await render(<Button tone='destructive'>Delete</Button>), await render(<Button>Click</Button>));
-
-    expect(added.every((token) => token.startsWith("[--tone"))).toBe(true);
-    expect(dropped.every((token) => token.startsWith("[--tone"))).toBe(true);
-    expect(added.length).toBe(dropped.length);
+    expect(diffClasses(await render(<Button tone='destructive'>Delete</Button>), await render(<Button>Click</Button>))).toEqual({
+      added: [
+        "[--tone:var(--color-destructive)]",
+        "[--tone-fg:var(--color-destructive-foreground)]",
+        "[--tone-text:var(--color-destructive-text)]",
+        "[--tone-soft:var(--color-status-danger-subtle)]",
+        "[--tone-soft-fg:var(--color-status-danger-subtle-foreground)]",
+        "[--tone-soft-border:var(--color-status-danger-border)]",
+      ],
+      dropped: [
+        "[--tone:var(--color-primary)]",
+        "[--tone-fg:var(--color-primary-foreground)]",
+        "[--tone-text:var(--color-primary-text)]",
+        "[--tone-soft:var(--color-primary-soft)]",
+        "[--tone-soft-fg:var(--color-primary-soft-foreground)]",
+        "[--tone-soft-border:var(--color-primary-soft-border)]",
+      ],
+    });
   });
 
   it("gives the outline appearance the input border as its resting secondary chrome, and evicts the fill", async () => {
@@ -147,17 +160,20 @@ describe("Button", () => {
     });
   });
 
-  // `state-busy` is `pointer-events-none`, which stops the mouse and not Enter — so a reader told only
-  // "busy" could press again and dispatch a second submit while the first was in flight.
   it("marks a loading button unavailable as well as busy, keeping it focusable where it stands", async () => {
     const html = await render(<Button loading>Save</Button>);
 
-    expect(readAttributes(html)).toEqual({ type: "button", "data-slot": "button", "aria-busy": "true", "aria-disabled": "true", "data-busy": "" });
+    expect(readAttributes(html)).toEqual({
+      type: "button",
+      "data-slot": "button",
+      "aria-busy": "true",
+      "aria-disabled": "true",
+      "data-busy": "",
+      "data-disabled": "",
+    });
     expect(childrenOf(html)).toBe("Save");
   });
 
-  // The rule `createMenuItemAttrs` states: the platform runs `command` before any listener forge owns, so
-  // a control that announces itself unavailable must not carry one at all.
   it("withholds the invoker while loading, the one activation route no sink can refuse", async () => {
     const loading = readAttributes(
       await render(
@@ -189,7 +205,8 @@ describe("Button", () => {
 
     expect(readAttributes(html, 'data-slot="spinner"')).toEqual({ "data-slot": "spinner" });
     expect(readClasses(html, 'data-slot="icon"')).toEqual(["motion-safe:animate-spin", "size-4"]);
-    expect(childrenOf(html).endsWith("</span>Save")).toBe(true);
+    const inner = childrenOf(html);
+    expect(inner).toBe(`${findElement(inner, "span", 'data-slot="spinner"')}Save`);
   });
 
   it("appends a caller class after its own, so the caller's wins a conflict", async () => {
@@ -203,12 +220,11 @@ describe("Button", () => {
       </Button>,
     );
 
-    // The href goes with it: an anchor follows it on Enter whatever ARIA says, so a loading link that
-    // kept one would navigate mid-request — the same rule `cloneAsChild` applies to a disabled anchor.
     expect(readAttributes(html)).toEqual({
       "aria-busy": "true",
       "aria-disabled": "true",
       "data-busy": "",
+      "data-disabled": "",
       role: "link",
       tabindex: "0",
       "data-slot": "button",
@@ -235,13 +251,15 @@ describe("Button", () => {
       "aria-busy": "true",
       "aria-disabled": "true",
       "data-busy": "",
+      "data-disabled": "",
       id: "x",
       role: "link",
       tabindex: "0",
       "data-slot": "button",
     });
     expect(readClasses(html, 'data-slot="icon"')).toEqual(["motion-safe:animate-spin", "size-6"]);
-    expect(childrenOf(html).endsWith("</span>Docs")).toBe(true);
+    const inner = childrenOf(html);
+    expect(inner).toBe(`${findElement(inner, "span", 'data-slot="spinner"')}Docs`);
   });
 
   it("with asChild throws on anything but a single element child", async () => {

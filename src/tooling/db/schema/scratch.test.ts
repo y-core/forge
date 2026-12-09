@@ -2,10 +2,11 @@ import { describe, expect, it } from "bun:test";
 
 import type { WranglerConfig } from "../../cf/types";
 import { CliError } from "../../cli/errors";
-import { PLAIN } from "../../term/color";
-import { fakeDbIo } from "../db.fixture";
+import { stylePlain } from "../../term/color";
+import { createFakeDbIo } from "../db.fixture";
+import type { FakeDbIo } from "../db.fixture";
 import { appHome } from "../home";
-import type { DbConfig, DbRunContext, FakeDbIo, Migration } from "../types";
+import type { DbConfig, DbRunContext, Migration } from "../types";
 import { cachedSchemaModel, composeScratchHome, forgeVersion, loadDesired, localScratchConfig, replayBaseline, scratchModelKey } from "./scratch";
 import type { DesiredState, SchemaModel } from "./types";
 
@@ -32,9 +33,9 @@ function dbConfig(): DbConfig {
 }
 
 function context(files: Record<string, string> = {}): { run: DbRunContext; io: FakeDbIo } {
-  const io = fakeDbIo(files);
+  const io = createFakeDbIo(files);
   const config = dbConfig();
-  const run: DbRunContext = { config, home: appHome(config), io, host: {}, json: false, yes: true, style: PLAIN, print: () => {} };
+  const run: DbRunContext = { config, home: appHome(config), io, host: {}, json: false, yes: true, style: stylePlain, print: () => {} };
   return { run, io };
 }
 
@@ -125,7 +126,7 @@ describe("replayBaseline", () => {
 });
 
 describe("loadDesired", () => {
-  it("writes each namespace's file and executes them in order", async () => {
+  it("writes each declared schema's file and executes them in order", async () => {
     const { run, io } = context();
     await loadDesired(run, [desired("app", "CREATE TABLE a (id INTEGER);"), desired("lib-auth", "CREATE TABLE b (id INTEGER);")]);
     expect(io.readText(`${COMPOSE}/desired/files/app.sql`)).toBe("CREATE TABLE a (id INTEGER);");
@@ -219,6 +220,6 @@ describe("cachedSchemaModel", () => {
 
 describe("forgeVersion", () => {
   it("is unknown when the package manifest cannot be read", () => {
-    expect(forgeVersion(fakeDbIo())).toBe("unknown");
+    expect(forgeVersion(createFakeDbIo())).toBe("unknown");
   });
 });

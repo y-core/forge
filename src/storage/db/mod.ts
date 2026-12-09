@@ -31,6 +31,7 @@ export type {
   D1Database,
   D1DatabaseLike,
   D1DatabaseSession,
+  D1DatabaseStatement,
   D1FailureKind,
   D1Outcome,
   D1PreparedStatement,

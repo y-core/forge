@@ -39,21 +39,21 @@ export interface KVNamespace extends KVNamespaceLike {
   getWithMetadata<M = unknown>(key: string, options: { type: "stream" }): Promise<{ value: ReadableStream | null; metadata: M | null }>;
 }
 
-/** @public */
+/** The options a KV binding's `put` takes: a relative or absolute expiry, and metadata. @public */
 export interface KVPutOptions {
   expirationTtl?: number;
   expiration?: number;
   metadata?: unknown;
 }
 
-/** @public */
+/** The options a KV binding's `list` takes: a key prefix, a page size and a resume cursor. @public */
 export interface KVListOptions {
   prefix?: string;
   limit?: number;
   cursor?: string;
 }
 
-/** @public */
+/** One page of a KV binding's `list`: its keys, and a cursor while `list_complete` is false. @public */
 export interface KVListResult<M = unknown> {
   keys: Array<{ name: string; expiration?: number; metadata?: M }>;
   list_complete: boolean;
@@ -68,20 +68,20 @@ export interface KVStoreOptions<T = unknown> {
   logger?: Logger;
 }
 
-/** @public */
+/** Per-write options for `KVStore.set`: a relative `ttl` in seconds, an absolute `expiration`, and metadata. @public */
 export interface KVSetOptions {
   ttl?: number;
   expiration?: number;
   metadata?: unknown;
 }
 
-/** @public */
+/** A value read with its metadata, each `null` when the key or its metadata is absent. @public */
 export interface KVEntry<T = unknown, M = unknown> {
   value: T | null;
   metadata: M | null;
 }
 
-/** @public */
+/** One key a `KVStore` list returns, its store prefix removed. @public */
 export interface KVListEntry<M = unknown> {
   name: string;
   expiration?: number;

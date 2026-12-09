@@ -1,7 +1,11 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { posix, resolve } from "node:path";
 
+import { err, ok } from "../../../result/result";
+import type { Result } from "../../../result/types";
 import { WRANGLER_CONDITIONS } from "../../cf/dev/conditions";
+import { createFailure } from "../finding";
+import type { Finding } from "../types";
 import type { ExportsMap, PackageImports } from "./types";
 
 const DEPLOY_CONDITIONS: ReadonlySet<string> = new Set([...WRANGLER_CONDITIONS, "import", "default"]);
@@ -17,15 +21,24 @@ function isConditions(value: unknown): value is PackageImports {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** The `imports` map of `<root>/package.json`, or an empty one when the manifest is absent, unreadable or has none. @internal */
-export function readPackageImports(root: string): PackageImports {
+/** The `imports` map of `<root>/package.json`, empty when the manifest is absent or has none; an error when it cannot be read as one. @internal */
+export function readPackageImports(root: string): Result<PackageImports, string> {
+  const path = resolve(root, "package.json");
+  if (!existsSync(path)) return ok({});
+  let manifest: unknown;
   try {
-    const manifest: unknown = JSON.parse(readFileSync(resolve(root, "package.json"), "utf-8"));
-    if (!isConditions(manifest)) return {};
-    return isConditions(manifest.imports) ? manifest.imports : {};
-  } catch {
-    return {};
+    manifest = JSON.parse(readFileSync(path, "utf-8"));
+  } catch (error) {
+    return err(`\`package.json\` does not parse as JSON: ${error instanceof Error ? error.message : String(error)}`);
   }
+  if (!isConditions(manifest)) return err("`package.json` is not a JSON object");
+  if (manifest.imports === undefined) return ok({});
+  return isConditions(manifest.imports) ? ok(manifest.imports) : err("`package.json` declares an `imports` that is not an object");
+}
+
+/** The failure a check reports when {@link readPackageImports} cannot read the manifest, saying what the unread map may hide. @internal */
+export function unreadableImports(error: string, hides: string): Finding {
+  return createFailure(error, { file: "package.json", detail: [`an \`imports\` entry the gate cannot read may ${hides} unseen`] });
 }
 
 function exportsEntry(value: unknown): ExportsMap[string] | undefined {
@@ -92,18 +105,20 @@ function toRepoFile(target: string, star: string | null): string | null {
 
 function everyTarget(value: unknown): string[] {
   if (typeof value === "string") return [value];
+  if (Array.isArray(value)) return value.flatMap(everyTarget);
   return isConditions(value) ? Object.values(value).flatMap(everyTarget) : [];
 }
 
-function activeTarget(value: unknown): string | null {
-  if (typeof value === "string") return value;
-  if (!isConditions(value)) return null;
+function activeTarget(value: unknown): string | null | undefined {
+  if (typeof value === "string" || value === null) return value;
+  if (Array.isArray(value)) return value.map(activeTarget).find((target) => target === null || target?.startsWith("./") === true);
+  if (!isConditions(value)) return undefined;
   for (const [condition, nested] of Object.entries(value)) {
     if (!DEPLOY_CONDITIONS.has(condition)) continue;
     const target = activeTarget(nested);
-    if (target !== null) return target;
+    if (target !== undefined) return target;
   }
-  return null;
+  return undefined;
 }
 
 /** Every repo-relative file a `#` specifier resolves to under any condition, or none when no `imports` key matches it. @internal */
@@ -115,6 +130,7 @@ export function importTargets(imports: PackageImports, specifier: string): strin
 }
 
 function namesCondition(value: unknown, condition: string): boolean {
+  if (Array.isArray(value)) return value.some((nested) => namesCondition(nested, condition));
   if (!isConditions(value)) return false;
   return Object.entries(value).some(([name, nested]) => name === condition || namesCondition(nested, condition));
 }
@@ -125,9 +141,11 @@ export function importsCondition(imports: PackageImports, key: string, condition
 }
 
 function targetUnder(value: unknown, condition: string): string | null {
+  if (Array.isArray(value)) return value.map((nested) => targetUnder(nested, condition)).find((target) => target !== null) ?? null;
   if (!isConditions(value)) return null;
   for (const [name, nested] of Object.entries(value)) {
-    const target = name === condition && typeof nested === "string" ? nested : targetUnder(nested, condition);
+    const selected = name === condition ? [nested].flat().find((target): target is string => typeof target === "string") : undefined;
+    const target = selected ?? targetUnder(nested, condition);
     if (target !== null) return target;
   }
   return null;
@@ -140,10 +158,19 @@ export function conditionTarget(imports: PackageImports, key: string, condition:
   return target === null ? null : toRepoFile(target, null);
 }
 
+/** The bare package specifier a `#` specifier resolves to in the deployed Worker bundle, `*` substituted, or `null` when it resolves to none. @internal */
+export function deployPackageTarget(imports: PackageImports, specifier: string): string | null {
+  const match = matchImports(imports, specifier);
+  if (match === null) return null;
+  const target = activeTarget(match.value);
+  if (target === null || target === undefined || target.startsWith("./")) return null;
+  return match.star === null ? target : target.replaceAll("*", match.star);
+}
+
 /** The repo-relative file a `#` specifier resolves to in the deployed Worker bundle, or `null` when none does. @internal */
 export function deployTarget(imports: PackageImports, specifier: string): string | null {
   const match = matchImports(imports, specifier);
   if (match === null) return null;
   const target = activeTarget(match.value);
-  return target === null ? null : toRepoFile(target, match.star);
+  return target === null || target === undefined ? null : toRepoFile(target, match.star);
 }

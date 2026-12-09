@@ -24,7 +24,7 @@ import {
 } from "../passkey-contract";
 import type { AuthSessionStore } from "../types";
 import { createSigninActions } from "./actions";
-import { approvalCtx } from "./guards";
+import { approvalCtx, createAuthGuards, requireFreshStepUp } from "./guards";
 import { AUTH_PENDING_SIGNIN_SESSION_KEY, AUTH_SESSION_TOKEN_KEY, establishAuthSession } from "./identity";
 import { loadSignin } from "./loaders";
 import { registerAccount, registerAdmin, registerAuth } from "./register";
@@ -34,20 +34,21 @@ import {
   admitAuthIdentity,
   attrOf,
   attrsOf,
-  fakeAuthCredential,
-  fakeAuthCredentialStore,
-  fakeAuthServices,
-  fakeAuthSessionStore,
-  fakeAuthSigninFlow,
-  fakeAuthUser,
-  fakeAuthUserStore,
+  createFakeAuthCredential,
+  createFakeAuthCredentialStore,
+  createFakeAuthServices,
+  createFakeAuthServicesResolver,
+  createFakeAuthSessionStore,
+  createFakeAuthSigninFlow,
+  createFakeAuthUser,
+  createFakeAuthUserStore,
   FAKE_TURNSTILE,
-  fakeAuthSiteverify,
-  fakeAuthWebOptions,
-  fakeFactorRegistry,
-  fakeFactorService,
-  fakeSecondFactorOffering,
-  fakeFactorStore,
+  createFakeAuthSiteverify,
+  createFakeAuthWebOptions,
+  createFakeFactorRegistry,
+  createFakeFactorService,
+  createFakeSecondFactorOffering,
+  createFakeFactorStore,
   fakeSessionCookie,
   restoreAuthSiteverify,
   SOLVED_TURNSTILE_FIELD,
@@ -66,22 +67,30 @@ interface AppSeed {
   readonly identityWrites?: string[];
   readonly fixedCsrf?: boolean;
   readonly csrfHeaderName?: string;
-  // The store the seeded sign-in is written to and its clock, for a page that reads the sign-in back.
   readonly signedIn?: { readonly sessions: AuthSessionStore; readonly at: number };
+  readonly fresh?: boolean;
 }
+
+const freshlySteppedUp = requireFreshStepUp({ stepUpPath: "/auth/verify" });
 
 function authApp(seed: AppSeed = {}): Forge {
   const app = new Forge();
   app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
   app.use("*", async (context, next) => {
     const session = sessionCtx.get(context);
-    // These files mount the routes without `createAuthGuards`, so the identity the guards would have
-    // established is seeded here instead — a page reads `authCtx` and never the session.
     let identity: AuthIdentity | undefined;
     if (seed.userId !== undefined) {
       const at = seed.signedIn?.at ?? Date.now();
-      await establishAuthSession(session, seed.signedIn?.sessions ?? fakeAuthSessionStore([]), seed.userId, at, at, { kind: "email-otp" });
-      identity = { userId: seed.userId, email: "ada@example.com", isAdmin: seed.admin === true, sessionId: "s1", stepUpAt: null, stepUpKind: null };
+      await establishAuthSession(session, seed.signedIn?.sessions ?? createFakeAuthSessionStore([]), seed.userId, at, at, { kind: "email-otp" });
+      const stepUpAt = seed.fresh === true ? Date.now() : null;
+      identity = {
+        userId: seed.userId,
+        email: "ada@example.com",
+        isAdmin: seed.admin === true,
+        sessionId: "s1",
+        stepUpAt,
+        stepUpKind: stepUpAt === null ? null : "email-otp",
+      };
       approvalCtx.set(context, Date.now());
     }
     if (seed.pendingEmail !== undefined) session.set(AUTH_PENDING_SIGNIN_SESSION_KEY, seed.pendingEmail);
@@ -93,7 +102,8 @@ function authApp(seed: AppSeed = {}): Forge {
         return write(key as never, value as never);
       }) as typeof session.set;
     }
-    return identity === undefined ? next() : admitAuthIdentity(context, identity, next);
+    const admitted = seed.fresh === true ? async () => freshlySteppedUp(context, next) : next;
+    return identity === undefined ? next() : admitAuthIdentity(context, identity, admitted);
   });
 
   if (seed.fixedCsrf === true) {
@@ -128,9 +138,64 @@ function formBody(fields: Record<string, string>, method = "POST"): RequestInit 
   return { method, body: new URLSearchParams(fields).toString(), headers: { "content-type": "application/x-www-form-urlencoded" } };
 }
 
+describe("registerAuth — the public credential POSTs refuse to run outside `createAuthGuards`", () => {
+  const CREDENTIAL_POSTS = ["/auth/signin", "/auth/signup", "/auth/verify", "/auth/verify/resend", "/auth/unlock"];
+
+  async function answers(app: Forge) {
+    app.setOnError((error) => new Response(error.message, { status: 500 }));
+    return Promise.all(
+      CREDENTIAL_POSTS.map(async (path) => {
+        const res = await app.request(path, formBody({}));
+        return { path, status: res.status, body: res.status === 500 ? await res.text() : "" };
+      }),
+    );
+  }
+
+  it("answers 500 on each, naming the route and both ways to guard it, when no `createAuthGuards` group covers it", async () => {
+    const app = authApp({ fixedCsrf: true });
+    registerAuth(app, defineAuthRoutes("/auth"), createFakeAuthWebOptions());
+    expect(await answers(app)).toEqual(
+      CREDENTIAL_POSTS.map((path) => ({
+        path,
+        status: 500,
+        body: `registerAuth: \`POST ${path}\` ran without the origin check and rate limit \`createAuthGuards\` provides — pass its contribution to \`applyMiddlewareChain\`, or set \`guards: false\` on the options if the app guards this route itself.`,
+      })),
+    );
+  });
+
+  it("serves each behind the guards of a `createAuthGuards` group", async () => {
+    const app = authApp({ fixedCsrf: true });
+    const { guards } = createAuthGuards({
+      routes: { auth: defineAuthRoutes("/auth"), account: defineAccountRoutes("/account"), admin: defineAdminRoutes("/admin") },
+      auth: { services: createFakeAuthServicesResolver({ sessions: createFakeAuthSessionStore([]) }), signinPath: "/auth/signin" },
+      enrollment: {
+        factors: () => createFakeFactorRegistry([]),
+        enrollmentPaths: { kinds: { "totp-app": "/auth/enroll/totp" } },
+        stepUpPath: "/auth/verify",
+        settledPath: "/",
+      },
+      web: {},
+      origin: { allowedOrigins: ["https://app.example"] },
+      rateLimit: { auth: false, account: false, admin: false },
+    });
+    for (const group of guards) {
+      const covered = group.paths.filter((path) => CREDENTIAL_POSTS.includes(path));
+      for (const path of covered) app.use(path, ...(group.guards ?? []));
+    }
+    registerAuth(app, defineAuthRoutes("/auth"), createFakeAuthWebOptions());
+    expect((await answers(app)).filter((answer) => answer.body.startsWith("registerAuth:"))).toEqual([]);
+  });
+
+  it("serves each under `guards: false`, for an app that guards them itself", async () => {
+    const app = authApp({ fixedCsrf: true });
+    registerAuth(app, defineAuthRoutes("/auth"), { ...createFakeAuthWebOptions(), guards: false });
+    expect((await answers(app)).filter((answer) => answer.body.startsWith("registerAuth:"))).toEqual([]);
+  });
+});
+
 describe("registerAuth mounted against the pieces on a custom route", () => {
   it("renders byte-identical markup for a page a consumer mounted itself", async () => {
-    const options = fakeAuthWebOptions();
+    const options = createFakeAuthWebOptions();
 
     const registered = authApp({ fixedCsrf: true });
     registerAuth(registered, defineAuthRoutes("/auth"), options);
@@ -148,8 +213,8 @@ describe("registerAuth mounted against the pieces on a custom route", () => {
   });
 
   it("carries the same submit outcome through the consumer's own route", async () => {
-    fakeAuthSiteverify(solvedTurnstile("auth-signin"));
-    const options = fakeAuthWebOptions({ turnstile: FAKE_TURNSTILE });
+    createFakeAuthSiteverify(solvedTurnstile("auth-signin"));
+    const options = createFakeAuthWebOptions({ turnstile: FAKE_TURNSTILE });
     const custom = authApp({ fixedCsrf: true });
     mapHandler(custom, "POST", "/mine/enter", createSigninActions(options).signinSubmit);
 
@@ -164,8 +229,8 @@ describe("registerAuth mounted against the pieces on a custom route", () => {
 
 describe("register* independence", () => {
   it("mounts the account routes with neither of the other two registered", async () => {
-    const services = fakeAuthServices({ factors: fakeFactorRegistry(["passkey"]) });
-    const options = fakeAuthWebOptions({ resolveServices: () => services });
+    const services = createFakeAuthServices({ factors: createFakeFactorRegistry(["passkey"]) });
+    const options = createFakeAuthWebOptions({ resolveServices: () => services });
     const app = authApp({ userId: "u1", fixedCsrf: true });
     registerAccount(app, defineAccountRoutes("/account"), options);
 
@@ -176,7 +241,7 @@ describe("register* independence", () => {
   });
 
   it("mounts the admin routes with neither of the other two registered", async () => {
-    const options = fakeAuthWebOptions();
+    const options = createFakeAuthWebOptions();
     const app = authApp({ userId: "u1", admin: true, fixedCsrf: true });
     registerAdmin(app, defineAdminRoutes("/admin"), options);
 
@@ -187,7 +252,7 @@ describe("register* independence", () => {
   });
 
   it("mounts the auth routes with neither of the other two registered", async () => {
-    const options = fakeAuthWebOptions();
+    const options = createFakeAuthWebOptions();
     const app = authApp({ fixedCsrf: true });
     registerAuth(app, defineAuthRoutes("/auth"), options);
 
@@ -199,7 +264,7 @@ describe("register* independence", () => {
 });
 
 describe("register* without turnstile", () => {
-  const { turnstile: _, ...untyped } = fakeAuthWebOptions();
+  const { turnstile: _, ...untyped } = createFakeAuthWebOptions();
   const noTurnstile = untyped as unknown as AuthWebOptions;
 
   it("throws at registerAuth and registerAccount, naming the factory and the option, so no form mounts unchallenged", () => {
@@ -210,7 +275,7 @@ describe("register* without turnstile", () => {
   });
 
   it("refuses options with no turnstile at bun check, and takes them with it", () => {
-    const { turnstile: _turnstile, ...rest } = fakeAuthWebOptions();
+    const { turnstile: _turnstile, ...rest } = createFakeAuthWebOptions();
     // @ts-expect-error — turnstile is required
     const missing = (): AuthWebOptions => ({ ...rest });
     const declared = (): AuthWebOptions => ({ ...rest, turnstile: {} });
@@ -220,7 +285,7 @@ describe("register* without turnstile", () => {
 
 describe("the CSRF policy over the registered routes", () => {
   it("refuses a submission carrying no token with the exact refusal", async () => {
-    const options = fakeAuthWebOptions();
+    const options = createFakeAuthWebOptions();
     const app = authApp();
     registerAuth(app, defineAuthRoutes("/auth"), options);
 
@@ -230,8 +295,8 @@ describe("the CSRF policy over the registered routes", () => {
   });
 
   it("accepts a submission carrying the token the page rendered", async () => {
-    fakeAuthSiteverify(solvedTurnstile("auth-signin"));
-    const options = fakeAuthWebOptions({ turnstile: FAKE_TURNSTILE });
+    createFakeAuthSiteverify(solvedTurnstile("auth-signin"));
+    const options = createFakeAuthWebOptions({ turnstile: FAKE_TURNSTILE, guards: false });
     const app = authApp();
     registerAuth(app, defineAuthRoutes("/auth"), options);
 
@@ -246,12 +311,15 @@ describe("the CSRF policy over the registered routes", () => {
 
 describe("the CSRF policy over a passkey list of more than one row", () => {
   it("accepts the second row's own token on the second row's remove path", async () => {
-    const services = fakeAuthServices({
-      credentials: fakeAuthCredentialStore([fakeAuthCredential({ id: "c1", userId: "u1" }), fakeAuthCredential({ id: "c2", userId: "u1" })]),
-      factors: fakeFactorRegistry(["passkey"]),
+    const services = createFakeAuthServices({
+      credentials: createFakeAuthCredentialStore([
+        createFakeAuthCredential({ id: "c1", userId: "u1" }),
+        createFakeAuthCredential({ id: "c2", userId: "u1" }),
+      ]),
+      factors: createFakeFactorRegistry(["passkey"]),
     });
-    const app = authApp({ userId: "u1" });
-    registerAccount(app, defineAccountRoutes("/account"), fakeAuthWebOptions({ resolveServices: () => services }));
+    const app = authApp({ userId: "u1", fresh: true });
+    registerAccount(app, defineAccountRoutes("/account"), createFakeAuthWebOptions({ resolveServices: () => services }));
 
     const fetch = client(app);
     const headers = valuesOf(await (await fetch("/account/passkeys")).text(), "hx-headers");
@@ -267,12 +335,12 @@ describe("the CSRF header a renamed deployment writes into an hx-delete row", ()
   const HEADER = "X-App-Csrf";
 
   function listApp() {
-    const services = fakeAuthServices({
-      credentials: fakeAuthCredentialStore([fakeAuthCredential({ id: "c1", userId: "u1" })]),
-      factors: fakeFactorRegistry(["passkey"]),
+    const services = createFakeAuthServices({
+      credentials: createFakeAuthCredentialStore([createFakeAuthCredential({ id: "c1", userId: "u1" })]),
+      factors: createFakeFactorRegistry(["passkey"]),
     });
-    const app = authApp({ userId: "u1", csrfHeaderName: HEADER });
-    registerAccount(app, defineAccountRoutes("/account"), fakeAuthWebOptions({ resolveServices: () => services }));
+    const app = authApp({ userId: "u1", csrfHeaderName: HEADER, fresh: true });
+    registerAccount(app, defineAccountRoutes("/account"), createFakeAuthWebOptions({ resolveServices: () => services }));
     return app;
   }
 
@@ -294,18 +362,18 @@ describe("the CSRF header a renamed deployment writes into an hx-delete row", ()
 });
 
 describe("the session identity a verification writes", () => {
-  const signedIn = fakeAuthUser({ id: "u9", email: "grace@example.com" });
+  const signedIn = createFakeAuthUser({ id: "u9", email: "grace@example.com" });
 
-  const sessions = fakeAuthSessionStore([signedIn]);
+  const sessions = createFakeAuthSessionStore([signedIn]);
 
   function verifyOptions(passes: boolean): AuthWebOptions {
-    const services = fakeAuthServices({
+    const services = createFakeAuthServices({
       sessions,
-      signin: fakeAuthSigninFlow(
+      signin: createFakeAuthSigninFlow(
         passes ? { complete: async () => ok({ user: signedIn, kind: "email-otp" as const, resolution: { status: "satisfied" as const } }) } : {},
       ),
     });
-    return fakeAuthWebOptions({ resolveServices: () => services, turnstile: FAKE_TURNSTILE });
+    return createFakeAuthWebOptions({ resolveServices: () => services, turnstile: FAKE_TURNSTILE, guards: false });
   }
 
   it("writes the identity exactly once on a passing verification, as the token of the one row it created", async () => {
@@ -314,7 +382,7 @@ describe("the session identity a verification writes", () => {
     registerAuth(app, defineAuthRoutes("/auth"), verifyOptions(true));
     const before = new Set(sessions.rows.keys());
 
-    fakeAuthSiteverify(solvedTurnstile("auth-verify"));
+    createFakeAuthSiteverify(solvedTurnstile("auth-verify"));
     const res = await app.request("/auth/verify", formBody({ code: "123456", ...SOLVED_TURNSTILE_FIELD, _csrf: "x" }));
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("/account/passkeys");
@@ -328,7 +396,7 @@ describe("the session identity a verification writes", () => {
     const app = authApp({ pendingEmail: "grace@example.com", identityWrites, fixedCsrf: true });
     registerAuth(app, defineAuthRoutes("/auth"), verifyOptions(false));
 
-    fakeAuthSiteverify(solvedTurnstile("auth-verify"));
+    createFakeAuthSiteverify(solvedTurnstile("auth-verify"));
     const res = await app.request("/auth/verify", formBody({ code: "123456", ...SOLVED_TURNSTILE_FIELD, _csrf: "x" }));
     expect(res.status).toBe(422);
     expect(identityWrites).toEqual([]);
@@ -336,25 +404,25 @@ describe("the session identity a verification writes", () => {
 });
 
 describe("the CSRF header name a renamed deployment stamps on the passkey scope", () => {
-  const signedIn = fakeAuthUser({ id: "u9", email: "grace@example.com" });
+  const signedIn = createFakeAuthUser({ id: "u9", email: "grace@example.com" });
   const HEADER = "X-App-Csrf";
-  const sessions = fakeAuthSessionStore([signedIn]);
+  const sessions = createFakeAuthSessionStore([signedIn]);
   const seed = { userId: "u9", csrfHeaderName: HEADER, signedIn: { sessions, at: 1_000 } };
 
   function passkeyOptions(): AuthWebOptions {
     const passkey = {
-      ...fakeFactorService("passkey"),
+      ...createFakeFactorService("passkey"),
       beginEnrollment: async () => ok({ options: { rpId: "example.com" } }),
     } as AuthSecondFactorService;
-    const services = fakeAuthServices({
-      users: fakeAuthUserStore([signedIn]),
+    const services = createFakeAuthServices({
+      users: createFakeAuthUserStore([signedIn]),
       sessions,
-      factors: createFactorRegistry(fakeFactorStore([]), {
-        primary: fakeFactorService("email-otp"),
-        second: fakeSecondFactorOffering([passkey], ["passkey"]),
+      factors: createFactorRegistry(createFakeFactorStore([]), {
+        primary: createFakeFactorService("email-otp"),
+        second: createFakeSecondFactorOffering([passkey], ["passkey"]),
       }),
     });
-    return fakeAuthWebOptions({ resolveServices: () => services });
+    return createFakeAuthWebOptions({ resolveServices: () => services });
   }
 
   it("renders the app's own header name on the enrollment scope root", async () => {

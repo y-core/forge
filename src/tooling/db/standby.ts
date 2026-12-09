@@ -4,10 +4,8 @@ import { runMigrate } from "./migrate/apply";
 import { readSeeds, runSeedApply } from "./seed/apply";
 import type { DbRunContext, StandbyResetOptions, StandbyResetOutcome } from "./types";
 
-/** Empties a standby database, applies every migration, then applies every seed, so what it holds depends on nothing a previous run left. @public */
-export async function runStandbyReset(run: DbRunContext, options: StandbyResetOptions): Promise<StandbyResetOutcome> {
-  // Named before `clearLocalState` refuses, because its message is about a generated home and would
-  // send a caller who aimed at `local` looking for the wrong thing.
+/** Refuses a reset aimed at a place other than a standby database, or one that would seed from no seed, before anything asks or runs. @internal */
+export function refuseStandbyReset(run: DbRunContext, options: StandbyResetOptions): void {
   if (run.config.target.place !== "standby") {
     throw new CliError(
       "invalid-args",
@@ -21,6 +19,12 @@ export async function runStandbyReset(run: DbRunContext, options: StandbyResetOp
       `standby reset found no seeds${options.dir === undefined ? " in any directory config/db.config.ts names" : ` in ${options.dir}`} — add one, or pass --no-seed to build the standby database with every table empty`,
     );
   }
+}
+
+/** Empties a standby database, applies every migration, then applies every seed. @public */
+export async function runStandbyReset(run: DbRunContext, options: StandbyResetOptions): Promise<StandbyResetOutcome> {
+  refuseStandbyReset(run, options);
+  const seed = options.seed && options.empty !== true;
   await clearLocalState(run.io, run.home);
   if (options.empty === true) return { database: run.home.database, applied: [], seeded: [], excluded: [] };
 

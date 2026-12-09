@@ -58,7 +58,7 @@ rather than keeping its own.
 ### 1a. `createD1Client` logs each query without values
 
 `createD1Client` wraps a raw `D1Database`, and each call through the client writes one `d1.query` record, at `warn` once D1's duration passes
-`slowQueryMs`; the internal `call()` in `src/storage/db/client.ts` builds the record's fields, and `clientCounting` there picks the default
+`slowQueryMs`; the internal `call()` in `src/storage/db/client.ts` builds the record's fields, and `createCountingClient` there picks the default
 logger.
 
 **A bound value never reaches the record, and that is the PII rule for SQL text.** The `sql` tag keeps every value a parameter, so the text holds
@@ -76,8 +76,9 @@ The `sql` tag produces a `SqlFragment` — the parameterized query string plus i
 <!-- rule:forge-sql-fragment-only --> `D1Client.query` / `queryOne` / `execute` / `batch` accept a `SqlFragment` only.
 
 `isSqlFragment(value)` is the type guard a generic helper uses to reject raw strings. It is a **provenance** check, not a structural one:
-`SqlFragment` carries a `unique symbol` brand that only `sql` sets and that `mod.ts` does not re-export, so a hand-built `{text, params}` literal —
-including anything `JSON.parse` returns — is rejected and gets bound as a parameter rather than spliced into the statement text.
+`sql` mints each fragment frozen and records it, and only a recorded object passes. A hand-built `{text, params}` literal, anything
+`JSON.parse` returns, a spread copy of a minted fragment and a copy carrying its brand key are all rejected, and each gets bound as a parameter
+rather than spliced into the statement text.
 
 <!-- rule:forge-sql-tag-called-directly --> **The brand cannot see the one shape that still needs judgment: an identifier carried as text.** A bind
 parameter is a _value_ position, so interpolating a column into `ORDER BY ${column}` yields `ORDER BY ?`, which does not name a column at all — and
@@ -341,6 +342,10 @@ what stops an object being sniffed _into_ a type its bytes merely resemble.
 
 **No `null` check is needed** — a missing object yields a `404` `Response`, never an unhandled rejection.
 
+**`Cache-Control` comes from the `cacheControl` option, else from the stored object, and is otherwise absent.** `serveObject` cannot tell a
+guarded object from a public one, so it has no default of its own. A route that guards an object, behind a signed URL, a session or
+`createSignedObjectGuard`, passes `cacheControl: "private, no-store"`, which also overrides a `public` value stored with the object.
+
 **Preconditions are evaluated in the RFC 9110 section 13.2.2 order**, and the first one that decides the request ends it:
 
 1. **`If-Match`** — a strong comparison, so a weak `W/` tag never matches; `*` matches any object. A miss is a `412`.
@@ -350,7 +355,16 @@ what stops an object being sniffed _into_ a type its bytes merely resemble.
    a `304`.
 4. **`Range`, gated by `If-Range`** — when `If-Range` names a stale ETag or date, the range is dropped and the whole object is served with `200`.
 
-**A `412` and a `304` both carry `ETag` and `Last-Modified`**, so a client can update its cached validators without a second request.
+**A `412` and a `304` both carry `ETag` and `Last-Modified`**, so a client can update its cached validators without a second request. **A `304`
+also carries the `Cache-Control` the `200` would**, the option else the stored value, as RFC 9110 section 15.4.5 requires, so a revalidating
+cache learns a changed freshness policy.
+
+**The preconditions are judged on a `head`, and the bytes come from a separate `get`, so the two must name one version.** A `get` whose ETag differs
+from the judged `head` was overwritten in between: its body is canceled and the request is judged again on a fresh `head`. A second race answers
+`503` with `Retry-After: 1` rather than serve bytes the client's `If-Match` or `If-Range` never named.
+
+**A `HEAD` reads metadata only.** It is answered from one `head` — the one its preconditions were judged on, when it carries any — with the
+headers and `Content-Length` a `GET` would send, and no `get`.
 
 **Only a single `bytes` range on a `GET` is honored.** A malformed `Range`, a multi-range request, an unknown unit, or a `Range` on any other
 method, `HEAD` included, is ignored, not refused: the response is the whole object with `200` (RFC 9110 section 14.2). A well-formed range the
@@ -368,7 +382,7 @@ A non-safe number shall never reach `R2GetOptions`: R2 answers it with a `TypeEr
 
 **With no `contentDisposition` option, the object's stored `Content-Disposition` is used** — but only when it is printable ASCII. A stored value
 carrying a non-Latin-1 byte is dropped rather than set, for the same reason the ASCII fallback exists: `Headers.set` throws on it, turning a
-legitimate download into a 500.
+legitimate download into a 500. The stored `Content-Encoding`, `Content-Language` and `Cache-Control` are held to the same test.
 
 **An active content type is neutralized at both ends, and neither end is the caller's to remember.** `nosniff` does nothing once the declared type
 already _is_ `text/html`:

@@ -19,8 +19,6 @@ import type { AuthFactorRegistry } from "../factors/types";
 import type { AuthGuardResolver, AuthGuardServices } from "../web/types";
 import type { defineAuthRelyingRoutes } from "./routes";
 
-// The answers are typed for the reader, never trusted by their type: the client reads each through a schema,
-// because the auth host may run a version this app was not built against.
 /** The RPC methods of the service binding an app holds to the auth host's back-channel entrypoint, its `AUTH`. @public */
 export interface AuthBackChannelBinding {
   token(input: AuthBackChannelTokenInput): Promise<AuthBackChannelResult<AuthBackChannelSession>>;
@@ -69,7 +67,7 @@ export interface AuthBackChannelClientOptions {
   readonly timeoutMs: number;
 }
 
-/** Why the back channel gave no answer the app can act on: it could not be reached, did not answer in time, refused the call, or answered something that did not parse. @internal */
+/** Why the back channel gave no answer the app can act on: it could not be reached, did not answer in time, refused the call, or answered something that did not parse. @public */
 export interface AuthBackChannelFailure {
   readonly reason: "unreachable" | "timeout" | "refused" | "malformed";
   readonly error?: AuthBackChannelErrorCode | undefined;
@@ -86,6 +84,8 @@ export interface AuthBackChannelClient {
   revokeSession(tokenHash: Uint8Array<ArrayBuffer>): Promise<Result<boolean, AuthBackChannelFailure>>;
   /** The page of tombstones after `after`, refused as malformed unless it runs oldest first and its cursor is its last `seq`. */
   listDeletions(after: number): Promise<Result<AuthBackChannelDeletions, AuthBackChannelFailure>>;
+  /** Whether the auth host still holds an account under `userId`. */
+  userExists(userId: string): Promise<Result<boolean, AuthBackChannelFailure>>;
 }
 
 /** What a callback sends to redeem its code: the code, the verifier it kept, the redirect URI the code was sent to and the hash of the token it minted. @internal */
@@ -158,6 +158,9 @@ export interface AuthDeletionSyncOptions {
   /** Where a failure is logged. Defaults to a logger named `auth/relying`. */
   readonly logger?: Logger | undefined;
 }
+
+/** The binding and credentials `checkAuthUserExists` asks the auth host with, as `syncAuthDeletions` takes them. @public */
+export type AuthUserExistsOptions = Pick<AuthDeletionSyncOptions, "binding" | "clientId" | "clientSecret" | "timeoutMs">;
 
 /** What one `syncAuthDeletions` run did: how far the cursor stands, what it handed over, and whether it caught up, stopped at `maxPages` or failed at a stage. @public */
 export interface AuthDeletionSyncReport {

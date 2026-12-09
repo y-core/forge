@@ -76,8 +76,13 @@ describe("RecoveryCodesView with an issued set", () => {
 
   it("offers the codes for copying only, never as a download", async () => {
     const html = await codes({ issued: ISSUED });
-    expect(html).not.toMatch(/<a[\s>]/);
-    expect(html).not.toMatch(/<[^>]*\sdownload(?=[\s>=])/);
+    const openingTags = [...html.matchAll(/<([a-z][a-z0-9-]*)((?:\s+[a-z][a-z0-9:-]*(?:="[^"]*")?)*)\s*\/?>/g)];
+    expect({
+      anchors: openingTags.filter(([, name]) => name === "a").length,
+      downloads: openingTags
+        .flatMap(([, , attrs = ""]) => [...attrs.matchAll(/\s+([a-z][a-z0-9:-]*)(?:="[^"]*")?/g)].map((attr) => attr[1]))
+        .filter((name) => name === "download"),
+    }).toEqual({ anchors: 0, downloads: [] });
     expect(valuesOf(html, "href").filter((href) => /^\s*data:/i.test(href))).toEqual([]);
   });
 

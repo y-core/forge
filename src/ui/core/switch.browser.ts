@@ -61,7 +61,7 @@ test.describe("Switch — the checked paint reaches both halves of the control",
     expect(await reach()).toEqual({ asSibling: false, asDescendant: true });
   });
 
-  test("the track's peer-checked paint was never broken — it really is a sibling", async ({ page }) => {
+  test("the track paints primary once the checkbox is checked", async ({ page }) => {
     await mountCompiled(page);
     const primary = await paintedHex(page, "var(--primary)");
 
@@ -111,8 +111,6 @@ test.describe("Switch — the thumb follows the reader's direction", { tag: "@cr
   });
 });
 
-// The recipe sits on the label, so the words beside the track dim with it; painting the track alone
-// left a disabled switch whose label read as live.
 test.describe("Switch — a disabled switch dims as one control", { tag: "@cross-engine" }, () => {
   test("dims the label once and leaves the track to inherit it", async ({ page }) => {
     const html = await render(Switch({ disabled: true, children: "Snap to grid" }));

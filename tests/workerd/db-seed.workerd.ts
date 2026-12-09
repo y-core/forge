@@ -10,10 +10,10 @@ import { readTargetFacts } from "../../src/tooling/db/migrate/apply";
 import { readSeeds } from "../../src/tooling/db/seed/apply";
 import { refuseSchemaChangingSeeds } from "../../src/tooling/db/seed/effect";
 import type { DbIo, DbRunContext } from "../../src/tooling/db/types";
-import { forgeDb } from "./cli";
+import { runForgeDb } from "./cli";
 import { openD1 } from "./d1";
 
-const FORGE = fileURLToPath(new URL("../..", import.meta.url));
+const forgeRoot = fileURLToPath(new URL("../..", import.meta.url));
 
 const SCHEMA = `CREATE TABLE parent (id INTEGER PRIMARY KEY, code TEXT NOT NULL);
 CREATE TABLE child (id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL REFERENCES parent(id), code TEXT UNIQUE, note TEXT NOT NULL CHECK (note <> ''));
@@ -28,7 +28,7 @@ const roots: string[] = [];
 function freshRoot(): string {
   const root = mkdtempSync(join(tmpdir(), "forge-db-seed-"));
   roots.push(root);
-  cpSync(join(FORGE, "tests", "fixtures", "db-compose", "wrangler.jsonc"), join(root, "wrangler.jsonc"));
+  cpSync(join(forgeRoot, "tests", "fixtures", "db-compose", "wrangler.jsonc"), join(root, "wrangler.jsonc"));
   mkdirSync(join(root, "config"));
   writeFileSync(join(root, "config", "db.config.ts"), 'export default { schemas: ["schema.sql"], seeds: ["seeds"] };\n');
   writeFileSync(join(root, "schema.sql"), SCHEMA);
@@ -84,9 +84,9 @@ test.describe("seed apply against real local D1", () => {
   test.beforeAll(async () => {
     test.setTimeout(240_000);
     root = freshRoot();
-    const init = await forgeDb(root, ["migrate", "compose", "init"]);
+    const init = await runForgeDb(root, ["migrate", "compose", "init"]);
     expect(init.code, init.stderr).toBe(0);
-    const migrated = await forgeDb(root, ["migrate", "--yes"]);
+    const migrated = await runForgeDb(root, ["migrate", "--yes"]);
     expect(migrated.code, migrated.stderr).toBe(0);
     const db = await openD1(root);
     try {
@@ -106,7 +106,7 @@ test.describe("seed apply against real local D1", () => {
       const before = await targetState(root);
       writeOnlySeed(root, "001_change", `INSERT INTO child (id, parent_id, note) VALUES (1, 1, 'x') ON CONFLICT (id) DO NOTHING;\n${sql}\n`);
 
-      const refused = await forgeDb(root, ["seed", "apply"]);
+      const refused = await runForgeDb(root, ["seed", "apply"]);
 
       expect(refused.code, refused.stdout).toBe(1);
       expect(refused.stderr).toContain(
@@ -149,7 +149,7 @@ test.describe("seed apply against real local D1", () => {
       writeOnlySeed(root, name, `${sql}\n`);
       expect(await refusalsOnCopy(root)).toEqual([code]);
 
-      const applied = await forgeDb(root, ["seed", "apply"]);
+      const applied = await runForgeDb(root, ["seed", "apply"]);
 
       expect(applied.code, applied.stderr).toBe(0);
       const db = await openD1(root);
@@ -172,7 +172,7 @@ test.describe("seed apply against real local D1", () => {
       `INSERT OR IGNORE INTO t (a) VALUES (1),(1);\nDELETE FROM t WHERE EXISTS (SELECT 1 FROM p);\n${index};\n`,
     );
 
-    const refused = await forgeDb(root, ["seed", "apply"]);
+    const refused = await runForgeDb(root, ["seed", "apply"]);
 
     expect(refused.code, refused.stdout).toBe(1);
     expect(refused.stderr).toContain(
@@ -187,7 +187,7 @@ test.describe("seed apply against real local D1", () => {
     const column = "ALTER TABLE t ADD COLUMN c INTEGER DEFAULT 0 CHECK (c > 0)";
     writeOnlySeed(root, "008_check_column", `INSERT OR IGNORE INTO t (a) VALUES (1);\n${column};\n`);
 
-    const refused = await forgeDb(root, ["seed", "apply"]);
+    const refused = await runForgeDb(root, ["seed", "apply"]);
 
     expect(refused.code, refused.stdout).toBe(1);
     expect(refused.stderr).toContain(
@@ -199,7 +199,7 @@ test.describe("seed apply against real local D1", () => {
   test("refuses a seed whose statement is a syntax error on the copy, naming the statement", async () => {
     writeOnlySeed(root, "006_typo", "INSERT INTO child (id) VALUS (1) ON CONFLICT (id) DO NOTHING;\n");
 
-    const refused = await forgeDb(root, ["seed", "apply"]);
+    const refused = await runForgeDb(root, ["seed", "apply"]);
 
     expect(refused.code, refused.stdout).toBe(1);
     expect(refused.stderr).toContain(
@@ -212,11 +212,11 @@ test.describe("seed apply against real local D1", () => {
 
 test("standby reset refuses a seed that changes the schema, naming it", async () => {
   const root = freshRoot();
-  const init = await forgeDb(root, ["migrate", "compose", "init"]);
+  const init = await runForgeDb(root, ["migrate", "compose", "init"]);
   expect(init.code, init.stderr).toBe(0);
   writeOnlySeed(root, "001_index", "CREATE INDEX child_note ON child (note);\n");
 
-  const refused = await forgeDb(root, ["standby", "reset", "--yes"]);
+  const refused = await runForgeDb(root, ["standby", "reset", "--yes"]);
 
   expect(refused.code, refused.stdout).toBe(1);
   expect(refused.stderr).toContain("seeds:001_index changes the schema of");

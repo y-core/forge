@@ -8,10 +8,9 @@ const HEADER = [
   "// Each face carries its own subset bytes, so a Worker embeds a document's faces without a fetch.",
 ].join("\n");
 
-// Chunked because a whole face is six figures of bytes and spreading that into one call is what
-// overflows the argument stack; `btoa` is the exact inverse of the `bytes()` the module ships with.
 function base64(bytes: Uint8Array): string {
   let binary = "";
+  // Chunked, because spreading a whole face into one call overflows the argument stack.
   for (let at = 0; at < bytes.length; at += 0x8000) binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
   return btoa(binary);
 }
@@ -20,9 +19,8 @@ function numbered(record: Record<string, number>): string {
   return JSON.stringify(Object.entries(record).map(([code, value]) => [Number(code), value]));
 }
 
-// The pack's own values cross unscaled: `embedFont` is the one place that turns font units into the
-// 1000-unit em a descriptor declares, and a second scale here would shrink every face above 1000 upem.
 function faceLiteral(name: string, face: FontPackData["faces"][number], sfnt: Uint8Array): string {
+  // Unscaled: `embedFont` alone turns font units into the 1000-unit em, so scaling here would shrink every face above 1000 upem.
   const { metrics } = face;
   return `  {
     name: ${JSON.stringify(name)},
@@ -76,7 +74,7 @@ export const ${exported.fonts}: readonly PdfEmbeddedFont[] = [
 ${literals.join(",\n")},
 ];
 
-/** Which face sets each weight, so a heading is bold rather than the regular face emboldened. */
+/** Which face sets each weight. */
 export const ${exported.defaults}: PdfDefaultFaces = ${JSON.stringify(emit.defaults, undefined, 2)};
 `;
 }

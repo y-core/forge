@@ -21,7 +21,7 @@ import type { RateLimitOptions } from "../../security/types";
 import { sessionCtx } from "../../session/session";
 import { AUTH_FRESH_STEP_UP_MS, AUTH_SESSION_MAX_MS, AUTH_STEP_UP_MAX_MS } from "../config";
 import type { AuthFactorResolution } from "../factors/types";
-import { authLimit } from "../limits";
+import { resolveAuthLimit } from "../limits";
 import type { AuthAccessToken, AuthFactorKind } from "../types";
 import { authCtx, hasAuthSessionToken, NO_SESSION, resolveApprovalMark, resolveAuthIdentity } from "./identity";
 import { APPROVAL_RETURN_PARAM, authEnrollTarget } from "./paths";
@@ -55,9 +55,9 @@ const MIN_STEP_UP_MAX_AGE_MS = 1_000;
 
 const authDemandCtx = createContextVar<AuthFactorResolution>("auth.demand");
 
-// A group that answers in JSON is refused in JSON: a browser controller posting a ceremony step
-// cannot read an HTML sign-in page, and follows the redirect only to parse the wrong document.
 function refuse(medium: AuthMedium | undefined, message: string, status: number, html: () => Response): Response {
+  // A browser controller posting a ceremony step cannot read an HTML sign-in page, and follows a
+  // redirect only to parse the wrong document.
   return medium === "json" ? createJsonResponse({ error: message }, status) : html();
 }
 
@@ -81,9 +81,9 @@ function replayableMethod(context: Parameters<Middleware>[0]): boolean {
   return method === "GET" || method === "HEAD";
 }
 
-// An htmx request's own URL is a fragment endpoint, not a page, so the return-to is the page it was
-// sent from; a mutation's URL has no GET handler to arrive back at.
 function returnToPath(context: Parameters<Middleware>[0]): string | null {
+  // An htmx request's own URL is a fragment endpoint, not a page, so the return-to is the page it was
+  // sent from; a mutation's URL has no GET handler to arrive back at.
   if (!isHxRequest(context)) {
     return replayableMethod(context) ? sanitizeRedirectPath(`${context.url.pathname}${context.url.search}`, "/") : null;
   }
@@ -94,7 +94,6 @@ function returnToPath(context: Parameters<Middleware>[0]): string | null {
   return sanitizeRedirectPath(`${page.pathname}${page.search}`, "/");
 }
 
-// An enrollment page is itself a detour, so the return-to it hands on is the one it was handed.
 function forwardedReturnPath(context: Parameters<Middleware>[0], returnParam: string): string | null {
   const forwarded = sanitizeRedirectPath(context.url.searchParams.get(returnParam), "");
   return forwarded === "" ? null : forwarded;
@@ -111,7 +110,8 @@ function withReturn(
   return `${target.pathname}${target.search}`;
 }
 
-function redirectWithReturn(context: Parameters<Middleware>[0], path: string, returnParam: string): Response {
+/** Redirects to `path`, carrying the page this request would return to under `returnParam`. @internal */
+export function redirectWithReturn(context: Parameters<Middleware>[0], path: string, returnParam: string): Response {
   return createAuthRedirect(context, withReturn(context, path, returnParam), replayableMethod(context) ? 302 : 303);
 }
 
@@ -171,8 +171,6 @@ function establish(context: Parameters<Middleware>[0], identity: AuthIdentity, o
   stepUpWindowCtx.set(context, stepUpWindow(options));
 }
 
-// `resolveAuth` establishes an identity too, but never judges its owed step-up, so an identity
-// alone is no proof the request was authorized: only `requireAuth`'s admission is.
 const authRequiredCtx = createContextVar<true>("auth.required");
 
 /** Whether `requireAuth` admitted this request, an identity `resolveAuth` alone established being no admission. @internal */
@@ -252,6 +250,14 @@ export async function approvalCodeMatches(ring: KeyRing, digest: string, code: s
   return (await verifyWithKeyRing("requireApproval", ring, APPROVAL_PURPOSE, digest.slice(0, split), code, mac)) === "verified";
 }
 
+/** Set once every guard of the `createAuthGuards` group covering this request has admitted it. @internal */
+export const authGuardedCtx = createContextVar<true>("auth.guarded");
+
+const markAuthGuarded: Middleware = (context, next) => {
+  authGuardedCtx.set(context, true);
+  return next();
+};
+
 /** When the administrator approval `requireApproval` admitted this request with was presented. @public */
 export const approvalCtx = createContextVar<number>("auth.approval");
 
@@ -321,7 +327,7 @@ type AuthDemand =
 
 function assertStepUpMaxAge(operation: string, option: string, requested: number | null | undefined): void {
   if (requested === undefined || requested === null) return;
-  authLimit(operation, option, requested, {
+  resolveAuthLimit(operation, option, requested, {
     fallback: MIN_STEP_UP_MAX_AGE_MS,
     min: MIN_STEP_UP_MAX_AGE_MS,
     max: AUTH_SESSION_MAX_MS,
@@ -412,11 +418,10 @@ async function resolveAuthDemand<Bindings>(
   return { status: "none" };
 }
 
-// A throw and not a redirect: a kind nothing can be enrolled on has no page to send anyone to, so
-// redirecting is the loop this exists to prevent.
 function enrollmentTarget<Bindings>(options: AuthEnrollmentGuardOptions<Bindings>, kinds: readonly AuthFactorKind[]): string {
   const target = authEnrollTarget(options.enrollmentPaths, kinds);
   if (target !== undefined) return target;
+  // A throw and not a redirect: a kind with no enrollment page has nowhere to send anyone, so a redirect would loop.
   throw new Error(
     `auth/web guard: this account owes an enrollment in ${kinds.join(", ") || "no offered factor"}, and \`enrollmentPaths.kinds\` names a page for none of them — ` +
       "add one per offered enrollable kind, or spell the whole record `listAuthEnrollmentPaths(paths.auth)`.",
@@ -454,7 +459,7 @@ export function requireEnrollment<Bindings = Record<string, unknown>>(options: A
   };
 }
 
-/** Admits a signed-in user only while they genuinely owe an enrollment, so an owed step-up cannot be enrolled around. @public */
+/** Admits a signed-in user only while they owe an enrollment. @public */
 export function requirePendingEnrollment<Bindings = Record<string, unknown>>(options: AuthEnrollmentGuardOptions<Bindings>): Middleware {
   assertStepUpMaxAge("requirePendingEnrollment", "stepUpMaxAgeMs", options.stepUpMaxAgeMs);
   assertEnrollmentPaths("requirePendingEnrollment", options.enrollmentPaths);
@@ -490,7 +495,7 @@ function freshStepUpMaxAge(operation: string, options: Pick<AuthEnrollmentGuardO
 // Only a state-changing request is held to it: reading the page that offers the action is not the
 // action, and gating the `GET` would leave a visitor unable to reach the form that clears the demand.
 /** Demands a step-up inside the window on every state-changing request. @public */
-export function requireFreshStepUp<Bindings = Record<string, unknown>>(options: AuthEnrollmentGuardOptions<Bindings>): Middleware {
+export function requireFreshStepUp(options: Pick<AuthEnrollmentGuardOptions, "stepUpPath" | "freshStepUpMaxAgeMs" | "medium" | "now">): Middleware {
   const maxAgeMs = freshStepUpMaxAge("requireFreshStepUp", options);
 
   return (context, next) => {
@@ -519,9 +524,9 @@ function mapAt(routes: AuthRouteMaps, path: readonly string[]): RouteMap | undef
   return current;
 }
 
-// Direct leaves only: a nested group registers its own stack, so covering its paths from the parent
-// would run the shared guards on it twice.
 function ownRoutes(routeMap: RouteMap): Route[] {
+  // Direct leaves only: a nested group registers its own stack, so covering its paths from the parent
+  // would run the shared guards on it twice.
   return Object.values(routeMap).filter((value): value is Route => value instanceof Route);
 }
 
@@ -547,8 +552,11 @@ function filled(form: string): string {
   return form.replaceAll(/[:*](\w+)/g, "$1").replaceAll("*", "_");
 }
 
-function sampleUrls(routeMap: RouteMap): string[] {
-  return Object.values(routeMap).flatMap((value) => (value instanceof Route ? optionalForms(value.pattern.source).map(filled) : sampleUrls(value)));
+/** A concrete URL for every form of every route `routeMap` holds, optional segments expanded and parameters filled, unrepeated. @internal */
+export function listRouteSampleUrls(routeMap: RouteMap): string[] {
+  const walk = (map: RouteMap): string[] =>
+    Object.values(map).flatMap((value) => (value instanceof Route ? optionalForms(value.pattern.source).map(filled) : walk(value)));
+  return [...new Set(walk(routeMap))];
 }
 
 function mutates(routes: readonly Route[]): boolean {
@@ -565,9 +573,9 @@ function assertGuardOrder(group: AuthRouteGroup): void {
   }
 }
 
-function assertRateLimitKeys(table: readonly AuthRouteGroup[], rateLimit: Readonly<Record<string, unknown>> | undefined): void {
+function assertRateLimitKeys(table: readonly AuthRouteGroup[], rateLimit: Readonly<Record<string, unknown>>): void {
   const known = table.map((group) => group.path.join("."));
-  for (const key of Object.keys(rateLimit ?? {})) {
+  for (const key of Object.keys(rateLimit)) {
     if (known.includes(key)) continue;
     throw new Error(
       `createAuthGuards: \`rateLimit\` names \`${key}\`, which is no group in the table — key a limit by a group's dotted path: ${known.map((name) => `\`${name}\``).join(", ")}.`,
@@ -586,8 +594,6 @@ function coversNothing(table: readonly AuthRouteGroup[], group: AuthRouteGroup):
       : `every subgroup under it keys a limit of its own (${subgroups.join(", ")}), so remove it or drop a subgroup's key to inherit it`;
   return `createAuthGuards: \`rateLimit\` names \`${groupName}\`, whose \`routes\` map holds no route of its own and which no group inherits, so the limit would cover nothing — ${remedy}.`;
 }
-
-const ELEVATE_GROUP = "admin.elevate";
 
 function leafHolders(routeMap: RouteMap, path: readonly string[]): { path: readonly string[]; leaf: string; pattern: string }[] {
   const entries = Object.entries(routeMap);
@@ -610,17 +616,17 @@ function assertGroupCoverage(table: readonly AuthRouteGroup[], routes: AuthRoute
         `createAuthGuards: the route ${route} sits in \`${mapName}\`, which no group in the table names, so it would mount with no guard at all — add a group with \`path: ${JSON.stringify(holder.path)}\` to \`groups\`, or move the route into a grouped map.`,
       );
     }
-    if (holder.path[0] !== "admin" || mapName === ELEVATE_GROUP || group.admitsNonAdmins === true) continue;
-    if (group.guards.includes("require-admin")) continue;
+    if (holder.path[0] !== "admin" || group.admitsNonAdmins === true) continue;
+    if (group.guards.includes("require-admin") || group.guards.includes("require-approval")) continue;
     throw new Error(
       `createAuthGuards: the admin route ${route} falls in group \`${mapName}\`, which lists no \`require-admin\`, so a non-administrator reaches it — move it into a group listing \`require-admin\`, or set \`admitsNonAdmins: true\` on \`${mapName}\` if non-administrators are meant to.`,
     );
   }
 }
 
-type AuthGroupLimit<Bindings> = NonNullable<AuthGuardChainOptions<Bindings>["rateLimit"]>[string];
+type AuthGroupLimit<Bindings> = AuthGuardChainOptions<Bindings>["rateLimit"][string];
 
-function nearestKeyed<Bindings>(rateLimit: NonNullable<AuthGuardChainOptions<Bindings>["rateLimit"]>, path: readonly string[]): string | undefined {
+function nearestKeyed<Bindings>(rateLimit: AuthGuardChainOptions<Bindings>["rateLimit"], path: readonly string[]): string | undefined {
   for (let depth = path.length; depth > 0; depth--) {
     const name = path.slice(0, depth).join(".");
     if (rateLimit[name] !== undefined) return name;
@@ -641,7 +647,8 @@ function inheritedLimit<Bindings>(limit: AuthGroupLimit<Bindings>): AuthGroupLim
   return Array.isArray(limit) ? limit.map((each) => keyedPerRoute(each)) : keyedPerRoute(limit as RateLimitOptions<Bindings>);
 }
 
-function guardMiddleware<Bindings>(
+/** The middleware one named guard of `group` mounts, built from the chain's options. @internal */
+export function createAuthGuardMiddleware<Bindings>(
   name: AuthGuardName,
   options: Pick<AuthGuardChainOptions<Bindings>, "auth" | "enrollment" | "web" | "approval" | "onRefuse">,
   group: AuthRouteGroup,
@@ -678,7 +685,7 @@ export function webReturnParam<Bindings>(web: Pick<AuthWebOptions<Bindings>, "re
   return web.returnParam === undefined ? {} : { returnParam: web.returnParam };
 }
 
-/** The enrollment guards' options with the web options' `returnParam`, so they hand on the return-to under the parameter the pages read. @internal */
+/** The enrollment guards' options with the web options' `returnParam`. @internal */
 export function deriveEnrollmentOptions<Bindings>(options: {
   readonly web: Pick<AuthWebOptions<Bindings>, "returnParam">;
   readonly enrollment: Omit<AuthEnrollmentGuardOptions<Bindings>, "returnParam">;
@@ -686,11 +693,14 @@ export function deriveEnrollmentOptions<Bindings>(options: {
   return { ...options.enrollment, ...webReturnParam(options.web) };
 }
 
-/** The contribution wiring the guard stack the group table declares for every group, plus the configured origin protection on every group that mutates and the rate limit `rateLimit` keys it or its nearest keyed ancestor, keyed per route when inherited, which must cover every group holding a route of its own once passed; every map holding a route needs a group of its own, and an `admin` one `require-admin` unless it sets `admitsNonAdmins` or is `admin.elevate`; it needs the session cookie to outlive `auth.services`' absolute lifetime, and every group carries as `csrfCovers` every route `routes` maps. @public */
+/** Builds the middleware-chain contribution that guards, origin-checks and rate-limits every auth route group. @public */
 export function createAuthGuards<Bindings = Record<string, unknown>>(
   options: AuthGuardChainOptions<Bindings>,
 ): { readonly guards: readonly MiddlewareGuardGroup<Bindings>[]; readonly sessionMaxAgeAtLeastMs: number } {
   const table = options.groups ?? AUTH_ROUTE_GROUPS;
+  if (options.rateLimit === undefined) {
+    throw new Error("createAuthGuards: no `rateLimit` was passed — key each group a limit, or set a group to `false` to mount it without one.");
+  }
   assertRateLimitKeys(table, options.rateLimit);
   const groups: MiddlewareGuardGroup<Bindings>[] = [];
   const unkeyed: string[] = [];
@@ -703,7 +713,7 @@ export function createAuthGuards<Bindings = Record<string, unknown>>(
     const groupName = group.path.join(".");
     // Every method, not only the mutating ones: an unauthenticated `GET` of the sign-in page is as
     // cheap to flood as its `POST`, and the group's own limits are the consumer's to pick.
-    const ownLimit = options.rateLimit?.[groupName];
+    const ownLimit = options.rateLimit[groupName];
     const routeMap = mapAt(options.routes, group.path);
     if (routeMap === undefined) {
       if (ownLimit !== undefined) {
@@ -726,10 +736,10 @@ export function createAuthGuards<Bindings = Record<string, unknown>>(
       );
     }
 
-    const keyedBy = options.rateLimit === undefined ? undefined : nearestKeyed(options.rateLimit, group.path);
-    if (options.rateLimit !== undefined && keyedBy === undefined) unkeyed.push(groupName);
+    const keyedBy = nearestKeyed(options.rateLimit, group.path);
+    if (keyedBy === undefined) unkeyed.push(groupName);
     if (keyedBy !== undefined && keyedBy !== groupName) inherited.add(keyedBy);
-    const declared = keyedBy === undefined ? undefined : options.rateLimit?.[keyedBy];
+    const declared = keyedBy === undefined ? undefined : options.rateLimit[keyedBy];
     const rateLimit = declared === undefined || keyedBy === groupName ? declared : inheritedLimit(declared);
 
     // An absent allowlist is not an opt-out: a mutating group with no `Origin`/`Referer` check
@@ -741,20 +751,12 @@ export function createAuthGuards<Bindings = Record<string, unknown>>(
     }
 
     const origin = options.origin !== undefined && mutates(routes) ? options.origin : undefined;
-    // A group with no guards still earns a stack when it mutates and an allowlist was configured:
-    // the sign-in and passkey POSTs carry no identity, so this is their only cross-origin defence.
     if (group.guards.length === 0 && origin === undefined && !rateLimit) continue;
 
     const paths = [...new Set(routes.map((leaf) => leaf.pattern.source))];
-    const guards = group.guards.map((name) => guardMiddleware(name, options, group));
+    const guards = [...group.guards.map((name) => createAuthGuardMiddleware(name, options, group)), markAuthGuarded];
     const onRefuse = group.medium === "json" ? answerAsProblem : withSignoutRecovery(options.routes.auth, routes, options.onRefuse);
-    groups.push({
-      paths,
-      ...(origin && { origin }),
-      ...(rateLimit && { rateLimit }),
-      ...(guards.length > 0 && { guards }),
-      ...(onRefuse && { onRefuse }),
-    });
+    groups.push({ paths, ...(origin && { origin }), ...(rateLimit && { rateLimit }), guards, ...(onRefuse && { onRefuse }) });
   }
   const uninherited = routelessKeyed.find((group) => !inherited.has(group.path.join(".")));
   if (uninherited !== undefined) throw new Error(coversNothing(table, uninherited));
@@ -765,7 +767,9 @@ export function createAuthGuards<Bindings = Record<string, unknown>>(
   }
   assertGroupCoverage(table, options.routes);
   const csrfCovers = [
-    ...new Set(Object.values(options.routes).flatMap((routeMap: RouteMap | undefined) => (routeMap === undefined ? [] : sampleUrls(routeMap)))),
+    ...new Set(
+      Object.values(options.routes).flatMap((routeMap: RouteMap | undefined) => (routeMap === undefined ? [] : listRouteSampleUrls(routeMap))),
+    ),
   ];
   return { guards: groups.map((group) => ({ ...group, csrfCovers })), sessionMaxAgeAtLeastMs: options.auth.services.absoluteLifetimeMs };
 }

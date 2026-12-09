@@ -19,6 +19,7 @@ import {
   createUnlockActions,
   createVerifyActions,
 } from "./actions";
+import { authGuardedCtx } from "./guards";
 import {
   loadAccountFactors,
   loadAccountSessions,
@@ -53,6 +54,17 @@ function authPage<Bindings>(
   return (context) => load(getAppContext<Bindings>(context), options);
 }
 
+function guardedPost<Bindings>(route: string, handler: RequestHandler, options: AuthWebOptions<Bindings>): RequestHandler {
+  if (options.guards === false) return handler;
+  return (context) => {
+    authGuardedCtx.get(
+      context,
+      `registerAuth: \`POST ${route}\` ran without the origin check and rate limit \`createAuthGuards\` provides — pass its contribution to \`applyMiddlewareChain\`, or set \`guards: false\` on the options if the app guards this route itself.`,
+    );
+    return handler(context);
+  };
+}
+
 // One `app.map` per group of `AUTH_ROUTE_GROUPS`, because a controller must supply every leaf at
 // its own level: the group cut and the controller cut are the same cut.
 /** Mounts the sign-in, sign-up, verification and passkey-enrollment routes on `app`. @public */
@@ -67,13 +79,20 @@ export function registerAuth<Bindings extends object>(
       signup: authPage(loadSignup, options),
       signoutConfirm: authPage(loadSignoutConfirm, options),
       unlock: authPage(loadUnlock, options),
-      ...createSigninActions(options),
-      ...createSignupActions(options),
+      signinSubmit: guardedPost(routes.signinSubmit.pattern.source, createSigninActions(options).signinSubmit, options),
+      signupSubmit: guardedPost(routes.signupSubmit.pattern.source, createSignupActions(options).signupSubmit, options),
       ...createSignoutActions(options),
-      ...createUnlockActions(options),
+      unlockSubmit: guardedPost(routes.unlockSubmit.pattern.source, createUnlockActions(options).unlockSubmit, options),
     },
   });
-  app.map(routes.verify, { actions: { show: authPage(loadVerify, options), ...createVerifyActions(options) } });
+  const verify = createVerifyActions(options);
+  app.map(routes.verify, {
+    actions: {
+      show: authPage(loadVerify, options),
+      submit: guardedPost(routes.verify.submit.pattern.source, verify.submit, options),
+      resend: guardedPost(routes.verify.resend.pattern.source, verify.resend, options),
+    },
+  });
   app.map(routes.verify.ceremony, { actions: { ...createPasskeyStepUpActions(options) } });
   app.map(routes.enroll, {
     actions: { passkey: authPage(loadPasskeyEnroll, options), totp: authPage(loadEnrollTotp, options), ...createTotpEnrollActions(options) },
@@ -109,7 +128,7 @@ export function registerAccount<Bindings extends object>(
   app.map(routes.passkeyCeremony, { actions: { ...createPasskeyAccountEnrollActions(options) } });
 }
 
-/** Mounts the administrative user routes and the deliberately not admin-gated elevation routes on `app`. @public */
+/** Mounts the administrative user routes and the elevation routes, which are not admin-gated, on `app`. @public */
 export function registerAdmin<Bindings extends object>(
   app: Forge<Bindings>,
   routes: ReturnType<typeof defineAdminRoutes<string>>,

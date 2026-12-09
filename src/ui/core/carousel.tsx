@@ -12,7 +12,7 @@ import { cn } from "./utils/cn";
 interface CarouselRootProps extends Omit<JSX.IntrinsicElements["div"], "children"> {
   /** Accessible name; with it the root is a region announced as a carousel, without it a plain wrapper the strip sits in. */
   label?: string | undefined;
-  /** Accessible name for the scrolling strip itself, which is a keyboard tab stop; defaults to the root's `label`, else `LABEL_DEFAULTS.carouselStrip`. */
+  /** Accessible name for the scrolling strip itself, which is a keyboard tab stop; defaults to `LABEL_DEFAULTS.carouselStrip`, never the root's `label`. */
   stripLabel?: string | undefined;
   children?: JSXNode | undefined;
 }
@@ -33,12 +33,10 @@ interface CarouselDotsProps extends Omit<JSX.IntrinsicElements["nav"], "children
   current?: number | undefined;
   size?: Size | undefined;
   label?: string | undefined;
-  /** Render the row as a landmark. Off by default: a dots row belongs to one carousel, not to the page. */
+  /** Renders the row as a landmark; off by default. */
   landmark?: boolean | undefined;
 }
 
-// `scroll-smooth` sits under `motion-safe:` so a reader who asked for no motion gets an instant jump
-// from a dot, which is also what the browser spec reads.
 const STRIP = "flex snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain rounded-box [scrollbar-width:thin] motion-safe:scroll-smooth";
 const ITEM = "w-full shrink-0";
 const SNAP: Record<CarouselSnap, string> = { start: "snap-start", center: "snap-center" };
@@ -52,7 +50,7 @@ const CarouselRoot: FC<CarouselRootProps> = ({ label, stripLabel, class: cls, ch
     class={cn("relative", cls)}
     {...rest}>
     {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- WCAG 2.1.1 requires a scrollable region to be a keyboard tab stop; the rule does not model overflow. */}
-    <div data-slot={CAROUSEL_STRIP_SLOT} role='group' aria-label={stripLabel ?? label ?? LABEL_DEFAULTS.carouselStrip} tabindex={0} class={STRIP}>
+    <div data-slot={CAROUSEL_STRIP_SLOT} role='group' aria-label={stripLabel ?? LABEL_DEFAULTS.carouselStrip} tabindex={0} class={STRIP}>
       {children}
     </div>
   </div>
@@ -74,11 +72,8 @@ function currentIndex(current: number, count: number): number {
   return Math.min(Math.max(Math.trunc(current), 0), count - 1);
 }
 
-// Word order is a caller's to change, so the default is a function and not a template.
 const defaultSlideLabel = (position: number): string => `${LABEL_DEFAULTS.carouselSlide} ${position}`;
 
-// A dot is a real fragment link, so the browser scrolls the document as well as the strip: a page
-// with fixed chrome above the carousel supplies its own `scroll-margin-top` on the items.
 const CarouselDots: FC<CarouselDotsProps> = ({
   ids,
   current = 0,

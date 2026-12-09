@@ -7,7 +7,7 @@ export { createPdfImage } from "./image";
 export { Link } from "./link";
 export { createPdfPen } from "./path";
 export { Table } from "./table";
-export { WIN_ANSI_CHARACTERS } from "./text";
+export { winAnsiCharacters } from "./text";
 export {
   DEFAULT_ORPHANS,
   DEFAULT_PDF_LANG,
@@ -17,8 +17,8 @@ export {
   MAX_PDF_IMAGE_BYTES,
   MAX_PDF_IMAGE_PIXELS,
 } from "./limits";
-export { PDF_PAGE_SIZES, computePdfContentBox, resolvePdfPage } from "./page";
-export { PDF_INK_NAMES, createPdfPalette } from "./palette";
+export { pdfPageSizes, computePdfContentBox, resolvePdfPage } from "./page";
+export { pdfInkNames, createPdfPalette } from "./palette";
 export { describePdfLayout, formatPdfLayout } from "./layout";
 export { createPdfRenderer } from "./renderer";
 export { convertToPdfElements } from "./tree";
@@ -28,6 +28,7 @@ export type {
   FieldProps,
   HeadingProps,
   ImageProps,
+  Ink,
   KeepTogetherProps,
   LinkProps,
   NoteProps,
@@ -51,7 +52,6 @@ export type {
   PdfDocument,
   PdfDocumentFonts,
   PdfElement,
-  PdfElementAudit,
   PdfEmbeddedFont,
   PdfEmbeddedMetrics,
   PdfField,

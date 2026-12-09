@@ -1,13 +1,9 @@
 import type { StateAttrsProps } from "./types";
 /** Every state attribute forge emits; booleans are emitted by presence with an empty value. @public */
 export const STATE_ATTRS = {
-  /** Present while a pressable trigger or toggle item is pressed. */
   pressed: "data-pressed",
-  /** Present while a checkable control is checked. */
   checked: "data-checked",
-  /** Present while a tab is the selected one. */
   selected: "data-selected",
-  /** Present while the component is disabled. */
   disabled: "data-disabled",
   /** Present while the component holds a validation error. */
   invalid: "data-invalid",

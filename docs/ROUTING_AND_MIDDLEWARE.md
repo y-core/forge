@@ -138,6 +138,11 @@ a route-pattern upgrade.
 
 **Raise the work budget only for a measured match**: 500 routes against a 32 KB URL, twice what Cloudflare delivers, cost about half of it.
 
+**The budget's `500` is logged at `error` level, and a client chooses the URL.** That is accepted because the calibration above keeps a URL
+Cloudflare delivers under the budget for an app of hundreds of routes, so the record marks an app that outgrew its budget rather than a request a
+client can repeat at will. An app served off Cloudflare's edge, or one with thousands of routes, loses that ceiling: there, each over-budget URL
+a client sends is one `error` record, written before `onError` runs.
+
 ---
 
 ## 2. Page and action route patterns
@@ -161,9 +166,9 @@ stricter, exempts only `GET` and `HEAD`. A page treating `OPTIONS` as a mutation
 
 **Declaring a `schema` puts `action` behind the shared submission pipeline (§2d), with no way around it.** Only a passing body reaches `action`, as
 its **third** argument — `(c, config, data)`, matching `view(c, config, state)`. A refused body becomes a `422` fragment carrying the page's `cache`
-and `headers`, with `action`, `loader` and `view` unrun, and a `schema` without an `action` guards nothing. **A page with no `schema` runs no
-pipeline**: `action` gets the unparsed context and `data` is `undefined`, so nothing validates the body unless the action does
-([`BOUNDARIES.md`][b-3a] §3a).
+and `headers`, with `action`, `loader` and `view` unrun. A `schema` without an `action` is refused at registration, naming the page, rather
+than guarding nothing. **A page with no `schema` runs no pipeline**: `action` gets the unparsed context and `data` is `undefined`, so nothing
+validates the body unless the action does ([`BOUNDARIES.md`][b-3a] §3a).
 
 **`cache` is a default; `headers` is an override.** `cache` is set only on a response with no `cache-control` of its own, so a redirect, or a
 refusal that answered `no-store`, keeps what it stated and is never made publicly cacheable by the page's policy. `headers` is applied last and
@@ -393,6 +398,9 @@ each request, and the router's final stage answers a request that is not a `GET`
 with the `csrf` refusal whose reason is `no-policy` (`403`). A request a mint stage recorded is the policy's to verify, so a
 `createCsrfMintStage` mounted by hand still verifies its token, and the refusal never stacks on the mint stage's own throw. A policy is the
 whole of the check: a path outside its `paths`, or inside its `exclude`, stays unchecked, and only an app with no policy at all is refused.
+**A policy that would check no path is refused at registration**: an empty `paths`, or an `exclude` entry `*` or `/*`, throws naming
+`csrf: false`, and so does a guard group with an empty `paths` or a bare `app.use([])`, so a computed list that comes back empty never drops a
+check silently. A guard group's or a `globals` entry's `exclude` holding `*` or `/*` throws too, telling the caller to drop the group or entry.
 `csrf: false` states that the app takes no form posts, or verifies them another way. A forge app wired with `app.use` and no chain is unchanged:
 the mark comes only from `applyMiddlewareChain`.
 
@@ -605,9 +613,10 @@ What the descriptor deliberately does not do:
   a derived canonical would be wrong in exactly the deployments where it matters. The shell's closure knows the site's origin; forge does not.
 - **`canonical` is not rendered beside `noindex`.** `renderMetaTags` drops it when `robots` is or includes `noindex`, so a site canonical merged
   under a `noindex` page sends crawlers no conflicting signal; `mergeMeta` stays a plain merge. A robots tag in `extra` does not count.
-- **`jsonLd` is a field rather than an `extra` entry**, because the `application/ld+json` element it renders needs this request's nonce
-  ([`SECURITY_HARDENING.md`][sh-2d] §2d), which `renderMetaTags` is handed in `options` and an `extra` entry has no way to receive. Given none, it
-  renders nothing rather than an element the policy would refuse.
+- **`jsonLd` is a field rather than an `extra` entry**, so its payload goes through `serializeScriptJson` and cannot close the element early.
+  The `application/ld+json` element is a data block: the HTML "prepare the script element" algorithm returns for a non-JavaScript type
+  before its CSP check, so `script-src` never governs it. It carries the nonce `renderMetaTags` is handed in `options` where there is one
+  ([`SECURITY_HARDENING.md`][sh-2d] §2d), and renders without one otherwise.
 
 ---
 

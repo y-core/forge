@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { v } from "../../validation/mod";
+import { v } from "../../validation/validation";
 import { FEATURE_NAME, FeatureManifestSchema } from "./types";
 
 const NAME_RULE = "must be lowercase letters, digits and `-`, starting with a letter";

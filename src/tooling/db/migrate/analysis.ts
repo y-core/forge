@@ -1,5 +1,6 @@
 import { join } from "node:path";
 
+import { isManagedObject } from "../../../storage/db/schema";
 import { CliError } from "../../cli/errors";
 import { wranglerHistoryTable } from "../config";
 import { executeFile } from "../d1";
@@ -7,12 +8,11 @@ import { diffSchemaModels } from "../schema/diff";
 import { parseMigrationHeader } from "../schema/header";
 import { readSchemaModel } from "../schema/introspect";
 import { scanSql, sqlIdentifierEquals, sqlIdentifierKey, unquoteSqlIdentifier } from "../schema/normalize";
-import { composeScratchHome } from "../schema/scratch";
+import { acquireScratchLock, composeScratchHome } from "../schema/scratch";
 import type { SchemaModel, SchemaRename, SchemaTable, ScratchSide } from "../schema/types";
 import { quoteSqlIdentifier } from "../sql";
 import type { DbRunContext, Home, Migration, SchemaObject } from "../types";
 import { applyMigrations } from "./applier";
-import { isManagedObject } from "./fingerprint";
 import type { MigrationChange, MigrationFinding } from "./types";
 
 const COPY_ORDER = ["table", "index", "view", "trigger"];
@@ -233,32 +233,37 @@ export function migrationFindings(
 }
 
 /** Applies each pending migration in order to a scratch copy of the target's schema, from the inventory the caller read, and reports every drop and rename, refusing one its lines do not approve. @internal */
-export async function analyseMigrations(
+export async function analyzeMigrations(
   run: DbRunContext,
   pending: readonly Migration[],
   inventory: readonly SchemaObject[],
 ): Promise<MigrationFinding[]> {
   if (pending.length === 0) return [];
-  const home = await copyTargetSchema(run, inventory, "analysis");
-  const findings: MigrationFinding[] = [];
-  let before = await readSchemaModel(run.io, home);
-  for (const migration of pending) {
-    const approvals = readApprovalLines(migration);
-    const renames = approvals.flatMap((change) => (change.action === "renames" ? [change.rename] : []));
-    try {
-      await applyMigrations(run, home, [migration], { label: join("compose", "analysis"), record: false });
-    } catch (error) {
-      const target = describeTarget(run);
-      throw new CliError(
-        "invalid-args",
-        `${migration.name} does not apply to a copy of ${target}'s schema, so it would fail there too — nothing was applied to ${run.home.database}:\n${errorDetail(error)}`,
-      );
+  const release = acquireScratchLock(run, "analysis", "migration analysis");
+  try {
+    const home = await copyTargetSchema(run, inventory, "analysis");
+    const findings: MigrationFinding[] = [];
+    let before = await readSchemaModel(run.io, home);
+    for (const migration of pending) {
+      const approvals = readApprovalLines(migration);
+      const renames = approvals.flatMap((change) => (change.action === "renames" ? [change.rename] : []));
+      try {
+        await applyMigrations(run, home, [migration], { label: join("compose", "analysis"), record: false });
+      } catch (error) {
+        const target = describeTarget(run);
+        throw new CliError(
+          "invalid-args",
+          `${migration.name} does not apply to a copy of ${target}'s schema, so it would fail there too — nothing was applied to ${run.home.database}:\n${errorDetail(error)}`,
+        );
+      }
+      const after = await readSchemaModel(run.io, home);
+      const found = migrationFindings(before, after, renames, migration.name);
+      refuseUnapprovedFindings(run, migration.name, found, approvals);
+      findings.push(...found);
+      before = after;
     }
-    const after = await readSchemaModel(run.io, home);
-    const found = migrationFindings(before, after, renames, migration.name);
-    refuseUnapprovedFindings(run, migration.name, found, approvals);
-    findings.push(...found);
-    before = after;
+    return findings;
+  } finally {
+    release();
   }
-  return findings;
 }

@@ -1,8 +1,8 @@
 import type { ElementRule, HtmlSchema, MarkdownRenderOptions } from "./types";
 import { isSafeUrl } from "./url-policy";
 
-/** starter's `SCHEMA` from `src/showcase/model/markdown.ts`, without its SVG rules. */
-export const STARTER_SCHEMA: HtmlSchema = {
+/** A hand-written schema that pins each attribute of the engine's own elements to a pattern. */
+export const STRICT_PATTERN_SCHEMA: HtmlSchema = {
   url: (candidate) => (isSafeUrl(candidate) ? candidate.value : null),
   elements: {
     p: { attributes: ["class"], patterns: { class: /^callout-title$/ } },
@@ -96,8 +96,8 @@ function createCrucibleRule(attributes: readonly string[], extra: Partial<Elemen
   };
 }
 
-/** crucible's `NOTES_SCHEMA` from `src/domains/notes/model/markdown/schema.ts`, without its SVG rules. */
-export const CRUCIBLE_SCHEMA: HtmlSchema = {
+/** A hand-written schema whose `mark` rule carries the attributes every element admits. */
+export const GLOBAL_ATTRIBUTE_SCHEMA: HtmlSchema = {
   elements: {
     ...Object.fromEntries(CRUCIBLE_TAGS.map((tag) => [tag, createCrucibleRule([])])),
     a: createCrucibleRule(["href", "title", "aria-label", "aria-describedby", "data-footnote-ref", "data-footnote-backref"], {
@@ -117,8 +117,8 @@ export const CRUCIBLE_SCHEMA: HtmlSchema = {
   url: (candidate) => (isSafeUrl(candidate) ? candidate.value : null),
 };
 
-/** The options crucible's `toHtml` in `src/domains/notes/model/markdown/render.ts` renders with, less its schema and handlers. */
-export const CRUCIBLE_RENDER_OPTIONS: Omit<MarkdownRenderOptions, "schema" | "handlers"> = {
+/** The render options `GLOBAL_ATTRIBUTE_SCHEMA` is rendered under, less its schema and handlers. */
+export const GLOBAL_ATTRIBUTE_RENDER_OPTIONS: Omit<MarkdownRenderOptions, "schema" | "handlers"> = {
   lineAnchors: true,
   footnotes: { idPrefix: "md-", labelId: "md-footnote-label", emptyFlagValues: true },
   classNames: {

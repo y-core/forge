@@ -1,2 +1,2 @@
 export type { CoverageBarrel, CoverageComponent } from "./types";
-export { COVERAGE_COMPONENTS } from "./components";
+export { coverageComponents } from "./components";

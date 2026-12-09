@@ -228,7 +228,7 @@ test.describe("Toolbar — flyout placement", { tag: "@cross-engine" }, () => {
   }
 
   function close(actual: number, expected: number): void {
-    expect(Math.abs(actual - expected), `${actual} vs ${expected}`).toBeLessThanOrEqual(2);
+    expect(Math.abs(actual - expected), `${actual} vs ${expected}`).toBeLessThanOrEqual(1);
   }
 
   test("a left rail opens its flyout to the right of the trigger", async ({ page }) => {

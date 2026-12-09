@@ -7,6 +7,7 @@ import { getPlatformProxy } from "wrangler";
 
 import type { D1Database } from "../../storage/db/types";
 import { applyTestMigrations, dropAppObjects, readTestMigrations } from "./migrations";
+import { signalExitStatus } from "./signal";
 import type { OpenTestD1Options, PlanStep, PlatformD1, TestD1 } from "./types";
 
 export type { OpenTestD1Options, PlanStep, PlatformD1, TestD1 } from "./types";
@@ -36,7 +37,7 @@ function sweepOnSignal(): void {
   bound = true;
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
     process.once(signal, () => {
-      void Promise.allSettled([...live].map((dispose) => dispose())).then(() => process.exit(130));
+      void Promise.allSettled([...live].map((dispose) => dispose())).then(() => process.exit(signalExitStatus(signal)));
     });
   }
 }
@@ -107,7 +108,7 @@ export function hasIndexLookup(plan: readonly PlanStep[], index: string): boolea
   return plan.some((step) => pattern.test(step.detail));
 }
 
-/** True when some step reads every row of a table with no index to narrow it; `name` is what the query calls the table — its alias where it gives one, since the plan names nothing else. @public */
+/** True when some step reads every row of a table with no index to narrow it; `name` is what the query calls the table, its alias where it gives one. @public */
 export function hasTableScan(plan: readonly PlanStep[], name: string): boolean {
   const pattern = new RegExp(`^SCAN ${quoted(name)}$`);
   return plan.some((step) => pattern.test(step.detail));

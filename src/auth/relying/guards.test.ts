@@ -3,13 +3,13 @@ import { describe, expect, it } from "bun:test";
 import type { RefuseHook } from "../../context/types";
 import { AUTH_SESSION_MAX_MS } from "../config";
 import { createAuthRelyingGuards } from "./guards";
-import { mountRelying, RELYING_ROUTES, relyingBrowser } from "./relying.fixture";
+import { mountRelying, relyingRoutes, relyingBrowser } from "./relying.fixture";
 
 const onRefuse: RefuseHook = () => undefined;
 
 function contribution(withRefuse = false) {
   return createAuthRelyingGuards({
-    routes: RELYING_ROUTES,
+    routes: relyingRoutes,
     origin: { allowedOrigins: ["https://notes.example.test"] },
     rateLimit: { binding: "LIMITER" },
     ...(withRefuse ? { onRefuse } : {}),

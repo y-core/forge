@@ -1,4 +1,4 @@
-export { CSI, ESC, hasAnsi, RE_ANSI, stripAnsi } from "./ansi";
+export { CSI, ESC, escapeControls, hasAnsi, stripAnsi } from "./ansi";
 export type { BorderSlot, BorderStyle } from "./types";
 export { BORDERS } from "./border";
 export type { CapabilityInput, ColorLevel } from "./types";
@@ -6,7 +6,7 @@ export { resolveColorLevel } from "./capability";
 export type { AnsiCodes, AnsiColor, AnsiStyle, ColorCode, ColorMethods } from "./types";
 export { convertAnsi256To16, COLOR_NAMES, createAnsiCodes, convertHexToRgb, convertRgbToAnsi256, STYLE_NAMES } from "./codes";
 export type { Colorize } from "./types";
-export { createColorize, PLAIN } from "./color";
+export { createColorize, stylePlain } from "./color";
 export type { DefinitionEntry, DefinitionOptions, GridColumn, GridOptions } from "./types";
 export { renderDefinitionList, renderGrid } from "./grid";
 export { DEFAULT_WIDTH, readTerminalWidth } from "./terminal";

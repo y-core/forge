@@ -7,7 +7,7 @@ import { convertBytesToUuid, generateUuidv7Bytes } from "../../storage/db/uuid";
 import { AUTH_SECOND_FACTORS } from "../config";
 import type { AuthSecondFactorKind } from "../factors/types";
 import { assertAuthKeyId } from "../keys/token";
-import { authLimit } from "../limits";
+import { resolveAuthLimit } from "../limits";
 import type { AuthFactorKind, AuthStoreResult, AuthWriteOrigin, FactorStore } from "../types";
 import { authSecurityEventStatement } from "./events";
 import { authGuardedDeleteOutcome, readFactor, readMaybe, readRow, storeError, unknownOwner, uuidKey } from "./rows";
@@ -15,13 +15,13 @@ import { authSessionRevocation } from "./sessions";
 import type { AuthSecondFactorFloor, FactorRow, TotpSecretPurgeOptions, TotpSecretPurgeReport } from "./types";
 
 const MIN_IDLE_MS = 86_400_000;
-const RECOVERABLE_IN = sql`SELECT value FROM json_each(${JSON.stringify(AUTH_SECOND_FACTORS)})`;
+const recoverableIn = sql`SELECT value FROM json_each(${JSON.stringify(AUTH_SECOND_FACTORS)})`;
 const MAX_IDLE_MS = 31_536_000_000;
 
 /** The statements dropping `ownerKey`'s recovery codes and their factor row once no confirmed recoverable factor remains. @internal */
 export function authRecoveryCascade(ownerKey: Uint8Array<ArrayBuffer>): SqlFragment[] {
   const holdsAnother = sql`EXISTS (SELECT 1 FROM auth_factors
-    WHERE user_id = ${ownerKey} AND kind IN (${RECOVERABLE_IN}) AND confirmed_at IS NOT NULL)`;
+    WHERE user_id = ${ownerKey} AND kind IN (${recoverableIn}) AND confirmed_at IS NOT NULL)`;
   return [
     sql`DELETE FROM auth_recovery_codes WHERE user_id = ${ownerKey} AND NOT ${holdsAnother}`,
     sql`DELETE FROM auth_factors WHERE user_id = ${ownerKey} AND kind = ${"recovery-code"} AND NOT ${holdsAnother}`,
@@ -53,7 +53,7 @@ export function authFactorGuessStatements(
   return [
     sql`SELECT failed_total AS guesses FROM auth_factors WHERE ${row}`,
     authSecurityEventStatement(
-      { userKey: ownerKey, type: "factor-guesses", factorKind: "totp-app", keep: origin.keep, adminKey: null, at },
+      { userKey: ownerKey, type: "factor-guesses", factorKind: "totp-app", sessionTokenHash: origin.sessionTokenHash, adminKey: null, at },
       sql`${guard} AND EXISTS (SELECT 1 FROM auth_factors WHERE ${row} AND failed_total >= ${floor})`,
     ),
   ];
@@ -87,8 +87,6 @@ function unpromptedRefusal(factors: TotpSecretPurgeOptions["factors"]): string |
   );
 }
 
-// A dropped row resolves `enrollment-required`, so the drop is safe only for a user who can step up with
-// another second factor or a recovery code; anyone else would re-enroll on their mailbox alone.
 /** Drops `totp-app` rows sealed under a key other than `activeKeyId` and unverified for `idleForMs`, keeping each one its owner could not step up without. @public */
 export async function purgeStaleTotpSecrets(
   db: D1Client,
@@ -98,11 +96,9 @@ export async function purgeStaleTotpSecrets(
   refuseOfferedKinds(options.factors.offered);
   const refusal = unpromptedRefusal(options.factors);
   if (refusal !== null) throw new Error(refusal);
-  // The statement deletes the complement of this id, so a malformed one matches no row's prefix and
-  // would delete every idle enrollment. Refused before any statement runs, never narrowed after.
   const activeKeyId = options.keys.activeKeyId;
   assertAuthKeyId("purgeStaleTotpSecrets", activeKeyId);
-  const idleForMs = authLimit("purgeStaleTotpSecrets", "idleForMs", options.idleForMs, {
+  const idleForMs = resolveAuthLimit("purgeStaleTotpSecrets", "idleForMs", options.idleForMs, {
     fallback: MIN_IDLE_MS,
     min: MIN_IDLE_MS,
     max: MAX_IDLE_MS,
@@ -144,8 +140,6 @@ export function createFactorStore(db: D1Client): FactorStore {
     },
 
     async listConfirmedKinds(userId, kinds) {
-      // One statement whatever the offered-factor count is: the registry resolves every offered
-      // factor against enrollments in this single query.
       const key = uuidKey(userId);
       if (kinds.length === 0 || !key) return ok([]);
       const kindsIn = sql`SELECT value FROM json_each(${JSON.stringify([...new Set(kinds)])})`;
@@ -183,7 +177,7 @@ export function createFactorStore(db: D1Client): FactorStore {
 
     // The owner is in the statement and not in a prior read, so a factor id belonging to somebody
     // else changes no row rather than being caught by a check the caller has to remember.
-    async confirm(id, userId, at, origin) {
+    async confirm({ id, userId, at, origin }) {
       const key = uuidKey(id);
       const owner = uuidKey(userId);
       if (!key || !owner) return ok(false);
@@ -192,10 +186,10 @@ export function createFactorStore(db: D1Client): FactorStore {
       const outcome = await db.batch([
         sql`UPDATE auth_factors SET confirmed_at = ${at}, updated_at = ${at} WHERE id = ${key} AND user_id = ${owner} AND confirmed_at IS NULL`,
         authSecurityEventStatement(
-          { userKey: owner, type: "factor-added", factorKind: kind, keep: origin.keep, adminKey: null, at },
+          { userKey: owner, type: "factor-added", factorKind: kind, sessionTokenHash: origin.sessionTokenHash, adminKey: null, at },
           sql`changes() > 0 AND ${kind} != ${"passkey"}`,
         ),
-        authSessionRevocation(owner, origin.keep, sql`changes() > 0`),
+        authSessionRevocation(owner, origin.sessionTokenHash, sql`changes() > 0`),
       ]);
       return outcome.ok ? ok((outcome.data[0]?.rowsWritten ?? 0) > 0) : err(storeError("factors.confirm", outcome.error));
     },
@@ -203,8 +197,6 @@ export function createFactorStore(db: D1Client): FactorStore {
     async countAttempt(userId, kind, at, budget, origin) {
       const owner = uuidKey(userId);
       if (!owner) return ok({ factor: null, lockStarted: false });
-      // The guess is spent by the same statement that locates the row, so no read sits between the
-      // two and N parallel guesses spend N of the budget rather than one apiece.
       const lapsed = at - budget.lockoutMs;
       const row = sql`user_id = ${owner} AND kind = ${kind}`;
       const capped = budget.ceiling === null ? sql`` : sql` AND locked_at IS NULL AND failed_total < ${budget.ceiling}`;
@@ -221,7 +213,7 @@ export function createFactorStore(db: D1Client): FactorStore {
               sql`UPDATE auth_factors SET locked_at = ${at}
                   WHERE ${row} AND confirmed_at IS NOT NULL AND locked_at IS NULL AND failed_total >= ${budget.ceiling}`,
               authSecurityEventStatement(
-                { userKey: owner, type: "factor-locked", factorKind: kind, keep: origin.keep, adminKey: null, at },
+                { userKey: owner, type: "factor-locked", factorKind: kind, sessionTokenHash: origin.sessionTokenHash, adminKey: null, at },
                 sql`changes() > 0`,
               ),
             ];
@@ -232,9 +224,7 @@ export function createFactorStore(db: D1Client): FactorStore {
       return factor.ok ? ok({ factor: factor.data, lockStarted }) : factor;
     },
 
-    // The re-seal rides the replay guard, so a code presented twice re-seals nothing. The frame guard
-    // makes a code checked against a since-replaced secret match no row, rather than write it back.
-    async recordVerification(id, userId, counter, at, frame, guesses, origin, resealed) {
+    async recordVerification({ id, userId, counter, at, frame, guesses, origin, resealed }) {
       const key = uuidKey(id);
       const owner = uuidKey(userId);
       if (!key || !owner) return ok(false);
@@ -245,7 +235,6 @@ export function createFactorStore(db: D1Client): FactorStore {
         const outcome = await db.execute(advance);
         return outcome.ok ? ok(outcome.data.rowsWritten > 0) : err(storeError("factors.recordVerification", outcome.error));
       }
-      // The event rides the advance's `changes()`, so a replayed or raced code that advances nothing records nothing.
       const outcome = await db.batch([
         advance,
         authSecurityEventStatement(
@@ -253,7 +242,7 @@ export function createFactorStore(db: D1Client): FactorStore {
             userKey: owner,
             type: "factor-guesses",
             factorKind: sql`(SELECT kind FROM auth_factors WHERE id = ${key} AND user_id = ${owner})`,
-            keep: origin.keep,
+            sessionTokenHash: origin.sessionTokenHash,
             adminKey: null,
             at,
           },
@@ -263,9 +252,7 @@ export function createFactorStore(db: D1Client): FactorStore {
       return outcome.ok ? ok((outcome.data[0]?.rowsWritten ?? 0) > 0) : err(storeError("factors.recordVerification", outcome.error));
     },
 
-    // Updated in place rather than deleted and re-enrolled, so no instant leaves the user without a
-    // second factor and the removal floor is never consulted.
-    async replaceSecret(id, userId, secret, counter, at, origin) {
+    async replaceSecret({ id, userId, secret, counter, at, origin }) {
       const key = uuidKey(id);
       const owner = uuidKey(userId);
       if (!key || !owner) return ok(false);
@@ -273,17 +260,16 @@ export function createFactorStore(db: D1Client): FactorStore {
         sql`UPDATE auth_factors SET secret = ${secret}, last_counter = ${counter}, failed_attempts = 0, failed_total = 0, locked_at = NULL, last_verified_at = ${at}, updated_at = ${at}
             WHERE id = ${key} AND user_id = ${owner} AND kind = ${"totp-app"} AND confirmed_at IS NOT NULL`,
         authSecurityEventStatement(
-          { userKey: owner, type: "factor-replaced", factorKind: "totp-app", keep: origin.keep, adminKey: null, at },
+          { userKey: owner, type: "factor-replaced", factorKind: "totp-app", sessionTokenHash: origin.sessionTokenHash, adminKey: null, at },
           sql`changes() > 0`,
         ),
-        authSessionRevocation(owner, origin.keep, sql`changes() > 0`),
+        authSessionRevocation(owner, origin.sessionTokenHash, sql`changes() > 0`),
       ]);
       return outcome.ok ? ok((outcome.data[0]?.rowsWritten ?? 0) > 0) : err(storeError("factors.replaceSecret", outcome.error));
     },
 
-    // `substr` over the blob, not a column of its own: the key id is the frame's first six bytes,
-    // so a schema that stored it twice could disagree with the bytes that actually decide the open.
     async countSecretsNotUnder(kind, kid) {
+      assertAuthKeyId("countSecretsNotUnder", kid);
       const outcome = await db.queryOne<{ held: number }>(
         sql`SELECT COUNT(*) AS held FROM auth_factors
             WHERE kind = ${kind} AND secret IS NOT NULL AND substr(secret, 1, ${KEY_RING_KID_BYTES}) != ${base64urlDecode(kid)}`,
@@ -291,7 +277,7 @@ export function createFactorStore(db: D1Client): FactorStore {
       return outcome.ok ? ok(outcome.data?.held ?? 0) : err(storeError("factors.countSecretsNotUnder", outcome.error));
     },
 
-    async remove(id, userId, at, origin, floor) {
+    async remove({ id, userId, at, origin, floor }) {
       const key = uuidKey(id);
       const owner = uuidKey(userId);
       if (!key || !owner) return ok("not-found");
@@ -304,13 +290,13 @@ export function createFactorStore(db: D1Client): FactorStore {
             userKey: owner,
             type: "factor-removed",
             factorKind: sql`(SELECT kind FROM auth_factors WHERE ${target})`,
-            keep: origin.keep,
+            sessionTokenHash: origin.sessionTokenHash,
             adminKey: null,
             at,
           },
           sql`EXISTS (SELECT 1 FROM auth_factors WHERE ${target} AND confirmed_at IS NOT NULL) AND ${removable}`,
         ),
-        authSessionRevocation(owner, origin.keep, sql`changes() > 0`),
+        authSessionRevocation(owner, origin.sessionTokenHash, sql`changes() > 0`),
         sql`DELETE FROM auth_factors WHERE ${target} AND ${removable}`,
         ...authRecoveryCascade(owner),
       ]);

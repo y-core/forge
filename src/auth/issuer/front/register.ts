@@ -3,7 +3,6 @@ import { createAuthorizeAction } from "./authorize";
 import { createIssuerSignoutActions } from "./signout";
 import type { AuthIssuerOptions, AuthIssuerRoutes } from "./types";
 
-// One `app.map` per guard group `createAuthIssuerGuards` cuts, as `registerAuth` maps one per group of its table.
 /** Mounts `/authorize` and the global sign-out on `app`; `createAuthIssuerGuards` guards them. @public */
 export function registerAuthIssuer<Bindings extends object>(
   app: Forge<Bindings>,

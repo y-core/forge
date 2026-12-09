@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
 import { buildFontPacks } from "../../tooling/assets/font-build";
-import { Stack, Text } from "./components";
+import { Row, Stack, Text } from "./components";
 import { readPdfEmbeddedFonts } from "./fonts/embedded";
 import { Field, Heading, Note, OptionGroup, SignatureRow, TickList } from "./form";
 import { describePdfLayout } from "./layout";
+import { embeddedWidth } from "./measure";
 import { createPdfRenderer } from "./renderer";
 import { textWidth } from "./text";
 import type { PdfDocument, PdfElement, PdfEmbeddedFont, PdfLayoutText, PdfRendererOptions } from "./types";
@@ -12,8 +13,6 @@ import { resolveTypesetting } from "./typesetting";
 
 const decoder = new TextDecoder("latin1");
 
-// The marks every fixture below sets, and nothing else: the subset is the coverage, so a test about
-// an uncovered glyph only has to name one outside this line.
 const COVERED = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz 0123456789-.,'?()/@+";
 
 async function face(weight: string, name: string): Promise<PdfEmbeddedFont> {
@@ -28,10 +27,10 @@ async function face(weight: string, name: string): Promise<PdfEmbeddedFont> {
   return read.data[0]!;
 }
 
-const REGULAR = await face("400Regular", "oswald");
-const BOLD = await face("700Bold", "oswald-bold");
+const fixedRegular = await face("400Regular", "oswald");
+const fixedBold = await face("700Bold", "oswald-bold");
 
-const FONTS = [REGULAR, BOLD];
+const FONTS = [fixedRegular, fixedBold];
 const DEFAULT_FACES = { regular: "oswald", bold: "oswald-bold" };
 const DEFAULTED: PdfRendererOptions = { fonts: FONTS, defaultFont: DEFAULT_FACES, compress: false, tagged: false };
 
@@ -65,22 +64,22 @@ function declaredOf(file: string): string[] {
   return [...(/\/Font << ([^>]*) >>/.exec(file)?.[1] ?? "").matchAll(/\/(\S+) \d+ 0 R/g)].map((found) => found[1] ?? "");
 }
 
-const PLAIN = documentOf([Stack({ children: [Text({ children: "Declaration of interest" })] })]);
+const plain = documentOf([Stack({ children: [Text({ children: "Declaration of interest" })] })]);
 
 describe("defaultFont — what a document naming one is refused for", () => {
   test("refuses a default naming a face `fonts` does not carry, and renders where it does", async () => {
-    const refused = await errorOf(PLAIN, { ...DEFAULTED, defaultFont: { regular: "oswald", bold: "absent" } });
+    const refused = await errorOf(plain, { ...DEFAULTED, defaultFont: { regular: "oswald", bold: "absent" } });
 
     expect(refused.kind).toBe("font");
     expect(refused.message).toContain("absent");
-    expect((await createPdfRenderer(DEFAULTED).render(PLAIN)).ok).toBe(true);
+    expect((await createPdfRenderer(DEFAULTED).render(plain)).ok).toBe(true);
   });
 
   test("refuses a default with no `fonts` at all, and renders once they are supplied", async () => {
-    const refused = await errorOf(PLAIN, { defaultFont: DEFAULT_FACES });
+    const refused = await errorOf(plain, { defaultFont: DEFAULT_FACES });
 
     expect(refused.kind).toBe("font");
-    expect((await createPdfRenderer({ fonts: FONTS, defaultFont: DEFAULT_FACES }).render(PLAIN)).ok).toBe(true);
+    expect((await createPdfRenderer({ fonts: FONTS, defaultFont: DEFAULT_FACES }).render(plain)).ok).toBe(true);
   });
 
   test("refuses a code point outside the subset by naming the face, not the base-14 pair", async () => {
@@ -95,8 +94,6 @@ describe("defaultFont — what a document naming one is refused for", () => {
 });
 
 describe("defaultFont — the weight a run is set in", () => {
-  // A single default face would collapse every bold run to the regular one silently, because the
-  // writer discards `face` once a node carries `embedded`.
   test("sets a bold run in the bold entry and a regular run in the regular one", async () => {
     const stream = await streamOf(documentOf([Heading({ children: "Declaring party" }), Note({ children: "Read this" })]));
     const selected = new Set(resourcesOf(stream));
@@ -105,7 +102,7 @@ describe("defaultFont — the weight a run is set in", () => {
     expect(textsOf(documentOf([Heading({ children: "Declaring party" })])).some((node) => node.face === "bold")).toBe(true);
   });
 
-  test("measures a bold run in the bold face's advances, which is what a collapse would lose", () => {
+  test("sets a signature row's label in bold and its value in regular", () => {
     const bold = textsOf(documentOf([SignatureRow({ cells: [{ label: "Signature", value: "Name" }] })]));
     const label = bold.find((node) => node.text === "Signature");
     const value = bold.find((node) => node.text === "Name");
@@ -113,17 +110,29 @@ describe("defaultFont — the weight a run is set in", () => {
     expect(label?.face).toBe("bold");
     expect(value?.face).toBe("regular");
   });
+
+  test("measures a bold run in the bold face's advances, which is what a collapse would lose", () => {
+    const words = "Declaring party";
+    const size = textsOf(documentOf([Text({ bold: true, children: words })])).find((node) => node.text === words)?.size ?? 0;
+    const [regular, bold] = [fixedRegular, fixedBold].map((one) => embeddedWidth(words, size, one.metrics));
+    const between = ((regular ?? 0) + (bold ?? 0)) / 2;
+    const row = Row({ tracks: [{ points: between }, 1], children: [Text({ bold: true, children: words }), Text({ children: "" })] });
+
+    const set = textsOf(documentOf([row])).filter((node) => node.tag !== "title");
+
+    expect([(regular ?? 0) < (bold ?? 0), set.map((node) => node.text)]).toEqual([true, ["Declaring", "party"]]);
+  });
 });
 
 describe("defaultFont — what supplying fonts alone does", () => {
   test("moves nothing at all: a layout under `fonts` equals the layout under no options", () => {
-    expect(describePdfLayout(PLAIN, { fonts: FONTS })).toEqual(describePdfLayout(PLAIN));
+    expect(describePdfLayout(plain, { fonts: FONTS })).toEqual(describePdfLayout(plain));
   });
 });
 
 describe("Text({ font }) — a run naming its own face in a defaulted document", () => {
   test("sets in the face it names rather than the document's", async () => {
-    const own = documentOf([Stack({ children: [Text({ children: "Declaration", font: BOLD })] })]);
+    const own = documentOf([Stack({ children: [Text({ children: "Declaration", font: fixedBold })] })]);
     const stream = await streamOf(own);
     const defaulted = await streamOf(documentOf([Stack({ children: [Text({ children: "Declaration" })] })]));
 
@@ -131,9 +140,7 @@ describe("Text({ font }) — a run naming its own face in a defaulted document",
   });
 
   test("falls back to the base-14 pair for a code point its own face cannot set, never to the default", async () => {
-    // `ü` is outside both subsets, so a run that fell back to the document default would be refused
-    // — reaching the `Tj` branch at all is the proof that the ladder ends at base-14.
-    const own = documentOf([Stack({ children: [Text({ children: "Zürich", font: REGULAR })] })]);
+    const own = documentOf([Stack({ children: [Text({ children: "Zürich", font: fixedRegular })] })]);
     const stream = await streamOf(own);
 
     expect(stream).toContain("Tj");
@@ -141,11 +148,6 @@ describe("Text({ font }) — a run naming its own face in a defaulted document",
 });
 
 describe("the form vocabulary under a default face", () => {
-  // An optional trailing parameter means a composite that forgets to forward it still typechecks
-  // and fails silently, so every one of them is asserted rather than a sample.
-
-  // Long enough to wrap in both faces: Oswald is condensed and breaks in different places, which is
-  // the one probe that works whatever column a component sets in.
   const LONG =
     "Every person who ultimately owns or controls the party to this transfer and every person on whose behalf the declarant acts in this matter";
 
@@ -198,10 +200,20 @@ describe("the letterhead and the front matter under a default face", () => {
     const set = resolveTypesetting(FONTS, DEFAULT_FACES);
 
     expect(defaulted?.x).not.toBeCloseTo(base14?.x ?? 0, 3);
-    // 539 is the content right edge of an A4 page at the default margins, which neither face moves:
-    // the line starts somewhere else and still ends exactly there, each at its own width.
     expect((defaulted?.x ?? 0) + set.width(LETTERHEAD.email, 8.5)).toBeCloseTo(539, 3);
     expect((base14?.x ?? 0) + textWidth(LETTERHEAD.email, 8.5)).toBeCloseTo(539, 3);
+  });
+
+  test("wraps a running header at the face's widths, line for line as the same text wraps in the footer", () => {
+    const clause = "every person who ultimately owns or controls the party to this transfer";
+    const words = [clause, clause, clause].join(", and ");
+    const doc = documentOf([Note({ children: "Read this" })], { header: Text({ children: words }), footer: Text({ children: words }) });
+    const banded = textsOf(doc).filter((node) => words.includes(node.text));
+    const header = banded.filter((node) => node.y < 421).map((node) => node.text);
+    const footer = banded.filter((node) => node.y >= 421).map((node) => node.text);
+
+    expect(footer.length).toBeGreaterThan(1);
+    expect(header).toEqual(footer);
   });
 
   test("refuses an uncovered glyph in the letterhead, which no form component drew", async () => {
@@ -233,8 +245,6 @@ describe("the base-14 pair a defaulted document does not carry", () => {
   test("still numbers every object once, with each reference and each xref offset resolving", async () => {
     const file = await streamOf(documentOf([Heading({ children: "Declaring party" }), Note({ children: "Read this" })]));
     const bodies = new Map([...file.matchAll(/(\d+) 0 obj\n([\S\s]*?)\nendobj/g)].map((found) => [Number(found[1]), found[2] ?? ""]));
-    // A subset's bytes are binary and can spell a reference by accident, so only the objects that
-    // carry no stream are scanned — the trailer is read separately, for `/Root`.
     const dictionaries = [...bodies.values()].filter((body) => !body.includes("\nstream\n"));
     const trailer = file.slice(file.lastIndexOf("trailer"));
     const named = [...[...dictionaries, trailer].join(" ").matchAll(/(\d+) 0 R/g)].map((found) => Number(found[1]));
@@ -246,8 +256,6 @@ describe("the base-14 pair a defaulted document does not carry", () => {
     expect(offsets.length).toBe(bodies.size);
     expect(offsets.filter((offset, index) => !file.startsWith(`${index + 1} 0 obj`, offset))).toEqual([]);
 
-    // A reference resolving is weaker than it looks: a page number two out still lands on an object
-    // the embedded face allocated, so what each one resolves *to* is the assertion that bites.
     const tree = [...bodies.values()].find((body) => body.startsWith("<< /Type /Pages"));
     const kids = [...(/\/Kids \[([^\]]*)\]/.exec(tree ?? "")?.[1] ?? "").matchAll(/(\d+) 0 R/g)].map((found) => Number(found[1]));
 
@@ -258,7 +266,7 @@ describe("the base-14 pair a defaulted document does not carry", () => {
   });
 
   test("keeps the pair for a document that supplies fonts and names no default", async () => {
-    const file = await streamOf(PLAIN, { fonts: FONTS, compress: false, tagged: false });
+    const file = await streamOf(plain, { fonts: FONTS, compress: false, tagged: false });
 
     expect(file).toContain("/BaseFont /Helvetica-Bold");
     expect(declaredOf(file)).toContain("F1");
@@ -266,7 +274,7 @@ describe("the base-14 pair a defaulted document does not carry", () => {
   });
 
   test("keeps the pair for a defaulted document whose own-face run falls back to it", async () => {
-    const own = documentOf([Stack({ children: [Text({ children: "Zürich", font: REGULAR })] })]);
+    const own = documentOf([Stack({ children: [Text({ children: "Zürich", font: fixedRegular })] })]);
     const file = await streamOf(own);
 
     expect(file).toContain("/BaseFont /Helvetica");

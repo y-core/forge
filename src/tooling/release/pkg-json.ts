@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import { resolve } from "node:path";
 
+import { parseJsoncTree } from "../cli/jsonc";
 import { deriveChangelogSectionDigest, parseChangelog } from "../gate/changelog";
 import { ReleaseError } from "./types";
 
@@ -21,7 +22,30 @@ export function readPackageVersion(cwd: string): string {
   }
 }
 
-/** The repository's base URL for compare links, normalized, or `null` when `package.json` carries no usable `repository` field. */
+const SHORTHAND_HOSTS: Readonly<Record<string, string>> = { github: "github.com", gitlab: "gitlab.com", bitbucket: "bitbucket.org" };
+const SCP_LIKE = /^[\w.-]+@([\w.-]+):([^/].*)$/;
+const SHORTHAND = /^(?:(github|gitlab|bitbucket):)?([\w.-]+\/[\w.-]+)$/;
+const SSH_OR_GIT_URL = /^(?:ssh|git):\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\//;
+
+function httpsRepositoryBase(declared: string): string | null {
+  const bare = declared
+    .replace(/^git\+/, "")
+    .replace(/\/+$/, "")
+    .replace(/\.git$/, "");
+  const scp = SCP_LIKE.exec(bare);
+  const shorthand = SHORTHAND.exec(bare);
+  const candidate = scp
+    ? `https://${scp[1]}/${scp[2]}`
+    : shorthand
+      ? `https://${SHORTHAND_HOSTS[shorthand[1] ?? "github"]}/${shorthand[2]}`
+      : bare.replace(SSH_OR_GIT_URL, "https://$1/");
+  if (!URL.canParse(candidate)) return null;
+  const url = new URL(candidate);
+  if (url.protocol !== "https:" || url.username !== "" || url.password !== "" || url.search !== "" || url.hash !== "") return null;
+  return `${url.origin}${url.pathname}`;
+}
+
+/** The repository's `https:` base URL for compare links, or `null` when `package.json` carries no `repository` field in a form that has one. */
 export function readRepositoryUrl(cwd: string): string | null {
   const pkgPath = resolve(cwd, "package.json");
   let parsed: { repository?: unknown };
@@ -33,7 +57,7 @@ export function readRepositoryUrl(cwd: string): string | null {
   const repo = parsed.repository;
   const raw = typeof repo === "string" ? repo : typeof repo === "object" && repo !== null ? (repo as { url?: unknown }).url : undefined;
   if (typeof raw !== "string" || raw === "") return null;
-  return raw.replace(/^git\+/, "").replace(/\.git$/, "");
+  return httpsRepositoryBase(raw);
 }
 
 /** Reads the changelog at `file`, or returns `null` when it does not exist. */
@@ -68,9 +92,7 @@ export function changelogSectionsSource(source: string): string {
   return `${JSON.stringify(sections, null, 2)}\n`;
 }
 
-// Written in the same commit as the promotion it records, so the gate never sees a changelog whose
-// newest section has no digest — a check that failed every release is one that gets bypassed.
-/** Records each released section's digest, so a later hand edit no longer matches what shipped. */
+/** Records each released section's digest. */
 export function writeChangelogSections(cwd: string, file: string, source: string): void {
   const manifest = changelogSectionsSource(source);
   try {
@@ -81,17 +103,20 @@ export function writeChangelogSections(cwd: string, file: string, source: string
   }
 }
 
-/** The `package.json` source `raw` becomes with its `version` set to `version`, its indentation kept; throws on JSON that does not parse. */
+/** The `package.json` source `raw` becomes with only its top-level `version` value replaced, every other byte kept; throws on JSON that does not parse or that holds no single top-level `version`. */
 export function packageWithVersion(raw: string, version: string): string {
-  const parsed = JSON.parse(raw) as Record<string, unknown>;
-  parsed.version = version;
-  const indentMatch = raw.match(/\n(\s+)"/);
-  const indent = indentMatch ? indentMatch[1] : "  ";
-  return `${JSON.stringify(parsed, null, indent)}\n`;
+  JSON.parse(raw);
+  const tree = parseJsoncTree(raw);
+  const members = tree.ok && tree.data.kind === "object" ? tree.data.members.filter((member) => member.key === "version") : [];
+  const [member] = members;
+  if (member === undefined || members.length > 1 || member.value.kind !== "string") {
+    throw new ReleaseError("manifest-malformed", "package.json does not hold exactly one top-level string `version`.");
+  }
+  return `${raw.slice(0, member.value.start)}${JSON.stringify(version)}${raw.slice(member.value.end)}`;
 }
 
-/** Updates the `version` field in `package.json`, preserving its existing indentation. */
-export function updatePackageVersion(version: string, cwd: string): void {
+/** Updates the `version` field in `package.json`, leaving every other byte as it was. */
+export function updatePackageVersion(cwd: string, version: string): void {
   const pkgPath = resolve(cwd, "package.json");
   let raw: string;
   try {
@@ -103,6 +128,7 @@ export function updatePackageVersion(version: string, cwd: string): void {
   try {
     fs.writeFileSync(pkgPath, packageWithVersion(raw, version), "utf-8");
   } catch (err) {
+    if (err instanceof ReleaseError) throw err;
     const msg = err instanceof Error ? err.message : String(err);
     throw new ReleaseError("pkg-update", `Failed to write package.json: ${msg}`);
   }

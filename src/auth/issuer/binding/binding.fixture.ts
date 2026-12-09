@@ -48,7 +48,7 @@ interface Child {
 }
 
 /** In-memory stores over one parent session, where a child resolves only for its own client and while `parentLive` holds. */
-export function memoryStores(clients: readonly AuthClient[]) {
+export function createFakeBindingStores(clients: readonly AuthClient[]) {
   const codes = new Map<string, AuthCodeGrant>();
   const children = new Map<string, Child>();
   const tombstones: AuthUserTombstone[] = [];

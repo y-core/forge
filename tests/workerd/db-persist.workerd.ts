@@ -7,7 +7,7 @@ import { expect, test } from "@playwright/test";
 
 import { realDbIo } from "../../src/tooling/db/io";
 import type { DbIo, Home } from "../../src/tooling/db/types";
-import { collect, wrangler } from "./cli";
+import { collectCommandOutput, runWrangler } from "./cli";
 
 const DATABASE = "db-persist-fixture";
 let root: string;
@@ -47,7 +47,7 @@ test.beforeAll(async () => {
     )}\n`,
   );
   io = realDbIo();
-  const ran = await wrangler(
+  const ran = await runWrangler(
     [
       "d1",
       "execute",
@@ -86,8 +86,6 @@ test.describe("realDbIo().d1()", () => {
     await io.closeD1(off);
   });
 
-  // What licensed deleting `executeFile`'s note about miniflare's 102,400-byte `exec` cap: the local
-  // path prepares each statement, and nothing on it is bounded by that.
   test("loads a schema file well over 102,400 bytes", async () => {
     const wide = Array.from({ length: 1600 }, (_, index) => `CREATE TABLE IF NOT EXISTS wide_${index} (id INTEGER PRIMARY KEY, note TEXT);`).join(
       "\n",
@@ -99,7 +97,6 @@ test.describe("realDbIo().d1()", () => {
     expect(rows?.[0]?.n).toBe(1600);
   });
 
-  // One call is one transaction, which is what lets a migration's body and its history row commit together.
   test("leaves the first statement's effect absent when a later one in the same call fails", async () => {
     const here = home(join(root, ".wrangler", "state"));
     await expect(
@@ -109,23 +106,21 @@ test.describe("realDbIo().d1()", () => {
     expect(rows?.[0]?.n).toBe(0);
   });
 
-  // The release runs from a `finally`, so it meets an open that has not settled and then fails —
-  // and an error raised there would replace the one the run is already failing on.
   test("sweeps past an open that fails against a malformed config, raising nothing", async () => {
     const broken = mkdtempSync(join(tmpdir(), "forge-db-persist-broken-"));
     writeFileSync(join(broken, "wrangler.jsonc"), `{ "name": "broken", "d1_databases": [ , ] }\n`);
-    const io = realDbIo();
+    const dbIo = realDbIo();
 
-    const call = io.d1({ ...home(join(broken, ".wrangler", "state")), dir: broken, configPath: join(broken, "wrangler.jsonc") }, ["SELECT 1"]);
-    const sweep = io.closeD1(null);
+    const call = dbIo.d1({ ...home(join(broken, ".wrangler", "state")), dir: broken, configPath: join(broken, "wrangler.jsonc") }, ["SELECT 1"]);
+    const sweep = dbIo.closeD1(null);
 
     await expect(call).rejects.toThrow();
     await expect(sweep).resolves.toBeUndefined();
     rmSync(broken, { recursive: true, force: true });
   });
 
-  // In its own process, since workerd writes the warning to the stderr it inherits, which no assertion in this one can read.
   test("reads the same state through a config binding an internal Durable Object and a queue, and workerd warns of neither", async () => {
+    // In its own process, since workerd writes the warning to the stderr it inherits, which no assertion in this one can read.
     const wired = mkdtempSync(join(tmpdir(), "forge-db-persist-wired-"));
     writeFileSync(
       join(wired, "wrangler.jsonc"),
@@ -139,16 +134,16 @@ test.describe("realDbIo().d1()", () => {
       }),
     );
     const wiredHome = { ...home(join(root, ".wrangler", "state")), dir: wired, configPath: join(wired, "wrangler.jsonc") };
-    const io = fileURLToPath(new URL("../../src/tooling/db/io.ts", import.meta.url));
+    const ioModule = fileURLToPath(new URL("../../src/tooling/db/io.ts", import.meta.url));
     const script = [
-      `import { realDbIo } from ${JSON.stringify(io)};`,
+      `import { realDbIo } from ${JSON.stringify(ioModule)};`,
       "const io = realDbIo();",
       `const [rows] = await io.d1(${JSON.stringify(wiredHome)}, ["SELECT id, name FROM widgets ORDER BY id"]);`,
       "await io.closeD1(null);",
       "console.log(JSON.stringify(rows));",
     ].join("\n");
     try {
-      const ran = await collect("bun", ["--eval", script], wired, { timeoutMs: 60_000 });
+      const ran = await collectCommandOutput("bun", ["--eval", script], wired, { timeoutMs: 60_000 });
       expect(ran.code, ran.stderr).toBe(0);
       expect(JSON.parse(ran.stdout)).toEqual([{ id: 1, name: "spindle" }]);
       expect(ran.stderr).not.toContain("Durable Object");

@@ -5,9 +5,16 @@ function rx(literal: string): string {
 }
 
 const ANY_TAG = "[A-Za-z][A-Za-z0-9-]*";
+const ATTRIBUTE = `[^\\s"'>/=]+(?:="[^"]*")?`;
+
+function selectorPattern(selector: string): string {
+  const openValue = selector.split('"').length % 2 === 0;
+  return openValue ? `${rx(selector)}[^"]*"` : `${rx(selector)}(?=[\\s/>=])(?:="[^"]*")?`;
+}
 
 function openTagPattern(tag: string, selector: string): string {
-  return selector === "" ? `<${tag}(?:\\s[^>]*)?>` : `<${tag}(?=\\s)[^>]*\\s${rx(selector)}(?=[\\s>=])[^>]*>`;
+  if (selector === "") return `<${tag}(?:\\s[^>]*)?>`;
+  return `<${tag}(?:\\s+${ATTRIBUTE})*?\\s+${selectorPattern(selector)}(?:\\s+${ATTRIBUTE})*\\s*/?>`;
 }
 
 /** The opening tag of the first element whose attributes include `selector`, or `""`. @public */
@@ -64,13 +71,9 @@ export function readAttribute(html: string, attr: string, selector = ""): string
   return attrValue(findTag(html, selector), attr) ?? "";
 }
 
-// One `toEqual` over the whole record turns "these two attributes, and no third" into one assertion;
-// separate reads pass on an element that grew one nobody meant to add.
 /** Every attribute of the first element matching `selector`, name to exact value, `class` dropped. @public */
 export function readAttributes(html: string, selector = ""): Record<string, string> {
   const attrs: Record<string, string> = {};
-  // The name is matched case-sensitively: `viewBox` read through a lowercase-only pattern comes back
-  // as `view` with an empty value, which is a wrong record rather than a missing one.
   for (const match of findTag(html, selector).matchAll(/\s([A-Za-z][A-Za-z0-9:_.-]*)(?:="([^"]*)")?/g)) {
     const name = match[1] as string;
     if (name !== "class") attrs[name] = match[2] ?? "";

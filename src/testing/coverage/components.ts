@@ -21,4 +21,4 @@ export function barrelComponents(
 }
 
 /** The components the core, controls, chrome and server barrels publish — the set a coverage manifest must declare. @public */
-export const COVERAGE_COMPONENTS = barrelComponents({ chrome, controls, core, server });
+export const coverageComponents = barrelComponents({ chrome, controls, core, server });

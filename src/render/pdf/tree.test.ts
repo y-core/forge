@@ -62,3 +62,11 @@ describe("convertToPdfElements", () => {
     expect(convertToPdfElements(h("div", { children: "x" }))).toEqual([]);
   });
 });
+
+describe("an element's public face", () => {
+  test("exposes no member, so a caller holds what a component built and reads nothing of it", () => {
+    const element = Text({ children: "x" });
+    // @ts-expect-error -- the members are the engine's; a caller has no name for any of them
+    expect(typeof element.fragments).toBe("function");
+  });
+});

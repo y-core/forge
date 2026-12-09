@@ -16,20 +16,20 @@ afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-const FORGE_ROOT = resolve(import.meta.dir, "../../../..");
+const forgeRoot = resolve(import.meta.dir, "../../../..");
 
-const CSS_BUILD = (input: string) => `{ tool: "tailwindcss", input: "${input}", output: "css/${input.split("/").at(-1) ?? ""}" }`;
+const describeCssBuild = (input: string) => `{ tool: "tailwindcss", input: "${input}", output: "css/${input.split("/").at(-1) ?? ""}" }`;
 
 function app(files: Record<string, string>, cssInputs: readonly string[] = ["src/assets/main.css"], installed?: Record<string, string>): string {
   const packaged = Object.fromEntries(Object.entries(installed ?? {}).map(([path, contents]) => [`node_modules/@y-core/forge/${path}`, contents]));
   const root = gateFixtureRoot(
-    { "config/assets.config.ts": `export default { css: [${cssInputs.map(CSS_BUILD).join(", ")}] };\n`, ...packaged, ...files },
+    { "config/assets.config.ts": `export default { css: [${cssInputs.map(describeCssBuild).join(", ")}] };\n`, ...packaged, ...files },
     "forge-consumer-css-",
   );
   roots.push(root);
   if (installed === undefined) {
     mkdirSync(join(root, "node_modules/@y-core"), { recursive: true });
-    symlinkSync(FORGE_ROOT, join(root, "node_modules/@y-core/forge"), "dir");
+    symlinkSync(forgeRoot, join(root, "node_modules/@y-core/forge"), "dir");
   }
   return root;
 }

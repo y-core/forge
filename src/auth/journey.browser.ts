@@ -13,7 +13,7 @@ import { JOURNEY_NOTICE, JOURNEY_RESET, JOURNEY_SCRIPT, JOURNEY_SEED } from "./j
 import type { JourneyNotice, JourneySeed } from "./journey.fixture";
 import { AUTH_FACTOR_LOCKED_NOTICE } from "./web/resolve";
 
-const CONFIG = new URL("../../tests/fixtures/auth-web/wrangler.jsonc", import.meta.url).pathname;
+const configUrl = new URL("../../tests/fixtures/auth-web/wrangler.jsonc", import.meta.url).pathname;
 
 // The emailed code's success redirects to the same `/auth/verify` over htmx, so the step-up is waited on by its prompt, not its URL.
 const TOTP_PROMPT = "Enter the current code from your authenticator app.";
@@ -58,7 +58,7 @@ const STAND_IN_TURNSTILE = `
 `;
 
 // `localhost` rather than the loopback address the harness binds: WebAuthn refuses an IP address as an RP ID.
-const test = harnessTest({ config: CONFIG, siteHost: "localhost", protocol: "https" }).extend<object, { schema: undefined }>({
+const test = harnessTest({ config: configUrl, siteHost: "localhost", protocol: "https" }).extend<object, { schema: undefined }>({
   schema: [
     async ({ served }, use) => {
       const reset = await served.harness.fetch(JOURNEY_RESET, { method: "POST" });
@@ -289,7 +289,6 @@ test("signs up onto the mandatory authenticator app, replaces it in place, canno
   const [enrolled] = (await session.send("WebAuthn.getCredentials", { authenticatorId })).credentials;
   expect(enrolled).toBeDefined();
 
-  // Mandatory, the app stays unremovable with a passkey beside it.
   await page.goto("/account/totp");
   await expect(removeTotp).toBeDisabled();
 
@@ -313,7 +312,6 @@ test("signs up onto the mandatory authenticator app, replaces it in place, canno
   expect(after.map((credential) => credential.credentialId)).toEqual([enrolled?.credentialId]);
   expect(after[0]?.signCount ?? 0).toBeGreaterThan(enrolled?.signCount ?? 0);
 
-  // Optional, the last passkey goes, inside the fresh step-up the passkey sign-in just made.
   await page.goto("/account/passkeys");
   const removePasskey = page.locator("[data-ref='credential-remove']");
   await expect(removePasskey).toBeEnabled();
@@ -413,12 +411,12 @@ test(
       await expect(refused).toBeVisible();
     }
     const url = await awaitNotice(served, email, () => unlockLinks()[0], "unlock link");
-    expect(new URL(url).pathname).toMatch(/^\/auth\/unlock\/[^/]+$/);
+    expect([new URL(url).pathname, new URL(url).searchParams.has("token")]).toEqual(["/auth/unlock", true]);
     await guessCode(page, sent);
     await expect(refused).toBeVisible();
     expect(unlockLinks()).toEqual([url]);
 
-    await page.goto(new URL(url).pathname);
+    await page.goto(`${new URL(url).pathname}${new URL(url).search}`);
     await page.getByRole("button", { name: "Unlock sign-in codes" }).click();
     await expect(page).toHaveURL(/\/auth\/signin\?unlocked=1$/);
     await expect(page.getByText("Sign-in codes unlocked")).toBeVisible();

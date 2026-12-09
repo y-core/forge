@@ -11,7 +11,7 @@ export interface PasskeyContract {
   redirect: string;
 }
 
-/** The `navigator.credentials` slice a ceremony calls, named so a test can hand over a fake. @internal */
+/** The `navigator.credentials` slice a ceremony calls. @internal */
 export interface PasskeyCredentials {
   create(options: CredentialCreationOptions): Promise<Credential | null>;
   get(options: CredentialRequestOptions): Promise<Credential | null>;
@@ -36,5 +36,5 @@ export interface PasskeyPrfResult {
   readonly output: Uint8Array<ArrayBuffer> | null;
 }
 
-/** @public */
+/** Receives a verified ceremony's PRF result in the page. @public */
 export type PasskeyPrfHandler = (result: PasskeyPrfResult) => void | Promise<void>;

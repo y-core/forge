@@ -9,11 +9,11 @@ audience: consumer
 One config file names every asset your app ships. `forge assets build` turns it into hashed, cache-busted static output plus `.forge/assets.ts` —
 a generated module that maps each logical name to the path it was actually written to, and gives each sprite group a typed icon component.
 
-**Node.js / Bun only.** Everything here reads and writes the filesystem, spawns build tools and fetches over the network. Do not import it into a
-Cloudflare Worker or a client bundle — the two request-time lookups the generated module calls live in [`@y-core/forge/assets`][assets-readme],
-which imports no Node built-in.
+**Bun only.** Everything here reads and writes the filesystem, spawns build tools and fetches over the network, and the font stage imports
+`bun`. Do not import it into a Cloudflare Worker or a client bundle — the two request-time lookups the generated module calls live in
+[`@y-core/forge/assets`][assets-readme], which imports no Node built-in.
 
-The architecture, the stage order and the artifact contract are [`ASSET_PIPELINE.md`][ap-1]'s; this file teaches the use.
+The architecture, the stage order and the artifact contract are [`ASSET_PIPELINE.md`][ap-1]'s.
 
 ---
 
@@ -153,9 +153,8 @@ not need, such as an admin bundle, and none of its files are precached.
 `import()`, and everything those chunks import, so a lazily loaded feature such as an editor works offline though it never loaded online. The
 default, `"shell"`, keeps the first install small for an app whose lazy code is optional offline.
 
-**Everything else under the prefix is cached on first use.** Fonts, `copy` entries, rasters and lazily imported chunks are not in the shell; the
-`fetch` handler above puts each into the same versioned cache the first time a page requests it, so a lazy chunk works offline once it has
-loaded. The worker caches assets only, never a page's HTML.
+**Nothing outside the list is cached.** Fonts, `copy` entries, rasters and, under `"shell"`, every lazily imported chunk always come from the
+network, so none of them works offline, even after a page has loaded it.
 
 `PRECACHE_URLS` is empty and `PRECACHE_VERSION` is `""` everywhere else, including in a test that imports the worker and in any other bundle. The
 worker is built after the manifest is written, so it may import `@assets` too.
@@ -178,13 +177,15 @@ decides between them. Declaring `conditions` replaces esbuild's default `module`
 ```bash
 forge assets build              # every stage, and write .forge/assets.ts
 forge assets build --minify     # production: minified, content-hashed, immutable _headers
-forge assets build css          # one stage alone
-forge assets sprites            # the sprite sheets alone — a sibling of build, not a stage under it
-forge assets gen types          # the generated module from config alone — no toolchain, no network
+forge assets build css          # one stage alone, unhashed
+forge assets sprites            # the sprite sheets alone, unhashed — a sibling of build, not a stage under it
+forge assets gen types          # the generated module from config alone — no network, and no toolchain but harfbuzzjs under fonts.emit
 ```
 
-`--help` at any level lists the stages and the flags each one takes. `--root` falls back to `FORGE_APP_ROOT`, then to the root derived from forge's
-install path.
+**A single stage refuses to run over a hashed build.** It would delete the hashed files the generated module and `_headers` name, and only `forge
+assets build --minify` writes those again, so a stage refuses while its hashed outputs are present, and `sprites --minify` is refused outright.
+Rerun the whole build, hashed or not. `--help` at any level lists the stages and the flags each one takes. `--root` falls back to `FORGE_APP_ROOT`,
+then to the root derived from forge's install path.
 
 **`--minify` switches content hashing.** Without it every emitted file keeps its logical name, the manifest maps each key to itself, and the
 `_headers` rule is `no-cache`. With it each CSS, sprite and JS file gets an 8-character stem — `styles.abc12345.css` — and `_headers` gives each
@@ -197,7 +198,8 @@ production and leave it off in dev, where a stable filename is easier to reason 
 ## Using the generated module
 
 `.forge/assets.ts` exports an `assets` manifest, and one typed icon component plus a glyph-name union per sprite group. A group named `ui` yields
-`UiIcon` and `UiIconName`:
+`UiIcon` and `UiIconName`, and `ui-x` yields `UiXIcon`. The config refuses a group key that does not start with a letter, and two keys, such as
+`ui-x` and `ui_x`, that yield the same names:
 
 ```ts
 import { assets, UiIcon, type UiIconName } from "@assets";
@@ -219,7 +221,8 @@ On a fresh clone nothing has written `.forge/assets.ts`, so `@assets` does not r
 closes the hole but pays with the whole toolchain — `tailwindcss`, `esbuild`, optionally `sharp`, and the network for font and remote-sprite
 fetches — none of which decides whether TypeScript compiles.
 
-`forge assets gen types` is the cheap half. Make it a precondition of the steps that only need the module to resolve, and keep the full build for
+`forge assets gen types` is the cheap half. It needs no toolchain unless the config sets `fonts.emit`, whose faces module it builds in full
+with the optional `harfbuzzjs` peer. Make it a precondition of the steps that only need the module to resolve, and keep the full build for
 dev and deploy:
 
 ```json
@@ -341,6 +344,9 @@ export default defineAssetsConfig({
 HTML head to read, and Safari probes `/apple-touch-icon.png` on the same condition. Everything else is reached only through a tag you emit, so its
 path is yours to choose.
 
+`favicon.svg` fills every path, circle, ellipse, polygon, polyline and rect with `lightColor`, and with `darkColor` under a dark color scheme. A
+master with no `<svg>` root holding content is refused.
+
 A `png` earns a head `<link>` only when it declares a `rel`; one marked `manifest: true` is already declared by the web-app manifest. `sharp` is
 loaded only when a `png` or `ico` output is configured, so an icon set of `svg` and `manifest` alone needs no optional peer.
 
@@ -384,8 +390,7 @@ outer wrapper, and receives these placeholders:
 
 `{{signal}}` is the only color placeholder, because the token _name_ varies per cursor. Every fixed color in a template is written as
 `cssvar(--name)` instead, which resolves against the theme's tokens — the compiled stylesheet's custom properties plus the `vars` overlay — and is
-baked to a hex literal. A token that is missing, or present but unparseable as a color, **throws**; a silent black cursor is not a usable
-diagnostic.
+baked to a hex literal. A token that is missing, or present but unparseable as a color, **throws** rather than baking a black cursor.
 
 `data-cursor-token` and `data-cursor-hotspot` on the cursor SVG's root `<svg>` drive the bake: the token names the custom property `{{signal}}`
 resolves, and the hotspot carries `"<x> <y>"` as two non-negative integers; any other hotspot fails the build, naming the cursor and its file. Both
@@ -469,12 +474,11 @@ await buildAll(config, { minify: true, assetsPath: "src/generated/assets.ts" });
 `createBuildEnvRef()` and `createBuildFlagRef()` read; it defaults to an empty record rather than to `process.env`, so a caller states what the
 build may see.
 
-**The paths the config reads from come back absolute, except a mark's and a font subset's `from`.** The mark build resolves its `from` against
-`root`; a font subset's `from` is read as written, so a relative one resolves against the working directory. A CSS `input`, a bundle `entry`, a copy
-or raster `from`, and a local sprite or cursor source are resolved against `root`, so a build run from a subdirectory reads the tree `--root` names
-rather than its own working directory; an already-absolute path — what `listForgeUiSpriteSources()` returns — and a remote sprite source are left
-alone. The directories `paths.sourceDir`, `paths.publicDir`, `icons.outDir` and `site.outDir` come back absolute too. An output path inside the
-asset tree — a CSS `output`, a bundle `outdir`, a raster or mark `to` — stays relative to `publicDir`.
+**The paths the config reads from come back absolute.** A CSS `input`, a bundle `entry`, a copy, raster, font subset or mark `from`, and a
+local sprite or cursor source are resolved against `root`, so a build run from a
+subdirectory reads the tree `--root` names rather than its own working directory; an already-absolute path — what `listForgeUiSpriteSources()`
+returns — and a remote sprite source are left alone. The directories `paths.sourceDir`, `paths.publicDir`, `icons.outDir` and `site.outDir` come
+back absolute too. An output path inside the asset tree — a CSS `output`, a bundle `outdir`, a raster or mark `to` — stays relative to `publicDir`.
 
 Each stage is also exported on its own, taking its own slice of the config rather than the whole config
 ([`ASSET_PIPELINE.md`][ap-2a] §2a). `createAssetsCommands` returns the `forge assets` subtree, for registering inside a CLI of your own.
@@ -537,9 +541,13 @@ what they do, and the error names the config key that demanded the package, the 
 [forge-assets] icons.outputs asks for a rasterized PNG, which needs the optional peer "sharp". Install it: bun add -d sharp
 ```
 
+A peer that is installed but fails as it loads, such as a `sharp` built for another platform, is not reported as missing: the error names the
+config key and the peer, and carries the load error's own message instead of the install command.
+
 **Output paths are contained; local source paths are not.** `joinWithinBase` throws when a config-supplied output path resolves outside the asset
-root, while a local read is deliberately unrestricted. **A remote read is not**: the build refuses a font `url` or a remote sprite source that is
-not `https://` or pins no full SHA-256, and it re-verifies a cached copy against that digest on every build.
+root, or `fonts.emit.to` outside the root, while a local read is deliberately unrestricted. **A remote read is not**: the build refuses a font
+`url` or a remote sprite source that is not `https://` or pins no full SHA-256, and it re-verifies a cached copy against that digest on every
+build.
 
 ---
 

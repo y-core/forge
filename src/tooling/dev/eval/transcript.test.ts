@@ -175,19 +175,19 @@ function mainOf(lines: string[], trailingNewline = true): { main: string; subage
   return { main, subagents: [] };
 }
 
-const PROMPT = record({ type: "user", message: { role: "user", content: "do it" } });
-const TURN_DURATION = record({ type: "system", subtype: "turn_duration", durationMs: 76292, messageCount: 48 });
+const fixedPrompt = record({ type: "user", message: { role: "user", content: "do it" } });
+const turnDuration = record({ type: "system", subtype: "turn_duration", durationMs: 76292, messageCount: 48 });
 
 describe("lastReplyText()", () => {
   it("joins the text of every line the last end_turn message spans, and skips its thinking", () => {
     const paths = mainOf([
-      PROMPT,
+      fixedPrompt,
       reply("msg_1", "end_turn", { type: "text", text: "an earlier answer" }),
-      PROMPT,
+      fixedPrompt,
       reply("msg_2", "end_turn", { type: "thinking", thinking: "hmm" }),
       reply("msg_2", "end_turn", { type: "text", text: "first part" }),
       reply("msg_2", "end_turn", { type: "text", text: "```json\n[]\n```" }),
-      TURN_DURATION,
+      turnDuration,
       record({ type: "last-prompt", lastPrompt: "do it" }),
     ]);
     expect(lastReplyText(paths)).toBe("first part\n```json\n[]\n```");
@@ -209,7 +209,7 @@ describe("lastReplyText()", () => {
   });
 
   it("is empty when no message ended its turn", () => {
-    expect(lastReplyText(mainOf([PROMPT, reply("msg_1", "tool_use", toolUse("tu_1", "Read", {}))]))).toBe("");
+    expect(lastReplyText(mainOf([fixedPrompt, reply("msg_1", "tool_use", toolUse("tu_1", "Read", {}))]))).toBe("");
   });
 });
 
@@ -217,9 +217,9 @@ describe("turnState()", () => {
   it("is settled when the last conversation record is turn_duration, though bookkeeping records follow it", () => {
     const state = turnState(
       mainOf([
-        PROMPT,
+        fixedPrompt,
         reply("msg_1", "end_turn", { type: "text", text: "done" }),
-        TURN_DURATION,
+        turnDuration,
         record({ type: "last-prompt" }),
         record({ type: "cost-state" }),
       ]),
@@ -228,40 +228,40 @@ describe("turnState()", () => {
   });
 
   it("falls back to an end_turn reply with no tool call pending when no turn_duration was written", () => {
-    expect(turnState(mainOf([PROMPT, reply("msg_1", "end_turn", { type: "text", text: "done" })])).settled).toBe(true);
+    expect(turnState(mainOf([fixedPrompt, reply("msg_1", "end_turn", { type: "text", text: "done" })])).settled).toBe(true);
   });
 
   it("is not settled while a tool call has no result, and counts it", () => {
     const pending = mainOf([
-      PROMPT,
+      fixedPrompt,
       reply("msg_1", "tool_use", toolUse("tu_1", "Bash", {})),
       reply("msg_1", "tool_use", toolUse("tu_2", "Read", {})),
     ]);
     expect(turnState(pending)).toEqual({ settled: false, pendingTools: 2 });
     const answered = mainOf([
-      PROMPT,
+      fixedPrompt,
       reply("msg_1", "tool_use", toolUse("tu_1", "Bash", {})),
       record({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "tu_1", content: "ok" }] } }),
       reply("msg_2", "end_turn", { type: "text", text: "done" }),
-      TURN_DURATION,
+      turnDuration,
     ]);
     expect(turnState(answered)).toEqual({ settled: true, pendingTools: 0 });
   });
 
   it("is not settled by a turn_duration while a tool call is still unanswered", () => {
-    expect(turnState(mainOf([PROMPT, reply("msg_1", "tool_use", toolUse("tu_1", "Agent", {})), TURN_DURATION]))).toEqual({
+    expect(turnState(mainOf([fixedPrompt, reply("msg_1", "tool_use", toolUse("tu_1", "Agent", {})), turnDuration]))).toEqual({
       settled: false,
       pendingTools: 1,
     });
   });
 
   it("is not settled when the last conversation record is the user's prompt, or a reply cut off mid-turn", () => {
-    expect(turnState(mainOf([reply("msg_1", "end_turn", { type: "text", text: "a" }), PROMPT])).settled).toBe(false);
-    expect(turnState(mainOf([PROMPT, reply("msg_1", null, { type: "text", text: "partial" })])).settled).toBe(false);
+    expect(turnState(mainOf([reply("msg_1", "end_turn", { type: "text", text: "a" }), fixedPrompt])).settled).toBe(false);
+    expect(turnState(mainOf([fixedPrompt, reply("msg_1", null, { type: "text", text: "partial" })])).settled).toBe(false);
   });
 
   it("reads only complete lines, so a line still being written neither throws nor counts", () => {
-    const paths = mainOf([PROMPT, reply("msg_1", "end_turn", { type: "text", text: "done" }), '{"type":"user","mess'], false);
+    const paths = mainOf([fixedPrompt, reply("msg_1", "end_turn", { type: "text", text: "done" }), '{"type":"user","mess'], false);
     expect(turnState(paths)).toEqual({ settled: true, pendingTools: 0 });
   });
 });

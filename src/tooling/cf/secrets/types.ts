@@ -9,12 +9,12 @@ export type SecretsConfigProblem =
   | { readonly kind: "missing-slot"; readonly prefix: string; readonly root: string; readonly slot: string }
   | { readonly kind: "bad-selector"; readonly prefix: string; readonly selector: string };
 
-/** A file beside a wrangler config that holds, or may hold, a secret value outside `.forge/secrets`: a whole file, or one `.env*` line naming a root's slot, a provided secret or a var; `env-unreadable` is a `.env*` link that resolves to nothing. @public */
+/** A file beside a wrangler config that holds, or may hold, a secret value outside `.forge/secrets`. @public */
 export type StraySecretFile =
   | { readonly file: string; readonly key: null; readonly reason: "dev-vars" | "secrets-local-json" | "env-unreadable" }
   | { readonly file: string; readonly key: string; readonly reason: "env-holds-slot" | "env-holds-secret" | "env-holds-var" };
 
-/** Why a local secrets file under `.forge/secrets` cannot be used as it stands, naming the file and the key at fault, never a value. @internal */
+/** Why a local secrets file under `.forge/secrets` cannot be used as it stands, naming the file and the key at fault. @internal */
 export type LocalSecretsProblem =
   | { readonly kind: "loose-permissions"; readonly path: string; readonly mode: number }
   | { readonly kind: "undeclared-provided"; readonly path: string; readonly key: string }
@@ -49,7 +49,7 @@ export type SecretStatusState =
   | "unignored"
   | "git-failed";
 
-/** One row of `forge cf secret status`: a secret binding or a file, its state and the steps that would make it ready, never a value. @public */
+/** One row of `forge cf secret status`: a secret binding or a file, its state and the steps that would make it ready. @public */
 export interface SecretStatusRow {
   readonly name: string;
   readonly kind: "root" | "provided" | "file" | "deployed" | "config";
@@ -69,9 +69,10 @@ export interface SecretStatusReport {
   readonly blocking: number;
 }
 
-/** One deployed Worker whose secrets a reconcile reads and writes: its environment, the key prefix of its config block, its script name, and the `account_id` its config block states or inherits. @public */
+/** One deployed Worker whose secrets a reconcile reads and writes. @public */
 export interface SecretsTarget {
   readonly env: string | null;
+  /** The key prefix of its config block: `""` for the top level, `env.<name>.` otherwise. */
   readonly prefix: string;
   readonly scriptName: string;
   readonly compatibilityDate: string | undefined;
@@ -93,13 +94,13 @@ export interface SecretsPlan {
   readonly remove: readonly string[];
 }
 
-/** Why a write of a deployed Worker's secrets failed, never carrying a value. @internal */
+/** Why a write of a deployed Worker's secrets failed. @internal */
 export type SecretsWriteFailure =
   | { readonly kind: "over-limit"; readonly count: number }
   | { readonly kind: "version-not-deployed"; readonly code: number }
   | { readonly kind: "api"; readonly step: "draft" | "subdomain" | "write"; readonly error: CfApiClientError };
 
-/** What the `forge cf sync` secrets handler reconciles against: the declaration, the one environment `--env` names, or every one but `dev` when undefined, and the stale names `--prune` and `--prune-key` name for deletion. @public */
+/** What the `forge cf sync` secrets handler reconciles against. @public */
 export interface SecretsHandlerOptions {
   readonly definitions: SecretDefinitions | undefined;
   readonly env: string | null | undefined;
@@ -124,13 +125,13 @@ export interface SelectorSample {
   readonly selector: "A" | "B" | "mixed" | "absent" | "deleted";
 }
 
-/** When a deployed Worker's selector last changed: at a known deployment, never in its readable history, or at or before a deployment whose predecessors are deleted. @public */
+/** When a deployed Worker's selector last changed: at a known deployment, never in its readable history, or at or before a deployment whose predecessors are deleted. @internal */
 export type SelectorFlip =
   | { readonly kind: "flipped"; readonly at: string }
   | { readonly kind: "never"; readonly since: string }
   | { readonly kind: "before"; readonly at: string };
 
-/** How long a root's active slot has been live, and whether that is only a lower bound. @public */
+/** How long a root's active slot has been live, and whether that is only a lower bound. @internal */
 export interface RootAge {
   readonly ms: number;
   readonly lowerBound: boolean;
@@ -143,7 +144,7 @@ export interface DeployedRootState {
   readonly flip: SelectorFlip;
 }
 
-/** Why a deployed Worker's roots cannot be read for rotation, never carrying a value. @internal */
+/** Why a deployed Worker's roots cannot be read for rotation. @internal */
 export type DeployedRootRefusal =
   | { readonly kind: "not-deployed" }
   | { readonly kind: "gradual"; readonly versions: number }
@@ -152,7 +153,7 @@ export type DeployedRootRefusal =
   | { readonly kind: "undated"; readonly deployment: string; readonly createdOn: string }
   | { readonly kind: "api"; readonly error: CfApiClientError };
 
-/** One guard's verdict for a rotation: met, met because `--force` waived a ttl, or unmet with what is missing. @public */
+/** One guard's verdict for a rotation: met, met because `--force` waived a ttl, or unmet with what is missing. @internal */
 export type GuardVerdict =
   | { readonly kind: RootGuard["kind"]; readonly met: true; readonly waived: boolean; readonly detail: string }
   | { readonly kind: RootGuard["kind"]; readonly met: false; readonly forceable: boolean; readonly detail: string };

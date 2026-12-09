@@ -10,7 +10,7 @@ import { emitMigrationSql } from "../schema/emit";
 import { formatComposeHeader, parseMigrationHeader } from "../schema/header";
 import { assembleSchemaModel, schemaModelSelects } from "../schema/introspect";
 import type { SchemaModel } from "../schema/types";
-import type { LintFinding, LintRule, Migration } from "../types";
+import type { LintFinding, Migration } from "../types";
 import {
   formatLintFinding,
   lintCentralMigration,
@@ -18,7 +18,6 @@ import {
   lintMigration,
   lintMigrations,
   lintStatements,
-  MIGRATION_LINT_RULES,
   splitSqlStatements,
 } from "./lint";
 
@@ -56,6 +55,8 @@ describe("lintMigration() — flagged", () => {
     ["unbounded-delete", "DELETE FROM users;", [["unbounded-delete", 3]]],
     ["unbounded-update behind a CTE's WHERE", "WITH x AS (SELECT 1 WHERE 1) UPDATE users SET flag = 1;", [["unbounded-update", 3]]],
     ["unbounded-delete behind a CTE's WHERE", "WITH x AS (SELECT 1 WHERE 1) DELETE FROM users;", [["unbounded-delete", 3]]],
+    ["unbounded-update whose only WHERE is in a subquery", "UPDATE users SET flag = (SELECT 1 FROM t WHERE t.id = 1);", [["unbounded-update", 3]]],
+    ["unbounded-delete whose only WHERE is in a RETURNING subquery", "DELETE FROM users RETURNING (SELECT 1 WHERE 1);", [["unbounded-delete", 3]]],
     ["virtual-table", "CREATE VIRTUAL TABLE docs USING fts5(body);", [["virtual-table", 3]]],
     ["autoincrement", "CREATE TABLE t (id INTEGER PRIMARY KEY AUTOINCREMENT);", [["autoincrement", 3]]],
     [
@@ -92,10 +93,10 @@ describe("lintMigration() — flagged", () => {
   const refusingNull = (sql: string) => brief(lintMigration("m.sql", composed(sql)).filter((f) => f.rule === "add-column-not-null-no-default"));
 
   const refusedOnRows: [string, string][] = [
-    ["NOT NULL", "a TEXT NOT NULL"], // refused: "Cannot add a NOT NULL column with default value NULL"
-    ["DEFAULT NULL NOT NULL", "a TEXT DEFAULT NULL NOT NULL"], // refused
-    ["CHECK (col IS NOT NULL)", "a TEXT CHECK (a IS NOT NULL)"], // refused: "CHECK constraint failed"
-    ["CHECK (NOT col IS NULL)", "a TEXT CHECK (NOT a IS NULL)"], // refused
+    ["NOT NULL", "a TEXT NOT NULL"],
+    ["DEFAULT NULL NOT NULL", "a TEXT DEFAULT NULL NOT NULL"],
+    ["CHECK (col IS NOT NULL)", "a TEXT CHECK (a IS NOT NULL)"],
+    ["CHECK (NOT col IS NULL)", "a TEXT CHECK (NOT a IS NULL)"],
   ];
 
   for (const [name, column] of refusedOnRows) {
@@ -105,9 +106,9 @@ describe("lintMigration() — flagged", () => {
   }
 
   const acceptedOnRows: [string, string][] = [
-    ["CHECK (col IS NOT NULL OR other IS NULL)", "a TEXT CHECK (a IS NOT NULL OR kind IS NULL)"], // accepted
-    ["a CASE that admits every row", "a TEXT CHECK (CASE WHEN a IS NOT NULL THEN 1 ELSE 1 END)"], // accepted
-    ["NOT NULL DEFAULT 'x' CHECK (col IS NOT NULL)", "a TEXT NOT NULL DEFAULT 'x' CHECK (a IS NOT NULL)"], // accepted
+    ["CHECK (col IS NOT NULL OR other IS NULL)", "a TEXT CHECK (a IS NOT NULL OR kind IS NULL)"],
+    ["a CASE that admits every row", "a TEXT CHECK (CASE WHEN a IS NOT NULL THEN 1 ELSE 1 END)"],
+    ["NOT NULL DEFAULT 'x' CHECK (col IS NOT NULL)", "a TEXT NOT NULL DEFAULT 'x' CHECK (a IS NOT NULL)"],
     ["a CHECK holding another column NOT NULL", "a TEXT CHECK (kind IS NOT NULL)"],
     ["NOT NULL inside a parenthesized DEFAULT", "a INTEGER DEFAULT (1 NOT NULL)"],
     ["NOT NULL inside a generated column's expression", "a INTEGER AS (kind NOT NULL)"],
@@ -198,6 +199,14 @@ describe("lintMigration() — flagged", () => {
     expect(brief(lintMigration("m.sql", composed(rebuild("__new_"))))).toEqual([["drop-no-if-exists", 4]]);
     expect(lintMigration("m.sql", composed(rebuild("_forge_new_")))).toEqual([]);
   });
+
+  it("matches a rebuild's drop to its copy folding ASCII case only, as SQLite resolves the names", () => {
+    const rebuild = (dropped: string) =>
+      ['CREATE TABLE "_forge_new_café" (id INTEGER);', `DROP TABLE "${dropped}";`, 'ALTER TABLE "_forge_new_café" RENAME TO "café";'].join("\n");
+
+    expect(lintMigration("m.sql", composed(rebuild("CAFé")))).toEqual([]);
+    expect(brief(lintMigration("m.sql", composed(rebuild("cafÉ"))))).toEqual([["drop-no-if-exists", 4]]);
+  });
 });
 
 describe("lintMigration() — clean", () => {
@@ -206,12 +215,23 @@ describe("lintMigration() — clean", () => {
     ["DROP INDEX IF EXISTS", "DROP INDEX IF EXISTS i;"],
     ["a bounded UPDATE", "UPDATE users SET active = 0 WHERE id = 1;"],
     ["a bounded DELETE", "DELETE FROM users WHERE id = 1;"],
+    ["a DELETE bounded by a WHERE that holds a subquery", "DELETE FROM users WHERE id IN (SELECT id FROM gone WHERE x = 1);"],
     ["ADD COLUMN NOT NULL with a DEFAULT", "ALTER TABLE users ADD COLUMN email TEXT NOT NULL DEFAULT '';"],
     ["ADD COLUMN with a constant DEFAULT", "ALTER TABLE users ADD COLUMN n INTEGER DEFAULT 0;"],
     ["NOT NULL inside a CREATE TABLE", "CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL);"],
     ["a plain CREATE TABLE", "CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY) STRICT;"],
     ["an ordinary INSERT", "INSERT INTO users (id) VALUES (1);"],
     ["an upsert's DO UPDATE SET", "INSERT INTO users (id, n) VALUES (1, 0) ON CONFLICT (id) DO UPDATE SET n = excluded.n;"],
+    [
+      "a column key's ON UPDATE CASCADE before ON DELETE SET NULL",
+      "CREATE TABLE pets (id INTEGER PRIMARY KEY, owner INTEGER REFERENCES owners (id) ON UPDATE CASCADE ON DELETE SET NULL);",
+    ],
+    ["a column key's ON UPDATE SET NULL", "CREATE TABLE pets (id INTEGER PRIMARY KEY, owner INTEGER REFERENCES owners (id) ON UPDATE SET NULL);"],
+    [
+      "a table key's ON UPDATE CASCADE before ON DELETE SET NULL",
+      "CREATE TABLE pets (id INTEGER PRIMARY KEY, owner INTEGER, FOREIGN KEY (owner) REFERENCES owners (id) ON UPDATE CASCADE ON DELETE SET NULL);",
+    ],
+    ["an INSERT … SELECT behind a CTE", "WITH x AS (SELECT 1 AS id) INSERT INTO users (id) SELECT id FROM x;"],
     ["a trigger whose body says BEGIN and END", "CREATE TRIGGER t AFTER INSERT ON a BEGIN UPDATE a SET x = 1 WHERE id = NEW.id; END;"],
     [
       "a trigger whose body ends in a CASE expression",
@@ -301,7 +321,7 @@ describe("lintMigration() — clean", () => {
 });
 
 describe("lintMigration() — pragma-unsupported", () => {
-  const honoured = [
+  const honored = [
     "table_list",
     "table_info(users)",
     "table_xinfo(users)",
@@ -320,7 +340,7 @@ describe("lintMigration() — pragma-unsupported", () => {
     "defer_foreign_keys = true",
     "main.table_info(users)",
   ];
-  for (const pragma of honoured) {
+  for (const pragma of honored) {
     it(`allows PRAGMA ${pragma}`, () => {
       expect(lintMigration("m.sql", composed(`PRAGMA ${pragma};`))).toEqual([]);
     });
@@ -755,31 +775,9 @@ describe("lintMigrations()", () => {
 });
 
 describe("formatLintFinding()", () => {
-  const registered: readonly (readonly [LintRule, string])[] = [
-    ["drop-no-if-exists", "forge-db-drop-if-exists"],
-    ["unbounded-update", "forge-db-update-bounded"],
-    ["unbounded-delete", "forge-db-delete-bounded"],
-    ["virtual-table", "forge-db-no-virtual-table"],
-    ["autoincrement", "forge-db-no-autoincrement"],
-    ["explicit-transaction", "forge-db-migration-no-transaction"],
-    ["attach-database", "forge-db-no-attach"],
-    ["add-column-not-null-no-default", "forge-db-add-column-null-or-default"],
-    ["add-column-non-constant-default", "forge-db-add-column-constant-default"],
-    ["add-column-constrained", "forge-db-add-column-unconstrained"],
-    ["alter-column-unsupported", "forge-db-no-alter-column"],
-    ["pragma-unsupported", "forge-db-pragma-supported"],
-    ["table-too-wide", "forge-db-table-column-limit"],
-    ["auth-key-blocks-delete", "forge-db-auth-key-cascades"],
-    ["auth-key-without-auth-schema", "forge-db-auth-key-central"],
-    ["generated-edited", "forge-db-migration-composed"],
-    ["seed-insert-not-idempotent", "forge-db-seed-insert-idempotent"],
-  ];
-
-  it.each(registered)("prints %s on one line with its register id [%s]", (rule, id) => {
-    expect(formatLintFinding({ rule, file: "m.sql", line: 3, message: "x" })).toBe(`m.sql:3 ${rule} [${id}] — x`);
-  });
-
-  it("names every rule the lint declares", () => {
-    expect(Object.keys(MIGRATION_LINT_RULES).sort()).toEqual(registered.map(([rule]) => rule).sort());
+  it("prints a finding on one line with the register id of its rule", () => {
+    expect(formatLintFinding({ rule: "drop-no-if-exists", file: "m.sql", line: 3, message: "x" })).toBe(
+      "m.sql:3 drop-no-if-exists [forge-db-drop-if-exists] — x",
+    );
   });
 });

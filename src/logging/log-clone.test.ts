@@ -4,7 +4,7 @@ import { cloneLogValue, LOG_REDACTED } from "./log-clone";
 import { urlNarrowing } from "./log-value";
 import type { LogKeyVerdict } from "./types";
 
-const KEEP = (): LogKeyVerdict => "keep";
+const keepEveryKey = (): LogKeyVerdict => "keep";
 
 function verdicts(map: Record<string, LogKeyVerdict>): (key: string) => LogKeyVerdict {
   return (key) => map[key] ?? "keep";
@@ -12,21 +12,21 @@ function verdicts(map: Record<string, LogKeyVerdict>): (key: string) => LogKeyVe
 
 describe("cloneLogValue — JSON-stable shapes", () => {
   it("renders a Date as its ISO instant", () => {
-    expect(cloneLogValue({ at: new Date("2026-05-31T10:00:00.000Z") }, KEEP)).toStrictEqual({ at: "2026-05-31T10:00:00.000Z" });
+    expect(cloneLogValue({ at: new Date("2026-05-31T10:00:00.000Z") }, keepEveryKey)).toStrictEqual({ at: "2026-05-31T10:00:00.000Z" });
   });
 
   it("renders an invalid Date as null rather than throwing on the log path", () => {
-    expect(cloneLogValue({ at: new Date("nonsense") }, KEEP)).toStrictEqual({ at: null });
+    expect(cloneLogValue({ at: new Date("nonsense") }, keepEveryKey)).toStrictEqual({ at: null });
   });
 
   it("narrows a URL to origin and path, dropping the query a toJSON would have kept", () => {
-    expect(cloneLogValue({ to: new URL("https://app.example.com/reset?token=SECRET#f") }, KEEP)).toStrictEqual({
+    expect(cloneLogValue({ to: new URL("https://app.example.com/reset?token=SECRET#f") }, keepEveryKey)).toStrictEqual({
       to: "https://app.example.com/reset",
     });
   });
 
   it("narrows a URL string under a URL key and leaves one under `to` as written", () => {
-    expect(cloneLogValue({ url: "https://a.example/x?k=SECRET", to: "https://a.example/x?k=keep" }, KEEP)).toStrictEqual({
+    expect(cloneLogValue({ url: "https://a.example/x?k=SECRET", to: "https://a.example/x?k=keep" }, keepEveryKey)).toStrictEqual({
       url: "https://a.example/x",
       to: "https://a.example/x?k=keep",
     });
@@ -34,7 +34,7 @@ describe("cloneLogValue — JSON-stable shapes", () => {
 
   it("narrows the URL string a value's toJSON returns under a URL key", () => {
     const href = { toJSON: () => "https://a.example/x?k=SECRET" };
-    expect(cloneLogValue({ href }, KEEP)).toStrictEqual({ href: "https://a.example/x" });
+    expect(cloneLogValue({ href }, keepEveryKey)).toStrictEqual({ href: "https://a.example/x" });
   });
 
   it("logs URL strings and URLs as the console replacer does", () => {
@@ -54,31 +54,31 @@ describe("cloneLogValue — JSON-stable shapes", () => {
       redirectUrl: "//cdn.example:8443/x",
       hrefs: ["https://d.example/four", "/a/b", "https://e.example/five", 7, ["//f.example/six"]],
     };
-    expect(cloneLogValue(fixture, KEEP)).toStrictEqual(expected);
+    expect(cloneLogValue(fixture, keepEveryKey)).toStrictEqual(expected);
     expect(JSON.parse(JSON.stringify(fixture, urlNarrowing))).toStrictEqual(expected);
   });
 
   it("narrows a URL two arrays deep and leaves an object in a URL array to its own keys, as the console replacer does", () => {
     const fixture = { urls: [[new URL("https://a.example/x?k=SECRET")], { note: "https://b.example/y?k=keep", url: "/a?b=1" }] };
     const expected = { urls: [["https://a.example/x"], { note: "https://b.example/y?k=keep", url: "/a" }] };
-    expect(cloneLogValue(fixture, KEEP)).toStrictEqual(expected);
+    expect(cloneLogValue(fixture, keepEveryKey)).toStrictEqual(expected);
     expect(JSON.parse(JSON.stringify(fixture, urlNarrowing))).toStrictEqual(expected);
   });
 
   it("narrows the URL string an array item's toJSON returns under a URL key, as the console replacer does", () => {
     const fixture = { hrefs: [{ toJSON: () => "https://a.example/x?k=SECRET" }, [{ toJSON: () => "/a?t=1" }]] };
     const expected = { hrefs: ["https://a.example/x", ["/a"]] };
-    expect(cloneLogValue(fixture, KEEP)).toStrictEqual(expected);
+    expect(cloneLogValue(fixture, keepEveryKey)).toStrictEqual(expected);
     expect(JSON.parse(JSON.stringify(fixture, urlNarrowing))).toStrictEqual(expected);
   });
 
   it("narrows the URL array a value's toJSON returns under a URL key", () => {
     const urls = { toJSON: () => ["https://a.example/x?k=SECRET", "/a?b=1"] };
-    expect(cloneLogValue({ urls }, KEEP)).toStrictEqual({ urls: ["https://a.example/x", "/a"] });
+    expect(cloneLogValue({ urls }, keepEveryKey)).toStrictEqual({ urls: ["https://a.example/x", "/a"] });
   });
 
   it("tags a Map and a Set with their payload", () => {
-    expect(cloneLogValue({ m: new Map([["a", 1]]), s: new Set(["x"]) }, KEEP)).toStrictEqual({
+    expect(cloneLogValue({ m: new Map([["a", 1]]), s: new Set(["x"]) }, keepEveryKey)).toStrictEqual({
       m: { type: "Map", entries: [["a", 1]] },
       s: { type: "Set", values: ["x"] },
     });
@@ -87,17 +87,17 @@ describe("cloneLogValue — JSON-stable shapes", () => {
   it("marks a reference that reappears on its own path as circular", () => {
     const node: Record<string, unknown> = { id: 1 };
     node.self = node;
-    expect(cloneLogValue(node, KEEP)).toStrictEqual({ id: 1, self: "[circular]" });
+    expect(cloneLogValue(node, keepEveryKey)).toStrictEqual({ id: 1, self: "[circular]" });
   });
 
   it("keeps a repeated sibling reference, which is not a cycle", () => {
     const shared = { id: 1 };
-    expect(cloneLogValue({ a: shared, b: shared }, KEEP)).toStrictEqual({ a: { id: 1 }, b: { id: 1 } });
+    expect(cloneLogValue({ a: shared, b: shared }, keepEveryKey)).toStrictEqual({ a: { id: 1 }, b: { id: 1 } });
   });
 
-  it("honours a value's own toJSON and then walks the result", () => {
+  it("honors a value's own toJSON and then walks the result", () => {
     const holder = { toJSON: () => ({ at: new Date("2026-05-31T10:00:00.000Z") }) };
-    expect(cloneLogValue({ holder }, KEEP)).toStrictEqual({ holder: { at: "2026-05-31T10:00:00.000Z" } });
+    expect(cloneLogValue({ holder }, keepEveryKey)).toStrictEqual({ holder: { at: "2026-05-31T10:00:00.000Z" } });
   });
 
   it("leaves the input untouched", () => {

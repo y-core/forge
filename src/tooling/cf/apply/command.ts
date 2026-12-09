@@ -4,7 +4,7 @@ import process, { exit } from "node:process";
 import { createCommand } from "../../cli/command";
 import { CliError } from "../../cli/errors";
 import type { CommandBase } from "../../cli/types";
-import { PLAIN } from "../../term/color";
+import { stylePlain } from "../../term/color";
 import { DEPLOY_VERB_FLAGS, locateWorkerConfig } from "../dev/deploy";
 import { renderApplyReport, renderApplyStep, summarizeApply, toApplyJson } from "./plan";
 import { runApply } from "./runner";
@@ -19,6 +19,7 @@ function describeStop(report: ApplyReport): string {
   return `forge cf apply stopped at step ${position + 1}, \`${stopped?.command ?? ""}\`: ${stopped?.detail ?? ""}${rest}`;
 }
 
+/** The `forge cf apply` command: plans every reconcile-and-deploy step, or with `--commit` runs them in order. @internal */
 export function createApplyCommand(deps: ApplyCommandDeps = {}): CommandBase {
   return createCommand({
     name: "apply",
@@ -51,7 +52,7 @@ export function createApplyCommand(deps: ApplyCommandDeps = {}): CommandBase {
         secrets: flags.secrets || undefined,
         site: flags.site || undefined,
         processEnv,
-        style: flags.json ? PLAIN : (ctx?.out ?? PLAIN),
+        style: flags.json ? stylePlain : (ctx?.out ?? stylePlain),
         ctx,
       };
       const steps = deps.steps ?? createApplySteps(deps);

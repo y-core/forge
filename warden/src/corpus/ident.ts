@@ -25,11 +25,6 @@ export function parseCorpusId(id: string): { corpus: Corpus; path: string; secti
   return { corpus, path, ...(section === undefined || section === "" ? {} : { section }) };
 }
 
-/** The corpus a caller named, or `undefined` when it names none. @public */
-export function parseCorpus(value: string): Corpus | undefined {
-  return CORPORA.find((corpus) => corpus === value);
-}
-
 /** A heading slug for a corpus with no `§N` numbering; the leading `~` marks it as movable. @public */
 export function deriveHeadingSlug(title: string): string {
   const slug = title

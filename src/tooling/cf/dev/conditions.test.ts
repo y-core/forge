@@ -4,16 +4,16 @@ import { fileURLToPath } from "node:url";
 
 import { appendForgeDev, DEV_CONDITION, FORGE_DEV_DEFINE, FORGE_DEV_DEFINE_ARG, isDevModule, WRANGLER_CONDITIONS } from "./conditions";
 
-const WRANGLER_CLI = fileURLToPath(import.meta.resolve("wrangler"));
+const wranglerCli = fileURLToPath(import.meta.resolve("wrangler"));
 
 function matchOnce(source: string, anchor: RegExp, label: string): RegExpExecArray {
   const matches = [...source.matchAll(anchor)];
-  if (matches.length !== 1) throw new Error(`${WRANGLER_CLI}: ${label} not found exactly once (found ${matches.length})`);
+  if (matches.length !== 1) throw new Error(`${wranglerCli}: ${label} not found exactly once (found ${matches.length})`);
   return matches[0]!;
 }
 
 function wranglerDefaultConditions(): string[] {
-  const cli = readFileSync(WRANGLER_CLI, "utf-8");
+  const cli = readFileSync(wranglerCli, "utf-8");
   const [, body] = matchOnce(cli, /function getBuildConditions\(\) \{([\s\S]*?)\n\}/g, "function getBuildConditions()");
   const [, literal] = matchOnce(body!, /return (\[[^\]]*\]);/g, "the default conditions literal in getBuildConditions()");
   matchOnce(cli, /conditions: getBuildConditions\(\)/g, "conditions: getBuildConditions()");

@@ -4,7 +4,7 @@ import type { EditorState, Extension, Range } from "@codemirror/state";
 import { Decoration, ViewPlugin } from "@codemirror/view";
 import type { DecorationSet, EditorView, ViewUpdate } from "@codemirror/view";
 
-import { calloutMarker, decorations, isCalloutMarker } from "./decorations";
+import { createMarkdownDecorations, findCalloutMarker, isCalloutMarker } from "./decorations";
 import { viewportDialect } from "./dialect";
 import { topLevelUnits } from "./syntax";
 import type { DialectSpan, DialectSpanCache, DocumentSpan, EditorSyntaxNode } from "./types";
@@ -12,7 +12,7 @@ import type { DialectSpan, DialectSpanCache, DocumentSpan, EditorSyntaxNode } fr
 /** Whether the marks on the lines the selection touches stay shown, which edit mode turns on. @internal */
 export const revealActiveLines = Facet.define<boolean, boolean>({ combine: (values) => values.some(Boolean) });
 
-const HIDE = Decoration.replace({});
+const hideDecoration = Decoration.replace({});
 const SIMPLE_MARKS = new Set(["EmphasisMark", "StrikethroughMark"]);
 const SKIP_INSIDE = new Set(["FencedCode", "CodeBlock", "HTMLBlock", "CommentBlock"]);
 
@@ -31,7 +31,7 @@ class HiddenMarks {
     for (let pos = from; pos < to;) {
       const line = doc.lineAt(pos);
       const end = Math.min(to, line.to);
-      if (end > pos && !this._active.has(line.number)) this.ranges.push(HIDE.range(pos, end));
+      if (end > pos && !this._active.has(line.number)) this.ranges.push(hideDecoration.range(pos, end));
       pos = line.to + 1;
     }
   }
@@ -77,7 +77,7 @@ function followingSpace(state: EditorState, pos: number): number {
 function hideQuoteMark(marks: HiddenMarks, state: EditorState, mark: EditorSyntaxNode): void {
   const after = followingSpace(state, mark.to);
   marks.hide(mark.from, after);
-  const marker = mark.parent?.name === "Blockquote" ? calloutMarker(state, mark.parent) : undefined;
+  const marker = mark.parent?.name === "Blockquote" ? findCalloutMarker(state, mark.parent) : undefined;
   if (marker?.from === after) marks.hide(marker.from, followingSpace(state, marker.to));
 }
 
@@ -165,6 +165,6 @@ class HybridMarks {
 }
 
 /** Creates the rendered layer: the markdown decorations plus the plugin hiding marks off the revealed lines. @internal */
-export function hybridRendering(): Extension {
-  return [decorations(), ViewPlugin.fromClass(HybridMarks, { decorations: (value) => value.hidden })];
+export function createHybridRendering(): Extension {
+  return [createMarkdownDecorations(), ViewPlugin.fromClass(HybridMarks, { decorations: (value) => value.hidden })];
 }

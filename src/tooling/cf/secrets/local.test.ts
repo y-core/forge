@@ -887,8 +887,8 @@ describe("guardedSecretPaths", () => {
   });
 });
 
-const PLANTED_GENERATED = JSON.stringify({ APP_KEY_B: KEY_B });
-const PLANTED_PROVIDED = JSON.stringify({ TURNSTILE_SECRET_KEY: TURNSTILE });
+const plantedGenerated = JSON.stringify({ APP_KEY_B: KEY_B });
+const plantedProvided = JSON.stringify({ TURNSTILE_SECRET_KEY: TURNSTILE });
 
 interface LinkLayout {
   name: string;
@@ -905,8 +905,8 @@ const LAYOUTS: LinkLayout[] = [
       return join(app, ".forge");
     },
     plantTarget: (elsewhere) => {
-      plant(join(elsewhere, "secrets", "generated.json"), PLANTED_GENERATED);
-      plant(join(elsewhere, "secrets", "provided.json"), PLANTED_PROVIDED);
+      plant(join(elsewhere, "secrets", "generated.json"), plantedGenerated);
+      plant(join(elsewhere, "secrets", "provided.json"), plantedProvided);
       return elsewhere;
     },
     message: folderLink,
@@ -919,8 +919,8 @@ const LAYOUTS: LinkLayout[] = [
       return join(app, ".forge", "secrets");
     },
     plantTarget: (elsewhere) => {
-      plant(join(elsewhere, "generated.json"), PLANTED_GENERATED);
-      plant(join(elsewhere, "provided.json"), PLANTED_PROVIDED);
+      plant(join(elsewhere, "generated.json"), plantedGenerated);
+      plant(join(elsewhere, "provided.json"), plantedProvided);
       return elsewhere;
     },
     message: folderLink,
@@ -933,7 +933,7 @@ const LAYOUTS: LinkLayout[] = [
       return join(app, ".forge", "secrets", "generated.json");
     },
     plantTarget: (elsewhere) => {
-      plant(join(elsewhere, "generated.json"), PLANTED_GENERATED);
+      plant(join(elsewhere, "generated.json"), plantedGenerated);
       return join(elsewhere, "generated.json");
     },
     message: fileLink,
@@ -946,7 +946,7 @@ const LAYOUTS: LinkLayout[] = [
       return join(app, ".forge", "secrets", "provided.json");
     },
     plantTarget: (elsewhere) => {
-      plant(join(elsewhere, "provided.json"), PLANTED_PROVIDED);
+      plant(join(elsewhere, "provided.json"), plantedProvided);
       return join(elsewhere, "provided.json");
     },
     message: fileLink,

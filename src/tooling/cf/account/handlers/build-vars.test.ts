@@ -63,7 +63,7 @@ const refusal = ({ status, codes = [], message = "upstream refusal" }: Failure) 
     { status },
   );
 
-function fakeCloudflare(account: FakeAccount) {
+function createFakeCloudflare(account: FakeAccount) {
   const sent: SentRequest[] = [];
   const settings: BuildSettings = structuredClone(account.settings ?? {});
 
@@ -95,7 +95,7 @@ function ctx(fetch: typeof globalThis.fetch, overrides: Partial<HandlerContext> 
 }
 
 async function reconcile(configPath: string, account: FakeAccount, overrides: Partial<HandlerContext> = {}) {
-  const cloudflare = fakeCloudflare(account);
+  const cloudflare = createFakeCloudflare(account);
   const handler = createBuildVarsHandler(configPath);
   const { results } = await handler.reconcile(handler.extract({ name: "worker" }), ctx(cloudflare.fetch, overrides));
   return { results, ...cloudflare };
@@ -152,14 +152,14 @@ describe("createBuildVarsHandler — reading the pin from package.json", () => {
   });
 
   it("returns no rows and sends nothing when reconciled with no entry", async () => {
-    const cloudflare = fakeCloudflare({});
+    const cloudflare = createFakeCloudflare({});
     const { results } = await createBuildVarsHandler(configBeside(undefined)).reconcile([], ctx(cloudflare.fetch));
     expect(results).toEqual([]);
     expect(cloudflare.sent).toEqual([]);
   });
 
   it("produces no row and no request through syncBindings when package.json pins no bun@", async () => {
-    const cloudflare = fakeCloudflare({});
+    const cloudflare = createFakeCloudflare({});
     const output = await syncBindings(
       { name: "worker" },
       { auth: { apiToken: "tok", accountId: "acc" }, dryRun: true },
@@ -190,11 +190,13 @@ describe("createBuildVarsHandler — a pin that is not one exact version", () =>
     expect(sent).toEqual([]);
   });
 
-  it("refuses a package.json whose top level is not an object", async () => {
-    const configPath = configBeside("null");
-    const { results } = await reconcile(configPath, {});
-    expect(results).toEqual([row("refused", { detail: `${join(configPath, "..", "package.json")} is not valid JSON` })]);
-  });
+  for (const top of ["null", "[]", '"bun@1.2.0"']) {
+    it(`refuses a package.json whose top level is ${top}, saying it is no JSON object`, async () => {
+      const configPath = configBeside(top);
+      const { results } = await reconcile(configPath, {});
+      expect(results).toEqual([row("refused", { detail: `${join(configPath, "..", "package.json")} is not a JSON object` })]);
+    });
+  }
 });
 
 describe("createBuildVarsHandler — status, without --commit", () => {
@@ -339,7 +341,7 @@ describe("createBuildVarsHandler — --commit", () => {
   });
 
   it("reads in-sync on the status run that follows a commit", async () => {
-    const cloudflare = fakeCloudflare({ settings: bothScopes({}, { BUN_VERSION: { value: "1.2.15", is_secret: false } }) });
+    const cloudflare = createFakeCloudflare({ settings: bothScopes({}, { BUN_VERSION: { value: "1.2.15", is_secret: false } }) });
     const handler = createBuildVarsHandler(pinned("bun@1.3.1"));
     const entries = handler.extract({ name: "worker" });
 
@@ -421,7 +423,7 @@ describe("createBuildVarsHandler — failures", () => {
   });
 
   it("reports an unrecognized settings failure with Cloudflare's message", async () => {
-    const { results } = await reconcile(pinned("bun@1.3.1"), { failSettings: { status: 500, codes: [1234], message: "Internal failure" } });
+    const { results } = await reconcile(pinned("bun@1.3.1"), { failSettings: { status: 409, codes: [1234], message: "Internal failure" } });
     expect(results).toEqual([row("error", { detail: "worker script · Internal failure" })]);
   });
 

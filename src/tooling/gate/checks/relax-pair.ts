@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { DEV_CONDITION } from "../../cf/dev/conditions";
 import { createFailure } from "../finding";
 import type { Finding } from "../types";
-import { resolveSpecifier } from "./namespace-graph-parse";
+import { parseSpecifierPath } from "./namespace-graph-parse";
 import { conditionTarget, deployTarget } from "./package-imports";
 import { maskSourceComments, findLineAtIndex, resolveModuleFile } from "./source-scan";
 import type { PackageImports, RelaxPair } from "./types";
@@ -16,10 +16,10 @@ export function relaxPair(imports: PackageImports, alias: string): RelaxPair | n
   return { alias, strict, dev: conditionTarget(imports, alias, DEV_CONDITION) };
 }
 
-/** Rule E: a production module reaches the strict file through the alias, so a development build swaps it for the dev one. @internal */
+/** A production module reaches the strict file through the alias, so a development build swaps it for the dev one. @internal */
 export function judgeStrictImport(root: string, pair: RelaxPair, file: string, specifier: string, line: number): Finding | null {
   if (file === pair.strict) return null;
-  const module = resolveSpecifier(file, specifier);
+  const module = parseSpecifierPath(file, specifier);
   if (module === null || (resolveModuleFile(root, module) ?? module) !== pair.strict) return null;
   return createFailure(`\`${specifier}\` imports \`${pair.strict}\` by path, around the \`${pair.alias}\` alias`, {
     file,
@@ -33,17 +33,13 @@ export function judgeStrictImport(root: string, pair: RelaxPair, file: string, s
 
 const DECLARED_EXPORT = /^export\s+(?:declare\s+)?(const|let|var|(?:async\s+)?function\*?|class)\s+([A-Za-z_$][\w$]*)/gm;
 
-// A local export list only: `export { a } from "…"` re-exports a binding this file never declares.
 const EXPORT_LIST = /^export\s*\{([^}]*)\}(?!\s*from\b)/gm;
 
 interface DeclaredExport {
   readonly name: string;
-  /** The declaring keyword, or `""` for a listed binding this file declares nowhere, such as an import. */
   readonly form: string;
-  /** Where the declaration's name ends, so its annotation can be read after it. */
   readonly end: number;
   readonly line: number;
-  /** The binding an export list names, which the exported name may rename. */
   readonly local: string;
 }
 
@@ -82,7 +78,7 @@ const NAMESPACE_CLAUSE = /^import\s*\*\s*as\s+([A-Za-z_$][\w$]*)\s+from\s*["']([
 
 function strictTwinOperands(root: string, pair: RelaxPair, dev: string, source: string): Map<string, string> {
   const fromStrict = (specifier: string): boolean => {
-    const module = resolveSpecifier(dev, specifier);
+    const module = parseSpecifierPath(dev, specifier);
     return module !== null && (resolveModuleFile(root, module) ?? module) === pair.strict;
   };
   const operands = new Map<string, string>();
@@ -106,7 +102,7 @@ function strictTwinOperands(root: string, pair: RelaxPair, dev: string, source: 
 
 const TYPEOF_ANNOTATION = /^\s*:\s*typeof\s+([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?)/;
 
-/** Rule F: each dev export the strict file also declares is typed `typeof` its strict twin, because `bun check` reads the strict file alone. @internal */
+/** Each dev export the strict file also declares is typed `typeof` its strict twin. @internal */
 export function judgeDevExportShapes(root: string, pair: RelaxPair): Finding[] {
   const dev = pair.dev;
   if (dev === null || !existsSync(resolve(root, dev)) || !existsSync(resolve(root, pair.strict))) return [];
@@ -116,7 +112,6 @@ export function judgeDevExportShapes(root: string, pair: RelaxPair): Finding[] {
 
   return declaredExports(source).flatMap(({ name, form, end, line, local }) => {
     if (!strictNames.has(name)) return [];
-    // A listed binding the file declares nowhere passes only as the strict twin's own import, re-exported unchanged.
     const operand = form === "" ? local : /^(?:const|let|var)$/.test(form) ? TYPEOF_ANNOTATION.exec(source.slice(end))?.[1] : undefined;
     if (operand !== undefined && operands.get(operand) === name) return [];
     return [

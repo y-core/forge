@@ -2,7 +2,7 @@ export { rescanUnitBounds, scanBlocks } from "./block";
 export { createCalloutTransform } from "./callout";
 export { createUnitCache, parseMarkdown } from "./document";
 export { continueList, createMarkdownDraft, MARKDOWN_WRAP_KEYS, reviseMarkdownDraft, toggleTask, wrapSelection } from "./editing";
-export { readCodeBlockText, createHtmlWriter, DEFAULT_MARKDOWN_HANDLERS, inlinePlainText, renderMarkdownHtml } from "./html";
+export { readCodeBlockText, createHtmlWriter, DEFAULT_MARKDOWN_HANDLERS, readInlineText, renderMarkdownHtml } from "./html";
 export { MARKDOWN_ELEMENTS } from "./html-schema";
 export { findLineAtOffset } from "./source";
 export { sanitizeSvg, writeSvg } from "./svg";

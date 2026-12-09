@@ -119,15 +119,15 @@ describe("renderMetaTags", () => {
 });
 
 describe("renderMetaTags — structured data", () => {
-  it("carries the request nonce on the script, since forge ships `script-src 'self'`", async () => {
+  it("carries the request nonce on the script where the shell passed one", async () => {
     const markup = await head({ title: "Org", jsonLd: { "@type": "Organization", name: "Acme" } }, { nonce: "n0nce" });
     expect(markup).toBe('<title>Org</title><script type="application/ld+json" nonce="n0nce">{"@type":"Organization","name":"Acme"}</script>');
   });
 
-  // Rendering it unnonced would emit a script the CSP refuses, which reads as a rendering bug in the
-  // browser console rather than as the missing nonce it is.
-  it("renders no script at all when the shell passed no nonce", async () => {
-    expect(await head({ title: "Org", jsonLd: { name: "Acme" } })).toBe("<title>Org</title>");
+  it("renders the data block without a nonce when the shell passed none, since CSP never governs a data block", async () => {
+    expect(await head({ title: "Org", jsonLd: { name: "Acme" } })).toBe(
+      '<title>Org</title><script type="application/ld+json">{"name":"Acme"}</script>',
+    );
   });
 
   it("escapes a payload that would otherwise close the script element early", async () => {

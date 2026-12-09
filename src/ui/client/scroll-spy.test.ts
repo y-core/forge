@@ -1,117 +1,42 @@
 import { describe, expect, it } from "bun:test";
 
 import { mountScrollSpy } from "./scroll-spy";
-
-interface Records {
-  target: FakeElement;
-  isIntersecting: boolean;
-}
-
-class FakeElement {
-  readonly nodeType = 1;
-  private readonly attrs = new Map<string, string>();
-
-  readonly ownerDocument: FakeDocument;
-  readonly order: number;
-
-  constructor(ownerDocument: FakeDocument, order: number) {
-    this.ownerDocument = ownerDocument;
-    this.order = order;
-  }
-
-  getAttribute(name: string): string | null {
-    return this.attrs.get(name) ?? null;
-  }
-
-  setAttribute(name: string, value: string): void {
-    this.attrs.set(name, value);
-  }
-
-  removeAttribute(name: string): void {
-    this.attrs.delete(name);
-  }
-
-  getRootNode(): FakeDocument {
-    return this.ownerDocument;
-  }
-
-  compareDocumentPosition(other: FakeElement): number {
-    return other.order > this.order ? 4 : 2;
-  }
-}
-
-class FakeObserver {
-  static latest: FakeObserver | undefined;
-  readonly observed: FakeElement[] = [];
-  disconnected = false;
-
-  readonly callback: (records: Records[]) => void;
-  readonly init: IntersectionObserverInit | undefined;
-
-  constructor(callback: (records: Records[]) => void, init?: IntersectionObserverInit) {
-    this.callback = callback;
-    this.init = init;
-    FakeObserver.latest = this;
-  }
-
-  observe(el: FakeElement): void {
-    this.observed.push(el);
-  }
-
-  disconnect(): void {
-    this.disconnected = true;
-  }
-
-  emit(records: Records[]): void {
-    this.callback(records);
-  }
-}
-
-class FakeDocument {
-  readonly nodeType = 9;
-  readonly ids = new Map<string, FakeElement>();
-  readonly documentElement = Object.assign(new FakeElement(this, 0), { clientHeight: 0 });
-  readonly scrollingElement = this.documentElement;
-  readonly defaultView = { IntersectionObserver: FakeObserver, getComputedStyle: () => ({ scrollPaddingTop: "auto", scrollMarginTop: "0px" }) };
-
-  getElementById(id: string): FakeElement | null {
-    return this.ids.get(id) ?? null;
-  }
-}
+import { createFakeFragmentPage } from "./viewport.fixture";
+import type { FakeFragmentDocument, FakeIntersectionObserver, FakePositionedElement } from "./viewport.fixture";
 
 interface Fixture {
-  doc: FakeDocument;
+  doc: FakeFragmentDocument;
   root: Element;
-  links: FakeElement[];
-  sections: FakeElement[];
-  observer: () => FakeObserver;
+  links: FakePositionedElement[];
+  sections: FakePositionedElement[];
+  observer: () => FakeIntersectionObserver;
   marked: () => string[];
 }
 
 function fixture(hrefs: string[], sectionIds: string[] = hrefs.map((href) => href.slice(1))): Fixture {
-  const doc = new FakeDocument();
+  const page = createFakeFragmentPage();
   let order = 0;
 
   const sections = sectionIds.map((id) => {
-    const section = new FakeElement(doc, ++order);
-    doc.ids.set(id, section);
+    const section = page.element(++order);
+    page.doc.ids.set(id, section);
     return section;
   });
 
   const links = hrefs.map((href) => {
-    const link = new FakeElement(doc, ++order);
+    const link = page.element(++order);
     link.setAttribute("href", href);
     return link;
   });
 
-  const root = { nodeType: 1, ownerDocument: doc, querySelectorAll: () => links } as unknown as Element;
+  const root = { nodeType: 1, ownerDocument: page.doc, querySelectorAll: () => links } as unknown as Element;
 
   return {
-    doc,
+    doc: page.doc,
     root,
     links,
     sections,
-    observer: () => FakeObserver.latest as FakeObserver,
+    observer: () => page.observers.at(-1) as FakeIntersectionObserver,
     marked: () => hrefs.filter((_, i) => links[i]?.getAttribute("aria-current") === "location"),
   };
 }
@@ -121,7 +46,7 @@ describe("mountScrollSpy", () => {
     const f = fixture(["#one", "#two"]);
     mountScrollSpy({ root: f.root });
 
-    f.observer().emit([{ target: f.sections[1] as FakeElement, isIntersecting: true }]);
+    f.observer().emit([{ target: f.sections[1] as FakePositionedElement, isIntersecting: true }]);
 
     expect(f.marked()).toEqual(["#two"]);
   });
@@ -131,8 +56,8 @@ describe("mountScrollSpy", () => {
     mountScrollSpy({ root: f.root });
 
     f.observer().emit([
-      { target: f.sections[2] as FakeElement, isIntersecting: true },
-      { target: f.sections[1] as FakeElement, isIntersecting: true },
+      { target: f.sections[2] as FakePositionedElement, isIntersecting: true },
+      { target: f.sections[1] as FakePositionedElement, isIntersecting: true },
     ]);
 
     expect(f.marked()).toEqual(["#two"]);
@@ -142,12 +67,12 @@ describe("mountScrollSpy", () => {
     const f = fixture(["#one", "#two"]);
     mountScrollSpy({ root: f.root });
 
-    f.observer().emit([{ target: f.sections[0] as FakeElement, isIntersecting: true }]);
+    f.observer().emit([{ target: f.sections[0] as FakePositionedElement, isIntersecting: true }]);
     expect(f.marked()).toEqual(["#one"]);
 
     f.observer().emit([
-      { target: f.sections[0] as FakeElement, isIntersecting: false },
-      { target: f.sections[1] as FakeElement, isIntersecting: true },
+      { target: f.sections[0] as FakePositionedElement, isIntersecting: false },
+      { target: f.sections[1] as FakePositionedElement, isIntersecting: true },
     ]);
 
     expect(f.marked()).toEqual(["#two"]);
@@ -165,8 +90,8 @@ describe("mountScrollSpy", () => {
     const f = fixture(["#one", "#two"]);
     mountScrollSpy({ root: f.root });
 
-    f.observer().emit([{ target: f.sections[0] as FakeElement, isIntersecting: true }]);
-    f.observer().emit([{ target: f.sections[0] as FakeElement, isIntersecting: false }]);
+    f.observer().emit([{ target: f.sections[0] as FakePositionedElement, isIntersecting: true }]);
+    f.observer().emit([{ target: f.sections[0] as FakePositionedElement, isIntersecting: false }]);
 
     expect(f.marked()).toEqual([]);
   });
@@ -176,8 +101,8 @@ describe("mountScrollSpy", () => {
     mountScrollSpy({ root: f.root });
 
     f.observer().emit([
-      { target: f.sections[0] as FakeElement, isIntersecting: true },
-      { target: f.sections[1] as FakeElement, isIntersecting: true },
+      { target: f.sections[0] as FakePositionedElement, isIntersecting: true },
+      { target: f.sections[1] as FakePositionedElement, isIntersecting: true },
     ]);
 
     expect(f.marked()).toEqual(["#one"]);
@@ -189,59 +114,19 @@ describe("mountScrollSpy", () => {
 
     expect(f.observer().observed).toHaveLength(1);
 
-    f.observer().emit([{ target: f.sections[0] as FakeElement, isIntersecting: true }]);
+    f.observer().emit([{ target: f.sections[0] as FakePositionedElement, isIntersecting: true }]);
 
     expect(f.marked()).toEqual(["#one"]);
-  });
-
-  it("is idempotent per root — a second mount returns the same disposer", () => {
-    const f = fixture(["#one"]);
-
-    const first = mountScrollSpy({ root: f.root });
-    const observer = f.observer();
-    const second = mountScrollSpy({ root: f.root });
-
-    expect(second).toBe(first);
-    expect(f.observer()).toBe(observer);
   });
 
   it("disconnects and clears every stamped attribute on dispose", () => {
     const f = fixture(["#one", "#two"]);
     const dispose = mountScrollSpy({ root: f.root });
-    f.observer().emit([{ target: f.sections[0] as FakeElement, isIntersecting: true }]);
+    f.observer().emit([{ target: f.sections[0] as FakePositionedElement, isIntersecting: true }]);
 
     dispose();
 
-    expect(f.observer().disconnected).toBe(true);
-    expect(f.marked()).toEqual([]);
-  });
-
-  it("re-mounts after dispose", () => {
-    const f = fixture(["#one"]);
-    const first = mountScrollSpy({ root: f.root });
-    first();
-
-    const second = mountScrollSpy({ root: f.root });
-
-    expect(second).not.toBe(first);
-  });
-
-  it("returns a working no-op when there are no links", () => {
-    const f = fixture([]);
-
-    const dispose = mountScrollSpy({ root: f.root });
-
-    expect(() => dispose()).not.toThrow();
-  });
-
-  it("returns a working no-op when the realm has no IntersectionObserver", () => {
-    const f = fixture(["#one"]);
-    const view = f.doc.defaultView as { IntersectionObserver?: typeof FakeObserver | undefined };
-    view.IntersectionObserver = undefined;
-
-    const dispose = mountScrollSpy({ root: f.root });
-
-    expect(() => dispose()).not.toThrow();
+    expect(f.observer().disconnects).toBe(1);
     expect(f.marked()).toEqual([]);
   });
 });

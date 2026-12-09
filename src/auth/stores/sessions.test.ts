@@ -15,26 +15,22 @@ import { createSecurityEventStore } from "./events";
 import { eventParams, securityEventText } from "./events.fixture";
 import { authSessionRevocation, authSessionRotation, createAuthSessionStore } from "./sessions";
 
-const USER_ID = generateUuidv7();
-const HASH = new Uint8Array(32).fill(7);
-const PREVIOUS = new Uint8Array(32).fill(8);
-const SESSION_ID = generateUuidv7();
-const OTHER_USER = generateUuidv7();
-const INPUT: AuthSessionInput = { tokenHash: HASH, userId: USER_ID, signedInAt: 1_000, signedInWith: "email-otp" };
+const fixedUserId = generateUuidv7();
+const fixedHash = new Uint8Array(32).fill(7);
+const previous = new Uint8Array(32).fill(8);
+const sessionId = generateUuidv7();
+const otherUser = generateUuidv7();
+const INPUT: AuthSessionInput = { tokenHash: fixedHash, userId: fixedUserId, signedInAt: 1_000, signedInWith: "email-otp" };
 
 const INSERT_SQL =
   "INSERT INTO auth_sessions (token_hash, user_id, signed_in_at, expires_at, step_up_at, id, step_up_kind, last_seen_at, device) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
 const RESOLVE_SQL =
   "SELECT auth_users.id, auth_users.email, auth_users.is_admin, auth_sessions.id AS session_id, auth_sessions.signed_in_at, auth_sessions.expires_at, auth_sessions.step_up_at, auth_sessions.step_up_kind, auth_sessions.last_seen_at, auth_sessions.device FROM auth_sessions JOIN auth_users ON auth_users.id = auth_sessions.user_id WHERE auth_sessions.token_hash = ? AND auth_sessions.expires_at > ? AND auth_users.deactivated_at IS NULL";
-const SIGNED_IN_SQL = securityEventText({ session: true });
-const STEPPED_UP_SQL = securityEventText({
-  user: "(SELECT user_id FROM auth_sessions WHERE token_hash = ?)",
-  session: true,
-  guard: "changes() > 0",
-});
+const signedInSql = securityEventText({ session: true });
+const steppedUpSql = securityEventText({ user: "(SELECT user_id FROM auth_sessions WHERE token_hash = ?)", session: true, guard: "changes() > 0" });
 const LIST_SQL =
   "SELECT id AS session_id, signed_in_at, expires_at, step_up_at, step_up_kind, last_seen_at, device FROM auth_sessions WHERE user_id = ? AND expires_at > ? AND last_seen_at > ? ORDER BY signed_in_at DESC, id DESC LIMIT ?";
-const REVOKED_SQL = securityEventText({ session: true, guard: "changes() > 0" });
+const revokedSql = securityEventText({ session: true, guard: "changes() > 0" });
 const TOUCH_SQL = "UPDATE auth_sessions SET last_seen_at = ? WHERE token_hash = ? AND last_seen_at <= ?";
 const TOUCH_INTERVAL_MS = AUTH_SESSION_IDLE_MS / 12;
 
@@ -69,10 +65,10 @@ function normalized(sql: string | undefined): string {
 
 function joinedRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    id: convertUuidToBytes(USER_ID),
+    id: convertUuidToBytes(fixedUserId),
     email: "Ada@Example.test",
     is_admin: 1,
-    session_id: convertUuidToBytes(SESSION_ID),
+    session_id: convertUuidToBytes(sessionId),
     signed_in_at: 1_000,
     expires_at: 9_000,
     step_up_at: 4_000,
@@ -99,8 +95,8 @@ describe("createAuthSessionStore — create", () => {
     expect(await createAuthSessionStore(client).create(INPUT, null)).toEqual({ ok: true, data: undefined });
     const params = db.calls[0]?.params ?? [];
     expect([db.calls.map((call) => normalized(call.sql)), params.slice(0, 5), params.slice(6), (params[5] as Uint8Array).length]).toEqual([
-      [INSERT_SQL, SIGNED_IN_SQL],
-      [HASH, convertUuidToBytes(USER_ID), 1_000, 1_000 + AUTH_SESSION_MAX_MS, null],
+      [INSERT_SQL, signedInSql],
+      [fixedHash, convertUuidToBytes(fixedUserId), 1_000, 1_000 + AUTH_SESSION_MAX_MS, null],
       [null, 1_000, null],
       16,
     ]);
@@ -136,54 +132,54 @@ describe("createAuthSessionStore — create", () => {
   it("deletes the replaced row ahead of the insert, in the same batch", async () => {
     const [client, db] = writerOf(() => 1);
     const batches = batchesOf(db);
-    await createAuthSessionStore(client).create(INPUT, PREVIOUS);
+    await createAuthSessionStore(client).create(INPUT, previous);
     expect({ batches, deleted: db.calls[0]?.params }).toEqual({
-      batches: [["DELETE FROM auth_sessions WHERE token_hash = ?", INSERT_SQL, SIGNED_IN_SQL]],
-      deleted: [PREVIOUS],
+      batches: [["DELETE FROM auth_sessions WHERE token_hash = ?", INSERT_SQL, signedInSql]],
+      deleted: [previous],
     });
   });
 
   it("records `signed-in` with the factor signed in with, naming the new session through its token's hash, in the insert's batch", async () => {
     const [client, db] = writerOf(() => 1);
     await createAuthSessionStore(client).create({ ...INPUT, signedInWith: "passkey" }, null);
-    expect(eventParams(db.calls[1]?.params)).toEqual(["event-id", convertUuidToBytes(USER_ID), "signed-in", "passkey", HASH, null, 1_000]);
+    expect(eventParams(db.calls[1]?.params)).toEqual(["event-id", convertUuidToBytes(fixedUserId), "signed-in", "passkey", fixedHash, null, 1_000]);
   });
 
   it("reports an owner id that is not a UUID as `reference`, and binds nothing", async () => {
     const [client, db] = writerOf(() => 1);
-    const created = await createAuthSessionStore(client).create({ ...INPUT, userId: "u9" }, PREVIOUS);
+    const created = await createAuthSessionStore(client).create({ ...INPUT, userId: "u9" }, previous);
     expect({ failure: failureOf(created), calls: db.calls }).toEqual({ failure: [true, "reference", "sessions.create"], calls: [] });
   });
 
   it("surfaces a D1 failure as one AuthStoreError naming the operation", async () => {
-    expect(failureOf(await createAuthSessionStore(failing()).create(INPUT, PREVIOUS))).toEqual([true, "unavailable", "sessions.create"]);
+    expect(failureOf(await createAuthSessionStore(failing()).create(INPUT, previous))).toEqual([true, "unavailable", "sessions.create"]);
   });
 });
 
 describe("createAuthSessionStore — resolve", () => {
   it("reads the row joined to its owner, live only past `at`, only while the owner is active and only when seen inside the idle bound", async () => {
     const [client, db] = clientOf(() => []);
-    await createAuthSessionStore(client).resolve(HASH, 5_000);
+    await createAuthSessionStore(client).resolve(fixedHash, 5_000);
     expect([normalized(db.calls[0]?.sql), db.calls[0]?.params]).toEqual([
       `${RESOLVE_SQL} AND auth_sessions.last_seen_at > ? LIMIT 1`,
-      [HASH, 5_000, 5_000 - AUTH_SESSION_IDLE_MS],
+      [fixedHash, 5_000, 5_000 - AUTH_SESSION_IDLE_MS],
     ]);
   });
 
   it("reads with no idle term when the idle bound is `null`", async () => {
     const [client, db] = clientOf(() => []);
-    await createAuthSessionStore(client, { idleTimeoutMs: null }).resolve(HASH, 5_000);
-    expect([normalized(db.calls[0]?.sql), db.calls[0]?.params]).toEqual([`${RESOLVE_SQL} LIMIT 1`, [HASH, 5_000]]);
+    await createAuthSessionStore(client, { idleTimeoutMs: null }).resolve(fixedHash, 5_000);
+    expect([normalized(db.calls[0]?.sql), db.calls[0]?.params]).toEqual([`${RESOLVE_SQL} LIMIT 1`, [fixedHash, 5_000]]);
   });
 
   it("maps every column of a live row onto the owner and the session", async () => {
     const [client] = clientOf(() => [joinedRow()]);
-    expect(await createAuthSessionStore(client).resolve(HASH, 5_000)).toEqual({
+    expect(await createAuthSessionStore(client).resolve(fixedHash, 5_000)).toEqual({
       ok: true,
       data: {
-        user: { id: USER_ID, email: "Ada@Example.test", isAdmin: true },
+        user: { id: fixedUserId, email: "Ada@Example.test", isAdmin: true },
         session: {
-          id: SESSION_ID,
+          id: sessionId,
           signedInAt: 1_000,
           expiresAt: 9_000,
           lastSeenAt: 4_500,
@@ -197,7 +193,7 @@ describe("createAuthSessionStore — resolve", () => {
 
   it("names the owner's columns rather than selecting them all, and carries no owner field past `id`, `email` and `isAdmin`", async () => {
     const [client, db] = clientOf(() => [joinedRow({ email_key: "ada@example.test", webauthn_id: new Uint8Array([1]), created_at: 100 })]);
-    const found = await createAuthSessionStore(client).resolve(HASH, 5_000);
+    const found = await createAuthSessionStore(client).resolve(fixedHash, 5_000);
     expect({ star: db.calls[0]?.sql.includes("*"), keys: found.ok && Object.keys(found.data?.user ?? {}).sort() }).toEqual({
       star: false,
       keys: ["email", "id", "isAdmin"],
@@ -206,27 +202,27 @@ describe("createAuthSessionStore — resolve", () => {
 
   it("carries a row never stepped up as `stepUpAt: null` and `stepUpKind: null`", async () => {
     const [client] = clientOf(() => [joinedRow({ step_up_at: null, step_up_kind: null })]);
-    const found = await createAuthSessionStore(client).resolve(HASH, 5_000);
+    const found = await createAuthSessionStore(client).resolve(fixedHash, 5_000);
     expect(found.ok && [found.data?.session.stepUpAt, found.data?.session.stepUpKind]).toEqual([null, null]);
   });
 
   it("reports a row read back without a session id as `unavailable`, never as a session", async () => {
     const [client] = clientOf(() => [joinedRow({ session_id: null })]);
-    expect(failureOf(await createAuthSessionStore(client).resolve(HASH, 5_000))).toEqual([true, "unavailable", "sessions.resolve"]);
+    expect(failureOf(await createAuthSessionStore(client).resolve(fixedHash, 5_000))).toEqual([true, "unavailable", "sessions.resolve"]);
   });
 
   it("answers `null` when the statement selects no row — expired, deactivated or unknown alike", async () => {
     const [client] = clientOf(() => []);
-    expect(await createAuthSessionStore(client).resolve(HASH, 5_000)).toEqual({ ok: true, data: null });
+    expect(await createAuthSessionStore(client).resolve(fixedHash, 5_000)).toEqual({ ok: true, data: null });
   });
 
   it("reports a row whose owner id will not decode as `unavailable`, rather than throwing", async () => {
     const [client] = clientOf(() => [joinedRow({ id: new Uint8Array([1, 2]) })]);
-    expect(failureOf(await createAuthSessionStore(client).resolve(HASH, 5_000))).toEqual([true, "unavailable", "sessions.resolve"]);
+    expect(failureOf(await createAuthSessionStore(client).resolve(fixedHash, 5_000))).toEqual([true, "unavailable", "sessions.resolve"]);
   });
 
   it("surfaces a D1 failure as one AuthStoreError naming the operation", async () => {
-    expect(failureOf(await createAuthSessionStore(failing()).resolve(HASH, 5_000))).toEqual([true, "unavailable", "sessions.resolve"]);
+    expect(failureOf(await createAuthSessionStore(failing()).resolve(fixedHash, 5_000))).toEqual([true, "unavailable", "sessions.resolve"]);
   });
 });
 
@@ -234,7 +230,7 @@ describe("createAuthSessionStore — idle timeout", () => {
   const SIGNED_IN = 1_000_000;
 
   async function signedInStore(options?: Parameters<typeof createAuthSessionStore>[1]) {
-    const db = createFakeAuthD1([{ id: USER_ID, email: "ada@example.test" }]);
+    const db = createFakeAuthD1([{ id: fixedUserId, email: "ada@example.test" }]);
     const store = createAuthSessionStore(createD1Client(db, { logger: nullLogger }), options);
     await store.create({ ...INPUT, signedInAt: SIGNED_IN }, null);
     const touches = () => db.calls.filter((call) => normalized(call.sql) === TOUCH_SQL).length;
@@ -242,13 +238,13 @@ describe("createAuthSessionStore — idle timeout", () => {
   }
 
   const resolvedAt = async (store: ReturnType<typeof createAuthSessionStore>, at: number) => {
-    const found = await store.resolve(HASH, at);
+    const found = await store.resolve(fixedHash, at);
     return found.ok ? (found.data?.user.id ?? null) : "failed";
   };
 
   it("stops resolving a session unseen for 24 hours when no idle bound is configured, and resolves it a moment before", async () => {
     const { store } = await signedInStore();
-    expect(await resolvedAt(store, SIGNED_IN + 86_400_000 - 1)).toBe(USER_ID);
+    expect(await resolvedAt(store, SIGNED_IN + 86_400_000 - 1)).toBe(fixedUserId);
     const { store: idle } = await signedInStore();
     expect(await resolvedAt(idle, SIGNED_IN + 86_400_000)).toBeNull();
   });
@@ -271,13 +267,13 @@ describe("createAuthSessionStore — idle timeout", () => {
 
   it("keeps resolving a session that is used, since each use inside the bound starts it over", async () => {
     const { store } = await signedInStore();
-    expect(await resolvedAt(store, SIGNED_IN + AUTH_SESSION_IDLE_MS - 1)).toBe(USER_ID);
-    expect(await resolvedAt(store, SIGNED_IN + 2 * AUTH_SESSION_IDLE_MS - 2)).toBe(USER_ID);
+    expect(await resolvedAt(store, SIGNED_IN + AUTH_SESSION_IDLE_MS - 1)).toBe(fixedUserId);
+    expect(await resolvedAt(store, SIGNED_IN + 2 * AUTH_SESSION_IDLE_MS - 2)).toBe(fixedUserId);
   });
 
   it("resolves a long-unused session until its absolute expiry when the idle bound is `null`", async () => {
     const { store } = await signedInStore({ idleTimeoutMs: null });
-    expect(await resolvedAt(store, SIGNED_IN + AUTH_SESSION_MAX_MS - 1)).toBe(USER_ID);
+    expect(await resolvedAt(store, SIGNED_IN + AUTH_SESSION_MAX_MS - 1)).toBe(fixedUserId);
     expect(await resolvedAt(store, SIGNED_IN + AUTH_SESSION_MAX_MS)).toBeNull();
   });
 
@@ -292,7 +288,7 @@ describe("createAuthSessionStore — idle timeout", () => {
     expect({ inside, past: touches(), params: touch?.params }).toEqual({
       inside: 0,
       past: 1,
-      params: [SIGNED_IN + TOUCH_INTERVAL_MS, HASH, SIGNED_IN],
+      params: [SIGNED_IN + TOUCH_INTERVAL_MS, fixedHash, SIGNED_IN],
     });
   });
 
@@ -308,8 +304,8 @@ describe("createAuthSessionStore — idle timeout", () => {
     const [client] = clientOf(() => [joinedRow({ last_seen_at: 0 })], {
       failOn: (sql) => (normalized(sql) === TOUCH_SQL ? new Error("D1_ERROR: network connection lost") : null),
     });
-    const found = await createAuthSessionStore(client).resolve(HASH, 5_000_000);
-    expect(found.ok && found.data?.user.id).toBe(USER_ID);
+    const found = await createAuthSessionStore(client).resolve(fixedHash, 5_000_000);
+    expect(found.ok && found.data?.user.id).toBe(fixedUserId);
   });
 
   it("refuses an idle bound shorter than five minutes", () => {
@@ -336,13 +332,13 @@ describe("createAuthSessionStore — absolute lifetime", () => {
   const DAY_MS = 86_400_000;
 
   async function storeWith(options: Parameters<typeof createAuthSessionStore>[1]) {
-    const store = createAuthSessionStore(createD1Client(createFakeAuthD1([{ id: USER_ID, email: "ada@example.test" }])), options);
+    const store = createAuthSessionStore(createD1Client(createFakeAuthD1([{ id: fixedUserId, email: "ada@example.test" }])), options);
     await store.create({ ...INPUT, signedInAt: SIGNED_IN }, null);
     return store;
   }
 
   const resolves = async (store: ReturnType<typeof createAuthSessionStore>, at: number) => {
-    const found = await store.resolve(HASH, at);
+    const found = await store.resolve(fixedHash, at);
     return found.ok && found.data !== null;
   };
 
@@ -352,13 +348,13 @@ describe("createAuthSessionStore — absolute lifetime", () => {
   });
 
   it("lasts seven days when no lifetime is configured", async () => {
-    const found = await (await storeWith({ idleTimeoutMs: null })).resolve(HASH, SIGNED_IN);
+    const found = await (await storeWith({ idleTimeoutMs: null })).resolve(fixedHash, SIGNED_IN);
     expect(found.ok && found.data?.session.expiresAt).toBe(SIGNED_IN + 7 * DAY_MS);
   });
 
   it("defaults the idle bound to a lifetime shorter than it, rather than refusing the pair", async () => {
     const [client, db] = clientOf(() => []);
-    await createAuthSessionStore(client, { absoluteLifetimeMs: 3_600_000 }).resolve(HASH, 5_000_000);
+    await createAuthSessionStore(client, { absoluteLifetimeMs: 3_600_000 }).resolve(fixedHash, 5_000_000);
     expect(db.calls[0]?.params[2]).toBe(5_000_000 - 3_600_000);
   });
 
@@ -395,7 +391,7 @@ describe("createAuthSessionStore — absolute lifetime", () => {
     const store = await storeWith({ absoluteLifetimeMs: DAY_MS, idleTimeoutMs: 3_600_000 });
     const NEXT = new Uint8Array(32).fill(9);
     const HALF_HOUR = 1_800_000;
-    let held = HASH;
+    let held = fixedHash;
     const used: boolean[] = [];
     for (let at = SIGNED_IN + HALF_HOUR; at < SIGNED_IN + DAY_MS; at += HALF_HOUR) {
       if (at === SIGNED_IN + DAY_MS / 2) {
@@ -422,18 +418,17 @@ describe("createAuthSessionStore — rotate", () => {
   it("moves the row onto the new hash in one in-place update, recording the step-up's time and kind", async () => {
     const [client, db] = writerOf(() => 1);
     const batches = batchesOf(db);
-    expect(await createAuthSessionStore(client).rotate(HASH, NEXT, { at: 4_000, kind: "passkey" })).toEqual({ ok: true, data: true });
+    expect(await createAuthSessionStore(client).rotate(fixedHash, NEXT, { at: 4_000, kind: "passkey" })).toEqual({ ok: true, data: true });
     expect({ batches, params: db.calls.map((call) => eventParams(call.params)) }).toEqual({
-      batches: [["UPDATE auth_sessions SET token_hash = ?, step_up_at = ?, step_up_kind = ? WHERE token_hash = ?", STEPPED_UP_SQL]],
+      batches: [["UPDATE auth_sessions SET token_hash = ?, step_up_at = ?, step_up_kind = ? WHERE token_hash = ?", steppedUpSql]],
       params: [
-        [NEXT, 4_000, "passkey", HASH],
+        [NEXT, 4_000, "passkey", fixedHash],
         ["event-id", NEXT, "stepped-up", "passkey", NEXT, null, 4_000],
       ],
     });
   });
 
   it("records `stepped-up` only where the rotation moved a row, reading it through the new hash", async () => {
-    // The fake answers `changes() > 0` from the write before it, as SQLite does.
     let changed = 0;
     let recorded = 0;
     const [client] = writerOf((sql) => {
@@ -442,7 +437,7 @@ describe("createAuthSessionStore — rotate", () => {
       recorded += lands;
       return lands;
     });
-    expect({ rotated: await createAuthSessionStore(client).rotate(HASH, NEXT, { at: 4_000, kind: "passkey" }), recorded }).toEqual({
+    expect({ rotated: await createAuthSessionStore(client).rotate(fixedHash, NEXT, { at: 4_000, kind: "passkey" }), recorded }).toEqual({
       rotated: { ok: true, data: false },
       recorded: 0,
     });
@@ -450,19 +445,19 @@ describe("createAuthSessionStore — rotate", () => {
 
   it("writes only the hash when no step-up is given, so every other column stays as it was, and records no event", async () => {
     const [client, db] = writerOf(() => 1);
-    expect(await createAuthSessionStore(client).rotate(HASH, NEXT)).toEqual({ ok: true, data: true });
+    expect(await createAuthSessionStore(client).rotate(fixedHash, NEXT)).toEqual({ ok: true, data: true });
     expect(db.calls.map((call) => [normalized(call.sql), call.params])).toEqual([
-      ["UPDATE auth_sessions SET token_hash = ? WHERE token_hash = ?", [NEXT, HASH]],
+      ["UPDATE auth_sessions SET token_hash = ? WHERE token_hash = ?", [NEXT, fixedHash]],
     ]);
   });
 
   it("answers false when no row carries the hash", async () => {
     const [client] = writerOf(() => 0);
-    expect(await createAuthSessionStore(client).rotate(HASH, NEXT, { at: 4_000, kind: "passkey" })).toEqual({ ok: true, data: false });
+    expect(await createAuthSessionStore(client).rotate(fixedHash, NEXT, { at: 4_000, kind: "passkey" })).toEqual({ ok: true, data: false });
   });
 
   it("surfaces a D1 failure as one AuthStoreError naming the operation", async () => {
-    expect(failureOf(await createAuthSessionStore(failing()).rotate(HASH, NEXT, { at: 4_000, kind: "passkey" }))).toEqual([
+    expect(failureOf(await createAuthSessionStore(failing()).rotate(fixedHash, NEXT, { at: 4_000, kind: "passkey" }))).toEqual([
       true,
       "unavailable",
       "sessions.rotate",
@@ -473,17 +468,17 @@ describe("createAuthSessionStore — rotate", () => {
 describe("createAuthSessionStore — remove", () => {
   it("deletes the row the hash names", async () => {
     const [client, db] = writerOf(() => 1);
-    expect(await createAuthSessionStore(client).remove(HASH)).toEqual({ ok: true, data: true });
-    expect([normalized(db.calls[0]?.sql), db.calls[0]?.params]).toEqual(["DELETE FROM auth_sessions WHERE token_hash = ?", [HASH]]);
+    expect(await createAuthSessionStore(client).remove(fixedHash)).toEqual({ ok: true, data: true });
+    expect([normalized(db.calls[0]?.sql), db.calls[0]?.params]).toEqual(["DELETE FROM auth_sessions WHERE token_hash = ?", [fixedHash]]);
   });
 
   it("answers false when no row carries the hash", async () => {
     const [client] = writerOf(() => 0);
-    expect(await createAuthSessionStore(client).remove(HASH)).toEqual({ ok: true, data: false });
+    expect(await createAuthSessionStore(client).remove(fixedHash)).toEqual({ ok: true, data: false });
   });
 
   it("surfaces a D1 failure as one AuthStoreError naming the operation", async () => {
-    expect(failureOf(await createAuthSessionStore(failing()).remove(HASH))).toEqual([true, "unavailable", "sessions.remove"]);
+    expect(failureOf(await createAuthSessionStore(failing()).remove(fixedHash))).toEqual([true, "unavailable", "sessions.remove"]);
   });
 });
 
@@ -503,30 +498,30 @@ function sessionRow(id: string, signedInAt: number, overrides: Record<string, un
 describe("createAuthSessionStore — listByUser", () => {
   it("reads the owner's sessions live at `at` under the idle bound, newest sign-in first, at most a page", async () => {
     const [client, db] = clientOf(() => []);
-    await createAuthSessionStore(client).listByUser(USER_ID, 5_000);
+    await createAuthSessionStore(client).listByUser(fixedUserId, 5_000);
     expect([normalized(db.calls[0]?.sql), db.calls[0]?.params]).toEqual([
       LIST_SQL,
-      [convertUuidToBytes(USER_ID), 5_000, 5_000 - AUTH_SESSION_IDLE_MS, 50],
+      [convertUuidToBytes(fixedUserId), 5_000, 5_000 - AUTH_SESSION_IDLE_MS, 50],
     ]);
   });
 
   it("reads with no idle term when the idle bound is `null`", async () => {
     const [client, db] = clientOf(() => []);
-    await createAuthSessionStore(client, { idleTimeoutMs: null }).listByUser(USER_ID, 5_000);
+    await createAuthSessionStore(client, { idleTimeoutMs: null }).listByUser(fixedUserId, 5_000);
     expect(normalized(db.calls[0]?.sql)).toBe(LIST_SQL.replace(" AND last_seen_at > ?", ""));
   });
 
   it("maps every row to a session record and never to its token's hash", async () => {
     const other = generateUuidv7();
     const [client] = clientOf(() => [
-      sessionRow(SESSION_ID, 2_000, { device: "Chrome on Android", step_up_at: 2_100, step_up_kind: "passkey" }),
+      sessionRow(sessionId, 2_000, { device: "Chrome on Android", step_up_at: 2_100, step_up_kind: "passkey" }),
       sessionRow(other, 1_000),
     ]);
-    expect(await createAuthSessionStore(client).listByUser(USER_ID, 5_000)).toEqual({
+    expect(await createAuthSessionStore(client).listByUser(fixedUserId, 5_000)).toEqual({
       ok: true,
       data: [
         {
-          id: SESSION_ID,
+          id: sessionId,
           signedInAt: 2_000,
           expiresAt: 9_000,
           lastSeenAt: 2_000,
@@ -540,7 +535,7 @@ describe("createAuthSessionStore — listByUser", () => {
   });
 
   it("answers none for an owner id that is not a UUID, and binds nothing", async () => {
-    const [client, db] = clientOf(() => [sessionRow(SESSION_ID, 1_000)]);
+    const [client, db] = clientOf(() => [sessionRow(sessionId, 1_000)]);
     expect({ listed: await createAuthSessionStore(client).listByUser("u9", 5_000), calls: db.calls }).toEqual({
       listed: { ok: true, data: [] },
       calls: [],
@@ -548,12 +543,12 @@ describe("createAuthSessionStore — listByUser", () => {
   });
 
   it("reports a row that will not decode as `unavailable`, rather than throwing", async () => {
-    const [client] = clientOf(() => [sessionRow(SESSION_ID, 1_000, { session_id: null })]);
-    expect(failureOf(await createAuthSessionStore(client).listByUser(USER_ID, 5_000))).toEqual([true, "unavailable", "sessions.listByUser"]);
+    const [client] = clientOf(() => [sessionRow(sessionId, 1_000, { session_id: null })]);
+    expect(failureOf(await createAuthSessionStore(client).listByUser(fixedUserId, 5_000))).toEqual([true, "unavailable", "sessions.listByUser"]);
   });
 
   it("surfaces a D1 failure as one AuthStoreError naming the operation", async () => {
-    expect(failureOf(await createAuthSessionStore(failing()).listByUser(USER_ID, 5_000))).toEqual([true, "unavailable", "sessions.listByUser"]);
+    expect(failureOf(await createAuthSessionStore(failing()).listByUser(fixedUserId, 5_000))).toEqual([true, "unavailable", "sessions.listByUser"]);
   });
 });
 
@@ -561,34 +556,37 @@ describe("createAuthSessionStore — revoke", () => {
   it("deletes the one session the id names among the owner's, sparing the acting one, and records `sessions-revoked` in the same batch", async () => {
     const [client, db] = writerOf(() => 1);
     const batches = batchesOf(db);
-    expect(await createAuthSessionStore(client).revoke(USER_ID, SESSION_ID, 6_000, { keep: HASH })).toEqual({ ok: true, data: true });
+    expect(await createAuthSessionStore(client).revoke(fixedUserId, sessionId, 6_000, { sessionTokenHash: fixedHash })).toEqual({
+      ok: true,
+      data: true,
+    });
     expect({ batches, params: [db.calls[0]?.params, eventParams(db.calls[1]?.params)] }).toEqual({
-      batches: [["DELETE FROM auth_sessions WHERE user_id = ? AND token_hash != ? AND id = ?", REVOKED_SQL]],
+      batches: [["DELETE FROM auth_sessions WHERE user_id = ? AND token_hash != ? AND id = ?", revokedSql]],
       params: [
-        [convertUuidToBytes(USER_ID), HASH, convertUuidToBytes(SESSION_ID)],
-        ["event-id", convertUuidToBytes(USER_ID), "sessions-revoked", null, HASH, null, 6_000],
+        [convertUuidToBytes(fixedUserId), fixedHash, convertUuidToBytes(sessionId)],
+        ["event-id", convertUuidToBytes(fixedUserId), "sessions-revoked", null, fixedHash, null, 6_000],
       ],
     });
   });
 
   it("deletes nothing and records nothing for another user's session or the acting one", async () => {
     const db = createFakeAuthD1([
-      { id: USER_ID, email: "ada@example.test" },
-      { id: OTHER_USER, email: "grace@example.test" },
+      { id: fixedUserId, email: "ada@example.test" },
+      { id: otherUser, email: "grace@example.test" },
     ]);
     const store = createAuthSessionStore(createD1Client(db, { logger: nullLogger }));
     await store.create(INPUT, null);
-    await store.create({ ...INPUT, tokenHash: PREVIOUS, userId: OTHER_USER }, null);
-    const [own] = await listed(store, USER_ID);
-    const [theirs] = await listed(store, OTHER_USER);
+    await store.create({ ...INPUT, tokenHash: previous, userId: otherUser }, null);
+    const [own] = await listed(store, fixedUserId);
+    const [theirs] = await listed(store, otherUser);
     const outcomes = [
-      await store.revoke(USER_ID, theirs ?? "", 6_000, { keep: HASH }),
-      await store.revoke(USER_ID, own ?? "", 6_000, { keep: HASH }),
+      await store.revoke(fixedUserId, theirs ?? "", 6_000, { sessionTokenHash: fixedHash }),
+      await store.revoke(fixedUserId, own ?? "", 6_000, { sessionTokenHash: fixedHash }),
     ];
-    const events = await createSecurityEventStore(createD1Client(db)).listByUser(USER_ID);
+    const events = await createSecurityEventStore(createD1Client(db)).listByUser(fixedUserId);
     expect({
       outcomes,
-      left: [(await listed(store, USER_ID)).length, (await listed(store, OTHER_USER)).length],
+      left: [(await listed(store, fixedUserId)).length, (await listed(store, otherUser)).length],
       revokedEvents: events.ok && events.data.filter((event) => event.type === "sessions-revoked").length,
     }).toEqual({
       outcomes: [
@@ -604,14 +602,14 @@ describe("createAuthSessionStore — revoke", () => {
     const [client, db] = writerOf(() => 1);
     const store = createAuthSessionStore(client);
     expect([
-      await store.revoke("u9", SESSION_ID, 6_000, { keep: HASH }),
-      await store.revoke(USER_ID, "s9", 6_000, { keep: HASH }),
+      await store.revoke("u9", sessionId, 6_000, { sessionTokenHash: fixedHash }),
+      await store.revoke(fixedUserId, "s9", 6_000, { sessionTokenHash: fixedHash }),
       db.calls,
     ]).toEqual([{ ok: true, data: false }, { ok: true, data: false }, []]);
   });
 
   it("surfaces a D1 failure as one AuthStoreError naming the operation", async () => {
-    expect(failureOf(await createAuthSessionStore(failing()).revoke(USER_ID, SESSION_ID, 6_000, { keep: HASH }))).toEqual([
+    expect(failureOf(await createAuthSessionStore(failing()).revoke(fixedUserId, sessionId, 6_000, { sessionTokenHash: fixedHash }))).toEqual([
       true,
       "unavailable",
       "sessions.revoke",
@@ -623,36 +621,39 @@ describe("createAuthSessionStore — revokeOthers", () => {
   it("deletes the owner's rows except the one kept, records `sessions-revoked` behind the delete in the same batch, and answers how many went", async () => {
     const [client, db] = writerOf((sql) => (sql.includes("auth_security_events") ? 1 : 2));
     const batches = batchesOf(db);
-    expect(await createAuthSessionStore(client).revokeOthers(USER_ID, 6_000, { keep: HASH })).toEqual({ ok: true, data: 2 });
+    expect(await createAuthSessionStore(client).revokeOthers(fixedUserId, 6_000, { sessionTokenHash: fixedHash })).toEqual({ ok: true, data: 2 });
     expect({ batches, params: [db.calls[0]?.params, eventParams(db.calls[1]?.params)] }).toEqual({
-      batches: [["DELETE FROM auth_sessions WHERE user_id = ? AND token_hash != ?", REVOKED_SQL]],
+      batches: [["DELETE FROM auth_sessions WHERE user_id = ? AND token_hash != ?", revokedSql]],
       params: [
-        [convertUuidToBytes(USER_ID), HASH],
-        ["event-id", convertUuidToBytes(USER_ID), "sessions-revoked", null, HASH, null, 6_000],
+        [convertUuidToBytes(fixedUserId), fixedHash],
+        ["event-id", convertUuidToBytes(fixedUserId), "sessions-revoked", null, fixedHash, null, 6_000],
       ],
     });
   });
 
   it("omits the spared-session term entirely when no session is kept, so every row goes and none is bound to `!= NULL`", async () => {
     const [client, db] = writerOf(() => 1);
-    await createAuthSessionStore(client).revokeOthers(USER_ID, 6_000, { keep: null });
+    await createAuthSessionStore(client).revokeOthers(fixedUserId, 6_000, { sessionTokenHash: null });
     expect([normalized(db.calls[0]?.sql), db.calls[0]?.params, normalized(db.calls[1]?.sql)]).toEqual([
       "DELETE FROM auth_sessions WHERE user_id = ?",
-      [convertUuidToBytes(USER_ID)],
+      [convertUuidToBytes(fixedUserId)],
       securityEventText({ guard: "changes() > 0" }),
     ]);
   });
 
-  it("revokes every session with `keep: null`, and records `sessions-revoked` only when one went", async () => {
-    const db = createFakeAuthD1([{ id: USER_ID, email: "ada@example.test" }]);
+  it("revokes every session with `sessionTokenHash: null`, and records `sessions-revoked` only when one went", async () => {
+    const db = createFakeAuthD1([{ id: fixedUserId, email: "ada@example.test" }]);
     const store = createAuthSessionStore(createD1Client(db, { logger: nullLogger }));
     await store.create(INPUT, null);
-    await store.create({ ...INPUT, tokenHash: PREVIOUS }, null);
-    const revoked = [await store.revokeOthers(USER_ID, 6_000, { keep: null }), await store.revokeOthers(USER_ID, 6_000, { keep: null })];
-    const events = await createSecurityEventStore(createD1Client(db)).listByUser(USER_ID);
+    await store.create({ ...INPUT, tokenHash: previous }, null);
+    const revoked = [
+      await store.revokeOthers(fixedUserId, 6_000, { sessionTokenHash: null }),
+      await store.revokeOthers(fixedUserId, 6_000, { sessionTokenHash: null }),
+    ];
+    const events = await createSecurityEventStore(createD1Client(db)).listByUser(fixedUserId);
     expect({
       revoked,
-      left: await listed(store, USER_ID),
+      left: await listed(store, fixedUserId),
       recorded: events.ok && events.data.filter((event) => event.type === "sessions-revoked").map((event) => [event.sessionId, event.at]),
     }).toEqual({
       revoked: [
@@ -666,14 +667,14 @@ describe("createAuthSessionStore — revokeOthers", () => {
 
   it("answers 0 for an owner id that is not a UUID, and binds nothing", async () => {
     const [client, db] = writerOf(() => 2);
-    expect({ revoked: await createAuthSessionStore(client).revokeOthers("u9", 6_000, { keep: HASH }), calls: db.calls }).toEqual({
+    expect({ revoked: await createAuthSessionStore(client).revokeOthers("u9", 6_000, { sessionTokenHash: fixedHash }), calls: db.calls }).toEqual({
       revoked: { ok: true, data: 0 },
       calls: [],
     });
   });
 
   it("surfaces a D1 failure as one AuthStoreError naming the operation", async () => {
-    expect(failureOf(await createAuthSessionStore(failing()).revokeOthers(USER_ID, 6_000, { keep: HASH }))).toEqual([
+    expect(failureOf(await createAuthSessionStore(failing()).revokeOthers(fixedUserId, 6_000, { sessionTokenHash: fixedHash }))).toEqual([
       true,
       "unavailable",
       "sessions.revokeOthers",
@@ -683,33 +684,36 @@ describe("createAuthSessionStore — revokeOthers", () => {
 
 describe("authSessionRevocation", () => {
   it("spares the kept session and appends the guard as one more term", () => {
-    const fragment = authSessionRevocation(convertUuidToBytes(USER_ID), HASH, sqlFragment`changes() > 0`);
+    const fragment = authSessionRevocation(convertUuidToBytes(fixedUserId), fixedHash, sqlFragment`changes() > 0`);
     expect([normalized(fragment.text), fragment.params]).toEqual([
       "DELETE FROM auth_sessions WHERE user_id = ? AND token_hash != ? AND changes() > 0",
-      [convertUuidToBytes(USER_ID), HASH],
+      [convertUuidToBytes(fixedUserId), fixedHash],
     ]);
   });
 
   it("drops the spared-session term with no session to keep, since `token_hash != NULL` would match no row", () => {
-    const fragment = authSessionRevocation(convertUuidToBytes(USER_ID), null);
-    expect([normalized(fragment.text), fragment.params]).toEqual(["DELETE FROM auth_sessions WHERE user_id = ?", [convertUuidToBytes(USER_ID)]]);
+    const fragment = authSessionRevocation(convertUuidToBytes(fixedUserId), null);
+    expect([normalized(fragment.text), fragment.params]).toEqual([
+      "DELETE FROM auth_sessions WHERE user_id = ?",
+      [convertUuidToBytes(fixedUserId)],
+    ]);
   });
 });
 
 describe("authSessionRotation", () => {
   it("appends a bare guard as one more term", () => {
-    const [fragment] = authSessionRotation({ replaces: PREVIOUS, tokenHash: HASH }, undefined, sqlFragment`changes() > 0`);
+    const [fragment] = authSessionRotation({ replaces: previous, tokenHash: fixedHash }, undefined, sqlFragment`changes() > 0`);
     expect([normalized(fragment?.text ?? ""), fragment?.params]).toEqual([
       "UPDATE auth_sessions SET token_hash = ? WHERE token_hash = ? AND changes() > 0",
-      [HASH, PREVIOUS],
+      [fixedHash, previous],
     ]);
   });
 
   it("adds no trailing term without a guard", () => {
-    const [fragment] = authSessionRotation({ replaces: PREVIOUS, tokenHash: HASH });
+    const [fragment] = authSessionRotation({ replaces: previous, tokenHash: fixedHash });
     expect([normalized(fragment?.text ?? ""), fragment?.params]).toEqual([
       "UPDATE auth_sessions SET token_hash = ? WHERE token_hash = ?",
-      [HASH, PREVIOUS],
+      [fixedHash, previous],
     ]);
   });
 });

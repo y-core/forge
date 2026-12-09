@@ -29,8 +29,12 @@ describe("BORDERS", () => {
     expect(Object.keys(BORDERS)).toEqual(["none", "ascii", "single", "markdown"]);
   });
 
-  it("is frozen, so a caller cannot swap a preset for the whole process", () => {
-    expect(Object.isFrozen(BORDERS)).toBe(true);
+  it("refuses a write to a preset, a slot or a slot's character, so no caller can redraw every grid in the process", () => {
+    const writable = BORDERS as unknown as Record<string, Record<string, { char: string }>>;
+    expect(() => (writable.single = {})).toThrow(TypeError);
+    expect(() => ((writable.single as Record<string, unknown>).topLeft = { char: "x", width: 1 })).toThrow(TypeError);
+    expect(() => ((BORDERS.none.topLeft as { char: string }).char = "#")).toThrow(TypeError);
+    expect([BORDERS.single.topLeft.char, BORDERS.none.topLeft.char, BORDERS.markdown.topLeft.char]).toEqual(["┌", "", ""]);
   });
 
   for (const preset of ["none", "ascii", "single", "markdown"] as const) {

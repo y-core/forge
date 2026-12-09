@@ -6,7 +6,6 @@ const GO_SAVING = 0.15;
 
 const RERUN_BAND = 0.05;
 
-// Billing weights relative to an uncached input token; an assumption about the price list, not read from it.
 const BILLED_WEIGHTS = { input: 1, cacheCreation: 1.25, cacheRead: 0.1, output: 5 } as const;
 
 function median(values: readonly number[]): number {
@@ -27,11 +26,6 @@ function billedTokens(run: RunRecord): number {
   return input * w.input + cacheCreation * w.cacheCreation + cacheRead * w.cacheRead + output * w.output;
 }
 
-function recordedMedian(values: readonly (number | undefined)[]): number | undefined {
-  const recorded = values.filter((value) => value !== undefined);
-  return recorded.length === 0 ? undefined : median(recorded);
-}
-
 function verdictCount(records: readonly { traps: Record<string, TrapVerdict> }[], verdict: TrapVerdict): number {
   return records.reduce((sum, record) => sum + Object.values(record.traps).filter((each) => each === verdict).length, 0);
 }
@@ -43,7 +37,6 @@ function valid<T extends { invalid: string | null }>(records: readonly T[]): T[]
 interface Figures {
   acceptance: number;
   through: number;
-  /** `undefined` when no valid calibration review fired a trap, so recall was never measured. */
   recall: number | undefined;
   tokens: number;
   billed: number;
@@ -52,7 +45,7 @@ interface Figures {
   cacheRead: number;
   cacheCreation: number;
   output: number;
-  toolSearchCalls: number | undefined;
+  toolSearchCalls: number;
 }
 
 function figures(result: TaskResult): Figures {
@@ -72,7 +65,7 @@ function figures(result: TaskResult): Figures {
     cacheRead: median(valids.map((run) => run.author.tokens.cacheRead)),
     cacheCreation: median(valids.map((run) => run.author.tokens.cacheCreation)),
     output: median(valids.map((run) => run.author.tokens.output)),
-    toolSearchCalls: recordedMedian(valids.map((run) => run.author.toolSearchCalls)),
+    toolSearchCalls: median(valids.map((run) => run.author.toolSearchCalls)),
   };
 }
 
@@ -86,11 +79,6 @@ function percent(value: number): string {
   return `${Math.round(value * 100)}%`;
 }
 
-function orUnrecorded(value: number | undefined, show: (value: number) => string = String): string {
-  return value === undefined ? "unrecorded" : show(value);
-}
-
-// Recall a round could not measure is no evidence it held, so losing the measurement counts as a fall.
 function recallFell(before: number | undefined, after: number | undefined): boolean {
   return before !== undefined && (after === undefined || after < before);
 }
@@ -117,13 +105,11 @@ function compareTask(
     ["median prompt tokens", String(a.tokens), String(b.tokens), b.tokens > a.tokens * (1 + COST_TOLERANCE)],
     ["median billed tokens", String(Math.round(a.billed)), String(Math.round(b.billed)), b.billed > a.billed * (1 + COST_TOLERANCE)],
     ["median tool calls", String(a.toolCalls), String(b.toolCalls), b.toolCalls > a.toolCalls * (1 + COST_TOLERANCE)],
-    // The breakdown behind the token rows, read beside them; the rows above already decide a regression.
     ["median turns", String(a.turns), String(b.turns), false],
     ["median cache-read tokens", String(a.cacheRead), String(b.cacheRead), false],
     ["median cache-creation tokens", String(a.cacheCreation), String(b.cacheCreation), false],
     ["median output tokens", String(a.output), String(b.output), false],
-    // The cost of finding a deferred tool, read beside the figures above; never a regression.
-    ["median ToolSearch calls", orUnrecorded(a.toolSearchCalls), orUnrecorded(b.toolSearchCalls), false],
+    ["median ToolSearch calls", String(a.toolSearchCalls), String(b.toolSearchCalls), false],
   ];
   const lines = [`${id}:${respecced ? " (spec changed, compared under --allow-respec)" : ""}`];
   for (const [label, from, to, worse] of rows) lines.push(`  ${label}: ${from} → ${to}${worse ? " — REGRESSED" : ""}`);
@@ -149,9 +135,8 @@ function taskProblems(id: string, off: TaskResult, on: TaskResult): string[] {
 }
 
 function codeModeVerdict(before: RoundFile, after: RoundFile): string[] {
-  if ((before.codeMode ?? false) === (after.codeMode ?? false)) return [];
-  if (before.claudeVersion === undefined || before.claudeVersion !== after.claudeVersion) return [];
-  const [off, on] = before.codeMode === true ? [after, before] : [before, after];
+  if (before.codeMode === after.codeMode || before.claudeVersion !== after.claudeVersion) return [];
+  const [off, on] = before.codeMode ? [after, before] : [before, after];
   const problems = off.forgeSha === on.forgeSha ? [] : [`the rounds ran at different forge commits`];
   let offBilled = 0;
   let onBilled = 0;
@@ -179,7 +164,7 @@ export function compareRounds(
   after: RoundFile,
   options: { allowRespec?: boolean; allowMixedMode?: boolean } = {},
 ): RoundComparison {
-  const modes = { before: before.mode ?? "print", after: after.mode ?? "print" };
+  const modes = { before: before.mode, after: after.mode };
   const mixed = modes.before !== modes.after;
   if (mixed && options.allowMixedMode !== true) {
     throw new Error(

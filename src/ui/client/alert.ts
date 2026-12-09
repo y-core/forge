@@ -1,8 +1,8 @@
 import { programmaticStop, removeRehomingFocus } from "./dismiss";
 
-// Not the next tabbable element after the alert, which would move the user forward past content they
-// have not read. `<body>` is excluded: focus falls there anyway, and a stop written on it stays.
 function rehomeTarget(root: HTMLElement): HTMLElement | null {
+  // Not the next tabbable element, which would move the reader past content they have not read; not
+  // `<body>`, where focus falls anyway and a stop written on it stays.
   const parent = root.parentElement;
   if (!parent || parent === parent.ownerDocument.body) return null;
   return programmaticStop(parent);

@@ -13,10 +13,10 @@ import { eventParams, securityEventText } from "./events.fixture";
 import { openAuthSqlite } from "./schema.fixture";
 import type { AuthSqlite } from "./schema.fixture";
 import { createAuthSessionStore } from "./sessions";
-import { ACTING_SESSION, OTHER_SESSION } from "./sessions.fixture";
+import { actingSession, otherSession } from "./sessions.fixture";
 import { createUserStore } from "./users";
 
-const USER_ID = generateUuidv7();
+const fixedUserId = generateUuidv7();
 const HELD = { emailKey: "aurora@example.test", requestedAt: 5_000 };
 
 type FakeDb = ReturnType<typeof createFakeD1>;
@@ -35,7 +35,7 @@ function writerOf(
 
 function userRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    id: convertUuidToBytes(USER_ID),
+    id: convertUuidToBytes(fixedUserId),
     email: "Aurora@Example.test",
     email_key: "aurora@example.test",
     email_verified_at: null,
@@ -52,11 +52,11 @@ function userRow(overrides: Record<string, unknown> = {}): Record<string, unknow
 describe("createUserStore — reads", () => {
   it("maps a row to the domain record, including the two boolean and nullable columns", async () => {
     const [client] = clientOf(() => [userRow({ is_admin: 1, email_verified_at: 4_000 })]);
-    const found = await createUserStore(client).findById(USER_ID);
+    const found = await createUserStore(client).findById(fixedUserId);
     expect(found).toEqual({
       ok: true,
       data: {
-        id: USER_ID,
+        id: fixedUserId,
         email: "Aurora@Example.test",
         emailKey: "aurora@example.test",
         emailVerifiedAt: 4_000,
@@ -72,7 +72,7 @@ describe("createUserStore — reads", () => {
 
   it("reports a missing user as ok(null), never as an error", async () => {
     const [client] = clientOf(() => []);
-    expect(await createUserStore(client).findById(USER_ID)).toEqual({ ok: true, data: null });
+    expect(await createUserStore(client).findById(fixedUserId)).toEqual({ ok: true, data: null });
     expect(await createUserStore(client).findByEmailKey("nobody@example.test")).toEqual({ ok: true, data: null });
   });
 
@@ -85,11 +85,11 @@ describe("createUserStore — reads", () => {
   });
 
   it("reads a BLOB column back from bytes, an ArrayBuffer or a number array alike", async () => {
-    const bytes = convertUuidToBytes(USER_ID);
+    const bytes = convertUuidToBytes(fixedUserId);
     for (const shape of [bytes, bytes.buffer, [...bytes]]) {
       const [client] = clientOf(() => [userRow({ id: shape })]);
-      const found = await createUserStore(client).findById(USER_ID);
-      expect(found.ok && found.data?.id).toBe(USER_ID);
+      const found = await createUserStore(client).findById(fixedUserId);
+      expect(found.ok && found.data?.id).toBe(fixedUserId);
     }
   });
 });
@@ -114,7 +114,7 @@ describe("createUserStore — writes", () => {
 
   it("stamps the new address verified in the statement that moves it", async () => {
     const [client, db] = writerOf(() => 1);
-    expect(await createUserStore(client).changeEmail(USER_ID, "new@example.test", "new@example.test", 9_000, HELD)).toEqual({
+    expect(await createUserStore(client).changeEmail(fixedUserId, "new@example.test", "new@example.test", 9_000, HELD)).toEqual({
       ok: true,
       data: true,
     });
@@ -126,11 +126,11 @@ describe("createUserStore — writes", () => {
 
   it("moves the row only while it holds the address key and request stamp the link was minted against", async () => {
     const [client, db] = writerOf(() => 1);
-    await createUserStore(client).changeEmail(USER_ID, "new@example.test", "new@example.test", 9_000, HELD);
-    expect(db.calls[0]?.params.slice(4)).toEqual([convertUuidToBytes(USER_ID), "aurora@example.test", 5_000]);
+    await createUserStore(client).changeEmail(fixedUserId, "new@example.test", "new@example.test", 9_000, HELD);
+    expect(db.calls[0]?.params.slice(4)).toEqual([convertUuidToBytes(fixedUserId), "aurora@example.test", 5_000]);
   });
 
-  it("records `email-changed` directly after the move, deletes every session and revokes every access token the user holds, in the batch that moves the address", async () => {
+  it("records `email-changed` directly after the move, deletes every session, revokes every access token and drops every pending sign-in code the user holds, in the batch that moves the address", async () => {
     const [client, db] = writerOf(() => 1);
     const batches: string[][] = [];
     const batch = db.batch;
@@ -138,32 +138,40 @@ describe("createUserStore — writes", () => {
       batches.push(statements.map((statement) => (statement as unknown as { sql: string }).sql.replace(/\s+/g, " ").trim()));
       return batch(statements);
     };
-    await createUserStore(client).changeEmail(USER_ID, "new@example.test", "new@example.test", 9_000, HELD);
-    const key = convertUuidToBytes(USER_ID);
-    expect({ batches, event: eventParams(db.calls[1]?.params), deleted: db.calls[2]?.params, revoked: db.calls[3]?.params }).toEqual({
+    await createUserStore(client).changeEmail(fixedUserId, "new@example.test", "new@example.test", 9_000, HELD);
+    const key = convertUuidToBytes(fixedUserId);
+    expect({
+      batches,
+      event: eventParams(db.calls[1]?.params),
+      deleted: db.calls[2]?.params,
+      revoked: db.calls[3]?.params,
+      codes: db.calls[4]?.params,
+    }).toEqual({
       batches: [
         [
           "UPDATE auth_users SET email = ?, email_key = ?, email_verified_at = ?, updated_at = ? WHERE id = ? AND email_key = ? AND email_change_requested_at = ?",
           securityEventText({ guard: "changes() > 0" }),
           "DELETE FROM auth_sessions WHERE user_id = ? AND changes() > 0",
           "UPDATE auth_access_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM auth_users WHERE id = ? AND email_key = ? AND email_change_requested_at = ? AND email_verified_at = ?)",
+          "DELETE FROM auth_otp_state WHERE user_id = ? AND EXISTS (SELECT 1 FROM auth_users WHERE id = ? AND email_key = ? AND email_change_requested_at = ? AND email_verified_at = ?)",
         ],
       ],
       event: ["event-id", key, "email-changed", null, null, 9_000],
       deleted: [key],
       revoked: [9_000, key, key, "new@example.test", 5_000, 9_000],
+      codes: [key, key, "new@example.test", 5_000, 9_000],
     });
   });
 
   it("holds no address on the event it records, old or new", async () => {
     const [client, db] = writerOf(() => 1);
-    await createUserStore(client).changeEmail(USER_ID, "new@example.test", "new@example.test", 9_000, HELD);
+    await createUserStore(client).changeEmail(fixedUserId, "new@example.test", "new@example.test", 9_000, HELD);
     expect(db.calls[1]?.params.some((param) => typeof param === "string" && param.includes("@"))).toBe(false);
   });
 
   it("answers false when the move matched no row, whatever the session delete reported", async () => {
     const [client] = writerOf((sql) => (sql.startsWith("DELETE") ? 3 : 0));
-    expect(await createUserStore(client).changeEmail(USER_ID, "new@example.test", "new@example.test", 9_000, HELD)).toEqual({
+    expect(await createUserStore(client).changeEmail(fixedUserId, "new@example.test", "new@example.test", 9_000, HELD)).toEqual({
       ok: true,
       data: false,
     });
@@ -176,7 +184,7 @@ describe("createUserStore — writes", () => {
           ? new Error("D1_ERROR: UNIQUE constraint failed: auth_users.email_key: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_UNIQUE)")
           : null,
     });
-    const moved = await createUserStore(client).changeEmail(USER_ID, "taken@example.test", "taken@example.test", 9_000, HELD);
+    const moved = await createUserStore(client).changeEmail(fixedUserId, "taken@example.test", "taken@example.test", 9_000, HELD);
     expect(!moved.ok && [moved.error.code, moved.error.constraint]).toEqual(["conflict", "auth_users.email_key"]);
   });
 
@@ -189,15 +197,15 @@ describe("createUserStore — writes", () => {
   it("reports a verification stamp against a missing id, rather than returning success", async () => {
     const [missing] = writerOf(() => 0);
     const [present] = writerOf(() => 1);
-    expect(await createUserStore(missing).markEmailVerified(USER_ID, 1)).toEqual({ ok: true, data: false });
-    expect(await createUserStore(present).markEmailVerified(USER_ID, 1)).toEqual({ ok: true, data: true });
+    expect(await createUserStore(missing).markEmailVerified(fixedUserId, 1)).toEqual({ ok: true, data: false });
+    expect(await createUserStore(present).markEmailVerified(fixedUserId, 1)).toEqual({ ok: true, data: true });
   });
 });
 
 describe("createUserStore — changeEmail against SQLite", () => {
   const OTHER_ID = generateUuidv7();
   const OTHER_USER_SESSION = new Uint8Array(32).fill(3);
-  const held = { emailKey: `${USER_ID}@example.test`, requestedAt: 5_000 };
+  const held = { emailKey: `${fixedUserId}@example.test`, requestedAt: 5_000 };
   let sqlite: AuthSqlite;
 
   beforeAll(async () => {
@@ -206,21 +214,21 @@ describe("createUserStore — changeEmail against SQLite", () => {
 
   beforeEach(async () => {
     await sqlite.d1.reset();
-    await sqlite.signUp(USER_ID);
+    await sqlite.signUp(fixedUserId);
     await sqlite.signUp(OTHER_ID);
     await sqlite.d1.binding.prepare("UPDATE auth_users SET email_change_requested_at = 5000").run();
     const tokens = createAccessTokenStore(sqlite.client);
     const issue = (userId: string, label: string, fill: number, at: number) =>
       tokens.create({ userId, tokenHash: new Uint8Array(32).fill(fill), label, scopes: [], expiresAt: null }, at);
-    await issue(USER_ID, "first", 1, 1_000);
-    await issue(USER_ID, "second", 2, 1_000);
-    const revoked = await issue(USER_ID, "revoked", 3, 1_000);
-    if (revoked.ok) await tokens.revoke(revoked.data.id, USER_ID, 1_500);
+    await issue(fixedUserId, "first", 1, 1_000);
+    await issue(fixedUserId, "second", 2, 1_000);
+    const revoked = await issue(fixedUserId, "revoked", 3, 1_000);
+    if (revoked.ok) await tokens.revoke(revoked.data.id, fixedUserId, 1_500);
     await issue(OTHER_ID, "other", 4, 1_000);
     const sessions = createAuthSessionStore(sqlite.client);
     for (const [userId, tokenHash] of [
-      [USER_ID, ACTING_SESSION],
-      [USER_ID, OTHER_SESSION],
+      [fixedUserId, actingSession],
+      [fixedUserId, otherSession],
       [OTHER_ID, OTHER_USER_SESSION],
     ] as const) {
       await sessions.create({ tokenHash, userId, signedInAt: 1_000, signedInWith: "email-otp" }, null);
@@ -243,7 +251,7 @@ describe("createUserStore — changeEmail against SQLite", () => {
       .first<number>("n");
     return {
       tokens: Object.fromEntries(tokens.map((row) => [row.label, row.revoked_at])),
-      sessions: { user: sessionsOf(USER_ID), other: sessionsOf(OTHER_ID) },
+      sessions: { user: sessionsOf(fixedUserId), other: sessionsOf(OTHER_ID) },
       events,
     };
   };
@@ -252,7 +260,7 @@ describe("createUserStore — changeEmail against SQLite", () => {
 
   it("revokes every live access token the user holds when the move lands, sparing an earlier stamp and another user's tokens", async () => {
     const store = createUserStore(sqlite.client);
-    expect(await store.changeEmail(USER_ID, "new@example.test", "new@example.test", 9_000, held)).toEqual({ ok: true, data: true });
+    expect(await store.changeEmail(fixedUserId, "new@example.test", "new@example.test", 9_000, held)).toEqual({ ok: true, data: true });
     expect(await state()).toEqual({
       tokens: { first: 9_000, other: null, revoked: 1_500, second: 9_000 },
       sessions: { user: 0, other: 1 },
@@ -262,7 +270,7 @@ describe("createUserStore — changeEmail against SQLite", () => {
 
   it("revokes nothing for a stale link, whose request stamp the row no longer holds", async () => {
     const store = createUserStore(sqlite.client);
-    expect(await store.changeEmail(USER_ID, "new@example.test", "new@example.test", 9_000, { ...held, requestedAt: 4_000 })).toEqual({
+    expect(await store.changeEmail(fixedUserId, "new@example.test", "new@example.test", 9_000, { ...held, requestedAt: 4_000 })).toEqual({
       ok: true,
       data: false,
     });
@@ -271,7 +279,7 @@ describe("createUserStore — changeEmail against SQLite", () => {
 
   it("revokes nothing when the new address is another user's, refusing the move as a `conflict`", async () => {
     const taken = `${OTHER_ID}@example.test`;
-    const moved = await createUserStore(sqlite.client).changeEmail(USER_ID, taken, taken, 9_000, held);
+    const moved = await createUserStore(sqlite.client).changeEmail(fixedUserId, taken, taken, 9_000, held);
     expect({ code: !moved.ok && moved.error.code, state: await state() }).toEqual({ code: "conflict", state: untouched });
   });
 
@@ -279,8 +287,8 @@ describe("createUserStore — changeEmail against SQLite", () => {
     await sqlite.d1.binding
       .prepare("CREATE TRIGGER refuse_token_revoke BEFORE UPDATE ON auth_access_tokens BEGIN SELECT RAISE(ABORT, 'refused'); END")
       .run();
-    const moved = await createUserStore(sqlite.client).changeEmail(USER_ID, "new@example.test", "new@example.test", 9_000, held);
-    const user = await createUserStore(sqlite.client).findById(USER_ID);
+    const moved = await createUserStore(sqlite.client).changeEmail(fixedUserId, "new@example.test", "new@example.test", 9_000, held);
+    const user = await createUserStore(sqlite.client).findById(fixedUserId);
     expect({
       failure: !moved.ok && `${moved.error.code} ${moved.error.operation}`,
       emailKey: user.ok && user.data?.emailKey,
@@ -288,14 +296,32 @@ describe("createUserStore — changeEmail against SQLite", () => {
     }).toEqual({ failure: "unavailable users.changeEmail", emailKey: held.emailKey, state: untouched });
   });
 
+  it("drops the sign-in codes pending for the user when the move lands, so a code mailed to the old address no longer signs in", async () => {
+    const pending = (userId: string, fill: number) =>
+      sqlite.d1.binding
+        .prepare("INSERT INTO auth_otp_state (user_id, binding, token, issued_at, expires_at) VALUES (?, ?, 'sealed', 8000, 99000)")
+        .bind(convertUuidToBytes(userId), new Uint8Array(32).fill(fill))
+        .run();
+    await pending(fixedUserId, 1);
+    await pending(OTHER_ID, 2);
+    const store = createUserStore(sqlite.client);
+    const codesOf = async (userId: string) =>
+      sqlite.d1.binding.prepare("SELECT COUNT(*) AS n FROM auth_otp_state WHERE user_id = ?").bind(convertUuidToBytes(userId)).first<number>("n");
+
+    await store.changeEmail(fixedUserId, "new@example.test", "new@example.test", 9_000, { ...held, requestedAt: 4_000 });
+    expect([await codesOf(fixedUserId), await codesOf(OTHER_ID)]).toEqual([1, 1]);
+    await store.changeEmail(fixedUserId, "new@example.test", "new@example.test", 9_000, held);
+    expect([await codesOf(fixedUserId), await codesOf(OTHER_ID)]).toEqual([0, 1]);
+  });
+
   it("revokes nothing on a replay of a link already answered, leaving a token issued since live", async () => {
     const store = createUserStore(sqlite.client);
-    await store.changeEmail(USER_ID, "new@example.test", "new@example.test", 9_000, held);
+    await store.changeEmail(fixedUserId, "new@example.test", "new@example.test", 9_000, held);
     await createAccessTokenStore(sqlite.client).create(
-      { userId: USER_ID, tokenHash: new Uint8Array(32).fill(5), label: "since", scopes: [], expiresAt: null },
+      { userId: fixedUserId, tokenHash: new Uint8Array(32).fill(5), label: "since", scopes: [], expiresAt: null },
       9_200,
     );
-    expect(await store.changeEmail(USER_ID, "new@example.test", "new@example.test", 9_500, held)).toEqual({ ok: true, data: false });
+    expect(await store.changeEmail(fixedUserId, "new@example.test", "new@example.test", 9_500, held)).toEqual({ ok: true, data: false });
     expect((await state()).tokens).toEqual({ first: 9_000, other: null, revoked: 1_500, second: 9_000, since: null });
   });
 });
@@ -307,7 +333,7 @@ describe("createUserStore — the WebAuthn handle", () => {
   it("resolves a user from the handle alone, which is the whole of a discoverable login", async () => {
     const [client, db] = clientOf(() => [userRow({ webauthn_id: [...HANDLE] })]);
     const found = await createUserStore(client).findByWebAuthnId(HANDLE);
-    expect(found.ok && found.data?.id).toBe(USER_ID);
+    expect(found.ok && found.data?.id).toBe(fixedUserId);
     expect(found.ok && found.data?.webauthnId).toEqual(HANDLE);
     expect(db.calls[0]?.sql).toContain("webauthn_id = ?");
     expect(db.calls[0]?.params).toEqual([HANDLE]);
@@ -315,7 +341,7 @@ describe("createUserStore — the WebAuthn handle", () => {
 
   it("reports a user with no handle yet as null, not as empty bytes", async () => {
     const [client] = clientOf(() => [userRow()]);
-    const found = await createUserStore(client).findById(USER_ID);
+    const found = await createUserStore(client).findById(fixedUserId);
     expect(found.ok && found.data?.webauthnId).toBeNull();
   });
 
@@ -323,23 +349,23 @@ describe("createUserStore — the WebAuthn handle", () => {
 
   it("mints the handle in one conditional statement, only while the column is null", async () => {
     const [client, db] = writerOf(() => 1, selectOnly(userRow({ webauthn_id: [...HANDLE] })));
-    const set = await createUserStore(client).setWebAuthnIdIfAbsent(USER_ID, HANDLE, 9_000);
+    const set = await createUserStore(client).setWebAuthnIdIfAbsent(fixedUserId, HANDLE, 9_000);
     expect(set.ok && set.data?.webauthnId).toEqual(HANDLE);
     expect(db.calls.map((call) => ({ sql: call.sql.replace(/\s+/g, " ").trim(), params: call.params }))).toEqual([
       {
         sql: "UPDATE auth_users SET webauthn_id = ?, updated_at = ? WHERE id = ? AND webauthn_id IS NULL",
-        params: [HANDLE, 9_000, convertUuidToBytes(USER_ID)],
+        params: [HANDLE, 9_000, convertUuidToBytes(fixedUserId)],
       },
-      { sql: "SELECT * FROM auth_users WHERE id = ?", params: [convertUuidToBytes(USER_ID)] },
+      { sql: "SELECT * FROM auth_users WHERE id = ?", params: [convertUuidToBytes(fixedUserId)] },
     ]);
   });
 
   it("returns the handle a concurrent request already set, rather than an error", async () => {
     const [client] = writerOf(() => 0, selectOnly(userRow({ webauthn_id: [...WON_BY_ANOTHER] })));
-    expect(await createUserStore(client).setWebAuthnIdIfAbsent(USER_ID, HANDLE, 9_000)).toEqual({
+    expect(await createUserStore(client).setWebAuthnIdIfAbsent(fixedUserId, HANDLE, 9_000)).toEqual({
       ok: true,
       data: {
-        id: USER_ID,
+        id: fixedUserId,
         email: "Aurora@Example.test",
         emailKey: "aurora@example.test",
         emailVerifiedAt: null,
@@ -374,7 +400,7 @@ describe("createUserStore — the WebAuthn handle", () => {
     const observed = [];
     for (const { failing, message } of cases) {
       const [client] = clientOf(selectOnly(userRow()), { failOn: (sql) => (sql.startsWith(failing) ? new Error(message) : null) });
-      const set = await createUserStore(client).setWebAuthnIdIfAbsent(USER_ID, HANDLE, 9_000);
+      const set = await createUserStore(client).setWebAuthnIdIfAbsent(fixedUserId, HANDLE, 9_000);
       observed.push(set.ok ? set : [set.error.code, set.error.operation, set.error.constraint]);
     }
     expect(observed).toEqual(cases.map((entry) => entry.expected));
@@ -383,7 +409,7 @@ describe("createUserStore — the WebAuthn handle", () => {
   it("reports a row read back that will not decode as `unavailable`, not a throw", async () => {
     // An id of three bytes is no UUID.
     const [client] = writerOf(() => 1, selectOnly(userRow({ id: new Uint8Array(3) })));
-    const set = await createUserStore(client).setWebAuthnIdIfAbsent(USER_ID, HANDLE, 9_000);
+    const set = await createUserStore(client).setWebAuthnIdIfAbsent(fixedUserId, HANDLE, 9_000);
     expect(set.ok === false && [set.error.code, set.error.operation]).toEqual(["unavailable", "users.setWebAuthnIdIfAbsent"]);
   });
 
@@ -395,13 +421,13 @@ describe("createUserStore — the WebAuthn handle", () => {
       batches.push(statements.length);
       return batch(statements);
     };
-    await createUserStore(client).setWebAuthnIdIfAbsent(USER_ID, HANDLE, 9_000);
+    await createUserStore(client).setWebAuthnIdIfAbsent(fixedUserId, HANDLE, 9_000);
     expect({ batches, statements: db.calls.map((call) => call.sql.split(" ")[0]) }).toEqual({ batches: [2], statements: ["UPDATE", "SELECT"] });
   });
 
   it("reports a missing user as ok(null), rather than claiming a handle was minted", async () => {
     const [client] = writerOf(() => 0);
-    expect(await createUserStore(client).setWebAuthnIdIfAbsent(USER_ID, HANDLE, 1)).toEqual({ ok: true, data: null });
+    expect(await createUserStore(client).setWebAuthnIdIfAbsent(fixedUserId, HANDLE, 1)).toEqual({ ok: true, data: null });
   });
 });
 
@@ -410,23 +436,23 @@ describe("createUserStore — the address-change cooldown", () => {
 
   it("stamps the request and decides the cooldown in the one statement that writes, with no read before it", async () => {
     const [client, db] = writerOf(() => 1);
-    expect(await createUserStore(client).claimEmailChange(USER_ID, 500_000, 300_000)).toEqual({ ok: true, data: true });
+    expect(await createUserStore(client).claimEmailChange(fixedUserId, 500_000, 300_000)).toEqual({ ok: true, data: true });
     expect(db.calls.map((call) => [normalized(call.sql), call.params])).toEqual([
       [
         "UPDATE auth_users SET email_change_requested_at = ? WHERE id = ? AND (email_change_requested_at IS NULL OR email_change_requested_at <= ?)",
-        [500_000, convertUuidToBytes(USER_ID), 200_000],
+        [500_000, convertUuidToBytes(fixedUserId), 200_000],
       ],
     ]);
   });
 
   it("answers false when the statement wrote no row, which is the cooldown refusing", async () => {
     const [client] = writerOf(() => 0);
-    expect(await createUserStore(client).claimEmailChange(USER_ID, 500_000, 300_000)).toEqual({ ok: true, data: false });
+    expect(await createUserStore(client).claimEmailChange(fixedUserId, 500_000, 300_000)).toEqual({ ok: true, data: false });
   });
 
   it("surfaces a D1 failure as unavailable, naming the operation", async () => {
     const [client] = clientOf(() => [], { failOn: () => new Error("D1_ERROR: network") });
-    const outcome = await createUserStore(client).claimEmailChange(USER_ID, 500_000, 300_000);
+    const outcome = await createUserStore(client).claimEmailChange(fixedUserId, 500_000, 300_000);
     expect(outcome.ok === false && [outcome.error.code, outcome.error.operation]).toEqual(["unavailable", "users.claimEmailChange"]);
   });
 });
@@ -446,7 +472,7 @@ describe("createUserStore — failures", () => {
 
   it("reports anything else as unavailable, and never throws across the boundary", async () => {
     const [client] = clientOf(() => [], { failOn: () => new Error("D1_ERROR: network") });
-    const outcome = await createUserStore(client).findById(USER_ID);
+    const outcome = await createUserStore(client).findById(fixedUserId);
     expect(outcome.ok === false && outcome.error.code).toBe("unavailable");
     expect(outcome.ok === false && outcome.error.operation).toBe("users.findById");
   });

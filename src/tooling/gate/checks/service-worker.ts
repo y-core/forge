@@ -15,9 +15,9 @@ import {
 } from "../../assets/service-worker";
 import { ServiceWorkerRecordSchema } from "../../assets/types";
 import type { ServiceWorkerRecord } from "../../assets/types";
-import { checkResult, createFailure } from "../finding";
+import { createCheckResult, createFailure } from "../finding";
 import type { CheckResult, GateTier } from "../types";
-import type { ServiceWorkerCheckConfig } from "./types";
+import type { ServiceWorkerCheckOptions } from "./types";
 
 const BUILD_HINT = "run `forge assets build` (an app's `build:assets`) to rebuild the worker from its current sources";
 
@@ -56,20 +56,20 @@ function plural(count: number, noun: string): string {
 }
 
 /** Checks the built service worker is the file its recorded build wrote, from inputs that have not changed since. @public */
-export async function checkServiceWorker(config: ServiceWorkerCheckConfig, tier: GateTier): Promise<CheckResult> {
+export async function checkServiceWorker(config: ServiceWorkerCheckOptions, tier: GateTier): Promise<CheckResult> {
   const { root } = config;
   const resolved = await loadConfig({ root, configPath: config.assetConfig, env: process.env });
   const serviceWorker = resolved.js.serviceWorker;
-  if (serviceWorker === null) return checkResult([], "service worker: none configured");
+  if (serviceWorker === null) return createCheckResult([], "service worker: none configured");
 
   const entry = recordedPath(root, serviceWorker.entry);
   const worker = recordedPath(root, join(deployRoot(root, resolved.paths.publicDir), SERVICE_WORKER_FILE));
   const recordFile = serviceWorkerRecordPath(config.assetsPath ?? DEFAULT_ASSETS_PATH);
   const missingBuild = (message: string, summary: string) =>
-    checkResult([createFailure(message, { file: recordFile, detail: [BUILD_HINT] })], summary);
+    createCheckResult([createFailure(message, { file: recordFile, detail: [BUILD_HINT] })], summary);
 
   if (!existsSync(resolve(root, recordFile))) {
-    if (tier === "static") return checkResult([], "service worker: no recorded build, nothing to verify");
+    if (tier === "static") return createCheckResult([], "service worker: no recorded build, nothing to verify");
     return missingBuild(
       `\`${entry}\` has no recorded build, so \`${worker}\` cannot be shown current with it`,
       "service worker: no recorded build",
@@ -111,7 +111,7 @@ export async function checkServiceWorker(config: ServiceWorkerCheckConfig, tier:
   const findings = [...inputDrift.map(fileFinding), ...resolutionDrift.map(fileFinding), ...optionsDrift];
 
   const inputs = plural(Object.keys(record.inputs).length, "input");
-  if (findings.length === 0) return checkResult([], `service worker: \`${worker}\` current with the ${inputs} of \`${entry}\``);
-  if (inputDrift.length === 0) return checkResult(findings, `service worker: \`${worker}\` is behind how \`${entry}\` builds`);
-  return checkResult(findings, `service worker: \`${worker}\` is behind ${inputDrift.length} of the ${inputs} of \`${entry}\``);
+  if (findings.length === 0) return createCheckResult([], `service worker: \`${worker}\` current with the ${inputs} of \`${entry}\``);
+  if (inputDrift.length === 0) return createCheckResult(findings, `service worker: \`${worker}\` is behind how \`${entry}\` builds`);
+  return createCheckResult(findings, `service worker: \`${worker}\` is behind ${inputDrift.length} of the ${inputs} of \`${entry}\``);
 }

@@ -7,7 +7,7 @@ import { createFragmentResponse } from "../../http/response";
 import { isPartial } from "../../render/htmx/htmx-headers";
 import { renderToString } from "../../render/jsx/render-to-string";
 import { v } from "../../validation/mod";
-import type { LogLevel, LogQuery, LogReadResult, LogRecord } from "../types";
+import type { LogChannel, LogLevel, LogQuery, LogReadResult, LogRecord } from "../types";
 import { LOG_LEVELS } from "../types";
 import { LOG_TBODY_ID, LogAppendFragment, LogDetailRow, LogTableBody, LogViewerContent } from "./components";
 import type { LogViewerLoaderData } from "./types";
@@ -41,7 +41,7 @@ async function answerLogViewer<Bindings>(c: AppContext<Bindings>, options: LogVi
 
   const detailKey = c.url.searchParams.get("detail");
   if (detailKey) {
-    const record = (await channel.readEntry?.(detailKey)) ?? null;
+    const record = await readDetail(channel, detailKey);
     return renderLogDetailFragment(record, detailKey);
   }
 
@@ -104,7 +104,15 @@ async function renderLogAppendFragment(data: LogViewerLoaderData): Promise<Respo
   return createFragmentResponse(body);
 }
 
-async function renderLogDetailFragment(record: LogRecord | null, rowKey: string): Promise<Response> {
+async function readDetail(channel: LogChannel, key: string): Promise<LogRecord | null | "failed"> {
+  try {
+    return (await channel.readEntry?.(key)) ?? null;
+  } catch {
+    return "failed";
+  }
+}
+
+async function renderLogDetailFragment(record: LogRecord | null | "failed", rowKey: string): Promise<Response> {
   const body = await renderToString(<LogDetailRow record={record} rowKey={rowKey} />);
   return createFragmentResponse(body);
 }

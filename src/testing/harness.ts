@@ -29,7 +29,7 @@ export interface ServeWorkerOptions {
   secretsModule?: string;
   /** Merged over the config's own `vars`, and under `SITE_ORIGIN`, which is always the served origin. */
   vars?: Record<string, string>;
-  /** Workers served beside this one in the same harness, so a service binding naming one by its config `name` reaches it. */
+  /** Workers served beside this one in the same harness, each reachable by its config `name`. */
   with?: readonly CompanionWorkerOptions[];
 }
 
@@ -105,7 +105,7 @@ function relocateD1(databases: unknown, fromDir: string): unknown {
 
 const isRelative = (value: string): boolean => value.startsWith("./") || value.startsWith("../");
 
-/** `raw` with every path wrangler resolves against the config's directory made absolute from `fromDir`, so it serves the same from anywhere. @internal */
+/** `raw` with every path wrangler resolves against the config's directory made absolute from `fromDir`. @internal */
 export function resolveConfigPaths(raw: RawConfig, fromDir: string): RawConfig {
   const relocated: RawConfig = { ...raw };
   for (const key of ["main", "base_dir", "tsconfig"]) if (relocated[key] !== undefined) relocated[key] = relocatePath(relocated[key], fromDir);
@@ -160,8 +160,6 @@ function withoutShellBindings<T>(start: () => Promise<T>): Promise<T> {
   return withEnvVariable("CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV", "false", start);
 }
 
-// Wrangler reads the build conditions and its dot-env switch from the shared process env, so a strict start overlapping a dev one would
-// bundle armed and one start's restore could reopen another's shell bindings; starts therefore run one at a time.
 let startQueue: Promise<unknown> = Promise.resolve();
 
 /** `start` run once every start queued before it has settled. @internal */
@@ -232,7 +230,6 @@ export async function serveWorker(options: ServeWorkerOptions): Promise<ServedWo
   const primary = await readWorker(options);
   const companions: ReadWorker[] = [];
   for (const companion of options.with ?? []) companions.push(await readWorker(companion));
-  // In a directory of its own, so no `.dev.vars` beside the config is read; its paths are made absolute to resolve as the original's do.
   const dir = mkdtempSync(join(tmpdir(), "forge-harness-"));
   const derived = writeDerivedConfig(join(dir, "wrangler.json"), deriveHarnessConfig(primary.raw, options), options.config);
   const input = createHarnessInput(

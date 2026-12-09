@@ -26,7 +26,7 @@ export const ENVIRONMENT_INHERITANCE = {
   secrets: "not-inherited",
 } as const satisfies Record<DeploymentKey, EnvironmentInheritance>;
 
-const DEPLOYMENT_KEYS = Object.keys(ENVIRONMENT_INHERITANCE) as DeploymentKey[];
+const deploymentKeys = Object.keys(ENVIRONMENT_INHERITANCE) as DeploymentKey[];
 
 function suffixName(value: unknown, env: string): string | undefined {
   return typeof value === "string" && value !== "" ? `${value}-${env}` : undefined;
@@ -47,7 +47,7 @@ function carryKey(key: DeploymentKey, config: WranglerConfig, stated: WranglerEn
 
 function buildDeployment(value: (key: DeploymentKey) => unknown): WranglerDeployment {
   return Object.fromEntries(
-    DEPLOYMENT_KEYS.flatMap((key) => {
+    deploymentKeys.flatMap((key) => {
       const carried = value(key);
       return carried === undefined ? [] : [[key, carried]];
     }),
@@ -63,13 +63,13 @@ export function readDeployment(config: WranglerConfig, env: string | null): Resu
   const envs = config.env;
   if (envs === undefined) {
     const effective = buildDeployment((key) => (ENVIRONMENT_INHERITANCE[key] === "suffixed" ? suffixName(config[key], env) : config[key]));
-    return ok({ env, prefix, stated: {}, effective, inherited: new Set(DEPLOYMENT_KEYS) });
+    return ok({ env, prefix, stated: {}, effective, inherited: new Set(deploymentKeys) });
   }
   // Own keys only: a bare index answers `toString` and every other prototype member, so the
   // refusal below would not fire and a prototype member would be read as the environment's block.
   if (!Object.hasOwn(envs, env)) return err("undeclared-environment");
   const stated = envs[env] ?? {};
-  const inherited = DEPLOYMENT_KEYS.filter((key) => {
+  const inherited = deploymentKeys.filter((key) => {
     const rule = ENVIRONMENT_INHERITANCE[key];
     return rule === "top-level" || (rule !== "not-inherited" && stated[key] === undefined);
   });

@@ -1,7 +1,7 @@
-import { PLAIN } from "../term/color";
+import { stylePlain } from "../term/color";
 import type { Colorize } from "../term/types";
 import { formatFinding } from "./finding";
-import { failsWhenAbsent, requirementsOf } from "./steps";
+import { failsWhenAbsent, listRequirements } from "./steps";
 import type { Finding, GateFailure } from "./types";
 import type { GateReceipt, GateTier, Step, StepReach } from "./types";
 import type { SummaryInput } from "./types";
@@ -11,8 +11,8 @@ export function formatDuration(ms: number): string {
   return ms < 50 ? "<0.1s" : `${(ms / 1000).toFixed(1)}s`;
 }
 
-/** Formats one per-step result line, as `✓ lint (0.7s)`. `style` defaults to `PLAIN`. */
-export function formatStepLine(label: string, ok: boolean, ms: number, style: Colorize = PLAIN): string {
+/** Formats one per-step result line, as `✓ lint (0.7s)`. */
+export function formatStepLine(label: string, ok: boolean, ms: number, style: Colorize = stylePlain): string {
   return `${ok ? style.green("✓") : style.red("✗")} ${label} (${formatDuration(ms)})`;
 }
 
@@ -34,7 +34,7 @@ const LOCATED_ERROR = /^(\S+?):(\d+):\d+: (?:error )?(.*)$/;
 const TEST_FAILURE = /^\(fail\) (.*?)(?: \[[\d.]+m?s\])?$/;
 
 /** A failed command step's output as `--json` failures: each located compiler, linter or test error, else the output's tail. @internal */
-export function commandFailures(step: string, output: string, tail: number): GateFailure[] {
+export function parseCommandFailures(step: string, output: string, tail: number): GateFailure[] {
   const found: GateFailure[] = [];
   for (const raw of output.split("\n")) {
     const line = raw.trim();
@@ -47,7 +47,7 @@ export function commandFailures(step: string, output: string, tail: number): Gat
 }
 
 /** A failed check step's `fail` findings as `--json` failures. @internal */
-export function findingFailures(step: string, findings: readonly Finding[]): GateFailure[] {
+export function mapFindingFailures(step: string, findings: readonly Finding[]): GateFailure[] {
   return findings
     .filter((finding) => finding.level === "fail")
     .map((finding) => ({
@@ -60,7 +60,7 @@ export function findingFailures(step: string, findings: readonly Finding[]): Gat
 }
 
 /** Formats a check step's findings, indented to match a command step's failure excerpt. */
-export function formatFindingBlock(findings: readonly Finding[], style: Colorize = PLAIN): string {
+export function formatFindingBlock(findings: readonly Finding[], style: Colorize = stylePlain): string {
   return findings
     .flatMap((finding) => formatFinding(finding, style).split("\n"))
     .map((line) => `    ${line}`)
@@ -68,20 +68,22 @@ export function formatFindingBlock(findings: readonly Finding[], style: Colorize
 }
 
 /** Formats the scoped-run warning appended to a summary line. */
-export function formatScopedBanner(selected: number, total: number, style: Colorize = PLAIN): string {
+export function formatScopedBanner(selected: number, total: number, style: Colorize = stylePlain): string {
   return `${style.yellow("⚠")} scoped run (${selected} of ${total} steps) — not the gate`;
 }
 
 /** Formats the single closing line, naming the failing step when there is one. */
-export function formatSummary(input: SummaryInput, style: Colorize = PLAIN): string {
+export function formatSummary(input: SummaryInput, style: Colorize = stylePlain): string {
   const scoped = input.scoped ? ` ${formatScopedBanner(input.selected, input.total, style)}` : "";
   const skipped = input.skipped === 0 ? "" : `, ${input.skipped} skipped`;
   if (input.failedAt !== undefined) {
     const progress = `step ${input.failedAt.at} of ${input.selected}${skipped}`;
     return `${style.red("✗")} ${input.gate} — failed at \`${input.failedAt.label}\` (${progress}, ${formatDuration(input.ms)})${scoped}`;
   }
+  if (input.passed === 0 && (input.untouched ?? 0) > 0 && input.skipped === 0) {
+    return `${style.green("✓")} ${input.gate} — every step untouched by the pending changes (0 of ${input.selected} ran, ${formatDuration(input.ms)})${scoped}`;
+  }
   if (input.passed === 0) {
-    // The same refusal `selectStepRuns` makes at selection time, restated where the run can only learn it.
     return `${style.red("✗")} ${input.gate} — every step skipped (0 of ${input.selected} ran, ${formatDuration(input.ms)}) — refusing to report a green gate that ran nothing${scoped}`;
   }
   const plural = input.passed === 1 ? "step" : "steps";
@@ -98,7 +100,7 @@ export function formatList(
   gate: string,
   labels: readonly string[],
   selection: { total: number; scoped: boolean },
-  style: Colorize = PLAIN,
+  style: Colorize = stylePlain,
 ): string {
   const scoped = selection.scoped ? `\n${formatScopedBanner(labels.length, selection.total, style)}` : "";
   const plural = labels.length === 1 ? "step" : "steps";
@@ -108,7 +110,7 @@ export function formatList(
 /** The `--list` label of a step: its own, with how it reaches pending changes and the dependency it is conditional on below the `runtime` tier. */
 export function listLabel(step: Step, tier: GateTier, reach: StepReach = "whole"): string {
   const label = reach === "whole" ? step.label : `${step.label} (untouched)`;
-  const tools = requirementsOf(step)
+  const tools = listRequirements(step)
     .map((required) => required.tool)
     .join(", ");
   if (tools === "") return label;
@@ -116,7 +118,7 @@ export function listLabel(step: Step, tier: GateTier, reach: StepReach = "whole"
 }
 
 /** Formats the line shown for a step no pending change touches, which the `runtime` tier runs nothing for. */
-export function formatUntouched(label: string, changes: number, style: Colorize = PLAIN): string {
+export function formatUntouched(label: string, changes: number, style: Colorize = stylePlain): string {
   return `${style.yellow("○")} ${label} — untouched by ${changes} change${changes === 1 ? "" : "s"}`;
 }
 
@@ -131,7 +133,7 @@ export function formatFixSummary(input: { gate: string; fixed: number; unfixable
 }
 
 /** Formats the line shown when a step's dependency is absent: skipped below the `runtime` tier, failed from it up. */
-export function formatMissingRequirement(label: string, tool: string, hint: string, tier: GateTier, style: Colorize = PLAIN): string {
+export function formatMissingRequirement(label: string, tool: string, hint: string, tier: GateTier, style: Colorize = stylePlain): string {
   const detail = `${tool} not found; ${hint}`;
   return failsWhenAbsent(tier) ? `${style.red("✗")} ${label} — ${detail}` : `${style.yellow("○")} ${label} — skipped (${detail})`;
 }
@@ -147,24 +149,29 @@ export function formatLeftInTemp(entries: readonly string[]): string {
 }
 
 /** Formats the verdict of a `--reuse` run answered by a recorded receipt, naming the tier and tree it stands on. */
-export function formatReused(gate: string, receipt: GateReceipt, style: Colorize = PLAIN): string {
+export function formatReused(gate: string, receipt: GateReceipt, style: Colorize = stylePlain): string {
   return `${style.green("✓")} ${gate} — reused the passing ${receipt.tier} run of tree ${receipt.tree}; no step ran`;
 }
 
 /** Formats the line a `--reuse` run prints before running the gate, saying why no receipt answered it. */
-export function formatReuseMiss(miss: { tree: string | undefined; tier: GateTier; recorded?: boolean }, style: Colorize = PLAIN): string {
+export function formatReuseMiss(miss: { tree: string | undefined; tier: GateTier; recorded?: boolean }, style: Colorize = stylePlain): string {
   if (miss.tree === undefined) return `${style.yellow("○")} not a git work tree — no receipt to reuse; running the gate`;
   if (miss.recorded === false) return `${style.yellow("○")} this step table keeps no receipt — no receipt to reuse; running the gate`;
   return `${style.yellow("○")} no passing run of tree ${miss.tree} on record at ${miss.tier} or above; running the gate`;
 }
 
 /** Formats the line shown when the tree changed during a green run, so no receipt was written. */
-export function formatReceiptWithheld(style: Colorize = PLAIN): string {
+export function formatReceiptWithheld(style: Colorize = stylePlain): string {
   return `${style.yellow("○")} the tree changed during the run — no receipt written`;
 }
 
+/** Formats the line a red run prints when the receipt an earlier green run recorded could not be withdrawn. */
+export function formatReceiptStuck(path: string, style: Colorize = stylePlain): string {
+  return `${style.red("✗")} the receipt could not be withdrawn — \`--reuse\` may answer from an earlier green run until \`${path}\` is removed`;
+}
+
 /** Formats the line an `--affected` run prints when its changes touch no step, which is neither green nor the gate. */
-export function formatNothingAffected(gate: string, input: { changed: number; total: number }, style: Colorize = PLAIN): string {
+export function formatNothingAffected(gate: string, input: { changed: number; total: number }, style: Colorize = stylePlain): string {
   const banner = formatScopedBanner(0, input.total, style);
   if (input.changed === 0) return `${style.yellow("○")} ${gate} — no change against HEAD; nothing ran ${banner}`;
   const one = input.changed === 1;

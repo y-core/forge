@@ -4,8 +4,8 @@
 import { describe, expect, it } from "bun:test";
 
 import { render } from "../../../testing/render";
-import { fakeAuthIcon, HOSTILE_TEXT } from "../../web/web.fixture";
-import { ADMIN_ROUTES, NOTES } from "./admin.fixture";
+import { createFakeAuthIcon, HOSTILE_TEXT } from "../../web/web.fixture";
+import { adminRoutes, NOTES } from "./admin.fixture";
 import { AuthIssuerClientNewView, AuthIssuerClientSecretView, AuthIssuerClientsView, AuthIssuerClientView } from "./client-views";
 import {
   BADGE_SUCCESS,
@@ -33,7 +33,7 @@ describe("AuthIssuerClientsView", () => {
   it("lists each app with its slug and its status in words, escaping its name, and links the next page", async () => {
     expect(
       await render(
-        <AuthIssuerClientsView clients={[{ ...NOTES, name: HOSTILE_TEXT }]} nextCursor='notes' routes={ADMIN_ROUTES} icon={fakeAuthIcon} />,
+        <AuthIssuerClientsView clients={[{ ...NOTES, name: HOSTILE_TEXT }]} nextCursor='notes' routes={adminRoutes} icon={createFakeAuthIcon()} />,
       ),
     ).toBe(
       `<div class="mx-auto flex w-full max-w-4xl flex-col gap-6">` +
@@ -62,7 +62,7 @@ describe("AuthIssuerClientsView", () => {
   });
 
   it("offers the registration from an empty state when no app is registered", async () => {
-    expect(await render(<AuthIssuerClientsView clients={[]} nextCursor={null} routes={ADMIN_ROUTES} icon={fakeAuthIcon} />)).toBe(
+    expect(await render(<AuthIssuerClientsView clients={[]} nextCursor={null} routes={adminRoutes} icon={createFakeAuthIcon()} />)).toBe(
       `<div class="mx-auto flex w-full max-w-4xl flex-col gap-6">` +
         `<div class="flex items-center justify-between gap-4">` +
         `<h1 class="text-xl font-semibold text-foreground">Apps</h1></div>` +
@@ -85,8 +85,8 @@ describe("AuthIssuerClientNewView", () => {
           values={values}
           fieldError={{ field: "slug", message: "Bad slug." }}
           csrfToken='t-create'
-          routes={ADMIN_ROUTES}
-          icon={fakeAuthIcon}
+          routes={adminRoutes}
+          icon={createFakeAuthIcon()}
         />,
       ),
     ).toBe(
@@ -127,7 +127,7 @@ describe("AuthIssuerClientNewView", () => {
 describe("AuthIssuerClientSecretView", () => {
   it("shows the client id and the secret once, warning they are not shown again", async () => {
     expect(
-      await render(<AuthIssuerClientSecretView client={NOTES} secret='s3cr3t' rotated={false} routes={ADMIN_ROUTES} icon={fakeAuthIcon} />),
+      await render(<AuthIssuerClientSecretView client={NOTES} secret='s3cr3t' rotated={false} routes={adminRoutes} icon={createFakeAuthIcon()} />),
     ).toBe(
       `<div data-slot="card" class="flex flex-col rounded-box border-field border-border bg-card text-card-foreground shadow-sm mx-auto w-full max-w-2xl">` +
         `<div data-slot="card-header" class="${CARD_HEADER}"><div data-slot="card-title" class="${CARD_TITLE}">` +
@@ -149,7 +149,9 @@ describe("AuthIssuerClientSecretView", () => {
   });
 
   it("says the previous secret keeps working after a rotation", async () => {
-    expect(await render(<AuthIssuerClientSecretView client={NOTES} secret='s3cr3t' rotated routes={ADMIN_ROUTES} icon={fakeAuthIcon} />)).toBe(
+    expect(
+      await render(<AuthIssuerClientSecretView client={NOTES} secret='s3cr3t' rotated routes={adminRoutes} icon={createFakeAuthIcon()} />),
+    ).toBe(
       `<div data-slot="card" class="flex flex-col rounded-box border-field border-border bg-card text-card-foreground shadow-sm mx-auto w-full max-w-2xl">` +
         `<div data-slot="card-header" class="${CARD_HEADER}"><div data-slot="card-title" class="${CARD_TITLE}">` +
         `<h1 class="text-xl">A new secret for Notes</h1></div>` +
@@ -174,7 +176,9 @@ describe("AuthIssuerClientView", () => {
   it("offers the addresses, a new secret and disabling, retiring disabled with its reason while one secret works", async () => {
     const uris = { redirectUris: "https://notes.example.test/auth/callback", postLogoutUris: "" };
     expect(
-      await render(<AuthIssuerClientView client={NOTES} uris={uris} fieldError={null} tokens={TOKENS} routes={ADMIN_ROUTES} icon={fakeAuthIcon} />),
+      await render(
+        <AuthIssuerClientView client={NOTES} uris={uris} fieldError={null} tokens={TOKENS} routes={adminRoutes} icon={createFakeAuthIcon()} />,
+      ),
     ).toBe(
       `<div data-slot="card" class="flex flex-col rounded-box border-field border-border bg-card text-card-foreground shadow-sm mx-auto w-full max-w-2xl">` +
         `<div data-slot="card-header" class="${CARD_HEADER}"><div data-slot="card-title" class="${CARD_TITLE}">` +
@@ -235,8 +239,8 @@ describe("AuthIssuerClientView", () => {
           uris={{ redirectUris: "x", postLogoutUris: "" }}
           fieldError={{ field: "redirect_uris", message: "Bad list." }}
           tokens={TOKENS}
-          routes={ADMIN_ROUTES}
-          icon={fakeAuthIcon}
+          routes={adminRoutes}
+          icon={createFakeAuthIcon()}
         />,
       ),
     ).toBe(

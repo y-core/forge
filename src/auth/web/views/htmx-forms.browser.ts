@@ -6,7 +6,7 @@ import { render } from "../../../testing/render";
 import { mount } from "../../../ui/client/browser.fixture";
 import { TURNSTILE_SCRIPT_SRC } from "../../../ui/contracts/turnstile-contract";
 import { Announcer } from "../../../ui/core/announcer";
-import { fakeAuthCredential, fakeAuthIcon, fakeAuthUser, fakeAuthWebPaths } from "../web.fixture";
+import { createFakeAuthCredential, createFakeAuthIcon, createFakeAuthUser, createFakeAuthWebPaths } from "../web.fixture";
 import { AdminUserEditView, AUTH_ADMIN_USER_EDIT_ID } from "./admin-user-edit";
 import { ApprovalView, AUTH_APPROVAL_ID } from "./approval";
 import { AUTH_EMAIL_CHANGE_ID, EmailChangeView } from "./email-change";
@@ -29,15 +29,15 @@ const EXPOSE = { expose: { forgeHtmx: "./ui/client/htmx" } };
 
 const ORIGIN = "http://forge.test";
 
-const PATHS = fakeAuthWebPaths();
+const fixedPaths = createFakeAuthWebPaths();
 
 const TOKEN = "csrf-live-7";
 
 const ANSWERED = "answered";
 
-const CREDENTIAL = fakeAuthCredential({ id: "c1", label: "Laptop" });
+const fixedCredential = createFakeAuthCredential({ id: "c1", label: "Laptop" });
 
-const TARGET = fakeAuthUser({ id: "u2", email: "grace@example.com", isAdmin: true });
+const target = createFakeAuthUser({ id: "u2", email: "grace@example.com", isAdmin: true });
 
 const ENROLLED = { status: "enrolled", enrolledAt: 1 } as const;
 
@@ -59,39 +59,48 @@ interface AuthHtmxForm {
 
 const passkeyEdit = (chrome: Chrome, fieldError?: string) =>
   PasskeyEditView({
-    credential: CREDENTIAL,
-    renamePath: PATHS.account.passkeyRename({ id: CREDENTIAL.id }),
-    cancelPath: PATHS.account.passkeys(),
+    credential: fixedCredential,
+    renamePath: fixedPaths.account.passkeyRename({ id: fixedCredential.id }),
+    cancelPath: fixedPaths.account.passkeys(),
     csrfToken: TOKEN,
     fieldError,
-    icon: fakeAuthIcon,
+    icon: createFakeAuthIcon(),
     ...chrome,
   });
 
 const passkeyList = (chrome: Chrome, refused = false) =>
   PasskeyListView({
-    rows: [{ credential: CREDENTIAL, csrfToken: TOKEN }],
+    rows: [{ credential: fixedCredential, csrfToken: TOKEN }],
     mandatory: refused,
-    paths: PATHS.account,
-    enrollPath: PATHS.account.passkeyEnroll(),
+    paths: fixedPaths.account,
+    enrollPath: fixedPaths.account.passkeyEnroll(),
     backupPrompt: false,
     error: refused ? PASSKEY_MANDATORY : undefined,
-    icon: fakeAuthIcon,
+    icon: createFakeAuthIcon(),
     ...chrome,
   });
 
 const adminEdit = (chrome: Chrome, outcome: "last-admin-demote" | null = null) =>
-  AdminUserEditView({ user: TARGET, lastAdmin: false, self: false, outcome, paths: PATHS.admin, csrfToken: TOKEN, icon: fakeAuthIcon, ...chrome });
+  AdminUserEditView({
+    user: target,
+    lastAdmin: false,
+    self: false,
+    outcome,
+    paths: fixedPaths.admin,
+    csrfToken: TOKEN,
+    icon: createFakeAuthIcon(),
+    ...chrome,
+  });
 
 const totp = (chrome: Chrome, refused = false) =>
   TotpEnrollView({
     state: ENROLLED,
-    enrollPath: PATHS.account.totpEnroll(),
-    removePath: PATHS.account.totpRemove(),
+    enrollPath: fixedPaths.account.totpEnroll(),
+    removePath: fixedPaths.account.totpRemove(),
     csrfToken: TOKEN,
     mandatory: refused,
     error: refused ? TOTP_MANDATORY : undefined,
-    icon: fakeAuthIcon,
+    icon: createFakeAuthIcon(),
     ...chrome,
   });
 
@@ -259,12 +268,12 @@ const SIGNIN_WIDGET = { siteKey: "site-key", action: "auth-signin" };
 
 const signin = (fieldError?: string) =>
   SigninView({
-    submitPath: PATHS.auth.signinSubmit(),
-    signupPath: PATHS.auth.signup(),
+    submitPath: fixedPaths.auth.signinSubmit(),
+    signupPath: fixedPaths.auth.signup(),
     csrfToken: TOKEN,
     fieldError,
     turnstile: SIGNIN_WIDGET,
-    icon: fakeAuthIcon,
+    icon: createFakeAuthIcon(),
   });
 
 const completeChallenge = (page: Page, token: string, rootId = AUTH_SIGNIN_ID) =>
@@ -348,12 +357,12 @@ test.describe("auth htmx form — sign-in under Turnstile", () => {
 const emailChange = (fieldError?: string) =>
   EmailChangeView({
     currentEmail: "ada@example.com",
-    submitPath: PATHS.account.emailChangeSubmit(),
-    accountPath: PATHS.account.passkeys(),
+    submitPath: fixedPaths.account.emailChangeSubmit(),
+    accountPath: fixedPaths.account.passkeys(),
     csrfToken: TOKEN,
     fieldError,
     turnstile: { siteKey: "site-key", action: "auth-email-change" },
-    icon: fakeAuthIcon,
+    icon: createFakeAuthIcon(),
   });
 
 test.describe("auth htmx form — email change under Turnstile", () => {
@@ -365,7 +374,7 @@ test.describe("auth htmx form — email change under Turnstile", () => {
       (route) => route.fulfill({ contentType: "application/javascript", body: FAKE_TURNSTILE_SCRIPT }),
     );
     await mount(page, await render(jsx("main", { children: [emailChange(), Announcer({})] })), EXPOSE_SCOPED);
-    await page.route(`${ORIGIN}${PATHS.account.emailChangeSubmit()}`, async (route) => {
+    await page.route(`${ORIGIN}${fixedPaths.account.emailChangeSubmit()}`, async (route) => {
       if (route.request().method() !== "POST") return route.fallback();
       posts.push(route.request().postData() ?? "");
       await route.fulfill({ status: 422, contentType: "text/html", body: await render(emailChange(refusal)) });

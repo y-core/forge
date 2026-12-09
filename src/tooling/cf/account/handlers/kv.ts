@@ -1,23 +1,22 @@
 import { ok } from "../../../../result/result";
-import { KV_STORAGE_PERMISSION } from "../../api/endpoints";
+import { KV_STORAGE_PERMISSION, kvNamespacePath, kvNamespacesPath } from "../../api/endpoints";
 import { CF_OPERATIONS } from "../../api/operations";
 import type { KvNamespaceConfig } from "../../types";
 import { derivePrefixedName, prefixedNameHead } from "./naming";
 import { createProvisionedHandler } from "./provisioned";
 
-const path = (accountId: string) => `/accounts/${encodeURIComponent(accountId)}/storage/kv/namespaces`;
-
+/** Provisions KV namespaces under the prefixed name, writing each namespace's id back into the config. @internal */
 export const kvHandler = createProvisionedHandler<KvNamespaceConfig>({
   type: "kv_namespaces",
   displayName: "KV Namespaces",
   permission: KV_STORAGE_PERMISSION,
   extract: (config) => config.kv_namespaces ?? [],
   list: async (client, accountId) => {
-    const res = await client.list(path(accountId), CF_OPERATIONS.listKvNamespaces);
+    const res = await client.list(kvNamespacesPath(accountId), CF_OPERATIONS.listKvNamespaces);
     return res.ok ? ok(res.data.map((ns) => ({ id: ns.id, name: ns.title }))) : res;
   },
   create: async (client, accountId, name) => {
-    const res = await client.post(path(accountId), { title: name }, CF_OPERATIONS.createKvNamespace);
+    const res = await client.post(kvNamespacesPath(accountId), { title: name }, CF_OPERATIONS.createKvNamespace);
     return res.ok ? ok({ id: res.data.id, name: res.data.title }) : res;
   },
   naming: derivePrefixedName,
@@ -28,8 +27,7 @@ export const kvHandler = createProvisionedHandler<KvNamespaceConfig>({
     (block.kv_namespaces ?? [])
       .flatMap((entry) => [entry.id, entry.preview_id, derivePrefixedName(prefix, entry.binding)])
       .filter((value): value is string => value !== undefined),
-  remove: (client, accountId, remote) =>
-    client.delete(`${path(accountId)}/${encodeURIComponent(remote.id as string)}`, CF_OPERATIONS.deleteKvNamespace),
+  remove: (client, accountId, remote) => client.delete(kvNamespacePath(accountId, remote.id as string), CF_OPERATIONS.deleteKvNamespace),
   localId: (entry) => entry.id,
   writeback: (entry, remote) => ({ ...entry, id: remote.id as string }),
 });

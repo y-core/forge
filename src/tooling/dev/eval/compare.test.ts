@@ -102,28 +102,16 @@ describe("compareRounds()", () => {
     expect(comparison.regressed).toBe(false);
   });
 
-  it("prints ToolSearch calls, which never regress on their own, and no row for a figure no longer recorded", () => {
-    // A round recorded before the warden figures were dropped still carries them; they are read past, not compared.
-    const legacyAuthor = { ...metrics(), wardenBeforeFirstEdit: 4, toolSearchCalls: 0 };
-    const legacyRun = { ...runRecord({ author: legacyAuthor }), ruleRead: { a: true, b: true } };
-    const before = taskResult({ runs: [legacyRun] });
+  it("prints ToolSearch calls, which never regress on their own", () => {
     const after = taskResult({ runs: [runRecord({ author: { ...metrics(), toolSearchCalls: 3 } })] });
-    const comparison = compareRounds(roundFile("before", { t: before }), roundFile("after", { t: after }));
-    expect(comparison.lines).toContain("  median ToolSearch calls: 0 → 3");
-    expect(comparison.lines.filter((line) => line.includes("warden") || line.includes("rules read"))).toEqual([]);
-    expect(comparison.regressed).toBe(false);
-  });
-
-  it("prints a figure a round recorded before it existed as unrecorded, and compares the rest", () => {
-    const after = taskResult({ runs: [runRecord({ author: { ...metrics(), toolSearchCalls: 1 } })] });
     const comparison = compare(after);
-    expect(comparison.lines).toContain("  median ToolSearch calls: unrecorded → 1");
+    expect(comparison.lines).toContain("  median ToolSearch calls: 0 → 3");
     expect(comparison.regressed).toBe(false);
   });
 });
 
 function arm(name: string, codeMode: boolean, result: TaskResult, extra: Partial<RoundFile> = {}): RoundFile {
-  return { ...roundFile(name, { t: result }), mode: "interactive", codeMode, claudeVersion: "2.1.400", ...extra };
+  return { ...roundFile(name, { t: result }), mode: "interactive", codeMode, ...extra };
 }
 
 function runsAt(promptTokens: number, overrides: Parameters<typeof runRecord>[0] = {}): TaskResult {
@@ -146,10 +134,6 @@ describe("compareRounds() across session modes", () => {
   it("compares them under allowMixedMode, and says so in the header", () => {
     const comparison = compareRounds(roundFile("before"), { ...roundFile("after"), mode: "interactive" }, { allowMixedMode: true });
     expect(comparison.lines[0]).toContain("(print → interactive, compared under --allow-mixed-mode)");
-  });
-
-  it("reads a round recorded before rounds carried a mode as headless", () => {
-    expect(compareRounds(roundFile("before"), { ...roundFile("after"), mode: "print" }).regressed).toBe(false);
   });
 });
 
@@ -230,8 +214,6 @@ describe("compareRounds() Code Mode verdict", () => {
   it("prints no verdict when Code Mode is the same in both rounds, or the claude versions differ", () => {
     expect(verdictOf(arm("a", true, runsAt(1000)), arm("b", true, runsAt(500)))).toEqual([]);
     expect(verdictOf(arm("off", false, runsAt(1000)), arm("on", true, runsAt(500), { claudeVersion: "2.1.401" }))).toEqual([]);
-    const { claudeVersion: _unrecorded, ...unversioned } = arm("off", false, runsAt(1000));
-    expect(verdictOf(unversioned, arm("on", true, runsAt(500)))).toEqual([]);
   });
 
   it("keeps the regression verdict as the last line", () => {

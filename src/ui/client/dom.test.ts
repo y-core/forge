@@ -13,7 +13,7 @@ import {
   queryAcross,
   readLocalStorage,
 } from "./dom";
-import { FakeDocument, FakeElement, FakeEvent, fakeTree } from "./dom.fixture";
+import { FakeDocument, FakeElement, FakeEvent, createFakeTree } from "./dom.fixture";
 
 const asNode = (el: FakeElement) => el as unknown as Node;
 const asRoot = (el: FakeElement) => el as unknown as Element;
@@ -25,14 +25,14 @@ describe("readOwnerDocument", () => {
   });
 
   it("reports the document a node was created in", () => {
-    const { doc, el } = fakeTree();
+    const { doc, el } = createFakeTree();
     expect(readOwnerDocument(asNode(el()))).toBe(doc as unknown as Document);
   });
 });
 
 describe("registerAfterTransitions", () => {
   it("runs at once, before returning, in a realm with no getAnimations", () => {
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     let ran = false;
 
     registerAfterTransitions(asRoot(el()), () => {
@@ -43,7 +43,7 @@ describe("registerAfterTransitions", () => {
   });
 
   it("runs at once, before returning, when nothing is running", () => {
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     const node = Object.assign(el(), { getAnimations: () => [] });
     let ran = false;
 
@@ -55,7 +55,7 @@ describe("registerAfterTransitions", () => {
   });
 
   it("waits for a running transition to finish", async () => {
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     const { promise: finished, resolve } = Promise.withResolvers<undefined>();
     const node = Object.assign(el(), { getAnimations: () => [{ transitionProperty: "opacity", finished }] });
     let ran = false;
@@ -72,9 +72,9 @@ describe("registerAfterTransitions", () => {
     expect({ during, after: ran }).toEqual({ during: false, after: true });
   });
 
-  it("still runs when a transition is cancelled rather than finished", async () => {
-    const { el } = fakeTree();
-    const finished = Promise.reject(new Error("cancelled"));
+  it("still runs when a transition is canceled rather than finished", async () => {
+    const { el } = createFakeTree();
+    const finished = Promise.reject(new Error("canceled"));
     const node = Object.assign(el(), { getAnimations: () => [{ transitionProperty: "opacity", finished }] });
     const { promise: ran, resolve } = Promise.withResolvers<boolean>();
 
@@ -84,7 +84,7 @@ describe("registerAfterTransitions", () => {
   });
 
   it("runs at once when the only running animation is not a transition, such as an infinite one", () => {
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     const never = new Promise<undefined>(() => {});
     const node = Object.assign(el(), { getAnimations: () => [{ animationName: "pulse", finished: never }] });
     let ran = false;
@@ -97,7 +97,7 @@ describe("registerAfterTransitions", () => {
   });
 
   it("runs at once through the returned handle while a transition is running, and not again when it settles", async () => {
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     const { promise: finished, resolve } = Promise.withResolvers<undefined>();
     const node = Object.assign(el(), { getAnimations: () => [{ transitionProperty: "opacity", finished }] });
     let runs = 0;
@@ -115,7 +115,7 @@ describe("registerAfterTransitions", () => {
   });
 
   it("runs once when the handle is called twice", () => {
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     const node = Object.assign(el(), { getAnimations: () => [{ transitionProperty: "opacity", finished: new Promise<undefined>(() => {}) }] });
     let runs = 0;
 
@@ -129,7 +129,7 @@ describe("registerAfterTransitions", () => {
   });
 
   it("does not run again through the handle when it already ran at once", () => {
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     let runs = 0;
 
     const settle = registerAfterTransitions(asRoot(el()), () => {
@@ -143,12 +143,12 @@ describe("registerAfterTransitions", () => {
 
 describe("isRtl", () => {
   it("is false for an element with no direction of its own", () => {
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     expect(isRtl(el() as unknown as Element)).toBe(false);
   });
 
   it("is true only for the element the direction was set on", () => {
-    const { doc, el } = fakeTree();
+    const { doc, el } = createFakeTree();
     const rtl = el();
     const ltr = el();
     doc.defaultView.setDirection(rtl, "rtl");
@@ -159,7 +159,7 @@ describe("isRtl", () => {
 
 describe("readActiveElement", () => {
   it("descends through every shadow root that reports a focused node", () => {
-    const { doc, el } = fakeTree();
+    const { doc, el } = createFakeTree();
     const host = el();
     const shadow = el();
     const inner = el();
@@ -174,7 +174,7 @@ describe("readActiveElement", () => {
   });
 
   it("stops at a host whose shadow root reports nothing focused", () => {
-    const { doc, el } = fakeTree();
+    const { doc, el } = createFakeTree();
     const host = el();
     host.shadowRoot = el();
     doc.activeElement = host;
@@ -184,7 +184,7 @@ describe("readActiveElement", () => {
 
 describe("readEventTarget", () => {
   it("reports the composed path's origin, before shadow retargeting rewrote the target", () => {
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     const origin = el();
     const event = new FakeEvent("click");
     event.target = origin;
@@ -192,7 +192,7 @@ describe("readEventTarget", () => {
   });
 
   it("falls back to the target when the composed path is empty", () => {
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     const retargeted = el();
     const event = { composedPath: () => [], target: retargeted } as unknown as Event;
     expect(readEventTarget(event)).toBe(retargeted as unknown as EventTarget);
@@ -201,7 +201,7 @@ describe("readEventTarget", () => {
 
 describe("convertToElement", () => {
   it("accepts an element without instanceof, so a cross-realm one still narrows", () => {
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     const element = el();
     expect(convertToElement(element as unknown as EventTarget)).toBe(element as unknown as HTMLElement);
   });
@@ -215,7 +215,7 @@ describe("convertToElement", () => {
 
 describe("findClosestAcross", () => {
   it("finds an ancestor within the same tree", () => {
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     const scope = el("DIV", { "data-scope": "counter" });
     const inner = el();
     scope.append(inner);
@@ -223,17 +223,15 @@ describe("findClosestAcross", () => {
   });
 
   it("reports null rather than climbing an anchor's `host` URL string", () => {
-    // A detached subtree's root is its topmost element, which can be an `<a>` — whose `host` is the
-    // URL's host *string*. Without the nodeType-11 test the climb steps onto that string.
     const anchor = new FakeElement("A");
     (anchor as unknown as { host: string }).host = "example.com";
     expect(findClosestAcross(asNode(anchor), "[data-scope]")).toBe(null);
   });
 });
 
-describe("contains", () => {
+describe("hasDescendant", () => {
   it("reports a descendant and rejects a sibling", () => {
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     const parent = el();
     const child = el();
     const outside = el();
@@ -243,7 +241,7 @@ describe("contains", () => {
   });
 
   it("is false when either side is missing", () => {
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     expect(hasDescendant(null, asNode(el()))).toBe(false);
     expect(hasDescendant(asNode(el()), null)).toBe(false);
   });
@@ -251,12 +249,12 @@ describe("contains", () => {
 
 describe("findElementInTree", () => {
   it("reports null for an empty id rather than searching for one", () => {
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     expect(findElementInTree(asNode(el()), "")).toBe(null);
   });
 
   it("resolves in the tree the node lives in", () => {
-    const { doc, el } = fakeTree();
+    const { doc, el } = createFakeTree();
     const target = el("DIV", { id: "panel" });
     doc.root.append(target);
     expect(findElementInTree(asNode(target), "panel")).toBe(target as unknown as HTMLElement);
@@ -265,7 +263,7 @@ describe("findElementInTree", () => {
 
 describe("readLocalStorage", () => {
   it("returns a usable storage when the realm allows one", () => {
-    const { doc } = fakeTree();
+    const { doc } = createFakeTree();
     const storage = readLocalStorage(doc.defaultView as unknown as Window);
     expect(storage).not.toBe(null);
     storage?.setItem("theme", "dark");
@@ -273,20 +271,20 @@ describe("readLocalStorage", () => {
   });
 
   it("reports null when the property is present but every read throws", () => {
-    const { doc } = fakeTree();
+    const { doc } = createFakeTree();
     doc.defaultView.storageMode = "throws-on-get";
     expect(readLocalStorage(doc.defaultView as unknown as Window)).toBe(null);
   });
 
   it("reports null when the property access itself throws", () => {
-    const { doc } = fakeTree();
+    const { doc } = createFakeTree();
     doc.defaultView.storageMode = "throws-on-access";
     expect(readLocalStorage(doc.defaultView as unknown as Window)).toBe(null);
   });
 });
 
 function shadowTree() {
-  const { el } = fakeTree();
+  const { el } = createFakeTree();
   const root = el("DIV", { "data-x": "" });
   const a = el("DIV", { "data-x": "", id: "a" });
   const b = el("DIV", { "data-x": "", id: "b" });
@@ -309,7 +307,6 @@ describe("queryAcross", () => {
   });
 
   it("orders per tree rather than in document order", () => {
-    // Document order is a, s1, b — the light tree is drained before any shadow tree is opened.
     const { root } = shadowTree();
     expect(ids(across(root, "[data-x]"))).toEqual(["a", "b", "s1"]);
   });
@@ -322,7 +319,7 @@ describe("queryAcross", () => {
   });
 
   it("reaches a shadow root nested inside a shadow root", () => {
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     const root = el();
     const host = el();
     const shallow = el();

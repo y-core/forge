@@ -2,8 +2,9 @@ import { describe, expect, test } from "bun:test";
 
 import { Field, Heading, Note } from "./form";
 import { LINE, MARGIN, NOTE_SIZE, PAGE_HEIGHT, PAGE_WIDTH } from "./geometry";
-import { measureRun, minimumWidth, preferredWidth } from "./measure";
+import { measureRun, minimumWidth, preferredWidth, widestOf } from "./measure";
 import { textWidth, wrapText } from "./text";
+import { openPdfElement } from "./tree";
 import type { PdfBox, PdfElement } from "./types";
 
 const MEASURE: PdfBox = { x: MARGIN, width: PAGE_WIDTH - MARGIN * 2, height: PAGE_HEIGHT - MARGIN * 2 };
@@ -36,7 +37,7 @@ describe("what a run needs", () => {
 describe("a run of elements is measured, never drawn and discarded", () => {
   test("reports the height the same elements advance the baseline by", () => {
     const elements: PdfElement[] = [Heading({ children: "Part A" }), Field({ fields: [{ label: "Surname", value: "Du Toit" }] })];
-    const expected = elements.reduce((total, element) => total + element.measure(MEASURE.width).height, 0);
+    const expected = elements.reduce((total, element) => total + openPdfElement(element).measure(MEASURE.width).height, 0);
     expect(measureRun(elements, MEASURE, MARGIN, PAGE_HEIGHT - MARGIN).height).toBeCloseTo(expected, 9);
   });
 
@@ -52,9 +53,16 @@ describe("a run of elements is measured, never drawn and discarded", () => {
   test("measures a note by the line, because that is how a note breaks", () => {
     const long = Array.from({ length: 200 }, (_value, at) => `word${at}`).join(" ");
     const element = Note({ children: long });
-    const lines = element.fragments(MEASURE).length;
+    const lines = openPdfElement(element).fragments(MEASURE).length;
     expect(lines).toBeGreaterThan(2);
-    expect(element.measure(MEASURE.width).height).toBeCloseTo((lines - 1) * LINE + 4, 9);
+    expect(openPdfElement(element).measure(MEASURE.width).height).toBeCloseTo((lines - 1) * LINE + 4, 9);
     expect(wrapText(long, NOTE_SIZE, MEASURE.width).length * LINE).toBeCloseTo((lines - 1) * LINE, 9);
+  });
+});
+
+describe("past the argument count an engine can spread", () => {
+  test("widestOf answers the widest of a million pieces", () => {
+    const pieces = Array.from({ length: 1_000_000 }, (_, index) => (index === 500_000 ? "wide" : "a"));
+    expect(widestOf(pieces, (piece) => piece.length)).toBe(4);
   });
 });

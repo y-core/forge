@@ -1,13 +1,14 @@
 import { describe, expect, it } from "bun:test";
 
-import { bytesToHex, sha256 } from "../../crypto/primitives/mod";
+import { bytesToHex } from "../../crypto/primitives/bytes";
+import { sha256 } from "../../crypto/primitives/digest";
 import {
   compareCodePoints,
   INVENTORY_SELECT,
   isManagedObject,
   MANAGED_TABLE_PREFIXES,
   RECORDED_FINGERPRINT_SELECT,
-  schemaFingerprintInput,
+  buildSchemaFingerprintInput,
   toSchemaObjects,
 } from "./schema";
 import type { SchemaObject } from "./types";
@@ -56,45 +57,45 @@ describe("compareCodePoints()", () => {
   });
 });
 
-describe("schemaFingerprintInput()", () => {
+describe("buildSchemaFingerprintInput()", () => {
   it("writes type, name, tbl_name and sql, tab separated and newline joined", () => {
-    expect(schemaFingerprintInput([object("table", "users", "CREATE TABLE users (id)")])).toBe("table\tusers\tusers\tCREATE TABLE users (id)");
+    expect(buildSchemaFingerprintInput([object("table", "users", "CREATE TABLE users (id)")])).toBe("table\tusers\tusers\tCREATE TABLE users (id)");
   });
 
   it("writes an absent sql as the empty string", () => {
-    expect(schemaFingerprintInput([object("index", "auto_users_1", null)])).toBe("index\tauto_users_1\tauto_users_1\t");
+    expect(buildSchemaFingerprintInput([object("index", "auto_users_1", null)])).toBe("index\tauto_users_1\tauto_users_1\t");
   });
 
   it("does not depend on the order the rows arrived in", () => {
     const a = [object("table", "users"), object("index", "users_email"), object("table", "notes")];
     const b = [object("table", "notes"), object("table", "users"), object("index", "users_email")];
-    expect(schemaFingerprintInput(a)).toBe(schemaFingerprintInput(b));
+    expect(buildSchemaFingerprintInput(a)).toBe(buildSchemaFingerprintInput(b));
   });
 
   it("sorts by type before name", () => {
     const objects = [object("table", "a", "A"), object("index", "z", "Z")];
-    expect(schemaFingerprintInput(objects)).toBe("index\tz\tz\tZ\ntable\ta\ta\tA");
+    expect(buildSchemaFingerprintInput(objects)).toBe("index\tz\tz\tZ\ntable\ta\ta\tA");
   });
 
   it("orders names by code point, not by locale", () => {
-    expect(schemaFingerprintInput([object("table", "a", "A"), object("table", "Z", "Z")])).toBe("table\tZ\tZ\tZ\ntable\ta\ta\tA");
+    expect(buildSchemaFingerprintInput([object("table", "a", "A"), object("table", "Z", "Z")])).toBe("table\tZ\tZ\tZ\ntable\ta\ta\tA");
     const bmp = object("table", "￿", "B");
     const astral = object("table", "\u{1F600}", "S");
-    expect(schemaFingerprintInput([astral, bmp])).toBe("table\t￿\t￿\tB\ntable\t\u{1F600}\t\u{1F600}\tS");
+    expect(buildSchemaFingerprintInput([astral, bmp])).toBe("table\t￿\t￿\tB\ntable\t\u{1F600}\t\u{1F600}\tS");
   });
 
   it("excludes forge's, SQLite's and the platform's own tables", () => {
     const managed = [object("table", "_forge_migrations"), object("table", "sqlite_sequence"), object("table", "_cf_KV")];
-    expect(schemaFingerprintInput([object("table", "users", "U"), ...managed])).toBe("table\tusers\tusers\tU");
+    expect(buildSchemaFingerprintInput([object("table", "users", "U"), ...managed])).toBe("table\tusers\tusers\tU");
   });
 
   it("is empty for a database with nothing of the app's in it", () => {
-    expect(schemaFingerprintInput([])).toBe("");
-    expect(schemaFingerprintInput([object("table", "sqlite_sequence")])).toBe("");
+    expect(buildSchemaFingerprintInput([])).toBe("");
+    expect(buildSchemaFingerprintInput([object("table", "sqlite_sequence")])).toBe("");
   });
 
   it("hashes under WebCrypto to the vectors the CLI's node hash must also reach", async () => {
-    const digest = async (objects: SchemaObject[]) => bytesToHex(await sha256(schemaFingerprintInput(objects)));
+    const digest = async (objects: SchemaObject[]) => bytesToHex(await sha256(buildSchemaFingerprintInput(objects)));
     expect(await digest([object("table", "users", "CREATE TABLE users (id)")])).toBe(
       "046121e94a6c7bc85d1b4f8a42890e238cd64a5ed53cf02e1e108c876021940e",
     );

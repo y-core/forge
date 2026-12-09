@@ -1,36 +1,12 @@
 import { describe, expect, it } from "bun:test";
 
-import { ESC, hasAnsi, stripAnsi } from "./ansi";
+import { ESC } from "./ansi";
 import { measureStringWidth, truncate } from "./width";
 
 const BEL = "\u0007";
 const RED = `${ESC}[31m`;
 const DEFAULT_FG = `${ESC}[39m`;
 const RESET = `${ESC}[0m`;
-
-describe("hasAnsi()", () => {
-  it("is false for plain text", () => {
-    expect(hasAnsi("plain")).toBe(false);
-  });
-
-  it("is true once an escape byte appears", () => {
-    expect(hasAnsi(`${RED}x`)).toBe(true);
-  });
-});
-
-describe("stripAnsi()", () => {
-  it("returns plain text unchanged", () => {
-    expect(stripAnsi("plain")).toBe("plain");
-  });
-
-  it("removes an SGR pair", () => {
-    expect(stripAnsi(`${RED}red${DEFAULT_FG}`)).toBe("red");
-  });
-
-  it("removes an OSC 8 hyperlink, leaving the link text", () => {
-    expect(stripAnsi(`${ESC}]8;;https://example.com${BEL}link${ESC}]8;;${BEL}`)).toBe("link");
-  });
-});
 
 describe("measureStringWidth()", () => {
   it("is 0 for the empty string", () => {
@@ -43,6 +19,10 @@ describe("measureStringWidth()", () => {
 
   it("counts CJK two columns each", () => {
     expect(measureStringWidth("古池や")).toBe(6);
+  });
+
+  it("counts an ideograph outside the Basic Multilingual Plane two columns, as a terminal draws it", () => {
+    expect([measureStringWidth("\u{20000}"), measureStringWidth("\u{2A6A5}"), measureStringWidth("\u{30000}")]).toEqual([2, 2, 2]);
   });
 
   it("counts a combining mark as part of the cell it attaches to", () => {
@@ -84,36 +64,6 @@ describe("measureStringWidth()", () => {
   it("counts an OSC 8 hyperlink as its link text only", () => {
     expect(measureStringWidth(`${ESC}]8;;https://example.com${BEL}link${ESC}]8;;${BEL}`)).toBe(4);
   });
-
-  it("agrees with String.length on every cell the sync tables render", () => {
-    // The Stage 1 acceptance criterion: `sync/table.ts` measured with `String.length`, so the
-    // grid engine can only replace it if the two agree on every string it was ever given.
-    const fixtures = [
-      "Type",
-      "Binding",
-      "Action",
-      "Remote ID",
-      "Detail",
-      "kv",
-      "d1",
-      "MY_KV",
-      "KV1",
-      "DB1",
-      "BASE_URL",
-      "in sync",
-      "created",
-      "deploy pushes",
-      "not verified — no read API",
-      "a-much-longer-value",
-      "A-VERY-LONG-BINDING-NAME",
-      "id-2",
-      "No .dev.vars at /tmp/.dev.vars.",
-      "Rotated by --commit",
-      "the local value is never sent",
-      "",
-    ];
-    expect(fixtures.map((s) => measureStringWidth(s))).toEqual(fixtures.map((s) => s.length));
-  });
 });
 
 describe("truncate()", () => {
@@ -129,7 +79,7 @@ describe("truncate()", () => {
     expect(truncate("hello world", 8)).toEqual({ text: "hello w…", width: 8, truncated: true, index: 7 });
   });
 
-  it("honours a custom ellipsis", () => {
+  it("honors a custom ellipsis", () => {
     expect(truncate("hello world", 8, { ellipsis: "..." })).toEqual({ text: "hello...", width: 8, truncated: true, index: 5 });
   });
 

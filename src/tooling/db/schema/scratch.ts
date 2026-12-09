@@ -6,19 +6,24 @@ import { executeFile } from "../d1";
 import { sha256 } from "../digest";
 import { clearLocalState, synthesizeHome } from "../home";
 import { applyMigrations } from "../migrate/applier";
+import { acquireApplyLock } from "../migrate/lock";
 import type { DbConfig, DbIo, DbRunContext, Home, Migration } from "../types";
-import { readSchemaModel } from "./introspect";
 import { isSchemaModel } from "./snapshot";
 import { SCHEMA_MODEL_VERSION } from "./types";
 import type { DesiredState, SchemaModel, ScratchSide } from "./types";
 
-/** The config every compose scratch is synthesized from: the app's, with the target forced to `local` so no run can aim at Cloudflare. @internal */
+/** The config every compose scratch is synthesized from: the app's, with the target forced to `local`. @internal */
 export function localScratchConfig(config: DbConfig): DbConfig {
   return { ...config, target: { place: "local", database: null } };
 }
 
 function scratchDir(config: DbConfig, side: ScratchSide): string {
   return join(config.root, ".forge", "scratch", "compose", side);
+}
+
+/** Claims one scratch side for this run, so a concurrent run cannot clear and reload it while this one reads it, returning the call that gives it back. @internal */
+export function acquireScratchLock(run: DbRunContext, side: ScratchSide, verb: string): () => void {
+  return acquireApplyLock(run.io, { dir: scratchDir(localScratchConfig(run.config), side) }, verb);
 }
 
 /** A fresh, empty scratch database for one side. @internal */
@@ -94,18 +99,11 @@ export async function cachedSchemaModel(
     try {
       const parsed: unknown = JSON.parse(run.io.readText(path));
       if (isSchemaModel(parsed)) return parsed;
-    } catch {
-      // An unreadable cache entry is rebuilt below and overwritten.
-    }
+    } catch {}
   }
   const model = await produce();
   if (run.io.exists(cacheDir)) for (const entry of run.io.readDir(cacheDir)) if (entry !== key) run.io.remove(join(cacheDir, entry));
   run.io.mkdir(join(cacheDir, key));
   run.io.writeText(path, `${JSON.stringify(model)}\n`);
   return model;
-}
-
-/** Reads a scratch home's model, with forge's own tables filtered out. @internal */
-export function readScratchModel(run: DbRunContext, home: Home): Promise<SchemaModel> {
-  return readSchemaModel(run.io, home);
 }

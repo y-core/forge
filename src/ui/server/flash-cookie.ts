@@ -6,8 +6,7 @@ import { assertUnwrappedKeyRing, createKeyRingResolver } from "../../crypto/keyr
 import type { KeyRing } from "../../crypto/keyring/types";
 import { createSignedCookie } from "../../session/cookie";
 import type { SignedCookie } from "../../session/types";
-import type { FlashMessage, FlashType } from "./types";
-import type { FlashCookieOptions, Flasher } from "./types";
+import type { FlashCookieOptions, Flasher, FlashMessage, FlashType } from "./types";
 
 /** How long a flash cookie lives by default, in seconds. @public */
 export const FLASH_MAX_AGE_SECONDS_DEFAULT = 60;
@@ -26,7 +25,7 @@ function inTurn<T>(c: RequestContext<any, any>, step: () => Promise<T>): Promise
 
 /** Creates a `Flasher` on a signed cookie cleared on read, for apps with no session store mounted; with one, use `session.flash`. @public */
 export function createFlash<Bindings = Record<string, unknown>>(options: FlashCookieOptions<Bindings>): Flasher {
-  const { ring: ringResolver, name = "flash", maxAge = FLASH_MAX_AGE_SECONDS_DEFAULT, ...attributes } = options;
+  const { ring: ringResolver, name = "flash", maxAge = FLASH_MAX_AGE_SECONDS_DEFAULT, path, sameSite } = options;
 
   assertUnwrappedKeyRing("createFlash", ringResolver);
   if (!Number.isFinite(maxAge)) throw new Error(`createFlash: maxAge is ${maxAge}, which is not a finite number.`);
@@ -40,7 +39,7 @@ export function createFlash<Bindings = Record<string, unknown>>(options: FlashCo
     const ring = await resolveRing(c);
     const known = cookies.get(ring);
     if (known !== undefined) return known;
-    const cookie = createSignedCookie(name, { ...attributes, ring, maxAge });
+    const cookie = createSignedCookie(name, { ring, maxAge, path, sameSite });
     cookies.set(ring, cookie);
     return cookie;
   }
@@ -78,8 +77,7 @@ export function createFlash<Bindings = Record<string, unknown>>(options: FlashCo
   async function get(c: RequestContext<any, any>): Promise<FlashMessage[]> {
     const cookie = await cookieFor(c);
     const reading = await cookie.read(c.request.headers.get("cookie") ?? null);
-    // The clear is keyed on the cookie being present, not on its value verifying: one past its expiry
-    // reads as `null`, and leaving it uncleared means the browser re-sends and re-fails it forever.
+    // Keyed on presence, not on verifying: an unverifiable cookie left uncleared is re-sent and re-refused forever.
     if (reading === null) return [];
     const clearCookie = await cookie.serialize("", { maxAge: 0 });
     if (pendingCookieValue(c, name) === null) replacePendingCookie(c, clearCookie);

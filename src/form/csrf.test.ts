@@ -13,7 +13,9 @@ import { createKeyRingResolver } from "../crypto/keyring/resolver";
 import { HMAC_DOMAIN, importKeyRing, importKeyRingUnder } from "../crypto/keyring/ring";
 import { resolveKeyRingKey } from "../crypto/keyring/subkey";
 import type { KeyRing, KeyRingResolver } from "../crypto/keyring/types";
-import { base64urlDecode, base64urlEncode, hmacSign, hmacVerify, utf8Decode, utf8Encode } from "../crypto/primitives/mod";
+import { base64urlDecode, base64urlEncode } from "../crypto/primitives/base64";
+import { utf8Decode, utf8Encode } from "../crypto/primitives/bytes";
+import { hmacSign, hmacVerify } from "../crypto/primitives/hmac";
 import { requestLog } from "../logging/request-logger";
 import { createRequestIdMiddleware } from "../security/request-id";
 import { createTestContext, nullLogger } from "../testing/context";
@@ -65,13 +67,19 @@ describe("issueCsrfToken()", () => {
     ring = await importKeyRing([HEX_SECRET]);
   });
 
-  it("throws when no path argument is given", async () => {
+  it("takes the action path as a required argument", () => {
+    // @ts-expect-error -- a token is always bound to the path its form posts to
+    const mint = (c: Parameters<typeof issueCsrfToken>[0]) => issueCsrfToken(c);
+    expect(typeof mint).toBe("function");
+  });
+
+  it("throws on an empty path", async () => {
     const app = new Forge();
     let caughtMessage: string | undefined;
     app.use("*", createCsrfMintStage({ ring: () => ring, subject: false }));
     mapHandler(app, "GET", "/test", async (c) => {
       try {
-        await issueCsrfToken(c);
+        await issueCsrfToken(c, "");
         return new Response("no-throw");
       } catch (e) {
         caughtMessage = (e as Error).message;
@@ -877,10 +885,10 @@ describe("CSRF token", () => {
     expect(result).toEqual({ ok: false, error: "subject-mismatch" });
   });
 
-  it("accepts any subject when no subject given at verify time", async () => {
+  it("refuses a subject-bound token when verify expects no subject", async () => {
     const token = await createCsrfToken(ring, "/api/contact", { subject: "any-session" });
     const result = await verifyCsrfToken(ring, token, "/api/contact");
-    expect(result).toEqual({ ok: true });
+    expect(result).toEqual({ ok: false, error: "subject-mismatch" });
   });
 
   it("signs under the ring's csrf subkey, never the root key itself", async () => {
@@ -1073,6 +1081,27 @@ describe("createCsrfMintStage — the refusal hook in force", () => {
         status: 418,
         body: "refused: unbound-subject",
         calls: [{ path: "/test", refusal: { guard: "csrf", status: 403, reason: "unbound-subject" } }],
+      });
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('refuses a path-only token as "unbound-subject" when the resolver answers an empty subject, and warns', async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const { calls, hook } = recordingHook();
+      const pathOnly = await createCsrfToken(ring, "/test");
+      const res = await makeApp(hook).request("/test", { method: "POST", headers: { "x-session": "", "X-CSRF-Token": pathOnly } });
+      expect({ status: res.status, body: await res.text(), calls, warned: warn.mock.calls }).toEqual({
+        status: 418,
+        body: "refused: unbound-subject",
+        calls: [{ path: "/test", refusal: { guard: "csrf", status: 403, reason: "unbound-subject" } }],
+        warned: [
+          [
+            "[csrf] the `subject` resolver returned undefined or an empty string, so no token can be bound to a session. Register the session middleware, and register it BEFORE the CSRF mint stage (the chain's `csrf` policy does) — a resolver reading the session sees nothing when it runs first. Pass `subject: false` to opt out deliberately.",
+          ],
+        ],
       });
     } finally {
       warn.mockRestore();

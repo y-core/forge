@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { CliError } from "../../../src/tooling/cli/errors";
+import { parseManifest } from "../sync/kind";
 
 /** The platform-arch the editor architecture is built for by default. @public */
 export const DEFAULT_ARCH = "darwin-arm64";
@@ -17,7 +18,7 @@ export function listNativeBindings(arch: string): Array<{ parent: string; pkg: s
   ];
 }
 
-/** Spawned as processes rather than `dlopen`'d, so these alone need the executable bit. @public */
+/** The native bindings spawned as processes, which need the executable bit. @public */
 export function listNativeExecutables(arch: string): string[] {
   return [`node_modules/@oxlint-tsgolint/${arch}/tsgolint`];
 }
@@ -26,7 +27,7 @@ export function listNativeExecutables(arch: string): string[] {
 export function readDeclaredVersion(root: string, name: string): string | null {
   const manifest = join(root, "package.json");
   if (!existsSync(manifest)) throw new CliError("invalid-args", `no package.json in ${root} — run this from a repository root`);
-  const pkg = JSON.parse(readFileSync(manifest, "utf-8")) as { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
+  const pkg = parseManifest(manifest) as { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
   const range = { ...pkg.dependencies, ...pkg.devDependencies }[name];
   return range ? range.replace(/^[\^~]/, "") : null;
 }

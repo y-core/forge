@@ -34,7 +34,9 @@ import {
   VALUE_SIZE,
   WIDE_OPTIONS_WIDTH,
 } from "./geometry";
+import { capitals } from "./text";
 import { resolveTracks, spanOf, trackOffsets } from "./tracks";
+import { openPdfElement, sealPdfElement } from "./tree";
 import type {
   PdfBox,
   PdfCell,
@@ -67,21 +69,69 @@ interface LaidField {
 }
 
 function element(runs: readonly Run[], fragments: (box: PdfBox, set: PdfTypesetting) => PdfFragment[]): PdfElement {
-  return {
+  return sealPdfElement({
     measure(width, set = BASE14_TYPESETTING) {
       const built = fragments({ x: 0, width, height: Number.POSITIVE_INFINITY }, set);
       return {
-        preferred: Math.max(...runs.map((run) => set.preferred(run.text, run.size, run.style ?? {})), 0),
-        minimum: Math.max(...runs.map((run) => set.minimum(run.text, run.size, run.style ?? {})), 0),
+        preferred: runs.reduce((most, run) => Math.max(most, set.preferred(run.text, run.size, run.style ?? {})), 0),
+        minimum: runs.reduce((most, run) => Math.max(most, set.minimum(run.text, run.size, run.style ?? {})), 0),
         height: built.reduce((total, fragment) => total + fragment.advance, 0),
       };
     },
     fragments: (box, set = BASE14_TYPESETTING) => fragments(box, set),
-  };
+  });
 }
 
 function section(of: PdfElement): PdfElement {
-  return { ...of, startsSection: true };
+  return sealPdfElement({ ...openPdfElement(of), startsSection: true });
+}
+
+interface Rows {
+  before: number;
+  count: number;
+  height: number;
+  after: number;
+  reserve?: number;
+  overhang?: number;
+  paint(cursor: PdfCursor, origin: number, from: number, to: number): void;
+  close?(cursor: PdfCursor, y: number): void;
+}
+
+/** A block of rows as one fragment while a page could hold it, and as one fragment per row once none could. @internal */
+export function rowFragments(rows: Rows, box: PdfBox): PdfFragment[] {
+  const { before, count, height, after } = rows;
+  const advance = before + count * height + after;
+  const whole: PdfFragment = {
+    reserve: rows.reserve ?? advance,
+    advance,
+    paint(cursor) {
+      const top = cursor.y;
+      rows.paint(cursor, top + before, 0, count);
+      rows.close?.(cursor, top + before + count * height);
+      cursor.y = top + advance;
+    },
+  };
+  if (whole.reserve <= box.height) return [whole];
+  const step = (by: number, reserve: number, draw?: (cursor: PdfCursor, top: number) => void): PdfFragment => ({
+    reserve,
+    advance: by,
+    paint(cursor) {
+      const top = cursor.y;
+      draw?.(cursor, top);
+      cursor.y = top + by;
+    },
+  });
+  return [
+    step(before, 0),
+    ...Array.from({ length: count }, (_unused, row) =>
+      step(height, height + (rows.overhang ?? 0), (cursor, top) => rows.paint(cursor, top, row, row + 1)),
+    ),
+    step(after, 0, rows.close === undefined ? undefined : (cursor, top) => rows.close?.(cursor, top)),
+  ];
+}
+
+function within(row: number, from: number, to: number): boolean {
+  return row >= from && row < to;
 }
 
 /** The uniform tracks a printed row divides its measure into. @internal */
@@ -132,63 +182,62 @@ function drawMark(cursor: PdfCursor, x: number, y: number, mark: PdfMark): void 
 
 /** A section heading, set in capitals over a rule the width of its measure. @internal */
 export function headingElement(heading: string): PdfElement {
-  const capitals = heading.toUpperCase();
+  const upper = capitals(heading);
   return section(
-    element([{ text: capitals, size: HEADING_SIZE, style: HEADED }], (box, set) => {
-      const lines = set.wrap(capitals, HEADING_SIZE, box.width, HEADED);
-      return [
+    element([{ text: upper, size: HEADING_SIZE, style: HEADED }], (box, set) => {
+      const lines = set.wrap(upper, HEADING_SIZE, box.width, HEADED);
+      return rowFragments(
         {
+          before: HEADING_LEAD - HEADING_LINE,
+          count: lines.length,
+          height: HEADING_LINE,
+          after: 12,
           reserve: HEADING_LEAD + HEADING_LINE * lines.length + 12,
-          advance: HEADING_LEAD - HEADING_LINE + HEADING_LINE * lines.length + 12,
-          paint(cursor) {
-            cursor.y += HEADING_LEAD - HEADING_LINE;
+          paint(cursor, origin, from, to) {
             cursor.tagged("heading", () => {
               cursor.painted(cursor.channel.heading, () => {
-                for (const line of lines) {
-                  cursor.y += HEADING_LINE;
-                  cursor.text(line, box.x, cursor.y, "bold", HEADING_SIZE, HEADING_TRACKING);
+                for (let row = from; row < to; row += 1) {
+                  cursor.text(lines[row] ?? "", box.x, origin + HEADING_LINE * (row - from + 1), "bold", HEADING_SIZE, HEADING_TRACKING);
                 }
               });
             });
-            cursor.y += 6;
+          },
+          close(cursor, y) {
             cursor.tagged("rule", () => {
               cursor.stroked(cursor.channel.rule, () => {
-                cursor.rule(cursor.y);
+                cursor.rule(y + 6);
               });
             });
-            cursor.y += 6;
           },
         },
-      ];
+        box,
+      );
     }),
   );
 }
 
-/** A bold line naming the answers beneath it, so a reader can see which of them are theirs. @internal */
+/** A bold line naming the answers beneath it. @internal */
 export function subheadingElement(text: string): PdfElement {
   return element([{ text, size: LABEL_SIZE, style: BOLD_RUN }], (box, set) => {
     const lines = set.wrap(text, LABEL_SIZE, box.width, BOLD_RUN);
-    const advance = SUBHEADING_LEAD + LINE * lines.length + PAIR_LEAD;
-    return [
+    return rowFragments(
       {
-        reserve: advance,
-        advance,
-        paint(cursor) {
-          cursor.y += SUBHEADING_LEAD;
+        before: SUBHEADING_LEAD,
+        count: lines.length,
+        height: LINE,
+        after: PAIR_LEAD,
+        paint(cursor, origin, from, to) {
           cursor.tagged("subheading", () => {
-            for (const line of lines) {
-              cursor.y += LINE;
-              cursor.text(line, box.x, cursor.y, "bold", LABEL_SIZE);
-            }
+            for (let row = from; row < to; row += 1) cursor.text(lines[row] ?? "", box.x, origin + LINE * (row - from + 1), "bold", LABEL_SIZE);
           });
-          cursor.y += PAIR_LEAD;
         },
       },
-    ];
+      box,
+    );
   });
 }
 
-/** A paragraph of explanatory copy, which breaks a line at a time rather than whole. @internal */
+/** A paragraph of explanatory copy, broken a line at a time. @internal */
 export function noteElement(note: string): PdfElement {
   return element([{ text: note, size: NOTE_SIZE }], (box, set) => {
     const fragments: PdfFragment[] = set.wrap(note, NOTE_SIZE, box.width).map((line) => ({
@@ -233,8 +282,7 @@ export function optionsElement(label: string, options: readonly PdfTick[]): PdfE
     let used = 0;
     for (const option of options) {
       const width = optionWidth(option, set);
-      // A hair of tolerance: a flush row is sized to its own content, and exact arithmetic on the
-      // last option would put it on a line of its own.
+      // A row is sized to its own content, so float error on its last option would otherwise wrap that option.
       if (row.length > 0 && used + width > measure + 0.01) {
         rows.push(row);
         row = [];
@@ -246,38 +294,39 @@ export function optionsElement(label: string, options: readonly PdfTick[]): PdfE
     if (row.length > 0) rows.push(row);
 
     const list: PdfScopeFrame = { kind: "list" };
-    const advance = Math.max(labelLines.length, rows.length) * LINE + PAIR_LEAD;
-    return [
+    return rowFragments(
       {
-        reserve: advance,
-        advance,
-        paint(cursor) {
-          const top = cursor.y;
+        before: 0,
+        count: Math.max(labelLines.length, rows.length),
+        height: LINE,
+        after: PAIR_LEAD,
+        paint(cursor, origin, from, to) {
+          const y = (line: number): number => origin + LINE * (line - from + 1);
           cursor.tagged("label", () => {
-            labelLines.forEach((line, index) => {
-              cursor.text(line, box.x, top + LINE * (index + 1), "bold", LABEL_SIZE);
+            labelLines.forEach((text, line) => {
+              if (within(line, from, to)) cursor.text(text, box.x, y(line), "bold", LABEL_SIZE);
             });
           });
           cursor.grouped(list, () => {
-            rows.forEach((line, index) => {
-              const y = top + LINE * (index + 1);
+            rows.forEach((laidRow, line) => {
+              if (!within(line, from, to)) return;
               let x = valueX;
-              for (const option of line) {
+              for (const option of laidRow) {
                 const at = x;
                 cursor.grouped({ kind: "item" }, () => {
-                  drawMark(cursor, at, y, option.mark);
+                  drawMark(cursor, at, y(line), option.mark);
                   cursor.tagged("value", () => {
-                    cursor.text(option.label, at + MARK_SIZE + TICK_GAP, y, "regular", VALUE_SIZE);
+                    cursor.text(option.label, at + MARK_SIZE + TICK_GAP, y(line), "regular", VALUE_SIZE);
                   });
                 });
                 x += optionWidth(option, set) + OPTION_GUTTER;
               }
             });
           });
-          cursor.y = top + advance;
         },
       },
-    ];
+      box,
+    );
   });
 }
 
@@ -292,29 +341,34 @@ export function ticksElement(items: readonly PdfTick[]): PdfElement {
       const fragments: PdfFragment[] = [];
       const list: PdfScopeFrame = { kind: "list" };
       for (let index = 0; index < laid.length; index += TICK_COLUMNS) {
-        const row = laid.slice(index, index + TICK_COLUMNS);
-        const advance = row.reduce((most, cell) => Math.max(most, cell.lines.length), 0) * LINE + PAIR_LEAD;
-        fragments.push({
-          reserve: advance,
-          advance,
-          paint(cursor) {
-            const top = cursor.y;
-            cursor.grouped(list, () => {
-              row.forEach((cell, column) => {
-                const x = box.x + span * column;
-                cursor.grouped({ kind: "item" }, () => {
-                  drawMark(cursor, x, top + LINE, cell.mark);
-                  cursor.tagged("value", () => {
-                    cell.lines.forEach((line, at) => {
-                      cursor.text(line, x + MARK_SIZE + TICK_GAP, top + LINE * (at + 1), "regular", VALUE_SIZE);
+        const row = laid.slice(index, index + TICK_COLUMNS).map((cell) => ({ ...cell, item: { kind: "item" } satisfies PdfScopeFrame }));
+        fragments.push(
+          ...rowFragments(
+            {
+              before: 0,
+              count: row.reduce((most, cell) => Math.max(most, cell.lines.length), 0),
+              height: LINE,
+              after: PAIR_LEAD,
+              paint(cursor, origin, from, to) {
+                const y = (line: number): number => origin + LINE * (line - from + 1);
+                cursor.grouped(list, () => {
+                  row.forEach((cell, column) => {
+                    const x = box.x + span * column;
+                    cursor.grouped(cell.item, () => {
+                      if (within(0, from, to)) drawMark(cursor, x, y(0), cell.mark);
+                      cursor.tagged("value", () => {
+                        cell.lines.forEach((line, at) => {
+                          if (within(at, from, to)) cursor.text(line, x + MARK_SIZE + TICK_GAP, y(at), "regular", VALUE_SIZE);
+                        });
+                      });
                     });
                   });
                 });
-              });
-            });
-            cursor.y = top + advance;
-          },
-        });
+              },
+            },
+            box,
+          ),
+        );
       }
       return fragments;
     },
@@ -339,32 +393,36 @@ export function columnsElement(cells: readonly PdfCell[]): PdfElement {
         blank: "blank" in cell,
       };
     });
-    const rows = laid.reduce((most, cell) => Math.max(most, cell.label.length + Math.max(cell.value.length, 1)), 0);
-    const advance = rows * LINE + SIGNATURE_LEAD + SIGNATURE_TRAIL;
-    return [
+    return rowFragments(
       {
-        reserve: advance,
-        advance,
-        paint(cursor) {
-          const top = cursor.y;
+        before: 0,
+        count: laid.reduce((most, cell) => Math.max(most, cell.label.length + Math.max(cell.value.length, 1)), 0),
+        height: LINE,
+        after: SIGNATURE_LEAD + SIGNATURE_TRAIL,
+        overhang: SIGNATURE_LEAD + BLANK_DROP,
+        paint(cursor, origin, from, to) {
+          const y = (row: number): number => origin + LINE * (row - from + 1);
           laid.forEach((cell, index) => {
             const x = box.x + span * index;
             cursor.tagged("label", () => {
               cell.label.forEach((line, row) => {
-                cursor.text(line, x, top + LINE * (row + 1), "bold", LABEL_SIZE);
+                if (within(row, from, to)) cursor.text(line, x, y(row), "bold", LABEL_SIZE);
               });
             });
             cursor.tagged("value", () => {
               cell.value.forEach((line, row) => {
-                cursor.text(line, x, top + LINE * (cell.label.length + row + 1) + SIGNATURE_LEAD, "regular", VALUE_SIZE);
+                const at = cell.label.length + row;
+                if (within(at, from, to)) cursor.text(line, x, y(at) + SIGNATURE_LEAD, "regular", VALUE_SIZE);
               });
-              if (cell.blank) cursor.segment(x, top + LINE * (cell.label.length + 1) + SIGNATURE_LEAD + BLANK_DROP, cell.width, BLANK_WEIGHT);
+              if (cell.blank && within(cell.label.length, from, to)) {
+                cursor.segment(x, y(cell.label.length) + SIGNATURE_LEAD + BLANK_DROP, cell.width, BLANK_WEIGHT);
+              }
             });
           });
-          cursor.y = top + advance;
         },
       },
-    ];
+      box,
+    );
   });
 }
 
@@ -434,31 +492,32 @@ export function fieldsElement(fields: readonly PdfField[]): PdfElement {
     const laid = layOut(fields, placed, box, set);
     const lines = (cell: LaidField): number =>
       cell.above ? cell.label.length + Math.max(cell.value.length, 1) : Math.max(cell.label.length, cell.value.length, 1);
-    const rows = laid.reduce((most, cell) => Math.max(most, lines(cell)), 0);
-    const advance = rows * LINE + (laid.some((cell) => cell.blank) ? BLANK_LEAD : PAIR_LEAD);
-    return [
+    return rowFragments(
       {
-        reserve: advance,
-        advance,
-        paint(cursor) {
-          const top = cursor.y;
+        before: 0,
+        count: laid.reduce((most, cell) => Math.max(most, lines(cell)), 0),
+        height: LINE,
+        after: laid.some((cell) => cell.blank) ? BLANK_LEAD : PAIR_LEAD,
+        overhang: BLANK_DROP,
+        paint(cursor, origin, from, to) {
+          const y = (row: number): number => origin + LINE * (row - from + 1);
           for (const cell of laid) {
             const valueFrom = cell.above ? cell.label.length : 0;
             cursor.tagged("label", () => {
-              cell.label.forEach((line, index) => {
-                cursor.text(line, cell.x, top + LINE * (index + 1), "bold", LABEL_SIZE);
+              cell.label.forEach((line, row) => {
+                if (within(row, from, to)) cursor.text(line, cell.x, y(row), "bold", LABEL_SIZE);
               });
             });
             cursor.tagged("value", () => {
               cell.value.forEach((line, index) => {
-                cursor.text(line, cell.valueX, top + LINE * (valueFrom + index + 1), "regular", VALUE_SIZE);
+                if (within(valueFrom + index, from, to)) cursor.text(line, cell.valueX, y(valueFrom + index), "regular", VALUE_SIZE);
               });
-              if (cell.blank) cursor.segment(cell.valueX, top + LINE * (valueFrom + 1) + BLANK_DROP, cell.valueWidth, BLANK_WEIGHT);
+              if (cell.blank && within(valueFrom, from, to)) cursor.segment(cell.valueX, y(valueFrom) + BLANK_DROP, cell.valueWidth, BLANK_WEIGHT);
             });
           }
-          cursor.y = top + advance;
         },
       },
-    ];
+      box,
+    );
   });
 }

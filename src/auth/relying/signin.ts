@@ -5,11 +5,11 @@ import { sessionCtx } from "../../session/session";
 import { PKCE_METHOD } from "../clients/pkce";
 import { mintAuthSignin, NO_SESSION } from "../web/identity";
 import { createAuthRedirect } from "../web/redirect";
-import { authBackChannelClientFor, logAuthBackChannelFailure } from "./back-channel";
+import { resolveAuthBackChannelClient, logAuthBackChannelFailure } from "./back-channel";
 import { clearAuthSignin, readAuthSignin, startAuthSignin } from "./state";
 import type { AuthRelyingSettings } from "./types";
 
-const OPERATION = "auth/relying";
+const OPERATION = "registerAuthRelying";
 
 const BAD_REQUEST = "Bad Request";
 const UNAVAILABLE = "Service Unavailable";
@@ -56,8 +56,8 @@ export function createAuthRelyingSigninActions<Bindings>(settings: AuthRelyingSe
   };
 }
 
-// Both are checked before the code is spent (`AUTH_CENTRAL.md` §2). A mismatched `state` leaves the sign-in
-// cookie alone: a forged callback must not cancel the sign-in this browser really started.
+// A mismatched `state` leaves the sign-in cookie alone: a forged callback must not cancel the sign-in this
+// browser really started.
 /** The callback the auth host returns to: checks `state` and `iss`, redeems the code for a child session under a token minted here, and lands on the sign-in's `next`. @internal */
 export function createAuthRelyingCallbackAction<Bindings>(settings: AuthRelyingSettings<Bindings>): RequestHandler {
   return async (context) => {
@@ -79,7 +79,7 @@ export function createAuthRelyingCallbackAction<Bindings>(settings: AuthRelyingS
     }
 
     const session = sessionCtx.get(c, NO_SESSION);
-    const client = await authBackChannelClientFor(c, settings.options.services.client, OPERATION, settings.timeoutMs);
+    const client = await resolveAuthBackChannelClient(c, settings.options.services.client, OPERATION, settings.timeoutMs);
     const minted = await mintAuthSignin(session);
     const redeemed = await client.redeemCode({
       code,

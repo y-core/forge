@@ -1,10 +1,10 @@
 import { describe, expect, it } from "bun:test";
 
 import { createColorize } from "../term/color";
-import { checkResult, createFailure, createWarning } from "./finding";
+import { createCheckResult, createFailure, createWarning } from "./finding";
 import {
-  commandFailures,
-  findingFailures,
+  parseCommandFailures,
+  mapFindingFailures,
   formatDuration,
   formatFailureExcerpt,
   formatFindingBlock,
@@ -14,6 +14,7 @@ import {
   formatList,
   formatMissingRequirement,
   formatNothingAffected,
+  formatReceiptStuck,
   formatReceiptWithheld,
   formatReused,
   formatReuseMiss,
@@ -162,7 +163,7 @@ describe("formatSummary()", () => {
 });
 
 describe("listLabel()", () => {
-  const conditional: Step = { label: "validate-class-groups", run: () => checkResult([], ""), requires: { tool: "tailwindcss", hint: "x" } };
+  const conditional: Step = { label: "validate-class-groups", run: () => createCheckResult([], ""), requires: { tool: "tailwindcss", hint: "x" } };
 
   it("marks a step with a dependency as conditional below the runtime tier, naming the dependency", () => {
     expect(listLabel(conditional, "static")).toBe("validate-class-groups (conditional — tailwindcss required)");
@@ -289,7 +290,7 @@ describe("formatReused()", () => {
   const tree = "0123456789abcdef0123456789abcdef01234567";
 
   it("names the tier and the full hash of the run it stands on, and says no step ran", () => {
-    expect(formatReused("verify", { tree, tier: "scheduled", labels: ["lint"] })).toBe(
+    expect(formatReused("verify", { tree, tier: "scheduled", root: "/repo", table: "d".repeat(64), labels: ["lint"] })).toBe(
       `✓ verify — reused the passing scheduled run of tree ${tree}; no step ran`,
     );
   });
@@ -314,6 +315,14 @@ describe("formatUntouched()", () => {
   it("says how many pending changes left the step with nothing to run", () => {
     expect(formatUntouched("test:workerd", 3)).toBe("○ test:workerd — untouched by 3 changes");
     expect(formatUntouched("db:lint", 1)).toBe("○ db:lint — untouched by 1 change");
+  });
+});
+
+describe("formatReceiptStuck()", () => {
+  it("names the receipt file a red run could not withdraw, and what `--reuse` would do meanwhile", () => {
+    expect(formatReceiptStuck("/repo/.git/worktrees/feature/forge-verify-receipt.json")).toBe(
+      "✗ the receipt could not be withdrawn — `--reuse` may answer from an earlier green run until `/repo/.git/worktrees/feature/forge-verify-receipt.json` is removed",
+    );
   });
 });
 
@@ -369,7 +378,7 @@ describe("report color", () => {
   });
 });
 
-describe("commandFailures()", () => {
+describe("parseCommandFailures()", () => {
   it("reads each tsc, linter and test failure a command printed", () => {
     const output = [
       "src/a.ts(4,2): error TS2322: Type 'string' is not assignable to type 'number'.",
@@ -378,7 +387,7 @@ describe("commandFailures()", () => {
       "noise",
     ].join("\n");
 
-    expect(commandFailures("gate", output, 5)).toEqual([
+    expect(parseCommandFailures("gate", output, 5)).toEqual([
       { step: "gate", file: "src/a.ts", line: 4, message: "TS2322: Type 'string' is not assignable to type 'number'." },
       { step: "gate", file: "src/b.ts", line: 7, message: "eslint(no-shadow): 'x' is already declared" },
       { step: "gate", message: "test failed: form > rejects an empty body" },
@@ -386,14 +395,14 @@ describe("commandFailures()", () => {
   });
 
   it("falls back to the output's tail, unindented, when nothing in it is located", () => {
-    expect(commandFailures("gate", "one\ntwo\nthree\n", 2)).toEqual([{ step: "gate", message: "two\nthree" }]);
+    expect(parseCommandFailures("gate", "one\ntwo\nthree\n", 2)).toEqual([{ step: "gate", message: "two\nthree" }]);
   });
 });
 
-describe("findingFailures()", () => {
+describe("mapFindingFailures()", () => {
   it("keeps only fail-level findings, with what each one locates", () => {
     expect(
-      findingFailures("check", [
+      mapFindingFailures("check", [
         { level: "fail", message: "bad", file: "a.ts", line: 2, rule: "forge-a" },
         { level: "warn", message: "meh" },
         { level: "fail", message: "also bad" },

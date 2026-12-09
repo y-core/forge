@@ -15,7 +15,7 @@ import {
   parseDeclaredCustomProperties,
 } from "./design-parse";
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 
 describe("isValidRuleId()", () => {
   const cases: { id: string; valid: boolean }[] = [
@@ -73,7 +73,7 @@ describe("findRuleMarkers()", () => {
   });
 
   it("reads forge-ui-tell-heading-skip from the real tells.md", () => {
-    const tells = readFileSync(resolve(ROOT, "src/ui/design/tells.md"), "utf-8");
+    const tells = readFileSync(resolve(repoRoot, "src/ui/design/tells.md"), "utf-8");
 
     expect(findRuleMarkers(tells).map(({ id }) => id)).toContain("forge-ui-tell-heading-skip");
   });
@@ -356,7 +356,7 @@ describe("findClassLiterals() — every class position the formatter sorts", () 
     }
 
     it("harvests nothing from its own source, whose comments name every class position", () => {
-      const own = readFileSync(resolve(ROOT, "src/tooling/gate/checks/design-parse.ts"), "utf-8");
+      const own = readFileSync(resolve(repoRoot, "src/tooling/gate/checks/design-parse.ts"), "utf-8");
 
       expect(findClassLiterals(own)).toEqual([]);
     });

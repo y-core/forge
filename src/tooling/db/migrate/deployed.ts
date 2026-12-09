@@ -8,6 +8,7 @@ import { formatTarget } from "../target";
 import type { DbContextOverrides } from "../types";
 import { runMigrate } from "./apply";
 
+/** The migration runner `forge cf apply` calls, planning or applying the remote D1 migrations and skipping a config that declares no D1 database. @public */
 export function createDeployedMigrate(overrides: DbContextOverrides = {}): ApplyMigrate {
   return async (input) => {
     if (d1Entries(loadWranglerConfig(resolve(input.root, input.config)).config, null).length === 0) {

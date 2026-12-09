@@ -109,7 +109,7 @@ async function User({ id }: { id: string }) {
 ```
 
 The renderer awaits any thenable that a component returns, not only the promise of an `async function`, so a component may return a deferred value
-of your own. A subtree with nothing asynchronous in it is rendered without awaiting.
+of your own.
 
 ---
 
@@ -207,7 +207,8 @@ Spread only the keys you chose, and vet their values.
 `hx-on::load`, `hx-on_click`, `data-hx-on:click` — is dropped in any case, and no prop brings one back. A handler you wrote yourself reaches the
 page only inside `markSafeHtml` markup ([`HTMX.md`][h-7b] §7b).
 
-**A computed tag name is validated.** Rendering an element whose tag is not a legal HTML tag name throws rather than emitting broken markup.
+**A computed tag name is checked for its syntax alone.** Rendering an element whose tag is not a well-formed tag name throws rather than emitting
+broken markup; any well-formed name renders as written, `script` and `iframe` passed by a variable included.
 
 **`aria-*` booleans are serialized, ordinary booleans are not.** `aria-expanded={false}` emits `aria-expanded="false"`, because an absent one means
 "not expandable at all"; `disabled={false}` emits nothing.

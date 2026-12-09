@@ -1,4 +1,4 @@
-import { REGISTRY } from "./cf-env-registry";
+import { bindingRegistry } from "./cf-env-registry";
 import type { BindingDef, Entry, GenOptions, RateLimitWindow } from "./types";
 
 function getPath(obj: unknown, path: string): unknown {
@@ -9,14 +9,14 @@ function getPath(obj: unknown, path: string): unknown {
 }
 
 function bindingEntry(name: string, def: BindingDef, opts: GenOptions): Entry {
-  const base = `v.custom<${def.tsType}>(${opts.bindingCheck}, ${JSON.stringify(def.message(name))})`;
+  const base = `v.pipe(v.custom<${def.tsType}>(() => true), createVouchedCheck(${opts.bindingCheck}, ${JSON.stringify(def.message)}))`;
   return { name, expr: opts.optional.has(name) ? `v.optional(${base})` : base };
 }
 
-/** Collect binding entries from `cfg`, walking `REGISTRY` in order. @internal */
+/** Collect binding entries from `cfg`, walking `bindingRegistry` in order. @internal */
 export function collectBindings(cfg: Record<string, unknown>, opts: GenOptions): Entry[] {
   const entries: Entry[] = [];
-  for (const def of REGISTRY) {
+  for (const def of bindingRegistry) {
     const node = getPath(cfg, def.configKey);
     if (def.shape === "list") {
       const list = Array.isArray(node) ? node : [];
@@ -32,9 +32,24 @@ export function collectBindings(cfg: Record<string, unknown>, opts: GenOptions):
   return entries;
 }
 
-// A JSON var reaches the Worker parsed, so an object or an array is never the string a schema
-// typed by `typeof` alone would demand.
+function namedEnvs(cfg: Record<string, unknown>): Record<string, unknown>[] {
+  const envs = cfg.env !== null && typeof cfg.env === "object" ? Object.values(cfg.env) : [];
+  return envs.filter((env): env is Record<string, unknown> => env !== null && typeof env === "object");
+}
+
+/** The bindings only a named environment declares, each optional on the Env as `wrangler types` makes it. @internal */
+export function collectNamedEnvBindings(cfg: Record<string, unknown>, declared: ReadonlySet<string>, opts: GenOptions): Entry[] {
+  const entries = new Map<string, Entry>();
+  for (const env of namedEnvs(cfg)) {
+    for (const entry of collectBindings(env, { ...opts, optional: new Set() })) {
+      if (!declared.has(entry.name) && !entries.has(entry.name)) entries.set(entry.name, { name: entry.name, expr: `v.optional(${entry.expr})` });
+    }
+  }
+  return [...entries.values()];
+}
+
 function varSchema(value: unknown): string {
+  // A JSON var reaches the Worker parsed, so an object or an array is never a string.
   if (typeof value === "number") return "v.number()";
   if (typeof value === "boolean") return "v.boolean()";
   if (Array.isArray(value)) return "v.array(v.unknown())";
@@ -48,6 +63,26 @@ function refine(name: string, base: string, opts: GenOptions): string {
   return base;
 }
 
+function refineAll(name: string, bases: readonly string[], opts: GenOptions): string {
+  const members = [...new Set(bases)].map((base) => refine(name, base, opts));
+  return members.length === 1 ? (members[0] ?? "v.string()") : `v.union([${members.join(", ")}])`;
+}
+
+/** Each var and required secret name a named environment declares, with the schema of every value it takes there, in declaration order. @internal */
+export function collectNamedEnvSchemas(cfg: Record<string, unknown>): Map<string, string[]> {
+  const schemas = new Map<string, string[]>();
+  const add = (name: string, schema: string) => schemas.set(name, [...(schemas.get(name) ?? []), schema]);
+  for (const env of namedEnvs(cfg)) {
+    const vars = env.vars;
+    for (const [name, value] of Object.entries(vars !== null && typeof vars === "object" ? vars : {})) add(name, varSchema(value));
+    const required = getPath(env, "secrets.required");
+    for (const name of Array.isArray(required) ? required : []) {
+      if (typeof name === "string" && name !== "") add(name, "v.string()");
+    }
+  }
+  return schemas;
+}
+
 /** Secret names for the Env: the top-level `secrets.required`, the names wrangler types as required strings. @internal */
 export function collectSecretNames(cfg: Record<string, unknown>): string[] {
   const required = getPath(cfg, "secrets.required");
@@ -55,41 +90,36 @@ export function collectSecretNames(cfg: Record<string, unknown>): string[] {
   return required.filter((name): name is string => typeof name === "string" && name !== "");
 }
 
-/** Collects var entries: typed `wrangler.jsonc` vars first, then the secret names, which win on name collisions. @internal */
-export function collectVars(secretNames: readonly string[], wranglerVars: Record<string, unknown>, opts: GenOptions): Entry[] {
+/** Collects var entries: typed `wrangler.jsonc` vars first, then the secret names, which win on name collisions; a name a named environment gives another type takes the union, as `wrangler types` does. @internal */
+export function collectVars(
+  secretNames: readonly string[],
+  wranglerVars: Record<string, unknown>,
+  opts: GenOptions,
+  envSchemas: ReadonlyMap<string, readonly string[]> = new Map(),
+): Entry[] {
   const secrets = new Set(secretNames);
+  const schemaOf = (name: string, base: string) => refineAll(name, [base, ...(envSchemas.get(name) ?? [])], opts);
 
   const entries: Entry[] = [];
   const seen = new Set<string>();
   for (const [name, value] of Object.entries(wranglerVars)) {
     if (secrets.has(name)) continue;
-    entries.push({ name, expr: refine(name, varSchema(value), opts) });
+    entries.push({ name, expr: schemaOf(name, varSchema(value)) });
     seen.add(name);
   }
   for (const name of secretNames) {
     if (seen.has(name)) continue;
     seen.add(name);
-    entries.push({ name, expr: refine(name, "v.string()", opts) });
+    entries.push({ name, expr: schemaOf(name, "v.string()") });
   }
   return entries;
 }
 
-/** The vars and required secrets only a named environment declares, each optional on the Env as `wrangler types` makes it; a secret is a string. @internal */
+/** The vars and required secrets only a named environment declares, each optional on the Env as `wrangler types` makes it, typed as the union of what each environment gives it; a secret is a string. @internal */
 export function collectNamedEnvVars(cfg: Record<string, unknown>, declared: ReadonlySet<string>, opts: GenOptions): Entry[] {
-  const envs = cfg.env !== null && typeof cfg.env === "object" ? Object.values(cfg.env) : [];
-  const bases = new Map<string, string>();
-  for (const env of envs) {
-    if (env === null || typeof env !== "object") continue;
-    const vars = (env as Record<string, unknown>).vars;
-    for (const [name, value] of Object.entries(vars !== null && typeof vars === "object" ? vars : {})) {
-      if (!bases.has(name)) bases.set(name, varSchema(value));
-    }
-    const required = getPath(env, "secrets.required");
-    for (const name of Array.isArray(required) ? required : []) {
-      if (typeof name === "string" && name !== "") bases.set(name, "v.string()");
-    }
-  }
-  return [...bases].filter(([name]) => !declared.has(name)).map(([name, base]) => ({ name, expr: `v.optional(${refine(name, base, opts)})` }));
+  return [...collectNamedEnvSchemas(cfg)]
+    .filter(([name]) => !declared.has(name))
+    .map(([name, bases]) => ({ name, expr: `v.optional(${refineAll(name, bases, opts)})` }));
 }
 
 /** Throws on an `optional` name that is also a top-level `vars` key: every deploy writes that value over the one set in the dashboard. @internal */
@@ -159,13 +189,13 @@ ${rows.join("\n")}
 
 /** Renders the env-schema module for the collected entries and top-level rate-limit windows, its header naming `command`, the invocation that regenerates it. @internal */
 export function emit(entries: Entry[], command: string, rateLimits: Readonly<Record<string, RateLimitWindow>> = {}): string {
-  // `.dev.vars` accepts names an object literal does not, so `WEIRD-KEY` must be
-  // quoted or the generated module is a syntax error.
+  // A wrangler var or binding name need not be an identifier, so `WEIRD-KEY` must be quoted or the generated module is a syntax error.
   const key = (name: string) => (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name) ? name : JSON.stringify(name));
   const body = entries.map((e) => `  ${key(e.name)}: ${e.expr},`).join("\n");
+  const imports = entries.some((e) => e.expr.includes("createVouchedCheck(")) ? "createVouchedCheck, v" : "v";
   return `// GENERATED — do not edit; run \`${command}\`.
 
-import { v } from "@y-core/forge/validation";
+import { ${imports} } from "@y-core/forge/validation";
 
 /** The Worker's binding/var surface as a type — inferred from \`EnvSchema\`. */
 export type Env = v.InferOutput<typeof EnvSchema>;

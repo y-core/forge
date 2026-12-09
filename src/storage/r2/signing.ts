@@ -9,15 +9,14 @@ export const MAX_SIGNED_URL_LIFETIME = 604_800;
 
 const SIGNED_URL_PURPOSE = "signed-url";
 
-// The route a link is valid on is signed with it, so two routes sharing a ring refuse each other's links.
-// A tag keeps a scope from ever spelling the same context as a path.
-function linkContext(operation: string, url: URL, scope: string | undefined): string {
+function deriveLinkContext(operation: string, url: URL, scope: string | undefined): string {
+  // A tag keeps a scope from ever spelling the same context as a path.
   if (scope === undefined) return `path:${url.pathname}`;
   if (scope === "") throw new RangeError(`${operation}: scope must not be empty — omit it to bind the link to the URL's path`);
   return `scope:${scope}`;
 }
 
-function signingPayload(parts: { kid: string; objectKey: string; exp: number; context: string }): string {
+function buildSigningPayload(parts: { kid: string; objectKey: string; exp: number; context: string }): string {
   return `${parts.kid.length}:${parts.kid}|${parts.objectKey.length}:${parts.objectKey}|${parts.exp}|${parts.context.length}:${parts.context}`;
 }
 
@@ -28,10 +27,10 @@ export async function createSignedObjectUrl(ring: KeyRing, baseUrl: string, obje
     throw new RangeError(`createSignedObjectUrl: expiresInSeconds must be an integer in 1…${MAX_SIGNED_URL_LIFETIME}, got ${expiresIn}`);
   }
   const url = new URL(baseUrl);
-  const context = linkContext("createSignedObjectUrl", url, options?.scope);
+  const context = deriveLinkContext("createSignedObjectUrl", url, options?.scope);
   const kid = ring.activeKeyId;
   const exp = Math.floor(Date.now() / 1000) + expiresIn;
-  const { mac } = await signWithKeyRing("createSignedObjectUrl", ring, SIGNED_URL_PURPOSE, signingPayload({ kid, objectKey, exp, context }));
+  const { mac } = await signWithKeyRing("createSignedObjectUrl", ring, SIGNED_URL_PURPOSE, buildSigningPayload({ kid, objectKey, exp, context }));
   const sig = base64urlEncode(mac);
   url.searchParams.set("key", objectKey);
   url.searchParams.set("exp", String(exp));
@@ -48,7 +47,7 @@ export async function verifySignedObjectUrl(ring: KeyRing, url: string, options?
   } catch {
     return err("invalid-format");
   }
-  const context = linkContext("verifySignedObjectUrl", parsed, options?.scope);
+  const context = deriveLinkContext("verifySignedObjectUrl", parsed, options?.scope);
 
   const objectKey = parsed.searchParams.get("key");
   const expStr = parsed.searchParams.get("exp");
@@ -62,7 +61,7 @@ export async function verifySignedObjectUrl(ring: KeyRing, url: string, options?
 
   if (Math.floor(Date.now() / 1000) > exp) return err("expired");
 
-  const payload = signingPayload({ kid, objectKey, exp, context });
+  const payload = buildSigningPayload({ kid, objectKey, exp, context });
   const verdict = await verifyWithKeyRing("verifySignedObjectUrl", ring, SIGNED_URL_PURPOSE, kid, payload, base64urlDecodeCanonicalOrNull(sig));
   if (verdict === "no-key") return err("unknown-key");
   if (verdict === "forged") return err("invalid-signature");

@@ -16,6 +16,7 @@ import { dataSlotBeforeSpread } from "./rules/data-slot-before-spread.ts";
 import { exactMarkupAssertion } from "./rules/exact-markup-assertion.ts";
 import { focusRing } from "./rules/focus-ring.ts";
 import { formScopeConsistent } from "./rules/form-scope-consistent.ts";
+import { iconShapeNoSize } from "./rules/icon-shape-no-size.ts";
 import { interactionFilterCollapses } from "./rules/interaction-filter-collapses.ts";
 import { interactionFilterGroupRequired } from "./rules/interaction-filter-group-required.ts";
 import { interactionFocusVisible } from "./rules/interaction-focus-visible.ts";
@@ -41,7 +42,7 @@ import { typeImportSeparation } from "./rules/type-import-separation.ts";
 import { vouchedMessageEnvKey } from "./rules/vouched-message-env-key.ts";
 import type { ForgeLintPlugin } from "./types.ts";
 
-/** forge's rules, loaded by naming `@y-core/forge/tooling/lint` in `jsPlugins`. @public */
+/** forge's rules, loaded by naming `@y-core/forge/tooling/lint/plugin` in `jsPlugins`. @public */
 export const lintPlugin: ForgeLintPlugin = {
   meta: { name: "forge" },
   rules: {
@@ -61,6 +62,7 @@ export const lintPlugin: ForgeLintPlugin = {
     "exact-markup-assertion": exactMarkupAssertion,
     "focus-ring": focusRing,
     "form-scope-consistent": formScopeConsistent,
+    "icon-shape-no-size": iconShapeNoSize,
     "interaction-filter-collapses": interactionFilterCollapses,
     "interaction-filter-group-required": interactionFilterGroupRequired,
     "interaction-focus-visible": interactionFocusVisible,

@@ -12,13 +12,9 @@ import { Form } from "../../../ui/core/form";
 import { Link } from "../../../ui/core/link";
 import { OtpInput } from "../../../ui/core/otp-input";
 import { cn } from "../../../ui/core/utils/cn";
+import { AUTH_TOTP_DIGITS, AUTH_TOTP_PERIOD_SECONDS } from "../../config";
 import { AuthTimestamp } from "./timestamp";
 import type { TotpEnrollViewProps } from "./types";
-
-// The defaults are forge's own factor's, not a second opinion about it: a page mounted without the
-// registry's numbers still renders the shape `createTotpAppFactor` asks for.
-const DEFAULT_CODE_DIGITS = 6;
-const DEFAULT_CODE_PERIOD_SECONDS = 30;
 
 /** The id on the authenticator-app view's root in either state, which its remove form swaps the answer into. @public */
 export const AUTH_TOTP_ID = "auth-totp";
@@ -47,8 +43,8 @@ export const TotpEnrollView: FC<TotpEnrollViewProps> = ({
   level,
 }) => {
   const Heading = `h${level ?? 1}` as "h1";
-  const digits = codeDigits ?? DEFAULT_CODE_DIGITS;
-  const period = codePeriodSeconds ?? DEFAULT_CODE_PERIOD_SECONDS;
+  const digits = codeDigits ?? AUTH_TOTP_DIGITS;
+  const period = codePeriodSeconds ?? AUTH_TOTP_PERIOD_SECONDS;
   if (state.status === "unstarted") {
     return (
       <Card id={AUTH_TOTP_ID} class={cn("mx-auto w-full max-w-md", cls)}>
@@ -157,7 +153,7 @@ export const TotpEnrollView: FC<TotpEnrollViewProps> = ({
           <Heading class='text-xl'>{state.status === "replacing" ? "Replace your authenticator app" : "Add an authenticator app"}</Heading>
         </Card.Title>
         <Card.Description>
-          <span data-ref='totp-once'>Store this secret in your app now. It is shown on this page only, and never again.</span>{" "}
+          <span data-ref='totp-once'>Store this secret in your app now. Once you confirm a code, it is not shown again.</span>{" "}
           {state.status === "replacing" ? (
             <span data-ref='totp-replacing'>Your current app keeps working until you confirm a code from the new one.</span>
           ) : (

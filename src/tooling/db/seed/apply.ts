@@ -33,8 +33,6 @@ async function readSeedHistory(run: DbRunContext): Promise<SeedRecord[]> {
   }));
 }
 
-// The history keys a seed on its directory as declared, so `--dir` is matched to that entry by where it resolves:
-// `./seeds` and `seeds/` must reach the records `seeds` wrote, never start a second history beside them.
 function selectSeedDir(run: DbRunContext, dir: string): DeclaredPath {
   const declared = declaredSeeds(run);
   const wanted = dir.startsWith("@") ? null : resolve(run.config.root, dir);
@@ -85,42 +83,36 @@ async function confirmSeed(run: DbRunContext, plan: SeedPlan): Promise<void> {
     consequence: "Seeds are ordinary SQL against a deployed database; the undo is `forge db bookmark restore`.",
     yes: run.yes,
     print: resolveConfirmPrinter(run),
-    cancelMessage: "Seed cancelled; the database is unchanged.",
+    cancelMessage: "Seed canceled; the database is unchanged.",
   });
 }
 
-/** Applies every seed that has not run, records each one, refuses any lint finding and a seed that changes the schema, and refuses a changed seed unless `rerun` said so; a deployed run confirms and bookmarks. @internal */
+/** Applies and records every seed that has not run. @internal */
 export async function runSeedApply(
   run: DbRunContext,
   options: { dir?: string | undefined; only?: string | undefined; rerun: boolean; bookmark: boolean },
 ): Promise<SeedOutcome> {
-  const facts = await readTargetFacts(run.io, run.home);
-  refusePendingMigrations(run, facts.recorded);
-  // A seed writes rows into whatever schema is there. Held before the lint and the confirmation, so a
-  // schema nothing explains stops the run with nothing written rather than halfway through the set.
-  refuseSchemaDrift(run, schemaDrift(facts.recorded, facts.inventory));
   const remote = isRemotePlace(run.config.target.place);
   const say = run.json ? (line: string) => run.io.log(line) : run.print;
-  const seeds = readSeeds(run, options.dir);
-  const plan = planSeeds(seeds, await readSeedHistory(run), { only: options.only, rerun: options.rerun, place: run.config.target.place });
-  for (const seed of plan.excluded) {
-    run.io.log(
-      `excluded from ${run.config.target.place}: ${seedName(seed)} — add \`-- forge:places ${run.config.target.place}\` on line 1 to include it`,
-    );
-  }
-  // Every seed is expanded before anything is linted, asked, bookmarked or loaded, so a missing
-  // variable refuses with nothing run and the rules see the SQL that will reach the database.
-  const expanded = new Map(plan.apply.map((seed) => [seed, expandSeedEnv(seed.sql, run.io.env)]));
-  enforceSeedLint(run, seedFindings(plan.apply, expanded));
-  await refuseSchemaChangingSeeds(run, plan.apply, expanded, facts.inventory);
-  if (remote && plan.apply.length > 0) await confirmSeed(run, plan);
-
-  // Taken for every place, as `migrate` does: both verbs contend on one file under the checkout, and
-  // rows a seed writes during a remote migration's table rebuild are lost with the table it drops.
   const release = acquireApplyLock(run.io, run.home, "seed");
   let bookmark: Bookmark | undefined;
   const applied: string[] = [];
+  let plan: SeedPlan;
   try {
+    const facts = await readTargetFacts(run.io, run.home);
+    refusePendingMigrations(run, facts.recorded);
+    refuseSchemaDrift(run, schemaDrift(facts.recorded, facts.inventory));
+    const seeds = readSeeds(run, options.dir);
+    plan = planSeeds(seeds, await readSeedHistory(run), { only: options.only, rerun: options.rerun, place: run.config.target.place });
+    for (const seed of plan.excluded) {
+      run.io.log(
+        `excluded from ${run.config.target.place}: ${seedName(seed)} — add \`-- forge:places ${run.config.target.place}\` on line 1 to include it`,
+      );
+    }
+    const expanded = new Map(plan.apply.map((seed) => [seed, expandSeedEnv(seed.sql, run.io.env)]));
+    enforceSeedLint(run, seedFindings(plan.apply, expanded));
+    await refuseSchemaChangingSeeds(run, plan.apply, expanded, facts.inventory);
+    if (remote && plan.apply.length > 0) await confirmSeed(run, plan);
     await ensureCompanionTables(run.io, run.home);
     if (remote && plan.apply.length > 0 && options.bookmark) {
       bookmark = await captureTimeTravelBookmark(run.io, run.home, undefined, run.config);
@@ -134,7 +126,6 @@ export async function runSeedApply(
         sql: expanded.get(seed) ?? seed.sql,
         written: seed.sql,
         record: recordSeedSql(seed, run.io.now().getTime()),
-        // The expanded text holds whatever the environment held, so it does not outlive the load.
         remove: true,
       });
       applied.push(seedName(seed));
@@ -169,7 +160,7 @@ export async function runSeedStatus(run: DbRunContext, options: { dir?: string |
   return planSeeds(readSeeds(run, options.dir), await readSeedHistory(run), { rerun: false, place: run.config.target.place });
 }
 
-/** Forgets one directory's seed records, or every one, so the next apply runs them again. @internal */
+/** Forgets one directory's seed records, or every one. @internal */
 export async function runSeedReset(run: DbRunContext, source?: string | undefined): Promise<void> {
   const where = source === undefined ? "" : ` WHERE source = ${quoteSqlLiteral(selectSeedDir(run, source).declared)}`;
   const release = acquireApplyLock(run.io, run.home, "seed");

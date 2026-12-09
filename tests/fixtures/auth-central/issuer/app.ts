@@ -75,7 +75,7 @@ const resolveServices = createAuthRequestServices<IssuerEnv>({
   notifier: () => notifier,
   defer: (c) => (work) => c.executionCtx.waitUntil(work),
   confirmUrl: (c, token) => `${c.url.origin}/?token=${token}`,
-  unlockUrl: (c, token) => `${c.url.origin}/auth/unlock/${token}`,
+  unlockUrl: (c, token) => `${c.url.origin}/auth/unlock?token=${token}`,
   secondFactors: { "totp-app": { issuer: "Auth central", requirement: "mandatory" } },
 });
 
@@ -99,6 +99,7 @@ export function createIssuerApp(): Forge<IssuerEnv> {
   app.setShell(createPageShell({ stylesheet: "/assets/app.css" }));
   const auth = { services: resolveServices, signinPath: paths.auth.signin() };
   const origin = { allowedOrigins: (c: { url: URL }) => [c.url.origin] };
+  const limit = { binding: "LIMITER" };
   applyMiddlewareChain<IssuerEnv>(app, {
     securityHeaders: { styleSrc: ["'self'"] },
     trustCfHeaders: true,
@@ -108,8 +109,15 @@ export function createIssuerApp(): Forge<IssuerEnv> {
     globals: [resolveAuth<IssuerEnv>({ services: resolveServices })],
     contributions: [
       { bindings: [{ name: "LIMITER", methods: ["limit"], label: "a rate-limit binding" }] },
-      createAuthGuards<IssuerEnv>({ routes: { auth: authMap, account: accountMap, admin: adminMap }, auth, enrollment, web: options, origin }),
-      createAuthIssuerGuards<IssuerEnv>({ routes: issuerMap, auth, enrollment, web: options, origin, rateLimit: { binding: "LIMITER" } }),
+      createAuthGuards<IssuerEnv>({
+        routes: { auth: authMap, account: accountMap, admin: adminMap },
+        auth,
+        enrollment,
+        web: options,
+        origin,
+        rateLimit: { auth: limit, account: limit, admin: limit },
+      }),
+      createAuthIssuerGuards<IssuerEnv>({ routes: issuerMap, auth, enrollment, web: options, origin, rateLimit: limit }),
     ],
   });
   registerAuth(app, authMap, options);

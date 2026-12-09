@@ -171,8 +171,8 @@ request verb whose value begins `js:` or `javascript:` is dropped instead ([`HTM
   `fonts.downloads` needs no widening.
 - **Every unsafe CSP keyword is refused as a string and admitted only as an imported symbol.** `'unsafe-inline'`, `'unsafe-eval'`,
   `'unsafe-hashes'` and `'wasm-unsafe-eval'` throw when named as a string, case-insensitively, in every directive, at construction and in
-  `applySecurityHeaders`. The opt-out is a `unique symbol` per keyword (`UNSAFE_INLINE`, `UNSAFE_EVAL`, `UNSAFE_HASHES`, `WASM_UNSAFE_EVAL`) placed
-  where the string would go — the seam `NONCE` rides. It is not a `#relax` module ([`NAMESPACES.md`][n-5i] §5i), because
+  `applySecurityHeaders`. The opt-out is a `unique symbol` per keyword (`unsafeInline`, `unsafeEval`, `unsafeHashes`, `wasmUnsafeEval`) placed
+  where the string would go — the seam `nonceKey` rides. It is not a `#relax` module ([`NAMESPACES.md`][n-5i] §5i), because
   `'wasm-unsafe-eval'` is legitimate in production.
 
   **They are separate flags because each costs something different.** `'unsafe-inline'` discards §2a's contract; `'unsafe-eval'` re-enables the
@@ -219,7 +219,7 @@ request's nonce. It is registered deeper than the app-level factory, so its queu
   posture: HSTS, for one, is stored per hostname, so a per-route value is not one a browser can hold.
 - **The merged policy is rendered once per app options object**, so a request on the route pays what an app-level request does.
 - **An invalid merge throws at the route's first request, not at construction.** `extra` is validated alone when the middleware is built, but the
-  app's options exist only on a request. A combination the validator refuses — `UNSAFE_INLINE` merged onto a backfilled nonce (§2e) — is never
+  app's options exist only on a request. A combination the validator refuses — `unsafeInline` merged onto a backfilled nonce (§2e) — is never
   cached, so it throws on every request to the route.
 
 ### 2g. Trusted types and htmx — the forge-htmx policy
@@ -251,7 +251,7 @@ script, `eval` — has no policy and is refused. Only htmx holds `forge-htmx`, a
 **What enforcing Trusted Types forbids in an htmx page:**
 
 - **No `hx-on:*` attribute and no `js:` value.** htmx compiles them with the native `Function` constructor, which no policy covers, so they are
-  refused even under `UNSAFE_EVAL` ([`HTMX.md`][h-7b] §7b). A `js:` request URL is refused by `forge-htmx` itself, with or without Trusted
+  refused even under `unsafeEval` ([`HTMX.md`][h-7b] §7b). A `js:` request URL is refused by `forge-htmx` itself, with or without Trusted
   Types.
 - **No `<script src>` in swapped content, a boosted page's `<body>` included.** htmx copies script attributes with `setAttribute`, outside the
   policy, so the write throws and the whole swap is lost, back navigation too. `createPageShell` puts its scripts in `<head>` for this reason
@@ -330,7 +330,9 @@ opens a cookie-bearing channel, so a foreign page holding one is cross-site WebS
 always sends on a handshake (RFC 6455 §4.1), with no `Referer` or Fetch Metadata fallback.
 
 `createOriginProtection` treats `Sec-Fetch-Site` as a **veto, not a pass**: any value but `same-origin`/`none` refuses — `same-site` too, since any
-sibling subdomain produces it — and a good value does _not_ skip the allowlist, because any non-browser client can forge it. `allowedOrigins` (a
+sibling subdomain produces it — and a good value does _not_ skip the allowlist, because any non-browser client can forge it. **On a WebSocket
+upgrade an `Origin` in `allowedOrigins` admits the handshake before the veto**, because a browser sets that `Origin` itself and sends
+`Sec-Fetch-Site: cross-site` from every other origin. `allowedOrigins` (a
 `string[]` or a per-request resolver) is consulted on every mutating request carrying `Origin` or `Referer`; only with both absent does
 Fetch Metadata vouch, and with no signal at all the guard fails closed. **An app that leaves its own origin out of `allowedOrigins` has its own
 mutations refused.**
@@ -353,7 +355,8 @@ tier by default.
 a handshake on a route under no group's `origin` would otherwise be judged by nothing. The chain runs `createOriginProtection` on each upgrade with
 the request's own origin allowed, plus the dev build's extra origins: a cross-site or same-site `Sec-Fetch-Site`, or a missing or foreign `Origin`,
 is refused with `403`. An app serving its socket to another origin lists that origin in the chain's `upgradeOrigin`, an array or a per-request
-resolver. `upgradeOrigin: false` drops the check, for an app whose handshake authenticates without a cookie.
+resolver, and a listed `Origin` admits the handshake as above. `upgradeOrigin: false` drops the check, for an app whose handshake
+authenticates without a cookie.
 
 ### 3f. Deriving allowedOrigins in dev
 

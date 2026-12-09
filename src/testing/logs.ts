@@ -13,7 +13,7 @@ export function captureLogs(): CapturedLogs {
   return { logger: createLogger("test", { channels: [channel] }), channel, records };
 }
 
-/** Builds a channel that drops every record, for an app's logger in a spec that asserts on none of them. @public */
+/** Builds a channel that drops every record. @public */
 export function createQuietChannel(): LogChannel {
   return { write: () => {} };
 }

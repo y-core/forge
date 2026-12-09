@@ -74,8 +74,8 @@ both modes. In dark, "toward the foreground" already means lighter, so no swap i
 
 The scale runs in these namespaces:
 
-- `--gray-1` … `--gray-12` — every neutral surface, border and text color, declared in full under `forge-ui-color-scale-gray-complete` in
-  [`../floor.md`][floor] §2a.
+- `--gray-1` … `--gray-12` — every neutral surface, border and text color, which forge's scheme files declare in full, per
+  [`UI_CLASS_COMPOSITION.md`][ucc-2g] §2g.
 - `--black-a1` … `--black-a12` and `--white-a1` … `--white-a12` — absolute alphas. They are declared once because a scrim has to darken whatever is
   behind it in both modes, so it cannot be a gray step.
 - `--accent-1` … `--accent-12` and `--accent-contrast` — the accent ramp, declared in `theme-neutral.css` at hue 267 and left in place by every
@@ -83,8 +83,7 @@ The scale runs in these namespaces:
   ramp (§2), or by re-pointing `--primary` alone, which then holds in both modes.
 - the fixed status hues — `--red-*`, `--blue-*`, `--emerald-*`, `--yellow-*` — plus the functional `--red-contrast`, `--blue-contrast`,
   `--emerald-contrast` and `--yellow-contrast`, Radix's name for the foreground that sits on step 9. `theme-colors.css` declares each status
-  hue only at the steps that `theme-base.css` reads. Only the greys took Radix's lightness: the status hues are still Tailwind stops, because
-  forge owns them and no scheme swap or brand re-point moves them.
+  hue only at the steps that `theme-base.css` reads.
 
 Step 9 is the fill, and it is **held** across modes. Its foreground therefore has to be near-white in both modes:
 `light-dark(var(--gray-1), var(--gray-12))`, the shape of `--accent-contrast`. Step 11 carries the hue as text where the fill cannot
@@ -101,9 +100,8 @@ mode difference is entirely below it. That failure is silent: the light mode kee
 
 ## 2. Authoring a scale for a brand hue
 
-Everything above this point assumes that a twelve-step scale already exists. A consumer whose product has a brand hue has to author its own, and
-forge gives that job a shape. The steps are not decoration; they are the operands of a mapping that `theme-base.css` has already written. A value is
-right only when it survives that mapping.
+A consumer whose product has a brand hue authors its own scale. The steps are not decoration; they are the operands of a mapping that
+`theme-base.css` has already written, and a value is right only when it survives that mapping.
 
 The shipped schemes are worked examples of the _shape_: a twelve-step scale, each step declared once, and nothing else. They are not examples of the
 authoring, because each of them sidesteps the hard half the same way. Every step's lightness is Radix's, so no lightness in them was chosen against
@@ -120,9 +118,8 @@ cannot be expressed. It is then made by eye, and the scale drifts in hue as it d
 <!-- rule:forge-ui-color-ramp-author-endpoint-tint --> A scale that bleaches its ends spends its brand on the steps nobody looks at and publishes a
 gray page.
 
-<!-- rule:forge-ui-color-ramp-author-tinted-neutrals --> The tint is the _only_ thing that separates the shipped schemes from one another:
-`theme-stone.css` is warm, `theme-gray.css` cool and `theme-slate.css` strongly cool, and `theme-neutral.css` sits at no tint at all. Their
-lightnesses are otherwise the same decision. A brief usually fixes untinted greys because a second brand color has to sit beside them without
+<!-- rule:forge-ui-color-ramp-author-tinted-neutrals --> The tint is the _only_ thing that separates the shipped schemes from one another (§2c);
+their lightnesses are the same decision. A brief usually fixes untinted greys because a second brand color has to sit beside them without
 either one bending.
 
 ### 2c. How far a scheme leans
@@ -134,11 +131,10 @@ an application replaces. The shipped schemes therefore form a ladder of tint str
 `theme-gray.css` and `theme-slate.css` leaning progressively further. Rungs that sit close together read as one scheme rather than as a choice
 between them.
 
-**How far a scheme leans is a dial, and turning it is nearly free.** A scheme need not take the Tailwind ramp at full strength. `theme-gray.css`
-scales its chroma down to half, `grayChroma` 23 of a full 46, because full-strength Tailwind `gray` reads too blue for a scheme called gray. Across
-that range, at gray hue 252, no audited ratio moves by more than 0.05, and across the shipped presets the chroma dial moves one by up to 0.07. Hue
-and chroma are close to free parameters in this construction, because the lightness ramp is shared and lightness sets nearly all of every contrast
-measurement. Re-tuning a scheme's character therefore moves its ratios by hundredths, and adding a scheme costs no new contract row. Each
+**How far a scheme leans is a dial, and turning it is nearly free.** A scheme need not take the Tailwind ramp at full strength: `theme-gray.css`
+scales its chroma down, because full-strength Tailwind `gray` reads too blue for a scheme called gray. Hue and chroma are close to free parameters
+in this construction, because the lightness ramp is shared and lightness sets nearly all of every contrast measurement. Re-tuning a scheme's
+character therefore moves its ratios by hundredths, and adding a scheme costs no new contract row. Each
 scheme's dial position is `SCHEME_PRESETS` in `src/ui/contracts/theme/theme-contract.ts`, and `color.test.ts` beside it rebuilds every shipped
 scheme file from it.
 
@@ -169,13 +165,8 @@ deliberately disagree.
 
 ### 3b. Re-derived reasoning and claims without an id
 
-The color reasoning re-derived here draws on _Refactoring UI_ by Adam Wathan and Steve Schoger: a finite scale of neutrals rather than shades
-invented per component, roles named before values, and color as reinforcement of a signal that text already carries. Every rule was rewritten
-against forge's own system. That system is the twelve-step scale in the scheme files, the semantic layer in `theme-base.css`, the `color-scheme`
-that picks each step's mode, and the `--status-*` family that the `Badge`, `Alert` and `Toast` tones render. The scale-authoring section draws on
-the same book's account of building a palette before building screens, re-derived here against the steps `theme-base.css` consumes.
-
-Forge read these claims from that account and deliberately gave them **no** rule id:
+The color reasoning here is re-derived from _Refactoring UI_, which [`../index.md`][index] §6 credits for the whole corpus. Forge read these
+claims in it and deliberately gave them **no** rule id:
 
 - **"Prefer HSL to hex."** Forge's own scales are written in `oklch()`. Publishing the preference would have the corpus contradict the values it
   ships. So `forge-ui-color-ramp-author-lightness` (§2a) states what the notation has to _do_, which is to carry lightness as its own coordinate,
@@ -189,6 +180,7 @@ Forge read these claims from that account and deliberately gave them **no** rule
 [color]: ./04-color.md
 [color-1a]: ./04-color.md#1a-why-twelve-steps-and-never-a-generated-shade
 [color-1c]: ./04-color.md#1c-where-forges-role-mapping-departs-from-radixs
-[floor]: ../floor.md
+[index]: ../index.md#6-sources-the-corpus-rests-on
 [tg-4]: ../../../../docs/THEME_GENERATION.md#4-a-status-hue-holds-its-fill
 [ucc-2]: ../../../../docs/UI_CLASS_COMPOSITION.md#2-color-scheme-declaration-contract
+[ucc-2g]: ../../../../docs/UI_CLASS_COMPOSITION.md#2g-forges-own-scheme-files-and-source

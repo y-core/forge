@@ -63,8 +63,8 @@ describe("syncForge()", () => {
     expect(existsSync(join(root, "node_modules", "@y-core", "forge", "stale.ts"))).toBe(false);
   });
 
-  // Bun counts a package as installed while its directory holds `.bun-tag`; deleting it is what makes `bun i` the undo.
   it("removes the install tag before extracting, so a plain `bun i` reinstalls the pinned release", () => {
+    // Bun counts a package as installed while its directory holds `.bun-tag`; deleting it is what makes `bun i` the undo.
     const root = consumer(true);
     const tag = join(root, "node_modules", "@y-core", "forge", ".bun-tag");
     let taggedAtExtract: boolean | undefined;
@@ -81,16 +81,12 @@ describe("syncForge()", () => {
     expect(() => syncForge(consumer(true), spawn)).toThrow(/bun pm pack .* exited 1[\s\S]*pack refused/);
   });
 
-  it("treats the null status a signalled process reports as a failure, never as the zero it is not", () => {
+  it("treats the null status a signaled process reports as a failure, never as the zero it is not", () => {
     spawn.mockImplementation(() => ({ status: null }));
     expect(() => syncForge(consumer(true), spawn)).toThrow(/bun pm pack .* exited 1/);
   });
 
   it("ends its report with the undo, so the consumer knows how to return to the release", () => {
     expect(syncReport("/app").split("\n").slice(-2)).toEqual(["Restore the pinned release:", "  bun i"]);
-  });
-
-  it("defaults to a real spawner, so the command path is not one only a test supplies", () => {
-    expect(() => syncForge(consumer(false))).toThrow(/no @y-core\/forge installed/);
   });
 });

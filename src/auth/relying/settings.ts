@@ -1,15 +1,12 @@
 import { sanitizeRedirectPath } from "../../http/redirect-path";
-import { createLogger } from "../../logging/logger";
 import { AUTH_FRESH_STEP_UP_MS, AUTH_SESSION_MAX_MS } from "../config";
-import { authLimit } from "../limits";
-import { assertAuthClientId, authBackChannelTimeout } from "./back-channel";
+import { resolveAuthLimit } from "../limits";
+import { assertAuthClientId, resolveAuthBackChannelTimeout, relyingFallbackLogger } from "./back-channel";
 import type { AuthRelyingRouteOptions, AuthRelyingRoutes, AuthRelyingSettings } from "./types";
 
 const OPERATION = "registerAuthRelying";
 
 const STEP_UP_MIN_MS = 1_000;
-
-const fallbackLogger = createLogger("auth/relying");
 
 function assertIssuer(issuer: string): void {
   const url = URL.canParse(issuer) ? new URL(issuer) : null;
@@ -27,7 +24,7 @@ function assertPath(option: string, path: string): string {
 function stepUpMaxAge(requested: number | undefined): number {
   const ms = requested ?? AUTH_FRESH_STEP_UP_MS;
   if (ms === 0) return 0;
-  const bounded = authLimit(OPERATION, "stepUpMaxAgeMs", ms, {
+  const bounded = resolveAuthLimit(OPERATION, "stepUpMaxAgeMs", ms, {
     fallback: AUTH_FRESH_STEP_UP_MS,
     min: STEP_UP_MIN_MS,
     max: AUTH_SESSION_MAX_MS,
@@ -47,7 +44,7 @@ export function resolveAuthRelyingSettings<Bindings>(
   assertIssuer(options.issuer);
   const authorizePath = assertPath("issuerPaths.authorize", options.issuerPaths?.authorize ?? "/authorize");
   const signoutPath = assertPath("issuerPaths.signout", options.issuerPaths?.signout ?? "/signout");
-  const logger = options.logger ?? (() => fallbackLogger);
+  const logger = options.logger ?? (() => relyingFallbackLogger);
   return {
     options,
     issuer: options.issuer,
@@ -58,7 +55,7 @@ export function resolveAuthRelyingSettings<Bindings>(
     settledPath: assertPath("settledPath", options.settledPath ?? "/"),
     signedOutPath: assertPath("signedOutPath", options.signedOutPath ?? "/"),
     returnParam: options.returnParam ?? "next",
-    timeoutMs: authBackChannelTimeout(OPERATION, options.timeoutMs),
+    timeoutMs: resolveAuthBackChannelTimeout(OPERATION, options.timeoutMs),
     logger,
   };
 }

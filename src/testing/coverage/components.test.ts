@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { barrelComponents, COVERAGE_COMPONENTS } from "./components";
+import { barrelComponents, coverageComponents } from "./components";
 
 const CORE_SAMPLE = { Button: () => null, FIELD_CLASSES: "x", cn: () => "", Label: function () {} };
 
@@ -44,13 +44,13 @@ describe("barrelComponents", () => {
   });
 });
 
-describe("COVERAGE_COMPONENTS", () => {
+describe("coverageComponents", () => {
   it("draws from exactly the chrome, controls, core and server barrels", () => {
-    expect([...new Set(COVERAGE_COMPONENTS.map((entry) => entry.barrel))].sort()).toEqual(["chrome", "controls", "core", "server"]);
+    expect([...new Set(coverageComponents.map((entry) => entry.barrel))].sort()).toEqual(["chrome", "controls", "core", "server"]);
   });
 
   it("holds the published components and none of the constants or helpers beside them", () => {
-    const keys = new Set<string>(COVERAGE_COMPONENTS.map((entry) => entry.key));
+    const keys = new Set<string>(coverageComponents.map((entry) => entry.key));
     expect(
       Object.fromEntries(
         [
@@ -60,7 +60,7 @@ describe("COVERAGE_COMPONENTS", () => {
           "core/Toolbar",
           "chrome/Toolbar",
           "server/Flash",
-          "core/FIELD_LABEL_CLASSES",
+          "core/fieldLabelClasses",
           "core/cn",
           "chrome/THEME_ATTR",
           "server/createFlash",
@@ -73,7 +73,7 @@ describe("COVERAGE_COMPONENTS", () => {
       "core/Toolbar": true,
       "chrome/Toolbar": true,
       "server/Flash": true,
-      "core/FIELD_LABEL_CLASSES": false,
+      "core/fieldLabelClasses": false,
       "core/cn": false,
       "chrome/THEME_ATTR": false,
       "server/createFlash": false,
@@ -81,16 +81,16 @@ describe("COVERAGE_COMPONENTS", () => {
   });
 
   it("qualifies each component by its barrel, one key per entry", () => {
-    expect(COVERAGE_COMPONENTS.filter((entry) => entry.key !== `${entry.barrel}/${entry.component}`)).toEqual([]);
-    expect(new Set(COVERAGE_COMPONENTS.map((entry) => entry.key)).size).toBe(COVERAGE_COMPONENTS.length);
+    expect(coverageComponents.filter((entry) => entry.key !== `${entry.barrel}/${entry.component}`)).toEqual([]);
+    expect(new Set(coverageComponents.map((entry) => entry.key)).size).toBe(coverageComponents.length);
   });
 
   it("cannot be mutated by a consumer", () => {
-    expect(Object.isFrozen(COVERAGE_COMPONENTS)).toBe(true);
-    expect(Object.isFrozen(COVERAGE_COMPONENTS[0])).toBe(true);
+    expect(Object.isFrozen(coverageComponents)).toBe(true);
+    expect(Object.isFrozen(coverageComponents[0])).toBe(true);
   });
 
   it("freezes every entry, not only the first", () => {
-    expect(COVERAGE_COMPONENTS.filter((entry) => !Object.isFrozen(entry))).toEqual([]);
+    expect(coverageComponents.filter((entry) => !Object.isFrozen(entry))).toEqual([]);
   });
 });

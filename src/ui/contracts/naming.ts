@@ -1,6 +1,3 @@
-// A pairing derived from the one id a caller writes, rather than a second prop they must keep in
-// step: an `aria-labelledby` and the element it points at can then never disagree.
-
 /** The id of the heading that names the `<dialog>` root `rootId`. @public */
 export const deriveTitleId = (rootId: string): string => `${rootId}-title`;
 

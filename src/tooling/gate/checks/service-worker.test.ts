@@ -164,11 +164,11 @@ describe("checkServiceWorker", () => {
   });
 });
 
-const RECORD = join(".forge", "sw.inputs.json");
+const recordFile = join(".forge", "sw.inputs.json");
 const UNREADABLE = [".forge/sw.inputs.json", "`.forge/sw.inputs.json` is not a service-worker record", [BUILD_HINT]];
 
 function readRecord(): ServiceWorkerRecord {
-  return JSON.parse(readFileSync(join(root, RECORD), "utf-8")) as ServiceWorkerRecord;
+  return JSON.parse(readFileSync(join(root, recordFile), "utf-8")) as ServiceWorkerRecord;
 }
 
 function shapeOf(result: CheckResult): unknown[] {
@@ -570,7 +570,7 @@ describe("checkServiceWorker — a record that is not one", () => {
   for (const { name, contents } of corrupt) {
     it(`refuses a record that is ${name} with a finding naming it and the rebuild, even in a static run`, async () => {
       await build();
-      writeFileSync(join(root, RECORD), contents);
+      writeFileSync(join(root, recordFile), contents);
 
       expect(shapeOf(await run("static"))).toEqual([false, [UNREADABLE], "service worker: unreadable record"]);
     });
@@ -578,15 +578,15 @@ describe("checkServiceWorker — a record that is not one", () => {
 
   it("refuses a record carrying its inputs as a list rather than a path-to-digest map", async () => {
     await build();
-    writeFileSync(join(root, RECORD), JSON.stringify({ ...readRecord(), inputs: [] }));
+    writeFileSync(join(root, recordFile), JSON.stringify({ ...readRecord(), inputs: [] }));
 
     expect(shapeOf(await run("static"))).toEqual([false, [UNREADABLE], "service worker: unreadable record"]);
   });
 
   it("refuses a record cut off part-way through writing", async () => {
     await build();
-    const whole = readFileSync(join(root, RECORD), "utf-8");
-    writeFileSync(join(root, RECORD), whole.slice(0, Math.floor(whole.length / 2)));
+    const whole = readFileSync(join(root, recordFile), "utf-8");
+    writeFileSync(join(root, recordFile), whole.slice(0, Math.floor(whole.length / 2)));
 
     expect(shapeOf(await run("unit"))).toEqual([false, [UNREADABLE], "service worker: unreadable record"]);
   });
@@ -594,7 +594,7 @@ describe("checkServiceWorker — a record that is not one", () => {
   it("refuses, rather than throwing on, a well-formed record whose input names a directory", async () => {
     await build();
     const record = readRecord();
-    writeFileSync(join(root, RECORD), JSON.stringify({ ...record, inputs: { ...record.inputs, src: record.sha256 } }));
+    writeFileSync(join(root, recordFile), JSON.stringify({ ...record, inputs: { ...record.inputs, src: record.sha256 } }));
 
     const result = await run("unit");
 

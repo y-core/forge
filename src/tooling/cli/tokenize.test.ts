@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
+import { CliError } from "./errors";
 import { tokenize } from "./tokenize";
 
 describe("tokenize()", () => {
@@ -40,6 +41,10 @@ describe("tokenize()", () => {
       { kind: "option", index: 0, name: "a", raw: "-a" },
       { kind: "option", index: 0, name: "b", raw: "-b", value: "cd", inline: true },
     ]);
+  });
+
+  it("refuses a short flag's inline value with no flag before it, rather than dropping the element", () => {
+    expect(() => tokenize(["-=x"])).toThrow(new CliError("invalid-args", '"-=x" names no flag before its "=".'));
   });
 
   it("reads a lone hyphen as a positional", () => {

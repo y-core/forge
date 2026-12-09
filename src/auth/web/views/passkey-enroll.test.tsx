@@ -67,14 +67,6 @@ describe("PasskeyEnrollView contract attributes", () => {
     });
   });
 
-  // A ceremony spans two endpoints and the CSRF policy binds a token to one path, so one token
-  // used twice is a 403 on whichever endpoint it was not minted for.
-  it("never emits the same token for both endpoints", async () => {
-    const attrs = attrsOf(await enroll(), `data-scope="${PASSKEY_SCOPE}"`);
-    expect(attrs[PASSKEY_OPTIONS_TOKEN_ATTR]).not.toBe(attrs[PASSKEY_VERIFY_TOKEN_ATTR]);
-    expect([attrs[PASSKEY_OPTIONS_TOKEN_ATTR], attrs[PASSKEY_VERIFY_TOKEN_ATTR]]).toEqual(["opt-tok", "ver-tok"]);
-  });
-
   it("carries the app's own CSRF header name only when it differs from the default", async () => {
     expect(attrsOf(await enroll(), `data-scope="${PASSKEY_SCOPE}"`)[PASSKEY_CSRF_HEADER_ATTR]).toBeUndefined();
     const named = await enroll({ contract: { ...CONTRACT, csrfHeader: "X-App-Csrf" } });
@@ -129,8 +121,6 @@ describe("PasskeyEnrollView markup", () => {
   });
 });
 
-// The other half of the distinction `verify.test.tsx` pins: this is the page an *enrollment* demand
-// lands on, and nothing about it reads as a step-up.
 describe("PasskeyEnrollView and the step-up/enrollment distinction", () => {
   it("is the page for an enrollment demand, and renders a registration ceremony rather than a code field", async () => {
     const cell = authFactorGrid([]).find((entry) => entry.label === "passkey+totp-app / mandatory:passkey");

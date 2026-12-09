@@ -9,8 +9,8 @@ import {
 } from "../../crypto/primitives/mod";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
-import { AUTH_FACTOR_GUESS_CEILING, AUTH_TOTP_LOCKOUT_MS, AUTH_TOTP_MAX_ATTEMPTS } from "../config";
-import { authLimit } from "../limits";
+import { AUTH_FACTOR_GUESS_CEILING, AUTH_TOTP_DIGITS, AUTH_TOTP_LOCKOUT_MS, AUTH_TOTP_MAX_ATTEMPTS, AUTH_TOTP_PERIOD_SECONDS } from "../config";
+import { resolveAuthLimit } from "../limits";
 import type { AuthChallenge, AuthFactor, AuthGuessBudget, AuthStoreResult } from "../types";
 import { openTotpSecret, sealTotpSecret } from "./totp-secret";
 import type { AuthFactorCaller, AuthFactorChallenge, AuthFactorReason, AuthFactorVerified } from "./types";
@@ -19,10 +19,8 @@ import type { TotpAppEnrollment, TotpAppFactorOptions, TotpReplaceableFactorServ
 const DEFAULT_SECRET_BYTES = 20;
 const MIN_SECRET_BYTES = 16;
 const MAX_SECRET_BYTES = 64;
-const DEFAULT_DIGITS = 6;
 const MIN_DIGITS = 6;
 const MAX_DIGITS = 8;
-const DEFAULT_PERIOD = 30;
 const MIN_PERIOD_SECONDS = 15;
 const MAX_PERIOD_SECONDS = 120;
 const MIN_MAX_ATTEMPTS = 1;
@@ -44,21 +42,24 @@ interface PendingReplacement {
   readonly expiresAt: number;
 }
 
-function replacementKey(keep: Uint8Array<ArrayBuffer>): string {
-  return `${REPLACEMENT_KEY_PREFIX}${base64urlEncode(keep)}`;
+function replacementKey(sessionTokenHash: Uint8Array<ArrayBuffer>): string {
+  return `${REPLACEMENT_KEY_PREFIX}${base64urlEncode(sessionTokenHash)}`;
 }
 
-function enrollmentKey(keep: Uint8Array<ArrayBuffer>): string {
-  return `${ENROLLMENT_KEY_PREFIX}${base64urlEncode(keep)}`;
+function enrollmentKey(sessionTokenHash: Uint8Array<ArrayBuffer>): string {
+  return `${ENROLLMENT_KEY_PREFIX}${base64urlEncode(sessionTokenHash)}`;
 }
 
 function boundRowId(record: AuthChallenge | null, userId: string): string | null {
   return record !== null && record.userId === userId ? record.challenge : null;
 }
 
-// The challenge row carries one string, so the expiry and the spent guesses ride in front of the frame.
-function pendingRecord(userId: string, keep: Uint8Array<ArrayBuffer>, pending: PendingReplacement): AuthChallenge {
-  return { challenge: `${pending.expiresAt}.${pending.attempts}.${base64urlEncode(pending.sealed)}`, sessionId: base64urlEncode(keep), userId };
+function pendingRecord(userId: string, sessionTokenHash: Uint8Array<ArrayBuffer>, pending: PendingReplacement): AuthChallenge {
+  return {
+    challenge: `${pending.expiresAt}.${pending.attempts}.${base64urlEncode(pending.sealed)}`,
+    sessionId: base64urlEncode(sessionTokenHash),
+    userId,
+  };
 }
 
 function readPending(record: AuthChallenge, userId: string): PendingReplacement | null {
@@ -77,25 +78,25 @@ function provisioningUri(issuer: string, account: string, secret: string, digits
   return `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(account)}?${query.join("&")}`;
 }
 
-/** Verifies a code from an authenticator app. Step-up only — possession proves nothing about who is present. @public */
+/** Verifies a code from an authenticator app. @public */
 export function createTotpAppFactor(options: TotpAppFactorOptions): TotpReplaceableFactorService {
-  const digits = authLimit("createTotpAppFactor", "digits", options.digits, {
-    fallback: DEFAULT_DIGITS,
+  const digits = resolveAuthLimit("createTotpAppFactor", "digits", options.digits, {
+    fallback: AUTH_TOTP_DIGITS,
     min: MIN_DIGITS,
     max: MAX_DIGITS,
     unit: "digit",
     floor: "the shortest code RFC 4226 §5.3 allows",
     ceiling: "the widest code dynamic truncation fills uniformly from its 31 bits",
   });
-  const period = authLimit("createTotpAppFactor", "period", options.period, {
-    fallback: DEFAULT_PERIOD,
+  const period = resolveAuthLimit("createTotpAppFactor", "period", options.period, {
+    fallback: AUTH_TOTP_PERIOD_SECONDS,
     min: MIN_PERIOD_SECONDS,
     max: MAX_PERIOD_SECONDS,
     unit: "second",
     floor: "below it the drift window is the only thing keeping a code answerable",
     ceiling: "one step either side of it already keeps a code live for six minutes",
   });
-  const secretBytes = authLimit("createTotpAppFactor", "secretBytes", options.secretBytes, {
+  const secretBytes = resolveAuthLimit("createTotpAppFactor", "secretBytes", options.secretBytes, {
     fallback: DEFAULT_SECRET_BYTES,
     min: MIN_SECRET_BYTES,
     max: MAX_SECRET_BYTES,
@@ -103,7 +104,7 @@ export function createTotpAppFactor(options: TotpAppFactorOptions): TotpReplacea
     floor: "the 128 bits RFC 4226 §4 R6 states for a shared secret",
     ceiling: "HMAC hashes a longer key down to its block size, so the extra bytes carry no entropy",
   });
-  const maxAttempts = authLimit("createTotpAppFactor", "maxAttempts", options.maxAttempts, {
+  const maxAttempts = resolveAuthLimit("createTotpAppFactor", "maxAttempts", options.maxAttempts, {
     fallback: AUTH_TOTP_MAX_ATTEMPTS,
     min: MIN_MAX_ATTEMPTS,
     max: MAX_MAX_ATTEMPTS,
@@ -111,7 +112,7 @@ export function createTotpAppFactor(options: TotpAppFactorOptions): TotpReplacea
     floor: "a single mistyped digit would otherwise lock the factor out",
     ceiling: "beyond it the drift window hands an attacker more of a six-digit space than it withholds",
   });
-  const lockoutMs = authLimit("createTotpAppFactor", "lockoutMs", options.lockoutMs, {
+  const lockoutMs = resolveAuthLimit("createTotpAppFactor", "lockoutMs", options.lockoutMs, {
     fallback: AUTH_TOTP_LOCKOUT_MS,
     min: MIN_LOCKOUT_MS,
     max: MAX_LOCKOUT_MS,
@@ -148,8 +149,6 @@ export function createTotpAppFactor(options: TotpAppFactorOptions): TotpReplacea
     return null;
   }
 
-  // The advance is the replay guard: `recordVerification` writes only above the last accepted step,
-  // so one code presented twice inside its own window changes no row and is refused the second time.
   async function acceptCode(
     userId: string,
     presented: string,
@@ -159,14 +158,10 @@ export function createTotpAppFactor(options: TotpAppFactorOptions): TotpReplacea
   ): Promise<Result<{ factor: AuthFactor; counter: number; guesses: number | null }, AuthFactorReason>> {
     const found = await options.factors.find(userId, "totp-app");
     if (!found.ok) return err("unavailable");
-    // Opened before the guess is spent: whether the secret opens depends on nothing the visitor sent,
-    // so refusing here reveals nothing, and an unusable factor must not burn the budget of a usable one.
     const opened = await openSecret(userId, found.data);
     if (!opened.ok) return err(opened.error);
 
-    // One statement finds the row and spends the guess against it, so the guess is spent before the
-    // comparison: a guess that costs nothing until it is wrong can be made as fast as the network.
-    const spent = await options.factors.countAttempt(userId, "totp-app", at, budget, { keep: caller.keep });
+    const spent = await options.factors.countAttempt(userId, "totp-app", at, budget, { sessionTokenHash: caller.sessionTokenHash });
     if (!spent.ok) return err("unavailable");
     if (spent.data.lockStarted) return err("lock-started");
     // The one statement collapses "no such factor" into "budget spent", so a second read tells them
@@ -192,16 +187,16 @@ export function createTotpAppFactor(options: TotpAppFactorOptions): TotpReplacea
     // Conditional, because re-sealing on every verification would spend a `totpWrap` nonce each
     // time against the 2^32 per-(kid, purpose) bound. It rides the write under the replay guard.
     const resealed = opened.data.stale ? await sealTotpSecret(options.keys, userId, opened.data.secret) : undefined;
-    const recorded = await options.factors.recordVerification(
-      factor.id,
+    const recorded = await options.factors.recordVerification({
+      id: factor.id,
       userId,
       counter,
       at,
-      opened.data.frame,
+      frame: opened.data.frame,
       guesses,
-      { keep: caller.keep },
+      origin: { sessionTokenHash: caller.sessionTokenHash },
       resealed,
-    );
+    });
     if (!recorded.ok) return err("unavailable");
     if (!recorded.data) return err("consumed");
     return ok({ factor, counter, guesses });
@@ -220,8 +215,6 @@ export function createTotpAppFactor(options: TotpAppFactorOptions): TotpReplacea
     at: number,
     caller: AuthFactorCaller,
   ): Promise<Result<AuthFactorVerified, AuthFactorReason>> {
-    // An unconfirmed row is a ceremony nobody finished, and it must not step anybody up. The guess
-    // is spent either way, so a confirmed factor and an unfinished one cost the same.
     const accepted = await acceptCode(userId, presented, at, (factor) => factor.confirmedAt !== null, caller);
     if (!accepted.ok) return err(accepted.error);
     const { guesses } = accepted.data;
@@ -241,10 +234,10 @@ export function createTotpAppFactor(options: TotpAppFactorOptions): TotpReplacea
     userId: string,
     factor: AuthFactor | null,
     at: number,
-    keep: Uint8Array<ArrayBuffer>,
+    sessionTokenHash: Uint8Array<ArrayBuffer>,
   ): Promise<Result<Uint8Array<ArrayBuffer> | null, AuthFactorReason>> {
     if (!factor?.secret || at - factor.createdAt >= UNCONFIRMED_SECRET_REUSE_MS) return ok(null);
-    const peeked = await options.challenges.peek(enrollmentKey(keep));
+    const peeked = await options.challenges.peek(enrollmentKey(sessionTokenHash));
     if (!peeked.ok) return err("unavailable");
     if (boundRowId(peeked.data, userId) !== factor.id) return ok(null);
     const held = await openTotpSecret(options.keys, userId, factor.secret);
@@ -256,27 +249,33 @@ export function createTotpAppFactor(options: TotpAppFactorOptions): TotpReplacea
     at: number,
     caller: AuthFactorCaller,
   ): Promise<Result<AuthFactorChallenge | null, AuthFactorReason>> {
-    if (caller.keep === null) return err("unavailable");
+    if (caller.sessionTokenHash === null) return err("unavailable");
     const existing = await options.factors.find(userId, "totp-app");
     if (!existing.ok) return err("unavailable");
     if (existing.data?.confirmedAt != null) return err("already-enrolled");
-    const resumed = await boundSecret(userId, existing.data, at, caller.keep);
+    const resumed = await boundSecret(userId, existing.data, at, caller.sessionTokenHash);
     if (!resumed.ok) return err(resumed.error);
     return resumed.data === null ? ok(null) : enrollmentOf(userId, resumed.data, at);
   }
 
   async function beginEnrollment(userId: string, at: number, caller: AuthFactorCaller): Promise<Result<AuthFactorChallenge, AuthFactorReason>> {
-    if (caller.keep === null) return err("unavailable");
+    if (caller.sessionTokenHash === null) return err("unavailable");
     const existing = await options.factors.find(userId, "totp-app");
     if (!existing.ok) return err("unavailable");
     if (existing.data?.confirmedAt != null) return err("already-enrolled");
 
-    const resumed = await boundSecret(userId, existing.data, at, caller.keep);
+    const resumed = await boundSecret(userId, existing.data, at, caller.sessionTokenHash);
     if (!resumed.ok) return err(resumed.error);
     if (resumed.data !== null) return enrollmentOf(userId, resumed.data, at);
 
     if (existing.data) {
-      const removed = await options.factors.remove(existing.data.id, userId, at, { keep: caller.keep }, UNLESS_CONFIRMED);
+      const removed = await options.factors.remove({
+        id: existing.data.id,
+        userId,
+        at,
+        origin: { sessionTokenHash: caller.sessionTokenHash },
+        floor: UNLESS_CONFIRMED,
+      });
       if (!removed.ok) return err("unavailable");
       if (removed.data === "second-factor-required") return err("already-enrolled");
     }
@@ -288,8 +287,8 @@ export function createTotpAppFactor(options: TotpAppFactorOptions): TotpReplacea
     // account enrolling twice rather than the store being down.
     if (!enrolled.ok) return err(enrolled.error.code === "conflict" ? "already-enrolled" : "unavailable");
     const bound = await options.challenges.put(
-      enrollmentKey(caller.keep),
-      { challenge: enrolled.data.id, sessionId: base64urlEncode(caller.keep), userId },
+      enrollmentKey(caller.sessionTokenHash),
+      { challenge: enrolled.data.id, sessionId: base64urlEncode(caller.sessionTokenHash), userId },
       Math.ceil(UNCONFIRMED_SECRET_REUSE_MS / 1000),
     );
     if (!bound.ok) return err("unavailable");
@@ -302,8 +301,8 @@ export function createTotpAppFactor(options: TotpAppFactorOptions): TotpReplacea
     at: number,
     caller: AuthFactorCaller,
   ): Promise<Result<AuthFactor, AuthFactorReason>> {
-    if (caller.keep === null) return err("unavailable");
-    const peeked = await options.challenges.peek(enrollmentKey(caller.keep));
+    if (caller.sessionTokenHash === null) return err("unavailable");
+    const peeked = await options.challenges.peek(enrollmentKey(caller.sessionTokenHash));
     if (!peeked.ok) return err("unavailable");
     const rowId = boundRowId(peeked.data, userId);
     const found = await options.factors.find(userId, "totp-app");
@@ -313,48 +312,51 @@ export function createTotpAppFactor(options: TotpAppFactorOptions): TotpReplacea
     if (!accepted.ok) return err(accepted.error);
     // Confirmed only after the code checks out: a row that could step up before then would let a
     // half-finished ceremony stand between a user and their own account.
-    const confirmed = await options.factors.confirm(accepted.data.factor.id, userId, at, { keep: caller.keep });
+    const confirmed = await options.factors.confirm({
+      id: accepted.data.factor.id,
+      userId,
+      at,
+      origin: { sessionTokenHash: caller.sessionTokenHash },
+    });
     if (!confirmed.ok) return err("unavailable");
     if (!confirmed.data) return err("not-enrolled");
     return ok({ ...accepted.data.factor, lastCounter: accepted.data.counter, confirmedAt: at, updatedAt: at });
   }
 
-  async function holdPending(userId: string, keep: Uint8Array<ArrayBuffer>, pending: PendingReplacement, at: number): Promise<boolean> {
+  async function holdPending(userId: string, sessionTokenHash: Uint8Array<ArrayBuffer>, pending: PendingReplacement, at: number): Promise<boolean> {
     const ttlSeconds = Math.max(1, Math.ceil((pending.expiresAt - at) / 1000));
-    const held = await options.challenges.put(replacementKey(keep), pendingRecord(userId, keep, pending), ttlSeconds);
+    const held = await options.challenges.put(replacementKey(sessionTokenHash), pendingRecord(userId, sessionTokenHash, pending), ttlSeconds);
     return held.ok;
   }
 
   async function takePending(
     userId: string,
-    keep: Uint8Array<ArrayBuffer>,
+    sessionTokenHash: Uint8Array<ArrayBuffer>,
     at: number,
   ): Promise<Result<PendingReplacement | null, AuthFactorReason>> {
-    const taken = await options.challenges.take(replacementKey(keep));
+    const taken = await options.challenges.take(replacementKey(sessionTokenHash));
     if (!taken.ok) return err("unavailable");
     const pending = taken.data === null ? null : readPending(taken.data, userId);
     return ok(pending !== null && at < pending.expiresAt ? pending : null);
   }
 
-  // The live row is not touched until the swap commits, so an abandoned replacement leaves the
-  // working app working, and the pending secret simply lapses.
   async function beginReplacement(userId: string, at: number, caller: AuthFactorCaller): Promise<Result<AuthFactorChallenge, AuthFactorReason>> {
-    if (caller.keep === null) return err("unavailable");
+    if (caller.sessionTokenHash === null) return err("unavailable");
     const found = await options.factors.find(userId, "totp-app");
     if (!found.ok) return err("unavailable");
     if (found.data?.confirmedAt == null) return err("not-enrolled");
 
-    const resumed = await takePending(userId, caller.keep, at);
+    const resumed = await takePending(userId, caller.sessionTokenHash, at);
     if (!resumed.ok) return err(resumed.error);
     const held = resumed.data === null ? null : await openTotpSecret(options.keys, userId, resumed.data.sealed);
     if (resumed.data !== null && held?.ok) {
-      if (!(await holdPending(userId, caller.keep, resumed.data, at))) return err("unavailable");
+      if (!(await holdPending(userId, caller.sessionTokenHash, resumed.data, at))) return err("unavailable");
       return enrollmentOf(userId, held.data.secret, at);
     }
 
     const secret = randomBytes(secretBytes);
     const pending = { sealed: await sealTotpSecret(options.keys, userId, secret), attempts: 0, expiresAt: at + UNCONFIRMED_SECRET_REUSE_MS };
-    if (!(await holdPending(userId, caller.keep, pending, at))) return err("unavailable");
+    if (!(await holdPending(userId, caller.sessionTokenHash, pending, at))) return err("unavailable");
     return enrollmentOf(userId, secret, at);
   }
 
@@ -363,12 +365,12 @@ export function createTotpAppFactor(options: TotpAppFactorOptions): TotpReplacea
     at: number,
     caller: AuthFactorCaller,
   ): Promise<Result<AuthFactorChallenge | null, AuthFactorReason>> {
-    if (caller.keep === null) return err("unavailable");
+    if (caller.sessionTokenHash === null) return err("unavailable");
     const found = await options.factors.find(userId, "totp-app");
     if (!found.ok) return err("unavailable");
     if (found.data?.confirmedAt == null) return err("not-enrolled");
 
-    const record = await options.challenges.peek(replacementKey(caller.keep));
+    const record = await options.challenges.peek(replacementKey(caller.sessionTokenHash));
     if (!record.ok) return err("unavailable");
     const pending = record.data === null ? null : readPending(record.data, userId);
     if (pending === null || at >= pending.expiresAt) return ok(null);
@@ -376,16 +378,14 @@ export function createTotpAppFactor(options: TotpAppFactorOptions): TotpReplacea
     return opened.ok ? enrollmentOf(userId, opened.data.secret, at) : ok(null);
   }
 
-  // The guesses are counted on the pending entry, taken out of the store for the comparison: two
-  // confirms racing cannot both hold it, and a bad new code never spends the live row's budget.
   async function completeReplacement(
     userId: string,
     presented: string,
     at: number,
     caller: AuthFactorCaller,
   ): Promise<Result<AuthFactor, AuthFactorReason>> {
-    if (caller.keep === null) return err("unavailable");
-    const taken = await takePending(userId, caller.keep, at);
+    if (caller.sessionTokenHash === null) return err("unavailable");
+    const taken = await takePending(userId, caller.sessionTokenHash, at);
     if (!taken.ok) return err(taken.error);
     const pending = taken.data;
     if (pending === null) return err("expired");
@@ -394,7 +394,7 @@ export function createTotpAppFactor(options: TotpAppFactorOptions): TotpReplacea
 
     const found = await options.factors.find(userId, "totp-app");
     if (!found.ok) {
-      await holdPending(userId, caller.keep, pending, at);
+      await holdPending(userId, caller.sessionTokenHash, pending, at);
       return err("unavailable");
     }
     const live = found.data;
@@ -404,16 +404,22 @@ export function createTotpAppFactor(options: TotpAppFactorOptions): TotpReplacea
     if (counter === null) {
       const attempts = pending.attempts + 1;
       if (attempts >= maxAttempts) return err("too-many-attempts");
-      return (await holdPending(userId, caller.keep, { ...pending, attempts }, at)) ? err("unrecognized") : err("unavailable");
+      return (await holdPending(userId, caller.sessionTokenHash, { ...pending, attempts }, at)) ? err("unrecognized") : err("unavailable");
     }
 
     const secret = opened.data.stale ? await sealTotpSecret(options.keys, userId, opened.data.secret) : pending.sealed;
-    const replaced = await options.factors.replaceSecret(live.id, userId, secret, counter, at, { keep: caller.keep });
+    const replaced = await options.factors.replaceSecret({
+      id: live.id,
+      userId,
+      secret,
+      counter,
+      at,
+      origin: { sessionTokenHash: caller.sessionTokenHash },
+    });
     if (!replaced.ok) {
-      await holdPending(userId, caller.keep, pending, at);
+      await holdPending(userId, caller.sessionTokenHash, pending, at);
       return err("unavailable");
     }
-    // No row matched: a removal or an admin reset committed first, and there is nothing left to replace.
     if (!replaced.data) return err("not-enrolled");
     return ok({ ...live, secret, lastCounter: counter, failedAttempts: 0, failedTotal: 0, lockedAt: null, lastVerifiedAt: at, updatedAt: at });
   }
@@ -427,7 +433,6 @@ export function createTotpAppFactor(options: TotpAppFactorOptions): TotpReplacea
     kind: "totp-app",
     enrollment: "explicit",
     capabilities: { stepUp: true },
-    // The ceiling, not the exact life: a code issued mid-step expires when that step ends.
     challengeTtlMs: period * 1000,
     codeDigits: digits,
     codePeriodSeconds: period,

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 
-import { defineSecrets, resolveSecret } from "../../../config/secrets";
+import { defineSecrets, resolveSecret, SLOT_REFUSAL } from "../../../config/secrets";
 import { importKeyRing } from "../../../crypto/keyring/ring";
 import { openAtRest, sealAtRest } from "../../../crypto/keyring/seal";
 import { TURNSTILE_TESTING_SECRETS } from "../../../form/turnstile-testing-secrets";
@@ -16,8 +16,8 @@ import { createSecretCommand } from "./commands";
 import { syncGenerated } from "./local";
 import type { SecretCommandDeps } from "./types";
 
-const SECRETS_SOURCE = join(import.meta.dir, "../../../config/secrets.ts");
-const VALIDATION_SOURCE = join(import.meta.dir, "../../../validation/validation.ts");
+const secretsSource = join(import.meta.dir, "../../../config/secrets.ts");
+const validationSource = join(import.meta.dir, "../../../validation/validation.ts");
 
 const GOOD = "real-api-key-7731";
 const OTHER = "other-provided-4410";
@@ -28,8 +28,8 @@ const FIXTURE_REFUSAL =
 const EDIT_ENV = { CLOUDFLARE_ACCOUNT_ID: "acc", CLOUDFLARE_API_TOKEN: TOKEN };
 const SCRIPTS = "https://api.cloudflare.com/client/v4/accounts/acc/workers/scripts";
 
-const DECLARATION = `import { defineSecrets } from ${JSON.stringify(SECRETS_SOURCE)};
-import { v } from ${JSON.stringify(VALIDATION_SOURCE)};
+const DECLARATION = `import { defineSecrets } from ${JSON.stringify(secretsSource)};
+import { v } from ${JSON.stringify(validationSource)};
 
 export default defineSecrets({
   APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] },
@@ -752,8 +752,8 @@ function plantFile(path: string, content: string): void {
   writeFileSync(path, content, { encoding: "utf-8", mode: 0o600 });
 }
 
-const PLANTED_GENERATED = JSON.stringify({ APP_KEY_B: KEY_2 });
-const PLANTED_PROVIDED = JSON.stringify({ API_KEY: OTHER });
+const plantedGenerated = JSON.stringify({ APP_KEY_B: KEY_2 });
+const plantedProvided = JSON.stringify({ API_KEY: OTHER });
 const FOLDER_LINK = "is a symbolic link; forge keeps its local files in a real folder, so replace the link with a directory";
 const FILE_LINK = "is a symbolic link; forge keeps its local files as real files, so replace the link with the file itself";
 
@@ -761,8 +761,8 @@ const LINKED: { name: string; link: (app: string, elsewhere: string) => { path: 
   {
     name: "`.forge`",
     link: (app, elsewhere) => {
-      plantFile(join(elsewhere, "secrets", "generated.json"), PLANTED_GENERATED);
-      plantFile(join(elsewhere, "secrets", "provided.json"), PLANTED_PROVIDED);
+      plantFile(join(elsewhere, "secrets", "generated.json"), plantedGenerated);
+      plantFile(join(elsewhere, "secrets", "provided.json"), plantedProvided);
       symlinkSync(elsewhere, join(app, ".forge"));
       return { path: join(app, ".forge"), reason: FOLDER_LINK };
     },
@@ -770,8 +770,8 @@ const LINKED: { name: string; link: (app: string, elsewhere: string) => { path: 
   {
     name: "`.forge/secrets`",
     link: (app, elsewhere) => {
-      plantFile(join(elsewhere, "generated.json"), PLANTED_GENERATED);
-      plantFile(join(elsewhere, "provided.json"), PLANTED_PROVIDED);
+      plantFile(join(elsewhere, "generated.json"), plantedGenerated);
+      plantFile(join(elsewhere, "provided.json"), plantedProvided);
       mkdirSync(join(app, ".forge"), { mode: 0o700 });
       symlinkSync(elsewhere, join(app, ".forge", "secrets"));
       return { path: join(app, ".forge", "secrets"), reason: FOLDER_LINK };
@@ -780,7 +780,7 @@ const LINKED: { name: string; link: (app: string, elsewhere: string) => { path: 
   {
     name: "generated.json",
     link: (app, elsewhere) => {
-      plantFile(join(elsewhere, "generated.json"), PLANTED_GENERATED);
+      plantFile(join(elsewhere, "generated.json"), plantedGenerated);
       mkdirSync(join(app, ".forge", "secrets"), { recursive: true, mode: 0o700 });
       symlinkSync(join(elsewhere, "generated.json"), join(app, ".forge", "secrets", "generated.json"));
       return { path: join(app, ".forge", "secrets", "generated.json"), reason: FILE_LINK };
@@ -789,7 +789,7 @@ const LINKED: { name: string; link: (app: string, elsewhere: string) => { path: 
   {
     name: "provided.json",
     link: (app, elsewhere) => {
-      plantFile(join(elsewhere, "provided.json"), PLANTED_PROVIDED);
+      plantFile(join(elsewhere, "provided.json"), plantedProvided);
       mkdirSync(join(app, ".forge", "secrets"), { recursive: true, mode: 0o700 });
       symlinkSync(join(elsewhere, "provided.json"), join(app, ".forge", "secrets", "provided.json"));
       return { path: join(app, ".forge", "secrets", "provided.json"), reason: FILE_LINK };
@@ -870,48 +870,42 @@ describe("forge cf secret set --adopt — refused, naming no value and writing n
       argv: ["APP_KEY_A", "--adopt"],
       value: KEY_1.slice(0, 63),
       unread: false,
-      message:
-        "Error: APP_KEY_A must be one hex key of an even number of hex characters, at least 64, carrying at least 8 distinct byte values; nothing was written",
+      message: `Error: APP_KEY_A ${SLOT_REFUSAL}; nothing was written`,
     },
     {
       case: "a key of an odd number of hex characters",
       argv: ["APP_KEY_A", "--adopt"],
       value: `${KEY_1}a`,
       unread: false,
-      message:
-        "Error: APP_KEY_A must be one hex key of an even number of hex characters, at least 64, carrying at least 8 distinct byte values; nothing was written",
+      message: `Error: APP_KEY_A ${SLOT_REFUSAL}; nothing was written`,
     },
     {
       case: "a key that is not hex",
       argv: ["APP_KEY_A", "--adopt"],
       value: "z".repeat(64),
       unread: false,
-      message:
-        "Error: APP_KEY_A must be one hex key of an even number of hex characters, at least 64, carrying at least 8 distinct byte values; nothing was written",
+      message: `Error: APP_KEY_A ${SLOT_REFUSAL}; nothing was written`,
     },
     {
       case: "a key of one repeated byte",
       argv: ["APP_KEY_A", "--adopt"],
       value: UNIFORM,
       unread: false,
-      message:
-        "Error: APP_KEY_A must be one hex key of an even number of hex characters, at least 64, carrying at least 8 distinct byte values; nothing was written",
+      message: `Error: APP_KEY_A ${SLOT_REFUSAL}; nothing was written`,
     },
     {
       case: "a key of seven distinct byte values",
       argv: ["APP_KEY_A", "--adopt"],
       value: SEVEN_BYTE_VALUES,
       unread: false,
-      message:
-        "Error: APP_KEY_A must be one hex key of an even number of hex characters, at least 64, carrying at least 8 distinct byte values; nothing was written",
+      message: `Error: APP_KEY_A ${SLOT_REFUSAL}; nothing was written`,
     },
     {
       case: "one key with a trailing comma",
       argv: ["APP_KEY_A", "--adopt"],
       value: `${KEY_1},`,
       unread: false,
-      message:
-        "Error: APP_KEY_A must be one hex key of an even number of hex characters, at least 64, carrying at least 8 distinct byte values; nothing was written",
+      message: `Error: APP_KEY_A ${SLOT_REFUSAL}; nothing was written`,
     },
     {
       case: "an empty value",
@@ -1000,7 +994,9 @@ describe("forge cf secret set --adopt --env — a deployed Worker", () => {
     const { exits, out, err } = await runSet(app, ["APP_KEY_A", "--adopt", "--env", "staging"], { fetch, env: EDIT_ENV, input: piped(KEY_1) });
     expect([exits, out, err, sent.map((s) => [s.method, s.url, s.body === "" ? null : JSON.parse(s.body)]), tree(app)]).toEqual([
       [],
-      ["adopted APP_KEY_A on app-staging"],
+      [
+        "adopted APP_KEY_A on app-staging\nAPP_KEY_B is already set there, and Cloudflare never returns a secret's value, so the two were not compared: if they hold one key, every request that resolves APP_KEY fails until one is replaced",
+      ],
       [],
       [
         ["GET", `${SCRIPTS}/app-staging/secrets`, null],

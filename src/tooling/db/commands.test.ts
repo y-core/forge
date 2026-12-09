@@ -8,8 +8,8 @@ import { PassThrough } from "node:stream";
 import { execute } from "../cli/execute";
 import type { CommandBase } from "../cli/types";
 import { createDbCommands } from "./commands";
-import { bufferedIO, cfEnvelope, cfRefusal, fakeDbIo, minimalWranglerConfig, onStdin } from "./db.fixture";
-import type { FakeDbIo } from "./types";
+import { bufferedIO, cfEnvelope, cfRefusal, createFakeDbIo, minimalWranglerConfig, onStdin } from "./db.fixture";
+import type { FakeDbIo } from "./db.fixture";
 
 const roots: string[] = [];
 
@@ -31,7 +31,7 @@ const AFTER_GAP = "that bookmark was read just before the restore, so an undo to
 const DB_PATH = "https://api.cloudflare.com/client/v4/accounts/acct/d1/database/0f8c2a5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a";
 
 function timeTravelIo(env?: Record<string, string>): FakeDbIo {
-  const io = fakeDbIo({}, env === undefined ? {} : { env });
+  const io = createFakeDbIo({}, env === undefined ? {} : { env });
   io.restRules.push({ match: (url) => new URL(url).pathname.endsWith("/time_travel/bookmark"), reply: () => cfEnvelope({ bookmark: BOOKMARK }) });
   io.restRules.push({
     match: (url) => new URL(url).pathname.endsWith("/time_travel/restore"),
@@ -73,7 +73,7 @@ describe("a wrangler entry whose migrations_dir is not forge's directory", () =>
         d1_databases: [{ binding: "DB", database_name: "app-db", database_id: "0f8c2a5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a", ...entry }],
       });
       writeFileSync(path, text, "utf-8");
-      const io = fakeDbIo();
+      const io = createFakeDbIo();
 
       const cli = await runDb(io, ["migrate", "status", "--root", root]);
 
@@ -92,7 +92,7 @@ describe("forge db standby reset", () => {
 
   it("prints one JSON document naming the standby database it rebuilt", async () => {
     const root = appRoot();
-    const io = fakeDbIo();
+    const io = createFakeDbIo();
 
     const cli = await runDb(io, ["standby", "reset", "--root", root, "--no-seed", "--yes", "--json"]);
 
@@ -107,7 +107,7 @@ describe("forge db standby reset --empty", () => {
   for (const argv of [["--empty"], ["--empty", "--no-seed"]]) {
     it(`removes the standby state and stops there, running nothing against it, under ${argv.join(" ")}`, async () => {
       const root = appRoot();
-      const io = fakeDbIo();
+      const io = createFakeDbIo();
       io.writeText(stateOf(root), "");
 
       const cli = await runDb(io, ["standby", "reset", "--root", root, ...argv, "--yes", "--json"]);
@@ -124,7 +124,7 @@ describe("forge db standby reset --empty", () => {
 
   it("names what is lost in its confirmation, which differs from a rebuild's, and removes nothing when refused", async () => {
     const root = appRoot();
-    const io = fakeDbIo();
+    const io = createFakeDbIo();
     io.writeText(stateOf(root), "");
     const refused = async (argv: string[]) => (await onStdin(false, "", () => runDb(io, ["standby", "reset", "--root", root, ...argv]))).value;
 
@@ -142,9 +142,30 @@ describe("forge db standby reset --empty", () => {
   });
 });
 
+describe("a destructive verb refused by its point or its place", () => {
+  it("refuses before it asks, on a run with no terminal to ask at", async () => {
+    const root = appRoot();
+    const io = timeTravelIo();
+    const refused = async (argv: string[]) => (await onStdin(false, "", () => runDb(io, [...argv, "--root", root]))).value;
+
+    const local = await refused(["bookmark", "restore", "--target", "local", "--bookmark", BOOKMARK]);
+    const malformed = await refused(["bookmark", "restore", "--target", "remote", "--bookmark", "nope"]);
+    const app = await refused(["standby", "reset", "--target", "local", "--no-seed"]);
+
+    expect([local.err, malformed.err, app.err]).toEqual([
+      [
+        "Error: Time Travel is a property of a deployed database — --target local has none. Undo a local change with `forge db reset` and `forge db restore`.",
+      ],
+      ['Error: --bookmark "nope" is not a bookmark — four hyphen-joined groups of hex digits, the last 16 to 64 long'],
+      ["Error: standby reset only builds a standby database, and --target names local — pass --target standby[:<database>]"],
+    ]);
+    expect([io.restCalls, io.d1Calls]).toEqual([[], []]);
+  });
+});
+
 describe("forge db standby reset --no-lint", () => {
   it("rejects the flag, before anything is removed or run", async () => {
-    const io = fakeDbIo();
+    const io = createFakeDbIo();
     const cli = await runDb(io, ["standby", "reset", "--root", appRoot(), "--yes", "--no-lint"]);
     expect(cli.code).toBe(1);
     expect(cli.err.join("\n")).toContain("Unknown flag: --no-lint.");
@@ -200,7 +221,7 @@ describe("forge db bookmark info", () => {
   });
 
   it("refuses before any request when CLOUDFLARE_API_TOKEN is unset", async () => {
-    const io = fakeDbIo({}, { env: { CLOUDFLARE_ACCOUNT_ID: "acct" } });
+    const io = createFakeDbIo({}, { env: { CLOUDFLARE_ACCOUNT_ID: "acct" } });
     const cli = await runDb(io, ["bookmark", "info", "--target", "remote", "--root", appRoot()]);
     expect(cli.err).toEqual([
       "Error: CLOUDFLARE_API_TOKEN is not set. Export it; the token needs Account → D1 → Edit. Make it at https://dash.cloudflare.com/profile/api-tokens",
@@ -417,7 +438,7 @@ describe("forge db bookmark restore", () => {
     {
       outcome: "another 4xx, as failed with no undo",
       reply: () => cfRefusal(7400, "Invalid bookmark", 400),
-      err: () => "Error: time-travel restore against remote (app-db) failed: Invalid bookmark (Cloudflare error 7400)",
+      err: () => "Error: time-travel restore against remote (app-db) failed: HTTP 400, Cloudflare error 7400",
       sent: 1,
     },
     {
@@ -431,7 +452,7 @@ describe("forge db bookmark restore", () => {
       outcome: "a pre-read bookmark outside the grammar, sending no restore",
       before: () => cfEnvelope({ bookmark: "$(x)" }),
       err: () =>
-        'Error: time-travel restore not sent — the bookmark to undo it with could not be read first: --bookmark "$(x)" is not a bookmark — 1 to 128 characters of letters, digits, underscore and hyphen, starting with a letter or a digit',
+        'Error: time-travel restore not sent — the bookmark to undo it with could not be read first: --bookmark "$(x)" is not a bookmark — four hyphen-joined groups of hex digits, the last 16 to 64 long',
       sent: 0,
     },
   ]) {
@@ -455,10 +476,16 @@ describe("forge db bookmark restore", () => {
     Object.defineProperty(process, "stdin", { value: input, configurable: true });
     try {
       const cli = await runDb(io, ["bookmark", "restore", "--target", "remote", "--root", appRoot(), "--bookmark", BOOKMARK]);
-      expect([cli.code, cli.err.at(-1), io.restCalls]).toEqual([1, "Error: Restore cancelled; the database is unchanged.", []]);
+      expect([cli.code, cli.err.at(-1), io.restCalls]).toEqual([1, "Error: Restore canceled; the database is unchanged.", []]);
     } finally {
       if (stdin !== undefined) Object.defineProperty(process, "stdin", stdin);
     }
+  });
+
+  it("refuses a calendar-impossible --timestamp before it asks or sends anything", async () => {
+    const io = timeTravelIo();
+    const cli = await runDb(io, ["bookmark", "restore", "--target", "remote", "--root", appRoot(), "--timestamp", "2026-02-30"]);
+    expect([cli.code, cli.err, io.restCalls]).toEqual([1, ['Error: --timestamp "2026-02-30" is not a date-time'], []]);
   });
 
   it("refuses to restore without --yes when there is no terminal to confirm at", async () => {

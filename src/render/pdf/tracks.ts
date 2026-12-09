@@ -1,18 +1,18 @@
 import type { PdfTrack } from "./types";
 
-/** How wide each track of a row resolves to, once the fixed ones and the gaps are taken out. @internal */
+/** How wide each track of a row resolves to, once the fixed ones and the gaps are taken out, none below 0. @internal */
 export function resolveTracks(tracks: readonly PdfTrack[], available: number, gap: number): number[] {
   if (tracks.length === 0) return [];
   let fixed = 0;
   let shares = 0;
   for (const track of tracks) {
     if (typeof track === "number") shares += track;
-    else fixed += track.points;
+    else fixed += Math.max(0, track.points);
   }
   const free = available - fixed - gap * (tracks.length - 1);
   return tracks.map((track) => {
-    if (typeof track !== "number") return track.points;
-    return shares === 0 ? 0 : (free * track) / shares;
+    if (typeof track !== "number") return Math.max(0, track.points);
+    return shares === 0 ? 0 : Math.max(0, (free * track) / shares);
   });
 }
 

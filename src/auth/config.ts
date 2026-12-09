@@ -54,6 +54,12 @@ export const AUTH_LAPSED_ACCESS_TOKEN_TTL_MS = 2_592_000_000;
 /** How long `purgeAuthEphemera` keeps a deleted account's tombstone, in milliseconds — 90 days; the newest is kept past it. @public */
 export const AUTH_USER_TOMBSTONE_TTL_MS = 7_776_000_000;
 
+/** How many digits an authenticator-app code has unless the factor's `digits` says otherwise. @internal */
+export const AUTH_TOTP_DIGITS = 6;
+
+/** How many seconds an authenticator-app code lasts unless the factor's `period` says otherwise. @internal */
+export const AUTH_TOTP_PERIOD_SECONDS = 30;
+
 /** How many wrong codes an authenticator-app factor admits per guess window unless its `maxAttempts` says otherwise, and the count a passkey or recovery-code step-up clearing them must reach to record `factor-guesses`. @internal */
 export const AUTH_TOTP_MAX_ATTEMPTS = 5;
 
@@ -74,7 +80,7 @@ export const AUTH_RECOVERY_CODE_BYTES = 15;
 /** How long a signed-in session stays valid from the moment it was established, in milliseconds. @public */
 export const AUTH_SESSION_MAX_MS = 604_800_000;
 
-/** How long a stand-in auth token lives, in milliseconds. It is opened only under the ring that sealed it, so no rotation guard lists it. @public */
+/** How long a stand-in auth token lives, in milliseconds. @internal */
 export const AUTH_STAND_IN_TTL_MS = 86_400_000;
 
 /** How long a signed-in session may go unused before it stops resolving, in milliseconds, unless its store says otherwise. @public */
@@ -95,22 +101,28 @@ export const AUTH_PASSKEY_CHALLENGE_BYTES = 32;
 /** Fewest bytes a configured challenge may carry — the WebAuthn specification's own floor. @public */
 export const AUTH_PASSKEY_CHALLENGE_MIN_BYTES = 16;
 
-/** Most bytes a configured challenge may carry — past this the stored row and the ceremony payload grow for no added entropy. @public */
+// Past this the stored row and the ceremony payload grow for no added entropy.
+/** Most bytes a configured challenge may carry. @public */
 export const AUTH_PASSKEY_CHALLENGE_MAX_BYTES = 64;
 
 /** How long a stored ceremony challenge stays valid, in seconds. @public */
 export const AUTH_PASSKEY_TTL_SECONDS = 300;
 
-/** Shortest ceremony lifetime a deployment may configure — a minute, below which a slow authenticator loses the race. @public */
+// Below a minute a slow authenticator loses the race.
+/** Shortest ceremony lifetime a deployment may configure. @public */
 export const AUTH_PASSKEY_TTL_MIN_SECONDS = AUTH_KV_MIN_TTL_SECONDS;
 
-/** Longest ceremony lifetime a deployment may configure — a replayable challenge should not outlive an emailed code. @public */
+// A replayable challenge should not outlive an emailed code.
+/** Longest ceremony lifetime a deployment may configure. @public */
 export const AUTH_PASSKEY_TTL_MAX_SECONDS = 600;
 
 // A credential id is base64url of at most 1023 bytes (WebAuthn L3 §5.8.3), so 1400 characters is
 // past every real one; unbounded, an id of any length reaches `findByCredentialId` as a parameter.
 /** Longest credential id an assertion may present. @public */
 export const AUTH_PASSKEY_ASSERTION_ID_MAX = 1400;
+
+/** The canonical 8-4-4-4-12 hex form every user, session and client id takes, in either case. @internal */
+export const AUTH_UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The alphabet a presented credential id must be drawn from. @public */
 export const AUTH_PASSKEY_ASSERTION_ID_SHAPE = /^[A-Za-z0-9_-]+$/;

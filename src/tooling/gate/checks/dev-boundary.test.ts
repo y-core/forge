@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 
 import { checkDevBoundary, readDevOnlySpecifiers } from "./dev-boundary";
 import { gateFixtureRoot } from "./gate.fixture";
-import type { DevBoundaryCheckConfig } from "./types";
+import type { DevBoundaryCheckOptions } from "./types";
 
 const WRANGLER = '{\n  "name": "app",\n  // the production entry\n  "main": "src/worker.ts",\n}\n';
 
@@ -15,11 +15,24 @@ afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-function project(files: Record<string, string>, config: Partial<DevBoundaryCheckConfig> = {}): DevBoundaryCheckConfig {
+function project(files: Record<string, string>, config: Partial<DevBoundaryCheckOptions> = {}): DevBoundaryCheckOptions {
   const root = gateFixtureRoot(files, "forge-dev-");
   roots.push(root);
-  return { root, sources: ["src"], devOnlyDirs: ["src/dev"], ...config };
+  const devOnlyDirs = Object.keys(files).some((path) => path.startsWith("src/dev/")) ? ["src/dev"] : [];
+  return { root, sources: ["src"], devOnlyDirs, ...config };
 }
+
+describe("checkDevBoundary() — the dev-only trees it is told of", () => {
+  it("fails a `devOnlyDirs` entry that is misspelled or names nothing under the root", () => {
+    const files = { "wrangler.jsonc": WRANGLER, "src/worker.ts": "export default {};\n", "src/dev/fake.ts": "export const f = 1;\n" };
+    const messages = (devOnlyDirs: string[]) =>
+      checkDevBoundary(project(files, { devOnlyDirs, workerConfig: null })).findings.map((finding) => finding.message);
+
+    expect(messages(["src/dev"])).toEqual([]);
+    expect(messages(["src/devv"])).toEqual(["devOnlyDirs `src/devv` names no directory or source file under the root"]);
+    expect(messages(["src/dev/"])).toEqual(["devOnlyDirs `src/dev/` is not spelled as the walk reports it"]);
+  });
+});
 
 describe("readDevOnlySpecifiers", () => {
   it("spells each declared subpath as a consumer would import it", () => {
@@ -135,7 +148,7 @@ describe("checkDevBoundary — rule A, `main` is not a dev entry", () => {
   it("fails loudly on a config that names no Worker, as one it cannot parse", () => {
     const root = gateFixtureRoot({ "wrangler.jsonc": '{ "main": "src/worker.ts" }\n', "src/worker.ts": "export default {};\n" }, "forge-dev-");
     roots.push(root);
-    const result = checkDevBoundary({ root, sources: ["src"], devOnlyDirs: ["src/dev"], workerConfig: "wrangler.jsonc" });
+    const result = checkDevBoundary({ root, sources: ["src"], workerConfig: "wrangler.jsonc" });
 
     expect([result.ok, result.findings.length]).toEqual([false, 1]);
     expect(
@@ -353,6 +366,44 @@ describe("checkDevBoundary — rule C, only a dev module imports a dev-only one"
     expect(checkDevBoundary({ ...config, packages: ["@y-core/forge"] }).ok).toBe(false);
   });
 
+  it("reports a forbidden subpath reached through a `#` entry whose deployed target is the bare specifier, `*` substituted", () => {
+    const config = project(
+      {
+        "package.json": JSON.stringify({ name: "app", imports: { "#fakes": "@y-core/forge/testing", "#gate/*": "@y-core/forge/tooling/*" } }),
+        "src/worker.ts":
+          'import { createFakeKV } from "#fakes";\nimport { checkExports } from "#gate/gate";\nexport default [createFakeKV, checkExports];\n',
+      },
+      { workerConfig: null },
+    );
+    mkdirSync(join(config.root, "node_modules", "@y-core", "forge"), { recursive: true });
+    writeFileSync(
+      join(config.root, "node_modules", "@y-core", "forge", "package.json"),
+      JSON.stringify({ forge: { devOnly: ["./testing", "./tooling/*"] } }),
+    );
+
+    expect(checkDevBoundary({ ...config, packages: ["@y-core/forge"] }).findings.map((finding) => [finding.line, finding.message])).toEqual([
+      [1, "dev-only module imported — `#fakes` resolves to `@y-core/forge/testing`"],
+      [2, "dev-only module imported — `#gate/gate` resolves to `@y-core/forge/tooling/gate`"],
+    ]);
+  });
+
+  it("leaves a `#` entry alone whose deployed target is a runtime subpath, though its `forge-dev` one is forbidden", () => {
+    const config = project(
+      {
+        "package.json": JSON.stringify({
+          name: "app",
+          imports: { "#kv": { "forge-dev": "@y-core/forge/testing", default: "@y-core/forge/html" } },
+        }),
+        "src/worker.ts": 'import { kv } from "#kv";\nexport default kv;\n',
+      },
+      { workerConfig: null },
+    );
+    mkdirSync(join(config.root, "node_modules", "@y-core", "forge"), { recursive: true });
+    writeFileSync(join(config.root, "node_modules", "@y-core", "forge", "package.json"), JSON.stringify({ forge: { devOnly: ["./testing"] } }));
+
+    expect(checkDevBoundary({ ...config, packages: ["@y-core/forge"] }).findings).toEqual([]);
+  });
+
   it("leaves a runtime subpath of the same dependency alone", () => {
     const config = project({ "src/worker.ts": 'import { html } from "@y-core/forge/html";\nexport default html;\n' }, { workerConfig: null });
     mkdirSync(join(config.root, "node_modules", "@y-core", "forge"), { recursive: true });
@@ -371,7 +422,7 @@ describe("checkDevBoundary — rule C, only a dev module imports a dev-only one"
 
 describe("checkDevBoundary — a `#` specifier through the `imports` map", () => {
   const manifest = (imports: Record<string, unknown>): string => JSON.stringify({ name: "app", imports });
-  const findings = (config: DevBoundaryCheckConfig) =>
+  const findings = (config: DevBoundaryCheckOptions) =>
     checkDevBoundary(config).findings.map((finding) => [finding.file, finding.line, finding.message]);
 
   it("fails an entry whose `default` is a development module, on the manifest, naming key and target", () => {
@@ -500,6 +551,72 @@ describe("checkDevBoundary — a `#` specifier through the `imports` map", () =>
   });
 });
 
+describe("checkDevBoundary — a tsconfig `paths` alias", () => {
+  const tsconfig = JSON.stringify({ compilerOptions: { paths: { "~/*": ["./src/*"], "@relax": ["./src/relax.dev.ts"] } } });
+
+  it("reports a production import that reaches a development module through an alias", () => {
+    const result = checkDevBoundary(
+      project(
+        {
+          "tsconfig.json": tsconfig,
+          "src/worker.ts": 'import { x } from "@relax";\nexport default x;\n',
+          "src/relax.dev.ts": "export const x = 1;\n",
+        },
+        { workerConfig: null },
+      ),
+    );
+
+    expect(result.findings.map((finding) => [finding.file, finding.line, finding.message])).toEqual([
+      ["src/worker.ts", 1, "development module imported — `@relax` resolves to `src/relax.dev.ts`"],
+    ]);
+  });
+
+  it("reports a production import that reaches the dev-only tree through a wildcard alias", () => {
+    const result = checkDevBoundary(
+      project(
+        {
+          "tsconfig.json": tsconfig,
+          "src/worker.ts": 'import { grant } from "~/dev/allowance";\nexport default grant;\n',
+          "src/dev/allowance.ts": "export const grant = 1;\n",
+        },
+        { workerConfig: null },
+      ),
+    );
+
+    expect(result.findings.map((finding) => finding.message)).toEqual([
+      "dev-only module imported — `~/dev/allowance` resolves to `src/dev/allowance.ts`",
+    ]);
+  });
+
+  it("reports a production `require()` of a development module", () => {
+    const result = checkDevBoundary(
+      project(
+        { "src/worker.ts": 'const { x } = require("./x.dev");\nexport default x;\n', "src/x.dev.ts": "export const x = 1;\n" },
+        { workerConfig: null },
+      ),
+    );
+
+    expect(result.findings.map((finding) => finding.message)).toEqual(["development module imported — `./x.dev` resolves to `src/x.dev.ts`"]);
+  });
+
+  it("passes an alias into production code", () => {
+    const result = checkDevBoundary(
+      project(
+        { "tsconfig.json": tsconfig, "src/worker.ts": 'import { x } from "~/x";\nexport default x;\n', "src/x.ts": "export const x = 1;\n" },
+        { workerConfig: null },
+      ),
+    );
+
+    expect(result.ok).toBe(true);
+  });
+
+  it("fails rather than passing when the tsconfig cannot be read", () => {
+    const result = checkDevBoundary(project({ "tsconfig.json": "{ nope", "src/worker.ts": "export default 1;\n" }, { workerConfig: null }));
+
+    expect(result.findings.map((finding) => finding.file)).toEqual(["tsconfig.json"]);
+  });
+});
+
 describe("checkDevBoundary — the `dev-bundle-consumer` fixture's `#app/relax`", () => {
   function consumer(imports?: Record<string, unknown>): string {
     const root = mkdtempSync(join(tmpdir(), "forge-dev-consumer-"));
@@ -509,7 +626,7 @@ describe("checkDevBoundary — the `dev-bundle-consumer` fixture's `#app/relax`"
     return root;
   }
 
-  const messages = (root: string, config: Partial<DevBoundaryCheckConfig> = {}): string[] =>
+  const messages = (root: string, config: Partial<DevBoundaryCheckOptions> = {}): string[] =>
     checkDevBoundary({ root, sources: ["src"], workerConfig: "wrangler.jsonc", ...config }).findings.map((finding) => finding.message);
 
   it("reports only the fixture's direct `./grant.dev` import, leaving the strict-by-default entry alone", () => {
@@ -535,7 +652,7 @@ describe("checkDevBoundary — the `dev-bundle-consumer` fixture's `#app/relax`"
 
 describe("checkDevBoundary — the one relaxation alias", () => {
   const RELAX = { "forge-dev": "./src/app/relax.dev.ts", default: "./src/app/relax.strict.ts" };
-  const findings = (imports: Record<string, unknown>, config: Partial<DevBoundaryCheckConfig> = { relaxAlias: "#app/relax" }) =>
+  const findings = (imports: Record<string, unknown>, config: Partial<DevBoundaryCheckOptions> = { relaxAlias: "#app/relax" }) =>
     checkDevBoundary(
       project(
         { "package.json": JSON.stringify({ name: "app", imports }), "src/worker.ts": "export default {};\n" },
@@ -580,8 +697,6 @@ describe("checkDevBoundary — the one relaxation alias", () => {
 });
 
 describe("checkDevBoundary — the negative fixture", () => {
-  // A check proven only against passing input is a check that has never failed. The fixture is a
-  // real Worker tree, copied out so the fake dependency manifest can sit beside it.
   it("reports exactly one finding per rule against a Worker that breaks all three", () => {
     const fixture = resolve(import.meta.dir, "../../../../tests/fixtures/dev-boundary-consumer");
     const root = mkdtempSync(join(tmpdir(), "forge-dev-fixture-"));

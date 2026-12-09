@@ -10,7 +10,15 @@ export function validateKVBinding(name: string): Middleware {
   return validateBindings(createBindingSchema(name, ["get", "put"], "a KV namespace binding"));
 }
 
-/** Resolves a KVStore from the current request context. @public */
+/** Resolves a KVStore from the current request context; `null` for an absent binding only under `required: false`. @public */
+export function resolveKVStore<Bindings = Record<string, unknown>, T = unknown, NS extends KVNamespaceLike = KVNamespace>(
+  c: AppContext<Bindings>,
+  opts: KVBindingOptions<Bindings, T, NS> & { required: false },
+): KVStore<T> | null;
+export function resolveKVStore<Bindings = Record<string, unknown>, T = unknown, NS extends KVNamespaceLike = KVNamespace>(
+  c: AppContext<Bindings>,
+  opts: KVBindingOptions<Bindings, T, NS> & { required?: true },
+): KVStore<T>;
 export function resolveKVStore<Bindings = Record<string, unknown>, T = unknown, NS extends KVNamespaceLike = KVNamespace>(
   c: AppContext<Bindings>,
   opts: KVBindingOptions<Bindings, T, NS>,

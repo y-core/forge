@@ -31,8 +31,6 @@ describe("trackSessionId()", () => {
     expect(trackSessionId(session, null).id).toBe(session.id);
   });
 
-  // The defect this closes: the documented CSRF wiring reads `.id` on every request, so a session
-  // storage keyed on the id re-wrote an unchanged record on every one of them.
   it("leaves a session clean when the cookie the client holds already reproduces its id", () => {
     const session = createSession();
     const tracked = trackSessionId(session, session.id);

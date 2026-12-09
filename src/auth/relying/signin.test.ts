@@ -6,13 +6,13 @@ import { captureLogs } from "../../testing/logs";
 import {
   APP_ORIGIN,
   CLIENT_ID,
-  CLIENT_SECRET,
+  fixedClientSecret,
   copiedBrowser,
   ISSUER,
   mountRelying,
-  RELYING_ROUTES,
+  relyingRoutes,
   relyingBrowser,
-  stubIssuer,
+  createFakeIssuer,
 } from "./relying.fixture";
 
 const CALLBACK = `${APP_ORIGIN}/auth/callback`;
@@ -26,7 +26,7 @@ function signinCookieOf(res: Response): string | undefined {
 }
 
 async function signInAgainUnderCache(revoke: "ok" | "down") {
-  const { app, issuer } = mountRelying(stubIssuer(), {}, 30_000);
+  const { app, issuer } = mountRelying(createFakeIssuer(), {}, 30_000);
   const browser = relyingBrowser(app);
   await browser.signIn();
   const first = issuer.calls.find((call) => call.method === "token")?.tokenHash;
@@ -87,7 +87,7 @@ describe("the sign-in route", () => {
   });
 
   it("honors an issuerPaths.authorize the auth host mounted elsewhere", async () => {
-    const res = await relyingBrowser(mountRelying(stubIssuer(), { issuerPaths: { authorize: "/oauth/authorize" } }).app).get("/auth/signin");
+    const res = await relyingBrowser(mountRelying(createFakeIssuer(), { issuerPaths: { authorize: "/oauth/authorize" } }).app).get("/auth/signin");
     expect(authorizeOf(res).pathname).toBe("/oauth/authorize");
   });
 });
@@ -103,7 +103,7 @@ describe("the step-up route", () => {
     [1_500, "1"],
     [0, "0"],
   ])("sends a stepUpMaxAgeMs of %p as max_age=%p", async (stepUpMaxAgeMs, maxAge) => {
-    const res = await relyingBrowser(mountRelying(stubIssuer(), { stepUpMaxAgeMs }).app).get("/auth/step-up");
+    const res = await relyingBrowser(mountRelying(createFakeIssuer(), { stepUpMaxAgeMs }).app).get("/auth/step-up");
     expect(authorizeOf(res).searchParams.get("max_age")).toBe(maxAge);
   });
 });
@@ -152,7 +152,7 @@ describe("the callback route", () => {
   });
 
   it.each(["//evil.example/x", "https://evil.example/", "/\\evil.example"])("lands on the settled path in place of next=%p", async (next) => {
-    const browser = relyingBrowser(mountRelying(stubIssuer(), { settledPath: "/home" }).app);
+    const browser = relyingBrowser(mountRelying(createFakeIssuer(), { settledPath: "/home" }).app);
     const started = await browser.get(`/auth/signin?next=${encodeURIComponent(next)}`);
     const state = authorizeOf(started).searchParams.get("state") ?? "";
     const res = await browser.get(`/auth/callback?code=c0de&state=${state}&iss=${encodeURIComponent(ISSUER)}`);
@@ -162,7 +162,7 @@ describe("the callback route", () => {
 
   it("lands on the settled path in place of a next whose backslashes JSON escapes past the cookie's size, rather than failing to write it", async () => {
     const next = `/?${"\\".repeat(2100)}`;
-    const browser = relyingBrowser(mountRelying(stubIssuer(), { settledPath: "/home" }).app);
+    const browser = relyingBrowser(mountRelying(createFakeIssuer(), { settledPath: "/home" }).app);
     const started = await browser.get(`/auth/signin?next=${encodeURIComponent(next)}`);
     const state = authorizeOf(started).searchParams.get("state") ?? "";
     const res = await browser.get(`/auth/callback?code=c0de&state=${state}&iss=${encodeURIComponent(ISSUER)}`);
@@ -183,6 +183,16 @@ describe("the callback route", () => {
     }).toEqual({ status: 400, redeemed: false, cleared: undefined, kept: true });
   });
 
+  it("refuses the callback of a sign-in a second one in the same browser replaced, before spending the code", async () => {
+    const { app, issuer } = mountRelying();
+    const browser = relyingBrowser(app);
+    const first = authorizeOf(await browser.get("/auth/signin")).searchParams.get("state") ?? "";
+    await browser.get("/auth/signin");
+    const res = await browser.get(`/auth/callback?code=c0de&state=${encodeURIComponent(first)}&iss=${encodeURIComponent(ISSUER)}`);
+
+    expect({ status: res.status, redeemed: issuer.calls.some((call) => call.method === "token") }).toEqual({ status: 400, redeemed: false });
+  });
+
   it("refuses a callback in a browser that started no sign-in", async () => {
     const { app, issuer } = mountRelying();
     const res = await relyingBrowser(app).get(`/auth/callback?code=c0de&state=s-123&iss=${encodeURIComponent(ISSUER)}`);
@@ -194,7 +204,7 @@ describe("the callback route", () => {
     "refuses an iss of %p before spending the code, logging it",
     async (iss) => {
       const logs = captureLogs();
-      const { app, issuer } = mountRelying(stubIssuer(), { logger: () => logs.logger });
+      const { app, issuer } = mountRelying(createFakeIssuer(), { logger: () => logs.logger });
       const res = await relyingBrowser(app).signIn({ iss });
 
       expect({ status: res.status, redeemed: issuer.calls.some((call) => call.method === "token"), logged: logs.records[0]?.data }).toEqual({
@@ -214,7 +224,7 @@ describe("the callback route", () => {
   });
 
   it("answers 400 and sets no session when the auth host refuses the code", async () => {
-    const issuer = stubIssuer();
+    const issuer = createFakeIssuer();
     issuer.state.token = "invalid_grant";
     const browser = relyingBrowser(mountRelying(issuer).app);
     const res = await browser.signIn();
@@ -228,7 +238,7 @@ describe("the callback route", () => {
     ["hangs past timeoutMs", "hang"],
   ] as const)("answers 503 when the auth host %s, logging the failure", async (_label, answer) => {
     const logs = captureLogs();
-    const issuer = stubIssuer();
+    const issuer = createFakeIssuer();
     issuer.state.token = answer;
     const res = await relyingBrowser(mountRelying(issuer, { timeoutMs: 100, logger: () => logs.logger }).app).signIn();
 
@@ -279,7 +289,22 @@ describe("the sign-in routes over the services' client", () => {
     await browser.signIn();
     const redeemed = issuer.calls.filter((call) => call.method === "token").map(({ input }) => [input.clientId, input.clientSecret]);
 
-    expect({ started, redeemed }).toEqual({ started: CLIENT_ID, redeemed: [[CLIENT_ID, CLIENT_SECRET]] });
+    expect({ started, redeemed }).toEqual({ started: CLIENT_ID, redeemed: [[CLIENT_ID, fixedClientSecret]] });
+  });
+});
+
+describe("the callback route without a binding", () => {
+  it("names the misconfiguration after registerAuthRelying, as every other relying route does", async () => {
+    const logs = captureLogs();
+    const unbound = { ...createFakeIssuer(), binding: undefined as never };
+    const res = await relyingBrowser(mountRelying(unbound, {}, 0, logs.logger).app).signIn();
+    const thrown = logs.records.map((record) => (record.data?.["thrown"] as { detail?: string } | undefined)?.detail);
+    expect({ status: res.status, thrown }).toEqual({
+      status: 500,
+      thrown: [
+        "registerAuthRelying: `binding` returned no service binding — bind the auth host's back-channel entrypoint as `AUTH` in wrangler.jsonc.",
+      ],
+    });
   });
 });
 
@@ -292,7 +317,7 @@ describe("the sign-in routes behind requireAuth", () => {
     const landed = await browser.get(`/auth/callback?code=c0de&state=${state}&iss=${encodeURIComponent(ISSUER)}`);
 
     expect([refused.headers.get("location"), landed.headers.get("location"), (await browser.get("/notes")).status]).toEqual([
-      `${RELYING_ROUTES.signin.href()}?next=%2Fnotes%3Fpage%3D2`,
+      `${relyingRoutes.signin.href()}?next=%2Fnotes%3Fpage%3D2`,
       "/notes?page=2",
       200,
     ]);

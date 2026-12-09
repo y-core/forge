@@ -29,8 +29,6 @@ import { TotpEnrollView } from "./views/totp-enroll";
 import { UnlockView } from "./views/unlock";
 import { VerifyView } from "./views/verify";
 
-// Keyed by name rather than passed alongside one, so a page cannot be rendered by another page's
-// view: the table is what makes `name: "adminUser", view: AdminUsersView` unsayable.
 /** Forge's own markup for each page name. @public */
 export const AUTH_VIEWS: { readonly [Name in AuthViewName]: FC<AuthViewProps[Name]> } = {
   signin: SigninView,
@@ -82,15 +80,13 @@ const AUTH_PAGE_TITLES: Readonly<Record<AuthViewName, string>> = {
   adminElevate: "Elevate",
 };
 
-// No auth page may sit in a shared cache or come back off the back button after a sign-out; merged
-// rather than forced, so a caller stating its own caching keeps it.
 function withNoStore(headers: Record<string, string> | undefined): Record<string, string> {
   if (headers === undefined) return { "cache-control": "no-store" };
   const named = Object.keys(headers).some((key) => key.toLowerCase() === "cache-control");
   return named ? headers : { ...headers, "cache-control": "no-store" };
 }
 
-/** Renders one auth page as a full document or an htmx fragment, honouring a consumer's view override. @public */
+/** Renders one auth page as a full document or an htmx fragment, honoring a consumer's view override. @public */
 export async function renderAuthPage<Name extends AuthViewName>(
   // oxlint-disable-next-line typescript/no-explicit-any -- bindings and params are irrelevant to the medium decision
   c: RequestContext<any, any>,
@@ -137,8 +133,6 @@ export async function renderAuthDocument(
     return createFragmentResponse(await renderToString(content), status, headers);
   }
 
-  // Every auth page is `noindex`: a sign-in, an account page and an admin page each say who a
-  // deployment's users are, and none of them is a page a search result should land on.
   const own: PageMeta = { title: page.title, robots: "noindex" };
   const slot = { mount: "auth", page: page.page, meta: page.meta === undefined ? own : mergeMeta(own, page.meta) };
   return renderShell(c, content, slot, { status, headers });

@@ -27,7 +27,6 @@ export function isSqlPrimaryKeyAt(tokens: readonly SqlToken[], i: number): boole
   return isSqlWord(tokens[i], "PRIMARY") && isSqlWord(tokens[i + 1], "KEY");
 }
 
-// The index of the `)` closing the `(` at `open`, or the end of `tokens` when it is never closed.
 function closingParen(tokens: readonly SqlToken[], open: number): number {
   let depth = 0;
   for (let i = open; i < tokens.length; i += 1) {
@@ -37,7 +36,6 @@ function closingParen(tokens: readonly SqlToken[], open: number): number {
   return tokens.length;
 }
 
-// A column's own `NOT NULL` and `PRIMARY KEY` are never parenthesized; a CHECK body, a `DEFAULT (…)` and an `AS (…)` are.
 function depthZero(tokens: readonly SqlToken[]): SqlToken[] {
   const out: SqlToken[] = [];
   for (let i = 0; i < tokens.length; i += 1) {
@@ -74,7 +72,6 @@ function unwrapped(tokens: readonly SqlToken[]): readonly SqlToken[] {
   return inner;
 }
 
-// The column `tokens[from…to)` names, qualified or quoted, or `null` when they are not exactly one name.
 function namedColumn(tokens: readonly SqlToken[], from: number, to: number): string | null {
   const last = tokens[to - 1];
   if (to <= from || (to - from) % 2 === 0 || last === undefined) return null;
@@ -82,7 +79,6 @@ function namedColumn(tokens: readonly SqlToken[], from: number, to: number): str
   return bareSqlName(last);
 }
 
-// The column one conjunct holds NOT NULL, read only from `col IS NOT NULL`, `col NOT NULL`, `col NOTNULL` or `NOT col IS NULL` exactly.
 function conjunctNotNull(tokens: readonly SqlToken[]): string | null {
   const n = tokens.length;
   const ends = (...words: string[]) => words.every((word, i) => isSqlWord(tokens[n - words.length + i], word));
@@ -93,10 +89,9 @@ function conjunctNotNull(tokens: readonly SqlToken[]): string | null {
   return null;
 }
 
-// The columns a CHECK body holds NOT NULL in every row, read from its top-level `AND` conjuncts only: an `OR`
-// at the top admits a row through its other side, and any other shape is left to the purge's runtime floor.
 function checkHoldsNotNull(body: readonly SqlToken[]): string[] {
   const expression = unwrapped(body);
+  // A top-level `OR` admits a row through its other side, so only `AND` conjuncts can hold a column NOT NULL.
   if (depthZero(expression).some((token) => isSqlWord(token, "OR"))) return [];
   const conjuncts = splitSqlAtDepthZero(expression, "AND");
   if (conjuncts.length > 1) return conjuncts.flatMap(checkHoldsNotNull);

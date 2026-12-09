@@ -2,7 +2,7 @@ import type { AstNode, LintRule, RuleContext, SourceLocation, Visitor } from "./
 
 let cursor = 0;
 
-/** A distinct location per node, so a report's line identifies which node produced it. */
+/** A distinct location per node. */
 export function nextLoc(): SourceLocation {
   cursor += 1;
   return { start: { line: cursor, column: 0 }, end: { line: cursor, column: 1 } };

@@ -104,14 +104,14 @@ function deriveUuidv7Floor(ms) {
 import * as v from "valibot";
 
 // src/validation/safe-check.ts
-var VOUCHED = /* @__PURE__ */ new WeakMap();
+var vouchedMessages = /* @__PURE__ */ new WeakMap();
 function createVouchedCheck(requirement, message) {
-  VOUCHED.set(requirement, message);
+  vouchedMessages.set(requirement, message);
   return v.check(requirement, message);
 }
 function vouchedMessage(issue) {
   const requirement = issue.requirement;
-  return typeof requirement === "function" ? VOUCHED.get(requirement) : void 0;
+  return typeof requirement === "function" ? vouchedMessages.get(requirement) : void 0;
 }
 
 // src/validation/format-issues.ts
@@ -159,6 +159,7 @@ var RequestFreeBundleError = class extends Error {
   }
 };
 var requestScope = {
+  // A bundle-built middleware would otherwise keep request state apart from the source module's.
   read: () => {
     throw new RequestFreeBundleError();
   },
@@ -200,7 +201,7 @@ function bindingEntry(spec) {
     v.unknown(),
     createVouchedCheck(
       (val) => typeof val === "object" && val !== null && spec.methods.every((method) => typeof val[method] === "function"),
-      `${spec.name} must be ${spec.label}`
+      `must be ${spec.label}`
     )
   );
   return spec.optional === true ? v.optional(shape) : shape;
@@ -350,6 +351,8 @@ var BUILT_IN_STEMS = [
   "passwd",
   "passphrase",
   "passcode",
+  "pass",
+  "pwd",
   "secret",
   "token",
   "apikey",
@@ -371,6 +374,7 @@ var BUILT_IN_STEMS = [
   "recoverycode",
   "assertion",
   "clientdatajson",
+  "codeverifier",
   "sid",
   "jwt",
   "ip",
@@ -382,7 +386,7 @@ var BUILT_IN_STEMS = [
 ];
 var ESCAPE = /[.*+?^${}()|[\]\\]/g;
 var WORD = /^[\p{L}\p{N}]+$/u;
-var SEGMENT_STEMS = /* @__PURE__ */ new Set(["auth", "key"]);
+var SEGMENT_STEMS = /* @__PURE__ */ new Set(["auth", "key", "pass"]);
 var SUBSTRING_STEMS = /* @__PURE__ */ new Set(["otp"]);
 function bySegment(raw, normalized) {
   if (!WORD.test(normalized) || SUBSTRING_STEMS.has(normalized)) return false;
@@ -415,7 +419,7 @@ function defineLogRedaction(options) {
     allow: allow.length > 0 ? matcher(allow) : null
   };
 }
-var DEFAULT_LOG_REDACTION = defineLogRedaction();
+var defaultLogRedaction = defineLogRedaction();
 function verdict(key, policy) {
   const normalized = normalizeLogKey(key);
   const segments = logKeySegments(key);
@@ -441,31 +445,27 @@ function serializeError(err) {
 // src/logging/logger.ts
 var PENDING_CAP = 1e3;
 var REDACTION_OFF = "allow-unredacted-logs";
-function reportChannelError(error) {
-  console.error(
-    JSON.stringify({
-      thrown: serializeError(error),
-      level: "error",
-      prefix: "logger",
-      message: "log channel write failed",
-      timestamp: (/* @__PURE__ */ new Date()).toISOString()
-    })
-  );
+function reportLoggerFailure(error, message) {
+  console.error(JSON.stringify({ thrown: serializeError(error), level: "error", prefix: "logger", message, timestamp: (/* @__PURE__ */ new Date()).toISOString() }));
 }
 function createLogger(prefix, options) {
   const core = {
     channels: options?.channels ?? [createConsoleChannel()],
     pending: [],
-    onChannelError: options?.onChannelError ?? reportChannelError,
-    redact: options?.redact === REDACTION_OFF ? null : options?.redact ?? DEFAULT_LOG_REDACTION
+    onChannelError: options?.onChannelError,
+    redact: options?.redact === REDACTION_OFF ? null : options?.redact ?? defaultLogRedaction
   };
   return makeLogger(prefix, options?.bindings ?? {}, core, options?.minLevel);
 }
 function makeLogger(prefix, bindings, core, minLevel) {
   const { channels, pending } = core;
   function notifyChannelError(error) {
+    notifyFailure(error, "log channel write failed");
+  }
+  function notifyFailure(error, message) {
     try {
-      core.onChannelError(error);
+      if (core.onChannelError === void 0) reportLoggerFailure(error, message);
+      else core.onChannelError(error);
     } catch {
     }
   }
@@ -475,7 +475,7 @@ function makeLogger(prefix, bindings, core, minLevel) {
       const merged = { ...bindings, ...data };
       return { data: core.redact === null ? merged : applyLogRedaction(merged, core.redact) };
     } catch (error) {
-      notifyChannelError(error);
+      notifyFailure(error, "log record redaction failed");
       return { data: { [LOG_REDACTION_FAILED]: true } };
     }
   }
@@ -502,7 +502,6 @@ function makeLogger(prefix, bindings, core, minLevel) {
     info: (message, data) => dispatch2("info", message, data),
     warn: (message, data) => dispatch2("warn", message, data),
     error: (message, data) => dispatch2("error", message, data),
-    /** Awaits all writes currently tracked as pending and returns once they settle. */
     async flush() {
       const toAwait = pending.splice(0);
       await Promise.allSettled(toAwait);
@@ -550,7 +549,7 @@ var tallyCtx = createContextVar("__d1QueryTally");
 function createQueryTally() {
   return { queries: 0, runs: /* @__PURE__ */ new Map() };
 }
-function queryTallyFor(c) {
+function readQueryTally(c) {
   const held = tallyCtx.getOptional(c);
   if (held !== void 0) return held;
   const tally = createQueryTally();
@@ -637,7 +636,13 @@ async function retryWithBackoff(attempt, retryable, policy, clock = {}) {
 
 // src/storage/db/sql.ts
 var SQL_PLACEHOLDER = "?";
-var SQL_FRAGMENT_BRAND = /* @__PURE__ */ Symbol("forge.storage.db.SqlFragment");
+var sqlFragmentBrand = /* @__PURE__ */ Symbol("forge.storage.db.SqlFragment");
+var minted = /* @__PURE__ */ new WeakSet();
+function mintFragment(text, params) {
+  const fragment = Object.defineProperty({ text, params: Object.freeze([...params]) }, sqlFragmentBrand, { value: true });
+  minted.add(Object.freeze(fragment));
+  return fragment;
+}
 function sql(strings, ...values) {
   let text = strings[0] ?? "";
   const params = [];
@@ -652,40 +657,40 @@ function sql(strings, ...values) {
       params.push(value);
     }
   }
-  return { [SQL_FRAGMENT_BRAND]: true, text, params };
+  return mintFragment(text, params);
 }
 var ROWS_WRITTEN_GUARD = "SELECT CASE WHEN changes() = 0 THEN abs(-9223372036854775808) END";
 function requireRowsWritten() {
-  return { [SQL_FRAGMENT_BRAND]: true, text: ROWS_WRITTEN_GUARD, params: [] };
+  return mintFragment(ROWS_WRITTEN_GUARD, []);
 }
 var TRAILING_TERMINATOR = /[\s;]/;
-function withoutTrailingTerminators(text) {
+function stripTrailingTerminators(text) {
   let end = text.length;
   while (end > 0 && TRAILING_TERMINATOR.test(text.charAt(end - 1))) end -= 1;
   return text.slice(0, end);
 }
 function isSqlFragment(x) {
-  return typeof x === "object" && x !== null && x[SQL_FRAGMENT_BRAND] === true;
+  return typeof x === "object" && x !== null && minted.has(x);
 }
 
 // src/storage/db/client.ts
-function writtenOf(meta) {
-  return { rowsWritten: meta.changes ?? meta.rows_written ?? 0, ...meta.last_row_id !== void 0 ? { lastRowId: meta.last_row_id } : {} };
+function readWrittenRows(meta) {
+  return { rowsWritten: meta.changes ?? 0, ...meta.last_row_id !== void 0 ? { lastRowId: meta.last_row_id } : {} };
 }
-function costOf(metas) {
+function sumCost(metas) {
   if (!metas.some((meta) => meta.rows_read !== void 0 || meta.rows_written !== void 0 || meta.duration !== void 0)) return void 0;
   const sum = (pick) => metas.reduce((total, meta) => total + (pick(meta) ?? 0), 0);
   return { rowsRead: sum((meta) => meta.rows_read), rowsWritten: sum((meta) => meta.rows_written), durationMs: sum((meta) => meta.duration) };
 }
-function servedByOf(metas) {
+function readServedBy(metas) {
   const placed = metas.find((meta) => meta.served_by_region !== void 0 || meta.served_by_primary !== void 0);
   return placed === void 0 ? void 0 : { region: placed.served_by_region ?? null, primary: placed.served_by_primary ?? null };
 }
-function totalAttemptsOf(metas) {
+function countTotalAttempts(metas) {
   return Math.max(1, ...metas.map((meta) => meta.total_attempts ?? 1));
 }
 var encoder = new TextEncoder();
-function oversized(fragments) {
+function findOversizedFragment(fragments) {
   for (const [i, fragment] of fragments.entries()) {
     const at = fragments.length === 1 ? "the statement" : `statement ${i + 1}`;
     if (fragment.params.length > D1_LIMITS.boundParams) {
@@ -704,7 +709,7 @@ function oversized(fragments) {
 }
 var SELECT = /^\s*SELECT\b/i;
 var PROSE = /'(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`|\[[^\]]*\]|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g;
-function limitsItself(text) {
+function hasOwnLimit(text) {
   let depth = 0;
   for (const [token] of text.replace(PROSE, (prose) => " ".repeat(prose.length)).matchAll(/[()]|\bLIMIT\b/gi)) {
     if (token === "(") depth += 1;
@@ -713,16 +718,18 @@ function limitsItself(text) {
   }
   return false;
 }
-function firstRowOf(fragment) {
-  if (!SELECT.test(fragment.text) || limitsItself(fragment.text)) return fragment;
-  return { ...fragment, text: `${withoutTrailingTerminators(fragment.text)}
+function limitToFirstRow(fragment) {
+  if (!SELECT.test(fragment.text) || hasOwnLimit(fragment.text)) return fragment;
+  return { ...fragment, text: `${stripTrailingTerminators(fragment.text)}
 LIMIT 1` };
 }
 async function call(op, fragments, retry, context, run) {
-  const outcome = await dispatch(fragments, retry, context.policy, run);
-  if (context.tally !== void 0 && outcome.meta.attempts > 0) {
-    countQuery(context.tally, op === "batch" ? null : fragments[0]?.text ?? null, context.budget, context.logger);
-  }
+  const { tally } = context;
+  const counted = tally === void 0 ? run : () => {
+    countQuery(tally, op === "batch" ? null : fragments[0]?.text ?? null, context.budget, context.logger);
+    return run();
+  };
+  const outcome = await dispatch(fragments, retry, context.policy, counted);
   const { cost, servedBy } = outcome.meta;
   const record = {
     op,
@@ -737,7 +744,7 @@ async function call(op, fragments, retry, context, run) {
   return outcome;
 }
 async function dispatch(fragments, retry, policy, run) {
-  const refused = oversized(fragments);
+  const refused = findOversizedFragment(fragments);
   if (refused !== null) return { ok: false, error: refused, meta: { attempts: 0 } };
   const guarded = fragments.some((f) => f.text.includes(ROWS_WRITTEN_GUARD));
   let dispatches = 0;
@@ -750,10 +757,10 @@ async function dispatch(fragments, retry, policy, run) {
       (thrown) => retry && classifyD1Error(thrown, { guarded }).kind === "transient",
       policy
     );
-    const cost = costOf(answer.metas);
-    const servedBy = servedByOf(answer.metas);
+    const cost = sumCost(answer.metas);
+    const servedBy = readServedBy(answer.metas);
     const meta = {
-      attempts: dispatches - 1 + totalAttemptsOf(answer.metas),
+      attempts: dispatches - 1 + countTotalAttempts(answer.metas),
       ...cost === void 0 ? {} : { cost },
       ...servedBy === void 0 ? {} : { servedBy }
     };
@@ -763,9 +770,9 @@ async function dispatch(fragments, retry, policy, run) {
   }
 }
 function createD1Client(db, options) {
-  return clientCounting(db, options, void 0);
+  return createCountingClient(db, options, void 0);
 }
-function clientCounting(db, options, tally) {
+function createCountingClient(db, options, tally) {
   const context = {
     logger: options?.logger ?? createLogger("storage/db", { minLevel: "warn" }),
     policy: { ...D1_RETRY_POLICY, ...options?.retry },
@@ -777,13 +784,13 @@ function clientCounting(db, options, tally) {
     batch(fragments, writeOptions) {
       return call("batch", fragments, writeOptions?.idempotent === true, context, async () => {
         const outcomes = await db.batch(fragments.map((f) => db.prepare(f.text).bind(...f.params)));
-        return { data: outcomes.map((res) => ({ results: res.results, ...writtenOf(res.meta) })), metas: outcomes.map((res) => res.meta) };
+        return { data: outcomes.map((res) => ({ results: res.results, ...readWrittenRows(res.meta) })), metas: outcomes.map((res) => res.meta) };
       });
     },
     execute(fragment, writeOptions) {
       return call("execute", [fragment], writeOptions?.idempotent === true, context, async () => {
         const res = await db.prepare(fragment.text).bind(...fragment.params).run();
-        return { data: writtenOf(res.meta), metas: [res.meta] };
+        return { data: readWrittenRows(res.meta), metas: [res.meta] };
       });
     },
     query(fragment) {
@@ -793,7 +800,7 @@ function clientCounting(db, options, tally) {
       });
     },
     queryOne(fragment) {
-      const sent = firstRowOf(fragment);
+      const sent = limitToFirstRow(fragment);
       return call("queryOne", [sent], false, context, async () => {
         const res = await db.prepare(sent.text).bind(...sent.params).all();
         return { data: res.results[0] ?? null, metas: [res.meta] };
@@ -821,10 +828,10 @@ function setPendingHeader(context, name, value, options) {
 }
 
 // src/crypto/primitives/bytes.ts
-var TEXT_ENCODER = new TextEncoder();
-var TEXT_DECODER = new TextDecoder();
+var textEncoder = new TextEncoder();
+var textDecoder = new TextDecoder();
 function utf8Encode(s) {
-  return TEXT_ENCODER.encode(s);
+  return textEncoder.encode(s);
 }
 function bytesToHex(bytes) {
   let hex = "";
@@ -850,7 +857,7 @@ import {
 
 // src/http/cookie.ts
 var COOKIE_ATTRIBUTES_DEFAULT = { path: "/", sameSite: "Lax", httpOnly: true, secure: true };
-var STRICT_DECODER = new TextDecoder("utf-8", { fatal: true });
+var strictDecoder = new TextDecoder("utf-8", { fatal: true });
 
 // src/http/method.ts
 var SAFE_HTTP_METHODS = /* @__PURE__ */ new Set(["GET", "HEAD", "OPTIONS", "TRACE"]);
@@ -858,17 +865,23 @@ function isSafeHttpMethod(method) {
   return SAFE_HTTP_METHODS.has(method.toUpperCase());
 }
 
+// src/storage/db/bookmark.ts
+var D1_BOOKMARK_PATTERN = "[0-9a-fA-F]{8}-[0-9a-fA-F]{8}-[0-9a-fA-F]{8}-[0-9a-fA-F]{16,64}";
+var BOOKMARK = new RegExp(`^${D1_BOOKMARK_PATTERN}$`);
+function isD1Bookmark(value) {
+  return BOOKMARK.test(value);
+}
+
 // src/storage/db/session.ts
 var sessionsCtx = createContextVar("__d1Sessions");
-var BOOKMARK = /^[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{16,64}$/i;
-function queryableFor(c, db) {
+function resolveQueryable(c, db) {
   return sessionsCtx.getOptional(c)?.get(db) ?? db;
 }
-function incomingBookmark(request, carrier) {
+function readIncomingBookmark(request, carrier) {
   const value = "header" in carrier ? request.headers.get(carrier.header) : Cookie.from(request.headers.get("cookie")).get(carrier.cookie);
-  return value !== null && BOOKMARK.test(value) ? value : null;
+  return value !== null && isD1Bookmark(value) ? value : null;
 }
-function watched(session) {
+function watchSession(session) {
   let answered = false;
   let failed = false;
   const settle = async (pending) => {
@@ -885,7 +898,6 @@ function watched(session) {
   const statement = (prepared) => {
     const outer = {
       bind: (...values) => statement(prepared.bind(...values)),
-      first: (column) => settle(prepared.first(column)),
       run: () => settle(prepared.run()),
       all: () => settle(prepared.all())
     };
@@ -908,9 +920,9 @@ function createD1Sessions(options) {
     if (db?.withSession === void 0) return next();
     const open = db.withSession.bind(db);
     const carrier = options.bookmark;
-    const incoming = carrier === void 0 ? null : incomingBookmark(context.request, carrier);
+    const incoming = carrier === void 0 ? null : readIncomingBookmark(context.request, carrier);
     const write = !isSafeHttpMethod(context.request.method);
-    const resumed = write || incoming === null ? null : watched(open(incoming));
+    const resumed = write || incoming === null ? null : watchSession(open(incoming));
     const session = resumed?.session ?? open(write || carrier === void 0 ? "first-primary" : "first-unconstrained");
     const sessions = sessionsCtx.getOptional(context) ?? /* @__PURE__ */ new Map();
     sessions.set(db, session);
@@ -940,7 +952,7 @@ function createD1Sessions(options) {
 
 // src/storage/db/bindings.ts
 var fallbackLogger = createLogger("storage/db");
-function warnAndAbove(logger) {
+function filterWarnAndAbove(logger) {
   return {
     debug: () => {
     },
@@ -949,14 +961,14 @@ function warnAndAbove(logger) {
     warn: (message, data) => logger.warn(message, data),
     error: (message, data) => logger.error(message, data),
     flush: () => logger.flush(),
-    child: (bindings) => warnAndAbove(logger.child(bindings))
+    child: (bindings) => filterWarnAndAbove(logger.child(bindings))
   };
 }
-function d1BindingSpec(name) {
+function createD1BindingSpec(name) {
   return { name, methods: ["prepare"], label: "a D1 database binding" };
 }
 function validateD1Binding(name) {
-  const spec = d1BindingSpec(name);
+  const spec = createD1BindingSpec(name);
   return validateBindings(createBindingSchema(spec.name, spec.methods, spec.label));
 }
 function resolveD1Client(c, opts) {
@@ -966,8 +978,8 @@ function resolveD1Client(c, opts) {
     throw new Error("D1 database binding not available");
   }
   if (typeof db.prepare !== "function") throw new Error("D1 database binding has the wrong shape");
-  const client = opts.client?.logger === void 0 ? { ...opts.client, logger: warnAndAbove(loggerFor(c, "storage/db", fallbackLogger)) } : opts.client;
-  return clientCounting(queryableFor(c, db), client, queryTallyFor(c));
+  const client = opts.client?.logger === void 0 ? { ...opts.client, logger: filterWarnAndAbove(loggerFor(c, "storage/db", fallbackLogger)) } : opts.client;
+  return createCountingClient(resolveQueryable(c, db), client, readQueryTally(c));
 }
 
 // src/crypto/primitives/digest.ts
@@ -993,7 +1005,7 @@ function compareCodePoints(a, b) {
   }
   return i < a.length ? 1 : j < b.length ? -1 : 0;
 }
-function schemaFingerprintInput(objects) {
+function buildSchemaFingerprintInput(objects) {
   return objects.filter((object) => !isManagedObject(object.name)).sort((a, b) => compareCodePoints(a.type, b.type) || compareCodePoints(a.name, b.name)).map((object) => `${object.type}	${object.name}	${object.tblName}	${object.sql ?? ""}`).join("\n");
 }
 var INVENTORY_SELECT = "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\' ORDER BY type, name";
@@ -1021,7 +1033,7 @@ async function checkSchemaHealth(db) {
     throw error;
   }
   const inventory = await db.prepare(INVENTORY_SELECT).all();
-  const actual = bytesToHex(await sha256(schemaFingerprintInput(toSchemaObjects(inventory.results))));
+  const actual = bytesToHex(await sha256(buildSchemaFingerprintInput(toSchemaObjects(inventory.results))));
   const last = rows[0];
   if (last === void 0 || last.fingerprint === null || last.fingerprint === void 0) {
     return { state: "unrecorded", recorded: null, actual };
@@ -1058,7 +1070,7 @@ function createSchemaHealthMemo(recheckMs) {
     }
   };
 }
-function schemaHealthCheckFrom(binding, memo, now) {
+function buildSchemaHealthCheck(binding, memo, now) {
   return async (c) => {
     const db = binding(c);
     if (!db) return false;
@@ -1066,12 +1078,12 @@ function schemaHealthCheckFrom(binding, memo, now) {
   };
 }
 function createSchemaHealthCheck(binding, options = {}) {
-  return schemaHealthCheckFrom(binding, createSchemaHealthMemo(options.recheckMs ?? SCHEMA_RECHECK_MS), options.now ?? Date.now);
+  return buildSchemaHealthCheck(binding, createSchemaHealthMemo(options.recheckMs ?? SCHEMA_RECHECK_MS), options.now ?? Date.now);
 }
 function createSchemaHealthMonitor(options) {
-  return schemaHealthMonitorFrom(options, createSchemaHealthMemo(options.recheckMs ?? SCHEMA_RECHECK_MS));
+  return buildSchemaHealthMonitor(options, createSchemaHealthMemo(options.recheckMs ?? SCHEMA_RECHECK_MS));
 }
-function schemaHealthMonitorFrom(options, memo) {
+function buildSchemaHealthMonitor(options, memo) {
   const recheckMs = options.recheckMs ?? SCHEMA_RECHECK_MS;
   const now = options.now ?? Date.now;
   let cachedEnvRef;
@@ -1120,11 +1132,11 @@ function defineD1Binding(definition) {
   const logger = definition.client?.logger ?? definition.logger;
   const clientOptions = { ...definition.client, ...logger === void 0 ? {} : { logger } };
   return {
-    spec: d1BindingSpec(name),
-    globals: [schemaHealthMonitorFrom({ binding, logger: definition.logger, ...recheck }, memo)],
+    spec: createD1BindingSpec(name),
+    globals: [buildSchemaHealthMonitor({ binding, logger: definition.logger, ...recheck }, memo)],
     health: {
       [name]: (c) => binding(c) !== void 0,
-      [`${name}:schema`]: schemaHealthCheckFrom(binding, memo, definition.now ?? Date.now)
+      [`${name}:schema`]: buildSchemaHealthCheck(binding, memo, definition.now ?? Date.now)
     },
     client: (c) => resolveD1Client(c, { binding, client: clientOptions })
   };

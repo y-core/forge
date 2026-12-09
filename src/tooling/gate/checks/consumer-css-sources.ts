@@ -2,17 +2,17 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, posix, relative, resolve, sep } from "node:path";
 
 import { loadConfig } from "../../assets/config";
-import { checkResult, createFailure, createEmptyScanResult } from "../finding";
+import { createCheckResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { findClassDeclarations } from "./css-parse";
 import { manifestPath } from "./dev-boundary";
-import { parseImports, resolveSpecifier } from "./namespace-graph-parse";
+import { parseImports, parseSpecifierPath } from "./namespace-graph-parse";
 import { collectFiles, isTestSource, resolveModuleFile, unresolvedSourceEntries } from "./source-scan";
-import type { ConsumerCssSourcesCheckConfig, ExportsMap, InstalledPackage, MarkupScan, ScannedModule } from "./types";
+import type { ConsumerCssSourcesCheckOptions, ExportsMap, InstalledPackage, MarkupScan, ScannedModule } from "./types";
 
 const MODULE_EXTENSIONS = [".ts", ".tsx"] as const;
 
-const SCANNED = (name: string): boolean => MODULE_EXTENSIONS.some((ext) => name.endsWith(ext)) && !isTestSource(name);
+const isScannedSource = (name: string): boolean => MODULE_EXTENSIONS.some((ext) => name.endsWith(ext)) && !isTestSource(name);
 
 const SOURCES_EXPORT = /^\.\/(.+)\/sources\.css$/;
 
@@ -69,7 +69,7 @@ function resolveInPackage(pkg: InstalledPackage, target: string, scan: MarkupSca
 function scanModule(pkg: InstalledPackage, file: string, directories: ReadonlyMap<string, string>, scan: MarkupScan): ScannedModule {
   const source = readFileSync(resolve(pkg.dir, file), "utf-8");
   const imports = parseImports(source).flatMap((ref) => {
-    const target = ref.kind === "type" ? null : resolveSpecifier(file, ref.specifier);
+    const target = ref.kind === "type" ? null : parseSpecifierPath(file, ref.specifier);
     const module = target === null || target.startsWith("../") ? null : resolveInPackage(pkg, target, scan);
     return module === null ? [] : [module];
   });
@@ -128,17 +128,17 @@ function toPosix(path: string): string {
 }
 
 /** Fails each `sources.css` import of a namespace whose markup the app's value imports reach that no `css[].input` of the assets config reaches. @public */
-export async function checkConsumerCssSources(config: ConsumerCssSourcesCheckConfig): Promise<CheckResult> {
+export async function checkConsumerCssSources(config: ConsumerCssSourcesCheckOptions): Promise<CheckResult> {
   const { root, packageName } = config;
   const sources = config.sources ?? ["src"];
-  const files = sources.flatMap((dir) => collectFiles(root, dir, SCANNED));
+  const files = sources.flatMap((dir) => collectFiles(root, dir, isScannedSource));
   if (files.length === 0) return createEmptyScanResult(`\`${sources.join("`, `")}\` matched no source`, "consumer-css-sources");
   const unresolved = unresolvedSourceEntries(root, sources);
-  if (unresolved.length > 0) return checkResult(unresolved, "");
+  if (unresolved.length > 0) return createCheckResult(unresolved, "");
 
   const installed = readInstalledPackage(root, packageName);
   if (installed === null) {
-    return checkResult(
+    return createCheckResult(
       [
         createFailure(`\`${packageName}\` is not installed, so which of its namespaces ship a \`sources.css\` cannot be read`, {
           detail: [`install \`${packageName}\``],
@@ -182,7 +182,6 @@ export async function checkConsumerCssSources(config: ConsumerCssSourcesCheckCon
     for (const specifier of reachableImports(path)) carried.add(specifier);
   }
 
-  // An entry that is named but missing has failed above; a config with no entry at all has nowhere to carry the import.
   const file = inputs.length === 0 ? config.assetConfig : read[0];
   for (const [namespace, sites] of [...required].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
     const specifier = `${packageName}/${namespace}/sources.css`;
@@ -196,7 +195,7 @@ export async function checkConsumerCssSources(config: ConsumerCssSourcesCheckCon
     );
   }
 
-  return checkResult(
+  return createCheckResult(
     findings,
     `${inputs.length} CSS entries together import the sources.css of all ${required.size} ${packageName} namespaces the app's source reaches`,
   );

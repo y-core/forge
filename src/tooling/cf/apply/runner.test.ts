@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { CliError } from "../../cli/errors";
-import { PLAIN } from "../../term/color";
+import { stylePlain } from "../../term/color";
 import { runApply } from "./runner";
 import type { ApplyInput, ApplyStep, ApplyStepName, ApplyStepOutcome, ApplyStepReport } from "./types";
 
@@ -14,7 +14,7 @@ const input = (commit: boolean): ApplyInput => ({
   secrets: undefined,
   site: undefined,
   processEnv: {},
-  style: PLAIN,
+  style: stylePlain,
   ctx: undefined,
 });
 

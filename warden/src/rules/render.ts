@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 
 import type { Tree } from "../types";
 import { loadRuleSources } from "./load";
-import { proseLines } from "./markers";
+import { listProseLines } from "./markers";
 import type { RuleSource } from "./types";
 
 const MARKER = /<!--\s*rule:\s*([^\s>]*?)\s*-->/g;
@@ -17,26 +17,26 @@ export interface RuleStatementsOptions {
   dependencyRoot?: string;
 }
 
-function sourcesOrThrow(root: string, trees: readonly Tree[]): RuleSource[] {
+function loadSourcesOrThrow(root: string, trees: readonly Tree[]): RuleSource[] {
   const sources = loadRuleSources({ root, trees });
   if (!sources.ok) throw new Error(sources.error);
   return sources.data;
 }
 
 /** Every statement the served corpora's rule files declare, keyed by rule id; throws when a rule file does not load. @internal */
-export function ruleStatements(options: RuleStatementsOptions): ReadonlyMap<string, string> {
+export function readRuleStatements(options: RuleStatementsOptions): ReadonlyMap<string, string> {
   const { root, kind } = options;
   const trees = options.trees ?? (kind === "shared" ? ["shared"] : ["shared", kind]);
-  const sources = sourcesOrThrow(root, trees);
+  const sources = loadSourcesOrThrow(root, trees);
   const { dependencyRoot } = options;
-  if (dependencyRoot !== undefined && resolve(dependencyRoot) !== resolve(root)) sources.push(...sourcesOrThrow(dependencyRoot, []));
+  if (dependencyRoot !== undefined && resolve(dependencyRoot) !== resolve(root)) sources.push(...loadSourcesOrThrow(dependencyRoot, []));
   return new Map(sources.flatMap((source) => source.entries.map((entry) => [entry.id, entry.statement] as const)));
 }
 
 /** `source` with each known marker outside code preceded by its statement in bold; an unknown id is left as written. @internal */
 export function renderStatements(source: string, statements: ReadonlyMap<string, string>): string {
   if (statements.size === 0) return source;
-  const prose = proseLines(source);
+  const prose = listProseLines(source);
   return source
     .split("\n")
     .map((line, index) =>

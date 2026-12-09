@@ -5,11 +5,11 @@ import { join } from "node:path";
 
 import { loadSecretFixtures } from "./fixtures";
 
-const AUTH_WEB = join(import.meta.dir, "../../../../tests/fixtures/auth-web/wrangler.jsonc");
+const authWeb = join(import.meta.dir, "../../../../tests/fixtures/auth-web/wrangler.jsonc");
 
 describe("loadSecretFixtures", () => {
   it("loads the committed secrets.fixtures.ts beside the default declaration", async () => {
-    expect(Object.keys((await loadSecretFixtures(AUTH_WEB)) ?? {})).toEqual(["APP_KEY_A", "APP_KEY_B", "AUTH_KEY_A", "AUTH_KEY_B"]);
+    expect(Object.keys((await loadSecretFixtures(authWeb)) ?? {})).toEqual(["APP_KEY_A", "APP_KEY_B", "AUTH_KEY_A", "AUTH_KEY_B"]);
   });
 });
 

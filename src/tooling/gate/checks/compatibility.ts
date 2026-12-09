@@ -1,8 +1,8 @@
 import { listDeployments } from "../../cf/config/environment";
 import type { WranglerDeployment } from "../../cf/config/types";
-import { checkResult, createFailure, createEmptyScanResult } from "../finding";
+import { createCheckResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
-import type { CompatibilityCheckConfig } from "./types";
+import type { CompatibilityCheckOptions } from "./types";
 import { readWorkerConfig } from "./worker-config";
 
 const REQUIRED_FLAGS = ["no_nodejs_compat", "no_nodejs_compat_v2", "new_module_registry"] as const;
@@ -78,7 +78,7 @@ function judgeConfig(
 }
 
 /** Fails a Worker config whose flag set omits or contradicts the posture every forge app inherits, judging every deployment of every config as wrangler builds it. */
-export async function checkCompatibility(config: CompatibilityCheckConfig): Promise<CheckResult> {
+export async function checkCompatibility(config: CompatibilityCheckOptions): Promise<CheckResult> {
   const { root } = config;
   const required = config.require ?? REQUIRED_FLAGS;
   const files = config.workerConfigs ?? ["wrangler.jsonc"];
@@ -105,5 +105,5 @@ export async function checkCompatibility(config: CompatibilityCheckConfig): Prom
   const across = deployments === 1 ? "" : ` across ${deployments} deployments`;
   const configs = files.length === 1 ? "" : ` in ${files.length} configs`;
   const missing = unread === 0 ? "" : `, ${unread} unreadable`;
-  return checkResult(findings, `compatibility flags: ${held}/${total} required stated${across}${configs}${missing}`);
+  return createCheckResult(findings, `compatibility flags: ${held}/${total} required stated${across}${configs}${missing}`);
 }

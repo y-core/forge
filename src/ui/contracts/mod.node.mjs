@@ -47,10 +47,11 @@ var HX_SELECTOR_ATTRS = /* @__PURE__ */ new Set([
   "hx-disable",
   "hx-sync"
 ]);
+var HX_MODIFIER_SUFFIX = /(?:[^a-z0-9](?:inherited|append|[0-9][0-9x]{0,2}))+$/;
 function hxBaseName(attribute) {
   const lower = attribute.toLowerCase();
   const unprefixed = lower.startsWith("data-") ? lower.slice("data-".length) : lower;
-  return unprefixed.split(":")[0] ?? unprefixed;
+  return (unprefixed.split(":")[0] ?? unprefixed).replace(HX_MODIFIER_SUFFIX, "");
 }
 function isHandlerAttr(attribute) {
   return attribute.toLowerCase().startsWith("on") || hxBaseName(attribute).startsWith("hx-on");
@@ -106,13 +107,16 @@ function createDialogNameAttrs(id, naming) {
   return naming.titled === true ? { "aria-labelledby": deriveTitleId(id) } : {};
 }
 
+// src/ui/contracts/filter-contract.ts
+var FILTER_SCOPE = "filter";
+
 // src/ui/contracts/htmx-contract.ts
 var HTMX_TRUSTED_TYPES_POLICY = "forge-htmx";
 var FAILURE_FRAGMENT_HEADER = "Forge-Failure-Fragment";
 
 // src/ui/contracts/island-contract.ts
 var ISLAND_STATE_ATTR = "data-island-state";
-var ISLAND_STATE_KEY = ISLAND_STATE_ATTR.slice(5).replaceAll(/-(\w)/g, (_, c) => c.toUpperCase());
+var islandStateKey = ISLAND_STATE_ATTR.slice(5).replaceAll(/-(\w)/g, (_, c) => c.toUpperCase());
 
 // src/ui/contracts/labels.ts
 var LABEL_DEFAULTS = {
@@ -143,13 +147,9 @@ var STEP_STATE_LABELS = { complete: "Completed", current: "Current", upcoming: "
 
 // src/ui/contracts/state-attrs.ts
 var STATE_ATTRS = {
-  /** Present while a pressable trigger or toggle item is pressed. */
   pressed: "data-pressed",
-  /** Present while a checkable control is checked. */
   checked: "data-checked",
-  /** Present while a tab is the selected one. */
   selected: "data-selected",
-  /** Present while the component is disabled. */
   disabled: "data-disabled",
   /** Present while the component holds a validation error. */
   invalid: "data-invalid",
@@ -327,13 +327,31 @@ var PRESENTATION_ATTRS = {
   /** How that tone is painted — one of {@link APPEARANCES}. */
   appearance: "data-appearance",
   /** The control height, one of {@link Size}. */
-  size: "data-size"
+  size: "data-size",
+  /** Where a decoration or a fanned layer sits relative to its host. */
+  placement: "data-placement",
+  /** Where a fixed container sits on the viewport. */
+  position: "data-position",
+  /** Which side of a control its label sits on. */
+  labelPlacement: "data-label-placement",
+  /** Link's text decoration, deliberately not the `appearance` emphasis axis. */
+  decoration: "data-decoration",
+  /** A legend's type scale, deliberately not the `appearance` emphasis axis. */
+  as: "data-as",
+  /** Present while a field collapses by width; a flag rather than a choice. */
+  responsive: "data-responsive"
 };
 function createPresentationAttrs(presentation) {
   return {
     ...presentation.tone === void 0 ? {} : { "data-tone": presentation.tone },
     ...presentation.appearance === void 0 ? {} : { "data-appearance": presentation.appearance },
-    ...presentation.size === void 0 ? {} : { "data-size": presentation.size }
+    ...presentation.size === void 0 ? {} : { "data-size": presentation.size },
+    ...presentation.placement === void 0 ? {} : { "data-placement": presentation.placement },
+    ...presentation.position === void 0 ? {} : { "data-position": presentation.position },
+    ...presentation.labelPlacement === void 0 ? {} : { "data-label-placement": presentation.labelPlacement },
+    ...presentation.decoration === void 0 ? {} : { "data-decoration": presentation.decoration },
+    ...presentation.as === void 0 ? {} : { "data-as": presentation.as },
+    ...presentation.responsive ? { "data-responsive": "" } : {}
   };
 }
 
@@ -346,14 +364,15 @@ var TABS_MOUNTED_ATTR = "data-tabs-mounted";
 // src/ui/contracts/toggle-contract.ts
 var TOGGLE_GROUP_SCOPE = "toggle-group";
 var TOGGLE_GROUP_ITEM_SELECTOR = "[data-slot~='toggle-group-input']";
-var TOOLTIP_SCOPE = "tooltip";
-var TOOLTIP_MOUNTED_ATTR = "data-tooltip-mounted";
-var FILTER_SCOPE = "filter";
 
 // src/ui/contracts/toolbar-contract.ts
 var TOOLBAR_SCOPE = "toolbar";
 var TOOLBAR_ITEM_ATTR = "data-toolbar-item";
 var TOOLBAR_ITEM_SELECTOR = `[${TOOLBAR_ITEM_ATTR}]`;
+
+// src/ui/contracts/tooltip-contract.ts
+var TOOLTIP_SCOPE = "tooltip";
+var TOOLTIP_MOUNTED_ATTR = "data-tooltip-mounted";
 
 // src/ui/contracts/turnstile-contract.ts
 var TURNSTILE = {
@@ -366,6 +385,20 @@ var TURNSTILE = {
   /** Inline message revealed when Turnstile does not support the visitor's browser at all. */
   unsupported: "turnstile-unsupported"
 };
+var TURNSTILE_ATTRS = {
+  sitekey: "data-sitekey",
+  size: "data-size",
+  load: "data-load",
+  challenge: "data-challenge",
+  appearance: "data-appearance",
+  action: "data-action",
+  cData: "data-cdata",
+  responseFieldName: "data-response-field-name",
+  language: "data-language",
+  tabindex: "data-tabindex"
+};
+var TURNSTILE_LOAD_ON_FOCUS = "focus";
+var TURNSTILE_CHALLENGE_ON_SUBMIT = "submit";
 var TURNSTILE_SCOPE = "turnstile";
 var TURNSTILE_SCRIPT_SRC = "https://challenges.cloudflare.com/turnstile/v0/api.js";
 var TURNSTILE_SCRIPT_URL = `${TURNSTILE_SCRIPT_SRC}?render=explicit`;
@@ -402,7 +435,6 @@ export {
   INPUT_FORMAT_ATTR,
   INPUT_FORMAT_SCOPE,
   ISLAND_STATE_ATTR,
-  ISLAND_STATE_KEY,
   LABEL_DEFAULTS,
   MENU_GROUP_SELECTOR,
   MENU_ITEM_CLASS,
@@ -445,9 +477,12 @@ export {
   TURNSTILE,
   TURNSTILE_ABANDONED_EVENT,
   TURNSTILE_ACTION_PATTERN,
+  TURNSTILE_ATTRS,
   TURNSTILE_CDATA_PATTERN,
+  TURNSTILE_CHALLENGE_ON_SUBMIT,
   TURNSTILE_EXECUTE_TIMEOUT_MS,
   TURNSTILE_INTERACTIVE_TIMEOUT_MS,
+  TURNSTILE_LOAD_ON_FOCUS,
   TURNSTILE_SCOPE,
   TURNSTILE_SCRIPT_SRC,
   TURNSTILE_SCRIPT_TIMEOUT_MS,
@@ -471,6 +506,7 @@ export {
   deriveTitleId,
   deriveTriggerId,
   isBindAttrRefused,
+  islandStateKey,
   parseBindAttr,
   sanitizeBindAttrValue,
   stripFormat

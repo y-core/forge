@@ -2,10 +2,18 @@ import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import type { Mock } from "bun:test";
 
 import { ANNOUNCER_REGION_SLOTS } from "../contracts/announcer-contract";
-import { TURNSTILE, TURNSTILE_ABANDONED_EVENT, TURNSTILE_SCRIPT_URL, TURNSTILE_TRUSTED_TYPES_POLICY } from "../contracts/turnstile-contract";
+import {
+  TURNSTILE,
+  TURNSTILE_ABANDONED_EVENT,
+  TURNSTILE_ATTRS,
+  TURNSTILE_CHALLENGE_ON_SUBMIT,
+  TURNSTILE_LOAD_ON_FOCUS,
+  TURNSTILE_SCRIPT_URL,
+  TURNSTILE_TRUSTED_TYPES_POLICY,
+} from "../contracts/turnstile-contract";
 import type { TurnstileAbandonedDetail } from "../contracts/types";
 import { announce } from "./announce";
-import { FakeDocument, FakeElement, FakeEvent, fakeTree } from "./dom.fixture";
+import { FakeDocument, FakeElement, FakeEvent, createFakeTree } from "./dom.fixture";
 import { assignTurnstileScriptSrc, findWidget, hasTurnstileApi, hasHtmxSubmission, mountTurnstile, restoreFocus } from "./turnstile";
 
 const win = (turnstile?: unknown) => ({ turnstile }) as unknown as Window;
@@ -20,7 +28,7 @@ describe("hasTurnstileApi", () => {
   });
 
   it("is false for an element the DOM exposed under the name", () => {
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     expect(hasTurnstileApi(win(el("DIV", { id: "turnstile" })))).toBe(false);
   });
 
@@ -31,13 +39,13 @@ describe("hasTurnstileApi", () => {
 
 describe("findWidget", () => {
   it("reports the root when the root is itself the widget", () => {
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     const root = el("DIV", { "data-ref": TURNSTILE.widget });
     expect(findWidget(root as unknown as HTMLElement)).toBe(root as unknown as HTMLElement);
   });
 
   it("reports a widget below the root", () => {
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     const root = el();
     const widget = el("DIV", { "data-ref": TURNSTILE.widget });
     root.append(el(), widget);
@@ -45,7 +53,7 @@ describe("findWidget", () => {
   });
 
   it("reports null when the tree holds no widget", () => {
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     const root = el();
     root.append(el("DIV", { "data-ref": TURNSTILE.fallback }));
     expect(findWidget(root as unknown as HTMLElement)).toBe(null);
@@ -54,7 +62,7 @@ describe("findWidget", () => {
 
 describe("hasHtmxSubmission", () => {
   const form = (attrs: Record<string, string>, child?: Record<string, string>) => {
-    const { el } = fakeTree();
+    const { el } = createFakeTree();
     const node = el("FORM", attrs);
     if (child) node.append(el("BUTTON", child));
     return node as unknown as Element;
@@ -96,11 +104,19 @@ describe("hasHtmxSubmission", () => {
   it("is false for a native form, which has no request for the challenge to defer", () => {
     expect(hasHtmxSubmission(form({ action: "/contact", method: "post" }))).toBe(false);
   });
+
+  it("is false for a native form whose only htmx request is a field's or a non-submit button's own", () => {
+    const { el } = createFakeTree();
+    const native = el("FORM", { action: "/contact", method: "post" });
+    native.append(el("INPUT", { name: "email", "hx-post": "/validate" }), el("BUTTON", { type: "button", "hx-post": "/preview" }));
+
+    expect(hasHtmxSubmission(native as unknown as Element)).toBe(false);
+  });
 });
 
 describe("restoreFocus", () => {
   const scene = () => {
-    const { doc, el } = fakeTree();
+    const { doc, el } = createFakeTree();
     const field = el("INPUT");
     const container = el();
     const frame = el("IFRAME");
@@ -240,7 +256,7 @@ function mountedScene(
   const form = new FakeForm("FORM", formAttrs);
   form.ownerDocument = doc;
   const field = new FakeElement("INPUT", fieldAttrs);
-  const widget = new FakeElement("DIV", { "data-ref": TURNSTILE.widget, "data-sitekey": "site-key", ...widgetAttrs });
+  const widget = new FakeElement("DIV", { "data-ref": TURNSTILE.widget, [TURNSTILE_ATTRS.sitekey]: "site-key", ...widgetAttrs });
   const frame = new FakeElement("DIV", { "data-ref": TURNSTILE.frame });
   if (framed) widget.append(frame);
   form.append(field, widget);
@@ -317,7 +333,7 @@ describe("mountTurnstile — the reset is scoped to the element that issued the 
 });
 
 describe("mountTurnstile — challenge='submit' holds the form's own press only", () => {
-  const submitScene = () => mountedScene({ "hx-post": "/contact" }, { "data-challenge": "submit" });
+  const submitScene = () => mountedScene({ "hx-post": "/contact" }, { [TURNSTILE_ATTRS.challenge]: TURNSTILE_CHALLENGE_ON_SUBMIT });
 
   const button = (scene: Scene, id: string) => {
     const control = new FakeElement("BUTTON", { id, type: "submit" });
@@ -347,6 +363,16 @@ describe("mountTurnstile — challenge='submit' holds the form's own press only"
     scene.win.advance(0);
 
     expect(scene.replayed).toEqual([]);
+  });
+
+  it("clears the replay's timer on dispose, leaving no task queued behind the controller", () => {
+    const scene = submitScene();
+    configRequest(scene, scene.form);
+
+    completeChallenge(scene);
+    scene.dispose();
+
+    expect(scene.win.timers.size).toBe(0);
   });
 
   it("lets a press through unheld once the token input is filled, spending no challenge on it", () => {
@@ -379,19 +405,32 @@ describe("mountTurnstile — challenge='submit' holds the form's own press only"
 
     configRequest(scene, scene.form, first);
     expect(configRequest(scene, scene.form, second)).toEqual({ prevented: true, executes: 1 });
-    expect({ first: first.disabled, second: second.disabled }).toEqual({ first: false, second: true });
+    expect({ first: first.getAttribute("aria-disabled"), second: second.getAttribute("aria-disabled") }).toEqual({ first: null, second: "true" });
 
     completeChallenge(scene);
     scene.win.advance(0);
 
     expect(scene.replayed).toEqual(["preview"]);
-    expect(second.disabled).toBe(false);
+    expect(second.getAttribute("aria-disabled")).toBe(null);
+  });
+
+  it("marks the held submitter unavailable without native disabled, which would drop the reader's focus to the page", () => {
+    const scene = submitScene();
+    const pressed = button(scene, "submit");
+
+    configRequest(scene, scene.form, pressed);
+
+    expect({ disabled: pressed.disabled, aria: pressed.getAttribute("aria-disabled"), busy: pressed.getAttribute("aria-busy") }).toEqual({
+      disabled: false,
+      aria: "true",
+      busy: "true",
+    });
   });
 
   it("holds the press of a form submitting through hx-action, with no false fallback warning", () => {
     const warnings = spyOn(console, "warn").mockImplementation(() => {});
     try {
-      const scene = mountedScene({ "hx-action": "/contact" }, { "data-challenge": "submit" }, { name: "email" });
+      const scene = mountedScene({ "hx-action": "/contact" }, { [TURNSTILE_ATTRS.challenge]: TURNSTILE_CHALLENGE_ON_SUBMIT }, { name: "email" });
 
       expect(configRequest(scene, scene.form)).toEqual({ prevented: true, executes: 1 });
       expect(warnings.mock.calls.filter(([text]) => String(text).startsWith('[turnstile] challenge="submit"'))).toEqual([]);
@@ -403,10 +442,24 @@ describe("mountTurnstile — challenge='submit' holds the form's own press only"
   it("holds the press of a form submitting through hx-query, with no false fallback warning", () => {
     const warnings = spyOn(console, "warn").mockImplementation(() => {});
     try {
-      const scene = mountedScene({ "hx-query": "/contact" }, { "data-challenge": "submit" }, { name: "email" });
+      const scene = mountedScene({ "hx-query": "/contact" }, { [TURNSTILE_ATTRS.challenge]: TURNSTILE_CHALLENGE_ON_SUBMIT }, { name: "email" });
 
       expect(configRequest(scene, scene.form)).toEqual({ prevented: true, executes: 1 });
       expect(warnings.mock.calls.filter(([text]) => String(text).startsWith('[turnstile] challenge="submit"'))).toEqual([]);
+    } finally {
+      warnings.mockRestore();
+    }
+  });
+
+  it("falls back to challenge='render' for a native form whose only htmx request is a field's own", () => {
+    const warnings = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const scene = mountedScene({ action: "/contact", method: "post" }, { [TURNSTILE_ATTRS.challenge]: TURNSTILE_CHALLENGE_ON_SUBMIT });
+
+      expect(scene.calls.params?.execution).toBeUndefined();
+      expect(warnings.mock.calls.map(([text]) => String(text))).toContain(
+        '[turnstile] challenge="submit" needs an htmx submission on the form; falling back to challenge="render"',
+      );
     } finally {
       warnings.mockRestore();
     }
@@ -426,7 +479,7 @@ describe("mountTurnstile — challenge='submit' holds the form's own press only"
 
     expect(reported).toEqual([{ reason: "error", submitter: pressed as unknown as HTMLElement }]);
     expect(scene.replayed).toEqual([]);
-    expect({ disabled: pressed.disabled, busy: pressed.getAttribute("aria-busy") }).toEqual({ disabled: false, busy: null });
+    expect({ disabled: pressed.getAttribute("aria-disabled"), busy: pressed.getAttribute("aria-busy") }).toEqual({ disabled: null, busy: null });
   });
 });
 
@@ -442,20 +495,20 @@ describe("mountTurnstile — after dispose", () => {
 
 describe("mountTurnstile — the submitter is live when an abandonment is reported", () => {
   it("un-busies the submitter before the abandonment reaches the form's listener", () => {
-    const scene = mountedScene({ "hx-post": "/contact" }, { "data-challenge": "submit" });
+    const scene = mountedScene({ "hx-post": "/contact" }, { [TURNSTILE_ATTRS.challenge]: TURNSTILE_CHALLENGE_ON_SUBMIT });
     const pressed = new FakeElement("BUTTON", { id: "submit", type: "submit" });
     scene.form.append(pressed);
-    const atDispatch: Array<{ disabled: boolean; busy: string | null }> = [];
+    const atDispatch: Array<{ disabled: string | null; busy: string | null }> = [];
     scene.form.addEventListener(TURNSTILE_ABANDONED_EVENT, () => {
-      atDispatch.push({ disabled: pressed.disabled, busy: pressed.getAttribute("aria-busy") });
+      atDispatch.push({ disabled: pressed.getAttribute("aria-disabled"), busy: pressed.getAttribute("aria-busy") });
     });
 
     configRequest(scene, scene.form, pressed);
-    const whileHeld = { disabled: pressed.disabled, busy: pressed.getAttribute("aria-busy") };
+    const whileHeld = { disabled: pressed.getAttribute("aria-disabled"), busy: pressed.getAttribute("aria-busy") };
     const errored = scene.calls.params?.["error-callback"] as (code?: unknown) => void;
     errored(300010);
 
-    expect({ whileHeld, atDispatch }).toEqual({ whileHeld: { disabled: true, busy: "true" }, atDispatch: [{ disabled: false, busy: null }] });
+    expect({ whileHeld, atDispatch }).toEqual({ whileHeld: { disabled: "true", busy: "true" }, atDispatch: [{ disabled: null, busy: null }] });
     scene.dispose();
   });
 });
@@ -468,7 +521,7 @@ describe("mountTurnstile — explicit rendering", () => {
     Object.assign(doc.defaultView, { turnstile: undefined, clearInterval: () => {} });
     const form = new FakeForm("FORM", { "hx-post": "/contact" });
     doc.body.append(form);
-    const widget = new FakeElement("DIV", { "data-ref": TURNSTILE.widget, "data-sitekey": "site-key", ...widgetAttrs });
+    const widget = new FakeElement("DIV", { "data-ref": TURNSTILE.widget, [TURNSTILE_ATTRS.sitekey]: "site-key", ...widgetAttrs });
     widget.append(new FakeElement("DIV", { "data-ref": TURNSTILE.frame }));
     form.append(widget);
     return { doc, head, form };
@@ -500,7 +553,7 @@ describe("mountTurnstile — explicit rendering", () => {
   });
 
   it("injects no script on a focus-in after dispose when the widget loads on focus", () => {
-    const { head, form } = injectedScene({ "data-load": "focus" });
+    const { head, form } = injectedScene({ [TURNSTILE_ATTRS.load]: TURNSTILE_LOAD_ON_FOCUS });
 
     mountTurnstile(form as unknown as HTMLElement)();
     form.dispatchEvent(new FakeEvent("focusin"));
@@ -620,7 +673,7 @@ describe("mountTurnstile — a revealed failure is announced on its own channel"
 
 describe("mountTurnstile — the widget renders into its frame", () => {
   it("renders and executes Cloudflare's widget in the frame, never on the root that holds the messages", () => {
-    const scene = mountedScene({ "hx-post": "/contact" }, { "data-challenge": "submit" });
+    const scene = mountedScene({ "hx-post": "/contact" }, { [TURNSTILE_ATTRS.challenge]: TURNSTILE_CHALLENGE_ON_SUBMIT });
 
     configRequest(scene, scene.form);
 

@@ -3,9 +3,9 @@ import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
-import { WARDEN_ROOT } from "../paths";
+import { wardenRoot } from "../paths";
 import { readAudience, resolveDependencyRoot, resolveLibraryRoot, listLibrarySources } from "./dependency";
-import { discover } from "./source";
+import { discoverCorpusSources } from "./source";
 
 const roots: string[] = [];
 afterAll(() => {
@@ -44,8 +44,7 @@ describe("readAudience()", () => {
     expect(readAudience(doc("internal"))).toBe("internal");
   });
 
-  // A new document must fail closed rather than default into a consuming repository's answers.
-  it("answers for nothing it was not given", () => {
+  it("answers for nothing it was not given, so an undeclared document fails closed", () => {
     expect(readAudience(doc(undefined))).toBeUndefined();
     expect(readAudience(doc("consumers"))).toBeUndefined();
     expect(readAudience("# No frontmatter\n")).toBeUndefined();
@@ -57,9 +56,7 @@ describe("listLibrarySources()", () => {
     expect(listLibrarySources(tree(LIBRARY)).map((source) => source.path)).toEqual(["forge/UI_CLASS_COMPOSITION.md", "forge/src/ui/README.md"]);
   });
 
-  // A bare filename collides with the canon on six names; `docs/` collides with the consuming
-  // repository's own. This spelling collides with neither and makes `--path forge` a usable scope.
-  it("spells a path under the package's own last segment, never as `docs/`", () => {
+  it("spells a path under the package's own last segment, never as `docs/` or a bare filename", () => {
     const [only] = listLibrarySources(tree(LIBRARY));
 
     expect(only?.path).toBe("forge/UI_CLASS_COMPOSITION.md");
@@ -67,8 +64,6 @@ describe("listLibrarySources()", () => {
     expect(only?.tree).toBeUndefined();
   });
 
-  // The real on-disk path under `node_modules/@y-core/forge/`, so every path warden prints names a
-  // file the reader can open and `--path forge/src` stays a usable scope.
   it("keeps a README's own directory, and carries the same shape as a docs entry", () => {
     const readme = listLibrarySources(tree(LIBRARY)).find((source) => source.path.endsWith("README.md"));
 
@@ -79,14 +74,12 @@ describe("listLibrarySources()", () => {
 });
 
 describe("resolveLibraryRoot()", () => {
-  // Indexing the library from inside the library puts every consumer-facing document in twice, and
-  // surfaces not as a duplicate but as an unrelated-looking catalogue-drift failure.
   it("returns nothing when the library is the repository being indexed", () => {
-    expect(resolveLibraryRoot(resolve(WARDEN_ROOT, ".."))).toBeUndefined();
+    expect(resolveLibraryRoot(resolve(wardenRoot, ".."))).toBeUndefined();
   });
 
   it("returns the installed library's own root for any other repository", () => {
-    expect(resolveLibraryRoot(tree(LIBRARY))).toBe(resolve(WARDEN_ROOT, ".."));
+    expect(resolveLibraryRoot(tree(LIBRARY))).toBe(resolve(wardenRoot, ".."));
   });
 
   it("answers nothing for a root that is not on disk", () => {
@@ -110,7 +103,9 @@ describe("discover()", () => {
     const repo = tree({ "docs/A.md": doc(undefined), "warden/canon/shared/CODE_RULES.md": doc(undefined) });
     const canonRoot = join(repo, "warden/canon");
 
-    expect(discover(repo, "libs", { canonRoot }).some((source) => source.corpus === "dependency")).toBe(false);
-    expect(discover(repo, "libs", { canonRoot, dependencyRoot: tree(LIBRARY) }).filter((source) => source.corpus === "dependency")).toHaveLength(2);
+    expect(discoverCorpusSources(repo, "libs", { canonRoot }).some((source) => source.corpus === "dependency")).toBe(false);
+    expect(
+      discoverCorpusSources(repo, "libs", { canonRoot, dependencyRoot: tree(LIBRARY) }).filter((source) => source.corpus === "dependency"),
+    ).toHaveLength(2);
   });
 });

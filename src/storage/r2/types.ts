@@ -58,7 +58,7 @@ export interface ObjectBody extends StoredObject {
   blob(): Promise<Blob>;
 }
 
-/** @public */
+/** One page of `ObjectStore.list`: its objects, and a cursor while `truncated` is true. @public */
 export interface ListObjectsResult {
   objects: StoredObject[];
   truncated: boolean;
@@ -66,7 +66,7 @@ export interface ListObjectsResult {
   delimitedPrefixes?: string[];
 }
 
-/** @public */
+/** Per-write options for `ObjectStore.put`: the object's HTTP metadata and custom metadata. @public */
 export interface StorePutOptions {
   contentType?: string;
   contentEncoding?: string;
@@ -77,12 +77,12 @@ export interface StorePutOptions {
   sha256?: string | Uint8Array;
 }
 
-/** @public */
+/** Per-read options for `ObjectStore.get`: a byte range to read. @public */
 export interface StoreGetOptions {
   range?: { offset?: number; length?: number; suffix?: number };
 }
 
-/** @public */
+/** Options for `ObjectStore.list`: a prefix under the store's own, a page size, a resume cursor and a delimiter. @public */
 export interface StoreListOptions {
   prefix?: string;
   limit?: number;
@@ -100,7 +100,7 @@ export interface ObjectStorageBackend {
   list(options?: StoreListOptions): Promise<ListObjectsResult>;
 }
 
-/** @public */
+/** The HTTP metadata an R2 binding stores beside an object. @public */
 export interface R2HttpMetadata {
   contentType?: string;
   contentEncoding?: string;
@@ -109,7 +109,7 @@ export interface R2HttpMetadata {
   cacheControl?: string;
 }
 
-/** @public */
+/** An object's metadata as an R2 binding answers it. @public */
 export interface R2Object {
   key: string;
   version: string;
@@ -121,7 +121,7 @@ export interface R2Object {
   customMetadata?: Record<string, string>;
 }
 
-/** @public */
+/** An R2 object with its body, as an R2 binding's `get` answers it. @public */
 export interface R2ObjectBody extends R2Object {
   readonly body: ReadableStream;
   readonly bodyUsed: boolean;
@@ -130,19 +130,19 @@ export interface R2ObjectBody extends R2Object {
   blob(): Promise<Blob>;
 }
 
-/** @public */
+/** The options an R2 binding's `put` takes. @public */
 export interface R2PutOptions {
   httpMetadata?: R2HttpMetadata;
   customMetadata?: Record<string, string>;
   sha256?: string | Uint8Array;
 }
 
-/** @public */
+/** The options an R2 binding's `get` takes: a byte range to read. @public */
 export interface R2GetOptions {
   range?: { offset?: number; length?: number; suffix?: number };
 }
 
-/** @public */
+/** The options an R2 binding's `list` takes. @public */
 export interface R2ListOptions {
   prefix?: string;
   limit?: number;
@@ -151,7 +151,7 @@ export interface R2ListOptions {
   include?: readonly ("httpMetadata" | "customMetadata")[];
 }
 
-/** @public */
+/** One page of an R2 binding's `list`. @public */
 export interface R2ListResult {
   objects: R2Object[];
   truncated: boolean;
@@ -212,7 +212,7 @@ export interface R2BucketLike {
   list(options?: unknown): Promise<R2ListLike>;
 }
 
-/** @public */
+/** Options for `createObjectStore`: the key prefix that scopes every operation, refused when empty. @public */
 export interface ObjectStoreOptions {
   prefix?: string;
 }

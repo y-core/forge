@@ -4,13 +4,13 @@ import { dirname, resolve } from "node:path";
 
 import { findMember, parseJsoncTree, stripJsonc } from "../../cli/jsonc";
 import type { JsoncNode } from "../../cli/types";
-import { checkResult, createFailure, createEmptyScanResult } from "../finding";
+import { createCheckResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { parseImports } from "./namespace-graph-parse";
 import { packageOf } from "./packaging";
 import { findLineAtIndex, resolveSources, unresolvedSourceEntries } from "./source-scan";
 import { extendedConfigs } from "./tsconfig-extends";
-import type { DeclaredImportsCheckConfig } from "./types";
+import type { DeclaredImportsCheckOptions } from "./types";
 
 const MODULE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
 
@@ -41,7 +41,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-// A key holding one `*` matches by prefix and suffix; a bare `"*"` would claim every package, so it claims none.
 function matchesAlias(key: string, specifier: string): boolean {
   const star = key.indexOf("*");
   if (star === -1) return key === specifier;
@@ -85,7 +84,6 @@ function stringLeaves(node: JsoncNode): JsoncNode[] {
   return node.kind === "string" ? [node] : [];
 }
 
-// A bare target in the `imports` map loads a package as surely as an import statement does, at any depth of conditions and fallbacks.
 function importsTargetSites(text: string): TargetSite[] | Finding {
   const tree = parseJsoncTree(text);
   const imports = tree.ok ? findMember(tree.data, "imports") : undefined;
@@ -95,7 +93,6 @@ function importsTargetSites(text: string): TargetSite[] | Finding {
   return stringLeaves(imports.value).flatMap((leaf) => {
     const target: unknown = JSON.parse(text.slice(leaf.start, leaf.end));
     if (typeof target !== "string") return [];
-    // A starred subpath (`some-pkg/*`) still loads its package; a star in the package name itself names none.
     const pkg = importedPackage(target, []);
     return pkg === null || pkg.includes("*")
       ? []
@@ -103,7 +100,6 @@ function importsTargetSites(text: string): TargetSite[] | Finding {
   });
 }
 
-// The nearest `paths` along the `extends` chain, the later of two parents winning; a package `extends` is not followed.
 function nearestPaths(path: string, seen: Set<string>): string[] | undefined {
   if (seen.has(path) || !existsSync(path)) return undefined;
   seen.add(path);
@@ -147,15 +143,15 @@ function undeclaredFinding(pkg: string, first: ImportSite, rest: readonly Import
 }
 
 /** Fails every import, and every bare `imports` target, of a package the root `package.json` does not declare, which resolves only through another package's dependency. @public */
-export function checkDeclaredImports(config: DeclaredImportsCheckConfig): CheckResult {
+export function checkDeclaredImports(config: DeclaredImportsCheckOptions): CheckResult {
   const unresolved = unresolvedSourceEntries(config.root, config.sources, "file or directory");
-  if (unresolved.length > 0) return checkResult(unresolved, "");
+  if (unresolved.length > 0) return createCheckResult(unresolved, "");
   const manifest = readManifest(config.root);
-  if (typeof manifest === "string") return checkResult([createFailure(manifest, { file: "package.json" })], "");
+  if (typeof manifest === "string") return createCheckResult([createFailure(manifest, { file: "package.json" })], "");
   const targets = importsTargetSites(manifest.text);
-  if (!Array.isArray(targets)) return checkResult([targets], "");
+  if (!Array.isArray(targets)) return createCheckResult([targets], "");
   const aliases = pathAliases(config.root);
-  if (!Array.isArray(aliases)) return checkResult([aliases], "");
+  if (!Array.isArray(aliases)) return createCheckResult([aliases], "");
   const files = resolveSources(config.root, config.sources, (name) => MODULE.test(name));
   if (files.length === 0) return createEmptyScanResult(`\`${config.sources.join("`, `")}\` matched no module`, "declared-imports");
 
@@ -175,5 +171,5 @@ export function checkDeclaredImports(config: DeclaredImportsCheckConfig): CheckR
     const [first, ...rest] = undeclared.get(pkg) ?? [];
     return first === undefined ? [] : [undeclaredFinding(pkg, first, rest)];
   });
-  return checkResult(findings, `every package the ${files.length} modules import is declared`);
+  return createCheckResult(findings, `every package the ${files.length} modules import is declared`);
 }

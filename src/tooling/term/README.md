@@ -46,11 +46,10 @@ These options decide what happens when the content is wider than the window, in 
   for a grid a person will read.
 - **`wrap` on a column** — marks the column that gives up width first and wraps rather than truncating. This is usually the one free-text
   column. If no column wraps, every column truncates.
-- **`border`** — `none`, `ascii`, `single` or `markdown`. `none` is not "spaces instead of lines": it is a border whose every slot is zero width,
-  and a zero-width slot is skipped rather than drawn.
+- **`border`** — `none`, `ascii`, `single` or `markdown`. `none` separates columns by the grid's `gap` alone.
 
-If the grid still does not fit, `renderGrid` repeatedly takes width from the **widest** column that is still above its floor. The floor of a
-wrapping column is about one word, and the floor of a truncating column is `abc…`. When every column is at its floor, the grid overflows.
+A column shrinks no further than its floor: about one word for a wrapping column, and `abc…` for a truncating one. When every column is at its
+floor, the grid overflows.
 
 ---
 
@@ -75,20 +74,17 @@ const lines = renderDefinitionList(
 ## Measuring a string yourself
 
 `measureStringWidth` counts terminal columns: ANSI escapes and combining marks are zero, East-Asian wide characters two, a tab eight, and an emoji
-sequence is one cell two columns wide. Box-drawing characters and the horizontal ellipsis stay at one, which is what lets a grid measure its own
-borders.
+sequence is one cell two columns wide. Pass `WidthOptions` to change any of those counts.
 
 ```ts
 import { measureStringWidth } from "@y-core/forge/tooling/term";
 
 measureStringWidth("日本語"); // 6
-measureStringWidth("[31mred[39m"); // 3
+measureStringWidth("\u001B[31mred\u001B[39m"); // 3
 ```
 
-`truncate` returns the width alongside the text, so a caller laying out a column never measures the same string twice.
-
-To lay out a cell yourself, `padAlign` pads a string to a width as `measureStringWidth` measures it, so a styled cell lines up with a plain one.
-Before you write styled text to a file, `stripAnsi` removes the escapes; `hasAnsi` tells you whether there are any.
+To lay out a column yourself, cut each cell with `truncate` and line it up with `padAlign`, which keeps a styled cell in step with a plain one.
+Before you write styled text to a file, pass it through `stripAnsi`.
 
 ```ts
 import { hasAnsi, padAlign, stripAnsi } from "@y-core/forge/tooling/term";
@@ -117,25 +113,24 @@ const count = 3;
 process.stderr.write(c.red.bold("failed") + c.dim(` (${count} findings)`) + "\n");
 ```
 
-A style written for a richer level degrades to what `level` allows, so `hex` and `rgb` are safe to use unconditionally. `PLAIN` is the styler that
-returns its input — the right default for a renderer whose caller has not resolved a level.
+A style written for a richer level degrades to what `level` allows, so `hex` and `rgb` are safe to use unconditionally.
 
 ---
 
 ## Gotchas
 
-**`RE_ANSI` is for replacement only — never scan with it.** It carries `g`, and a `g`-flagged `.test()` with a manually assigned `lastIndex`
-searches _from_ that offset rather than anchoring _at_ it, so a later match is consumed together with every visible character in between. Scan with
-a `"y"`-flagged clone instead.
+**A renderer takes its color level from you.** Pass a `Colorize` for the stream it writes to; it defaults to `stylePlain`, and a renderer resolves
+no level of its own ([`BUILD_TOOLING.md`][bt-5] §5).
 
-**A renderer takes its color level from you.** Pass a `Colorize` for the stream it writes to; it defaults to `PLAIN`, and a renderer resolves no
-level of its own ([`BUILD_TOOLING.md`][bt-5] §5).
-
-**Nesting restores the outer style rather than resetting**, so `red(green(x) + "y")` comes back red. A style is also closed at every newline and
-reopened after it, so a background color cannot bleed to the right edge and a multi-line cell cannot break the grid drawn around it. `wrapLines`
-reopens on each line whatever was still open when the previous one ended, for the same reason.
+**Nesting restores the outer style rather than resetting**, so `red(green(x) + "y")` comes back red. A style is closed at every newline and
+reopened after it, and `wrapLines` reopens on each line the styles still open at the end of the previous one, so you can wrap or split styled
+text freely.
 
 **Grids are rectangular.** A grid supports no row or column spanning, and no junction selection beyond the corners.
+
+**A cell is printed as given, control characters and escapes included**, because the escapes in it are the styling you applied. Pass text read
+from outside the program, such as a remote name or a file's content, through `stripAnsi` and then `escapeControls` before it becomes a cell, or it
+can move the cursor or rewrite the terminal's title. `escapeControls` spells every control character but tab and newline as a visible `\uXXXX`.
 
 ---
 

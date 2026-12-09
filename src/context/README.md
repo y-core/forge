@@ -120,7 +120,8 @@ app.use(
 ```
 
 `methods` is what makes it a **shape** check: the check fails unless the named binding carries every method listed. A string where a KV
-namespace belongs fails even though the key is present. `label` completes the failure message — `LOGS_KV must be a KV namespace binding`.
+namespace belongs fails even though the key is present. `label` completes the failure message —
+`Invalid environment: LOGS_KV: must be a KV namespace binding`.
 
 **`optional: true` relaxes presence and never shape.** Mark a binding optional when the code is written to run without it — a log channel, a rate
 limiter — and never when it is security-critical ([`STORAGE_BINDINGS.md`][sb-5b] §5b). [§4b][sb-4b] of that document says where the middleware is

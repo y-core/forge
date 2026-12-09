@@ -32,7 +32,7 @@ const MESSAGE_INVALID = { invalid: undefined, error: "x" };
 
 const BIND_FIELD = "b";
 
-const FIELD_ATTR = Object.keys(createFieldAttr(BIND_FIELD))[0] as string;
+const fieldAttr = Object.keys(createFieldAttr(BIND_FIELD))[0] as string;
 
 interface Participant {
   readonly props?: Record<string, unknown>;
@@ -81,9 +81,9 @@ const CORE_PARTICIPANTS: Record<string, Participant> = {
   },
   Pagination: { slot: "pagination" },
   Popover: { slot: "popover" },
-  Progress: { slot: "progress", stateAttr: "data-orientation" },
+  Progress: { slot: "progress" },
   RadioGroup: { props: { name: "rg" }, stateProps: MESSAGE_INVALID, slot: "radio-group", stateAttr: "data-orientation" },
-  ScrollArea: { slot: "scroll-area", stateAttr: "data-orientation" },
+  ScrollArea: { slot: "scroll-area" },
   Select: {
     props: { icon },
     slot: "select",
@@ -97,7 +97,7 @@ const CORE_PARTICIPANTS: Record<string, Participant> = {
   Stack: { slot: "stack" },
   Stat: { slot: "stat" },
   Status: { props: { label: "S" }, slot: "status" },
-  Steps: { slot: "steps", stateAttr: "data-orientation" },
+  Steps: { slot: "steps" },
   Switch: {
     slot: "switch-input",
     classSlot: "switch",
@@ -165,14 +165,14 @@ const TIERS: Record<string, Tier> = {
   core: { barrel: core as Record<string, unknown>, participants: CORE_PARTICIPANTS, floor: 30 },
 };
 
-const TIER_NAMES = Object.keys(TIERS).sort();
+const tierNames = Object.keys(TIERS).sort();
 
-const COMPONENTS = barrelComponents({ controls, core });
+const fixedComponents = barrelComponents({ controls, core });
 
-const KEYS: string[] = COMPONENTS.map((entry) => entry.key);
+const fixedKeys: string[] = fixedComponents.map((entry) => entry.key);
 
 function componentNames(tier: string): string[] {
-  return COMPONENTS.filter((entry) => entry.barrel === tier).map((entry) => entry.component);
+  return fixedComponents.filter((entry) => entry.barrel === tier).map((entry) => entry.component);
 }
 
 function tierOf(key: string): Tier {
@@ -215,16 +215,16 @@ async function renderProbe(key: string, participant: Participant, extra: Record<
 
 const STATEFUL_PROPS = { pressed: true, checked: true, selected: true, disabled: true, invalid: true, busy: true };
 
-const FORWARDING = KEYS.filter((key) => !participantOf(key)?.noForward);
+const fixedForwarding = fixedKeys.filter((key) => !participantOf(key)?.noForward);
 
 const RENDERED: Record<string, string> = {};
-for (const key of KEYS) {
+for (const key of fixedKeys) {
   const participant = participantOf(key);
   if (participant) RENDERED[key] = await renderProbe(key, participant);
 }
 
 const RENDERED_STATEFUL: Record<string, string> = {};
-for (const key of KEYS) {
+for (const key of fixedKeys) {
   const participant = participantOf(key);
   if (participant) RENDERED_STATEFUL[key] = await renderProbe(key, participant, { ...STATEFUL_PROPS, ...participant.stateProps });
 }
@@ -239,16 +239,18 @@ function computedStateAttrs(key: string): string {
     .join(" ");
 }
 
-const COMPUTED_STATE: Record<string, string> = Object.fromEntries(
-  KEYS.map((key) => [key, computedStateAttrs(key)] as const).filter(([, attrs]) => attrs !== ""),
+const computedState: Record<string, string> = Object.fromEntries(
+  fixedKeys.map((key) => [key, computedStateAttrs(key)] as const).filter(([, attrs]) => attrs !== ""),
 );
 
-const STATE_PARTICIPANTS: Record<string, string> = Object.fromEntries(
-  KEYS.map((key) => [key, participantOf(key)?.stateAttr] as const).filter((entry): entry is readonly [string, string] => entry[1] !== undefined),
+const stateParticipants: Record<string, string> = Object.fromEntries(
+  fixedKeys
+    .map((key) => [key, participantOf(key)?.stateAttr] as const)
+    .filter((entry): entry is readonly [string, string] => entry[1] !== undefined),
 );
 
 const OVERRIDDEN: Record<string, string> = {};
-for (const [key, attr] of Object.entries(STATE_PARTICIPANTS)) {
+for (const [key, attr] of Object.entries(stateParticipants)) {
   OVERRIDDEN[key] = await renderProbe(key, participantOf(key) as Participant, { [attr]: STATE_OVERRIDE });
 }
 
@@ -260,17 +262,17 @@ const RENDER_SWEEP_ONLY = new Set(["data-probe"]);
 
 describe("ui conformance — the sweep is derived from the barrels", () => {
   it("declares a participation entry for every component each barrel exports", () => {
-    expect(Object.fromEntries(TIER_NAMES.map((tier) => [tier, componentNames(tier)]))).toEqual(
-      Object.fromEntries(TIER_NAMES.map((tier) => [tier, Object.keys((TIERS[tier] as Tier).participants).sort()])),
+    expect(Object.fromEntries(tierNames.map((tier) => [tier, componentNames(tier)]))).toEqual(
+      Object.fromEntries(tierNames.map((tier) => [tier, Object.keys((TIERS[tier] as Tier).participants).sort()])),
     );
   });
 
   it("sweeps a meaningful number of components in every tier", () => {
-    expect(TIER_NAMES.filter((tier) => componentNames(tier).length <= (TIERS[tier] as Tier).floor)).toEqual([]);
+    expect(tierNames.filter((tier) => componentNames(tier).length <= (TIERS[tier] as Tier).floor)).toEqual([]);
   });
 
   it("declares every component that stamps a state attribute onto its forwarding element", () => {
-    expect(COMPUTED_STATE).toEqual(STATE_PARTICIPANTS);
+    expect(computedState).toEqual(stateParticipants);
   });
 
   it("emits no data-* attribute that no declaration carries", () => {
@@ -290,20 +292,18 @@ describe("ui conformance — the sweep is derived from the barrels", () => {
     expect([...offenders].sort()).toEqual([]);
   });
 
-  // `forge/data-slot-before-spread` enforces a slot attribute's *ordering* against the forwarded
-  // props, never its *placement* on the element tree, so no lint rule can see a split.
   it("gives a reason for every component whose class target and prop target differ", () => {
-    const undeclared = KEYS.filter((key) => participantOf(key)?.classSlot !== undefined && !participantOf(key)?.split);
+    const undeclared = fixedKeys.filter((key) => participantOf(key)?.classSlot !== undefined && !participantOf(key)?.split);
     expect(undeclared).toEqual([]);
   });
 
   it("declares no split reason for a component whose two targets are the same element", () => {
-    const spurious = KEYS.filter((key) => participantOf(key)?.split !== undefined && participantOf(key)?.classSlot === undefined);
+    const spurious = fixedKeys.filter((key) => participantOf(key)?.split !== undefined && participantOf(key)?.classSlot === undefined);
     expect(spurious).toEqual([]);
   });
 
   it("gives every component in a tier a root slot token no sibling in that tier claims", () => {
-    const duplicates = TIER_NAMES.flatMap((tier) => {
+    const duplicates = tierNames.flatMap((tier) => {
       const slots = Object.values((TIERS[tier] as Tier).participants)
         .map((participant) => participant.slot)
         .filter((slot) => slot !== "");
@@ -369,8 +369,6 @@ describe("ui conformance — the prop vocabulary (UI_SSR_COMPONENTS.md §1m)", (
     expect(offenders).toEqual([]);
   });
 
-  // §1n: absent and `undefined` are the same state at runtime, and without the union a caller under
-  // `exactOptionalPropertyTypes` writes a guard-form spread that `jsx-a11y` cannot see.
   it("gives every *Props optional an explicit | undefined", () => {
     const offenders = Object.entries(sources).flatMap(([file, source]) =>
       [...source.matchAll(/(?:^|\n)(?:export )?(?:interface|type) (\w*(?:Props|Action|Item))\b[^{]*\{([^}]*)\}/g)].flatMap((block) =>
@@ -387,27 +385,27 @@ describe("ui conformance — the pass-through contracts", () => {
   it("forwards arbitrary data-* and aria-* props to the target element, HTML-escaped", () => {
     expect(
       Object.fromEntries(
-        FORWARDING.map((key) => {
+        fixedForwarding.map((key) => {
           const el = elementBySlot(RENDERED[key] as string, participantOf(key)?.slot as string);
           return [key, `${el?.["data-probe"] ?? "MISSING"} / ${el?.["aria-label"] ?? "MISSING"}`];
         }),
       ),
-    ).toEqual(expected(FORWARDING, `${PROBE_ESCAPED} / ${LABEL_ESCAPED}`));
+    ).toEqual(expected(fixedForwarding, `${PROBE_ESCAPED} / ${LABEL_ESCAPED}`));
   });
 
   it("emits its own data-slot token first and composes an inherited one after it", () => {
     expect(
       Object.fromEntries(
-        FORWARDING.map((key) => {
+        fixedForwarding.map((key) => {
           const slot = participantOf(key)?.slot as string;
           return [key, elementBySlot(RENDERED[key] as string, slot)?.["data-slot"] ?? "MISSING"];
         }),
       ),
-    ).toEqual(Object.fromEntries(FORWARDING.map((key) => [key, `${participantOf(key)?.slot} inherited`])));
+    ).toEqual(Object.fromEntries(fixedForwarding.map((key) => [key, `${participantOf(key)?.slot} inherited`])));
   });
 
   it("merges a caller class through cn so it evicts the component's own conflicting default", () => {
-    const classed = KEYS.filter((key) => participantOf(key)?.slot !== "");
+    const classed = fixedKeys.filter((key) => participantOf(key)?.slot !== "");
     expect(
       Object.fromEntries(
         classed.map((key) => {
@@ -426,17 +424,17 @@ describe("ui conformance — the pass-through contracts", () => {
   it("drops style outright while still forwarding the props alongside it", () => {
     expect(
       Object.fromEntries(
-        FORWARDING.map((key) => {
+        fixedForwarding.map((key) => {
           const el = elementBySlot(RENDERED[key] as string, participantOf(key)?.slot as string);
           const forwarded = el?.["data-probe"] === PROBE_ESCAPED ? "forwarded" : "NOT-FORWARDED";
           return [key, `${forwarded} / ${el && "style" in el ? `style=${el.style}` : "no-style"}`];
         }),
       ),
-    ).toEqual(expected(FORWARDING, "forwarded / no-style"));
+    ).toEqual(expected(fixedForwarding, "forwarded / no-style"));
   });
 
   it("lets a caller's explicit state attribute beat the one the component computed", () => {
-    const resolved = Object.entries(STATE_PARTICIPANTS).map(([key, attr]) => {
+    const resolved = Object.entries(stateParticipants).map(([key, attr]) => {
       const el = elementBySlot(OVERRIDDEN[key] as string, participantOf(key)?.slot as string);
       return `${key}: ${el?.[attr] ?? "MISSING"}`;
     });
@@ -446,23 +444,23 @@ describe("ui conformance — the pass-through contracts", () => {
   });
 });
 
-const CONTROL_KEYS = KEYS.filter((key) => key.startsWith("controls/"));
+const controlKeys = fixedKeys.filter((key) => key.startsWith("controls/"));
 
 describe("ui/controls conformance — the bound tier", () => {
   it("stamps the bound field on the element that receives forwarded props, and on no unbound root", () => {
     expect(
       Object.fromEntries(
-        CONTROL_KEYS.map((key) => {
+        controlKeys.map((key) => {
           const el = elementBySlot(RENDERED[key] as string, participantOf(key)?.slot as string);
-          return [key, el?.[FIELD_ATTR] ?? "unbound"];
+          return [key, el?.[fieldAttr] ?? "unbound"];
         }),
       ),
-    ).toEqual(Object.fromEntries(CONTROL_KEYS.map((key) => [key, participantOf(key)?.props?.["bind"] === undefined ? "unbound" : BIND_FIELD])));
+    ).toEqual(Object.fromEntries(controlKeys.map((key) => [key, participantOf(key)?.props?.["bind"] === undefined ? "unbound" : BIND_FIELD])));
   });
 
   it("emits its ui/core twin's markup verbatim, adding the bound field and nothing else", () => {
-    expect(Object.fromEntries(CONTROL_KEYS.map((key) => [key, (RENDERED[key] as string).replace(` ${FIELD_ATTR}="${BIND_FIELD}"`, "")]))).toEqual(
-      Object.fromEntries(CONTROL_KEYS.map((key) => [key, RENDERED[`core/${key.slice("controls/".length)}`]])),
+    expect(Object.fromEntries(controlKeys.map((key) => [key, (RENDERED[key] as string).replace(` ${fieldAttr}="${BIND_FIELD}"`, "")]))).toEqual(
+      Object.fromEntries(controlKeys.map((key) => [key, RENDERED[`core/${key.slice("controls/".length)}`]])),
     );
   });
 });

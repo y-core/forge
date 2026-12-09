@@ -116,3 +116,12 @@ describe("cva — compoundVariants", () => {
     expect(reads).toBe(readsAtDefinition);
   });
 });
+
+describe("cva — a value outside the variant map", () => {
+  it("resolves a value naming an inherited Object.prototype key to no class", () => {
+    const button = cva({ base: "btn", variants: { size: { sm: "h-8" } } });
+    for (const value of ["constructor", "toString", "__proto__"]) {
+      expect(button({ size: value as "sm" })).toBe("btn");
+    }
+  });
+});

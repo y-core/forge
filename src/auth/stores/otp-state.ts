@@ -15,11 +15,11 @@ function spentState(row: OtpGuessRow | undefined): OtpState | null {
   return { token: row.token, attempts: row.attempts, issuedAt: row.issued_at, expiresAt: row.expires_at };
 }
 
-const COLUMNS = sql`auth_otp_state.token AS token, auth_otp_budget.attempts AS attempts,
+const columns = sql`auth_otp_state.token AS token, auth_otp_budget.attempts AS attempts,
   auth_otp_state.issued_at AS issued_at, auth_otp_state.expires_at AS expires_at`;
-const LIVE = sql`FROM auth_otp_state JOIN auth_otp_budget ON auth_otp_budget.user_id = auth_otp_state.user_id`;
+const live = sql`FROM auth_otp_state JOIN auth_otp_budget ON auth_otp_budget.user_id = auth_otp_state.user_id`;
 
-/** Creates the `OtpStateStore` over a SQL database — both counters decided by the statement, never by a prior read. @public */
+/** Creates the `OtpStateStore` over a SQL database. @public */
 export function createOtpStateStore(db: D1Client): OtpStateStore {
   return {
     async issue(userId, state, cooldownMs, binding, maxPending) {
@@ -56,7 +56,7 @@ export function createOtpStateStore(db: D1Client): OtpStateStore {
         sql`UPDATE auth_otp_budget SET locked_at = ${at}
             WHERE user_id = ${key} AND locked_at IS NULL AND failed_total >= ${budget.ceiling}`,
         authSecurityEventStatement(
-          { userKey: key, type: "otp-locked", factorKind: "email-otp", keep: origin.keep, adminKey: null, at },
+          { userKey: key, type: "otp-locked", factorKind: "email-otp", sessionTokenHash: origin.sessionTokenHash, adminKey: null, at },
           sql`changes() > 0`,
         ),
         sql`UPDATE auth_otp_budget
@@ -83,7 +83,7 @@ export function createOtpStateStore(db: D1Client): OtpStateStore {
       const key = uuidKey(userId);
       if (!key) return ok(null);
       const outcome = await db.queryOne<OtpStateRow>(
-        sql`SELECT ${COLUMNS} ${LIVE}
+        sql`SELECT ${columns} ${live}
             WHERE auth_otp_state.user_id = ${key} AND auth_otp_state.binding = ${binding} AND auth_otp_state.expires_at > ${at}`,
       );
       return outcome.ok ? ok(outcome.data ? readOtpState(outcome.data) : null) : err(storeError("otpState.read", outcome.error));
@@ -108,7 +108,7 @@ export function createOtpStateStore(db: D1Client): OtpStateStore {
       const outcome = await db.batch<{ guesses: number }>([
         sql`SELECT failed_total - 1 AS guesses FROM auth_otp_budget WHERE user_id = ${key}`,
         authSecurityEventStatement(
-          { userKey: key, type: "factor-guesses", factorKind: "email-otp", keep: origin.keep, adminKey: null, at },
+          { userKey: key, type: "factor-guesses", factorKind: "email-otp", sessionTokenHash: origin.sessionTokenHash, adminKey: null, at },
           sql`EXISTS (SELECT 1 FROM auth_otp_budget WHERE user_id = ${key} AND failed_total - 1 >= ${guessFloor})`,
         ),
         sql`DELETE FROM auth_otp_state WHERE user_id = ${key}`,
@@ -125,7 +125,7 @@ export function createOtpStateStore(db: D1Client): OtpStateStore {
       const outcome = await db.batch([
         sql`UPDATE auth_otp_budget SET failed_total = 0, locked_at = NULL WHERE user_id = ${key} AND locked_at = ${lockedAt}`,
         authSecurityEventStatement(
-          { userKey: key, type: "locks-cleared", factorKind: "email-otp", keep: null, adminKey: null, at },
+          { userKey: key, type: "locks-cleared", factorKind: "email-otp", sessionTokenHash: null, adminKey: null, at },
           sql`changes() > 0`,
         ),
       ]);

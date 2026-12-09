@@ -1,5 +1,3 @@
-/** SSR barrel for `@y-core/forge/ui/chrome`. @public */
-
 export type { DockHideAbove, DockItem, DockProps } from "./types";
 export { Dock } from "./dock";
 export type { NavCollapsedAs, NavDrawerEdge, NavDrawerGlyph, NavPlacement, NavbarProps } from "./types";

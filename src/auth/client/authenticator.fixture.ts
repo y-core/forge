@@ -1,6 +1,6 @@
 import type { CDPSession, Page } from "@playwright/test";
 
-/** Attaches a CDP virtual authenticator, so `navigator.credentials` runs a real ceremony. @internal */
+/** Attaches a CDP virtual authenticator. @internal */
 export async function addVirtualAuthenticator(
   page: Page,
   options: { prf?: boolean } = {},

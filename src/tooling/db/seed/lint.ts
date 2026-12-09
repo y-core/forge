@@ -2,14 +2,13 @@ import { lintStatements, splitSqlStatements } from "../migrate/lint";
 import { sqlLineAt } from "../sql";
 import type { LintFinding, LintRule, Seed } from "../types";
 
-/** The migration rules a seed is also held to: the ones that empty a table or reach outside the database. @internal */
-export const SEED_MIGRATION_RULES: readonly LintRule[] = ["unbounded-update", "unbounded-delete", "attach-database"];
+const SEED_MIGRATION_RULES: readonly LintRule[] = ["unbounded-update", "unbounded-delete", "attach-database"];
 
 /** Reports an INSERT with no `OR IGNORE`, `OR REPLACE` or `ON CONFLICT`, which a second run would duplicate or refuse, and the migration rules a seed is held to. @internal */
 export function lintSeed(file: string, sql: string): LintFinding[] {
   const findings: LintFinding[] = [];
   for (const statement of splitSqlStatements(sql)) {
-    const at = statement.masked.search(/\bINSERT\s+INTO\b/i);
+    const at = statement.masked.search(/\bINSERT\s+(?:OR\s+(?!IGNORE\b|REPLACE\b)[A-Z]+\s+)?INTO\b/i);
     if (at === -1 || /\bON\s+CONFLICT\b/i.test(statement.masked)) continue;
     findings.push({
       rule: "seed-insert-not-idempotent",

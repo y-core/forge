@@ -74,6 +74,14 @@ describe("openBunD1()", () => {
     await expect(db.binding.prepare("INSERT INTO posts (id, user_id) VALUES (1, 99)").run()).rejects.toThrow("FOREIGN KEY constraint failed");
   });
 
+  it("refuses at bind an undefined and a plain object, as D1 does", () => {
+    const insert = db.binding.prepare("INSERT INTO users (id, email) VALUES (?, ?)");
+    expect(() => insert.bind(1, undefined)).toThrow(new Error("D1_TYPE_ERROR: Type 'undefined' not supported for value 'undefined'"));
+    expect(() => insert.bind(1, { email: "a@example.com" })).toThrow(
+      new Error("D1_TYPE_ERROR: Type 'object' not supported for value '[object Object]'"),
+    );
+  });
+
   it("rolls the whole batch back when one statement fails", async () => {
     const insert = db.binding.prepare("INSERT INTO users (id, email) VALUES (?, ?)");
 

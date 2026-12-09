@@ -1,6 +1,6 @@
 import { v } from "../validation/mod";
 
-/** Maximum allowed form body size in bytes. Default: 100 KB. */
+/** Default form body cap, in bytes. */
 export const FORM_MAX_BYTES_DEFAULT = 100 * 1024;
 
 /** How long a CSRF token verifies by default, in milliseconds: 24 hours. @public */

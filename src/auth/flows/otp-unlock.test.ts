@@ -17,8 +17,8 @@ import type { AuthSqlite } from "../stores/schema.fixture";
 import { createOtpUnlockFlow } from "./otp-unlock";
 import type { AuthOtpUnlockFlow } from "./types";
 
-const ADA = generateUuidv7();
-const BOB = generateUuidv7();
+const fixedAda = generateUuidv7();
+const fixedBob = generateUuidv7();
 const LOCKED_AT = 1_760_000_000_000;
 const AT = LOCKED_AT + 1_000;
 
@@ -34,7 +34,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await sqlite.d1.reset();
-  for (const userId of [ADA, BOB]) {
+  for (const userId of [fixedAda, fixedBob]) {
     await sqlite.signUp(userId);
     await lockAt(userId, LOCKED_AT);
   }
@@ -74,19 +74,19 @@ const CLEARED = { failed_total: 0, locked_at: null };
 
 describe("createOtpUnlockFlow — confirm", () => {
   it("clears the lock the link was minted against, records it once and answers whose account it was", async () => {
-    const token = await encodeAuthOtpUnlockToken(keys, { userId: ADA, lockedAt: LOCKED_AT }, LOCKED_AT);
-    expect({ confirmed: await flow.confirm(token, AT), lock: await lockOf(ADA), events: await clearedEvents(ADA) }).toEqual({
-      confirmed: { ok: true, data: { userId: ADA } },
+    const token = await encodeAuthOtpUnlockToken(keys, { userId: fixedAda, lockedAt: LOCKED_AT }, LOCKED_AT);
+    expect({ confirmed: await flow.confirm(token, AT), lock: await lockOf(fixedAda), events: await clearedEvents(fixedAda) }).toEqual({
+      confirmed: { ok: true, data: { userId: fixedAda } },
       lock: CLEARED,
       events: 1,
     });
   });
 
   it("spends the link, so a second use answers consumed and records nothing more", async () => {
-    const token = await encodeAuthOtpUnlockToken(keys, { userId: ADA, lockedAt: LOCKED_AT }, LOCKED_AT);
+    const token = await encodeAuthOtpUnlockToken(keys, { userId: fixedAda, lockedAt: LOCKED_AT }, LOCKED_AT);
     await flow.confirm(token, AT);
-    await lockAt(ADA, LOCKED_AT);
-    expect({ again: await flow.confirm(token, AT + 1), lock: await lockOf(ADA), events: await clearedEvents(ADA) }).toEqual({
+    await lockAt(fixedAda, LOCKED_AT);
+    expect({ again: await flow.confirm(token, AT + 1), lock: await lockOf(fixedAda), events: await clearedEvents(fixedAda) }).toEqual({
       again: { ok: false, error: "consumed" },
       lock: LOCKED,
       events: 1,
@@ -94,21 +94,21 @@ describe("createOtpUnlockFlow — confirm", () => {
   });
 
   it("holds the link until the last millisecond of its lifetime and refuses it from then on", async () => {
-    const token = await encodeAuthOtpUnlockToken(keys, { userId: ADA, lockedAt: LOCKED_AT }, LOCKED_AT);
+    const token = await encodeAuthOtpUnlockToken(keys, { userId: fixedAda, lockedAt: LOCKED_AT }, LOCKED_AT);
     const expired = await flow.confirm(token, LOCKED_AT + AUTH_OTP_UNLOCK_TTL_MS);
     const lastMoment = await flow.confirm(token, LOCKED_AT + AUTH_OTP_UNLOCK_TTL_MS - 1);
-    expect({ expired, lastMoment }).toEqual({ expired: { ok: false, error: "expired" }, lastMoment: { ok: true, data: { userId: ADA } } });
+    expect({ expired, lastMoment }).toEqual({ expired: { ok: false, error: "expired" }, lastMoment: { ok: true, data: { userId: fixedAda } } });
   });
 
   it("refuses a link from an earlier lock as stale once the account was unlocked and locked again", async () => {
-    const earlier = await encodeAuthOtpUnlockToken(keys, { userId: ADA, lockedAt: LOCKED_AT }, LOCKED_AT);
-    const current = await encodeAuthOtpUnlockToken(keys, { userId: ADA, lockedAt: LOCKED_AT + 500 }, LOCKED_AT + 500);
-    await flow.confirm(await encodeAuthOtpUnlockToken(keys, { userId: ADA, lockedAt: LOCKED_AT }, LOCKED_AT + 1), AT);
-    await lockAt(ADA, LOCKED_AT + 500);
-    expect({ earlier: await flow.confirm(earlier, AT), lock: await lockOf(ADA), current: await flow.confirm(current, AT) }).toEqual({
+    const earlier = await encodeAuthOtpUnlockToken(keys, { userId: fixedAda, lockedAt: LOCKED_AT }, LOCKED_AT);
+    const current = await encodeAuthOtpUnlockToken(keys, { userId: fixedAda, lockedAt: LOCKED_AT + 500 }, LOCKED_AT + 500);
+    await flow.confirm(await encodeAuthOtpUnlockToken(keys, { userId: fixedAda, lockedAt: LOCKED_AT }, LOCKED_AT + 1), AT);
+    await lockAt(fixedAda, LOCKED_AT + 500);
+    expect({ earlier: await flow.confirm(earlier, AT), lock: await lockOf(fixedAda), current: await flow.confirm(current, AT) }).toEqual({
       earlier: { ok: false, error: "stale" },
       lock: { failed_total: AUTH_OTP_GUESS_CEILING, locked_at: LOCKED_AT + 500 },
-      current: { ok: true, data: { userId: ADA } },
+      current: { ok: true, data: { userId: fixedAda } },
     });
   });
 
@@ -116,33 +116,33 @@ describe("createOtpUnlockFlow — confirm", () => {
     const changeLink = await encodeAuthToken(
       keys,
       "identity",
-      ["approve", ADA, "ada@example.test", String(LOCKED_AT), "new@example.test"].map((field) => base64urlEncode(utf8Encode(field))).join("."),
+      ["approve", fixedAda, "ada@example.test", String(LOCKED_AT), "new@example.test"].map((field) => base64urlEncode(utf8Encode(field))).join("."),
       AUTH_OTP_UNLOCK_TTL_MS,
       { now: LOCKED_AT },
     );
-    const codeToken = await encodeAuthToken(keys, "verify", `${ADA}\u0000123456`, AUTH_OTP_UNLOCK_TTL_MS, { now: LOCKED_AT });
-    const real = await encodeAuthOtpUnlockToken(keys, { userId: ADA, lockedAt: LOCKED_AT }, LOCKED_AT);
+    const codeToken = await encodeAuthToken(keys, "verify", `${fixedAda}\u0000123456`, AUTH_OTP_UNLOCK_TTL_MS, { now: LOCKED_AT });
+    const real = await encodeAuthOtpUnlockToken(keys, { userId: fixedAda, lockedAt: LOCKED_AT }, LOCKED_AT);
     const tampered = `${real.slice(0, 20)}${real[20] === "A" ? "B" : "A"}${real.slice(21)}`;
     const outcomes = [await flow.confirm(changeLink, AT), await flow.confirm(codeToken, AT), await flow.confirm(tampered, AT)];
-    expect({ outcomes, lock: await lockOf(ADA), real: await flow.confirm(real, AT) }).toEqual({
+    expect({ outcomes, lock: await lockOf(fixedAda), real: await flow.confirm(real, AT) }).toEqual({
       outcomes: outcomes.map(() => ({ ok: false, error: "unrecognized" })),
       lock: LOCKED,
-      real: { ok: true, data: { userId: ADA } },
+      real: { ok: true, data: { userId: fixedAda } },
     });
   });
 
   it("unlocks only the account the link names, and refuses a link naming another account at this one's stamp as stale", async () => {
-    await lockAt(BOB, LOCKED_AT + 7);
-    const adas = await encodeAuthOtpUnlockToken(keys, { userId: ADA, lockedAt: LOCKED_AT }, LOCKED_AT);
-    const bobAtAdas = await encodeAuthOtpUnlockToken(keys, { userId: BOB, lockedAt: LOCKED_AT }, LOCKED_AT);
+    await lockAt(fixedBob, LOCKED_AT + 7);
+    const adas = await encodeAuthOtpUnlockToken(keys, { userId: fixedAda, lockedAt: LOCKED_AT }, LOCKED_AT);
+    const bobAtAdas = await encodeAuthOtpUnlockToken(keys, { userId: fixedBob, lockedAt: LOCKED_AT }, LOCKED_AT);
     expect({
       ada: await flow.confirm(adas, AT),
-      bobAfterAda: await lockOf(BOB),
+      bobAfterAda: await lockOf(fixedBob),
       crossed: await flow.confirm(bobAtAdas, AT),
-      bob: await lockOf(BOB),
-      bobEvents: await clearedEvents(BOB),
+      bob: await lockOf(fixedBob),
+      bobEvents: await clearedEvents(fixedBob),
     }).toEqual({
-      ada: { ok: true, data: { userId: ADA } },
+      ada: { ok: true, data: { userId: fixedAda } },
       bobAfterAda: { failed_total: AUTH_OTP_GUESS_CEILING, locked_at: LOCKED_AT + 7 },
       crossed: { ok: false, error: "stale" },
       bob: { failed_total: AUTH_OTP_GUESS_CEILING, locked_at: LOCKED_AT + 7 },
@@ -151,7 +151,7 @@ describe("createOtpUnlockFlow — confirm", () => {
   });
 
   it("answers unavailable where the nonce store or the state store fails, never success", async () => {
-    const token = await encodeAuthOtpUnlockToken(keys, { userId: ADA, lockedAt: LOCKED_AT }, LOCKED_AT);
+    const token = await encodeAuthOtpUnlockToken(keys, { userId: fixedAda, lockedAt: LOCKED_AT }, LOCKED_AT);
     const outage = new AuthStoreError("unavailable", "d1");
     const state = createOtpStateStore(sqlite.client);
     const nonceDown = createOtpUnlockFlow({ keys, state, nonces: { markConsumed: async () => err(outage) } });
@@ -160,7 +160,7 @@ describe("createOtpUnlockFlow — confirm", () => {
       state: { ...state, unlock: async () => err(outage) },
       nonces: { markConsumed: async () => ok(true) },
     });
-    expect([await nonceDown.confirm(token, AT), await stateDown.confirm(token, AT), await lockOf(ADA)]).toEqual([
+    expect([await nonceDown.confirm(token, AT), await stateDown.confirm(token, AT), await lockOf(fixedAda)]).toEqual([
       { ok: false, error: "unavailable" },
       { ok: false, error: "unavailable" },
       LOCKED,
@@ -170,22 +170,22 @@ describe("createOtpUnlockFlow — confirm", () => {
 
 describe("createOtpUnlockFlow — inspect", () => {
   it("reads the link without spending it, so a prefetch leaves it usable", async () => {
-    const token = await encodeAuthOtpUnlockToken(keys, { userId: ADA, lockedAt: LOCKED_AT }, LOCKED_AT);
+    const token = await encodeAuthOtpUnlockToken(keys, { userId: fixedAda, lockedAt: LOCKED_AT }, LOCKED_AT);
     expect({
       first: await flow.inspect(token, AT),
       second: await flow.inspect(token, AT),
-      lock: await lockOf(ADA),
+      lock: await lockOf(fixedAda),
       confirmed: await flow.confirm(token, AT),
     }).toEqual({
       first: { ok: true, data: undefined },
       second: { ok: true, data: undefined },
       lock: LOCKED,
-      confirmed: { ok: true, data: { userId: ADA } },
+      confirmed: { ok: true, data: { userId: fixedAda } },
     });
   });
 
   it("refuses a lapsed link and a foreign one as the confirm would", async () => {
-    const token = await encodeAuthOtpUnlockToken(keys, { userId: ADA, lockedAt: LOCKED_AT }, LOCKED_AT);
+    const token = await encodeAuthOtpUnlockToken(keys, { userId: fixedAda, lockedAt: LOCKED_AT }, LOCKED_AT);
     expect([await flow.inspect(token, LOCKED_AT + AUTH_OTP_UNLOCK_TTL_MS), await flow.inspect("garbage", AT)]).toEqual([
       { ok: false, error: "expired" },
       { ok: false, error: "unrecognized" },

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page, Route } from "@playwright/test";
+import { RequestContext } from "@remix-run/fetch-router";
 
 import { createPageShell } from "../../app/shell";
 import { jsx } from "../../render/jsx/jsx-runtime";
@@ -41,7 +42,7 @@ const BODY_SCRIPT_PAGE = `<!doctype html><html><head><title>Next</title></head>
 
 async function shellPage(): Promise<string> {
   const shell = createPageShell({ script: "/bundle.js" });
-  const node = await shell(undefined as never, jsx("h1", { id: "next-title", children: "Next" }), {
+  const node = await shell(new RequestContext(new Request("http://forge.test/next")) as never, jsx("h1", { id: "next-title", children: "Next" }), {
     mount: "probe",
     page: "next",
     meta: { title: "Next" },

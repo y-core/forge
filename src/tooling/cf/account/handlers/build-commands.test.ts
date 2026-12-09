@@ -63,7 +63,7 @@ const refusal = ({ status, codes = [], message = "upstream refusal" }: Failure) 
     { status },
   );
 
-function fakeCloudflare(account: FakeAccount) {
+function createFakeCloudflare(account: FakeAccount) {
   const sent: { method: string; path: string }[] = [];
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const url = new URL(String(input));
@@ -89,7 +89,7 @@ function ctx(fetch: typeof globalThis.fetch): HandlerContext {
 }
 
 async function reconcile(configPath: string, account: FakeAccount) {
-  const cloudflare = fakeCloudflare(account);
+  const cloudflare = createFakeCloudflare(account);
   const handler = createBuildCommandsHandler(configPath);
   const { results, notes } = await handler.reconcile(handler.extract({ name: "worker" }), ctx(cloudflare.fetch));
   return { results, notes, sent: cloudflare.sent };
@@ -136,9 +136,7 @@ describe("createBuildCommandsHandler — a command that bypasses forge", () => {
 
   it("judges an unset command as Cloudflare's default", async () => {
     const { results } = await reconcile(withScripts({}), { settings: production(null) });
-    expect(results).toEqual([
-      row("drift", `production · unset, so Workers Builds runs "npx wrangler deploy" runs "npx wrangler deploy" directly — ${PRODUCTION_FIX}`),
-    ]);
+    expect(results).toEqual([row("drift", `production · unset, so Workers Builds runs "npx wrangler deploy" directly — ${PRODUCTION_FIX}`)]);
   });
 
   it("names wrangler reached through a script", async () => {
@@ -158,7 +156,10 @@ describe("createBuildCommandsHandler — a command that bypasses forge", () => {
   it("reports a command that runs no forge deploy", async () => {
     const { results } = await reconcile(withScripts({}), { settings: production("./deploy.sh") });
     expect(results).toEqual([
-      row("drift", `production · "./deploy.sh" runs neither \`forge cf apply --commit\` nor \`forge cf deploy\` — ${PRODUCTION_FIX}`),
+      row(
+        "drift",
+        `production · "./deploy.sh" runs neither \`forge cf apply --commit\` nor \`forge cf deploy\` without \`--check\` — ${PRODUCTION_FIX}`,
+      ),
     ]);
   });
 });
@@ -203,7 +204,20 @@ describe("createBuildCommandsHandler — a forge verb wrong for its scope", () =
   it("reports a production forge cf apply without --commit as drift, since it deploys nothing", async () => {
     const { results } = await reconcile(withScripts({}), { settings: production("forge cf apply") });
     expect(results).toEqual([
-      row("drift", `production · "forge cf apply" runs neither \`forge cf apply --commit\` nor \`forge cf deploy\` — ${PRODUCTION_FIX}`),
+      row(
+        "drift",
+        `production · "forge cf apply" runs neither \`forge cf apply --commit\` nor \`forge cf deploy\` without \`--check\` — ${PRODUCTION_FIX}`,
+      ),
+    ]);
+  });
+
+  it("reports a production forge cf deploy --check alone as drift, since it judges and deploys nothing", async () => {
+    const { results } = await reconcile(withScripts({}), { settings: production("forge cf deploy --check") });
+    expect(results).toEqual([
+      row(
+        "drift",
+        `production · "forge cf deploy --check" runs neither \`forge cf apply --commit\` nor \`forge cf deploy\` without \`--check\` — ${PRODUCTION_FIX}`,
+      ),
     ]);
   });
 
@@ -215,7 +229,7 @@ describe("createBuildCommandsHandler — a forge verb wrong for its scope", () =
   it("names the previews verbs for a previews command that runs no forge", async () => {
     const { results } = await reconcile(withScripts({}), { settings: scoped("forge cf deploy", "./preview.sh") });
     expect(results[1]).toEqual(
-      row("drift", `previews · "./preview.sh" runs neither \`forge cf preview\` nor \`forge cf upload\` — ${PREVIEWS_FIX}`),
+      row("drift", `previews · "./preview.sh" runs neither \`forge cf preview\` nor \`forge cf upload\` without \`--check\` — ${PREVIEWS_FIX}`),
     );
   });
 });
@@ -336,7 +350,7 @@ describe("createBuildCommandsHandler — what it cannot judge", () => {
   });
 
   it("reports any other settings failure as an error that fails the run", async () => {
-    const { results } = await reconcile(withScripts({}), { failSettings: { status: 500, codes: [1234], message: "Internal failure" } });
+    const { results } = await reconcile(withScripts({}), { failSettings: { status: 409, codes: [1234], message: "Internal failure" } });
     expect(results).toHaveLength(1);
     expect(results[0]?.action).toBe("error");
     expect(isRunFailing(results)).toBe(true);
@@ -386,7 +400,7 @@ describe("createBuildCommandsHandler — each Preview's own command", () => {
 
   it("judges an unset command, or unset settings, as Cloudflare's Preview default", async () => {
     const { results } = await previewsOf({ previews: [preview("a", null), preview("b", null, { settings: null })] });
-    const unset = 'unset, so Workers Builds runs "npx wrangler preview" runs "npx wrangler preview" directly';
+    const unset = 'unset, so Workers Builds runs "npx wrangler preview" directly';
     expect(results.slice(2)).toEqual([
       row("drift", `preview "a" · ${unset} — ${PREVIEWS_FIX}`),
       row("drift", `preview "b" · ${unset} — ${PREVIEWS_FIX}`),
@@ -418,7 +432,7 @@ describe("createBuildCommandsHandler — each Preview's own command", () => {
   });
 
   it("reports any other listing failure as one error row that fails the run", async () => {
-    const { results } = await previewsOf({ failPreviews: { status: 500, codes: [1234] } });
+    const { results } = await previewsOf({ failPreviews: { status: 409, codes: [1234] } });
     expect(results).toHaveLength(3);
     expect(results[2]?.action).toBe("error");
     expect(results[2]?.detail).toContain("previews");
@@ -444,7 +458,7 @@ describe("createBuildCommandsHandler — each Preview's own command", () => {
   it("reports any other failure reading one Preview as an error row naming its branch", async () => {
     const { results } = await previewsOf({
       previews: [preview("a", "forge cf preview"), preview("b", "forge cf preview")],
-      failPreview: { "id-b": { status: 500, codes: [1234] } },
+      failPreview: { "id-b": { status: 409, codes: [1234] } },
     });
     expect(results[2]).toEqual(row("in-sync", 'preview "a" · "forge cf preview"'));
     expect(results[3]?.action).toBe("error");

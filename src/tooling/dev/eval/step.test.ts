@@ -4,13 +4,13 @@ import { join } from "node:path";
 
 import { evalCheckStep } from "./step";
 import { removeAll, SAMPLE_FILES, sampleSpec, writeTaskDir } from "./task.fixture";
-import { fakeWorld } from "./world.fixture";
+import { answerChecksCleanly, createFakeWorld } from "./world.fixture";
 
 const roots: string[] = [];
 afterAll(() => removeAll(roots));
 
-function worldWithTask(): ReturnType<typeof fakeWorld> {
-  const w = fakeWorld();
+function worldWithTask(): ReturnType<typeof createFakeWorld> {
+  const w = createFakeWorld();
   roots.push(w.root);
   const { root, dir } = writeTaskDir(sampleSpec(), SAMPLE_FILES);
   roots.push(root);
@@ -18,10 +18,17 @@ function worldWithTask(): ReturnType<typeof fakeWorld> {
   return w;
 }
 
-const failures = async (w: ReturnType<typeof fakeWorld>) =>
+const failures = async (w: ReturnType<typeof createFakeWorld>) =>
   (await evalCheckStep({}, w.env).run("scheduled")).findings.map((finding) => [finding.level, finding.message, finding.file]);
 
 describe("evalCheckStep()", () => {
+  it("passes with no finding when every task checks clean", async () => {
+    const w = worldWithTask();
+    answerChecksCleanly(w);
+    const result = await evalCheckStep({}, w.env).run("scheduled");
+    expect([result.ok, result.findings]).toEqual([true, []]);
+  });
+
   it("fails when a plant does not fire its own trap", async () => {
     const w = worldWithTask();
     w.answers.diff = () => "";
@@ -46,7 +53,7 @@ describe("evalCheckStep()", () => {
   });
 
   it("refuses to pass when there is no task to check", async () => {
-    const w = fakeWorld();
+    const w = createFakeWorld();
     roots.push(w.root);
     expect((await evalCheckStep({}, w.env).run("scheduled")).ok).toBe(false);
   });

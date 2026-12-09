@@ -10,7 +10,7 @@ import { readPasskeyContract } from "./client/passkey";
 import { PASSKEY, PASSKEY_CSRF_HEADER_DEFAULT, PASSKEY_MODE_ATTR, PASSKEY_REDIRECT_FALLBACK, PASSKEY_SCOPE } from "./passkey-contract";
 import { PasskeyEnrollView } from "./web/views/passkey-enroll";
 import type { AuthPasskeyContract } from "./web/views/types";
-import { attrsOf, elementOf, fakeAuthIcon, valuesOf } from "./web/web.fixture";
+import { attrsOf, elementOf, createFakeAuthIcon, valuesOf } from "./web/web.fixture";
 
 const CONTRACT: AuthPasskeyContract = {
   mode: "registration",
@@ -28,7 +28,7 @@ async function enrolled(contract: AuthPasskeyContract): Promise<{ html: string; 
       contract={contract}
       exit={{ kind: "signout", path: "/auth/signout", csrfToken: "csrf-signout" }}
       email='ada@example.com'
-      icon={fakeAuthIcon}
+      icon={createFakeAuthIcon()}
     />,
   );
   return { html, root: new FakeElement("DIV", attrsOf(html, SCOPE_SELECTOR)) };

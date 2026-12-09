@@ -1,11 +1,11 @@
 import { describe, expect, it } from "bun:test";
 
-import { FakeEvent, fakeTree, installCssEscape } from "./dom.fixture";
+import { FakeEvent, createFakeTree, installCssEscape } from "./dom.fixture";
 import { mountExpandedState, mountExpandedStates } from "./popover-expanded";
 
 function scene(popupId = "p") {
   installCssEscape();
-  const { doc, el } = fakeTree();
+  const { doc, el } = createFakeTree();
   const popup = el("DIV", { id: popupId, popover: "auto" });
   const invoker = el("BUTTON", { "aria-controls": popupId, "aria-expanded": "false", id: "invoker" });
   const other = el("BUTTON", { "aria-controls": "elsewhere", "aria-expanded": "false", id: "other" });
@@ -81,7 +81,7 @@ describe("mountExpandedState", () => {
   });
 
   it("does nothing for a popup with no id, which no invoker could name", () => {
-    const { doc, el } = fakeTree();
+    const { doc, el } = createFakeTree();
     const popup = el("DIV", { popover: "auto" });
     const invoker = el("BUTTON", { "aria-controls": "", "aria-expanded": "false" });
     doc.root.append(popup, invoker);
@@ -92,8 +92,6 @@ describe("mountExpandedState", () => {
     expect(invoker.getAttribute("aria-expanded")).toBe("false");
   });
 
-  // The existing tests dispatch only `toggle`; `beforetoggle` is the one that lands inside the
-  // click that caused it, and its removal is invisible to a `toggle`-only dispatch.
   it("removes both listeners on dispose, the `beforetoggle` one included", () => {
     const { popup } = scene();
 
@@ -127,7 +125,7 @@ describe("mountExpandedState", () => {
 describe("mountExpandedStates", () => {
   it("mounts every popover inside the root, and the root itself when it is one", () => {
     installCssEscape();
-    const { doc, el } = fakeTree();
+    const { doc, el } = createFakeTree();
     const rail = el("NAV");
     const first = el("DIV", { id: "f1", popover: "auto" });
     const second = el("DIV", { id: "f2", popover: "auto" });
@@ -144,11 +142,16 @@ describe("mountExpandedStates", () => {
   });
 
   it("skips a root that carries no popover attribute of its own", () => {
-    const { doc, el } = fakeTree();
+    const { doc, el } = createFakeTree();
     const rail = el("NAV", { id: "rail" });
     doc.root.append(rail);
 
-    // No throw, and nothing mounted: the disposer is still callable.
-    expect(() => mountExpandedStates(rail as never)()).not.toThrow();
+    const dispose = mountExpandedStates(rail as never);
+
+    expect({ before: rail.listeners.get("beforetoggle")?.length ?? 0, toggle: rail.listeners.get("toggle")?.length ?? 0 }).toEqual({
+      before: 0,
+      toggle: 0,
+    });
+    expect(dispose).not.toThrow();
   });
 });

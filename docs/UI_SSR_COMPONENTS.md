@@ -67,7 +67,8 @@ compile error rather than a silent miss. `STEP_STATE_LABELS` stays a separate `a
 
 **The `Navbar` landmark is carved out and holds no key.** An unnamed `<nav>` already announces as "navigation", so a constant default replaces a
 correct platform default with a guess — and gives two Navbars on one page the same name, which the demonstrator's catalog spec (forge-starter
-`tests/unit/showcase/components.test.tsx`) catches.
+`tests/unit/showcase/components.test.tsx`) catches. `Dock` keeps `LABEL_DEFAULTS.dock` because it is not the same case: a
+page renders one Dock, and it is that page's primary navigation by construction, so its default is a fact rather than a guess.
 `aria-label` / `aria-labelledby` stay the consumer's, passed through. A key with no default would translate into a string forge never emits.
 
 **`Navbar`'s name is also deliberately not required at the type level, unlike every other container forge names.** Those refuse to compile unnamed,
@@ -182,11 +183,17 @@ trigger box, naming, open state, direction, dialog dismissal and tables — are 
 
 ### 1i. Native-input primitive decisions
 
-**`Switch` takes `labelPlacement` and publishes `data-label-position`** (`before` / `after`) for the label's side of the track. It is not an
+**`Switch` takes `labelPlacement` and publishes it as `data-label-placement`** (`before` / `after`) for the label's side of the track. It is not an
 orientation: orientation is the widget's own axis, a switch is always horizontal, and the two would fight the moment a stylesheet matched on either
 (§1m).
 
 **`ScrollArea` adds nothing to the platform's scrolling** — no hijacking, no synthetic thumb, no wheel listener.
+
+**`ToggleGroup` does not compose `Join`, because the two reach the joined shape through different cascades.** `Join` squares its children's inner
+corners and overlaps their borders by a negative margin, with child-combinator rules in `forge-ui.css`'s `utilities` layer that no class on a
+child can see. A `ToggleGroup` item drops its inner border and rounds only its end caps through `group-data-[orientation]` classes in its own
+recipe, which go through `cn`, so a caller's class on an item resolves against them and its pressed paint never sits under a neighbor's
+overlapping edge.
 
 **`Textarea` sizes to its content, and the two bounds either side of it are not optional.** `field-sizing-content` takes the height away from
 `rows`, so `h-auto` is needed to clear the fixed height `field-chrome` sets ([`UI_CLASS_COMPOSITION.md`][ucc-1e] §1e), and the control shall carry
@@ -224,6 +231,10 @@ and round-trips a `value` verbatim. Give any such id a reference and it shall ro
 **An item value that is one of the field's own message suffixes derives no item id.** `description` or `error` would make `${fieldId}-${value}` the
 group's own description or error id, so the item id is suppressed on the same reasoning as a whitespace-bearing value.
 
+**Never name a field `<group>-<value>` after a checkable group and one of its values in the same form.** `field-plan-pro` is both the id of a
+field named `plan-pro` and the item id of `value="pro"` in the group named `plan`, and every `for` and IDREF naming it resolves to whichever comes
+first. No derivation can tell the two apart, since a field name may hold any character an id may, so the rule is the caller's: rename the field.
+
 ### 1k. One consumption path, not two
 
 **JSX is the only component surface, and that is terminal** — there is no Custom Element mirror and none will be added. A consumer without the forge
@@ -257,7 +268,7 @@ other would turn a no-JS disclosure into a modal that needs `showModal()`, which
 ### 1m. The prop vocabulary
 
 **Draw every presentational prop from one vocabulary**, declared in `src/ui/contracts/vocabulary.ts` and `types.ts` — authoritative over the
-values; `src/ui/README.md` maps prop to component.
+values; a component's props interface says which of them it takes.
 
 <!-- rule:forge-no-variant-prop --> One name answering two questions — which color, and how much emphasis — is what would let `secondary` mean an
 outlined button and a filled chip at once. Asked separately the pair reads identically everywhere, and `resolveToneClasses`
@@ -460,7 +471,8 @@ so it takes the platform's `closerequest` default.
 **A `Table.Row`'s `selected` paints and does not announce, and a wide table is a named tab stop.** `aria-selected` is a supported state of role
 `row`, but it is only _meaningful_ inside a `grid` or `treegrid`; a `<tr>` in a plain `<table>` is a `row` in a `table`, which has no selection
 model to report it to, so the attribute would be inert while `data-selected` painted. APG's Table pattern is non-interactive by design and
-selectable rows are the Grid pattern, which brings a whole keyboard contract forge does not implement — so the state is a visual one and says so.
+selectable rows are the Grid pattern, which brings a whole keyboard contract forge does not implement — so the state is a visual one and says so,
+by a tint and a 2px bar on the row's leading cell, so it is never color alone (`forge-ui-not-color-alone`).
 **A caller who needs the selection announced puts a control in the row**: a checkbox in the first cell is announced natively, is operable, and is
 what a reader can act on, where an `aria-selected` on the row is neither. The scroll wrapper takes the shape `ScrollArea.Viewport` has — a named
 `<section>` that is an unconditional tab stop — because a browser makes an overflowing scroller focusable only when it holds nothing focusable, and

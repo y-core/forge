@@ -113,7 +113,6 @@ export function createAnsiCodes(level: ColorLevel): AnsiCodes {
     colors[`bg${name[0]?.toUpperCase()}${name.slice(1)}` as AnsiColor] = bg(30 + i);
     colors[`bg${name[0]?.toUpperCase()}${name.slice(1)}Bright` as AnsiColor] = bg(90 + i);
   });
-  // `gray` and `grey` alias bright black; neither is a color of its own.
   colors.gray = colors.blackBright;
   colors.grey = colors.blackBright;
   colors.bgGray = colors.bgBlackBright;

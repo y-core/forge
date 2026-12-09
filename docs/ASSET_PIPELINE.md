@@ -91,7 +91,8 @@ a `Cache-Control` that carries both values. `emitHeaders` therefore emits one ru
 `src/tooling/assets/pipeline.ts`, and `src/tooling/assets/README.md` says what a caller sees of it.
 
 `buildAll` is the standard entry for CI and `package.json` scripts. The per-stage functions exist because the CLI exposes each as its own
-subcommand, so a developer can rerun one stage alone.
+subcommand, so a developer can rerun one stage alone on an unhashed build. Only `buildAll` re-emits the generated module and `_headers` that
+name a hashed file, so a stage refuses to run while its hashed outputs are present, rather than delete what those files name.
 
 ### 2b. Hash and change detection
 
@@ -177,7 +178,7 @@ rather than a 500.
 sprite URL that silently resolves to nothing renders every glyph on the page as an empty `<use>`.
 
 Symbol-level data lives elsewhere: the per-symbol `viewBox` is generated into the `*_META` const at build time (§4), and a glyph's inner markup at
-runtime is `@y-core/forge/ui/assets/glyphs` (`src/ui/README.md`).
+runtime is `@y-core/forge/ui/assets` (`src/ui/README.md`).
 
 ---
 

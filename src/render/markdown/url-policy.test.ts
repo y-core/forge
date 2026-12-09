@@ -78,24 +78,24 @@ describe("createUrlPolicy", () => {
     "java\tscript:x",
   ];
   const RELATIVE_ONLY = [true, true, true, true, false, false, false, false, false, false, false, false, false, false, false];
-  const CRUCIBLE_EXPECTED: Record<string, boolean[]> = {
+  const HTTPS_MAILTO_EXPECTED: Record<string, boolean[]> = {
     href: [true, true, true, true, true, true, false, false, false, false, false, false, false, false, false],
     "xlink:href": [true, true, true, true, true, true, false, false, false, false, false, false, false, false, false],
     src: [true, true, true, true, true, false, false, false, false, false, false, false, false, false, false],
     title: RELATIVE_ONLY,
   };
 
-  it("rebuilds crucible's policy, https and mailto on a link and https on a source, and isSafeUrl answers exactly as it does", () => {
-    const crucible = createUrlPolicy({ linkProtocols: ["https", "mailto"], srcProtocols: ["https"] });
+  it("answers exactly as isSafeUrl does under https and mailto on a link and https on a source", () => {
+    const httpsMailto = createUrlPolicy({ linkProtocols: ["https", "mailto"], srcProtocols: ["https"] });
     for (const attribute of ATTRIBUTES) {
-      expect(VALUES.map((value) => crucible({ attribute, value }))).toEqual(CRUCIBLE_EXPECTED[attribute] as boolean[]);
-      expect(VALUES.map((value) => isSafeUrl({ attribute, value }))).toEqual(CRUCIBLE_EXPECTED[attribute] as boolean[]);
+      expect(VALUES.map((value) => httpsMailto({ attribute, value }))).toEqual(HTTPS_MAILTO_EXPECTED[attribute] as boolean[]);
+      expect(VALUES.map((value) => isSafeUrl({ attribute, value }))).toEqual(HTTPS_MAILTO_EXPECTED[attribute] as boolean[]);
     }
   });
 
-  it("rebuilds task-forge's policy, http, https and rooted paths on a link, refusing protocol-relative paths and hidden schemes", () => {
-    const taskForge = createUrlPolicy({ linkProtocols: ["http", "https"], srcProtocols: [] });
-    const href = (value: string) => taskForge({ attribute: "href", value });
+  it("admits http, https and rooted paths on a link under http and https, refusing protocol-relative paths and hidden schemes", () => {
+    const httpPolicy = createUrlPolicy({ linkProtocols: ["http", "https"], srcProtocols: [] });
+    const href = (value: string) => httpPolicy({ attribute: "href", value });
     expect(["http://x.test", "https://x.test", "/tasks/1", "/tasks/1#a"].map(href)).toEqual([true, true, true, true]);
     expect(
       [
@@ -112,13 +112,13 @@ describe("createUrlPolicy", () => {
         "data:text/html,x",
       ].map(href),
     ).toEqual([false, false, false, false, false, false, false, false, false, false, false]);
-    expect([taskForge({ attribute: "src", value: "https://x.test/a.png" }), taskForge({ attribute: "src", value: "/a.png" })]).toEqual([
+    expect([httpPolicy({ attribute: "src", value: "https://x.test/a.png" }), httpPolicy({ attribute: "src", value: "/a.png" })]).toEqual([
       false,
       true,
     ]);
   });
 
-  it("keeps an http link and a rooted path and drops a protocol-relative one when renderMarkdownHtml uses task-forge's policy", () => {
+  it("keeps an http link and a rooted path and drops a protocol-relative one when renderMarkdownHtml uses an http and https policy", () => {
     const allowsUrl = createUrlPolicy({ linkProtocols: ["http", "https"], srcProtocols: [] });
     const schema: HtmlSchema = {
       elements: { p: {}, a: { attributes: ["href"], urls: ["href"], requires: ["href"] } },
@@ -154,13 +154,13 @@ describe("createUrlPolicy", () => {
     expect(policy({ attribute: "href", value: "javascript:x" })).toBe(false);
   });
 
-  it("keeps a bare relative path and a fragment (task-forge: keeps only rooted paths)", () => {
-    const taskForge = createUrlPolicy({ linkProtocols: ["http", "https"], srcProtocols: [] });
-    expect([taskForge({ attribute: "href", value: "foo" }), taskForge({ attribute: "href", value: "#a" })]).toEqual([true, true]);
+  it("keeps a bare relative path and a fragment", () => {
+    const httpPolicy = createUrlPolicy({ linkProtocols: ["http", "https"], srcProtocols: [] });
+    expect([httpPolicy({ attribute: "href", value: "foo" }), httpPolicy({ attribute: "href", value: "#a" })]).toEqual([true, true]);
   });
 
-  it("refuses an uppercase http scheme (task-forge: keeps it)", () => {
-    const taskForge = createUrlPolicy({ linkProtocols: ["http", "https"], srcProtocols: [] });
-    expect(taskForge({ attribute: "href", value: "HTTP://x" })).toBe(false);
+  it("refuses an uppercase http scheme", () => {
+    const httpPolicy = createUrlPolicy({ linkProtocols: ["http", "https"], srcProtocols: [] });
+    expect(httpPolicy({ attribute: "href", value: "HTTP://x" })).toBe(false);
   });
 });

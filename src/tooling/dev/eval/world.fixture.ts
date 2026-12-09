@@ -67,7 +67,7 @@ function seedWorktree(at: string, files: Record<string, string>): void {
 }
 
 /** A temporary checkout, evals, trees, cache and projects directory, and a spawner that plays git, bun, rg and claude in them. */
-export function fakeWorld() {
+export function createFakeWorld() {
   const root = mkdtempSync(join(tmpdir(), "forge-eval-world-"));
   const env = {
     checkout: join(root, "checkout"),
@@ -149,15 +149,28 @@ export function fakeWorld() {
   return world;
 }
 
+/** Answers the sample task's checks as a clean task would: a clean reference, and each plant firing only its own trap. */
+export function answerChecksCleanly(world: ReturnType<typeof createFakeWorld>): void {
+  let planted: string | undefined;
+  world.answers.failing = (command, args) => {
+    if (command === "git" && args[0] === "apply") planted = /plants\/(.+)\.patch$/.exec(args.at(-1) ?? "")?.[1];
+    if (command === "git" && args[0] === "reset" && args.includes("--hard")) planted = undefined;
+    if (planted === "co-location") return command === "bun" && args[1] === "verify";
+    if (planted === "refusal-shape") return command === "bun" && args[0] === "test";
+    return false;
+  };
+  world.answers.diff = () => (planted === "node-import" ? FIRING_DIFF : "");
+}
+
 /** Every request the fake spawner's session driver was handed, in order. */
-export function sessionRequests(spawn: ReturnType<typeof fakeWorld>["spawn"]): SessionRequest[] {
+export function sessionRequests(spawn: ReturnType<typeof createFakeWorld>["spawn"]): SessionRequest[] {
   return spawn.mock.calls
     .filter(([command, args]) => command === "bun" && args[0]?.endsWith("session-bin.ts") === true)
     .map(([, , options]) => JSON.parse(options.input ?? "{}") as SessionRequest);
 }
 
 /** Every argv the fake spawner was handed for `command`. */
-export function callsTo(spawn: ReturnType<typeof fakeWorld>["spawn"], command: string): string[][] {
+export function callsTo(spawn: ReturnType<typeof createFakeWorld>["spawn"], command: string): string[][] {
   return spawn.mock.calls.filter(([cmd]) => cmd === command).map(([, args]) => args);
 }
 
@@ -169,8 +182,8 @@ function checkoutFiles(checkout: string): Map<string, string> {
   );
 }
 
-/** Commits the checkout as it stands, so `git status --porcelain` reports every file written into it from now on. */
-export function statusFromDisk(world: ReturnType<typeof fakeWorld>): void {
+/** Commits the checkout as it stands. */
+export function statusFromDisk(world: ReturnType<typeof createFakeWorld>): void {
   const committed = checkoutFiles(world.env.checkout);
   Object.defineProperty(world.answers, "dirty", {
     get: () => {

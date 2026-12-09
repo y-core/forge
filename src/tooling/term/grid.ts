@@ -8,11 +8,11 @@ function toColumn(spec: string | GridColumn): GridColumn {
   return typeof spec === "string" ? { key: spec } : spec;
 }
 
-function headerOf(column: GridColumn): string {
+function readHeader(column: GridColumn): string {
   return column.header ?? column.key;
 }
 
-function chromeWidth(count: number, border: BorderStyle, padding: number, gap: number): number {
+function measureChromeWidth(count: number, border: BorderStyle, padding: number, gap: number): number {
   const vertical = border.bodyJoin.width > 0 ? border.bodyJoin.width : gap;
   const left = border.bodyLeft.width + padding;
   const right = padding + border.bodyRight.width;
@@ -66,12 +66,16 @@ export function renderGrid(rows: readonly Readonly<Record<string, string>>[], op
   if (columns.length === 0) return [];
 
   const natural = columns.map((column) =>
-    Math.max(withHeader ? measureStringWidth(headerOf(column)) : 0, ...rows.map((row) => measureStringWidth(row[column.key] ?? ""))),
+    Math.max(withHeader ? measureStringWidth(readHeader(column)) : 0, ...rows.map((row) => measureStringWidth(row[column.key] ?? ""))),
   );
   const widths =
     options.maxWidth === undefined
       ? natural
-      : fit(natural, columns, Math.max(columns.length, options.maxWidth - indent.length - chromeWidth(columns.length, border, padding, gap)));
+      : fit(
+          natural,
+          columns,
+          Math.max(columns.length, options.maxWidth - indent.length - measureChromeWidth(columns.length, border, padding, gap)),
+        );
 
   const pad = " ".repeat(padding);
   const separator = pad + (border.bodyJoin.width > 0 ? border.bodyJoin.char : " ".repeat(gap)) + pad;
@@ -86,7 +90,7 @@ export function renderGrid(rows: readonly Readonly<Record<string, string>>[], op
   if (top !== null) lines.push(indent + top);
 
   if (withHeader) {
-    lines.push(body(columns.map(headerOf)));
+    lines.push(body(columns.map((column, i) => truncate(readHeader(column), widths[i] ?? 0).text)));
     const under = rule([border.joinLeft, border.joinBody, border.joinJoin, border.joinRight], widths, padding, gap);
     if (under !== null) lines.push(indent + under);
   }

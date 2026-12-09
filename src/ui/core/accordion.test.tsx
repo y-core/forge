@@ -2,7 +2,7 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import { describe, expect, it } from "bun:test";
 
-import { readAttributes, readClasses, findTag } from "../../testing/markup";
+import { readAttributes, readClasses, findElement } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { Accordion } from "./accordion";
 import { createIcon } from "./icon";
@@ -42,7 +42,7 @@ describe("Accordion", () => {
       </Accordion.Trigger>,
     );
 
-    expect(findTag(html).startsWith("<summary ")).toBe(true);
+    expect(findElement(html, "summary")).toBe(html);
     expect(readAttributes(html)).toEqual({ "data-slot": "accordion-trigger", id: "trg1", "data-testid": "trigger" });
   });
 
@@ -61,7 +61,7 @@ describe("Accordion", () => {
   it("renders a closed item, which is a details element carrying no open attribute", async () => {
     const html = await render(<Accordion.Item>Body</Accordion.Item>);
 
-    expect(findTag(html).startsWith("<details ")).toBe(true);
+    expect(findElement(html, "details")).toBe(html);
     expect(readAttributes(html)).toEqual({ "data-slot": "accordion-item" });
   });
 

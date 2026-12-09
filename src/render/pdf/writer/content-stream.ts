@@ -21,16 +21,12 @@ import type {
 } from "../types";
 import type { PdfComposition } from "./types";
 
-// A placeholder is the one thing the writer knows that layout did not: a band is laid out once, and
-// the page it lands on is only settled when the file is emitted.
-/** A run's words once the page it landed on is known, which is what the file actually carries. @internal */
+/** A run's words once the page it landed on is known. @internal */
 export function substitutedRun(node: PdfTextNode, at: PdfPagePosition): string {
   if (node.placeholder === undefined) return node.run;
   return String(node.placeholder === "page-count" ? at.count : at.index + 1);
 }
 
-// The name is derived from the face's position rather than from the face's own name: a hash of the
-// name collides, and the loser's runs then draw in the winner's glyphs with nothing disclosing it.
 /** The resource name the face at `index` of a document's `fonts` is addressed by. @internal */
 export function fontResource(index: number): string {
   return `E${index}`;
@@ -49,8 +45,7 @@ export function operatorsFor(
     case "text": {
       const embedded = node.embedded === undefined ? undefined : fonts?.find((font) => font.name === node.embedded);
       const run = substitutedRun(node, at);
-      // A viewer applies no shaping of its own, so a kern reaches the page only as a `TJ` number:
-      // plain `Tj` would draw every embedded run wider than measurement reserved for it.
+      // A viewer applies no shaping of its own, so a kern reaches the page only as a `TJ` number.
       const [set, operator] = embedded === undefined ? [`(${pdfString(run)})`, "Tj"] : [kernedArray(run, embedded), "TJ"];
       const resource = node.embedded === undefined ? (node.face === "bold" ? BOLD : REGULAR) : resources.font(node.embedded);
       return `BT /${resource} ${num(node.size)} Tf ${num(node.tracking)} Tc ${num(node.x)} ${num(up(node.y))} Td ${set} ${operator} ET`;
@@ -58,15 +53,13 @@ export function operatorsFor(
     case "path":
       return pathOperators(node, up, resources);
     case "image": {
-      // An image is drawn on the unit square, so the rectangle it fills is a transform rather than
-      // an argument — and the transform has to be bracketed or it scales everything after it.
+      // An image is drawn on the unit square, so its rectangle is a `cm` transform, bracketed so it scales nothing after it.
       const state = node.alpha === undefined ? "" : `/${resources.alpha(node.alpha)} gs `;
       const place = `${num(node.width)} 0 0 ${num(node.height)} ${num(node.x)} ${num(up(node.y + node.height))} cm`;
       return `q ${state}${place} /${resources.image(node.image)} Do Q`;
     }
     default: {
-      // An ink change persists until the next one, so its alpha is set outside any `q`/`Q` bracket —
-      // which is why closing a translucent run means naming an opaque ink rather than restoring one.
+      // An ink's alpha is set outside any `q`/`Q` bracket and persists, so a translucent run closes on an opaque ink.
       const alpha = node.ink[3];
       const state = alpha === undefined ? "" : `/${resources.alpha(alpha)} gs `;
       return `${state}${num(node.ink[0])} ${num(node.ink[1])} ${num(node.ink[2])} ${node.channel === "stroke" ? "RG" : "rg"}`;
@@ -85,8 +78,6 @@ function contentStreams(
     const at: PdfPagePosition = { index, count: pages.length };
     const drawn = page.nodes.map((node) => operatorsFor(node, paper.height, at, fonts, resources));
     if (!tagged) return drawn.join("\n");
-    // The tree points at a run by its marked-content id, so the bracket in the stream and the
-    // element in the tree are both derived from the same grouping rather than kept in step by hand.
     return markedRuns(page)
       .map((run) => [markedBracket(run), ...drawn.slice(run.from, run.to + 1), "EMC"].join("\n"))
       .join("\n");
@@ -103,11 +94,7 @@ export function composePdf(
   attachments?: readonly PdfAttachment[],
 ): PdfComposition {
   const faces = fonts ?? [];
-  // The pair is resources, not metrics: a node with no `embedded` is the only thing that can select
-  // F1 or F2, so a document where none does carries two font objects nothing points at.
   const base14 = pages.some((page) => page.nodes.some((node) => node.kind === "text" && node.embedded === undefined));
-  // A document embedding nothing keeps the pair it might have set in, which is what makes every
-  // document supplying no `fonts` byte-identical rather than merely tested to be.
   const writesBase14 = base14 || faces.length === 0;
   const images = new Map<PdfImage, number>();
   let next = 3 + (writesBase14 ? 2 : 0) + faces.length;
@@ -123,8 +110,6 @@ export function composePdf(
     fonts,
     tagging,
     streams: contentStreams(pages, paper, resources, fonts, tagging !== undefined),
-    // Built here and not in the writer, because the writer and the outline both read it — and each
-    // walk of every node is a traversal a render has to pay for.
     structure: structureTreeOf(pages),
     resources,
     images,

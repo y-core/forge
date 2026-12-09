@@ -4,7 +4,7 @@ import { countQuery, D1_QUERY_BUDGET } from "./budget";
 import { classifyD1Error, D1Failure } from "./failure";
 import { D1_LIMITS } from "./limits";
 import { D1_RETRY_POLICY, retryWithBackoff } from "./retry";
-import { ROWS_WRITTEN_GUARD, withoutTrailingTerminators } from "./sql";
+import { ROWS_WRITTEN_GUARD, stripTrailingTerminators } from "./sql";
 import type {
   D1Client,
   D1ClientOptions,
@@ -20,10 +20,8 @@ import type {
   SqlFragment,
 } from "./types";
 
-// `changes` first: it is the exact "did my write match a row" signal every guard rests on, and the
-// one `ROWS_WRITTEN_GUARD` is built from. `rows_written` is an IO metric that counts index rows too.
-function writtenOf(meta: D1Result["meta"]): { rowsWritten: number; lastRowId?: number | null } {
-  return { rowsWritten: meta.changes ?? meta.rows_written ?? 0, ...(meta.last_row_id !== undefined ? { lastRowId: meta.last_row_id } : {}) };
+function readWrittenRows(meta: D1Result["meta"]): { rowsWritten: number; lastRowId?: number | null } {
+  return { rowsWritten: meta.changes ?? 0, ...(meta.last_row_id !== undefined ? { lastRowId: meta.last_row_id } : {}) };
 }
 
 interface Answer<T> {
@@ -31,24 +29,24 @@ interface Answer<T> {
   metas: readonly D1Result["meta"][];
 }
 
-function costOf(metas: readonly D1Result["meta"][]): D1Cost | undefined {
+function sumCost(metas: readonly D1Result["meta"][]): D1Cost | undefined {
   if (!metas.some((meta) => meta.rows_read !== undefined || meta.rows_written !== undefined || meta.duration !== undefined)) return undefined;
   const sum = (pick: (meta: D1Result["meta"]) => number | undefined) => metas.reduce((total, meta) => total + (pick(meta) ?? 0), 0);
   return { rowsRead: sum((meta) => meta.rows_read), rowsWritten: sum((meta) => meta.rows_written), durationMs: sum((meta) => meta.duration) };
 }
 
-function servedByOf(metas: readonly D1Result["meta"][]): D1ServedBy | undefined {
+function readServedBy(metas: readonly D1Result["meta"][]): D1ServedBy | undefined {
   const placed = metas.find((meta) => meta.served_by_region !== undefined || meta.served_by_primary !== undefined);
   return placed === undefined ? undefined : { region: placed.served_by_region ?? null, primary: placed.served_by_primary ?? null };
 }
 
-function totalAttemptsOf(metas: readonly D1Result["meta"][]): number {
+function countTotalAttempts(metas: readonly D1Result["meta"][]): number {
   return Math.max(1, ...metas.map((meta) => meta.total_attempts ?? 1));
 }
 
 const encoder = new TextEncoder();
 
-function oversized(fragments: readonly SqlFragment[]): D1Failure | null {
+function findOversizedFragment(fragments: readonly SqlFragment[]): D1Failure | null {
   for (const [i, fragment] of fragments.entries()) {
     const at = fragments.length === 1 ? "the statement" : `statement ${i + 1}`;
     if (fragment.params.length > D1_LIMITS.boundParams) {
@@ -69,7 +67,7 @@ function oversized(fragments: readonly SqlFragment[]): D1Failure | null {
 const SELECT = /^\s*SELECT\b/i;
 const PROSE = /'(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`|\[[^\]]*\]|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g;
 
-function limitsItself(text: string): boolean {
+function hasOwnLimit(text: string): boolean {
   let depth = 0;
   for (const [token] of text.replace(PROSE, (prose) => " ".repeat(prose.length)).matchAll(/[()]|\bLIMIT\b/gi)) {
     if (token === "(") depth += 1;
@@ -79,9 +77,9 @@ function limitsItself(text: string): boolean {
   return false;
 }
 
-function firstRowOf(fragment: SqlFragment): SqlFragment {
-  if (!SELECT.test(fragment.text) || limitsItself(fragment.text)) return fragment;
-  return { ...fragment, text: `${withoutTrailingTerminators(fragment.text)}\nLIMIT 1` };
+function limitToFirstRow(fragment: SqlFragment): SqlFragment {
+  if (!SELECT.test(fragment.text) || hasOwnLimit(fragment.text)) return fragment;
+  return { ...fragment, text: `${stripTrailingTerminators(fragment.text)}\nLIMIT 1` };
 }
 
 type CallOp = "batch" | "execute" | "query" | "queryOne";
@@ -93,10 +91,15 @@ async function call<T>(
   context: { policy: D1RetryPolicy; logger: Logger; slowQueryMs: number | undefined; budget: D1QueryBudget; tally: D1QueryTally | undefined },
   run: () => Promise<Answer<T>>,
 ): Promise<D1Outcome<T>> {
-  const outcome = await dispatch(fragments, retry, context.policy, run);
-  if (context.tally !== undefined && outcome.meta.attempts > 0) {
-    countQuery(context.tally, op === "batch" ? null : (fragments[0]?.text ?? null), context.budget, context.logger);
-  }
+  const { tally } = context;
+  const counted =
+    tally === undefined
+      ? run
+      : () => {
+          countQuery(tally, op === "batch" ? null : (fragments[0]?.text ?? null), context.budget, context.logger);
+          return run();
+        };
+  const outcome = await dispatch(fragments, retry, context.policy, counted);
   const { cost, servedBy } = outcome.meta;
   const record = {
     op,
@@ -117,7 +120,7 @@ async function dispatch<T>(
   policy: D1RetryPolicy,
   run: () => Promise<Answer<T>>,
 ): Promise<D1Outcome<T>> {
-  const refused = oversized(fragments);
+  const refused = findOversizedFragment(fragments);
   if (refused !== null) return { ok: false, error: refused, meta: { attempts: 0 } };
   const guarded = fragments.some((f) => f.text.includes(ROWS_WRITTEN_GUARD));
   let dispatches = 0;
@@ -130,10 +133,10 @@ async function dispatch<T>(
       (thrown) => retry && classifyD1Error(thrown, { guarded }).kind === "transient",
       policy,
     );
-    const cost = costOf(answer.metas);
-    const servedBy = servedByOf(answer.metas);
+    const cost = sumCost(answer.metas);
+    const servedBy = readServedBy(answer.metas);
     const meta = {
-      attempts: dispatches - 1 + totalAttemptsOf(answer.metas),
+      attempts: dispatches - 1 + countTotalAttempts(answer.metas),
       ...(cost === undefined ? {} : { cost }),
       ...(servedBy === undefined ? {} : { servedBy }),
     };
@@ -143,13 +146,13 @@ async function dispatch<T>(
   }
 }
 
-/** Creates a D1Client accepting only SqlFragment — raw string SQL is rejected by the type system, so bind parameters are enforced by construction. @public */
+/** Creates a D1Client that accepts only a `SqlFragment`. @public */
 export function createD1Client(db: D1Queryable, options?: D1ClientOptions): D1Client {
-  return clientCounting(db, options, undefined);
+  return createCountingClient(db, options, undefined);
 }
 
 /** A D1Client whose calls count against `tally`, the request's, where one is given. @internal */
-export function clientCounting(db: D1Queryable, options: D1ClientOptions | undefined, tally: D1QueryTally | undefined): D1Client {
+export function createCountingClient(db: D1Queryable, options: D1ClientOptions | undefined, tally: D1QueryTally | undefined): D1Client {
   const context = {
     logger: options?.logger ?? createLogger("storage/db", { minLevel: "warn" }),
     policy: { ...D1_RETRY_POLICY, ...options?.retry },
@@ -162,7 +165,7 @@ export function clientCounting(db: D1Queryable, options: D1ClientOptions | undef
     batch<T = unknown>(fragments: SqlFragment[], writeOptions?: D1WriteOptions) {
       return call("batch", fragments, writeOptions?.idempotent === true, context, async () => {
         const outcomes = await db.batch<T>(fragments.map((f) => db.prepare(f.text).bind(...f.params)));
-        return { data: outcomes.map((res) => ({ results: res.results, ...writtenOf(res.meta) })), metas: outcomes.map((res) => res.meta) };
+        return { data: outcomes.map((res) => ({ results: res.results, ...readWrittenRows(res.meta) })), metas: outcomes.map((res) => res.meta) };
       });
     },
 
@@ -172,7 +175,7 @@ export function clientCounting(db: D1Queryable, options: D1ClientOptions | undef
           .prepare(fragment.text)
           .bind(...fragment.params)
           .run();
-        return { data: writtenOf(res.meta), metas: [res.meta] };
+        return { data: readWrittenRows(res.meta), metas: [res.meta] };
       });
     },
 
@@ -187,7 +190,7 @@ export function clientCounting(db: D1Queryable, options: D1ClientOptions | undef
     },
 
     queryOne<T = unknown>(fragment: SqlFragment) {
-      const sent = firstRowOf(fragment);
+      const sent = limitToFirstRow(fragment);
       // `first()` returns the row alone, without the `meta` that carries D1's own read retries.
       return call("queryOne", [sent], false, context, async () => {
         const res = await db

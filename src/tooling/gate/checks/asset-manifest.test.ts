@@ -89,13 +89,22 @@ describe("checkAssetManifest", () => {
     ]);
   });
 
-  it("reports a value escaping publicDir as the plain miss it is", async () => {
-    writeModule({ "js/main.js": "../../elsewhere/main.js" });
+  it("reports a value escaping publicDir even when the escaped file exists, relative or absolute", async () => {
+    const escaped = join(root, "elsewhere", "main.js");
+    mkdirSync(dirname(escaped), { recursive: true });
+    writeFileSync(escaped, "built");
+    writeModule({ "js/main.js": "../../elsewhere/main.js", "js/other.js": escaped });
 
     const result = await run();
+    const outside = "the value resolves outside `public/assets`, where no request for it is served";
 
-    expect(result.ok).toBe(false);
-    expect(result.findings.map((f) => f.message)).toEqual(["`js/main.js` maps to `../../elsewhere/main.js`, which is not under `public/assets`"]);
+    expect([result.ok, result.findings.map((f) => [f.message, f.detail])]).toEqual([
+      false,
+      [
+        ["`js/main.js` maps to `../../elsewhere/main.js`, which is not under `public/assets`", [outside]],
+        [`\`js/other.js\` maps to \`${escaped}\`, which is not under \`public/assets\``, [outside]],
+      ],
+    ]);
   });
 
   it("passes a types-only artifact in a static run, whose paths no build has produced", async () => {
@@ -142,6 +151,17 @@ describe("checkAssetManifest", () => {
     expect(result.ok).toBe(false);
     expect(result.findings.map((f) => f.message)).toEqual(["`.forge/assets.ts` not found"]);
     expect(result.summary).toBe("asset manifest: no emitted module");
+  });
+
+  it("fails a DATA block holding a line the reader cannot parse, rather than reading it as empty", async () => {
+    writeRaw(`${BUILD_HEADER}\nconst DATA: Record<string, string> = {\n  "app.js": "/assets/app.abc.js"\n};\n`);
+
+    const result = await run();
+
+    expect(result.ok).toBe(false);
+    expect(result.findings.map((f) => f.message)).toEqual([
+      '`.forge/assets.ts` is not a module the build writes: the `DATA` line `"app.js": "/assets/app.abc.js"` is not an entry the build writes',
+    ]);
   });
 
   it("fails on a file with no DATA block, distinctly from an empty manifest", async () => {

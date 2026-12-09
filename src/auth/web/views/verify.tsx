@@ -26,15 +26,15 @@ const SECOND_MS = 1000;
 const MINUTE_SECONDS = 60;
 
 function waitFor(ms: number): string {
-  const seconds = Math.round(ms / SECOND_MS);
-  if (seconds < MINUTE_SECONDS) return `${seconds} seconds`;
-  const minutes = Math.round(seconds / MINUTE_SECONDS);
+  const seconds = Math.max(1, Math.ceil(ms / SECOND_MS));
+  if (seconds < MINUTE_SECONDS) return seconds === 1 ? "1 second" : `${seconds} seconds`;
+  const minutes = Math.ceil(seconds / MINUTE_SECONDS);
   return minutes === 1 ? "a minute" : `${minutes} minutes`;
 }
 
-// "If another code was due" and never "we sent one": a page that reported the difference would be
-// telling an anonymous visitor whether the address it just named has an account here.
 function resentNotice(resendWaitMs: number | undefined): string {
+  // Never "we sent one": a page that reported the difference would be telling an anonymous visitor
+  // whether the address it just named has an account here.
   const asked = "If another code was due, it is on its way — check your inbox.";
   return resendWaitMs === undefined ? asked : `${asked} You can ask again in ${waitFor(resendWaitMs)}.`;
 }

@@ -1,6 +1,8 @@
+import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
 
 import { CliError } from "../../cli/errors";
+import { assembleSchemaModel, schemaModelSelects } from "./introspect";
 import { columnRowType, emitRowTypes, rowInterfaceName } from "./row-types";
 import type { SchemaColumn, SchemaModel, SchemaTable } from "./types";
 
@@ -14,12 +16,32 @@ function table(name: string, columns: readonly SchemaColumn[], over: Partial<Sch
   return { name, columns, constraints: [], strict: false, withoutRowid: false, foreignKeys: [], sql: "", ...over };
 }
 
+function introspectTable(ddl: string): SchemaTable {
+  const db = new Database(":memory:");
+  try {
+    db.run(ddl);
+    const selects = schemaModelSelects();
+    const read = (sql: string) => db.query(sql).all() as Record<string, unknown>[];
+    const [only] = assembleSchemaModel({
+      inventory: read(selects.inventory),
+      columns: read(selects.columns),
+      indexList: read(selects.indexList),
+      indexColumns: read(selects.indexColumns),
+      foreignKeys: read(selects.foreignKeys),
+    }).tables;
+    if (only === undefined) throw new Error(`${ddl} introspected to no table`);
+    return only;
+  } finally {
+    db.close();
+  }
+}
+
 function model(tables: readonly SchemaTable[]): SchemaModel {
   return { tables, indexes: [], triggers: [], views: [] };
 }
 
-const USERS = table("users", [column("id", "INTEGER", { pk: 1 }), column("email", "TEXT", { notnull: true })], { strict: true });
-const POSTS = table("posts", [column("id", "INTEGER", { pk: 1 }), column("user_id", "INTEGER", { notnull: true }), column("body", "TEXT")], {
+const fixedUsers = table("users", [column("id", "INTEGER", { pk: 1 }), column("email", "TEXT", { notnull: true })], { strict: true });
+const fixedPosts = table("posts", [column("id", "INTEGER", { pk: 1 }), column("user_id", "INTEGER", { notnull: true }), column("body", "TEXT")], {
   strict: true,
 });
 
@@ -45,8 +67,12 @@ export interface Tables {
 const typeOf = (type: string, over: Partial<SchemaTable> = {}): string => columnRowType(table("t", [], over), column("c", type, { notnull: true }));
 
 describe("columnRowType()", () => {
-  it("reads an INT affinity as a number", () => {
-    expect(["INT", "INTEGER", "BIGINT", "UNSIGNED BIG INT"].map((type) => typeOf(type))).toEqual(["number", "number", "number", "number"]);
+  it("reads an INT affinity as a number on a STRICT table, and as a number or the text SQLite keeps when it is not one on a plain table", () => {
+    const types = ["INT", "INTEGER", "BIGINT", "UNSIGNED BIG INT"];
+    expect([types.map((type) => typeOf(type, { strict: true })), new Set(types.map((type) => typeOf(type)))]).toEqual([
+      ["number", "number", "number", "number"],
+      new Set(["number | string"]),
+    ]);
   });
 
   it("reads a TEXT affinity as a string, whatever the case it was declared in", () => {
@@ -59,8 +85,8 @@ describe("columnRowType()", () => {
     ]);
   });
 
-  it("reads a BLOB as the byte array D1 returns", () => {
-    expect(typeOf("BLOB")).toBe("number[]");
+  it("reads a BLOB as the byte array D1 returns on a STRICT table, and as any value on a plain one, which stores what it is given", () => {
+    expect([typeOf("BLOB", { strict: true }), typeOf("BLOB")]).toEqual(["number[]", "number | string | number[]"]);
   });
 
   it("reads a column with no declared type as any value", () => {
@@ -77,7 +103,7 @@ describe("columnRowType()", () => {
   });
 
   it("applies SQLite's affinity precedence", () => {
-    expect([typeOf("CHARINT"), typeOf("FLOATING POINT"), typeOf("BLOBTEXT")]).toEqual(["number", "number", "string"]);
+    expect([typeOf("CHARINT"), typeOf("FLOATING POINT"), typeOf("BLOBTEXT")]).toEqual(["number | string", "number | string", "string"]);
     expect(typeOf("DOUBLE")).toBe("number | string");
   });
 
@@ -90,25 +116,22 @@ describe("columnRowType()", () => {
     expect([columnRowType(t, column("a", "TEXT", { notnull: true })), columnRowType(t, column("b", "TEXT"))]).toEqual(["string", "string | null"]);
   });
 
-  it("reads the rowid alias as never null", () => {
-    const id = column("id", "INTEGER", { pk: 1 });
-    expect(columnRowType(table("t", [id, column("v", "TEXT")]), id)).toBe("number");
-  });
-
-  it("reads an INT PRIMARY KEY as nullable, since it is not the rowid alias", () => {
-    const id = column("id", "INT", { pk: 1 });
-    expect(columnRowType(table("t", [id]), id)).toBe("number | null");
-  });
-
-  it("reads an INTEGER column of a composite key as nullable", () => {
-    const a = column("a", "INTEGER", { pk: 1 });
-    expect(columnRowType(table("t", [a, column("b", "INTEGER", { pk: 2 })]), a)).toBe("number | null");
-  });
-
-  it("reads an INTEGER PRIMARY KEY of a WITHOUT ROWID table by its notnull alone", () => {
-    const id = column("id", "INTEGER", { pk: 1 });
-    expect(columnRowType(table("t", [id], { withoutRowid: true }), id)).toBe("number | null");
-  });
+  for (const [ddl, type] of [
+    ["CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)", "number"],
+    ["CREATE TABLE t (id INTEGER PRIMARY KEY DESC, v TEXT)", "number | string | null"],
+    ["CREATE TABLE t (id INT PRIMARY KEY, v TEXT)", "number | string | null"],
+    ["CREATE TABLE t (id INTEGER, v TEXT, PRIMARY KEY (id, v))", "number | string | null"],
+    ["CREATE TABLE t (id INT PRIMARY KEY, v TEXT) STRICT", "number"],
+    ["CREATE TABLE t (id INTEGER, v TEXT, PRIMARY KEY (id, v)) STRICT", "number"],
+    ["CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT) WITHOUT ROWID", "number | string"],
+  ] as const) {
+    it(`reads the key column of \`${ddl}\`, as SQLite introspects it, as ${type}`, () => {
+      const read = introspectTable(ddl);
+      const id = read.columns[0];
+      if (id === undefined) throw new Error("the table has no column");
+      expect(columnRowType(read, id)).toBe(type);
+    });
+  }
 });
 
 describe("rowInterfaceName()", () => {
@@ -131,7 +154,7 @@ describe("rowInterfaceName()", () => {
 
 describe("emitRowTypes()", () => {
   it("emits one interface per table and the Tables map, in name order", () => {
-    expect(emitRowTypes(model([USERS, POSTS]))).toBe(USERS_POSTS_TEXT);
+    expect(emitRowTypes(model([fixedUsers, fixedPosts]))).toBe(USERS_POSTS_TEXT);
   });
 
   it("orders tables by code point rather than by UTF-16 unit", () => {
@@ -142,12 +165,16 @@ describe("emitRowTypes()", () => {
   it("keeps the columns in declared order and includes generated ones", () => {
     const text = emitRowTypes(
       model([
-        table("t", [
-          column("z", "TEXT", { notnull: true }),
-          column("a", "INTEGER", { notnull: true }),
-          column("virtual_total", "INTEGER", { hidden: 2 }),
-          column("stored_total", "INTEGER", { hidden: 3 }),
-        ]),
+        table(
+          "t",
+          [
+            column("z", "TEXT", { notnull: true }),
+            column("a", "INTEGER", { notnull: true }),
+            column("virtual_total", "INTEGER", { hidden: 2 }),
+            column("stored_total", "INTEGER", { hidden: 3 }),
+          ],
+          { strict: true },
+        ),
       ]),
     );
     expect(text).toContain(

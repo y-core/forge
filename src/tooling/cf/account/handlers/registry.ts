@@ -1,4 +1,4 @@
-import { SYNC_KINDS } from "../../kinds/kinds";
+import { syncKinds } from "../../kinds/kinds";
 import type { ResourceType } from "../../types";
 import { createBuildCommandsHandler } from "./build-commands";
 import { createBuildVarsHandler } from "./build-vars";
@@ -46,14 +46,7 @@ const SYNC_HANDLERS: { readonly [K in ResourceType]: (opts: HandlerBuildOptions)
   pipelines: () => pipelinesHandler,
 };
 
-/** Builds the full handler set for one invocation, in sync order, binding the Workers Builds handlers to the config's directory. */
+/** Builds the full handler set for one invocation, in sync order, binding the Workers Builds handlers to the config's directory. @internal */
 export function buildHandlers(opts: HandlerBuildOptions): ResourceHandler[] {
-  return SYNC_KINDS.map((kind) => SYNC_HANDLERS[kind.key](opts));
-}
-
-/** The handler set for a caller that has not said where its config is, defaulting to the CLI's own `wrangler.jsonc`. */
-export const defaultHandlers: ResourceHandler[] = buildHandlers({ configPath: "wrangler.jsonc" });
-
-export function findHandler(type: ResourceType): ResourceHandler | undefined {
-  return defaultHandlers.find((h) => h.type === type);
+  return syncKinds.map((kind) => SYNC_HANDLERS[kind.key](opts));
 }

@@ -2,8 +2,8 @@ import { describe, expect, it } from "bun:test";
 
 import { readAttribute, readAttributes, readClasses, findTag, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
+import { TONES } from "../contracts/vocabulary";
 import { Alert } from "./alert";
-import { TONES } from "./utils/tone";
 
 const callout = (props: Parameters<typeof Alert>[0] = {}) => render(<Alert {...props}>Message</Alert>);
 const textNodes = (html: string) => html.split(/<[^>]+>/).filter(Boolean);
@@ -40,11 +40,24 @@ describe("Alert", () => {
   });
 
   it("swaps the whole tone palette rather than overlaying a second one", async () => {
-    const { added, dropped } = diffClasses(await callout({ tone: "destructive" }), await callout());
-
-    expect(added.every((token) => token.startsWith("[--tone"))).toBe(true);
-    expect(dropped.every((token) => token.startsWith("[--tone"))).toBe(true);
-    expect(added.length).toBe(dropped.length);
+    expect(diffClasses(await callout({ tone: "destructive" }), await callout())).toEqual({
+      added: [
+        "[--tone:var(--color-destructive)]",
+        "[--tone-fg:var(--color-destructive-foreground)]",
+        "[--tone-text:var(--color-destructive-text)]",
+        "[--tone-soft:var(--color-status-danger-subtle)]",
+        "[--tone-soft-fg:var(--color-status-danger-subtle-foreground)]",
+        "[--tone-soft-border:var(--color-status-danger-border)]",
+      ],
+      dropped: [
+        "[--tone:var(--color-foreground)]",
+        "[--tone-fg:var(--color-background)]",
+        "[--tone-text:var(--color-foreground)]",
+        "[--tone-soft:var(--color-muted)]",
+        "[--tone-soft-fg:var(--color-foreground)]",
+        "[--tone-soft-border:var(--color-border)]",
+      ],
+    });
   });
 
   it("paints no hover fill on the panel in any tone or appearance, since the panel takes no pointer action", async () => {

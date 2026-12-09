@@ -1,9 +1,13 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 
+import { Forge } from "../../app/forge-app";
+import { applyMiddlewareChain } from "../../app/middleware-chain";
 import type { AppContext } from "../../context/types";
 import { createLogger } from "../../logging/logger";
 import { createTestContext } from "../../testing/context";
 import { createFakeD1 } from "../../testing/fakes";
+import { captureLogs } from "../../testing/logs";
+import { mapHandler } from "../../testing/route";
 import { resolveD1Client, validateD1Binding } from "./bindings";
 import { createD1Client } from "./client";
 import { createSchemaHealthMonitor } from "./health";
@@ -12,7 +16,7 @@ import type * as DbModule from "./mod";
 import { defineD1Binding } from "./mount";
 import { createD1Sessions } from "./session";
 import { sql } from "./sql";
-import type { D1DatabaseLike } from "./types";
+import type { D1BindingMount, D1DatabaseLike } from "./types";
 
 type Db = typeof DbModule;
 type Env = { DB: D1DatabaseLike };
@@ -93,6 +97,15 @@ describe("the node bundle of storage/db, with no request", () => {
     await expect(bundled()).resolves.toHaveProperty("createD1Client");
   });
 
+  it("answers a query built by its own sql as the source's client does", async () => {
+    const rows = () => createFakeD1((text) => (text.startsWith("SELECT id FROM users WHERE id = ?") ? [{ id: 7 }] : []));
+    const answered = async (db: Db) => {
+      const outcome = await db.createD1Client(rows()).queryOne(db.sql`SELECT id FROM users WHERE id = ${7}`);
+      return outcome.ok ? outcome.data : outcome.error;
+    };
+    expect([await answered(SOURCE), await answered(await bundled())]).toEqual([{ id: 7 }, { id: 7 }]);
+  });
+
   it("batches a createRowLoader's loads into one statement and answers each key as the source's loader does", async () => {
     async function loaded(db: Db) {
       const statements: string[] = [];
@@ -112,5 +125,46 @@ describe("the node bundle of storage/db, with no request", () => {
     }
     const expected = { statements: 1, rows: [{ id: 1, name: "a" }, { id: 2, name: "b" }, null] };
     expect([await loaded(SOURCE), await loaded(await bundled())]).toEqual([expected, expected]);
+  });
+});
+
+describe("the node bundle of storage/db, mounted in a request chain", () => {
+  async function servedThroughChain(mount: D1BindingMount<Record<string, unknown>>, query: boolean) {
+    const capture = captureLogs();
+    const app = new Forge();
+    applyMiddlewareChain(app, { csrf: false, securityHeaders: {}, logging: { channels: () => [capture.channel] }, globals: mount.globals });
+    mapHandler(app, "GET", "/", async (context) => {
+      if (query) await mount.client(context as never).query(sql`SELECT 1`);
+      return new Response("ok");
+    });
+    const written = (["log", "info", "warn", "error", "debug"] as const).map((method) => spyOn(console, method).mockImplementation(() => {}));
+    try {
+      const { status } = await app.request("/", {}, { DB: createFakeD1(() => [{ id: 1 }]) });
+      return {
+        status,
+        consoleLines: written.flatMap((spy) => spy.mock.calls),
+        fromDb: capture.records.filter((record) => record.data?.source === "storage/db"),
+        unhandled: capture.records
+          .filter((record) => record.message === "Unhandled error")
+          .map((record) => (record.data?.thrown as { type?: string } | undefined)?.type),
+      };
+    } finally {
+      for (const spy of written) spy.mockRestore();
+    }
+  }
+
+  it("answers 500 when its client is handed a request, logging the refusal and nothing from storage/db", async () => {
+    const mount = (await bundled()).defineD1Binding({ name: "DB" });
+    expect(await servedThroughChain({ ...mount, globals: [] }, true)).toEqual({
+      status: 500,
+      consoleLines: [],
+      fromDb: [],
+      unhandled: ["RequestFreeBundleError"],
+    });
+  });
+
+  it("answers 500 when its monitor is handed a request, logging the refusal and nothing from storage/db", async () => {
+    const mount = (await bundled()).defineD1Binding({ name: "DB" });
+    expect(await servedThroughChain(mount, false)).toEqual({ status: 500, consoleLines: [], fromDb: [], unhandled: ["RequestFreeBundleError"] });
   });
 });

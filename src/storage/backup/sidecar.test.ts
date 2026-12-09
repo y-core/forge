@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
 
-import { fakeBackupBucket } from "./backup.fixture";
+import { createFakeBackupBucket } from "./backup.fixture";
 import { D1BackupError } from "./errors";
-import { sidecarKey } from "./list";
+import { deriveSidecarKey } from "./list";
 import { parseSidecar, readD1Backup } from "./sidecar";
 import type { D1BackupSidecar } from "./types";
 
@@ -24,19 +24,19 @@ const SIDECAR: D1BackupSidecar = {
 
 describe("readD1Backup()", () => {
   it("reads back the sidecar kept beside the dump", async () => {
-    const bucket = fakeBackupBucket();
-    await bucket.put(sidecarKey(KEY), JSON.stringify(SIDECAR));
+    const bucket = createFakeBackupBucket();
+    await bucket.put(deriveSidecarKey(KEY), JSON.stringify(SIDECAR));
     expect(await readD1Backup(bucket, KEY)).toEqual(SIDECAR);
   });
 
   it("answers null for a dump with no sidecar", async () => {
-    expect(await readD1Backup(fakeBackupBucket(), KEY)).toBeNull();
+    expect(await readD1Backup(createFakeBackupBucket(), KEY)).toBeNull();
   });
 
   it("refuses a sidecar that is not JSON, is the wrong shape, or names another dump", async () => {
     for (const text of ["{", JSON.stringify({ ...SIDECAR, md5: "nope" }), JSON.stringify({ ...SIDECAR, key: "other.sql" })]) {
-      const bucket = fakeBackupBucket();
-      await bucket.put(sidecarKey(KEY), text);
+      const bucket = createFakeBackupBucket();
+      await bucket.put(deriveSidecarKey(KEY), text);
       const error = (await readD1Backup(bucket, KEY).catch((thrown: unknown) => thrown)) as D1BackupError;
       expect([error instanceof D1BackupError, error.kind]).toEqual([true, "malformed"]);
     }

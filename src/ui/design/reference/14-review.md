@@ -22,8 +22,8 @@ Run the parts below in order. The persona pass finds what the dimension pass can
 
 ## 1. Part 1 — the dimension pass
 
-<!-- rule:forge-ui-review-dimension-pass --> Walk the dimensions in the table below, in order. Score each one against the `reference/` file that
-owns it. A finding counts only if it can name the rule id it violates.
+<!-- rule:forge-ui-review-dimension-pass --> A hierarchy finding often explains a color finding, and reporting the color one first sends the fix to
+the wrong place. Score each dimension against the `reference/` file that owns it. A finding counts only if it can name the rule id it violates.
 
 | Dimension | What to check | Owned by |
 | --- | --- | --- |
@@ -39,25 +39,28 @@ owns it. A finding counts only if it can name the rule id it violates.
 | Accessibility | Heading order, focus ring, hit target, contrast, accessible names | `10-accessibility.md` and `floor.md` — every item here is Floor |
 | Density fit | Whether the dial setting matches the surface's signal | `12-density.md` |
 
-<!-- rule:forge-ui-review-both-themes -->
+<!-- rule:forge-ui-review-both-themes --> A pair can clear the floor on `:root` and fail on `.dark`, and a finding that does not name its theme
+sends the author to check the one that passes.
 
 ## 2. Part 2 — severity
 
 <!-- rule:forge-ui-review-severity-scale --> Two reviewers should give the same finding the same severity. That is the only test this scale
-answers to, so its boundaries sit where they are checkable rather than where they feel right.
+answers to, so its boundaries sit where they are checkable rather than where they feel right: a failing contrast pair in a footer is P0 and a
+slightly tight hero gap is P3, however the two look on screen.
 
 | Severity | Definition | Examples |
 | --- | --- | --- |
 | **P0** | A Floor violation, **or** a surface that cannot be used | Any rule in `floor.md`; a control unreachable by keyboard; an invisible focus ring; a pair that fails `forge-ui-contrast-floor`; a target that fails `forge-ui-hit-target`; no empty state on a collection that starts empty; a `p-[8px]` where `p-2` states the length; a fabricated metric |
 | **P1** | A Default state that does not exist, or a hierarchy inversion | No loading state on a region that waits for data; no retry beside an error that retrying fixes; three `primary` buttons; a `destructive` `Alert` on a routine confirmation |
-| **P2** | A Default violation with a real, nameable cost | An off-scale spacing length such as `p-[7px]`; a `Card` per row in a dense list; a `Badge default` on every row; an FAQ built from stacked cards |
+| **P2** | A Default violation with a real, nameable cost | An off-scale spacing length such as `p-[7px]`; a `Card` per row in a dense list; a filled (`soft` or `solid`) `Badge` as the neutral label on every row, against `forge-ui-hierarchy-badge-outline-first`; an FAQ built from stacked cards |
 | **P3** | A taste note, correct but costless | A `gap-3` that would read better at `gap-4`; a heading that could be one step larger |
 
 <!-- rule:forge-ui-review-floor-is-p0 --> A Floor finding stays at P0 when the surface looks fine, when the brief asked for the violation, and when
 the violation is small or in an unimportant corner. The Floor admits no override; that is what makes it the Floor rather than a strong default. A
 review that downgrades a Floor finding has changed the rule rather than applied it.
 
-<!-- rule:forge-ui-review-p3-budget -->
+<!-- rule:forge-ui-review-p3-budget --> A report where taste notes outnumber defects gets read as a taste document, and the P0s in it go
+unfixed.
 
 ## 3. Part 3 — personas
 
@@ -72,28 +75,29 @@ review that downgrades a Floor finding has changed the rule rather than applied 
 | Small viewport | Render at the narrowest supported width | A `ScrollArea` that swallows the page scroll; a table with no horizontal strategy; `h-screen` where `min-h-dvh` belongs; a toolbar whose targets collapse below `sm` |
 | Slow network | Render with the client bundle absent and with data pending | Whether the SSR markup is usable before hydration; whether a `Skeleton` matches the shape being awaited or a `Spinner` was used where the shape is known |
 
-<!-- rule:forge-ui-review-a11y-personas-always -->
+<!-- rule:forge-ui-review-a11y-personas-always --> Both passes surface P0s, and neither finding can be inferred from reading the markup.
 
 ## 4. Part 4 — the report
 
-<!-- rule:forge-ui-review-report-line --> Write one finding per line, with its fields in the order of the sample below and no prose paragraph
-around it:
+<!-- rule:forge-ui-review-report-line --> A line can be sorted, counted and re-checked one at a time, which a paragraph cannot. The fields run in
+the order of the sample below:
 
 ```text
-P0  forge-ui-focus-ring        src/routes/settings.tsx:84   Close button sets `outline-none` with no replacement ring — focus is invisible when tabbing.   Add `focus-visible:ring-2 focus-visible:ring-ring`.
+P0  forge-ui-focus-ring        src/routes/settings.tsx:84   Close button sets `outline-none` with no replacement ring — focus is invisible when tabbing.   Add `focus-ring`.
 P0  forge-ui-empty-state       src/routes/jobs.tsx:31       Job list renders nothing when the collection is empty on first load.   Render `EmptyState` with an `EmptyState.Description` and one `Button` in `EmptyState.Actions` that starts a job.
-P1  forge-ui-hierarchy-one-primary src/routes/jobs.tsx:9     Retry, Export and Archive all render at the default `primary` tone.   Keep Retry primary; give Export and Archive `tone='neutral' appearance='outline'`.
+P1  forge-ui-hierarchy-one-primary src/routes/jobs.tsx:9     Retry, Export and Archive all render at the default `primary` tone.   Keep Retry primary; give Export `tone='neutral' appearance='outline'` and Archive `tone='neutral' appearance='ghost'`.
 P2  forge-ui-density-gap-scale src/routes/jobs.tsx:47        Row padding is `p-[7px]`.   Use `p-2`.
 P3  <rule-id>                  src/routes/jobs.tsx:12        …   …
 ```
 
-<!-- rule:forge-ui-review-order-by-severity -->
+<!-- rule:forge-ui-review-order-by-severity --> A reader acts on the first screen of a report, so its order decides which findings get fixed.
 
-<!-- rule:forge-ui-review-no-rewrite -->
+<!-- rule:forge-ui-review-no-rewrite --> A rewrite carries its fixes without their reasons, so the author cannot tell which change answers
+which rule, or argue one.
 
 ### 4a. A finding with no rule id
 
-**A finding with no rule id is not a finding.** If you cannot name a rule id, the finding is one of exactly two cases, and you shall decide which:
+**A finding you cannot cite a rule id for is one of exactly two cases:**
 
 1. **The corpus is missing a rule.** The problem is real and terminates in a forge primitive, but no rule records it. Promote it to a new Default,
    in the form `UI_DESIGN_GUIDANCE.md` §2b sets, with an id of its own, and cite that id. Where the new rule lands is
@@ -104,4 +108,5 @@ P3  <rule-id>                  src/routes/jobs.tsx:12        …   …
 <!-- rule:forge-ui-review-unattributed-finding --> There is no third option, and that is what stops a review from becoming a list of things the
 reviewer would have done differently.
 
-<!-- rule:forge-ui-review-new-rule-lands-in-corpus -->
+<!-- rule:forge-ui-review-new-rule-lands-in-corpus --> A rule stated only in a report is gone when the report closes. In the `reference/` file
+that owns it, the next review inherits it.

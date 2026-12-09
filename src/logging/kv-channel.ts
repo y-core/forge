@@ -55,26 +55,25 @@ function boundMetadata(record: LogRecord): KvLogMetadata {
   const requestId = truncateCodePoints(record.data?.requestId != null ? String(record.data.requestId) : "", REQUEST_ID_CODE_POINTS_MAX);
   const timestamp = truncateCodePoints(record.timestamp, TIMESTAMP_CODE_POINTS_MAX);
 
-  const build = (messageCount: number, prefixCount: number, withRequestId: boolean): KvLogMetadata => ({
+  const build = (messageCount: number, prefixCount: number): KvLogMetadata => ({
     level: record.level,
     prefix: truncateCodePoints(record.prefix, prefixCount),
     message: truncateCodePoints(record.message, messageCount),
     timestamp,
-    ...(withRequestId && requestId ? { requestId } : {}),
+    ...(requestId ? { requestId } : {}),
   });
 
-  const full = build(MESSAGE_CODE_POINTS_MAX, PREFIX_CODE_POINTS_MAX, true);
+  const full = build(MESSAGE_CODE_POINTS_MAX, PREFIX_CODE_POINTS_MAX);
   if (serializedBytes(full) <= METADATA_BYTE_LIMIT) return full;
 
-  const messageCount = largestFitting((count) => build(count, PREFIX_CODE_POINTS_MAX, true), MESSAGE_CODE_POINTS_MAX);
-  const shrunkMessage = build(messageCount, PREFIX_CODE_POINTS_MAX, true);
+  const messageCount = largestFitting((count) => build(count, PREFIX_CODE_POINTS_MAX), MESSAGE_CODE_POINTS_MAX);
+  const shrunkMessage = build(messageCount, PREFIX_CODE_POINTS_MAX);
   if (serializedBytes(shrunkMessage) <= METADATA_BYTE_LIMIT) return shrunkMessage;
 
-  const prefixCount = largestFitting((count) => build(0, count, true), PREFIX_CODE_POINTS_MAX);
-  const shrunkPrefix = build(0, prefixCount, true);
-  if (serializedBytes(shrunkPrefix) <= METADATA_BYTE_LIMIT) return shrunkPrefix;
-
-  return { level: record.level, timestamp };
+  return build(
+    0,
+    largestFitting((count) => build(0, count), PREFIX_CODE_POINTS_MAX),
+  );
 }
 
 /** Log channel that writes records to Cloudflare KV under time-ordered keys and reads them back. @public */

@@ -1,35 +1,92 @@
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
 import process from "node:process";
 
 import { createCommand } from "../../cli/command";
 import { CliError } from "../../cli/errors";
 import { splitList } from "../../cli/parse";
 import type { CliContext } from "../../cli/types";
-import { PLAIN } from "../../term/color";
+import { stylePlain } from "../../term/color";
+import { renderSections } from "../../term/table";
 import type { Colorize } from "../../term/types";
+import type { TableOptions, TableSection } from "../../term/types";
 import { WORKERS_SCRIPTS_EDIT_PERMISSION } from "../api/endpoints";
 import { resolveCfAuth } from "../auth";
 import { listDeployments, readDeployment } from "../config/environment";
+import { locateWranglerConfig } from "../config/locate";
 import { loadWranglerConfig } from "../config/parse";
 import type { WriteOutcome } from "../config/types";
 import { writeWranglerConfig } from "../config/write";
-import { SYNC_KINDS } from "../kinds/kinds";
+import type { JudgedRemoteDeps } from "../dev/types";
+import { syncKinds } from "../kinds/kinds";
 import { describeSecretsProblem, repairSecretsConfig, assessSecretsConfig } from "../secrets/config";
-import { loadSecretDeclaration } from "../secrets/declaration";
 import { SECRETS_MODULE_DEFAULT } from "../secrets/fixtures";
-import { LOCAL_ENVIRONMENT, resolvePruneNames } from "../secrets/remote";
-import { renderSections } from "../table";
+import { LOCAL_ENVIRONMENT, loadDeclaredSecrets, resolvePruneNames } from "../secrets/remote";
 import { refusePagesConfig, WORKER_SURFACE } from "../target";
-import type { TableOptions, TableSection } from "../types";
 import type { PrefixStrategy, ResolvedPrefix, ResourceType, SyncAction, SyncNote, SyncResult, WranglerConfig } from "../types";
-import { ACTION_LABELS, RESOURCE_TYPES } from "../types";
+import { ACTION_LABELS, resourceTypes } from "../types";
+import { loadSiteConfigModule, SITE_CONFIG_DEFAULT } from "../zone/commands";
 import { syncBindings } from "./engine";
 import { buildHandlers } from "./handlers/registry";
 import type { SyncPass, SyncReport } from "./types";
 
-const SYNC_FLAGS = {
-  config: { type: "string" as const, short: "c", description: "Path to wrangler.jsonc", default: "wrangler.jsonc" },
+interface SectionSpec {
+  title: string;
+  alias: string;
+  note: string | ((prefix: ResolvedPrefix) => string);
+  types?: ResourceType[];
+  presence?: boolean;
+  withType?: boolean;
+}
+
+const SECTIONS: SectionSpec[] = [
+  {
+    title: "Pushed by the Next Deploy",
+    alias: "deploy",
+    note: "wrangler.jsonc declared keys; `deploy` writes them, sync only reports",
+    withType: true,
+  },
+  {
+    title: "Created by --commit",
+    alias: "secrets",
+    note: "Root slots generated remotely if missing; a stale name deleted only when --prune or --prune-key names it; nothing overwritten, nothing provided pushed",
+    types: ["secrets"],
+  },
+  {
+    title: "Provisioned by --commit",
+    alias: "provision",
+    note: (prefix) => `Bindings created as ${prefix ? `${prefix}_<BINDING>` : "<BINDING>"} with the id written back into wrangler.jsonc`,
+    types: syncKinds.filter((kind) => kind.sync.merge !== undefined).map((kind) => kind.key),
+    withType: true,
+  },
+  {
+    title: "Set by --commit",
+    alias: "build",
+    note: "Workers Builds variables derived from package.json; --commit creates or overwrites them in each build settings scope",
+    types: ["build_vars"],
+  },
+  {
+    title: "Checked, Never Written",
+    alias: "ci",
+    note: "Workers Builds deploy commands, and each auto-building Preview's own; production must run `forge cf apply --commit` or `forge cf deploy`, and previews and each Preview `forge cf preview` or `forge cf upload`, directly or through a package.json script. --commit never changes them",
+    types: ["build_commands"],
+    presence: false,
+  },
+];
+
+function typesFor(spec: SectionSpec): ResourceType[] {
+  if (spec.types) return spec.types;
+  const claimed = new Set(SECTIONS.flatMap((s) => s.types ?? []));
+  return resourceTypes.filter((t) => !claimed.has(t));
+}
+
+/** Flags shared by `cf sync` and `cf sync account`. @internal */
+export const SYNC_ACCOUNT_FLAGS = {
+  config: {
+    type: "string" as const,
+    short: "c",
+    description: "Path to the wrangler config. Defaults to wrangler.json, else wrangler.jsonc, as wrangler reads",
+  },
   env: {
     type: "string" as const,
     short: "e",
@@ -57,7 +114,7 @@ const SYNC_FLAGS = {
     type: "string" as const,
     short: "r",
     multiple: true as const,
-    description: "Categories (deploy, commit) or exact resource types to sync. Repeatable, and comma-separated lists are accepted",
+    description: `Categories (${SECTIONS.map((spec) => spec.alias).join(", ")}) or exact resource types to sync. Repeatable, and comma-separated lists are accepted`,
   },
   check: {
     type: "boolean" as const,
@@ -93,29 +150,16 @@ const SYNC_FLAGS = {
   },
 };
 
-const COMPOUND_ALIASES: Record<string, readonly string[]> = { commit: ["secrets", "provision"] };
-
 function aliasMap(): Map<string, ResourceType[]> {
-  const bySection = new Map(SECTIONS.map((spec) => [spec.alias, typesFor(spec)]));
-  const resolved = new Map(bySection);
-  for (const [name, parts] of Object.entries(COMPOUND_ALIASES)) {
-    resolved.set(
-      name,
-      parts.flatMap((part) => bySection.get(part) ?? []),
-    );
-  }
-  return resolved;
+  return new Map(SECTIONS.map((spec) => [spec.alias, typesFor(spec)]));
 }
 
 function resourceVocabulary(): string {
-  const categories = [...SECTIONS.map((s) => s.alias), ...Object.keys(COMPOUND_ALIASES)];
-  return `categories: ${categories.join(", ")}; types: ${RESOURCE_TYPES.join(", ")}`;
+  return `categories: ${SECTIONS.map((spec) => spec.alias).join(", ")}; types: ${resourceTypes.join(", ")}`;
 }
 
-/** Parses `--resources` into resource types, accepting a category name and rejecting unknown ones. */
+/** Parses `--resources` into resource types, accepting a category name and rejecting unknown ones. @internal */
 export function parseResources(raw: string | readonly string[] | undefined): ResourceType[] | undefined {
-  // An empty array is a repeatable flag's absence; `--resources ","` arrives as `[","]` and is
-  // still refused as empty.
   if (raw === undefined || (Array.isArray(raw) && raw.length === 0)) return undefined;
 
   const requested = splitList(raw);
@@ -123,7 +167,7 @@ export function parseResources(raw: string | readonly string[] | undefined): Res
     throw new CliError("invalid-args", `--resources was empty. Valid ${resourceVocabulary()}`);
   }
 
-  const known = new Set<string>(RESOURCE_TYPES);
+  const known = new Set<string>(resourceTypes);
   const byAlias = aliasMap();
 
   const unknown = requested.filter((r) => !known.has(r) && !byAlias.has(r));
@@ -131,8 +175,6 @@ export function parseResources(raw: string | readonly string[] | undefined): Res
     throw new CliError("invalid-args", `Unknown resource${unknown.length > 1 ? "s" : ""}: ${unknown.join(", ")}. Valid ${resourceVocabulary()}`);
   }
 
-  // Deduped: `-r commit,secrets` names `secrets` twice, and the engine's filter would then run
-  // that handler twice.
   return [...new Set(requested.flatMap((r) => byAlias.get(r) ?? [r as ResourceType]))];
 }
 
@@ -142,61 +184,7 @@ function resolvePrefixStrategy(flags: Record<string, unknown>): PrefixStrategy {
   return { kind: "project-name" };
 }
 
-interface SectionSpec {
-  title: string;
-  /** The word `--resources` accepts for this whole category. */
-  alias: string;
-  note: string | ((prefix: ResolvedPrefix) => string);
-  /** Absent means "everything no other section claimed". */
-  types?: ResourceType[];
-  presence?: boolean;
-  withType?: boolean;
-}
-
-const SECTIONS: SectionSpec[] = [
-  {
-    // The catch-all sits here rather than last: a binding this tool does not yet know about is
-    // bound by the deploy, so that is the safe default section for a new one.
-    title: "Pushed by the Next Deploy",
-    alias: "deploy",
-    note: "wrangler.jsonc declared keys; `deploy` writes them, sync only reports",
-    withType: true,
-  },
-  {
-    title: "Created by --commit",
-    alias: "secrets",
-    note: "Root slots generated remotely if missing; a stale name deleted only when --prune or --prune-key names it; nothing overwritten, nothing provided pushed",
-    types: ["secrets"],
-  },
-  {
-    title: "Provisioned by --commit",
-    alias: "provision",
-    note: (prefix) => `Bindings created as ${prefix ? `${prefix}_<BINDING>` : "<BINDING>"} with the id written back into wrangler.jsonc`,
-    types: SYNC_KINDS.filter((kind) => kind.sync.merge !== undefined).map((kind) => kind.key),
-    withType: true,
-  },
-  {
-    title: "Set by --commit",
-    alias: "build",
-    note: "Workers Builds variables derived from package.json; --commit creates or overwrites them in each build settings scope",
-    types: ["build_vars"],
-  },
-  {
-    title: "Checked, Never Written",
-    alias: "ci",
-    note: "Workers Builds deploy commands, and each auto-building Preview's own; production must run `forge cf apply --commit` or `forge cf deploy`, and previews and each Preview `forge cf preview` or `forge cf upload`, directly or through a package.json script. --commit never changes them",
-    types: ["build_commands"],
-    presence: false,
-  },
-];
-
-function typesFor(spec: SectionSpec): ResourceType[] {
-  if (spec.types) return spec.types;
-  const claimed = new Set(SECTIONS.flatMap((s) => s.types ?? []));
-  return RESOURCE_TYPES.filter((t) => !claimed.has(t));
-}
-
-/** Renders a sync action's label in the color its outcome class is shown in. @public */
+/** Renders a sync action's label in the color its outcome class is shown in. @internal */
 export function styleAction(action: SyncAction, style: Colorize): string {
   const label = ACTION_LABELS[action];
   switch (action) {
@@ -220,13 +208,12 @@ export function styleAction(action: SyncAction, style: Colorize): string {
     case "error":
       return style.red(label);
     case "unverified":
-      return style.dim(label);
-    default:
+    case "deploy-pushes":
       return style.dim(label);
   }
 }
 
-/** Whether a run's rows leave it failing: a row the tool could not resolve, or one it declined to write. @public */
+/** Whether a run's rows leave it failing: a row the tool could not resolve, or one it declined to write. @internal */
 export function isRunFailing(results: readonly SyncResult[], committed = false): boolean {
   return results.some((r) => r.action === "error" || r.action === "refused" || (committed && r.action === "would-adopt"));
 }
@@ -248,12 +235,13 @@ function sectionRows(results: SyncResult[], spec: SectionSpec, strip: (detail: s
   }));
 }
 
-/** The rows a reader would act on: neither settled nor left unqueried. */
+/** The rows a reader would act on: neither settled nor left unqueried. @internal */
 export function filterPendingRows(results: SyncResult[]): SyncResult[] {
   const settled = new Set<SyncResult["action"]>(["in-sync", "created", "adopted", "updated", "deleted", "unverified", "stale"]);
   return results.filter((r) => !settled.has(r.action) && r.remote !== undefined);
 }
 
+/** Closes a status-only sync with what `--commit` would create, update, delete or adopt. @internal */
 export function summarizeCommit(results: SyncResult[]): string {
   const count = (action: SyncResult["action"]) => results.filter((r) => r.action === action).length;
   const updates = results.filter((r) => r.action === "drift" && r.resourceType === "build_vars").length;
@@ -268,9 +256,8 @@ export function summarizeCommit(results: SyncResult[]): string {
   return `(status only — nothing was written.${commitClause}${adoptClause} Re-run with --commit to apply.)`;
 }
 
+/** Groups sync rows into the report's titled sections, each with its naming note and the notes about its resource types. @internal */
 export function buildSyncSections(results: SyncResult[], prefix: ResolvedPrefix, notes: SyncNote[], style: Colorize): TableSection[] {
-  // `SyncResult.detail` stays self-describing for programmatic callers, so the surface prefix is
-  // stripped here rather than omitted there.
   const surface = `${WORKER_SURFACE} · `;
   const strip = (detail: string) => (detail.startsWith(surface) ? detail.slice(surface.length) : detail);
 
@@ -290,6 +277,7 @@ export function buildSyncSections(results: SyncResult[], prefix: ResolvedPrefix,
   });
 }
 
+/** Prints a sync run as its titled tables under the Worker script's name, or says that no binding was found. @internal */
 export function printResults(
   results: SyncResult[],
   scriptName: string,
@@ -297,7 +285,7 @@ export function printResults(
   notes: SyncNote[] = [],
   options: TableOptions = {},
 ): void {
-  const style = options.style ?? PLAIN;
+  const style = options.style ?? stylePlain;
   if (results.length === 0 && notes.length === 0) {
     console.log("No bindings found.");
     return;
@@ -306,23 +294,12 @@ export function printResults(
   const sections = buildSyncSections(results, prefix, notes, style);
 
   console.log(`${style.bold(`${WORKER_SURFACE} · ${scriptName}`)}\n`);
-  // `Action` and `Detail` are prose and may wrap; every other column is an identifier, which
-  // truncates legibly but is no longer searchable once broken across two lines.
   console.log(renderSections(sections, { ...options, style, wrap: ["Action", "Detail"] }));
 }
 
-type LooseFlags = Record<string, string | string[] | boolean | undefined>;
+type LooseFlags = Record<string, string | string[] | boolean | null | undefined>;
 
-type Declaration = Awaited<ReturnType<typeof loadSecretDeclaration>>;
-
-async function loadCheckedDeclaration(configPath: string, flags: LooseFlags): Promise<Declaration> {
-  try {
-    return await loadSecretDeclaration(dirname(resolve(configPath)), flags.secrets as string | undefined);
-  } catch (error) {
-    if (!(error instanceof Error)) throw error;
-    throw new CliError("invalid-args", error.message);
-  }
-}
+type Declaration = Awaited<ReturnType<typeof loadDeclaredSecrets>>;
 
 function reconcileSecretsConfig(updated: WranglerConfig, definitions: Declaration, commit: boolean): { config: WranglerConfig; notes: SyncNote[] } {
   if (definitions === undefined) {
@@ -337,7 +314,7 @@ function reconcileSecretsConfig(updated: WranglerConfig, definitions: Declaratio
   return { config, notes };
 }
 
-function syncAccountId(config: WranglerConfig, env: string | undefined): string | undefined {
+function syncAccountId(config: WranglerConfig, env: string | null | undefined): string | undefined {
   const top = readDeployment(config, null);
   const accountId = top.ok ? top.data.effective.account_id : undefined;
   const reconciled = env === undefined ? listDeployments(config).filter((deployment) => deployment.env !== LOCAL_ENVIRONMENT) : [];
@@ -352,7 +329,7 @@ function syncAccountId(config: WranglerConfig, env: string | undefined): string 
   );
 }
 
-function refuseLocalEnvironment(env: string | undefined): void {
+function refuseLocalEnvironment(env: string | null | undefined): void {
   if (env !== LOCAL_ENVIRONMENT) return;
   throw new CliError(
     "invalid-args",
@@ -360,7 +337,8 @@ function refuseLocalEnvironment(env: string | undefined): void {
   );
 }
 
-export async function reconcileSyncAccount(flags: LooseFlags): Promise<SyncPass> {
+/** Validates the sync flags and reconciles the account's bindings, returning the report and the config to write back. @internal */
+export async function reconcileSyncAccount(flags: LooseFlags, remote: JudgedRemoteDeps = {}): Promise<SyncPass> {
   const commit = Boolean(flags.commit);
   if (!commit && flags.force) {
     throw new CliError("invalid-args", "--force only means something alongside --commit, which is what permits a write.");
@@ -374,17 +352,13 @@ export async function reconcileSyncAccount(flags: LooseFlags): Promise<SyncPass>
       "--check asks whether anything is pending; --commit applies it. Asking for both is asking whether the change you just made was needed.",
     );
   }
-  refuseLocalEnvironment(flags.env as string | undefined);
-  const configPath = (flags.config as string) ?? "wrangler.jsonc";
+  refuseLocalEnvironment(flags.env as string | null | undefined);
+  const configPath = locateWranglerConfig(process.cwd(), flags.config as string | undefined);
 
   const resources = parseResources(flags.resources as string[] | undefined);
-  // Loaded once, with its source text, so write-back splices offsets computed from
-  // bytes it actually validated rather than from a re-read after the API round-trip.
   const loaded = loadWranglerConfig(configPath);
-  // Also before the first request: a refused declaration found after `--commit` created
-  // resources would abort before their resolved IDs are written back.
-  const declaration = await loadCheckedDeclaration(configPath, flags);
-  const env = flags.env as string | undefined;
+  const declaration = await loadDeclaredSecrets(configPath, flags.secrets as string | undefined);
+  const env = flags.env as string | null | undefined;
   if (env !== undefined && !readDeployment(loaded.config, env).ok) {
     throw new CliError("invalid-args", `\`${env}\` is not an environment the wrangler config declares`);
   }
@@ -412,13 +386,17 @@ export async function reconcileSyncAccount(flags: LooseFlags): Promise<SyncPass>
     throw new CliError("invalid-args", "--prune-resource deletes provisioned resources, and --resources leaves the provision section out");
   }
 
-  if (commit) refusePagesConfig(loaded.config, loaded.config.name);
-  const auth = await resolveCfAuth({ env: process.env, scope: WORKERS_SCRIPTS_EDIT_PERMISSION, accountId: syncAccountId(loaded.config, env) });
+  refusePagesConfig(loaded.config, loaded.config.name);
+  const processEnv = remote.env ?? process.env;
+  const auth = await resolveCfAuth({
+    env: processEnv,
+    scope: WORKERS_SCRIPTS_EDIT_PERMISSION,
+    accountId: syncAccountId(loaded.config, env),
+    fetch: remote.fetch,
+  });
 
   const output = await syncBindings(
     loaded.config,
-    // `dryRun` is the engine's word for the same switch: without --commit, handlers
-    // read but never write.
     {
       auth,
       dryRun: !commit,
@@ -427,10 +405,10 @@ export async function reconcileSyncAccount(flags: LooseFlags): Promise<SyncPass>
       adopt: Boolean(flags.adopt),
       pruneResources,
       pruneData: Boolean(flags["prune-data"]),
+      processEnv,
     },
-    // Rebuilt per invocation so that handlers needing the resolved --config path
-    // — the Workers Builds ones, which read the package.json beside it — actually receive it.
-    buildHandlers({ configPath, secrets: { definitions: declaration, env, prune } }),
+    buildHandlers({ configPath, secrets: { definitions: declaration, env, prune, processEnv } }),
+    remote.fetch,
   );
 
   const secrets = reconcileSecretsConfig(output.updatedConfig, declaration, commit);
@@ -452,6 +430,7 @@ export async function reconcileSyncAccount(flags: LooseFlags): Promise<SyncPass>
   };
 }
 
+/** Writes a committed run's changed config back to disk, returning undefined when the run wrote nothing. @internal */
 export function commitSyncConfig(pass: SyncPass, force: boolean): WriteOutcome | undefined {
   if (!pass.report.committed || !pass.changed) return undefined;
   const write = writeWranglerConfig(pass.loaded, pass.updated, { force });
@@ -459,21 +438,18 @@ export function commitSyncConfig(pass: SyncPass, force: boolean): WriteOutcome |
   return write.data;
 }
 
-async function runSync(flags: LooseFlags, ctx?: CliContext): Promise<void> {
+/** Runs an account-scope reconciliation, for the bare `cf sync` and `cf sync account` alike. @internal */
+export async function runSyncAccount(flags: LooseFlags, ctx?: CliContext): Promise<void> {
   const commit = Boolean(flags.commit);
   const json = Boolean(flags.json);
-  // `--json` selects PLAIN before anything is rendered: the payload is data, and no escape
-  // sequence may reach a caller parsing stdout.
-  const style = json ? PLAIN : (ctx?.out ?? PLAIN);
+  const style = ctx?.out ?? stylePlain;
   const pass = await reconcileSyncAccount(flags);
   const { results, scriptName, prefix, notes } = pass.report;
 
-  // Absent a context — a direct programmatic call — no width is imposed and the grid is as wide
-  // as its content.
   if (!json) printResults(results, scriptName, prefix, notes, { style, ...(ctx === undefined ? {} : { width: ctx.width }) });
 
   if (!json) {
-    const untouched = describeUntouchedZone(process.cwd());
+    const untouched = await describeUntouchedZone(process.cwd());
     if (untouched !== null) console.log(`\n${style.dim(untouched)}`);
   }
 
@@ -485,16 +461,12 @@ async function runSync(flags: LooseFlags, ctx?: CliContext): Promise<void> {
     if (write !== undefined) {
       report = { ...pass.report, configWrite: { path: write.path, edits: write.edits, rewritten: Boolean(write.lost) } };
 
-      if (json) {
-        // Nothing but the document reaches stdout, or the caller has to parse around it.
-      } else if (write.lost) {
-        // The one destructive outcome `forge cf sync` has: comments and formatting are gone and cannot
-        // be recovered from the file. It is yellow because it is a warning, not a report.
+      if (!json && write.lost) {
         const { comments, unsupported } = write.lost;
         console.log(`\n${style.yellow(`Rewrote ${write.path} as plain JSON (--force).`)}`);
         console.log(`  lost: ${comments} comment${comments === 1 ? "" : "s"} and all original formatting`);
         console.log(`  changes that could not be spliced: ${unsupported.join(", ")}`);
-      } else if (write.written) {
+      } else if (!json && write.written) {
         console.log(
           `\n${style.green(`Updated ${write.path}`)} — ${write.edits} value${write.edits === 1 ? "" : "s"} spliced in; every other byte is unchanged.`,
         );
@@ -504,8 +476,6 @@ async function runSync(flags: LooseFlags, ctx?: CliContext): Promise<void> {
 
   if (json) console.log(JSON.stringify(report, null, 2));
 
-  // Signalled without returning early: a failing row must not suppress the
-  // write-back of the rows that did resolve.
   if (isRunFailing(results, commit)) process.exitCode = 1;
   else if (flags.check && report.pending > 0) process.exitCode = 1;
 }
@@ -523,21 +493,16 @@ function describeUnmatchedPrune(results: readonly SyncResult[], names: readonly 
 export const SYNC_ACCOUNT_DESCRIPTION =
   "Compare the account's bindings, vars and secrets against the remote and report on them. Read-only unless --commit, which creates the missing resources and writes resolved IDs back into the config";
 
-/** Flags shared by `cf sync` and `cf sync account`. @internal */
-export const SYNC_ACCOUNT_FLAGS = SYNC_FLAGS;
-
-/** Runs an account-scope reconciliation. Shared by the bare `cf sync` and by `cf sync account`. @internal */
-export function runSyncAccount(flags: LooseFlags, ctx?: CliContext): Promise<void> {
-  return runSync(flags, ctx);
-}
-
-/** Names the zone scope a defaulted account run did not touch, or null when none is declared. @internal */
-export function describeUntouchedZone(root: string, siteConfigPath = "config/site.config.ts"): string | null {
-  const path = resolve(root, siteConfigPath);
-  if (!existsSync(path)) return null;
-  // A textual probe, not an import: loading the site config would execute the app's route table to
-  // answer a question about whether a file mentions a zone.
-  if (!/\bzone\s*:/.test(readFileSync(path, "utf-8"))) return null;
+/** Names the zone scope a defaulted account run did not touch, read as `forge cf apply`'s zone step reads it, or null when none is declared. @internal */
+export async function describeUntouchedZone(root: string, siteConfigPath = SITE_CONFIG_DEFAULT): Promise<string | null> {
+  if (!existsSync(resolve(root, siteConfigPath))) return null;
+  let declared: boolean;
+  try {
+    declared = (await loadSiteConfigModule(root, siteConfigPath)).zone !== null;
+  } catch {
+    return `${siteConfigPath} does not load as a site config, so whether it declares zone rules is unknown — \`forge cf sync zone\` says why.`;
+  }
+  if (!declared) return null;
   return `${siteConfigPath} declares zone rules, which this run did not touch — reconcile them with \`forge cf sync zone\`.`;
 }
 

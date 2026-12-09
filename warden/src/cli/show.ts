@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { CliError } from "../../../src/tooling/cli/errors";
-import { WARDEN_ROOT } from "../paths";
+import { wardenRoot } from "../paths";
 
 /** The shipped example files `warden show` can write to stdout. @public */
 export const SUBJECTS = {
@@ -20,10 +20,9 @@ export type Subject = keyof typeof SUBJECTS;
 /** Writes one shipped example to stdout, leaving every caveat on stderr. @public */
 export function printExample(subject: Subject): void {
   const { file, destination } = SUBJECTS[subject];
-  const source = join(WARDEN_ROOT, file);
+  const source = join(wardenRoot, file);
   if (!existsSync(source)) throw new CliError("invalid-args", `the installed warden directory has no ${file}`);
 
-  // stdout carries the payload alone, so it survives a pipe; everything else goes to stderr.
   process.stdout.write(readFileSync(source, "utf-8"));
 
   // Never suggest a redirect: an existing settings file holds the developer's own configuration,

@@ -3,19 +3,19 @@ import type { Middleware, RequestContext } from "@remix-run/fetch-router";
 import { devExtraOrigins } from "#relax/origin";
 
 import { EnvKey } from "../context/types";
-import { isSafeHttpMethod } from "../http/method";
 import { isWebSocketUpgrade } from "../http/upgrade";
 import { err, ok } from "../result/result";
+import { isSafeMethod } from "./content-type";
 import type { OriginResult, RelaxExtraOrigins } from "./types";
 
 // A WebSocket handshake is a GET that opens a cookie-bearing channel, so it is never exempt.
 /** True when an origin guard lets the request through without looking at it. @internal */
 export function isExemptFromOriginCheck(request: Request): boolean {
-  return isSafeHttpMethod(request.method) && !isWebSocketUpgrade(request);
+  return isSafeMethod(request.method) && !isWebSocketUpgrade(request);
 }
 
 /** `allowedOrigins` with the origins `readExtra` finds in this request's bindings appended. @internal */
-export function withExtraOrigins(context: RequestContext, allowedOrigins: string[], readExtra: RelaxExtraOrigins = devExtraOrigins): string[] {
+export function appendExtraOrigins(context: RequestContext, allowedOrigins: string[], readExtra: RelaxExtraOrigins = devExtraOrigins): string[] {
   const extra = readExtra(context.get(EnvKey));
   return extra.length === 0 ? allowedOrigins : [...allowedOrigins, ...extra];
 }
@@ -48,7 +48,7 @@ export function verifyOrigin(request: Request, allowedOrigins: string[]): Origin
 export function createOriginGuard(allowedOrigins: string[]): Middleware {
   return async (context, next) => {
     if (isExemptFromOriginCheck(context.request)) return next();
-    const result = verifyOrigin(context.request, withExtraOrigins(context, allowedOrigins));
+    const result = verifyOrigin(context.request, appendExtraOrigins(context, allowedOrigins));
     if (!result.ok) return new Response("Forbidden", { status: 403 });
     return next();
   };

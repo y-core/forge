@@ -6,7 +6,7 @@ const CIRCULAR_MARKER = "[circular]";
 /** Replaces a redacted value; a fixed literal, never derived from the value. @public */
 export const LOG_REDACTED = "[redacted]";
 
-/** The sole field of a record whose `data` could not be redacted, so none of it was written. @public */
+/** The sole field of a record whose `data` could not be redacted and was withheld. @public */
 export const LOG_REDACTION_FAILED = "redactionFailed";
 
 /** Deep-clones `value` into a JSON-stable shape, marking cycles, applying `decide` to every own key it meets. @internal */

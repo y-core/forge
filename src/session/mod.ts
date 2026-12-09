@@ -1,6 +1,6 @@
 export type { SessionStorage } from "@remix-run/session";
 export { createSession, createSessionId, Session } from "@remix-run/session";
-export { createCookieSessionStorage } from "@remix-run/session/cookie-storage";
+export { createCookieSessionStorage } from "./cookie-storage";
 export { createMemorySessionStorage } from "@remix-run/session/memory-storage";
 export type { AnonymousSessionOptions } from "./types";
 export { ANONYMOUS_SESSION_MAX_AGE_SECONDS_DEFAULT, createAnonymousSession } from "./anonymous";

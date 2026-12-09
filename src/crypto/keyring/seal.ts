@@ -1,12 +1,12 @@
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
 import { AEAD_NONCE_BYTES, AEAD_TAG_BYTES, aeadNonce, aeadOpen, aeadSeal, base64urlDecode, base64urlEncode, concatBytes } from "../primitives/mod";
-import { assertAppKeyRing, KEY_RING_DOMAIN, KEY_RING_KID_BYTES } from "./ring";
+import { assertAppKeyRing, KEY_RING_DOMAIN, KEY_RING_KEY_ID_LENGTH, KEY_RING_KID_BYTES } from "./ring";
 import { resolveKeyRingKey } from "./subkey";
 import type { AtRestBinding, AtRestOpened, AtRestRefusal, KeyRing, KeyRingDomain } from "./types";
 
 const HEADER_BYTES = KEY_RING_KID_BYTES + AEAD_NONCE_BYTES;
-const DERIVED_KEY_ID = /^[A-Za-z0-9_-]{8}$/;
+const DERIVED_KEY_ID = new RegExp(`^[A-Za-z0-9_-]{${KEY_RING_KEY_ID_LENGTH}}$`);
 
 function assertAtRestBinding(operation: string, binding: AtRestBinding): void {
   if (typeof binding.purpose !== "string" || binding.purpose.length === 0) throw new Error(`${operation}: purpose must be a non-empty string`);
@@ -58,7 +58,7 @@ export async function sealAtRest(ring: KeyRing, binding: AtRestBinding, plaintex
   return sealAtRestUnder(ring, KEY_RING_DOMAIN, binding, plaintext);
 }
 
-/** Opens a frame `sealAtRest` wrote, answering the key id it was sealed under so a caller can re-seal. @public */
+/** Opens a frame `sealAtRest` wrote, answering the key id it was sealed under. @public */
 export async function openAtRest(
   ring: KeyRing,
   binding: AtRestBinding,

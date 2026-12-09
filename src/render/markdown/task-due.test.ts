@@ -102,6 +102,21 @@ describe("task due dates", () => {
   });
 });
 
+describe("task due dates — the first century", () => {
+  for (const date of ["0001-01-01", "0099-12-31", "0004-02-29"]) {
+    it(`keeps ${date}, a date that exists`, () => {
+      expect(taskText(`- [ ] a due:${date}`)).toEqual([
+        { type: "text", value: "a " },
+        { type: "taskDue", date },
+      ]);
+    });
+  }
+
+  it("keeps 0100-02-29 as text, since 100 is no leap year", () => {
+    expect(taskText("- [ ] a due:0100-02-29")).toEqual([{ type: "text", value: "a due:0100-02-29" }]);
+  });
+});
+
 describe("task due dates — not due dates", () => {
   it("keeps overdue:… as text", () => {
     expect(taskText("- [ ] a overdue:2026-10-01")).toEqual([{ type: "text", value: "a overdue:2026-10-01" }]);

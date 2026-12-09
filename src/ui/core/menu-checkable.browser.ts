@@ -16,7 +16,7 @@ const EXPOSE = {
   expose: { forgeResume: "./ui/client/resume", forgeCoreClient: "./ui/core/client", forgeMenuContract: "./ui/contracts/menu-contract" },
 };
 
-const MARKUP = () =>
+const renderMarkup = () =>
   render(
     Menu({
       children: [
@@ -41,7 +41,7 @@ const MARKUP = () =>
   );
 
 async function open(page: Page): Promise<void> {
-  await mount(page, await MARKUP(), EXPOSE);
+  await mount(page, await renderMarkup(), EXPOSE);
   await page.evaluate(() => window.forgeResume.resume());
   await page.click("[data-slot~='menu-trigger']");
 }
@@ -86,8 +86,6 @@ test.describe("Menu checkable rows", { tag: "@cross-engine" }, () => {
     expect(await stateOf(page, "other")).toEqual({ aria: "true", data: true });
   });
 
-  // A client-built row is the only shape that can be `aria-disabled` — the SSR rows take the native
-  // `disabled` — and where `command` would close the menu before a listener forge owns got a say.
   test("a disabled row built from createMenuItemAttrs neither flips its state nor closes the menu", async ({ page }) => {
     await open(page);
     await page.evaluate(() => {

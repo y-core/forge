@@ -1,5 +1,6 @@
 import { CliError } from "../../cli/errors";
 import { sha256 } from "../digest";
+import { sqlColumnAffinity } from "../sql";
 import { mentionsSqlIdentifier, sqlIdentifierEquals, sqlIdentifierKey } from "./normalize";
 import { spokenSqlTokens, sqlColumnHasNonNullDefault, sqlColumnRefusesOwnNull } from "./nullability";
 import type {
@@ -47,7 +48,6 @@ export function checkSchemaRenames(baseline: SchemaModel, renames: readonly Sche
   return problems;
 }
 
-// Read from the text `ADD COLUMN` emits, which is the text D1 judges.
 function refusesNullUndefaulted(column: SchemaColumn): boolean {
   const tokens = spokenSqlTokens(column.definitionSource);
   return sqlColumnRefusesOwnNull(tokens) && !sqlColumnHasNonNullDefault(tokens);
@@ -90,8 +90,6 @@ export function refuseDropColumn(table: SchemaTable, name: string, model: Schema
   return null;
 }
 
-// Every name is keyed the way SQLite resolves one, so a schema file that only changes an
-// identifier's case matches the object already there rather than reading as a drop and a create.
 function namedChanges<T extends { name: string; normalized: string }>(baseline: readonly T[], desired: readonly T[]): NamedChanges {
   const before = new Map(baseline.map((item) => [sqlIdentifierKey(item.name), item]));
   const after = new Map(desired.map((item) => [sqlIdentifierKey(item.name), item]));
@@ -123,7 +121,7 @@ function checksOf(definition: string): string[] {
   return out;
 }
 
-/** A declared column type with case and runs of whitespace folded, so two spellings of one type compare equal. @internal */
+/** A declared column type with case and runs of whitespace folded. @internal */
 export const columnTypeKey = (type: string): string => type.toUpperCase().replace(/\s+/g, " ").trim();
 
 function dataDependentSteps(baseline: SchemaTable, desired: SchemaTable, common: readonly string[]): DataDependentStep[] {
@@ -142,6 +140,8 @@ function dataDependentSteps(baseline: SchemaTable, desired: SchemaTable, common:
     }
     if (desired.strict && columnTypeKey(b.type) !== columnTypeKey(a.type))
       steps.push({ kind: "strict-type", table, column: a.name, from: b.type, to: a.type });
+    const [from, to] = [sqlColumnAffinity(b.type), sqlColumnAffinity(a.type)];
+    if (!desired.strict && from !== to) steps.push({ kind: "affinity", table, column: a.name, from, to });
   }
   for (const check of desired.constraints.filter((c) => TABLE_CHECK.test(c) && !baseline.constraints.includes(c))) {
     steps.push({ kind: "table-check", table, column: null, check });
@@ -161,11 +161,19 @@ export function formatDataDependentStep(step: DataDependentStep): string {
       return `${step.table}.${step.column} gains ${step.check} — every existing value must already satisfy it; ${REHEARSE}`;
     case "strict-type":
       return `${step.table}.${step.column} changes type from ${step.from} to ${step.to} on a STRICT table — every existing value must already be ${step.to}; ${REHEARSE}`;
+    case "affinity":
+      return `${step.table}.${step.column} changes affinity from ${step.from} to ${step.to} — the rebuild converts each existing value that affinity can take, so \`'007'\` under INTEGER becomes \`7\`; ${REHEARSE}`;
     case "table-check":
       return `${step.table} gains ${step.check} — every existing row must already satisfy it; ${REHEARSE}`;
     case "becomes-strict":
       return `${step.table} becomes STRICT — every existing value must already match its column's declared type; ${REHEARSE}`;
   }
+}
+
+/** Whether `column` is the table's rowid alias, which SQLite never holds NULL in; `INTEGER PRIMARY KEY DESC` is not one. @internal */
+export function isRowidAlias(table: SchemaTable, column: SchemaColumn): boolean {
+  const sole = column.pk === 1 && table.columns.every((other) => other === column || other.pk === 0);
+  return sole && !table.withoutRowid && columnTypeKey(column.type) === "INTEGER" && !/\bPRIMARY KEY\s+DESC\b/.test(column.definition);
 }
 
 function compareTable(
@@ -178,7 +186,11 @@ function compareTable(
   const before = new Map(baseline.columns.map((column) => [sqlIdentifierKey(column.name), column]));
   const after = new Map(desired.columns.map((column) => [sqlIdentifierKey(column.name), column]));
   const added = desired.columns.filter((column) => !before.has(sqlIdentifierKey(column.name)));
-  const dropped = baseline.columns.filter((column) => !after.has(sqlIdentifierKey(column.name))).map((column) => column.name);
+  const removed = baseline.columns.filter((column) => !after.has(sqlIdentifierKey(column.name))).map((column) => column.name);
+  const madeGenerated = baseline.columns
+    .filter((column) => column.hidden === 0 && (after.get(sqlIdentifierKey(column.name))?.hidden ?? 0) !== 0)
+    .map((column) => column.name);
+  const dropped = [...removed, ...madeGenerated];
   const common = baseline.columns.filter((column) => after.has(sqlIdentifierKey(column.name))).map((column) => sqlIdentifierKey(column.name));
   const commonAfter = desired.columns.filter((column) => before.has(sqlIdentifierKey(column.name))).map((column) => sqlIdentifierKey(column.name));
 
@@ -191,10 +203,11 @@ function compareTable(
   if (baseline.constraints.join("\0") !== desired.constraints.join("\0")) reasons.push("constraints-changed");
   if (baseline.strict !== desired.strict || baseline.withoutRowid !== desired.withoutRowid) reasons.push("options-changed");
   if (added.some((column) => refuseAddColumn(column) !== null)) reasons.push("add-column-unsupported");
-  if (dropped.some((name) => refuseDropColumn(baseline, name, baselineModel) !== null)) reasons.push("drop-column-unsupported");
+  if (removed.some((name) => refuseDropColumn(baseline, name, baselineModel) !== null)) reasons.push("drop-column-unsupported");
 
   for (const column of added) {
-    if (column.hidden === 0 && refusesNullUndefaulted(column)) {
+    // SQLite fills a NULL rowid alias with a fresh rowid, so a rebuild's copy gives each existing row a key.
+    if (column.hidden === 0 && !isRowidAlias(desired, column) && refusesNullUndefaulted(column)) {
       refusals.push(
         `${desired.name}.${column.name} refuses NULL with no non-NULL DEFAULT on a table that already exists — add it nullable or with a constant DEFAULT, fill it with a seed, then make it refuse NULL in a later compose`,
       );
@@ -234,8 +247,6 @@ export function diffSchemaModels(baseline: SchemaModel, desired: SchemaModel): S
     const key = sqlIdentifierKey(table.name);
     if (after.has(key)) continue;
     tables.push({ kind: "drop", name: table.name });
-    // A DROP TABLE under FOREIGN KEY enforcement deletes the rows first, and ON DELETE fires into
-    // every table still referencing it — so each child is rebuilt without the reference before the drop.
     const children = baseline.tables.filter(
       (child) =>
         sqlIdentifierKey(child.name) !== key &&

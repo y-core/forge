@@ -15,7 +15,7 @@ function listing(rules: readonly RegisteredRule[]): string[] {
   return [...lines, `${rules.length} rules`];
 }
 
-function coverage(rules: readonly RegisteredRule[]): string[] {
+function formatCoverage(rules: readonly RegisteredRule[]): string[] {
   const stats = computeRuleStats(rules);
   const reviewOnly = stats.byClass["review-only"];
   const counted = stats.total - stats.byClass.guidance;
@@ -37,7 +37,7 @@ export function createRulesCommand(): CommandBase {
       const trees = registerTrees(root, kind);
       const rules = loadRegister({ root, kind, trees });
       if (!rules.ok) throw new CliError("invalid-args", rules.error);
-      console.log((flags.stats ? coverage(rules.data) : listing(rules.data)).join("\n"));
+      console.log((flags.stats ? formatCoverage(rules.data) : listing(rules.data)).join("\n"));
     },
   });
 }

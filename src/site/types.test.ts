@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { v } from "../validation/mod";
+import { v } from "../validation/validation";
 import { SiteConfigSchema } from "./types";
 
 const base = { origin: "https://example.com", pages: ["/"], robots: { rules: [{ userAgent: "*" }] } };

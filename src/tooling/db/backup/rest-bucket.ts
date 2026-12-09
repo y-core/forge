@@ -1,13 +1,13 @@
-import type { BackupBucket, BackupListing, BackupStoredObject } from "../../../storage/backup/types";
+import type { BackupListing, BackupStoredObject } from "../../../storage/backup/types";
 import { v } from "../../../validation/validation";
 import { CF_API_BASE_URL } from "../../cf/api/client";
 import { R2_PERMISSION, r2ObjectPath, r2ObjectsPath } from "../../cf/api/endpoints";
-import { CF_ENVELOPE, CF_OPERATIONS } from "../../cf/api/operations";
+import { cfEnvelope, CF_OPERATIONS } from "../../cf/api/operations";
 import type { CfAuth } from "../../cf/types";
 import { CliError } from "../../cli/errors";
-import { D1_REQUEST_TIMEOUT_MS } from "../remote";
+import { D1_REQUEST_TIMEOUT_MS, describeCfRefusal } from "../remote";
 import type { DbIo } from "../types";
-import type { RestBucketTimeouts } from "./types";
+import type { RestBucketTimeouts, WritableBackupBucket } from "./types";
 
 /** The largest body Cloudflare's REST object endpoint takes, the cap `wrangler r2 object put` holds too. @internal */
 export const R2_REST_PUT_MAX_BYTES = 300 * 1024 * 1024;
@@ -26,7 +26,8 @@ export function restPutRefusal(key: string, size: number | null): CliError {
 /** How long a request may go without an answer or an upload's progress, and a download between two chunks. @internal */
 export const REST_BUCKET_TIMEOUTS: RestBucketTimeouts = { requestMs: D1_REQUEST_TIMEOUT_MS, idleMs: 60_000 };
 
-function watchdog(ms: number, what: string): { signal: AbortSignal; stalled: Promise<never>; touch(): void; stop(): void } {
+/** A timer that fails `stalled`, and aborts `signal`, once `ms` pass without a `touch`, naming `what` and the wait. @internal */
+export function watchdog(ms: number, what: string): { signal: AbortSignal; stalled: Promise<never>; touch(): void; stop(): void } {
   const controller = new AbortController();
   let fail: (error: CliError) => void = () => {};
   const stalled = new Promise<never>((_resolve, reject) => {
@@ -46,42 +47,41 @@ function watchdog(ms: number, what: string): { signal: AbortSignal; stalled: Pro
   return { signal: controller.signal, stalled, touch, stop: () => clearTimeout(timer) };
 }
 
-function idleBounded(body: ReadableStream<Uint8Array>, idleMs: number, what: string): ReadableStream<Uint8Array> {
+/** `body`, read only on demand, failing a read its source leaves unanswered for `idleMs`. @internal */
+export function idleBounded(body: ReadableStream<Uint8Array>, idleMs: number, what: string): ReadableStream<Uint8Array> {
   const reader = body.getReader();
   const dog = watchdog(idleMs, `${what} sent nothing`);
-  return new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      try {
-        const { done, value } = await Promise.race([reader.read(), dog.stalled]);
-        if (done) {
-          dog.stop();
-          return controller.close();
-        }
+  dog.stop();
+  return new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
         dog.touch();
-        controller.enqueue(value);
-      } catch (error) {
+        try {
+          const { done, value } = await Promise.race([reader.read(), dog.stalled]);
+          dog.stop();
+          if (done) return controller.close();
+          controller.enqueue(value);
+        } catch (error) {
+          dog.stop();
+          await reader.cancel(error).catch(() => {});
+          throw error;
+        }
+      },
+      async cancel(reason) {
         dog.stop();
-        await reader.cancel(error).catch(() => {});
-        throw error;
-      }
+        await reader.cancel(reason);
+      },
     },
-    async cancel(reason) {
-      dog.stop();
-      await reader.cancel(reason);
-    },
-  });
+    { highWaterMark: 0 },
+  );
 }
 
 async function refusal(what: string, res: Response): Promise<CliError> {
   const body: unknown = await res.json().catch(() => null);
-  const parsed = v.safeParse(CF_ENVELOPE, body);
-  const first = parsed.success ? parsed.output.errors[0] : undefined;
-  const detail =
-    first === undefined
-      ? `HTTP ${res.status}`
-      : `${first.message} (${first.code === undefined ? "" : `Cloudflare error ${first.code}, `}HTTP ${res.status})`;
+  const parsed = v.safeParse(cfEnvelope, body);
+  const code = parsed.success ? parsed.output.errors[0]?.code : undefined;
   const hint = res.status === 401 || res.status === 403 ? ` — CLOUDFLARE_API_TOKEN needs ${R2_PERMISSION}` : "";
-  return new CliError("external", `${what} failed: ${detail}${hint}`);
+  return new CliError("external", `${what} failed: ${describeCfRefusal(res.status, code)}${hint}`);
 }
 
 function parsedJson(text: string): unknown {
@@ -105,14 +105,14 @@ function bodyLength(
 }
 
 /** The R2 bucket `bucketName` reached over Cloudflare's REST object endpoint, as the surface the backup readers take. @internal */
-export function restBackupBucket(io: DbIo, auth: CfAuth, bucketName: string, timeouts: RestBucketTimeouts = REST_BUCKET_TIMEOUTS): BackupBucket {
+export function restBackupBucket(
+  io: DbIo,
+  auth: CfAuth,
+  bucketName: string,
+  timeouts: RestBucketTimeouts = REST_BUCKET_TIMEOUTS,
+): WritableBackupBucket {
   const authorization = { Authorization: `Bearer ${auth.apiToken}` };
-  const objectUrl = (key: string) => {
-    if (key.split("/").some((segment) => segment === "" || segment === "." || segment === "..")) {
-      throw new CliError("invalid-args", `${key} is not an object key this tool addresses — a key holds no empty, . or .. segment`);
-    }
-    return `${CF_API_BASE_URL}${r2ObjectPath(auth.accountId, bucketName, key)}`;
-  };
+  const objectUrl = (key: string) => `${CF_API_BASE_URL}${r2ObjectPath(auth.accountId, bucketName, key)}`;
   const reach = async (
     what: string,
     url: string,
@@ -126,7 +126,7 @@ export function restBackupBucket(io: DbIo, auth: CfAuth, bucketName: string, tim
     } catch (error) {
       dog.stop();
       if (dog.signal.aborted) throw dog.signal.reason;
-      throw new CliError("external", `${what} failed: network error — ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+      throw new CliError("external", `${what} failed: network error`, { cause: error });
     }
   };
   let answeredCursors = new Set<string>();
@@ -143,7 +143,7 @@ export function restBackupBucket(io: DbIo, auth: CfAuth, bucketName: string, tim
       });
       if (!res.ok) throw await refusal(what, res);
       const text = res.body === null ? "" : await new Response(idleBounded(res.body, timeouts.idleMs, what)).text();
-      const envelope = v.safeParse(CF_ENVELOPE, parsedJson(text));
+      const envelope = v.safeParse(cfEnvelope, parsedJson(text));
       const objects = envelope.success ? v.safeParse(CF_OPERATIONS.listR2Objects.result, envelope.output.result) : null;
       if (!envelope.success || objects === null || !objects.success) {
         throw new CliError("external", `${what} failed: ${CF_OPERATIONS.listR2Objects.name} answered an unexpected shape`);
@@ -180,7 +180,6 @@ export function restBackupBucket(io: DbIo, auth: CfAuth, bucketName: string, tim
       const headers: Record<string, string> = { ...authorization, "Content-Length": String(size) };
       const contentType = options.httpMetadata?.contentType;
       if (contentType !== undefined) headers["Content-Type"] = contentType;
-      // Bounded by progress, not in total: each chunk the upload takes restarts the wait, so a slow large push still completes.
       const dog = watchdog(timeouts.requestMs, `${what} made no progress`);
       const sent =
         body instanceof ReadableStream

@@ -3,25 +3,24 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+import { CliError } from "../cli/errors";
 import { execute } from "../cli/execute";
-import { createRootCommand, statedRoot } from "./root";
+import { createRootCommand, readStatedRoot } from "./root";
 
-// `verify`, `release` and `curate` are bare verbs whose object is the repository; `cf` and `assets`
-// are domain nouns under which the verb and object are both named. That split is the tree's whole rule.
 const FIRST_PARTY = ["verify", "release", "curate", "cf", "assets", "db", "auth"];
-const KERNEL = resolve(import.meta.dir, "../cli/command.ts");
+const kernel = resolve(import.meta.dir, "../cli/command.ts");
 
 const roots: string[] = [];
 afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-function project(name: string | null): string {
+function project(name: string | null, exported = (command: string) => `[${command}]`): string {
   const root = mkdtempSync(join(tmpdir(), "forge-root-"));
   roots.push(root);
   if (name !== null) {
     mkdirSync(join(root, "config"));
-    const source = `import { createCommand } from "${KERNEL}";\nexport default [createCommand({ name: "${name}" })];\n`;
+    const source = `import { createCommand } from "${kernel}";\nexport default ${exported(`createCommand({ name: "${name}" })`)};\n`;
     writeFileSync(join(root, "config/commands.config.ts"), source, "utf-8");
   }
   return root;
@@ -44,15 +43,21 @@ describe("createRootCommand()", () => {
     expect(root.commands.map((c) => c.name)).toEqual([...FIRST_PARTY, "greet"]);
   });
 
-  // Shadowing `verify` would silently replace the gate, which is the one command a repository most
-  // needs to be the one forge shipped.
+  it("refuses a command table that is not an array of commands, naming the file", async () => {
+    const refusal = new CliError(
+      "invalid-args",
+      "config/commands.config.ts must `export default` an array of commands, each built with `createCommand`",
+    );
+    await expect(createRootCommand(project("greet", (command) => command))).rejects.toThrow(refusal);
+    await expect(createRootCommand(project("greet", () => '[{ name: "greet" }]'))).rejects.toThrow(refusal);
+  });
+
   it("refuses an app command that collides with a first-party name rather than shadowing it", async () => {
     await expect(createRootCommand(project("verify"))).rejects.toThrow('Duplicate command name: "verify"');
   });
 });
 
 describe("the forge binary's tree", () => {
-  // Built with no argument, exactly as bin.ts builds it: the working directory is never a stated root (BUILD_TOOLING.md §2h).
   it("refuses `verify` with no --root outside an install, rather than running in the working directory", async () => {
     const errors: string[] = [];
     const io = {
@@ -68,14 +73,14 @@ describe("the forge binary's tree", () => {
   });
 });
 
-describe("statedRoot()", () => {
+describe("readStatedRoot()", () => {
   it("reads both spellings of --root, so the binary loads the command table from the root the run names", () => {
-    expect(statedRoot(["verify", "--root", "/app"])).toBe("/app");
-    expect(statedRoot(["verify", "--root=/app"])).toBe("/app");
+    expect(readStatedRoot(["verify", "--root", "/app"])).toBe("/app");
+    expect(readStatedRoot(["verify", "--root=/app"])).toBe("/app");
   });
 
   it("answers undefined when the run states no root, leaving the install path to derive it", () => {
-    expect(statedRoot(["verify", "--list"])).toBeUndefined();
+    expect(readStatedRoot(["verify", "--list"])).toBeUndefined();
   });
 });
 

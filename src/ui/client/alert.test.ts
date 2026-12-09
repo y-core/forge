@@ -1,10 +1,10 @@
 import { describe, expect, it } from "bun:test";
 
 import { dismissAlert } from "./alert";
-import { fakeTree } from "./dom.fixture";
+import { createFakeTree } from "./dom.fixture";
 
 function alert() {
-  const { doc, el } = fakeTree();
+  const { doc, el } = createFakeTree();
   const region = el("SECTION", { id: "region" });
   const root = el("DIV", { "data-slot": "alert", id: "alert" });
   const close = el("BUTTON", { "data-slot": "alert-dismiss", id: "close" });
@@ -32,8 +32,6 @@ describe("dismissAlert", () => {
     expect({ focused: doc.activeElement?.id, tabindex: region.getAttribute("tabindex") }).toEqual({ focused: "region", tabindex: "-1" });
   });
 
-  // The rehome exists to keep the reader's route through the page, so it must not spend a stop the
-  // page already had: a scroll region or skip-link landing made focusable keeps its own tabindex.
   it("takes no existing tab stop out of the page when the container was already one", () => {
     const { doc, region, root, close } = alert();
     region.setAttribute("tabindex", "0");
@@ -44,10 +42,8 @@ describe("dismissAlert", () => {
     expect({ focused: doc.activeElement?.id, tabindex: region.getAttribute("tabindex") }).toEqual({ focused: "region", tabindex: "0" });
   });
 
-  // A page-level alert has no wrapper to land on, and focus falls to `<body>` on the removal anyway
-  // — so making `<body>` a stop would leave an attribute behind for no gain the reader can feel.
   it("makes no tab stop of <body> when the alert is parented straight to it", () => {
-    const { doc, el } = fakeTree();
+    const { doc, el } = createFakeTree();
     const root = el("DIV", { "data-slot": "alert", id: "alert" });
     const close = el("BUTTON", { "data-slot": "alert-dismiss", id: "close" });
     root.append(close);

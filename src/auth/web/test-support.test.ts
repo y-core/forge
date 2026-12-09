@@ -12,8 +12,8 @@ import {
   elementsOf,
   factorChoices,
   factorDemand,
-  fakeAuthSiteverify,
-  fakeRecoveryCodeStore,
+  createFakeAuthSiteverify,
+  createFakeRecoveryCodeStore,
   HOSTILE_TEXT,
   HOSTILE_TEXT_ESCAPED,
   restoreAuthSiteverify,
@@ -87,6 +87,22 @@ describe("elementsOf and elementOf", () => {
 
   it("returns an empty string when nothing matches", () => {
     expect(elementOf(MARKUP, "p", 'data-ref="z"')).toBe("");
+  });
+
+  it("returns a matching element whole with a same-tag element nested inside it, and not the nested one again", () => {
+    const nested = '<div data-ref="outer"><div data-ref="inner">x</div>y</div><div data-ref="after">z</div>';
+    expect(elementsOf(nested, "div", "data-ref")).toEqual([
+      '<div data-ref="outer"><div data-ref="inner">x</div>y</div>',
+      '<div data-ref="after">z</div>',
+    ]);
+  });
+
+  it("matches the tag name whole, so `a` finds no `article` and `p` no `path`", () => {
+    const prefixed = '<article data-ref="x"><path data-ref="x"></path></article><a data-ref="x">a</a><p data-ref="x">p</p>';
+    expect({ a: elementsOf(prefixed, "a", 'data-ref="x"'), p: elementsOf(prefixed, "p", 'data-ref="x"') }).toEqual({
+      a: ['<a data-ref="x">a</a>'],
+      p: ['<p data-ref="x">p</p>'],
+    });
   });
 });
 
@@ -178,14 +194,14 @@ describe("fakeRecoveryCodeStore", () => {
   const hash = (byte: number) => new Uint8Array([byte]) as Uint8Array<ArrayBuffer>;
 
   it("keeps a staged set out of use until it is committed, then drops the set it replaced", async () => {
-    const store = fakeRecoveryCodeStore();
+    const store = createFakeRecoveryCodeStore();
     await store.stage("u1", [hash(1)], 1);
-    await store.commit("u1", "f1", hash(1), 1, { keep: null });
+    await store.commit("u1", "f1", hash(1), 1, { sessionTokenHash: null });
     await store.stage("u1", [hash(2), hash(3)], 2);
 
-    const before = [await store.consume("u1", "f1", hash(2), 2, 5, { keep: null }), await store.remaining("u1")];
-    await store.commit("u1", "f1", hash(3), 3, { keep: null });
-    const after = [await store.consume("u1", "f1", hash(1), 3, 5, { keep: null }), await store.remaining("u1")];
+    const before = [await store.consume("u1", "f1", hash(2), 2, 5, { sessionTokenHash: null }), await store.remaining("u1")];
+    await store.commit("u1", "f1", hash(3), 3, { sessionTokenHash: null });
+    const after = [await store.consume("u1", "f1", hash(1), 3, 5, { sessionTokenHash: null }), await store.remaining("u1")];
 
     expect([...before, ...after].map((answer) => (answer.ok ? answer.data : null))).toEqual([
       { consumed: false, guesses: null },
@@ -196,22 +212,22 @@ describe("fakeRecoveryCodeStore", () => {
   });
 
   it("commits nothing when the staged set no longer holds the confirmed code", async () => {
-    const store = fakeRecoveryCodeStore();
+    const store = createFakeRecoveryCodeStore();
     await store.stage("u1", [hash(1)], 1);
     await store.stage("u1", [hash(2)], 2);
-    const committed = await store.commit("u1", "f1", hash(1), 3, { keep: null });
+    const committed = await store.commit("u1", "f1", hash(1), 3, { sessionTokenHash: null });
     expect([committed.ok && committed.data, await store.remaining("u1")]).toEqual([false, { ok: true, data: 0 }]);
   });
 
   it("spends a live code once, and never another user's", async () => {
-    const store = fakeRecoveryCodeStore();
+    const store = createFakeRecoveryCodeStore();
     await store.stage("u1", [hash(1)], 1);
-    await store.commit("u1", "f1", hash(1), 1, { keep: null });
+    await store.commit("u1", "f1", hash(1), 1, { sessionTokenHash: null });
 
     const answers = [
-      await store.consume("u2", "f2", hash(1), 2, 5, { keep: null }),
-      await store.consume("u1", "f1", hash(1), 2, 5, { keep: null }),
-      await store.consume("u1", "f1", hash(1), 3, 5, { keep: null }),
+      await store.consume("u2", "f2", hash(1), 2, 5, { sessionTokenHash: null }),
+      await store.consume("u1", "f1", hash(1), 2, 5, { sessionTokenHash: null }),
+      await store.consume("u1", "f1", hash(1), 3, 5, { sessionTokenHash: null }),
     ];
     expect(answers.map((answer) => (answer.ok ? answer.data.consumed : null))).toEqual([false, true, false]);
   });
@@ -235,7 +251,7 @@ describe("fakeAuthSiteverify", () => {
     fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", body: JSON.stringify(body) });
 
   it("answers every call with the answer it was given, recording each body in order", async () => {
-    const sent = fakeAuthSiteverify(solvedTurnstile("auth-signin", "app.example"));
+    const sent = createFakeAuthSiteverify(solvedTurnstile("auth-signin", "app.example"));
     const answers = [await (await verify({ secret: "s", response: "a" })).json(), await (await verify({ secret: "s", response: "b" })).json()];
     expect({ answers, sent }).toEqual({
       answers: [
@@ -250,14 +266,14 @@ describe("fakeAuthSiteverify", () => {
   });
 
   it("rejects as an unreachable network would when told to", async () => {
-    fakeAuthSiteverify("unreachable");
+    createFakeAuthSiteverify("unreachable");
     await expect(verify({ secret: "s", response: "a" })).rejects.toThrow("fetch failed");
   });
 
   it("puts back the fetch it first replaced, however many times it was installed", () => {
     const real = globalThis.fetch;
-    fakeAuthSiteverify({ success: false });
-    fakeAuthSiteverify(solvedTurnstile("auth-signup"));
+    createFakeAuthSiteverify({ success: false });
+    createFakeAuthSiteverify(solvedTurnstile("auth-signup"));
     const stubbed = globalThis.fetch !== real;
     restoreAuthSiteverify();
     expect({ stubbed, restored: globalThis.fetch === real }).toEqual({ stubbed: true, restored: true });

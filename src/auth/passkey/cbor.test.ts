@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { hexToBytes } from "../../crypto/primitives/mod";
+import { hexToBytes } from "../../crypto/primitives/bytes";
 import { cborDecodeFirst } from "./cbor";
 import type { CborValue } from "./types";
 
@@ -145,7 +145,6 @@ describe("cborDecodeFirst — tags", () => {
 
 describe("cborDecodeFirst — boundary reporting", () => {
   it("reports bytesRead below the input length when the item is followed by trailing bytes", () => {
-    // The shape authenticator data has: a COSE key, then the extension bytes that follow it.
     const input = hexToBytes("a201022003" + "deadbeef");
     const decoded = cborDecodeFirst(input);
     expect(decoded.bytesRead).toBe(5);

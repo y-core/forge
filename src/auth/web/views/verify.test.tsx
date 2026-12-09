@@ -166,8 +166,6 @@ describe("VerifyView per factor", () => {
     expect(attrsOf(html, 'data-ref="verify-resend"')["disabled"]).toBe(undefined);
   });
 
-  // The wait comes from the factor, so a deployment that configures a different one is not
-  // contradicted by copy — and the notice states the policy, never what became of this request.
   it("marks a requested resend with the factor's own wait, and holds the control for it", async () => {
     const html = await verify({ resent: true, resendWaitMs: 60_000 });
     expect(textOf(html, "div", 'data-slot="alert-description"')).toBe(
@@ -181,6 +179,24 @@ describe("VerifyView per factor", () => {
     expect(textOf(html, "div", 'data-slot="alert-description"')).toBe(
       "If another code was due, it is on its way — check your inbox. You can ask again in 30 seconds.",
     );
+  });
+
+  it("rounds a wait up, so it never names a shorter one than the held control keeps, and counts one second as one", async () => {
+    const waits: Record<string, string> = {};
+    for (const ms of [400, 1_000, 1_001, 59_500, 60_001]) {
+      const html = await verify({ resent: true, resendWaitMs: ms });
+      waits[ms] = textOf(html, "div", 'data-slot="alert-description"').replace(
+        "If another code was due, it is on its way — check your inbox. ",
+        "",
+      );
+    }
+    expect(waits).toEqual({
+      400: "You can ask again in 1 second.",
+      1000: "You can ask again in 1 second.",
+      1001: "You can ask again in 2 seconds.",
+      59500: "You can ask again in a minute.",
+      60001: "You can ask again in 2 minutes.",
+    });
   });
 
   it("holds the control for a sub-minute wait too", async () => {
@@ -202,8 +218,6 @@ describe("VerifyView per factor", () => {
   });
 });
 
-// The half of the factor design the guards decide and the views must not blur: owing a step-up and
-// owing an enrollment are different states, and they land on different pages.
 describe("VerifyView and the step-up/enrollment distinction", () => {
   it("is the page for a step-up demand, and renders a code field rather than an enrollment ceremony", async () => {
     const cell = authFactorGrid(["totp-app"]).find((entry) => entry.label === "totp-app / mandatory:totp-app");

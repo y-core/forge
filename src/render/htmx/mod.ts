@@ -1,5 +1,3 @@
-/** HTMX server-side utilities for `@y-core/forge/render/htmx`. @public */
-
 export type { HxAttrs, HxAttrsProps } from "./types";
 export { createHxAttrs } from "./htmx-attrs";
 export type { HxRequest } from "./types";
@@ -9,7 +7,7 @@ export {
   createDependentSelectAttrs,
   createFormSubmitAttrs,
   createInfiniteScrollAttrs,
-  inlineValidation,
+  createInlineValidationAttrs,
   createLiveSearchAttrs,
   createOobAppendAttrs,
   createOobSwapAttrs,

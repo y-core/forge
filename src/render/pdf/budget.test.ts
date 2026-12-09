@@ -4,12 +4,12 @@ import { resolve } from "node:path";
 
 import { PageBreak } from "./components";
 import { Field, Heading, Note, OptionGroup, SignatureRow, TickList } from "./form";
-import { paginate } from "./paginate";
+import { paginateWithin } from "./paginate";
 import { createPdfRenderer } from "./renderer";
 import { structureElements } from "./structure";
 import type { PdfArtwork, PdfDocument, PdfElement } from "./types";
 
-const MARK = JSON.parse(readFileSync(resolve(import.meta.dir, "../../../tests/fixtures/mark/mark.json"), "utf-8")) as PdfArtwork;
+const fixedMark = JSON.parse(readFileSync(resolve(import.meta.dir, "../../../tests/fixtures/mark/mark.json"), "utf-8")) as PdfArtwork;
 
 function part(index: number): PdfElement[] {
   return [
@@ -43,7 +43,7 @@ const FULLEST: PdfDocument = {
     tagline: "Commercial and estate practice",
     email: "records@meridian.example",
     phone: "+27 21 555 0143",
-    mark: MARK,
+    mark: fixedMark,
   },
   content: [0, 1, 2].flatMap((index) => part(index)),
 };
@@ -54,7 +54,6 @@ async function bytesOf(tagged: boolean): Promise<number> {
   return rendered.data.length;
 }
 
-// Measured 2026-09-21 on this fixture: 4,944 untagged, 7,192 tagged, 118 structure elements.
 const UNTAGGED_CEILING = 8000;
 const TAGGED_RATIO_CEILING = 1.6;
 const BYTES_PER_ELEMENT_CEILING = 30;
@@ -64,16 +63,12 @@ describe("tagging is affordable, which is the whole case for a tagged document",
     expect(await bytesOf(false)).toBeLessThan(UNTAGGED_CEILING);
   });
 
-  // This fixture embeds no face, so the tree is a far larger share of it than of a document set in
-  // one — the ratio is read against that, and the per-element figure below is what does not move.
   test("the tagged render stays within the ratio this fixture was measured at", async () => {
     expect((await bytesOf(true)) / (await bytesOf(false))).toBeLessThan(TAGGED_RATIO_CEILING);
   });
 
-  // The figure the object-stream work actually moved, and the one a fixture's own bulk cannot
-  // flatter: an unpacked, uncompressed structure element cost about 112 bytes before this wave.
   test("a structure element costs a fraction of what a top-level uncompressed object cost", async () => {
-    const elements = structureElements(paginate(FULLEST)).length;
+    const elements = structureElements(paginateWithin(FULLEST).pages).length;
     expect(elements).toBeGreaterThan(100);
     expect(((await bytesOf(true)) - (await bytesOf(false))) / elements).toBeLessThan(BYTES_PER_ELEMENT_CEILING);
   });

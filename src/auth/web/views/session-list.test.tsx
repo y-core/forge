@@ -54,9 +54,14 @@ describe("SessionListView", () => {
 
   it("marks only the session the page is read from, and offers it no sign-out of its own", async () => {
     const html = await sessions();
-    expect(rowsOf(html).map((row) => [row.includes('data-ref="session-current"'), row.includes('data-ref="session-revoke"')])).toEqual([
-      [true, false],
-      [false, true],
+    expect(
+      rowsOf(html).map((row) => [
+        elementsOf(row, "span", 'data-ref="session-current"').length,
+        elementsOf(row, "form", 'data-ref="session-revoke"').length,
+      ]),
+    ).toEqual([
+      [1, 0],
+      [0, 1],
     ]);
   });
 

@@ -1,5 +1,5 @@
-import { readCodeBlockText, inlinePlainText } from "./mod";
-import type { MarkdownBlock, MarkdownDocument, MarkdownInline, MarkdownListInfo } from "./mod";
+import { readCodeBlockText, readInlineText } from "./html";
+import type { MarkdownBlock, MarkdownDocument, MarkdownInline, MarkdownListInfo } from "./types";
 
 /** A node as the dialect specs assert it: mdast's field names, without positions. */
 export interface Shaped {
@@ -8,23 +8,17 @@ export interface Shaped {
   readonly [field: string]: unknown;
 }
 
-export function withoutPositions<T>(value: T): T {
-  if (Array.isArray(value)) return value.map(withoutPositions) as T;
-  if (value === null || typeof value !== "object") return value;
-  return Object.fromEntries(Object.entries(value).flatMap(([key, field]) => (key === "position" ? [] : [[key, withoutPositions(field)]]))) as T;
-}
-
 function shapeInline(node: MarkdownInline): Shaped {
   const children = (nodes: readonly MarkdownInline[]) => nodes.map(shapeInline);
   switch (node.type) {
     case "image":
-      return { type: "image", url: node.url, title: node.title, alt: inlinePlainText(node.children) };
+      return { type: "image", url: node.url, title: node.title, alt: readInlineText(node.children) };
     case "imageReference":
       return {
         type: "imageReference",
         identifier: node.label.toLowerCase(),
         referenceType: node.referenceType,
-        alt: inlinePlainText(node.children),
+        alt: readInlineText(node.children),
       };
     case "linkReference":
       return { type: "linkReference", identifier: node.label.toLowerCase(), referenceType: node.referenceType, children: children(node.children) };

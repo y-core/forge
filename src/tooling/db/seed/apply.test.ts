@@ -10,18 +10,19 @@ import {
   bufferedIO,
   cfEnvelope,
   cfRefusal,
-  fakeDbIo,
+  createFakeDbIo,
   minimalWranglerConfig,
   onStdin,
   schemaModelRows,
   REMOTE_AUTH,
   REMOTE_ENV,
 } from "../db.fixture";
+import type { FakeDbIo, FakeRestCall } from "../db.fixture";
 import { sha256 } from "../digest";
 import { RECORDED_CHECKSUM_SELECT } from "../migrate/checksum";
 import { schemaFingerprint } from "../migrate/fingerprint";
 import { schemaModelSelects } from "../schema/introspect";
-import type { FakeDbIo, FakeRestCall, Home, SeedRecord } from "../types";
+import type { Home, SeedRecord } from "../types";
 
 const roots: string[] = [];
 
@@ -61,7 +62,7 @@ const sentSql = (call: FakeRestCall) => JSON.parse(call.body ?? "{}") as { sql?:
 function seedIo(root: string, history: SeedRecord[], files: Record<string, string> = { "001_users.sql": USERS, "002_posts.sql": POSTS }): FakeDbIo {
   const seeded: Record<string, string> = {};
   for (const [name, sql] of Object.entries(files)) seeded[join(root, "seeds", name)] = sql;
-  const io = fakeDbIo(seeded, { now: new Date("2026-09-11T10:00:00Z"), homes: [REMOTE_HOME] });
+  const io = createFakeDbIo(seeded, { now: new Date("2026-09-11T10:00:00Z"), homes: [REMOTE_HOME] });
   const rows = history.map((row) => ({ source: row.source, name: row.name, sha256: row.sha256, applied_at: row.appliedAt }));
   io.d1Rules.push({ match: (statement) => statement.includes("pragma_table_info"), reply: [{ name: "source" }, { name: "name" }] });
   io.d1Rules.push({ match: () => true, reply: rows });
@@ -98,8 +99,6 @@ function recordLoads(io: FakeDbIo): (string | undefined)[] {
   return loaded;
 }
 
-// A deployed run reaches the database only over REST and a local one only in process, so the two
-// recorders never interleave and concatenating them is the order the run made them in.
 function sent(io: FakeDbIo, flag: "--command" | "--file"): string[] {
   const loads = remoteLoads.get(io) ?? new Map<FakeRestCall, string>();
   const queries = io.restCalls.filter((call) => call.url.endsWith("/query"));
@@ -252,7 +251,10 @@ describe("db seed apply --target remote", () => {
   const REMOTE_USERS = "-- forge:places remote\nINSERT OR IGNORE INTO users (email) VALUES ('ops@example.com');";
   const REMOTE_BARE = "-- forge:places remote\nINSERT INTO users (email) VALUES ('ops@example.com');";
   const withTimeTravel = (io: FakeDbIo): FakeDbIo => {
-    io.restRules.unshift({ match: (url) => url.includes("/time_travel/bookmark"), reply: () => cfEnvelope({ bookmark: "bm-1" }) });
+    io.restRules.unshift({
+      match: (url) => url.includes("/time_travel/bookmark"),
+      reply: () => cfEnvelope({ bookmark: "00000085-0000024c-00004c6d-8e61117bf38d7ab1" }),
+    });
     return io;
   };
 
@@ -280,7 +282,7 @@ describe("db seed apply --target remote", () => {
     const order = io.restCalls.map((call) => (call.url.includes("/time_travel/") ? "bookmark" : loads?.has(call) === true ? "seed" : "other"));
     expect(order.indexOf("bookmark")).toBeLessThan(order.indexOf("seed"));
     expect(cli.out).toEqual([
-      `undo: forge db bookmark restore --target remote --bookmark bm-1 --root '${root}' --config '${join(root, "wrangler.jsonc")}' --db 'DB'`,
+      `undo: forge db bookmark restore --target remote --bookmark 00000085-0000024c-00004c6d-8e61117bf38d7ab1 --root '${root}' --config '${join(root, "wrangler.jsonc")}' --db 'DB'`,
       "applied seeds:001_ops",
       "1 applied, 0 already in",
     ]);
@@ -293,7 +295,7 @@ describe("db seed apply --target remote", () => {
 
     expect(io.logs).toEqual([
       "excluded from remote: seeds:002_dev — add `-- forge:places remote` on line 1 to include it",
-      `undo: forge db bookmark restore --target remote --bookmark bm-1 --root '${root}' --config '${join(root, "wrangler.jsonc")}' --db 'DB'`,
+      `undo: forge db bookmark restore --target remote --bookmark 00000085-0000024c-00004c6d-8e61117bf38d7ab1 --root '${root}' --config '${join(root, "wrangler.jsonc")}' --db 'DB'`,
     ]);
     expect(sent(io, "--file")).toEqual([join(root, ".forge", "scratch", "seed", "seeds", "001_ops.sql")]);
     expect(JSON.parse(cli.out[0] ?? "")).toEqual({
@@ -304,8 +306,8 @@ describe("db seed apply --target remote", () => {
       changed: [],
       excluded: ["seeds:002_dev"],
       bookmark: {
-        bookmark: "bm-1",
-        restoreCommand: `forge db bookmark restore --target remote --bookmark bm-1 --root '${root}' --config '${join(root, "wrangler.jsonc")}' --db 'DB'`,
+        bookmark: "00000085-0000024c-00004c6d-8e61117bf38d7ab1",
+        restoreCommand: `forge db bookmark restore --target remote --bookmark 00000085-0000024c-00004c6d-8e61117bf38d7ab1 --root '${root}' --config '${join(root, "wrangler.jsonc")}' --db 'DB'`,
       },
     });
   });
@@ -316,7 +318,7 @@ describe("db seed apply --target remote", () => {
     const cli = await run(io, ["seed", "apply", "--root", root, "--target", "remote", "--yes"]);
 
     expect(cli.out).toEqual([
-      `undo: forge db bookmark restore --target remote --bookmark bm-1 --root '${root}' --config '${join(root, "wrangler.jsonc")}' --db 'DB'`,
+      `undo: forge db bookmark restore --target remote --bookmark 00000085-0000024c-00004c6d-8e61117bf38d7ab1 --root '${root}' --config '${join(root, "wrangler.jsonc")}' --db 'DB'`,
       "excluded seeds:002_dev",
       "applied seeds:001_ops",
       "1 applied, 0 already in",
@@ -337,7 +339,7 @@ describe("db seed apply --target remote", () => {
     expect(timeTravelCalls(io)).toEqual([]);
   });
 
-  for (const flag of ["--allow-warnings", "--allow-pending", "--allow-drift"]) {
+  for (const flag of ["--force", "--allow-warnings", "--allow-pending", "--allow-drift"]) {
     it(`rejects ${flag} as an unknown flag, seeding nothing`, async () => {
       const root = appRoot();
       const io = withTimeTravel(seedIo(root, [], { "001_bare.sql": REMOTE_BARE }));
@@ -404,8 +406,8 @@ describe("db seed apply --target remote", () => {
 
     expect(cli.code).toBe(1);
     expect(cli.out).toEqual([
-      `undo: forge db bookmark restore --target remote --bookmark bm-1 --root '${root}' --config '${join(root, "wrangler.jsonc")}' --db 'DB'`,
-      `the database may be part-seeded — undo with: forge db bookmark restore --target remote --bookmark bm-1 --root '${root}' --config '${join(root, "wrangler.jsonc")}' --db 'DB'`,
+      `undo: forge db bookmark restore --target remote --bookmark 00000085-0000024c-00004c6d-8e61117bf38d7ab1 --root '${root}' --config '${join(root, "wrangler.jsonc")}' --db 'DB'`,
+      `the database may be part-seeded — undo with: forge db bookmark restore --target remote --bookmark 00000085-0000024c-00004c6d-8e61117bf38d7ab1 --root '${root}' --config '${join(root, "wrangler.jsonc")}' --db 'DB'`,
     ]);
   });
 
@@ -486,7 +488,10 @@ describe("db seed apply — a seed that changes the schema", () => {
   it("refuses a deployed target's schema-changing seed before the confirmation and before any bookmark", async () => {
     const root = appRoot();
     const io = seedIo(root, [], { "001_index.sql": INDEX_SEED });
-    io.restRules.unshift({ match: (url) => url.includes("/time_travel/bookmark"), reply: () => cfEnvelope({ bookmark: "bm-1" }) });
+    io.restRules.unshift({
+      match: (url) => url.includes("/time_travel/bookmark"),
+      reply: () => cfEnvelope({ bookmark: "00000085-0000024c-00004c6d-8e61117bf38d7ab1" }),
+    });
     indexOnCopy(io);
     const { value: cli } = await onStdin(false, "", () => run(io, ["seed", "apply", "--root", root, "--target", "remote"]));
 
@@ -604,8 +609,6 @@ describe("db seed apply locking", () => {
     expect(io.files.get(lockPath(root))).toBe(heldLock);
   });
 
-  // A migrate takes this same file whatever its target, so the lock is what stops a seed writing
-  // rows into the table a remote migration is in the middle of rebuilding.
   it("refuses a deployed apply while another verb holds the lock, loading nothing", async () => {
     const root = appRoot();
     const io = seedIo(root, [], { "001_ops.sql": "-- forge:places remote\nINSERT OR IGNORE INTO users (email) VALUES ('ops@example.com');" });
@@ -616,6 +619,27 @@ describe("db seed apply locking", () => {
     expect(cli.err.join("\n")).toContain(heldMessage(root));
     expect(sent(io, "--file")).toEqual([]);
     expect(io.files.get(lockPath(root))).toBe(heldLock);
+  });
+
+  it("holds the lock from the first read of the target, so no migrate can move the schema between its checks and its loads", async () => {
+    const root = appRoot();
+    const io = seedIo(root, []);
+    const lockedAtEachRead: boolean[] = [];
+    io.d1Rules.unshift({
+      match: (_statement, home) => {
+        if (!home.label.startsWith("scratch")) lockedAtEachRead.push(io.files.has(lockPath(root)));
+        return false;
+      },
+      reply: [],
+    });
+    const cli = await run(io, ["seed", "apply", "--root", root]);
+
+    expect([cli.code, lockedAtEachRead.length > 0, lockedAtEachRead.filter((locked) => !locked), io.files.has(lockPath(root))]).toEqual([
+      null,
+      true,
+      [],
+      false,
+    ]);
   });
 
   it("refuses a reset while another verb holds the lock, clearing no history", async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { bytesToHex, hexToBytes } from "../../crypto/primitives/mod";
+import { bytesToHex, hexToBytes } from "../../crypto/primitives/bytes";
 import { decodeCoseKey, decodeCosePublicKey, isCoseMlDsaAlgorithm } from "./cose";
 import type { CborValue } from "./types";
 
@@ -15,7 +15,6 @@ function coseMap(entries: readonly (readonly [CborValue, CborValue])[]): Map<Cbo
   return new Map(entries);
 }
 
-// No leading zero, which is the shape an authenticator's RS256 key has.
 const MODULUS_HEX = "c3".repeat(256);
 
 function rsaMap(): Map<CborValue, CborValue> {
@@ -146,9 +145,8 @@ describe("decodeCosePublicKey", () => {
     expect(decoded.bytesRead).toBeLessThan(bytes.length);
   });
 
-  // The A-1 key: `alg` written as -50 under label 3, then as -7 under a half-float 3.0. Read last-wins,
-  // the -7 would override the -50 and the key would decode as ES256.
   it("refuses a key whose second `alg` hides behind a float label", () => {
+    // The A-1 key: `alg` -50 under label 3, then -7 under a half-float 3.0, which read last-wins decodes as ES256.
     const bytes = hexToBytes(`a6` + `0102` + `033831` + `f9420026` + `2001` + `215820${X_HEX}` + `225820${Y_HEX}`);
     expect(() => decodeCosePublicKey(bytes)).toThrow("cborDecodeFirst: a map key must be an integer or a text string");
   });
@@ -173,8 +171,6 @@ function akpMap(algorithm: number, pub: CborValue, kty = 7): Map<CborValue, Cbor
 }
 
 describe("decodeCoseKey — ML-DSA", () => {
-  // Written by hand rather than through the fixture's encoder, so the ids, the AKP key type and the
-  // `pub` label are pinned on the wire and not merely in agreement with the code that writes them.
   it("decodes the AKP key of each parameter set from its wire bytes, consuming all of them", () => {
     const vectors = [
       { prefix: "a3010703382f20590520", algorithm: -48, name: "ML-DSA-44", bytes: 1312 },
@@ -223,7 +219,7 @@ describe("decodeCoseKey — ML-DSA", () => {
 });
 
 describe("isCoseMlDsaAlgorithm", () => {
-  it("names exactly the three ML-DSA ids, and neither the classical ones nor their neighbours", () => {
+  it("names exactly the three ML-DSA ids, and neither the classical ones nor their neighbors", () => {
     const rows = [
       { input: -48, expected: true },
       { input: -49, expected: true },

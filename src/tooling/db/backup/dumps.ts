@@ -1,6 +1,6 @@
 import { DEFAULT_BACKUP_PREFIX, findLatestD1Backup } from "../../../storage/backup/list";
 import { readD1Backup } from "../../../storage/backup/sidecar";
-import type { BackupBucket, D1BackupSidecar } from "../../../storage/backup/types";
+import type { D1BackupSidecar } from "../../../storage/backup/types";
 import { readDeployment } from "../../cf/config/environment";
 import { resolveLifecycleBucket } from "../../cf/lifecycle/commands";
 import { CliError } from "../../cli/errors";
@@ -11,24 +11,22 @@ import { rowCountSelect } from "../sql";
 import { isRemotePlace } from "../target";
 import type { DbIo, DbRunContext, Home } from "../types";
 import { isAppObject, readSchemaRow, SCHEMA_SELECT } from "./census";
-import { localTransfer } from "./local-transfer";
+import { checkDumpHash, localTransfer } from "./local-transfer";
 import { restBackupBucket } from "./rest-bucket";
 import { restTransfer } from "./rest-transfer";
 import { splitDumpStatements } from "./split";
-import type { BackupPorts, CensusDatabase, DumpSource } from "./types";
+import type { BackupPorts, CensusDatabase, DumpSource, WritableBackupBucket } from "./types";
 
 /** The R2 binding the dumps are in when no --bucket names one. @internal */
 export const DEFAULT_BACKUP_BINDING = "BACKUPS";
 
-/** The database id a dump of the run's target is kept under: the deployed id, the standby's name after `standby:`, which no D1 id or name can hold, or locally the binding's configured id or name. @internal */
+/** The database id a dump of the run's target is kept under. @internal */
 export function dumpDatabaseId(run: Pick<DbRunContext, "home" | "config">): string {
-  // The standby's generated config carries the app's own binding and id, so keyed by those its dumps
-  // would pass for the live database's, and a reset of one would rely on a dump of the other.
   if (run.home.place === "standby") return `standby:${run.home.database}`;
   return run.home.databaseId ?? run.config.entry.databaseId ?? run.config.entry.databaseName;
 }
 
-/** Where the dumps of the run's database live: the R2 binding and its bucket, the prefix, and the database id `forge db backup` was given. @internal */
+/** Where the dumps of the run's database live. @internal */
 export function resolveDumpSource(
   run: Pick<DbRunContext, "home" | "config">,
   flags: { readonly bucket?: string | undefined; readonly prefix?: string | undefined },
@@ -58,7 +56,7 @@ export function dumpHome(run: Pick<DbRunContext, "home" | "config">): Home {
 }
 
 /** The bucket the dumps are in: the dev session's own R2 for a local target, else the deployed bucket over REST. @internal */
-export async function openDumpBucket(run: DbRunContext, source: DumpSource): Promise<BackupBucket> {
+export async function openDumpBucket(run: DbRunContext, source: DumpSource): Promise<WritableBackupBucket> {
   if (run.home.persistTo !== null) return run.io.bucket(dumpHome(run), source.binding);
   return restBackupBucket(run.io, deployedAuth(run.home), source.bucketName);
 }
@@ -107,11 +105,22 @@ export async function readLocalDump(run: DbRunContext, source: DumpSource, key: 
   return sidecar;
 }
 
-/** Loads a dump from the local R2 bucket into an empty local home, in one transaction. @internal */
-export async function loadLocalDump(run: DbRunContext, source: DumpSource, sidecar: D1BackupSidecar, into: Home): Promise<void> {
+/** The bytes of a dump in the local R2 bucket, refused unless they are the ones its sidecar recorded. @internal */
+export async function readLocalDumpBytes(run: DbRunContext, source: DumpSource, sidecar: D1BackupSidecar): Promise<Uint8Array> {
   const object = await (await run.io.bucket(dumpHome(run), source.binding)).get(sidecar.key);
   if (object === null) throw new CliError("invalid-args", `${sidecar.key} is gone from ${source.binding}`);
-  await run.io.d1(into, splitDumpStatements(await object.text()));
+  const bytes = new Uint8Array(await new Response(object.body).arrayBuffer());
+  if (bytes.byteLength !== sidecar.size) {
+    throw new CliError("external", `${sidecar.key} holds ${bytes.byteLength} bytes, but its sidecar recorded ${sidecar.size}`);
+  }
+  checkDumpHash(bytes, sidecar.md5);
+  return bytes;
+}
+
+/** Loads a dump from the local R2 bucket into an empty local home, in one transaction. @internal */
+export async function loadLocalDump(run: DbRunContext, source: DumpSource, sidecar: D1BackupSidecar, into: Home): Promise<void> {
+  const bytes = await readLocalDumpBytes(run, source, sidecar);
+  await run.io.d1(into, splitDumpStatements(new TextDecoder().decode(bytes)));
 }
 
 /** Every table D1's dumper would write, with the rows it holds now. @internal */
@@ -127,7 +136,6 @@ export async function liveRowCounts(run: DbRunContext, home: Home): Promise<Map<
 
 /** Each table whose live row count differs from the dump's, an empty table matching one the dump holds no row of. @internal */
 export function compareRowCounts(sidecar: D1BackupSidecar, live: ReadonlyMap<string, number>): string[] {
-  // The sidecar counts every table in the dump, `sqlite_stat1` included; `liveRowCounts` counts only the app's own.
   const own = Object.keys(sidecar.rows).filter((name) => isAppObject(name, name));
   const names = [...new Set([...live.keys(), ...own])].sort();
   return names.flatMap((name) => {

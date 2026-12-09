@@ -1,5 +1,3 @@
-/** The gate's exemptions — every escape a check offers, each with the reason it exists. */
-
 /** Barrels intentionally absent from the exports map. */
 export const SEALED_INTERNAL: readonly string[] = ["src/crypto/primitives/mod.ts"];
 
@@ -14,8 +12,22 @@ export const CN_FIXTURE_SPECS: readonly string[] = [
   "!src/ui/core/form.test.tsx",
 ];
 
-/** Sources outside `src/tooling` allowed to import it at value, each off every Worker path: `testing/d1` and `testing/d1/bun` load the host config and split migrations as `forge db` does, and `testing/harness` arms a build as `forge cf dev` does and loads the app's secret fixtures. */
-export const TOOLING_CROSSINGS: readonly string[] = ["src/testing/d1/bun.ts", "src/testing/d1/migrations.ts", "src/testing/harness.ts"];
+/** Sources outside `src/tooling` allowed to import it at value, each mapped to why it stays off every Worker path. */
+export const TOOLING_CROSSINGS: ReadonlyMap<string, string> = new Map([
+  ["src/testing/d1/bun.ts", "loads the host config and splits migrations as `forge db` does"],
+  ["src/testing/d1/migrations.ts", "loads the host config and splits migrations as `forge db` does"],
+  ["src/testing/harness.ts", "arms a build as `forge cf dev` does and loads the app's secret fixtures"],
+]);
+
+/** Specs whose subject is a whole published surface, each mapped to why it reads the barrels. */
+export const SURFACE_SPECS: ReadonlyMap<string, string> = new Map([
+  ["src/component-arity.test.ts", "holds every component the UI and auth barrels publish to one call arity"],
+  ["src/ui/conformance.test.tsx", "renders every component the `ui/core` and `ui/controls` barrels publish"],
+  ["src/ui/design/catalog.test.ts", "holds the design catalog to what the component barrels publish"],
+  ["src/ui/hit-target.browser.ts", "measures the hit target of every control the component barrels publish"],
+  ["src/ui/client/disposer.browser.ts", "exposes the published client runtime to the page and walks every controller it carries"],
+  ["src/tooling/gate/checks/bundle.test.ts", "compares the `ui/contracts` node bundle against the barrel's own names and values"],
+]);
 
 /** Subpaths withheld from the runtime import beyond the ones the `client` segment derives. */
 export const BROWSER_ONLY: readonly string[] = [];
@@ -35,6 +47,7 @@ export const CO_LOCATION_EXEMPT: ReadonlyMap<string, string> = new Map([
   ["src/ui/contracts/carousel-contract.ts", "declared contract constants — the markup and the controller that use them are tested"],
   ["src/ui/contracts/composite-contract.ts", "declared contract constants — the markup that uses them is tested"],
   ["src/ui/contracts/dialog-contract.ts", "declared contract constants — the markup that uses them is tested"],
+  ["src/ui/contracts/filter-contract.ts", "declared contract constants — the markup and the controller that use them are tested"],
   ["src/ui/contracts/htmx-contract.ts", "declared contract constants — the extension and the browser spec that use them are tested"],
   ["src/ui/contracts/island-contract.ts", "declared contract constants — the markup that uses them is tested"],
   ["src/ui/contracts/navbar-contract.ts", "declared contract constants — the markup that uses them is tested"],
@@ -50,8 +63,8 @@ export const CO_LOCATION_EXEMPT: ReadonlyMap<string, string> = new Map([
   ["src/ui/contracts/toast-contract.ts", "declared contract constants — the markup that uses them is tested"],
   ["src/ui/contracts/toggle-contract.ts", "declared contract constants — the markup that uses them is tested"],
   ["src/ui/contracts/toolbar-contract.ts", "declared contract constants — the markup that uses them is tested"],
+  ["src/ui/contracts/tooltip-contract.ts", "declared contract constants — the markup and the controller that use them are tested"],
   ["src/ui/contracts/turnstile-contract.ts", "declared contract constants — the markup that uses them is tested"],
-  ["src/test-setup.ts", "the preload that every spec runs under; it has no behavior to assert"],
   ["src/tooling/lint/data/design-scale.ts", "generated from the stylesheet, and `createDesignScaleStep` holds it against the source"],
   ["src/form/constants.ts", "declared data — the parsers that read the constants are tested"],
   ["src/render/markdown/trusted-types.ts", "a declared policy name — the viewport's writes through it are tested in `html.browser.ts`"],

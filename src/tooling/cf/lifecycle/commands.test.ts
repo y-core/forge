@@ -81,7 +81,7 @@ afterAll(() => {
 
 class ExitSignal extends Error {}
 
-const CREDENTIAL_NAMES = ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"] as const;
+const CREDENTIAL_NAMES = ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN", "IS_SANDBOX"] as const;
 
 async function runLifecycle(
   argv: readonly string[],
@@ -157,6 +157,22 @@ describe("forge cf sync lifecycle — credentials from the environment alone", (
       ],
       [],
     ]);
+  });
+
+  it("refuses an expiry's --commit in a workspace before any request", async () => {
+    const { exits, err, requests } = await runLifecycle(["--commit"], { ...CREDENTIALS, IS_SANDBOX: "1" });
+    expect([exits, err, requests]).toEqual([
+      [1],
+      [
+        "Error: an expiry deletes the objects it covers, which is done on the host, never in a workspace (IS_SANDBOX=1); nothing was sent: run it there",
+      ],
+      [],
+    ]);
+  });
+
+  it("plans an expiry in a workspace, writing nothing", async () => {
+    const { exits, requests } = await runLifecycle([], { ...CREDENTIALS, IS_SANDBOX: "1" });
+    expect([exits, requests.length]).toEqual([[], 1]);
   });
 
   for (const flag of ["--account-id", "--api-token"]) {

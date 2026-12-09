@@ -43,8 +43,6 @@ describe("what an archival render declares beyond the tagged packet", () => {
     modified: new Date(Date.UTC(2026, 8, 22, 10, 0, 0)),
   };
 
-  // Driven from the level rather than asserted as a literal, so a part read off anything but the
-  // level it belongs to fails here rather than shipping an `a-3b` file that calls itself part 2.
   test("names the part and the conformance letter the level asked for", () => {
     for (const [level, part, letter] of [
       ["a-2b", "2", "B"],
@@ -66,10 +64,9 @@ describe("what an archival render declares beyond the tagged packet", () => {
     expect(xmpPacket(INFO, true)).not.toContain("pdfaid");
   });
 
-  // The packet and the dictionary must agree exactly, so it takes the dates `/Info` takes rather
-  // than a clock of its own — which is also what keeps two renders of one document identical.
-  test("mirrors the caller's own dates, in XMP's form rather than PDF's", () => {
+  test("mirrors the caller's own dates, in XMP's form rather than PDF's, and writes one packet for one input", () => {
     const packet = xmpPacket(INFO, true, "a-2b");
+    expect(xmpPacket(INFO, true, "a-2b")).toBe(packet);
     expect([findElement(packet, "xmp:CreateDate"), findElement(packet, "xmp:ModifyDate")]).toEqual([
       "<xmp:CreateDate>2026-09-21T09:30:00Z</xmp:CreateDate>",
       "<xmp:ModifyDate>2026-09-22T10:00:00Z</xmp:ModifyDate>",
@@ -84,16 +81,12 @@ describe("what an archival render declares beyond the tagged packet", () => {
     ]);
   });
 
-  // PDF/A admits only its own predefined schemas, so a tagged archival file — the thing this epic
-  // exists to produce — is exactly the case that fails without the extension description.
   test("describes the pdfuaid schema where it declares both standards at once", () => {
     expect(findElement(xmpPacket(INFO, true, "a-2a"), "pdfaSchema:prefix")).toBe("<pdfaSchema:prefix>pdfuaid</pdfaSchema:prefix>");
     expect(xmpPacket(INFO, false, "a-2b")).not.toContain("pdfaExtension:schemas");
   });
 });
 
-// Typed `Required<PdfInfo>`, so a ninth field added to the interface makes this fixture a compile
-// error rather than a value that quietly reaches `/Info` with nothing matching it in the packet.
 const EVERY: Required<PdfInfo> = {
   title: "Declaration of interest",
   author: "Annelie du Toit",
@@ -117,7 +110,6 @@ describe("every /Info value has an XMP counterpart, which PDF/A requires of each
     ]);
   });
 
-  // Sharing an input is not writing an output for each field, which is what let three of them slip.
   test("no field reaches the dictionary or the packet alone", () => {
     const absent: string[] = [];
     for (const [field, value] of Object.entries(EVERY)) {

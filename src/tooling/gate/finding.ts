@@ -1,9 +1,9 @@
-import { PLAIN } from "../term/color";
+import { stylePlain } from "../term/color";
 import type { Colorize } from "../term/types";
 import type { CheckResult, Finding } from "./types";
 
 /** Builds a `CheckResult`, deriving `ok` from the findings. @public */
-export function checkResult(findings: readonly Finding[], summary: string): CheckResult {
+export function createCheckResult(findings: readonly Finding[], summary: string): CheckResult {
   return { ok: !findings.some((finding) => finding.level === "fail"), findings, summary };
 }
 
@@ -19,11 +19,11 @@ export function createWarning(message: string, extra: Omit<Finding, "level" | "m
 
 /** The refusal a check returns when its scan set is empty. @public */
 export function createEmptyScanResult(what: string, gate: string, verb = "scanned"): CheckResult {
-  return checkResult([createFailure(`${what} — refusing to report a green ${gate} gate that ${verb} nothing`)], "");
+  return createCheckResult([createFailure(`${what} — refusing to report a green ${gate} gate that ${verb} nothing`)], "");
 }
 
 /** Renders one finding as a level tag, its location, and its message with evidence indented. */
-export function formatFinding(finding: Finding, style: Colorize = PLAIN): string {
+export function formatFinding(finding: Finding, style: Colorize = stylePlain): string {
   const tag = finding.level === "fail" ? style.red("FAIL") : style.yellow("warn");
   const at = finding.file === undefined ? "" : ` ${finding.file}${finding.line === undefined ? "" : `:${finding.line}`}`;
   const rule = finding.rule === undefined ? "" : `[${finding.rule}] `;
@@ -33,7 +33,7 @@ export function formatFinding(finding: Finding, style: Colorize = PLAIN): string
 }
 
 /** Renders a whole result: every finding, then the summary when the check passed. */
-export function formatCheckResult(result: CheckResult, style: Colorize = PLAIN): string {
+export function formatCheckResult(result: CheckResult, style: Colorize = stylePlain): string {
   const lines = result.findings.map((finding) => formatFinding(finding, style));
   if (result.ok) lines.push(`  ${style.green("ok")} ${result.summary}`);
   return lines.join("\n");

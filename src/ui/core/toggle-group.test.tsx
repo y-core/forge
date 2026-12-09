@@ -15,7 +15,6 @@ const ITEM_SIZES: { size: Size; added: string[]; dropped: string[] }[] = [
 const item = (props: Parameters<typeof ToggleGroup.Item>[0]) => render(<ToggleGroup.Item {...props} />);
 
 describe("ToggleGroup", () => {
-  // The root renders a `<fieldset>` with no legend, so without a name it announces as "group".
   it("cannot be rendered unnamed", () => {
     // @ts-expect-error — one of `label` or `labelledby` is required.
     const unnamed = <ToggleGroup />;
@@ -99,8 +98,6 @@ describe("ToggleGroup.Item", () => {
     });
   });
 
-  // No `data-pressed` and no `aria-pressed`: the input is a real radio, so `:checked` is the state,
-  // and the label's own `has-[:checked]` hooks are what paint from it.
   it("carries a pressed item's state as the input's checkedness and nothing else", async () => {
     const pressed = await item({ name: "n", value: "v", pressed: true, children: "X" });
     const unpressed = await item({ name: "n", value: "v", children: "X" });

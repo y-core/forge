@@ -11,7 +11,7 @@ afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-const DEFINE_SECRETS = resolve(import.meta.dir, "../../../config/secrets.ts");
+const defineSecretsPath = resolve(import.meta.dir, "../../../config/secrets.ts");
 
 function appRoot(): string {
   const root = mkdtempSync(join(tmpdir(), "forge-secrets-decl-"));
@@ -29,7 +29,7 @@ describe("loadSecretDeclaration", () => {
     mkdirSync(join(root, "src/app"), { recursive: true });
     writeFileSync(
       join(root, "src/app/secrets.ts"),
-      `import { defineSecrets } from ${JSON.stringify(DEFINE_SECRETS)};\nexport default defineSecrets({ APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] } });\n`,
+      `import { defineSecrets } from ${JSON.stringify(defineSecretsPath)};\nexport default defineSecrets({ APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] } });\n`,
     );
     expect(Object.keys((await loadSecretDeclaration(root)) ?? {})).toEqual(["APP_KEY"]);
   });
@@ -39,7 +39,7 @@ describe("loadSecretDeclaration", () => {
     mkdirSync(join(root, "config"), { recursive: true });
     writeFileSync(
       join(root, "config/secrets.ts"),
-      `import { defineSecrets } from ${JSON.stringify(DEFINE_SECRETS)};\nexport default defineSecrets({ AUTH_KEY: { kind: "root", domain: "auth", guards: [{ kind: "at-rest" }] } });\n`,
+      `import { defineSecrets } from ${JSON.stringify(defineSecretsPath)};\nexport default defineSecrets({ AUTH_KEY: { kind: "root", domain: "auth", guards: [{ kind: "at-rest" }] } });\n`,
     );
     expect(Object.keys((await loadSecretDeclaration(root, "config/secrets.ts")) ?? {})).toEqual(["AUTH_KEY"]);
   });

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 
 import { cn, utilityOf } from "./cn";
 
@@ -121,6 +121,22 @@ describe("cn non-conflict regressions", () => {
 describe("cn modifier handling", () => {
   it("treats stacked modifiers as the same scope regardless of order", () => {
     expect(cn("dark:md:h-4", "md:dark:h-5")).toBe("md:dark:h-5");
+  });
+
+  it("keeps both of a stack ordered differently around a pseudo-element, which styles a different target", () => {
+    expect(cn("hover:before:h-4", "before:hover:h-5")).toBe("hover:before:h-4 before:hover:h-5");
+  });
+
+  it("keeps both of a stack ordered differently around a child variant", () => {
+    expect(cn("*:hover:p-1", "hover:*:p-2")).toBe("*:hover:p-1 hover:*:p-2");
+  });
+
+  it("keeps both of a stack ordered differently around an arbitrary variant", () => {
+    expect(cn("[&_svg]:hover:size-5", "hover:[&_svg]:size-6")).toBe("[&_svg]:hover:size-5 hover:[&_svg]:size-6");
+  });
+
+  it("still resolves a stack whose runs either side of a pseudo-element differ only in order", () => {
+    expect(cn("md:dark:before:hover:focus:h-4", "dark:md:before:focus:hover:h-5")).toBe("dark:md:before:focus:hover:h-5");
   });
 
   it("keeps utilities under different single modifiers", () => {
@@ -333,8 +349,6 @@ describe("cn — the @utility recipes", () => {
     expect(cn("rounded-lg", "field-chrome")).toBe("field-chrome");
   });
 
-  // A state recipe paints nothing until its own selector matches, so no unconditional utility can
-  // conflict with it — which is why the five carry a slot of their own.
   it("keeps a state recipe beside any caller utility, in either order", () => {
     expect(cn("state-invalid", "ring-primary")).toBe("state-invalid ring-primary");
     expect(cn("ring-primary", "state-invalid")).toBe("ring-primary state-invalid");
@@ -369,6 +383,8 @@ describe("cn utilities that compile to different properties", () => {
     { input: ["bg-background", "bg-[linear-gradient(red,blue)]"], expected: "bg-background bg-[linear-gradient(red,blue)]" },
     { input: ["bg-background", "bg-[image:url(a.png)]"], expected: "bg-background bg-[image:url(a.png)]" },
     { input: ["bg-background", "bg-[size:10px]"], expected: "bg-background bg-[size:10px]" },
+    { input: ["bg-primary", "bg-[url(https://cdn.example/hero.png)]"], expected: "bg-primary bg-[url(https://cdn.example/hero.png)]" },
+    { input: ["bg-primary", "bg-[url(data:image/png;base64,AAAA)]"], expected: "bg-primary bg-[url(data:image/png;base64,AAAA)]" },
     { input: ["outline-offset-2", "outline-hidden"], expected: "outline-offset-2 outline-hidden" },
   ];
 
@@ -403,13 +419,13 @@ describe("cn memoization", () => {
   });
 
   it("still resolves an early key after later keys have filled and reset the cache", () => {
-    expect(cn("h-full", "h-[0px]")).toBe("h-[0px]");
+    expect(cn("h-full", "h-[3px]")).toBe("h-[3px]");
 
     for (let i = 1000; i < 1600; i += 1) {
       expect(cn("h-full", `h-[${i}px]`)).toBe(`h-[${i}px]`);
     }
 
-    expect(cn("h-full", "h-[0px]")).toBe("h-[0px]");
+    expect(cn("h-full", "h-[3px]")).toBe("h-[3px]");
   });
 
   it("caches the resolved string rather than the joined input", () => {
@@ -444,5 +460,18 @@ describe("utilityOf", () => {
   it("keeps a colon inside brackets, which is a selector rather than a variant separator", () => {
     expect(utilityOf("has-[select:disabled]:opacity-50")).toBe("opacity-50");
     expect(utilityOf("[scrollbar-color:var(--color-border)_transparent]")).toBe("[scrollbar-color:var(--color-border)_transparent]");
+  });
+});
+
+describe("cn memo", () => {
+  it("resolves a joined string over the length cap without storing it", () => {
+    const long = Array.from({ length: 400 }, (_, index) => `x-${index}`).join(" ");
+    const set = spyOn(Map.prototype, "set");
+    try {
+      expect(cn(long, "p-4", "p-8")).toBe(`${long} p-8`);
+      expect(set.mock.calls.filter(([key]) => typeof key === "string" && key.startsWith("x-0 "))).toEqual([]);
+    } finally {
+      set.mockRestore();
+    }
   });
 });

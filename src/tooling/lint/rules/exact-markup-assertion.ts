@@ -12,6 +12,14 @@ const LIST_METHODS = new Set(["split", "map", "filter", "flatMap", "concat", "ma
 
 const LIST_HELPERS = ["readClasses", "findTags", "findElements", "readAttributeValues"];
 
+const BOOLEAN_SEARCHES = new Set(["includes", "startsWith", "endsWith"]);
+
+const POSITION_SEARCHES = new Set(["indexOf", "lastIndexOf", "search"]);
+
+const PRESENT_MATCHERS = new Set(["toBeTruthy", "toBeDefined"]);
+
+const ABSENT_MATCHERS = new Set(["toBeFalsy", "toBeNull", "toBeUndefined"]);
+
 interface FunctionNode extends AstNode {
   id?: AstNode | undefined;
   body?: AstNode | undefined;
@@ -47,8 +55,6 @@ function producesList(node: AstNode | null | undefined, isList: (identifier: Ast
   if (value == null) return false;
   if (value.type === "ArrayExpression") return true;
   if (value.type === "Identifier") return isList(value);
-  // `a?.split(" ") ?? []` and `cond ? list : []` are lists on whichever branch is taken, and the
-  // fallback branch is the one written precisely because the other yields a list too.
   if (value.type === "LogicalExpression" || value.type === "ConditionalExpression") {
     const branches = value.type === "LogicalExpression" ? ["left", "right"] : ["consequent", "alternate"];
     return branches.some((key) => producesList((value as unknown as Record<string, AstNode | undefined>)[key], isList));
@@ -67,7 +73,6 @@ function annotatesList(node: AstNode | null | undefined): boolean {
   if (node.type === "TSTypeReference") {
     const name = nameOf((node as unknown as { typeName?: AstNode }).typeName);
     if (name === "Array" || name === "ReadonlyArray") return true;
-    // An `async` helper's list is behind a `Promise`, and its argument is the type actually returned.
     return name === "Promise" && childrenOf(node).some(annotatesList);
   }
   if (node.type === "TSTypeAnnotation" || node.type === "TSTypeOperator" || node.type === "TSUnionType") {
@@ -158,34 +163,62 @@ const isMinusOne = (node: AstNode | null | undefined): boolean => {
   );
 };
 
-// Absence is the one claim an exact match cannot make: `not.toContain` and an `includes` asserted
-// `false` both say a string appears *nowhere* in the document, so there is no element to pin.
-function assertsAbsence(node: AstNode): boolean {
-  if (isLiteral(expectedInSlot(node), false)) return true;
+function expectation(node: AstNode): { matcher: string; negated: boolean; argument: AstNode | undefined } | undefined {
   const asserted = node.parent;
-  if (asserted?.type !== "CallExpression" || nameOf((asserted as CallNode).callee) !== "expect") return false;
+  if (asserted?.type !== "CallExpression" || nameOf((asserted as CallNode).callee) !== "expect" || (asserted as CallNode).arguments[0] !== node) {
+    return undefined;
+  }
   const negated = memberName(asserted.parent) === "not";
   const matcher = negated ? asserted.parent?.parent : asserted.parent;
-  if (memberName(matcher) !== "toBe") return false;
-  return isLiteral(matcherArgument(matcher), negated);
+  const name = memberName(matcher);
+  return name === undefined ? undefined : { matcher: name, negated, argument: matcherArgument(matcher) };
 }
 
-const PRESENCE_COMPARISONS = new Set(["!==", "!=", ">"]);
+function assertsAbsence(node: AstNode): boolean {
+  if (isLiteral(expectedInSlot(node), false)) return true;
+  const asserted = expectation(node);
+  if (asserted === undefined) return false;
+  if (asserted.matcher === "toBe") return isLiteral(asserted.argument, asserted.negated);
+  return asserted.negated ? PRESENT_MATCHERS.has(asserted.matcher) : ABSENT_MATCHERS.has(asserted.matcher);
+}
 
-// An `indexOf` is usually a position, which orders elements; it is a substring claim only when it is
-// compared against `-1`, or asserted `.not.toBe(-1)`.
-function claimsPresence(node: AstNode): boolean {
+const isZero = (node: AstNode | null | undefined): boolean => node?.type === "Literal" && (node as LiteralNode).value === 0;
+
+const isNothing = (node: AstNode | null | undefined): boolean =>
+  (node?.type === "Literal" && (node as LiteralNode).value === null) || nameOf(node) === "undefined";
+
+const MIRRORED: Readonly<Record<string, string>> = { "<": ">", "<=": ">=", ">": "<", ">=": "<=" };
+
+function comparedTo(node: AstNode): { operator: string; other: AstNode } | undefined {
   const holder = node.parent;
-  if (holder?.type === "BinaryExpression") {
-    const { operator, left, right } = holder as unknown as { operator: string; left: AstNode; right: AstNode };
-    return PRESENCE_COMPARISONS.has(operator) && isMinusOne(left === node ? right : left);
-  }
-  if (holder?.type !== "CallExpression" || nameOf((holder as CallNode).callee) !== "expect" || memberName(holder.parent) !== "not") return false;
-  const matcher = holder.parent?.parent;
-  return memberName(matcher) === "toBe" && isMinusOne(matcherArgument(matcher));
+  if (holder?.type !== "BinaryExpression") return undefined;
+  const { operator, left, right } = holder as unknown as { operator: string; left: AstNode; right: AstNode };
+  return left === node ? { operator, other: right } : { operator: MIRRORED[operator] ?? operator, other: left };
 }
 
-// `expect(x).toEqual(expect.stringContaining(…))` is the same substring claim, about the subject of the `expect` it sits in.
+function claimsPresence(node: AstNode): boolean {
+  const compared = comparedTo(node);
+  if (compared !== undefined) {
+    const { operator, other } = compared;
+    return (["!==", "!=", ">"].includes(operator) && isMinusOne(other)) || (operator === ">=" && isZero(other));
+  }
+  const asserted = expectation(node);
+  if (asserted === undefined) return false;
+  if (asserted.negated) return asserted.matcher === "toBe" && isMinusOne(asserted.argument);
+  return (
+    (asserted.matcher === "toBeGreaterThan" && isMinusOne(asserted.argument)) ||
+    (asserted.matcher === "toBeGreaterThanOrEqual" && isZero(asserted.argument))
+  );
+}
+
+function claimsMatch(node: AstNode): boolean {
+  const compared = comparedTo(node);
+  if (compared !== undefined) return ["!==", "!="].includes(compared.operator) && isNothing(compared.other);
+  const asserted = expectation(node);
+  if (asserted === undefined) return false;
+  return asserted.negated ? ABSENT_MATCHERS.has(asserted.matcher) : PRESENT_MATCHERS.has(asserted.matcher);
+}
+
 function asymmetricSubject(node: AstNode): AstNode | undefined {
   for (let at = node.parent; at != null; at = at.parent) {
     if (at.type !== "CallExpression") continue;
@@ -210,7 +243,6 @@ function declarationOf(identifier: AstNode, sourceCode: RuleContext["sourceCode"
 interface MarkupBindings {
   functions: Set<AstNode>;
   values: Set<AstNode>;
-  /** Whether an awaited `.text()` seeds markup — true only where every response a test reads is a rendered page. */
   responseText: boolean;
 }
 
@@ -284,9 +316,11 @@ interface Binding {
   declaration: AstNode;
   body: AstNode;
   fn: boolean;
-  /** A `function` declaration's annotation, which sits on the declaration rather than on its body. */
   returnType?: AstNode | null | undefined;
+  destructured?: boolean;
 }
+
+const DESTRUCTURING = new Set(["ObjectPattern", "ArrayPattern"]);
 
 interface Candidate {
   subject: AstNode;
@@ -299,9 +333,9 @@ export const exactMarkupAssertion = defineLintRule("libs-testing-exact-match", {
   meta: {
     type: "problem",
     docs: {
-      description: "A substring assertion — `toContain`, `toMatch`, `.includes` and their kin — on rendered markup passes on markup that moved.",
+      description:
+        "A substring assertion — `toContain`, `toMatch`, a string search or a `RegExp.test` and their kin — on rendered markup passes on markup that moved.",
     },
-    // `responseText: false` is for a tree whose responses are not all markup, where a 429's plain-text body is not.
     schema: [{ type: "object", properties: { responseText: { type: "boolean" } }, additionalProperties: false }],
   },
   create(context, report) {
@@ -331,12 +365,23 @@ export const exactMarkupAssertion = defineLintRule("libs-testing-exact-match", {
       if (method === undefined) return;
       const receiver = (callee as unknown as { object?: AstNode }).object;
 
-      if (method === "includes") {
-        if (receiver !== undefined && !assertsAbsence(node)) candidates.push({ subject: receiver, matcher: ".includes", loc: node.loc });
+      const searched = (node as CallNode).arguments[0];
+      if (BOOLEAN_SEARCHES.has(method)) {
+        if (receiver !== undefined && !assertsAbsence(node)) candidates.push({ subject: receiver, matcher: `.${method}`, loc: node.loc });
         return;
       }
-      if (method === "indexOf") {
-        if (receiver !== undefined && claimsPresence(node)) candidates.push({ subject: receiver, matcher: ".indexOf", loc: node.loc });
+      if (POSITION_SEARCHES.has(method)) {
+        if (receiver !== undefined && claimsPresence(node)) candidates.push({ subject: receiver, matcher: `.${method}`, loc: node.loc });
+        return;
+      }
+      if (method === "test") {
+        if (searched !== undefined && !assertsAbsence(node)) candidates.push({ subject: searched, matcher: "RegExp.test", loc: node.loc });
+        return;
+      }
+      if (method === "match" || method === "exec") {
+        const subject = method === "match" ? receiver : searched;
+        if (subject !== undefined && claimsMatch(node))
+          candidates.push({ subject, matcher: method === "match" ? ".match" : "RegExp.exec", loc: node.loc });
         return;
       }
       if (ASYMMETRIC_MATCHERS.has(method) && nameOf(receiver) === "expect") {
@@ -357,8 +402,11 @@ export const exactMarkupAssertion = defineLintRule("libs-testing-exact-match", {
       },
       VariableDeclarator(node: AstNode): void {
         const declarator = node as VariableDeclaratorNode;
-        if (nameOf(declarator.id) === undefined || declarator.init == null) return;
-        bindings.push({ declaration: node, body: declarator.init, fn: isFunction(unwrap(declarator.init)) });
+        if (declarator.init == null) return;
+        if (nameOf(declarator.id) !== undefined)
+          bindings.push({ declaration: node, body: declarator.init, fn: isFunction(unwrap(declarator.init)) });
+        else if (DESTRUCTURING.has(declarator.id?.type ?? ""))
+          bindings.push({ declaration: node, body: declarator.init, fn: false, destructured: true });
       },
       FunctionDeclaration(node: AstNode): void {
         const declared = node as FunctionNode;
@@ -367,13 +415,13 @@ export const exactMarkupAssertion = defineLintRule("libs-testing-exact-match", {
         }
       },
       "Program:exit"(): void {
-        // A fixpoint rather than one pass: a wrapper may be declared after the wrapper it calls, and
-        // the chain is arbitrarily deep. The sets only grow, so the loop terminates on the binding count.
         for (let size = -1; size !== markup.functions.size + markup.values.size + lists.size;) {
           size = markup.functions.size + markup.values.size + lists.size;
           for (const binding of bindings) {
-            // A list is a list whether or not markup reaches it: the questions are independent,
-            // and it is the listness that decides `toContain` is membership rather than a substring.
+            if (binding.destructured === true) {
+              if (reachesMarkup(binding.body, markup, resolve)) markup.values.add(binding.declaration);
+              continue;
+            }
             if (annotatesList(binding.returnType) || yieldsList(binding.body, isList)) lists.add(binding.declaration);
             if (binding.fn) {
               if (returnsMarkup(binding.body, markup, resolve)) markup.functions.add(binding.declaration);

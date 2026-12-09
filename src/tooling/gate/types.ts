@@ -1,28 +1,33 @@
 import type { ValidationResult } from "../../result/types";
-import type { PlaywrightServerStatus } from "./checks/types";
-import type { ClassOrderCheckConfig } from "./checks/types";
-import type { ConsumerCssSourcesCheckConfig } from "./checks/types";
-import type { AcceptedRow, ContrastCheckConfig, ContrastPairInput } from "./checks/types";
-import type { DeferredFinding } from "./checks/types";
-import type { ExportsCheckConfig } from "./checks/types";
-import type { CompatibilityCheckConfig, ExposureCheckConfig } from "./checks/types";
-import type { ExportsMap } from "./checks/types";
-import type { ImportBoundaryCheckConfig } from "./checks/types";
-import type { JsxCheckConfig } from "./checks/types";
-import type { MarkdownCheckConfig } from "./checks/types";
-import type { SsrBoundaryCheckConfig } from "./checks/types";
+import type {
+  AcceptedRow,
+  ClassOrderCheckOptions,
+  CompatibilityCheckOptions,
+  ConsumerCssSourcesCheckOptions,
+  ContrastCheckOptions,
+  ContrastPairInput,
+  DeferredFinding,
+  ExportsCheckOptions,
+  ExportsMap,
+  ExposureCheckOptions,
+  ImportBoundaryCheckOptions,
+  JsxCheckOptions,
+  MarkdownCheckOptions,
+  PlaywrightServerStatus,
+  SsrBoundaryCheckOptions,
+} from "./checks/types";
 
-export type { ImportBoundaryCheckConfig } from "./checks/types";
+export type { ImportBoundaryCheckOptions } from "./checks/types";
 
 /** Overrides every pre-built step accepts; each builder documents the default it applies. @public */
 export interface StepOptions {
-  /** Replaces the step's default dependency, or dependencies when it is a list; `null` drops it, so a project that vendors one is not gated on probing it. */
+  /** Replaces the step's default dependency, or dependencies when it is a list; `null` drops it. */
   requires?: StepRequirement | readonly StepRequirement[] | null;
   /** Replaces the step's derived `watches`; `null` drops it, so the step runs on every change. */
   watches?: readonly string[] | null;
 }
 
-/** A Playwright row's options: no `watches`, because a spec exercises the whole app and no path list bounds what it reaches. @public */
+/** A Playwright row's options, which take no `watches`. @public */
 export type PlaywrightStepOptions = Omit<StepOptions, "watches">;
 
 /** Sources a tool step is pointed at. @public */
@@ -39,7 +44,7 @@ export interface VersionHeading {
   date: string;
   /** Zero-indexed line the heading sits on. */
   line: number;
-  /** The section's prose, with the trailing rule, blank lines and link definitions dropped. */
+  /** The section's lines with every `---` rule and version link definition (`[1.2.3]: url`) dropped, wherever it sits, and trailing blank lines trimmed. */
   body: readonly string[];
 }
 
@@ -49,7 +54,7 @@ export interface UnreleasedSection {
   line: number;
   /** Verbatim body lines, from just after the heading up to the next `## ` heading or EOF. */
   body: readonly string[];
-  /** True when the body carries no content — see {@link parseChangelog} for the exact rule. */
+  /** True when the body holds nothing but blank lines, `---` rules and at most one `_Nothing yet._` line. */
   empty: boolean;
 }
 
@@ -73,13 +78,13 @@ export interface PromoteOptions {
   date: string;
   /** Tag prefix used when building the compare URL. Defaults to `"v"`. */
   tagPrefix?: string;
-  /** Repository base URL, e.g. `https://github.com/y-core/forge`. Omit to skip the link definition. */
+  /** Repository base URL, e.g. `https://github.com/y-core/forge`; omit to skip the link definition. */
   compareUrlBase?: string;
 }
 
 /** What the runner needs to know about the project it is gating. @public */
-export interface GateCommandConfig {
-  /** Repository root. Every step is spawned here, so a step's relative paths resolve. */
+export interface GateCommandOptions {
+  /** Repository root, where every step is spawned. */
   cwd: string;
   /** The project's table, resolved each run. */
   tiers: StepTiers;
@@ -121,23 +126,23 @@ export interface CloudflareWorkerDesignOptions {
   stylesheet: string;
   /** Directory of stylesheets the token check reads; omit to skip `validate-css-tokens`. */
   cssDir?: string;
-  /** Sources the class rules scan. Defaults to `["src/"]` — deliberately not the table's `sources`. */
+  /** Sources the class rules scan, independent of the table's `sources`. Defaults to `["src/"]`. */
   sources?: readonly string[];
   /** Platform-CSS findings this app defers. Defaults to `[]`, never forge's own list. */
   deferred?: readonly DeferredFinding[];
 }
 
-/** Options for the shared Cloudflare Worker step table. @public */
+/** What `createCloudflareWorkerSteps` builds a Worker's table from. @public */
 export interface CloudflareWorkerStepOptions {
   /** Directories linted and type-checked. Defaults to `["src/", "tests/"]`. */
   sources?: readonly string[];
-  /** Test paths passed to `bun test`. Defaults to `["tests/"]`. Ignored when `testSets` is set. */
+  /** Test paths passed to `bun test`. Defaults to `["tests/"]`, and is ignored when `testSets` is set. */
   tests?: readonly string[];
   testSets?: readonly { label: string; sources: readonly string[] }[];
   /** Asset config path; omit to skip the asset-types step entirely. */
   assetConfig?: string;
-  /** What the consumer-css-sources row scans; omit to scan `["src"]`. Read only when `assetConfig` is set. */
-  consumerCssSources?: Omit<ConsumerCssSourcesCheckConfig, "root" | "assetConfig" | "packageName">;
+  /** What the consumer-css-sources row scans; omit to scan `["src"]`; read only when `assetConfig` is set. */
+  consumerCssSources?: Omit<ConsumerCssSourcesCheckOptions, "root" | "assetConfig" | "packageName">;
   /** Where the asset-types emitter writes. Defaults to `.forge/assets.ts`. */
   assetOut?: string;
   /** Whether to emit the `types:cf-runtime` step. Defaults to `true`. */
@@ -148,39 +153,39 @@ export interface CloudflareWorkerStepOptions {
   secrets?: false | { module?: string };
   /** The wrangler config every row that reads one is pointed at, `--config` on `types:cf-runtime` included. */
   workerConfig?: string;
-  /** How the exposure row judges each deployment; omit to take `require: "stated"`. Read only when `workerConfig` is set. */
-  exposure?: Omit<ExposureCheckConfig, "root" | "workerConfig">;
-  /** Overrides the flag set the compatibility row demands, and names Worker configs judged beside `workerConfig`. Read only when `workerConfig` is set. */
-  compatibility?: Omit<CompatibilityCheckConfig, "root" | "workerConfigs"> & { extraWorkerConfigs?: readonly string[] };
+  /** How the exposure row judges each deployment; omit to take `require: "stated"`; read only when `workerConfig` is set. */
+  exposure?: Omit<ExposureCheckOptions, "root" | "workerConfig">;
+  /** Overrides the flag set the compatibility row demands, and names Worker configs judged beside `workerConfig`; read only when `workerConfig` is set. */
+  compatibility?: Omit<CompatibilityCheckOptions, "root" | "workerConfigs"> & { extraWorkerConfigs?: readonly string[] };
   /** Whether to emit the config-files row, which fails a `config/` holding no `*.config.ts`. Defaults to `true`. */
   configFiles?: boolean;
   /** Whether to check the synced `.claude/` trees against the installed corpus. Defaults to `false`. */
   warden?: boolean;
   /** Application root every row reads. Defaults to the app forge is installed into, and throws when forge is installed under none. */
   root?: string;
-  /** Whether to emit the `forge db` rows: the digests in `static`, the lint and the replay in `runtime`. Defaults to `false`. */
+  /** Whether to emit the `forge db` rows: the digests in `static`, the lint, the replay and the types check in `runtime`. Defaults to `false`. */
   db?: boolean;
   /** Whether to emit the `scheduled`-tier `test:browser` row on Chromium. Defaults to `false`. */
   browser?: boolean;
   /** Whether to emit the scheduled-tier `test:workerd` row. Defaults to `false`. */
   workerd?: boolean;
   /** Omit to emit no JSX-pragma row. */
-  jsx?: Omit<Partial<JsxCheckConfig>, "root">;
+  jsx?: Omit<Partial<JsxCheckOptions>, "root">;
   /** Omit to emit no SSR-boundary row: which directories are browser-only is a repository's own rule. */
-  ssrBoundary?: Omit<SsrBoundaryCheckConfig, "root"> & {
+  ssrBoundary?: Omit<SsrBoundaryCheckOptions, "root"> & {
     /** Omit to emit no client-boundary row; nothing under `clientDirs` may import these at value. */
     serverDirs?: readonly string[];
   };
-  /** Omit to emit no import-boundary row: which trees are one-way is a repository's own rule. `features: true` also reads `config/features.config.ts`. */
-  importBoundary?: Omit<ImportBoundaryCheckConfig, "root" | "features"> & { features?: boolean };
+  /** The import-boundary row's trees, none when omitted; `features: true` also reads `config/features.config.ts`. */
+  importBoundary?: Omit<ImportBoundaryCheckOptions, "root" | "features"> & { features?: boolean };
   /** Omit to emit no vendor-boundary row; its modules may import nothing beside it under its parent directory. */
   vendorDir?: string;
   /** Omit to emit no contrast row; `createAppContrastConfig` builds the usual one. */
-  contrast?: Omit<ContrastCheckConfig, "root">;
-  /** Omit to emit no design rows, so an app that does not use `ui/*` needs no `tailwindcss` peer. */
+  contrast?: Omit<ContrastCheckOptions, "root">;
+  /** The design rows' options; omit to emit none. */
   design?: CloudflareWorkerDesignOptions;
   /** The markdown conventions to hold prose to; omit to emit no row. */
-  markdown?: Omit<MarkdownCheckConfig, "root">;
+  markdown?: Omit<MarkdownCheckOptions, "root">;
 }
 
 /** The fields `createLibrarySteps` reads from the consuming package's `package.json`. @public */
@@ -191,9 +196,9 @@ export interface GatePackage {
   files: readonly string[];
 }
 
-/** Options for the shared library step table. @public */
+/** What `createLibrarySteps` builds the library table from. @public */
 export interface LibraryStepOptions {
-  /** Repository root. Every check resolves and reports its paths against it. */
+  /** Repository root; every check resolves and reports its paths against it. */
   root: string;
   /** The consuming package's `package.json`, read for its name, version, `exports`, and `files`. */
   pkg: GatePackage;
@@ -202,11 +207,11 @@ export interface LibraryStepOptions {
   /** Test paths passed to `bun test`. Defaults to the whole project. */
   tests?: readonly string[];
   /** Merged over the exports config derived from `pkg`. */
-  exports?: Omit<Partial<ExportsCheckConfig>, "root">;
+  exports?: Omit<Partial<ExportsCheckOptions>, "root">;
   /** Merged over the jsx config derived from `root`. */
-  jsx?: Omit<Partial<JsxCheckConfig>, "root">;
+  jsx?: Omit<Partial<JsxCheckOptions>, "root">;
   /** Merged over the class-order config derived from `root`; `sources` defaults to `["src"]`. */
-  classOrder?: Omit<Partial<ClassOrderCheckConfig>, "root">;
+  classOrder?: Omit<Partial<ClassOrderCheckOptions>, "root">;
   /** Whether to emit the config-files row, which fails a `config/` holding no `*.config.ts`. Defaults to `true`. */
   configFiles?: boolean;
 }
@@ -219,9 +224,11 @@ export interface SummaryInput {
   passed: number;
   /** Steps whose dependency was absent below the `runtime` tier. */
   skipped: number;
+  /** Steps the `runtime` tier left untouched, which ran nothing and fail nothing. */
+  untouched?: number;
   /** Steps the selection resolved to. */
   selected: number;
-  /** Steps the gate holds in total. */
+  /** Steps the tier holds in total. */
   total: number;
   /** True when the selection was narrowed, so a green here is not the gate's. */
   scoped: boolean;
@@ -236,6 +243,10 @@ export interface GateReceipt {
   /** `git write-tree` over the working tree, untracked files in and ignored ones out. */
   tree: string;
   tier: GateTier;
+  /** The resolved gate root the run's steps ran in, since one repository can hold several. */
+  root: string;
+  /** A SHA-256 digest of the whole step table the run selected from, every tier included. */
+  table: string;
   /** The `HEAD` commit the run's pending changes were read against; absent in a repository with no commit. */
   base?: string;
   /** Every step the run executed. */
@@ -303,7 +314,7 @@ export interface SemVer {
 /** Which component of a {@link SemVer} to increment. @public */
 export type BumpKind = "major" | "minor" | "patch";
 
-/** The tiers in ascending order, so the CLI, the docs and the selector share one order. @public */
+/** The tiers in ascending order. @public */
 export const GATE_TIERS = ["static", "unit", "runtime", "scheduled"] as const;
 
 /** How much of the table to run. @public */
@@ -385,24 +396,24 @@ export interface StepBase {
 
 /** A step run as an external process, reported from the tail of its captured output. @public */
 export interface CommandStep extends StepBase {
-  /** Executable followed by its arguments. Resolved against the runner's `binDir` on `PATH`. */
+  /** Executable followed by its arguments, resolved against the runner's `binDir` on `PATH`. */
   cmd: readonly [string, ...string[]];
   /** Lines of the step's captured output shown when it fails. */
   tail: number;
-  /** Auto-fixing counterpart invoked by `--fix`. Steps without one are counted as having no fixer. */
+  /** Auto-fixing counterpart invoked by `--fix`. */
   fix?: readonly [string, ...string[]];
   /** Fails the step, naming each entry, when it exits with anything still in the TMPDIR the runner gave it. */
   leavesNoTemp?: boolean;
   /** Globs naming the TMPDIR entries the step keeps by design, which `leavesNoTemp` never reports. */
   tempCaches?: readonly string[];
-  /** Asked for only under `--report`, so a failed run names its failing tests rather than only its output. */
+  /** Asked for only under `--report`. */
   results?: StepResults;
   run?: never;
 }
 
 /** A machine-readable results file a command step writes into its TMPDIR, read before that TMPDIR is removed. @public */
 export interface StepResults {
-  /** Appended to `cmd`, so the tool writes the file. */
+  /** Appended to `cmd` to make the tool write the file. */
   args: readonly string[];
   /** Set to the file's path. */
   env: string;
@@ -421,20 +432,17 @@ export interface CheckStep extends StepBase {
 /** One gate step: an external command, or a check the runner calls directly. @public */
 export type Step = CommandStep | CheckStep;
 
-/** A resolved run plan, or the reason no run may proceed. @public */
-export type Selection =
-  | {
-      ok: true;
-      /** The steps to run, in table order. */
-      steps: readonly Step[];
-      /** How each selected step runs, by label. */
-      reach: Readonly<Record<string, StepReach>>;
-      /** How many steps the tier holds in total — the denominator of the scoped banner. */
-      total: number;
-      /** True when fewer steps were selected than the tier holds or `changed` narrowed the run, so a green is not a gate green. */
-      scoped: boolean;
-    }
-  | { ok: false; error: string };
+/** A resolved run plan: what `selectStepRuns` answers when a run may proceed. @public */
+export interface SelectionPlan {
+  /** The steps to run, in table order. */
+  steps: readonly Step[];
+  /** How each selected step runs, by label. */
+  reach: Readonly<Record<string, StepReach>>;
+  /** How many steps the tier holds in total — the denominator of the scoped banner. */
+  total: number;
+  /** True when fewer steps were selected than the tier holds or `changed` narrowed the run, so a green is not a gate green. */
+  scoped: boolean;
+}
 
 /** What an application states to audit its own colors against forge's token layer and contrast pairs. @public */
 export interface AppContrastOptions {
@@ -449,8 +457,8 @@ export interface AppContrastOptions {
   accepted?: readonly AcceptedRow[];
   /** The application's mapping layer, relative to `root`. Defaults to forge's `theme-base.css`. */
   mappingFile?: string;
-  /** Each criterion's floor and name, keyed as `pairs[].criterion` names them. Replaces forge's `CRITERION` when given. */
-  criteria?: ContrastCheckConfig["criteria"];
+  /** Each criterion's floor and name, keyed as `pairs[].criterion` names them, replacing forge's `CRITERION`. */
+  criteria?: ContrastCheckOptions["criteria"];
   /** Measures `pairs` alone, dropping forge's `CONTRAST_PAIRS`. Defaults to `false`. */
   replacePairs?: boolean;
 }

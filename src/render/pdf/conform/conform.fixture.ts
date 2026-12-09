@@ -15,8 +15,7 @@ export function structElement(id: number, dict: string): PdfStructElement | unde
   const type = /\/S \/(\w+)/.exec(dict)?.[1];
   if (type === undefined) return undefined;
   const kids = /\/K \[([^\]]*)\]/.exec(dict)?.[1] ?? "";
-  // `/K 3` and `/K [3 << /OBJR … >>]` both mark content; `/K [n 0 R …]` names children. The first
-  // number of a bracket is a marked-content id only where no `0 R` follows it.
+  // `/K 3` and `/K [3 << /OBJR … >>]` mark content while `/K [n 0 R …]` names children, so a bracket's first number is an id only with no `0 R` after it.
   const marked = /\/K (\d+)/.exec(dict)?.[1] ?? /^\s*(\d+)\s+<</.exec(kids)?.[1] ?? undefined;
   return {
     id,
@@ -106,9 +105,8 @@ function rootOf(file: PdfParsedFile): string {
   return file.objects.get(referenced(catalog, "StructTreeRoot") ?? 0)?.dict ?? "";
 }
 
-// Two shapes in one `/Nums`: a page's key holds an array of elements indexed by marked-content id,
-// and an annotation's key holds exactly one reference. Reading them apart is the whole distinction.
 function parentTree(file: PdfParsedFile): { pages: Map<number, number[]>; annots: Map<number, number> } {
+  // A page's `/Nums` key holds an array indexed by marked-content id, and an annotation's holds exactly one reference.
   const nums = /\/Nums \[([\S\s]*?)\] >>/.exec(file.objects.get(referenced(rootOf(file), "ParentTree") ?? 0)?.dict ?? "")?.[1] ?? "";
   const pages = new Map(
     [...nums.matchAll(/(\d+) \[([^\]]*)\]/g)].map((found) => [
@@ -152,8 +150,6 @@ function wordsOfMark(stream: string, mcid: number): string {
   return [...opened.matchAll(/\(((?:\\.|[^()\\])*)\) Tj/g)].map((found) => found[1] ?? "").join(" ");
 }
 
-// With no annotation rule, a criterion asking for "no annotation finding" passes against a checker that has
-// nothing whatever to say about one.
 /** Every way a file's link annotations fail to reach, or agree with, the elements that own them. @internal */
 export function annotationFindings(
   file: PdfParsedFile,
@@ -210,8 +206,6 @@ export function annotationFindings(
   return findings;
 }
 
-// Read out of the emitted bytes rather than off the options, so a file declaring a level it does
-// not meet is caught where a reader would meet it — which is the whole point of a second pass.
 /** Every way a file declaring PDF/A falls short of what that declaration promises. @internal */
 export function archivalFindings(file: PdfParsedFile): PdfConformFinding[] {
   const findings: PdfConformFinding[] = [];
@@ -221,7 +215,6 @@ export function archivalFindings(file: PdfParsedFile): PdfConformFinding[] {
   if (!/<pdfaid:part>[23]<\/pdfaid:part>/.test(packet)) {
     findings.push(finding("pdfa-declaration", "the packet names a conformance letter but no part, so it declares half a level"));
   }
-  // Both standards in one packet needs the extension schema, which is the case this epic produces.
   if (packet.includes("pdfuaid:part") && !packet.includes("pdfaExtension:schemas")) {
     findings.push(finding("pdfa-declaration", "the packet declares PDF/UA beside PDF/A without describing the pdfuaid schema PDF/A requires"));
   }
@@ -254,8 +247,7 @@ export function archivalFindings(file: PdfParsedFile): PdfConformFinding[] {
   return findings;
 }
 
-// PDF/A requires every `/Info` entry to have its XMP counterpart and to agree with it, so a value
-// reaching one block alone is refused — which is what a caller filling in `info` would otherwise hit.
+// PDF/A requires every `/Info` entry to have an XMP counterpart that agrees with it.
 const COUNTERPARTS: readonly (readonly [string, string])[] = [
   ["Title", "dc:title"],
   ["Author", "dc:creator"],
@@ -267,17 +259,15 @@ const COUNTERPARTS: readonly (readonly [string, string])[] = [
   ["ModDate", "xmp:ModifyDate"],
 ];
 
-// A date is `D:20260921093000Z` in the dictionary and `2026-09-21T09:30:00Z` in the packet, so both
-// sides are reduced to the digits they share rather than compared in a form only one of them uses.
 function agree(declared: string, shown: string): boolean {
+  // A date is `D:20260921093000Z` in the dictionary and `2026-09-21T09:30:00Z` in the packet, so both reduce to their digits.
   if (!/^D:\d/.test(declared)) return declared === shown;
   const digits = (text: string): string => text.replaceAll(/\D/g, "");
   return digits(declared) === digits(shown);
 }
 
-// `pdfTextString` writes a literal only while the value is printable ASCII and `<FEFF…>` past it,
-// so reading the literal alone skips the comparison for every title carrying an accent or a dash.
 function dictionaryValue(info: string, key: string): string | undefined {
+  // `pdfTextString` writes `<FEFF…>` once a value passes printable ASCII, so the hex form is read as well as the literal.
   const literal = new RegExp(`/${key} \\(((?:\\\\.|[^()\\\\])*)\\)`).exec(info)?.[1];
   if (literal !== undefined) return literal;
   const hex = new RegExp(`/${key} <FEFF([\\dA-Fa-f]*)>`).exec(info)?.[1];
@@ -287,8 +277,7 @@ function dictionaryValue(info: string, key: string): string | undefined {
 
 /** Every `/Info` value the XMP packet contradicts, or carries no counterpart for at all. @internal */
 export function metadataFindings(file: PdfParsedFile): PdfConformFinding[] {
-  // The packet is UTF-8 by XMP's own rule, while the rest of the file is read byte for byte — so
-  // reading it in latin1 makes every accented title disagree with the dictionary beside it.
+  // The packet is UTF-8 by XMP's own rule, while the rest of the file is read byte for byte.
   const packet = new TextDecoder().decode([...file.objects.values()].find((object) => object.dict.includes("/Type /Metadata"))?.stream);
   if (!packet.includes("pdfaid:conformance")) return [];
   const info = [...file.objects.values()].find((object) => /\/(Title|Producer|CreationDate) [(<]/.test(object.dict))?.dict ?? "";

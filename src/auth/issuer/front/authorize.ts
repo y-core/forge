@@ -8,9 +8,8 @@ import { matchClientRedirectUri } from "../../clients/redirect";
 import type { AuthorizeRequest } from "../../clients/types";
 import { authAdmitted, stepUpHolds } from "../../web/guards";
 import { authCtx } from "../../web/identity";
-import { authNow } from "../../web/options";
+import { authNow, unavailable } from "../../web/options";
 import { createAuthRedirect } from "../../web/redirect";
-import { unavailable } from "../../web/resolve";
 import type { AuthIdentity } from "../../web/types";
 import type { AuthClient } from "../types";
 import type { AuthIssuerOptions, AuthIssuerRefusal, AuthIssuerStores } from "./types";
@@ -23,9 +22,9 @@ const MAX_AGE_PARAM = "max_age";
 
 const authorizeQuerySchema = createAuthorizeQuerySchema();
 
-// RFC 6749 §3.1 forbids a repeated parameter.
 function readAuthorizeQuery(params: URLSearchParams): AuthorizeRequest | null {
   const names = [...params.keys()];
+  // RFC 6749 §3.1 forbids a repeated parameter.
   if (new Set(names).size !== names.length) return null;
   const parsed = v.safeParse(authorizeQuerySchema, Object.fromEntries(params));
   return parsed.success ? parsed.output : null;

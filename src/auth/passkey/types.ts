@@ -27,7 +27,7 @@ export interface MlDsaParameterSet {
   readonly publicKeyBytes: number;
 }
 
-/** The `"raw-public"` overloads of SubtleCrypto that ML-DSA needs and the DOM lib does not yet declare. @internal */
+/** The `"raw-public"` overloads of SubtleCrypto that ML-DSA needs. @internal */
 export interface RawPublicSubtleCrypto {
   importKey(
     format: "raw-public",
@@ -49,7 +49,7 @@ export type CosePublicKey =
   | { readonly algorithm: -257; readonly modulus: Uint8Array<ArrayBuffer>; readonly exponent: Uint8Array<ArrayBuffer> }
   | { readonly algorithm: CoseMlDsaAlgorithm; readonly name: MlDsaAlgorithmName; readonly pub: Uint8Array<ArrayBuffer> };
 
-/** Why authenticator data was refused. Each condition is its own reason. @public */
+/** Why authenticator data was refused. @public */
 export type AuthDataReason = "invalid-backup-state" | "malformed" | "rp-id-mismatch" | "unsupported-key" | "user-not-present" | "user-not-verified";
 
 /** The flags byte, spelled out. @public */
@@ -83,7 +83,7 @@ export interface AuthDataExpectation {
   readonly requireAttestedCredential: boolean;
 }
 
-/** Why an authentication ceremony was refused. An unknown credential and a bad signature share one reason. @public */
+/** Why an authentication ceremony was refused. @public */
 export type PasskeyAuthenticationReason =
   | AuthDataReason
   | ClientDataReason
@@ -143,7 +143,7 @@ export interface PasskeyAuthentication {
 /** Which ceremony a `clientDataJSON` belongs to. @public */
 export type PasskeyCeremony = "authenticate" | "register";
 
-/** Why client data was refused. Each condition is its own reason, so a regression names the check. @public */
+/** Why client data was refused. @public */
 export type ClientDataReason = "challenge-mismatch" | "cross-origin" | "malformed" | "origin-mismatch" | "top-origin" | "type-mismatch";
 
 /** The fields of `clientDataJSON` this verification reads. @public */
@@ -161,53 +161,6 @@ export interface ClientDataExpectation {
   readonly ceremony: PasskeyCeremony;
   readonly challenge: string;
   readonly origin: string;
-}
-
-/** Anything this fixture's CBOR encoder writes. @internal */
-export type CeremonyCborValue = number | string | Uint8Array<ArrayBuffer> | Map<CeremonyCborValue, CeremonyCborValue>;
-
-/** A generated credential key pair, with the COSE encoding of its public half. @internal */
-export interface PasskeyKeyPair {
-  readonly algorithm: AuthAlgorithm;
-  readonly cosePublicKey: Uint8Array<ArrayBuffer>;
-  sign(data: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>>;
-}
-
-/** What one authenticator-data blob declares. @internal */
-export interface AuthenticatorDataFixture {
-  readonly rpId: string;
-  readonly flags: number;
-  readonly signCount?: number;
-  readonly credentialId?: Uint8Array<ArrayBuffer>;
-  readonly cosePublicKey?: Uint8Array<ArrayBuffer>;
-}
-
-/** What one registration ceremony fixture declares. @internal */
-export interface PasskeyRegistrationFixture {
-  readonly key: PasskeyKeyPair;
-  readonly rpId: string;
-  readonly origin: string;
-  readonly challenge: string;
-  readonly credentialId: Uint8Array<ArrayBuffer>;
-  readonly flags?: number;
-  readonly signCount?: number;
-  readonly fmt?: string;
-  readonly attStmt?: Map<CeremonyCborValue, CeremonyCborValue>;
-  readonly transports?: readonly string[];
-  readonly trailing?: Uint8Array<ArrayBuffer>;
-}
-
-/** What one authentication ceremony fixture declares. @internal */
-export interface PasskeyAssertionFixture {
-  readonly key: PasskeyKeyPair;
-  readonly rpId: string;
-  readonly origin: string;
-  readonly challenge: string;
-  readonly credentialId: string;
-  readonly flags?: number;
-  readonly signCount?: number;
-  readonly userHandle?: string;
-  readonly signOver?: Uint8Array<ArrayBuffer>;
 }
 
 /** How firmly the authenticator must establish that the right person is present. @public */
@@ -269,7 +222,7 @@ export interface PasskeyRegistrationSubject {
   readonly sessionId: string;
 }
 
-/** Why a registration ceremony was refused. Each condition is its own reason. @public */
+/** Why a registration ceremony was refused. @public */
 export type PasskeyRegistrationReason =
   | AuthDataReason
   | ClientDataReason

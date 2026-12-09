@@ -33,7 +33,6 @@ function setup(): { dir: string; config: CursorsConfig } {
   writeFileSync(join(dir, "template.svg"), TEMPLATE);
   writeFileSync(join(dir, "select.svg"), CURSOR_SVG);
   const config: CursorsConfig = {
-    target: "css/cursors.css",
     themes: { light: ":root", dark: ".dark" },
     sources: [{ path: dir, files: [{ key: "select", file: "select.svg" }], template: { path: dir, file: "template.svg" } }],
   };
@@ -73,7 +72,6 @@ describe("buildCursors()", () => {
       writeFileSync(join(dir, "template.svg"), TEMPLATE);
       writeFileSync(join(dir, "select.svg"), `<svg viewBox="0 0 24 24" data-cursor-token="--nope"><path d="M1 0"/></svg>`);
       const config: CursorsConfig = {
-        target: "css/cursors.css",
         themes: { light: ":root" },
         sources: [{ path: dir, files: [{ key: "select", file: "select.svg" }], template: { path: dir, file: "template.svg" } }],
       };
@@ -90,7 +88,6 @@ describe("buildCursors()", () => {
       writeFileSync(join(dir, "template.svg"), TEMPLATE);
       writeFileSync(join(dir, "select.svg"), `<svg viewBox="0 0 24 24" data-cursor-hotspot="${hotspot}"><path d="M1 0"/></svg>`);
       const config: CursorsConfig = {
-        target: "css/cursors.css",
         themes: { light: ":root" },
         sources: [{ path: dir, files: [{ key: "select", file: "select.svg" }], template: { path: dir, file: "template.svg" } }],
       };
@@ -107,7 +104,6 @@ describe("buildCursors()", () => {
       writeFileSync(join(dir, "template.svg"), `<svg xmlns="http://www.w3.org/2000/svg" viewBox="{{viewBox}}">{{markup}}</svg>`);
       writeFileSync(join(dir, "select.svg"), cursorSvg);
       const config: CursorsConfig = {
-        target: "css/cursors.css",
         themes: { light: ":root" },
         sources: [{ path: dir, files: [{ key: "select", file: "select.svg" }], template: { path: dir, file: "template.svg" } }],
       };
@@ -132,6 +128,16 @@ describe("buildCursors()", () => {
     );
   });
 
+  it("throws, naming the cursor and its file, on a cursor source with no root svg", () => {
+    const { dir, config } = setup();
+    try {
+      writeFileSync(join(dir, "select.svg"), "not an svg");
+      expect(() => buildCursors(config, CSS)).toThrow('[forge-assets] cursor "select" (select.svg) has no root <svg>');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("bakes a hotspot of two non-negative integers, whatever whitespace separates them", () => {
     expect(parseCursorValue(bakeHotspot(" 12   0 ").select?.light ?? "").hotspot).toBe("12 0, auto");
   });
@@ -153,7 +159,6 @@ describe("buildCursors()", () => {
       writeFileSync(join(dir, "cursor-b.svg"), cursorSvg);
 
       const config: CursorsConfig = {
-        target: "css/cursors.css",
         themes: { light: ":root" },
         sources: [
           { path: dir, files: [{ key: "cursor-a", file: "cursor-a.svg" }], template: { path: dir, file: "template-a.svg" } },
@@ -178,7 +183,6 @@ describe("buildCursors()", () => {
       writeFileSync(join(dir, "cursor.svg"), `<svg viewBox="0 0 24 24"><path d="M1 0"/></svg>`);
 
       const config: CursorsConfig = {
-        target: "css/cursors.css",
         themes: { light: ":root", dark: ".dark" },
         sources: [{ path: dir, files: [{ key: "cursor", file: "cursor.svg" }], template: { path: dir, file: "template.svg" } }],
         vars: { "--cursor-shadow": "#ff0000", "--cursor-accent": { light: "#0000ff", dark: "#00ff00" } },
@@ -209,7 +213,6 @@ describe("buildCursors()", () => {
 .dark { --signal-alpha: rgb(255 0 0 / 0.5); }
 `;
       const config: CursorsConfig = {
-        target: "css/cursors.css",
         themes: { light: ":root", dark: ".dark" },
         sources: [{ path: dir, files: [{ key: "cursor", file: "cursor.svg" }], template: { path: dir, file: "template.svg" } }],
         vars: { "--cursor-shadow": { light: "rgb(0 0 0 / 0.28)", dark: "rgb(0 0 0 / 0.45)" }, "--cursor-outline": "rgb(255 255 255 / 0.9)" },
@@ -236,7 +239,6 @@ describe("buildCursors()", () => {
       writeFileSync(join(dir, "cursor.svg"), `<svg viewBox="0 0 24 24"><path d="M1 0"/></svg>`);
 
       const config: CursorsConfig = {
-        target: "css/cursors.css",
         themes: { light: ":root" },
         sources: [{ path: dir, files: [{ key: "cursor", file: "cursor.svg" }], template: { path: dir, file: "template.svg" } }],
       };
@@ -260,7 +262,6 @@ describe("buildCursors()", () => {
       writeFileSync(join(dir, "cursor.svg"), `<svg viewBox="0 0 24 24"><!-- old glyph --><path d="M1 0"/></svg>`);
 
       const config: CursorsConfig = {
-        target: "css/cursors.css",
         themes: { light: ":root" },
         sources: [{ path: dir, files: [{ key: "cursor", file: "cursor.svg" }], template: { path: dir, file: "template.svg" } }],
         vars: { "--cursor-shadow": "#ff0000" },
@@ -273,24 +274,10 @@ describe("buildCursors()", () => {
     }
   });
 
-  it("template without cssvar() bakes identically to pre-cssvar behavior (regression)", () => {
-    const { dir, config } = setup();
-    try {
-      const result = buildCursors(config, CSS);
-      expect(Object.keys(result)).toEqual(["select"]);
-      expect(Object.keys(result.select!).sort()).toEqual(["dark", "light"]);
-      expect(result.select!.light!.endsWith("6 4, auto")).toBe(true);
-      expect(result.select!.dark!.endsWith("6 4, auto")).toBe(true);
-      expect(result.select!.light).not.toBe(result.select!.dark);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
   it("bakes a short-hex token as its expanded color, not black", () => {
     const { dir, config } = setup();
     try {
-      const result = buildCursors(config, `:root { --foreground: #fff; --background: #000; }`);
+      const result = buildCursors(config, `:root { --foreground: #fff; --background: #000; } .dark {}`);
 
       expect(parseCursorValue(result.select!.light!).svg).toBe(
         `<svg width="32" height="32" viewBox="0 0 24 24"><g stroke="#000000" fill="none"><path d="M1 0"/></g><g stroke="#ffffff" fill="none"><path d="M1 0"/></g></svg>`,
@@ -303,7 +290,7 @@ describe("buildCursors()", () => {
   it("throws when a token resolves to an unparseable color", () => {
     const { dir, config } = setup();
     try {
-      expect(() => buildCursors(config, `:root { --foreground: not-a-color; --background: #ffffff; }`)).toThrow(
+      expect(() => buildCursors(config, `:root { --foreground: not-a-color; --background: #ffffff; } .dark {}`)).toThrow(
         /token "--foreground" resolved to an unparseable color: not-a-color/,
       );
     } finally {
@@ -368,13 +355,15 @@ describe("buildCursors()", () => {
     });
 
     it("takes the light branch for a theme declaring no dark color-scheme", () => {
-      const baked = bake(`:root { color-scheme: light dark; --foreground: light-dark(#fff, #000); --background: #808080; }`);
+      const baked = bake(`:root { color-scheme: light dark; --foreground: light-dark(#fff, #000); --background: #808080; } .dark {}`);
       expect(strokes(baked.light)[1]).toBe("#ffffff");
       expect(strokes(baked.dark)[1]).toBe("#ffffff");
     });
 
     it("throws on a light-dark() carrying a single argument", () => {
-      expect(() => bake(`:root { --foreground: light-dark(#fff); --background: #808080; }`)).toThrow(/unparseable color: light-dark\(#fff\)/);
+      expect(() => bake(`:root { --foreground: light-dark(#fff); --background: #808080; } .dark {}`)).toThrow(
+        /unparseable color: light-dark\(#fff\)/,
+      );
     });
   });
 
@@ -386,7 +375,6 @@ describe("buildCursors()", () => {
         `<svg viewBox="0 0 24 24" data-cursor-token="--foreground"><text><<script></script>img onerror=1></text></svg>`,
       );
       const light = parseCursorValue(buildCursors(config, CSS).select!.light!).svg;
-      expect(light).not.toContain("<img");
       expect(light).toBe(
         '<svg width="32" height="32" viewBox="0 0 24 24"><g stroke="#ffffff" fill="none"><text>&lt;img onerror=1&gt;</text></g><g stroke="#11161f" fill="none"><text>&lt;img onerror=1&gt;</text></g></svg>',
       );

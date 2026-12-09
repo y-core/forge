@@ -1,31 +1,32 @@
 import { createContextVar } from "../../context/accessor";
 import type { AppContext } from "../../context/types";
 import { base64urlEncode } from "../../crypto/primitives/base64";
-import { createLogger } from "../../logging/logger";
 import type { Logger } from "../../logging/types";
 import { err, ok } from "../../result/result";
 import type { AuthBackChannelSession } from "../clients/types";
 import { AUTH_SESSION_MAX_MS } from "../config";
 import { AuthStoreError } from "../errors";
-import { authLimit } from "../limits";
+import { resolveAuthLimit } from "../limits";
 import type { AuthSessionResolved, AuthSessionStore } from "../types";
-import { assertAuthClientId, authBackChannelClientFor, authBackChannelTimeout, logAuthBackChannelFailure } from "./back-channel";
+import {
+  assertAuthClientId,
+  resolveAuthBackChannelClient,
+  resolveAuthBackChannelTimeout,
+  logAuthBackChannelFailure,
+  relyingFallbackLogger,
+} from "./back-channel";
 import type { AuthBackChannelFailure, AuthRelyingGrant, AuthRelyingOptions, AuthRelyingServices } from "./types";
 
 const OPERATION = "createAuthRelyingServices";
 
-// `AUTH_CENTRAL.md` §6: the longest a revocation may lag in an app.
 const CACHE_MAX_MS = 30_000;
 
 const CACHE_ENTRIES_MAX = 1_000;
 
-// The role a grant carries for an app's administrator (`AUTH_CENTRAL.md` §4).
 const ADMIN_ROLE = "admin";
 
 /** Per-request accessor for the grant the session `requireAuth` or `resolveAuth` resolved over the back channel was held under. @public */
 export const authGrantCtx = createContextVar<AuthRelyingGrant>("auth.grant");
-
-const fallbackLogger = createLogger("auth/relying");
 
 interface CachedSession {
   readonly answer: AuthBackChannelSession;
@@ -79,7 +80,6 @@ function createSessionCache(cacheMs: number) {
   };
 }
 
-// Logs the reason and code alone, never the input (`ERROR_HANDLING.md` §5c).
 function backChannelFailed<Bindings>(c: AppContext<Bindings>, log: Logger, failure: AuthBackChannelFailure): AuthStoreError {
   logAuthBackChannelFailure(log, "resolve", failure);
   c.executionCtx.waitUntil(log.flush());
@@ -93,7 +93,7 @@ export function createAuthRelyingServices<Bindings = Record<string, unknown>>(
   options: AuthRelyingOptions<Bindings>,
 ): AuthRelyingServices<Bindings> {
   assertAuthClientId(OPERATION, options.clientId);
-  const cacheMs = authLimit(OPERATION, "cacheMs", options.cacheMs, {
+  const cacheMs = resolveAuthLimit(OPERATION, "cacheMs", options.cacheMs, {
     fallback: 0,
     min: 0,
     max: CACHE_MAX_MS,
@@ -101,13 +101,13 @@ export function createAuthRelyingServices<Bindings = Record<string, unknown>>(
     floor: "a negative reuse window is no window",
     ceiling: "a revocation may lag in an app by no more than 30 seconds (AUTH_CENTRAL.md §6)",
   });
-  const timeoutMs = authBackChannelTimeout(OPERATION, options.timeoutMs);
+  const timeoutMs = resolveAuthBackChannelTimeout(OPERATION, options.timeoutMs);
   const cache = createSessionCache(cacheMs);
-  const logger = options.logger ?? (() => fallbackLogger);
+  const logger = options.logger ?? (() => relyingFallbackLogger);
   const client = { binding: options.binding, clientId: options.clientId, clientSecret: options.clientSecret };
 
   const sessions = async (c: AppContext<Bindings>): Promise<Pick<AuthSessionStore, "resolve">> => {
-    const backChannel = await authBackChannelClientFor(c, client, OPERATION, timeoutMs);
+    const backChannel = await resolveAuthBackChannelClient(c, client, OPERATION, timeoutMs);
     return {
       async resolve(tokenHash, at) {
         const key = base64urlEncode(tokenHash);

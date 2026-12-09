@@ -4,27 +4,28 @@ import { INVENTORY_SELECT } from "../../../storage/db/schema";
 import { CfApiClientError } from "../../cf/api/types";
 import type { WranglerConfig } from "../../cf/types";
 import { CliError } from "../../cli/errors";
-import { PLAIN } from "../../term/color";
-import { cfEnvelope, cfRefusal, composed, fakeDbIo, onStdin, REMOTE_AUTH, schemaModelRows } from "../db.fixture";
+import { stylePlain } from "../../term/color";
+import { cfEnvelope, cfRefusal, composed, createFakeDbIo, onStdin, REMOTE_AUTH, schemaModelRows } from "../db.fixture";
+import type { FakeDbIo, FakeRestCall } from "../db.fixture";
 import { appHome } from "../home";
 import { formatComposeHeader } from "../schema/header";
-import type { DbConfig, DbRunContext, FakeDbIo, FakeRestCall, Home, LintFinding, Place, SchemaObject } from "../types";
+import type { DbConfig, DbRunContext, Home, LintFinding, Place, SchemaObject } from "../types";
 import { lintPendingMigrations, readWranglerHistory, runMigrate } from "./apply";
 import { RECORDED_CHECKSUM_SELECT, recordMigrationSql } from "./checksum";
 import { migrationChecksum, migrationsDigest } from "./files";
 import { schemaFingerprint } from "./fingerprint";
 import type { TargetFacts } from "./types";
 
-const NOW = new Date("2026-09-11T10:00:00Z");
+const fixedNow = new Date("2026-09-11T10:00:00Z");
 const MIGRATIONS = "/app/config/db/migrations";
 const LOCK = "/app/.forge/db-apply.lock";
 
-const INIT = composed("CREATE TABLE users (id INTEGER PRIMARY KEY) STRICT;");
-const NEXT = composed("CREATE TABLE notes (id INTEGER PRIMARY KEY) STRICT;");
-const DROP = composed("DROP TABLE users;");
-const INIT_SHA = migrationChecksum(INIT);
-const WRONG_SHA = migrationChecksum(stamped(NEXT, "wrong"));
-const DROP_SHA = migrationChecksum(DROP);
+const fixedInit = composed("CREATE TABLE users (id INTEGER PRIMARY KEY) STRICT;");
+const fixedNext = composed("CREATE TABLE notes (id INTEGER PRIMARY KEY) STRICT;");
+const fixedDrop = composed("DROP TABLE users;");
+const initSha = migrationChecksum(fixedInit);
+const wrongSha = migrationChecksum(stamped(fixedNext, "wrong"));
+const dropSha = migrationChecksum(fixedDrop);
 
 function wranglerConfig(): WranglerConfig {
   return {
@@ -53,16 +54,16 @@ function dbConfig(place: Place): DbConfig {
 function context(files: Record<string, string>, place: Place = "local"): { run: DbRunContext; io: FakeDbIo; out: string[] } {
   const config = dbConfig(place);
   const home = appHome(config, REMOTE_AUTH);
-  const io = fakeDbIo(files, { now: NOW, homes: [home] });
+  const io = createFakeDbIo(files, { now: fixedNow, homes: [home] });
   const out: string[] = [];
-  const run: DbRunContext = { config, home, io, host: {}, json: false, yes: true, style: PLAIN, print: (line) => out.push(line) };
+  const run: DbRunContext = { config, home, io, host: {}, json: false, yes: true, style: stylePlain, print: (line) => out.push(line) };
   return { run, io, out };
 }
 
 const OPTIONS = { dryRun: false, bookmark: true, rehearse: false };
 
-const INVENTORY = [{ type: "table", name: "users", tbl_name: "users", sql: INIT }];
-const ACTUAL_FINGERPRINT = schemaFingerprint([{ type: "table", name: "users", tblName: "users", sql: INIT }]);
+const INVENTORY = [{ type: "table", name: "users", tbl_name: "users", sql: fixedInit }];
+const actualFingerprint = schemaFingerprint([{ type: "table", name: "users", tblName: "users", sql: fixedInit }]);
 
 function sentSql(body: string | null): { batch: string[] | null; sql: string | null } {
   const parsed = JSON.parse(body ?? "{}") as { sql?: string; batch?: { sql: string }[] };
@@ -86,7 +87,7 @@ function stamped(body: string, baseline: string): string {
   return `${formatComposeHeader({ desired: {}, baseline, forge: "test" }, body)}${body}`;
 }
 
-const STAMPED_INIT = stamped(INIT, migrationsDigest([]));
+const stampedInit = stamped(fixedInit, migrationsDigest([]));
 
 const noTable = () => {
   throw new Error("no such table: _forge_migrations");
@@ -97,7 +98,10 @@ function wire(io: FakeDbIo, recorded: Record<string, unknown>[] | null = null): 
     { match: (statement) => statement === RECORDED_CHECKSUM_SELECT, reply: () => recorded ?? (noTable() as never) },
     { match: (statement) => statement === INVENTORY_SELECT, reply: INVENTORY },
   );
-  io.restRules.push({ match: (url) => url.includes("/time_travel/bookmark"), reply: () => cfEnvelope({ bookmark: "bm-1" }) });
+  io.restRules.push({
+    match: (url) => url.includes("/time_travel/bookmark"),
+    reply: () => cfEnvelope({ bookmark: "00000085-0000024c-00004c6d-8e61117bf38d7ab1" }),
+  });
 }
 
 const targetCalls = (io: FakeDbIo) => io.d1Calls.filter((call) => !call.home.startsWith("scratch:"));
@@ -120,8 +124,6 @@ function restVerb(io: FakeDbIo, call: FakeRestCall): string {
   return staged === undefined ? "write" : `stage:${staged.split("/").at(-1)}`;
 }
 
-// A deployed run reaches the database only over REST and a local one only in process, so the two
-// recorders never interleave and concatenating them is the order the run made them in.
 function trace(io: FakeDbIo): string[] {
   return [...apiCalls(io).map((call) => restVerb(io, call)), ...targetCalls(io).map((call) => verbOf(call.statements, call.source))];
 }
@@ -137,7 +139,7 @@ const writes = (io: FakeDbIo) => [
 
 describe("runMigrate()", () => {
   it("applies every pending migration, then records the checksum and certifies the fingerprint", async () => {
-    const { run, io, out } = context({ [`${MIGRATIONS}/0001_init.sql`]: INIT, [`${MIGRATIONS}/0002_next.sql`]: NEXT });
+    const { run, io, out } = context({ [`${MIGRATIONS}/0001_init.sql`]: fixedInit, [`${MIGRATIONS}/0002_next.sql`]: fixedNext });
     wire(io);
 
     const outcome = await runMigrate(run, OPTIONS);
@@ -159,13 +161,15 @@ describe("runMigrate()", () => {
   });
 
   it("stages each migration's SQL with its own INSERT into _forge_migrations, in one file", async () => {
-    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: INIT });
+    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: fixedInit });
     wire(io);
 
     await runMigrate(run, OPTIONS);
 
-    const migration = { name: "0001_init", version: 1, path: "", sha256: migrationChecksum(INIT), sql: INIT, stamp: null };
-    expect(io.files.get("/app/.forge/scratch/migrate/0001_init.sql")).toBe(`${INIT.trimEnd()}\n${recordMigrationSql(migration, NOW.getTime())}`);
+    const migration = { name: "0001_init", version: 1, path: "", sha256: migrationChecksum(fixedInit), sql: fixedInit, stamp: null };
+    expect(io.files.get("/app/.forge/scratch/migrate/0001_init.sql")).toBe(
+      `${fixedInit.trimEnd()}\n${recordMigrationSql(migration, fixedNow.getTime())}`,
+    );
   });
 
   it("terminates a body whose last statement omits its semicolon before appending the history row", async () => {
@@ -176,11 +180,11 @@ describe("runMigrate()", () => {
     await runMigrate(run, OPTIONS);
 
     const staged = io.files.get("/app/.forge/scratch/migrate/0001_init.sql") ?? "";
-    expect(staged.includes("STRICT;\nINSERT INTO _forge_migrations")).toBe(true);
+    expect(staged.startsWith(`${unterminated.trimEnd()}\n;\nINSERT INTO _forge_migrations`)).toBe(true);
   });
 
   it("creates the companion tables in one write before staging the first migration", async () => {
-    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: INIT });
+    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: fixedInit });
     wire(io);
 
     await runMigrate(run, OPTIONS);
@@ -192,15 +196,15 @@ describe("runMigrate()", () => {
   });
 
   it("reads the applied names out of _forge_migrations when it exists", async () => {
-    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: INIT, [`${MIGRATIONS}/0002_next.sql`]: NEXT });
-    wire(io, [{ name: "0001_init", sha256: INIT_SHA, applied_at: 1, fingerprint: null }]);
+    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: fixedInit, [`${MIGRATIONS}/0002_next.sql`]: fixedNext });
+    wire(io, [{ name: "0001_init", sha256: initSha, applied_at: 1, fingerprint: null }]);
 
     expect((await runMigrate(run, OPTIONS)).applied).toEqual(["0002_next"]);
   });
 
   it("says the database is up to date and writes only the companion tables when nothing is pending", async () => {
-    const { run, io, out } = context({ [`${MIGRATIONS}/0001_init.sql`]: INIT });
-    wire(io, [{ name: "0001_init", sha256: INIT_SHA, applied_at: 1, fingerprint: ACTUAL_FINGERPRINT }]);
+    const { run, io, out } = context({ [`${MIGRATIONS}/0001_init.sql`]: fixedInit });
+    wire(io, [{ name: "0001_init", sha256: initSha, applied_at: 1, fingerprint: actualFingerprint }]);
 
     const outcome = await runMigrate(run, OPTIONS);
 
@@ -210,7 +214,7 @@ describe("runMigrate()", () => {
   });
 
   it("lists what a dry run would apply and writes nothing, not even the lock", async () => {
-    const { run, io, out } = context({ [`${MIGRATIONS}/0001_init.sql`]: INIT });
+    const { run, io, out } = context({ [`${MIGRATIONS}/0001_init.sql`]: fixedInit });
     wire(io);
 
     const outcome = await runMigrate(run, { ...OPTIONS, dryRun: true });
@@ -223,7 +227,7 @@ describe("runMigrate()", () => {
 
   for (const place of ["local", "standby", "remote", "preview"] as const) {
     it(`refuses a lint finding on ${place} before it writes anything, with no option that passes it`, async () => {
-      const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: DROP }, place);
+      const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: fixedDrop }, place);
       wire(io);
 
       await expect(runMigrate(run, OPTIONS)).rejects.toThrow(
@@ -234,15 +238,15 @@ describe("runMigrate()", () => {
   }
 
   it("lints only the pending files, so a rule added since cannot abort an apply over an applied one", async () => {
-    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: DROP, [`${MIGRATIONS}/0002_next.sql`]: NEXT });
-    wire(io, [{ name: "0001_init", sha256: DROP_SHA, applied_at: 1, fingerprint: null }]);
+    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: fixedDrop, [`${MIGRATIONS}/0002_next.sql`]: fixedNext });
+    wire(io, [{ name: "0001_init", sha256: dropSha, applied_at: 1, fingerprint: null }]);
 
     expect((await runMigrate(run, OPTIONS)).applied).toEqual(["0002_next"]);
   });
 
   const uncomposed: [string, string][] = [
     ["with no compose stamp", "CREATE TABLE strays (id INTEGER PRIMARY KEY) STRICT;\n"],
-    ["whose body digest fails", `${INIT}SELECT 1;\n`],
+    ["whose body digest fails", `${fixedInit}SELECT 1;\n`],
   ];
   for (const [what, sql] of uncomposed) {
     it(`refuses a pending migration ${what} before anything is staged`, async () => {
@@ -260,7 +264,7 @@ describe("runMigrate()", () => {
 
   it("applies over an unstamped migration the target already holds, judging it by its recorded checksum", async () => {
     const raw = "CREATE TABLE users (id INTEGER PRIMARY KEY) STRICT;\n";
-    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: raw, [`${MIGRATIONS}/0002_next.sql`]: NEXT });
+    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: raw, [`${MIGRATIONS}/0002_next.sql`]: fixedNext });
     wire(io, [{ name: "0001_init", sha256: migrationChecksum(raw), applied_at: 1, fingerprint: null }]);
 
     expect((await runMigrate(run, OPTIONS)).applied).toEqual(["0002_next"]);
@@ -268,7 +272,7 @@ describe("runMigrate()", () => {
 
   it("refuses the same unstamped migration on a fresh target, with no exemption for an early file", async () => {
     const raw = "CREATE TABLE users (id INTEGER PRIMARY KEY) STRICT;\n";
-    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: raw, [`${MIGRATIONS}/0002_next.sql`]: NEXT });
+    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: raw, [`${MIGRATIONS}/0002_next.sql`]: fixedNext });
     wire(io);
 
     await expect(runMigrate(run, OPTIONS)).rejects.toThrow("0001_init.sql:1 generated-edited");
@@ -276,15 +280,15 @@ describe("runMigrate()", () => {
   });
 
   it("refuses to apply over an applied migration whose file is gone, naming it", async () => {
-    const { run, io } = context({ [`${MIGRATIONS}/0002_next.sql`]: NEXT });
-    wire(io, [{ name: "0001_init", sha256: DROP_SHA, applied_at: 1, fingerprint: null }]);
+    const { run, io } = context({ [`${MIGRATIONS}/0002_next.sql`]: fixedNext });
+    wire(io, [{ name: "0001_init", sha256: dropSha, applied_at: 1, fingerprint: null }]);
 
     await expect(runMigrate(run, OPTIONS)).rejects.toThrow("app-db (local) has applied migrations that are no longer on disk:\n  0001_init");
     expect(trace(io).filter((step) => step === "write" || step.startsWith("stage:"))).toEqual([]);
   });
 
-  it("refuses an applied migration whose file was edited since, before the lock and the apply", async () => {
-    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: INIT });
+  it("refuses an applied migration whose file was edited since, before any write, releasing the lock", async () => {
+    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: fixedInit });
     wire(io, [{ name: "0001_init", sha256: "old-hash", applied_at: 1, fingerprint: null }]);
 
     await expect(runMigrate(run, OPTIONS)).rejects.toThrow(
@@ -294,15 +298,15 @@ describe("runMigrate()", () => {
     expect(io.files.has(LOCK)).toBe(false);
   });
 
-  const STALE = [{ name: "0001_init", sha256: INIT_SHA, applied_at: 1, fingerprint: "stale" }];
+  const STALE = [{ name: "0001_init", sha256: initSha, applied_at: 1, fingerprint: "stale" }];
   const DRIFT_REFUSAL = (place: Place) =>
-    `app-db (${place}) schema fingerprint ${ACTUAL_FINGERPRINT} is not the stale the last apply certified — either the schema was changed outside the migrations, or an earlier batch part-applied and is being resumed. Inspect with \`forge db migrate status\`, then restore the database to the schema its migrations describe — \`forge db bookmark restore\` on a deployed one, \`forge db reset\` and \`forge db restore\` on a local one — and run again; nothing passes this check.`;
+    `app-db (${place}) schema fingerprint ${actualFingerprint} is not the stale the last apply certified — either the schema was changed outside the migrations, or an earlier batch part-applied and is being resumed. Inspect with \`forge db migrate status\`, then restore the database to the schema its migrations describe — \`forge db bookmark restore\` on a deployed one, \`forge db reset\` and \`forge db restore\` on a local one — and run again; nothing passes this check.`;
 
   for (const place of ["local", "remote"] as const) {
     it(`refuses a schema fingerprint that moved since the last apply certified it on ${place}, with a migration pending or not`, async () => {
       for (const files of [
-        { [`${MIGRATIONS}/0001_init.sql`]: INIT, [`${MIGRATIONS}/0002_next.sql`]: NEXT },
-        { [`${MIGRATIONS}/0001_init.sql`]: INIT },
+        { [`${MIGRATIONS}/0001_init.sql`]: fixedInit, [`${MIGRATIONS}/0002_next.sql`]: fixedNext },
+        { [`${MIGRATIONS}/0001_init.sql`]: fixedInit },
       ]) {
         const { run, io } = context(files, place);
         wire(io, STALE);
@@ -314,23 +318,23 @@ describe("runMigrate()", () => {
   }
 
   it("applies over a fingerprint that matches the last one certified", async () => {
-    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: INIT, [`${MIGRATIONS}/0002_next.sql`]: NEXT });
-    wire(io, [{ name: "0001_init", sha256: INIT_SHA, applied_at: 1, fingerprint: ACTUAL_FINGERPRINT }]);
+    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: fixedInit, [`${MIGRATIONS}/0002_next.sql`]: fixedNext });
+    wire(io, [{ name: "0001_init", sha256: initSha, applied_at: 1, fingerprint: actualFingerprint }]);
 
     expect((await runMigrate(run, OPTIONS)).applied).toEqual(["0002_next"]);
   });
 
   it("certifies a fingerprint never certified before when there is nothing to apply", async () => {
-    const { run, io, out } = context({ [`${MIGRATIONS}/0001_init.sql`]: INIT });
-    wire(io, [{ name: "0001_init", sha256: INIT_SHA, applied_at: 1, fingerprint: null }]);
+    const { run, io, out } = context({ [`${MIGRATIONS}/0001_init.sql`]: fixedInit });
+    wire(io, [{ name: "0001_init", sha256: initSha, applied_at: 1, fingerprint: null }]);
 
     const outcome = await runMigrate(run, OPTIONS);
 
     expect(outcome).toEqual({ applied: [], skipped: [], dryRun: false });
     expect(writes(io).at(-1)).toBe(
-      `UPDATE _forge_migrations SET fingerprint = '${ACTUAL_FINGERPRINT}' WHERE id = (SELECT id FROM _forge_migrations ORDER BY id DESC LIMIT 1)`,
+      `UPDATE _forge_migrations SET fingerprint = '${actualFingerprint}' WHERE id = (SELECT id FROM _forge_migrations ORDER BY id DESC LIMIT 1)`,
     );
-    expect(out).toEqual([`certified the schema fingerprint as ${ACTUAL_FINGERPRINT}`, "app-db (local) is up to date — 1 migration(s) applied"]);
+    expect(out).toEqual([`certified the schema fingerprint as ${actualFingerprint}`, "app-db (local) is up to date — 1 migration(s) applied"]);
   });
 
   it("certifies nothing when no migration is applied, since the fingerprint rides on the last one", async () => {
@@ -346,17 +350,17 @@ describe("runMigrate()", () => {
   });
 
   it("passes the fingerprint check when none was ever certified", async () => {
-    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: INIT, [`${MIGRATIONS}/0002_next.sql`]: NEXT });
-    wire(io, [{ name: "0001_init", sha256: INIT_SHA, applied_at: 1, fingerprint: null }]);
+    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: fixedInit, [`${MIGRATIONS}/0002_next.sql`]: fixedNext });
+    wire(io, [{ name: "0001_init", sha256: initSha, applied_at: 1, fingerprint: null }]);
 
     expect((await runMigrate(run, OPTIONS)).applied).toEqual(["0002_next"]);
   });
 
   it("refuses a pending generated migration stamped against another history, and names the restamp", async () => {
-    const wrong = stamped(NEXT, "wrong");
-    const digest = migrationsDigest([{ name: "0001_init", sha256: INIT_SHA }]);
-    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: INIT, [`${MIGRATIONS}/0002_schema.sql`]: wrong });
-    wire(io, [{ name: "0001_init", sha256: INIT_SHA, applied_at: 1, fingerprint: null }]);
+    const wrong = stamped(fixedNext, "wrong");
+    const digest = migrationsDigest([{ name: "0001_init", sha256: initSha }]);
+    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: fixedInit, [`${MIGRATIONS}/0002_schema.sql`]: wrong });
+    wire(io, [{ name: "0001_init", sha256: initSha, applied_at: 1, fingerprint: null }]);
 
     await expect(runMigrate(run, OPTIONS)).rejects.toThrow(
       `app-db (local): 1 pending generated migration(s) were composed against a different migration history than is now on disk:\n  0002_schema (stamped wrong, on disk ${digest.slice(0, 12)})\nCompose again, or once the files before it are correct, restamp with \`forge db migrate compose --restamp 0002_schema\`.`,
@@ -365,22 +369,22 @@ describe("runMigrate()", () => {
   });
 
   it("applies a generated migration stamped against the history on disk, and one with no baseline", async () => {
-    const digest = migrationsDigest([{ name: "0001_init", sha256: INIT_SHA }]);
-    for (const sql of [stamped(NEXT, digest), stamped(NEXT, "")]) {
-      const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: INIT, [`${MIGRATIONS}/0002_schema.sql`]: sql });
-      wire(io, [{ name: "0001_init", sha256: INIT_SHA, applied_at: 1, fingerprint: null }]);
+    const digest = migrationsDigest([{ name: "0001_init", sha256: initSha }]);
+    for (const sql of [stamped(fixedNext, digest), stamped(fixedNext, "")]) {
+      const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: fixedInit, [`${MIGRATIONS}/0002_schema.sql`]: sql });
+      wire(io, [{ name: "0001_init", sha256: initSha, applied_at: 1, fingerprint: null }]);
 
       expect((await runMigrate(run, OPTIONS)).applied).toEqual(["0002_schema"]);
     }
   });
 
   it("warns, and does not refuse, when the mis-stamped migration is already applied", async () => {
-    const wrong = stamped(NEXT, "wrong");
-    const digest = migrationsDigest([{ name: "0001_init", sha256: INIT_SHA }]);
-    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: INIT, [`${MIGRATIONS}/0002_schema.sql`]: wrong });
+    const wrong = stamped(fixedNext, "wrong");
+    const digest = migrationsDigest([{ name: "0001_init", sha256: initSha }]);
+    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: fixedInit, [`${MIGRATIONS}/0002_schema.sql`]: wrong });
     wire(io, [
-      { name: "0001_init", sha256: INIT_SHA, applied_at: 1, fingerprint: null },
-      { name: "0002_schema", sha256: WRONG_SHA, applied_at: 1, fingerprint: ACTUAL_FINGERPRINT },
+      { name: "0001_init", sha256: initSha, applied_at: 1, fingerprint: null },
+      { name: "0002_schema", sha256: wrongSha, applied_at: 1, fingerprint: actualFingerprint },
     ]);
 
     const outcome = await runMigrate(run, OPTIONS);
@@ -392,7 +396,7 @@ describe("runMigrate()", () => {
   });
 
   it("leaves a mis-stamped migration past the --to cut unchecked", async () => {
-    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: STAMPED_INIT, [`${MIGRATIONS}/0002_schema.sql`]: stamped(NEXT, "wrong") });
+    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: stampedInit, [`${MIGRATIONS}/0002_schema.sql`]: stamped(fixedNext, "wrong") });
     wire(io);
 
     const outcome = await runMigrate(run, { ...OPTIONS, to: "0001" });
@@ -403,7 +407,7 @@ describe("runMigrate()", () => {
   });
 
   it("stops applying at the --to cut and reports the rest as skipped", async () => {
-    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: INIT, [`${MIGRATIONS}/0002_next.sql`]: NEXT });
+    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: fixedInit, [`${MIGRATIONS}/0002_next.sql`]: fixedNext });
     wire(io);
 
     const outcome = await runMigrate(run, { ...OPTIONS, to: "0001" });
@@ -414,7 +418,7 @@ describe("runMigrate()", () => {
   });
 
   it("takes the apply lock against the app's own home", async () => {
-    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: INIT });
+    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: fixedInit });
     let heldDuringApply = false;
     io.d1Rules.push(
       { match: (statement) => statement === RECORDED_CHECKSUM_SELECT, reply: () => noTable() as never },
@@ -435,21 +439,24 @@ describe("runMigrate()", () => {
   });
 
   it("captures a Time Travel bookmark before a deployed apply and prints the undo", async () => {
-    const { run, io, out } = context({ [`${MIGRATIONS}/0001_init.sql`]: STAMPED_INIT }, "remote");
+    const { run, io, out } = context({ [`${MIGRATIONS}/0001_init.sql`]: stampedInit }, "remote");
     wire(io);
 
     const outcome = await runMigrate(run, OPTIONS);
 
     expect(outcome.bookmark).toEqual({
-      bookmark: "bm-1",
-      restoreCommand: "forge db bookmark restore --target remote --bookmark bm-1 --root '/app' --config '/app/wrangler.jsonc' --db 'DB'",
+      bookmark: "00000085-0000024c-00004c6d-8e61117bf38d7ab1",
+      restoreCommand:
+        "forge db bookmark restore --target remote --bookmark 00000085-0000024c-00004c6d-8e61117bf38d7ab1 --root '/app' --config '/app/wrangler.jsonc' --db 'DB'",
     });
     expect(trace(io)).toEqual(["read-recorded", "read-inventory", "write", "bookmark", "stage:0001_init.sql", "read-inventory", "write"]);
-    expect(out).toEqual(["undo: forge db bookmark restore --target remote --bookmark bm-1 --root '/app' --config '/app/wrangler.jsonc' --db 'DB'"]);
+    expect(out).toEqual([
+      "undo: forge db bookmark restore --target remote --bookmark 00000085-0000024c-00004c6d-8e61117bf38d7ab1 --root '/app' --config '/app/wrangler.jsonc' --db 'DB'",
+    ]);
   });
 
   it("skips the bookmark when the run said not to capture one", async () => {
-    const { run, io, out } = context({ [`${MIGRATIONS}/0001_init.sql`]: STAMPED_INIT }, "remote");
+    const { run, io, out } = context({ [`${MIGRATIONS}/0001_init.sql`]: stampedInit }, "remote");
     wire(io);
 
     expect((await runMigrate(run, { ...OPTIONS, bookmark: false })).bookmark).toBe(undefined);
@@ -458,7 +465,7 @@ describe("runMigrate()", () => {
   });
 
   it("never captures a bookmark for a local database, which has no Time Travel", async () => {
-    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: INIT });
+    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: fixedInit });
     wire(io);
 
     await runMigrate(run, OPTIONS);
@@ -467,22 +474,22 @@ describe("runMigrate()", () => {
   });
 
   it("releases the lock and repeats the undo when the apply fails part way", async () => {
-    const { run, io, out } = context({ [`${MIGRATIONS}/0001_init.sql`]: STAMPED_INIT }, "remote");
+    const { run, io, out } = context({ [`${MIGRATIONS}/0001_init.sql`]: stampedInit }, "remote");
     wire(io);
     refuseOverRest(io, isFileApply("INSERT INTO _forge_migrations"), () => cfRefusal(7500, "boom"));
 
     await expect(runMigrate(run, OPTIONS)).rejects.toThrow(
-      "loading /app/.forge/scratch/migrate/0001_init.sql against remote (app-db) failed: boom (Cloudflare error 7500)",
+      "loading /app/.forge/scratch/migrate/0001_init.sql against remote (app-db) failed: HTTP 400, Cloudflare error 7500",
     );
     expect(io.files.has(LOCK)).toBe(false);
     expect(out).toEqual([
-      "undo: forge db bookmark restore --target remote --bookmark bm-1 --root '/app' --config '/app/wrangler.jsonc' --db 'DB'",
-      "the database may be part-migrated — undo with: forge db bookmark restore --target remote --bookmark bm-1 --root '/app' --config '/app/wrangler.jsonc' --db 'DB'",
+      "undo: forge db bookmark restore --target remote --bookmark 00000085-0000024c-00004c6d-8e61117bf38d7ab1 --root '/app' --config '/app/wrangler.jsonc' --db 'DB'",
+      "the database may be part-migrated — undo with: forge db bookmark restore --target remote --bookmark 00000085-0000024c-00004c6d-8e61117bf38d7ab1 --root '/app' --config '/app/wrangler.jsonc' --db 'DB'",
     ]);
   });
 
   it("prints no part-migrated line when the companion tables are refused, since the bookmark is not yet taken", async () => {
-    const { run, io, out } = context({ [`${MIGRATIONS}/0001_init.sql`]: STAMPED_INIT }, "remote");
+    const { run, io, out } = context({ [`${MIGRATIONS}/0001_init.sql`]: stampedInit }, "remote");
     wire(io);
     refuseOverRest(
       io,
@@ -500,42 +507,90 @@ describe("runMigrate()", () => {
 
   it("repeats the undo when a later migration fails after an earlier one applied under the bookmark", async () => {
     const { run, io, out } = context(
-      { [`${MIGRATIONS}/0001_init.sql`]: STAMPED_INIT, [`${MIGRATIONS}/0002_next.sql`]: stamped(NEXT, "") },
+      { [`${MIGRATIONS}/0001_init.sql`]: stampedInit, [`${MIGRATIONS}/0002_next.sql`]: stamped(fixedNext, "") },
       "remote",
     );
     wire(io);
     refuseOverRest(io, isFileApply("CREATE TABLE notes"), () => cfRefusal(7500, "boom"));
 
     await expect(runMigrate(run, OPTIONS)).rejects.toThrow(
-      "loading /app/.forge/scratch/migrate/0002_next.sql against remote (app-db) failed: boom (Cloudflare error 7500)",
+      "loading /app/.forge/scratch/migrate/0002_next.sql against remote (app-db) failed: HTTP 400, Cloudflare error 7500",
     );
     expect(trace(io)).toContain("stage:0001_init.sql");
     expect(out).toEqual([
-      "undo: forge db bookmark restore --target remote --bookmark bm-1 --root '/app' --config '/app/wrangler.jsonc' --db 'DB'",
-      "the database may be part-migrated — undo with: forge db bookmark restore --target remote --bookmark bm-1 --root '/app' --config '/app/wrangler.jsonc' --db 'DB'",
+      "undo: forge db bookmark restore --target remote --bookmark 00000085-0000024c-00004c6d-8e61117bf38d7ab1 --root '/app' --config '/app/wrangler.jsonc' --db 'DB'",
+      "the database may be part-migrated — undo with: forge db bookmark restore --target remote --bookmark 00000085-0000024c-00004c6d-8e61117bf38d7ab1 --root '/app' --config '/app/wrangler.jsonc' --db 'DB'",
     ]);
   });
 
   it("refuses to start while another apply holds the lock", async () => {
-    const held = JSON.stringify({ pid: 4242, startedAt: NOW.getTime() });
-    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: INIT, [LOCK]: held });
+    const held = JSON.stringify({ pid: 4242, startedAt: fixedNow.getTime() });
+    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: fixedInit, [LOCK]: held });
     wire(io);
 
     await expect(runMigrate(run, OPTIONS)).rejects.toThrow(`Another apply holds ${LOCK} (pid 4242, since 2026-09-11T10:00:00.000Z)`);
   });
 
-  it("writes nothing to stdout in JSON mode, leaving the document to the caller", async () => {
-    const { run, io, out } = context({ [`${MIGRATIONS}/0001_init.sql`]: STAMPED_INIT }, "remote");
+  it("writes nothing to stdout in JSON mode, sending the undo line to stderr", async () => {
+    const { run, io, out } = context({ [`${MIGRATIONS}/0001_init.sql`]: stampedInit }, "remote");
     run.json = true;
     wire(io);
 
     await runMigrate(run, OPTIONS);
 
-    expect(out).toEqual([]);
+    expect({ out, logs: io.logs }).toEqual({
+      out: [],
+      logs: [
+        "undo: forge db bookmark restore --target remote --bookmark 00000085-0000024c-00004c6d-8e61117bf38d7ab1 --root '/app' --config '/app/wrangler.jsonc' --db 'DB'",
+      ],
+    });
+  });
+
+  it("names the undo on stderr in JSON mode when a later migration fails after an earlier one applied", async () => {
+    const { run, io, out } = context(
+      { [`${MIGRATIONS}/0001_init.sql`]: stampedInit, [`${MIGRATIONS}/0002_next.sql`]: stamped(fixedNext, "") },
+      "remote",
+    );
+    run.json = true;
+    wire(io);
+    refuseOverRest(io, isFileApply("CREATE TABLE notes"), () => cfRefusal(7500, "boom"));
+
+    await expect(runMigrate(run, OPTIONS)).rejects.toThrow("0002_next.sql against remote (app-db) failed: HTTP 400, Cloudflare error 7500");
+    expect({ out, logs: io.logs }).toEqual({
+      out: [],
+      logs: [
+        "undo: forge db bookmark restore --target remote --bookmark 00000085-0000024c-00004c6d-8e61117bf38d7ab1 --root '/app' --config '/app/wrangler.jsonc' --db 'DB'",
+        "the database may be part-migrated — undo with: forge db bookmark restore --target remote --bookmark 00000085-0000024c-00004c6d-8e61117bf38d7ab1 --root '/app' --config '/app/wrangler.jsonc' --db 'DB'",
+      ],
+    });
+  });
+
+  it("rehearses before the deployed confirmation and every write, so a refused rehearsal leaves the target untouched", async () => {
+    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: stampedInit }, "remote");
+    run.yes = false;
+    wire(io);
+
+    await expect(onStdin(false, "", () => runMigrate(run, { ...OPTIONS, rehearse: true }))).rejects.toThrow(
+      "--rehearse restores a dump into a local scratch database, and remote is deployed",
+    );
+    expect(trace(io)).toEqual(["read-recorded", "read-inventory"]);
+  });
+
+  it("does not rehearse on a dry run, and says so", async () => {
+    const { run, io, out } = context({ [`${MIGRATIONS}/0001_init.sql`]: stampedInit }, "remote");
+    wire(io);
+
+    const outcome = await runMigrate(run, { ...OPTIONS, dryRun: true, rehearse: true });
+
+    expect({ dryRun: outcome.dryRun, out, trace: trace(io) }).toEqual({
+      dryRun: true,
+      out: ["would apply 1 to app-db (remote): 0001_init", "--rehearse restores a dump and applies to it, so a dry run does not rehearse"],
+      trace: ["read-recorded", "read-inventory"],
+    });
   });
 
   it("refuses a deployed apply that was not confirmed and has no terminal to ask at", async () => {
-    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: STAMPED_INIT }, "remote");
+    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: stampedInit }, "remote");
     run.yes = false;
     wire(io);
 
@@ -545,7 +600,7 @@ describe("runMigrate()", () => {
   });
 
   it("names the local undo when the deployed database is not the one being migrated", async () => {
-    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: INIT }, "standby");
+    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: fixedInit }, "standby");
     run.yes = false;
     wire(io);
 
@@ -555,7 +610,7 @@ describe("runMigrate()", () => {
   });
 
   it("writes nothing and releases the lock when the deployed confirmation is declined", async () => {
-    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: STAMPED_INIT }, "remote");
+    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: stampedInit }, "remote");
     run.yes = false;
     wire(io);
 
@@ -569,7 +624,7 @@ describe("runMigrate()", () => {
   });
 
   it("holds the lock over every write, the companion tables included, and removes it after", async () => {
-    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: INIT });
+    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: fixedInit });
     wire(io);
     const heldWhileWriting: boolean[] = [];
     io.d1Rules.unshift({
@@ -587,7 +642,7 @@ describe("runMigrate()", () => {
   });
 
   it("refuses a generated migration edited since compose, naming the file", async () => {
-    const { run, io } = context({ [`${MIGRATIONS}/0001_schema.sql`]: `${stamped(INIT, "")}SELECT 1;` });
+    const { run, io } = context({ [`${MIGRATIONS}/0001_schema.sql`]: `${stamped(fixedInit, "")}SELECT 1;` });
     wire(io);
 
     await expect(runMigrate(run, OPTIONS)).rejects.toThrow(
@@ -597,7 +652,7 @@ describe("runMigrate()", () => {
   });
 
   it("asks nothing before a local apply", async () => {
-    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: INIT });
+    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: fixedInit });
     run.yes = false;
     wire(io);
 
@@ -606,7 +661,7 @@ describe("runMigrate()", () => {
 });
 
 const ANALYSIS = "scratch:compose-analysis";
-const APPLIED_INIT = { name: "0001_init", sha256: INIT_SHA, applied_at: 1, fingerprint: null };
+const APPLIED_INIT = { name: "0001_init", sha256: initSha, applied_at: 1, fingerprint: null };
 const DROP_USERS = "DROP TABLE IF EXISTS users;";
 const REBUILD_USERS = [
   'CREATE TABLE "_forge_new_users" (id INTEGER PRIMARY KEY) STRICT;',
@@ -638,7 +693,7 @@ function usersRows(columns: readonly string[]) {
   };
 }
 
-function analysedAs(io: FakeDbIo, marker: string, before: ReturnType<typeof usersRows> | null, after: ReturnType<typeof usersRows> | null): void {
+function analyzedAs(io: FakeDbIo, marker: string, before: ReturnType<typeof usersRows> | null, after: ReturnType<typeof usersRows> | null): void {
   const staged = () => io.d1Calls.some((call) => call.home === ANALYSIS && call.statements.some((statement) => statement.includes(marker)));
   io.d1Rules.unshift({
     match: (_statement, home) => home.label === ANALYSIS,
@@ -649,14 +704,14 @@ function analysedAs(io: FakeDbIo, marker: string, before: ReturnType<typeof user
 const stagedForApply = (io: FakeDbIo) => [...io.files.keys()].filter((path) => path.startsWith("/app/.forge/scratch/migrate/"));
 
 describe("runMigrate() — the migration analysis", () => {
-  const files = (next: string) => ({ [`${MIGRATIONS}/0001_init.sql`]: INIT, [`${MIGRATIONS}/0002_next.sql`]: next });
+  const files = (next: string) => ({ [`${MIGRATIONS}/0001_init.sql`]: fixedInit, [`${MIGRATIONS}/0002_next.sql`]: next });
   const unapproved = "0002_next does not match the lines compose wrote for it on app-db";
 
   for (const place of ["local", "remote"] as const) {
     it(`refuses a drop no line approves on ${place}, before any bookmark, staged migration or history row`, async () => {
       const { run, io } = context(files(composed(DROP_USERS)), place);
       wire(io, [APPLIED_INIT]);
-      analysedAs(io, DROP_USERS.slice(0, -1), usersRows(["id"]), null);
+      analyzedAs(io, DROP_USERS.slice(0, -1), usersRows(["id"]), null);
 
       await expect(runMigrate(run, OPTIONS)).rejects.toThrow(
         `${unapproved} (${place}), so nothing was applied:\n  drops table "users" — no \`-- forge:drops table "users"\` line approves it`,
@@ -669,7 +724,7 @@ describe("runMigrate() — the migration analysis", () => {
     it(`applies the same drop on ${place} once its line approves it`, async () => {
       const { run, io } = context(files(composed(`-- forge:drops table "users"\n${DROP_USERS}`)), place);
       wire(io, [APPLIED_INIT]);
-      analysedAs(io, DROP_USERS.slice(0, -1), usersRows(["id"]), null);
+      analyzedAs(io, DROP_USERS.slice(0, -1), usersRows(["id"]), null);
 
       expect((await runMigrate(run, OPTIONS)).applied).toEqual(["0002_next"]);
     });
@@ -679,7 +734,7 @@ describe("runMigrate() — the migration analysis", () => {
     it(`refuses a rebuild that drops a column with no line on ${place}, and applies it with one`, async () => {
       const refused = context(files(composed(REBUILD_USERS)), place);
       wire(refused.io, [APPLIED_INIT]);
-      analysedAs(refused.io, "_forge_new_users", usersRows(["id", "nickname"]), usersRows(["id"]));
+      analyzedAs(refused.io, "_forge_new_users", usersRows(["id", "nickname"]), usersRows(["id"]));
       await expect(runMigrate(refused.run, OPTIONS)).rejects.toThrow(
         `${unapproved} (${place}), so nothing was applied:\n  drops column "users"."nickname" — no \`-- forge:drops column "users"."nickname"\` line approves it`,
       );
@@ -688,19 +743,19 @@ describe("runMigrate() — the migration analysis", () => {
 
       const approved = context(files(composed(`-- forge:drops column "users"."nickname"\n${REBUILD_USERS}`)), place);
       wire(approved.io, [APPLIED_INIT]);
-      analysedAs(approved.io, "_forge_new_users", usersRows(["id", "nickname"]), usersRows(["id"]));
+      analyzedAs(approved.io, "_forge_new_users", usersRows(["id", "nickname"]), usersRows(["id"]));
       expect((await runMigrate(approved.run, OPTIONS)).applied).toEqual(["0002_next"]);
     });
   }
 
   it("lists each pending file in the deployed confirmation with the approved drops it makes, and a file that makes none by name alone", async () => {
     const { run, io } = context(
-      { ...files(composed(`-- forge:drops table "users"\n${DROP_USERS}`)), [`${MIGRATIONS}/0003_notes.sql`]: NEXT },
+      { ...files(composed(`-- forge:drops table "users"\n${DROP_USERS}`)), [`${MIGRATIONS}/0003_notes.sql`]: fixedNext },
       "remote",
     );
     run.yes = false;
     wire(io, [APPLIED_INIT]);
-    analysedAs(io, DROP_USERS.slice(0, -1), usersRows(["id"]), null);
+    analyzedAs(io, DROP_USERS.slice(0, -1), usersRows(["id"]), null);
 
     await expect(onStdin(false, "", () => runMigrate(run, OPTIONS))).rejects.toThrow(
       'Refusing to migrate app-db (remote) without a terminal to confirm at: 0002_next (drops table "users"), 0003_notes.\nMigrations are forward-only; the undo is `forge db bookmark restore`. Pass --yes to say so deliberately.',
@@ -712,13 +767,13 @@ describe("runMigrate() — the migration analysis", () => {
   it("refuses the same unapproved drop under --dry-run, as the real run would", async () => {
     const { run, io } = context(files(composed(DROP_USERS)));
     wire(io, [APPLIED_INIT]);
-    analysedAs(io, DROP_USERS.slice(0, -1), usersRows(["id"]), null);
+    analyzedAs(io, DROP_USERS.slice(0, -1), usersRows(["id"]), null);
 
     await expect(runMigrate(run, { ...OPTIONS, dryRun: true })).rejects.toThrow(`${unapproved} (local), so nothing was applied`);
   });
 
   it("builds no copy when nothing is pending", async () => {
-    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: INIT });
+    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: fixedInit });
     wire(io, [APPLIED_INIT]);
 
     await runMigrate(run, OPTIONS);
@@ -726,7 +781,7 @@ describe("runMigrate() — the migration analysis", () => {
     expect(io.d1Calls.some((call) => call.home === ANALYSIS)).toBe(false);
   });
 
-  it("refuses a remote target whose inventory D1 cannot read, with D1's error, building no copy", async () => {
+  it("refuses a remote target whose inventory D1 cannot read, with the refusal's status and code, building no copy", async () => {
     const { run, io } = context(files(composed(DROP_USERS)), "remote");
     wire(io, [APPLIED_INIT]);
     refuseOverRest(
@@ -735,7 +790,7 @@ describe("runMigrate() — the migration analysis", () => {
       () => cfRefusal(7500, "D1_ERROR: not authorized: SQLITE_AUTH"),
     );
 
-    await expect(runMigrate(run, OPTIONS)).rejects.toThrow("D1_ERROR: not authorized: SQLITE_AUTH (Cloudflare error 7500)");
+    await expect(runMigrate(run, OPTIONS)).rejects.toThrow("failed: HTTP 400, Cloudflare error 7500");
     expect(io.d1Calls.some((call) => call.home === ANALYSIS)).toBe(false);
   });
 
@@ -752,13 +807,13 @@ describe("lintPendingMigrations()", () => {
   const files = (next: string) => ({ [`${MIGRATIONS}/0001_init.sql`]: composed("DELETE FROM users;"), [`${MIGRATIONS}/0002_next.sql`]: next });
 
   it("judges only the files the target does not hold, so an applied one a rule now fails is not reported", async () => {
-    const { run, io } = context(files(NEXT));
+    const { run, io } = context(files(fixedNext));
     wire(io, [{ ...APPLIED_INIT, sha256: migrationChecksum(composed("DELETE FROM users;")) }]);
 
     expect(await lintPendingMigrations(run)).toEqual({ pending: ["0002_next"], findings: [], approved: [] });
   });
 
-  it("returns the lint findings without analysing", async () => {
+  it("returns the lint findings without analyzing", async () => {
     const { run, io } = context(files(composed("UPDATE users SET id = 1;")));
     wire(io, [APPLIED_INIT]);
 
@@ -772,7 +827,7 @@ describe("lintPendingMigrations()", () => {
   it("refuses a drop no line approves", async () => {
     const { run, io } = context(files(composed(DROP_USERS)));
     wire(io, [APPLIED_INIT]);
-    analysedAs(io, DROP_USERS.slice(0, -1), usersRows(["id"]), null);
+    analyzedAs(io, DROP_USERS.slice(0, -1), usersRows(["id"]), null);
 
     await expect(lintPendingMigrations(run)).rejects.toThrow("0002_next does not match the lines compose wrote for it on app-db (local)");
   });
@@ -780,7 +835,7 @@ describe("lintPendingMigrations()", () => {
   it("hands back each finding its line approves", async () => {
     const { run, io } = context(files(composed(`-- forge:drops table "users"\n${DROP_USERS}`)));
     wire(io, [APPLIED_INIT]);
-    analysedAs(io, DROP_USERS.slice(0, -1), usersRows(["id"]), null);
+    analyzedAs(io, DROP_USERS.slice(0, -1), usersRows(["id"]), null);
 
     expect(await lintPendingMigrations(run)).toEqual({
       pending: ["0002_next"],
@@ -794,7 +849,11 @@ describe("lintPendingMigrations()", () => {
       "CREATE TABLE notes (\n  id INTEGER PRIMARY KEY,\n  user_id BLOB NOT NULL REFERENCES auth_users (id) ON DELETE CASCADE\n) STRICT;";
     const SCHEMA = "/app/config/db/schema.sql";
     const declaring = (auth: string, schema = "CREATE TABLE notes (id INTEGER PRIMARY KEY, user_id BLOB NOT NULL) STRICT;") => {
-      const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: INIT, [`${MIGRATIONS}/0002_next.sql`]: composed(NOTES), [SCHEMA]: schema });
+      const { run, io } = context({
+        [`${MIGRATIONS}/0001_init.sql`]: fixedInit,
+        [`${MIGRATIONS}/0002_next.sql`]: composed(NOTES),
+        [SCHEMA]: schema,
+      });
       wire(io, [APPLIED_INIT]);
       return { ...run, host: { schemas: [auth, "config/db/schema.sql"] } };
     };
@@ -829,17 +888,27 @@ describe("lintPendingMigrations()", () => {
     });
   });
 
-  it("runs while another apply holds the lock, since it writes only the analysis scratch", async () => {
-    const held = JSON.stringify({ pid: 4242, startedAt: NOW.getTime() });
-    const { run, io } = context({ ...files(NEXT), [LOCK]: held });
+  it("runs while another apply holds the target's lock, since it writes only the analysis scratch", async () => {
+    const held = JSON.stringify({ pid: 4242, startedAt: fixedNow.getTime() });
+    const { run, io } = context({ ...files(fixedNext), [LOCK]: held });
     wire(io, [APPLIED_INIT]);
 
     expect((await lintPendingMigrations(run)).pending).toEqual(["0002_next"]);
     expect(io.files.get(LOCK)).toBe(held);
   });
+
+  it("refuses while another run holds the analysis scratch, which it would otherwise clear under that run", async () => {
+    const scratchLock = "/app/.forge/scratch/compose/analysis/.forge/db-apply.lock";
+    const held = JSON.stringify({ pid: 4242, startedAt: fixedNow.getTime() });
+    const { run, io } = context({ ...files(fixedNext), [scratchLock]: held });
+    wire(io, [APPLIED_INIT]);
+
+    await expect(lintPendingMigrations(run)).rejects.toThrow(`Another migration analysis holds ${scratchLock} (pid 4242`);
+    expect([io.d1Calls.filter((call) => call.home === "scratch:compose-analysis"), io.files.get(scratchLock)]).toEqual([[], held]);
+  });
 });
 
-const HISTORY_SELECT = (table: string) => `SELECT name FROM "${table}" ORDER BY id`;
+const formatHistorySelect = (table: string) => `SELECT name FROM "${table}" ORDER BY id`;
 const HISTORY_ROW = {
   type: "table",
   name: "d1_migrations",
@@ -847,7 +916,7 @@ const HISTORY_ROW = {
   sql: "CREATE TABLE d1_migrations(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)",
 };
 const WITH_HISTORY = [...INVENTORY, HISTORY_ROW];
-const DROP_FIX = (table: string) => `Drop ${table} before bringing the database under forge`;
+const formatDropFix = (table: string) => `Drop ${table} before bringing the database under forge`;
 const RESTORE_FIX: Record<Place, string> = {
   local: "Restore the database to a point before that run with `forge db reset` and `forge db restore`",
   standby: "Restore the database to a point before that run with `forge db reset` and `forge db restore`",
@@ -864,7 +933,7 @@ const isTarget = (home: Home) => !home.label.startsWith("scratch:");
 function withHistory(io: FakeDbIo, inventory: readonly Record<string, unknown>[], history: Record<string, readonly string[]>): void {
   for (const [table, names] of Object.entries(history)) {
     const rows = names.map((name) => ({ name }));
-    io.d1Rules.unshift({ match: (statement, home) => isTarget(home) && statement === HISTORY_SELECT(table), reply: rows });
+    io.d1Rules.unshift({ match: (statement, home) => isTarget(home) && statement === formatHistorySelect(table), reply: rows });
   }
   io.d1Rules.unshift({ match: (statement, home) => isTarget(home) && statement === INVENTORY_SELECT, reply: [...inventory] });
 }
@@ -881,7 +950,7 @@ const rejection = (pending: Promise<unknown>) =>
   );
 
 describe("runMigrate() — a history wrangler wrote", () => {
-  const files = { [`${MIGRATIONS}/0001_init.sql`]: INIT, [`${MIGRATIONS}/0002_next.sql`]: NEXT };
+  const files = { [`${MIGRATIONS}/0001_init.sql`]: fixedInit, [`${MIGRATIONS}/0002_next.sql`]: fixedNext };
 
   for (const place of ["local", "remote"] as const) {
     it(`refuses on ${place} a migration wrangler recorded into a database forge never migrated, naming the drop, before anything is written`, async () => {
@@ -889,7 +958,7 @@ describe("runMigrate() — a history wrangler wrote", () => {
       wire(io);
       withHistory(io, WITH_HISTORY, { d1_migrations: ["0001_init.sql"] });
 
-      expect(await rejection(runMigrate(run, OPTIONS))).toBe(historyRefusal(place, "d1_migrations", ["0001_init"], DROP_FIX("d1_migrations")));
+      expect(await rejection(runMigrate(run, OPTIONS))).toBe(historyRefusal(place, "d1_migrations", ["0001_init"], formatDropFix("d1_migrations")));
       expect(trace(io)).toEqual(["read-recorded", "read-inventory", "read-history"]);
       expect(io.files.has(LOCK)).toBe(false);
     });
@@ -941,7 +1010,7 @@ describe("runMigrate() — a history wrangler wrote", () => {
     withHistory(io, [...WITH_HISTORY, schemaMigrations], { schema_migrations: ["0001_init.sql"], d1_migrations: [] });
 
     expect(await rejection(runMigrate(run, OPTIONS))).toBe(
-      historyRefusal("local", "schema_migrations", ["0001_init"], DROP_FIX("schema_migrations")),
+      historyRefusal("local", "schema_migrations", ["0001_init"], formatDropFix("schema_migrations")),
     );
     expect(io.d1Calls.flatMap((call) => call.statements).filter((statement) => statement.includes('"d1_migrations"'))).toEqual([]);
   });
@@ -950,20 +1019,21 @@ describe("runMigrate() — a history wrangler wrote", () => {
     const hand = { type: "table", name: "hand", tbl_name: "hand", sql: "CREATE TABLE hand (id INTEGER PRIMARY KEY)" };
     const handApplied = [...WITH_HISTORY, hand];
     const moved = schemaFingerprint(handApplied.map(({ type, name, tbl_name, sql }) => ({ type, name, tblName: tbl_name, sql })));
-    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: INIT });
-    wire(io, [{ ...APPLIED_INIT, fingerprint: ACTUAL_FINGERPRINT }]);
+    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: fixedInit });
+    wire(io, [{ ...APPLIED_INIT, fingerprint: actualFingerprint }]);
     withHistory(io, handApplied, { d1_migrations: ["0001_init.sql", "0002_hand.sql"] });
 
-    expect(moved).not.toBe(ACTUAL_FINGERPRINT);
+    expect(moved).not.toBe(actualFingerprint);
     expect(await rejection(runMigrate(run, OPTIONS))).toBe(historyRefusal("local", "d1_migrations", ["0002_hand"], RESTORE_FIX.local));
   });
 });
 
 describe("runMigrate() — a deployed write that fails", () => {
-  const undo = "forge db bookmark restore --target remote --bookmark bm-1 --root '/app' --config '/app/wrangler.jsonc' --db 'DB'";
+  const undo =
+    "forge db bookmark restore --target remote --bookmark 00000085-0000024c-00004c6d-8e61117bf38d7ab1 --root '/app' --config '/app/wrangler.jsonc' --db 'DB'";
 
   it("reports a token refused on the bookmark read as a failed read with nothing applied, not as a refused write", async () => {
-    const { run, io, out } = context({ [`${MIGRATIONS}/0001_init.sql`]: STAMPED_INIT }, "remote");
+    const { run, io, out } = context({ [`${MIGRATIONS}/0001_init.sql`]: stampedInit }, "remote");
     io.restRules.push({ match: (url) => url.includes("/time_travel/bookmark"), reply: () => cfRefusal(10000, "Authentication error") });
     wire(io);
 
@@ -977,7 +1047,7 @@ describe("runMigrate() — a deployed write that fails", () => {
 
   it("names the D1 permission without claiming nothing was applied when the token is refused on a later file", async () => {
     const { run, io, out } = context(
-      { [`${MIGRATIONS}/0001_init.sql`]: STAMPED_INIT, [`${MIGRATIONS}/0002_next.sql`]: stamped(NEXT, "") },
+      { [`${MIGRATIONS}/0001_init.sql`]: stampedInit, [`${MIGRATIONS}/0002_next.sql`]: stamped(fixedNext, "") },
       "remote",
     );
     wire(io);
@@ -991,8 +1061,8 @@ describe("runMigrate() — a deployed write that fails", () => {
     expect(io.files.has(LOCK)).toBe(false);
   });
 
-  it("keeps a companion-table write failure's own message when it carries no auth code, naming no D1 permission", async () => {
-    const { run, io, out } = context({ [`${MIGRATIONS}/0001_init.sql`]: STAMPED_INIT }, "remote");
+  it("names a companion-table write failure by its status and code when it carries no auth code, naming no D1 permission", async () => {
+    const { run, io, out } = context({ [`${MIGRATIONS}/0001_init.sql`]: stampedInit }, "remote");
     wire(io);
     refuseOverRest(
       io,
@@ -1003,7 +1073,7 @@ describe("runMigrate() — a deployed write that fails", () => {
     const message = await rejection(runMigrate(run, OPTIONS));
 
     expect(message).toMatch(
-      /^execute `CREATE TABLE IF NOT EXISTS _forge_migrations[^`]*` against remote \(app-db\) failed: D1_ERROR: database is locked \(Cloudflare error 7500\)$/,
+      /^execute `CREATE TABLE IF NOT EXISTS _forge_migrations[^`]*` against remote \(app-db\) failed: HTTP 400, Cloudflare error 7500$/,
     );
     expect(message).not.toContain("D1 → Edit");
     expect([trace(io), out]).toEqual([["read-recorded", "read-inventory", "write"], []]);
@@ -1015,7 +1085,7 @@ describe("runMigrate() — which refusals are restated as the missing D1 permiss
   const RESTATED = "the API token cannot write D1 — add Account → D1 → Edit to it, then run again. Nothing was applied.";
 
   async function refusedCompanion(reply: () => Response): Promise<{ error: unknown; io: FakeDbIo }> {
-    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: STAMPED_INIT }, "remote");
+    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: stampedInit }, "remote");
     wire(io);
     refuseOverRest(io, COMPANION, reply);
     const error = await runMigrate(run, OPTIONS).then(
@@ -1037,18 +1107,18 @@ describe("runMigrate() — which refusals are restated as the missing D1 permiss
     expect((error as Error).message).toBe(RESTATED);
   });
 
-  it("keeps a SQL refusal whose text reads like an auth error, since only the cause classifies it", async () => {
+  it("names a SQL refusal whose text reads like an auth error by its code alone, since only the cause classifies it", async () => {
     const worded = "Authentication error [code: 10000]: CLOUDFLARE_API_TOKEN lacks Account → D1 → Edit";
     const { error } = await refusedCompanion(() => cfRefusal(7500, worded));
     expect((error as Error).message).toMatch(/^execute `CREATE TABLE IF NOT EXISTS _forge_migrations[^`]*` against remote \(app-db\) failed: /);
-    expect((error as Error).message).toEndWith(`${worded} (Cloudflare error 7500)`);
+    expect((error as Error).message).toEndWith("failed: HTTP 400, Cloudflare error 7500");
     expect((error as Error).message).not.toContain("the API token cannot write D1");
   });
 });
 
 describe("runMigrate() — the deployed confirmation", () => {
   const pending = () => {
-    const ctx = context({ [`${MIGRATIONS}/0001_init.sql`]: STAMPED_INIT }, "remote");
+    const ctx = context({ [`${MIGRATIONS}/0001_init.sql`]: stampedInit }, "remote");
     ctx.run.yes = false;
     wire(ctx.io);
     return ctx;
@@ -1069,16 +1139,16 @@ describe("runMigrate() — the deployed confirmation", () => {
 
     const { prompted, value } = await onStdin(true, "n", () => rejection(runMigrate(run, OPTIONS)));
 
-    expect([value, prompted]).toEqual(["Migration cancelled; the database is unchanged.", "Continue? [y/N] "]);
+    expect([value, prompted]).toEqual(["Migration canceled; the database is unchanged.", "Continue? [y/N] "]);
     expect(writes(io)).toEqual([]);
     expect(trace(io)).toEqual(["read-recorded", "read-inventory"]);
     expect(io.files.has(LOCK)).toBe(false);
   });
 
   it("asks nothing when nothing is pending, even without --yes or a terminal", async () => {
-    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: STAMPED_INIT }, "remote");
+    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: stampedInit }, "remote");
     run.yes = false;
-    wire(io, [{ ...APPLIED_INIT, sha256: migrationChecksum(STAMPED_INIT), fingerprint: ACTUAL_FINGERPRINT }]);
+    wire(io, [{ ...APPLIED_INIT, sha256: migrationChecksum(stampedInit), fingerprint: actualFingerprint }]);
 
     const { prompted, value } = await onStdin(false, "", () => runMigrate(run, OPTIONS));
 
@@ -1100,8 +1170,8 @@ describe("runMigrate() — the deployed confirmation", () => {
 
 describe("runMigrate() — a dry run with nothing pending", () => {
   it("says the database is up to date, reading only", async () => {
-    const { run, io, out } = context({ [`${MIGRATIONS}/0001_init.sql`]: INIT });
-    wire(io, [{ name: "0001_init", sha256: INIT_SHA, applied_at: 1, fingerprint: ACTUAL_FINGERPRINT }]);
+    const { run, io, out } = context({ [`${MIGRATIONS}/0001_init.sql`]: fixedInit });
+    wire(io, [{ name: "0001_init", sha256: initSha, applied_at: 1, fingerprint: actualFingerprint }]);
 
     expect(await runMigrate(run, { ...OPTIONS, dryRun: true })).toEqual({ applied: [], skipped: [], pending: [], dryRun: true });
     expect([out, trace(io)]).toEqual([["app-db (local) is up to date"], ["read-recorded", "read-inventory"]]);
@@ -1117,7 +1187,7 @@ describe("readWranglerHistory()", () => {
   const answering = (rows: Record<string, readonly string[]>) => {
     const ctx = context({});
     for (const [name, names] of Object.entries(rows)) {
-      ctx.io.d1Rules.push({ match: (statement) => statement === HISTORY_SELECT(name), reply: names.map((n) => ({ name: n })) });
+      ctx.io.d1Rules.push({ match: (statement) => statement === formatHistorySelect(name), reply: names.map((n) => ({ name: n })) });
     }
     return ctx;
   };

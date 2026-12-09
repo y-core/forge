@@ -82,7 +82,6 @@ describe("write-back round trip, which must leave every byte it did not resolve 
     const write = writeWranglerConfig(loaded, out.updatedConfig);
     expect(write.ok).toBe(true);
 
-    // One byte-exact assertion covers every comment and every byte of formatting.
     expect(readFileSync(path, "utf-8")).toBe(EXPECTED);
   });
 
@@ -145,7 +144,6 @@ describe("write-back refusals", () => {
 
   it("refuses an inexpressible change and names the path", () => {
     const loaded = loadedFrom(`{\n  // a comment\n  "name": "w"\n}\n`);
-    // Adding a whole array is not a splice this writer can make.
     const write = writeWranglerConfig(loaded, { ...loaded.config, kv_namespaces: [{ binding: "A" }] });
 
     expect(write.ok).toBe(false);
@@ -210,7 +208,7 @@ describe("write-back refusals", () => {
   }
 
   it("refuses a splice whose result no longer decodes, and leaves the file unchanged", () => {
-    const source = `{\n  "name": "w",\n  "stray": tru,\n  "kv_namespaces": [\n    {\n      "binding": "A"\n    }\n  ]\n}\n`;
+    const source = `{\n  "name": "w",\n  "stray": "\\q",\n  "kv_namespaces": [\n    {\n      "binding": "A"\n    }\n  ]\n}\n`;
     const path = project(source);
     const loaded = { path, source, config: { name: "w", kv_namespaces: [{ binding: "A" }] } };
     const updated: WranglerConfig = { name: "w", kv_namespaces: [{ binding: "A", id: "x" }] };
@@ -220,6 +218,18 @@ describe("write-back refusals", () => {
     if (write.ok) throw new Error("expected refusal");
     expect(write.error.message).toContain("did not reproduce the expected result (the result no longer parses — ");
     expect(write.error.message).toContain("malformed wrangler config at <edited config>: invalid JSON — ");
+    expect(readFileSync(path, "utf-8")).toBe(source);
+  });
+
+  it("refuses a config whose bare token is no JSON value before splicing, and leaves the file unchanged", () => {
+    const source = `{\n  "name": "w",\n  "stray": tru,\n  "kv_namespaces": [\n    {\n      "binding": "A"\n    }\n  ]\n}\n`;
+    const path = project(source);
+    const loaded = { path, source, config: { name: "w", kv_namespaces: [{ binding: "A" }] } };
+
+    const write = writeWranglerConfig(loaded, { name: "w", kv_namespaces: [{ binding: "A", id: "x" }] });
+
+    if (write.ok) throw new Error("expected refusal");
+    expect(write.error.message).toContain('could not parse the config for editing: unexpected token "tru"');
     expect(readFileSync(path, "utf-8")).toBe(source);
   });
 

@@ -10,26 +10,26 @@ import {
   parseDeclaredCustomProperties,
 } from "../../../src/tooling/gate/checks/design-parse";
 import { parseMarkdown } from "../../../src/tooling/gate/checks/markdown-parse";
-import { collectFiles, isTestSource } from "../../../src/tooling/gate/checks/source-scan";
+import { collectFiles } from "../../../src/tooling/gate/checks/source-scan";
 import type { ExportsMap } from "../../../src/tooling/gate/checks/types";
-import { checkResult, createFailure, createEmptyScanResult } from "../../../src/tooling/gate/finding";
+import { createCheckResult, createFailure, createEmptyScanResult } from "../../../src/tooling/gate/finding";
 import type { CheckResult, Finding } from "../../../src/tooling/gate/types";
 import { findCodeFences } from "./docs";
 import { findSubpathCitations } from "./docs-parse";
 import {
-  bareRelativeImports,
+  rewriteBareRelativeImports,
   compileFences,
   type FenceDiagnostic,
   type FenceLang,
   type FenceSource,
   isParseDiagnostic,
-  missingRuntimeGlobal,
-  unresolvedModule,
-  unresolvedName,
+  findMissingRuntimeGlobal,
+  findUnresolvedModule,
+  findUnresolvedName,
 } from "./fence-compile";
 
 /** What the design check needs to know about the project. @public */
-export interface DesignCheckConfig {
+export interface DesignCheckOptions {
   root: string;
   /** The package name consumers import under. */
   packageName: string;
@@ -39,8 +39,6 @@ export interface DesignCheckConfig {
   designDir: string;
   /** Directory of stylesheets declaring custom properties, relative to `root`. */
   cssDir: string;
-  /** Source root walked for rule violations, relative to `root`. Defaults to `src`. */
-  sourceDir?: string;
   /** Markdown outside `designDir` whose `tsx` fences compile too, relative to `root`. */
   fencedDocs?: readonly string[];
   /** The compiler options a fence compiles under, relative to `root`. Defaults to `tsconfig.json`. */
@@ -49,19 +47,17 @@ export interface DesignCheckConfig {
   floor?: { file: string; statements: ReadonlyMap<string, string> };
 }
 
-type FenceCheckConfig = Pick<DesignCheckConfig, "root" | "packageName" | "exports" | "fencedDocs" | "tsconfig"> &
-  Pick<DocFencesCheckConfig, "runtimeGlobals">;
+type FenceCheckOptions = Pick<DesignCheckOptions, "root" | "packageName" | "exports" | "fencedDocs" | "tsconfig"> &
+  Pick<DocFencesCheckOptions, "runtimeGlobals">;
 
 interface FenceSelection {
   langs: readonly FenceLang[];
-  /** Whether a fence flagged `nocheck` is skipped, and a module outside the package or a runtime global passes as app context. */
   docs: boolean;
-  /** Subpaths, as `exports` keys, a fence imports as `any` rather than through their sources. */
   untypedSubpaths?: readonly string[];
 }
 
 function checkFences(
-  config: FenceCheckConfig,
+  config: FenceCheckOptions,
   sources: ReadonlyMap<string, string>,
   { langs, docs, untypedSubpaths = [] }: FenceSelection,
 ): { findings: Finding[]; clean: number; skipped: number } {
@@ -85,7 +81,7 @@ function checkFences(
   );
   const fences: FenceSource[] = selected
     .filter(({ flags }) => !(docs && flags.includes("nocheck")))
-    .map(({ file, line, body, lang }) => ({ file, line, body: docs ? bareRelativeImports(body) : body, lang }));
+    .map(({ file, line, body, lang }) => ({ file, line, body: docs ? rewriteBareRelativeImports(body) : body, lang }));
   const skipped = selected.length - fences.length;
   if (fences.length === 0) return { findings, clean: 0, skipped };
   const named = langs.map((lang) => `\`${lang}\``).join(" or ");
@@ -105,7 +101,7 @@ function checkFences(
   }
   const project = { tsconfig: resolve(root, tsconfig), paths };
   const describe = (diagnostic: FenceDiagnostic, lang: FenceLang): string => {
-    const name = unresolvedName(diagnostic);
+    const name = findUnresolvedName(diagnostic);
     const subpaths = name === undefined ? undefined : owners.get(name);
     if (name !== undefined && subpaths !== undefined) {
       return `\`${name}\` is not imported — ${subpaths.map((subpath) => `\`${subpath}\``).join(" or ")} exports it`;
@@ -139,9 +135,9 @@ function checkFences(
 
   const ambient = new Map<number, string[]>();
   for (const diagnostic of run.data) {
-    const specifier = docs ? unresolvedModule(diagnostic) : undefined;
+    const specifier = docs ? findUnresolvedModule(diagnostic) : undefined;
     if (specifier !== undefined && specifier !== packageName && !specifier.startsWith(`${packageName}/`)) modules.add(specifier);
-    const name = unresolvedName(diagnostic) ?? (docs ? missingRuntimeGlobal(diagnostic) : undefined);
+    const name = findUnresolvedName(diagnostic) ?? (docs ? findMissingRuntimeGlobal(diagnostic) : undefined);
     if (name === undefined || (owners.has(name) && !(docs && runtimeGlobals.has(name)))) continue;
     const names = ambient.get(diagnostic.fence) ?? [];
     if (!names.includes(name)) ambient.set(diagnostic.fence, [...names, name]);
@@ -155,7 +151,7 @@ function checkFences(
 }
 
 /** What the documentation fence check needs to know about the project. @public */
-export interface DocFencesCheckConfig {
+export interface DocFencesCheckOptions {
   root: string;
   /** The package name consumers import under. */
   packageName: string;
@@ -167,24 +163,24 @@ export interface DocFencesCheckConfig {
   tsconfig?: string;
   /** The fence languages compiled. Defaults to `["ts"]`. */
   langs?: readonly FenceLang[];
-  /** Subpaths, as `exports` keys, that are never Worker-reachable, so a fence imports them as `any` rather than compiling their sources. */
+  /** Subpaths, as `exports` keys, that no Worker reaches and a fence imports as `any`. */
   untypedSubpaths?: readonly string[];
   /** Names the runtime declares globally, such as Workers' `KVNamespace`, that a fence may use bare though the package exports the same name. */
   runtimeGlobals?: readonly string[];
 }
 
 /** Compiles every documentation fence against the exports, skipping one marked `nocheck` and passing app modules and runtime globals as app context. @public */
-export function checkDocFences(config: DocFencesCheckConfig): CheckResult {
+export function checkDocFences(config: DocFencesCheckOptions): CheckResult {
   const langs = config.langs ?? ["ts"];
   if (config.fencedDocs.length === 0) return createEmptyScanResult("`fencedDocs` names no markdown", "doc-fences");
   const { findings, clean, skipped } = checkFences(config, new Map(), { langs, docs: true, untypedSubpaths: config.untypedSubpaths ?? [] });
-  return checkResult(
+  return createCheckResult(
     findings,
     `${clean} ${langs.join("/")} fences in ${config.fencedDocs.length} documents compile; ${skipped} marked \`nocheck\` were skipped.`,
   );
 }
 
-function openingFinding(file: string, source: string): Finding | undefined {
+function validateCorpusOpening(file: string, source: string): Finding | undefined {
   const { lines, kinds, headings } = parseMarkdown(source);
   const title = headings.find(({ level, setext }) => level === 1 && !setext);
   if (title === undefined) return undefined;
@@ -200,7 +196,7 @@ function openingFinding(file: string, source: string): Finding | undefined {
   return undefined;
 }
 
-function misfiledFloorFindings(sources: ReadonlyMap<string, string>, floorPath: string, statements: ReadonlyMap<string, string>): Finding[] {
+function findMisfiledFloorMarkers(sources: ReadonlyMap<string, string>, floorPath: string, statements: ReadonlyMap<string, string>): Finding[] {
   const findings: Finding[] = [];
   for (const [file, source] of sources) {
     if (file === floorPath) continue;
@@ -219,9 +215,8 @@ function misfiledFloorFindings(sources: ReadonlyMap<string, string>, floorPath: 
 }
 
 /** Run every check. @public */
-export function checkDesign(config: DesignCheckConfig): CheckResult {
+export function checkDesign(config: DesignCheckOptions): CheckResult {
   const { root, packageName, designDir, cssDir } = config;
-  const sourceDir = config.sourceDir ?? "src";
   const findings: Finding[] = [];
 
   const exact = new Set(Object.keys(config.exports).filter((key) => !key.includes("*")));
@@ -255,9 +250,6 @@ export function checkDesign(config: DesignCheckConfig): CheckResult {
   const corpusFiles = collectFiles(root, designDir, (name) => name.endsWith(".md"));
   if (corpusFiles.length === 0) return createEmptyScanResult(`\`${designDir}\` matched no markdown`, "design");
 
-  const srcSources = collectFiles(root, sourceDir, (name) => name.endsWith(".tsx") && !isTestSource(name));
-  if (srcSources.length === 0) return createEmptyScanResult(`\`${sourceDir}\` matched no \`.tsx\` source`, "design");
-
   const sources = new Map<string, string>();
   for (const file of corpusFiles) sources.set(file, readFileSync(resolve(root, file), "utf-8"));
 
@@ -265,7 +257,7 @@ export function checkDesign(config: DesignCheckConfig): CheckResult {
   for (const source of sources.values()) {
     for (const { id } of findRuleMarkers(source)) defined.add(id);
   }
-  if (config.floor !== undefined) findings.push(...misfiledFloorFindings(sources, `${designDir}/${config.floor.file}`, config.floor.statements));
+  if (config.floor !== undefined) findings.push(...findMisfiledFloorMarkers(sources, `${designDir}/${config.floor.file}`, config.floor.statements));
 
   const declared = new Set<string>();
   for (const file of collectFiles(root, cssDir, (name) => name.endsWith(".css"))) {
@@ -273,7 +265,7 @@ export function checkDesign(config: DesignCheckConfig): CheckResult {
   }
 
   for (const [file, source] of sources) {
-    const opening = openingFinding(file, source);
+    const opening = validateCorpusOpening(file, source);
     if (opening !== undefined) findings.push(opening);
 
     for (const { line, raw, subpath } of findSubpathCitations(source, packageName, { strict: true })) {
@@ -313,8 +305,5 @@ export function checkDesign(config: DesignCheckConfig): CheckResult {
   const fenceCheck = checkFences(config, sources, { langs: ["tsx"], docs: false });
   findings.push(...fenceCheck.findings);
 
-  return checkResult(
-    findings,
-    `${corpusFiles.length} corpus files and ${srcSources.length} sources agree on ${defined.size} rules; ${fenceCheck.clean} tsx fences compile.`,
-  );
+  return createCheckResult(findings, `${corpusFiles.length} corpus files agree on ${defined.size} rules; ${fenceCheck.clean} tsx fences compile.`);
 }

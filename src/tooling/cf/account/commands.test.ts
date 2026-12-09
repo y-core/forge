@@ -2,14 +2,14 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import process from "node:process";
 
 import { CliError } from "../../cli/errors";
 import { execute } from "../../cli/execute";
 import type { StringFlagDef } from "../../cli/types";
-import { resolveColorLevel } from "../../term/capability";
-import { createColorize, PLAIN } from "../../term/color";
+import { createColorize } from "../../term/color";
 import type { Colorize } from "../../term/types";
-import { RESOURCE_TYPES } from "../types";
+import { resourceTypes } from "../types";
 import type { SyncNote, SyncResult } from "../types";
 import {
   commitSyncConfig,
@@ -31,8 +31,6 @@ afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-// A grid line, by the characters the `single` border draws: a rule corner, a junction, or a
-// vertical. Named once so switching border presets is one edit rather than nine.
 const isGridLine = (line: string) => /^[┌│├└]/.test(line.trimStart());
 
 const CREDENTIALS = { CLOUDFLARE_ACCOUNT_ID: "acc", CLOUDFLARE_API_TOKEN: "tok" } as const;
@@ -64,21 +62,10 @@ describe("createSyncAccountCommand()", () => {
     expect([flags["account-id"], flags["api-token"]]).toEqual([undefined, undefined]);
   });
 
-  it("has config flag with default", () => {
+  it("has a config flag with no default, so the config is found as wrangler finds it", () => {
     const cmd = createSyncAccountCommand();
     expect(cmd.flags.config).toBeDefined();
-    expect((cmd.flags.config as StringFlagDef).default).toBe("wrangler.jsonc");
-  });
-
-  it("gates every mutation behind --commit", () => {
-    const cmd = createSyncAccountCommand();
-    expect(cmd.flags.commit).toBeDefined();
-    expect(cmd.flags.commit?.description).toMatch(/nothing is written anywhere/);
-  });
-
-  it("offers --force only as a modifier on the committing path", () => {
-    const cmd = createSyncAccountCommand();
-    expect(cmd.flags.force?.description).toMatch(/With --commit/);
+    expect((cmd.flags.config as StringFlagDef).default).toBeUndefined();
   });
 
   it("says in its description that it is read-only without --commit", () => {
@@ -88,8 +75,6 @@ describe("createSyncAccountCommand()", () => {
 
 describe("the command surface is exactly two modes", () => {
   it("offers --commit as the only switch between them", () => {
-    // `--dry-run` and a separate `status` command were both spellings of the
-    // default. A second way to say "do nothing" is a second thing to keep honest.
     const flags = createSyncAccountCommand().flags as Record<string, unknown>;
     expect(flags["dry-run"]).toBeUndefined();
     expect(flags.commit).toBeDefined();
@@ -112,16 +97,11 @@ describe("parseResources()", () => {
   });
 
   it("expands a category to the types its section covers", () => {
-    // `commit` spans both halves of `--commit`, which the report shows as two sections. The token
-    // predates the split and is in scripts, so it keeps meaning every type it used to.
-    expect(parseResources("commit")).toEqual(["secrets", "kv_namespaces", "d1_databases", "r2_buckets", "queues"]);
     expect(parseResources("secrets")).toEqual(["secrets"]);
     expect(parseResources("provision")).toEqual(["kv_namespaces", "d1_databases", "r2_buckets", "queues"]);
   });
 
   it("resolves the catch-all category to whatever no other section claimed", () => {
-    // Derived, not listed: `-r deploy` and the section it names must not be able to
-    // disagree about which types they cover.
     const deploy = parseResources("deploy") ?? [];
     expect(deploy).toContain("vars");
     expect(deploy).toContain("ratelimits");
@@ -131,7 +111,6 @@ describe("parseResources()", () => {
   it("expands build to the Workers Builds variables alone, which the catch-all deploy category does not claim", () => {
     expect(parseResources("build")).toEqual(["build_vars"]);
     expect(parseResources("deploy")).not.toContain("build_vars");
-    expect(parseResources("commit")).not.toContain("build_vars");
   });
 
   it("expands ci to the Workers Builds deploy commands alone, which build does not claim", () => {
@@ -140,23 +119,30 @@ describe("parseResources()", () => {
   });
 
   it("dedupes a category overlapping a type named alongside it", () => {
-    // `-r commit,secrets` would otherwise run the secrets handler twice.
-    expect(parseResources("commit,secrets")).toEqual(["secrets", "kv_namespaces", "d1_databases", "r2_buckets", "queues"]);
+    expect(parseResources("provision,d1_databases")).toEqual(["kv_namespaces", "d1_databases", "r2_buckets", "queues"]);
+  });
+
+  it("refuses `commit`, which names no section", () => {
+    expect(() => parseResources("commit")).toThrow("Unknown resource: commit. Valid categories: deploy, secrets, provision, build, ci; types: ");
+  });
+
+  it("names every category in the flag's help", () => {
+    expect(createSyncAccountCommand().flags.resources?.description).toBe(
+      "Categories (deploy, secrets, provision, build, ci) or exact resource types to sync. Repeatable, and comma-separated lists are accepted",
+    );
   });
 
   it("accepts every declared resource type", () => {
-    expect(parseResources(RESOURCE_TYPES.join(","))).toEqual([...RESOURCE_TYPES]);
+    expect(parseResources(resourceTypes.join(","))).toEqual([...resourceTypes]);
   });
 
   it("rejects a near-miss rather than silently filtering it away", () => {
-    // `ratelimit` (singular) previously produced "No bindings found." — a typo
-    // rendered as a fact about the account.
     expect(() => parseResources("ratelimit")).toThrow(/Unknown resource: ratelimit/);
   });
 
   it("names every unknown type and lists the valid ones", () => {
     expect(() => parseResources("vars,nope,alsonope")).toThrow(/Unknown resources: nope, alsonope/);
-    expect(() => parseResources("nope")).toThrow(/Valid categories: deploy, secrets, provision, build, ci, commit; types: kv_namespaces, /);
+    expect(() => parseResources("nope")).toThrow(/Valid categories: deploy, secrets, provision, build, ci; types: kv_namespaces, /);
   });
 
   it("rejects an empty list", () => {
@@ -215,12 +201,10 @@ describe("printResults()", () => {
   it("names the surface once, in a banner above the sections", () => {
     const lines = capture(ALL);
     expect(lines[0]).toBe("worker script · commands-fixture");
-    // Not once per row, which is what the `Detail` column used to do.
     expect(lines.filter((l) => l.includes("worker script"))).toEqual(["worker script · commands-fixture"]);
   });
 
   it("groups the rows by actor, into three sections", () => {
-    // Reversed on the way in: the order is the report's, not the handlers'.
     expect(headings(capture([...ALL].reverse()))).toEqual([
       "worker script · commands-fixture",
       "Pushed by the Next Deploy",
@@ -237,8 +221,6 @@ describe("printResults()", () => {
   });
 
   it("separates a secret from a provisioned binding, which --commit treats differently", () => {
-    // A secret is created under its own name and gets no id; a KV namespace is created as
-    // `PREFIX_BINDING` and its id is written back. One heading could not state both rules.
     const lines = capture([SECRET, PROVISIONED]);
     expect(headings(lines).slice(1)).toEqual(["Created by --commit", "Provisioned by --commit"]);
     expect(lines.some((l) => l.includes("EMAIL_API_KEY"))).toBe(true);
@@ -282,8 +264,6 @@ describe("printResults()", () => {
   });
 
   it("leaves a presence cell blank for a side that was never queried", () => {
-    // A declarative binding knows nothing about the remote; "no" would be a claim,
-    // and here the whole Remote column is empty, so it is dropped.
     expect(capture([{ ...DECLARED, remote: undefined }]).slice(-5)).toEqual([
       "  ┌────────────┬──────────────┬───────┬───────────────┐",
       "  │ Type       │ Binding      │ Local │ Action        │",
@@ -314,7 +294,6 @@ describe("printResults()", () => {
   it("keeps Remote Name in the section that actually has one", () => {
     const lines = capture([VAR, PROVISIONED]);
     expect(lines.some((l) => l.includes("COMMANDS_SESSIONS"))).toBe(true);
-    // Still absent from the deploy section, whose columns are computed on its own.
     expect(lines.filter((l) => l.includes("Remote Name"))).toHaveLength(1);
   });
 
@@ -412,8 +391,6 @@ describe("summarizeCommit()", () => {
   });
 
   it("says so plainly when there is nothing to apply", () => {
-    // Previously identical to the footer above — a run with six secrets waiting read
-    // exactly like one with nothing to do.
     expect(summarizeCommit([row("in-sync"), row("deploy-pushes")])).toBe(
       "(status only — nothing was written, and --commit would change nothing here.)",
     );
@@ -433,8 +410,6 @@ describe("summarizeCommit()", () => {
 });
 
 describe("filterPendingRows()", () => {
-  // Spread rather than a defaulted parameter: passing `undefined` explicitly would
-  // trigger the default and silently test the opposite of the "never queried" case.
   const row = (action: SyncResult["action"], remote?: Partial<Pick<SyncResult, "remote">>): SyncResult => ({
     resourceType: "secrets",
     binding: "S",
@@ -461,8 +436,6 @@ describe("filterPendingRows()", () => {
   });
 
   it("settles a row whose remote was never queried", () => {
-    // A declarative binding is reported `deploy-pushes` on every run because nothing
-    // reads it. "We did not look" is not evidence of drift, and must not fail a check.
     expect(filterPendingRows([unqueried("deploy-pushes")])).toEqual([]);
     expect(filterPendingRows([row("deploy-pushes")])).toHaveLength(1);
   });
@@ -495,45 +468,11 @@ describe("--check and --json", () => {
     expect(cmd.flags.json?.description).toMatch(/only thing written to stdout/);
   });
 
-  // FORCE_COLOR=3 defeats isTTY, NO_COLOR and CI detection alike, so asserting under it is the
-  // only way these guarantees are not passing by accident.
-  describe("under FORCE_COLOR=3", () => {
-    const results: SyncResult[] = [
-      { resourceType: "vars", binding: "BASE_URL", remoteName: "BASE_URL", action: "deploy-pushes", local: true, remote: false },
-    ];
-
-    it("resolves a real color level, so the guard below is doing the work", () => {
-      expect(resolveColorLevel({ env: { FORCE_COLOR: "3", NO_COLOR: "1", CI: "1" }, isTTY: false })).toBe(3);
-    });
-
-    it("writes the document and nothing else, byte for byte", () => {
-      const report = { scriptName: "proj", results, pending: filterPendingRows(results).length };
-      expect(JSON.stringify(report, null, 2)).toBe(createColorize(3).strip(JSON.stringify(report, null, 2)));
-    });
-
-    it("emits no escape sequence from the table renderer PLAIN selects", () => {
-      const written: string[] = [];
-      const original = console.log;
-      console.log = (line?: unknown) => void written.push(String(line ?? ""));
-      try {
-        printResults(results, "proj", "PROJ", [], { style: PLAIN });
-      } finally {
-        console.log = original;
-      }
-      expect(written.join("\n")).toBe(createColorize(3).strip(written.join("\n")));
-    });
-
-    it("would have emitted one had a styler been passed instead", () => {
-      const written: string[] = [];
-      const original = console.log;
-      console.log = (line?: unknown) => void written.push(String(line ?? ""));
-      try {
-        printResults(results, "proj", "PROJ", [], { style: createColorize(3) });
-      } finally {
-        console.log = original;
-      }
-      expect(written.join("\n")).not.toBe(createColorize(3).strip(written.join("\n")));
-    });
+  it("writes the report document alone to stdout under --json, though stdout's styler colors", async () => {
+    const run = await runAgainstAccount({ name: "proj", vars: { BASE_URL: "https://x.test" } }, {}, {}, undefined, createColorize(3));
+    expect(run.error).toBeUndefined();
+    expect(run.stdout).toBe(createColorize(3).strip(run.stdout));
+    expect(Object.keys(JSON.parse(run.stdout) as object)).toEqual(["scriptName", "prefix", "committed", "results", "notes", "pending"]);
   });
 });
 
@@ -590,8 +529,6 @@ describe("printResults() — color and width", () => {
   });
 
   it("puts the note grey on the line under the bold heading, at different weights on purpose", () => {
-    // Asserts the shape, not the prose: what a note *says* is settled once, in the wording tests
-    // above, and repeating it here only means rewording one note breaks two tests.
     const lines = capture([row("in-sync")], { style }).split("\n");
     const heading = lines.indexOf(style.bold("Pushed by the Next Deploy"));
     expect(heading).toBeGreaterThan(-1);
@@ -608,36 +545,48 @@ describe("printResults() — color and width", () => {
 });
 
 describe("describeUntouchedZone", () => {
+  const SITE_BASE = `origin: "https://x.test", pages: ["/"], robots: { rules: [{ userAgent: "*" }] }`;
+  const ZONE = `{ allow: { action: "managed_challenge", paths: ["/"] } }`;
   const withSite = (body: string | null): string => {
     const dir = mkdtempSync(join(tmpdir(), "forge-untouched-"));
+    roots.push(dir);
     if (body !== null) writeFileSync(join(dir, "site.ts"), body);
     return dir;
   };
 
-  it("names the zone scope a defaulted run left alone", () => {
-    const dir = withSite('export default { origin: "https://x.test", zone: { apex: "x.test" } };');
-    expect(describeUntouchedZone(dir, "site.ts")).toContain("forge cf sync zone");
-    rmSync(dir, { recursive: true, force: true });
+  it("names the zone scope a defaulted run left alone", async () => {
+    const dir = withSite(`export default { ${SITE_BASE}, zone: ${ZONE} };`);
+    expect(await describeUntouchedZone(dir, "site.ts")).toContain("forge cf sync zone");
   });
 
-  it("is silent when the site config declares no zone — there is nothing to have missed", () => {
-    const dir = withSite('export default { origin: "https://x.test" };');
-    expect(describeUntouchedZone(dir, "site.ts")).toBeNull();
-    rmSync(dir, { recursive: true, force: true });
+  it("names a zone declared in shorthand, which carries no literal `zone:`, as apply's zone step reads it", async () => {
+    const dir = withSite(`const zone = ${ZONE};\nexport default { ${SITE_BASE}, zone };`);
+    expect(await describeUntouchedZone(dir, "site.ts")).toContain("forge cf sync zone");
   });
 
-  it("reads `config/site.config.ts` when no path is named", () => {
-    const dir = mkdtempSync(join(tmpdir(), "forge-untouched-"));
-    mkdirSync(join(dir, "config"));
-    writeFileSync(join(dir, "config", "site.config.ts"), 'export default { origin: "https://x.test", zone: { apex: "x.test" } };');
-    expect(describeUntouchedZone(dir)).toContain("forge cf sync zone");
-    rmSync(dir, { recursive: true, force: true });
+  it("is silent when the site config declares no zone — there is nothing to have missed", async () => {
+    const dir = withSite(`// zone: none\nexport default { ${SITE_BASE} };`);
+    expect(await describeUntouchedZone(dir, "site.ts")).toBeNull();
   });
 
-  it("is silent when there is no site config at all", () => {
+  it.each([
+    { case: "does not parse", body: "export default {" },
+    { case: "fails the site schema", body: `export default { origin: "https://x.test", zone: ${ZONE} };` },
+  ])("says the zone scope is unknown when the site config $case, rather than calling it absent", async ({ body }) => {
+    expect(await describeUntouchedZone(withSite(body), "site.ts")).toBe(
+      "site.ts does not load as a site config, so whether it declares zone rules is unknown — `forge cf sync zone` says why.",
+    );
+  });
+
+  it("reads `config/site.config.ts` when no path is named", async () => {
     const dir = withSite(null);
-    expect(describeUntouchedZone(dir, "site.ts")).toBeNull();
-    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(join(dir, "config"));
+    writeFileSync(join(dir, "config", "site.config.ts"), `export default { ${SITE_BASE}, zone: ${ZONE} };`);
+    expect(await describeUntouchedZone(dir)).toContain("forge cf sync zone");
+  });
+
+  it("is silent when there is no site config at all", async () => {
+    expect(await describeUntouchedZone(withSite(null), "site.ts")).toBeNull();
   });
 });
 
@@ -648,8 +597,6 @@ describe("isRunFailing()", () => {
     expect(isRunFailing([row("in-sync"), row("error")])).toBe(true);
   });
 
-  // A refusal is the tool declining to write, which is a decision the run must carry out to its
-  // exit code — otherwise `--check` reports the conflict and still exits 0.
   it("fails on a row the tool declined to write", () => {
     expect(isRunFailing([row("in-sync"), row("refused")])).toBe(true);
   });
@@ -694,7 +641,10 @@ describe("credentials, from the environment alone", () => {
     Object.assign(process.env, env);
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
       requests.push({ url: String(input), authorization: new Headers(init?.headers).get("Authorization") });
-      throw new Error("no request leaves this test");
+      return Response.json(
+        { success: false, errors: [{ code: 1, message: "no request leaves this test" }], messages: [], result: null },
+        { status: 409 },
+      );
     }) as unknown as typeof globalThis.fetch;
     console.log = () => {};
     try {
@@ -767,11 +717,14 @@ describe("credentials, from the environment alone", () => {
     expect(requests.length).toBeGreaterThan(0);
   });
 
-  it("refuses --adopt without --commit before any request", async () => {
-    const { error, requests } = await firstRequest(BOTH, { adopt: true });
+  it.each([
+    { flag: "adopt", message: "--adopt only means something alongside --commit, which is what permits a write." },
+    { flag: "force", message: "--force only means something alongside --commit, which is what permits a write." },
+  ])("refuses --$flag without --commit before any request", async ({ flag, message }) => {
+    const { error, requests } = await firstRequest(BOTH, { [flag]: true });
     expect(requests).toEqual([]);
     expect(error instanceof CliError && error.kind).toBe("invalid-args");
-    expect((error as Error).message).toBe("--adopt only means something alongside --commit, which is what permits a write.");
+    expect((error as Error).message).toBe(message);
   });
 
   it.each([
@@ -1167,13 +1120,20 @@ interface AccountHoldings {
 interface SyncRun {
   error: unknown;
   report: { results: SyncResult[]; notes: SyncNote[] } | undefined;
+  stdout: string;
   requests: { method: string; path: string }[];
   exitCode: number;
   file: string;
   before: string;
 }
 
-async function runAgainstAccount(config: object, flags: Record<string, unknown>, holdings: AccountHoldings, sandbox?: string): Promise<SyncRun> {
+async function runAgainstAccount(
+  config: object,
+  flags: Record<string, unknown>,
+  holdings: AccountHoldings,
+  sandbox?: string,
+  out?: Colorize,
+): Promise<SyncRun> {
   const cmd = createSyncAccountCommand();
   type Flags = Parameters<NonNullable<typeof cmd.run>>[1];
   const dir = mkdtempSync(join(tmpdir(), "forge-cli-"));
@@ -1206,11 +1166,15 @@ async function runAgainstAccount(config: object, flags: Record<string, unknown>,
   if (sandbox === undefined) delete process.env.IS_SANDBOX;
   else process.env.IS_SANDBOX = sandbox;
   try {
-    await withCredentials(async () => cmd.run?.([], { config: path, json: true, ...flags } as Flags));
+    const ctx =
+      out === undefined ? undefined : { io: { stdout: () => {}, stderr: () => {}, exit: () => undefined as never }, out, err: out, width: 100 };
+    await withCredentials(async () => cmd.run?.([], { config: path, json: true, ...flags } as Flags, ctx));
     const exitCode = Number(process.exitCode ?? 0);
-    return { error: undefined, report: JSON.parse(logged.join("\n")), requests, exitCode, file: readFileSync(path, "utf-8"), before };
+    const stdout = logged.join("\n");
+    return { error: undefined, report: JSON.parse(stdout), stdout, requests, exitCode, file: readFileSync(path, "utf-8"), before };
   } catch (error) {
-    return { error, report: undefined, requests, exitCode: Number(process.exitCode ?? 0), file: readFileSync(path, "utf-8"), before };
+    const stdout = logged.join("\n");
+    return { error, report: undefined, stdout, requests, exitCode: Number(process.exitCode ?? 0), file: readFileSync(path, "utf-8"), before };
   } finally {
     globalThis.fetch = saved.fetch;
     console.log = saved.log;
@@ -1331,6 +1295,24 @@ describe("cf sync — orphans", () => {
   });
 });
 
+describe("reconcileSyncAccount — the wrangler config it reads", () => {
+  it("reads wrangler.json over wrangler.jsonc when no --config names one, as wrangler does", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "forge-cli-"));
+    roots.push(dir);
+    writeFileSync(join(dir, "wrangler.json"), JSON.stringify({ name: "from-json" }));
+    writeFileSync(join(dir, "wrangler.jsonc"), JSON.stringify({ name: "from-jsonc" }));
+    const fetch = (async () => Response.json({ success: true, errors: [], messages: [], result: [] })) as unknown as typeof globalThis.fetch;
+    const cwd = process.cwd();
+    process.chdir(dir);
+    try {
+      const pass = await reconcileSyncAccount({ resources: ["kv_namespaces"] }, { fetch, env: CREDENTIALS });
+      expect(pass.report.scriptName).toBe("from-json");
+    } finally {
+      process.chdir(cwd);
+    }
+  });
+});
+
 describe("reconcileSyncAccount and commitSyncConfig — the write held apart", () => {
   async function reconcileKv(commit: boolean): Promise<{ pass: SyncPass; path: string; before: string }> {
     const dir = mkdtempSync(join(tmpdir(), "forge-cli-"));
@@ -1361,5 +1343,54 @@ describe("reconcileSyncAccount and commitSyncConfig — the write held apart", (
   it("writes nothing for a run without --commit", async () => {
     const { pass, path, before } = await reconcileKv(false);
     expect([commitSyncConfig(pass, false), readFileSync(path, "utf-8") === before]).toEqual([undefined, true]);
+  });
+});
+
+describe("reconcileSyncAccount — what it reads before any request", () => {
+  function writeConfig(config: object): string {
+    const dir = mkdtempSync(join(tmpdir(), "forge-cli-"));
+    roots.push(dir);
+    const path = join(dir, "wrangler.jsonc");
+    writeFileSync(path, JSON.stringify(config), "utf-8");
+    return path;
+  }
+
+  function recordingFetch(sent: string[], answer: (path: string) => unknown = () => []): typeof globalThis.fetch {
+    return (async (input: string | URL | Request, init?: RequestInit) => {
+      const path = new URL(String(input)).pathname;
+      sent.push(`${init?.method ?? "GET"} ${path}`);
+      return Response.json({ success: true, errors: [], messages: [], result: (init?.method ?? "GET") === "GET" ? answer(path) : null });
+    }) as unknown as typeof globalThis.fetch;
+  }
+
+  it("refuses a Cloudflare Pages config before any request on a run without --commit", async () => {
+    const sent: string[] = [];
+    const config = writeConfig({ name: "site", pages_build_output_dir: "dist" });
+    const env = { CLOUDFLARE_API_TOKEN: "tok" };
+    const refusal = await reconcileSyncAccount({ config, resources: ["kv_namespaces"] }, { fetch: recordingFetch(sent), env }).catch(
+      (error: unknown) => error,
+    );
+    expect([String(refusal), sent]).toEqual([
+      "CliError: site declares `pages_build_output_dir`, a Cloudflare Pages project — forge supports Workers only. Remove it and deploy site as a Worker.",
+      [],
+    ]);
+  });
+
+  it("reads IS_SANDBOX from the environment it was given, refusing a data-destroying delete", async () => {
+    const saved = process.env.IS_SANDBOX;
+    delete process.env.IS_SANDBOX;
+    const sent: string[] = [];
+    const answer = (path: string): unknown =>
+      path.endsWith("/d1/database") ? [{ uuid: "db-old", name: "PROJ_OLD" }] : path.endsWith("/workers/scripts") ? [{ id: "proj", tag: "t" }] : [];
+    try {
+      const pass = await reconcileSyncAccount(
+        { config: writeConfig({ name: "proj" }), resources: ["d1_databases"], commit: true, "prune-resource": ["PROJ_OLD"], "prune-data": true },
+        { fetch: recordingFetch(sent, answer), env: { ...CREDENTIALS, IS_SANDBOX: "1" } },
+      );
+      const row = pass.report.results.find((r) => r.binding === "PROJ_OLD");
+      expect([row?.action, sent.filter((request) => request.startsWith("DELETE"))]).toEqual(["refused", []]);
+    } finally {
+      if (saved !== undefined) process.env.IS_SANDBOX = saved;
+    }
   });
 });

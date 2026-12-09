@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { Text } from "./components";
+import { Stack, Text } from "./components";
 import { createCursor } from "./cursor";
 import { place } from "./elements";
 import { MARGIN, PAGE_WIDTH } from "./geometry";
 import { Image, Panel, Path } from "./graphics";
 import { createPdfPen } from "./path";
+import { openPdfElement } from "./tree";
 import type { PdfBox, PdfElement, PdfImage, PdfNode, PdfShadingStops } from "./types";
 
 const MEASURE: PdfBox = { x: MARGIN, width: PAGE_WIDTH - MARGIN * 2, height: 700 };
@@ -23,42 +24,63 @@ function nodesOf(element: PdfElement): PdfNode[] {
   return (cursor.pages.at(-1)?.nodes ?? []).slice(from);
 }
 
-const CHEVRON = createPdfPen().move(0, 0).line(6, 6).line(0, 12).commands();
+const chevron = createPdfPen().move(0, 0).line(6, 6).line(0, 12).commands();
 
 describe("Path", () => {
   test("draws its commands from its own top-left corner, wherever the box puts it", () => {
-    const [node] = nodesOf(Path({ commands: CHEVRON, height: 12 }));
+    const [node] = nodesOf(Path({ commands: chevron, height: 12 }));
     expect(node).toMatchObject({ kind: "path", commands: [{ op: "move", x: MARGIN }, {}, {}] });
   });
 
   test("takes the height it declares, so what follows it is set beneath it", () => {
-    expect(Path({ commands: CHEVRON, height: 12 }).measure(MEASURE.width).height).toBe(12);
+    expect(openPdfElement(Path({ commands: chevron, height: 12 })).measure(MEASURE.width).height).toBe(12);
   });
 
   test("strokes where it is given a stroke and no fill", () => {
-    const nodes = nodesOf(Path({ commands: CHEVRON, height: 12, stroke: [0, 0, 0], weight: 1.5 }));
+    const nodes = nodesOf(Path({ commands: chevron, height: 12, stroke: [0, 0, 0], weight: 1.5 }));
     expect(nodes.find((node) => node.kind === "path")).toMatchObject({ paint: "stroke", weight: 1.5 });
   });
 
   test("fills and strokes where it is given both", () => {
-    const nodes = nodesOf(Path({ commands: CHEVRON, height: 12, fill: [1, 0, 0], stroke: [0, 0, 0], weight: 1 }));
+    const nodes = nodesOf(Path({ commands: chevron, height: 12, fill: [1, 0, 0], stroke: [0, 0, 0], weight: 1 }));
     expect(nodes.find((node) => node.kind === "path")).toMatchObject({ paint: "fill-stroke" });
   });
 
   test("a gradient takes the place of the fill ink rather than joining it", () => {
-    const nodes = nodesOf(Path({ commands: CHEVRON, height: 12, fill: { kind: "axial", from: [0, 0], to: [0, 12], stops: STOPS } }));
+    const nodes = nodesOf(Path({ commands: chevron, height: 12, fill: { kind: "axial", from: [0, 0], to: [0, 12], stops: STOPS } }));
     expect(nodes.some((node) => node.kind === "ink")).toBe(false);
     expect(nodes.find((node) => node.kind === "path")).toMatchObject({ shading: { kind: "axial" } });
   });
 
+  test("places a gradient's points where it places the path, so the ramp spans the drawn shape", () => {
+    const axial = Path({ commands: chevron, height: 12, fill: { kind: "axial", from: [0, 0], to: [0, 12], stops: STOPS } });
+    const radial = Path({ commands: chevron, height: 12, fill: { kind: "radial", from: [3, 6, 0], to: [3, 6, 6], stops: STOPS } });
+    const placed = nodesOf(Stack({ children: [Text({ children: "Above" }), axial, radial] })).filter((node) => node.kind === "path");
+    const origins = placed.map((node) => (node.kind === "path" ? node.commands[0] : undefined));
+    const [x, y] = [origins[0]?.op === "move" ? origins[0].x : 0, origins[0]?.op === "move" ? origins[0].y : 0];
+    const [first, second] = placed.map((node) => (node.kind === "path" ? node.shading : undefined));
+
+    expect(y).toBeGreaterThan(MARGIN);
+    expect([first?.from, first?.to]).toEqual([
+      [x, y],
+      [x, y + 12],
+    ]);
+    const below = origins[1]?.op === "move" ? origins[1].y : 0;
+    expect([second?.from, second?.to]).toEqual([
+      [x + 3, below + 6, 0],
+      [x + 3, below + 6, 6],
+    ]);
+  });
+
   test("carries its alpha onto the node, which is where the graphics state comes from", () => {
-    const nodes = nodesOf(Path({ commands: CHEVRON, height: 12, fill: [1, 0, 0], alpha: 0.5 }));
+    const nodes = nodesOf(Path({ commands: chevron, height: 12, fill: [1, 0, 0], alpha: 0.5 }));
     expect(nodes.find((node) => node.kind === "path")).toMatchObject({ alpha: 0.5 });
   });
 
   test("is artwork unless it is told otherwise", () => {
-    const [node] = nodesOf(Path({ commands: CHEVRON, height: 12, tag: "rule" }));
-    expect(node?.tag).toBe("rule");
+    const [untold] = nodesOf(Path({ commands: chevron, height: 12 }));
+    const [told] = nodesOf(Path({ commands: chevron, height: 12, tag: "rule" }));
+    expect([untold?.tag, told?.tag]).toEqual(["artwork", "rule"]);
   });
 });
 
@@ -78,7 +100,7 @@ describe("Image", () => {
   });
 
   test("keeps the image's own aspect ratio where only a width is given", () => {
-    expect(Image({ image, width: 80 }).measure(MEASURE.width).height).toBe(40);
+    expect(openPdfElement(Image({ image, width: 80 })).measure(MEASURE.width).height).toBe(40);
   });
 
   test("takes both when both are given, since a caller may want the image distorted", () => {
@@ -103,16 +125,30 @@ describe("Panel", () => {
     const nodes = nodesOf(panel);
     const box = nodes.find((node) => node.kind === "path");
     const edges = box?.kind === "path" ? box.commands.flatMap((command) => ("y" in command ? [command.y] : [])) : [];
-    expect(Math.max(...edges) - Math.min(...edges)).toBe(panel.measure(MEASURE.width).height);
+    expect(Math.max(...edges) - Math.min(...edges)).toBe(openPdfElement(panel).measure(MEASURE.width).height);
   });
 
   test("breaks nowhere inside itself, since a background that broke would print on one page only", () => {
-    expect(panel.fragments(MEASURE)).toHaveLength(1);
+    expect(openPdfElement(panel).fragments(MEASURE)).toHaveLength(1);
   });
 
   test("declares the children it holds, so a drawing inside it is not invisible to an audit", () => {
     const inside = Text({ children: "Inside" });
-    expect(Panel({ children: [inside] }).children).toEqual([inside]);
+    expect(openPdfElement(Panel({ children: [inside] })).children).toEqual([inside]);
+  });
+
+  test("places a gradient from its own top-left corner, wherever the box puts it", () => {
+    const shaded = Panel({ children: [Text({ children: "x" })], fill: { kind: "axial", from: [0, 0], to: [100, 0], stops: STOPS } });
+    const nodes = nodesOf(Stack({ children: [Text({ children: "Above" }), shaded] }));
+    const box = nodes.find((node) => node.kind === "path");
+    const points = box?.kind === "path" ? box.commands.flatMap((command) => ("y" in command ? [command] : [])) : [];
+    const [x, y] = [Math.min(...points.map((point) => point.x)), Math.min(...points.map((point) => point.y))];
+
+    expect(y).toBeGreaterThan(MARGIN);
+    expect(box?.kind === "path" ? [box.shading?.from, box.shading?.to] : undefined).toEqual([
+      [x, y],
+      [x + 100, y],
+    ]);
   });
 
   test("rounds each corner on its own radius", () => {

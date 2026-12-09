@@ -18,37 +18,10 @@ export interface BackupListing {
   readonly cursor?: string;
 }
 
-/** The consumed surface of the R2 bucket binding the dumps are kept in. @public */
+/** The consumed surface of the R2 bucket binding the dumps are read from. @public */
 export interface BackupBucket {
-  put(
-    key: string,
-    value: string | Uint8Array | ReadableStream<Uint8Array>,
-    options?: {
-      httpMetadata?: { contentType?: string };
-      /** The body's length in bytes, which a stream sent over REST needs stated. */
-      contentLength?: number;
-    },
-  ): Promise<unknown>;
   get(key: string): Promise<BackupStoredObject | null>;
   list(options?: { prefix?: string; cursor?: string }): Promise<BackupListing>;
-  delete(keys: string | string[]): Promise<void>;
-}
-
-/** The database a restore imported into. @public */
-export interface D1RestoredDatabase {
-  readonly databaseId: string;
-  readonly name: string;
-}
-
-/** What a restore imported, and every way the result differs from the dump's sidecar. @public */
-export interface D1RestoreReport extends D1RestoredDatabase {
-  readonly key: string;
-  /** The target's bookmark once the import finished, or `null` where D1 keeps none. */
-  readonly bookmark: string | null;
-  /** The statement count D1's import answered, reported and never compared. */
-  readonly queries: number;
-  /** Empty when the restored database matches the sidecar. */
-  readonly mismatches: readonly string[];
 }
 
 /** One dump kept in the bucket. @public */
@@ -100,8 +73,8 @@ export interface D1BackupSidecar extends D1BackupCensus {
 /** Which dumps `listD1Backups` reads. @public */
 export interface D1BackupListOptions {
   readonly databaseId: string;
-  /** Defaults to `d1-backups`. */
-  readonly prefix?: string;
+  /** Defaults to the prefix `forge db backup` files its dumps under. */
+  readonly prefix?: string | undefined;
 }
 
 /** Why a backup reader refused an object. @public */

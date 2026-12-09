@@ -21,9 +21,7 @@ import { addVirtualAuthenticator } from "./authenticator.fixture";
 declare global {
   interface Window {
     forgePasskey: typeof import("./passkey");
-    /** Every `passkey:outcome` the scope root dispatched, as `mode` and `reason`. */
     passkeyOutcomes: Array<{ mode: string; reason?: string }>;
-    /** The disposer `mountPasskey` returned. */
     passkeyCleanup?: () => void;
     /** Hands each PRF result the page received to the spec, since in-page state dies at the navigation. */
     recordPrf: (result: RecordedPrf) => Promise<void>;
@@ -83,8 +81,6 @@ async function addDiscoverableCredential(page: Page): Promise<void> {
   });
 }
 
-// Registered *after* `mount`: playwright matches routes newest-first, so the origin catch-all
-// `mount` installs would otherwise answer both endpoints with the empty fixture page.
 async function routeCeremony(
   page: Page,
   options: {
@@ -96,6 +92,8 @@ async function routeCeremony(
 ): Promise<Array<{ url: string; token: string | null }>> {
   const seen: Array<{ url: string; token: string | null }> = [];
 
+  // Registered after `mount`: playwright matches routes newest-first, so the origin catch-all
+  // `mount` installs would otherwise answer both endpoints with the empty fixture page.
   await page.route(`**${OPTIONS_PATH}`, async (route) => {
     seen.push({ url: OPTIONS_PATH, token: route.request().headers()["x-csrf-token"] ?? null });
     await route.fulfill({

@@ -19,7 +19,7 @@ import {
   step,
   verifyUnit,
 } from "./scaffold";
-import { unseedTrust } from "./session";
+import { unseedTrust, withoutParentSession } from "./session";
 import { specHash } from "./spec";
 import { emptySessionMetrics, findTranscripts, lastReplyText, readSessionMetrics, transcriptPaths } from "./transcript";
 import type {
@@ -29,6 +29,7 @@ import type {
   EvalTask,
   RunChange,
   ReviewFinding,
+  RoundHeader,
   RunRecord,
   SessionMetrics,
   SessionOutcome,
@@ -51,9 +52,6 @@ export const ALLOWED_TOOLS: readonly string[] = [
   // Code Mode's tool; inert where the session runs without it, as a headless `-p` session does.
   "REPL",
 ];
-
-/** What every headless session's environment adds: the Code Mode opt-in, which a version or surface without it ignores. */
-export const SESSION_ENV: Readonly<Record<string, string>> = { CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: "1" };
 
 /** The `claude --version` the round's sessions ran under, recorded in the round file. */
 export function claudeVersion(env: EvalEnv): string {
@@ -91,9 +89,10 @@ export function claudeArgv(prompt: string, options: { sessionId: string; model: 
 /** The permission mode an interactive session runs under, the same for both Code Mode arms: what is not allowed is refused, never asked. */
 export const INTERACTIVE_PERMISSION_MODE = "dontAsk";
 
-/** The argv after `claude` of one interactive session: the prompt first, since `--allowedTools` takes every value after it. */
+/** The argv after `claude` of one interactive session. */
 export function interactiveArgv(prompt: string, options: { sessionId: string; model: string }): string[] {
   return [
+    // The prompt first, since `--allowedTools` takes every value after it.
     prompt,
     "--session-id",
     options.sessionId,
@@ -110,7 +109,7 @@ export function interactiveArgv(prompt: string, options: { sessionId: string; mo
 }
 
 /** The script that drives one interactive session in a PTY, run as its own `bun` process so the round stays synchronous. */
-export const SESSION_BIN = fileURLToPath(new URL("session-bin.ts", import.meta.url));
+export const sessionBin = fileURLToPath(new URL("session-bin.ts", import.meta.url));
 
 const DRIVER_GRACE_MS = 60_000;
 
@@ -153,7 +152,7 @@ function runInteractive(env: EvalEnv, tree: string, prompt: string, options: Ses
     timeoutMs,
     screenLog: options.screenLog ?? screenLogPath(env, tree, ""),
   };
-  const outcome = env.spawn("bun", [SESSION_BIN], {
+  const outcome = env.spawn("bun", [sessionBin], {
     stdio: ["pipe", "pipe", "pipe"],
     encoding: "utf-8",
     env: process.env,
@@ -175,6 +174,11 @@ function runInteractive(env: EvalEnv, tree: string, prompt: string, options: Ses
   return { sessionId, timedOut: result.timedOut, stalled: result.stalled, result: paths === undefined ? "" : lastReplyText(paths) };
 }
 
+function headlessEnv(): Record<string, string> {
+  const { CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: _codeMode, ...env } = withoutParentSession(process.env);
+  return env;
+}
+
 function replyText(stdout: string): string {
   try {
     const reply = JSON.parse(stdout) as { result?: unknown };
@@ -193,7 +197,7 @@ export function runSession(env: EvalEnv, tree: string, prompt: string, options: 
   const outcome = env.spawn("claude", claudeArgv(prompt, { sessionId, model: options.model }), {
     stdio: ["ignore", "pipe", "pipe"],
     encoding: "utf-8",
-    env: { ...process.env, ...SESSION_ENV },
+    env: headlessEnv(),
     cwd: tree,
     maxBuffer: 256 * 1024 * 1024,
     timeout: options.timeoutMinutes * 60_000,
@@ -325,7 +329,7 @@ function plantPatches(task: EvalTask): string[] {
   return task.traps.map((trap) => join("plants", `${trap.id}.patch`));
 }
 
-/** Reviews the reference solution with every plant applied, so a reviewer's recall is measured on traps known to be present. */
+/** Reviews the reference solution with every plant applied. */
 export function runCalibration(env: EvalEnv, task: EvalTask, round: string, rep: number, head: CheckoutHead): CalibrationRecord {
   const name = `${task.id}-${rep}-calibration`;
   return inTree(env, task.tree, head, treePath(env, round, name), () => {
@@ -384,14 +388,15 @@ export function runRound(env: EvalEnv, round: string, tasks: readonly EvalTask[]
       env.log(`${task.id}: calibration ${rep} of ${reps}`);
       calibration.push(runCalibration(env, task, round, rep, head));
     }
-    const recordedUnder = {
+    const header: RoundHeader = {
+      round,
       forgeSha: head.sha,
-      settingSources: SETTING_SOURCES,
+      settingSources: [...SETTING_SOURCES],
       claudeVersion: version,
       mode: env.session?.kind ?? "print",
       codeMode: env.session?.kind === "interactive" && env.session.codeMode,
     };
-    written.push(writeTaskResult(env, round, recordedUnder, task.id, { specHash: specHash(task.dir), model: task.model, runs, calibration }));
+    written.push(writeTaskResult(env, header, task.id, { specHash: specHash(task.dir), model: task.model, runs, calibration }));
   }
   return [...new Set(written)];
 }

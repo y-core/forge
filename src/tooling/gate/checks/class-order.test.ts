@@ -123,7 +123,7 @@ describe("checkClassOrder", () => {
     expect(result.findings.map((f) => f.file)).toEqual(["src/a.tsx"]);
   });
 
-  it("honours a `!`-prefixed file exclusion", () => {
+  it("honors a `!`-prefixed file exclusion", () => {
     const root = fixtureRoot({
       "src/a.tsx": "const A = () => <div class='p-4 p-8' />;\n",
       "src/b.tsx": "const B = () => <div class='flex gap-2' />;\n",
@@ -132,7 +132,7 @@ describe("checkClassOrder", () => {
     expect(checkClassOrder({ root, sources: ["src", "!src/a.tsx"] }).ok).toBe(true);
   });
 
-  it("honours a `!`-prefixed directory exclusion", () => {
+  it("honors a `!`-prefixed directory exclusion", () => {
     const root = fixtureRoot({
       "src/fixtures/a.tsx": "const A = () => <div class='p-4 p-8' />;\n",
       "src/b.tsx": "const B = () => <div class='flex gap-2' />;\n",

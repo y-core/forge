@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { bytesToHex, hexToBytes, utf8Encode } from "../primitives/mod";
+import { bytesToHex, hexToBytes, utf8Encode } from "../primitives/bytes";
 import { importKeyRing, importKeyRingUnder } from "./ring";
 import { hmacUnderKeyRing, hmacVerifyUnderKeyRing, signWithKeyRing, verifyWithKeyRing } from "./sign";
 import type { KeyRing } from "./types";

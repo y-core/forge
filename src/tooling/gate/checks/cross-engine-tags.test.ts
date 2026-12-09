@@ -1,7 +1,6 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { rmSync } from "node:fs";
+import { resolve } from "node:path";
 
 import { createFailure } from "../finding";
 import {
@@ -12,6 +11,9 @@ import {
   validateCrossEngineTags,
   validateEngineSkips,
 } from "./cross-engine-tags";
+import { gateFixtureRoot } from "./gate.fixture";
+
+const repo = resolve(import.meta.dir, "../../../..");
 
 const roots: string[] = [];
 
@@ -22,12 +24,8 @@ afterAll(() => {
 const spec = (...lines: string[]): string => lines.join("\n");
 
 const tempRoot = (files: Record<string, string>): string => {
-  const root = mkdtempSync(join(tmpdir(), "forge-cross-engine-"));
+  const root = gateFixtureRoot(files, "forge-cross-engine-");
   roots.push(root);
-  for (const [file, content] of Object.entries(files)) {
-    mkdirSync(dirname(join(root, file)), { recursive: true });
-    writeFileSync(join(root, file), content, "utf-8");
-  }
   return root;
 };
 
@@ -182,6 +180,9 @@ describe("validateCrossEngineTags", () => {
     { read: "running animations", body: "await page.evaluate(() => document.getAnimations().length);" },
     { read: "visibility", body: "await page.evaluate(() => document.body.checkVisibility());" },
     { read: "media query", body: 'await page.evaluate(() => matchMedia("(prefers-color-scheme: dark)").matches);' },
+    { read: "layout box", body: 'await expect(page.locator("[role=tooltip]")).toBeInViewport();' },
+    { read: "forced-colors emulation", body: 'await page.emulateMedia({ forcedColors: "active" });' },
+    { read: "rendered pixels", body: 'await expect(page.locator("button")).toHaveScreenshot();' },
   ];
 
   for (const { read, body } of reads) {
@@ -313,6 +314,10 @@ describe("resolveFixtureReaders", () => {
     "src/ui/x.fixture.ts": spec("export function paint(el) { return getComputedStyle(el).color; }", "export const plain = (a) => a;"),
     "src/ui/color.ts": "export function paint(el) { return getComputedStyle(el).color; }",
     "src/ui/bad.fixture.ts": 'export const broken = "never closes;',
+    "src/ui/relay.fixture.ts": spec('import { paint } from "./x.fixture";', "export const relayed = (el) => paint(el);", "export const idle = 1;"),
+    "src/ui/loop-a.fixture.ts": spec('import { b } from "./loop-b.fixture";', "export const a = () => b();"),
+    "src/ui/loop-b.fixture.ts": spec('import { a } from "./loop-a.fixture";', "export const b = () => a();"),
+    "src/ui/plain.fixture.ts": "export const plain = 1;",
   });
 
   const resolved = (source: string) => {
@@ -324,8 +329,35 @@ describe("resolveFixtureReaders", () => {
     expect(resolved('import { paint, plain } from "./x.fixture";')).toEqual({ readers: ["paint"], findings: [] });
   });
 
+  it("follows a fixture import written with single quotes", () => {
+    expect(resolved("import { paint, plain } from './x.fixture';")).toEqual({ readers: ["paint"], findings: [] });
+  });
+
   it("records a reader under its local alias", () => {
     expect(resolved('import { paint as hue } from "./x.fixture";')).toEqual({ readers: ["hue"], findings: [] });
+  });
+
+  it("treats a namespace import of a fixture holding a reader as a reader binding", () => {
+    expect(resolved('import * as fx from "./x.fixture";')).toEqual({ readers: ["fx"], findings: [] });
+  });
+
+  it("treats a default import of a fixture holding a reader as a reader binding, beside its named readers", () => {
+    expect(resolved('import fx, { paint as hue } from "./x.fixture";')).toEqual({ readers: ["fx", "hue"], findings: [] });
+  });
+
+  it("binds nothing through a namespace import of a fixture holding no reader", () => {
+    expect(resolved('import * as fx from "./plain.fixture";')).toEqual({ readers: [], findings: [] });
+  });
+
+  it("follows a fixture whose helper calls another fixture's reader", () => {
+    expect(resolved('import { relayed, idle } from "./relay.fixture";')).toEqual({ readers: ["relayed"], findings: [] });
+  });
+
+  it("follows the same fixture imported on two lines, and ends a cycle between fixtures without a reader", () => {
+    expect(resolved('import { paint } from "./x.fixture";\nimport * as fx from "./x.fixture";\nimport { a } from "./loop-a.fixture";')).toEqual({
+      readers: ["fx", "paint"],
+      findings: [],
+    });
   });
 
   it("ignores a type-only import", () => {
@@ -346,7 +378,7 @@ describe("resolveFixtureReaders", () => {
 
 describe("checkCrossEngineTags", () => {
   it("refuses to report green over a directory holding no browser spec", () => {
-    const outcome = checkCrossEngineTags({ root: process.cwd(), sources: ["no-such-directory"] });
+    const outcome = checkCrossEngineTags({ root: repo, sources: ["no-such-directory"] });
     expect({ ok: outcome.ok, messages: outcome.findings.map((finding) => finding.message) }).toEqual({
       ok: false,
       messages: ["`no-such-directory` matched no browser spec — refusing to report a green cross-engine-tags gate that scanned nothing"],
@@ -354,7 +386,7 @@ describe("checkCrossEngineTags", () => {
   });
 
   it("fails on a `sources` entry naming no directory, even beside one that finds specs", () => {
-    const outcome = checkCrossEngineTags({ root: process.cwd(), sources: ["src", "no-such-directory"] });
+    const outcome = checkCrossEngineTags({ root: repo, sources: ["src", "no-such-directory"] });
     expect({ ok: outcome.ok, messages: outcome.findings.map((finding) => finding.message) }).toEqual({
       ok: false,
       messages: ["`sources` entry `no-such-directory` names no directory under the root"],
@@ -391,7 +423,7 @@ describe("checkCrossEngineTags", () => {
   });
 
   it("passes over this repository's own src", () => {
-    expect(checkCrossEngineTags({ root: process.cwd() }).findings).toEqual([]);
+    expect(checkCrossEngineTags({ root: repo }).findings).toEqual([]);
   });
 });
 

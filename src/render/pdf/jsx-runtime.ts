@@ -2,8 +2,6 @@ import type { PdfElement } from "./types";
 
 export { Fragment, jsx, jsxs } from "../jsx/jsx-runtime";
 
-// Named `JSX` because the transform resolves the namespace by name, and separate from `jsx`'s own
-// because widening that one to admit a `PdfElement` would admit one into `renderToString` too.
 export declare namespace JSX {
   interface Element {
     type: unknown;
@@ -26,7 +24,6 @@ export declare namespace JSX {
     key?: unknown | undefined;
   }
 
-  // Empty on purpose: a page has no host elements, so `<div>` is a mistake rather than a fallback.
   // oxlint-disable-next-line typescript/no-empty-object-type -- the absence of host elements is the declaration
   interface IntrinsicElements {}
 }

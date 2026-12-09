@@ -3,6 +3,7 @@ import type { Middleware, RequestContext } from "@remix-run/fetch-router";
 import { createContextVar } from "../../context/accessor";
 import { getAppContext } from "../../context/types";
 import { assertUnwrappedKeyRing, createKeyRingResolver } from "../../crypto/keyring/resolver";
+import { createLogger } from "../../logging/logger";
 import { requestLog } from "../../logging/request-logger";
 import { verifySignedObjectUrl } from "./signing";
 import type { SignedObjectLinkOptions, SignedUrlFailure } from "./types";
@@ -16,8 +17,9 @@ export function createSignedObjectGuard<Bindings = Record<string, unknown>>(opti
   if (options.scope === "")
     throw new RangeError("createSignedObjectGuard: scope must not be empty — omit it to bind each link to its request path");
   const resolveRing = createKeyRingResolver(options.ring);
+  const fallbackLogger = createLogger("storage");
   const refuse = (context: RequestContext, refusal: SignedUrlFailure): Response | Promise<Response> => {
-    requestLog.getOptional(context)?.warn("storage.signed-link.refused", { refusal });
+    (requestLog.getOptional(context) ?? fallbackLogger).warn("storage.signed-link.refused", { refusal });
     return options.onRefuse ? options.onRefuse(getAppContext<Bindings>(context), refusal) : new Response("Forbidden", { status: 403 });
   };
   return async (context, next) => {

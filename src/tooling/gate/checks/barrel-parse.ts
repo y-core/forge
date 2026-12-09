@@ -1,15 +1,13 @@
 import { maskSourceComments } from "./source-scan";
 
-const EXPORT_STAR_RE = /export\s+(?:type\s+)?\*(?:\s*as\s+[A-Za-z_$][\w$]*)?\s+from\s+/;
+const EXPORT_STAR_RE = /(?<![\w$])export\s*(?:type\s*)?\*(?:\s*as\s+[A-Za-z_$][\w$]*)?\s*from\s*["']/;
 
 const DECLARED_TYPE_EXPORT_RE = /\bexport\s+(?:declare\s+)?(?:interface\s+[A-Za-z_$]|type\s+[A-Za-z_$][\w$]*\s*[<=])/;
 
 const DECLARATION_LOOKAHEAD = 9;
 
-// A runtime binding: a generator, an abstract class, `let`/`var` and an `enum` included, never `declare` or a `const enum`.
 const VALUE_DECLARATION = String.raw`(?:(?:async\s+)?function\b\s*\*?\s*|(?:abstract\s+)?class\s+|(?:const(?!\s+enum\b)|let|var|enum)\s+)`;
 
-// Any declaration, ambient and type-only ones included. `const enum` comes first, or `const` would read `enum` as the name.
 const ANY_DECLARATION = String.raw`(?:declare\s+)?(?:(?:async\s+)?function\b\s*\*?\s*|(?:abstract\s+)?class\s+|(?:const\s+)?enum\s+|(?:const|let|var|interface|type)\s+)`;
 
 const DECLARED_NAME = String.raw`([A-Za-z_$][\w$]*)`;
@@ -50,13 +48,14 @@ export function parseBarrelExports(source: string): { values: string[]; hasExpor
   return { values, hasExportStar, hasTypeExports };
 }
 
+const CALLABLE_CONST = String.raw`const\s+([A-Za-z_$]\w*)\s*(?::[^=;]*(?:=>[^=;]*)*)?=\s*(?:async\s+)?(?:function\b|(?:<[^>]*>\s*)?\([^)]*\)\s*(?::[^=]*)?=>|[A-Za-z_$]\w*\s*=>)`;
+
 function blockExportedCallables(stripped: string): Set<string> {
   const local = new Set<string>();
   const localDeclRe = /(?:^|[\s;{}])(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function|class)\b\s*\*?\s*([A-Za-z_$]\w*)/g;
   for (const match of stripped.matchAll(localDeclRe)) if (match[1] !== undefined) local.add(match[1]);
 
-  const localConstRe =
-    /(?:^|[\s;{}])(?:export\s+)?const\s+([A-Za-z_$]\w*)\s*(?::[^=;]*(?:=>[^=;]*)*)?=\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*(?::[^=]*)?=>|[A-Za-z_$]\w*\s*=>)/g;
+  const localConstRe = new RegExp(String.raw`(?:^|[\s;{}])(?:export\s+)?${CALLABLE_CONST}`, "g");
   for (const match of stripped.matchAll(localConstRe)) if (match[1] !== undefined) local.add(match[1]);
 
   const names = new Set<string>();
@@ -73,22 +72,15 @@ function blockExportedCallables(stripped: string): Set<string> {
   return names;
 }
 
-// Deliberately narrower than "has behavior": its only job is to falsify a declaration-file claim,
-// so a const bound to an object literal — a schema, a lookup table — is not callable.
 /** Every exported binding that is callable or instantiable — a function, a class, or a const bound to either. @public */
 export function parseCallableExports(source: string): Set<string> {
   const stripped = maskSourceComments(source);
   const names = new Set<string>();
 
-  // `\b\s*\*?` so a generator is read as the function it is; without it the `*` denies the name
-  // group its leading space and every `export function*` is reported as `default function`.
   const declRe = /export\s+(?:default\s+)?(?:async\s+)?(?:abstract\s+)?(function|class)\b\s*\*?\s*([A-Za-z_$]\w*)?/g;
   for (const match of stripped.matchAll(declRe)) names.add(match[2] ?? `default ${match[1]}`);
 
-  // `:[^=]+` stops at the first `=`, so an arrow-typed annotation (`(x: T) => U`) ends the match
-  // early and the const is missed rather than mis-claimed; the `=>` form below catches it back.
-  const constRe =
-    /export\s+const\s+([A-Za-z_$]\w*)\s*(?::[^=;]*(?:=>[^=;]*)*)?=\s*(?:async\s+)?(?:function\b|(?:<[^>]*>\s*)?\([^)]*\)\s*(?::[^=]*)?=>|[A-Za-z_$]\w*\s*=>)/g;
+  const constRe = new RegExp(String.raw`export\s+${CALLABLE_CONST}`, "g");
   for (const match of stripped.matchAll(constRe)) {
     const name = match[1];
     if (name !== undefined) names.add(name);
@@ -176,7 +168,6 @@ export function parseTypeExportNames(source: string): Set<string> {
     }
   }
 
-  // A `type` marker inside a value block — `export { type Foo, bar }` — is a type export too.
   const mixedRe = /export\s*\{([^}]+)\}/gs;
   for (const match of stripped.matchAll(mixedRe)) {
     const body = match[1];

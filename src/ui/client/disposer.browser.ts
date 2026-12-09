@@ -30,11 +30,9 @@ const NOT_CONTROLLERS = new Set([
   "readOwnerDocument",
   "readOwnerWindow",
   "queryAcross",
-  "queryTrees",
   "registerScope",
   "resumeScope",
   "readLocalStorage",
-  "findShadowTrees",
   "createSignalRecord",
   "writeSignal",
 ]);

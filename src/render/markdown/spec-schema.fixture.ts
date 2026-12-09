@@ -1,4 +1,4 @@
-import type { HtmlSchema } from "./mod";
+import type { HtmlSchema } from "./types";
 
 /** The schema the CommonMark spec examples render under: every element the engine writes, every URL as written. */
 export const SPEC_SCHEMA: HtmlSchema = {

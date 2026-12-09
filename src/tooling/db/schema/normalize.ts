@@ -63,7 +63,7 @@ export function scanSql(sql: string): SqlToken[] {
   return tokens;
 }
 
-/** Replaces every comment and string literal — and, when asked, every quoted identifier — with spaces, keeping each newline so line numbers hold. @internal */
+/** Replaces every comment and string literal — and, when asked, every quoted identifier — with spaces, keeping each newline. @internal */
 export function maskSqlProse(sql: string, options: { identifiers?: boolean } = {}): string {
   const out = sql.split("");
   for (const token of scanSql(sql)) {
@@ -84,14 +84,16 @@ export function unquoteSqlIdentifier(token: string): string {
   return token;
 }
 
-/** The one spelling every identifier is compared under: upper-cased, and double-quoted unless it is simple. @internal */
+const asciiUpper = (text: string): string => text.replace(/[a-z]+/g, (run) => run.toUpperCase());
+
+/** The one spelling every identifier is compared under: ASCII upper-cased, and double-quoted unless it is simple. @internal */
 export function normalizeSqlIdentifier(name: string): string {
-  return SIMPLE_IDENTIFIER.test(name) ? name.toUpperCase() : `"${name.toUpperCase().replaceAll('"', '""')}"`;
+  return SIMPLE_IDENTIFIER.test(name) ? asciiUpper(name) : `"${asciiUpper(name).replaceAll('"', '""')}"`;
 }
 
-/** The key two identifiers share when SQLite would treat them as one name — what every map and set of names is keyed by. @internal */
+/** The key two identifiers share when SQLite would treat them as one name, ASCII case folded and no other — what every map and set of names is keyed by. @internal */
 export function sqlIdentifierKey(name: string): string {
-  return name.toLowerCase();
+  return name.replace(/[A-Z]+/g, (run) => run.toLowerCase());
 }
 
 /** True when two identifiers name the same object, which SQLite decides without regard to ASCII case. @internal */
@@ -169,14 +171,15 @@ export function normalizeDdlText(sql: string, options: { literals?: SqlLiteralRu
   return joinTokens(normalizedTokens(scanSql(sql), options.literals ?? new Set()));
 }
 
-/** Comments removed and whitespace collapsed, and otherwise the author's own text. @internal */
+/** Comments removed and whitespace between tokens collapsed, and otherwise the author's own text, literals and quoted names byte for byte. @internal */
 export function stripSqlComments(sql: string): string {
-  return scanSql(sql)
-    .filter((token) => token.kind !== "comment")
-    .map((token) => (token.kind === "space" ? " " : token.text))
-    .join("")
-    .replace(/\s+/g, " ")
-    .trim();
+  const parts: string[] = [];
+  for (const token of scanSql(sql)) {
+    if (token.kind !== "comment" && token.kind !== "space") parts.push(token.text);
+    else if (parts.length > 0 && parts.at(-1) !== " ") parts.push(" ");
+  }
+  if (parts.at(-1) === " ") parts.pop();
+  return parts.join("");
 }
 
 const CONSTRAINT_LEADS = new Set(["CONSTRAINT", "PRIMARY", "UNIQUE", "CHECK", "FOREIGN"]);
@@ -232,7 +235,6 @@ export function bareSqlName(token: SqlToken): string {
 export function readQualifiedObjectName(tokens: readonly SqlToken[], index: number): { name: string; start: number; end: number } | null {
   const first = tokens[index];
   if (first === undefined || (first.kind !== "word" && first.kind !== "identifier")) return null;
-  // `main.users` scans as one word, `main."users"` as the word `main.` and a name, `"main".users` as three tokens.
   const trailing = first.kind === "word" && first.text.endsWith(".");
   const after = tokens[index + (trailing ? 1 : 2)];
   const qualified = trailing || (first.kind === "identifier" && tokens[index + 1]?.text === ".");
@@ -269,6 +271,6 @@ export function mentionsSqlIdentifier(normalized: string, name: string): boolean
   }
   const spelled = normalizeSqlIdentifier(name);
   if (spelled.startsWith('"')) return false;
-  const pattern = new RegExp(`(^|[^A-Z0-9_"])${spelled.replace(/[$]/g, "\\$")}($|[^A-Z0-9_"])`);
+  const pattern = new RegExp(`(^|[^A-Z0-9_"])${spelled}($|[^A-Z0-9_"])`);
   return pattern.test(normalized);
 }

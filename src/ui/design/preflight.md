@@ -30,7 +30,7 @@ Where a command is given, run the command. Scope it to the files you changed.
 - §2b Layout, spacing and density: spacing steps and their ratio, measure, separators, bounded regions, the stated dials
 - §2c Type scale and weight counts: steps, weights, the body-size floor, viewport-scaled display steps, tracking, label classes
 - §2d Color literals and status tokens: raw palette utilities, the muted pair, an authored scale's audit, opacity tints
-- §2e Media scrims and alt text: scrims, `alt`, controlled crops, glyph sizes
+- §2e Media plates and alt text: caption plates, `alt`, controlled crops, glyph sizes
 - §2f Shadows and elevation steps: stacked shadows, and one elevation step at a time
 - §2g Form field wrappers and ids: the field wrapper, id helpers, the invalid triple, one barrel per name
 - §2h States and swaps: every data state, one indicator, retry, reserved and focus-safe swap targets
@@ -56,8 +56,8 @@ No brief overrides an item in this block, and a failure here outranks every item
 ### 1b. Status, focus, hit target and motion
 
 4. **Count** status indications carried by color with no icon and no word beside them. Expect 0. `forge-ui-not-color-alone`
-5. **Grep** `rg 'outline-none'` and, for each hit, name the replacement ring on the same element. Expect every hit paired with
-   `focus-visible:ring-2 focus-visible:ring-ring`. `forge-ui-focus-ring`
+5. **Grep** `rg 'outline-none'` and, for each hit, name the replacement ring on the same element. Expect every hit paired with `focus-ring`, or
+   with `focus-ring-outset` on a control whose box is its content. `forge-ui-focus-ring`
 6. **Count** interactive elements whose box is under 28px on either axis. Expect 0. `forge-ui-hit-target`
 7. **Count** authored motion utilities, then count those whose variant chain carries `motion-safe:` or `motion-reduce:` — a scale or slide behind
    `motion-safe:`, and reduced motion given the settled state or an opacity fade such as `motion-reduce:transition-opacity`. Expect the two numbers
@@ -78,7 +78,7 @@ No brief overrides an item in this block, and a failure here outranks every item
 13. **Grep** `rg -o '\b([pm][xytblrse]?|gap|space|inset|top|right|bottom|left|size|basis|[wh]|translate)(-[xy])?-\[-?[0-9.]+(px|rem)\]'` for
     arbitrary lengths on spacing utilities and, for each hit, divide the length by the `0.25rem` (4px) unit. Expect 0 hits whose quotient is a
     step of the scale — `p-[8px]` is `p-2`; a length no step states is not this item's. `forge-ui-spacing-scale-only`
-14. **Grep** `rg 'h-screen|w-screen'`. Expect 0 hits; `min-h-dvh` is the replacement. `forge-ui-no-h-screen`
+14. **Grep** `rg -P '(?<![\w-])(?:min-)?h-screen\b'`. Expect 0 hits; `h-dvh` or `min-h-dvh` is the replacement. `forge-ui-no-h-screen`
 
 ### 1e. Cards, foreground pairing, color budget and radius
 
@@ -86,8 +86,8 @@ No brief overrides an item in this block, and a failure here outranks every item
 16. **Count** background token utilities, then count paired foregrounds on the same element or its parent. Expect equal, and expect
     `rg 'text-white/|text-black/'` to return 0 hits. `forge-ui-foreground-pairing`
 17. **Count** distinct text color utilities per surface. Expect at most 2. `forge-ui-text-color-budget`
-18. **List** every corner-radius utility used: `rg -o 'rounded[a-z-]*'`. Expect every one to be a step of the `--radius` family, and no arbitrary
-    value. `forge-ui-one-radius`
+18. **List** every corner-radius utility used: `rg -o 'rounded[a-z-]*'`. Expect every one to be a role step — `rounded-field`, `rounded-box`,
+    `rounded-selector` — or a step computed from `--radius`, and no arbitrary value. `forge-ui-one-radius`
 
 ### 1f. Icons, invented data, affordances and class restatement
 
@@ -98,8 +98,8 @@ No brief overrides an item in this block, and a failure here outranks every item
 21. **Grep** `rg 'appearance-none|list-none|\bp-0\b|\bborder-0\b'` and, for each hit, name the replacement drawn in its place — a track and thumb,
     an arrow, a `Separator` or a deliberate gap, a size clearing the 28px Floor, or a `border-*` token. Expect every hit paired with a named
     replacement, and 0 bare. `forge-ui-affordance-replacement`
-22. **Count** utilities in a `class` prop on a forge component that the component's own classes already set. Expect 0; pass only the difference,
-    which `cn` merges last and lets win. `forge-ui-class-no-restate`
+22. **Count** utilities in a `class` prop on a forge component that the component's own classes already set. Expect 0; pass only the difference.
+    `forge-ui-class-no-restate`
 
 ---
 
@@ -145,15 +145,15 @@ Only a written brief rebuts an item in this block. Where you depart, name the br
 41. **List** every step above `text-3xl` with whatever precedes it: `rg -o '[a-z:]*text-[4-9]xl'`. Expect each hit to carry a breakpoint variant,
     and 0 bare — less any surface whose minimum width you can name. `forge-ui-type-scale-viewport-ratio`
 42. **Grep** `rg 'tracking-'` on body copy. Expect 0 hits outside all-caps labels. `forge-ui-type-tracking-body`
-43. **Count** label-shaped elements that are not `Label`, not `FormField.Label`, and do not apply `FIELD_LABEL_CLASSES` through `cn`. Expect 0.
+43. **Count** label-shaped elements that are not `Label`, not `FormField.Label`, and do not apply `fieldLabelClasses` through `cn`. Expect 0.
     `forge-ui-type-label-class`
 
 ### 2d. Color literals and status tokens
 
-44. **Grep** `rg 'bg-(gray|slate|zinc|stone|neutral|red|blue|emerald|yellow|amber)-[0-9]'` in application markup. Expect 0 hits. For a status
-    surface the answer is a `--status-*` token — `bg-status-danger-subtle`, `bg-status-success-strong` — or the `Alert`, `Toast` or `Badge` tone
-    that already carries one. For a hue no forge token covers, expect a light/`dark:` pair on every hit; a bare one survives the theme switch, which
-    is the failure. `forge-ui-color-theme-no-raw-utility`
+44. **Grep** `rg 'bg-(gray|slate|zinc|stone|neutral|red|blue|emerald|yellow|amber)-[0-9]'` in application markup. Expect 0 hits on a status
+    surface, `dark:` pair or not: the answer there is a `--status-*` token — `bg-status-danger-subtle`, `bg-status-success-strong` — or the
+    `Alert`, `Toast` or `Badge` tone that already carries one. Expect every other hit to be a hue no forge token covers, paired with its `dark:`
+    counterpart; a bare one survives the theme switch, which is the failure. `forge-ui-color-theme-no-raw-utility`
 45. **Name** the measured ratio of `--muted-foreground` on `--muted`, for every theme the app ships, in both modes. Expect every ratio recorded, not
     assumed. `forge-ui-color-theme-muted-pair`
 46. **If you authored a `--gray-*` scale**, name its measured pairs — `--foreground` on `--background`, `--muted-foreground` on `--muted`, `--card`
@@ -162,10 +162,10 @@ Only a written brief rebuts an item in this block. Where you depart, name the br
 47. **Count** opacity modifiers applied to a color utility to fake an intermediate shade. Expect 0; move one stop along the ramp instead.
     `forge-ui-color-scale-no-adhoc-tint`
 
-### 2e. Media scrims and alt text
+### 2e. Media plates and alt text
 
-48. **Count** text elements rendered over a photograph, then count `absolute inset-0` scrims behind them. Expect equal —
-    `forge-ui-contrast-floor` can be measured only once the ratio is token against token. `forge-ui-media-text-scrim`
+48. **Count** text elements rendered over a photograph, then count those set on an opaque `bg-background` plate with no `/NN` alpha. Expect
+    equal — `forge-ui-contrast-floor` can be measured only once the ratio is token against token. `forge-ui-media-text-scrim`
 49. **Grep** `rg '<img'` and, for each hit, name its `alt`. Expect 0 without one, and expect every empty `alt` paired with the surrounding text that
     carries the same meaning. `forge-ui-media-alt-required`
 50. **Count** images whose proportions the surface does not control — uploads, avatars, third-party thumbnails — then count those inside an
@@ -187,8 +187,8 @@ Only a written brief rebuts an item in this block. Where you depart, name the br
     `deriveFieldErrorId`. `forge-ui-form-id-helpers`
 56. **Count** fields that can be invalid, then count those carrying `data-invalid`, `aria-invalid` and an `Icon` together. Expect equal.
     `forge-ui-form-invalid-triple`
-57. **Count** control names imported from both `@y-core/forge/ui/core` and `@y-core/forge/ui/controls` in one module without an alias. Expect 0.
-    `forge-ui-form-one-barrel`
+57. **Count** control names imported from both `@y-core/forge/ui/core` and `@y-core/forge/ui/controls` in one module, aliased or not. Expect 0;
+    the shipped lint base reports each as `forge/control-one-barrel`. `forge-ui-catalog-bound-controls`
 
 ### 2h. States and swaps
 

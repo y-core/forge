@@ -70,7 +70,7 @@ function codeLength(content: string, at: number): number {
   return code >= 0xd800 && code <= 0xdbff && at + 1 < content.length ? 2 : 1;
 }
 
-/** Recognizes GFM literal autolinks with micromark's rules, remembering failed trail checks so no run of punctuation is rescanned. @internal */
+/** Recognizes GFM literal autolinks with micromark's rules. @internal */
 export function createAutolinkLiteralScanner(content: string) {
   const length = content.length;
   let trailFailFrom = -1;
@@ -111,7 +111,6 @@ export function createAutolinkLiteralScanner(content: string) {
   let memoReuseBefore = -1;
   let memoEnd = -1;
 
-  // A later start before the last scan's last-but-one label stops where it did and sees the same last two labels, so it shares the answer.
   function domain(start: number): number {
     if (start > memoFrom && start < memoReuseBefore) return memoEnd;
     memoFrom = start;
@@ -252,7 +251,7 @@ function isWwwBoundary(content: string, at: number): boolean {
   );
 }
 
-/** Reports whether a literal autolink could start at `at`, so a text run stops there to try one. @internal */
+/** Reports whether a literal autolink could start at `at`. @internal */
 export function mayStartAutolinkLiteral(content: string, at: number): boolean {
   const code = content.charCodeAt(at);
   const previous = at === 0 ? -1 : content.charCodeAt(at - 1);

@@ -8,7 +8,9 @@ import { Forge } from "../../app/forge-app";
 import { applyMiddlewareChain } from "../../app/middleware-chain";
 import { importKeyRing } from "../../crypto/keyring/ring";
 import type { KeyRing } from "../../crypto/keyring/types";
-import { base32Decode, timingSafeEqualBytes, totpCode } from "../../crypto/primitives/mod";
+import { base32Decode } from "../../crypto/primitives/base32";
+import { totpCode } from "../../crypto/primitives/hotp";
+import { timingSafeEqualBytes } from "../../crypto/primitives/timing";
 import { issueCsrfToken } from "../../form/csrf";
 import { requestLog } from "../../logging/request-logger";
 import type { Logger } from "../../logging/types";
@@ -49,14 +51,15 @@ import type { AuthWebOptions } from "./types";
 import {
   attrOf,
   elementsOf,
-  fakeAdminUserStore,
-  fakeAuthCredentialStore,
-  fakeAuthIcon,
-  fakeAuthServices,
-  fakeAuthServicesResolver,
-  fakeAuthSessionStore,
-  fakeAuthSiteverify,
+  createFakeAdminUserStore,
+  createFakeAuthCredentialStore,
+  createFakeAuthIcon,
+  createFakeAuthServices,
+  createFakeAuthServicesResolver,
+  createFakeAuthSessionStore,
+  createFakeAuthSiteverify,
   FAKE_TURNSTILE,
+  FAKE_UNLIMITED_GROUPS,
   restoreAuthSiteverify,
   SOLVED_TURNSTILE_FIELD,
   solvedTurnstile,
@@ -154,7 +157,7 @@ function memoryAuth() {
     },
   };
 
-  const sessionStore = fakeAuthSessionStore(users);
+  const sessionStore = createFakeAuthSessionStore(users);
 
   const factorStore: FactorStore = {
     listByUser: async (userId) => ok(factors.filter((row) => row.userId === userId)),
@@ -179,7 +182,7 @@ function memoryAuth() {
       factors.push(row);
       return ok(row);
     },
-    confirm: async (id, userId, at, origin) => {
+    confirm: async ({ id, userId, at, origin }) => {
       const row = factors.find((held) => held.id === id && held.userId === userId);
       if (row !== undefined) patch(id, { confirmedAt: at, updatedAt: at });
       if (row?.confirmedAt === null && row.kind !== "passkey") await sessionStore.revokeOthers(userId, at, origin);
@@ -194,7 +197,7 @@ function memoryAuth() {
       patch(row.id, { failedAttempts: row.failedAttempts >= maxAttempts ? 1 : row.failedAttempts + 1, updatedAt: at });
       return ok({ factor: factors.find((held) => held.id === row.id) ?? null, lockStarted: false });
     },
-    recordVerification: async (id, userId, counter, at, frame, _guesses, _origin, resealed) => {
+    recordVerification: async ({ id, userId, counter, at, frame, resealed }) => {
       const row = factors.find((held) => held.id === id && held.userId === userId);
       if (row?.secret == null || !timingSafeEqualBytes(row.secret, frame)) return ok(false);
       if (row.lastCounter !== null && counter <= row.lastCounter) return ok(false);
@@ -209,7 +212,7 @@ function memoryAuth() {
       });
       return ok(true);
     },
-    replaceSecret: async (id, userId, secret, counter, at, origin) => {
+    replaceSecret: async ({ id, userId, secret, counter, at, origin }) => {
       const row = factors.find((held) => held.id === id && held.userId === userId && held.kind === "totp-app" && held.confirmedAt !== null);
       if (row === undefined) return ok(false);
       patch(id, { secret, lastCounter: counter, failedAttempts: 0, lastVerifiedAt: at, updatedAt: at });
@@ -217,7 +220,7 @@ function memoryAuth() {
       return ok(true);
     },
     countSecretsNotUnder: async () => ok(0),
-    remove: async (id, userId, at, origin) => {
+    remove: async ({ id, userId, at, origin }) => {
       const held = factors.some((row) => row.id === id && row.userId === userId);
       if (factors.some((row) => row.id === id && row.userId === userId && row.confirmedAt !== null))
         await sessionStore.revokeOthers(userId, at, origin);
@@ -260,9 +263,9 @@ function memoryAuth() {
     remaining: async (userId) => ok(codes.filter((code) => code.userId === userId && !code.staged && code.usedAt === null).length),
   };
 
-  const adminStore = fakeAdminUserStore([], {
+  const adminStore = createFakeAdminUserStore([], {
     findById: async (id) => ok(users.find((user) => user.id.toLowerCase() === id.toLowerCase()) ?? null),
-    resetFactors: async (id) => {
+    resetFactors: async ({ id }) => {
       if (!users.some((user) => user.id === id)) return ok("not-found" as const);
       factors = factors.filter((row) => row.userId !== id);
       codes = codes.filter((code) => code.userId !== id);
@@ -371,10 +374,10 @@ async function harness(requirement: AuthSecondFactorRequirement, stepUpMaxAgeMs?
   const options: AuthWebOptions<ResilienceEnv> = {
     resolveServices: () => {
       const factors = registry();
-      return fakeAuthServices({
+      return createFakeAuthServices({
         users: store.userStore,
         sessions: store.sessionStore,
-        credentials: fakeAuthCredentialStore([]),
+        credentials: createFakeAuthCredentialStore([]),
         factors,
         enrollments: store.factorStore,
         signin: createSigninFlow({ keys: ring, users: store.userStore, state: otpState, factors, defer }),
@@ -384,7 +387,7 @@ async function harness(requirement: AuthSecondFactorRequirement, stepUpMaxAgeMs?
       });
     },
     paths,
-    icon: fakeAuthIcon,
+    icon: createFakeAuthIcon(),
     settledPath: paths.account.factors(),
     now: () => clock.now,
     turnstile: FAKE_TURNSTILE,
@@ -407,7 +410,7 @@ async function harness(requirement: AuthSecondFactorRequirement, stepUpMaxAgeMs?
   };
 
   const window = stepUpMaxAgeMs === undefined ? {} : { stepUpMaxAgeMs };
-  const services = fakeAuthServicesResolver<ResilienceEnv>({ sessions: store.sessionStore });
+  const services = createFakeAuthServicesResolver<ResilienceEnv>({ sessions: store.sessionStore });
   const memberGuard = requireAuth<ResilienceEnv>({
     services,
     signinPath: paths.auth.signin(),
@@ -437,6 +440,7 @@ async function harness(requirement: AuthSecondFactorRequirement, stepUpMaxAgeMs?
           ...window,
         },
         origin: { allowedOrigins: [ORIGIN] },
+        rateLimit: FAKE_UNLIMITED_GROUPS,
       }),
       { guards: [{ paths: [MEMBER_PAGE], guards: [memberGuard] }] },
     ],
@@ -507,7 +511,7 @@ function visitor(h: Harness) {
   function submit(html: string, path: string, fields: Record<string, string>): Promise<Response> {
     const { action, token, challenge } = formOf(html, path);
     if (challenge === undefined) return post(action, fields, token);
-    fakeAuthSiteverify(solvedTurnstile(challenge));
+    createFakeAuthSiteverify(solvedTurnstile(challenge));
     return post(action, { ...fields, ...SOLVED_TURNSTILE_FIELD }, token);
   }
 

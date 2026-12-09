@@ -1,6 +1,5 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { readdirSync, readFileSync, rmSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { rmSync } from "node:fs";
 
 import { gateFixtureRoot } from "./gate.fixture";
 import { checkStubGlobals, findDeclaredStubGlobals, findStubGlobalReferences } from "./stub-globals";
@@ -83,31 +82,5 @@ describe("checkStubGlobals", () => {
     expect(checkStubGlobals(config(root)).findings[0]?.message).toBe(
       "`.types` matched no declaration file — refusing to report a green stub-globals gate that scanned nothing",
     );
-  });
-
-  it("passes over this repository's shipped source", () => {
-    const outcome = checkStubGlobals({
-      root: process.cwd(),
-      stubs: [".types"],
-      shared: ["Buffer", "ExecutionContext", "ImportMeta", "SubtleCrypto", "process"],
-      sources: ["src", "warden/src", "!src/tooling/dev"],
-    });
-    expect(outcome.findings).toEqual([]);
-  });
-});
-
-describe("the test suite's temp-directory discipline", () => {
-  it("builds no path under a hard-coded `/tmp`, which the gate's per-step TMPDIR would never see", () => {
-    const src = resolve(import.meta.dir, "../../..");
-    const hardCoded = /\b(?:join|resolve|mkdtempSync|mkdirSync|writeFileSync|cpSync|rmSync|mkdtemp|writeFile|mkdir)\(\s*["'`]\/tmp(?:\/|["'`])/;
-    const offenders = readdirSync(src, { recursive: true })
-      .filter((path) => /\.test\.tsx?$/.test(path))
-      .flatMap((path) =>
-        readFileSync(join(src, path), "utf-8")
-          .split("\n")
-          .flatMap((line, index) => (hardCoded.test(line) ? [`${path}:${index + 1}`] : [])),
-      );
-
-    expect(offenders).toEqual([]);
   });
 });

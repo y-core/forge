@@ -9,6 +9,7 @@ import { R2_PERMISSION, r2LifecyclePath } from "../api/endpoints";
 import { CF_OPERATIONS } from "../api/operations";
 import type { CfClient } from "../api/types";
 import { resolveCfAuth } from "../auth";
+import { locateWranglerConfig } from "../config/locate";
 import { loadWranglerConfig } from "../config/parse";
 import type { R2BucketConfig } from "../types";
 import { desiredLifecycleRule, planLifecycle, readLifecycleRetention } from "./plan";
@@ -58,23 +59,36 @@ export function describeLifecycle(plan: LifecyclePlan, written: boolean): string
   ];
 }
 
-/** The `forge cf sync lifecycle` subcommand: expire or move a bucket's backups by age, through R2's own lifecycle rules. @public */
+/** The `forge cf sync lifecycle` subcommand: expire or move a bucket's backups by age, through R2's own lifecycle rules. @internal */
 export function createSyncLifecycleCommand() {
   return createCommand({
     name: "lifecycle",
     description: "Reconcile the R2 lifecycle rule that expires a backup prefix and moves it to Infrequent Access by age",
     flags: {
-      config: { type: "string" as const, short: "c", description: "Path to wrangler.jsonc", default: "wrangler.jsonc" },
+      config: {
+        type: "string" as const,
+        short: "c",
+        description: "Path to the wrangler config. Defaults to wrangler.json, else wrangler.jsonc, as wrangler reads",
+      },
       bucket: { type: "string" as const, required: true, description: "The r2_buckets binding, or the bucket's name" },
       prefix: { type: "string" as const, description: "The key prefix the rule covers. Defaults to d1-backups" },
-      "expire-days": { type: "string" as const, description: "Delete an object this many days after it was written" },
+      "expire-days": {
+        type: "string" as const,
+        description: "Delete an object this many days after it was written. Its --commit is refused in a workspace (IS_SANDBOX=1)",
+      },
       "ia-days": { type: "string" as const, description: "Move an object to Infrequent Access this many days after it was written" },
       commit: { type: "boolean" as const, description: "Write the rule. Without this flag nothing is written" },
       json: { type: "boolean" as const, description: "Print the plan as JSON" },
     },
     run: async (_args, flags, ctx?: CliContext) => {
       const retention = readLifecycleRetention(flags);
-      const config = loadWranglerConfig(resolve(flags.config ?? "wrangler.jsonc")).config;
+      if (flags.commit === true && retention.expireAfterDays !== null && process.env.IS_SANDBOX === "1") {
+        throw new CliError(
+          "invalid-args",
+          "an expiry deletes the objects it covers, which is done on the host, never in a workspace (IS_SANDBOX=1); nothing was sent: run it there",
+        );
+      }
+      const config = loadWranglerConfig(resolve(locateWranglerConfig(process.cwd(), flags.config))).config;
       const auth = await resolveCfAuth({ env: process.env, scope: R2_PERMISSION, accountId: config.account_id });
       const bucket = resolveLifecycleBucket(config.r2_buckets, flags.bucket);
       const { plan, written } = await syncLifecycle(createCfClient(auth), auth.accountId, bucket, retention, flags.commit === true);

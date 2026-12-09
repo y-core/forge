@@ -1,16 +1,11 @@
-import type { AdminUserOutcome } from "../types";
-import type { AdminUserStore } from "../types";
-import type { AuthSessionRotation } from "../types";
-import type { AuthStoreResult } from "../types";
-import type { AuthUser } from "../types";
-import type { AuthUserPage } from "../types";
+import type { AdminUserOutcome, AdminUserStore, AdminUserWrite, AuthSessionRotation, AuthStoreResult, AuthUser, AuthUserPage } from "../types";
 
-/** @public */
+/** The store `createAdminUserService` manages accounts through. @internal */
 export interface AdminUserServiceOptions {
   users: AdminUserStore;
 }
 
-/** The administrative surface, named per operation so a caller cannot pass the wrong boolean. @public */
+/** The administrative surface, one method per operation. @public */
 export interface AdminUserService {
   list(page?: AuthUserPage): Promise<AuthStoreResult<readonly AuthUser[]>>;
   /** In `emailKey` order; `page.after` is the last `emailKey` shown, not a user id as it is for `list`. */
@@ -20,13 +15,13 @@ export interface AdminUserService {
   countAdmins(): Promise<AuthStoreResult<number>>;
   /** Takes the role while the deployment has none; `admin-exists` is the claim arriving second. */
   claimFirst(id: string, at: number, rotation?: AuthSessionRotation): Promise<AuthStoreResult<AdminUserOutcome>>;
-  elevate(id: string, at: number, adminId: string): Promise<AuthStoreResult<AdminUserOutcome>>;
-  demote(id: string, at: number, adminId: string): Promise<AuthStoreResult<AdminUserOutcome>>;
-  deactivate(id: string, at: number, adminId: string): Promise<AuthStoreResult<AdminUserOutcome>>;
-  reactivate(id: string, at: number, adminId: string): Promise<AuthStoreResult<AdminUserOutcome>>;
+  elevate(write: AdminUserWrite): Promise<AuthStoreResult<AdminUserOutcome>>;
+  demote(write: AdminUserWrite): Promise<AuthStoreResult<AdminUserOutcome>>;
+  deactivate(write: AdminUserWrite): Promise<AuthStoreResult<AdminUserOutcome>>;
+  reactivate(write: AdminUserWrite): Promise<AuthStoreResult<AdminUserOutcome>>;
   remove(id: string): Promise<AuthStoreResult<AdminUserOutcome>>;
   /** Clears every second factor and recovery code, ends every session and revokes every bearer token — the last resort, leaving email alone to re-enroll with. */
-  resetFactors(id: string, at: number, adminId: string): Promise<AuthStoreResult<AdminUserOutcome>>;
+  resetFactors(write: AdminUserWrite): Promise<AuthStoreResult<AdminUserOutcome>>;
   /** Lifts an authenticator-app or emailed-code lock and keeps every factor — the step short of the reset. */
-  clearLocks(id: string, at: number, adminId: string): Promise<AuthStoreResult<AdminUserOutcome>>;
+  clearLocks(write: AdminUserWrite): Promise<AuthStoreResult<AdminUserOutcome>>;
 }

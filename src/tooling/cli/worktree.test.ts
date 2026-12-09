@@ -35,10 +35,10 @@ function worktreeRoot(...args: Parameters<typeof worktreeFixture>): string {
 }
 
 const FILES = { ".gitignore": "ignored.log\n", "a.txt": "alpha\n", "src/b.txt": "beta\n" };
-const TEMPLATE = worktreeRoot(FILES);
+const template = worktreeRoot(FILES);
 
 function worktreeClone(): string {
-  const root = cloneWorktree(TEMPLATE);
+  const root = cloneWorktree(template);
   roots.push(root);
   return root;
 }
@@ -101,6 +101,25 @@ describe("worktreeHash()", () => {
     expect(worktreeHash(root)).not.toBe(clean);
     writeFileSync(join(root, "src/b.txt"), "beta\n");
     expect(worktreeHash(root)).toBe(clean);
+  });
+
+  it("changes on an edit to a file the index marks assume-unchanged or skip-worktree", () => {
+    for (const flag of ["--assume-unchanged", "--skip-worktree"]) {
+      const root = worktreeClone();
+      const clean = worktreeHash(root);
+      gitIn(root, ["update-index", flag, "a.txt"]);
+      writeFileSync(join(root, "a.txt"), "edited\n");
+
+      expect(worktreeHash(root)).not.toBe(clean);
+    }
+  });
+
+  it("changes on a line-ending edit that the repository's attributes would normalize away", () => {
+    const root = worktreeRoot({ ".gitattributes": "* text=auto\n", "a.txt": "alpha\nbeta\n" });
+    const clean = worktreeHash(root);
+    writeFileSync(join(root, "a.txt"), "alpha\r\nbeta\r\n");
+
+    expect(worktreeHash(root)).not.toBe(clean);
   });
 
   it("leaves the real index byte-identical on a dirty tree", () => {
@@ -215,6 +234,14 @@ describe("worktreeFiles()", () => {
 
   it("lists only what lies under a subdirectory, relative to it", () => {
     expect(worktreeFiles(join(worktreeClone(), "src"))).toEqual(["b.txt"]);
+  });
+
+  it("lists a work tree whose path listing runs past a mebibyte", () => {
+    const root = worktreeClone();
+    const names = Array.from({ length: 6000 }, (_, i) => `${String(i).padStart(4, "0")}${"x".repeat(196)}.txt`);
+    for (const name of names) writeFileSync(join(root, name), "");
+
+    expect(worktreeFiles(root)?.length).toBe(names.length + 3);
   });
 
   it("answers undefined outside a work tree", () => {

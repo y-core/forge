@@ -1,13 +1,12 @@
+import { isManagedObject } from "../../../storage/db/schema";
 import { CliError } from "../../cli/errors";
 import { queryBatches } from "../d1";
-import { isManagedObject } from "../migrate/fingerprint";
 import type { DbIo, Home } from "../types";
 import { normalizeDdlText, splitCreateTableBody, sqlIdentifierKey } from "./normalize";
 import type { CreateTableParts, SchemaColumn, SchemaForeignKey, SchemaIndex, SchemaModel, SchemaTable, SchemaTrigger, SchemaView } from "./types";
 
-// D1's authorizer refuses a pragma function on `sqlite_*` and `_cf_*`, so the join filters them in SQL.
-// Every leading underscore is escaped: unescaped it is LIKE's single-character wildcard.
 function ownFilter(): string {
+  // D1's authorizer refuses a pragma function on `sqlite_*` and `_cf_*`; an unescaped `_` is LIKE's single-character wildcard.
   return `m.name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND m.name NOT LIKE '\\_cf\\_%' ESCAPE '\\' AND m.name NOT LIKE '\\_forge\\_%' ESCAPE '\\'`;
 }
 
@@ -72,7 +71,7 @@ function foreignKeysOf(rows: readonly Row[]): SchemaForeignKey[] {
   return [...grouped.entries()].sort((a, b) => a[0] - b[0]).map(([, entry]) => entry);
 }
 
-/** Assembles a model from those reads' rows, which a test can hand in without a database. @internal */
+/** Assembles a model from those reads' rows. @internal */
 export function assembleSchemaModel(rows: {
   inventory: readonly Row[];
   columns: readonly Row[];

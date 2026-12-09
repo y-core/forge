@@ -58,6 +58,7 @@ async function judgeAhead(input: ApplyInput, steps: readonly ApplyStep[], from: 
   return undefined;
 }
 
+/** Runs the apply steps in order, judging the bundle ahead of migrate and marking every step after a failure as not run. @internal */
 export async function runApply(input: ApplyInput, steps: readonly ApplyStep[], onStep?: OnStep): Promise<ApplyReport> {
   if (input.commit) refuseByPreflight(input, steps);
   const reports: ApplyStepReport[] = [];

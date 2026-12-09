@@ -6,7 +6,7 @@ import { renderMarkdownHtml } from "./html";
 import { MARKDOWN_ELEMENTS } from "./html-schema";
 import { parseInline } from "./inline";
 import { SPEC_SCHEMA } from "./spec-schema.fixture";
-import { COMMONMARK } from "./syntax";
+import { commonmark } from "./syntax";
 import type { MarkdownInline, MarkdownParagraph } from "./types";
 
 function inlines(text: string, isDefined: (label: string) => boolean = () => false): MarkdownInline[] {
@@ -15,7 +15,7 @@ function inlines(text: string, isDefined: (label: string) => boolean = () => fal
     isDefined,
     isFootnoteDefined: () => false,
     tableCell: false,
-    syntax: COMMONMARK,
+    syntax: commonmark,
     leaf,
     leafIndex: 0,
     container: null,
@@ -62,7 +62,7 @@ describe("character reference lookahead", () => {
     expect(inlines("&#11141110;&#x10FFFF0;")).toEqual([{ type: "text", start: 0, end: 22, value: "&#11141110;&#x10FFFF0;" }]);
   });
 
-  test("leaves a name longer than any HTML entity as text without scanning on to its end", () => {
+  test("leaves a name longer than any HTML entity as text", () => {
     const name = "a".repeat(33);
     expect(inlines(`&${name};`)).toEqual([{ type: "text", start: 0, end: 35, value: `&${name};` }]);
   });

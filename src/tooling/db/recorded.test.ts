@@ -1,8 +1,9 @@
 import { describe, expect, it } from "bun:test";
 
-import { fakeDbIo } from "./db.fixture";
+import { createFakeDbIo } from "./db.fixture";
+import type { FakeDbIo } from "./db.fixture";
 import { applyRecordedSql } from "./recorded";
-import type { DbConfig, DbRunContext, FakeDbIo, Home } from "./types";
+import type { DbConfig, DbRunContext, Home } from "./types";
 
 const HOME: Home = {
   label: "local",
@@ -28,7 +29,7 @@ function loaded(io: FakeDbIo): (string | null)[] {
 
 describe("applyRecordedSql()", () => {
   it("stages the body, a newline and the record together, then loads that one file", async () => {
-    const io = fakeDbIo();
+    const io = createFakeDbIo();
     await applyRecordedSql(context(io), HOME, {
       label: "migrate",
       name: "0001_init",
@@ -42,8 +43,36 @@ describe("applyRecordedSql()", () => {
     );
   });
 
+  it("terminates an unterminated last statement on a line of its own, past a trailing line comment", async () => {
+    const io = createFakeDbIo();
+    await applyRecordedSql(context(io), HOME, {
+      label: "seed",
+      name: "users",
+      sql: "INSERT OR IGNORE INTO users (id) VALUES (1) -- the first user\n",
+      record: "INSERT INTO _forge_seeds (name) VALUES ('users');",
+      remove: false,
+    });
+    expect(io.files.get("/app/.forge/scratch/seed/users.sql")).toBe(
+      "INSERT OR IGNORE INTO users (id) VALUES (1) -- the first user\n;\nINSERT INTO _forge_seeds (name) VALUES ('users');",
+    );
+  });
+
+  it("adds no terminator after a last statement that has one, a comment trailing it", async () => {
+    const io = createFakeDbIo();
+    await applyRecordedSql(context(io), HOME, {
+      label: "seed",
+      name: "users",
+      sql: "INSERT OR IGNORE INTO users (id) VALUES (1); -- the first user\n",
+      record: "INSERT INTO _forge_seeds (name) VALUES ('users');",
+      remove: false,
+    });
+    expect(io.files.get("/app/.forge/scratch/seed/users.sql")).toBe(
+      "INSERT OR IGNORE INTO users (id) VALUES (1); -- the first user\nINSERT INTO _forge_seeds (name) VALUES ('users');",
+    );
+  });
+
   it("stages the body alone when the caller records nothing, with no trailing newline of its own", async () => {
-    const io = fakeDbIo();
+    const io = createFakeDbIo();
     await applyRecordedSql(context(io), HOME, {
       label: "restore-verify",
       name: "0002_posts",
@@ -55,13 +84,13 @@ describe("applyRecordedSql()", () => {
   });
 
   it("keeps the staged file when remove is false, so a failed load can be read afterwards", async () => {
-    const io = fakeDbIo();
+    const io = createFakeDbIo();
     await applyRecordedSql(context(io), HOME, { label: "migrate", name: "0001_init", sql: "SELECT 1;", record: null, remove: false });
     expect(io.files.has("/app/.forge/scratch/migrate/0001_init.sql")).toBe(true);
   });
 
   it("removes the staged file after a successful load when remove is true", async () => {
-    const io = fakeDbIo();
+    const io = createFakeDbIo();
     await applyRecordedSql(context(io), HOME, {
       label: "seed/data",
       name: "users",
@@ -74,7 +103,7 @@ describe("applyRecordedSql()", () => {
   });
 
   it("removes the staged file when the load throws, so expanded environment text does not outlive it", async () => {
-    const io = fakeDbIo();
+    const io = createFakeDbIo();
     io.d1Rules.push({
       match: () => true,
       reply: () => {
@@ -88,7 +117,7 @@ describe("applyRecordedSql()", () => {
   });
 
   it("leaves the staged file behind when the load throws and remove is false", async () => {
-    const io = fakeDbIo();
+    const io = createFakeDbIo();
     io.d1Rules.push({
       match: () => true,
       reply: () => {

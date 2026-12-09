@@ -12,7 +12,7 @@ const EMBED_TARGET = /^att:(.+)$/i;
 export const CALLOUT_KINDS: readonly string[] = ["note", "tip", "warning", "danger", "conflict"];
 
 /** Every dialect construct forge ships, composed the way an app composes them, with `att:` targets embedding. */
-export const DIALECT_SYNTAX: MarkdownSyntax = defineMarkdownSyntax({
+export const dialectSyntax: MarkdownSyntax = defineMarkdownSyntax({
   inline: [
     createWikiLinkConstruct({ embedId: (target) => EMBED_TARGET.exec(target)?.[1]?.toLowerCase() ?? null }),
     TAG_CONSTRUCT,
@@ -24,7 +24,7 @@ export const DIALECT_SYNTAX: MarkdownSyntax = defineMarkdownSyntax({
 
 /** Parses markdown under the full dialect. */
 export function parseDialect(md: string): MarkdownDocument {
-  return parseMarkdown(md, DIALECT_SYNTAX);
+  return parseMarkdown(md, dialectSyntax);
 }
 
 function element(tag: string): MarkdownNodeHandler {

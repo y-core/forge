@@ -250,8 +250,7 @@ describe("mountCarouselDots", () => {
   });
 });
 
-// Both come from the resolver `scroll-spy` already carried and `carousel` used to clone without.
-describe("mountCarouselDots — the two fixes the shared resolver brings", () => {
+describe("mountCarouselDots — observes each slide once, in document order", () => {
   it("observes a slide once when two dots point at it, rather than twice", () => {
     const f = fixture(2);
     f.dots[1]?.setAttribute("href", "#s-1");
@@ -273,7 +272,6 @@ describe("mountCarouselDots — the two fixes the shared resolver brings", () =>
 });
 
 describe("mountCarouselDots — a row the server marked no dot on", () => {
-  // `Carousel.Dots` clamps `current`, so an unmarked row is markup this controller did not render.
   it("warns and mounts nothing rather than driving a row it cannot paint", () => {
     const f = fixture(3, -1);
     const warnings: string[] = [];

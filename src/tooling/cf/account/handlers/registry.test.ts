@@ -3,10 +3,9 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { RESOURCE_TYPES } from "../../types";
-import type { ResourceType, WranglerConfig } from "../../types";
-import { UNVERIFIED_DETAIL } from "./declarative";
-import { buildHandlers, defaultHandlers, findHandler } from "./registry";
+import { resourceTypes } from "../../types";
+import type { WranglerConfig } from "../../types";
+import { buildHandlers } from "./registry";
 import type { ResourceHandler } from "./types";
 
 const roots: string[] = [];
@@ -15,62 +14,16 @@ afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-describe("defaultHandlers", () => {
-  it("serves every resource type with a handler of that type, in RESOURCE_TYPES order", () => {
-    expect(defaultHandlers.map((handler) => handler.type)).toEqual([...RESOURCE_TYPES]);
-  });
+describe("buildHandlers()", () => {
+  const handlers = buildHandlers({ configPath: "wrangler.jsonc" });
+  const types = handlers.map((handler) => handler.type);
 
-  it("contains at least one handler per resource-creating type", () => {
-    const types = defaultHandlers.map((h) => h.type);
-    const requiredTypes: ResourceType[] = [
-      "kv_namespaces",
-      "d1_databases",
-      "r2_buckets",
-      "queues",
-      "vars",
-      "secrets",
-      "build_vars",
-      "build_commands",
-    ];
-    for (const t of requiredTypes) {
-      expect(types).toContain(t);
-    }
+  it("serves every resource type with a handler of that type, in RESOURCE_TYPES order", () => {
+    expect(types).toEqual([...resourceTypes]);
   });
 
   it("checks the Workers Builds deploy commands right after it sets the Workers Builds variables", () => {
-    const types = defaultHandlers.map((h) => h.type);
     expect(types.indexOf("build_commands")).toBe(types.indexOf("build_vars") + 1);
-  });
-
-  it("contains declarative handlers", () => {
-    const types = defaultHandlers.map((h) => h.type);
-    const declarativeTypes: ResourceType[] = ["ratelimits", "durable_objects", "hyperdrive", "vectorize", "ai"];
-    for (const t of declarativeTypes) {
-      expect(types).toContain(t);
-    }
-  });
-
-  it("has no duplicate types", () => {
-    const types = defaultHandlers.map((h) => h.type);
-    expect(new Set(types).size).toBe(types.length);
-  });
-});
-
-describe("findHandler()", () => {
-  it("finds kv handler", () => {
-    const h = findHandler("kv_namespaces");
-    expect(h?.type).toBe("kv_namespaces");
-  });
-
-  it("returns undefined for unknown type", () => {
-    expect(findHandler("unknown_type" as ResourceType)).toBeUndefined();
-  });
-});
-
-describe("buildHandlers()", () => {
-  it("builds the same set as defaultHandlers", () => {
-    const built = buildHandlers({ configPath: "wrangler.jsonc" });
-    expect(built.map((h) => h.type)).toEqual(defaultHandlers.map((h) => h.type));
   });
 
   it("builds a D1 handler that sends no POST on --commit for a database the account already holds", async () => {
@@ -105,8 +58,6 @@ describe("buildHandlers()", () => {
 describe("registry-wide invariant: no `in-sync` without a query", () => {
   const AUTH = { apiToken: "tok", accountId: "acc" };
 
-  // A config declaring one binding of every type the registry handles, so that each
-  // handler has something to report on.
   const CONFIG: WranglerConfig = {
     name: "proj",
     main: "src/index.ts",
@@ -130,81 +81,24 @@ describe("registry-wide invariant: no `in-sync` without a query", () => {
     pipelines: [{ binding: "PIPE", pipeline: "p" }],
   };
 
-  it("every `in-sync` row was earned by a query", async () => {
-    const failures: string[] = [];
+  it("reports no binding in-sync when every query the handler sends fails", async () => {
+    const inSync: string[] = [];
+    const failingFetch: typeof globalThis.fetch = async () =>
+      Response.json({ success: false, errors: [{ code: 10000, message: "unavailable" }], messages: [], result: null }, { status: 400 });
 
-    for (const handler of defaultHandlers) {
-      let calls = 0;
-      const countingFetch: typeof globalThis.fetch = async () => {
-        calls++;
-        // An empty-but-successful envelope: no handler finds its resource, so any
-        // `exists` here cannot have come from a match.
-        return new Response(
-          JSON.stringify({
-            success: true,
-            errors: [],
-            messages: [],
-            result: [],
-            result_info: { page: 1, per_page: 100, count: 0, total_count: 0 },
-          }),
-        );
-      };
-
+    for (const handler of buildHandlers({ configPath: "wrangler.jsonc" })) {
       const entries = handler.extract(CONFIG);
       if (entries.length === 0 && !handler.reportsEmpty) continue;
-
       const { results } = await (handler as ResourceHandler<unknown>).reconcile(entries, {
         auth: AUTH,
         scriptName: "proj",
         prefix: "",
         dryRun: true,
-        fetch: countingFetch,
+        fetch: failingFetch,
       });
-
-      for (const row of results) {
-        if (row.action !== "in-sync") continue;
-        if (calls > 0) continue; // it looked; the claim is earned
-        failures.push(`${handler.type}/${row.binding}: in-sync with no query (detail: ${row.detail ?? "none"})`);
-      }
+      inSync.push(...results.filter((row) => row.action === "in-sync").map((row) => `${handler.type}/${row.binding}`));
     }
 
-    expect(failures).toEqual([]);
-  });
-
-  it("no handler still uses the old blanket wording", async () => {
-    for (const handler of defaultHandlers) {
-      const entries = handler.extract(CONFIG);
-      if (entries.length === 0) continue;
-      const { results } = await (handler as ResourceHandler<unknown>).reconcile(entries, {
-        auth: AUTH,
-        scriptName: "proj",
-        prefix: "",
-        dryRun: true,
-        fetch: async () => new Response(JSON.stringify({ success: true, errors: [], messages: [], result: [] })),
-      });
-      for (const row of results) {
-        expect(row.detail ?? "").not.toBe("declarative — no provisioning needed");
-      }
-    }
-  });
-
-  it("no shipped handler emits the unverified note", async () => {
-    const unverified: string[] = [];
-    for (const handler of defaultHandlers) {
-      const entries = handler.extract(CONFIG);
-      if (entries.length === 0) continue;
-      const { results } = await (handler as ResourceHandler<unknown>).reconcile(entries, {
-        auth: AUTH,
-        scriptName: "proj",
-        prefix: "",
-        dryRun: true,
-        fetch: async () =>
-          Response.json({ success: true, errors: [], messages: [], result: [], result_info: { page: 1, per_page: 100, count: 0, total_count: 0 } }),
-      });
-      for (const row of results) {
-        if (row.detail === UNVERIFIED_DETAIL) unverified.push(`${handler.type}/${row.binding}`);
-      }
-    }
-    expect(unverified).toEqual([]);
+    expect(inSync).toEqual([]);
   });
 });

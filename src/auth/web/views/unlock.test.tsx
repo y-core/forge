@@ -12,12 +12,19 @@ import { attrOf, elementsOf, textOf, valuesOf } from "../web.fixture";
 import type { UnlockViewProps } from "./types";
 import { UnlockView } from "./unlock";
 
-const AUTH = createAuthPaths(defineAuthRoutes("/auth"));
+const fixedAuth = createAuthPaths(defineAuthRoutes("/auth"));
 const AppIcon = createIcon("/assets/icons.svg") as ForgeIcon<"alert">;
 
 function unlock(props: Partial<UnlockViewProps> = {}) {
   return render(
-    <UnlockView submitPath={AUTH.unlockSubmit()} signinPath={AUTH.signin()} csrfToken='csrf-1' token='dG9rZW4' icon={AppIcon} {...props} />,
+    <UnlockView
+      submitPath={fixedAuth.unlockSubmit()}
+      signinPath={fixedAuth.signin()}
+      csrfToken='csrf-1'
+      token='dG9rZW4'
+      icon={AppIcon}
+      {...props}
+    />,
   );
 }
 

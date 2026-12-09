@@ -1,7 +1,7 @@
 import type { ScopedLogger } from "./types";
 
 /** Create a `ScopedLogger` whose every line is prefixed with `[scope]`. */
-export function scopeLogger(scope: string): ScopedLogger {
+export function createScopedLogger(scope: string): ScopedLogger {
   return {
     info: (msg) => console.log(`[${scope}] ${msg}`),
     warn: (msg) => console.error(`[${scope}] ${msg}`),

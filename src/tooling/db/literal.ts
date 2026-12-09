@@ -1,6 +1,6 @@
 import { quoteSqlIdentifier, quoteSqlLiteral } from "./sql";
 
-/** A value this module refuses to write as SQL, naming the column so the message points at the schema. @internal */
+/** A value this module refuses to write as SQL, naming the column. @internal */
 export class UnsupportedValue extends Error {
   readonly column: string;
   readonly reason: string;
@@ -13,7 +13,7 @@ export class UnsupportedValue extends Error {
   }
 }
 
-/** A REAL that a JavaScript number cannot tell from an integer, because an integral value reads back without its fraction; the class is what keeps it from restoring as INTEGER. @internal */
+/** A REAL whose value is integral. @internal */
 export class SqlReal {
   readonly value: number;
 
@@ -33,7 +33,7 @@ function toBlobHex(bytes: readonly number[]): string {
   return bytes.map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-/** A value as SQL text, carrying a newline on a token rather than on an escape D1's dumper leaves ambiguous. @internal */
+/** A value as SQL text, carrying a newline on a token. @internal */
 export function sqlValueExpression(column: string, value: unknown): string {
   if (value === null) return "NULL";
   if (value instanceof SqlReal) {
@@ -73,6 +73,7 @@ export function sqlValueExpression(column: string, value: unknown): string {
     const encoded: string = value.replaceAll("\r", carriageReturn).replaceAll("\n", lineFeed);
     if (encoded.replaceAll(lineFeed, "\n").replaceAll(carriageReturn, "\r") !== value) continue;
     let expression: string = literal(encoded);
+    // A newline travels as a token, never as an escape: D1's dumper leaves an escaped newline ambiguous.
     if (value.includes("\n")) expression = `replace(${expression},${quoteSqlLiteral(lineFeed)},char(10))`;
     if (value.includes("\r")) expression = `replace(${expression},${quoteSqlLiteral(carriageReturn)},char(13))`;
     return expression;
@@ -80,7 +81,7 @@ export function sqlValueExpression(column: string, value: unknown): string {
   throw new UnsupportedValue(column, "no newline token survives a round trip against this value — every candidate occurs in the data");
 }
 
-/** One row as a single-line `INSERT` naming its columns, so it loads into a schema whose column order differs; `orIgnore` writes the idempotent form a seed needs. @internal */
+/** One row as a single-line `INSERT` naming its columns, as `INSERT OR IGNORE` under `orIgnore`. @internal */
 export function insertStatement(
   table: string,
   columns: readonly string[],

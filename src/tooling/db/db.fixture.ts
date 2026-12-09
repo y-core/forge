@@ -7,11 +7,71 @@ import type { CfAuth } from "../cf/types";
 import { CliError } from "../cli/errors";
 import type { CliIO } from "../cli/types";
 import { cutSqlStatements } from "./backup/split";
+import type { WritableBackupBucket } from "./backup/types";
+import type { BackupDatabase } from "./backup/types";
 import { persistRoot } from "./home";
-import { SqlReal } from "./literal";
 import { formatComposeHeader } from "./schema/header";
 import { schemaModelSelects } from "./schema/introspect";
-import type { FakeDbIo, FakeRestRule, Home } from "./types";
+import type { DbIo, Home, Place } from "./types";
+
+/** One group of statements the run put to a local database, and where they came from. @internal */
+export interface FakeD1Call {
+  readonly home: string;
+  readonly place: Place;
+  /** `persistRoot(home)`, carrying its `v3` segment. */
+  readonly persistTo: string;
+  readonly statements: readonly string[];
+  /** The file, when the statements came from one. */
+  readonly source: string | null;
+}
+
+/** One `bucket` or `database` call, and the home whose config it opened the binding through. @internal */
+export interface FakeBindingCall {
+  readonly kind: "bucket" | "database";
+  readonly binding: string;
+  readonly home: string;
+  readonly configPath: string;
+}
+
+/** One canned answer to an in-process statement, matched against its text and the home it was put to. @internal */
+export interface FakeD1Rule {
+  match: (statement: string, home: Home) => boolean;
+  reply: Record<string, unknown>[] | ((statement: string, home: Home) => Record<string, unknown>[]);
+}
+
+/** One canned Cloudflare answer, matched against the request. @internal */
+export interface FakeRestRule {
+  match: (url: string, init: RequestInit | undefined) => boolean;
+  reply: Response | ((url: string, init: RequestInit | undefined) => Response | Promise<Response>);
+}
+
+/** One request the run sent through `DbIo.fetch`. @internal */
+export interface FakeRestCall {
+  readonly url: string;
+  readonly method: string;
+  readonly headers: Readonly<Record<string, string>>;
+  /** The request body as sent, or null when there was none. */
+  readonly body: string | null;
+}
+
+/** An in-memory `DbIo`: a map for the filesystem, a rule table for each effect, and every call recorded. @internal */
+export interface FakeDbIo extends DbIo {
+  files: Map<string, string>;
+  logs: string[];
+  d1Calls: FakeD1Call[];
+  d1Rules: FakeD1Rule[];
+  restRules: FakeRestRule[];
+  /** The local R2 buckets `bucket` answers, by binding. */
+  readonly buckets: Map<string, WritableBackupBucket>;
+  /** The local D1 bindings `database` answers, by binding. */
+  readonly databases: Map<string, BackupDatabase>;
+  bindingCalls: FakeBindingCall[];
+  restCalls: FakeRestCall[];
+  /** Persist paths in close order. */
+  closed: string[];
+  /** Every wait `sleep` was asked for, in order; each one advances `now` by as much. */
+  slept: number[];
+}
 
 /** The rows one statement of `readSchemaModel`'s batch answers with, by which read it is. */
 export function schemaModelRows(
@@ -38,137 +98,7 @@ export function tableInfoAsked(statement: string): string | null {
   return /pragma_table_info\('((?:[^']|'')*)'\)/.exec(statement)?.[1]?.replaceAll("''", "'") ?? null;
 }
 
-/** The table one `sqlite_master` DDL read names, or null when the statement is not one. */
-export function tableSqlAsked(statement: string): string | null {
-  return /FROM sqlite_master WHERE type = 'table' AND name = '((?:[^']|'')*)'/.exec(statement)?.[1]?.replaceAll("''", "'") ?? null;
-}
-
-/** The result set a `tableSqlAsked` statement expects, empty where the table declares nothing. */
-export function tableSqlReply(tableSql: string | null | undefined): Record<string, unknown>[] {
-  return tableSql === null || tableSql === undefined ? [] : [{ sql: tableSql }];
-}
-
-/** What one key-probe statement asks about: the table, the key column, and which probe it is. */
-export function keyProbeAsked(statement: string): { table: string; column: string; asks: "nulls" | "classes" } | null {
-  if (statement.includes("IS NULL LIMIT 1")) {
-    return { table: /FROM "([^"]+)"/.exec(statement)?.[1] ?? "", column: /WHERE "([^"]+)" IS NULL/.exec(statement)?.[1] ?? "", asks: "nulls" };
-  }
-  if (!statement.includes("COUNT(DISTINCT typeof(")) return null;
-  return { table: /FROM "([^"]+)"/.exec(statement)?.[1] ?? "", column: /typeof\("([^"]+)"\)/.exec(statement)?.[1] ?? "", asks: "classes" };
-}
-
-/** The result set one key probe expects, over the rows the table holds: the NULL row, or how many storage classes the column spans. */
-export function keyProbeReply(asks: "nulls" | "classes", rows: readonly Record<string, unknown>[], column: string): Record<string, unknown>[] {
-  if (asks === "nulls")
-    return rows
-      .filter((row) => row[column] === null || row[column] === undefined)
-      .slice(0, 1)
-      .map(() => ({ present: 1 }));
-  return [{ classes: Math.max(new Set(rows.map((row) => storageClass(row[column]))).size, 1) }];
-}
-
-function storageClass(value: unknown): string {
-  if (value === null) return "null";
-  if (value instanceof SqlReal) return "real";
-  if (Array.isArray(value)) return "blob";
-  if (typeof value === "number") return Number.isInteger(value) ? "integer" : "real";
-  return "text";
-}
-
-/** Stored rows as the self-describing projection of `verificationSelect` returns them: value, then `typeof`. */
-export function projectReadRows(rows: readonly Record<string, unknown>[]): Record<string, unknown>[] {
-  return rows.map((row) => {
-    const projected: Record<string, unknown> = {};
-    for (const [name, value] of Object.entries(row)) {
-      const type = storageClass(value);
-      projected[name] =
-        type === "blob"
-          ? (value as readonly number[])
-              .map((byte) => byte.toString(16).padStart(2, "0"))
-              .join("")
-              .toUpperCase()
-          : value instanceof SqlReal
-            ? value.value
-            : value;
-      projected[`forge:type:${name}`] = type;
-    }
-    return projected;
-  });
-}
-
-function sqlOrder(left: unknown, right: unknown): number {
-  const plain = (value: unknown) => (value instanceof SqlReal ? value.value : (value ?? null));
-  const a = plain(left);
-  const b = plain(right);
-  const rank = (value: unknown) => (value === null ? 0 : typeof value === "number" ? 1 : Array.isArray(value) ? 3 : 2);
-  if (rank(a) !== rank(b)) return Math.sign(rank(a) - rank(b));
-  if (typeof a === "number" && typeof b === "number") return Math.sign(a - b);
-  const units = (value: unknown): number[] =>
-    Array.isArray(value) ? (value as number[]) : [...String(value)].map((char) => char.codePointAt(0) ?? 0);
-  const [x, y] = [units(a), units(b)];
-  for (let index = 0; index < Math.min(x.length, y.length); index += 1) {
-    if (x[index] !== y[index]) return Math.sign((x[index] ?? 0) - (y[index] ?? 0));
-  }
-  return Math.sign(x.length - y.length);
-}
-
-function rowOrder(left: readonly unknown[], right: readonly unknown[]): number {
-  for (const [index, cell] of left.entries()) {
-    const order = sqlOrder(cell, right[index]);
-    if (order !== 0) return order;
-  }
-  return 0;
-}
-
-const KEY_REF = /t\."((?:[^"]|"")+)"/g;
-
-const LITERAL = /X'([0-9a-fA-F]*)'|'((?:[^']|'')*)'|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g;
-
-function sqlLiterals(text: string): unknown[] {
-  return [...text.matchAll(LITERAL)].map(([, hex, quoted, number]) =>
-    hex !== undefined
-      ? (hex.match(/../g) ?? []).map((pair) => Number.parseInt(pair, 16))
-      : quoted !== undefined
-        ? quoted.replaceAll("''", "'")
-        : Number(number),
-  );
-}
-
-/** The page a keyset read of `tables` answers, sought and ordered as SQLite would — a row-value seek included; null when the statement is not one. */
-export function keysetPageReply(
-  statement: string,
-  tables: Readonly<Record<string, readonly Record<string, unknown>[]>>,
-): Record<string, unknown>[] | null {
-  const shape =
-    /FROM "((?:[^"]|"")+)" AS t(?: WHERE (\(t\.".*?"\)|t\."(?:[^"]|"")+") > (.*?))? ORDER BY ((?:t\."(?:[^"]|"")+"(?:, )?)+) LIMIT (\d+)$/.exec(
-      statement,
-    );
-  if (shape === null) return null;
-  const [, table = "", seekKeys, seekLiterals, orderKeys = "", limit = "0"] = shape;
-  const names = (text: string) => [...text.matchAll(KEY_REF)].map(([, name = ""]) => name.replaceAll('""', '"'));
-  const order = names(orderKeys);
-  const sought = seekKeys === undefined ? [] : names(seekKeys);
-  const after = seekLiterals === undefined ? [] : sqlLiterals(seekLiterals);
-  if (sought.length !== after.length) throw new Error(`fake keyset read: ${sought.length} key(s) sought past ${after.length} literal(s)`);
-  const rows = [...(tables[table.replaceAll('""', '"')] ?? [])]
-    .filter(
-      (row) =>
-        sought.length === 0 ||
-        rowOrder(
-          sought.map((key) => row[key]),
-          after,
-        ) > 0,
-    )
-    .sort((left, right) =>
-      rowOrder(
-        order.map((key) => left[key]),
-        order.map((key) => right[key]),
-      ),
-    );
-  return projectReadRows(rows.slice(0, Number(limit)));
-}
-
-/** `bytes` as a stream of small chunks, so a reader that needs the whole body at once is caught. */
+/** `bytes` as a stream of small chunks. */
 export function chunkedStream(bytes: Uint8Array, size = 4096): ReadableStream<Uint8Array> {
   let offset = 0;
   return new ReadableStream<Uint8Array>({
@@ -260,7 +190,7 @@ export function r2RestRules(bucket: FakeBackupBucket): FakeRestRule[] {
 }
 
 /** Builds a fake `DbIo` with an optional seed filesystem, its environment holding `REMOTE_ENV` unless `env` replaces it. Unmatched Cloudflare requests fail loudly. */
-export function fakeDbIo(
+export function createFakeDbIo(
   seed: Record<string, string> = {},
   options: { now?: Date; env?: Record<string, string>; homes?: readonly Home[] } = {},
 ): FakeDbIo {
@@ -312,6 +242,9 @@ export function fakeDbIo(
       return text;
     },
     writeText: (p, text) => {
+      files.set(p, text);
+    },
+    writeTextKeepingMode: (p, text) => {
       files.set(p, text);
     },
     readStream: (p) => {
@@ -376,7 +309,7 @@ export function fakeDbIo(
   return io;
 }
 
-/** A `CliIO` that buffers both streams and throws on `exit`, so a command runs in-process. */
+/** A `CliIO` that buffers both streams and throws on `exit`. */
 export function bufferedIO(): CliIO & { out: string[]; err: string[]; code: number | null } {
   const buffer = {
     out: [] as string[],

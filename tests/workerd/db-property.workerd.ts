@@ -22,7 +22,7 @@ async function loadForge() {
   ]);
   return {
     withDbRun: context.withDbRun,
-    analyseMigrations: analysis.analyseMigrations,
+    analyzeMigrations: analysis.analyzeMigrations,
     readTargetFacts: apply.readTargetFacts,
     runMigrate: apply.runMigrate,
     readMigrations: files.readMigrations,
@@ -34,7 +34,7 @@ async function loadForge() {
 
 let forge: Awaited<ReturnType<typeof loadForge>>;
 
-const FORGE = fileURLToPath(new URL("../..", import.meta.url));
+const forgeRoot = fileURLToPath(new URL("../..", import.meta.url));
 const SEEDS = [20261017, 4242] as const;
 const RUNS_PER_SEED = 6;
 const CASE_CONCURRENCY = 1;
@@ -207,7 +207,7 @@ const roots: string[] = [];
 function freshRoot(): string {
   const root = mkdtempSync(join(tmpdir(), "forge-db-property-"));
   roots.push(root);
-  cpSync(join(FORGE, "tests", "fixtures", "db-compose", "wrangler.jsonc"), join(root, "wrangler.jsonc"));
+  cpSync(join(forgeRoot, "tests", "fixtures", "db-compose", "wrangler.jsonc"), join(root, "wrangler.jsonc"));
   mkdirSync(join(root, "config"));
   writeFileSync(join(root, "config", "db.config.ts"), 'export default { schemas: ["schema.sql"] };\n');
   return root;
@@ -278,7 +278,7 @@ async function runPair(pair: SchemaPair, label: string): Promise<Outcome> {
         const facts = await forge.readTargetFacts(run.io, run.home);
         const recorded = new Set(facts.recorded.map((row) => row.appliedName));
         const pending = forge.readMigrations(run).filter((migration) => !recorded.has(migration.name));
-        findings = await forge.analyseMigrations(run, pending, facts.inventory);
+        findings = await forge.analyzeMigrations(run, pending, facts.inventory);
       } catch (error) {
         return outcome("violation", `the analysis refused what compose wrote: ${message(error)}`, { written });
       }

@@ -4,12 +4,22 @@ import { markSafeHtml } from "../../html/html";
 import { ANNOUNCE_FAILURE_ATTR } from "../../ui/contracts/announcer-contract";
 import type { FragmentOptions } from "./types";
 
-// Duplicates `src/ui/core/alert.tsx`'s variant classes: importing them would add a `render/htmx → ui/core`
-// edge that fails `validate-namespace-graph`.
-const SUCCESS_CLASSES =
-  "rounded-2xl border border-status-success-border bg-status-success-subtle px-4 py-3 text-sm text-status-success-subtle-foreground";
-const ERROR_CLASSES =
-  "rounded-2xl border border-status-danger-border bg-status-danger-subtle px-4 py-3 text-sm text-status-danger-subtle-foreground";
+// A copy of `Alert`'s soft success and destructive classes, which `fragment.test.ts` holds equal: importing them adds a
+// `render/htmx → ui/core` edge that fails `validate-namespace-graph`.
+const BANNER_CLASSES = "relative grid gap-1.5 rounded-box border-field py-3 ps-4 pe-4 text-sm";
+const SOFT_SURFACE = "border-(--tone-soft-border) bg-(--tone-soft) text-(--tone-soft-fg) [--focus-ring:var(--color-ring)]";
+const SUCCESS_CLASSES = [
+  BANNER_CLASSES,
+  "[--tone:var(--color-success)] [--tone-fg:var(--color-success-foreground)] [--tone-text:var(--color-success-text)]",
+  "[--tone-soft:var(--color-status-success-subtle)] [--tone-soft-fg:var(--color-status-success-subtle-foreground)] [--tone-soft-border:var(--color-status-success-border)]",
+  SOFT_SURFACE,
+].join(" ");
+const ERROR_CLASSES = [
+  BANNER_CLASSES,
+  "[--tone:var(--color-destructive)] [--tone-fg:var(--color-destructive-foreground)] [--tone-text:var(--color-destructive-text)]",
+  "[--tone-soft:var(--color-status-danger-subtle)] [--tone-soft-fg:var(--color-status-danger-subtle-foreground)] [--tone-soft-border:var(--color-status-danger-border)]",
+  SOFT_SURFACE,
+].join(" ");
 
 /** Renders an HTML success banner with an escaped message and optional custom class. @public */
 export function renderSuccess(message: string, options?: FragmentOptions): SafeHtml {

@@ -33,11 +33,8 @@ export function createErrorPageWith<Bindings = Record<string, unknown>>(
     let stylesheetHref: string | undefined;
     try {
       stylesheetHref = typeof options.stylesheetHref === "function" ? options.stylesheetHref(c) : options.stylesheetHref;
-    } catch {
-      // A failing asset resolver must not break the error page itself.
-    }
+    } catch {}
 
-    // Generated nowhere on this path: without the `createRequestIdMiddleware` there is no id to quote.
     const reference = requestIdCtx.getOptional(c);
 
     const doc = html`<html lang="en">

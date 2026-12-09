@@ -51,6 +51,11 @@ export function findClassDeclarations(source: string): ClassDeclaration[] {
   return out;
 }
 
+/** Every `@source not "…"` path a stylesheet declares, excluding any a comment holds. @internal */
+export function findSourceExclusions(css: string): string[] {
+  return [...maskComments(css).matchAll(/@source\s+not\s+["']([^"']+)["']/g)].flatMap((match) => (match[1] === undefined ? [] : [match[1]]));
+}
+
 /** Every `@source` path a stylesheet declares, excluding `@source not "…"` exclusions and any a comment holds. @public */
 export function findSourceDirectives(css: string): string[] {
   const out: string[] = [];

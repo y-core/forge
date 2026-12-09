@@ -10,9 +10,7 @@ import {
   formatDialQuery,
   formatLightDark,
   listLiveRatios,
-  matchPreset,
-  PRESET_CUSTOM,
-  SCHEME_PRESETS,
+  spellRatio,
   SHAPE_PROPERTIES,
   listScaleVars,
   formatSchemeCss,
@@ -61,31 +59,21 @@ describe("splitLightDark", () => {
     expect(splitLightDark("LIGHT-DARK( var(--a, #fff) , light-dark(#111, #222) )")).toEqual(["var(--a, #fff)", "light-dark(#111, #222)"]);
   });
 
+  it("returns undefined for a value that only starts with a light-dark() call", () => {
+    expect(splitLightDark("light-dark(#fff, #000) var(--x)")).toBeUndefined();
+    expect(splitLightDark("light-dark(a, b))")).toBeUndefined();
+  });
+
   it("returns undefined for an unclosed light-dark() and for an empty value", () => {
     expect(splitLightDark("light-dark(#fff, #000")).toBeUndefined();
     expect(splitLightDark("")).toBeUndefined();
   });
 });
 
-describe("matchPreset", () => {
-  // The client drives a preset → dials → preset loop, which terminates on this round trip naming
-  // the scheme it was handed rather than a second, different one.
-  it("names back every scheme its own dials reproduce", () => {
-    for (const preset of SCHEME_PRESETS) {
-      expect(matchPreset({ ...DEFAULTS, grayHue: preset.grayHue, grayChroma: preset.grayChroma })).toBe(preset);
-    }
-  });
-
-  it("names nothing for dials that sit between schemes", () => {
-    expect(matchPreset({ ...DEFAULTS, grayHue: 120, grayChroma: 77 })).toBeUndefined();
-  });
-});
-
-describe("preset derivation", () => {
-  // Which preset the dials name is derived on every read. Seeding a signal for it would make the
-  // repaint that keeps it current a signal write inside an effect, which the runtime refuses.
-  it("names the custom sentinel for dials that sit between schemes", () => {
-    expect(matchPreset({ ...DEFAULTS, grayHue: 120, grayChroma: 77 })?.id ?? PRESET_CUSTOM).toBe(PRESET_CUSTOM);
+describe("buildTheme at zero gray tint", () => {
+  it("paints the same scheme whatever the gray hue, since the hue then changes no byte of it", () => {
+    const moved = { ...DEFAULTS, grayHue: 120, grayChroma: 0 };
+    expect(formatSchemeCss(buildTheme(moved), moved)).toBe(formatSchemeCss(buildTheme(DEFAULTS), DEFAULTS));
   });
 });
 
@@ -108,10 +96,14 @@ describe("listScaleVars", () => {
   });
 });
 
+describe("spellRatio", () => {
+  it("truncates a ratio just under its floor, so it never prints the floor beside a ✗", () => {
+    expect([spellRatio(4.4996, 4.5), spellRatio(4.5, 4.5), spellRatio(5.199, 4.5)]).toEqual(["4.49:1 ✗", "4.50:1 ✓", "5.19:1 ✓"]);
+  });
+});
+
 describe("listLiveRatios", () => {
-  // No dial position fails a floor, so the failing branch is only reachable from a theme the
-  // customizer cannot produce. Built here rather than swept for, so the branch stays covered.
-  it("marks a pair that misses its floor with ✗", () => {
+  it("marks a pair that misses its floor with ✗, on a theme no dial position produces", () => {
     const theme = buildTheme(DEFAULTS);
     (theme.accent.dark.solid as unknown as string[])[8] = "#fdfdfd";
 
@@ -194,6 +186,21 @@ describe("formatDialQuery — a dial that is not a finite number", () => {
 
     expect(query.includes("NaN")).toBe(false);
     expect(query).toBe(formatDialQuery({}));
+  });
+});
+
+describe("an absent dial", () => {
+  it("reads as its DIALS fallback in the CSS buildTheme paints, exactly as formatDialQuery links it", () => {
+    const fallbacks = Object.fromEntries(DIALS.map((dial) => [dial.field, dial.fallback]));
+    expect({ css: formatSchemeCss(buildTheme({}), {}), query: formatDialQuery({}) }).toEqual({
+      css: formatSchemeCss(buildTheme(fallbacks), fallbacks),
+      query: formatDialQuery(fallbacks),
+    });
+  });
+
+  it("reads a NaN accent dial as its fallback in the painted CSS, not as an achromatic accent", () => {
+    const shipped = { accentHue: 267, accentChroma: 115 };
+    expect(formatSchemeCss(buildTheme({ accentHue: Number.NaN, accentChroma: Number.NaN }), {})).toBe(formatSchemeCss(buildTheme(shipped), {}));
   });
 });
 

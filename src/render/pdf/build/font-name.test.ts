@@ -5,10 +5,8 @@ import { readPostScriptName } from "./font-name";
 
 const sfnt = new Uint8Array(readFileSync("node_modules/@expo-google-fonts/oswald/400Regular/Oswald_400Regular.ttf"));
 
-// A minimal sfnt carrying one `name` record and nothing else — enough for the reader to walk, and
-// the only way to exercise the platform-1 encoding, which no font in `node_modules` here ships.
 function sfntNaming(platform: number, name: string): Uint8Array {
-  const text = platform === 3 ? [...name].flatMap((character) => [0, character.charCodeAt(0)]) : [...name].map((c) => c.charCodeAt(0));
+  const text = platform !== 1 ? [...name].flatMap((character) => [0, character.charCodeAt(0)]) : [...name].map((c) => c.charCodeAt(0));
   const table = new Uint8Array(18 + text.length);
   const record = new DataView(table.buffer);
   record.setUint16(2, 1);
@@ -36,6 +34,10 @@ function sfntNaming(platform: number, name: string): Uint8Array {
 describe("readPostScriptName", () => {
   test("decodes a Windows record as the UTF-16BE the platform writes", () => {
     expect(readPostScriptName(sfntNaming(3, "Inter-Regular"))).toBe("Inter-Regular");
+  });
+
+  test("decodes a Unicode-platform record as UTF-16BE, as the Windows one is", () => {
+    expect(readPostScriptName(sfntNaming(0, "Inter-Regular"))).toBe("Inter-Regular");
   });
 
   test("decodes a Macintosh record as the single byte per character that platform writes", () => {

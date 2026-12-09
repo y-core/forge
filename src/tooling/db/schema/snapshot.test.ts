@@ -1,11 +1,11 @@
 import { describe, expect, it } from "bun:test";
 
-import { fakeDbIo } from "../db.fixture";
+import { createFakeDbIo } from "../db.fixture";
 import { buildSchemaSnapshot, readSchemaSnapshot, SCHEMA_SNAPSHOT_VERSION, writeSchemaSnapshot } from "./snapshot";
 
 describe("read and write", () => {
   it("round-trips, and leaves the bytes alone on a second write", () => {
-    const io = fakeDbIo();
+    const io = createFakeDbIo();
     const snapshot = buildSchemaSnapshot({
       desired: { "config/schema.sql": "d", "node_modules/lib/schema.sql": "a" },
       declared: { "config/schema.sql": ["notes"], "node_modules/lib/schema.sql": ["posts", "posts_user"] },
@@ -25,14 +25,14 @@ describe("read and write", () => {
   });
 
   it("is null when absent, and refuses another version or a broken file", () => {
-    const io = fakeDbIo({ "/v.json": '{"version":99}', "/j.json": "{" });
+    const io = createFakeDbIo({ "/v.json": '{"version":99}', "/j.json": "{" });
     expect(readSchemaSnapshot(io, "/none.json")).toBeNull();
     expect(() => readSchemaSnapshot(io, "/v.json")).toThrow("was written under snapshot version 99");
     expect(() => readSchemaSnapshot(io, "/j.json")).toThrow("is not JSON");
   });
 
   it("refuses the version before this one, and this version written without the names it remembers", () => {
-    const io = fakeDbIo({
+    const io = createFakeDbIo({
       "/five.json": '{"version":5,"desired":{"schema.sql":"d"},"migrationsDigest":"m"}',
       "/six.json": `{"version":${SCHEMA_SNAPSHOT_VERSION},"desired":{"schema.sql":"d"},"migrationsDigest":"m"}`,
     });

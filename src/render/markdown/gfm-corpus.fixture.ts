@@ -1,7 +1,8 @@
 import gfm from "../../../tests/fixtures/markdown/gfm.json";
+import { parseMarkdown } from "./document";
 import { GFM_TASK_LISTS } from "./gfm-task-lists.fixture";
-import { parseMarkdown, renderMarkdownHtml } from "./mod";
-import type { HtmlSchema } from "./mod";
+import { renderMarkdownHtml } from "./html";
+import type { HtmlSchema } from "./types";
 
 /** Every GFM spec example, raw HTML included, with the task list examples, a repeated footnote and a loose task list. */
 export const GFM_CORPUS: readonly string[] = [

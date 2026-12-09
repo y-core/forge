@@ -9,9 +9,9 @@ const present = (node: JSXNode | undefined): boolean => node !== undefined && no
 
 const idRefList = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
 
-// `cloneElement` shallow-merges: spreading `{ type: undefined }` onto `<button type="button">`
-// erases the attribute and leaves a button that submits the surrounding form.
 function definedEntries(candidates: Record<string, unknown>): Record<string, unknown> {
+  // `cloneElement` shallow-merges: spreading `{ type: undefined }` onto `<button type="button">`
+  // erases the attribute and leaves a button that submits the surrounding form.
   return Object.fromEntries(Object.entries(candidates).filter(([, value]) => value !== undefined));
 }
 
@@ -37,8 +37,6 @@ export function cloneAsChild(children: JSXNode, options: AsChildOptions): JSXEle
   const isButton = childType === "button";
   const isAnchor = childType === "a" || (childType === undefined && children.props.href !== undefined);
   const childSlot = children.props["data-slot"];
-  // Either spelling makes an anchor inert: `disabled` from the compound, or an `aria-disabled` the
-  // compound already resolved into the props it is merging.
   const ariaDisabled = options.props["aria-disabled"];
   const inert = options.disabled === true || ariaDisabled === true || ariaDisabled === "true";
 

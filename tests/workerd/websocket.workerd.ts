@@ -23,8 +23,8 @@ function echo(origin: string, path: string): Promise<string> {
   });
 }
 
-// The WebSocket API hides the handshake response, so the headers are read off a raw one.
 function handshakeHead(origin: string, path: string): Promise<string> {
+  // The WebSocket API hides the handshake response, so the headers are read off a raw one.
   const { hostname, port } = new URL(origin);
   return new Promise<string>((resolve, reject) => {
     const socket = connect(Number(port), hostname, () => {
@@ -78,7 +78,7 @@ test.describe("a 101 behind forge's response rebuilds", () => {
     const head = await handshakeHead(served.origin, "/d1-live");
 
     expect(head).toMatch(/^http\/1\.1 101/);
-    // Attribute order carries no meaning in a Set-Cookie (RFC 6265 §5.2), so the set is pinned, not the sequence.
+    // Attribute order carries no meaning in a Set-Cookie (RFC 6265 §5.2), so the set is compared, not the sequence.
     const [pair, ...attributes] = (head.match(/\r\nset-cookie: (d1b=[^\r\n]*)/)?.[1] ?? "").split("; ");
     expect(pair).toMatch(/^d1b=[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{16,64}$/);
     expect(attributes.toSorted()).toEqual(["httponly", "path=/", "samesite=lax", "secure"]);

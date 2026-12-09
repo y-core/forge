@@ -15,7 +15,7 @@ import type { PasskeyListViewProps, PasskeyRow } from "./types";
 
 const AppIcon = createIcon("/assets/icons.svg") as ForgeIcon<"alert">;
 
-const ACCOUNT = createAuthPaths(defineAccountRoutes("/account"));
+const fixedAccount = createAuthPaths(defineAccountRoutes("/account"));
 
 const CREATED_AT = 1735689600000;
 const USED_AT = 1738368000000;
@@ -50,8 +50,8 @@ function passkeys(props: Partial<PasskeyListViewProps> = {}) {
     <PasskeyListView
       rows={[row(credential())]}
       mandatory={false}
-      paths={ACCOUNT}
-      enrollPath={ACCOUNT.passkeyEnroll()}
+      paths={fixedAccount}
+      enrollPath={fixedAccount.passkeyEnroll()}
       backupPrompt={false}
       icon={AppIcon}
       {...props}
@@ -72,7 +72,7 @@ describe("PasskeyListView", () => {
     expect(textOf(html, "span", 'data-ref="credential-label"')).toBe("Work laptop");
   });
 
-  it("falls back to a placeholder name for a credential the visitor never labelled", async () => {
+  it("falls back to a placeholder name for a credential the visitor never labeled", async () => {
     const html = await passkeys({ rows: [row(credential({ label: null }))] });
     expect(textOf(html, "span", 'data-ref="credential-label"')).toBe("Unnamed passkey");
   });
@@ -212,7 +212,7 @@ describe("PasskeyListView paths", () => {
   });
 
   it("renders no hidden token field, which htmx would serialize into the DELETE's URL", async () => {
-    expect(await passkeys()).not.toContain('name="_csrf"');
+    expect(valuesOf(await passkeys(), "name")).toEqual([]);
   });
 
   it("marks its root with the id every row's remove form swaps the re-rendered list over", async () => {
@@ -223,7 +223,6 @@ describe("PasskeyListView paths", () => {
   });
 });
 
-// A token is bound to one path, so a page-level token would 403 every row it was not minted for.
 describe("PasskeyListView and the per-row token", () => {
   it("stamps each row's own token into that row's delete form", async () => {
     const html = await passkeys({ rows: [row(credential()), row(credential({ id: "c2" }), "csrf-2")] });
@@ -233,9 +232,7 @@ describe("PasskeyListView and the per-row token", () => {
     ]);
   });
 
-  // Pinned rather than assumed: the CSRF policy keys on the pathname, so one token per row
-  // authorizes both writes only while both routes stay on the one path.
   it("holds the rename and the remove to one pathname, which is what lets one token cover both", () => {
-    expect(ACCOUNT.passkeyRename({ id: "c1" })).toBe(ACCOUNT.passkeyRemove({ id: "c1" }));
+    expect(fixedAccount.passkeyRename({ id: "c1" })).toBe(fixedAccount.passkeyRemove({ id: "c1" }));
   });
 });

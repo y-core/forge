@@ -27,7 +27,7 @@ const dumps = await listD1Backups(c.env.BACKUPS, { databaseId: c.env.D1_DATABASE
 const page = Response.json(dumps);
 ```
 
-Pass the same `prefix` the backup was given, if it was given one; both default to `DEFAULT_BACKUP_PREFIX` ([`list.ts`](list.ts)).
+Pass the same `prefix` the backup was given, if it was given one; both default to the same prefix ([`list.ts`](list.ts)).
 `databaseId` is the deployed database's id, the one the backup filed its dumps under.
 
 ---

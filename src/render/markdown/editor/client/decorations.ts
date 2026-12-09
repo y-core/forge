@@ -4,11 +4,12 @@ import { Decoration, EditorView, ViewPlugin, WidgetType } from "@codemirror/view
 import type { DecorationSet, ViewUpdate } from "@codemirror/view";
 
 import { toggleTask, unitTaskBoxes } from "../../editing";
-import { draftOf, editTransaction, viewportDraft } from "./commands";
-import { calloutPattern, viewportDialect } from "./dialect";
+import { readDraft, createEditTransaction, viewportDraft } from "./commands";
+import { createCalloutPattern, readQuoteTextStart, viewportDialect } from "./dialect";
 import { topLevelUnits } from "./syntax";
 import type { DialectSpan, DialectSpanCache, DocumentSpan, EditorSyntaxNode } from "./types";
 
+const PRIMARY_BUTTON = 0;
 const ATX_HEADING = /^ATXHeading([1-6])$/;
 const MARKER_NODES = new Set(["EmphasisMark", "StrikethroughMark", "LinkMark", "QuoteMark"]);
 const SETEXT_HEADING: Readonly<Record<string, string>> = { SetextHeading1: "cm-md-h1", SetextHeading2: "cm-md-h2" };
@@ -70,22 +71,24 @@ function isEditable(state: EditorState): boolean {
 /** Flips the task box whose `[` sits at `pos`, or answers null when the state is not editable or `toggleTask` sees no box there. @internal */
 export function toggleTaskAt(state: EditorState, pos: number): TransactionSpec | null {
   if (!isEditable(state)) return null;
-  const edit = toggleTask(draftOf(state), pos);
-  return edit === null ? null : editTransaction(edit, "input");
+  const edit = toggleTask(readDraft(state), pos);
+  return edit === null ? null : createEditTransaction(edit, "input");
 }
 
 class TaskCheckboxWidget extends WidgetType {
   private readonly _checked: boolean;
   private readonly _editable: boolean;
+  private readonly _label: string;
 
-  constructor(checked: boolean, editable: boolean) {
+  constructor(checked: boolean, editable: boolean, label: string) {
     super();
     this._checked = checked;
     this._editable = editable;
+    this._label = label;
   }
 
   override eq(other: TaskCheckboxWidget): boolean {
-    return other._checked === this._checked && other._editable === this._editable;
+    return other._checked === this._checked && other._editable === this._editable && other._label === this._label;
   }
 
   toDOM(view: EditorView): HTMLElement {
@@ -95,10 +98,11 @@ class TaskCheckboxWidget extends WidgetType {
     box.checked = this._checked;
     box.disabled = !this._editable;
     box.tabIndex = -1;
-    box.setAttribute("aria-label", "Task done");
+    box.setAttribute("aria-label", this._label);
     if (!this._editable) return box;
     box.addEventListener("click", (event) => event.preventDefault());
     box.addEventListener("mousedown", (event) => {
+      if (event.button !== PRIMARY_BUTTON) return;
       event.preventDefault();
       const toggle = toggleTaskAt(view.state, view.posAtDOM(box));
       if (toggle) view.dispatch(toggle);
@@ -131,27 +135,32 @@ function addReplace(sink: DecorationSink, from: number, to: number, widget: Widg
 }
 
 /** Locates the `[!kind]` marker opening a blockquote's first line, when the blockquote is a callout. @internal */
-export function calloutMarker(
+export function findCalloutMarker(
   state: EditorState,
   quote: EditorSyntaxNode,
 ): { readonly kind: string; readonly from: number; readonly to: number } | undefined {
-  const match = calloutPattern(state.facet(viewportDialect))?.exec(state.doc.sliceString(quote.from, state.doc.lineAt(quote.from).to));
-  if (!match?.[1]) return undefined;
-  return { kind: match[1].toLowerCase(), from: quote.from + match[0].indexOf("["), to: quote.from + match[0].length };
+  const pattern = createCalloutPattern(state.facet(viewportDialect));
+  if (pattern === null) return undefined;
+  const line = state.doc.lineAt(quote.from);
+  const text = readQuoteTextStart(line.text, quote.from - line.from);
+  const match = text === null ? null : pattern.exec(line.text.slice(text));
+  if (text === null || !match?.[1]) return undefined;
+  const from = line.from + text;
+  return { kind: match[1].toLowerCase(), from, to: from + match[0].length };
 }
 
 /** Reports whether a node lies within the callout marker of the blockquote holding it. @internal */
 export function isCalloutMarker(state: EditorState, node: EditorSyntaxNode): boolean {
   const quote = node.parent?.parent;
   if (quote?.name !== "Blockquote") return false;
-  const marker = calloutMarker(state, quote);
+  const marker = findCalloutMarker(state, quote);
   return marker !== undefined && marker.from <= node.from && node.to <= marker.to;
 }
 
 function taskBoxReader(state: EditorState): (pos: number) => boolean {
   const known = new Set<number>();
   return (pos) => {
-    if (!known.has(pos)) for (const box of unitTaskBoxes(draftOf(state), pos)) known.add(box);
+    if (!known.has(pos)) for (const box of unitTaskBoxes(readDraft(state), pos)) known.add(box);
     return known.has(pos);
   };
 }
@@ -188,11 +197,13 @@ function decorateNode(
     return;
   }
   if (name === "TaskMarker") {
-    if (isTaskBox(from)) addReplace(sink, from, to, new TaskCheckboxWidget(/[xX]/.test(state.doc.sliceString(from, to)), editable));
+    if (!isTaskBox(from)) return;
+    const label = state.doc.sliceString(to, state.doc.lineAt(to).to).trim();
+    addReplace(sink, from, to, new TaskCheckboxWidget(/[xX]/.test(state.doc.sliceString(from, to)), editable, label));
     return;
   }
   if (name === "Blockquote") {
-    const kind = calloutMarker(state, ref)?.kind;
+    const kind = findCalloutMarker(state, ref)?.kind;
     addLines(sink, state, from, to, kind ? `cm-md-callout cm-md-callout-${kind}` : "cm-md-quote");
   }
 }
@@ -268,7 +279,7 @@ class MarkdownDecorations {
 }
 
 /** Creates the view plugin that decorates markdown constructs without changing the text. @internal */
-export function decorations(): Extension {
+export function createMarkdownDecorations(): Extension {
   const plugin = ViewPlugin.fromClass(MarkdownDecorations, { decorations: (value) => value.all });
   return [viewportDraft, plugin, EditorView.atomicRanges.of((view) => view.plugin(plugin)?.atomic ?? Decoration.none)];
 }

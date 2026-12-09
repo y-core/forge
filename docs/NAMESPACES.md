@@ -121,7 +121,7 @@ in this document.
 nothing imports it, and it contributes no edges.
 
 **`tooling` is a container, not a namespace.** No `mod.ts` sits at the container root: each child owns its own subpath and is its own namespace.
-`resolveNamespaces` matches by longest directory prefix, so a `tooling` namespace rooted at `src/tooling/` would swallow every one of them. The
+`findNamespaces` matches by longest directory prefix, so a `tooling` namespace rooted at `src/tooling/` would swallow every one of them. The
 container earns its name a second way: **every module under it qualifies for the build-time exemption** ([`LIBRARY_ARCHITECTURE.md`][la-1e] §1e), so
 a Worker-reachable module under `src/tooling/` is a visible contradiction rather than an argument to re-litigate.
 
@@ -376,7 +376,7 @@ import the helper and deploy the relaxed function beside it. `forge.devOnly` lis
 
 **A hook keeps its public signature and takes no relaxation.** The relaxation enters through an `@internal` function taking it as its last
 parameter, bound where the `#relax` import is read — passed in by the hook, as `createRateLimiter` does to `limitRequests`, or bound as its own
-default, as `withExtraOrigins` does — and never as a public function's default parameter, which a consumer reaches. No barrel exports it.
+default, as `appendExtraOrigins` does — and never as a public function's default parameter, which a consumer reaches. No barrel exports it.
 
 **The check holds it in three places**: `validate-dev-boundary` fails a production module importing a `*.dev.ts` (rule B) and a value import of a
 dev-only subpath outside one (rule C), through `#` specifiers too; `validate-dev-bundle` proves the built bundle on the `scheduled` tier; and
@@ -408,7 +408,8 @@ calling the component, so the renderer lowers the tree itself, and recognizing a
 which is why `render/pdf` is not a leaf. The runtime is its own because TypeScript resolves the `JSX` namespace through `jsxImportSource`:
 `@y-core/forge/render/pdf/jsx-runtime` admits a component answering with a `PdfElement` and declares no intrinsic elements, so `<div>` is a mistake
 rather than a fallback. Widening `./render/jsx/jsx-runtime` instead would let a PDF component stand where `renderToString` is called, which is the
-guarantee that runtime exists to keep.
+guarantee that runtime exists to keep. The renderer publishes `@y-core/forge/render/pdf/jsx-dev-runtime` beside it, because the development
+transform imports that subpath under the same `jsxImportSource`.
 
 **Inside `render/pdf`, components carry bare names.** `Text`, `Row`, `Stack` and `Box` are the spelling, and this is a deliberate carve-out from
 [`CODE_RULES.md`][cr-7] §7's domain-word requirement: the namespace qualifier is the domain word at every call site, and `pdf.Text` reads as a
@@ -428,11 +429,18 @@ renders it, so that the bound is visible in the code rather than discovered in p
 is not a property of the file. The default therefore follows the one thing that decides whether the output can conform at all, and a caller who
 embeds a face gets an accessible document without a second option.
 
+**`defaultFont` is the one way to set a whole document's face.** A `fonts` entry is a name-to-face lookup with no role or weight, so a face
+supplied for one `Text({ font })` run never becomes the default. The form components take no `font` prop, because the letterhead, title, intro and
+subtitle come from `PdfDocument` and have no props to carry one.
+
 **A word wider than its column overflows rather than being cut mid-word**, because in a legal document a silently broken word reads as a different
 word. `breakWord` is the per-run opt-in, for a run where a cut is the lesser evil.
 
 **PDF/A-1 is not admitted.** It is a PDF 1.4 part, and it forbids both the cross-reference stream and the object streams that make a tagged file
 affordable. Admitting it would mean a second, worse writer path for an obsolete part.
+
+**An archival render refuses a `mailto` link.** An archived file has to render on its own, and a `mailto` address resolves only through a mail
+client.
 
 **`@y-core/forge/render/markdown` holds the CommonMark and GFM engine and the dialect constructs any app could compose, and nothing that decides
 what a particular app's markdown means.** A construct is parameterized wherever an app would differ: callout kinds are an argument, an embed's id is

@@ -7,6 +7,7 @@ import { Forge } from "../app/forge-app";
 import { createKeyRingResolver } from "../crypto/keyring/resolver";
 import { importKeyRing } from "../crypto/keyring/ring";
 import type { KeyRingResolver } from "../crypto/keyring/types";
+import { createTestContext } from "../testing/context";
 import { mapHandler } from "../testing/route";
 import { createAnonymousSession } from "./anonymous";
 import { createSignedCookie } from "./cookie";
@@ -15,7 +16,7 @@ import type { AnonymousSessionOptions, SessionKVBinding } from "./types";
 
 const SECRET = "c15f22e5e9af45d15e1068ac2186b479735f5c60e4fc302f8916ab67aaf6b2c6";
 
-function fakeSessionKV() {
+function createFakeSessionKV() {
   const data = new Map<string, string>();
   const kv: SessionKVBinding = {
     get: async (key) => data.get(key) ?? null,
@@ -69,7 +70,7 @@ function rotatingApp(secrets: [string, ...string[]], reissue?: boolean) {
 
 describe("createAnonymousSession — KV mode", () => {
   it("sets an id-only cookie on write; session data never appears in the cookie", async () => {
-    const { kv, data } = fakeSessionKV();
+    const { kv, data } = createFakeSessionKV();
     const app = makeApp();
 
     const res = await app.request("/save", { method: "POST" }, { SESSION_SECRET: SECRET, SESSIONS: kv });
@@ -84,7 +85,7 @@ describe("createAnonymousSession — KV mode", () => {
   });
 
   it("round-trips the session across requests via the cookie", async () => {
-    const { kv } = fakeSessionKV();
+    const { kv } = createFakeSessionKV();
     const app = makeApp();
     const env = { SESSION_SECRET: SECRET, SESSIONS: kv };
 
@@ -96,7 +97,7 @@ describe("createAnonymousSession — KV mode", () => {
   });
 
   it("emits a Secure cookie by default (secure omitted)", async () => {
-    const { kv } = fakeSessionKV();
+    const { kv } = createFakeSessionKV();
     const app = new Forge<Env>();
     app.use("*", createAnonymousSession<Env>({ ring: envRing, kv: (env) => env.SESSIONS }));
     mapHandler(app, "POST", "/save", (context) => {
@@ -109,7 +110,7 @@ describe("createAnonymousSession — KV mode", () => {
   });
 
   it("names the default cookie __Host-session, with Path=/, Secure and no Domain", async () => {
-    const { kv } = fakeSessionKV();
+    const { kv } = createFakeSessionKV();
     const res = await rotatingApp([SECRET]).request("/save", { method: "POST" }, { SESSIONS: kv });
     const header = res.headers.get("set-cookie") ?? "";
     expect(header.startsWith("__Host-session=")).toBe(true);
@@ -119,7 +120,7 @@ describe("createAnonymousSession — KV mode", () => {
   });
 
   it("does not read a validly signed session sent under the unprefixed __session name", async () => {
-    const { kv } = fakeSessionKV();
+    const { kv } = createFakeSessionKV();
     const legacy = createAnonymousSession<{ SESSIONS: SessionKVBinding }>({
       cookieName: "__session",
       ring: () => importKeyRing([SECRET]),
@@ -141,7 +142,7 @@ describe("createAnonymousSession — KV mode", () => {
 
   it("caches the built middleware per env object identity", async () => {
     let storageBuilds = 0;
-    const { kv } = fakeSessionKV();
+    const { kv } = createFakeSessionKV();
     const countingKvResolver = () => {
       storageBuilds++;
       return kv;
@@ -162,7 +163,7 @@ describe("createAnonymousSession — KV mode", () => {
 
   it("resolves its key ring once per env object", async () => {
     let ringCalls = 0;
-    const { kv } = fakeSessionKV();
+    const { kv } = createFakeSessionKV();
     const app = new Forge<Env>();
     app.use(
       "*",
@@ -183,8 +184,25 @@ describe("createAnonymousSession — KV mode", () => {
     expect({ callsUnderOneEnv, callsAfterSecondEnv: ringCalls }).toEqual({ callsUnderOneEnv: 1, callsAfterSecondEnv: 2 });
   });
 
+  it("resolves its key ring on every request where env is not an object, having nothing to cache on", async () => {
+    let ringCalls = 0;
+    const middleware = createAnonymousSession<string>({
+      ring: () => {
+        ringCalls++;
+        return importKeyRing([SECRET]);
+      },
+      storage: "cookie",
+    });
+
+    for (let i = 0; i < 3; i++) {
+      const context = createTestContext<string>(new Request("https://example.com/"), { env: "not-an-object" });
+      await middleware(context, () => Promise.resolve(new Response("ok")));
+    }
+    expect(ringCalls).toBe(3);
+  });
+
   it("hands the kv resolver the env alone, so a binding cannot be keyed on one request's host", () => {
-    const { kv } = fakeSessionKV();
+    const { kv } = createFakeSessionKV();
     const kvByHost = new Map([["tenant.example", kv]]);
     // @ts-expect-error -- the resolver is cached per env, so it is given no request to read
     const refused: AnonymousSessionOptions<Env>["kv"] = (c: { url: URL }) => kvByHost.get(c.url.host) ?? kv;
@@ -193,8 +211,8 @@ describe("createAnonymousSession — KV mode", () => {
 
   describe("multi-tenant KV isolation", () => {
     it("does not serve tenant A's session data to tenant B when the key ring and cookie name match", async () => {
-      const tenantA = fakeSessionKV();
-      const tenantB = fakeSessionKV();
+      const tenantA = createFakeSessionKV();
+      const tenantB = createFakeSessionKV();
       const app = makeApp();
 
       const envA: Env = { SESSION_SECRET: SECRET, SESSIONS: tenantA.kv };
@@ -214,8 +232,8 @@ describe("createAnonymousSession — KV mode", () => {
     });
 
     it("writes each tenant's session into its own KV namespace", async () => {
-      const tenantA = fakeSessionKV();
-      const tenantB = fakeSessionKV();
+      const tenantA = createFakeSessionKV();
+      const tenantB = createFakeSessionKV();
       const app = makeApp();
 
       await app.request("/save", { method: "POST" }, { SESSION_SECRET: SECRET, SESSIONS: tenantA.kv });
@@ -227,7 +245,7 @@ describe("createAnonymousSession — KV mode", () => {
   });
 
   it("deletes the old KV record when a sign-in regenerates the id with deletion", async () => {
-    const { kv, data } = fakeSessionKV();
+    const { kv, data } = createFakeSessionKV();
     const app = makeApp();
     mapHandler(app, "POST", "/sign-in", (context) => {
       sessionCtx.get(context).regenerateId(true);
@@ -250,7 +268,7 @@ describe("createAnonymousSession — KV mode", () => {
   });
 
   it("rejects a short secret with the exact error", async () => {
-    const { kv } = fakeSessionKV();
+    const { kv } = createFakeSessionKV();
     const app = new Forge<Env>();
     app.setOnError((err) => new Response(err.message, { status: 500 }));
     app.use("*", createAnonymousSession<Env>({ ring: envRing, kv: (env) => env.SESSIONS }));
@@ -263,10 +281,8 @@ describe("createAnonymousSession — KV mode", () => {
 });
 
 describe("createAnonymousSession — key rotation", () => {
-  // No flag is passed here: the factory derives `rotating` from the ring it resolved, which is
-  // what keeps a rotation from silently never completing.
   it("re-issues a cookie signed under a retired key under the ring's active key", async () => {
-    const { kv } = fakeSessionKV();
+    const { kv } = createFakeSessionKV();
     const OLD = "3e8f0241998536b82050a9b2cdb21c47ee4215e1bd4ec7a04ec2ad348757f370";
     const NEW = "17205855bdb251c4096292802c9a3aa04af4e27a549226c829204ab1fce2ea22";
 
@@ -283,14 +299,12 @@ describe("createAnonymousSession — key rotation", () => {
     const after = await rotatingApp([NEW]).request("/read", { headers: { cookie: issued } }, { SESSIONS: kv });
     expect(await after.json()).toEqual({ settings: { theme: "dark" } });
 
-    // `issued !== sent` alone passes even where every response re-issues, and the year-long `maxAge`
-    // this factory sets puts an epoch second in the signature — so a third request is what proves it.
     const settled = await rotatingApp([NEW, OLD]).request("/quiet", { headers: { cookie: issued } }, { SESSIONS: kv });
     expect(settled.headers.get("set-cookie")).toBeNull();
   });
 
   it("forwards reissue to the middleware", async () => {
-    const { kv } = fakeSessionKV();
+    const { kv } = createFakeSessionKV();
     const seeded = await rotatingApp([SECRET]).request("/save", { method: "POST" }, { SESSIONS: kv });
     const sent = (seeded.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
 
@@ -301,8 +315,6 @@ describe("createAnonymousSession — key rotation", () => {
     expect(reissued.headers.getSetCookie()).toHaveLength(1);
   });
 
-  // The empty-name throw stays ahead of the storage pair, so a call missing both still names the
-  // one a developer can see in front of them.
   it("refuses an empty cookie name", () => {
     expect(() => createAnonymousSession({ cookieName: "", ring: () => importKeyRing([SECRET]) })).toThrow(
       "createAnonymousSession: cookieName must not be empty",
@@ -316,7 +328,7 @@ describe("createAnonymousSession — key rotation", () => {
   });
 
   it("refuses a KV ttlSeconds below 60 at construction, and accepts 60", () => {
-    const kv = () => fakeSessionKV().kv;
+    const kv = () => createFakeSessionKV().kv;
     expect(() => createAnonymousSession({ ring: () => importKeyRing([SECRET]), kv, ttlSeconds: 59 })).toThrow(
       "createAnonymousSession: ttlSeconds is 59, below the 60-second floor",
     );
@@ -324,7 +336,7 @@ describe("createAnonymousSession — key rotation", () => {
   });
 
   it("refuses a maxAge below 60 where it is the defaulted KV ttlSeconds", () => {
-    const kv = () => fakeSessionKV().kv;
+    const kv = () => createFakeSessionKV().kv;
     expect(() => createAnonymousSession({ ring: () => importKeyRing([SECRET]), kv, maxAge: 59 })).toThrow(
       "createAnonymousSession: maxAge is 59, below the 60-second floor",
     );
@@ -332,7 +344,7 @@ describe("createAnonymousSession — key rotation", () => {
   });
 
   it("refuses a KV ttlSeconds or defaulted maxAge that is NaN", () => {
-    const kv = () => fakeSessionKV().kv;
+    const kv = () => createFakeSessionKV().kv;
     expect(() => createAnonymousSession({ ring: () => importKeyRing([SECRET]), kv, ttlSeconds: Number.NaN })).toThrow(
       "createAnonymousSession: ttlSeconds is NaN",
     );
@@ -367,19 +379,19 @@ describe("createAnonymousSession — key rotation", () => {
     });
 
     it(`refuses a KV maxAge of ${maxAge} at the call where ttlSeconds carries the KV lifetime`, () => {
-      const kv = () => fakeSessionKV().kv;
+      const kv = () => createFakeSessionKV().kv;
       expect(() => createAnonymousSession({ ring: () => importKeyRing([SECRET]), kv, ttlSeconds: 3600, maxAge })).toThrow(new Error(message));
     });
   }
 
   it("accepts a maxAge of one second, the floor, under either storage", () => {
-    const kv = () => fakeSessionKV().kv;
+    const kv = () => createFakeSessionKV().kv;
     expect(() => createAnonymousSession({ ring: () => importKeyRing([SECRET]), storage: "cookie", maxAge: 1 })).not.toThrow();
     expect(() => createAnonymousSession({ ring: () => importKeyRing([SECRET]), kv, ttlSeconds: 3600, maxAge: 1 })).not.toThrow();
   });
 
   it("refuses a call naming both kv and cookie storage", () => {
-    const kv = () => fakeSessionKV().kv;
+    const kv = () => createFakeSessionKV().kv;
     expect(() => createAnonymousSession({ ring: () => importKeyRing([SECRET]), kv, storage: "cookie" })).toThrow(
       'createAnonymousSession: pass either `kv` or `storage: "cookie"`, not both',
     );
@@ -498,7 +510,7 @@ describe("createAnonymousSession — the maxAge it carries", () => {
       sessionCtx.get(context).set("theme", "dark");
       return new Response("saved");
     });
-    const res = await app.request("/save", { method: "POST" }, { SESSION_SECRET: SECRET, SESSIONS: fakeSessionKV().kv });
+    const res = await app.request("/save", { method: "POST" }, { SESSION_SECRET: SECRET, SESSIONS: createFakeSessionKV().kv });
     const announced = res.headers
       .getSetCookie()
       .flatMap((header) => header.split("; "))
@@ -506,8 +518,8 @@ describe("createAnonymousSession — the maxAge it carries", () => {
     return { maxAge: session.maxAge, announced };
   }
 
-  it("carries one year in seconds by default, the Max-Age its cookie announces", async () => {
-    expect(await announcedMaxAge({})).toEqual({ maxAge: 31_536_000, announced: "Max-Age=31536000" });
+  it("carries 180 days in seconds by default, the Max-Age its cookie announces", async () => {
+    expect(await announcedMaxAge({})).toEqual({ maxAge: 15_552_000, announced: "Max-Age=15552000" });
   });
 
   it("carries the maxAge it was given, the Max-Age its cookie announces", async () => {
@@ -536,14 +548,14 @@ describe("createAnonymousSession single mount", () => {
   }
 
   it("throws when an explicit session middleware follows it", async () => {
-    const { kv } = fakeSessionKV();
+    const { kv } = createFakeSessionKV();
     const res = await (await mountedApp("anonymous-first")).request("/save", { method: "POST" }, { SESSION_SECRET: SECRET, SESSIONS: kv });
     expect(res.status).toBe(500);
     expect(await res.text()).toBe(ALREADY_SET);
   });
 
   it("throws when it follows an explicit session middleware, writing no KV record", async () => {
-    const { kv, data } = fakeSessionKV();
+    const { kv, data } = createFakeSessionKV();
     const res = await (await mountedApp("explicit-first")).request("/save", { method: "POST" }, { SESSION_SECRET: SECRET, SESSIONS: kv });
     expect(res.status).toBe(500);
     expect(await res.text()).toBe(ALREADY_SET);
@@ -551,7 +563,7 @@ describe("createAnonymousSession single mount", () => {
   });
 
   it("throws on a session swapped by the handler, writing no KV record", async () => {
-    const { kv, data } = fakeSessionKV();
+    const { kv, data } = createFakeSessionKV();
     const app = new Forge<Env>();
     app.setOnError((err) => new Response(err.message, { status: 500 }));
     app.use("*", createAnonymousSession<Env>({ ring: envRing, kv: (env) => env.SESSIONS }));
@@ -628,11 +640,11 @@ describe("createAnonymousSession — the env a resolver is handed", () => {
       }),
     );
     mapHandler(app, "GET", "/", () => new Response("reached"));
-    const env = { SESSION_SECRET: SECRET, SESSIONS: fakeSessionKV().kv };
+    const env = { SESSION_SECRET: SECRET, SESSIONS: createFakeSessionKV().kv };
     const bodies = [];
     for (let i = 0; i < 3; i++) bodies.push(await (await app.request("/", {}, env)).text());
     const underOneEnv = { rings, kvs };
-    await app.request("/", {}, { SESSION_SECRET: SECRET, SESSIONS: fakeSessionKV().kv });
+    await app.request("/", {}, { SESSION_SECRET: SECRET, SESSIONS: createFakeSessionKV().kv });
     expect({ bodies, underOneEnv, afterAnother: { rings, kvs } }).toEqual({
       bodies: ["reached", "reached", "reached"],
       underOneEnv: { rings: 1, kvs: 1 },

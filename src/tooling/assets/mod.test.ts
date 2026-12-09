@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from "bun:test";
 
-import { createConsumerInstall, entrySource, OPTIONAL_PEERS, peerSource, TYPECHECK_TIMEOUT } from "./consumer.fixture";
+import { createConsumerInstall, entrySource, optionalPeers, peerSource, TYPECHECK_TIMEOUT } from "./consumer.fixture";
 
 const consumer = createConsumerInstall("forge-assets-consumer");
 
@@ -12,9 +12,9 @@ describe("the tooling/assets entry, type-checked by a consumer with no optional 
   it(
     "cannot resolve any optional peer, so a clean check is not one the peers made",
     () => {
-      const { status, output } = consumer.typecheck(peerSource(OPTIONAL_PEERS));
+      const { status, output } = consumer.typecheck(peerSource(optionalPeers));
       expect(status).not.toBe(0);
-      for (const peer of OPTIONAL_PEERS) expect(output).toContain(`Cannot find module '${peer}'`);
+      for (const peer of optionalPeers) expect(output).toContain(`Cannot find module '${peer}'`);
     },
     TYPECHECK_TIMEOUT,
   );

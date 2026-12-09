@@ -3,15 +3,22 @@ import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { checkResult } from "../../../src/tooling/gate/finding";
-import { checkDocs as checkEveryDoc, type DocsCheckConfig, findCodeFences, stripFences, validateNoRot } from "./docs";
+import { createCheckResult } from "../../../src/tooling/gate/finding";
+import {
+  checkDocs as checkEveryDoc,
+  type DocsCheckOptions,
+  findCodeFences,
+  parseSections,
+  stripFences,
+  validateFrontmatter,
+  validateNoRot,
+} from "./docs";
 import { DOC_STANDARD_LEVELS } from "./docs-style";
 
-// The documentation-standard rules are held by `docs-style.test.ts`; each case here reads only the rules it names.
-function checkDocs(config: DocsCheckConfig) {
+function checkDocs(config: DocsCheckOptions) {
   const result = checkEveryDoc(config);
   const findings = result.findings.filter((finding) => finding.rule === undefined || !(finding.rule in DOC_STANDARD_LEVELS));
-  return checkResult(findings, result.summary);
+  return createCheckResult(findings, result.summary);
 }
 
 const roots: string[] = [];
@@ -118,8 +125,7 @@ describe("checkDocs() — nested document discovery", () => {
   });
 });
 
-describe("checkDocs() — the size bands", () => {
-  // AGENT_GUIDE.md §6a: the bands size the numbered documents; a README's length tracks the tasks it teaches.
+describe("checkDocs() — the size bands, which size the numbered documents and never a README", () => {
   const long = Array.from({ length: 40 }, (_, i) => `Line ${i}.`).join("\n\n");
   const sized = (root: string) =>
     checkDocs({ root, packageName: "@y-core/forge", exports: {}, sizeWarn: 20, sizeFail: 40 }).findings.filter((finding) =>
@@ -361,6 +367,72 @@ describe("checkDocs() — frontmatter keys", () => {
   });
 });
 
+describe("validateFrontmatter()", () => {
+  const judge = (frontmatter: string, required: { key: string; values: string[] }[] = []) =>
+    validateFrontmatter("docs/A.md", `---\n${frontmatter}\n---\n\nBody.\n`, 40, required).map((finding) => finding.message);
+
+  it("refuses a document with no frontmatter, and one whose frontmatter never closes", () => {
+    expect(validateFrontmatter("docs/A.md", "# A\n", 40).map((finding) => finding.message)).toEqual(["missing YAML frontmatter"]);
+    expect(validateFrontmatter("docs/A.md", "---\ntitle: A\n", 40).map((finding) => finding.message)).toEqual(["unterminated YAML frontmatter"]);
+  });
+
+  it("refuses a blank `title` rather than reading the next line as its value", () => {
+    expect(judge("title:\ndescription: One sentence.")).toEqual(["frontmatter is missing `title`"]);
+  });
+
+  it("refuses a blank `description` rather than reading the next line as its value", () => {
+    expect(judge("description:\ntitle: A")).toEqual(["frontmatter is missing `description`"]);
+  });
+
+  it("refuses a blank required key rather than reading the next line as its value", () => {
+    expect(judge("audience:\ntitle: consumer\ndescription: One sentence.", [{ key: "audience", values: ["consumer"] }])).toEqual([
+      "frontmatter is missing `audience` — one of `consumer`",
+    ]);
+  });
+
+  it.each([">", "|", ">-", "|+"])("refuses a `description: %s` block scalar, whose folded text it cannot measure", (indicator) => {
+    expect(judge(`title: A\ndescription: ${indicator}\n  ${"word ".repeat(20)}`)).toEqual([
+      "frontmatter `description` is a block scalar — write it on one line",
+    ]);
+  });
+
+  it("refuses a `title` block scalar", () => {
+    expect(judge("title: >\n  A\ndescription: One sentence.")).toEqual(["frontmatter `title` is a block scalar — write it on one line"]);
+  });
+
+  it("refuses a description over the maximum, quotes aside", () => {
+    expect(judge(`title: A\ndescription: "${"x".repeat(41)}"`)).toEqual(["frontmatter `description` is 41 chars (max 40) — one sentence"]);
+    expect(judge(`title: A\ndescription: "${"x".repeat(40)}"`)).toEqual([]);
+  });
+});
+
+describe("parseSections()", () => {
+  const judge = (...headings: string[]) => parseSections("docs/A.md", headings).findings.map((finding) => [finding.line, finding.message]);
+
+  it("passes sections numbered `N.` and subsections numbered under their parent", () => {
+    expect(judge("## 1. One", "### 1a. Sub", "## 10. Ten", "### 10a. Sub")).toEqual([]);
+  });
+
+  it("refuses a dot-notation heading and an unnumbered one", () => {
+    expect(judge("## 1.2 Dotted", "## Plain")).toEqual([
+      [1, "dot-notation heading `1.2 Dotted` — use `Na.`"],
+      [2, "unnumbered heading `Plain` — every section needs a citable number"],
+    ]);
+  });
+
+  it("refuses a section number used twice, naming the first", () => {
+    expect(judge("## 1. One", "## 1. Again")).toEqual([[2, "duplicate section number `1` (first seen at line 1)"]]);
+  });
+
+  it("refuses a subsection whose number only opens with its parent's digits", () => {
+    expect(judge("## 1. One", "### 10a. Sub")).toEqual([[2, "`### 10a.` is not prefixed by its parent `## 1.`"]]);
+  });
+
+  it("refuses a subsection under another section's number", () => {
+    expect(judge("## 2. Two", "### 1a. Sub")).toEqual([[2, "`### 1a.` is not prefixed by its parent `## 2.`"]]);
+  });
+});
+
 describe("checkDocs() — a required frontmatter key", () => {
   const AUDIENCE = [{ dir: ".decisions", key: "audience", values: ["consumer", "internal"] }];
   const withRule = (root: string) =>
@@ -384,9 +456,7 @@ describe("checkDocs() — a required frontmatter key", () => {
     expect(withRule(repo("audience: consumers\n"))).toEqual(["frontmatter `audience: consumers` is not one of `consumer` and `internal`"]);
   });
 
-  // The same check validates the fleet canon and every consumer's own `docs/`, none of which can
-  // carry a key one repository decided to require.
-  it("leaves a repository that configures no rule exactly as it was", () => {
+  it("leaves a repository that configures no rule exactly as it was, its closed key set included", () => {
     expect(messages(repo(""))).toEqual([]);
     expect(messages(repo("audience: consumer\n"))).toEqual(["unexpected frontmatter key `audience` — `title` and `description` only"]);
   });
@@ -1055,15 +1125,13 @@ describe("checkDocs() — agreementDirs", () => {
     "",
   ].join("\n");
 
-  it("holds a tree outside this repository's own docs to Quick Reference agreement", () => {
+  it("holds a tree outside this repository's own docs to Quick Reference agreement and to no citation or path rule", () => {
     const root = fixtureRoot({
       ".decisions/governance/TESTING.md": doc("Testing", "Body."),
       "CLAUDE.md": soleIndex,
       "warden/canon/shared/AGENT_GUIDE.md": canon,
     });
 
-    // Only the agreement finding: the canon is governed prose, but the citation and path rules are
-    // written against a repository's own conventions and are not the canon's to answer.
     expect(checkDocs({ root, packageName: "@y-core/forge", exports: {}, agreementDirs: ["warden/canon"] }).findings.map((f) => f.message)).toEqual([
       "Quick Reference §1 says `governance versus implementation` where the heading says `the canon versus this repository's docs` — one of the two is stale",
     ]);
@@ -1166,6 +1234,50 @@ describe("checkDocs() — binding a subpath to its governance", () => {
   });
 });
 
+describe("checkDocs() — a cited subpath is reachable through the exports", () => {
+  const judge = (body: string, options: Partial<DocsCheckOptions> = {}, files: Record<string, string> = {}) => {
+    const root = fixtureRoot({ ".decisions/governance/TESTING.md": doc("Testing", body), "CLAUDE.md": soleIndex, ...files });
+    return checkDocs({ root, packageName: "@y-core/forge", exports: {}, unboundSubpaths: ["./icons/*"], ...options }).findings.map(
+      (finding) => finding.message,
+    );
+  };
+
+  it("refuses a subpath the exports map does not publish", () => {
+    expect(judge("Read `@y-core/forge/absent` first.")).toEqual(["`@y-core/forge/absent` is not reachable through package.json exports"]);
+  });
+
+  it("passes a subpath `documentedNonExports` names", () => {
+    expect(judge("Read `@y-core/forge/absent` first.", { documentedNonExports: ["./absent"] })).toEqual([]);
+  });
+
+  it("resolves a wildcard export through its target file, refusing one whose file is absent", () => {
+    const exports = { "./icons/*": "./src/icons/*.ts" };
+    const files = { "src/icons/check.ts": "export const CHECK = 1;\n" };
+
+    expect(judge("Use `@y-core/forge/icons/check`.", { exports }, files)).toEqual([]);
+    expect(judge("Use `@y-core/forge/icons/cross`.", { exports }, files)).toEqual([
+      "`@y-core/forge/icons/cross` is not reachable through package.json exports",
+    ]);
+  });
+});
+
+describe("checkDocs() — an extra directory entry naming one document", () => {
+  it("holds that document to the prose rules and leaves its siblings unread", () => {
+    const root = fixtureRoot({
+      ".decisions/governance/TESTING.md": doc("Testing", "Body."),
+      "CLAUDE.md": soleIndex,
+      "notes/ONE.md": "# One\n\nRatified on 2026-01-01.\n",
+      "notes/OTHER.md": "# Other\n\nRatified on 2026-02-02.\n",
+    });
+
+    const result = checkDocs({ root, packageName: "@y-core/forge", exports: {}, extraDirs: ["notes/ONE.md"] });
+
+    expect(result.findings.map((finding) => [finding.file, finding.message])).toEqual([
+      ["notes/ONE.md", "calendar date `2026-01-01` — governing docs carry no history"],
+    ]);
+  });
+});
+
 describe("findCodeFences()", () => {
   it("reports each fence's info-string language and the markdown line its body starts on", () => {
     const source = [
@@ -1234,6 +1346,14 @@ describe("findCodeFences()", () => {
 
   it("splits the info-string words after the language into flags", () => {
     expect(findCodeFences(["```ts  nocheck", "bad;", "```"].join("\n"))).toEqual([{ lang: "ts", flags: ["nocheck"], line: 2, body: "bad;" }]);
+  });
+});
+
+describe("validateNoRot — ticket identifiers", () => {
+  it("fails a prose line carrying a ticket identifier", () => {
+    expect(validateNoRot("docs/A.md", ["Intro.", "Closed by AB12-3."]).map((finding) => [finding.line, finding.message])).toEqual([
+      [2, "ticket identifier `AB12-3` — governing docs carry no task IDs"],
+    ]);
   });
 });
 

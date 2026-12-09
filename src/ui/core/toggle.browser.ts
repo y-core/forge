@@ -20,8 +20,6 @@ test.describe("Toggle", () => {
     expect(await state(page)).toEqual({ tag: "INPUT", type: "checkbox", checked: false, slot: "toggle" });
   });
 
-  // No `resume()` anywhere in this file: that is the assertion. The platform toggles the checkbox,
-  // and `:has(:checked)` paints the label — there is nothing left for a controller to do.
   test("flips on a click on the label, with no client runtime loaded", async ({ page }) => {
     await mount(page, await render(Toggle({ id: "bold", children: "Bold" })));
 

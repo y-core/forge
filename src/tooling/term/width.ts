@@ -21,7 +21,6 @@ const RE_ANSI_STICKY = new RegExp(ANSI_PATTERN, "y");
 const EMOJI_ATOM =
   "(?:\\p{Regional_Indicator}\\p{Regional_Indicator}|(?:\\p{Emoji_Presentation}|\\p{Extended_Pictographic}\\uFE0F)\\p{Emoji_Modifier}?)";
 
-// A whole sequence: atoms joined by ZWJ, which a terminal draws as a single cluster.
 const RE_EMOJI_STICKY = new RegExp(`${EMOJI_ATOM}(?:\\u200D${EMOJI_ATOM})*`, "uy");
 
 // Combining marks, variation selectors and diacritics: zero width, because a terminal draws them
@@ -75,6 +74,8 @@ const WIDE: readonly (readonly [number, number])[] = [
   [0xf900, 0xfaff],
   [0xff00, 0xff60],
   [0xffa0, 0xffef],
+  [0x20000, 0x2fffd],
+  [0x30000, 0x3fffd],
 ];
 
 const ZERO_WIDTH: readonly number[] = [0x200b, 0x200c, 0x200d, 0x2060, 0x2061, 0x2062, 0x2063, 0x2064, 0xfeff];
@@ -87,7 +88,7 @@ function inRanges(code: number, ranges: readonly (readonly [number, number])[]):
   return false;
 }
 
-function metrics(options: WidthOptions | undefined): Metrics {
+function resolveMetrics(options: WidthOptions | undefined): Metrics {
   return { tab: options?.tabWidth ?? 8, emoji: options?.emojiWidth ?? 2, wide: options?.wideWidth ?? 2, regular: options?.regularWidth ?? 1 };
 }
 
@@ -157,12 +158,12 @@ function scan(input: string, limit: number, cfg: Metrics): { width: number; inde
 /** The columns a terminal spends on `input`, ignoring escape sequences it never draws. @public */
 export function measureStringWidth(input: string, options?: WidthOptions): number {
   if (input.length === 0) return 0;
-  return scan(input, Number.POSITIVE_INFINITY, metrics(options)).width;
+  return scan(input, Number.POSITIVE_INFINITY, resolveMetrics(options)).width;
 }
 
 /** Cuts `input` down to `limit` columns, appending an ellipsis in place of what was dropped. @public */
 export function truncate(input: string, limit: number, options: TruncateOptions = {}): TruncateResult {
-  const cfg = metrics(options);
+  const cfg = resolveMetrics(options);
   const full = scan(input, Number.POSITIVE_INFINITY, cfg);
   if (full.width <= limit) return { text: input, width: full.width, truncated: false, index: input.length };
 

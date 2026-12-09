@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { CliError } from "../../cli/errors";
 import { splitDumpStatements } from "./split";
 import type { BackupDatabase, D1Transfer } from "./types";
@@ -5,7 +7,15 @@ import type { BackupDatabase, D1Transfer } from "./types";
 /** miniflare's export statement, matched by its exact text: the dumper `wrangler d1 export --local` drives. @internal */
 export const MINIFLARE_EXPORT_PRAGMA = "PRAGMA miniflare_d1_export(?,?,?);";
 
-/** Reaches a local database's export and import through the platform proxy's bindings, since local D1 serves neither API and keeps no Time Travel. @internal */
+/** Refuses a dump whose bytes hash to other than the md5 its sidecar recorded. @internal */
+export function checkDumpHash(bytes: Uint8Array, recorded: string): void {
+  const md5 = createHash("md5").update(bytes).digest("hex");
+  if (md5 !== recorded) {
+    throw new CliError("external", `the dump's bytes hash to md5 ${md5}, but its sidecar recorded ${recorded}, so the dump is not imported`);
+  }
+}
+
+/** Reaches a local database's export and import through the platform proxy's bindings. @internal */
 export function localTransfer(source: BackupDatabase, openStandby: (binding: string) => Promise<BackupDatabase>): D1Transfer {
   return {
     startExport: async (at) => `local-${at.getTime()}`,
@@ -28,10 +38,11 @@ export function localTransfer(source: BackupDatabase, openStandby: (binding: str
       await openStandby(into.standby);
       return { databaseId: into.standby, name: into.standby };
     },
-    // Local databases are dev-sized, so the dump is read whole and loaded in one batch, which D1 runs as one transaction.
     async startImport(target, src) {
+      const bytes = new Uint8Array(await new Response(src.body).arrayBuffer());
+      checkDumpHash(bytes, src.md5);
       const db = await openStandby(target.databaseId);
-      const statements = splitDumpStatements(await new Response(src.body).text());
+      const statements = splitDumpStatements(new TextDecoder().decode(bytes));
       await db.batch(statements.map((statement) => db.prepare(statement)));
       return { status: "complete", bookmark: null, queries: statements.length };
     },

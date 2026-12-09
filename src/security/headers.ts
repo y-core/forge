@@ -4,7 +4,7 @@ import { createContextVar } from "../context/accessor";
 import { setPendingHeader } from "../context/pending-headers";
 import { base64urlEncode, randomBytes } from "../crypto/primitives/mod";
 import { rebuildResponse } from "../http/rebuild";
-import { NONCE } from "./nonce";
+import { nonceKey } from "./nonce";
 import type {
   ApplySecurityHeadersOptions,
   CspDirectiveOptions,
@@ -16,7 +16,7 @@ import type {
   SecurityHeadersOptions,
   TrustedTypesOptions,
 } from "./types";
-import { UNSAFE_CSP_SOURCES, UNSAFE_INLINE } from "./unsafe";
+import { UNSAFE_CSP_SOURCES, unsafeInline } from "./unsafe";
 
 const CSP_DIRECTIVES = ["scriptSrc", "connectSrc", "frameSrc", "imgSrc", "styleSrc", "fontSrc", "workerSrc", "childSrc"] as const;
 
@@ -25,7 +25,7 @@ type CspDirective = (typeof CSP_DIRECTIVES)[number];
 const CSP_DIRECTIVE_FIELDS = [...CSP_DIRECTIVES, "trustedTypes"] as const;
 
 const CSP_DEFAULTS: Readonly<Partial<Record<CspDirective, readonly CspSourceValue[]>>> = {
-  scriptSrc: ["'self'", NONCE],
+  scriptSrc: ["'self'", nonceKey],
   connectSrc: ["'self'"],
   frameSrc: ["'self'"],
   imgSrc: ["'self'", "data:"],
@@ -115,11 +115,11 @@ function assertValidDirective(name: string, sources: readonly CspSourceValue[]):
       );
     }
   }
-  if (sources.includes(UNSAFE_INLINE)) {
-    const ignoredBy = sources.some((s) => s === NONCE || (typeof s === "string" && CSP_HASH_SOURCE.test(s)));
+  if (sources.includes(unsafeInline)) {
+    const ignoredBy = sources.some((s) => s === nonceKey || (typeof s === "string" && CSP_HASH_SOURCE.test(s)));
     if (ignoredBy) {
       throw new Error(
-        `Invalid CSP directive "${name}": UNSAFE_INLINE has no effect beside a nonce or hash source, which CSP Level 3 has the browser ignore it next to — remove the nonce or hash from this directive, or remove UNSAFE_INLINE`,
+        `Invalid CSP directive "${name}": unsafeInline has no effect beside a nonce or hash source, which CSP Level 3 has the browser ignore it next to — remove the nonce or hash from this directive, or remove unsafeInline`,
       );
     }
   }
@@ -257,7 +257,7 @@ function generateNonce(): string {
 
 function renderCspValue(value: CspSourceValue, nonce: string): string {
   if (typeof value === "string") return value;
-  if (value === NONCE) return `'nonce-${nonce}'`;
+  if (value === nonceKey) return `'nonce-${nonce}'`;
   const entry = UNSAFE_CSP_SOURCES.find((s) => s.placeholder === value);
   if (!entry) throw new Error("Invalid CSP source: unknown placeholder symbol");
   return entry.token;
@@ -335,24 +335,24 @@ const NOSNIFF: HeaderEntry = ["x-content-type-options", "nosniff"];
 // opened as a page from running script.
 const ASSET_CSP: HeaderEntry = ["content-security-policy", "default-src 'none'; frame-ancestors 'none'; sandbox"];
 
-function hstsEntries(options: SecurityHeadersOptions): HeaderEntry[] {
+function buildHstsEntries(options: SecurityHeadersOptions): HeaderEntry[] {
   const hsts = options.hsts ?? {};
   return hsts === false ? [] : [["strict-transport-security", buildHsts(hsts)]];
 }
 
-function corpEntry(options: SecurityHeadersOptions): HeaderEntry {
+function buildCorpEntry(options: SecurityHeadersOptions): HeaderEntry {
   return ["cross-origin-resource-policy", options.crossOriginResourcePolicy ?? "same-origin"];
 }
 
 function precomputeSecurityHeaders(options: SecurityHeadersOptions = {}): PrecomputedSecurityHeaders {
   const entries: HeaderEntry[] = [
-    ...hstsEntries(options),
+    ...buildHstsEntries(options),
     ["referrer-policy", options.referrerPolicy ?? "strict-origin-when-cross-origin"],
     NOSNIFF,
     ["permissions-policy", buildPermissionsPolicy(options.permissionsPolicy)],
     ["x-frame-options", "DENY"],
     ["cross-origin-opener-policy", options.crossOriginOpenerPolicy ?? "same-origin"],
-    corpEntry(options),
+    buildCorpEntry(options),
   ];
   // COEP is opt-in: `require-corp` breaks every subresource lacking CORP/CORS opt-in.
   if (options.crossOriginEmbedderPolicy) {
@@ -365,7 +365,7 @@ function precomputeSecurityHeaders(options: SecurityHeadersOptions = {}): Precom
 export function listAssetSecurityHeaders(options: SecurityHeadersOptions = {}): readonly (readonly [name: string, value: string])[] {
   assertValidHstsOptions(options.hsts);
   assertValidCorp(options.crossOriginResourcePolicy);
-  return [...hstsEntries(options), NOSNIFF, corpEntry(options), ASSET_CSP];
+  return [...buildHstsEntries(options), NOSNIFF, buildCorpEntry(options), ASSET_CSP];
 }
 
 function renderCspHeaders(entries: readonly HeaderEntry[], nonce: string): HeaderEntry[] {

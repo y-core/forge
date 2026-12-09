@@ -24,8 +24,6 @@ export function createCatalogueCommand(parent: CommandBase): void {
           return;
         }
         const file = resolve(root, "warden/CATALOGUE.md");
-        // The repository named by --root, never the installed package: resolving against the
-        // library's own root writes a consumer's catalogue into their `node_modules`.
         if (file.split(sep).includes("node_modules")) {
           throw new CliError("invalid-args", `refusing to write inside a dependency — ${file} is under node_modules`);
         }

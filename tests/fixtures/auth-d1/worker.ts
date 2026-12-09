@@ -152,7 +152,7 @@ async function probeForeignKeys(db: D1Database): Promise<Response> {
 }
 
 // The shipped fragment rather than a copy, so what `requireRowsWritten()` mints is what is proved.
-const GUARD = requireRowsWritten().text;
+const rowsWrittenGuard = requireRowsWritten().text;
 
 async function probeChanges(db: D1Database): Promise<Response> {
   await db.prepare("DROP TABLE IF EXISTS probe_changes").run();
@@ -180,7 +180,7 @@ async function probeChanges(db: D1Database): Promise<Response> {
     await db.batch([
       db.prepare("INSERT INTO probe_changes (id, n) VALUES (2, 0)"),
       db.prepare("UPDATE probe_changes SET n = 5 WHERE id = ?").bind(99),
-      db.prepare(GUARD),
+      db.prepare(rowsWrittenGuard),
     ]);
   } catch (thrown) {
     guardAbortError = messageOf(thrown);
@@ -192,7 +192,7 @@ async function probeChanges(db: D1Database): Promise<Response> {
     await db.batch([
       db.prepare("INSERT INTO probe_changes (id, n) VALUES (3, 0)"),
       db.prepare("UPDATE probe_changes SET n = 7 WHERE id = ?").bind(1),
-      db.prepare(GUARD),
+      db.prepare(rowsWrittenGuard),
     ]);
   } catch (thrown) {
     guardPassError = messageOf(thrown);
@@ -270,7 +270,7 @@ const AT = 1_700_000_000_000;
 // A literal, because workerd refuses random generation at global scope and would not start this Worker.
 const OPERATOR = "01900000-0000-7000-8000-000000000001";
 
-const NO_ORIGIN = { keep: null };
+const NO_ORIGIN = { sessionTokenHash: null };
 
 function totpBudget(maxAttempts: number, lockoutMs: number): AuthGuessBudget {
   return { maxAttempts, lockoutMs, ceiling: AUTH_FACTOR_GUESS_CEILING };
@@ -316,9 +316,12 @@ async function probeLastAdmin(db: D1Database): Promise<Record<string, unknown>> 
 
   const alice = await admin("alice");
   const bob = await admin("bob");
-  const demotions = (await Promise.all([admins.setAdmin(alice, false, AT + 1, OPERATOR), admins.setAdmin(bob, false, AT + 1, OPERATOR)])).map(
-    (outcome) => must(outcome, "concurrent demote"),
-  );
+  const demotions = (
+    await Promise.all([
+      admins.setAdmin({ id: alice, isAdmin: false, at: AT + 1, adminId: OPERATOR }),
+      admins.setAdmin({ id: bob, isAdmin: false, at: AT + 1, adminId: OPERATOR }),
+    ])
+  ).map((outcome) => must(outcome, "concurrent demote"));
   return { demotions: [...demotions].sort(), adminsLeft: must(await admins.countAdmins(), "countAdmins") };
 }
 
@@ -344,11 +347,11 @@ async function probeDeactivatedAdmin(db: D1Database): Promise<Record<string, unk
   const dave = await admin("dave");
   const gina = await admin("gina");
   return {
-    deactivateDave: must(await admins.setDeactivated(dave, true, AT + 1, OPERATOR), "deactivate dave"),
-    deactivateGina: must(await admins.setDeactivated(gina, true, AT + 2, OPERATOR), "deactivate gina"),
-    demoteDeactivated: must(await admins.setAdmin(dave, false, AT + 3, OPERATOR), "demote dave"),
+    deactivateDave: must(await admins.setDeactivated({ id: dave, deactivated: true, at: AT + 1, adminId: OPERATOR }), "deactivate dave"),
+    deactivateGina: must(await admins.setDeactivated({ id: gina, deactivated: true, at: AT + 2, adminId: OPERATOR }), "deactivate gina"),
+    demoteDeactivated: must(await admins.setAdmin({ id: dave, isAdmin: false, at: AT + 3, adminId: OPERATOR }), "demote dave"),
     removeDeactivated: must(await admins.remove(gina), "delete gina"),
-    demoteLastActive: must(await admins.setAdmin(carol, false, AT + 4, OPERATOR), "demote carol"),
+    demoteLastActive: must(await admins.setAdmin({ id: carol, isAdmin: false, at: AT + 4, adminId: OPERATOR }), "demote carol"),
     removeLastActive: must(await admins.remove(carol), "delete carol"),
   };
 }
@@ -398,8 +401,11 @@ async function probeOwnershipAndCounter(db: D1Database): Promise<Record<string, 
     null;
 
   return {
-    removeByStranger: must(await credentials.removeForUser(first.id, frank, 8_000, { keep: new Uint8Array(32) }, []), "remove as stranger"),
-    removeByOwner: must(await credentials.removeForUser(first.id, erin, 8_000, { keep: new Uint8Array(32) }, []), "remove as owner"),
+    removeByStranger: must(
+      await credentials.removeForUser(first.id, frank, 8_000, { sessionTokenHash: new Uint8Array(32) }, []),
+      "remove as stranger",
+    ),
+    removeByOwner: must(await credentials.removeForUser(first.id, erin, 8_000, { sessionTokenHash: new Uint8Array(32) }, []), "remove as owner"),
     spendFirst,
     spendSecond,
     spendRefused,
@@ -411,14 +417,47 @@ async function probeOwnershipAndCounter(db: D1Database): Promise<Record<string, 
     unlinkByStranger: must(await links.unlink(link.id, frank), "unlink as stranger"),
     unlinkByOwner: must(await links.unlink(link.id, erin), "unlink as owner"),
     advanceByStranger: must(
-      await factors.recordVerification(factor.id, frank, 57, AT + 5, new Uint8Array([9]), null, NO_ORIGIN),
+      await factors.recordVerification({
+        id: factor.id,
+        userId: frank,
+        counter: 57,
+        at: AT + 5,
+        frame: new Uint8Array([9]),
+        guesses: null,
+        origin: NO_ORIGIN,
+      }),
       "advance as stranger",
     ),
-    advanceFirst: must(await factors.recordVerification(factor.id, erin, 57, AT + 6, new Uint8Array([9]), null, NO_ORIGIN), "advance 57"),
-    advanceReplay: must(await factors.recordVerification(factor.id, erin, 57, AT + 7, new Uint8Array([9]), null, NO_ORIGIN), "replay 57"),
+    advanceFirst: must(
+      await factors.recordVerification({
+        id: factor.id,
+        userId: erin,
+        counter: 57,
+        at: AT + 6,
+        frame: new Uint8Array([9]),
+        guesses: null,
+        origin: NO_ORIGIN,
+      }),
+      "advance 57",
+    ),
+    advanceReplay: must(
+      await factors.recordVerification({
+        id: factor.id,
+        userId: erin,
+        counter: 57,
+        at: AT + 7,
+        frame: new Uint8Array([9]),
+        guesses: null,
+        origin: NO_ORIGIN,
+      }),
+      "replay 57",
+    ),
     spentAfterAdvance: await countOf(db, "auth_factors", "failed_attempts > 0"),
-    confirmByStranger: must(await factors.confirm(factor.id, frank, AT + 8, NO_ORIGIN), "confirm as stranger"),
-    removeFactorByStranger: must(await factors.remove(factor.id, frank, 8_000, NO_ORIGIN, []), "remove factor as stranger"),
+    confirmByStranger: must(await factors.confirm({ id: factor.id, userId: frank, at: AT + 8, origin: NO_ORIGIN }), "confirm as stranger"),
+    removeFactorByStranger: must(
+      await factors.remove({ id: factor.id, userId: frank, at: 8_000, origin: NO_ORIGIN, floor: [] }),
+      "remove factor as stranger",
+    ),
     removeUser: must(await admins.remove(erin), "delete erin"),
     leftBehind: {
       auth_access_tokens: await countOf(db, "auth_access_tokens"),
@@ -496,9 +535,9 @@ async function probeAccessTokens(db: D1Database): Promise<Record<string, unknown
   const revokeByOwner = must(await accessTokens.revoke(token.id, kim, AT + 3), "revoke as owner");
   const revokeAgain = must(await accessTokens.revoke(token.id, kim, AT + 4), "revoke again");
 
-  must(await admins.setDeactivated(kim, true, AT + 5, OPERATOR), "deactivate kim");
+  must(await admins.setDeactivated({ id: kim, deactivated: true, at: AT + 5, adminId: OPERATOR }), "deactivate kim");
   const foundWhileDeactivated = must(await accessTokens.findByHash(hash), "find while deactivated")?.id ?? null;
-  must(await admins.setDeactivated(kim, false, AT + 6, OPERATOR), "reactivate kim");
+  must(await admins.setDeactivated({ id: kim, deactivated: false, at: AT + 6, adminId: OPERATOR }), "reactivate kim");
   const foundAfterReactivation = must(await accessTokens.findByHash(hash), "find after reactivation")?.id === token.id;
 
   return {
@@ -556,7 +595,7 @@ async function probeRecoveryCodes(db: D1Database): Promise<Record<string, unknow
   const consumeRetired = await consume(mia, 2, AT + 11);
   const consumeSwapped = await consume(mia, 4, AT + 12);
 
-  const removeLastTotp = must(await factors.remove(totp.id, mia, 8_000, NO_ORIGIN, []), "remove mia's totp");
+  const removeLastTotp = must(await factors.remove({ id: totp.id, userId: mia, at: 8_000, origin: NO_ORIGIN, floor: [] }), "remove mia's totp");
   const codesAfterRemove = await countOf(db, "auth_recovery_codes");
   const codeFactorsAfterRemove = await countOf(db, "auth_factors", "kind = 'recovery-code'");
 
@@ -577,7 +616,7 @@ async function probeRecoveryCodes(db: D1Database): Promise<Record<string, unknow
     await sessions.create({ tokenHash: new Uint8Array(32).fill(3), userId: olive, signedInAt: AT, signedInWith: "email-otp" }, null),
     "sign olive in",
   );
-  const resetFactors = must(await admins.resetFactors(olive, AT + 20, OPERATOR), "reset olive's factors");
+  const resetFactors = must(await admins.resetFactors({ id: olive, at: AT + 20, adminId: OPERATOR }), "reset olive's factors");
 
   return {
     confirmedAt,
@@ -612,8 +651,6 @@ async function probeResetTokens(db: D1Database): Promise<Record<string, unknown>
     must(await users.create({ email: `${local}@example.test`, emailKey: `${local}@example.test` }, AT), `create ${local}`).id;
   const service = createAccessTokenService({ store: accessTokens, prefix: "rt_", scopes: ["notes:read"], maxLifetimeMs: null });
   const issue = async (userId: string, label: string) => service.issue({ userId, label, scopes: ["notes:read"], expiresAt: null }, AT);
-  const revokedAtByLabel = async (userId: string) =>
-    Object.fromEntries(must(await accessTokens.listByUser(userId), "list tokens").map((token) => [token.label, token.revokedAt]));
 
   const app = new Forge();
   app.use("*", requireBearer({ tokens: () => service, scopes: ["notes:read"], now: () => AT + 30 }));
@@ -632,13 +669,13 @@ async function probeResetTokens(db: D1Database): Promise<Record<string, unknown>
   const samToken = must(await issue(sam, "sam-cli"), "issue sam's token").token;
   const bearerBeforeReset = await bearer(cli);
 
-  const resetFactors = must(await admins.resetFactors(rae, AT + 20, OPERATOR), "reset rae's factors");
+  const resetFactors = must(await admins.resetFactors({ id: rae, at: AT + 20, adminId: OPERATOR }), "reset rae's factors");
   return {
     resetFactors,
     bearerBeforeReset,
     bearerAfterReset: await bearer(cli),
     bearerStrangerAfterReset: await bearer(samToken),
-    revokedAt: { rae: await revokedAtByLabel(rae), sam: await revokedAtByLabel(sam) },
+    revokedAt: { rae: await revokedAtByLabel(accessTokens, rae), sam: await revokedAtByLabel(accessTokens, sam) },
   };
 }
 
@@ -717,7 +754,7 @@ async function probeSecondFactorFloor(db: D1Database): Promise<Record<string, un
   await signIn(quinn, 12);
   const totpAndPasskey = (
     await Promise.all([
-      factors.remove(quinnTotp, quinn, AT + 1, NO_ORIGIN, APP_MANDATORY),
+      factors.remove({ id: quinnTotp, userId: quinn, at: AT + 1, origin: NO_ORIGIN, floor: APP_MANDATORY }),
       credentials.removeForUser(quinnKey, quinn, AT + 1, NO_ORIGIN, APP_MANDATORY),
     ])
   ).map((outcome) => must(outcome, "concurrent totp and passkey removal"));
@@ -725,15 +762,21 @@ async function probeSecondFactorFloor(db: D1Database): Promise<Record<string, un
   const rhea = await person("rhea");
   const rheaTotp = await enroll(rhea, "totp-app", AT);
   await signIn(rhea, 13);
-  const lastRefused = must(await factors.remove(rheaTotp, rhea, AT + 1, NO_ORIGIN, APP_MANDATORY), "remove rhea's last totp");
+  const lastRefused = must(
+    await factors.remove({ id: rheaTotp, userId: rhea, at: AT + 1, origin: NO_ORIGIN, floor: APP_MANDATORY }),
+    "remove rhea's last totp",
+  );
   const rheaAfterRefusal = await left(rhea);
-  const resetAtMinimum = must(await admins.resetFactors(rhea, AT + 2, OPERATOR), "reset rhea");
+  const resetAtMinimum = must(await admins.resetFactors({ id: rhea, at: AT + 2, adminId: OPERATOR }), "reset rhea");
 
   const saul = await person("saul");
   await enroll(saul, "passkey", AT);
   await passkey(saul, "saul-1");
   const saulPending = await enroll(saul, "totp-app", null);
-  const pendingRemoved = must(await factors.remove(saulPending, saul, AT + 1, NO_ORIGIN, APP_MANDATORY), "remove saul's pending totp");
+  const pendingRemoved = must(
+    await factors.remove({ id: saulPending, userId: saul, at: AT + 1, origin: NO_ORIGIN, floor: APP_MANDATORY }),
+    "remove saul's pending totp",
+  );
 
   const tess = await person("tess");
   await enroll(tess, "passkey", AT);
@@ -752,7 +795,10 @@ async function probeSecondFactorFloor(db: D1Database): Promise<Record<string, un
   const umaKey = await passkey(uma, "uma-1");
   const umaTotp = await enroll(uma, "totp-app", AT);
   const unconfirmedPasskey = {
-    totpRemoval: must(await factors.remove(umaTotp, uma, AT + 1, NO_ORIGIN, BOTH_MANDATORY), "remove uma's totp"),
+    totpRemoval: must(
+      await factors.remove({ id: umaTotp, userId: uma, at: AT + 1, origin: NO_ORIGIN, floor: BOTH_MANDATORY }),
+      "remove uma's totp",
+    ),
     passkeyRemoval: must(await credentials.removeForUser(umaKey, uma, AT + 1, NO_ORIGIN, BOTH_MANDATORY), "remove uma's passkey"),
   };
 
@@ -762,15 +808,24 @@ async function probeSecondFactorFloor(db: D1Database): Promise<Record<string, un
   const vicKey = await passkey(vic, "vic-1");
   const kindOutsideFloor = {
     passkeyUnderPasskeyFloor: must(await credentials.removeForUser(vicKey, vic, AT + 1, NO_ORIGIN, ["passkey"]), "remove vic's passkey"),
-    totpUnderTotpFloor: must(await factors.remove(vicTotp, vic, AT + 1, NO_ORIGIN, ["totp-app"]), "remove vic's totp"),
+    totpUnderTotpFloor: must(
+      await factors.remove({ id: vicTotp, userId: vic, at: AT + 1, origin: NO_ORIGIN, floor: ["totp-app"] }),
+      "remove vic's totp",
+    ),
     passkeyUnderTotpFloor: must(await credentials.removeForUser(vicKey, vic, AT + 1, NO_ORIGIN, ["totp-app"]), "remove vic's passkey"),
-    totpUnderPasskeyFloor: must(await factors.remove(vicTotp, vic, AT + 1, NO_ORIGIN, ["passkey"]), "remove vic's totp"),
+    totpUnderPasskeyFloor: must(
+      await factors.remove({ id: vicTotp, userId: vic, at: AT + 1, origin: NO_ORIGIN, floor: ["passkey"] }),
+      "remove vic's totp",
+    ),
   };
 
   const wade = await person("wade");
   const wadePending = await enroll(wade, "totp-app", null);
   await signIn(wade, 15);
-  const onlyPendingRemoved = must(await factors.remove(wadePending, wade, AT + 1, NO_ORIGIN, APP_MANDATORY), "remove wade's pending totp");
+  const onlyPendingRemoved = must(
+    await factors.remove({ id: wadePending, userId: wade, at: AT + 1, origin: NO_ORIGIN, floor: APP_MANDATORY }),
+    "remove wade's pending totp",
+  );
 
   return {
     lastOptionalPasskey,
@@ -880,7 +935,7 @@ async function probeStaleTotpPurge(db: D1Database): Promise<Record<string, unkno
 }
 
 const LOCK_WINDOW_MS = 60_000;
-const OTP_BINDING = new Uint8Array(32).fill(5);
+const otpBinding = new Uint8Array(32).fill(5);
 const WATCHED_EVENTS = ["factor-guesses", "factor-locked", "factor-replaced", "locks-cleared", "otp-locked", "recovery-code-used"];
 
 function guessAt(n: number, perWindow: number): number {
@@ -922,14 +977,14 @@ async function budgetRow(db: D1Database, userId: string): Promise<{ failedTotal:
   return row === null ? null : { failedTotal: row.failed_total, lockedAt: row.locked_at };
 }
 
-const TOTP_BUDGET = totpBudget(AUTH_TOTP_MAX_ATTEMPTS, LOCK_WINDOW_MS);
+const totpAttemptBudget = totpBudget(AUTH_TOTP_MAX_ATTEMPTS, LOCK_WINDOW_MS);
 const OTP_BUDGET: AuthOtpGuessBudget = { maxAttempts: AUTH_OTP_MAX_ATTEMPTS, windowMs: LOCK_WINDOW_MS, ceiling: AUTH_OTP_GUESS_CEILING };
-const CLEAR_AT = guessAt(AUTH_FACTOR_GUESS_CEILING + AUTH_TOTP_MAX_ATTEMPTS + 1, AUTH_TOTP_MAX_ATTEMPTS);
-const NEXT_AT = guessAt(AUTH_FACTOR_GUESS_CEILING + 3 * AUTH_TOTP_MAX_ATTEMPTS, AUTH_TOTP_MAX_ATTEMPTS);
+const clearAt = guessAt(AUTH_FACTOR_GUESS_CEILING + AUTH_TOTP_MAX_ATTEMPTS + 1, AUTH_TOTP_MAX_ATTEMPTS);
+const nextAt = guessAt(AUTH_FACTOR_GUESS_CEILING + 3 * AUTH_TOTP_MAX_ATTEMPTS, AUTH_TOTP_MAX_ATTEMPTS);
 
 async function lockOutTotp(factors: FactorStore, userId: string) {
   const guess = async (n: number) =>
-    must(await factors.countAttempt(userId, "totp-app", guessAt(n, AUTH_TOTP_MAX_ATTEMPTS), TOTP_BUDGET, NO_ORIGIN), `totp guess ${n}`);
+    must(await factors.countAttempt(userId, "totp-app", guessAt(n, AUTH_TOTP_MAX_ATTEMPTS), totpAttemptBudget, NO_ORIGIN), `totp guess ${n}`);
   let admitted = 0;
   for (let n = 0; n < AUTH_FACTOR_GUESS_CEILING; n++) if ((await guess(n)).factor !== null) admitted++;
   const lockGuess = await guess(AUTH_FACTOR_GUESS_CEILING);
@@ -944,11 +999,11 @@ async function lockOutTotp(factors: FactorStore, userId: string) {
 
 async function lockOutOtp(otp: OtpStateStore, userId: string) {
   const issued = must(
-    await otp.issue(userId, { token: "c2VhbGVk", attempts: 0, issuedAt: AT, expiresAt: AT + DAY }, 60_000, OTP_BINDING, AUTH_OTP_MAX_PENDING),
+    await otp.issue(userId, { token: "c2VhbGVk", attempts: 0, issuedAt: AT, expiresAt: AT + DAY }, 60_000, otpBinding, AUTH_OTP_MAX_PENDING),
     "issue the code to lock",
   );
   const guess = async (n: number): Promise<AuthOtpGuessSpent> =>
-    must(await otp.countAttempt(userId, guessAt(n, AUTH_OTP_MAX_ATTEMPTS), OTP_BUDGET, OTP_BINDING, NO_ORIGIN), `otp guess ${n}`);
+    must(await otp.countAttempt(userId, guessAt(n, AUTH_OTP_MAX_ATTEMPTS), OTP_BUDGET, otpBinding, NO_ORIGIN), `otp guess ${n}`);
   let admitted = 0;
   for (let n = 0; n < AUTH_OTP_GUESS_CEILING; n++) if ((await guess(n)).state !== null) admitted++;
   const lockGuess = await guess(AUTH_OTP_GUESS_CEILING);
@@ -965,7 +1020,7 @@ async function probeFactorLock(db: D1Database): Promise<Record<string, unknown>>
     must(await factors.enroll({ userId, kind: "totp-app", secret: new Uint8Array([9]), confirmedAt: AT }, AT), "enroll totp");
   const after = async (userId: string) => lockState(must(await factors.find(userId, "totp-app"), "find totp"));
   const nextGuess = async (userId: string): Promise<number | null> =>
-    must(await factors.countAttempt(userId, "totp-app", NEXT_AT, TOTP_BUDGET, NO_ORIGIN), "next guess").factor?.failedTotal ?? null;
+    must(await factors.countAttempt(userId, "totp-app", nextAt, totpAttemptBudget, NO_ORIGIN), "next guess").factor?.failedTotal ?? null;
   const cleared = async (userId: string, outcome: unknown) => ({
     outcome,
     after: await after(userId),
@@ -985,7 +1040,7 @@ async function probeFactorLock(db: D1Database): Promise<Record<string, unknown>>
   await lockOutTotp(factors, cole);
   const consume = await cleared(
     cole,
-    must(await recoveryCodes.consume(cole, codeFactor.id, code(1), CLEAR_AT, AUTH_TOTP_MAX_ATTEMPTS, NO_ORIGIN), "consume cole's code"),
+    must(await recoveryCodes.consume(cole, codeFactor.id, code(1), clearAt, AUTH_TOTP_MAX_ATTEMPTS, NO_ORIGIN), "consume cole's code"),
   );
 
   const rhys = await person("rhys");
@@ -1002,7 +1057,7 @@ async function probeFactorLock(db: D1Database): Promise<Record<string, unknown>>
   await lockOutTotp(factors, rhys);
   const recordUse = await cleared(
     rhys,
-    must(await credentials.recordUse(credential.id, 1, false, CLEAR_AT, AUTH_TOTP_MAX_ATTEMPTS, NO_ORIGIN), "use rhys's passkey"),
+    must(await credentials.recordUse(credential.id, 1, false, clearAt, AUTH_TOTP_MAX_ATTEMPTS, NO_ORIGIN), "use rhys's passkey"),
   );
 
   const remy = await person("remy");
@@ -1010,7 +1065,10 @@ async function probeFactorLock(db: D1Database): Promise<Record<string, unknown>>
   await lockOutTotp(factors, remy);
   const replacement = await cleared(
     remy,
-    must(await factors.replaceSecret(remyTotp.id, remy, new Uint8Array([8]), 99, CLEAR_AT, NO_ORIGIN), "replace remy's app"),
+    must(
+      await factors.replaceSecret({ id: remyTotp.id, userId: remy, secret: new Uint8Array([8]), counter: 99, at: clearAt, origin: NO_ORIGIN }),
+      "replace remy's app",
+    ),
   );
 
   const quin = await person("quin");
@@ -1018,9 +1076,9 @@ async function probeFactorLock(db: D1Database): Promise<Record<string, unknown>>
   await lockOutTotp(factors, quin);
   await lockOutOtp(otp, quin);
   const clearLocks = {
-    first: must(await admins.clearLocks(quin, CLEAR_AT, OPERATOR), "clear quin's locks"),
-    again: must(await admins.clearLocks(quin, CLEAR_AT + 1, OPERATOR), "clear quin's locks again"),
-    unknown: must(await admins.clearLocks(generateUuidv7(), CLEAR_AT + 2, OPERATOR), "clear an unknown user's locks"),
+    first: must(await admins.clearLocks({ id: quin, at: clearAt, adminId: OPERATOR }), "clear quin's locks"),
+    again: must(await admins.clearLocks({ id: quin, at: clearAt + 1, adminId: OPERATOR }), "clear quin's locks again"),
+    unknown: must(await admins.clearLocks({ id: generateUuidv7(), at: clearAt + 2, adminId: OPERATOR }), "clear an unknown user's locks"),
     after: await after(quin),
     budget: await budgetRow(db, quin),
     nextGuess: await nextGuess(quin),
@@ -1037,7 +1095,7 @@ async function probeOtpLock(db: D1Database): Promise<Record<string, unknown>> {
   const ISSUE_AT = guessAt(AUTH_OTP_GUESS_CEILING + 2 * AUTH_OTP_MAX_ATTEMPTS, AUTH_OTP_MAX_ATTEMPTS);
   const issue = async (token: string, issuedAt: number) =>
     must(
-      await otp.issue(otto, { token, attempts: 0, issuedAt, expiresAt: ISSUE_AT + DAY }, 60_000, OTP_BINDING, AUTH_OTP_MAX_PENDING),
+      await otp.issue(otto, { token, attempts: 0, issuedAt, expiresAt: ISSUE_AT + DAY }, 60_000, otpBinding, AUTH_OTP_MAX_PENDING),
       `issue ${token}`,
     );
 
@@ -1049,7 +1107,7 @@ async function probeOtpLock(db: D1Database): Promise<Record<string, unknown>> {
   const unlockAgain = must(await otp.unlock(otto, lockedAt, ISSUE_AT + 3), "unlock again");
   const budget = await budgetRow(db, otto);
   const issueAfterUnlock = await issue("dW5sb2Nr", ISSUE_AT + LOCK_WINDOW_MS);
-  const spent = must(await otp.countAttempt(otto, ISSUE_AT + 2 * LOCK_WINDOW_MS, OTP_BUDGET, OTP_BINDING, NO_ORIGIN), "guess after unlock");
+  const spent = must(await otp.countAttempt(otto, ISSUE_AT + 2 * LOCK_WINDOW_MS, OTP_BUDGET, otpBinding, NO_ORIGIN), "guess after unlock");
   return {
     locked,
     issueWhileLocked,

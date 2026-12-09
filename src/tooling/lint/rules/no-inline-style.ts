@@ -1,7 +1,7 @@
 import { defineLintRule } from "../report.ts";
 import type { AstNode, JsxAttributeNode } from "../types.ts";
 
-/** An inline `style=` attribute, which forge's SSR renderer drops rather than serializing. */
+/** An inline `style=` attribute. */
 export const noInlineStyle = defineLintRule("forge-ui-no-inline-style", {
   meta: { type: "problem", docs: { description: "A visual rule is expressed as a class; the renderer drops an inline `style` attribute." } },
   create(_context, report) {

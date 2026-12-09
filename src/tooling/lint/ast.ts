@@ -1,7 +1,7 @@
-import type { ClassText } from "./types.ts";
 import type {
   AstNode,
   CallNode,
+  ClassText,
   IdentifierNode,
   JsxAttributeNode,
   LiteralNode,
@@ -37,10 +37,9 @@ function isClassPosition(node: AstNode): boolean {
   return callee?.type === "Identifier" && CLASS_CALLEES.has((callee as IdentifierNode).name);
 }
 
-// The *outermost* one, so `className={cn(…)}` is one position rather than two: a rule whose
-// predicate is absence within an expression must not see the same list split in half.
 function enclosingClassPosition(node: AstNode): AstNode | undefined {
   let found: AstNode | undefined;
+  // The outermost, so `className={cn(…)}` is one position and a rule judging absence never sees the list split in half.
   for (let current = node.parent ?? undefined; current !== undefined; current = current.parent ?? undefined) {
     if (isClassPosition(current)) found = current;
   }
@@ -142,7 +141,6 @@ function literalVisitor(onPart: (position: AstNode, part: ClassText) => void): V
     Literal(node): void {
       const value = (node as LiteralNode).value;
       if (typeof value !== "string") return;
-      // A quoted key names the property, it is not the class list the property carries.
       if (node.parent?.type === "Property" && (node.parent as PropertyNode).key === node) return;
       const position = enclosingClassPosition(node);
       if (position === undefined) return;

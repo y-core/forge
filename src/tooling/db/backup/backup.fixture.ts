@@ -10,7 +10,7 @@ export function exportReply(result: unknown, status = 200): Response {
 }
 
 /** An in-memory SQLite database behind D1's `prepare`/`batch` surface, built from `schema`, recording each batch's size. */
-export function fakeDatabase(schema = ""): BackupDatabase & { readonly sqlite: Database; readonly batches: number[] } {
+export function createFakeDatabase(schema = ""): BackupDatabase & { readonly sqlite: Database; readonly batches: number[] } {
   const sqlite = new Database(":memory:");
   if (schema.trim() !== "") sqlite.exec(schema);
   const sql = new WeakMap<BackupStatement, string>();
@@ -57,12 +57,12 @@ export function changedCells(before: Database, after: Database, table: string): 
 }
 
 /** A binding whose every query answers `results`, and whose miniflare export answers `dump`. */
-export function stubDatabase(results: Record<string, unknown>[], dump: unknown[][] = []): BackupDatabase {
+export function createFakeAnsweringDatabase(results: Record<string, unknown>[], dump: unknown[][] = []): BackupDatabase {
   return { prepare: () => ({ all: async () => ({ results }), bind: () => ({ raw: async () => dump }) }), batch: async () => [] };
 }
 
 /** D1's REST API over in-memory SQLite targets: create, get, query and the import; `sources` maps each pre-existing database id to its jurisdiction. */
-export function fakeD1Rest(
+export function createFakeD1Rest(
   options: {
     uploaded?: boolean;
     importError?: string;
@@ -71,7 +71,7 @@ export function fakeD1Rest(
     sources?: Readonly<Record<string, string | null>>;
   } = {},
 ) {
-  const databases = new Map<string, ReturnType<typeof fakeDatabase>>();
+  const databases = new Map<string, ReturnType<typeof createFakeDatabase>>();
   const calls: { method: string; url: string; body: unknown }[] = [];
   let pending: string | null = null;
   const envelope = (result: unknown, status = 200) => Response.json({ success: true, errors: [], messages: [], result }, { status });
@@ -89,7 +89,7 @@ export function fakeD1Rest(
     if (path === "" && method === "POST") {
       const name = String(body?.name);
       const uuid = options.id?.(name) ?? `uuid-${name}`;
-      databases.set(uuid, fakeDatabase());
+      databases.set(uuid, createFakeDatabase());
       return envelope({ uuid, name });
     }
     const [, id = "", action] = path.split("/");
@@ -102,17 +102,23 @@ export function fakeD1Rest(
     if (action === undefined && method === "GET") return envelope({ uuid: id, name: id });
     if (action === "query") return envelope([{ results: target.sqlite.query(String(body?.sql)).all(), success: true }]);
     if (body?.action === "init") {
-      if (options.uploaded === true) return envelope({ success: true, status: "active", at_bookmark: "B-import" });
+      if (options.uploaded === true)
+        return envelope({ success: true, status: "active", at_bookmark: "00000085-0000024c-00004c6d-8e61117bf38d7ade" });
       return envelope({ upload_url: "https://upload.example.com/put?sig=secret", filename: "secret-file.sql" });
     }
     if (body?.action === "ingest" || body?.action === "poll") {
-      if (body.action === "ingest") return envelope({ success: true, status: "active", at_bookmark: "B-import" });
+      if (body.action === "ingest")
+        return envelope({ success: true, status: "active", at_bookmark: "00000085-0000024c-00004c6d-8e61117bf38d7ade" });
       if (options.importError !== undefined) return envelope({ success: false, status: "error", error: options.importError });
       const statements = pending === null ? [] : splitDumpStatements(pending);
       target.sqlite.transaction(() => {
         for (const statement of statements) target.sqlite.exec(statement);
       })();
-      return envelope({ success: true, status: "complete", result: { num_queries: statements.length, final_bookmark: "B-final" } });
+      return envelope({
+        success: true,
+        status: "complete",
+        result: { num_queries: statements.length, final_bookmark: "00000085-0000024c-00004c6d-8e61117bf38d7adf" },
+      });
     }
     return new Response("{}", { status: 400 });
   };

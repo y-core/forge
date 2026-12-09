@@ -8,7 +8,7 @@ import type { SpawnSync } from "../cli/types";
 
 const PACKAGE = "@y-core/forge";
 
-const CHECKOUT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+const checkoutRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 
 function runStep(command: string, args: string[], cwd: string, spawn?: SpawnSync): void {
   const { code, stderr } = captureStreams(command, args, { cwd }, spawn);
@@ -23,7 +23,7 @@ export function syncForge(root: string, spawn?: SpawnSync): void {
   const staging = mkdtempSync(join(tmpdir(), "forge-sync-"));
   const tarball = join(staging, "forge.tgz");
   try {
-    runStep("bun", ["pm", "pack", "--ignore-scripts", "--quiet", "--filename", tarball], CHECKOUT, spawn);
+    runStep("bun", ["pm", "pack", "--ignore-scripts", "--quiet", "--filename", tarball], checkoutRoot, spawn);
     rmSync(installed, { force: true, recursive: true });
     mkdirSync(installed, { recursive: true });
     runStep("tar", ["-xzf", tarball, "-C", installed, "--strip-components=1"], root, spawn);
@@ -34,13 +34,13 @@ export function syncForge(root: string, spawn?: SpawnSync): void {
 
 /** What the sync prints: what it replaced, and the command that undoes it. */
 export function syncReport(root: string): string {
-  return `synced ${PACKAGE} into ${root} from ${CHECKOUT}\nRestore the pinned release:\n  bun i`;
+  return `synced ${PACKAGE} into ${root} from ${checkoutRoot}\nRestore the pinned release:\n  bun i`;
 }
 
 if (import.meta.main) {
   const root = process.cwd();
-  const name = (JSON.parse(readFileSync(join(CHECKOUT, "package.json"), "utf-8")) as { name: string }).name;
-  if (name !== PACKAGE) throw new Error(`${CHECKOUT} is ${name}, not ${PACKAGE}`);
+  const name = (JSON.parse(readFileSync(join(checkoutRoot, "package.json"), "utf-8")) as { name: string }).name;
+  if (name !== PACKAGE) throw new Error(`${checkoutRoot} is ${name}, not ${PACKAGE}`);
   syncForge(root);
   console.log(syncReport(root));
 }

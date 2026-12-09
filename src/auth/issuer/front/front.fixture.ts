@@ -15,11 +15,11 @@ import { listAuthEnrollmentPaths } from "../../web/paths";
 import type { AuthWebOptions } from "../../web/types";
 import {
   FAKE_RATE_LIMITS,
-  fakeAuthServicesResolver,
-  fakeAuthSessionStore,
-  fakeAuthUser,
-  fakeAuthWebOptions,
-  fakeFactorRegistry,
+  createFakeAuthServicesResolver,
+  createFakeAuthSessionStore,
+  createFakeAuthUser,
+  createFakeAuthWebOptions,
+  createFakeFactorRegistry,
   fakeLimiterContribution,
   signedInSession,
 } from "../../web/web.fixture";
@@ -37,7 +37,7 @@ export interface IssuerEnv extends Record<string, unknown> {
 }
 
 /** The signed-in visitor every test drives. @internal */
-export const ADA = fakeAuthUser({ id: "01920000-0000-7000-8000-00000000000a", email: "ada@example.com" });
+export const fixedAda = createFakeAuthUser({ id: "01920000-0000-7000-8000-00000000000a", email: "ada@example.com" });
 
 /** The registered app every test signs in to. @internal */
 export const NOTES: AuthClient = {
@@ -57,7 +57,7 @@ export const NOTES: AuthClient = {
 export const CHALLENGE = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
 
 /** The routes the mount registers, at the auth host's root. @internal */
-export const ISSUER_ROUTES = defineAuthIssuerRoutes("/");
+export const issuerRoutes = defineAuthIssuerRoutes("/");
 
 /** An `/authorize` URL for `NOTES` asking with `CHALLENGE`, each parameter replaceable and removable with `null`. @internal */
 export function authorizeUrl(overrides: Record<string, string | null> = {}): string {
@@ -73,8 +73,8 @@ export function authorizeUrl(overrides: Record<string, string | null> = {}): str
   return `/authorize?${new URLSearchParams(kept).toString()}`;
 }
 
-/** In-memory issuer stores over `clients`, granting `ADA` each client `granted` names, recording each code put. @internal */
-export function fakeIssuerStores(
+/** In-memory issuer stores over `clients`, granting `fixedAda` each client `granted` names, recording each code put. @internal */
+export function createFakeIssuerStores(
   clients: readonly AuthClient[] = [NOTES],
   granted: readonly string[] = [NOTES.id],
   failing: "clients" | "grants" | "codes" | null = null,
@@ -88,7 +88,7 @@ export function fakeIssuerStores(
     grants: {
       find: async (member) => {
         if (failing === "grants") return down("clientGrants.find");
-        const held = member.userId === ADA.id && granted.includes(member.clientId);
+        const held = member.userId === fixedAda.id && granted.includes(member.clientId);
         return ok(held ? { ...member, role: "member", createdAt: 1, updatedAt: 1 } : null);
       },
     },
@@ -111,15 +111,16 @@ export interface IssuerMountOptions<Sessions extends AuthSessionStore> {
   readonly stepUpAt?: number;
   readonly factors?: AuthFactorRegistry;
   readonly returnParam?: string;
+  readonly web?: Pick<AuthWebOptions<IssuerEnv>, "signOut" | "signoutClearsSiteData">;
 }
 
-/** The front channel mounted as a host mounts it, with `GET /test/signin` signing `options.userId`, else `ADA`, in on the session. @internal */
-export function mountIssuer<Sessions extends AuthSessionStore = ReturnType<typeof fakeAuthSessionStore>>(
+/** The front channel mounted as a host mounts it, with `GET /test/signin` signing `options.userId`, else `fixedAda`, in on the session. @internal */
+export function mountIssuer<Sessions extends AuthSessionStore = ReturnType<typeof createFakeAuthSessionStore>>(
   options: IssuerMountOptions<Sessions> = {},
 ) {
-  const sessions = options.sessions ?? (fakeAuthSessionStore([ADA]) as AuthSessionStore as Sessions);
-  const services = fakeAuthServicesResolver<IssuerEnv>({ sessions });
-  const web: AuthWebOptions<IssuerEnv> = { ...fakeAuthWebOptions(), resolveServices: services, now: undefined };
+  const sessions = options.sessions ?? (createFakeAuthSessionStore([fixedAda]) as AuthSessionStore as Sessions);
+  const services = createFakeAuthServicesResolver<IssuerEnv>({ sessions });
+  const web: AuthWebOptions<IssuerEnv> = { ...createFakeAuthWebOptions(), resolveServices: services, now: undefined, ...options.web };
   const app = new Forge<IssuerEnv>(nullLogger);
   app.setShell(createPageShell({ stylesheet: "/assets/app.css" }));
   applyMiddlewareChain<IssuerEnv>(app, {
@@ -131,11 +132,11 @@ export function mountIssuer<Sessions extends AuthSessionStore = ReturnType<typeo
     contributions: [
       fakeLimiterContribution,
       createAuthIssuerGuards<IssuerEnv>({
-        routes: ISSUER_ROUTES,
+        routes: issuerRoutes,
         auth: { services, signinPath: web.paths.auth.signin() },
         web: options.returnParam === undefined ? {} : { returnParam: options.returnParam },
         enrollment: {
-          factors: () => options.factors ?? fakeFactorRegistry([]),
+          factors: () => options.factors ?? createFakeFactorRegistry([]),
           enrollmentPaths: listAuthEnrollmentPaths(web.paths.auth),
           stepUpPath: web.paths.auth.verify.show(),
           settledPath: "/",
@@ -145,9 +146,9 @@ export function mountIssuer<Sessions extends AuthSessionStore = ReturnType<typeo
       }),
     ],
   });
-  registerAuthIssuer(app, ISSUER_ROUTES, { auth: web, stores: () => options.stores ?? fakeIssuerStores() });
+  registerAuthIssuer(app, issuerRoutes, { auth: web, stores: () => options.stores ?? createFakeIssuerStores() });
   mapHandler(app, "GET", "/test/signin", {
-    middleware: [signedInSession(sessions, options.userId ?? ADA.id, options.stepUpAt)],
+    middleware: [signedInSession(sessions, options.userId ?? fixedAda.id, options.stepUpAt)],
     handler: () => new Response(null, { status: 204 }),
   });
   return { app, sessions };

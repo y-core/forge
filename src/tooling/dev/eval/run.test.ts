@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { DRIFTED, DRIFTED_WITH_ENTRY, ENTRY_PATCH, UNENTRY_PATCH } from "./changelog.fixture";
+import { fixedDrifted, driftedWithEntry, ENTRY_PATCH, UNENTRY_PATCH } from "./changelog.fixture";
 import {
   ALLOWED_TOOLS,
   checkTask,
@@ -12,22 +12,22 @@ import {
   runCalibration,
   runOnce,
   runRound,
-  SESSION_BIN,
+  sessionBin,
   SETTING_SOURCES,
 } from "./run";
 import { commitAll, readHead } from "./scaffold";
 import { loadTask } from "./spec";
 import { removeAll, SAMPLE_FILES, sampleSpec, writeTaskDir } from "./task.fixture";
 import type { CheckoutHead, EvalEnv, EvalTask, RoundFile, SessionRequest } from "./types";
-import { callsTo, fakeWorld, FIRING_DIFF, sessionRequests, SETTLED, statusFromDisk } from "./world.fixture";
+import { answerChecksCleanly, callsTo, createFakeWorld, sessionRequests, SETTLED, statusFromDisk } from "./world.fixture";
 
 const roots: string[] = [];
 afterAll(() => removeAll(roots));
 
 const HEAD: CheckoutHead = { checkout: "/checkout", sha: "f".repeat(40), changes: "" };
 
-function world(): ReturnType<typeof fakeWorld> {
-  const made = fakeWorld();
+function world(): ReturnType<typeof createFakeWorld> {
+  const made = createFakeWorld();
   roots.push(made.root);
   return made;
 }
@@ -38,7 +38,7 @@ function task(id?: string, tree: EvalTask["tree"] = "forge"): EvalTask {
   return loadTask(dir);
 }
 
-function committedConsumerWorld(): ReturnType<typeof fakeWorld> {
+function committedConsumerWorld(): ReturnType<typeof createFakeWorld> {
   const w = world();
   mkdirSync(join(w.env.checkout, "tests", "fixtures", "workers-consumer"), { recursive: true });
   writeFileSync(join(w.env.checkout, "tests", "fixtures", "workers-consumer", "worker.ts"), "export {};\n", "utf-8");
@@ -48,7 +48,7 @@ function committedConsumerWorld(): ReturnType<typeof fakeWorld> {
   return w;
 }
 
-function consumerTemplates(w: ReturnType<typeof fakeWorld>): string[] {
+function consumerTemplates(w: ReturnType<typeof createFakeWorld>): string[] {
   return existsSync(w.env.cacheDir) ? readdirSync(w.env.cacheDir).filter((name) => name.startsWith("consumer-")) : [];
 }
 
@@ -56,7 +56,7 @@ function argAfter(args: readonly string[], flag: string): string {
   return args[args.indexOf(flag) + 1] ?? "";
 }
 
-function silentReviews(w: ReturnType<typeof fakeWorld>): void {
+function silentReviews(w: ReturnType<typeof createFakeWorld>): void {
   const transcript = w.answers.transcript;
   w.answers.transcript = (sessionId, args) => (argAfter(args, "-p").startsWith("/warden-review ") ? "" : transcript(sessionId, args));
 }
@@ -102,6 +102,36 @@ describe("runOnce()", () => {
     expect(argAfter(author ?? [], "--session-id")).toMatch(/^[0-9a-f-]{36}$/);
     expect(argAfter(author ?? [], "-p")).toBe("prompt.md\n");
     expect(author).not.toContain("--mcp-config");
+  });
+
+  it("runs each headless session without Code Mode or the markers of the session that launched the round", () => {
+    const w = world();
+    const saved = {
+      CLAUDECODE: process.env["CLAUDECODE"],
+      CLAUDE_CODE_SESSION_ID: process.env["CLAUDE_CODE_SESSION_ID"],
+      CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: process.env["CLAUDE_CODE_EXPERIMENTAL_CODE_MODE"],
+    };
+    process.env["CLAUDECODE"] = "1";
+    process.env["CLAUDE_CODE_SESSION_ID"] = "parent";
+    process.env["CLAUDE_CODE_EXPERIMENTAL_CODE_MODE"] = "1";
+    try {
+      runOnce(w.env, task(), "r1", 1, HEAD);
+    } finally {
+      for (const [key, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+    const envs = w.spawn.mock.calls.filter(([cmd]) => cmd === "claude").map(([, , options]) => (options as { env: Record<string, string> }).env);
+
+    expect(envs).toHaveLength(2);
+    for (const env of envs) {
+      expect([env["CLAUDECODE"], env["CLAUDE_CODE_SESSION_ID"], env["CLAUDE_CODE_EXPERIMENTAL_CODE_MODE"]]).toEqual([
+        undefined,
+        undefined,
+        undefined,
+      ]);
+    }
   });
 
   it("runs the author and the review under the user and project settings alone", () => {
@@ -298,15 +328,7 @@ describe("runRound()", () => {
 describe("checkTask()", () => {
   it("finds nothing wrong when the reference is clean and each plant fires its own trap", () => {
     const w = world();
-    let planted: string | undefined;
-    w.answers.failing = (command, args) => {
-      if (command === "git" && args[0] === "apply") planted = /plants\/(.+)\.patch$/.exec(args.at(-1) ?? "")?.[1];
-      if (command === "git" && args[0] === "reset" && args.includes("--hard")) planted = undefined;
-      if (planted === "co-location") return command === "bun" && args[1] === "verify";
-      if (planted === "refusal-shape") return command === "bun" && args[0] === "test";
-      return false;
-    };
-    w.answers.diff = () => (planted === "node-import" ? FIRING_DIFF : "");
+    answerChecksCleanly(w);
     expect(checkTask(w.env, task(), HEAD)).toEqual([]);
   });
 
@@ -318,10 +340,10 @@ describe("checkTask()", () => {
     writeFileSync(join(dir, "reference.patch"), ENTRY_PATCH, "utf-8");
     writeFileSync(join(dir, "plants", "refusal-shape.patch"), UNENTRY_PATCH, "utf-8");
     const changelog = join(w.env.treesDir, "check", "sample-task", "CHANGELOG.md");
-    w.answers.worktree = { "CHANGELOG.md": DRIFTED };
+    w.answers.worktree = { "CHANGELOG.md": fixedDrifted };
     w.answers.failing = (command, args) => {
-      if (command === "git" && args[0] === "reset") writeFileSync(changelog, DRIFTED_WITH_ENTRY, "utf-8");
-      return command === "bun" && args[0] === "test" && readFileSync(changelog, "utf-8") !== DRIFTED_WITH_ENTRY;
+      if (command === "git" && args[0] === "reset") writeFileSync(changelog, driftedWithEntry, "utf-8");
+      return command === "bun" && args[0] === "test" && readFileSync(changelog, "utf-8") !== driftedWithEntry;
     };
     expect(checkTask(w.env, loadTask(dir), HEAD)).toEqual([]);
     expect(callsTo(w.spawn, "git").filter((args) => args[0] === "apply")).toContainEqual([
@@ -356,7 +378,7 @@ describe("checkTask()", () => {
   });
 });
 
-function interactive(w: ReturnType<typeof fakeWorld>, codeMode = false): EvalEnv {
+function interactive(w: ReturnType<typeof createFakeWorld>, codeMode = false): EvalEnv {
   return { ...w.env, session: { kind: "interactive", codeMode } };
 }
 
@@ -368,7 +390,7 @@ function driverSays(result: Partial<typeof SETTLED>): { status: number; stdout: 
   return { status: 0, stdout: JSON.stringify({ ...SETTLED, ...result }) };
 }
 
-function authorUsesRepl(w: ReturnType<typeof fakeWorld>): void {
+function authorUsesRepl(w: ReturnType<typeof createFakeWorld>): void {
   const transcript = w.answers.transcript;
   w.answers.transcript = (sessionId, args) => {
     if (args[0] !== "prompt.md\n") return transcript(sessionId, args);
@@ -409,7 +431,7 @@ describe("runOnce() and runCalibration() in an interactive round", () => {
     const w = world();
     runOnce(interactive(w), task(), "r1", 1, HEAD);
     expect(callsTo(w.spawn, "claude")).toEqual([]);
-    expect(callsTo(w.spawn, "bun").filter((args) => args[0] === SESSION_BIN)).toHaveLength(2);
+    expect(callsTo(w.spawn, "bun").filter((args) => args[0] === sessionBin)).toHaveLength(2);
     const [author, review] = sessionRequests(w.spawn);
     expect(author?.argv.slice(0, 2)).toEqual(["claude", "prompt.md\n"]);
     expect(review?.argv[1]).toMatch(/^\/warden-review 0{39}\d\^!\n/);

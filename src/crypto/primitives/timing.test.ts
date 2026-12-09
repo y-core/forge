@@ -3,8 +3,11 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { timingSafeEqual, timingSafeEqualBytes } from "./timing";
 
 // Polyfill Cloudflare Workers' crypto.subtle.timingSafeEqual for Bun test runtime.
+let installed = false;
+
 beforeAll(() => {
   if (typeof crypto.subtle.timingSafeEqual === "function") return;
+  installed = true;
   crypto.subtle.timingSafeEqual = (a: ArrayBuffer | ArrayBufferView, b: ArrayBuffer | ArrayBufferView): boolean => {
     const bufA = ArrayBuffer.isView(a) ? new Uint8Array(a.buffer, a.byteOffset, a.byteLength) : new Uint8Array(a);
     const bufB = ArrayBuffer.isView(b) ? new Uint8Array(b.buffer, b.byteOffset, b.byteLength) : new Uint8Array(b);
@@ -15,6 +18,10 @@ beforeAll(() => {
     for (let i = 0; i < bufA.byteLength; i++) result |= bufA[i]! ^ bufB[i]!;
     return result === 0;
   };
+});
+
+afterAll(() => {
+  if (installed) Reflect.deleteProperty(crypto.subtle, "timingSafeEqual");
 });
 
 describe("timingSafeEqual", () => {

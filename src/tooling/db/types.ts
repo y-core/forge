@@ -1,8 +1,8 @@
-import type { BackupBucket } from "../../storage/backup/types";
 import type { SchemaHealthState } from "../../storage/db/types";
-import { v } from "../../validation/mod";
+import { v } from "../../validation/validation";
 import type { CfAuth, WranglerConfig } from "../cf/types";
 import type { Colorize } from "../term/types";
+import type { WritableBackupBucket } from "./backup/types";
 import type { BackupDatabase } from "./backup/types";
 import type { ComposeStamp } from "./schema/types";
 
@@ -38,14 +38,14 @@ export interface DbConfig {
   readonly target: DbTarget;
 }
 
-/** The side effects every I/O module reaches the world through, so a test injects a fake. @public */
+/** The side effects every I/O module reaches the world through. @public */
 export interface DbIo {
   /** Statements against a local home's own state, in one transaction, each answered with its own rows. */
   d1(home: Home, sql: readonly string[]): Promise<Record<string, unknown>[][]>;
   /** The statements `sql` is cut into for a local home — the cut `d1` makes before it runs them. */
   splitD1(home: Home, sql: string): Promise<string[]>;
   /** The R2 bucket a local home's config binds as `binding`, read through the same handle as its D1 state. */
-  bucket(home: Home, binding: string): Promise<BackupBucket>;
+  bucket(home: Home, binding: string): Promise<WritableBackupBucket>;
   /** The D1 binding a local home's config declares as `binding`, read through the same handle as its state. */
   database(home: Home, binding: string): Promise<BackupDatabase>;
   /** Releases the handle over `home`'s state — which anything about to delete that state must do first — or every handle when `home` is null. */
@@ -53,6 +53,8 @@ export interface DbIo {
   exists(path: string): boolean;
   readText(path: string): string;
   writeText(path: string, text: string): void;
+  /** Replaces the file atomically, keeping the mode of the file it replaces, and leaves no temp file behind on failure. */
+  writeTextKeepingMode(path: string, text: string): void;
   /** The file's bytes as they are read, never held whole. */
   readStream(path: string): ReadableStream<Uint8Array>;
   /** Writes `body` to the file as it arrives, owner-only, replacing whatever was there, and cancels `body` when the file cannot be opened. */
@@ -60,7 +62,7 @@ export interface DbIo {
   /** Creates the file only when nothing is there, returning false when the path already exists. */
   createExclusive(path: string, text: string): boolean;
   readDir(path: string): string[];
-  /** Replaces `to` with `from`, which is what makes a written file appear whole or not at all. */
+  /** Replaces `to` with `from` atomically. */
   rename(from: string, to: string): void;
   mkdir(path: string): void;
   remove(path: string): void;
@@ -74,7 +76,7 @@ export interface DbIo {
   fetch: typeof globalThis.fetch;
   /** The installed wrangler's version, whose in-process D1 every local read goes through, or `unknown`. */
   wranglerVersion(): string;
-  /** Progress lines, kept off stdout so `--json` output is the only thing there. */
+  /** Progress lines, kept off stdout. */
   log(line: string): void;
 }
 
@@ -110,7 +112,7 @@ export interface Home {
   readonly synthesized: boolean;
 }
 
-/** One body of SQL and the statement that records it, staged as a single file so a local load commits both or neither. @internal */
+/** One body of SQL and the statement that records it, staged as a single file. @internal */
 export interface RecordedUnit {
   /** The directory under `.forge/scratch/` the file is staged in. */
   readonly label: string;
@@ -144,7 +146,7 @@ export interface MigrationFile {
   readonly sql: string;
 }
 
-/** The lint rules, each named so a finding and the docs can refer to one. @public */
+/** @public */
 export type LintRule =
   | "drop-no-if-exists"
   | "unbounded-update"
@@ -254,9 +256,9 @@ export interface Seed {
   readonly name: string;
   readonly path: string;
   readonly sha256: string;
-  /** The SQL as written; `${VAR}` is expanded by `seed apply` alone, so status and lint need no environment. */
+  /** The SQL as written; only `seed apply` expands `${VAR}`. */
   readonly sql: string;
-  /** The places `-- forge:places` on line 1 restricts it to, or null when it runs everywhere. */
+  /** The places `-- forge:places` on line 1 restricts it to, or null, which runs it on local and standby only. */
   readonly places: readonly Place[] | null;
 }
 
@@ -301,7 +303,7 @@ export interface StandbyResetOptions {
   /** Seed just this directory, instead of every one `config/db.config.ts` names. */
   readonly dir?: string | undefined;
   readonly seed: boolean;
-  /** Stop after clearing the state, with no migration and no seed, so the database is one `forge db restore` accepts. */
+  /** Stop after clearing the state, with no migration and no seed. */
   readonly empty?: boolean | undefined;
 }
 
@@ -318,10 +320,10 @@ export interface StandbyResetOutcome {
 export interface SeedFixtureOptions {
   /** The file to write, under a seeds directory `config/db.config.ts` declares; a relative path is resolved against the root. */
   readonly path: string;
-  /** The tables to emit, in load order, so a foreign key points at a row already in. */
+  /** The tables to emit, in load order. */
   readonly tables: readonly string[];
   readonly rows: Readonly<Record<string, readonly Readonly<Record<string, unknown>>[]>>;
-  /** The `-- forge:places` line's places; absent writes no line, so the seed runs everywhere. */
+  /** The `-- forge:places` line's places; absent writes no line. */
   readonly places?: readonly Place[];
 }
 
@@ -334,7 +336,7 @@ export interface SeedFixtureOutcome {
   readonly tables: readonly { readonly name: string; readonly rows: number; readonly dropped: readonly string[] }[];
 }
 
-/** A position the host config declares: where it is, and the text it was declared as — which is what a message names and a record keys on. @internal */
+/** A position the host config declares: where it is, and the text it was declared as. @internal */
 export interface DeclaredPath {
   /** Absolute. */
   readonly path: string;
@@ -345,7 +347,7 @@ export interface DeclaredPath {
 /** A schema forge ships, which `deriveForgeSchemaSpecifier` names for `DbHostConfig.schemas`. @public */
 export type ForgeSchemaName = "auth" | "auth/issuer" | "auth/relying";
 
-/** The `config/db.config.ts` default export: every position `forge db` reads, each named on purpose. @public */
+/** The `config/db.config.ts` default export: every position `forge db` reads. @public */
 export interface DbHostConfig {
   /** Every desired-state file or directory the app composes from, its own and each library's, in load order and with nothing read beyond them. */
   readonly schemas?: readonly string[];
@@ -359,7 +361,7 @@ export interface DbHostConfig {
   readonly types?: string;
 }
 
-/** The shape `config/db.config.ts` must export, held at the boundary so a misspelt key or a bare string is refused by name. @internal */
+/** The shape `config/db.config.ts` must export. @internal */
 export const DbHostConfigSchema = v.strictObject({
   schemas: v.optional(v.array(v.string())),
   seeds: v.optional(v.array(v.string())),
@@ -431,67 +433,9 @@ export interface DbRunContext {
   print: (line: string) => void;
 }
 
-/** Test seam: the I/O and host config a run uses when the caller supplies them. @internal */
+/** What a run uses in place of the real filesystem, Cloudflare and `config/db.config.ts`, each optional. @public */
 export interface DbContextOverrides {
   io?: DbIo;
+  /** Stands in for the `config/db.config.ts` module, which is then not loaded. */
   host?: DbHostConfig;
-}
-
-/** One group of statements the run put to a local database, and where they came from. @internal */
-export interface FakeD1Call {
-  readonly home: string;
-  readonly place: Place;
-  /** `persistRoot(home)`, so the recorder carries the `v3` segment. */
-  readonly persistTo: string;
-  readonly statements: readonly string[];
-  /** The file, when the statements came from one. */
-  readonly source: string | null;
-}
-
-/** One `bucket` or `database` call, and the home whose config it opened the binding through. @internal */
-export interface FakeBindingCall {
-  readonly kind: "bucket" | "database";
-  readonly binding: string;
-  readonly home: string;
-  readonly configPath: string;
-}
-
-/** One canned answer to an in-process statement, matched against its text and the home it was put to. @internal */
-export interface FakeD1Rule {
-  match: (statement: string, home: Home) => boolean;
-  reply: Record<string, unknown>[] | ((statement: string, home: Home) => Record<string, unknown>[]);
-}
-
-/** One canned Cloudflare answer, matched against the request. @internal */
-export interface FakeRestRule {
-  match: (url: string, init: RequestInit | undefined) => boolean;
-  reply: Response | ((url: string, init: RequestInit | undefined) => Response | Promise<Response>);
-}
-
-/** One request the run sent through `DbIo.fetch`. @internal */
-export interface FakeRestCall {
-  readonly url: string;
-  readonly method: string;
-  readonly headers: Readonly<Record<string, string>>;
-  /** The request body as sent, or null when there was none. */
-  readonly body: string | null;
-}
-
-/** An in-memory `DbIo`: a map for the filesystem, a rule table for each effect, and every call recorded. @internal */
-export interface FakeDbIo extends DbIo {
-  files: Map<string, string>;
-  logs: string[];
-  d1Calls: FakeD1Call[];
-  d1Rules: FakeD1Rule[];
-  restRules: FakeRestRule[];
-  /** The local R2 buckets `bucket` answers, by binding. */
-  readonly buckets: Map<string, BackupBucket>;
-  /** The local D1 bindings `database` answers, by binding. */
-  readonly databases: Map<string, BackupDatabase>;
-  bindingCalls: FakeBindingCall[];
-  restCalls: FakeRestCall[];
-  /** Persist paths in close order, which is what pins the obligation to close before a delete. */
-  closed: string[];
-  /** Every wait `sleep` was asked for, in order; each one advances `now` by as much. */
-  slept: number[];
 }

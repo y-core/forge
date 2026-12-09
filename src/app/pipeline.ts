@@ -10,7 +10,7 @@ import { createLogger } from "../logging/logger";
 import { loggerFor } from "../logging/request-logger";
 import { renderError, renderValidationErrors } from "../render/htmx/fragment";
 import { err, ok } from "../result/result";
-import { rateLimitCheck } from "../security/rate-limit";
+import { createRateLimitCheck } from "../security/rate-limit";
 import { describeValidationField, describeValidationIssue } from "../validation/format-issues";
 import { v } from "../validation/validation";
 import { readTurnstileKey, turnstileVerifyOptions } from "./turnstile";
@@ -42,8 +42,7 @@ export async function screenTurnstile<Bindings>(
   const verification = await verifyTurnstile(formData, secretKey, { signal: c.request.signal, ...options });
   if (!verification.ok) {
     const refusal = verification.error;
-    // The refusal is deliberately a validation refusal naming the first declared field, so this
-    // line is the only thing separating an unpassable CAPTCHA from a wrong first field.
+    // The client sees a validation refusal on the first declared field, so only this record tells a failed CAPTCHA apart.
     loggerFor(c, "pipeline", fallbackLogger).warn("Submission refused by a bot guard", { refusedBy: "turnstile", refusal });
   }
   return verification;
@@ -67,7 +66,7 @@ export function createSubmissionPipeline<
   ConfigData = unknown,
 >(def: SubmissionPipelineDefinition<S, Bindings, Params, ConfigData>, owner: string): SubmissionPipeline<S, Bindings, Params, ConfigData> {
   if (def.turnstile !== undefined) assertTurnstileAction(def.turnstile.action, owner);
-  const rateLimitChecks = def.rateLimit === undefined ? [] : [def.rateLimit].flat().map((options) => rateLimitCheck(options));
+  const rateLimitChecks = def.rateLimit === undefined ? [] : [def.rateLimit].flat().map((options) => createRateLimitCheck(options));
   const parseOptions: ParseFormDataOptions = def.maxBytes !== undefined ? { maxBytes: def.maxBytes } : {};
   const turnstileField = def.turnstile ? (def.turnstile.tokenField ?? TURNSTILE_FIELD_DEFAULT) : undefined;
   const declaredDrops = turnstileField === undefined ? [] : [turnstileField];

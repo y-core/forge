@@ -1,12 +1,13 @@
 import { describe, expect, it } from "bun:test";
 
 import type { WranglerConfig } from "../../cf/types";
-import { PLAIN } from "../../term/color";
-import { fakeDbIo, schemaModelRows } from "../db.fixture";
+import { stylePlain } from "../../term/color";
+import { createFakeDbIo, schemaModelRows } from "../db.fixture";
+import type { FakeDbIo } from "../db.fixture";
 import { sha256 } from "../digest";
 import { appHome } from "../home";
 import { migrationsDigest } from "../migrate/files";
-import type { DbConfig, DbHostConfig, DbRunContext, FakeDbIo } from "../types";
+import type { DbConfig, DbHostConfig, DbRunContext } from "../types";
 import { checkSchemaDrift, formatSchemaCheck } from "./check";
 import { buildSchemaSnapshot, formatSchemaSnapshot } from "./snapshot";
 
@@ -62,7 +63,7 @@ function shapeRows(shapes: readonly Shape[]) {
   };
 }
 
-function snapshotText(_shapes: readonly Shape[], fields: { desired: Record<string, string>; migrationsDigest: string }): string {
+function snapshotText(fields: { desired: Record<string, string>; migrationsDigest: string }): string {
   return formatSchemaSnapshot(buildSchemaSnapshot({ ...fields, declared: {} }));
 }
 
@@ -78,7 +79,7 @@ function dbConfig(): DbConfig {
 }
 
 function context(files: Record<string, string>, host: DbHostConfig = { schemas: [SCHEMA] }): { run: DbRunContext; io: FakeDbIo } {
-  const io = fakeDbIo(files, { now: new Date("2026-09-11T10:00:00Z") });
+  const io = createFakeDbIo(files, { now: new Date("2026-09-11T10:00:00Z") });
   const config = dbConfig();
   const run: DbRunContext = {
     config,
@@ -87,7 +88,7 @@ function context(files: Record<string, string>, host: DbHostConfig = { schemas: 
     host: { migrations: "config/migrations", ...host },
     json: false,
     yes: true,
-    style: PLAIN,
+    style: stylePlain,
     print: () => undefined,
   };
   return { run, io };
@@ -122,8 +123,6 @@ describe("checkSchemaDrift()", () => {
     expect(await checkSchemaDrift(run, NO_REPLAY)).toEqual({ snapshotPath: SNAPSHOT, schemas: [], problems: null });
   });
 
-  // An absent file is dropped on the way in, so the states count alone cannot tell a declaration
-  // naming a missing file from no declaration at all — and reporting clean is the wrong answer.
   it("reports a schema config/db.config.ts declares with no file behind it, rather than reporting clean", async () => {
     const { run } = context(migration);
 
@@ -141,7 +140,7 @@ describe("checkSchemaDrift()", () => {
   });
 
   it("reports a declared schema edited since the last compose, by the path config/db.config.ts names", async () => {
-    const { run } = context({ ...migration, ...schemaAt(SCHEMA, [USERS_WITH_NICKNAME]), [SNAPSHOT]: snapshotText([USERS], DIGESTS) });
+    const { run } = context({ ...migration, ...schemaAt(SCHEMA, [USERS_WITH_NICKNAME]), [SNAPSHOT]: snapshotText(DIGESTS) });
 
     expect((await checkSchemaDrift(run, NO_REPLAY)).problems).toEqual([`${SCHEMA} moved since the last compose`]);
   });
@@ -153,7 +152,7 @@ describe("checkSchemaDrift()", () => {
         ...migration,
         ...schemaAt(SCHEMA, [USERS]),
         [`${ROOT}/${LIB}`]: `${libText}ALTER TABLE acme_things ADD COLUMN note TEXT;\n`,
-        [SNAPSHOT]: snapshotText([USERS], { ...DIGESTS, desired: { ...DIGESTS.desired, [LIB]: sha256(libText) } }),
+        [SNAPSHOT]: snapshotText({ ...DIGESTS, desired: { ...DIGESTS.desired, [LIB]: sha256(libText) } }),
       },
       { schemas: [LIB, SCHEMA] },
     );
@@ -162,11 +161,7 @@ describe("checkSchemaDrift()", () => {
   });
 
   it("reports a schema the snapshot has never seen, and one the snapshot holds that is no longer declared", async () => {
-    const { run } = context({
-      ...migration,
-      ...schemaAt(SCHEMA, [USERS]),
-      [SNAPSHOT]: snapshotText([USERS], { ...DIGESTS, desired: { [LIB]: "x" } }),
-    });
+    const { run } = context({ ...migration, ...schemaAt(SCHEMA, [USERS]), [SNAPSHOT]: snapshotText({ ...DIGESTS, desired: { [LIB]: "x" } }) });
 
     expect((await checkSchemaDrift(run, NO_REPLAY)).problems).toEqual([
       `${SCHEMA} is declared and the snapshot has never seen it`,
@@ -179,7 +174,7 @@ describe("checkSchemaDrift()", () => {
       ...migration,
       [`${MIGRATIONS}/0002_notes.sql`]: "CREATE TABLE notes (id INTEGER PRIMARY KEY) STRICT;\n",
       ...schemaAt(SCHEMA, [USERS]),
-      [SNAPSHOT]: snapshotText([USERS], DIGESTS),
+      [SNAPSHOT]: snapshotText(DIGESTS),
     });
 
     expect((await checkSchemaDrift(run, NO_REPLAY)).problems).toEqual([
@@ -188,13 +183,13 @@ describe("checkSchemaDrift()", () => {
   });
 
   it("finds nothing wrong when every digest matches the snapshot", async () => {
-    const { run } = context({ ...migration, ...schemaAt(SCHEMA, [USERS]), [SNAPSHOT]: snapshotText([USERS], DIGESTS) });
+    const { run } = context({ ...migration, ...schemaAt(SCHEMA, [USERS]), [SNAPSHOT]: snapshotText(DIGESTS) });
 
     expect((await checkSchemaDrift(run, NO_REPLAY)).problems).toEqual([]);
   });
 
   it("compares the replayed migrations against the declared schema when --replay asks, though the digests agree", async () => {
-    const { run, io } = context({ ...migration, ...schemaAt(SCHEMA, [USERS]), [SNAPSHOT]: snapshotText([USERS], DIGESTS) });
+    const { run, io } = context({ ...migration, ...schemaAt(SCHEMA, [USERS]), [SNAPSHOT]: snapshotText(DIGESTS) });
     wire(io, { baseline: [USERS], desired: [USERS_WITH_NICKNAME] });
 
     expect((await checkSchemaDrift(run, { replay: true, cache: true })).problems).toEqual([
@@ -202,15 +197,15 @@ describe("checkSchemaDrift()", () => {
     ]);
   });
 
-  it("replays and finds nothing when both scratch databases agree with the snapshot", async () => {
-    const { run, io } = context({ ...migration, ...schemaAt(SCHEMA, [USERS]), [SNAPSHOT]: snapshotText([USERS], DIGESTS) });
+  it("replays and finds nothing when the replayed migrations agree with the loaded declarations", async () => {
+    const { run, io } = context({ ...migration, ...schemaAt(SCHEMA, [USERS]), [SNAPSHOT]: snapshotText(DIGESTS) });
     wire(io, { baseline: [USERS], desired: [USERS] });
 
     expect((await checkSchemaDrift(run, { replay: true, cache: true })).problems).toEqual([]);
   });
 
-  it("matches a replayed name to the snapshot's as SQLite resolves it, so a case-only difference is none", async () => {
-    const { run, io } = context({ ...migration, ...schemaAt(SCHEMA, [USERS]), [SNAPSHOT]: snapshotText([USERS], DIGESTS) });
+  it("matches a replayed name to the declared one as SQLite resolves it, so a case-only difference is none", async () => {
+    const { run, io } = context({ ...migration, ...schemaAt(SCHEMA, [USERS]), [SNAPSHOT]: snapshotText(DIGESTS) });
     wire(io, { baseline: [{ ...USERS, name: "Users" }], desired: [USERS] });
 
     expect((await checkSchemaDrift(run, { replay: true, cache: true })).problems).toEqual([]);
@@ -224,6 +219,22 @@ describe("checkSchemaDrift()", () => {
 
     expect(report.problems).toEqual([]);
     expect(report.snapshotPath).toBe(null);
+  });
+
+  it("refuses a declaration that does not execute under replay, for a checkout that composes nothing, and runs nothing without it", async () => {
+    const { run, io } = context(schemaAt(SCHEMA, [USERS]));
+    io.d1Rules.push({
+      match: (statement) => statement.startsWith("CREATE TABLE"),
+      reply: () => {
+        throw new Error("near STRICT: syntax error");
+      },
+    });
+
+    expect(await checkSchemaDrift(run, NO_REPLAY)).toEqual({ snapshotPath: null, schemas: [SCHEMA], problems: [] });
+    expect(io.d1Calls).toEqual([]);
+    await expect(checkSchemaDrift(run, { replay: true, cache: true })).rejects.toMatchObject({
+      message: `${ROOT}/${SCHEMA} does not execute against an empty database:\nloading ${ROOT}/.forge/scratch/compose/desired/files/config_schema_sql.sql against scratch:compose-desired (app-db-compose-desired) failed:\nnear STRICT: syntax error`,
+    });
   });
 });
 

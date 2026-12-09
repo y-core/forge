@@ -10,10 +10,30 @@ export const TURNSTILE = {
   unsupported: "turnstile-unsupported",
 } as const;
 
-/** `data-scope` the widget stamps, so the controller resumes only on a page that rendered one. @public */
+/** The `data-*` attribute each `Turnstile` setting is written to and `mountTurnstile()` reads it from, `sitekey` spelled as Cloudflare spells it. @public */
+export const TURNSTILE_ATTRS = {
+  sitekey: "data-sitekey",
+  size: "data-size",
+  load: "data-load",
+  challenge: "data-challenge",
+  appearance: "data-appearance",
+  action: "data-action",
+  cData: "data-cdata",
+  responseFieldName: "data-response-field-name",
+  language: "data-language",
+  tabindex: "data-tabindex",
+} as const;
+
+/** The `load` value that defers fetching the script until the form is first focused; any other value loads it at mount. @public */
+export const TURNSTILE_LOAD_ON_FOCUS = "focus";
+
+/** The `challenge` value that defers the challenge to the submit press; any other value challenges at render. @public */
+export const TURNSTILE_CHALLENGE_ON_SUBMIT = "submit";
+
+/** `data-scope` the widget stamps. @public */
 export const TURNSTILE_SCOPE = "turnstile";
 
-/** Cloudflare Turnstile script, matched as a prefix so a URL carrying parameters is still found. @public */
+/** Cloudflare Turnstile script URL, which the controller matches as a prefix. @public */
 export const TURNSTILE_SCRIPT_SRC = "https://challenges.cloudflare.com/turnstile/v0/api.js";
 
 /** The URL the controller injects; `render=explicit` suppresses the document scan Cloudflare would otherwise run. @public */

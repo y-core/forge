@@ -6,8 +6,8 @@ import { computeCompositeColor } from "../../tooling/gate/checks/color";
 import { compiledCss, mount, paintedHex, renderedClasses } from "../client/browser.fixture";
 import { computeContrastRatio } from "../contracts/theme/color";
 import { CRITERION } from "../contracts/theme/contrast-pairs";
+import { TONES } from "../contracts/vocabulary";
 import { Alert } from "./alert";
-import { TONES } from "./utils/tone";
 
 declare global {
   interface Window {

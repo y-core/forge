@@ -9,7 +9,7 @@ import {
   createDependentSelectAttrs,
   createFormSubmitAttrs,
   createInfiniteScrollAttrs,
-  inlineValidation,
+  createInlineValidationAttrs,
   createLiveSearchAttrs,
   createOobAppendAttrs,
   createOobSwapAttrs,
@@ -57,9 +57,9 @@ describe("createLiveSearchAttrs", () => {
   });
 });
 
-describe("inlineValidation", () => {
+describe("createInlineValidationAttrs", () => {
   it("defaults: swap=outerHTML, trigger=change+blur, sync=this", () => {
-    const attrs = inlineValidation({ get: "/validate", target: "#field" });
+    const attrs = createInlineValidationAttrs({ get: "/validate", target: "#field" });
     expect(attrs["hx-get"]).toBe("/validate");
     expect(attrs["hx-swap"]).toBe("outerHTML");
     expect(attrs["hx-trigger"]).toBe("change delay:200ms, blur");
@@ -67,7 +67,7 @@ describe("inlineValidation", () => {
   });
 
   it("keeps the default sync form-independent, so a field outside a form still resolves", () => {
-    const attrs = inlineValidation({ get: "/validate", target: "#field" });
+    const attrs = createInlineValidationAttrs({ get: "/validate", target: "#field" });
     expect(attrs).toEqual({
       "hx-get": "/validate",
       "hx-target": "#field",
@@ -78,7 +78,7 @@ describe("inlineValidation", () => {
   });
 
   it("overrides all defaults", () => {
-    const attrs = inlineValidation({ get: "/v", target: "#t", swap: "innerHTML", trigger: "input", sync: "closest form:abort" });
+    const attrs = createInlineValidationAttrs({ get: "/v", target: "#t", swap: "innerHTML", trigger: "input", sync: "closest form:abort" });
     expect(attrs["hx-swap"]).toBe("innerHTML");
     expect(attrs["hx-trigger"]).toBe("input");
     expect(attrs["hx-sync"]).toBe("closest form:abort");
@@ -144,11 +144,6 @@ describe("createPaginatedTableLinkAttrs", () => {
 
   it("keeps a scheme-relative get on its own host", () => {
     expect(paged("//api.example.com/items")).toBe("//api.example.com/items?page=2");
-  });
-
-  it("returns a relative get URL relative — the placeholder parse origin never leaks out", () => {
-    const attrs = createPaginatedTableLinkAttrs({ get: "/items", target: "#t", page: 2 });
-    expect(attrs["hx-get"]).toBe("/items?page=2");
   });
 });
 

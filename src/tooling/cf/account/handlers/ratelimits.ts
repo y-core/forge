@@ -46,6 +46,7 @@ async function reconcileWorkerRateLimits(entries: RateLimitConfig[], ctx: Handle
   return { entries, results };
 }
 
+/** Compares each rate-limit binding's namespace and limit against the deployed Worker's settings. @internal */
 export const rateLimitsHandler: ResourceHandler<RateLimitConfig> = {
   type: "ratelimits",
   displayName: "Rate Limits",

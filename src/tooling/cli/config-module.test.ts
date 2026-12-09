@@ -5,18 +5,18 @@ import { join } from "node:path";
 
 import { loadConfigModule } from "./config-module";
 
-const ROOT = mkdtempSync(join(tmpdir(), "forge-config-module-"));
+const repoRoot = mkdtempSync(join(tmpdir(), "forge-config-module-"));
 
 function write(name: string, source: string): string {
-  writeFileSync(join(ROOT, name), source, "utf-8");
+  writeFileSync(join(repoRoot, name), source, "utf-8");
   return name;
 }
 
 afterAll(() => {
-  rmSync(ROOT, { recursive: true, force: true });
+  rmSync(repoRoot, { recursive: true, force: true });
 });
 
-const REQUEST = { root: ROOT, explicit: false, what: "step table" };
+const REQUEST = { root: repoRoot, explicit: false, what: "step table" };
 
 describe("loadConfigModule()", () => {
   it("returns the default export of a module at a relative path", async () => {
@@ -34,7 +34,7 @@ describe("loadConfigModule()", () => {
   it("accepts an absolute path as readily as a relative one", async () => {
     write("absolute.ts", "export default 'reached';");
 
-    expect((await loadConfigModule({ ...REQUEST, path: join(ROOT, "absolute.ts") }))?.value).toBe("reached");
+    expect((await loadConfigModule({ ...REQUEST, path: join(repoRoot, "absolute.ts") }))?.value).toBe("reached");
   });
 
   it("reads a module edited after an earlier load in the same process as it is on disk now", async () => {

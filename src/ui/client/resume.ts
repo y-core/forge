@@ -1,4 +1,4 @@
-import { ISLAND_STATE_ATTR, ISLAND_STATE_KEY } from "../contracts/island-contract";
+import { ISLAND_STATE_ATTR, islandStateKey } from "../contracts/island-contract";
 import { SCOPE_EVENTS } from "../contracts/scope-events";
 import { isDisabled } from "./composite";
 import { convertToElement, findClosestAcross, readEventTarget, readOwnerDocument, queryTrees, findShadowTrees } from "./dom";
@@ -50,7 +50,7 @@ function delegate(doc: Document): Delegation {
   doc.addEventListener("command", commandHandler, { capture: true });
   handlers.push(["command", commandHandler, true]);
   // `aria-disabled` is advisory: the platform still submits, navigates and fires `command` on click,
-  // and Enter or Space reach the same click, so it is cancelled before any of them sees it.
+  // and Enter or Space reach the same click, so it is canceled before any of them sees it.
   const inertGuard: EventListener = (event) => cancelInertClick(event);
   doc.addEventListener("click", inertGuard, { capture: true });
   handlers.push(["click", inertGuard, true]);
@@ -87,7 +87,7 @@ function delegate(doc: Document): Delegation {
   return installed;
 }
 
-/** Resumes every eager scope under `within` and returns a disposer for the scopes this call resumed. @public */
+/** Resumes every eager scope at or below `within`, or in the whole document when it is omitted, and returns a disposer for the scopes this call resumed. @public */
 export function resume(within?: Node): () => void {
   const doc = readOwnerDocument(within);
   const delegation = delegate(doc);
@@ -146,10 +146,10 @@ function setUpReporting(el: HTMLElement, name: string, def: ScopeDefinition): vo
   }
 }
 
-/** The tree the eager pass scans: a document fragment or document is honoured as the walk root, anything else scans the whole document. @internal */
+/** The tree the eager pass scans: an element, document fragment or document is honored as the walk root, and nothing scans the whole document. @internal */
 export function scanRoot(within: Node | undefined, doc: Document): ParentNode {
   const nodeType = within?.nodeType;
-  return nodeType === 11 || nodeType === 9 ? (within as unknown as ParentNode) : doc;
+  return nodeType === 1 || nodeType === 11 || nodeType === 9 ? (within as unknown as ParentNode) : doc;
 }
 
 /** Every `[data-scope]` at or below `root`, descending into open shadow roots. @internal */
@@ -187,7 +187,7 @@ export function disposeScopesIn(el: HTMLElement): void {
 function ensureResumed(root: HTMLElement, def: ScopeDefinition): Record<string, Signal<unknown>> {
   let state = resumed.get(root);
   if (!state) {
-    const signals = hydrateState(root.dataset[ISLAND_STATE_KEY]);
+    const signals = hydrateState(root.dataset[islandStateKey]);
     state = signals;
     resumed.set(root, signals);
     const lifetime = new AbortController();
@@ -228,7 +228,7 @@ function runAction(action: string, el: HTMLElement, event: Event, from: Node | n
     const def = scopes.get(scopeEl.dataset.scope ?? "");
     if (def) {
       const state = resumeOnDemand(scopeEl, def);
-      const handler = def.on?.[action];
+      const handler = def.on !== undefined && Object.hasOwn(def.on, action) ? def.on[action] : undefined;
       if (handler) {
         handler({ root: scopeEl, el, state }, event);
         return;
@@ -261,21 +261,22 @@ function dispatchCommand(event: Event): void {
   runAction(command.slice(2), source, event, convertToElement(readEventTarget(event)));
 }
 
-/** Rebuilds `data-island-state` into signals, throwing unless the payload is a JSON object. @internal */
+function describeJsonType(value: unknown): string {
+  if (value === null) return "null";
+  return Array.isArray(value) ? "array" : typeof value;
+}
+
+/** Rebuilds `data-island-state` into signals, throwing unless the payload is a JSON object; the error names the payload's length or type, never its content. @internal */
 export function hydrateState(raw: string | undefined): Record<string, Signal<unknown>> {
-  const out: Record<string, Signal<unknown>> = {};
-  if (!raw) return out;
+  if (!raw) return {};
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
-  } catch (error) {
-    throw new Error(`[resume] ${ISLAND_STATE_ATTR} is not valid JSON: ${raw}`, { cause: error });
+  } catch {
+    throw new Error(`[resume] ${ISLAND_STATE_ATTR} is not valid JSON (${raw.length} characters)`);
   }
   if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error(`[resume] ${ISLAND_STATE_ATTR} must be a JSON object, got: ${raw}`);
+    throw new Error(`[resume] ${ISLAND_STATE_ATTR} must be a JSON object, got a JSON ${describeJsonType(parsed)}`);
   }
-  for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
-    out[k] = createSignal(v);
-  }
-  return out;
+  return Object.fromEntries(Object.entries(parsed as Record<string, unknown>).map(([k, v]) => [k, createSignal(v)]));
 }

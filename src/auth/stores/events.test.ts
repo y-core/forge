@@ -10,10 +10,10 @@ import type { FakeD1Options } from "../../testing/types";
 import { authSecurityEventStatement, createSecurityEventStore } from "./events";
 import { eventParams, securityEventText, squashSql } from "./events.fixture";
 
-const USER_ID = generateUuidv7();
-const ADMIN_ID = generateUuidv7();
-const SESSION_ID = generateUuidv7();
-const KEEP = new Uint8Array(32).fill(7);
+const fixedUserId = generateUuidv7();
+const fixedAdminId = generateUuidv7();
+const fixedSessionId = generateUuidv7();
+const keep = new Uint8Array(32).fill(7);
 
 type FakeDb = ReturnType<typeof createFakeD1>;
 
@@ -29,10 +29,10 @@ function sameBytes(left: unknown, right: unknown): boolean {
 function eventRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     id: convertUuidToBytes(generateUuidv7()),
-    user_id: convertUuidToBytes(USER_ID),
+    user_id: convertUuidToBytes(fixedUserId),
     type: "factor-added",
     factor_kind: "passkey",
-    session_id: convertUuidToBytes(SESSION_ID),
+    session_id: convertUuidToBytes(fixedSessionId),
     admin_id: null,
     at: 9_000,
     ...overrides,
@@ -42,10 +42,10 @@ function eventRow(overrides: Record<string, unknown> = {}): Record<string, unkno
 describe("authSecurityEventStatement", () => {
   it("writes exactly the id, owner, type, factor kind, public session id, admin id and time — nothing a client sent and no secret", () => {
     const statement = authSecurityEventStatement({
-      userKey: convertUuidToBytes(USER_ID),
+      userKey: convertUuidToBytes(fixedUserId),
       type: "signed-in",
       factorKind: "email-otp",
-      keep: KEEP,
+      sessionTokenHash: keep,
       adminKey: null,
       at: 9_000,
     });
@@ -55,41 +55,41 @@ describe("authSecurityEventStatement", () => {
 
   it("names the acting session by its public id through the token hash, never binding the hash into a column of its own", () => {
     const statement = authSecurityEventStatement({
-      userKey: convertUuidToBytes(USER_ID),
+      userKey: convertUuidToBytes(fixedUserId),
       type: "signed-in",
       factorKind: "email-otp",
-      keep: KEEP,
+      sessionTokenHash: keep,
       adminKey: null,
       at: 9_000,
     });
     expect([squashSql(statement.text), eventParams(statement.params)]).toEqual([
       securityEventText({ session: true }),
-      ["event-id", convertUuidToBytes(USER_ID), "signed-in", "email-otp", KEEP, null, 9_000],
+      ["event-id", convertUuidToBytes(fixedUserId), "signed-in", "email-otp", keep, null, 9_000],
     ]);
   });
 
   it("names no session, binding none, where no session acted", () => {
     const statement = authSecurityEventStatement({
-      userKey: convertUuidToBytes(USER_ID),
+      userKey: convertUuidToBytes(fixedUserId),
       type: "admin-granted",
       factorKind: null,
-      keep: null,
-      adminKey: convertUuidToBytes(ADMIN_ID),
+      sessionTokenHash: null,
+      adminKey: convertUuidToBytes(fixedAdminId),
       at: 9_000,
     });
     expect([squashSql(statement.text), eventParams(statement.params)]).toEqual([
       securityEventText(),
-      ["event-id", convertUuidToBytes(USER_ID), "admin-granted", null, convertUuidToBytes(ADMIN_ID), 9_000],
+      ["event-id", convertUuidToBytes(fixedUserId), "admin-granted", null, convertUuidToBytes(fixedAdminId), 9_000],
     ]);
   });
 
   it("embeds a fragment owner or factor kind where only the statement knows it, and inserts only where the guard holds", () => {
     const statement = authSecurityEventStatement(
       {
-        userKey: sql`(SELECT user_id FROM auth_sessions WHERE token_hash = ${KEEP})`,
+        userKey: sql`(SELECT user_id FROM auth_sessions WHERE token_hash = ${keep})`,
         type: "factor-removed",
         factorKind: sql`(SELECT kind FROM auth_factors WHERE id = ${1})`,
-        keep: null,
+        sessionTokenHash: null,
         adminKey: null,
         at: 9_000,
       },
@@ -101,12 +101,19 @@ describe("authSecurityEventStatement", () => {
         kind: "(SELECT kind FROM auth_factors WHERE id = ?)",
         guard: "changes() > 0",
       }),
-      ["event-id", KEEP, "factor-removed", 1, null, 9_000],
+      ["event-id", keep, "factor-removed", 1, null, 9_000],
     ]);
   });
 
   it("mints a fresh time-ordered id for every event", () => {
-    const write = { userKey: convertUuidToBytes(USER_ID), type: "signed-in", factorKind: null, keep: null, adminKey: null, at: 1 } as const;
+    const write = {
+      userKey: convertUuidToBytes(fixedUserId),
+      type: "signed-in",
+      factorKind: null,
+      sessionTokenHash: null,
+      adminKey: null,
+      at: 1,
+    } as const;
     const [first, second] = [authSecurityEventStatement(write).params[0], authSecurityEventStatement(write).params[0]];
     expect({ length: (first as Uint8Array).length, repeated: sameBytes(first, second) }).toEqual({ length: 16, repeated: false });
   });
@@ -117,13 +124,13 @@ describe("createSecurityEventStore — listByUser", () => {
     const [client, db] = clientOf(() => []);
     const cursor = generateUuidv7();
     const events = createSecurityEventStore(client);
-    await events.listByUser(USER_ID);
-    await events.listByUser(USER_ID, { after: cursor, limit: 10 });
+    await events.listByUser(fixedUserId);
+    await events.listByUser(fixedUserId, { after: cursor, limit: 10 });
     expect(db.calls.map((call) => [squashSql(call.sql), call.params])).toEqual([
-      ["SELECT * FROM auth_security_events WHERE user_id = ? ORDER BY id DESC LIMIT ?", [convertUuidToBytes(USER_ID), 50]],
+      ["SELECT * FROM auth_security_events WHERE user_id = ? ORDER BY id DESC LIMIT ?", [convertUuidToBytes(fixedUserId), 50]],
       [
         "SELECT * FROM auth_security_events WHERE user_id = ? AND id < ? ORDER BY id DESC LIMIT ?",
-        [convertUuidToBytes(USER_ID), convertUuidToBytes(cursor), 10],
+        [convertUuidToBytes(fixedUserId), convertUuidToBytes(cursor), 10],
       ],
     ]);
   });
@@ -132,13 +139,19 @@ describe("createSecurityEventStore — listByUser", () => {
     const id = generateUuidv7();
     const [client] = clientOf(() => [
       eventRow({ id: convertUuidToBytes(id) }),
-      eventRow({ id: convertUuidToBytes(id), type: "admin-revoked", factor_kind: null, session_id: null, admin_id: convertUuidToBytes(ADMIN_ID) }),
+      eventRow({
+        id: convertUuidToBytes(id),
+        type: "admin-revoked",
+        factor_kind: null,
+        session_id: null,
+        admin_id: convertUuidToBytes(fixedAdminId),
+      }),
     ]);
-    expect(await createSecurityEventStore(client).listByUser(USER_ID)).toEqual({
+    expect(await createSecurityEventStore(client).listByUser(fixedUserId)).toEqual({
       ok: true,
       data: [
-        { id, userId: USER_ID, type: "factor-added", factorKind: "passkey", sessionId: SESSION_ID, adminId: null, at: 9_000 },
-        { id, userId: USER_ID, type: "admin-revoked", factorKind: null, sessionId: null, adminId: ADMIN_ID, at: 9_000 },
+        { id, userId: fixedUserId, type: "factor-added", factorKind: "passkey", sessionId: fixedSessionId, adminId: null, at: 9_000 },
+        { id, userId: fixedUserId, type: "admin-revoked", factorKind: null, sessionId: null, adminId: fixedAdminId, at: 9_000 },
       ],
     });
   });
@@ -146,7 +159,7 @@ describe("createSecurityEventStore — listByUser", () => {
   it("answers no events, binding nothing, for an owner or cursor that is not a UUID", async () => {
     const [client, db] = clientOf(() => [eventRow()]);
     const events = createSecurityEventStore(client);
-    expect({ outcomes: [await events.listByUser("u9"), await events.listByUser(USER_ID, { after: "u9" })], calls: db.calls }).toEqual({
+    expect({ outcomes: [await events.listByUser("u9"), await events.listByUser(fixedUserId, { after: "u9" })], calls: db.calls }).toEqual({
       outcomes: [
         { ok: true, data: [] },
         { ok: true, data: [] },
@@ -158,7 +171,10 @@ describe("createSecurityEventStore — listByUser", () => {
   it("reports a failing read and a row that will not decode as `unavailable`, naming the operation", async () => {
     const [failing] = clientOf(() => [], { failOn: () => new Error("D1_ERROR: network lost") });
     const [corrupt] = clientOf(() => [eventRow({ id: "not-bytes" })]);
-    const outcomes = [await createSecurityEventStore(failing).listByUser(USER_ID), await createSecurityEventStore(corrupt).listByUser(USER_ID)];
+    const outcomes = [
+      await createSecurityEventStore(failing).listByUser(fixedUserId),
+      await createSecurityEventStore(corrupt).listByUser(fixedUserId),
+    ];
     expect(outcomes.map((outcome) => outcome.ok === false && `${outcome.error.code} ${outcome.error.operation}`)).toEqual([
       "unavailable securityEvents.listByUser",
       "unavailable securityEvents.listByUser",

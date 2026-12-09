@@ -5,7 +5,7 @@ import { createFailure } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { checkExports, isPublished, parseSubpathPatterns } from "./exports";
 import { gateFixtureRoot } from "./gate.fixture";
-import type { ExportsCheckConfig } from "./types";
+import type { ExportsCheckOptions } from "./types";
 
 const TYPE_BARREL = 'export type { Thing } from "./thing";\n';
 
@@ -27,13 +27,11 @@ const root = (tree: Record<string, string>): string => {
   return dir;
 };
 
-// The package name resolves to nothing, so every runtime-resolution branch is reached from a test
-// that never depends on this repository's own installed layout.
-function run(tree: Record<string, string>, extra: Partial<ExportsCheckConfig> = {}): Promise<CheckResult> {
+function run(tree: Record<string, string>, extra: Partial<ExportsCheckOptions> = {}): Promise<CheckResult> {
   return checkExports({ root: root(tree), packageName: "@fixture/absent", exports: {}, files: [], ...extra });
 }
 
-async function messages(tree: Record<string, string>, extra: Partial<ExportsCheckConfig> = {}): Promise<string[]> {
+async function messages(tree: Record<string, string>, extra: Partial<ExportsCheckOptions> = {}): Promise<string[]> {
   return (await run(tree, extra)).findings.map((finding) => finding.message);
 }
 
@@ -102,6 +100,18 @@ describe("isPublished()", () => {
 
   it("rejects a path no entry covers", () => {
     expect(isPublished("dist/index.js", ["src"])).toBe(false);
+  });
+
+  it("excludes a path a later negation covers, by directory or by glob", () => {
+    const files = ["src/", "!src/tooling/dev/", "!**/*.test.ts"];
+
+    expect(isPublished("./src/tooling/dev/eval.ts", files)).toBe(false);
+    expect(isPublished("src/a/b.test.ts", files)).toBe(false);
+    expect(isPublished("src/a/b.ts", files)).toBe(true);
+  });
+
+  it("lets the last matching entry decide, so an inclusion after a negation includes again", () => {
+    expect(isPublished("src/dev/keep.ts", ["src/", "!src/dev/", "src/dev/keep.ts"])).toBe(true);
   });
 });
 
@@ -209,6 +219,17 @@ describe("checkExports() — one entry against the source tree", () => {
     expect(await messages({}, { exports: { "./x": { types: "./src/x/ambient.d.ts" } } })).toEqual([
       "./x: barrel file not found at ./src/x/ambient.d.ts",
     ]);
+  });
+
+  it("resolves a library other than forge from its own root, a value barrel and a stylesheet alike", async () => {
+    const exports = { "./a": { import: "./src/a/mod.ts", types: "./src/a/mod.ts" }, "./theme.css": "./src/css/theme.css" };
+    const tree = {
+      "package.json": JSON.stringify({ name: "@acme/lib", exports }),
+      "src/a/mod.ts": "/** The one value. @public */\nexport const a = 1;\n",
+      "src/css/theme.css": ":root {}\n",
+    };
+
+    expect(await messages(tree, { packageName: "@acme/lib", exports, files: ["src"] })).toEqual([]);
   });
 
   it("reports a non-module target that ships but does not resolve for a consumer", async () => {

@@ -12,13 +12,13 @@ import type { ForgeIcon } from "../core/types";
 import { slotToken } from "../core/utils/as-child";
 import { cn } from "../core/utils/cn";
 import { createCommandAttrs } from "../server/command-attrs";
+import { barIdBase } from "./bar-id";
 import type { ToolbarAction, ToolbarGroup, ToolbarItem, ToolbarPlacement, ToolbarProps } from "./types";
 
 interface RenderCtx<G extends string> {
   placement: ToolbarPlacement;
   icon: ForgeIcon<G>;
   commandTarget: string | undefined;
-  /** Namespace prefix for generated flyout ids — the rail's `id` when given, else its placement. */
   idBase: string;
   seq: { n: number };
 }
@@ -43,9 +43,9 @@ function separator(placement: ToolbarPlacement): JSXNode {
 
 function actionAttrs<A extends string, G extends string>(item: ToolbarAction<A, G>, commandTarget: string | undefined): Record<string, string> {
   if (item.dispatch !== "command") return createScopeAttrs<A>({ onClick: item.action });
-  // An invoker with no target is not an invoker. `commandfor=""` referenced no element either, but
-  // it claimed a relationship in the markup that a reader and a validator both have to chase.
-  if (commandTarget === undefined) return {};
+  if (commandTarget === undefined) {
+    throw new Error(`Toolbar: the action "${item.label}" dispatches a command, but the rail has no commandTarget to send it to.`);
+  }
   return createCommandAttrs<A>(item.action, commandTarget);
 }
 
@@ -63,7 +63,7 @@ function renderItem<A extends string, G extends string>(item: ToolbarItem<A, G>,
         data-slot={slotToken("toolbar-action", dataSlot)}
         shape='icon'
         size={size}
-        {...(active === undefined ? {} : { pressed: active })}
+        pressed={active}
         data-ref={ref}
         title={label}
         aria-label={label}
@@ -127,7 +127,7 @@ function renderGroup<A extends string, G extends string>(group: ToolbarGroup<A, 
   );
 }
 
-/** A configuration-driven icon rail with placement-aware flyout panels. @public */
+/** A configuration-driven icon rail with placement-aware flyout panels; throws on a command action without a `commandTarget`. @public */
 export const Toolbar = <A extends string = string, G extends string = string>({
   config,
   icon: Icon,
@@ -138,7 +138,7 @@ export const Toolbar = <A extends string = string, G extends string = string>({
   "data-slot": inherited,
   ...rest
 }: ToolbarProps<A, G>): JSXElement => {
-  const ctx: RenderCtx<G> = { placement, icon: Icon, commandTarget, idBase: id ?? placement, seq: { n: 0 } };
+  const ctx: RenderCtx<G> = { placement, icon: Icon, commandTarget, idBase: barIdBase(placement, id, config.label), seq: { n: 0 } };
   const children: JSXNode[] = [];
   for (const [i, group] of config.groups.entries()) {
     if (i > 0) children.push(separator(placement));

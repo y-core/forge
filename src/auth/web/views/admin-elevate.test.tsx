@@ -14,12 +14,12 @@ import type { AdminElevateViewProps } from "./types";
 
 const AppIcon = createIcon("/assets/icons.svg") as ForgeIcon<"alert">;
 
-const ADMIN = createAuthPaths(defineAdminRoutes("/admin"));
+const fixedAdmin = createAuthPaths(defineAdminRoutes("/admin"));
 
 const TAKEN_REASON = "This deployment already has an administrator, so the first-admin claim is closed. Ask one of them to grant you the role.";
 
 function elevate(props: Partial<AdminElevateViewProps> = {}) {
-  return render(<AdminElevateView adminCount={0} paths={ADMIN} csrfToken='csrf-1' icon={AppIcon} {...props} />);
+  return render(<AdminElevateView adminCount={0} paths={fixedAdmin} csrfToken='csrf-1' icon={AppIcon} {...props} />);
 }
 
 describe("AdminElevateView while the claim is open", () => {
@@ -40,8 +40,6 @@ describe("AdminElevateView while the claim is open", () => {
   });
 });
 
-// This route is deliberately not admin-gated — it is where the first admin is made, so anyone signed
-// in reaches it. The refusal therefore has to be legible on the page rather than left to the write.
 describe("AdminElevateView once the claim is taken", () => {
   it("disables the claim once an admin exists", async () => {
     expect(attrsOf(await elevate({ adminCount: 1 }), 'data-ref="elevate-submit"')["disabled"]).toBe("");

@@ -1,9 +1,10 @@
 import { describe, expect, it } from "bun:test";
 
 import { ok } from "../../../result/result";
-import type { ResourceType, SyncConfig, WranglerConfig } from "../types";
+import type { ResourceType, SyncOptions, WranglerConfig } from "../types";
 import { syncBindings } from "./engine";
 import { createProvisionedHandler } from "./handlers/provisioned";
+import { buildHandlers } from "./handlers/registry";
 import type { HandlerContext, ResourceHandler } from "./handlers/types";
 
 const AUTH = { apiToken: "tok", accountId: "acc" };
@@ -26,8 +27,8 @@ describe("syncBindings()", () => {
   const baseConfig: WranglerConfig = { name: "my-worker", kv_namespaces: [{ binding: "MY_KV" }] };
 
   it("returns results from handler", async () => {
-    const syncConfig: SyncConfig = { auth: AUTH };
-    const out = await syncBindings(baseConfig, syncConfig, [makeKvHandler("in-sync")]);
+    const syncOptions: SyncOptions = { auth: AUTH };
+    const out = await syncBindings(baseConfig, syncOptions, [makeKvHandler("in-sync")]);
     expect(out.results).toHaveLength(1);
     expect(out.results[0]?.action).toBe("in-sync");
     expect(out.results[0]?.binding).toBe("MY_KV");
@@ -39,8 +40,6 @@ describe("syncBindings()", () => {
   });
 
   it("carries a handler's notes out, tagged with the type that raised them", async () => {
-    // A note is about a resource type, not a binding — so the engine attributes it
-    // rather than the handler, which would otherwise have to repeat its own name.
     const noting: ResourceHandler = {
       type: "secrets",
       displayName: "Secrets",
@@ -59,8 +58,8 @@ describe("syncBindings()", () => {
   });
 
   it("marks configChanged when IDs are written back", async () => {
-    const syncConfig: SyncConfig = { auth: AUTH };
-    const out = await syncBindings(baseConfig, syncConfig, [makeKvHandler("created")]);
+    const syncOptions: SyncOptions = { auth: AUTH };
+    const out = await syncBindings(baseConfig, syncOptions, [makeKvHandler("created")]);
     expect(out.configChanged).toBe(true);
     expect((out.updatedConfig.kv_namespaces as KvEntry[])[0]?.id).toBe("new-id");
   });
@@ -73,8 +72,8 @@ describe("syncBindings()", () => {
   });
 
   it("skips handlers for types not in resources filter", async () => {
-    const syncConfig: SyncConfig = { auth: AUTH, resources: ["d1_databases"] };
-    const out = await syncBindings(baseConfig, syncConfig, [makeKvHandler("created")]);
+    const syncOptions: SyncOptions = { auth: AUTH, resources: ["d1_databases"] };
+    const out = await syncBindings(baseConfig, syncOptions, [makeKvHandler("created")]);
     expect(out.results).toHaveLength(0);
   });
 
@@ -100,8 +99,6 @@ describe("syncBindings()", () => {
   });
 
   it("sanitizes a project name that is not an identifier", async () => {
-    // Replacing only `-` left `MY.APP_KV` — not a legal name once it is lowercased
-    // into DNS form for a bucket or a queue.
     let capturedPrefix = "";
     const handler: ResourceHandler = {
       type: "kv_namespaces",
@@ -279,7 +276,7 @@ describe("syncBindings() — the orphan inputs", () => {
       return Response.json({ success: true, errors: [], messages: [], result, result_info: { page: 1, per_page: 100, total_pages: 1 } });
     };
     const config: WranglerConfig = { name: "shop", services: [{ binding: "SVC", service: "billing" }] };
-    const out = await syncBindings(config, { auth: AUTH, dryRun: true }, undefined, fetchFn);
+    const out = await syncBindings(config, { auth: AUTH, dryRun: true }, buildHandlers({ configPath: "wrangler.jsonc" }), fetchFn);
     expect([
       paths.filter((path) => path.endsWith("/workers/scripts")).length,
       paths.filter((path) => path.endsWith("/builds/workers/t-shop")).length,

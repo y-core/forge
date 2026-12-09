@@ -1,11 +1,11 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";
 
-import { checkResult, createFailure, createEmptyScanResult } from "../finding";
+import { createCheckResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
-import { findClassDeclarations, findSourceDirectives } from "./css-parse";
+import { findClassDeclarations, findSourceDirectives, findSourceExclusions } from "./css-parse";
 import { collectFiles, isTestSource, listDirectories, listFiles } from "./source-scan";
-import type { CssSourcesCheckConfig, ExportsMap } from "./types";
+import type { CssSourcesCheckOptions, ExportsMap } from "./types";
 
 function collectSources(dir: string): string[] {
   return collectFiles(dir, ".", (name) => /\.tsx?$/.test(name) && !isTestSource(name)).map((file) => resolve(dir, file));
@@ -32,8 +32,8 @@ function appendTo(groups: Map<string, string[]>, key: string, file: string): voi
   groups.set(key, [...(groups.get(key) ?? []), file]);
 }
 
-/** Run all three passes. @public */
-export function checkCssSources(config: CssSourcesCheckConfig): CheckResult {
+/** Checks every class-bearing directory is reached by an `@source` directive. @public */
+export function checkCssSources(config: CssSourcesCheckOptions): CheckResult {
   const { root } = config;
   const ui = resolve(root, config.uiDir);
   const cssDir = resolve(root, config.cssDir);
@@ -43,8 +43,11 @@ export function checkCssSources(config: CssSourcesCheckConfig): CheckResult {
   const findings: Finding[] = [];
 
   const scanned: string[] = [];
+  const excluded: string[] = [];
   for (const entry of listFiles(cssDir, (name) => name.endsWith(".css"))) {
-    for (const source of findSourceDirectives(readFileSync(resolve(cssDir, entry), "utf-8"))) {
+    const css = readFileSync(resolve(cssDir, entry), "utf-8");
+    excluded.push(...findSourceExclusions(css).map((source) => resolve(cssDir, source)));
+    for (const source of findSourceDirectives(css)) {
       const abs = resolve(cssDir, source);
       if (abs !== ui && !abs.startsWith(ui + sep)) {
         findings.push(
@@ -62,7 +65,8 @@ export function checkCssSources(config: CssSourcesCheckConfig): CheckResult {
     }
   }
 
-  const isScanned = (dir: string): boolean => scanned.some((s) => dir === s || dir.startsWith(s + sep));
+  const within = (dir: string, base: string): boolean => dir === base || dir.startsWith(base + sep);
+  const isScanned = (dir: string): boolean => scanned.some((base) => within(dir, base)) && !excluded.some((base) => within(dir, base));
   const readmeText = existsSync(resolve(root, config.readme)) ? readFileSync(resolve(root, config.readme), "utf-8") : "";
 
   const uiDirs = listDirectories(ui);
@@ -169,8 +173,11 @@ export function checkCssSources(config: CssSourcesCheckConfig): CheckResult {
   for (const [home, files] of shipped) {
     const ns = toPosix(relative(src, home));
     const at = `${config.sourceDir}/${ns}`;
-    const sources = findSourceDirectives(readFileSync(resolve(home, "sources.css"), "utf-8")).map((source) => resolve(home, source));
-    const uncovered = files.filter((file) => !sources.some((s) => dirname(file) === s || dirname(file).startsWith(s + sep)));
+    const css = readFileSync(resolve(home, "sources.css"), "utf-8");
+    const sources = findSourceDirectives(css).map((source) => resolve(home, source));
+    const exclusions = findSourceExclusions(css).map((source) => resolve(home, source));
+    const reaches = (file: string, base: string): boolean => file === base || dirname(file) === base || dirname(file).startsWith(base + sep);
+    const uncovered = files.filter((file) => !sources.some((base) => reaches(file, base)) || exclusions.some((base) => reaches(file, base)));
     if (uncovered.length > 0) {
       findings.push(
         createFailure("its sources.css does not cover every class-declaring file under it", {
@@ -204,7 +211,7 @@ export function checkCssSources(config: CssSourcesCheckConfig): CheckResult {
     findings.push(createFailure("Every utility class the library emits must be textually visible to a consumer's Tailwind scan."));
   }
 
-  return checkResult(
+  return createCheckResult(
     findings,
     `${registered} ${config.uiDir} directories are @source-scanned or registered, and no class string hides behind one.`,
   );
