@@ -2,7 +2,7 @@ import { posix, relative, resolve } from "node:path";
 
 import { loadConfig } from "../../assets/config";
 import { resolveIconTarget } from "../../assets/icons";
-import { deployRoot } from "../../assets/paths";
+import { deployRoot, servedPath } from "../../assets/paths";
 import { SERVICE_WORKER_FILE } from "../../assets/service-worker";
 import { siteOutputs } from "../../assets/types";
 import { listDeployments } from "../../cf/config/environment";
@@ -14,12 +14,6 @@ import { readWorkerConfig } from "./worker-config";
 
 function normalizeDir(root: string, dir: string): string {
   return relative(root, resolve(root, dir));
-}
-
-function servedPath(assetsDir: string, outDir: string, file: string): string | null {
-  const within = relative(assetsDir, outDir);
-  if (within.startsWith("..")) return null;
-  return `/${posix.join(within, file)}`;
 }
 
 type AssetPipeline = Awaited<ReturnType<typeof loadConfig>>;

@@ -118,11 +118,7 @@ export const PasskeyListView: FC<PasskeyListViewProps> = ({
                   <Form
                     csrfToken={csrfToken}
                     csrfHeader={csrfHeader}
-                    {...createHxAttrs({
-                      delete: paths.passkeyRemove({ id: credential.id }),
-                      target: `#${AUTH_PASSKEY_LIST_ID}`,
-                      swap: "outerHTML",
-                    })}>
+                    {...createHxAttrs({ post: paths.passkeyRemove({ id: credential.id }), target: `#${AUTH_PASSKEY_LIST_ID}`, swap: "outerHTML" })}>
                     <Button
                       type='submit'
                       tone='destructive'

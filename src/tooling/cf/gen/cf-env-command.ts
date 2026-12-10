@@ -1,6 +1,7 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
+import { listSecretBindingNames } from "../../../config/secrets";
 import { createCommand } from "../../cli/command";
 import { loadConfigModule } from "../../cli/config-module";
 import { CliError } from "../../cli/errors";
@@ -9,6 +10,7 @@ import { captureStreams, shellQuote } from "../../cli/proc";
 import type { CommandBase, SpawnSync } from "../../cli/types";
 import { findWranglerConfig, locateWranglerConfig } from "../config/locate";
 import { loadWranglerConfig } from "../config/parse";
+import { loadDeclaredSecrets } from "../secrets/remote";
 import {
   collectBindings,
   collectNamedEnvBindings,
@@ -70,13 +72,19 @@ function formatSchema(text: string, outPath: string, root: string, spawn?: Spawn
   return result.code === 0 && result.exited ? result.stdout : undefined;
 }
 
+async function declaredOptionalSecrets(wranglerPath: string): Promise<readonly string[]> {
+  const definitions = await loadDeclaredSecrets(wranglerPath, undefined);
+  return definitions === undefined ? [] : listSecretBindingNames(definitions).optional;
+}
+
 /** Renders the env-schema module `forge cf gen env` writes under `root`, formatted unless `bun fmt` failed. @internal */
 export async function renderEnvSchema(
   root: string,
   flags: GenEnvFlags,
   spawn?: SpawnSync,
 ): Promise<{ text: string; entries: Entry[]; formatted: boolean; configured: boolean }> {
-  const cfg = loadWranglerConfig(resolve(root, locateWranglerConfig(root, flags.wrangler, "--wrangler"))).config;
+  const wranglerPath = resolve(root, locateWranglerConfig(root, flags.wrangler, "--wrangler"));
+  const cfg = loadWranglerConfig(wranglerPath).config;
 
   const configPath = resolve(root, flags.config ?? ENV_CONFIG_DEFAULT);
   const configured = existsSync(configPath);
@@ -90,7 +98,9 @@ export async function renderEnvSchema(
 
   refuseOptionalVars(cfg.vars ?? {}, options);
   const envSchemas = collectNamedEnvSchemas(cfg);
-  const declared = [...collectBindings(cfg, options), ...collectVars(collectSecretNames(cfg), cfg.vars ?? {}, options, envSchemas)];
+  const optionalSecrets = await declaredOptionalSecrets(wranglerPath);
+  const secretNames = [...new Set([...collectSecretNames(cfg), ...optionalSecrets])];
+  const declared = [...collectBindings(cfg, options), ...collectVars(secretNames, cfg.vars ?? {}, options, envSchemas, new Set(optionalSecrets))];
   const bound = [...declared, ...collectNamedEnvBindings(cfg, new Set(declared.map((entry) => entry.name)), options)];
   const named = [...bound, ...collectNamedEnvVars(cfg, new Set(bound.map((entry) => entry.name)), options)];
   const entries = [...named, ...collectPolicyVars(new Set(named.map((entry) => entry.name)), options)];
@@ -105,7 +115,8 @@ export function createGenEnvCommand(spawn?: SpawnSync): CommandBase {
 
   return createCommand({
     name: "env",
-    description: "Generate an env-schema module from wrangler.jsonc bindings, vars and `secrets.required`",
+    description:
+      "Generate an env-schema module from wrangler.jsonc bindings, vars and `secrets.required`, and each optional secret the secrets declaration beside it holds",
     flags: GEN_ENV_FLAGS,
     args: { kind: "none" },
     async run(_args, flags) {

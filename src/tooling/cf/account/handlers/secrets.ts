@@ -59,6 +59,8 @@ function planRow(row: SecretsPlanRow, plan: SecretsPlan, committed: boolean): Om
       return rootRow(row, committed);
     case "provided": {
       const set = `\`${secretSetCommand(row.name, target.env)}\``;
+      if (!row.present && row.optional)
+        return { binding: row.name, action: "in-sync", detail: "optional and not set; sync never pushes it", local: true, remote: false };
       return row.present
         ? {
             binding: row.name,

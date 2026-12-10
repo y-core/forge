@@ -20,6 +20,8 @@ import { createAnonymousSession } from "../../session/anonymous";
 import { sessionCtx, createSessionMiddleware } from "../../session/session";
 import { nullLogger } from "../../testing/context";
 import { mapHandler } from "../../testing/route";
+import { createIcon } from "../../ui/core/icon";
+import type { ForgeIcon } from "../../ui/core/types";
 import { APPROVAL_TTL_MS } from "../config";
 import type { AuthSessionStore } from "../types";
 import { AUTH_FORM_MAX_BYTES } from "./actions";
@@ -36,6 +38,7 @@ import {
   FAKE_RATE_LIMITS,
   FAKE_TURNSTILE,
   createFakeApproval,
+  createFakeAuthIcon,
   createFakeAuthSiteverify,
   fakeLimiterContribution,
   createFakeAuthSessionStore,
@@ -175,6 +178,11 @@ describe("defineApproval", () => {
     void [missing, declared];
   });
 
+  it("refuses a definition with no icon, which a refused code's alert glyph is drawn with", () => {
+    const { icon: _, ...untyped } = createFakeApproval();
+    expect(() => defineApproval(untyped as unknown as Parameters<typeof defineApproval>[0])).toThrow("defineApproval: no `icon` was passed");
+  });
+
   it("refuses a definition with no key ring, which the approval's digest of the code is signed under", () => {
     const { ring: _, ...untyped } = createFakeApproval();
     expect(() => defineApproval(untyped as unknown as Parameters<typeof defineApproval>[0])).toThrow("defineApproval: no `ring` was passed");
@@ -207,6 +215,7 @@ describe("defineApproval — a ring over the app's Bindings", () => {
     origin: { allowedOrigins: [ORIGIN] },
     rateLimit: { binding: "LIMITER", key: () => "visitor" },
     turnstile: {},
+    icon: createFakeAuthIcon(),
   };
 
   it("refuses a binding Env does not declare at bun check, and takes one it does", () => {
@@ -242,6 +251,7 @@ describe("defineApproval — a ring wrapped in createKeyRingResolver", () => {
         origin: { allowedOrigins: [ORIGIN] },
         rateLimit: { binding: "LIMITER", key: () => "visitor" },
         turnstile: {},
+        icon: createFakeAuthIcon(),
         // @ts-expect-error — createKeyRingResolver's wrapper takes a request, not the env a ring option is handed
         ring: createKeyRingResolver<AppEnv>((env) => importKeyRing([env.APPROVAL_SECRET])),
       });
@@ -375,10 +385,19 @@ describe("registerApproval — the prompt page", () => {
     expect(elementOf(html, "p", 'data-ref="custom"')).toBe('<p data-ref="custom">/approve</p>');
   });
 
+  it.each([
+    ["a JSON body", { "content-type": "application/json" }],
+    ["a text/plain body", { "content-type": "text/plain" }],
+    ["no Content-Type", {}],
+  ])("answers 415 to %s, before origin or CSRF reads it", async (_kind, typed) => {
+    const res = await approvalApp().request("/approve", { method: "POST", headers: { ...typed, origin: ORIGIN }, body: "code=x" });
+    expect({ status: res.status, body: await res.text() }).toEqual({ status: 415, body: "Unsupported Media Type" });
+  });
+
   it("refuses a cross-site POST before reading it", async () => {
     const res = await approvalApp().request("/approve", {
       ...solvedPresented({ code: FAKE_APPROVAL_CODE }),
-      headers: { origin: "https://evil.example" },
+      headers: { "content-type": "application/x-www-form-urlencoded", origin: "https://evil.example" },
     });
     expect({ status: res.status, body: await res.text() }).toEqual({ status: 403, body: "Forbidden" });
   });
@@ -588,6 +607,23 @@ describe("registerApproval — presenting the code", () => {
     const bare = await app.request("/approve", solvedPresented({ code: FAKE_APPROVAL_CODE }));
     const offsite = await app.request("/approve?next=%2F%2Fevil.example", solvedPresented({ code: FAKE_APPROVAL_CODE }));
     expect([bare.headers.get("location"), offsite.headers.get("location")]).toEqual(["/", "/"]);
+  });
+
+  it("draws the alert glyph from the definition's icon inside the code field's error on a refusal", async () => {
+    const icon = createIcon("/assets/icons.svg") as ForgeIcon<"alert">;
+    const refused = await approvalApp(postingApproval({ icon })).request("/approve", solvedPresented({ code: "wrong" }));
+    expect(elementOf(await refused.text(), "p", 'id="field-code-error"')).toBe(
+      '<p data-slot="field-error" class="text-sm font-normal text-destructive-text" id="field-code-error">' +
+        '<svg data-slot="icon" class="me-2 inline-block size-4" aria-hidden="true"><use href="/assets/icons.svg#icon-alert"></use></svg>' +
+        "Approval failed. Please try again.</p>",
+    );
+  });
+
+  it("hands an override `view` the definition's icon among its props", async () => {
+    const icon: ForgeIcon<"alert"> = ({ name }) => <i data-ref='glyph' data-name={name} />;
+    const view = ({ icon: Glyph }: { readonly icon: ForgeIcon<"alert"> }) => <Glyph name='alert' />;
+    const html = await (await approvalApp(postingApproval({ icon, view })).request("/approve")).text();
+    expect(elementOf(html, "i", 'data-ref="glyph"')).toBe('<i data-ref="glyph" data-name="alert"></i>');
   });
 
   it("refuses a wrong code at 422 naming the code field, stamps nothing, and logs why at warn", async () => {

@@ -370,3 +370,42 @@ test("removes the derived config's directory when the Worker fails to start", as
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+const SCHEME_WORKER = "export default { fetch: (request, env) => Response.json({ worker: env.NAME, protocol: new URL(request.url).protocol }) };\n";
+
+function schemeFleet(): { root: string; primary: string; companion: string } {
+  const root = mkdtempSync(join(tmpdir(), "forge-harness-scheme-"));
+  writeFileSync(join(root, "worker.js"), SCHEME_WORKER);
+  const config = (name: string, extra: Record<string, unknown>): string => {
+    const path = join(root, `${name}.jsonc`);
+    writeFileSync(path, JSON.stringify({ name, main: "worker.js", compatibility_date: "2026-01-01", vars: { NAME: name }, ...extra }));
+    return path;
+  };
+  // The companion answers the harness's port as `127.0.0.1`, and the primary as `localhost`: one port, two hosts.
+  return { root, primary: config("scheme-primary", {}), companion: config("scheme-companion", { routes: ["127.0.0.1/*"] }) };
+}
+
+test("tells the primary and a companion of an https harness `https:` on every request, across reloads of the companion", async () => {
+  const { root, primary, companion } = schemeFleet();
+  try {
+    const served = await serveWorker({ config: primary, siteHost: "localhost", protocol: "https", with: [{ config: companion }] });
+    try {
+      const companionOrigin = Object.assign(new URL(served.origin), { hostname: "127.0.0.1" }).origin;
+      const seen: unknown[] = [];
+      for (const round of ["1", "2", "3", "4"]) {
+        await served.setVars({ "scheme-companion": { ROUND: round } });
+        for (const origin of [served.origin, companionOrigin]) seen.push(await (await served.harness.fetch(`${origin}/`)).json());
+      }
+      expect(seen).toEqual(
+        Array.from({ length: 4 }, () => [
+          { worker: "scheme-primary", protocol: "https:" },
+          { worker: "scheme-companion", protocol: "https:" },
+        ]).flat(),
+      );
+    } finally {
+      await served.harness.close();
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

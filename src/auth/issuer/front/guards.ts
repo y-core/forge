@@ -1,5 +1,5 @@
 import type { MiddlewareGuardGroup } from "../../../app/types";
-import { deriveEnrollmentOptions, requireAuth, requireEnrollment, webReturnParam } from "../../web/guards";
+import { createAuthFormShape, deriveEnrollmentOptions, requireAuth, requireEnrollment, webReturnParam } from "../../web/guards";
 import type { AuthIssuerGuardOptions } from "./types";
 
 // Sign-out carries no `require-auth`: an app sends a browser there whether or not the auth host
@@ -30,7 +30,14 @@ export function createAuthIssuerGuards<Bindings = Record<string, unknown>>(
         ],
         ...refuse,
       },
-      { paths: signoutPaths, origin: options.origin, rateLimit, csrfCovers: [routes.signout.submit.href()], ...refuse },
+      {
+        paths: signoutPaths,
+        shape: createAuthFormShape(),
+        origin: options.origin,
+        rateLimit,
+        csrfCovers: [routes.signout.submit.href()],
+        ...refuse,
+      },
     ],
     sessionMaxAgeAtLeastMs: options.auth.services.absoluteLifetimeMs,
   };

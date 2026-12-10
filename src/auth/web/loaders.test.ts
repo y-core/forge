@@ -375,8 +375,8 @@ describe("loadPasskeyList", () => {
     const ring = await importKeyRing([CSRF_SECRET]);
     expect(tokens).toHaveLength(2);
     expect(new Set(tokens).size).toBe(2);
-    expect(await verifyCsrfToken(ring, tokens[0] as string, "/account/passkeys/c1")).toEqual(ok());
-    expect(await verifyCsrfToken(ring, tokens[1] as string, "/account/passkeys/c2")).toEqual(ok());
+    expect(await verifyCsrfToken(ring, tokens[0] as string, "/account/passkeys/c1/remove")).toEqual(ok());
+    expect(await verifyCsrfToken(ring, tokens[1] as string, "/account/passkeys/c2/remove")).toEqual(ok());
   });
 
   it("refuses with 503 when the credential store is down", async () => {
@@ -629,6 +629,18 @@ describe("every token a page renders is bound to the path its own control submit
 
     const ring = await importKeyRing([CSRF_SECRET]);
     expect(await verifyCsrfToken(ring, headerToken(html, "hx-patch"), "/admin/users/u2")).toEqual(ok());
+  });
+
+  it("binds the administrative account's deletion form to its own remove path, which the update token does not cover", async () => {
+    const options = optionsWith({ admin: createFakeAdminUserStore([createFakeAuthUser({ id: "u2" })]) });
+    const html = await (await loaderApp(loadAdminUserEdit, options, "/page/:id", "u9", realMinter, true).request("/page/u2")).text();
+
+    const ring = await importKeyRing([CSRF_SECRET]);
+    const removeToken = headerToken(html, 'hx-post="/admin/users/u2/remove"');
+    expect({
+      remove: await verifyCsrfToken(ring, removeToken, "/admin/users/u2/remove"),
+      update: await verifyCsrfToken(ring, headerToken(html, "hx-patch"), "/admin/users/u2/remove"),
+    }).toEqual({ remove: ok(), update: err("path-mismatch") });
   });
 
   it("binds the administrative account form's token to the stored id the form posts to, on a mixed-case URL", async () => {

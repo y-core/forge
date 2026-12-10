@@ -70,6 +70,11 @@ export function deriveHarnessConfig(
   };
 }
 
+/** A companion's `raw` as the harness serves it: its own `main` and flags, on the `protocol` the primary is served over, so every Worker of one harness sees one scheme. @internal */
+export function deriveCompanionConfig(raw: RawConfig, primary: Pick<ServeWorkerOptions, "protocol">): RawConfig {
+  return deriveHarnessConfig(raw, primary.protocol === undefined ? {} : { protocol: primary.protocol });
+}
+
 type PathMap = Readonly<Record<string, unknown>>;
 
 function relocatePath(value: unknown, fromDir: string): unknown {
@@ -239,7 +244,7 @@ export async function serveWorker(options: ServeWorkerOptions): Promise<ServedWo
       with: companions.map(({ worker, raw, secrets }, index) => ({
         ...worker,
         secrets,
-        config: writeDerivedConfig(join(dir, `${index + 1}.wrangler.json`), deriveHarnessConfig(raw), worker.config),
+        config: writeDerivedConfig(join(dir, `${index + 1}.wrangler.json`), deriveCompanionConfig(raw, options), worker.config),
       })),
     },
     derived,

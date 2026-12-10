@@ -73,6 +73,37 @@ describe("the per-IP limit, mounted", () => {
   });
 });
 
+describe("the sign-out submission, mounted — its Content-Type", () => {
+  const bindings = {
+    SESSION_SECRET: "c15f22e5e9af45d15e1068ac2186b479735f5c60e4fc302f8916ab67aaf6b2c6",
+    CSRF_SECRET: "8b7680f6f106e5235091e5cdcc23ed1f2bd06cd47e14022ec96f670b87a7157d",
+    LIMITER: { limit: async () => ({ success: true }) },
+  };
+
+  async function signedIn() {
+    const mounted = mountIssuer();
+    const browser = issuerBrowser(mounted.app);
+    expect((await browser.signIn()).status).toBe(204);
+    return { ...mounted, browser };
+  }
+
+  it.each([
+    ["a JSON body", { "content-type": "application/json" }],
+    ["a text/plain body", { "content-type": "text/plain" }],
+    ["no Content-Type", {}],
+  ])("answers 415 to %s before origin or CSRF reads it, keeping the session", async (_kind, typed) => {
+    const { app, sessions } = await signedIn();
+    const res = await app.request("/signout", { method: "POST", headers: { ...typed, origin: "http://localhost" }, body: "x" }, bindings);
+    expect([res.status, await res.text(), sessions.rows.size]).toEqual([415, "Unsupported Media Type", 1]);
+  });
+
+  it("signs out on the urlencoded form the page submits", async () => {
+    const { browser, sessions } = await signedIn();
+    const res = await browser.submit("/signout");
+    expect([res.status, sessions.rows.size]).toEqual([303, 0]);
+  });
+});
+
 describe("createAuthIssuerGuards — construction", () => {
   it("refuses enrollment paths that name no page, since every owed enrollment would have nowhere to go", () => {
     expect(() =>

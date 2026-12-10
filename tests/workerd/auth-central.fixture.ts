@@ -1,13 +1,26 @@
+import { readFileSync } from "node:fs";
+
 import type { TestHarness } from "wrangler";
 
 import { Forge } from "../../src/app/forge-app";
+import { hashClientSecret } from "../../src/auth/clients/secret";
+import { createAuthClientStore } from "../../src/auth/issuer/stores/clients";
+import { createAuthClientGrantStore } from "../../src/auth/issuer/stores/grants";
+import { createFactorStore } from "../../src/auth/stores/factors";
 import { createAuthSessionStore } from "../../src/auth/stores/sessions";
+import { createUserStore } from "../../src/auth/stores/users";
 import { signedInSession } from "../../src/auth/web/web.fixture";
 import { createD1Client } from "../../src/storage/db/client";
+import type { D1Database } from "../../src/storage/db/types";
+import { generateUuidv7 } from "../../src/storage/db/uuid";
 import { nullLogger } from "../../src/testing/context";
+import { applyTestMigrations } from "../../src/testing/d1/migrations";
+import type { ServedWorker } from "../../src/testing/harness";
 import { mapHandler } from "../../src/testing/route";
 import { issuerSession } from "../fixtures/auth-central/issuer/app";
 import type { IssuerEnv } from "../fixtures/auth-central/issuer/app";
+
+const fixture = new URL("../fixtures/auth-central/", import.meta.url);
 
 /** The `__Host-session` cookie pair of a browser signed in to the auth host as `userId`, stepped up at `stepUpAt` where given, its session written through the auth host's own store and session middleware. */
 export async function issuerSessionCookie(env: IssuerEnv, origin: string, userId: string, stepUpAt?: number): Promise<string> {
@@ -75,4 +88,67 @@ export function fleetBrowser(harness: TestHarness, hosts: Readonly<Record<string
   }
 
   return { send, follow, post, jar };
+}
+
+/** An app the fleet registers on the auth host: the Worker serving it, its origin and its client secret. */
+export interface AuthCentralApp {
+  readonly worker: string;
+  readonly origin: string;
+  readonly secret: string;
+  /** Bound over the app's vars with its client id, in the same reload. */
+  readonly vars?: Readonly<Record<string, string>>;
+}
+
+function schema(path: string): { name: string; sql: string } {
+  const url = new URL(path, fixture);
+  return { name: url.pathname, sql: readFileSync(url, "utf-8") };
+}
+
+/** Migrates the auth host and every app, registers each app as a client and binds its id, and answers the auth host's env and a maker of granted, enrolled accounts. */
+export async function seedAuthCentralFleet(served: ServedWorker, issuerWorker: string, apps: readonly AuthCentralApp[]) {
+  const issuerDb = async () => (await served.harness.getWorker<IssuerEnv>(issuerWorker).getEnv()).DB as D1Database;
+  await applyTestMigrations(
+    await issuerDb(),
+    [schema("../../../src/auth/schema.sql"), schema("../../../src/auth/issuer/schema.sql")],
+    "auth-central",
+  );
+  const clients: Record<string, string> = {};
+  for (const app of apps) {
+    const { DB } = await served.harness.getWorker<{ DB: D1Database }>(app.worker).getEnv();
+    await applyTestMigrations(DB, [schema("../../../src/auth/relying/schema.sql"), schema("app/schema.sql")], "auth-central");
+    const created = await createAuthClientStore(createD1Client(await issuerDb())).create(
+      {
+        slug: app.worker,
+        name: app.worker,
+        redirectUris: [`${app.origin}/auth/callback`],
+        postLogoutUris: [`${app.origin}/`],
+        secretHash: await hashClientSecret(app.secret),
+      },
+      Date.now(),
+    );
+    if (!created.ok) throw created.error;
+    clients[app.worker] = created.data.id;
+  }
+  await served.setVars(Object.fromEntries(apps.map((app) => [app.worker, { ...app.vars, AUTH_CLIENT_ID: clients[app.worker] ?? "" }])));
+  // A reload poisons every binding stub read before it, so the env is read again, over the storage the reload kept.
+  const issuerEnv = await served.harness.getWorker<IssuerEnv>(issuerWorker).getEnv();
+  const db = createD1Client(issuerEnv.DB as D1Database);
+
+  async function account(grants: Readonly<Record<string, string>>): Promise<string> {
+    const email = `${generateUuidv7()}@example.com`;
+    const created = await createUserStore(db).create({ email, emailKey: email, emailVerifiedAt: Date.now(), isAdmin: false }, Date.now());
+    if (!created.ok) throw created.error;
+    for (const [worker, role] of Object.entries(grants)) {
+      const granted = await createAuthClientGrantStore(db).put({ userId: created.data.id, clientId: clients[worker] ?? "" }, role, Date.now());
+      if (!granted.ok) throw granted.error;
+    }
+    const enrolled = await createFactorStore(db).enroll(
+      { userId: created.data.id, kind: "totp-app", secret: new Uint8Array([9]), confirmedAt: Date.now() },
+      Date.now(),
+    );
+    if (!enrolled.ok) throw enrolled.error;
+    return created.data.id;
+  }
+
+  return { issuerEnv, clients, account };
 }

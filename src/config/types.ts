@@ -54,6 +54,8 @@ export interface ProvidedSecretDefinition<T = string> {
   readonly schema: v.GenericSchema<string, T>;
   /** The hostname the app reaches the provider on at dev time, which `forge cf secret status` names in the egress step it prints. */
   readonly host?: string;
+  /** Whether the secret may be absent: kept out of `secrets.required`, and an unset or `""` binding resolves to `undefined`. */
+  readonly optional?: true;
 }
 
 /** One declared secret: a key root or a provided value. @public */
@@ -69,7 +71,9 @@ export type RootSlots = readonly [active: string, inactive: string];
 export type SecretValue<D extends SecretDefinition> = D extends RootSecretDefinition
   ? RootSlots
   : D extends ProvidedSecretDefinition<infer T>
-    ? T
+    ? D extends { readonly optional: true }
+      ? T | undefined
+      : T
     : never;
 
 /** Reference to a declared secret in a config mapping, carrying the schema its resolved value is listed under. @public */
@@ -84,13 +88,18 @@ export type SecretBindingName<D extends SecretDefinitions> = {
   [K in keyof D & string]: D[K] extends RootSecretDefinition ? `${K}_A` | `${K}_B` : K;
 }[keyof D & string];
 
-/** The env surface a declaration implies: each secret binding, and each root's `{NAME}_ACTIVE` selector var. @public */
-export type SecretsEnv<D extends SecretDefinitions> = { readonly [N in SecretBindingName<D>]: string } & {
-  readonly [K in keyof D & string as D[K] extends RootSecretDefinition ? `${K}_ACTIVE` : never]: "A" | "B";
-};
+type OptionalSecretName<D extends SecretDefinitions> = { [K in keyof D & string]: D[K] extends { readonly optional: true } ? K : never }[keyof D &
+  string];
 
-/** A test fixture value for every secret binding a declaration holds, so a missing one fails typecheck. @public */
-export type SecretFixtures<D extends SecretDefinitions> = { readonly [N in SecretBindingName<D>]: string };
+/** The env surface a declaration implies: each secret binding, an optional one possibly absent, and each root's `{NAME}_ACTIVE` selector var. @public */
+export type SecretsEnv<D extends SecretDefinitions> = { readonly [N in Exclude<SecretBindingName<D>, OptionalSecretName<D>>]: string } & {
+  readonly [N in OptionalSecretName<D>]?: string;
+} & { readonly [K in keyof D & string as D[K] extends RootSecretDefinition ? `${K}_ACTIVE` : never]: "A" | "B" };
+
+/** A test fixture value for every secret binding a declaration holds, so a missing one fails typecheck; an optional secret's may be left out. @public */
+export type SecretFixtures<D extends SecretDefinitions> = { readonly [N in Exclude<SecretBindingName<D>, OptionalSecretName<D>>]: string } & {
+  readonly [N in OptionalSecretName<D>]?: string;
+};
 
 /** What `defineSecrets` returns: the declarations, and `secret` building a {@link SecretRef} for a declared name. @public */
 export interface DeclaredSecrets<D extends SecretDefinitions = SecretDefinitions> {
@@ -98,9 +107,10 @@ export interface DeclaredSecrets<D extends SecretDefinitions = SecretDefinitions
   readonly secret: <K extends keyof D & string>(name: K) => SecretRef<K, SecretValue<D[K]>>;
 }
 
-/** The names a declaration puts in a wrangler environment: `required` secrets and root `selectors` vars. @public */
+/** The names a declaration puts in a wrangler environment, `required` secrets and root `selectors` vars, and the `optional` secrets it leaves out of `secrets.required`. @public */
 export interface SecretBindingNames {
   readonly required: readonly string[];
+  readonly optional: readonly string[];
   readonly selectors: readonly string[];
 }
 

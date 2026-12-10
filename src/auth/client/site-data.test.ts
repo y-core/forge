@@ -25,7 +25,16 @@ describe("mountSiteData", () => {
 
     mountSiteData(root);
 
-    expect(win.requests).toEqual([{ url: PATH, method: "POST", headers: { "X-CSRF-Token": "tok" }, body: undefined, keepalive: true }]);
+    expect(win.requests).toEqual([{ url: PATH, method: "POST", headers: { "X-CSRF-Token": "tok" }, body: new URLSearchParams(), keepalive: true }]);
+  });
+
+  it("sends an empty form body, so the post carries the form type an auth html route requires", () => {
+    const { root, win } = scopeRoot(COMPLETE);
+
+    mountSiteData(root);
+
+    const sent = new Request(`https://forge.test${PATH}`, { method: "POST", body: win.requests[0]?.body as BodyInit });
+    expect(sent.headers.get("content-type")).toBe("application/x-www-form-urlencoded;charset=UTF-8");
   });
 
   for (const missing of [SITE_DATA_PATH_ATTR, SITE_DATA_TOKEN_ATTR, SITE_DATA_CSRF_HEADER_ATTR]) {

@@ -2477,6 +2477,17 @@ describe("createAuthGuards", () => {
     expect(createAuthGuards(chain).guards.flatMap((group) => group.paths)).not.toContain("/admin");
   });
 
+  it("gives every html group the one form Content-Type shape and leaves the json ceremony groups to their own 415", () => {
+    const ceremony = (covered: readonly string[]) => covered.some((path) => path.includes("/begin") && path.includes("passkey"));
+    const shapes = createAuthGuards(unlimited(chain)).guards.map((group) => [ceremony(group.paths) ? "json" : "html", group.shape?.length ?? 0]);
+    expect(shapes.filter(([medium]) => medium === "json")).toEqual([
+      ["json", 0],
+      ["json", 0],
+      ["json", 0],
+    ]);
+    expect(shapes.filter(([medium]) => medium === "html").every(([, count]) => count === 1)).toBe(true);
+  });
+
   it("stamps one URL per leaf of every route map under a non-default mount, nested and unguarded groups included, on every group it emits", () => {
     const members = {
       auth: defineAuthRoutes("/members"),
@@ -2495,10 +2506,19 @@ describe("createAuthGuards", () => {
       "/verify/passkey/finish",
     ];
     const enroll = ["/enroll/passkey", "/enroll/totp", "/enroll/totp/begin", "/enroll/passkey/register/begin", "/enroll/passkey/register/finish"];
-    const account = ["/passkeys", "/passkeys/new", "/passkeys/register/begin", "/passkeys/register/finish", "/passkeys/id", "/passkeys/id/edit"];
+    const account = [
+      "/passkeys",
+      "/passkeys/new",
+      "/passkeys/register/begin",
+      "/passkeys/register/finish",
+      "/passkeys/id",
+      "/passkeys/id/edit",
+      "/passkeys/id/remove",
+    ];
     const accountRest = [
       "/totp",
       "/totp/begin",
+      "/totp/remove",
       "/totp/replace",
       "/totp/replace/begin",
       "/factors",
@@ -2507,7 +2527,16 @@ describe("createAuthGuards", () => {
       "/email-change",
     ];
     const sessions = ["/sessions", "/sessions/revoke", "/sessions/revoke-others"];
-    const admin = ["/users", "/users/id", "/users/id/edit", "/users/id/factors", "/users/id/factors/reset", "/users/id/factors/unlock", "/elevate"];
+    const admin = [
+      "/users",
+      "/users/id",
+      "/users/id/edit",
+      "/users/id/factors",
+      "/users/id/factors/reset",
+      "/users/id/factors/unlock",
+      "/users/id/remove",
+      "/elevate",
+    ];
 
     const covers = [
       ...[...auth, ...enroll].map((path) => `/members${path}`),

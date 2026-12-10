@@ -187,12 +187,14 @@ export function relyingBrowser(app: Forge<RelyingEnv>, client: { readonly limite
     }
     return res;
   }
-  async function signIn(overrides: Record<string, string> = {}): Promise<Response> {
-    const started = await send(relyingRoutes.signin.href());
+  async function complete(startPath: string, overrides: Record<string, string>): Promise<Response> {
+    const started = await send(startPath);
     const authorize = new URL(started.headers.get("location") ?? "");
     const query = new URLSearchParams({ code: "c0de", state: authorize.searchParams.get("state") ?? "", iss: ISSUER, ...overrides });
     return send(`${relyingRoutes.callback.href()}?${query.toString()}`);
   }
+  const signIn = (overrides: Record<string, string> = {}) => complete(relyingRoutes.signin.href(), overrides);
+  const signInPopup = (overrides: Record<string, string> = {}) => complete(relyingRoutes.signinPopup.href(), overrides);
   async function signOut(origin = APP_ORIGIN): Promise<Response> {
     const token = await (await send("/page")).text();
     return send(relyingRoutes.signout.href(), {
@@ -201,7 +203,7 @@ export function relyingBrowser(app: Forge<RelyingEnv>, client: { readonly limite
       body: new URLSearchParams({ [CSRF_FIELD_DEFAULT]: token }).toString(),
     });
   }
-  return { get: (path: string) => send(path), send, signIn, signOut, jar };
+  return { get: (path: string) => send(path), send, signIn, signInPopup, signOut, jar };
 }
 
 /** A second browser holding a copy of every cookie `browser` holds. @internal */

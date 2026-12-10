@@ -6,8 +6,9 @@ import { PKCE_METHOD } from "../clients/pkce";
 import { mintAuthSignin, NO_SESSION } from "../web/identity";
 import { createAuthRedirect } from "../web/redirect";
 import { resolveAuthBackChannelClient, logAuthBackChannelFailure } from "./back-channel";
+import { renderAuthSigninPopupDone } from "./popup";
 import { clearAuthSignin, readAuthSignin, startAuthSignin } from "./state";
-import type { AuthRelyingSettings } from "./types";
+import type { AuthRelyingSettings, AuthSigninMode } from "./types";
 
 const OPERATION = "registerAuthRelying";
 
@@ -32,9 +33,14 @@ function noStore(response: Response): Response {
   return response;
 }
 
-async function redirectToAuthorize<Bindings>(c: AppContext<Bindings>, settings: AuthRelyingSettings<Bindings>, maxAge?: number): Promise<Response> {
+async function redirectToAuthorize<Bindings>(
+  c: AppContext<Bindings>,
+  settings: AuthRelyingSettings<Bindings>,
+  mode: AuthSigninMode,
+  maxAge?: number,
+): Promise<Response> {
   const next = sanitizeRedirectPath(c.url.searchParams.get(settings.returnParam), settings.settledPath);
-  const { state, challenge } = await startAuthSignin(c, next, settings.settledPath);
+  const { state, challenge } = await startAuthSignin(c, next, settings.settledPath, mode);
   const target = new URL(settings.authorizeUrl);
   target.searchParams.set("client_id", settings.options.services.client.clientId);
   target.searchParams.set("redirect_uri", redirectUri(c, settings));
@@ -45,20 +51,22 @@ async function redirectToAuthorize<Bindings>(c: AppContext<Bindings>, settings: 
   return noStore(createAuthRedirect(c, target.href, 302));
 }
 
-/** The sign-in and step-up routes: each sends the browser to `/authorize`, the step-up with the app's window as `max_age` (`AUTH_CENTRAL.md` §5). @internal */
+/** The sign-in, popup sign-in and step-up routes: each sends the browser to `/authorize`, the popup one marking its sign-in for a popup (`AUTH_CENTRAL.md` §2a), the step-up with the app's window as `max_age` (`AUTH_CENTRAL.md` §5). @internal */
 export function createAuthRelyingSigninActions<Bindings>(settings: AuthRelyingSettings<Bindings>): {
   readonly signin: RequestHandler;
+  readonly signinPopup: RequestHandler;
   readonly stepUp: RequestHandler;
 } {
   return {
-    signin: (context) => redirectToAuthorize(getAppContext<Bindings>(context), settings),
-    stepUp: (context) => redirectToAuthorize(getAppContext<Bindings>(context), settings, settings.stepUpMaxAge),
+    signin: (context) => redirectToAuthorize(getAppContext<Bindings>(context), settings, "page"),
+    signinPopup: (context) => redirectToAuthorize(getAppContext<Bindings>(context), settings, "popup"),
+    stepUp: (context) => redirectToAuthorize(getAppContext<Bindings>(context), settings, "page", settings.stepUpMaxAge),
   };
 }
 
 // A mismatched `state` leaves the sign-in cookie alone: a forged callback must not cancel the sign-in this
 // browser really started.
-/** The callback the auth host returns to: checks `state` and `iss`, redeems the code for a child session under a token minted here, and lands on the sign-in's `next`. @internal */
+/** The callback the auth host returns to: checks `state` and `iss`, redeems the code for a child session under a token minted here, and lands on the sign-in's `next`, or on the page that signals the opener when the sign-in ran in a popup. @internal */
 export function createAuthRelyingCallbackAction<Bindings>(settings: AuthRelyingSettings<Bindings>): RequestHandler {
   return async (context) => {
     const c = getAppContext<Bindings>(context);
@@ -105,6 +113,7 @@ export function createAuthRelyingCallbackAction<Bindings>(settings: AuthRelyingS
       }
     }
     minted.apply();
-    return noStore(createAuthRedirect(c, sanitizeRedirectPath(pending.next, settings.settledPath)));
+    const next = sanitizeRedirectPath(pending.next, settings.settledPath);
+    return noStore(pending.mode === "popup" ? renderAuthSigninPopupDone(c, next) : createAuthRedirect(c, next));
   };
 }

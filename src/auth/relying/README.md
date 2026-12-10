@@ -52,6 +52,8 @@ registerAuthRelying(app, authRoutes, { issuer: "https://auth.example.com", servi
 
 - **`GET /auth/signin`** starts a sign-in: it sends the browser to `issuer` + `/authorize` with your `client_id`, the callback as `redirect_uri`
   and a PKCE challenge ([`AUTH_CENTRAL.md`][ac-2] §2).
+- **`GET /auth/signin/popup`** starts the same sign-in for a popup, which [Signing in in a popup](#signing-in-in-a-popup) opens. Its
+  callback answers a page that signals your opener rather than redirecting ([`AUTH_CENTRAL.md`][ac-2a] §2a).
 - **`GET /auth/callback`** is where the auth host returns. A `state` or `iss` that does not match is refused with 400 before the code is spent
   ([`AUTH_CENTRAL.md`][ac-2] §2). On success your session holds the app's own token, which never leaves the app ([`AUTH_CENTRAL.md`][ac-4] §4),
   and the visitor lands on the `next` the sign-in started with. A code the auth host refuses answers 400, and an auth host that is down, hangs or
@@ -68,6 +70,44 @@ registerAuthRelying(app, authRoutes, { issuer: "https://auth.example.com", servi
 
 **Register the routes with the `services` instance your guards read**, so a sign-out evicts the session from the cache the guards resolve
 through. Every other option is [`AuthRelyingRouteOptions`](./types.ts)'s TSDoc; a value no request could be served with throws at registration.
+
+## Signing in in a popup
+
+Your page can stay in view, dimmed, while the visitor signs in on the auth host in a popup ([`AUTH_CENTRAL.md`][ac-2a] §2a). Hand-render the
+scope root with the names `@y-core/forge/auth` exports, put a `<dialog>` in it (forge's `Dialog` works), and load the controller:
+
+```ts nocheck
+import { SIGNIN_POPUP, SIGNIN_POPUP_PATH_ATTR, SIGNIN_POPUP_SCOPE } from "@y-core/forge/auth";
+
+const markup = `
+<div data-scope="${SIGNIN_POPUP_SCOPE}" ${SIGNIN_POPUP_PATH_ATTR}="/auth/signin/popup?next=%2Fdash">
+  <a data-ref="${SIGNIN_POPUP.trigger}" href="/auth/signin?next=%2Fdash">Sign in</a>
+  <dialog data-ref="${SIGNIN_POPUP.dialog}" aria-labelledby="signin-title">
+    <h2 id="signin-title">Finish signing in in the other window</h2>
+    <button type="button" data-ref="${SIGNIN_POPUP.retry}">Open the sign-in window again</button>
+    <form method="dialog"><button>Cancel</button></form>
+  </dialog>
+</div>`;
+```
+
+```ts nocheck
+// your client entry
+import "@y-core/forge/auth/client";
+```
+
+- **The trigger is a plain link to the full-page sign-in.** Without script, on a modified or middle click, and when the browser blocks the popup,
+  it is followed as written. The path attribute names the popup route on your own origin; a value that is not a same-origin path mounts nothing.
+- **The dialog dims the page and makes it inert while the popup runs.** Closing it in any way, by Cancel, Escape or a backdrop click, cancels:
+  focus returns to the trigger. The optional retry button opens a fresh popup, which starts a new sign-in.
+- **The scope root dispatches `SIGNIN_POPUP_OUTCOME_EVENT`**, `auth-signin-popup:outcome`, with `detail.outcome` set to `signed-in`,
+  `canceled` or `blocked`. A `signed-in` event reloads the page unless you call `preventDefault()` on it, so an app that updates itself in place
+  opts out with one line. A `blocked` event is followed by the full-page sign-in. A refused or failed sign-in sends no event: the popup shows the
+  refusal, and the visitor cancels the dialog.
+- **The popup's page needs your CSP nonce.** Its script carries the request's `getNonce` nonce. If your `script-src` drops the nonce, the script
+  is blocked: the popup shows "You're signed in" with a link back, and the opener stays dimmed until the visitor cancels.
+- **Where the browser refuses to close the popup**, it stays on that page, telling the visitor they may close it, with a link to `next`. The
+  opener has already been signaled.
+- **The popup's text is fixed English**, as the routes' other answers are.
 
 ## Guarding routes with the auth host's sessions
 
@@ -163,6 +203,7 @@ export default {
 
 [ac-1]: ../../../docs/AUTH_CENTRAL.md#1-central-mode-authenticates-every-app-from-one-worker
 [ac-2]: ../../../docs/AUTH_CENTRAL.md#2-the-front-channel-is-a-code-with-pkce
+[ac-2a]: ../../../docs/AUTH_CENTRAL.md#2a-a-sign-in-may-run-in-a-popup
 [ac-4]: ../../../docs/AUTH_CENTRAL.md#4-each-app-holds-a-child-session
 [ac-5]: ../../../docs/AUTH_CENTRAL.md#5-step-up-and-sign-out-act-on-the-parent
 [ac-6]: ../../../docs/AUTH_CENTRAL.md#6-an-app-resolves-live-and-fails-closed

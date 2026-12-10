@@ -182,7 +182,7 @@ describe("planSecrets", () => {
         workerExists: false,
         rows: [
           { kind: "root", name: "APP_KEY", missing: ["APP_KEY_A", "APP_KEY_B"] },
-          { kind: "provided", name: "API_KEY", present: false },
+          { kind: "provided", name: "API_KEY", present: false, optional: false },
         ],
         generate: ["APP_KEY_A", "APP_KEY_B"],
         remove: [],
@@ -196,7 +196,7 @@ describe("planSecrets", () => {
         workerExists: true,
         rows: [
           { kind: "root", name: "APP_KEY", missing: ["APP_KEY_B"] },
-          { kind: "provided", name: "API_KEY", present: false },
+          { kind: "provided", name: "API_KEY", present: false, optional: false },
           { kind: "stale", name: "OLD_KEY" },
         ],
         generate: ["APP_KEY_B"],
@@ -211,7 +211,7 @@ describe("planSecrets", () => {
         workerExists: true,
         rows: [
           { kind: "root", name: "APP_KEY", missing: [] },
-          { kind: "provided", name: "API_KEY", present: false },
+          { kind: "provided", name: "API_KEY", present: false, optional: false },
           { kind: "stale", name: "OLD_KEY" },
           { kind: "stale", name: "OTHER" },
         ],
@@ -227,7 +227,7 @@ describe("planSecrets", () => {
         workerExists: true,
         rows: [
           { kind: "root", name: "APP_KEY", missing: [] },
-          { kind: "provided", name: "API_KEY", present: false },
+          { kind: "provided", name: "API_KEY", present: false, optional: false },
           { kind: "stale", name: "OTHER" },
         ],
         generate: [],
@@ -242,7 +242,7 @@ describe("planSecrets", () => {
         workerExists: true,
         rows: [
           { kind: "root", name: "APP_KEY", missing: [] },
-          { kind: "provided", name: "API_KEY", present: true },
+          { kind: "provided", name: "API_KEY", present: true, optional: false },
         ],
         generate: [],
         remove: [],
@@ -256,7 +256,7 @@ describe("planSecrets", () => {
         workerExists: true,
         rows: [
           { kind: "root", name: "APP_KEY", missing: ["APP_KEY_A", "APP_KEY_B"] },
-          { kind: "provided", name: "API_KEY", present: true },
+          { kind: "provided", name: "API_KEY", present: true, optional: false },
           { kind: "stale", name: "OLD_ROOT_A" },
           { kind: "stale", name: "OLD_ROOT_B" },
         ],
@@ -272,7 +272,7 @@ describe("planSecrets", () => {
         workerExists: true,
         rows: [
           { kind: "root", name: "APP_KEY", missing: ["APP_KEY_A", "APP_KEY_B"] },
-          { kind: "provided", name: "API_KEY", present: true },
+          { kind: "provided", name: "API_KEY", present: true, optional: false },
           { kind: "stale", name: "OLD_ROOT_A" },
           { kind: "stale", name: "OLD_ROOT_B" },
         ],
@@ -285,6 +285,41 @@ describe("planSecrets", () => {
       target: STAGING,
       ...expected,
     } as SecretsPlan);
+  });
+});
+
+describe("planSecrets and resolvePruneNames — an optional provided secret", () => {
+  const withOptional = defineSecrets({
+    API_KEY: { kind: "provided", source: "the provider's dashboard", schema: v.string() },
+    ADMIN_APPROVAL_CODE: { kind: "provided", optional: true, source: "the operator", schema: v.string() },
+  }).definitions;
+
+  it("plans it absent as an optional row, and deployed as declared rather than stale, even when pruned", () => {
+    const absent = planSecrets({ definitions: withOptional, target: STAGING, remote: ["API_KEY"] });
+    const deployed = planSecrets({
+      definitions: withOptional,
+      target: STAGING,
+      remote: ["API_KEY", "ADMIN_APPROVAL_CODE"],
+      prune: ["ADMIN_APPROVAL_CODE"],
+    });
+    expect([absent.rows, deployed.rows, deployed.remove]).toEqual([
+      [
+        { kind: "provided", name: "API_KEY", present: true, optional: false },
+        { kind: "provided", name: "ADMIN_APPROVAL_CODE", present: false, optional: true },
+      ],
+      [
+        { kind: "provided", name: "API_KEY", present: true, optional: false },
+        { kind: "provided", name: "ADMIN_APPROVAL_CODE", present: true, optional: true },
+      ],
+      [],
+    ]);
+  });
+
+  it("refuses to prune it, as it is declared", () => {
+    expect(resolvePruneNames(withOptional, { prune: ["ADMIN_APPROVAL_CODE"], pruneKeys: [] })).toEqual({
+      ok: false,
+      error: ["ADMIN_APPROVAL_CODE is declared, and --prune deletes only a name no declaration holds"],
+    });
   });
 });
 

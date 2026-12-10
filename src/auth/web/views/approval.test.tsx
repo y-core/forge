@@ -4,12 +4,16 @@
 import { describe, expect, it } from "bun:test";
 
 import { render } from "../../../testing/render";
+import { createIcon } from "../../../ui/core/icon";
+import type { ForgeIcon } from "../../../ui/core/types";
 import { attrOf, attrsOf, elementOf, tagOf, textOf } from "../web.fixture";
 import { ApprovalView, AUTH_APPROVAL_ID } from "./approval";
 import type { ApprovalViewProps } from "./types";
 
+const AppIcon = createIcon("/assets/icons.svg") as ForgeIcon<"alert">;
+
 function prompt(props: Partial<ApprovalViewProps> = {}) {
-  return render(<ApprovalView submitPath='/approve?next=%2Fadmin' csrfToken='csrf-1' {...props} />);
+  return render(<ApprovalView submitPath='/approve?next=%2Fadmin' csrfToken='csrf-1' icon={AppIcon} {...props} />);
 }
 
 describe("ApprovalView", () => {
@@ -34,8 +38,21 @@ describe("ApprovalView", () => {
     expect({
       before: attrOf(clean, 'data-ref="approval-code"', "aria-invalid"),
       after: attrOf(refused, 'data-ref="approval-code"', "aria-describedby"),
-      error: textOf(refused, "p", 'id="field-code-error"'),
+      error: textOf(refused, "p", 'id="field-code-error"').split("</svg>").at(-1),
     }).toEqual({ before: "", after: "field-code-error", error: "Approval failed. Please try again." });
+  });
+
+  it("draws the alert glyph from its icon inside the code field's error, ahead of the message", async () => {
+    const html = await prompt({ fieldError: "Approval failed. Please try again." });
+    expect(elementOf(html, "p", 'id="field-code-error"')).toBe(
+      '<p data-slot="field-error" class="text-sm font-normal text-destructive-text" id="field-code-error">' +
+        '<svg data-slot="icon" class="me-2 inline-block size-4" aria-hidden="true"><use href="/assets/icons.svg#icon-alert"></use></svg>' +
+        "Approval failed. Please try again.</p>",
+    );
+  });
+
+  it("draws no glyph while nothing was refused", async () => {
+    expect(tagOf(await prompt(), 'data-slot="icon"')).toBe("");
   });
 
   it("renders the challenge it is handed before the submit button, and none without one", async () => {

@@ -9,7 +9,7 @@ import { listAssetSecurityHeaders } from "../../security/headers";
 import type { SecurityHeadersOptions } from "../../security/types";
 import { buildCursors } from "../../ui/assets/build/cursors";
 import type { SpawnSync } from "../cli/types";
-import { assertIconPrefixOutsideAssets } from "./config";
+import { assertIconPrefixOutsideAssets, assertSiteOutsideAssets } from "./config";
 import { copyAssets } from "./copy";
 import { buildCSS } from "./css";
 import { buildFontPacks, buildFontSubsets } from "./font-build";
@@ -18,7 +18,7 @@ import { buildFonts } from "./fonts";
 import { buildIcons, listIconLinks, resolveIconTarget } from "./icons";
 import { buildJS } from "./js";
 import { buildMarks } from "./mark-build";
-import { assetUrlBase, deployRoot, joinWithinBase } from "./paths";
+import { assetUrlBase, deployRoot, joinWithinBase, servedPath } from "./paths";
 import { buildRasters } from "./rasters";
 import {
   buildRecordedServiceWorker,
@@ -31,7 +31,8 @@ import {
 import { buildSite } from "./site";
 import { spriteExportStem, spriteMetaName } from "./sprite-names";
 import { buildSprites, spriteCacheDir } from "./sprites";
-import type { AssetsTypesOutcome, BuildOptions, FontPackData, IconsConfig, SpriteGroupResult } from "./types";
+import type { AssetsTypesOutcome, BuildOptions, FontPackData, IconsConfig, SiteBuildConfig, SpriteGroupResult } from "./types";
+import { siteOutputs } from "./types";
 import type { ResolvedConfig } from "./types";
 
 /** Runs every configured build step and writes the generated assets module; `minify` also enables content-hashed filenames. @public */
@@ -44,6 +45,7 @@ export async function buildAll(config: ResolvedConfig, opts?: BuildOptions, spaw
     );
   }
   assertIconPrefixOutsideAssets(publicPrefix, config.icons);
+  assertSiteOutsideAssets(config.root, publicDir, publicPrefix, config.site);
   mkdirSync(publicDir, { recursive: true });
 
   const manifest: Record<string, string> = {};
@@ -126,7 +128,7 @@ export async function buildAll(config: ResolvedConfig, opts?: BuildOptions, spaw
   }
 
   const hashedOutputs = shouldHash ? listHashedOutputs(manifest, config.js.bundles) : null;
-  emitHeaders(config.root, publicDir, publicPrefix, hashedOutputs, config.icons, config.securityHeaders);
+  emitHeaders(config.root, publicDir, publicPrefix, hashedOutputs, config.icons, config.site, config.securityHeaders);
 }
 
 function cursorStylesheet(config: ResolvedConfig): string {
@@ -371,9 +373,11 @@ function emitHeaders(
   publicPrefix: string,
   hashedOutputs: readonly string[] | null,
   icons: IconsConfig | null,
+  site: SiteBuildConfig | null,
   securityHeaders: SecurityHeadersOptions,
 ): void {
-  const headersPath = join(deployRoot(root, publicDir), HEADERS_FILE);
+  const assetsDir = deployRoot(root, publicDir);
+  const headersPath = join(assetsDir, HEADERS_FILE);
   const security = listAssetSecurityHeaders(securityHeaders).map(([name, value]) => `${name}: ${value}`);
   const base = assetUrlBase(publicPrefix);
   // `_headers` comma-joins a header two matching rules set, so under hashing the prefix rule sets no `Cache-Control`:
@@ -390,6 +394,13 @@ function emitHeaders(
     for (const output of icons.outputs) {
       const cache = output.kind === "manifest" ? MANIFEST_CACHE : ICON_CACHE;
       blocks.push(headerBlock(resolveIconTarget(icons, output).path, [cacheLine(cache), ...security]));
+    }
+  }
+
+  if (site) {
+    for (const file of siteOutputs) {
+      const path = servedPath(assetsDir, site.outDir, file);
+      if (path !== null) blocks.push(headerBlock(path, [cacheLine({ noCache: true }), ...security]));
     }
   }
 

@@ -38,3 +38,26 @@ export interface PasskeyPrfResult {
 
 /** Receives a verified ceremony's PRF result in the page. @public */
 export type PasskeyPrfHandler = (result: PasskeyPrfResult) => void | Promise<void>;
+
+/** The elements and path a popup sign-in runs with, read once off the scope root. @internal */
+export interface SigninPopupContract {
+  trigger: HTMLAnchorElement;
+  dialog: HTMLDialogElement;
+  retry: HTMLElement | null;
+  path: string;
+}
+
+/** The slice of an opened popup the controller reads before the auth host's COOP cuts it off. @internal */
+export interface SigninPopupWindow {
+  readonly closed: boolean;
+  focus(): void;
+}
+
+/** The realm capabilities a popup sign-in needs, taken as an argument so the controller can run on a fake window. @internal */
+export interface SigninPopupRealm {
+  open(url: string): SigninPopupWindow | null;
+  /** Listens for the callback page's signal, answering the function that stops listening. */
+  subscribe(onSignedIn: () => void): () => void;
+  navigate(url: string): void;
+  reload(): void;
+}

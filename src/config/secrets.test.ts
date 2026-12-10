@@ -43,6 +43,13 @@ function appConfig() {
   );
 }
 
+const APPROVAL_CODE = "c".repeat(32);
+const optionalDeclared = defineSecrets({
+  APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] },
+  API_TOKEN: { kind: "provided", source: "the dashboard", schema: v.string() },
+  ADMIN_APPROVAL_CODE: { kind: "provided", optional: true, source: "the operator", schema: v.pipe(v.string(), v.minLength(32)) },
+});
+
 function thrownBy(run: () => unknown): string {
   try {
     run();
@@ -64,13 +71,73 @@ describe("listSecretBindingNames", () => {
   it("lists both slots of a root and each provided name in declaration order, and each root's selector", () => {
     expect(listSecretBindingNames(declared.definitions)).toEqual({
       required: ["APP_KEY_A", "APP_KEY_B", "AUTH_KEY_A", "AUTH_KEY_B", "TURNSTILE_SECRET_KEY", "ACCOUNT_ID"],
+      optional: [],
       selectors: ["APP_KEY_ACTIVE", "AUTH_KEY_ACTIVE"],
     });
   });
 
   it("lists no selector for a declaration holding provided secrets alone", () => {
     const { definitions } = defineSecrets({ API_TOKEN: { kind: "provided", source: "the dashboard", schema: v.string() } });
-    expect(listSecretBindingNames(definitions)).toEqual({ required: ["API_TOKEN"], selectors: [] });
+    expect(listSecretBindingNames(definitions)).toEqual({ required: ["API_TOKEN"], optional: [], selectors: [] });
+  });
+
+  it("keeps an optional provided secret out of `required` and lists it as optional", () => {
+    expect(listSecretBindingNames(optionalDeclared.definitions)).toEqual({
+      required: ["APP_KEY_A", "APP_KEY_B", "API_TOKEN"],
+      optional: ["ADMIN_APPROVAL_CODE"],
+      selectors: ["APP_KEY_ACTIVE"],
+    });
+  });
+});
+
+describe("an optional provided secret", () => {
+  const { secret: optionalSecret } = optionalDeclared;
+  const env = { APP_KEY_A: KEY_A, APP_KEY_B: KEY_B, APP_KEY_ACTIVE: "A", API_TOKEN: "token" };
+  const config = () =>
+    createConfig({ code: optionalSecret("ADMIN_APPROVAL_CODE") }, v.object({ code: optionalSecret("ADMIN_APPROVAL_CODE").schema }));
+
+  it("resolves to undefined when its binding is absent", () => {
+    // @ts-expect-error — an optional secret resolves to `string | undefined`, never `string` alone
+    const code: string = config().get(env).code;
+    expect(code).toBeUndefined();
+  });
+
+  it("resolves to undefined when its binding is the empty string, as Workers delivers an unset secret", () => {
+    expect(config().get({ ...env, ADMIN_APPROVAL_CODE: "" }).code).toBeUndefined();
+  });
+
+  it("resolves a present value through its schema", () => {
+    expect(config().get({ ...env, ADMIN_APPROVAL_CODE: APPROVAL_CODE }).code).toBe(APPROVAL_CODE);
+  });
+
+  it("refuses a present value its schema refuses, naming the binding and never the value", () => {
+    const message = thrownBy(() => config().get({ ...env, ADMIN_APPROVAL_CODE: "too-short" }));
+    expect([message.includes("ADMIN_APPROVAL_CODE"), message.includes("too-short")]).toEqual([true, false]);
+  });
+
+  it("leaves a required provided secret refusing the empty string as missing", () => {
+    const ref = optionalDeclared.secret("API_TOKEN");
+    expect(thrownBy(() => resolveSecret({ API_TOKEN: "" }, ref))).toContain("API_TOKEN: missing");
+  });
+
+  it("refuses an `optional` other than `true`", () => {
+    const definitions = {
+      CODE: { kind: "provided", source: "the dashboard", schema: v.string(), optional: false },
+    } as unknown as SecretDefinitions;
+    expect(() => defineSecrets(definitions)).toThrow(
+      new Error('defineSecrets: CODE sets `optional` to "false"; only `true` or leaving it out is allowed'),
+    );
+  });
+
+  it("needs no fixture, and checks one it is given", () => {
+    const fixtures: SecretFixtures<typeof optionalDeclared.definitions> = { APP_KEY_A: KEY_A, APP_KEY_B: KEY_B, API_TOKEN: "token" };
+    expect([
+      checkSecretFixtures(optionalDeclared, fixtures),
+      checkSecretFixtures(optionalDeclared, { ...fixtures, ADMIN_APPROVAL_CODE: "too-short" }),
+    ]).toEqual([
+      { ok: true, data: undefined },
+      { ok: false, error: ["ADMIN_APPROVAL_CODE: min_length"] },
+    ]);
   });
 });
 

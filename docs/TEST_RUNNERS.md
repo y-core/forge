@@ -167,11 +167,13 @@ harness from the `chromium` project.
 unpublished, because publishing it would make `@playwright/test` a forge peer. The project runs a file's tests in one worker, so a file's tests
 share one Worker and files run side by side.
 
-**`serveWorker`'s `with` starts companion Workers in the same harness**, so a service binding naming one by its config `name` reaches it, as
-`with` in `.forge/settings.json` does for `forge cf dev`. Each companion is served from its own config with its own fixtures, `secrets` and `vars`;
-`entry`, `dev`, `compatibilityFlags`, `protocol` and `SITE_ORIGIN` are the primary's alone. The companions are fixed at the start, because
-wrangler refuses to change the Worker count of a started harness. `setVars` rebinds vars by Worker name and reloads every Worker on the storage it
-holds, which leaves each binding read before it stale. `tests/workerd/auth-central.workerd.ts` serves an auth host with two apps this way.
+**`serveWorker`'s `with` starts companion Workers in the same harness**, so a service binding naming one by its config `name` reaches it, as `with`
+in `.forge/settings.json` does for `forge cf dev`. Each companion is served from its own config with its own fixtures, `secrets` and `vars`;
+`entry`, `dev`, `compatibilityFlags` and `SITE_ORIGIN` are the primary's alone. `protocol` holds for every Worker of the harness, each companion's
+own `local_protocol` replaced: the Workers share one runtime, whose scheme follows whichever Worker reloaded last. The companions are fixed at the
+start, because wrangler refuses to change the Worker count of a started harness. `setVars` rebinds vars by Worker name and reloads every Worker on
+the storage it holds, which leaves each binding read before it stale. `tests/workerd/auth-central.workerd.ts` serves an auth host with two apps this
+way.
 
 **`serveWorker` serves a copy of the config from a temp directory of its own**, so no `.dev.vars` beside the Worker config is read; where the
 copy lives and when it is deleted are `src/testing/README.md`'s. Every secret the Worker gets is a fixture from the app's committed

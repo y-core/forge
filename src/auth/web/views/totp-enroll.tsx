@@ -119,7 +119,7 @@ export const TotpEnrollView: FC<TotpEnrollViewProps> = ({
             csrfToken={csrfToken}
             csrfHeader={csrfHeader}
             class='flex flex-col items-start gap-2'
-            {...createHxAttrs({ delete: removePath, target: `#${AUTH_TOTP_ID}`, swap: "outerHTML" })}>
+            {...createHxAttrs({ post: removePath, target: `#${AUTH_TOTP_ID}`, swap: "outerHTML" })}>
             {mandatory ? (
               <span id={MANDATORY_ID} data-ref='totp-mandatory' class='text-sm text-muted-foreground'>
                 {MANDATORY_REASON}

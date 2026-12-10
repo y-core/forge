@@ -1,4 +1,4 @@
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { isAbsolute, posix, relative, resolve, sep } from "node:path";
 
 /** Joins `segments` onto `base`, throwing if the result escapes the base directory. */
 export function joinWithinBase(base: string, ...segments: string[]): string {
@@ -29,4 +29,11 @@ export function deployRoot(root: string, publicDir: string): string {
 export function assetUrlBase(publicPrefix: string): string {
   // The normalization `createManifest` applies, so a build-time URL cannot disagree with the served one.
   return publicPrefix.endsWith("/") ? publicPrefix.slice(0, -1) : publicPrefix;
+}
+
+/** The URL path `file` in `outDir` is served from when `assetsDir` is the asset-tree root, and `null` when `outDir` lies outside it. @internal */
+export function servedPath(assetsDir: string, outDir: string, file: string): string | null {
+  const within = relative(assetsDir, outDir);
+  if (within.startsWith("..")) return null;
+  return `/${posix.join(within, file)}`;
 }

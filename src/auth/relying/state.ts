@@ -6,7 +6,7 @@ import { timingSafeEqual } from "../../crypto/primitives/timing";
 import { COOKIE_ATTRIBUTES_DEFAULT, createUnsignedCookie } from "../../http/cookie";
 import { v } from "../../validation/validation";
 import { derivePkceChallenge, generatePkceVerifier } from "../clients/pkce";
-import type { AuthPendingSignin } from "./types";
+import type { AuthPendingSignin, AuthSigninMode } from "./types";
 
 const SIGNIN_COOKIE_MAX_AGE_SECONDS = 900;
 
@@ -27,19 +27,23 @@ const pendingSigninSchema: v.GenericSchema<unknown, AuthPendingSignin> = v.objec
   state: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
   verifier: v.pipe(v.string(), v.minLength(43), v.maxLength(128)),
   next: v.pipe(v.string(), v.startsWith("/"), v.maxLength(NEXT_MAX)),
+  mode: v.picklist(["page", "popup"]),
 });
 
-/** The `state` and `S256` challenge a fresh sign-in sends to `/authorize`, its verifier and `next` queued in the sign-in cookie, or `settledPath` in place of a `next` the cookie cannot hold. @internal */
+/** The `state` and `S256` challenge a fresh sign-in sends to `/authorize`, its verifier, `mode` and `next` queued in the sign-in cookie, or `settledPath` in place of a `next` the cookie cannot hold. @internal */
 export async function startAuthSignin<Bindings>(
   c: AppContext<Bindings>,
   next: string,
   settledPath: string,
+  mode: AuthSigninMode,
 ): Promise<{ readonly state: string; readonly challenge: string }> {
   const state = base64urlEncode(randomBytes(STATE_BYTES));
   const verifier = generatePkceVerifier();
-  const wanted = JSON.stringify({ state, verifier, next: next.slice(0, NEXT_MAX) } satisfies AuthPendingSignin);
+  const wanted = JSON.stringify({ state, verifier, next: next.slice(0, NEXT_MAX), mode } satisfies AuthPendingSignin);
   const pending =
-    utf8Encode(wanted).length <= PENDING_MAX_BYTES ? wanted : JSON.stringify({ state, verifier, next: settledPath } satisfies AuthPendingSignin);
+    utf8Encode(wanted).length <= PENDING_MAX_BYTES
+      ? wanted
+      : JSON.stringify({ state, verifier, next: settledPath, mode } satisfies AuthPendingSignin);
   setPendingHeader(c, "set-cookie", await signinCookie.serialize(pending), { append: true });
   return { state, challenge: await derivePkceChallenge(verifier) };
 }

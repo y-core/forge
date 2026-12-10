@@ -242,6 +242,81 @@ describe("buildAll() — emitHeaders", () => {
     }
   });
 
+  const buildWithSite = async (tmpDir: string, siteOutDir: string | null): Promise<string> => {
+    const publicDir = join(tmpDir, "public", "assets");
+    mkdirSync(publicDir, { recursive: true });
+    await buildAll(
+      {
+        root: tmpDir,
+        paths: { sourceDir: tmpDir, publicDir, publicPrefix: "/assets" },
+        css: [],
+        js: { bundles: [], serviceWorker: null },
+        copy: [],
+        rasters: [],
+        sprites: {},
+        fonts: { downloads: [], subsets: [], emit: null },
+        marks: [],
+        icons: null,
+        cursors: null,
+        site:
+          siteOutDir === null
+            ? null
+            : {
+                outDir: siteOutDir,
+                config: { origin: "https://example.com", pages: ["/"], robots: { rules: [{ userAgent: "*", allow: ["/"] }], sitemap: true } },
+              },
+        securityHeaders: {},
+      },
+      { minify: true, assetsPath: join(tmpDir, ".forge", "assets.ts") },
+    );
+    return readFileSync(join(tmpDir, "public", "_headers"), "utf-8");
+  };
+
+  it("gives each site file its own no-cache rule carrying the asset security headers", async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "forge-pipeline-headers-site-"));
+    try {
+      expect(await buildWithSite(tmpDir, join(tmpDir, "public"))).toBe(
+        [securityRule("/assets/*"), headerRule("/robots.txt", "no-cache"), headerRule("/sitemap.xml", "no-cache")].join("\n"),
+      );
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("serves a site outDir below the deploy root from its own path prefix", async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "forge-pipeline-headers-site-nested-"));
+    try {
+      expect(await buildWithSite(tmpDir, join(tmpDir, "public", "seo"))).toBe(
+        [securityRule("/assets/*"), headerRule("/seo/robots.txt", "no-cache"), headerRule("/seo/sitemap.xml", "no-cache")].join("\n"),
+      );
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a site outDir under the asset prefix, writing no _headers that would send each security header twice", async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "forge-pipeline-headers-site-overlap-"));
+    try {
+      const outDir = join(tmpDir, "public", "assets");
+      await expect(buildWithSite(tmpDir, outDir)).rejects.toThrow(
+        `site file "/assets/robots.txt" (site.outDir ${JSON.stringify(outDir)}) is inside paths.publicPrefix "/assets"`,
+      );
+      expect(existsSync(join(tmpDir, "public", "_headers"))).toBe(false);
+      expect(existsSync(join(outDir, "robots.txt"))).toBe(false);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("writes no site rule without a site block", async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "forge-pipeline-headers-no-site-"));
+    try {
+      expect(await buildWithSite(tmpDir, null)).toBe(securityRule("/assets/*"));
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   it("claims immutable only for hashed outputs on a hashed build, never for a copied file under the same prefix", async () => {
     const tmpDir = join(tmpdir(), `forge-pipeline-emitHeaders-prod-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     const publicDir = join(tmpDir, "public", "assets");

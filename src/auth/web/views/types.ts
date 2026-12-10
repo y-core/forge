@@ -45,6 +45,7 @@ export type ApprovalViewProps = AuthViewChrome &
     /** A refused code, in the web layer's words — a wrong code and a failed challenge read alike. */
     readonly fieldError?: string | undefined;
     readonly turnstile?: AuthTurnstileWidget | undefined;
+    readonly icon: ForgeIcon<"alert">;
   };
 
 /** What the administrative account page renders. @public */
@@ -58,7 +59,10 @@ export type AdminUserEditViewProps = AuthViewChrome &
     /** What an administrative write last reported for this account, or `null` on a plain page load. */
     readonly outcome: AdminUserOutcome | null;
     readonly paths: AuthAdminPaths;
+    /** Bound to `paths.users.update`, for the role and status forms. */
     readonly csrfToken: string;
+    /** Bound to `paths.users.remove`, for the deletion form. */
+    readonly removeToken: string;
     readonly icon: ForgeIcon<"alert">;
   };
 

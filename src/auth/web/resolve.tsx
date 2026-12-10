@@ -573,11 +573,7 @@ async function passkeyPage<Bindings>(
 
   return ok({
     rows: await Promise.all(
-      credentials.map(async (credential) => ({
-        credential,
-        // The CSRF policy keys on the pathname, and `passkeyRename` and `passkeyRemove` share one, so this token authorizes both writes.
-        csrfToken: await issueCsrfToken(c, account.passkeyRemove({ id: credential.id })),
-      })),
+      credentials.map(async (credential) => ({ credential, csrfToken: await issueCsrfToken(c, account.passkeyRemove({ id: credential.id })) })),
     ),
     mandatory: listed.data.length === 1 && services.factors.mandatory.includes("passkey"),
     paths: account,
@@ -987,6 +983,7 @@ async function adminUserPage<Bindings>(
     outcome: state.outcome ?? null,
     paths: admin,
     csrfToken: await issueCsrfToken(c, admin.users.update({ id: found.data.id })),
+    removeToken: await issueCsrfToken(c, admin.users.remove({ id: found.data.id })),
     ...authCsrfHeader(c),
     icon: options.icon,
   });

@@ -16,7 +16,7 @@ import { sessionCtx } from "../../session/session";
 import { APPROVAL_TTL_MS } from "../config";
 import { resolveAuthLimit } from "../limits";
 import { readAuthSubmission } from "./actions";
-import { approvalCode, signApprovalCode } from "./guards";
+import { approvalCode, createAuthFormShape, signApprovalCode } from "./guards";
 import { markApproval, NO_SESSION } from "./identity";
 import { authCsrfHeader, notFound, turnstileCheckFor, turnstileWidgetFor } from "./options";
 import { APPROVAL_RETURN_PARAM, authWithQuery } from "./paths";
@@ -65,6 +65,11 @@ export function defineApproval<Bindings = Record<string, unknown>>(options: Appr
       "defineApproval: no `turnstile` was passed — the prompt answers anyone's guess at a shared code, so pass `turnstile: {}` and each guess costs a solved challenge.",
     );
   }
+  if (options.icon === undefined) {
+    throw new Error(
+      "defineApproval: no `icon` was passed — a refused code is drawn with the alert glyph, so pass the icon `AuthWebOptions.icon` holds.",
+    );
+  }
   assertUnwrappedKeyRing("defineApproval", options.ring);
   const ttlMs = resolveAuthLimit("defineApproval", "ttlMs", options.ttlMs, {
     fallback: APPROVAL_TTL_MS,
@@ -72,7 +77,13 @@ export function defineApproval<Bindings = Record<string, unknown>>(options: Appr
     unit: "millisecond",
     floor: "a window no approval can be inside makes every approved route prompt forever",
   });
-  const group = { paths: [options.path], origin: options.origin, rateLimit: options.rateLimit, guards: [markGuarded] };
+  const group = {
+    paths: [options.path],
+    shape: createAuthFormShape(),
+    origin: options.origin,
+    rateLimit: options.rateLimit,
+    guards: [markGuarded],
+  };
   return Object.freeze({
     ...options,
     ring: createKeyRingResolver(options.ring),
@@ -95,6 +106,7 @@ async function renderPrompt<Bindings>(
     ...authCsrfHeader(c),
     fieldError,
     turnstile: await turnstileWidgetFor(c, approval.turnstile, APPROVAL_TURNSTILE_ACTION),
+    icon: approval.icon,
   };
   return renderAuthDocument(c, <View {...props} />, { page: "approval", title: "Administrator approval", status });
 }

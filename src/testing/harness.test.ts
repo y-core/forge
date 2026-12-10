@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import process from "node:process";
 
 import {
+  deriveCompanionConfig,
   deriveHarnessConfig,
   createHarnessInput,
   resolveHarnessSecrets,
@@ -85,6 +86,28 @@ describe("deriveHarnessConfig", () => {
 
   it("adds no compatibility_flags to a config that states none", () => {
     expect("compatibility_flags" in deriveHarnessConfig(RAW)).toBe(false);
+  });
+});
+
+describe("deriveCompanionConfig", () => {
+  it("serves a companion of an https harness over https, over the companion config's own local_protocol", () => {
+    expect(deriveCompanionConfig({ ...RAW, dev: { local_protocol: "http", port: 8787 } }, { protocol: "https" }).dev).toEqual({
+      port: 8787,
+      local_protocol: "https",
+    });
+  });
+
+  it("serves a companion of a plain harness over http, dropping the companion config's own local_protocol", () => {
+    expect("dev" in deriveCompanionConfig({ ...RAW, dev: { local_protocol: "https" } }, {})).toBe(false);
+  });
+
+  it("keeps the companion's own main and flags, whatever entry, dev or flags the primary is served with", () => {
+    const primary = { protocol: "https", entry: "/app/tests/entry.ts", dev: true, compatibilityFlags: [] } as const;
+    expect(deriveCompanionConfig({ ...RAW, compatibility_flags: ["nodejs_compat"] }, primary)).toEqual({
+      ...RAW,
+      compatibility_flags: ["nodejs_compat"],
+      dev: { local_protocol: "https" },
+    });
   });
 });
 

@@ -2559,11 +2559,11 @@ describe("the authenticator-app pages on a GET, over the real factor", () => {
   it("offers a confirmed app's removal on the account page, and none on the owed-enrollment page a sign-up is sent to", async () => {
     const removalOn = async (load: Loader) => {
       const { html } = await (await totpPages({ confirmedAt: 1, createdAt: 1 }, T)).get(load);
-      return { deletes: attrOf(html, 'data-slot="form"', "hx-delete"), button: textOf(html, "button", 'data-ref="totp-remove"').trim() };
+      return { removes: attrOf(html, 'data-slot="form"', "hx-post"), button: textOf(html, "button", 'data-ref="totp-remove"').trim() };
     };
     expect({ account: await removalOn(loadTotpEnroll), owed: await removalOn(loadEnrollTotp) }).toEqual({
-      account: { deletes: "/account/totp", button: "Remove authenticator app" },
-      owed: { deletes: "", button: "" },
+      account: { removes: "/account/totp/remove", button: "Remove authenticator app" },
+      owed: { removes: "", button: "" },
     });
   });
 

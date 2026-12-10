@@ -26,6 +26,12 @@ const { definitions } = defineSecrets({
 const REQUIRED = { required: ["APP_KEY_A", "APP_KEY_B", "API_TOKEN"] };
 const SELECTED = { APP_KEY_ACTIVE: "A" };
 
+const withOptional = defineSecrets({
+  APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] },
+  API_TOKEN: { kind: "provided", source: "the provider's dashboard", schema: v.string() },
+  ADMIN_APPROVAL_CODE: { kind: "provided", optional: true, source: "the operator", schema: v.string() },
+}).definitions;
+
 describe("assessSecretsConfig", () => {
   const cases: { name: string; config: WranglerConfig; expected: SecretsConfigProblem[] }[] = [
     {
@@ -107,6 +113,29 @@ describe("assessSecretsConfig", () => {
   }
 });
 
+describe("assessSecretsConfig — an optional provided secret", () => {
+  it("accepts it absent from `secrets.required`", () => {
+    const config: WranglerConfig = { name: "app", secrets: REQUIRED, vars: SELECTED, env: { staging: { secrets: REQUIRED, vars: SELECTED } } };
+    expect(assessSecretsConfig(config, withOptional)).toEqual([]);
+  });
+
+  it("reports it listed in `secrets.required`, where a deploy would fail once it is retired", () => {
+    const config: WranglerConfig = { name: "app", secrets: { required: [...REQUIRED.required, "ADMIN_APPROVAL_CODE"] }, vars: SELECTED };
+    expect(assessSecretsConfig(config, withOptional)).toEqual([{ kind: "optional-required", prefix: "", name: "ADMIN_APPROVAL_CODE" }]);
+  });
+
+  it("reports a var of its name, which Cloudflare would write over the secret", () => {
+    const config: WranglerConfig = { name: "app", secrets: REQUIRED, vars: { ...SELECTED, ADMIN_APPROVAL_CODE: "x" } };
+    expect(assessSecretsConfig(config, withOptional)).toEqual([{ kind: "var-shadows-secret", prefix: "", name: "ADMIN_APPROVAL_CODE" }]);
+  });
+
+  it("is dropped from `secrets.required` by repairSecretsConfig", () => {
+    const config: WranglerConfig = { name: "app", secrets: { required: [...REQUIRED.required, "ADMIN_APPROVAL_CODE"] }, vars: SELECTED };
+    const fixed = repairSecretsConfig(config, withOptional);
+    expect([fixed.secrets, assessSecretsConfig(fixed, withOptional)]).toEqual([REQUIRED, []]);
+  });
+});
+
 describe("describeSecretsProblem", () => {
   const cases: { problem: SecretsConfigProblem; expected: string }[] = [
     {
@@ -120,6 +149,11 @@ describe("describeSecretsProblem", () => {
     {
       problem: { kind: "undeclared", prefix: "", name: "OLD_SECRET" },
       expected: "the top level lists `OLD_SECRET` in `secrets.required`, which the secrets declaration does not declare",
+    },
+    {
+      problem: { kind: "optional-required", prefix: "", name: "ADMIN_APPROVAL_CODE" },
+      expected:
+        "the top level lists `ADMIN_APPROVAL_CODE` in `secrets.required`, which the secrets declaration marks optional — a deploy would fail once it is retired",
     },
     {
       problem: { kind: "missing-slot", prefix: "env.prod.", root: "APP_KEY", slot: "APP_KEY_B" },

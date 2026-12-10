@@ -142,13 +142,13 @@ describe("TotpEnrollView once enrolled", () => {
   it("offers removal as the one destructive action, on the path read off the route map", async () => {
     const html = await totp({ state: ENROLLED });
     expect(attrsOf(html, 'data-ref="totp-remove"')["data-slot"]).toBe("button");
-    expect(attrOf(html, 'data-slot="form"', "hx-delete")).toBe("/account/totp");
+    expect(attrOf(html, 'data-slot="form"', "hx-post")).toBe("/account/totp/remove");
   });
 
-  it("sends the remove's CSRF token as a header only, with no hidden field htmx would put in the DELETE's URL", async () => {
+  it("sends the remove's CSRF token as a header and in the form body its POST carries", async () => {
     const html = await totp({ state: ENROLLED });
     expect(attrOf(html, 'data-slot="form"', "hx-headers")).toBe("{&quot;X-CSRF-Token&quot;:&quot;csrf-1&quot;}");
-    expect(valuesOf(html, "name")).toEqual([]);
+    expect(valuesOf(html, "name")).toEqual(["_csrf"]);
   });
 
   it("swaps the remove's answer over the view's own root", async () => {
@@ -205,7 +205,7 @@ describe("TotpEnrollView paths", () => {
   it("follows the mount point, so no path in the markup is a literal", async () => {
     const settings = createAuthPaths(defineAccountRoutes("/settings"));
     expect(attrOf(await totp({ enrollPath: settings.totpEnroll() }), 'data-slot="form"', "action")).toBe("/settings/totp");
-    expect(attrOf(await totp({ state: ENROLLED, removePath: settings.totpRemove() }), 'data-slot="form"', "hx-delete")).toBe("/settings/totp");
+    expect(attrOf(await totp({ state: ENROLLED, removePath: settings.totpRemove() }), 'data-slot="form"', "hx-post")).toBe("/settings/totp/remove");
   });
 
   it("marks the root with one id in either state", async () => {

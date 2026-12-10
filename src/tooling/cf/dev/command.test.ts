@@ -340,12 +340,12 @@ afterEach(() => {
   }
 });
 
-function securedApp(config: object = READY_CONFIG, options: { provided?: Record<string, string> | null } = {}): string {
+function securedApp(config: object = READY_CONFIG, options: { provided?: Record<string, string> | null; declaration?: string } = {}): string {
   const root = mkdtempSync(join(tmpdir(), "forge-dev-secured-"));
   secured.push(root);
   mkdirSync(join(root, "src", "app"), { recursive: true });
   writeFileSync(join(root, "wrangler.jsonc"), JSON.stringify(config), "utf-8");
-  writeFileSync(join(root, "src", "app", "secrets.ts"), DECLARATION, "utf-8");
+  writeFileSync(join(root, "src", "app", "secrets.ts"), options.declaration ?? DECLARATION, "utf-8");
   writeFileSync(
     join(root, "src", "app", "secrets.fixtures.ts"),
     `export default ${JSON.stringify({ APP_KEY_A: FIXTURE_A, APP_KEY_B: FIXTURE_B, TURNSTILE_SECRET_KEY: FIXTURE_TURNSTILE })};\n`,
@@ -524,6 +524,41 @@ describe("createDevCommand — the wrangler command it starts", () => {
     } finally {
       delete process.env.MODE;
     }
+  });
+});
+
+describe("createDevCommand — an optional provided secret", () => {
+  const OPTIONAL_DECLARATION = DECLARATION.replace(
+    "});\n",
+    '  ADMIN_APPROVAL_CODE: { kind: "provided", optional: true, source: "the operator", schema: v.pipe(v.string(), v.minLength(32)) },\n});\n',
+  );
+
+  it("starts without a local value for it, leaving it out of the child's env even where the shell sets it", async () => {
+    const root = securedApp(READY_CONFIG, { declaration: OPTIONAL_DECLARATION });
+    process.env.ADMIN_APPROVAL_CODE = SHELL_VALUE;
+    try {
+      const run = await runDev([], root);
+      const { env } = spawned().opts;
+      expect([run.exits, env.TURNSTILE_SECRET_KEY, "ADMIN_APPROVAL_CODE" in env]).toEqual([[], TURNSTILE, false]);
+    } finally {
+      delete process.env.ADMIN_APPROVAL_CODE;
+    }
+  });
+
+  it("passes a local value for it when one is set", async () => {
+    const code = "c".repeat(32);
+    const root = securedApp(READY_CONFIG, {
+      declaration: OPTIONAL_DECLARATION,
+      provided: { TURNSTILE_SECRET_KEY: TURNSTILE, ADMIN_APPROVAL_CODE: code },
+    });
+    const run = await runDev([], root);
+    expect([run.exits, spawned().opts.env.ADMIN_APPROVAL_CODE]).toEqual([[], code]);
+  });
+
+  it("starts under --tests with no fixture for it", async () => {
+    const root = securedApp(READY_CONFIG, { declaration: OPTIONAL_DECLARATION });
+    const run = await runDev(["--tests"], root);
+    expect([run.exits, "ADMIN_APPROVAL_CODE" in spawned().opts.env]).toEqual([[], false]);
   });
 });
 

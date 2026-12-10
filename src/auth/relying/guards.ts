@@ -2,15 +2,20 @@ import type { MiddlewareGuardGroup } from "../../app/types";
 import { AUTH_SESSION_MAX_MS } from "../config";
 import type { AuthRelyingGuardOptions } from "./types";
 
-// The sign-in, callback and step-up are navigations that change nothing until the auth host answers,
+// The sign-ins, callback and step-up are navigations that change nothing until the auth host answers,
 // and the callback arrives from the auth host's site, so the origin check guards the sign-out alone.
-/** The contribution guarding an app's central-mode routes: the sign-in, callback and step-up behind the per-IP limit, and the sign-out behind the origin check, CSRF and the limit. @public */
+/** The contribution guarding an app's central-mode routes: the sign-ins, callback and step-up behind the per-IP limit, and the sign-out behind the origin check, CSRF and the limit. @public */
 export function createAuthRelyingGuards<Bindings = Record<string, unknown>>(
   options: AuthRelyingGuardOptions<Bindings>,
 ): { readonly guards: readonly MiddlewareGuardGroup<Bindings>[]; readonly sessionMaxAgeAtLeastMs: number } {
   const { routes, rateLimit } = options;
   const refuse = options.onRefuse === undefined ? {} : { onRefuse: options.onRefuse };
-  const navigations = [routes.signin.pattern.source, routes.callback.pattern.source, routes.stepUp.pattern.source];
+  const navigations = [
+    routes.signin.pattern.source,
+    routes.signinPopup.pattern.source,
+    routes.callback.pattern.source,
+    routes.stepUp.pattern.source,
+  ];
   return {
     guards: [
       { paths: navigations, rateLimit, ...refuse },

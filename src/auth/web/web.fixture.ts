@@ -706,6 +706,7 @@ export function createFakeApproval(overrides: Partial<ApprovalOptions> = {}): Ap
     rateLimit: { binding: "LIMITER", key: () => "visitor" },
     ring: () => fakeWebRing,
     turnstile: FAKE_TESTING_TURNSTILE,
+    icon: createFakeAuthIcon(),
     ...overrides,
   });
 }

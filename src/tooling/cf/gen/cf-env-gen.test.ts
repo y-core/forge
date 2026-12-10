@@ -196,6 +196,13 @@ describe("collectVars", () => {
     ]);
   });
 
+  it("wraps each optional secret name in v.optional, keeping its refinement", () => {
+    expect(collectVars(["API_KEY", "SESSION_SECRET"], {}, OPTIONS, new Map(), new Set(["SESSION_SECRET"]))).toEqual([
+      { name: "API_KEY", expr: "v.string()" },
+      { name: "SESSION_SECRET", expr: "v.optional(v.pipe(v.string(), v.minLength(32)))" },
+    ]);
+  });
+
   it("a secret name wins over a colliding wrangler var", () => {
     const result = collectVars(["BASE_URL"], { BASE_URL: "from-wrangler" }, OPTIONS);
     expect(result).toEqual([{ name: "BASE_URL", expr: "v.string()" }]);

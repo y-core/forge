@@ -323,3 +323,160 @@ describe("the sign-in routes behind requireAuth", () => {
     ]);
   });
 });
+
+function pendingModeOf(browser: ReturnType<typeof relyingBrowser>): unknown {
+  const held = browser.jar.get("__Host-auth-signin");
+  return held === undefined ? undefined : (JSON.parse(atob(decodeURIComponent(held))) as { mode: unknown }).mode;
+}
+
+function stateOf(res: Response): string {
+  return authorizeOf(res).searchParams.get("state") ?? "";
+}
+
+function callbackPath(state: string): string {
+  return `/auth/callback?code=c0de&state=${encodeURIComponent(state)}&iss=${encodeURIComponent(ISSUER)}`;
+}
+
+const SIGNAL = [
+  'const channel = new BroadcastChannel("forge:auth-signin-popup");',
+  'channel.postMessage({"kind":"signed-in"});',
+  "channel.close();",
+  "window.close();",
+];
+
+function statementsOf(body: string): string[] | null {
+  return (
+    /<script nonce="[^"]*">([\s\S]*?)<\/script>/
+      .exec(body)?.[1]
+      ?.trim()
+      .split(/\s*\n\s*/) ?? null
+  );
+}
+
+async function signalOf(res: Response): Promise<string[] | null> {
+  return statementsOf(await res.text());
+}
+
+async function linkOf(res: Response): Promise<string | null> {
+  return /<a href="([^"]*)">Continue in this window<\/a>/.exec(await res.text())?.[1] ?? null;
+}
+
+describe("the popup sign-in route", () => {
+  it("sends the browser to /authorize exactly as the sign-in route does, and marks its sign-in for a popup", async () => {
+    const browser = relyingBrowser(mountRelying().app);
+    const res = await browser.get("/auth/signin/popup");
+    const target = authorizeOf(res);
+
+    expect({
+      status: res.status,
+      cache: res.headers.get("cache-control"),
+      at: `${target.origin}${target.pathname}`,
+      params: [...target.searchParams.keys()],
+      clientId: target.searchParams.get("client_id"),
+      redirectUri: target.searchParams.get("redirect_uri"),
+      method: target.searchParams.get("code_challenge_method"),
+      challenge: /^[A-Za-z0-9_-]{43}$/.test(target.searchParams.get("code_challenge") ?? ""),
+      mode: pendingModeOf(browser),
+    }).toEqual({
+      status: 302,
+      cache: "no-store",
+      at: `${ISSUER}/authorize`,
+      params: ["client_id", "redirect_uri", "state", "code_challenge", "code_challenge_method"],
+      clientId: CLIENT_ID,
+      redirectUri: CALLBACK,
+      method: "S256",
+      challenge: true,
+      mode: "popup",
+    });
+  });
+
+  it("marks the full-page sign-in and the step-up as page sign-ins", async () => {
+    const browser = relyingBrowser(mountRelying().app);
+    await browser.get("/auth/signin");
+    const signin = pendingModeOf(browser);
+    await browser.get("/auth/step-up");
+    expect([signin, pendingModeOf(browser)]).toEqual(["page", "page"]);
+  });
+
+  it.each(["//evil.example/x", "https://evil.example/"])("sanitizes next=%p to the settled path, as the sign-in route does", async (next) => {
+    const browser = relyingBrowser(mountRelying(createFakeIssuer(), { settledPath: "/home" }).app);
+    const started = await browser.get(`/auth/signin/popup?next=${encodeURIComponent(next)}`);
+    const res = await browser.get(callbackPath(stateOf(started)));
+    expect(await linkOf(res)).toBe("/home");
+  });
+});
+
+describe("the callback of a popup sign-in", () => {
+  it("answers the page that signals the opener in place of the redirect, with the session set", async () => {
+    const browser = relyingBrowser(mountRelying().app);
+    const started = await browser.get("/auth/signin/popup?next=%2Fnotes");
+    const res = await browser.get(callbackPath(stateOf(started)));
+    const body = await res.text();
+    const signal = statementsOf(body);
+    const link = /<a href="([^"]*)">Continue in this window<\/a>/.exec(body)?.[1];
+
+    expect({
+      status: res.status,
+      type: res.headers.get("content-type"),
+      cache: res.headers.get("cache-control"),
+      location: res.headers.get("location"),
+      signal,
+      link,
+      session: (await browser.get("/notes")).status,
+    }).toEqual({ status: 200, type: "text/html; charset=utf-8", cache: "no-store", location: null, signal: SIGNAL, link: "/notes", session: 200 });
+  });
+
+  it("still redirects a page sign-in to its next", async () => {
+    const browser = relyingBrowser(mountRelying().app);
+    const res = await browser.signIn();
+    expect([res.status, res.headers.get("location")]).toEqual([303, "/"]);
+  });
+
+  it("refuses an iss mismatch with 400 and no signal", async () => {
+    const res = await relyingBrowser(mountRelying().app).signInPopup({ iss: "https://evil.example.test" });
+    expect([res.status, await signalOf(res)]).toEqual([400, null]);
+  });
+
+  it("refuses a code the auth host refuses with 400 and no signal", async () => {
+    const issuer = createFakeIssuer();
+    issuer.state.token = "invalid_grant";
+    const res = await relyingBrowser(mountRelying(issuer).app).signInPopup();
+    expect([res.status, await signalOf(res)]).toEqual([400, null]);
+  });
+
+  it("answers 503 and no signal when the auth host is down", async () => {
+    const issuer = createFakeIssuer();
+    issuer.state.token = "down";
+    const res = await relyingBrowser(mountRelying(issuer).app).signInPopup();
+    expect([res.status, await signalOf(res)]).toEqual([503, null]);
+  });
+
+  it("refuses another state with 400, keeping the popup sign-in it holds", async () => {
+    const browser = relyingBrowser(mountRelying().app);
+    const res = await browser.signInPopup({ state: "s-forged" });
+    expect([res.status, await signalOf(res), pendingModeOf(browser)]).toEqual([400, null, "popup"]);
+  });
+});
+
+describe("a popup sign-in racing a page sign-in in the same browser", () => {
+  it("refuses the popup's callback once a page sign-in replaced it, and lands the page sign-in", async () => {
+    const browser = relyingBrowser(mountRelying().app);
+    const popup = stateOf(await browser.get("/auth/signin/popup"));
+    const page = stateOf(await browser.get("/auth/signin"));
+    const refused = await browser.get(callbackPath(popup));
+    const refusedSignal = await signalOf(refused);
+    const landed = await browser.get(callbackPath(page));
+
+    expect([refused.status, refusedSignal, landed.status]).toEqual([400, null, 303]);
+  });
+
+  it("refuses the page's callback once a popup sign-in replaced it, and signals the popup's", async () => {
+    const browser = relyingBrowser(mountRelying().app);
+    const page = stateOf(await browser.get("/auth/signin"));
+    const popup = stateOf(await browser.get("/auth/signin/popup"));
+    const refused = await browser.get(callbackPath(page));
+    const landed = await browser.get(callbackPath(popup));
+
+    expect([refused.status, landed.status, await signalOf(landed)]).toEqual([400, 200, SIGNAL]);
+  });
+});

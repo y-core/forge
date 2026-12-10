@@ -1418,9 +1418,51 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   | `syncTrees` | `listSyncTrees` | `warden` |
   | `walk` | `walkSyncedTree` | `warden` |
   | `linkDefinitions` | `readLinkDefinitions` | `warden/checks` |
+- **Every html auth group answers a non-form request with `415`, and the three removals are `POST`s to a `/remove` path.**
+  `createAuthGuards` sets `requireFormContentType` as the `shape` of each html group (auth, verify, enroll, account, admin users and elevate),
+  and the issuer's sign-out group, `createAuthIssuerAdminGuards`' group and `defineApproval`'s `contribution` carry it too, so a non-safe
+  request whose `Content-Type` is not `application/x-www-form-urlencoded` or `multipart/form-data`, or that has none, is refused ahead of the
+  origin check. At v0.8.4 no group had a `shape` (`git show v0.8.4:src/auth/web/guards.ts`, line 666), and such a request was answered `400`,
+  `403` or `422` further in. The json ceremony groups are unchanged. Because a bodyless `DELETE` carries no form type, the removals moved
+  (`git show v0.8.4:src/auth/web/routes.ts`, lines 55, 58 and 83):
+
+  | Route | v0.8.4 | Now |
+  | --- | --- | --- |
+  | `account.passkeyRemove` | `DELETE /passkeys/:id` | `POST /passkeys/:id/remove` |
+  | `account.totpRemove` | `DELETE /totp` | `POST /totp/remove` |
+  | `admin.users.remove` | `DELETE /users/:id` | `POST /users/:id/remove` |
+
+  The shipped views submit them with `hx-post`. A CSRF token is bound to its path, so `AdminUserEditViewProps` gains a required
+  `removeToken` for the deletion form, and the passkey row's `csrfToken` is now bound to `passkeyRemove` alone (`git show
+  v0.8.4:src/auth/web/views/types.ts`, line 48). The site-data beacon posts an empty urlencoded body. Migration step 173.
+- **`ApprovalOptions` requires `icon: ForgeIcon<"alert">`, and `ApprovalViewProps` carries it.** `defineApproval` throws without one, and
+  `ApprovalView` draws the alert glyph in the code field's error, as the other auth form views do; an override passed as `view` receives
+  `icon` in its props. `ApprovalOptions` shipped at v0.8.4 with no icon (`git show v0.8.4:src/auth/web/types.ts`, line 154), and cannot take
+  `AuthWebOptions.icon`, so it is given on the definition. Migration step 174.
+- **A `site` outDir served under the asset prefix is now refused.** `loadConfig` and `buildAll` throw, naming the site file's served path,
+  `site.outDir` and `paths.publicPrefix`, when a file the `site` block writes would be served under `paths.publicPrefix`: it would match both
+  the asset rule and its own site rule in `_headers`, so every security header was sent twice. At v0.8.4 a `site` block loaded with any
+  `outDir` (`git show v0.8.4:src/tooling/assets/config.ts`, line 121). A `paths.publicPrefix` of `"/"` covers every path, so it is refused
+  beside any `site` whose `outDir` lies in the deploy root. Migration step 175.
 
 ### Added
 
+- **An app in central mode can sign in through a popup while its page stays in place.** `defineAuthRelyingRoutes` mounts
+  `GET /signin/popup` beside `GET /signin`, and its sign-in's callback answers a page that signals the opener over a same-origin
+  `BroadcastChannel` instead of redirecting. `@y-core/forge/auth/client` registers the `auth-signin-popup` scope, whose contract
+  (`SIGNIN_POPUP`, `SIGNIN_POPUP_SCOPE`, `SIGNIN_POPUP_PATH_ATTR`, `SIGNIN_POPUP_CHANNEL`, `SIGNIN_POPUP_SIGNED_IN`,
+  `SIGNIN_POPUP_OUTCOME_EVENT`, and the event's `SigninPopupOutcomeDetail` over `SigninPopupOutcome`) `@y-core/forge/auth` exports. The app
+  hand-renders a trigger link and a `<dialog>`; the controller holds the page under the dialog, dispatches `auth-signin-popup:outcome`,
+  reloads on `signed-in` unless the app prevents it, and falls back to the full-page sign-in when the browser blocks the popup. The auth host is unchanged (`AUTH_CENTRAL.md` §2a).
+- **A provided secret can be declared `optional: true`, so an app can retire it without undeclaring it.** `secret("NAME")` resolves to
+  `T | undefined`: an unset or `""` binding resolves to `undefined`, and a value that is set still runs the declared `schema`.
+  `listSecretBindingNames` returns the name under a new `optional` list and keeps it out of `required`. `validate-secrets-config` accepts it
+  absent from `secrets.required`, and reports it there as the new `optional-required` problem, because a deploy would fail once the secret is
+  deleted; `forge cf sync --commit` drops it. `forge cf gen env` types it `v.optional(…)` from the declaration beside the wrangler config.
+  `forge cf dev` starts without a local value for it, `SecretFixtures` and `checkSecretFixtures` do not demand one, and `forge cf secret status`
+  shows it absent as the settled state `optional-absent`; `forge cf sync` reports a deployed Worker without it as in sync, naming no step to
+  set it. A deployed one is never stale, and `--prune` refuses it, as it does any declared name. The `SecretsPlanRow` of a provided secret
+  gains `optional` (`src/config/README.md`).
 - **`validate-test-imports`, `validate-constant-casing` and `validate-fake-names`**, published from `@y-core/forge/tooling/gate` as
   `checkTestImports`, `checkConstantCasing` and `checkFakeNames` with their `create*Step` builders, and run on forge's own tree. The first
   fails a spec that takes a re-exported name through a `mod` or `index` barrel other than its own; the second fails a module-level
@@ -1484,8 +1526,9 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **`forge db lint` refuses a foreign key to an `auth_` table in an app that composes `@y-core/forge/auth/relying/schema.sql`**
   (`auth-key-without-auth-schema`): keep a plain `user_id` and remove a deleted user's rows in `syncAuthDeletions`.
 - **`serveWorker` starts companion Workers with `with`**, each with its own config, fixtures, `secrets` and `vars`, in the same harness, and
-  `ServedWorker.setVars` sets vars by Worker name, so a suite tests an app against a real auth host over a service binding. A fake that
-  builds a whole `ServedWorker` adds `setVars`.
+  `ServedWorker.setVars` sets vars by Worker name, so a suite tests an app against a real auth host over a service binding. Every companion
+  is served over the primary's `protocol`, so each Worker sees one scheme on every request, after a reload too. A fake that builds a whole
+  `ServedWorker` adds `setVars`.
 - **`serveWorker` serves https with `protocol: "https"`**, on miniflare's own certificate for `localhost` and `127.0.0.1`, so a browser
   journey whose session rides a `Secure` or `__Host-` cookie runs on WebKit, which keeps no `Secure` cookie on `http://localhost`. `origin` and
   `SITE_ORIGIN` are https. Node's `fetch` refuses the certificate: reach the Worker through `harness.fetch`, and set Playwright's
@@ -1752,6 +1795,9 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Fixed
 
+- **`forge assets` writes a `_headers` rule for each file a `site` block emits**, `/robots.txt` and `/sitemap.xml` at the path the site
+  `outDir` serves them from, with `Cache-Control: no-cache` and the asset security headers. A site file excluded from
+  `assets.run_worker_first` is served by the assets binding alone, so it went out with no HSTS, `nosniff` or CSP.
 - **An unknown-address sign-in's deferred issue settles as `"decoyed"` over D1**, not `"unavailable"`. The decoy's write is refused by the
   `auth_users` foreign key by design, and v0.8.4 counted that refusal as an outage (`git show v0.8.4:src/auth/flows/decoy.ts`, line 42); a
   store that is down still settles as `"unavailable"`.
@@ -2750,6 +2796,12 @@ Take these steps in order.
 171. **Drop `factors`, `enrollmentPaths` and `settledPath` from each `requireFreshStepUp` call**, and the type argument where you gave one.
 172. **Fold each test-intent comment `validate-comment-budget` names into the test's name, or delete it**, and move a note on an adversarial
    fixture into the case, onto the fixture it describes.
+173. **Send every non-safe request to an auth html route with a form `Content-Type`**, and call the three removals at their new paths:
+   `hx-delete` on `passkeyRemove`, `totpRemove` or `users.remove` becomes `hx-post`, and a test or client that sent `DELETE` sends a `POST`
+   with a urlencoded body. In an `AdminUserEdit` override, give the deletion form `removeToken` in place of `csrfToken`.
+174. **Pass `icon` to `defineApproval`**, the same icon `AuthWebOptions.icon` holds.
+175. **Move a `site` block's `outDir` out of the asset prefix**, for example from `public/assets` to `public`, so `/robots.txt` and
+   `/sitemap.xml` are served beside the assets rather than under them.
 
 ## [0.8.4] — 2026-12-05
 

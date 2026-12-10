@@ -62,6 +62,7 @@ function account(props: Partial<AdminUserEditViewProps> = {}) {
       outcome={null}
       paths={fixedAdmin}
       csrfToken='csrf-1'
+      removeToken='csrf-2'
       icon={AppIcon}
       {...props}
     />,
@@ -241,23 +242,24 @@ describe("AdminUserEditView paths", () => {
   it("sends both updates to the account's own update path and the delete to its remove path", async () => {
     const html = await account();
     expect(elementsOf(html, "form", 'hx-patch="/admin/users/u1"').length).toBe(2);
-    expect(attrOf(html, 'hx-delete="/admin/users/u1"', "hx-delete")).toBe("/admin/users/u1");
+    expect(attrOf(html, 'hx-post="/admin/users/u1/remove"', "hx-post")).toBe("/admin/users/u1/remove");
   });
 
   it("follows the mount point, so no path in the markup is a literal", async () => {
     const html = await account({ paths: createAuthPaths(defineAdminRoutes("/staff")) });
     expect(elementsOf(html, "form", 'hx-patch="/staff/users/u1"').length).toBe(2);
-    expect(attrOf(html, 'hx-delete="/staff/users/u1"', "hx-delete")).toBe("/staff/users/u1");
+    expect(attrOf(html, 'hx-post="/staff/users/u1/remove"', "hx-post")).toBe("/staff/users/u1/remove");
   });
 
-  it("carries the CSRF token into the header htmx sends every one of the three writes on", async () => {
+  it("carries the update token into the header of the two updates and the remove token into the delete's", async () => {
     const html = await account();
-    expect(elementsOf(html, "form", 'hx-headers="{&quot;X-CSRF-Token&quot;:&quot;csrf-1&quot;}"').length).toBe(3);
+    expect(elementsOf(html, "form", 'hx-headers="{&quot;X-CSRF-Token&quot;:&quot;csrf-1&quot;}"').length).toBe(2);
+    expect(attrOf(html, 'hx-post="/admin/users/u1/remove"', "hx-headers")).toBe("{&quot;X-CSRF-Token&quot;:&quot;csrf-2&quot;}");
   });
 
-  it("keeps the hidden token on the two updates and drops it from the delete, which htmx would serialize into its URL", async () => {
-    expect(valuesOf(await account(), "name").filter((name) => name === "_csrf").length).toBe(2);
-    expect(valuesOf(elementsOf(await account(), "form", 'hx-delete="/admin/users/u1"')[0] ?? "<form>", "name")).toEqual([]);
+  it("keeps a hidden token on all three writes, the delete's bound to its own path", async () => {
+    expect(valuesOf(await account(), "name").filter((name) => name === "_csrf").length).toBe(3);
+    expect(valuesOf(elementsOf(await account(), "form", 'hx-post="/admin/users/u1/remove"')[0] ?? "<form>", "value")).toEqual(["csrf-2"]);
   });
 
   it("marks its root with the id every one of the three writes swaps the re-rendered view over", async () => {

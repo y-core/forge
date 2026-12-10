@@ -20,8 +20,8 @@ import type {
 } from "./types";
 
 const SANDBOX_NOTE = "use a sandbox or least-scope key: any agent in this workspace can read a dev value";
-const SETTLED: ReadonlySet<SecretStatusState> = new Set(["ok", "generated-on-first-run"]);
-const REMOTE_SETTLED: ReadonlySet<SecretStatusState> = new Set(["ok", "unverified", "stale"]);
+const SETTLED: ReadonlySet<SecretStatusState> = new Set(["ok", "generated-on-first-run", "optional-absent"]);
+const REMOTE_SETTLED: ReadonlySet<SecretStatusState> = new Set(["ok", "unverified", "stale", "optional-absent"]);
 const HOST_ONLY = "on the host or in the dashboard, never in a workspace";
 
 function targetFlag(env: string | null): string {
@@ -60,6 +60,7 @@ function slotRow(slot: string, root: string, state: SecretStatusState): SecretSt
 
 function providedRow(name: string, definition: ProvidedSecretDefinition<unknown>, state: SecretStatusState, at: StatusPaths): SecretStatusRow {
   if (state === "ok") return { name, kind: "provided", root: null, state, next: [] };
+  if (state === "missing" && definition.optional === true) return { name, kind: "provided", root: null, state: "optional-absent", next: [] };
   const file = at.provided;
   const fix = state === "invalid" ? `replace ${name} in ${file}: its value fails the declared schema` : `run \`${secretSetCommand(name)}\``;
   const egress = definition.host === undefined ? [] : [`devctl egress allow --for ${basename(at.appDir)} --apply ${definition.host}`];
@@ -170,6 +171,7 @@ function planRows(row: SecretsPlanRow, definitions: SecretDefinitions, env: stri
       });
     case "provided": {
       if (row.present) return [{ name: row.name, kind: "provided", root: null, state: "unverified", next: [] }];
+      if (row.optional) return [{ name: row.name, kind: "provided", root: null, state: "optional-absent", next: [] }];
       const definition = definitions[row.name] as ProvidedSecretDefinition<unknown>;
       const next = [`source: ${definition.source}`, `run \`${secretSetCommand(row.name, env)}\` ${HOST_ONLY}`];
       return [{ name: row.name, kind: "provided", root: null, state: "missing", next }];
@@ -199,6 +201,7 @@ function problemName(problem: SecretsConfigProblem): string {
       return problem.selector;
     case "unrequired":
     case "undeclared":
+    case "optional-required":
     case "var-shadows-secret":
       return problem.name;
   }
@@ -214,7 +217,7 @@ function remoteSteps(plan: SecretsPlan, drift: readonly SecretsConfigProblem[], 
   const { env } = plan.target;
   const drafts = plan.workerExists ? "" : "; this drafts the Worker, which does not exist yet";
   const provided = plan.rows.flatMap((row) => {
-    if (row.kind !== "provided" || row.present) return [];
+    if (row.kind !== "provided" || row.present || row.optional) return [];
     const { source } = definitions[row.name] as ProvidedSecretDefinition<unknown>;
     return [`${row.name} — source: ${source}; then run \`${secretSetCommand(row.name, env)}\` ${HOST_ONLY}${drafts}`];
   });

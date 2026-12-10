@@ -1,4 +1,5 @@
 import { applyMiddlewareChain, Forge } from "@y-core/forge/app";
+import { SIGNIN_POPUP, SIGNIN_POPUP_PATH_ATTR, SIGNIN_POPUP_SCOPE } from "@y-core/forge/auth";
 import {
   authGrantCtx,
   createAuthRelyingGuards,
@@ -15,6 +16,7 @@ import { importKeyRing } from "@y-core/forge/crypto/keyring";
 import type { KeyRingResolver } from "@y-core/forge/crypto/keyring";
 import { CSRF_FIELD_DEFAULT, issueCsrfToken } from "@y-core/forge/form";
 import { get, route } from "@y-core/forge/router";
+import { getNonce } from "@y-core/forge/security";
 import type { RateLimit } from "@y-core/forge/security";
 import { createAnonymousSession } from "@y-core/forge/session";
 import { createD1Client, sql } from "@y-core/forge/storage/db";
@@ -46,13 +48,32 @@ const config = createConfig({ appKey, clientSecret }, v.object({ appKey: appKey.
 const appRing: KeyRingResolver<AppEnv> = (env) => importKeyRing(config.get(env).appKey);
 
 const authRoutes = defineAuthRelyingRoutes("/auth");
-const pages = route("/", { home: get("/"), notes: get("/notes"), admin: get("/admin"), account: get("/account") });
+const pages = route("/", { home: get("/"), notes: get("/notes"), admin: get("/admin"), account: get("/account"), popup: get("/popup") });
+
+/** Where the popup page loads `@y-core/forge/auth/client` from; a browser spec serves the bundle there. */
+export const POPUP_CLIENT_SCRIPT = "/popup-client.js";
+
+function popupPage(nonce: string): string {
+  const popupPath = `${authRoutes.signinPopup.href()}?next=%2Fpopup`;
+  const signinPath = `${authRoutes.signin.href()}?next=%2Fpopup`;
+  return `<!DOCTYPE html><html lang="en"><head><title>Notes</title></head><body>
+<div data-scope="${SIGNIN_POPUP_SCOPE}" ${SIGNIN_POPUP_PATH_ATTR}="${popupPath}">
+  <a data-ref="${SIGNIN_POPUP.trigger}" href="${signinPath}">Sign in</a>
+  <dialog data-ref="${SIGNIN_POPUP.dialog}" aria-labelledby="signin-popup-title">
+    <h2 id="signin-popup-title">Finish signing in</h2>
+    <button type="button" data-ref="${SIGNIN_POPUP.retry}">Open the sign-in window again</button>
+    <form method="dialog"><button>Cancel</button></form>
+  </dialog>
+</div>
+<script type="module" src="${POPUP_CLIENT_SCRIPT}" nonce="${nonce}"></script>
+</body></html>`;
+}
 
 function relyingOptions(env: AppEnv): AuthRelyingOptions<AppEnv> {
   return { binding: (c) => c.env.AUTH, clientId: env.AUTH_CLIENT_ID, clientSecret: (c) => config.get(c.env).clientSecret, cacheMs: 0 };
 }
 
-/** A central-mode app: the sign-in routes under `/auth`, `/notes` and `/account` for any granted user, `/admin` for the `admin` role. */
+/** A central-mode app: the sign-in routes under `/auth`, `/notes` and `/account` for any granted user, `/admin` for the `admin` role, and `/popup` signing in through a popup. */
 export function createRelyingApp(env: AppEnv): Forge<AppEnv> {
   const services = createAuthRelyingServices<AppEnv>(relyingOptions(env));
   const app = new Forge<AppEnv>();
@@ -77,6 +98,7 @@ export function createRelyingApp(env: AppEnv): Forge<AppEnv> {
     stepUpPath: authRoutes.stepUp.href(),
   });
   app.map(pages.home, () => new Response("Signed out."));
+  app.map(pages.popup, (context) => new Response(popupPage(getNonce(context)), { headers: { "content-type": "text/html; charset=utf-8" } }));
   app.map(pages.notes, {
     middleware: [signedIn],
     handler: (context) => Response.json({ userId: authCtx.get(context).userId, role: authGrantCtx.get(context).role }),

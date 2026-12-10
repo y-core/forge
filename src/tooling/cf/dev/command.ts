@@ -153,7 +153,7 @@ export function createDevCommand(spawn?: SpawnSync, cwd?: string): CommandBase {
   return createCommand({
     name: "dev",
     description:
-      "Run `wrangler dev` with forge's development modules armed and the app's secrets passed in its env: generated key roots and provided values from .forge/secrets, or the committed fixtures under --tests. It serves the dev profile (env dev on https://127.0.0.1:8787, live reload on, state in .wrangler/state) or, under --tests, the tests profile (env dev on https://127.0.0.1:8788, live reload and wrangler's interactive prompt off, state in .wrangler/test-state cleared first), with SITE_ORIGIN set to the served origin, or to the profile's `origin` where a proxy or tunnel serves the app on another https origin. .forge/settings.json overrides either profile, and the define reaches only the app's Worker, never a `with` one. Refuses to start while the wrangler config disagrees with the secrets declaration or a local value is missing, printing what `forge cf secret status` prints. It takes only its own flags and passes wrangler no other argument",
+      "Run `wrangler dev` with forge's development modules armed and the app's secrets passed in its env: generated key roots and provided values from .forge/secrets, or the committed fixtures under --tests. It serves the dev profile (env dev on https://127.0.0.1:8787, live reload on, state in .wrangler/state) or, under --tests, the tests profile (env dev on https://127.0.0.1:8788, live reload and wrangler's interactive prompt off, state in .wrangler/test-state cleared first), with SITE_ORIGIN set to the served origin, or to the profile's `origin` where a proxy or tunnel serves the app on another https origin. .forge/settings.json overrides either profile, and the define reaches only the app's Worker, never a `with` one. Refuses to start while the wrangler config disagrees with the secrets declaration or a required local value is missing, printing what `forge cf secret status` prints. It takes only its own flags and passes wrangler no other argument",
     flags: DEV_FLAGS,
     args: { kind: "none" },
     async run(_args, flags, ctx) {
@@ -172,8 +172,9 @@ export function createDevCommand(spawn?: SpawnSync, cwd?: string): CommandBase {
         );
       }
       const definitions = await declaration(configPath, flags.secrets);
-      const names = definitions === undefined ? { required: [], selectors: [] } : listSecretBindingNames(definitions);
-      refuseOwnedVars(profile, new Set([...names.required, ...names.selectors, ...(served.data.effective.secrets?.required ?? []), SITE_ORIGIN]));
+      const names = definitions === undefined ? { required: [], optional: [], selectors: [] } : listSecretBindingNames(definitions);
+      const secretNames = [...names.required, ...names.optional, ...names.selectors];
+      refuseOwnedVars(profile, new Set([...secretNames, ...(served.data.effective.secrets?.required ?? []), SITE_ORIGIN]));
       let values: Record<string, string> = {};
       if (definitions !== undefined) {
         // Under an `--env` the config states no `env` block for, wrangler serves the top level.
@@ -203,13 +204,7 @@ export function createDevCommand(spawn?: SpawnSync, cwd?: string): CommandBase {
       const outcome = runUnchecked(
         "wrangler",
         argv,
-        {
-          cwd: root,
-          env: childEnv(
-            { ...values, [SITE_ORIGIN]: profile.origin },
-            withheldNames(served.data.effective, [...names.required, ...names.selectors]),
-          ),
-        },
+        { cwd: root, env: childEnv({ ...values, [SITE_ORIGIN]: profile.origin }, withheldNames(served.data.effective, secretNames)) },
         spawn,
       );
       if (outcome.spawnError !== undefined) throw new CliError("external", `wrangler could not be started: ${outcome.spawnError}`);

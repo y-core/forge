@@ -64,6 +64,7 @@ export const AdminUserEditView: FC<AdminUserEditViewProps> = ({
   outcome,
   paths,
   csrfToken,
+  removeToken,
   csrfHeader,
   icon: AppIcon,
   class: cls,
@@ -156,9 +157,9 @@ export const AdminUserEditView: FC<AdminUserEditViewProps> = ({
         </Form>
         <Separator />
         <Form
-          csrfToken={csrfToken}
+          csrfToken={removeToken}
           csrfHeader={csrfHeader}
-          {...createHxAttrs({ delete: paths.users.remove({ id: user.id }), ...ROOT_SWAP })}
+          {...createHxAttrs({ post: paths.users.remove({ id: user.id }), ...ROOT_SWAP })}
           class='flex flex-col gap-2'>
           {deleteGuarded ? (
             <p id={DELETE_REASON_ID} data-ref='admin-delete-reason' class='text-sm text-muted-foreground'>

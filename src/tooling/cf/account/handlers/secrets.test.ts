@@ -4,8 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { defineSecrets } from "../../../../config/secrets";
+import type { SecretDefinitions } from "../../../../config/types";
 import { v } from "../../../../validation/validation";
-import { createSyncAccountCommand, isRunFailing } from "../commands";
+import { createSyncAccountCommand, filterPendingRows, isRunFailing } from "../commands";
 import { syncBindings } from "../engine";
 import { createSecretsHandler } from "./secrets";
 
@@ -55,11 +56,17 @@ function createFakeAccount(
 async function reconcile(
   dryRun: boolean,
   deployed: Record<string, readonly string[] | null | "unreadable">,
-  options: { env?: string | null; write?: () => Response; processEnv?: Record<string, string>; prune?: readonly string[] } = {},
+  options: {
+    env?: string | null;
+    write?: () => Response;
+    processEnv?: Record<string, string>;
+    prune?: readonly string[];
+    definitions?: SecretDefinitions;
+  } = {},
 ) {
   const { fetch, sent } = createFakeAccount(deployed, options.write);
   const handler = createSecretsHandler({
-    definitions,
+    definitions: options.definitions ?? definitions,
     env: options.env,
     processEnv: options.processEnv ?? {},
     ...(options.prune ? { prune: options.prune } : {}),
@@ -186,6 +193,17 @@ describe("createSecretsHandler — what each target reports", () => {
   it("never reports a present provided secret in-sync: Cloudflare returns no value to compare", async () => {
     const { results } = await reconcile(false, SET_UP, { env: null });
     expect(results.filter((row) => row.binding === "API_KEY").map((row) => row.action)).toEqual(["unverified"]);
+  });
+
+  it("reports an absent optional provided secret as settled, naming no step to set it", async () => {
+    const { definitions: withOptional } = defineSecrets({
+      ADMIN_APPROVAL_CODE: { kind: "provided", optional: true, source: "the operator", schema: v.string() },
+    });
+    const { results } = await reconcile(true, { app: [] }, { env: null, definitions: withOptional });
+    expect([results.map((row) => [row.action, row.detail]), filterPendingRows(results)]).toEqual([
+      [["in-sync", "optional and not set; sync never pushes it"]],
+      [],
+    ]);
   });
 
   it("narrows to the one environment --env names", async () => {

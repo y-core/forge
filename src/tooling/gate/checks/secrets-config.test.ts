@@ -144,6 +144,36 @@ describe("checkSecretsConfig — passes", () => {
   });
 });
 
+describe("checkSecretsConfig — an optional provided secret", () => {
+  const OPTIONAL_DECLARATION = DECLARATION.replace(
+    "});\n",
+    '  ADMIN_APPROVAL_CODE: { kind: "provided", optional: true, source: "the operator", schema: v.pipe(v.string(), v.minLength(32)) },\n});\n',
+  );
+
+  it("passes a config that leaves it out of `secrets.required`", async () => {
+    const result = await checkSecretsConfig({
+      root: root({ "src/app/secrets.ts": OPTIONAL_DECLARATION, "wrangler.jsonc": `{ "name": "app", ${IN_STEP} }` }),
+    });
+    expect([result.ok, rows(result)]).toEqual([true, []]);
+  });
+
+  it("fails a config that lists it in `secrets.required`, where a deploy would fail once it is retired", async () => {
+    const wrangler = `{ "name": "app", "secrets": { "required": ["APP_KEY_A", "APP_KEY_B", "API_TOKEN", "ADMIN_APPROVAL_CODE"] }, "vars": { "APP_KEY_ACTIVE": "A" } }`;
+    const result = await checkSecretsConfig({ root: root({ "src/app/secrets.ts": OPTIONAL_DECLARATION, "wrangler.jsonc": wrangler }) });
+    expect([result.ok, rows(result)]).toEqual([
+      false,
+      [
+        [
+          "wrangler.jsonc",
+          "forge-secrets-required-match",
+          "the top level lists `ADMIN_APPROVAL_CODE` in `secrets.required`, which the secrets declaration marks optional — a deploy would fail once it is retired",
+          [SYNC_FIX],
+        ],
+      ],
+    ]);
+  });
+});
+
 describe("checkSecretsConfig — no declaration", () => {
   const UNDECLARED = "export a `defineSecrets` declaration from `src/app/secrets.ts`, or point the row at the module that holds it";
 

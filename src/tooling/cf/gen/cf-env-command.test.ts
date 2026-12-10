@@ -577,3 +577,40 @@ describe("renderEnvSchema()", () => {
     });
   }
 });
+
+describe("renderEnvSchema() — an optional provided secret", () => {
+  const secretsPath = join(import.meta.dir, "../../../config/secrets.ts");
+  const validationPath = join(import.meta.dir, "../../../validation/validation.ts");
+  const DECLARATION = `import { defineSecrets } from ${JSON.stringify(secretsPath)};
+import { v } from ${JSON.stringify(validationPath)};
+export default defineSecrets({
+  API_KEY: { kind: "provided", source: "the provider's dashboard", schema: v.string() },
+  ADMIN_APPROVAL_CODE: { kind: "provided", optional: true, source: "the operator", schema: v.pipe(v.string(), v.minLength(32)) },
+});
+`;
+
+  function app(wrangler: string): { dir: string; flags: { wrangler: string; out: string } } {
+    const dir = tempDir();
+    mkdirSync(join(dir, "src", "app"), { recursive: true });
+    writeFileSync(join(dir, "src", "app", "secrets.ts"), DECLARATION);
+    writeFileSync(join(dir, "wrangler.jsonc"), wrangler);
+    return { dir, flags: { wrangler: join(dir, "wrangler.jsonc"), out: join(dir, "env.schema.ts") } };
+  }
+
+  it("types it v.optional from the declaration beside the wrangler config, with no env-config `optional` naming it", async () => {
+    const { dir, flags } = app(`{ "name": "app", "vars": { "BASE_URL": "https://example.com" }, "secrets": { "required": ["API_KEY"] } }`);
+    expect((await renderEnvSchema(dir, flags, mockSpawnSync)).entries).toEqual([
+      { name: "BASE_URL", expr: "v.string()" },
+      { name: "API_KEY", expr: "v.string()" },
+      { name: "ADMIN_APPROVAL_CODE", expr: "v.optional(v.string())" },
+    ]);
+  });
+
+  it("types it v.optional even where `secrets.required` lists it, which validate-secrets-config reports", async () => {
+    const { dir, flags } = app(`{ "name": "app", "secrets": { "required": ["API_KEY", "ADMIN_APPROVAL_CODE"] } }`);
+    expect((await renderEnvSchema(dir, flags, mockSpawnSync)).entries).toEqual([
+      { name: "API_KEY", expr: "v.string()" },
+      { name: "ADMIN_APPROVAL_CODE", expr: "v.optional(v.string())" },
+    ]);
+  });
+});

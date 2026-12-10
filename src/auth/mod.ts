@@ -140,7 +140,7 @@ export type {
 } from "./passkey/types";
 export type { PasskeyRegistrationVerifyOptions } from "./passkey/types";
 export { verifyPasskeyRegistration } from "./passkey/register";
-export type { PasskeyFailureReason, PasskeyMode, PasskeyOutcomeDetail } from "./types";
+export type { PasskeyFailureReason, PasskeyMode, PasskeyOutcomeDetail, SigninPopupOutcome, SigninPopupOutcomeDetail } from "./types";
 export {
   PASSKEY,
   PASSKEY_CSRF_HEADER_ATTR,
@@ -156,6 +156,14 @@ export {
   PASSKEY_VERIFY_TOKEN_ATTR,
 } from "./passkey-contract";
 export { SITE_DATA_CSRF_HEADER_ATTR, SITE_DATA_PATH_ATTR, SITE_DATA_SCOPE, SITE_DATA_TOKEN_ATTR } from "./site-data-contract";
+export {
+  SIGNIN_POPUP,
+  SIGNIN_POPUP_CHANNEL,
+  SIGNIN_POPUP_OUTCOME_EVENT,
+  SIGNIN_POPUP_PATH_ATTR,
+  SIGNIN_POPUP_SCOPE,
+  SIGNIN_POPUP_SIGNED_IN,
+} from "./signin-popup-contract";
 export type {
   AccessTokenIssued,
   AccessTokenIssueInput,

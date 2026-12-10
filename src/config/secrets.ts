@@ -134,7 +134,9 @@ const HOSTNAME_PATTERN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\
 function providedProblem(definition: ProvidedSecretDefinition<unknown>): string | undefined {
   if (typeof definition.source !== "string" || !definition.source.trim()) return "declares no `source` saying where its value comes from";
   if (definition.schema === undefined || definition.schema === null) return "declares no `schema`";
-  const { host } = definition;
+  const { host, optional } = definition;
+  if (optional !== undefined && optional !== true)
+    return `sets \`optional\` to ${JSON.stringify(String(optional))}; only \`true\` or leaving it out is allowed`;
   if (host !== undefined && (typeof host !== "string" || !HOSTNAME_PATTERN.test(host))) {
     return `declares a \`host\` that is not a hostname: ${JSON.stringify(String(host))}`;
   }
@@ -182,19 +184,20 @@ export function defineSecrets<const D extends SecretDefinitions>(definitions: D)
   return Object.freeze({ definitions, secret });
 }
 
-/** Lists the binding names a declaration requires and the root selector vars it implies, in declaration order. @public */
+/** Lists the binding names a declaration requires, the optional provided names it leaves out of them, and the root selector vars it implies, in declaration order. @public */
 export function listSecretBindingNames(definitions: SecretDefinitions): SecretBindingNames {
   const required: string[] = [];
+  const optional: string[] = [];
   const selectors: string[] = [];
   for (const [name, definition] of Object.entries(definitions)) {
     if (definition.kind !== "root") {
-      required.push(name);
+      (definition.optional === true ? optional : required).push(name);
       continue;
     }
     for (const suffix of SLOT_SUFFIXES) required.push(`${name}${suffix}`);
     selectors.push(`${name}${SELECTOR_SUFFIX}`);
   }
-  return { required, selectors };
+  return { required, optional, selectors };
 }
 
 const slotSchema = v.pipe(v.string(), createVouchedCheck(isHexKey, SLOT_REFUSAL));
@@ -217,16 +220,24 @@ function rootSchema(name: string): v.GenericSchema<unknown, RootSlots> {
   ) as v.GenericSchema<unknown, RootSlots>;
 }
 
+function providedValueSchema(definition: ProvidedSecretDefinition<unknown>): v.GenericSchema<unknown, unknown> {
+  // An unset Workers secret arrives as `""` (`config.ts` `absent`): a required one is refused as missing before the declared schema runs.
+  if (definition.optional !== true)
+    return v.pipe(
+      v.string(),
+      createVouchedCheck((value: string) => value !== "", "missing"),
+      definition.schema,
+    );
+  return v.pipe(
+    v.optional(v.string()),
+    v.transform((value: string | undefined) => (value === "" ? undefined : value)),
+    v.optional(definition.schema),
+  ) as v.GenericSchema<unknown, unknown>;
+}
+
 function providedSchema(name: string, definition: ProvidedSecretDefinition<unknown>): v.GenericSchema<unknown, unknown> {
   return v.pipe(
-    // An unset Workers secret arrives as `""` (`config.ts` `absent`), so the empty string is refused as missing before the declared schema runs.
-    v.object({
-      [name]: v.pipe(
-        v.string(),
-        createVouchedCheck((value: string) => value !== "", "missing"),
-        definition.schema,
-      ),
-    }),
+    v.object({ [name]: providedValueSchema(definition) }),
     v.transform((input: Record<string, unknown>) => input[name]),
   ) as v.GenericSchema<unknown, unknown>;
 }
@@ -241,7 +252,7 @@ export function resolveSecret(source: Readonly<Record<string, unknown>>, ref: Se
   return parseEnv(bindingSchema(ref), source);
 }
 
-/** Checks a test fixtures module holds a valid value for every binding a declaration requires, naming each failure and never a value. @public */
+/** Checks a test fixtures module holds a valid value for every binding a declaration requires, and for each optional one it gives, naming each failure and never a value. @public */
 export function checkSecretFixtures(declared: DeclaredSecrets, fixtures: Readonly<Record<string, string>>): Result<void, readonly string[]> {
   const problems = Object.keys(declared.definitions).flatMap((name) => {
     const source = { ...fixtures, [`${name}${SELECTOR_SUFFIX}`]: "A" };

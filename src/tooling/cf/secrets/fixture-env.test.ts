@@ -52,16 +52,22 @@ interface AppShape {
   vars?: Record<string, unknown>;
   module?: string;
   declared?: boolean;
+  declaration?: string;
 }
 
+const optionalDeclaration = DECLARATION.replace(
+  "});\n",
+  '  ADMIN_APPROVAL_CODE: { kind: "provided", optional: true, source: "the operator", schema: v.pipe(v.string(), v.minLength(32)) },\n});\n',
+);
+
 function app(shape: AppShape = {}): string {
-  const { fixtures = FIXTURES, vars = { APP_KEY_ACTIVE: "B" }, module = "src/app/secrets.ts", declared = true } = shape;
+  const { fixtures = FIXTURES, vars = { APP_KEY_ACTIVE: "B" }, module = "src/app/secrets.ts", declared = true, declaration = DECLARATION } = shape;
   const root = mkdtempSync(join(tmpdir(), "forge-fixture-env-"));
   apps.push(root);
   writeFileSync(join(root, "wrangler.jsonc"), JSON.stringify({ name: "app", vars }), "utf-8");
   const moduleDir = join(root, module, "..");
   mkdirSync(moduleDir, { recursive: true });
-  if (declared) writeFileSync(join(root, module), DECLARATION, "utf-8");
+  if (declared) writeFileSync(join(root, module), declaration, "utf-8");
   if (fixtures !== null) writeFileSync(join(moduleDir, "secrets.fixtures.ts"), `export default ${JSON.stringify(fixtures)};\n`, "utf-8");
   return root;
 }
@@ -187,4 +193,19 @@ describe("loadFixtureEnv — refusals name the key, never a value", () => {
       ]);
     });
   }
+});
+
+describe("loadFixtureEnv — an optional provided secret", () => {
+  it("demands no fixture for it", async () => {
+    const root = app({ declaration: optionalDeclaration });
+    const { env } = await loadFixtureEnv(join(root, "wrangler.jsonc"));
+    expect(Object.keys(env)).toEqual(["APP_KEY_A", "APP_KEY_B", "TURNSTILE_SECRET_KEY", "APP_KEY_ACTIVE"]);
+  });
+
+  it("refuses a fixture for it that fails its schema", async () => {
+    const root = app({ declaration: optionalDeclaration, fixtures: { ...FIXTURES, ADMIN_APPROVAL_CODE: "too-short" } });
+    expect(await refusal(loadFixtureEnv(join(root, "wrangler.jsonc")))).toBe(
+      "loadFixtureEnv: the secrets fixtures are incomplete — ADMIN_APPROVAL_CODE: min_length",
+    );
+  });
 });

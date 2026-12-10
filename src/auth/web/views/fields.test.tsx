@@ -151,12 +151,27 @@ const SUBMITTING_VIEWS = [
     schema: createAuthAdminElevateSchema(),
     html: () => render(<AdminElevateView adminCount={0} paths={fixedAdmin} csrfToken='csrf-1' icon={AppIcon} />),
   },
-  { view: "ApprovalView", schema: createApprovalSchema(), html: () => render(<ApprovalView submitPath='/approve' csrfToken='csrf-1' />) },
+  {
+    view: "ApprovalView",
+    schema: createApprovalSchema(),
+    html: () => render(<ApprovalView submitPath='/approve' csrfToken='csrf-1' icon={AppIcon} />),
+  },
   {
     view: "AdminUserEditView",
     schema: createAuthAdminUserSchema(),
     html: () =>
-      render(<AdminUserEditView user={USER} lastAdmin={false} self={false} outcome={null} paths={fixedAdmin} csrfToken='csrf-1' icon={AppIcon} />),
+      render(
+        <AdminUserEditView
+          user={USER}
+          lastAdmin={false}
+          self={false}
+          outcome={null}
+          paths={fixedAdmin}
+          csrfToken='csrf-1'
+          removeToken='csrf-2'
+          icon={AppIcon}
+        />,
+      ),
   },
   {
     view: "UnlockView",

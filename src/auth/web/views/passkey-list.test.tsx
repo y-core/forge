@@ -198,21 +198,21 @@ describe("PasskeyListView paths", () => {
   it("reads the rename and remove paths off the route map, credential id and all", async () => {
     const html = await passkeys();
     expect(attrOf(html, 'data-ref="credential-rename"', "href")).toBe("/account/passkeys/c1/edit");
-    expect(attrOf(html, 'data-slot="form"', "hx-delete")).toBe("/account/passkeys/c1");
+    expect(attrOf(html, 'data-slot="form"', "hx-post")).toBe("/account/passkeys/c1/remove");
   });
 
   it("follows the mount point, so no path in the markup is a literal", async () => {
     const html = await passkeys({ paths: createAuthPaths(defineAccountRoutes("/settings")) });
     expect(attrOf(html, 'data-ref="credential-rename"', "href")).toBe("/settings/passkeys/c1/edit");
-    expect(attrOf(html, 'data-slot="form"', "hx-delete")).toBe("/settings/passkeys/c1");
+    expect(attrOf(html, 'data-slot="form"', "hx-post")).toBe("/settings/passkeys/c1/remove");
   });
 
   it("carries the CSRF token into the header htmx sends the delete on", async () => {
     expect(attrOf(await passkeys(), 'data-slot="form"', "hx-headers")).toBe("{&quot;X-CSRF-Token&quot;:&quot;csrf-1&quot;}");
   });
 
-  it("renders no hidden token field, which htmx would serialize into the DELETE's URL", async () => {
-    expect(valuesOf(await passkeys(), "name")).toEqual([]);
+  it("carries the row's token in the form body its remove POST sends", async () => {
+    expect(valuesOf(await passkeys(), "name")).toEqual(["_csrf"]);
   });
 
   it("marks its root with the id every row's remove form swaps the re-rendered list over", async () => {
@@ -232,7 +232,8 @@ describe("PasskeyListView and the per-row token", () => {
     ]);
   });
 
-  it("holds the rename and the remove to one pathname, which is what lets one token cover both", () => {
-    expect(fixedAccount.passkeyRename({ id: "c1" })).toBe(fixedAccount.passkeyRemove({ id: "c1" }));
+  it("puts the remove on a pathname of its own, so a row's token authorizes no rename", () => {
+    expect(fixedAccount.passkeyRemove({ id: "c1" })).toBe("/account/passkeys/c1/remove");
+    expect(fixedAccount.passkeyRename({ id: "c1" })).not.toBe(fixedAccount.passkeyRemove({ id: "c1" }));
   });
 });

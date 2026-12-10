@@ -20,7 +20,7 @@ Which subpath you reach for is decided by what you are building:
 | --- | --- |
 | `@y-core/forge/auth` | calling the domain — key rings, stores, factors, flows. It builds no `Response`, touches no `Session`, renders nothing |
 | `@y-core/forge/auth/web` | mounting pages, guarding routes, or replacing forge's markup |
-| `@y-core/forge/auth/client` | bundling the browser half of the passkey ceremony or of `signoutClearsSiteData` — a side-effect import, and `registerPasskeyPrfHandler` for a page that derives a key from a passkey |
+| `@y-core/forge/auth/client` | bundling the browser half of the passkey ceremony, of `signoutClearsSiteData`, or of `auth-signin-popup`, the relying popup sign-in ([Signing in in a popup][relying-popup]) — a side-effect import, and `registerPasskeyPrfHandler` for a page that derives a key from a passkey. The popup's contract is `SIGNIN_POPUP`, `SIGNIN_POPUP_SCOPE`, `SIGNIN_POPUP_PATH_ATTR`, `SIGNIN_POPUP_CHANNEL`, `SIGNIN_POPUP_SIGNED_IN`, `SIGNIN_POPUP_OUTCOME_EVENT`, `SigninPopupOutcome` and `SigninPopupOutcomeDetail` from `@y-core/forge/auth` |
 | `@y-core/forge/auth/issuer` | running the central auth host that signs in every app ([`src/auth/issuer/README.md`][issuer-readme]) |
 | `@y-core/forge/auth/relying` | building an app that signs in at that auth host ([`src/auth/relying/README.md`][relying-readme]) |
 
@@ -449,6 +449,7 @@ const approval = defineApproval<Env>({
   rateLimit: { binding: "APPROVAL_LIMITER" },
   ring: csrfRing,
   turnstile: {},
+  icon,
 });
 
 const authGuards = createAuthGuards<Env>({ ...guardOptions, approval });
@@ -499,6 +500,13 @@ exported from `@y-core/forge/auth/web` for a page you route yourself; each one's
 on an `admin` route whose group lists no `require-admin`. A route added to a map the table already names, such as the `auth` or `account` root,
 needs nothing new. Put an admin page in a nested map with a group listing the guards it needs, such as `["admin", "reports"]` with `admin.users`'
 guards. An `admin` group non-administrators are meant to reach sets `admitsNonAdmins: true`.
+
+**Every html group answers a non-form request with 415.** `createAuthGuards` puts `requireFormContentType` (`@y-core/forge/security`) in the
+`shape` slot of each html group, ahead of the origin check, so a POST or PATCH to an auth, account or admin form route whose `Content-Type` is not
+`application/x-www-form-urlencoded` or `multipart/form-data`, or that has none, never reaches CSRF or the action. The issuer's sign-out and
+admin groups and an approval's `contribution` carry the same guard. The json ceremony groups have no `shape`; their action answers a non-JSON body
+with its own 415. A removal is a `POST` to a `/remove` path (`passkeyRemove`, `totpRemove`, `users.remove`), so the body htmx sends with it
+carries a form type, and an override's remove form uses `hx-post`.
 
 **Mount `requireAuth` before any other guard except `resolveAuth`.** It puts the identity on `authCtx`, and every guard after it reads that
 identity, so a wrong order fails on the first request rather than at construction.
@@ -771,7 +779,7 @@ const MyPasskeys = ({ rows, paths, csrfHeader }: PasskeyListViewProps) => (
         <Form
           csrfToken={csrfToken}
           csrfHeader={csrfHeader}
-          hx-delete={paths.passkeyRemove({ id: credential.id })}
+          hx-post={paths.passkeyRemove({ id: credential.id })}
           hx-target={`#${AUTH_PASSKEY_LIST_ID}`}
           hx-swap='outerHTML'>
           <Button type='submit'>Remove</Button>
@@ -1388,6 +1396,7 @@ the Workers binding ([`FORGE_ERRORS.md`][fe-3e] §3e, [`AUTH_FLOWS.md`][af-8] §
 [ram-1e]: ../../docs/ROUTING_AND_MIDDLEWARE.md#1e-the-unmatched-url
 [ram-3e]: ../../docs/ROUTING_AND_MIDDLEWARE.md#3e-applymiddlewarechain-canonical-chain-builder
 [ram-6]: ../../docs/ROUTING_AND_MIDDLEWARE.md#6-the-page-shell
+[relying-popup]: relying/README.md#signing-in-in-a-popup
 [relying-readme]: relying/README.md
 [session-readme]: ../session/README.md
 [sh-4e]: ../../docs/SECURITY_HARDENING.md#4e-one-declaration-per-rate-limit

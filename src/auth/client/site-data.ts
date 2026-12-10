@@ -8,6 +8,6 @@ export function mountSiteData(root: HTMLElement): void {
   const header = root.getAttribute(SITE_DATA_CSRF_HEADER_ATTR);
   if (path === null || token === null || header === null) return;
   void readOwnerWindow(root)
-    .fetch(path, { method: "POST", keepalive: true, headers: { [header]: token } })
+    .fetch(path, { method: "POST", keepalive: true, headers: { [header]: token }, body: new URLSearchParams() })
     .catch(() => {});
 }

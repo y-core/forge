@@ -326,12 +326,12 @@ describe("the CSRF policy over a passkey list of more than one row", () => {
     expect(headers).toHaveLength(2);
     const second = JSON.parse((headers[1] as string).replaceAll("&quot;", '"')) as Record<string, string>;
 
-    const res = await fetch("/account/passkeys/c2", { method: "DELETE", headers: second });
+    const res = await fetch("/account/passkeys/c2/remove", { method: "POST", headers: second, body: new URLSearchParams() });
     expect(res.status).toBe(200);
   });
 });
 
-describe("the CSRF header a renamed deployment writes into an hx-delete row", () => {
+describe("the CSRF header a renamed deployment writes into an hx-post row", () => {
   const HEADER = "X-App-Csrf";
 
   function listApp() {
@@ -351,12 +351,12 @@ describe("the CSRF header a renamed deployment writes into an hx-delete row", ()
     expect(Object.keys(headers)).toEqual([HEADER]);
   });
 
-  it("accepts that row's remove with no body, which is the only carrier it has", async () => {
+  it("accepts that row's remove with the token in that header alone", async () => {
     const fetch = client(listApp());
     const html = await (await fetch("/account/passkeys")).text();
     const headers = JSON.parse((valuesOf(html, "hx-headers")[0] as string).replaceAll("&quot;", '"')) as Record<string, string>;
 
-    const res = await fetch("/account/passkeys/c1", { method: "DELETE", headers });
+    const res = await fetch("/account/passkeys/c1/remove", { method: "POST", headers, body: new URLSearchParams() });
     expect(res.status).toBe(200);
   });
 });

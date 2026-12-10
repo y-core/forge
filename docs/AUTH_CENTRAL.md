@@ -6,9 +6,9 @@ audience: consumer
 
 # Auth central mode
 
-> Owns what central mode does once mounted: how one Worker, the auth host, signs every app in, the code-with-PKCE front channel (§2), the
-> service-binding back channel (§3), the child session each app holds (§4), step-up and sign-out (§5), how an app fails closed (§6), the deletion
-> feed (§7), why no token is signed (§8), and the passkey RP ID (§9).
+> Owns what central mode does once mounted: how one Worker, the auth host, signs every app in, the code-with-PKCE front channel (§2) and its
+> popup sign-in (§2a), the service-binding back channel (§3), the child session each app holds (§4), step-up and sign-out (§5), how an app
+> fails closed (§6), the deletion feed (§7), why no token is signed (§8), and the passkey RP ID (§9).
 >
 > Reader: a developer who runs an auth host or an app in central mode and needs to know what each flow does across the two, or who reviews a
 > change to one.
@@ -22,6 +22,8 @@ audience: consumer
 
 - §1 Central mode authenticates every app from one Worker: opt-in, the terms, the two subpaths, and each mode's schema
 - §2 The front channel is a code with PKCE: `S256` only, an exact `redirect_uri`, `state` and `iss` checked, a 60-second code
+- §2a A sign-in may run in a popup: why not a frame, the mode bound to `state` in the app's cookie, the payload-free `BroadcastChannel` signal,
+  the full-page fallback, and the ratified fail-open of a forged signal
 - §3 The back channel runs over a service binding: Workers RPC to an entrypoint with no `fetch`, a two-slot client secret, results not throws
 - §4 Each app holds a child session: the app's own token, client-scoped resolve, every lifetime on the parent, no client on events
 - §5 Step-up and sign-out act on the parent: the app's `max_age` window, an app's sign-out, the global sign-out, and grant revocation
@@ -74,6 +76,42 @@ and is not redirected.
 
 **A code is single-use and lives `AUTH_CODE_TTL_SECONDS` (60 seconds), in `auth_challenges`.** A second redemption of the same code fails, and
 so does one after that lifetime.
+
+### 2a. A sign-in may run in a popup
+
+**An app may run the same front channel in a popup, so its page stays in view, dimmed, while the visitor signs in on the auth host.** The app
+mounts `GET /signin/popup` beside `GET /signin` and hand-renders the `auth-signin-popup` scope that `@y-core/forge/auth/client` drives. The
+full-page sign-in stays the default, and it is also the fallback when the browser blocks the popup.
+
+**A sign-in shall never run in a frame.** The auth host answers every page with `frame-ancestors 'none'` and `X-Frame-Options: DENY` against
+clickjacking. A framed auth host's `__Host-session` would be a third-party cookie, which browsers block or partition. A passkey ceremony in a
+cross-origin frame needs a permissions-policy grant from the app, and browser support for one is uneven. A frame also hides the address bar
+from the person signing in, which RFC 8252 advises against. A popup keeps the auth host's own origin, and with it the passkey RP ID (§9).
+
+**The auth host keeps its COOP `same-origin`, and changes nothing for a popup.** `/authorize` takes no `display` or `prompt` parameter, and the
+`redirect_uri` shall still match the registration exactly (§2). So the mode is not sent to the auth host at all. The app keeps it in its own
+pending sign-in cookie, in the same value as the `state` its callback must match. A callback therefore runs in the mode its own start chose,
+and no request can choose another.
+
+**The callback signals the opener over a same-origin `BroadcastChannel`, with no payload.** COOP cuts the opener's handle on the popup once the
+popup reaches the auth host, so `window.opener` and `postMessage` are gone. A popup-mode callback that succeeds answers a page whose
+nonce-carrying script posts `{ kind: "signed-in" }` on `forge:auth-signin-popup` and closes the window. Where the browser refuses to close it, the
+page tells the visitor they may close it and links to `next`. Every refusal keeps its plain answer (§2), and nothing is posted for one. The
+opener's controller closes its dialog and dispatches `auth-signin-popup:outcome`, whose default for `signed-in` reloads the page.
+
+**One pending sign-in per browser decides every race, and none fails open:**
+
+| Sequence | Result |
+| --- | --- |
+| A popup sign-in starts, then a full-page one in another tab | The popup's callback is refused with 400 and posts nothing; the full-page sign-in lands |
+| A full-page sign-in starts, then a popup one | The full-page callback is refused with 400; the popup's lands and signals every opener on the origin |
+| Several openers each start a popup | The latest start wins. Its signal reaches every opener, which is correct: the browser is signed in |
+| A forged or replayed callback | Refused on its `state` before the code is spent (§2); the mode comes only from the app's own cookie |
+
+**A forged signal is a ratified fail-open.** Any script on the app's origin can post `{ kind: "signed-in" }` and make a pending opener reload or
+dispatch its outcome. That degrades presentation only: the session is set by the callback alone, every route still decides access through its
+guards, and script on the app's origin already owns the session. The surface is outside the security boundary, as
+[`BOUNDARIES.md`][b-5c] §5c requires.
 
 ## 3. The back channel runs over a service binding
 
@@ -223,6 +261,7 @@ let every other host under that parent run ceremonies against these credentials.
 [am-2]: ./AUTH_MOUNTING.md#2-the-route-groups-and-their-guards
 [am-5]: ./AUTH_MOUNTING.md#5-what-mounting-costs-you
 [am-9]: ./AUTH_MOUNTING.md#9-central-mode-one-auth-host-for-every-app
+[b-5c]: ../warden/canon/libs/BOUNDARIES.md#5c-recording-a-fail-open-exception
 [c-4]: ./CRYPTOGRAPHY.md#4-rules-for-a-new-primitive
 [la-1d]: ../warden/canon/libs/LIBRARY_ARCHITECTURE.md#1d-web-apis-only-in-runtime-code
 [n-5h]: ./NAMESPACES.md#5h-auth--identity-and-only-the-domain-of-it

@@ -537,6 +537,12 @@ no surface can disagree with it. `createRateLimiter`, an approval and a hand-mou
 <!-- rule:forge-form-content-type-not-api --> `requireFormContentType` belongs on HTML form endpoints. Its `415` stops a JSON-bodied cross-site
 request that same-site cookies do not, and on a JSON API it refuses every legitimate client too.
 
+**Forge's auth form routes carry it by default.** `createAuthGuards` sets it as the `shape` of every html group, and `createAuthIssuerGuards`
+(sign-out), `createAuthIssuerAdminGuards` and `defineApproval`'s `contribution` set it on theirs. A non-safe request to one with no form
+`Content-Type` is answered 415 before the origin check, CSRF or the action reads it. The json ceremony groups carry no `shape`: their action
+refuses a non-JSON body at 415 itself. The removals (`passkeyRemove`, `totpRemove`, `users.remove`) are `POST`s to a `/remove` path, and the
+site-data beacon posts an empty urlencoded body, so every request forge's own pages send passes.
+
 ---
 
 ## 8. Secret strength — one rule for every secret

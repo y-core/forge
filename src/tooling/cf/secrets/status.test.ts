@@ -226,6 +226,35 @@ describe("assessLocalSecrets — the rows of declared secrets", () => {
   });
 });
 
+describe("assessLocalSecrets — an optional provided secret", () => {
+  const WITH_OPTIONAL: SecretDefinitions = {
+    ...FULL,
+    ADMIN_APPROVAL_CODE: { kind: "provided", optional: true, source: "the operator", schema: v.pipe(v.string(), v.minLength(32)) },
+  };
+  const absent: SecretStatusRow = { name: "ADMIN_APPROVAL_CODE", kind: "provided", root: null, state: "optional-absent", next: [] };
+
+  for (const { name, provided } of [
+    { name: "absent", provided: ALL_PROVIDED },
+    { name: "set to the empty string", provided: { ...ALL_PROVIDED, ADMIN_APPROVAL_CODE: "" } },
+  ]) {
+    it(`shows it ${name} as optional-absent, settled, so the app is ready`, () => {
+      const app = freshApp();
+      plant(join(app.secrets, "generated.json"), JSON.stringify(ALL_SET));
+      plant(join(app.secrets, "provided.json"), JSON.stringify(provided));
+      const report = status(app, WITH_OPTIONAL);
+      expect([report.rows.at(-1), report.remaining, report.blocking]).toEqual([absent, 0, 0]);
+    });
+  }
+
+  it("still shows a value its schema refuses as invalid, and counts it", () => {
+    const app = freshApp();
+    plant(join(app.secrets, "generated.json"), JSON.stringify(ALL_SET));
+    plant(join(app.secrets, "provided.json"), JSON.stringify({ ...ALL_PROVIDED, ADMIN_APPROVAL_CODE: "too-short" }));
+    const report = status(app, WITH_OPTIONAL);
+    expect([report.rows.at(-1)?.state, report.remaining]).toEqual(["invalid", 1]);
+  });
+});
+
 describe("assessLocalSecrets — the files", () => {
   it("fails a group-readable provided.json, naming the file and its mode, and reads none of its values", () => {
     const app = freshApp();
@@ -840,6 +869,38 @@ describe("assessRemoteSecrets — the rows and the ordered steps before a deploy
         ["run `forge cf sync --commit`, which generates it"],
         [SOURCE, "run `forge cf secret set API_KEY --remote` on the host or in the dashboard, never in a workspace"],
       ],
+    ]);
+  });
+});
+
+describe("assessRemoteSecrets — an optional provided secret", () => {
+  const WITH_OPTIONAL: SecretDefinitions = {
+    ...REMOTE_DEFINITIONS,
+    ADMIN_APPROVAL_CODE: { kind: "provided", optional: true, source: "the operator", schema: v.string() },
+  };
+
+  it("shows it absent as optional-absent: settled, not blocking, and no set step", () => {
+    const plan = planSecrets({ definitions: WITH_OPTIONAL, target: STAGING, remote: ["APP_KEY_A", "APP_KEY_B", "API_KEY"] });
+    expect(assessRemoteSecrets({ plan, definitions: WITH_OPTIONAL, config: REMOTE_CONFIG })).toEqual({
+      target: { kind: "remote", env: "staging", scriptName: "app-staging", workerExists: true },
+      rows: [
+        slot("APP_KEY_A", false),
+        slot("APP_KEY_B", false),
+        PROVIDED_UNVERIFIED,
+        { name: "ADMIN_APPROVAL_CODE", kind: "provided", root: null, state: "optional-absent", next: [] },
+      ],
+      steps: [DEPLOY_STAGING],
+      remaining: 0,
+      blocking: 0,
+    });
+  });
+
+  it("shows it deployed as unverified, never stale", () => {
+    const plan = planSecrets({ definitions: WITH_OPTIONAL, target: STAGING, remote: ["APP_KEY_A", "APP_KEY_B", "API_KEY", "ADMIN_APPROVAL_CODE"] });
+    const report = assessRemoteSecrets({ plan, definitions: WITH_OPTIONAL, config: REMOTE_CONFIG });
+    expect([report.rows.at(-1), report.remaining]).toEqual([
+      { name: "ADMIN_APPROVAL_CODE", kind: "provided", root: null, state: "unverified", next: [] },
+      0,
     ]);
   });
 });

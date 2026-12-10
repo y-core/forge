@@ -215,7 +215,10 @@ A secret is one of two kinds:
 - **A `provided`** secret is a value somebody else issues, such as a third-party API key. `source` says where a developer gets it, and `schema`
   checks it. Where your app calls the provider while it runs locally, `host` names the provider's hostname, such as
   `challenges.cloudflare.com` for Turnstile, and `forge cf secret status` then prints the egress step that lets your workspace reach it
-  ([`src/tooling/cf/README.md`][cf-first-run]).
+  ([`src/tooling/cf/README.md`][cf-first-run]). Set `optional: true` on one your app can run without, such as a code it retires once used:
+  an unset or empty binding then resolves to `undefined` rather than throwing, and a value that is set still runs `schema`. The name stays out
+  of `secrets.required`, so a deploy succeeds once the secret is deleted. `forge cf gen env` types it `v.optional`, `forge cf dev` starts
+  without a local value for it, and `SecretFixtures` does not demand one.
 
 `defineSecrets` throws on a malformed declaration, and the message names the secret and the problem. How long a `ttl` guard's lifetimes may run
 against the root's `maxAgeMs` is [`CRYPTOGRAPHY.md`][c-7c] §7c's.
@@ -244,9 +247,9 @@ never its value, like any other schema failure.
 
 ### Keeping `wrangler.jsonc` in step with the declaration
 
-Every environment in `wrangler.jsonc` lists the declared names under its own `secrets.required`, both slots of each root included, and sets each
-root's selector in `vars`. `forge cf sync --commit` writes both ([`src/tooling/cf/README.md`][cf-secrets]), and the forge gate fails a config that
-has drifted from the declaration ([`BUILD_TOOLING.md`][bt-2g] §2g).
+Every environment in `wrangler.jsonc` lists the declared names under its own `secrets.required`, both slots of each root included and no
+optional secret, and sets each root's selector in `vars`. `forge cf sync --commit` writes both ([`src/tooling/cf/README.md`][cf-secrets]),
+and the forge gate fails a config that has drifted from the declaration ([`BUILD_TOOLING.md`][bt-2g] §2g).
 
 ### Giving tests a value for each secret
 

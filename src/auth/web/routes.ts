@@ -1,4 +1,4 @@
-import { del, get, patch, post, route } from "@remix-run/fetch-router/routes";
+import { get, patch, post, route } from "@remix-run/fetch-router/routes";
 
 import type { AuthRouteGroup } from "./types";
 
@@ -53,11 +53,11 @@ export function defineAccountRoutes<base extends string>(basePath: base) {
     passkey: get("/passkeys/:id"),
     passkeyEdit: get("/passkeys/:id/edit"),
     passkeyRename: patch("/passkeys/:id"),
-    passkeyRemove: del("/passkeys/:id"),
+    passkeyRemove: post("/passkeys/:id/remove"),
     totp: get("/totp"),
     totpEnroll: post("/totp"),
     totpBegin: post("/totp/begin"),
-    totpRemove: del("/totp"),
+    totpRemove: post("/totp/remove"),
     totpReplace: get("/totp/replace"),
     totpReplaceConfirm: post("/totp/replace"),
     totpReplaceBegin: post("/totp/replace/begin"),
@@ -84,7 +84,7 @@ export function defineAdminRoutes<base extends string>(basePath: base) {
       resetFactors: post("/users/:id/factors/reset"),
       clearLocks: post("/users/:id/factors/unlock"),
       update: patch("/users/:id"),
-      remove: del("/users/:id"),
+      remove: post("/users/:id/remove"),
     },
     elevate: { show: get("/elevate"), submit: post("/elevate") },
   });

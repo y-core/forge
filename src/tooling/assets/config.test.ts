@@ -244,6 +244,31 @@ describe("loadConfig()", () => {
     }
   });
 
+  const siteIn = (outDir: string, assetsPrefix = "/assets") =>
+    appRoot(
+      `export default { paths: { publicDir: "public/assets", publicPrefix: ${JSON.stringify(assetsPrefix)} }, site: { outDir: ${JSON.stringify(outDir)}, config: { origin: "https://example.com", pages: ["/"], robots: { rules: [{ userAgent: "*" }] } } } };`,
+    );
+
+  it("refuses a site outDir served under the asset prefix, naming both paths", async () => {
+    const root = siteIn("public/assets");
+    await expect(loadConfig({ root })).rejects.toThrow(
+      `[forge-assets] site file "/assets/robots.txt" (site.outDir ${JSON.stringify(join(root, "public", "assets"))}) is inside paths.publicPrefix "/assets" — move the site outDir out of the asset prefix`,
+    );
+    await expect(loadConfig({ root: siteIn("public/assets/seo") })).rejects.toThrow('site file "/assets/seo/robots.txt"');
+  });
+
+  it('refuses any served site outDir when the asset prefix is "/", whose rule covers every path', async () => {
+    await expect(loadConfig({ root: siteIn("public", "/") })).rejects.toThrow('site file "/robots.txt"');
+  });
+
+  it("accepts a site outDir at the deploy root, beside the asset prefix, sharing its name, or outside the deploy root", async () => {
+    for (const outDir of ["public", "public/seo", "public/assets-seo", "dist"]) {
+      const root = siteIn(outDir);
+      const config = await loadConfig({ root });
+      expect(config.site?.outDir).toBe(join(root, outDir));
+    }
+  });
+
   it("refuses a securityHeaders that is not an options object", async () => {
     const root = appRoot('export default { securityHeaders: "strict" };');
     await expect(loadConfig({ root })).rejects.toThrow("securityHeaders must be the SecurityHeadersOptions the app passes its middleware");

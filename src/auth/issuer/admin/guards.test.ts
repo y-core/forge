@@ -8,7 +8,16 @@ import { createAuthGuardMiddleware } from "../../web/guards";
 import { AUTH_ROUTE_GROUPS } from "../../web/routes";
 import type { AuthRouteGroup } from "../../web/types";
 import { createFakeAuthServicesResolver, createFakeFactorRegistry } from "../../web/web.fixture";
-import { fixedAda, adminRoutes, fixedGrace, issuerAdminBrowser, mountIssuerAdmin, NOTES } from "./admin.fixture";
+import {
+  fixedAda,
+  adminRoutes,
+  fixedGrace,
+  ISSUER_ADMIN_BINDINGS,
+  ISSUER_ADMIN_ORIGIN,
+  issuerAdminBrowser,
+  mountIssuerAdmin,
+  NOTES,
+} from "./admin.fixture";
 import { createAuthIssuerAdminGuards } from "./guards";
 import type { AuthIssuerAdminGuardOptions } from "./types";
 
@@ -208,6 +217,39 @@ describe("the admin pages, mounted — the fresh step-up", () => {
     const { browser } = await signedIn(fixedAda.id, null);
     const res = await browser.postWithToken(adminRoutes.clients.rotate.href({ id }));
     expect([res.status, res.headers.get("location")]).toEqual([303, "/auth/verify"]);
+  });
+});
+
+describe("the admin pages, mounted — the form Content-Type every write requires", () => {
+  const NON_FORM: readonly (readonly [string, Record<string, string>])[] = [
+    ["a JSON body", { "content-type": "application/json" }],
+    ["a text/plain body", { "content-type": "text/plain" }],
+    ["no Content-Type", {}],
+  ];
+
+  it.each(NON_FORM)("answers 415 to %s on every write, before origin or CSRF reads it, changing nothing", async (_kind, typed) => {
+    const { app, stores } = await signedIn(fixedAda.id);
+    const answers = await Promise.all(
+      WRITES.map(async ([action]) => {
+        const res = await app.request(
+          action,
+          { method: "POST", headers: { ...typed, origin: ISSUER_ADMIN_ORIGIN }, body: "x" },
+          ISSUER_ADMIN_BINDINGS,
+        );
+        return [action, res.status, await res.text()];
+      }),
+    );
+    expect([answers, [...stores.clientRows.values()], stores.grantRows.size]).toEqual([
+      WRITES.map(([action]) => [action, 415, "Unsupported Media Type"]),
+      [NOTES],
+      0,
+    ]);
+  });
+
+  it("accepts the urlencoded write the page submits", async () => {
+    const { browser, stores } = await signedIn(fixedAda.id);
+    const res = await browser.postWithToken(adminRoutes.clients.status.href({ id }), { status: "disabled" });
+    expect([res.status, typeof stores.clientRows.get(id)?.disabledAt]).toEqual([303, "number"]);
   });
 });
 

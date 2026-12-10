@@ -5,7 +5,7 @@ import type { CfCredentialEnv } from "../types";
 /** One way a wrangler config disagrees with the app's secrets declaration, in the block whose key prefix it names. @public */
 export type SecretsConfigProblem =
   | { readonly kind: "no-secrets-block"; readonly prefix: string }
-  | { readonly kind: "unrequired" | "undeclared" | "var-shadows-secret"; readonly prefix: string; readonly name: string }
+  | { readonly kind: "unrequired" | "undeclared" | "optional-required" | "var-shadows-secret"; readonly prefix: string; readonly name: string }
   | { readonly kind: "missing-slot"; readonly prefix: string; readonly root: string; readonly slot: string }
   | { readonly kind: "bad-selector"; readonly prefix: string; readonly selector: string };
 
@@ -39,6 +39,7 @@ export interface GeneratedSync {
 export type SecretStatusState =
   | SecretValueState
   | "generated-on-first-run"
+  | "optional-absent"
   | "loose-permissions"
   | "undeclared"
   | "stray"
@@ -79,10 +80,10 @@ export interface SecretsTarget {
   readonly accountId: string | undefined;
 }
 
-/** One row of a deployed Worker's secrets plan: a root and its missing slots, a provided secret and whether it is set, or a deployed name no declaration holds. @public */
+/** One row of a deployed Worker's secrets plan: a root and its missing slots, a provided secret and whether it is set and may be absent, or a deployed name no declaration holds. @public */
 export type SecretsPlanRow =
   | { readonly kind: "root"; readonly name: string; readonly missing: readonly string[] }
-  | { readonly kind: "provided"; readonly name: string; readonly present: boolean }
+  | { readonly kind: "provided"; readonly name: string; readonly present: boolean; readonly optional: boolean }
   | { readonly kind: "stale"; readonly name: string };
 
 /** What a reconcile of one deployed Worker found, and the slots it would generate and the stale names it would delete. @public */

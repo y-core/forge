@@ -176,6 +176,8 @@ export interface ApprovalOptions<Bindings = Record<string, unknown>> {
   /** The ring a session's approval is signed with, so it holds a digest of the code rather than the code and ends when the code changes. */
   readonly ring: KeyRingResolver<Bindings>;
   readonly turnstile: AuthTurnstileOptions<Bindings>;
+  /** The icon a refused code's alert glyph is drawn with, handed to the view as `icon`; pass the one `AuthWebOptions.icon` holds. */
+  readonly icon: ForgeIcon<"alert">;
   /** Markup for the prompt in place of `ApprovalView`, receiving exactly the props it does. */
   readonly view?: FC<ApprovalViewProps> | undefined;
 }

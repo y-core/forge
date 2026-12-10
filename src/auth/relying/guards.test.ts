@@ -17,13 +17,13 @@ function contribution(withRefuse = false) {
 }
 
 describe("createAuthRelyingGuards", () => {
-  it("limits the three navigations, and holds the sign-out to the origin check and CSRF as well", () => {
+  it("limits the four navigations, and holds the sign-out to the origin check and CSRF as well", () => {
     const [navigations, signout] = contribution().guards;
     expect([
       [navigations?.paths, navigations?.origin, navigations?.rateLimit, navigations?.csrfCovers],
       [signout?.paths, signout?.origin, signout?.rateLimit, signout?.csrfCovers],
     ]).toEqual([
-      [["/auth/signin", "/auth/callback", "/auth/step-up"], undefined, { binding: "LIMITER" }, undefined],
+      [["/auth/signin", "/auth/signin/popup", "/auth/callback", "/auth/step-up"], undefined, { binding: "LIMITER" }, undefined],
       [["/auth/signout"], { allowedOrigins: ["https://notes.example.test"] }, { binding: "LIMITER" }, ["/auth/signout"]],
     ]);
   });
@@ -41,10 +41,13 @@ describe("createAuthRelyingGuards", () => {
 });
 
 describe("the per-IP limit, mounted", () => {
-  it.each(["/auth/signin", "/auth/step-up", "/auth/callback?code=a&state=b&iss=c"])("refuses %s with 429 once the limit is spent", async (path) => {
-    const browser = relyingBrowser(mountRelying().app, { limiter: { limit: async () => ({ success: false }) } });
-    expect((await browser.get(path)).status).toBe(429);
-  });
+  it.each(["/auth/signin", "/auth/signin/popup", "/auth/step-up", "/auth/callback?code=a&state=b&iss=c"])(
+    "refuses %s with 429 once the limit is spent",
+    async (path) => {
+      const browser = relyingBrowser(mountRelying().app, { limiter: { limit: async () => ({ success: false }) } });
+      expect((await browser.get(path)).status).toBe(429);
+    },
+  );
 
   it("refuses the sign-out with 429 once the limit is spent", async () => {
     const browser = relyingBrowser(mountRelying().app, { limiter: { limit: async () => ({ success: false }) } });

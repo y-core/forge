@@ -15,6 +15,7 @@ import { sanitizeRedirectPath } from "../../http/redirect-path";
 import { createJsonResponse } from "../../http/response";
 import { readHxCurrentUrl } from "../../render/htmx/htmx-headers";
 import { isHxRequest } from "../../render/htmx/hx-request";
+import { requireFormContentType } from "../../security/content-type";
 import { deriveRouteKeySuffix } from "../../security/rate-limit";
 import { composeRefuseHooks, createRefusalAnswer } from "../../security/refusal";
 import type { RateLimitOptions } from "../../security/types";
@@ -693,6 +694,11 @@ export function deriveEnrollmentOptions<Bindings>(options: {
   return { ...options.enrollment, ...webReturnParam(options.web) };
 }
 
+/** The `shape` every auth html form group carries: a non-safe request without a form `Content-Type` is answered 415. @internal */
+export function createAuthFormShape(): Middleware[] {
+  return [requireFormContentType()];
+}
+
 /** Builds the middleware-chain contribution that guards, origin-checks and rate-limits every auth route group. @public */
 export function createAuthGuards<Bindings = Record<string, unknown>>(
   options: AuthGuardChainOptions<Bindings>,
@@ -756,7 +762,8 @@ export function createAuthGuards<Bindings = Record<string, unknown>>(
     const paths = [...new Set(routes.map((leaf) => leaf.pattern.source))];
     const guards = [...group.guards.map((name) => createAuthGuardMiddleware(name, options, group)), markAuthGuarded];
     const onRefuse = group.medium === "json" ? answerAsProblem : withSignoutRecovery(options.routes.auth, routes, options.onRefuse);
-    groups.push({ paths, ...(origin && { origin }), ...(rateLimit && { rateLimit }), guards, ...(onRefuse && { onRefuse }) });
+    const shape = group.medium === "html" ? { shape: createAuthFormShape() } : {};
+    groups.push({ paths, ...shape, ...(origin && { origin }), ...(rateLimit && { rateLimit }), guards, ...(onRefuse && { onRefuse }) });
   }
   const uninherited = routelessKeyed.find((group) => !inherited.has(group.path.join(".")));
   if (uninherited !== undefined) throw new Error(coversNothing(table, uninherited));

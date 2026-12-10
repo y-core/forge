@@ -76,6 +76,9 @@ function deriveHarnessConfig(raw, options = {}) {
     ...options.protocol === "https" ? { dev: { ...dev, local_protocol: "https" } } : Object.keys(dev).length > 0 ? { dev } : {}
   };
 }
+function deriveCompanionConfig(raw, primary) {
+  return deriveHarnessConfig(raw, primary.protocol === void 0 ? {} : { protocol: primary.protocol });
+}
 function relocatePath(value, fromDir) {
   return typeof value === "string" ? resolve3(fromDir, value) : value;
 }
@@ -199,7 +202,7 @@ async function serveWorker(options) {
       with: companions.map(({ worker, raw, secrets }, index) => ({
         ...worker,
         secrets,
-        config: writeDerivedConfig(join2(dir, `${index + 1}.wrangler.json`), deriveHarnessConfig(raw), worker.config)
+        config: writeDerivedConfig(join2(dir, `${index + 1}.wrangler.json`), deriveCompanionConfig(raw, options), worker.config)
       }))
     },
     derived
@@ -234,6 +237,7 @@ async function serveWorker(options) {
 }
 export {
   createHarnessInput,
+  deriveCompanionConfig,
   deriveHarnessConfig,
   enqueueStart,
   resolveConfigPaths,

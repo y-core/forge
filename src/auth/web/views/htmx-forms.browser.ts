@@ -49,7 +49,7 @@ type Chrome = { readonly class?: string };
 interface AuthHtmxForm {
   readonly name: string;
   readonly root: string;
-  readonly method: "PATCH" | "DELETE";
+  readonly method: "PATCH" | "POST";
   readonly path: string;
   readonly submit: string;
   readonly view: (chrome: Chrome) => unknown;
@@ -88,6 +88,7 @@ const adminEdit = (chrome: Chrome, outcome: "last-admin-demote" | null = null) =
     outcome,
     paths: fixedPaths.admin,
     csrfToken: TOKEN,
+    removeToken: TOKEN,
     icon: createFakeAuthIcon(),
     ...chrome,
   });
@@ -128,8 +129,8 @@ const FORMS: readonly AuthHtmxForm[] = [
   {
     name: "passkey remove",
     root: AUTH_PASSKEY_LIST_ID,
-    method: "DELETE",
-    path: "/account/passkeys/c1",
+    method: "POST",
+    path: "/account/passkeys/c1/remove",
     submit: "[data-ref='credential-remove']",
     view: (chrome) => passkeyList(chrome),
     refusal: 409,
@@ -138,8 +139,8 @@ const FORMS: readonly AuthHtmxForm[] = [
   {
     name: "TOTP remove",
     root: AUTH_TOTP_ID,
-    method: "DELETE",
-    path: "/account/totp",
+    method: "POST",
+    path: "/account/totp/remove",
     submit: "[data-ref='totp-remove']",
     view: (chrome) => totp(chrome),
     refusal: 409,
@@ -204,36 +205,41 @@ for (const form of FORMS) {
   });
 }
 
-const DELETES: readonly Pick<AuthHtmxForm, "name" | "method" | "path" | "submit" | "view">[] = [
-  ...FORMS.filter((form) => form.method === "DELETE"),
+const REMOVES: readonly Pick<AuthHtmxForm, "name" | "method" | "path" | "submit" | "view">[] = [
+  ...FORMS.filter((form) => form.path.endsWith("/remove")),
   {
     name: "admin remove",
-    method: "DELETE",
-    path: "/admin/users/u2",
+    method: "POST",
+    path: "/admin/users/u2/remove",
     submit: "[data-ref='admin-delete-submit']",
     view: (chrome) => adminEdit(chrome),
   },
 ];
 
-test.describe("auth htmx DELETE — the CSRF token travels in the header only", () => {
-  for (const form of DELETES) {
-    test(`${form.name} sends the token as x-csrf-token and puts no _csrf in the URL`, async ({ page }) => {
+test.describe("auth htmx remove — a urlencoded POST that passes the form Content-Type guard", () => {
+  for (const form of REMOVES) {
+    test(`${form.name} posts a urlencoded body carrying the token, with the token in x-csrf-token and none in the URL`, async ({ page }) => {
       await mountView(page, form.view({}));
       const seen = await answer(page, form, { status: 204 });
 
       await submitAndFinish(page, form.submit);
 
-      expect(seen.map((request) => ({ url: request.url(), token: request.headers()["x-csrf-token"] }))).toEqual([
-        { url: `${ORIGIN}${form.path}`, token: TOKEN },
-      ]);
+      expect(
+        seen.map((request) => ({
+          url: request.url(),
+          type: request.headers()["content-type"],
+          header: request.headers()["x-csrf-token"],
+          field: new URLSearchParams(request.postData() ?? "").get("_csrf"),
+        })),
+      ).toEqual([{ url: `${ORIGIN}${form.path}`, type: "application/x-www-form-urlencoded;charset=UTF-8", header: TOKEN, field: TOKEN }]);
     });
   }
 });
 
-test.describe("auth htmx DELETE — a redirect answer", () => {
+test.describe("auth htmx remove — a redirect answer", () => {
   test("admin remove answered with 204 and HX-Redirect navigates the page to the listing", async ({ page }) => {
     await mountView(page, adminEdit({}));
-    await answer(page, { method: "DELETE", path: "/admin/users/u2" }, { status: 204, headers: { "HX-Redirect": "/admin/users" } });
+    await answer(page, { method: "POST", path: "/admin/users/u2/remove" }, { status: 204, headers: { "HX-Redirect": "/admin/users" } });
     await page.route(`${ORIGIN}/admin/users`, (route) =>
       route.fulfill({ contentType: "text/html", body: "<!doctype html><h1 id='listing'>Users</h1>" }),
     );
@@ -400,7 +406,13 @@ test.describe("auth htmx form — email change under Turnstile", () => {
 const APPROVAL_PATH = "/approve";
 
 const approval = (fieldError?: string) =>
-  ApprovalView({ submitPath: APPROVAL_PATH, csrfToken: TOKEN, fieldError, turnstile: { siteKey: "site-key", action: "approval" } });
+  ApprovalView({
+    submitPath: APPROVAL_PATH,
+    csrfToken: TOKEN,
+    fieldError,
+    turnstile: { siteKey: "site-key", action: "approval" },
+    icon: createFakeAuthIcon(),
+  });
 
 test.describe("auth htmx form — administrator approval under Turnstile", () => {
   test("holds the press until the challenge issues a token, then swaps the 422 re-render over the card", async ({ page }) => {

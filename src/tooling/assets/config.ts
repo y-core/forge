@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { v } from "../../validation/mod";
 import { loadConfigModule } from "../cli/config-module";
 import { resolveIconTarget } from "./icons";
-import { assetUrlBase } from "./paths";
+import { assetUrlBase, deployRoot, servedPath } from "./paths";
 import type {
   AssetsConfig,
   DefineValue,
@@ -13,8 +13,9 @@ import type {
   ResolvedConfig,
   ResolvedJsBundle,
   ResolvedServiceWorkerBuild,
+  SiteBuildConfig,
 } from "./types";
-import { AssetsConfigSchema, isRemoteSource } from "./types";
+import { AssetsConfigSchema, isRemoteSource, siteOutputs } from "./types";
 import type { LoadConfigOptions } from "./types";
 
 /** Types the default export of a `config/assets.config.ts`. @public */
@@ -60,6 +61,21 @@ export function assertIconPrefixOutsideAssets(publicPrefix: string, icons: Icons
   );
 }
 
+/** Throws when a site file is served under the asset prefix, where `_headers` would give it two rules and comma-join every header. @internal */
+export function assertSiteOutsideAssets(root: string, publicDir: string, publicPrefix: string, site: SiteBuildConfig | null): void {
+  if (site === null) return;
+  const assetsBase = `${assetUrlBase(publicPrefix)}/`;
+  const assetsDir = deployRoot(root, publicDir);
+  const overlapping = siteOutputs
+    .map((file) => servedPath(assetsDir, site.outDir, file))
+    .find((path): path is string => path !== null && path.startsWith(assetsBase));
+  if (overlapping === undefined) return;
+  throw new Error(
+    `[forge-assets] site file ${JSON.stringify(overlapping)} (site.outDir ${JSON.stringify(site.outDir)}) is inside paths.publicPrefix ${JSON.stringify(publicPrefix)} — ` +
+      'move the site outDir out of the asset prefix, which covers every path when it is "/", or each site file matches two _headers rules and every security header is sent twice.',
+  );
+}
+
 /** Imports, validates and normalizes the asset config. @public */
 export async function loadConfig(options: LoadConfigOptions): Promise<ResolvedConfig> {
   const { root, configPath = "config/assets.config.ts", env: envVars = {} } = options;
@@ -79,15 +95,14 @@ export async function loadConfig(options: LoadConfigOptions): Promise<ResolvedCo
   const icons = parsed.icons ?? null;
   const publicPrefix = parsed.paths?.publicPrefix ?? "/assets";
   assertIconPrefixOutsideAssets(publicPrefix, icons);
+  const publicDir = resolve(root, parsed.paths?.publicDir ?? "public/assets");
+  const site = parsed.site === undefined ? null : { ...parsed.site, outDir: resolve(root, parsed.site.outDir) };
+  assertSiteOutsideAssets(root, publicDir, publicPrefix, site);
   const cursors = parsed.cursors ?? null;
 
   return {
     root,
-    paths: {
-      sourceDir: resolve(root, parsed.paths?.sourceDir ?? "src/static"),
-      publicDir: resolve(root, parsed.paths?.publicDir ?? "public/assets"),
-      publicPrefix,
-    },
+    paths: { sourceDir: resolve(root, parsed.paths?.sourceDir ?? "src/static"), publicDir, publicPrefix },
     js: { bundles, serviceWorker },
     css: (parsed.css ?? []).map((build) => ({ ...build, input: resolve(root, build.input) })),
     copy: (parsed.copy ?? []).map((entry) => ({ ...entry, from: resolve(root, entry.from) })),
@@ -116,7 +131,7 @@ export async function loadConfig(options: LoadConfigOptions): Promise<ResolvedCo
               template: { ...source.template, path: resolve(root, source.template.path) },
             })),
           },
-    site: parsed.site === undefined ? null : { ...parsed.site, outDir: resolve(root, parsed.site.outDir) },
+    site,
     securityHeaders: parsed.securityHeaders ?? {},
   };
 }

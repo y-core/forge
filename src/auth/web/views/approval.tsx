@@ -16,7 +16,16 @@ import type { ApprovalViewProps } from "./types";
 export const AUTH_APPROVAL_ID = "auth-approval";
 
 /** The administrator approval prompt: one code field and the challenge `defineApproval` requires, submitted over htmx. @public */
-export const ApprovalView: FC<ApprovalViewProps> = ({ submitPath, csrfToken, csrfHeader, fieldError, turnstile, class: cls, level }) => {
+export const ApprovalView: FC<ApprovalViewProps> = ({
+  submitPath,
+  csrfToken,
+  csrfHeader,
+  fieldError,
+  turnstile,
+  icon: AppIcon,
+  class: cls,
+  level,
+}) => {
   const Heading = `h${level ?? 1}` as "h1";
   return (
     <Card id={AUTH_APPROVAL_ID} class={cn("mx-auto w-full max-w-md", cls)}>
@@ -36,7 +45,12 @@ export const ApprovalView: FC<ApprovalViewProps> = ({ submitPath, csrfToken, csr
           <FormField invalid={fieldError !== undefined}>
             <FormField.Label name='code'>Administrator code</FormField.Label>
             <Input type='password' autocomplete='off' autofocus required data-ref='approval-code' field={{ name: "code", error: fieldError }} />
-            {fieldError === undefined ? null : <FormField.Error name='code'>{fieldError}</FormField.Error>}
+            {fieldError === undefined ? null : (
+              <FormField.Error name='code'>
+                <AppIcon name='alert' class='me-2 inline-block size-4' />
+                {fieldError}
+              </FormField.Error>
+            )}
           </FormField>
           {turnstile === undefined ? null : (
             <Turnstile siteKey={turnstile.siteKey} action={turnstile.action} challenge='submit' appearance='interaction-only' />

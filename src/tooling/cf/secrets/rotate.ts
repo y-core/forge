@@ -361,6 +361,7 @@ function concernsRoot(problem: SecretsConfigProblem, root: string): boolean {
       return problem.name === `${root}_A` || problem.name === `${root}_B`;
     case "unrequired":
     case "undeclared":
+    case "optional-required":
       return false;
   }
 }

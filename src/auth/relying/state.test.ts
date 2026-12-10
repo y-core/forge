@@ -7,7 +7,11 @@ import { clearAuthSignin, readAuthSignin, startAuthSignin } from "./state";
 
 function stateApp(): Forge {
   const app = new Forge();
-  mapHandler(app, "GET", "/start", async (context) => Response.json(await startAuthSignin(getAppContext(context), "/notes", "/")));
+  mapHandler(app, "GET", "/start", async (context) => {
+    const c = getAppContext(context);
+    const mode = c.url.searchParams.get("mode") === "popup" ? "popup" : "page";
+    return Response.json(await startAuthSignin(c, c.url.searchParams.get("next") ?? "/notes", "/", mode));
+  });
   mapHandler(app, "GET", "/read", async (context) => {
     const c = getAppContext(context);
     return Response.json(await readAuthSignin(c, c.url.searchParams.get("state") ?? ""));
@@ -16,8 +20,8 @@ function stateApp(): Forge {
   return app;
 }
 
-async function started(app: Forge): Promise<{ state: string; cookie: string; setCookie: string }> {
-  const res = await app.request("https://notes.example.test/start");
+async function started(app: Forge, query = ""): Promise<{ state: string; cookie: string; setCookie: string }> {
+  const res = await app.request(`https://notes.example.test/start${query}`);
   const setCookie = res.headers.getSetCookie()[0] ?? "";
   return { state: ((await res.json()) as { state: string }).state, cookie: setCookie.split(";")[0] ?? "", setCookie };
 }
@@ -27,16 +31,29 @@ function read(app: Forge, state: string, cookie: string): Promise<unknown> {
 }
 
 describe("the sign-in cookie", () => {
-  it("reads back the state, verifier and next a sign-in started with", async () => {
+  it("reads back the state, verifier, next and mode a sign-in started with", async () => {
     const app = stateApp();
     const { state, cookie } = await started(app);
-    const held = (await read(app, state, cookie)) as { state: string; verifier: string; next: string };
+    const held = (await read(app, state, cookie)) as { state: string; verifier: string; next: string; mode: string };
 
-    expect({ state: held.state === state, verifier: /^[A-Za-z0-9_-]{43}$/.test(held.verifier), next: held.next }).toEqual({
+    expect({ state: held.state === state, verifier: /^[A-Za-z0-9_-]{43}$/.test(held.verifier), next: held.next, mode: held.mode }).toEqual({
       state: true,
       verifier: true,
       next: "/notes",
+      mode: "page",
     });
+  });
+
+  it("reads back a popup sign-in as one", async () => {
+    const app = stateApp();
+    const { state, cookie } = await started(app, "?mode=popup");
+    expect(((await read(app, state, cookie)) as { mode: string }).mode).toBe("popup");
+  });
+
+  it("keeps the popup mode when a next too long for the cookie falls back to the settled path", async () => {
+    const app = stateApp();
+    const { state, cookie } = await started(app, `?mode=popup&next=${encodeURIComponent(`/?${"\\".repeat(2100)}`)}`);
+    expect(await read(app, state, cookie)).toMatchObject({ next: "/", mode: "popup" });
   });
 
   it("is a __Host- cookie, httpOnly, Secure, Lax and fifteen minutes long", async () => {
@@ -64,8 +81,10 @@ describe("the sign-in cookie", () => {
     ["a value missing its verifier", `__Host-auth-signin=${btoa(JSON.stringify({ state: "s", next: "/" }))}`],
     [
       "a next that is not a path",
-      `__Host-auth-signin=${btoa(JSON.stringify({ state: "s", verifier: "v".repeat(43), next: "https://evil.example" }))}`,
+      `__Host-auth-signin=${btoa(JSON.stringify({ state: "s", verifier: "v".repeat(43), next: "https://evil.example", mode: "page" }))}`,
     ],
+    ["a sign-in with no mode", `__Host-auth-signin=${btoa(JSON.stringify({ state: "s", verifier: "v".repeat(43), next: "/" }))}`],
+    ["a mode it does not know", `__Host-auth-signin=${btoa(JSON.stringify({ state: "s", verifier: "v".repeat(43), next: "/", mode: "tab" }))}`],
   ])("answers null for %s", async (_label, cookie) => {
     expect(await read(stateApp(), "s", cookie)).toBeNull();
   });

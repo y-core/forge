@@ -522,9 +522,9 @@ function visitor(h: Harness) {
 
   async function remove(page: string, path: string): Promise<Response> {
     const html = await (await send(page)).text();
-    const block = html.split("<form").find((part) => part.includes(`hx-delete="${path}"`)) ?? "";
+    const block = html.split("<form").find((part) => part.includes(`hx-post="${path}"`)) ?? "";
     const headers = JSON.parse((/hx-headers="([^"]*)"/.exec(block)?.[1] ?? "{}").replaceAll("&quot;", '"')) as Record<string, string>;
-    return send(path, { method: "DELETE", headers: { ...headers, origin: ORIGIN } });
+    return send(path, { method: "POST", headers: { ...headers, origin: ORIGIN }, body: new URLSearchParams() });
   }
 
   async function forged(path: string, fields: Record<string, string>): Promise<Response> {
@@ -635,7 +635,7 @@ describe("the failure matrix: a lost value never locks an account out, and never
       replace: "/account/totp/replace",
     });
 
-    expect(locationOf(await v.remove("/account/totp", "/account/totp"))).toEqual({ status: 303, location: "/account/totp" });
+    expect(locationOf(await v.remove("/account/totp", "/account/totp/remove"))).toEqual({ status: 303, location: "/account/totp" });
     expect(locationOf(await v.get("/account/totp"))).toEqual({ status: 303, location: "/auth/enroll/totp?next=%2Faccount%2Ftotp" });
     const enrollPage = await begun(v, "/auth/enroll/totp");
     const secret = textOf(enrollPage, "code", 'data-ref="totp-secret"');
@@ -680,7 +680,7 @@ describe("the failure matrix: a lost value never locks an account out, and never
 
     const recovered = await v.form("/auth/verify?factor=recovery-code", { code: ada.codes[2] ?? "" });
     expect(locationOf(recovered)).toEqual({ status: 303, location: "/account/factors?recovered=1" });
-    expect(locationOf(await v.remove("/account/totp", "/account/totp"))).toEqual({ status: 303, location: "/account/totp" });
+    expect(locationOf(await v.remove("/account/totp", "/account/totp/remove"))).toEqual({ status: 303, location: "/account/totp" });
     const enrollPage = await begun(v, "/account/totp");
     const secret = textOf(enrollPage, "code", 'data-ref="totp-secret"');
     const reenrolled = await v.submit(enrollPage, "/account/totp", { code: await authenticator(h, secret) });
@@ -928,7 +928,7 @@ describe("revocation reaches the sessions the acting request cannot see", () => 
     const ada = await enrolled(h, "ada@example.com");
     const other = await secondDevice(h, ada);
 
-    const removed = locationOf(await ada.v.remove("/account/totp", "/account/totp"));
+    const removed = locationOf(await ada.v.remove("/account/totp", "/account/totp/remove"));
     const acting = await ada.v.get(MEMBER_PAGE);
     const elsewhere = locationOf(await other.get(MEMBER_PAGE));
 

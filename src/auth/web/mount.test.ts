@@ -370,7 +370,11 @@ describe("the AUTH_MOUNTING.md §1 mount, compiled", () => {
   });
 
   it("refuses a cross-origin POST to the sign-in endpoint, and still serves the page to a cross-origin GET", async () => {
-    const posted = await mount().request("/auth/signin", { method: "POST", headers: { origin: "https://evil.example.com" } }, env());
+    const posted = await mount().request(
+      "/auth/signin",
+      { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", origin: "https://evil.example.com" } },
+      env(),
+    );
     const page = await mount().request("/auth/signin", { headers: { origin: "https://evil.example.com" } }, env());
     expect({
       posted: { status: posted.status, body: await posted.text() },
@@ -995,14 +999,20 @@ function visitor(mounted: ReturnType<typeof flowMount>, bindings: MountEnv) {
     return res;
   }
 
-  async function hx(formHtml: string, method: "PATCH" | "DELETE", fields: Record<string, string> = {}): Promise<Response> {
+  async function hx(
+    formHtml: string,
+    method: "PATCH" | "POST",
+    fields: Record<string, string> = {},
+    contentType: string | null = "application/x-www-form-urlencoded",
+  ): Promise<Response> {
     const headers = JSON.parse(attrOf(formHtml, 'data-slot="form"', "hx-headers").replaceAll("&quot;", '"')) as Record<string, string>;
+    const typed = contentType === null ? {} : { "content-type": contentType };
     const res = keep(
       await mounted.app.request(
         attrOf(formHtml, 'data-slot="form"', `hx-${method.toLowerCase()}`),
         {
           method,
-          headers: { ...headers, origin: "http://localhost", "content-type": "application/x-www-form-urlencoded", "HX-Request": "true", cookie },
+          headers: { ...headers, origin: "http://localhost", ...typed, "HX-Request": "true", cookie },
           body: new URLSearchParams(fields).toString(),
         },
         bindings,
@@ -1024,6 +1034,7 @@ function visitor(mounted: ReturnType<typeof flowMount>, bindings: MountEnv) {
             [attrOf(html, scope, SITE_DATA_CSRF_HEADER_ATTR)]: attrOf(html, scope, SITE_DATA_TOKEN_ATTR),
             cookie,
           },
+          body: new URLSearchParams(),
         },
         bindings,
       ),
@@ -1034,6 +1045,57 @@ function visitor(mounted: ReturnType<typeof flowMount>, bindings: MountEnv) {
 
   return { get, formOf, post, form, contract, ceremony, hx, beacon, holds };
 }
+
+describe("the form Content-Type every auth html route requires, driven through the mount", () => {
+  type Leaf = { readonly method: string; readonly pattern: { readonly source: string } };
+  const CEREMONY_MAPS = new Set(["ceremony", "passkeyCeremony"]);
+  const formLeavesOf = (map: object): Leaf[] =>
+    Object.entries(map).flatMap(([key, value]: [string, unknown]) => {
+      if (typeof value === "object" && value !== null && "method" in value) return [value as Leaf];
+      return CEREMONY_MAPS.has(key) ? [] : formLeavesOf(value as object);
+    });
+  const writes = [...formLeavesOf(authMap), ...formLeavesOf(accountMap), ...formLeavesOf(adminMap)]
+    .filter((leaf) => leaf.method !== "GET")
+    .map((leaf) => ({ method: leaf.method, url: leaf.pattern.source.replace(":id", "u1") }));
+  const NON_FORM: Record<string, Record<string, string>> = {
+    json: { "content-type": "application/json" },
+    text: { "content-type": "text/plain" },
+    untyped: {},
+  };
+
+  async function answers(headers: Record<string, string>) {
+    const app = mount();
+    return Promise.all(
+      writes.map(async ({ method, url }) => {
+        const res = await app.request(url, { method, headers: { origin: "http://localhost", ...headers }, body: "x" }, env());
+        return [`${method} ${url}`, { status: res.status, body: await res.text() }] as const;
+      }),
+    );
+  }
+
+  it("walks a write on every html group, the three moved removes among them", () => {
+    expect(writes.length).toBeGreaterThan(20);
+    expect(writes.filter(({ url }) => url.endsWith("/remove"))).toEqual([
+      { method: "POST", url: "/account/passkeys/u1/remove" },
+      { method: "POST", url: "/account/totp/remove" },
+      { method: "POST", url: "/admin/users/u1/remove" },
+    ]);
+  });
+
+  for (const [kind, headers] of Object.entries(NON_FORM)) {
+    it(`answers 415 to a ${kind} body on every one, before origin or CSRF reads it`, async () => {
+      const refused = { status: 415, body: "Unsupported Media Type" };
+      expect(await answers(headers)).toEqual(writes.map(({ method, url }) => [`${method} ${url}`, refused] as const));
+    });
+  }
+
+  it("lets a urlencoded body past to the tokenless CSRF refusal on every one, which sign-out answers with its recovery redirect", async () => {
+    const refusal = (write: string) => (write === "POST /auth/signout" ? { status: 303, body: "" } : { status: 403, body: "Forbidden" });
+    expect(await answers({ "content-type": "application/x-www-form-urlencoded" })).toEqual(
+      writes.map(({ method, url }) => [`${method} ${url}`, refusal(`${method} ${url}`)] as const),
+    );
+  });
+});
 
 describe("the auth groups' refusal hooks, driven through the mount (FORGE_ERRORS.md §3e)", () => {
   const CEREMONIES = ["/auth/verify/passkey/begin", "/auth/enroll/passkey/register/begin", "/account/passkeys/register/begin"];
@@ -1185,7 +1247,7 @@ describe("the auth groups' refusal hooks, driven through the mount (FORGE_ERRORS
   });
 
   it("passes an auth-group origin refusal the documented hook declines to the chain's hook, else to forge's plain-text default", async () => {
-    const crossSite = { method: "POST", headers: { origin: "https://evil.example.com" } };
+    const crossSite = { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", origin: "https://evil.example.com" } };
 
     const chained = await answerOf(await mount(options, { onRefuse: chainRefuse }).request("/auth/signin", crossSite, env()));
     const unhooked = await answerOf(await mount().request("/auth/signin", crossSite, env()));
@@ -2012,18 +2074,31 @@ describe("managing several passkeys from the account list, driven through the mo
     const ada = await holding(["Work laptop", "Phone"]);
     const [, second] = elementsOf(await listOf(ada), "li", 'data-ref="credential"');
 
-    const res = await ada.hx(second ?? "", "DELETE");
+    const res = await ada.hx(second ?? "", "POST");
 
     expect({ status: res.status, left: labelsIn(await listOf(ada)) }).toEqual({ status: 200, left: ["Work laptop"] });
+  });
+
+  it("refuses a row's remove at 415 when its body is JSON, text or untyped, and keeps both", async () => {
+    const ada = await holding(["Work laptop", "Phone"]);
+    const [, second = ""] = elementsOf(await listOf(ada), "li", 'data-ref="credential"');
+
+    const statuses = [
+      (await ada.hx(second, "POST", {}, "application/json")).status,
+      (await ada.hx(second, "POST", {}, "text/plain")).status,
+      (await ada.hx(second, "POST", {}, null)).status,
+    ];
+
+    expect({ statuses, left: labelsIn(await listOf(ada)) }).toEqual({ statuses: [415, 415, 415], left: ["Work laptop", "Phone"] });
   });
 
   it("refuses the second row's remove at 403 when it carries the first row's token or none, and keeps both", async () => {
     const ada = await holding(["Work laptop", "Phone"]);
     const [first = "", second = ""] = elementsOf(await listOf(ada), "li", 'data-ref="credential"');
-    const secondPath = attrOf(second, 'data-slot="form"', "hx-delete");
+    const secondPath = attrOf(second, 'data-slot="form"', "hx-post");
 
-    const borrowed = await ada.hx(first.replace(/hx-delete="[^"]*"/, `hx-delete="${secondPath}"`), "DELETE");
-    const tokenless = await ada.hx(second.replace(/hx-headers="[^"]*"/, 'hx-headers="{}"'), "DELETE");
+    const borrowed = await ada.hx(first.replace(/hx-post="[^"]*"/, `hx-post="${secondPath}"`), "POST");
+    const tokenless = await ada.hx(second.replace(/hx-headers="[^"]*"/, 'hx-headers="{}"'), "POST");
 
     expect({
       borrowed: { status: borrowed.status, body: await borrowed.text() },
@@ -2036,7 +2111,7 @@ describe("managing several passkeys from the account list, driven through the mo
     const ada = await holding(["Work laptop", "Phone"]);
     const removeLast = async () => {
       const rows = elementsOf(await listOf(ada), "li", 'data-ref="credential"');
-      const html = await (await ada.hx(rows.at(-1) ?? "", "DELETE")).text();
+      const html = await (await ada.hx(rows.at(-1) ?? "", "POST")).text();
       return { labels: labelsIn(html), prompt: attrOf(html, 'data-ref="passkey-backup-enroll"', "href") };
     };
 
@@ -2071,7 +2146,7 @@ describe("removing the last passkey, driven through the mount", () => {
     expect((await ada.ceremony(enrollAt, "Work laptop")).status).toBe(200);
     if (enrollAt === "/auth/enroll/passkey") expect((await ada.ceremony("/auth/verify")).status).toBe(200);
     const [row = ""] = elementsOf(await (await ada.get("/account/passkeys")).text(), "li", 'data-ref="credential"');
-    expect((await ada.hx(row, "DELETE")).status).toBe(200);
+    expect((await ada.hx(row, "POST")).status).toBe(200);
 
     const returning = visitor(mounted, bindings);
     await returning.form("/auth/signin", { email: "ada@example.com" });

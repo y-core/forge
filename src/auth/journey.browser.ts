@@ -315,7 +315,10 @@ test("signs up onto the mandatory authenticator app, replaces it in place, canno
   await page.goto("/account/passkeys");
   const removePasskey = page.locator("[data-ref='credential-remove']");
   await expect(removePasskey).toBeEnabled();
+  const removal = page.waitForRequest((request) => new URL(request.url()).pathname.endsWith("/remove"));
   await removePasskey.click();
+  const removed = await removal;
+  expect([removed.method(), removed.headers()["content-type"]?.split(";")[0]]).toEqual(["POST", "application/x-www-form-urlencoded"]);
   await expect(removePasskey).toHaveCount(0);
   await page.reload();
   await expect(removePasskey).toHaveCount(0);

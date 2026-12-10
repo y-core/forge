@@ -67,6 +67,11 @@ export async function readRemoteSecretNames(
   return codeIn(listed.error, CF_ERROR_CODES.workerMissing) === undefined ? err(listed.error) : ok(null);
 }
 
+function declaredBindingNames(definitions: SecretDefinitions): ReadonlySet<string> {
+  const { required, optional } = listSecretBindingNames(definitions);
+  return new Set([...required, ...optional]);
+}
+
 /** Compares a deployed Worker's secret names with the declaration, deleting only the stale names `prune` holds. @internal */
 export function planSecrets(input: {
   definitions: SecretDefinitions;
@@ -79,9 +84,9 @@ export function planSecrets(input: {
   const declaredRows = Object.entries(definitions).map(([name, definition]): SecretsPlanRow =>
     definition.kind === "root"
       ? { kind: "root", name, missing: [`${name}_A`, `${name}_B`].filter((slot) => !deployed.has(slot)) }
-      : { kind: "provided", name, present: deployed.has(name) },
+      : { kind: "provided", name, present: deployed.has(name), optional: definition.optional === true },
   );
-  const declared = new Set(listSecretBindingNames(definitions).required);
+  const declared = declaredBindingNames(definitions);
   const stale = [...deployed].filter((name) => !declared.has(name));
   const prune = input.prune ?? [];
   const remove = stale.filter((name) => prune.includes(name));
@@ -102,7 +107,7 @@ export function resolvePruneNames(
   const all = [...named.prune, ...named.pruneKeys];
   if (all.length === 0) return ok([]);
   if (definitions === undefined) return err(["no secrets declaration beside the config, so --prune has no declaration to judge a name against"]);
-  const declared = new Set(listSecretBindingNames(definitions).required);
+  const declared = declaredBindingNames(definitions);
   const refusals = [
     ...all.filter((name) => declared.has(name)).map((name) => `${name} is declared, and --prune deletes only a name no declaration holds`),
     ...named.prune

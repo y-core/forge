@@ -488,7 +488,8 @@ const served = await serveWorker({ config: "./wrangler.jsonc", compatibilityFlag
 To serve another Worker beside yours — an auth host your app reaches through a service binding, say — pass it under `with`, as `forge cf dev`'s
 `with` setting does. Each companion runs from its own config, with its own `secrets.fixtures.ts` (beside `src/app/secrets.ts` or the module its
 `secretsModule` names, resolved from its config's directory), `secrets` and `vars`. `origin` and `SITE_ORIGIN` are the primary's, and `entry`,
-`dev`, `compatibilityFlags` and `protocol` apply to the primary alone. Reach a companion by its config `name`:
+`dev` and `compatibilityFlags` apply to the primary alone. `protocol` applies to every Worker, so each sees one scheme on every request. Reach a
+companion by its config `name`:
 
 ```ts
 import { serveWorker } from "@y-core/forge/testing/harness";

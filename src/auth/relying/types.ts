@@ -191,9 +191,13 @@ export interface AuthRelyingSettings<Bindings> {
   readonly logger: (c: AppContext<Bindings>) => Logger;
 }
 
-/** What a started sign-in keeps in this browser until the auth host sends it back: the `state` it sent, the PKCE verifier and where to land. @internal */
+/** Whether a sign-in runs in the visitor's own window or in a popup over the app's page. @internal */
+export type AuthSigninMode = "page" | "popup";
+
+/** What a started sign-in keeps in this browser until the auth host sends it back: the `state` it sent, the PKCE verifier, where to land and whether it runs in a popup. @internal */
 export interface AuthPendingSignin {
   readonly state: string;
   readonly verifier: string;
   readonly next: string;
+  readonly mode: AuthSigninMode;
 }

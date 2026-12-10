@@ -3,6 +3,8 @@
   "name": "auth-central-notes",
   "main": "../app/worker.ts",
   "compatibility_date": "2026-01-01",
+  // A browser spec reaches this app on the harness's port as `127.0.0.1` and the auth host as `localhost`: two hosts, two sites.
+  "routes": ["127.0.0.1/*"],
   "d1_databases": [{ "binding": "DB", "database_name": "auth-central-notes", "database_id": "auth-central-notes-local" }],
   "services": [{ "binding": "AUTH", "service": "auth-central-issuer", "entrypoint": "AuthBackChannel" }],
   "ratelimits": [{ "name": "LIMITER", "namespace_id": "1002", "simple": { "limit": 1000, "period": 60 } }],

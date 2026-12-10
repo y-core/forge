@@ -24,7 +24,7 @@ function rootSlots(definitions: SecretDefinitions): Map<string, { root: string; 
 }
 
 function requiredProblems(prefix: string, required: readonly string[], definitions: SecretDefinitions): SecretsConfigProblem[] {
-  const expected = listSecretBindingNames(definitions).required;
+  const { required: expected, optional } = listSecretBindingNames(definitions);
   const stated = new Set(required);
   const declared = new Set(expected);
   const slots = rootSlots(definitions);
@@ -34,16 +34,18 @@ function requiredProblems(prefix: string, required: readonly string[], definitio
       const slot = slots.get(name);
       return slot === undefined ? { kind: "unrequired", prefix, name } : { kind: "missing-slot", prefix, ...slot };
     });
-  const extra = required.filter((name) => !declared.has(name)).map((name): SecretsConfigProblem => ({ kind: "undeclared", prefix, name }));
+  const extra = required
+    .filter((name) => !declared.has(name))
+    .map((name): SecretsConfigProblem => ({ kind: optional.includes(name) ? "optional-required" : "undeclared", prefix, name }));
   return [...missing, ...extra];
 }
 
 function varProblems(prefix: string, vars: Readonly<Record<string, unknown>>, definitions: SecretDefinitions): SecretsConfigProblem[] {
-  const { required, selectors } = listSecretBindingNames(definitions);
+  const { required, optional, selectors } = listSecretBindingNames(definitions);
   const badSelectors = selectors
     .filter((selector) => !isSelectorValue(vars[selector]))
     .map((selector): SecretsConfigProblem => ({ kind: "bad-selector", prefix, selector }));
-  const shadows = required
+  const shadows = [...required, ...optional]
     .filter((name) => Object.hasOwn(vars, name))
     .map((name): SecretsConfigProblem => ({ kind: "var-shadows-secret", prefix, name }));
   return [...badSelectors, ...shadows];
@@ -73,7 +75,7 @@ function isBlock(value: unknown): value is WranglerEnvironmentConfig {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-/** The config with every block's `secrets.required` set to the declared names in order and each missing selector added as `"A"`; no var is removed. @internal */
+/** The config with every block's `secrets.required` set to the declared required names in order, so no optional one, and each missing selector added as `"A"`; no var is removed. @internal */
 export function repairSecretsConfig(config: WranglerConfig, definitions: SecretDefinitions): WranglerConfig {
   const fixed = fixBlock(config, definitions) as WranglerConfig;
   if (config.env === undefined) return fixed;
@@ -115,6 +117,8 @@ export function describeSecretsProblem(problem: SecretsConfigProblem): string {
       return `${at} does not list the declared secret \`${problem.name}\` in \`secrets.required\``;
     case "undeclared":
       return `${at} lists \`${problem.name}\` in \`secrets.required\`, which the secrets declaration does not declare`;
+    case "optional-required":
+      return `${at} lists \`${problem.name}\` in \`secrets.required\`, which the secrets declaration marks optional — a deploy would fail once it is retired`;
     case "missing-slot":
       return `${at} does not list \`${problem.slot}\`, a slot of the key root \`${problem.root}\`, in \`secrets.required\``;
     case "bad-selector":

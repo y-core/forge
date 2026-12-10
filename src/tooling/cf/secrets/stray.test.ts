@@ -166,3 +166,15 @@ describe("detectStraySecretFiles", () => {
     expect(detectStraySecretFiles(dir, {}, CONFIG)).toEqual([{ file: join(dir, ".env"), key: "MODE", reason: "env-holds-var" }]);
   });
 });
+
+describe("detectStraySecretFiles — an optional provided secret", () => {
+  it("flags a .env line holding it, as it does a required one", () => {
+    const withOptional = defineSecrets({
+      ADMIN_APPROVAL_CODE: { kind: "provided", optional: true, source: "the operator", schema: v.string() },
+    }).definitions;
+    const dir = configDir({ ".env": "ADMIN_APPROVAL_CODE=code-value\n" });
+    expect(detectStraySecretFiles(dir, withOptional, CONFIG)).toEqual([
+      { file: join(dir, ".env"), key: "ADMIN_APPROVAL_CODE", reason: "env-holds-secret" },
+    ]);
+  });
+});

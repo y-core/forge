@@ -41,7 +41,8 @@ function envFileStrays(file: string, definitions: SecretDefinitions, secrets: Re
 
 /** Every file beside a wrangler config that is a second source of secret values, by key. @public */
 export function detectStraySecretFiles(configDir: string, definitions: SecretDefinitions, config: WranglerConfig): StraySecretFile[] {
-  const secrets = new Set(listSecretBindingNames(definitions).required);
+  const { required, optional } = listSecretBindingNames(definitions);
+  const secrets = new Set([...required, ...optional]);
   const vars = varNames(config);
   const kinds = new Map(readdirSync(configDir, { withFileTypes: true }).map((entry) => [entry.name, entryKind(configDir, entry)]));
   const names = [...kinds.keys()].filter((name) => kinds.get(name) !== "other").sort();

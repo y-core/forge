@@ -90,12 +90,13 @@ export function collectSecretNames(cfg: Record<string, unknown>): string[] {
   return required.filter((name): name is string => typeof name === "string" && name !== "");
 }
 
-/** Collects var entries: typed `wrangler.jsonc` vars first, then the secret names, which win on name collisions; a name a named environment gives another type takes the union, as `wrangler types` does. @internal */
+/** Collects var entries: typed `wrangler.jsonc` vars first, then the secret names, which win on name collisions, each `optionalSecrets` name optional; a name a named environment gives another type takes the union, as `wrangler types` does. @internal */
 export function collectVars(
   secretNames: readonly string[],
   wranglerVars: Record<string, unknown>,
   opts: GenOptions,
   envSchemas: ReadonlyMap<string, readonly string[]> = new Map(),
+  optionalSecrets: ReadonlySet<string> = new Set(),
 ): Entry[] {
   const secrets = new Set(secretNames);
   const schemaOf = (name: string, base: string) => refineAll(name, [base, ...(envSchemas.get(name) ?? [])], opts);
@@ -110,7 +111,8 @@ export function collectVars(
   for (const name of secretNames) {
     if (seen.has(name)) continue;
     seen.add(name);
-    entries.push({ name, expr: schemaOf(name, "v.string()") });
+    const expr = schemaOf(name, "v.string()");
+    entries.push({ name, expr: optionalSecrets.has(name) ? `v.optional(${expr})` : expr });
   }
   return entries;
 }
