@@ -14,6 +14,7 @@ import type { LintFinding, Migration } from "../types";
 import {
   formatLintFinding,
   lintCentralMigration,
+  lintCentralMigrations,
   lintCentralSchema,
   lintMigration,
   lintMigrations,
@@ -22,6 +23,28 @@ import {
 } from "./lint";
 
 const brief = (findings: readonly LintFinding[]) => findings.map((f) => [f.rule, f.line]);
+
+const EMPTY: SchemaModel = { tables: [], indexes: [], triggers: [], views: [] };
+
+function modelOf(sql: string): SchemaModel {
+  const db = new Database(":memory:");
+  db.exec(sql);
+  const selects = schemaModelSelects();
+  const read = (statement: string) => db.query(statement).all() as Record<string, unknown>[];
+  const model = assembleSchemaModel({
+    inventory: read(selects.inventory),
+    columns: read(selects.columns),
+    indexList: read(selects.indexList),
+    indexColumns: read(selects.indexColumns),
+    foreignKeys: read(selects.foreignKeys),
+  });
+  db.close();
+  return model;
+}
+
+function emitted(baseline: SchemaModel, desired: SchemaModel): string {
+  return emitMigrationSql(diffSchemaModels(baseline, desired), baseline, desired);
+}
 
 describe("splitSqlStatements()", () => {
   it("consumes a trigger body as one statement", () => {
@@ -622,28 +645,6 @@ describe("lintMigration() — auth-key-blocks-delete", () => {
     const schema = readFileSync(fileURLToPath(new URL("../../../auth/schema.sql", import.meta.url)), "utf-8");
     const FACTOR_KEY = "user_id BLOB NOT NULL REFERENCES auth_users (id) ON DELETE CASCADE,\n  kind TEXT NOT NULL,";
     const FACTOR_ATTEMPTS = "failed_attempts INTEGER NOT NULL DEFAULT 0,";
-    const EMPTY: SchemaModel = { tables: [], indexes: [], triggers: [], views: [] };
-
-    function modelOf(sql: string): SchemaModel {
-      const db = new Database(":memory:");
-      db.exec(sql);
-      const selects = schemaModelSelects();
-      const read = (statement: string) => db.query(statement).all() as Record<string, unknown>[];
-      const model = assembleSchemaModel({
-        inventory: read(selects.inventory),
-        columns: read(selects.columns),
-        indexList: read(selects.indexList),
-        indexColumns: read(selects.indexColumns),
-        foreignKeys: read(selects.foreignKeys),
-      });
-      db.close();
-      return model;
-    }
-
-    function emitted(baseline: SchemaModel, desired: SchemaModel): string {
-      return emitMigrationSql(diffSchemaModels(baseline, desired), baseline, desired);
-    }
-
     it("passes the migration that creates the schema from nothing, and refuses one key per auth child once no key cascades", () => {
       const keys = schema.match(/REFERENCES auth_/g)?.length ?? 0;
       expect({
@@ -720,6 +721,72 @@ describe("lintCentralMigration() — auth-key-without-auth-schema", () => {
 
   it("still runs every other rule over the migration", () => {
     expect(central("DELETE FROM notes;")).toEqual([["unbounded-delete", 3]]);
+  });
+});
+
+describe("lintCentralMigrations()", () => {
+  const AUTH = readFileSync(fileURLToPath(new URL("../../../auth/schema.sql", import.meta.url)), "utf-8");
+  const RELYING = readFileSync(fileURLToPath(new URL("../../../auth/relying/schema.sql", import.meta.url)), "utf-8");
+  const NOTES_FK = "CREATE TABLE notes (id INTEGER PRIMARY KEY, user_id BLOB NOT NULL REFERENCES auth_users (id) ON DELETE CASCADE) STRICT;";
+  const NOTES_PLAIN = "CREATE TABLE notes (id INTEGER PRIMARY KEY, user_id BLOB NOT NULL) STRICT;";
+  const KEY = "auth-key-without-auth-schema";
+  const migration = (version: number, sql: string) =>
+    ({ name: `000${version}_m`, version, path: `/m/000${version}_m.sql`, sha256: String(version), sql }) as Migration;
+  const located = (findings: readonly LintFinding[]) => findings.map((f) => [f.file, f.rule, f.line]);
+
+  const m1 = migration(1, composed(emitted(EMPTY, modelOf(`${AUTH}\n${NOTES_FK}`))));
+  const m2 = migration(2, composed(emitted(modelOf(`${AUTH}\n${NOTES_FK}`), modelOf(`${RELYING}\n${NOTES_PLAIN}`))));
+  const keyed = migration(1, composed(NOTES_FK));
+
+  it("passes an embedded chain followed by the composed switch that drops every table holding a key, which alone it refuses", () => {
+    const keys = `${AUTH}\n${NOTES_FK}`.match(/REFERENCES auth_/g)?.length ?? 0;
+    expect({ chain: lintCentralMigrations([m1, m2]), alone: lintCentralMigration(m1.path, m1.sql).map((f) => f.rule) }).toEqual({
+      chain: [],
+      alone: Array.from({ length: keys }, () => KEY),
+    });
+  });
+
+  it.each([
+    ["an added column", "ALTER TABLE notes ADD COLUMN owner BLOB REFERENCES auth_users (id);"],
+    ["a created table", "CREATE TABLE tags (id INTEGER PRIMARY KEY, user_id BLOB REFERENCES auth_users (id)) STRICT;"],
+  ])("flags a key to auth_ added after the switch by %s, in that migration alone", (_name, sql) => {
+    const m3 = migration(3, composed(sql));
+    expect(located(lintCentralMigrations([m1, m2, m3]))).toEqual([[m3.path, KEY, 3]]);
+  });
+
+  it("flags a later rebuild that keeps the key in the later file, its own drop superseding only the earlier one", () => {
+    const rebuild = migration(
+      2,
+      composed(
+        [
+          `CREATE TABLE "_forge_new_notes" (id INTEGER PRIMARY KEY, user_id BLOB NOT NULL REFERENCES auth_users (id) ON DELETE CASCADE) STRICT;`,
+          'INSERT INTO "_forge_new_notes" (id, user_id) SELECT id, user_id FROM "notes";',
+          'DROP TABLE "notes";',
+          'ALTER TABLE "_forge_new_notes" RENAME TO "notes";',
+        ].join("\n"),
+      ),
+    );
+    expect(located(lintCentralMigrations([keyed, rebuild]))).toEqual([[rebuild.path, KEY, 3]]);
+  });
+
+  it("flags a key whose table the same migration drops, since only a later migration supersedes it", () => {
+    const dropped = migration(1, composed(`${NOTES_FK}\nDROP TABLE IF EXISTS notes;`));
+    expect(located(lintCentralMigrations([dropped]))).toEqual([[dropped.path, KEY, 3]]);
+  });
+
+  it("flags a key whose parent auth_users alone a later migration drops", () => {
+    const parent = migration(2, composed("DROP TABLE IF EXISTS auth_users;"));
+    expect(located(lintCentralMigrations([keyed, parent]))).toEqual([[keyed.path, KEY, 3]]);
+  });
+
+  it("matches a later quoted drop to the key's table case-insensitively", () => {
+    expect(lintCentralMigrations([keyed, migration(2, composed('DROP TABLE IF EXISTS "Notes";'))])).toEqual([]);
+  });
+
+  it("still runs every other rule over a migration whose key a later one supersedes", () => {
+    const deleting = migration(1, composed(`${NOTES_FK}\nDELETE FROM notes;`));
+    const drop = migration(2, composed("DROP TABLE IF EXISTS notes;"));
+    expect(located(lintCentralMigrations([deleting, drop]))).toEqual([[deleting.path, "unbounded-delete", 4]]);
   });
 });
 

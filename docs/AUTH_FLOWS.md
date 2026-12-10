@@ -543,6 +543,10 @@ credential outright is right for a high-assurance tenant and wrong for a consume
 **Central mode serves only apps in the auth host's Cloudflare account.** An app outside it has no service binding to call, and neither half is a
 public OIDC relying party or OAuth2 provider ([`AUTH_CENTRAL.md`][ac-8] §8).
 
+**forge ships no federation provider, and one an app adds declares its origin.** A sign-in form that posts to an external identity provider, or
+redirects there, ends on that provider's origin. The slice adding it lists that origin in its contribution's `MiddlewareContribution.formAction`,
+or Chromium and WebKit stop the submission at the first hop ([`SECURITY_HARDENING.md`][sh-2h] §2h).
+
 **Anyone who knows an address can spend its emailed-code guesses.** A code is bound to the browser that asked for it (§1), but the attempt budget
 belongs to the account: `AUTH_OTP_MAX_ATTEMPTS` guesses per `AUTH_OTP_GUESS_WINDOW_MS`, whichever browser guesses, and a new code does not reopen
 it. So an attacker can ask for a code for someone else's address, which binds it to the attacker's browser, and spend the
@@ -745,4 +749,5 @@ change would otherwise outlive it. No event or notice of its own records the rev
 [n-5h]: ./NAMESPACES.md#5h-auth--identity-and-only-the-domain-of-it
 [ram-6]: ./ROUTING_AND_MIDDLEWARE.md#6-the-page-shell
 [sb-1g]: ./STORAGE_BINDINGS.md#1g-transactions--batch-is-the-boundary
+[sh-2h]: ./SECURITY_HARDENING.md#2h-form-action-lists-every-form-destination
 [ucr-3c]: ./UI_CLIENT_RUNTIME.md#3c-resume-hydrates-registered-scopes-only

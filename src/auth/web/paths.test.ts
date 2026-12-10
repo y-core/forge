@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { listAuthEnrollmentPaths, authEnrollTarget, createAuthPaths, authWithQuery } from "./paths";
+import { AUTH_RETURN_PARAM, listAuthEnrollmentPaths, authEnrollTarget, createAuthPaths, authWithQuery } from "./paths";
 import { defineAccountRoutes, defineAdminRoutes, defineAuthRoutes } from "./routes";
 
 describe("createAuthPaths", () => {
@@ -40,6 +40,14 @@ describe("authWithQuery", () => {
 
   it("encodes the value, so a path cannot be smuggled into the query", () => {
     expect(authWithQuery("/auth/verify", "next", "/account/recovery-codes?x=1")).toBe("/auth/verify?next=%2Faccount%2Frecovery-codes%3Fx%3D1");
+  });
+});
+
+describe("AUTH_RETURN_PARAM", () => {
+  it("names the client query the auth host's pages read, appended after a query the account path already carries", () => {
+    expect(authWithQuery("/me?tab=1", AUTH_RETURN_PARAM, "01920000-0000-7000-8000-000000000001")).toBe(
+      "/me?tab=1&client=01920000-0000-7000-8000-000000000001",
+    );
   });
 });
 

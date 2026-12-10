@@ -31,6 +31,15 @@ export const SHARED_DB_FLAGS = {
   yes: { type: "boolean" as const, description: "Skip the confirmation a destructive verb asks. Required in a non-interactive run" },
 };
 
+/** The flag that points a `forge db` or `forge auth` verb at the local state `forge cf dev --tests` serves. @internal */
+export const TESTS_DB_FLAG = {
+  tests: {
+    type: "boolean" as const,
+    description:
+      "Act on the local database `forge cf dev --tests` serves: the tests profile's state directory, cleared when it starts. Only with --target local",
+  },
+};
+
 function deployedCredentials(config: DbConfig, io: DbIo): Promise<CfAuth> {
   const read = readDeployment(config.config, config.env);
   const accountId = read.ok ? read.data.effective.account_id : undefined;
@@ -44,7 +53,8 @@ export async function resolveDbContext(flags: SharedDbFlags, ctx?: CliContext, o
   const print = (line: string) => (ctx?.io.stdout ?? console.log)(line);
   const io = overrides.io ?? realDbIo((line) => (ctx?.io.stderr ?? console.error)(line));
   const config = resolveDbConfig({ root, config: flags.config, db: flags.db, env: flags.env, target: flags.target });
-  const home = resolveHome(config, io, isRemotePlace(config.target.place) ? await deployedCredentials(config, io) : null);
+  const auth = isRemotePlace(config.target.place) ? await deployedCredentials(config, io) : null;
+  const home = resolveHome(config, io, auth, flags.tests === true);
   const host = overrides.host ?? (await loadHostConfig(root, DEFAULT_DB_CONFIG, false));
   const run: DbRunContext = { config, home, io, host, json, yes: Boolean(flags.yes), style: json ? stylePlain : (ctx?.out ?? stylePlain), print };
   const entry = d1Entries(config.config, config.env).find((candidate) => candidate.binding === config.entry.binding);
@@ -66,6 +76,11 @@ export async function withDbRun<T>(
   } finally {
     await run.io.closeD1(null);
   }
+}
+
+/** Names the run's database and its home, as `<database> (<label>)`, for a message. @internal */
+export function describeDbLocation(run: DbRunContext): string {
+  return `${run.home.database} (${run.home.label})`;
 }
 
 /** Where a confirmation prints: stderr under `--json`, else stdout. @public */

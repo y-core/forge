@@ -1,13 +1,14 @@
 import { getAppContext } from "../../../context/types";
 import type { AppContext, RequestHandler } from "../../../context/types";
 import { issueCsrfToken } from "../../../form/csrf";
+import { addFormActionOrigin } from "../../../security/headers";
 import { sessionCtx } from "../../../session/session";
 import { matchClientRedirectUri } from "../../clients/redirect";
 import { clearAuthSession, NO_SESSION } from "../../web/identity";
 import { authCsrfHeader, authServices, unavailable } from "../../web/options";
 import { createAuthRedirect } from "../../web/redirect";
 import { renderAuthPage } from "../../web/render";
-import type { AuthIssuerOptions, AuthIssuerRoutes, AuthIssuerStores } from "./types";
+import type { AuthIssuerOptions, AuthIssuerRoutes, AuthIssuerStores, AuthIssuerViews } from "./types";
 import { renderAuthIssuerRefused } from "./views";
 
 const CLIENT_PARAM = "client_id";
@@ -37,8 +38,12 @@ async function readSignoutTarget(params: URLSearchParams, stores: () => Promise<
   return matchClientRedirectUri(uri, client.postLogoutUris).ok ? { to: uri } : { refused: "unregistered-post-logout" };
 }
 
-function refusedAnswer(c: AppContext<unknown>, refused: Extract<SignoutTarget, { refused: unknown }>["refused"]): Promise<Response> | Response {
-  return refused === "unavailable" ? unavailable() : renderAuthIssuerRefused(c, refused);
+function refusedAnswer(
+  c: AppContext<unknown>,
+  refused: Extract<SignoutTarget, { refused: unknown }>["refused"],
+  views: AuthIssuerViews | undefined,
+): Promise<Response> | Response {
+  return refused === "unavailable" ? unavailable() : renderAuthIssuerRefused(c, refused, views);
 }
 
 // The page carries the app's query into its form's action, and the token is minted for the path
@@ -52,7 +57,8 @@ export function createIssuerSignoutActions<Bindings>(
     show: async (context) => {
       const c = getAppContext<Bindings>(context);
       const target = await readSignoutTarget(c.url.searchParams, async () => options.stores(c));
-      if ("refused" in target) return refusedAnswer(c, target.refused);
+      if ("refused" in target) return refusedAnswer(c, target.refused, options.views);
+      if (target.to !== null) addFormActionOrigin(c, new URL(target.to).origin);
       const submitPath = routes.signout.submit.href();
       const props = { submitPath: `${submitPath}${c.url.search}`, csrfToken: await issueCsrfToken(c, submitPath), ...authCsrfHeader(c) };
       const { views } = options.auth;
@@ -62,7 +68,7 @@ export function createIssuerSignoutActions<Bindings>(
     submit: async (context) => {
       const c = getAppContext<Bindings>(context);
       const target = await readSignoutTarget(c.url.searchParams, async () => options.stores(c));
-      if ("refused" in target) return refusedAnswer(c, target.refused);
+      if ("refused" in target) return refusedAnswer(c, target.refused, options.views);
       const services = await authServices(c, options.auth);
       const cleared = await clearAuthSession(sessionCtx.get(c, NO_SESSION), services.sessions, options.auth.signOut);
       if (!cleared.ok) return unavailable();

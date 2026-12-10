@@ -728,6 +728,11 @@ const slot = (await nav(context)).slots[AUTH_NAV_SIGNOUT_SLOT];
 const signout = typeof slot === "function" ? slot({ inMenu: false }) : slot;
 ```
 
+**Pass `accountHref` to link the viewer's account page.** The link takes the `AUTH_NAV_ACCOUNT_SLOT` slot, `account`, beside the sign-out, and
+is shown to a signed-in viewer only: an anonymous request still gets an empty slot map. Inside a menu it is `role="menuitem"`, as the sign-out
+is. A `slot` that names the account slot while `accountHref` is set throws at construction, because the sign-out would replace the account
+link. `createAuthRelying` sets `accountHref` to the auth host's account page ([`src/auth/relying/README.md`][relying-readme]).
+
 ---
 
 ## Showing an account's recent security activity
@@ -775,6 +780,10 @@ To put one page inside a page of your own rather than replacing it, see
 
 Some shipped views take props an override shall supply as well: `PasskeyEnrollView` needs `exit` and `csrfHeader`,
 `AdminUserEditView` needs `self`, and `TotpEnrollView` needs `codeDigits` and `codePeriodSeconds` — read off the factor, never hard-coded.
+
+**The sign-in, sign-up, verify, passkey-enroll and authenticator-app views receive `appName`** through `AuthJourneyProps`: the registered app
+the sign-in continues to, set on every render, a refused submission's re-render included, where `AuthWebOptions.journey` resolved the
+return-to to one. Render it as forge's own views do, or leave it out; an override that ignores it still compiles.
 
 **Some views update themselves in place.** Their htmx forms swap the action's answer, which is the whole view re-rendered, over the view's root
 with `outerHTML`. `PasskeyListView`, `PasskeyEditView`, `TotpEnrollView` and `AdminUserEditView` do, and each root id is a constant exported from
@@ -846,6 +855,36 @@ width or margin wins. `level` sets the heading tag from the view's place in your
 **Pass `guarded` for a guarded page, and run those guards on your route.** `AUTH_VIEW_GUARDS` names them per page, and a guarded page called
 without `guarded` throws. Your route also sits under the same `csrf` policy as the path the form posts to. Why both hold, and which guards the
 call checks again, is [`AUTH_MOUNTING.md`][am-6] §6.
+
+---
+
+## Linking back to the app from your account page
+
+On a central auth host, an app's account link carries `?client=` with its client id. A host `/account` page of your own renders the way back
+with `resolveAuthReturn` and `AuthReturnToApp`:
+
+```tsx
+import { AuthReturnToApp, requireAuth, resolveAuthReturn } from "@y-core/forge/auth/web";
+import { getAppContext } from "@y-core/forge/context";
+import { renderToString } from "@y-core/forge/render/jsx";
+import { get } from "@y-core/forge/router";
+
+app.map(get("/account"), {
+  middleware: [requireAuth<Env>({ services, signinPath, factors, stepUpPath })],
+  handler: async (context) => {
+    const returnTo = await resolveAuthReturn(getAppContext<Env>(context), authOptions);
+    const link = await renderToString(AuthReturnToApp({ returnTo }));
+    return new Response(`<h1>Account</h1>${link}`, { headers: { "content-type": "text/html; charset=utf-8" } });
+  },
+});
+```
+
+**`resolveAuthReturn` reads only on a `GET` with exactly one well-formed `client`**, and calls `AuthWebOptions.journey.resolveReturn` once with
+it. Anything else, and an auth host without `journey`, answers `null` without a read. `createAuthIssuerJourney` from
+`@y-core/forge/auth/issuer` implements `resolveReturn` over its stores: an enabled client links to the origin of its first registered redirect
+URI, and an unknown or disabled client, a store failure or an origin that is not https links nowhere. `AuthReturnToApp` renders nothing for
+`null` or for an `href` that is not a serialized https origin, whatever resolver produced it, and the query value is never echoed
+([`AUTH_CENTRAL.md`][ac-2e] §2e).
 
 ---
 
@@ -1365,6 +1404,7 @@ the Workers binding ([`FORGE_ERRORS.md`][fe-3e] §3e, [`AUTH_FLOWS.md`][af-8] §
 - [`docs/AUTH_FLOWS.md`][af-7] §7 — how a session ends and is revoked, and why its row holds only a hash of the token
 - [`docs/CRYPTOGRAPHY.md`][c-5] §5 — the passkey algorithms, their post-quantum exposure, and the ML-DSA opt-in
 
+[ac-2e]: ../../docs/AUTH_CENTRAL.md#2e-account-and-denied-pages-link-to-the-app
 [ac-7]: ../../docs/AUTH_CENTRAL.md#7-deletions-are-pulled-from-a-tombstone-feed
 [af]: ../../docs/AUTH_FLOWS.md
 [af-1]: ../../docs/AUTH_FLOWS.md#1-sign-up-challenges-an-address-never-refuses-it

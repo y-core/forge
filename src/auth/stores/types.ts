@@ -39,6 +39,20 @@ export interface AuthEphemeraPurgeReport {
   readonly blocked: readonly AuthEphemeraPurgeReport["deleted"][number]["table"][];
 }
 
+/** One bounded purge step: the table a report names it by, the rows one pass deletes at most, and the statement deleting them. @internal */
+export interface AuthPurgeStep<Table extends string> {
+  readonly table: Table;
+  readonly rows: number;
+  readonly statement: (limit: number) => SqlFragment;
+}
+
+/** What one purge step deleted, whether it reached every lapsed row, and whether a constraint blocked it. @internal */
+export interface AuthPurgedRows {
+  readonly deleted: number;
+  readonly complete: boolean;
+  readonly blocked: boolean;
+}
+
 /** One security event as a mutation's batch writes it, with a fragment where only the statement knows the value. @internal */
 export interface AuthSecurityEventWrite {
   readonly userKey: Uint8Array<ArrayBuffer> | SqlFragment;
@@ -197,6 +211,8 @@ export interface ClientRow {
   secret_hash: unknown;
   previous_secret_hash: unknown;
   disabled_at: number | null;
+  access_policy: string;
+  default_role: string | null;
   created_at: number;
   updated_at: number;
 }
@@ -208,6 +224,16 @@ export interface ClientGrantRow {
   role: string;
   created_at: number;
   updated_at: number;
+}
+
+/** An `auth_client_events` row. @internal */
+export interface ClientEventRow {
+  id: unknown;
+  client_id: unknown;
+  user_id: unknown;
+  admin_id: unknown;
+  action: string;
+  at: number;
 }
 
 /** A parent session row joined to one app's `auth_client_sessions` row and its grant's role. @internal */

@@ -17,12 +17,18 @@ import type {
   TrustedTypesOptions,
 } from "./types";
 import { UNSAFE_CSP_SOURCES, unsafeInline } from "./unsafe";
+import { isSerializedHttpsOrigin } from "./url";
 
 const CSP_DIRECTIVES = ["scriptSrc", "connectSrc", "frameSrc", "imgSrc", "styleSrc", "fontSrc", "workerSrc", "childSrc"] as const;
 
 type CspDirective = (typeof CSP_DIRECTIVES)[number];
 
-const CSP_DIRECTIVE_FIELDS = [...CSP_DIRECTIVES, "trustedTypes"] as const;
+const CSP_DIRECTIVE_FIELDS = [...CSP_DIRECTIVES, "formAction", "trustedTypes"] as const;
+
+const FORM_ACTION_DEFAULT: readonly string[] = ["'self'"];
+
+// Unreachable to a caller, like `NONCE_PLACEHOLDER`: a form-action entry must pass `isSerializedHttpsOrigin`, which refuses control characters.
+const FORM_ACTION_PLACEHOLDER = "\u0001";
 
 const CSP_DEFAULTS: Readonly<Partial<Record<CspDirective, readonly CspSourceValue[]>>> = {
   scriptSrc: ["'self'", nonceKey],
@@ -90,6 +96,10 @@ const secureHeadersNonce = createContextVar<string>("secureHeadersNonce");
 
 const securityHeadersBase = createContextVar<SecurityHeadersOptions>("secureHeadersOptions");
 
+const secureHeadersCsp = createContextVar<readonly HeaderEntry[]>("secureHeadersCsp");
+
+const secureHeadersFormActionAdded = createContextVar<readonly string[]>("secureHeadersFormActionAdded");
+
 /** Returns the CSP nonce `createSecurityHeaders` set for the current request, or `""` when it has not run. @public */
 // oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for nonce access
 export function getNonce(c: RequestContext<any, any>): string {
@@ -127,6 +137,24 @@ function assertValidDirective(name: string, sources: readonly CspSourceValue[]):
 
 function resolveCspSources(name: CspDirective, options: CspDirectiveOptions): readonly CspSourceValue[] {
   return options[name] ?? CSP_DEFAULTS[name] ?? [];
+}
+
+function assertValidFormAction(name: string, sources: readonly unknown[] | undefined): void {
+  if (sources === undefined) return;
+  if (sources.length === 0) {
+    throw new Error(`Invalid CSP directive "${name}": form-action lists no source — list 'self', an https origin, or both`);
+  }
+  for (const source of sources) {
+    if (typeof source === "string" && (source === "'self'" || isSerializedHttpsOrigin(source))) continue;
+    const shown = typeof source === "string" ? JSON.stringify(source) : "a placeholder symbol";
+    throw new Error(
+      `Invalid CSP directive "${name}": ${shown} is not 'self' or a serialized https origin — form-action admits no wildcard, scheme, keyword, path or placeholder (write an origin as "https://auth.example.com")`,
+    );
+  }
+}
+
+function resolveFormAction(options: CspDirectiveOptions): readonly string[] {
+  return options.formAction ?? FORM_ACTION_DEFAULT;
 }
 
 function assertValidTrustedTypes(prefix: string, trustedTypes?: TrustedTypesOptions): void {
@@ -167,6 +195,7 @@ function assertValidCspDirectives(prefix: string, options: CspDirectiveOptions):
   for (const name of CSP_DIRECTIVES) {
     assertValidDirective(prefix + name, resolveCspSources(name, options));
   }
+  assertValidFormAction(prefix + "formAction", options.formAction);
   assertValidTrustedTypes(prefix, options.trustedTypes);
 }
 
@@ -233,6 +262,8 @@ function mergeCspDirectives(base: CspDirectiveOptions, extra: CspDirectiveOption
     const extraSources = extra[key];
     if (extraSources) merged[key] = [...(base[key] ?? inherited[key] ?? CSP_DEFAULTS[key] ?? []), ...extraSources];
   }
+  if (extra.formAction)
+    merged.formAction = [...new Set([...(base.formAction ?? inherited.formAction ?? FORM_ACTION_DEFAULT), ...extra.formAction])];
   if (extra.trustedTypes) merged.trustedTypes = mergeTrustedTypes(base.trustedTypes ?? inherited.trustedTypes, extra.trustedTypes);
   return merged;
 }
@@ -293,7 +324,7 @@ function buildCsp(
     `img-src ${renderCspValues(imgSrc, nonce)}`,
     `font-src ${renderCspValues(fontSrc, nonce)}`,
     `connect-src ${renderCspValues(connectSrc, nonce)}`,
-    `form-action 'self'`,
+    `form-action ${resolveFormAction(directives).join(" ")}${FORM_ACTION_PLACEHOLDER}`,
     `frame-ancestors 'none'`,
     `frame-src ${renderCspValues(frameSrc, nonce)}`,
     `object-src 'none'`,
@@ -368,12 +399,15 @@ export function listAssetSecurityHeaders(options: SecurityHeadersOptions = {}): 
   return [...buildHstsEntries(options), NOSNIFF, buildCorpEntry(options), ASSET_CSP];
 }
 
-function renderCspHeaders(entries: readonly HeaderEntry[], nonce: string): HeaderEntry[] {
-  return entries.map(([name, value]) => [name, value.replaceAll(NONCE_PLACEHOLDER, nonce)] as const);
+function renderCspHeaders(entries: readonly HeaderEntry[], nonce: string, added: readonly string[]): HeaderEntry[] {
+  const formActionAdded = added.length === 0 ? "" : ` ${added.join(" ")}`;
+  return entries.map(
+    ([name, value]) => [name, value.replaceAll(NONCE_PLACEHOLDER, nonce).replaceAll(FORM_ACTION_PLACEHOLDER, formActionAdded)] as const,
+  );
 }
 
 function renderSecurityHeaders(precomputed: PrecomputedSecurityHeaders, nonce: string): HeaderEntry[] {
-  return [...renderCspHeaders(precomputed.cspEntries, nonce), ...precomputed.staticEntries];
+  return [...renderCspHeaders(precomputed.cspEntries, nonce, []), ...precomputed.staticEntries];
 }
 
 /** Applies forge's security headers to `response`, minting a nonce when `options.nonce` is omitted. @public */
@@ -402,6 +436,7 @@ export function createSecurityHeaders(options?: SecurityHeadersOptions): Middlew
     const nonce = generateNonce();
     secureHeadersNonce.set(context, nonce);
     securityHeadersBase.set(context, base);
+    secureHeadersCsp.set(context, precomputed.cspEntries);
 
     // Queued before `next()` so the headers still reach the error page when anything deeper throws.
     for (const [name, value] of renderSecurityHeaders(precomputed, nonce)) {
@@ -430,9 +465,32 @@ export function createRouteSecurityHeaders(extra: CspOptions): Middleware {
       entries = precomputeCspHeaders(merged);
       precomputedByBase.set(base, entries);
     }
-    for (const [name, value] of renderCspHeaders(entries, nonce)) {
+    secureHeadersCsp.set(context, entries);
+    for (const [name, value] of renderCspHeaders(entries, nonce, secureHeadersFormActionAdded.getOptional(context) ?? [])) {
       setPendingHeader(context, name, value);
     }
     return next();
   };
+}
+
+/** Adds one https origin to this request's `form-action`, re-queuing the CSP family under the request's nonce. @public */
+// oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for header queuing
+export function addFormActionOrigin(c: RequestContext<any, any>, origin: string): void {
+  const entries = secureHeadersCsp.getOptional(c);
+  const nonce = secureHeadersNonce.getOptional(c);
+  if (entries === undefined || nonce === undefined) {
+    throw new Error("addFormActionOrigin: createSecurityHeaders must run earlier on this request");
+  }
+  if (!isSerializedHttpsOrigin(origin)) {
+    throw new Error(
+      `addFormActionOrigin: ${JSON.stringify(origin)} is not a serialized https origin, such as "https://app.example.com" with no path or trailing slash`,
+    );
+  }
+  const added = secureHeadersFormActionAdded.getOptional(c) ?? [];
+  if (added.includes(origin)) return;
+  const next = [...added, origin];
+  secureHeadersFormActionAdded.set(c, next);
+  for (const [name, value] of renderCspHeaders(entries, nonce, next)) {
+    setPendingHeader(c, name, value);
+  }
 }

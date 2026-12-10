@@ -20,6 +20,7 @@ import {
   PASSKEY_VERIFY_PATH_ATTR,
   PASSKEY_VERIFY_TOKEN_ATTR,
 } from "../../passkey-contract";
+import { AuthJourneyApp } from "./journey";
 import { AuthSignout } from "./signout";
 import type { AuthPasskeyContract, PasskeyEnrollViewProps } from "./types";
 
@@ -53,7 +54,17 @@ export const AuthPasskeyStatus: FC<{ unsupported: string }> = ({ unsupported }) 
 );
 
 /** The passkey enrollment page, whether the factor policy owes one or the visitor chose to add another. @public */
-export const PasskeyEnrollView: FC<PasskeyEnrollViewProps> = ({ contract, exit, csrfHeader, email, error, icon: AppIcon, class: cls, level }) => {
+export const PasskeyEnrollView: FC<PasskeyEnrollViewProps> = ({
+  contract,
+  exit,
+  csrfHeader,
+  email,
+  error,
+  appName,
+  icon: AppIcon,
+  class: cls,
+  level,
+}) => {
   const Heading = `h${level ?? 1}` as "h1";
   return (
     <Card class={cn("mx-auto w-full max-w-md", cls)}>
@@ -67,6 +78,7 @@ export const PasskeyEnrollView: FC<PasskeyEnrollViewProps> = ({ contract, exit, 
             : "Use this device's screen lock or a security key as a second factor."}{" "}
           Signed in as {email}.
         </Card.Description>
+        <AuthJourneyApp appName={appName} />
       </Card.Header>
       <Card.Content class='flex flex-col gap-6'>
         {error === undefined ? null : (

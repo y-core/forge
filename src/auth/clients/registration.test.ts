@@ -11,6 +11,8 @@ import {
   createClientNameSchema,
   createClientSlugSchema,
   createClientUrisSchema,
+  isClientAccessPolicy,
+  isClientRole,
   isClientSlug,
 } from "./registration";
 
@@ -31,6 +33,26 @@ describe("isClientSlug()", () => {
 
   it.each(["", "Notes", "-notes", "notes-", "my notes", "notes_app", "a".repeat(65)])("refuses %j", (slug) => {
     expect(isClientSlug(slug)).toBe(false);
+  });
+});
+
+describe("isClientRole()", () => {
+  it.each(["member", "a", "a".repeat(32), "read_only-2"])("admits %s", (role) => {
+    expect(isClientRole(role)).toBe(true);
+  });
+
+  it.each(["", "Admin", "1st", "-x", "_x", "a".repeat(33), "a b", "member\n"])("refuses %j", (role) => {
+    expect(isClientRole(role)).toBe(false);
+  });
+});
+
+describe("isClientAccessPolicy()", () => {
+  it.each(["open", "invite"])("admits %s", (policy) => {
+    expect(isClientAccessPolicy(policy)).toBe(true);
+  });
+
+  it.each(["", "Open", "INVITE", "public", " open", "closed"])("refuses %j", (policy) => {
+    expect(isClientAccessPolicy(policy)).toBe(false);
   });
 });
 

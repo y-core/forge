@@ -45,7 +45,7 @@ export {
 } from "./guards";
 export type { AuthIdentity } from "./types";
 export type { AuthNavContext, AuthNavOptions } from "./types";
-export { AUTH_NAV_FILTERS, AUTH_NAV_SIGNOUT_SLOT, renderAuthNav } from "./nav";
+export { AUTH_NAV_ACCOUNT_SLOT, AUTH_NAV_FILTERS, AUTH_NAV_SIGNOUT_SLOT, renderAuthNav } from "./nav";
 export {
   authCtx,
   AUTH_PENDING_SIGNIN_SESSION_KEY,
@@ -83,6 +83,7 @@ export {
   loadVerify,
 } from "./loaders";
 export type { AuthIconName, AuthPageState, AuthRequestServices, AuthTurnstileOptions, AuthWebOptions, AuthWebPaths } from "./types";
+export type { AuthJourneyClient, AuthJourneyOptions } from "./types";
 export type { AuthAccountPaths, AuthAdminPaths, AuthEntryPaths, AuthPathMap } from "./types";
 export { listAuthEnrollmentPaths, createAuthPaths } from "./paths";
 export { registerAccount, registerAdmin, registerAuth } from "./register";
@@ -98,7 +99,7 @@ export { createAuthRequestServices } from "./services";
 export type { AuthPageOptions, AuthViewName, AuthViewProps, AuthViews } from "./types";
 export { AUTH_VIEWS, renderAuthPage } from "./render";
 export type { AuthViewRequest, AuthViewResolved } from "./types";
-export { AUTH_VIEW_GUARDS, resolveAuthView } from "./resolve";
+export { AUTH_VIEW_GUARDS, resolveAuthReturn, resolveAuthView } from "./resolve";
 export type { AuthGuardName, AuthMedium, AuthRouteGroup } from "./types";
 export { defineAccountRoutes, defineAdminRoutes, defineAuthRoutes, AUTH_ROUTE_GROUPS } from "./routes";
 export {
@@ -115,8 +116,10 @@ export {
   createAuthUnlockSchema,
   createAuthVerifySchema,
 } from "./schemas";
-export type { AuthCsrfHeaderProps, AuthViewChrome } from "./views/types";
+export type { AuthCsrfHeaderProps, AuthJourneyProps, AuthViewChrome } from "./views/types";
 export type { AuthTurnstileWidget } from "./views/types";
+export type { AuthReturnLink, AuthReturnToAppProps } from "./views/types";
+export { AuthReturnToApp } from "./views/journey";
 export type { EmailChangeConfirmViewProps, EmailChangeViewProps } from "./views/types";
 export { AUTH_EMAIL_CHANGE_ID, EmailChangeConfirmView, EmailChangeView } from "./views/email-change";
 export type { AuthPasskeyContract, PasskeyEnrollViewProps } from "./views/types";

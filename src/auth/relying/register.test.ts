@@ -13,21 +13,23 @@ describe("registerAuthRelying", () => {
   });
 
   it("checks its options once, at registration", () => {
-    const options = relyingRouteOptions(createFakeIssuer().binding, { issuer: "https://auth.example.test/" });
-    expect(() => registerAuthRelying(new Forge<RelyingEnv>(), relyingRoutes, options)).toThrow(/`issuer` must be/);
+    const options = relyingRouteOptions(createFakeIssuer().binding, { settledPath: "home" });
+    expect(() => registerAuthRelying(new Forge<RelyingEnv>(), relyingRoutes, options)).toThrow(/`settledPath` must be/);
   });
 
-  it("takes no binding, client id or secret of its own", () => {
-    const { issuer, services } = relyingRouteOptions(createFakeIssuer().binding);
+  it("takes no issuer, binding, client id or secret of its own", () => {
+    const { services } = relyingRouteOptions(createFakeIssuer().binding);
     const app = new Forge<RelyingEnv>();
     const mounts = [
       // @ts-expect-error — the routes reach the auth host only over `services.client`
-      () => registerAuthRelying(app, relyingRoutes, { issuer, services, binding: () => createFakeIssuer().binding }),
+      () => registerAuthRelying(app, relyingRoutes, { services, binding: () => createFakeIssuer().binding }),
       // @ts-expect-error — the routes reach the auth host only over `services.client`
-      () => registerAuthRelying(app, relyingRoutes, { issuer, services, clientId: CLIENT_ID }),
+      () => registerAuthRelying(app, relyingRoutes, { services, clientId: CLIENT_ID }),
       // @ts-expect-error — the routes reach the auth host only over `services.client`
-      () => registerAuthRelying(app, relyingRoutes, { issuer, services, clientSecret: () => "secret" }),
+      () => registerAuthRelying(app, relyingRoutes, { services, clientSecret: () => "secret" }),
+      // @ts-expect-error — the routes read the issuer off `services`, the one place it is stated
+      () => registerAuthRelying(app, relyingRoutes, { services, issuer: "https://auth.example.test" }),
     ];
-    expect(mounts).toHaveLength(3);
+    expect(mounts).toHaveLength(4);
   });
 });

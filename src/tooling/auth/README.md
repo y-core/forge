@@ -1,14 +1,15 @@
 ---
 title: Registering Apps on a Central Auth Host
-description: "The `forge auth client` verbs register, rotate and disable a relying app on the auth host's database, setting its secret on the app without ever printing it."
+description: "`forge auth client` add, update, rotate, disable and grant, and `user add`. Only a non-`--tests` add or rotate sets the app's secret; `--tests` acts on the tests database and delivers nothing."
 audience: consumer
 ---
 
-# `forge auth client`
+# `forge auth`
 
-`forge auth client` manages the apps a central auth host signs in. Run it from the auth host's root: it writes the `auth_clients` table on the
-auth host's D1, and sets the client secret on the relying app through `forge cf secret set`. The secret is never printed, logged or taken as an
-argument.
+`forge auth client` manages the apps a central auth host signs in with `add`, `update`, `rotate`, `disable` and `grant`, and `forge auth user add`
+creates an account an integration run signs in with. Run them from the auth host's root: each writes the auth host's D1. Only a `client add` or
+`client rotate` without `--tests` sets the client secret on the relying app, through `forge cf secret set`, and the secret is never printed, logged
+or taken as an argument. With `--tests`, a verb acts on the tests database and delivers nothing.
 
 The verbs take `forge db`'s shared flags (`--target`, `--db`, `--config`, `--env`, `--root`, `--json`, `--yes`), so the auth host's database is
 chosen exactly as [`forge db`][db-readme] chooses one. `--target local` sets the secret in the app's `.forge/secrets/provided.json`, and
@@ -34,6 +35,7 @@ client task-forge (Task Forge)
   client id: 0193c1d2-7a4e-7000-8000-4b1f2e3d4c5a
   redirect URIs: https://task-forge.devbox.test:8443/auth/callback
   post-logout URIs: https://task-forge.devbox.test:8443/
+  access: invite only
 set AUTH_CLIENT_SECRET in .forge/secrets/provided.json
 configure the app:
   clientId: "0193c1d2-7a4e-7000-8000-4b1f2e3d4c5a" in its AuthRelyingOptions
@@ -45,7 +47,84 @@ configure the app:
 required and repeatable; `--post-logout-uri` is repeatable. `--secret-name` names another provided secret than `AUTH_CLIENT_SECRET`, and
 `--app-env` with `--target remote` sets it on that environment's Worker.
 
-**The admin pages' registration rules hold here too**: a refusal names the slug, name or URI limit it broke.
+**Who may sign in is `--policy`, `invite` unless named.** An `invite` client admits only the accounts an administrator granted access. An
+`open` one admits any account signed in to the auth host and grants it `--default-role` the first time it signs in, so `--policy open` is refused
+without one, and `--default-role` is refused beside `invite`. Removing a grant on an open client does not keep that account out: its next
+sign-in grants the role again ([`AUTH_CENTRAL.md`][ac-2b] §2b).
+
+**The admin pages' registration rules hold here too**: a refusal names the slug, name, URI or role limit it broke.
+
+---
+
+## Updating an app's URIs or access
+
+```bash
+forge auth client update task-forge \
+  --redirect-uri https://task-forge.localhost:8787/auth/callback \
+  --post-logout-uri https://task-forge.localhost:8787/
+```
+
+It prints the client as it now stands:
+
+```text
+updated task-forge on auth-forge-db (local)
+client task-forge (Task Forge)
+  client id: 0193c1d2-7a4e-7000-8000-4b1f2e3d4c5a
+  redirect URIs: https://task-forge.localhost:8787/auth/callback
+  post-logout URIs: https://task-forge.localhost:8787/
+  access: invite only
+```
+
+**The two URI lists are replaced as a pair**, each checked as `add` checks it. The flags name the whole new lists, so `--redirect-uri` alone
+clears the post-logout list. **The client keeps its id and its secret**, so the app needs no new configuration and no secret is set.
+
+**`--policy` replaces who may sign in**, with `--default-role` for `open`, as `add` takes them; `--default-role` is refused without
+`--policy open`. Name the URIs, the policy or both. A refusal writes nothing. If setting the access fails after the URIs were replaced, the
+error says so; run the same command again.
+
+---
+
+## Granting a role
+
+```bash
+forge auth client grant task-forge ada@example.com --role editor
+```
+
+It admits the account to the client in that role, or changes the role it already holds, and prints
+`granted ada@example.com the role editor on task-forge on auth-forge-db (local)`. The role is checked as `--default-role` is. Both the client and
+the account must exist: a missing client names `forge auth client add`, a missing account `forge auth user add`. The grant records a client event
+with no administrator, as every other write here does.
+
+---
+
+## Provisioning an integration run
+
+A relying app's browser suite needs a known state on the auth host: a client whose id and secret the app's test config holds, an account with a
+known authenticator secret, and a grant. `--tests` writes it on the local database `forge cf dev --tests` serves, the tests profile's state
+directory, which that server clears when it starts. Run each command from the auth host's root:
+
+```bash
+forge db migrate --tests --yes
+printf '%s' "$CLIENT_SECRET" | forge auth client add notes --tests --id 0193c1d2-7a4e-7000-8000-4b1f2e3d4c5a \
+  --name Notes --redirect-uri https://notes.devbox.test:8443/auth/callback
+printf '%s' "$TOTP_SECRET" | forge auth user add ada@example.com --tests --totp --admin
+forge auth client grant notes ada@example.com --role editor --tests
+```
+
+**A fixed id and a known secret are test fixtures, so only `--tests` takes them.** `client add --tests` reads the secret on stdin, the unpadded
+base64url of 32 bytes, refuses `--app`, `--app-env` and `--secret-name`, and sets the secret nowhere: the app's test config holds it. `--id`
+without `--tests` is refused. `client update --tests` edits that client's URIs or access as `update` does.
+
+**`user add` writes only the tests state.** It creates a verified account, an administrator with `--admin`, and with `--totp` a confirmed
+authenticator app whose base32 secret it reads on stdin. An account made without its email round trip is a fixture, so `user add` without
+`--tests` is refused, as is an address the account already exists for. Neither secret is printed.
+
+**`user add --tests --totp` seals under the auth root of the committed fixtures**: the one `auth`-domain root the secrets declaration names, read
+from the `secrets.fixtures.ts` beside it, which is what `forge cf dev --tests` serves. It reads nothing under `.forge/secrets/`. `--secrets` names
+another declaration, relative to the config's directory; a declaration with no `auth` root, or with two, is refused.
+
+**A Playwright `globalSetup` spawns these commands with `cwd` set to the auth host's root**, after `webServer` has started the auth host with
+`forge cf dev --tests`, so the state they write is the state the server reads.
 
 ---
 
@@ -76,6 +155,10 @@ forge auth client disable task-forge --target remote
 It asks first, and `--yes` answers for a run with no terminal. The auth host then refuses the client at `/authorize` and on the back channel, and
 no forge verb enables it again.
 
+**Every write these verbs make records a client event with no administrator.** `add`, `update`, `rotate`, `rotate --retire-previous` and
+`disable` each write one `auth_client_events` row in the batch of their change, with `admin_id` `NULL`, so the app's history on the auth host's
+admin page lists them as made by the system ([`AUTH_CENTRAL.md`][ac-11] §11).
+
 ---
 
 ## See also
@@ -84,6 +167,8 @@ no forge verb enables it again.
 - [`src/auth/relying/README.md`][relying-readme] — the app's half: the options the client id and secret go into
 - [`src/tooling/cf/README.md`][cf-readme] — `forge cf secret set`, which every secret here is set through
 
+[ac-11]: ../../../docs/AUTH_CENTRAL.md#11-every-client-and-grant-write-is-recorded
+[ac-2b]: ../../../docs/AUTH_CENTRAL.md#2b-a-client-admits-invitees-or-anyone-signed-in
 [cf-readme]: ../cf/README.md
 [db-readme]: ../db/README.md
 [issuer-readme]: ../../auth/issuer/README.md

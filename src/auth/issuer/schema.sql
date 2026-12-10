@@ -1,5 +1,5 @@
 -- @y-core/forge/auth/issuer — the tables auth-forge composes after `@y-core/forge/auth/schema.sql`: the apps it signs in, who may use
--- each, and the session each app holds under a browser's parent session.
+-- each, the session each app holds under a browser's parent session, and the record of every change to an app or its access.
 
 CREATE TABLE IF NOT EXISTS auth_clients (
   id BLOB PRIMARY KEY NOT NULL,
@@ -10,9 +10,12 @@ CREATE TABLE IF NOT EXISTS auth_clients (
   secret_hash BLOB NOT NULL,
   previous_secret_hash BLOB,
   disabled_at INTEGER,
+  access_policy TEXT NOT NULL DEFAULT 'invite' CHECK (access_policy IN ('open', 'invite')),
+  default_role TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
-  CHECK (length(secret_hash) = 32 AND (previous_secret_hash IS NULL OR length(previous_secret_hash) = 32))
+  CHECK (length(secret_hash) = 32 AND (previous_secret_hash IS NULL OR length(previous_secret_hash) = 32)),
+  CHECK (access_policy = 'invite' OR default_role IS NOT NULL)
 ) STRICT;
 
 CREATE UNIQUE INDEX IF NOT EXISTS auth_clients_slug ON auth_clients (slug);
@@ -40,3 +43,16 @@ CREATE TABLE IF NOT EXISTS auth_client_sessions (
 CREATE UNIQUE INDEX IF NOT EXISTS auth_client_sessions_id ON auth_client_sessions (id);
 CREATE INDEX IF NOT EXISTS auth_client_sessions_parent_id ON auth_client_sessions (parent_id);
 CREATE INDEX IF NOT EXISTS auth_client_sessions_client_id ON auth_client_sessions (client_id);
+
+CREATE TABLE IF NOT EXISTS auth_client_events (
+  id BLOB PRIMARY KEY NOT NULL CHECK (length(id) = 16),
+  client_id BLOB NOT NULL REFERENCES auth_clients (id) ON DELETE CASCADE,
+  user_id BLOB,
+  admin_id BLOB,
+  action TEXT NOT NULL CHECK (action IN ('client-created','client-updated','client-disabled','client-enabled','client-access-changed','secret-rotated','secret-retired','grant-added','grant-role-changed','grant-revoked','grant-auto')),
+  at INTEGER NOT NULL,
+  CHECK ((action IN ('grant-added','grant-role-changed','grant-revoked','grant-auto')) = (user_id IS NOT NULL)),
+  CHECK (action <> 'grant-auto' OR admin_id IS NULL)
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS auth_client_events_client_id ON auth_client_events (client_id, id);

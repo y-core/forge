@@ -14,6 +14,7 @@ import {
   AUTH_OTP_MAX_PENDING,
   AUTH_TOTP_MAX_ATTEMPTS,
 } from "../../src/auth/config";
+import { createAuthClientStore } from "../../src/auth/issuer/stores/clients";
 import { createAdminUserStore } from "../../src/auth/stores/admin-users";
 import { purgeAuthEphemera } from "../../src/auth/stores/ephemera";
 import { createFactorStore } from "../../src/auth/stores/factors";
@@ -324,6 +325,203 @@ test("composes a later rebuild of auth_sessions while client sessions reference 
     expect(rebuild.includes('CREATE TABLE "_forge_new_auth_sessions"')).toBe(true);
     expect(await count(db, "auth_client_sessions", "id = ? AND parent_id = ?", child, parent)).toBe(1);
     expect(await cascades(db)).toEqual(EXPECTED);
+  });
+});
+
+const ACCESS_COLUMNS = ["  access_policy TEXT NOT NULL DEFAULT 'invite' CHECK (access_policy IN ('open', 'invite')),\n", "  default_role TEXT,\n"];
+const ACCESS_CHECK = ",\n  CHECK (access_policy = 'invite' OR default_role IS NOT NULL)";
+
+function withoutAccess(schema: string): string {
+  return [...ACCESS_COLUMNS, ACCESS_CHECK].reduce((composed, declared) => {
+    if (!composed.includes(declared)) throw new Error(`the issuer schema no longer declares ${JSON.stringify(declared)}`);
+    return composed.replace(declared, "");
+  }, schema);
+}
+
+test("composes the access columns over an issuer schema without them, rebuilding auth_clients as invite with no role and keeping its grants and child sessions", async () => {
+  await inRoot(async (root, open) => {
+    await composeAndMigrate(root, { "schema.sql": fixedBase, "issuer.sql": withoutAccess(fixedIssuer) }, "auth");
+    const db = await open();
+    const user = await insertUser(db);
+    const client = await insertClient(db);
+    await insertGrant(db, user, client);
+    const parent = await insertSession(db, user);
+    const child = await insertClientSession(db, parent, client);
+
+    const upgrade = await composeAndMigrate(root, { "schema.sql": fixedBase, "issuer.sql": fixedIssuer }, "access_policy");
+    const found = await createAuthClientStore(createD1Client(db.binding)).findById(convertBytesToUuid(client));
+    expect({
+      rebuilt: upgrade.includes('CREATE TABLE "_forge_new_auth_clients"'),
+      columns: await db.binding
+        .prepare("SELECT access_policy, default_role FROM auth_clients WHERE id = ?")
+        .bind(client)
+        .all()
+        .then((rows) => rows.results),
+      access: found.ok && found.data?.access,
+      grant: await count(db, "auth_client_grants", "user_id = ? AND client_id = ? AND role = 'member'", user, client),
+      child: await count(db, "auth_client_sessions", "id = ? AND client_id = ? AND parent_id = ?", child, client, parent),
+    }).toEqual({ rebuilt: true, columns: [{ access_policy: "invite", default_role: null }], access: { policy: "invite" }, grant: 1, child: 1 });
+    expect(await cascades(db)).toEqual(EXPECTED);
+  });
+});
+
+test.describe("the access CHECKs, on a private real D1", () => {
+  let d1: TestD1;
+
+  test.beforeAll(async () => {
+    d1 = await openAuthD1({ issuer: true });
+  });
+
+  test.afterAll(async () => {
+    await d1?.dispose();
+  });
+
+  test.beforeEach(() => d1.reset());
+
+  async function inserted(policy: string, role: string | null): Promise<string> {
+    const outcome = await d1.binding
+      .prepare(
+        "INSERT INTO auth_clients (id, slug, name, redirect_uris, post_logout_uris, secret_hash, access_policy, default_role, created_at, updated_at) VALUES (?, ?, 'App', '[]', '[]', ?, ?, ?, 1, 1)",
+      )
+      .bind(key(), generateUuidv7(), hash(), policy, role)
+      .run()
+      .then(
+        () => "stored",
+        (error: unknown) => String(error),
+      );
+    return outcome.includes("CHECK constraint failed") ? "refused" : outcome;
+  }
+
+  test.describe("refuses", () => {
+    for (const [name, policy, role] of [
+      ["an open client with no default role", "open", null],
+      ["a policy neither open nor invite", "public", "member"],
+    ] as const) {
+      test(name, async () => {
+        expect([await inserted(policy, role), (await d1.rows("SELECT id FROM auth_clients")).length]).toEqual(["refused", 0]);
+      });
+    }
+  });
+
+  test.describe("stores", () => {
+    for (const [name, policy, role] of [
+      ["an open client holding a default role", "open", "member"],
+      ["an invite client with no default role", "invite", null],
+    ] as const) {
+      test(name, async () => {
+        expect([await inserted(policy, role), (await d1.rows("SELECT id FROM auth_clients")).length]).toEqual(["stored", 1]);
+      });
+    }
+  });
+});
+
+const EVENTS_TABLE = "\nCREATE TABLE IF NOT EXISTS auth_client_events (";
+
+function withoutClientEvents(schema: string): string {
+  const at = schema.indexOf(EVENTS_TABLE);
+  if (at === -1) throw new Error("the issuer schema no longer declares auth_client_events");
+  return `${schema.slice(0, at).trimEnd()}\n`;
+}
+
+test("composes auth_client_events over an issuer schema without it, adding the table and its index and keeping every client and grant", async () => {
+  await inRoot(async (root, open) => {
+    await composeAndMigrate(root, { "schema.sql": fixedBase, "issuer.sql": withoutClientEvents(fixedIssuer) }, "auth");
+    const db = await open();
+    const user = await insertUser(db);
+    const client = await insertClient(db);
+    await insertGrant(db, user, client);
+
+    const upgrade = await composeAndMigrate(root, { "schema.sql": fixedBase, "issuer.sql": fixedIssuer }, "client_events");
+    await run(db, "INSERT INTO auth_client_events (id, client_id, action, at) VALUES (?, ?, 'client-created', 1)", key(), client);
+    expect({
+      rebuiltClients: upgrade.includes('CREATE TABLE "_forge_new_auth_clients"'),
+      index: await db.rows("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'auth_client_events_client_id'"),
+      client: await count(db, "auth_clients", "id = ?", client),
+      grant: await count(db, "auth_client_grants", "user_id = ? AND client_id = ?", user, client),
+      events: await count(db, "auth_client_events", "client_id = ?", client),
+    }).toEqual({ rebuiltClients: false, index: [{ name: "auth_client_events_client_id" }], client: 1, grant: 1, events: 1 });
+    expect(await cascades(db)).toEqual(EXPECTED);
+  });
+});
+
+test.describe("the client events CHECKs, on a private real D1", () => {
+  let d1: TestD1;
+
+  test.beforeAll(async () => {
+    d1 = await openAuthD1({ issuer: true });
+  });
+
+  test.afterAll(async () => {
+    await d1?.dispose();
+  });
+
+  test.beforeEach(() => d1.reset());
+
+  async function registeredClient(): Promise<Uint8Array<ArrayBuffer>> {
+    const id = key();
+    await d1.binding
+      .prepare(
+        "INSERT INTO auth_clients (id, slug, name, redirect_uris, post_logout_uris, secret_hash, created_at, updated_at) VALUES (?, ?, 'App', '[]', '[]', ?, 1, 1)",
+      )
+      .bind(id, generateUuidv7(), hash())
+      .run();
+    return id;
+  }
+
+  async function recorded(clientId: Uint8Array, action: string, userId: Uint8Array | null, adminId: Uint8Array | null): Promise<string> {
+    const outcome = await d1.binding
+      .prepare("INSERT INTO auth_client_events (id, client_id, user_id, admin_id, action, at) VALUES (?, ?, ?, ?, ?, 1)")
+      .bind(key(), clientId, userId, adminId, action)
+      .run()
+      .then(
+        () => "stored",
+        (error: unknown) => String(error),
+      );
+    return outcome.includes("CHECK constraint failed") ? "refused" : outcome;
+  }
+
+  test.describe("refuses", () => {
+    for (const [name, action, user, admin] of [
+      ["an action outside the closed set", "client-deleted", false, true],
+      ["a grant action naming no account", "grant-added", false, true],
+      ["a client action naming an account", "client-updated", true, true],
+      ["a grant-auto naming an administrator", "grant-auto", true, true],
+    ] as const) {
+      test(name, async () => {
+        const client = await registeredClient();
+        expect([
+          await recorded(client, action, user ? key() : null, admin ? key() : null),
+          (await d1.rows("SELECT id FROM auth_client_events")).length,
+        ]).toEqual(["refused", 0]);
+      });
+    }
+  });
+
+  test.describe("stores", () => {
+    for (const [name, action, user, admin] of [
+      ["a client action by an administrator, naming no account", "client-disabled", false, true],
+      ["a client action by no administrator", "client-created", false, false],
+      ["a grant action naming the account and the administrator", "grant-role-changed", true, true],
+      ["a grant-auto naming the account and no administrator", "grant-auto", true, false],
+    ] as const) {
+      test(name, async () => {
+        const client = await registeredClient();
+        expect([
+          await recorded(client, action, user ? key() : null, admin ? key() : null),
+          (await d1.rows("SELECT id FROM auth_client_events")).length,
+        ]).toEqual(["stored", 1]);
+      });
+    }
+  });
+
+  test("deletes a client's events with the client, and keeps another client's", async () => {
+    const [doomed, kept] = [await registeredClient(), await registeredClient()];
+    await recorded(doomed, "client-created", null, null);
+    await recorded(kept, "client-created", null, null);
+    await d1.binding.prepare("DELETE FROM auth_clients WHERE id = ?").bind(doomed).run();
+    expect(await d1.rows("SELECT lower(hex(client_id)) AS client FROM auth_client_events")).toEqual([
+      { client: Array.from(kept, (byte) => byte.toString(16).padStart(2, "0")).join("") },
+    ]);
   });
 });
 

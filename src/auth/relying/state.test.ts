@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { Forge } from "../../app/forge-app";
 import { getAppContext } from "../../context/types";
+import { err } from "../../result/result";
 import { mapHandler } from "../../testing/route";
 import { clearAuthSignin, readAuthSignin, startAuthSignin } from "./state";
 
@@ -34,7 +35,7 @@ describe("the sign-in cookie", () => {
   it("reads back the state, verifier, next and mode a sign-in started with", async () => {
     const app = stateApp();
     const { state, cookie } = await started(app);
-    const held = (await read(app, state, cookie)) as { state: string; verifier: string; next: string; mode: string };
+    const { data: held } = (await read(app, state, cookie)) as { data: { state: string; verifier: string; next: string; mode: string } };
 
     expect({ state: held.state === state, verifier: /^[A-Za-z0-9_-]{43}$/.test(held.verifier), next: held.next, mode: held.mode }).toEqual({
       state: true,
@@ -47,13 +48,13 @@ describe("the sign-in cookie", () => {
   it("reads back a popup sign-in as one", async () => {
     const app = stateApp();
     const { state, cookie } = await started(app, "?mode=popup");
-    expect(((await read(app, state, cookie)) as { mode: string }).mode).toBe("popup");
+    expect(((await read(app, state, cookie)) as { data: { mode: string } }).data.mode).toBe("popup");
   });
 
   it("keeps the popup mode when a next too long for the cookie falls back to the settled path", async () => {
     const app = stateApp();
     const { state, cookie } = await started(app, `?mode=popup&next=${encodeURIComponent(`/?${"\\".repeat(2100)}`)}`);
-    expect(await read(app, state, cookie)).toMatchObject({ next: "/", mode: "popup" });
+    expect(await read(app, state, cookie)).toMatchObject({ ok: true, data: { next: "/", mode: "popup" } });
   });
 
   it("is a __Host- cookie, httpOnly, Secure, Lax and fifteen minutes long", async () => {
@@ -68,10 +69,10 @@ describe("the sign-in cookie", () => {
     ]).toEqual(["__Host-auth-signin", ["httponly", "max-age=900", "path=/", "samesite=lax", "secure"]]);
   });
 
-  it("answers null for another state", async () => {
+  it("answers state-mismatch for another state", async () => {
     const app = stateApp();
     const { cookie } = await started(app);
-    expect(await read(app, "s-other", cookie)).toBeNull();
+    expect(await read(app, "s-other", cookie)).toEqual(err("state-mismatch"));
   });
 
   it.each([
@@ -85,8 +86,8 @@ describe("the sign-in cookie", () => {
     ],
     ["a sign-in with no mode", `__Host-auth-signin=${btoa(JSON.stringify({ state: "s", verifier: "v".repeat(43), next: "/" }))}`],
     ["a mode it does not know", `__Host-auth-signin=${btoa(JSON.stringify({ state: "s", verifier: "v".repeat(43), next: "/", mode: "tab" }))}`],
-  ])("answers null for %s", async (_label, cookie) => {
-    expect(await read(stateApp(), "s", cookie)).toBeNull();
+  ])("answers unknown-state for %s", async (_label, cookie) => {
+    expect(await read(stateApp(), "s", cookie)).toEqual(err("unknown-state"));
   });
 
   it("clears with an empty value that expires at once", async () => {

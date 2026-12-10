@@ -41,6 +41,8 @@ export default defineSecrets({
 });
 `;
 
+const APP_CONFIG = { name: "app", secrets: { required: ["APP_KEY_A", "APP_KEY_B", "TURNSTILE_SECRET_KEY"] }, vars: { APP_KEY_ACTIVE: "A" } };
+
 const roots: string[] = [];
 
 afterEach(() => {
@@ -56,7 +58,7 @@ function freshApp(module = "src/app/secrets.ts"): { app: string; config: string;
   roots.push(root);
   const app = join(root, "app");
   mkdirSync(join(app, module, ".."), { recursive: true });
-  writeFileSync(join(app, "wrangler.jsonc"), JSON.stringify({ name: "app", vars: { APP_KEY_ACTIVE: "A" } }), "utf-8");
+  writeFileSync(join(app, "wrangler.jsonc"), JSON.stringify(APP_CONFIG), "utf-8");
   writeFileSync(join(app, module), DECLARATION, "utf-8");
   return { app, config: join(app, "wrangler.jsonc"), secrets: join(app, ".forge", "secrets") };
 }
@@ -127,7 +129,8 @@ describe("forge cf secret status — exit status", () => {
     const report = assessLocalSecrets({
       configPath: join(app, "wrangler.jsonc"),
       definitions: (await import(join(app, "src/app/secrets.ts"))).default.definitions,
-      config: { name: "app", vars: { APP_KEY_ACTIVE: "A" } },
+      config: APP_CONFIG,
+      served: { required: new Set(APP_CONFIG.secrets.required), local: false },
     });
     expect([exits, out, report.rows.find((row) => row.name === "TURNSTILE_SECRET_KEY")?.next]).toEqual([
       [1],
@@ -288,6 +291,59 @@ function cloudflare(names: readonly string[] | null): { fetch: typeof globalThis
 
 const ALL = ["APP_KEY_A", "APP_KEY_B", "TURNSTILE_SECRET_KEY"];
 const remoteLeaked = (printed: readonly string[]): string[] => [...VALUES, READ_TOKEN].filter((value) => printed.join("\n").includes(value));
+
+describe("forge cf secret status — the block forge cf dev serves", () => {
+  const CODE = "c".repeat(32);
+  const OPTIONAL_DECLARATION = DECLARATION.replace(
+    "});\n",
+    '  ADMIN_APPROVAL_CODE: { kind: "provided", optional: true, source: "the operator", schema: v.pipe(v.string(), v.minLength(32)) },\n});\n',
+  );
+
+  function servedApp(devRequired: readonly string[]): { app: string; secrets: string } {
+    const { app, secrets } = freshApp();
+    const config = { ...APP_CONFIG, env: { dev: { secrets: { required: devRequired }, vars: APP_CONFIG.vars } } };
+    writeFileSync(join(app, "wrangler.jsonc"), JSON.stringify(config), "utf-8");
+    writeFileSync(join(app, "src/app/secrets.ts"), OPTIONAL_DECLARATION, "utf-8");
+    plant(join(secrets, "generated.json"), JSON.stringify({ APP_KEY_A: KEY_A, APP_KEY_B: KEY_B }));
+    plant(join(secrets, "provided.json"), JSON.stringify({ TURNSTILE_SECRET_KEY: TURNSTILE, ADMIN_APPROVAL_CODE: CODE }));
+    return { app, secrets };
+  }
+
+  const stateOf = (out: readonly string[]) =>
+    (JSON.parse(out.join("\n")) as SecretStatusReport).rows.find((row) => row.name === "ADMIN_APPROVAL_CODE")?.state;
+
+  it("exits 0 with an optional value set that env.dev lists, showing it ok", async () => {
+    const { app } = servedApp([...APP_CONFIG.secrets.required, "ADMIN_APPROVAL_CODE"]);
+    const { exits, out } = await runStatus(app, ["--json"]);
+    expect([exits, stateOf(out)]).toEqual([[], "ok"]);
+  });
+
+  it("exits 1 with an optional value set that env.dev leaves out, showing it unbound and printing no value", async () => {
+    const { app } = servedApp(APP_CONFIG.secrets.required);
+    const json = await runStatus(app, ["--json"]);
+    const text = await runStatus(app);
+    expect([json.exits, stateOf(json.out), text.exits, [...leaked(text.out), ...(text.out.join("\n").includes(CODE) ? [CODE] : [])]]).toEqual([
+      [1],
+      "unbound",
+      [1],
+      [],
+    ]);
+  });
+
+  it("refuses a dev.env in .forge/settings.json naming an environment the config does not declare, as forge cf dev does", async () => {
+    const { app } = servedApp(APP_CONFIG.secrets.required);
+    mkdirSync(join(app, ".forge"), { recursive: true });
+    writeFileSync(join(app, ".forge", "settings.json"), JSON.stringify({ dev: { env: "qa" } }));
+    const { exits, out, err } = await runStatus(app);
+    expect([exits, out, err]).toEqual([
+      [1],
+      [],
+      [
+        "Error: `qa` is not an environment the wrangler config declares — declare `env.qa`, or name one it declares as `dev.env` in .forge/settings.json",
+      ],
+    ]);
+  });
+});
 
 describe("forge cf secret status --env — a deployed Worker", () => {
   const exitCases: { case: string; names: readonly string[] | null; argv: string[]; exits: number[] }[] = [

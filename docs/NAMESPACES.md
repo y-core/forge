@@ -551,9 +551,10 @@ error name only — never an address, a body or provider text ([`BOUNDARIES.md`]
 targets `src/services/mail/dev/mod.ts`, a directory of its own, because `validate-dev-bundle` forbids the whole directory a dev-only export points
 into and the strict transports beside it must stay bundleable. `forge.devOnly` lists `./services/mail/dev`, so `validate-dev-boundary` holds an
 app's value import of it to a `*.dev.ts` module, and the step's `devOnlyDirs` lists `src/services/mail/dev`. A stand-in whose output reveals a
-message routes that output through `whenArmed`, so a stand-in a strict path reaches by mistake reveals nothing. A `/dev` child takes two edges
-beyond the imports above, both at value: `services/mail/dev` reaches `services/mail`, because a stand-in holds a message to the same validator and
-answers the same error class a real transport does, and `relax`, for `whenArmed`.
+message routes that output through `whenArmed`, so a stand-in a strict path reaches by mistake reveals nothing. A `/dev` child takes three edges
+beyond the imports above, two at value: `services/mail/dev` reaches `services/mail`, because a stand-in holds a message to the same validator and
+answers the same error class a real transport does, and `relax`, for `whenArmed`; and `app` at type, for the `Forge` `registerDevMailbox` maps its
+route on.
 
 **The armed `mail.deliver` record of `createLoggingMailTransport` is the one exception to [`BOUNDARIES.md`][b-4a] §4a in `services/`.** In a build
 armed for development, that record holds the recipients' addresses, the subject, the text, the html and the attachment filenames, because the record
@@ -563,6 +564,22 @@ published only on `./services/mail/dev`, which a Worker bundled without `forge-d
 §8b). Key-name redaction does not mask the record, since `to`, `subject` and `text` are no redaction stem, and no masking is wanted where the
 content is the point; the conditions above, not redaction, are the control. No other `services/` record, and no strict transport's record, holds an
 address or content.
+
+**The dev mailbox is the second dev-only exception in `services/`, and its one module-scope state.** An app keeps the `createDevMailbox` instance at
+module scope in its `relax.dev.ts`, an exception to [`CODE_RULES.md`][cr-1a] §1a and, for the app, to [`WORKERS_PLATFORM.md`][wp-1b] §1b, because a
+ring that outlives the request is what lets a later request read the mail an earlier one sent. Its route answers the recipients, the subject and the
+text, content the armed `mail.deliver` record already holds.
+
+**The exception holds under these conditions together.** The module is published only on `./services/mail/dev`. Both halves run through
+`whenArmed`: unarmed, `transport` records nothing and `registerDevMailbox` maps no route, so the path answers 404 like any unmapped one. An armed
+build is never deployed ([`BUILD_TOOLING.md`][bt-8b] §8b). The ring is bounded and is lost on a reload, so a reader polls. The `?to=` address never
+reaches a log: the request log records the path alone, and a URL field goes through `logSafeUrl`.
+
+**A shared token closes the read.** The route answers only a request bearing `Authorization: Bearer <token>` equal to the configured
+`token`, compared in constant time; any other, or an unset or empty configured token, gets the 404 an unmapped path gets, and the token is never
+logged. The token is a dev secret the app declares and the reading suite knows, so a peer that can reach the dev server, across containers
+included, reads none of the sign-in codes without it; the request's host is no control, since the client sets it. Because the token closes the
+read, the route takes no CSRF check or guard: it is a safe-method read that changes nothing.
 
 **The edge from `auth` is one-way and type-only.** `createMailAuthNotifier` mails through a `MailTransport` the app hands it and imports only its
 types, so `auth → services/mail` is a `type` edge and `auth` takes no runtime dependency on mail. `services/mail` never imports `auth`: mail that is
@@ -613,6 +630,7 @@ second repository needs it.
 [bt-8b]: ./BUILD_TOOLING.md#8b-an-armed-build-is-never-deployed
 [cf-readme]: ../src/tooling/cf/README.md#running-the-app-locally
 [cr]: ../warden/canon/shared/CODE_RULES.md
+[cr-1a]: ../warden/canon/shared/CODE_RULES.md#1a-no-module-level-mutable-variables
 [cr-1d]: ../warden/canon/shared/CODE_RULES.md#1d-factory-verbs-and-bare-constructors
 [cr-7]: ../warden/canon/shared/CODE_RULES.md#7-name-distinctiveness-rule
 [dm]: ./DATABASE_MANAGEMENT.md
@@ -639,3 +657,4 @@ second repository needs it.
 [ucr-2]: ./UI_CLIENT_RUNTIME.md#2-mount-controllers-are-idempotent-and-disposable
 [usc]: ./UI_SSR_COMPONENTS.md
 [warden-readme]: ../warden/README.md
+[wp-1b]: ../warden/canon/apps/WORKERS_PLATFORM.md#1b-safe-and-unsafe-module-scope

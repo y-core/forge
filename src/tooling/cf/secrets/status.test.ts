@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, sy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { listSecretBindingNames } from "../../../config/secrets";
 import type { SecretDefinitions } from "../../../config/types";
 import { v } from "../../../validation/validation";
 import { CliError } from "../../cli/errors";
@@ -10,7 +11,12 @@ import { gitWorkTree } from "../../cli/worktree.fixture";
 import type { WranglerConfig } from "../types";
 import { planSecrets } from "./remote";
 import { assessLocalSecrets, describeSecretStatus, pruneFlag, assessRemoteSecrets, renderSecretStatus } from "./status";
-import type { SecretStatusReport, SecretStatusRow } from "./types";
+import type { SecretStatusReport, SecretStatusRow, ServedSecrets } from "./types";
+
+function bindsAll(definitions: SecretDefinitions): ServedSecrets {
+  const { required, optional } = listSecretBindingNames(definitions);
+  return { required: new Set([...required, ...optional]), local: true };
+}
 
 const DEFINITIONS: SecretDefinitions = { APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] } };
 
@@ -22,7 +28,7 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 describe("assessLocalSecrets", () => {
   it("shows a fresh clone's root slots as generated on first run, with no step remaining", () => {
-    const report = assessLocalSecrets({ configPath, definitions: DEFINITIONS, config: { name: "app" } });
+    const report = assessLocalSecrets({ configPath, definitions: DEFINITIONS, config: { name: "app" }, served: bindsAll(DEFINITIONS) });
     expect([report.rows.map((row) => [row.name, row.state]), report.remaining]).toEqual([
       [
         ["APP_KEY_A", "generated-on-first-run"],
@@ -82,7 +88,7 @@ function plant(path: string, content: string, mode = 0o600): void {
 }
 
 function status(app: { config: string }, definitions: SecretDefinitions = FULL): SecretStatusReport {
-  return assessLocalSecrets({ configPath: app.config, definitions, config: CONFIG });
+  return assessLocalSecrets({ configPath: app.config, definitions, config: CONFIG, served: bindsAll(definitions) });
 }
 
 function leaked(report: SecretStatusReport): string[] {
@@ -144,7 +150,7 @@ describe("assessLocalSecrets — the rows of declared secrets", () => {
     const app = freshApp();
     const other = join(app.app, "wrangler.other.jsonc");
     writeFileSync(other, "{}\n", "utf-8");
-    const report = assessLocalSecrets({ configPath: other, definitions: FULL, config: CONFIG });
+    const report = assessLocalSecrets({ configPath: other, definitions: FULL, config: CONFIG, served: bindsAll(FULL) });
     expect(report.rows.find((row) => row.name === "TURNSTILE_SECRET_KEY")?.next.at(-1)).toBe(
       `devctl egress allow --for ${APP_NAME} --apply challenges.cloudflare.com`,
     );
@@ -252,6 +258,84 @@ describe("assessLocalSecrets — an optional provided secret", () => {
     plant(join(app.secrets, "provided.json"), JSON.stringify({ ...ALL_PROVIDED, ADMIN_APPROVAL_CODE: "too-short" }));
     const report = status(app, WITH_OPTIONAL);
     expect([report.rows.at(-1)?.state, report.remaining]).toEqual(["invalid", 1]);
+  });
+});
+
+describe("assessLocalSecrets — what the block forge cf dev serves binds", () => {
+  const CODE = "c".repeat(32);
+  const WITH_OPTIONAL: SecretDefinitions = {
+    ...FULL,
+    ADMIN_APPROVAL_CODE: { kind: "provided", optional: true, source: "the operator", schema: v.pipe(v.string(), v.minLength(32)) },
+  };
+  const REQUIRED = ["APP_KEY_A", "APP_KEY_B", "TURNSTILE_SECRET_KEY", "ACCOUNT_ID"];
+  const SYNC_STEP =
+    "run `forge cf sync --commit`: the served block's `secrets.required` does not list it, and wrangler binds no other secret from forge cf dev's environment";
+  const DEPLOYED_STEP =
+    "`forge cf dev` serves a block a deploy reads, whose `secrets.required` lists no optional secret: serve `env.dev` (declare it, or set `dev.env` in .forge/settings.json), or remove it from .forge/secrets/provided.json";
+  const unbound = (name: string, kind: "root" | "provided", root: string | null, step: string): SecretStatusRow => ({
+    name,
+    kind,
+    root,
+    state: "unbound",
+    next: [step],
+  });
+
+  function assess(provided: Record<string, string>, required: readonly string[], local: boolean, generated: Record<string, string> = ALL_SET) {
+    const app = freshApp();
+    plant(join(app.secrets, "generated.json"), JSON.stringify(generated));
+    plant(join(app.secrets, "provided.json"), JSON.stringify(provided));
+    const report = assessLocalSecrets({
+      configPath: app.config,
+      definitions: WITH_OPTIONAL,
+      config: CONFIG,
+      served: { required: new Set(required), local },
+    });
+    const printed = `${JSON.stringify(report)}\n${renderSecretStatus(report)}`;
+    return { report, leaked: [...leaked(report), ...(printed.includes(CODE) ? [CODE] : [])] };
+  }
+
+  it("shows an optional value that is set and listed as ok, with no step left", () => {
+    const { report, leaked: values } = assess({ ...ALL_PROVIDED, ADMIN_APPROVAL_CODE: CODE }, [...REQUIRED, "ADMIN_APPROVAL_CODE"], true);
+    expect([report.rows.at(-1), report.remaining, values]).toEqual([ok("ADMIN_APPROVAL_CODE", "provided"), 0, []]);
+  });
+
+  it("shows an optional value set but not listed by env.dev as unbound, with the sync step, and counts it", () => {
+    const { report, leaked: values } = assess({ ...ALL_PROVIDED, ADMIN_APPROVAL_CODE: CODE }, REQUIRED, true);
+    expect([report.rows.at(-1), report.remaining, values]).toEqual([unbound("ADMIN_APPROVAL_CODE", "provided", null, SYNC_STEP), 1, []]);
+  });
+
+  it("shows an optional value set while a deployed block is served as unbound, naming env.dev and the provided file", () => {
+    const { report, leaked: values } = assess({ ...ALL_PROVIDED, ADMIN_APPROVAL_CODE: CODE }, REQUIRED, false);
+    expect([report.rows.at(-1), report.remaining, values]).toEqual([unbound("ADMIN_APPROVAL_CODE", "provided", null, DEPLOYED_STEP), 1, []]);
+  });
+
+  it.each([
+    { name: "listed by env.dev", required: [...REQUIRED, "ADMIN_APPROVAL_CODE"], local: true },
+    { name: "unlisted by env.dev", required: REQUIRED, local: true },
+    { name: "unlisted by a deployed block", required: REQUIRED, local: false },
+  ])("shows an absent optional value as optional-absent, $name", ({ required, local }) => {
+    const { report } = assess(ALL_PROVIDED, required, local);
+    expect([report.rows.at(-1), report.remaining]).toEqual([
+      { name: "ADMIN_APPROVAL_CODE", kind: "provided", root: null, state: "optional-absent", next: [] },
+      0,
+    ]);
+  });
+
+  it.each([
+    { name: "a required provided value", missing: "ACCOUNT_ID", row: unbound("ACCOUNT_ID", "provided", null, SYNC_STEP) },
+    { name: "a slot", missing: "APP_KEY_B", row: unbound("APP_KEY_B", "root", "APP_KEY", SYNC_STEP) },
+  ])("shows $name the served block does not list as unbound, with the sync step, on a deployed block too", ({ missing, row }) => {
+    const { report, leaked: values } = assess(
+      ALL_PROVIDED,
+      REQUIRED.filter((name) => name !== missing),
+      false,
+    );
+    expect([report.rows.find((candidate) => candidate.name === missing), report.remaining, values]).toEqual([row, 1, []]);
+  });
+
+  it("leaves a missing slot the served block does not list as generated on first run", () => {
+    const { report } = assess(ALL_PROVIDED, ["APP_KEY_A", "TURNSTILE_SECRET_KEY", "ACCOUNT_ID"], true, { APP_KEY_A: KEY_A });
+    expect([report.rows.find((row) => row.name === "APP_KEY_B"), report.remaining]).toEqual([firstRun("APP_KEY_B"), 0]);
   });
 });
 

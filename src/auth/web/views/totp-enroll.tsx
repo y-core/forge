@@ -13,6 +13,7 @@ import { Link } from "../../../ui/core/link";
 import { OtpInput } from "../../../ui/core/otp-input";
 import { cn } from "../../../ui/core/utils/cn";
 import { AUTH_TOTP_DIGITS, AUTH_TOTP_PERIOD_SECONDS } from "../../config";
+import { AuthJourneyApp } from "./journey";
 import { AuthTimestamp } from "./timestamp";
 import type { TotpEnrollViewProps } from "./types";
 
@@ -38,6 +39,7 @@ export const TotpEnrollView: FC<TotpEnrollViewProps> = ({
   codePeriodSeconds,
   fieldError,
   error,
+  appName,
   icon: AppIcon,
   class: cls,
   level,
@@ -59,6 +61,7 @@ export const TotpEnrollView: FC<TotpEnrollViewProps> = ({
               <span data-ref='totp-unstarted'>Setting it up shows a secret to store in your app, then asks for a code from it.</span>
             )}
           </Card.Description>
+          <AuthJourneyApp appName={appName} />
         </Card.Header>
         <Card.Content class='flex flex-col gap-6'>
           {error === undefined ? null : (
@@ -100,6 +103,7 @@ export const TotpEnrollView: FC<TotpEnrollViewProps> = ({
             Enrolled
           </Badge>
         </Card.Action>
+        <AuthJourneyApp appName={appName} />
       </Card.Header>
       <Card.Content class='flex flex-col gap-6'>
         {error === undefined ? null : (
@@ -163,6 +167,7 @@ export const TotpEnrollView: FC<TotpEnrollViewProps> = ({
             </span>
           )}
         </Card.Description>
+        <AuthJourneyApp appName={appName} />
       </Card.Header>
       <Card.Content class='flex flex-col gap-6'>
         {error === undefined ? null : (

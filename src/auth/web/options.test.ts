@@ -23,6 +23,7 @@ import {
   authTurnstileCheck,
   authTurnstileWidget,
   requireAuthTurnstile,
+  resolveAuthPublicOrigin,
   turnstileCheckFor,
   turnstileWidgetFor,
 } from "./options";
@@ -363,5 +364,56 @@ describe("AUTH_TURNSTILE_ACTIONS", () => {
       outside: actions.filter((action) => !TURNSTILE_ACTION_PATTERN.test(action)),
       distinct: new Set(actions).size === actions.length,
     }).toEqual({ outside: [], distinct: true });
+  });
+});
+
+describe("resolveAuthPublicOrigin", () => {
+  const at = (url: string) => createTestContext(new Request(url));
+  const refusal = (origin: string) =>
+    new Error(
+      `registerThing: \`publicOrigin\` must be the https origin browsers reach this Worker on, such as "https://example.com", with no path or trailing slash (got ${JSON.stringify(origin)}).`,
+    );
+
+  it("answers each request's own origin without one", () => {
+    const read = resolveAuthPublicOrigin("registerThing", undefined);
+    expect([read(at("http://localhost/authorize")), read(at("https://internal.example.test:8787/x"))]).toEqual([
+      "http://localhost",
+      "https://internal.example.test:8787",
+    ]);
+  });
+
+  it.each(["https://auth.example.test", "https://auth.example.test:8443"])(
+    "answers the configured %s whatever origin the request reached",
+    (origin) => {
+      const read = resolveAuthPublicOrigin("registerThing", origin);
+      expect([read(at("http://localhost/authorize")), read(at("https://other.example.test/"))]).toEqual([origin, origin]);
+    },
+  );
+
+  it("asks a function on every request, handing it that request's context", () => {
+    const seen: string[] = [];
+    const read = resolveAuthPublicOrigin("registerThing", (c) => (seen.push(c.url.host), `https://${c.url.hostname}.public.test`));
+    expect({ answers: [read(at("http://a.internal/x")), read(at("http://b.internal/y"))], seen }).toEqual({
+      answers: ["https://a.internal.public.test", "https://b.internal.public.test"],
+      seen: ["a.internal", "b.internal"],
+    });
+  });
+
+  it.each([
+    { label: "an http origin", origin: "http://auth.example.test" },
+    { label: "a trailing slash", origin: "https://auth.example.test/" },
+    { label: "a path", origin: "https://auth.example.test/sso" },
+    { label: "no scheme", origin: "auth.example.test" },
+    { label: "an uppercase host", origin: "https://Auth.example.test" },
+    { label: "a wildcard host", origin: "https://*.example.test" },
+  ])("throws when it is built, naming publicOrigin and the operation, on $label", ({ origin }) => {
+    expect(() => resolveAuthPublicOrigin("registerThing", origin)).toThrow(refusal(origin));
+  });
+
+  it("throws on the call a function answers an invalid origin on, and not before", () => {
+    const answers = ["https://auth.example.test", "http://auth.example.test"];
+    const read = resolveAuthPublicOrigin("registerThing", () => answers.shift() ?? "");
+    expect(read(at("http://localhost/"))).toBe("https://auth.example.test");
+    expect(() => read(at("http://localhost/"))).toThrow(refusal("http://auth.example.test"));
   });
 });

@@ -387,6 +387,8 @@ export interface MiddlewareContribution<Bindings = Record<string, unknown>> {
   sessionMaxAgeAtLeastMs?: number | undefined;
   /** Sample URLs, one per route this owner mints a CSRF token on; the chain refuses at registration a CSRF policy whose `paths` miss one or whose `exclude` matches one, and no CSRF policy at all. */
   csrfCovers?: readonly string[] | undefined;
+  /** Serialized https origins this owner's forms, or the redirects after them, may end on; merged into every page's `form-action`. */
+  formAction?: readonly string[] | undefined;
   /** Refused; the CSRF policy goes on `MiddlewareChainOptions.csrf`. */
   readonly csrf?: never;
 }

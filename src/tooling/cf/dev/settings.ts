@@ -4,7 +4,16 @@ import { isAbsolute, join, normalize } from "node:path";
 import { err, ok } from "../../../result/result";
 import type { Result } from "../../../result/types";
 import { v } from "../../../validation/validation";
-import type { DevProfile, DevProfileName, DevSettings, DevSettingsProblem } from "./types";
+import type {
+  DevOverride,
+  DevOverrideFlags,
+  DevPortFlags,
+  DevPortSource,
+  DevProfile,
+  DevProfileName,
+  DevSettings,
+  DevSettingsProblem,
+} from "./types";
 
 /** Where `forge cf dev` reads a developer's own settings, beside the wrangler config. @internal */
 export const DEV_SETTINGS_FILE = ".forge/settings.json";
@@ -16,11 +25,17 @@ const BINDING_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const IPV4 = /^(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
 const ANY_ADDRESS = "0.0.0.0";
 const LOOPBACK = "127.0.0.1";
+const PORT_FLAG = /^[1-9]\d{0,4}$/;
+const MAX_PORT = 65535;
 
 const DEFAULTS: Record<DevProfileName, Omit<DevProfile, "name" | "with" | "vars" | "origin">> = {
   dev: { env: "dev", ip: LOOPBACK, port: 8787, liveReload: true, interactive: true, persistTo: ".wrangler/state", clearState: false },
   tests: { env: "dev", ip: LOOPBACK, port: 8788, liveReload: false, interactive: false, persistTo: ".wrangler/test-state", clearState: true },
 };
+
+function isServableIp(ip: string): boolean {
+  return ip === "localhost" || IPV4.test(ip);
+}
 
 function isHttpsOrigin(value: string): boolean {
   if (/[?#]/.test(value) || !URL.canParse(value)) return false;
@@ -55,13 +70,8 @@ const notArray = <T extends v.GenericSchema>(schema: T) =>
 const SectionSchema = notArray(
   v.strictObject({
     env: v.optional(v.pipe(v.string(), v.minLength(1))),
-    port: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(65535))),
-    ip: v.optional(
-      v.pipe(
-        v.string(),
-        v.check((ip) => ip === "localhost" || IPV4.test(ip)),
-      ),
-    ),
+    port: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(MAX_PORT))),
+    ip: v.optional(v.pipe(v.string(), v.check(isServableIp))),
     liveReload: v.optional(v.boolean()),
     persistTo: v.optional(v.pipe(v.string(), v.check(isStateDirectory))),
     with: v.optional(v.array(v.pipe(v.string(), v.minLength(1)))),
@@ -103,8 +113,30 @@ function describeIssue(issue: v.BaseIssue<unknown>): string {
   return `${at} ${PHRASES[keys[1] ?? ""] ?? "is not valid"}`;
 }
 
-/** `.forge/settings.json` beside the config, `{}` when absent, refused when it cannot be used. @internal */
-export function readDevSettings(configDir: string): Result<DevSettings, DevSettingsProblem> {
+function describeFlagIssue(key: keyof DevOverrideFlags): string {
+  return `\`--${key}\` ${PHRASES[key] ?? "is not valid"}`;
+}
+
+/** `forge cf dev`'s `--ip`, `--port` and `--origin`, checked as the settings file's keys are, the origin normalized. @internal */
+export function readDevOverride(flags: DevOverrideFlags): Result<DevOverride, readonly string[]> {
+  const issues: string[] = [];
+  const override: { ip?: string; port?: number; origin?: string } = {};
+  if (flags.ip !== undefined) {
+    if (isServableIp(flags.ip)) override.ip = flags.ip;
+    else issues.push(describeFlagIssue("ip"));
+  }
+  if (flags.port !== undefined) {
+    if (PORT_FLAG.test(flags.port) && Number(flags.port) <= MAX_PORT) override.port = Number(flags.port);
+    else issues.push(describeFlagIssue("port"));
+  }
+  if (flags.origin !== undefined) {
+    if (isHttpsOrigin(flags.origin)) override.origin = new URL(flags.origin).origin;
+    else issues.push(describeFlagIssue("origin"));
+  }
+  return issues.length === 0 ? ok(override) : err(issues);
+}
+
+function readSettingsFile(configDir: string): Result<DevSettings, DevSettingsProblem> {
   const path = join(configDir, DEV_SETTINGS_FILE);
   if (!existsSync(path)) return ok({});
   let parsed: unknown;
@@ -126,9 +158,37 @@ export function readDevSettings(configDir: string): Result<DevSettings, DevSetti
   return ok(result.output);
 }
 
+function resolvePort(name: DevProfileName, settings: DevSettings, flagPorts: DevPortFlags): { port: number; source: DevPortSource } {
+  const flag = flagPorts[name];
+  if (flag !== undefined) return { port: flag, source: "flag" };
+  const file = settings[name]?.port;
+  if (file !== undefined) return { port: file, source: "file" };
+  return { port: DEFAULTS[name].port, source: "default" };
+}
+
+/** `.forge/settings.json` beside the config, `{}` when absent, refused when it cannot be used or when `dev` and `tests` would share a port. @internal */
+export function readDevSettings(configDir: string, flagPorts: DevPortFlags = {}): Result<DevSettings, DevSettingsProblem> {
+  const settings = readSettingsFile(configDir);
+  if (!settings.ok) return settings;
+  const dev = resolvePort("dev", settings.data, flagPorts);
+  const tests = resolvePort("tests", settings.data, flagPorts);
+  if (dev.port === tests.port) return err({ kind: "port-clash", port: dev.port, dev: dev.source, tests: tests.source });
+  return settings;
+}
+
+const PORT_SOURCE_LABELS: Readonly<Record<DevPortSource, string>> = {
+  flag: "`--port`",
+  file: `\`${DEV_SETTINGS_FILE}\``,
+  default: "forge's default",
+};
+
 /** A settings refusal as the lines `forge cf dev` and `readTestServer` print, naming keys. @internal */
 export function describeDevSettingsProblem(problem: DevSettingsProblem): string {
   if (problem.kind === "unreadable") return `\`${DEV_SETTINGS_FILE}\` cannot be read as JSON: fix it, or delete it to serve forge's defaults`;
+  if (problem.kind === "port-clash") {
+    const { port, dev, tests } = problem;
+    return `\`dev\` and \`tests\` would both serve port ${port} (\`dev\` from ${PORT_SOURCE_LABELS[dev]}, \`tests\` from ${PORT_SOURCE_LABELS[tests]}): give one of them another port, so \`forge cf dev\` and \`forge cf dev --tests\` can run side by side`;
+  }
   return [
     `\`${DEV_SETTINGS_FILE}\` holds settings forge cf dev cannot use:`,
     ...problem.issues.map((issue) => `  ${issue}`),
@@ -136,12 +196,12 @@ export function describeDevSettingsProblem(problem: DevSettingsProblem): string 
   ].join("\n");
 }
 
-/** The profile `forge cf dev` serves: forge's defaults, overridden key by key by that section of the settings. @internal */
-export function buildDevProfile(name: DevProfileName, settings: DevSettings): DevProfile {
+/** The profile `forge cf dev` serves: forge's defaults, overridden key by key by that section of the settings, then by the run's flags. @internal */
+export function buildDevProfile(name: DevProfileName, settings: DevSettings, override: DevOverride = {}): DevProfile {
   const section = settings[name] ?? {};
   const base = DEFAULTS[name];
-  const ip = section.ip ?? base.ip;
-  const port = section.port ?? base.port;
+  const ip = override.ip ?? section.ip ?? base.ip;
+  const port = override.port ?? section.port ?? base.port;
   return {
     name,
     env: section.env ?? base.env,
@@ -153,6 +213,6 @@ export function buildDevProfile(name: DevProfileName, settings: DevSettings): De
     clearState: base.clearState,
     with: section.with ?? [],
     vars: section.vars ?? {},
-    origin: section.origin ?? `${LOCAL_PROTOCOL}://${ip === ANY_ADDRESS ? LOOPBACK : ip}:${port}`,
+    origin: override.origin ?? section.origin ?? `${LOCAL_PROTOCOL}://${ip === ANY_ADDRESS ? LOOPBACK : ip}:${port}`,
   };
 }

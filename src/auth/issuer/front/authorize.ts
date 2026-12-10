@@ -6,12 +6,14 @@ import { v } from "../../../validation/validation";
 import { createAuthorizeQuerySchema } from "../../clients/authorize";
 import { matchClientRedirectUri } from "../../clients/redirect";
 import type { AuthorizeRequest } from "../../clients/types";
+import type { AuthStoreResult } from "../../types";
 import { authAdmitted, stepUpHolds } from "../../web/guards";
 import { authCtx } from "../../web/identity";
-import { authNow, unavailable } from "../../web/options";
+import { authNow, resolveAuthPublicOrigin, unavailable } from "../../web/options";
 import { createAuthRedirect } from "../../web/redirect";
 import type { AuthIdentity } from "../../web/types";
-import type { AuthClient } from "../types";
+import type { AuthClient, AuthClientGrant } from "../types";
+import { deriveAuthClientReturn } from "./journey";
 import type { AuthIssuerOptions, AuthIssuerRefusal, AuthIssuerStores } from "./types";
 import { renderAuthIssuerDenied, renderAuthIssuerRefused } from "./views";
 
@@ -22,7 +24,8 @@ const MAX_AGE_PARAM = "max_age";
 
 const authorizeQuerySchema = createAuthorizeQuerySchema();
 
-function readAuthorizeQuery(params: URLSearchParams): AuthorizeRequest | null {
+/** The `/authorize` query as a request, or `null` when a parameter repeats or any fails its schema. @internal */
+export function readAuthorizeQuery(params: URLSearchParams): AuthorizeRequest | null {
   const names = [...params.keys()];
   // RFC 6749 §3.1 forbids a repeated parameter.
   if (new Set(names).size !== names.length) return null;
@@ -54,11 +57,23 @@ async function trustedClient(stores: AuthIssuerStores, request: AuthorizeRequest
   return matchClientRedirectUri(request.redirectUri, client.redirectUris).ok ? client : "unregistered-redirect";
 }
 
-function redirectWithCode(c: AppContext<unknown>, request: AuthorizeRequest, code: string): Response {
+async function findOrOpenGrant(
+  stores: AuthIssuerStores,
+  client: AuthClient,
+  userId: string,
+  at: number,
+): Promise<AuthStoreResult<AuthClientGrant | null>> {
+  const member = { userId, clientId: client.id };
+  const found = await stores.grants.find(member);
+  if (!found.ok || found.data !== null || client.access.policy === "invite") return found;
+  return stores.grants.grantOpenDefault(member, at);
+}
+
+function redirectWithCode(c: AppContext<unknown>, request: AuthorizeRequest, code: string, iss: string): Response {
   const target = new URL(request.redirectUri);
   target.searchParams.set("code", code);
   target.searchParams.set("state", request.state);
-  target.searchParams.set("iss", c.url.origin);
+  target.searchParams.set("iss", iss);
   const response = createAuthRedirect(c, target.href, 302);
   response.headers.set("cache-control", "no-store");
   return response;
@@ -68,20 +83,26 @@ function redirectWithCode(c: AppContext<unknown>, request: AuthorizeRequest, cod
 // is known to be the client's, sending the browser there would hand an attacker the answer.
 /** The `/authorize` handler: refuses locally, denies a visitor without a grant, demands the step-up `max_age` asks, else redirects with a fresh code. @internal */
 export function createAuthorizeAction<Bindings>(options: AuthIssuerOptions<Bindings>, signoutPath: string): RequestHandler {
+  const issuerOrigin = resolveAuthPublicOrigin("registerAuthIssuer", options.publicOrigin);
   return async (context) => {
     const c = getAppContext<Bindings>(context);
     const request = readAuthorizeQuery(c.url.searchParams);
-    if (request === null) return renderAuthIssuerRefused(c, "malformed");
+    if (request === null) return renderAuthIssuerRefused(c, "malformed", options.views);
 
     const stores = await options.stores(c);
     const client = await trustedClient(stores, request);
     if (client === "unavailable") return unavailable();
-    if (typeof client === "string") return renderAuthIssuerRefused(c, client);
+    if (typeof client === "string") return renderAuthIssuerRefused(c, client, options.views);
 
     const identity = admittedIdentity(c);
-    const grant = await stores.grants.find({ userId: identity.userId, clientId: client.id });
+    const grant = await findOrOpenGrant(stores, client, identity.userId, authNow(options.auth));
     if (!grant.ok) return unavailable();
-    if (grant.data === null) return renderAuthIssuerDenied(c, { clientName: client.name, email: identity.email, signoutPath });
+    if (grant.data === null)
+      return renderAuthIssuerDenied(
+        c,
+        { clientName: client.name, email: identity.email, signoutPath, returnTo: deriveAuthClientReturn(client) },
+        options.views,
+      );
 
     if (request.maxAge !== undefined && !stepUpHolds(identity.stepUpAt, request.maxAge * 1000, authNow(options.auth))) {
       const { auth } = options.auth.paths;
@@ -97,6 +118,6 @@ export function createAuthorizeAction<Bindings>(options: AuthIssuerOptions<Bindi
       redirectUri: request.redirectUri,
       codeChallenge: request.codeChallenge,
     });
-    return put.ok ? redirectWithCode(c, request, code) : unavailable();
+    return put.ok ? redirectWithCode(c, request, code, issuerOrigin(c)) : unavailable();
   };
 }

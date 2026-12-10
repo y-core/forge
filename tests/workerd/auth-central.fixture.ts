@@ -104,8 +104,13 @@ function schema(path: string): { name: string; sql: string } {
   return { name: url.pathname, sql: readFileSync(url, "utf-8") };
 }
 
-/** Migrates the auth host and every app, registers each app as a client and binds its id, and answers the auth host's env and a maker of granted, enrolled accounts. */
-export async function seedAuthCentralFleet(served: ServedWorker, issuerWorker: string, apps: readonly AuthCentralApp[]) {
+/** Migrates the auth host and every app, registers each app as a client and binds its id and `issuerVars`, and answers the auth host's env and a maker of granted accounts, enrolled unless told otherwise. */
+export async function seedAuthCentralFleet(
+  served: ServedWorker,
+  issuerWorker: string,
+  apps: readonly AuthCentralApp[],
+  issuerVars?: Readonly<Record<string, string>>,
+) {
   const issuerDb = async () => (await served.harness.getWorker<IssuerEnv>(issuerWorker).getEnv()).DB as D1Database;
   await applyTestMigrations(
     await issuerDb(),
@@ -123,30 +128,36 @@ export async function seedAuthCentralFleet(served: ServedWorker, issuerWorker: s
         redirectUris: [`${app.origin}/auth/callback`],
         postLogoutUris: [`${app.origin}/`],
         secretHash: await hashClientSecret(app.secret),
+        access: { policy: "invite" },
       },
-      Date.now(),
+      { at: Date.now(), adminId: null },
     );
     if (!created.ok) throw created.error;
     clients[app.worker] = created.data.id;
   }
-  await served.setVars(Object.fromEntries(apps.map((app) => [app.worker, { ...app.vars, AUTH_CLIENT_ID: clients[app.worker] ?? "" }])));
+  const appVars = apps.map((app) => [app.worker, { ...app.vars, AUTH_CLIENT_ID: clients[app.worker] ?? "" }]);
+  await served.setVars(Object.fromEntries(issuerVars === undefined ? appVars : [...appVars, [issuerWorker, issuerVars]]));
   // A reload poisons every binding stub read before it, so the env is read again, over the storage the reload kept.
   const issuerEnv = await served.harness.getWorker<IssuerEnv>(issuerWorker).getEnv();
   const db = createD1Client(issuerEnv.DB as D1Database);
 
-  async function account(grants: Readonly<Record<string, string>>): Promise<string> {
+  async function account(grants: Readonly<Record<string, string>>, { enrolled = true }: { enrolled?: boolean } = {}): Promise<string> {
     const email = `${generateUuidv7()}@example.com`;
     const created = await createUserStore(db).create({ email, emailKey: email, emailVerifiedAt: Date.now(), isAdmin: false }, Date.now());
     if (!created.ok) throw created.error;
     for (const [worker, role] of Object.entries(grants)) {
-      const granted = await createAuthClientGrantStore(db).put({ userId: created.data.id, clientId: clients[worker] ?? "" }, role, Date.now());
+      const granted = await createAuthClientGrantStore(db).put({ userId: created.data.id, clientId: clients[worker] ?? "" }, role, {
+        at: Date.now(),
+        adminId: null,
+      });
       if (!granted.ok) throw granted.error;
     }
-    const enrolled = await createFactorStore(db).enroll(
+    if (!enrolled) return created.data.id;
+    const app = await createFactorStore(db).enroll(
       { userId: created.data.id, kind: "totp-app", secret: new Uint8Array([9]), confirmedAt: Date.now() },
       Date.now(),
     );
-    if (!enrolled.ok) throw enrolled.error;
+    if (!app.ok) throw app.error;
     return created.data.id;
   }
 

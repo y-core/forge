@@ -3,13 +3,15 @@
 
 import type { AppContext } from "../../context/types";
 import { issueCsrfToken } from "../../form/csrf";
+import { sanitizeRedirectPath } from "../../http/redirect-path";
 import { isPartial } from "../../render/htmx/htmx-headers";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
+import { addFormActionOrigin } from "../../security/headers";
 import { sessionCtx } from "../../session/session";
 import type { OtpLength } from "../../ui/core/types";
 import { v } from "../../validation/mod";
-import { AUTH_FRESH_STEP_UP_MS, AUTH_SECOND_FACTORS } from "../config";
+import { AUTH_FRESH_STEP_UP_MS, AUTH_SECOND_FACTORS, AUTH_UUID_SHAPE } from "../config";
 import type {
   AuthFactorResolution,
   AuthFactorService,
@@ -49,6 +51,7 @@ import {
   AUTH_FACTOR_PARAM,
   AUTH_RECOVERED_PARAM,
   AUTH_RESENT_PARAM,
+  AUTH_RETURN_PARAM,
   AUTH_TOTP_REMOVED_PARAM,
   AUTH_UNLOCKED_PARAM,
   AUTH_UNLOCK_TOKEN_PARAM,
@@ -58,7 +61,7 @@ import { createAuthRedirect } from "./redirect";
 import { AUTH_VIEWS } from "./render";
 import { createAuthAdminSearchSchema } from "./schemas";
 import type { AuthIdentity } from "./types";
-import type { AuthPageState, AuthRequestSurface, AuthWebOptions } from "./types";
+import type { AuthJourneyClient, AuthPageState, AuthRequestSurface, AuthWebOptions } from "./types";
 import type { AuthViewName, AuthViewProps } from "./types";
 import type { AuthGuardName } from "./types";
 import type { AuthVerifyDemand, AuthViewRequest, AuthViewResolved } from "./types";
@@ -66,6 +69,7 @@ import type { AuthOnboardingRefusal, AuthRecoveryStanding } from "./types";
 import { ADMIN_REFUSAL_REASON } from "./views/admin-user-edit";
 import type { AuthFactorRow, AuthFactorsViewProps } from "./views/types";
 import type { AuthFactorChoice, AuthPasskeyContract } from "./views/types";
+import type { AuthReturnLink } from "./views/types";
 import type { PasskeyListViewProps } from "./views/types";
 import type { TotpEnrollState, TotpEnrollViewProps } from "./views/types";
 
@@ -1060,6 +1064,24 @@ export const AUTH_VIEW_GUARDS = {
   adminElevate: ["require-auth", "require-enrollment", "require-fresh-step-up", "require-approval"],
 } as const satisfies { readonly [Name in AuthViewName]: readonly AuthGuardName[] };
 
+const AUTH_JOURNEY_VIEWS: ReadonlySet<AuthViewName> = new Set<AuthViewName>(["signin", "signup", "verify", "enrollPasskey", "enrollTotp"]);
+
+async function resolveJourneyClient<Bindings>(c: AppContext<Bindings>, options: AuthWebOptions<Bindings>): Promise<AuthJourneyClient | null> {
+  if (options.journey === undefined) return null;
+  const next = sanitizeRedirectPath(c.url.searchParams.get(options.returnParam ?? "next"), "");
+  if (next === "") return null;
+  return options.journey.resolveClient(c, next);
+}
+
+/** The link back to the registered app this GET's single well-formed `client` names, or null without one. @public */
+export async function resolveAuthReturn<Bindings>(c: AppContext<Bindings>, options: AuthWebOptions<Bindings>): Promise<AuthReturnLink | null> {
+  if (options.journey === undefined || c.method !== "GET") return null;
+  const asked = c.url.searchParams.getAll(AUTH_RETURN_PARAM);
+  const clientId = asked.length === 1 ? asked[0] : undefined;
+  if (clientId === undefined || !AUTH_UUID_SHAPE.test(clientId)) return null;
+  return options.journey.resolveReturn(c, clientId);
+}
+
 async function refuseUnguarded<Bindings>(
   c: AppContext<Bindings>,
   options: AuthWebOptions<Bindings>,
@@ -1096,6 +1118,9 @@ export async function resolveAuthView<Name extends AuthViewName, Bindings>(
   const resolved = await AUTH_VIEW_RESOLVERS[name](c, options, viewer, request.state ?? {});
   if (!resolved.ok) return err(resolved.error);
 
+  const client = await resolveJourneyClient(c, options);
+  if (client !== null) addFormActionOrigin(c, client.origin);
+  const props = client !== null && AUTH_JOURNEY_VIEWS.has(name) ? { ...resolved.data, appName: client.name } : resolved.data;
   const View = options.views?.[name] ?? AUTH_VIEWS[name];
-  return ok({ name, props: resolved.data, node: <View {...resolved.data} />, status: request.state?.status });
+  return ok({ name, props, node: <View {...props} />, status: request.state?.status });
 }

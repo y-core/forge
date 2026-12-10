@@ -91,6 +91,11 @@ for a preview database). D1's REST API addresses a deployed database by that id 
 `preview`, and the generated `.forge/standby/<database>/` for `standby` (`resolveHome` in `src/tooling/db/home.ts`). A home holds the
 apply lock (§6a) and, off Cloudflare, the state the table's third column names.
 
+**`--tests` points a `local` run at the state `forge cf dev --tests` serves**: the tests profile's state directory from `.forge/settings.json`,
+`.wrangler/test-state` by default, which that server clears when it starts. `forge db migrate` and its `status` take it, as do `forge auth client
+add`, `update` and `grant` and `forge auth user add`, so an integration run migrates and provisions the database its server reads without touching
+the dev state. It is refused beside any other place, and `--rehearse` refuses it, since a rehearsal restores a dump of the dev database.
+
 ### 2a. Standby — a second local database
 
 `standby` is a second local database with the app's own migrations, reachable without a second checked-in wrangler config: forge generates one under
@@ -218,7 +223,7 @@ strings and quoted identifiers are masked first, so a rule never fires on a comm
 | `pragma-unsupported` | Any `PRAGMA` outside D1's supported set, which `D1_PRAGMAS` in `src/tooling/db/migrate/lint.ts` holds | D1 refuses it with `SQLITE_AUTH`, so the migration fails where it runs |
 | `table-too-wide` | A `CREATE TABLE` of more columns than `D1_LIMITS.columns`, table constraints not counted | <!-- rule:forge-db-table-column-limit --> D1 refuses a table that wide (`STORAGE_BINDINGS.md` §1h); compose also refuses a declared table that wide, which catches an `ADD COLUMN` |
 | `auth-key-blocks-delete` | A foreign key to an `auth_` table that is neither `ON DELETE CASCADE` nor `SET NULL` on columns that can hold `NULL`; `src/tooling/db/migrate/lint.ts` holds which constraints count as refusing `NULL` | <!-- rule:forge-db-auth-key-cascades --> D1 refuses the auth deletes `purgeAuthEphemera` and `remove` make; a key the lint misses — such as one whose `CHECK` refuses `NULL` another way, like `typeof(col) = 'text'` — shows as the purge's `blocked` |
-| `auth-key-without-auth-schema` | A foreign key to an `auth_` table in an app that composes `@y-core/forge/auth/relying/schema.sql`, in its schema files or its migrations | <!-- rule:forge-db-auth-key-central --> Its accounts live in the auth host's database, so it keeps a plain `user_id` and removes a deleted user's rows in `syncAuthDeletions` ([`AUTH_CENTRAL.md`][ac-7] §7); `auth-key-blocks-delete` stays quiet in this mode |
+| `auth-key-without-auth-schema` | A foreign key to an `auth_` table in an app that composes `@y-core/forge/auth/relying/schema.sql`, in its schema files or its migrations | <!-- rule:forge-db-auth-key-central --> Its accounts live in the auth host's database, so it keeps a plain `user_id` and removes a deleted user's rows in `syncAuthDeletions` ([`AUTH_CENTRAL.md`][ac-7] §7); `auth-key-blocks-delete` stays quiet in this mode. A key whose own table a later pending migration drops, as the switch from embedded auth does, is superseded and passes; a `--to` that stops before the switch lints the chain without that drop, so it is refused |
 | `generated-edited` | A file with no `forge:compose` stamp, or one whose stamp's `body` hash differs from the file below it | Compose writes every migration (§9b); edit `schema.sql` and compose again |
 
 `generated-edited` is what holds every migration to compose, and the whole composer rests on it: were DDL able to reach the database without

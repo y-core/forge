@@ -36,7 +36,7 @@ export function createAuthRelyingSignoutAction<Bindings>(settings: AuthRelyingSe
 
     const target = new URL(settings.signoutUrl);
     target.searchParams.set("client_id", settings.options.services.client.clientId);
-    target.searchParams.set("post_logout_redirect_uri", `${c.url.origin}${settings.signedOutPath}`);
+    target.searchParams.set("post_logout_redirect_uri", `${settings.publicOrigin(c)}${settings.signedOutPath}`);
     return createAuthRedirect(c, target.href);
   };
 }

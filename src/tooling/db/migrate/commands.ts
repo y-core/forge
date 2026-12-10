@@ -1,7 +1,7 @@
 import { addCommand, createCommand } from "../../cli/command";
 import { CliError } from "../../cli/errors";
 import type { CliContext, CommandBase, ResolvedFlags } from "../../cli/types";
-import { SHARED_DB_FLAGS, withDbRun } from "../context";
+import { SHARED_DB_FLAGS, TESTS_DB_FLAG, withDbRun } from "../context";
 import { composeMigration } from "../schema/compose";
 import { readSeeds } from "../seed/apply";
 import { lintSeeds } from "../seed/lint";
@@ -14,6 +14,7 @@ import { formatStatus, migrationStatusExitCode, readStatusReport } from "./statu
 
 const MIGRATE_FLAGS = {
   ...SHARED_DB_FLAGS,
+  ...TESTS_DB_FLAG,
   "dry-run": { type: "boolean" as const, description: "Report what would be applied and change nothing" },
   to: { type: "string" as const, description: "Stop after this migration, named as its number or its full name" },
   "no-bookmark": { type: "boolean" as const, description: "Skip the Time Travel bookmark a deployed apply captures as its undo" },
@@ -34,6 +35,9 @@ async function runMigrateCommand(
   ctx: CliContext | undefined,
   overrides: DbContextOverrides,
 ): Promise<void> {
+  if (flags.tests && (flags.rehearse || flags.dump !== undefined)) {
+    throw new CliError("invalid-args", "--rehearse restores a dump of the dev database; it never rehearses the tests state");
+  }
   return withDbRun(flags as SharedDbFlags, ctx, overrides, async (run) => {
     const outcome = await runMigrate(run, {
       dryRun: Boolean(flags["dry-run"]),
@@ -114,6 +118,7 @@ function createStatusCommand(overrides: DbContextOverrides): CommandBase {
     description: "Report which migrations are applied, which are pending, and where the database and the files disagree",
     flags: {
       ...SHARED_DB_FLAGS,
+      ...TESTS_DB_FLAG,
       check: { type: "boolean" as const, description: "Exit non-zero when anything is pending or out of step. For CI" },
     },
     run: async (_args, flags, ctx?: CliContext) => {

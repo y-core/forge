@@ -46,6 +46,7 @@ import type { AdminUserEditViewProps } from "./views/types";
 import type { AdminUsersViewProps } from "./views/types";
 import type { ApprovalViewProps } from "./views/types";
 import type { AuthFactorsViewProps } from "./views/types";
+import type { AuthReturnLink } from "./views/types";
 import type { AuthSignoutProps } from "./views/types";
 import type { AuthSiteDataProps } from "./views/types";
 import type { EmailChangeViewProps } from "./views/types";
@@ -301,6 +302,22 @@ export interface AuthWebPaths {
   readonly admin: AuthAdminPaths;
 }
 
+/** The registered app a sign-in journey's return-to resolved to. @public */
+export interface AuthJourneyClient {
+  /** The client's registered name, which the journey pages show. */
+  readonly name: string;
+  /** The origin of the client's matched redirect URI, a serialized https origin added to the page's form-action. */
+  readonly origin: string;
+}
+
+/** How the sign-in journey pages learn which registered app the return-to continues to. @public */
+export interface AuthJourneyOptions<Bindings = Record<string, unknown>> {
+  /** Resolves the sanitized return-to to a registered client, or null for anything else; called once per rendered page that carries one. */
+  readonly resolveClient: (c: AppContext<Bindings>, next: string) => Promise<AuthJourneyClient | null>;
+  /** Resolves a well-formed `client` id to a link back to that registered, enabled app, or null for anything else. */
+  readonly resolveReturn: (c: AppContext<Bindings>, clientId: string) => Promise<AuthReturnLink | null>;
+}
+
 /** What every loader, action factory and `register*` needs. @public */
 export interface AuthWebOptions<Bindings = Record<string, unknown>> {
   /** Builds this request's services; per request because a passkey ceremony is bound to its session. */
@@ -322,6 +339,8 @@ export interface AuthWebOptions<Bindings = Record<string, unknown>> {
   readonly turnstile: AuthTurnstileOptions<Bindings>;
   /** `false` lets `registerAuth` serve the sign-in, sign-up, verify and unlock POSTs that no `createAuthGuards` group covers, for an app that guards them itself. */
   readonly guards?: false | undefined;
+  /** Names the registered app a sign-in journey continues to on the sign-in, sign-up, verify and enroll pages; absent, no page reads anything. */
+  readonly journey?: AuthJourneyOptions<Bindings> | undefined;
 }
 
 /** An auth form a Turnstile widget guards; `resend` is the verify page's ask for another code. @internal */
@@ -510,4 +529,6 @@ export interface AuthNavOptions {
   readonly slot?: string | undefined;
   /** Composed onto the sign-out control, over the navbar-shaped defaults. */
   readonly signout?: Omit<AuthSignoutProps, "action" | "csrfToken"> | undefined;
+  /** The viewer's account page, linked in the `AUTH_NAV_ACCOUNT_SLOT` slot for a signed-in request. */
+  readonly accountHref?: string | undefined;
 }

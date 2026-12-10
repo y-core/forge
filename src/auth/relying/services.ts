@@ -15,6 +15,7 @@ import {
   logAuthBackChannelFailure,
   relyingFallbackLogger,
 } from "./back-channel";
+import { assertAuthIssuer } from "./settings";
 import type { AuthBackChannelFailure, AuthRelyingGrant, AuthRelyingOptions, AuthRelyingServices } from "./types";
 
 const OPERATION = "createAuthRelyingServices";
@@ -93,6 +94,7 @@ export function createAuthRelyingServices<Bindings = Record<string, unknown>>(
   options: AuthRelyingOptions<Bindings>,
 ): AuthRelyingServices<Bindings> {
   assertAuthClientId(OPERATION, options.clientId);
+  assertAuthIssuer(OPERATION, options.issuer);
   const cacheMs = resolveAuthLimit(OPERATION, "cacheMs", options.cacheMs, {
     fallback: 0,
     min: 0,
@@ -135,5 +137,6 @@ export function createAuthRelyingServices<Bindings = Record<string, unknown>>(
     factors: () => ({ resolve: async () => ok({ status: "satisfied" }) }),
     evictSession: (tokenHash) => cache.evict(base64urlEncode(tokenHash)),
     client,
+    issuer: options.issuer,
   };
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { base64urlEncode } from "../../crypto/primitives/base64";
 import { sha256 } from "../../crypto/primitives/digest";
+import { createHtmlResponse } from "../../http/response";
 import { captureLogs } from "../../testing/logs";
 import {
   APP_ORIGIN,
@@ -14,6 +15,8 @@ import {
   relyingBrowser,
   createFakeIssuer,
 } from "./relying.fixture";
+import type { RelyingEnv } from "./relying.fixture";
+import type { AuthRelyingFailure, AuthRelyingFailureHook } from "./types";
 
 const CALLBACK = `${APP_ORIGIN}/auth/callback`;
 
@@ -25,14 +28,14 @@ function signinCookieOf(res: Response): string | undefined {
   return res.headers.getSetCookie().find((set) => set.startsWith("__Host-auth-signin="));
 }
 
-async function signInAgainUnderCache(revoke: "ok" | "down") {
+async function signInAgainUnderCache(revoke: "unavailable" | undefined) {
   const { app, issuer } = mountRelying(createFakeIssuer(), {}, 30_000);
   const browser = relyingBrowser(app);
   await browser.signIn();
   const first = issuer.calls.find((call) => call.method === "token")?.tokenHash;
   const cached = (await browser.get("/notes")).status;
   const copy = copiedBrowser(app, browser);
-  issuer.state.revoke = revoke;
+  issuer.state.faults.revoke = revoke;
   const again = (await browser.signIn()).status;
   const replayed = await copy.get("/notes");
   const resolvesOfFirst = issuer.calls.filter((call) => call.method === "resolve" && call.tokenHash === first).length;
@@ -225,7 +228,7 @@ describe("the callback route", () => {
 
   it("answers 400 and sets no session when the auth host refuses the code", async () => {
     const issuer = createFakeIssuer();
-    issuer.state.token = "invalid_grant";
+    issuer.state.faults.token = "invalid_grant";
     const browser = relyingBrowser(mountRelying(issuer).app);
     const res = await browser.signIn();
 
@@ -233,13 +236,13 @@ describe("the callback route", () => {
   });
 
   it.each([
-    ["is down", "down"],
+    ["is down", "unavailable"],
     ["refuses the client secret", "invalid_client"],
     ["hangs past timeoutMs", "hang"],
   ] as const)("answers 503 when the auth host %s, logging the failure", async (_label, answer) => {
     const logs = captureLogs();
     const issuer = createFakeIssuer();
-    issuer.state.token = answer;
+    issuer.state.faults.token = answer;
     const res = await relyingBrowser(mountRelying(issuer, { timeoutMs: 100, logger: () => logs.logger }).app).signIn();
 
     expect({ status: res.status, logged: logs.records.map((record) => record.data?.["operation"]) }).toEqual({ status: 503, logged: ["token"] });
@@ -254,7 +257,7 @@ describe("the callback route", () => {
 
     expect({
       revoked: issuer.calls.filter((call) => call.method === "revoke").map((call) => call.tokenHash),
-      held: issuer.children.size,
+      held: issuer.sessions.size,
       admitted: (await browser.get("/notes")).status,
     }).toEqual({ revoked: [first], held: 1, admitted: 200 });
   });
@@ -262,7 +265,7 @@ describe("the callback route", () => {
 
 describe("the callback route under cacheMs", () => {
   it("stops the replaced session's copied cookie resolving right after the browser signs in again", async () => {
-    const { browser, cached, again, replayed, resolvesOfFirst } = await signInAgainUnderCache("ok");
+    const { browser, cached, again, replayed, resolvesOfFirst } = await signInAgainUnderCache(undefined);
 
     expect({
       cached,
@@ -275,7 +278,7 @@ describe("the callback route under cacheMs", () => {
   });
 
   it("leaves the replaced session resolving, live, when the auth host cannot revoke it", async () => {
-    const { cached, again, replayed, resolvesOfFirst } = await signInAgainUnderCache("down");
+    const { cached, again, replayed, resolvesOfFirst } = await signInAgainUnderCache("unavailable");
 
     expect({ cached, again, replayed: replayed.status, resolvesOfFirst }).toEqual({ cached: 200, again: 303, replayed: 200, resolvesOfFirst: 2 });
   });
@@ -439,14 +442,14 @@ describe("the callback of a popup sign-in", () => {
 
   it("refuses a code the auth host refuses with 400 and no signal", async () => {
     const issuer = createFakeIssuer();
-    issuer.state.token = "invalid_grant";
+    issuer.state.faults.token = "invalid_grant";
     const res = await relyingBrowser(mountRelying(issuer).app).signInPopup();
     expect([res.status, await signalOf(res)]).toEqual([400, null]);
   });
 
   it("answers 503 and no signal when the auth host is down", async () => {
     const issuer = createFakeIssuer();
-    issuer.state.token = "down";
+    issuer.state.faults.token = "unavailable";
     const res = await relyingBrowser(mountRelying(issuer).app).signInPopup();
     expect([res.status, await signalOf(res)]).toEqual([503, null]);
   });
@@ -478,5 +481,317 @@ describe("a popup sign-in racing a page sign-in in the same browser", () => {
     const landed = await browser.get(callbackPath(popup));
 
     expect([refused.status, landed.status, await signalOf(landed)]).toEqual([400, 200, SIGNAL]);
+  });
+});
+
+const INTERNAL = "https://notes.internal:8787";
+
+describe("the sign-in routes behind a proxy", () => {
+  it.each(["/auth/signin", "/auth/step-up", "/auth/signin/popup"])(
+    "sends the public callback from %s, whatever origin the request reached",
+    async (path) => {
+      const res = await relyingBrowser(mountRelying(createFakeIssuer(), { publicOrigin: APP_ORIGIN }).app, { origin: INTERNAL }).get(path);
+      expect([res.status, authorizeOf(res).searchParams.get("redirect_uri")]).toEqual([302, CALLBACK]);
+    },
+  );
+
+  it("redeems the code with the public callback", async () => {
+    const { app, issuer } = mountRelying(createFakeIssuer(), { publicOrigin: APP_ORIGIN });
+    const res = await relyingBrowser(app, { origin: INTERNAL }).signIn();
+    const redeemed = issuer.calls.filter((call) => call.method === "token").map((call) => call.input.redirectUri);
+
+    expect([res.status, redeemed]).toEqual([303, [CALLBACK]]);
+  });
+
+  it("asks a publicOrigin function for the origin on every request, handing it the request's context", async () => {
+    const publicOrigin = (c: { readonly request: Request }) => `https://${c.request.headers.get("x-forwarded-host") ?? "none"}`;
+    const browser = relyingBrowser(mountRelying(createFakeIssuer(), { publicOrigin }).app, { origin: INTERNAL });
+    const sent = await Promise.all(
+      ["notes.example.test", "notes.example.test:8443"].map(async (host) =>
+        authorizeOf(await browser.send("/auth/signin", { headers: { "x-forwarded-host": host } })).searchParams.get("redirect_uri"),
+      ),
+    );
+
+    expect(sent).toEqual(["https://notes.example.test/auth/callback", "https://notes.example.test:8443/auth/callback"]);
+  });
+
+  it("builds the callback on the request's own origin without publicOrigin", async () => {
+    const { app, issuer } = mountRelying();
+    const browser = relyingBrowser(app, { origin: INTERNAL });
+    const started = authorizeOf(await browser.get("/auth/signin")).searchParams.get("redirect_uri");
+    await browser.signIn();
+    const redeemed = issuer.calls.filter((call) => call.method === "token").map((call) => call.input.redirectUri);
+
+    expect([started, redeemed]).toEqual([`${INTERNAL}/auth/callback`, [`${INTERNAL}/auth/callback`]]);
+  });
+
+  it("answers 500 and sends no one to /authorize when a publicOrigin function returns an http origin", async () => {
+    const res = await relyingBrowser(mountRelying(createFakeIssuer(), { publicOrigin: () => "http://notes.example.test" }).app, {
+      origin: INTERNAL,
+    }).get("/auth/signin");
+
+    expect([res.status, res.headers.get("location")]).toEqual([500, null]);
+  });
+});
+
+const REASONS = ["missing-params", "unknown-state", "state-mismatch", "issuer-mismatch", "invalid-grant", "unavailable"];
+
+const FAILED_PAGE = "<!DOCTYPE html><p>failed</p>";
+
+function recordingHook(answer: (failure: AuthRelyingFailure) => Response | undefined | Promise<Response | undefined> = renderFailed) {
+  const calls: { readonly path: string; readonly failure: AuthRelyingFailure }[] = [];
+  const onFailure: AuthRelyingFailureHook<RelyingEnv> = (c, failure) => {
+    calls.push({ path: c.url.pathname, failure });
+    return answer(failure);
+  };
+  return { onFailure, calls };
+}
+
+function renderFailed(failure: AuthRelyingFailure): Response {
+  return createHtmlResponse("<p>failed</p>", failure.status);
+}
+
+type Browser = ReturnType<typeof relyingBrowser>;
+
+async function callbackStarted(browser: Browser, overrides: Record<string, string> = {}): Promise<string> {
+  const state = stateOf(await browser.get("/auth/signin"));
+  return `/auth/callback?${new URLSearchParams({ code: "c0de", state, iss: ISSUER, ...overrides }).toString()}`;
+}
+
+async function served(res: Response) {
+  return { status: res.status, type: res.headers.get("content-type"), cache: res.headers.get("cache-control"), body: await res.text() };
+}
+
+describe("the callback's onFailure", () => {
+  it.each([
+    {
+      label: "no code",
+      token: undefined,
+      act: (b: Browser) => b.get(`/auth/callback?state=s&iss=${encodeURIComponent(ISSUER)}`),
+      status: 400,
+      reason: "missing-params",
+    },
+    {
+      label: "a repeated state",
+      token: undefined,
+      act: (b: Browser) => b.get(`/auth/callback?code=c0de&state=a&state=b&iss=${encodeURIComponent(ISSUER)}`),
+      status: 400,
+      reason: "missing-params",
+    },
+    { label: "no sign-in started", token: undefined, act: (b: Browser) => b.get(callbackPath("s-123")), status: 400, reason: "unknown-state" },
+    {
+      label: "a malformed sign-in cookie",
+      token: undefined,
+      act: (b: Browser) => (b.jar.set("__Host-auth-signin", "%%%"), b.get(callbackPath("s-123"))),
+      status: 400,
+      reason: "unknown-state",
+    },
+    { label: "another state", token: undefined, act: (b: Browser) => b.signIn({ state: "s-forged" }), status: 400, reason: "state-mismatch" },
+    { label: "another iss", token: undefined, act: (b: Browser) => b.signIn({ iss: "https://evil.test" }), status: 400, reason: "issuer-mismatch" },
+    { label: "a code the auth host refuses", token: "invalid_grant", act: (b: Browser) => b.signIn(), status: 400, reason: "invalid-grant" },
+    { label: "an auth host that is down", token: "unavailable", act: (b: Browser) => b.signIn(), status: 503, reason: "unavailable" },
+    {
+      label: "an auth host refusing the client secret",
+      token: "invalid_client",
+      act: (b: Browser) => b.signIn(),
+      status: 503,
+      reason: "unavailable",
+    },
+    { label: "an auth host hanging past timeoutMs", token: "hang", act: (b: Browser) => b.signIn(), status: 503, reason: "unavailable" },
+  ] as const)(
+    "hands the hook $status $reason for $label, and serves its page with that status, uncached",
+    async ({ token, act, status, reason }) => {
+      const hook = recordingHook();
+      const issuer = createFakeIssuer();
+      issuer.state.faults.token = token;
+      const res = await act(relyingBrowser(mountRelying(issuer, { onFailure: hook.onFailure, timeoutMs: 100 }).app));
+
+      expect({ calls: hook.calls, ...(await served(res)) }).toEqual({
+        calls: [{ path: "/auth/callback", failure: { status, reason } }],
+        status,
+        type: "text/html; charset=utf-8",
+        cache: "no-store",
+        body: FAILED_PAGE,
+      });
+    },
+  );
+
+  it.each([
+    { label: "another iss", token: undefined, overrides: { iss: "https://evil.test" }, status: 400, reason: "issuer-mismatch" },
+    { label: "a code the auth host refuses", token: "invalid_grant", overrides: {}, status: 400, reason: "invalid-grant" },
+    { label: "an auth host that is down", token: "unavailable", overrides: {}, status: 503, reason: "unavailable" },
+  ] as const)(
+    "clears the sign-in before the hook for $label, so a replay reaches it as unknown-state",
+    async ({ token, overrides, status, reason }) => {
+      const hook = recordingHook();
+      const issuer = createFakeIssuer();
+      issuer.state.faults.token = token;
+      const browser = relyingBrowser(mountRelying(issuer, { onFailure: hook.onFailure }).app);
+      const path = await callbackStarted(browser, overrides);
+      const first = await browser.get(path);
+      const replay = await browser.get(path);
+
+      expect({
+        cleared: /max-age=0/i.test(signinCookieOf(first) ?? ""),
+        replay: replay.status,
+        reasons: hook.calls.map((call) => call.failure),
+      }).toEqual({
+        cleared: true,
+        replay: 400,
+        reasons: [
+          { status, reason },
+          { status: 400, reason: "unknown-state" },
+        ],
+      });
+    },
+  );
+
+  it("keeps the sign-in on state-mismatch, so the real callback still signs in", async () => {
+    const hook = recordingHook();
+    const browser = relyingBrowser(mountRelying(createFakeIssuer(), { onFailure: hook.onFailure }).app);
+    const real = await callbackStarted(browser);
+    const forged = await browser.get(callbackPath("s-forged"));
+    const landed = await browser.get(real);
+
+    expect({
+      forged: forged.status,
+      cleared: signinCookieOf(forged),
+      landed: [landed.status, landed.headers.get("location")],
+      session: (await browser.get("/notes")).status,
+      reasons: hook.calls.map((call) => call.failure.reason),
+    }).toEqual({ forged: 400, cleared: undefined, landed: [303, "/"], session: 200, reasons: ["state-mismatch"] });
+  });
+
+  it.each([
+    ["400", undefined, { iss: "https://evil.test" }, 400, "Bad Request"],
+    ["503", "unavailable", {}, 503, "Service Unavailable"],
+  ] as const)("serves forge's plain-text %s, uncached, when the hook declines with undefined", async (_label, token, overrides, status, body) => {
+    const hook = recordingHook(() => undefined);
+    const issuer = createFakeIssuer();
+    issuer.state.faults.token = token;
+    const res = await relyingBrowser(mountRelying(issuer, { onFailure: hook.onFailure }).app).signIn(overrides);
+
+    expect({ called: hook.calls.length, status: res.status, cache: res.headers.get("cache-control"), body: await res.text() }).toEqual({
+      called: 1,
+      status,
+      cache: "no-store",
+      body,
+    });
+  });
+
+  it("writes no reason into the body or any header without a hook", async () => {
+    const answers: Response[] = [];
+    for (const token of ["invalid_grant", "unavailable"] as const) {
+      const issuer = createFakeIssuer();
+      issuer.state.faults.token = token;
+      answers.push(await relyingBrowser(mountRelying(issuer).app).signIn());
+    }
+    const browser = relyingBrowser(mountRelying().app);
+    answers.push(await browser.get(`/auth/callback?state=s&iss=${encodeURIComponent(ISSUER)}`));
+    answers.push(await browser.get(callbackPath("s-123")));
+    answers.push(await browser.signIn({ state: "s-forged" }));
+    answers.push(await browser.signIn({ iss: "https://evil.test" }));
+    const leaked = await Promise.all(
+      answers.map(async (res) => {
+        const said = [await res.text(), ...[...res.headers].map(([, value]) => value)].join("\n");
+        // oxlint-disable-next-line forge/exact-markup-assertion -- a closed-world sweep: each reason is looked up to prove it appears nowhere
+        return [res.status, REASONS.filter((reason) => said.includes(reason))];
+      }),
+    );
+
+    expect(leaked).toEqual([
+      [400, []],
+      [503, []],
+      [400, []],
+      [400, []],
+      [400, []],
+      [400, []],
+    ]);
+  });
+
+  it("serves a hook's 200 with forge's 400, keeping its body and headers", async () => {
+    const hook = recordingHook(() => createHtmlResponse("<p>fine</p>", 200, { "x-app": "shell" }));
+    const res = await relyingBrowser(mountRelying(createFakeIssuer(), { onFailure: hook.onFailure }).app).get(callbackPath("s-123"));
+
+    expect({ ...(await served(res)), app: res.headers.get("x-app") }).toEqual({
+      status: 400,
+      type: "text/html; charset=utf-8",
+      cache: "no-store",
+      body: "<!DOCTYPE html><p>fine</p>",
+      app: "shell",
+    });
+  });
+
+  it("serves a hook's redirect, whose headers are immutable, as an uncached 400", async () => {
+    const hook = recordingHook(() => Response.redirect(`${APP_ORIGIN}/elsewhere`, 302));
+    const res = await relyingBrowser(mountRelying(createFakeIssuer(), { onFailure: hook.onFailure }).app).get(callbackPath("s-123"));
+
+    expect([res.status, res.headers.get("cache-control")]).toEqual([400, "no-store"]);
+  });
+
+  it("serves a hook's 503 for invalid-grant with forge's 400", async () => {
+    const hook = recordingHook(() => createHtmlResponse("<p>failed</p>", 503));
+    const issuer = createFakeIssuer();
+    issuer.state.faults.token = "invalid_grant";
+    const res = await relyingBrowser(mountRelying(issuer, { onFailure: hook.onFailure }).app).signIn();
+
+    expect([res.status, hook.calls.map((call) => call.failure)]).toEqual([400, [{ status: 400, reason: "invalid-grant" }]]);
+  });
+
+  it("serves a hook's cache-control: public as no-store", async () => {
+    const hook = recordingHook((failure) => createHtmlResponse("<p>failed</p>", failure.status, { "cache-control": "public, max-age=3600" }));
+    const res = await relyingBrowser(mountRelying(createFakeIssuer(), { onFailure: hook.onFailure }).app).get(callbackPath("s-123"));
+
+    expect([res.status, res.headers.get("cache-control")]).toEqual([400, "no-store"]);
+  });
+
+  it("awaits an async hook", async () => {
+    const hook = recordingHook(async (failure) => (await Promise.resolve(), renderFailed(failure)));
+    const res = await relyingBrowser(mountRelying(createFakeIssuer(), { onFailure: hook.onFailure }).app).get(callbackPath("s-123"));
+
+    expect(await served(res)).toEqual({ status: 400, type: "text/html; charset=utf-8", cache: "no-store", body: FAILED_PAGE });
+  });
+
+  it("never calls the hook on a callback that signs in", async () => {
+    const hook = recordingHook();
+    const browser = relyingBrowser(mountRelying(createFakeIssuer(), { onFailure: hook.onFailure }).app);
+    const res = await browser.signIn();
+
+    expect([res.status, hook.calls]).toEqual([303, []]);
+  });
+
+  it("answers a popup sign-in's failure through the hook, with no signal to the opener", async () => {
+    const hook = recordingHook();
+    const res = await relyingBrowser(mountRelying(createFakeIssuer(), { onFailure: hook.onFailure }).app).signInPopup({ iss: "https://evil.test" });
+    const body = await res.text();
+
+    expect([res.status, hook.calls.map((call) => call.failure), body, statementsOf(body)]).toEqual([
+      400,
+      [{ status: 400, reason: "issuer-mismatch" }],
+      FAILED_PAGE,
+      null,
+    ]);
+  });
+
+  it("logs the failures it logged without a hook, and no more", async () => {
+    const run = async (onFailure: AuthRelyingFailureHook<RelyingEnv> | undefined) => {
+      const logs = captureLogs();
+      const issuer = createFakeIssuer();
+      const browser = relyingBrowser(mountRelying(issuer, { onFailure, logger: () => logs.logger }).app);
+      await browser.signIn({ iss: "https://evil.test" });
+      await browser.signIn({ state: "s-forged" });
+      issuer.state.faults.token = "invalid_grant";
+      await browser.signIn();
+      issuer.state.faults.token = "unavailable";
+      await browser.signIn();
+      return logs.records.map((record) => [record.level, record.message, record.data]);
+    };
+
+    const logged = [
+      ["warn", "auth relying callback refused", { operation: "callback", reason: "issuer-mismatch" }],
+      ["error", "auth relying back channel failure", { operation: "token", reason: "refused", error: "unavailable" }],
+    ];
+
+    expect([await run(recordingHook().onFailure), await run(undefined)]).toEqual([logged, logged]);
   });
 });

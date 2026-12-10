@@ -1,15 +1,30 @@
 import { describe, expect, it } from "bun:test";
 
+import { CSRF_FIELD_DEFAULT } from "../../../form/constants";
 import { findElement, findElements, readAttributeValues, readInnerMarkup } from "../../../testing/markup";
+import { issuerDocument, recordingView } from "../front/front.fixture";
 import type { AuthClientGrant } from "../types";
-import { fixedAda, adminRoutes, createFakeIssuerAdminStores, fixedGrace, issuerAdminBrowser, mountIssuerAdmin, NOTES } from "./admin.fixture";
+import {
+  fixedAda,
+  adminRoutes,
+  createFakeIssuerAdminStores,
+  fixedGrace,
+  issuerAdminBrowser,
+  mountIssuerAdmin,
+  NOTES,
+  serveWithAndWithout,
+} from "./admin.fixture";
+import { AuthIssuerUserGrantsView } from "./grant-views";
 import { AUTH_ISSUER_FIELD_REFUSALS } from "./schemas";
+import type { AuthIssuerAdminViews, AuthIssuerMembersViewProps, AuthIssuerUserGrantsViewProps } from "./types";
 
 const { clients, grants } = adminRoutes;
 const id = NOTES.id;
 const fixedMembers = clients.members.href({ id });
 const graceGrants = grants.show.href({ id: fixedGrace.id });
 const UNKNOWN = "01920000-0000-7000-8000-0000000000ff";
+
+type Browser = ReturnType<typeof issuerAdminBrowser>;
 
 function grant(userId: string, role = "member"): AuthClientGrant {
   return { userId, clientId: id, role, createdAt: 1, updatedAt: 1 };
@@ -206,5 +221,146 @@ describe("the access page's writes", () => {
     const put = await browser.postWithToken(grants.put.href({ id: fixedGrace.id }), { client_id: id, role: "member" });
     const revoke = await browser.postWithToken(grants.revoke.href({ id: fixedGrace.id }), { client_id: id });
     expect([put.status, revoke.status]).toEqual([503, 503]);
+  });
+});
+
+describe("options.views on the grant pages", () => {
+  const OWN_PAGE = '<main data-view="own">own page</main>';
+  // Disabled and holding a previous secret, so a summary passing those through is told apart from one defaulting them.
+  const RETIRING = { ...NOTES, disabledAt: 5, previousSecretHash: new Uint8Array(32).fill(7), createdAt: 2, updatedAt: 6 };
+  const RETIRING_SUMMARY = { id, slug: "notes", name: "Notes", disabledAt: 5, access: NOTES.access };
+  const held = grant(fixedGrace.id, "editor");
+
+  it.each([
+    { name: "the listing", status: 200, drive: (browser: Browser) => browser.get(fixedMembers), email: "", grantRole: "member", fieldError: null },
+    {
+      name: "an address no account holds, refused",
+      status: 404,
+      drive: (browser: Browser) => browser.postWithToken(clients.addMember.href({ id }), { email: "nobody@example.com", role: "viewer" }),
+      email: "nobody@example.com",
+      grantRole: "viewer",
+      fieldError: { field: "email", message: "No account uses that address. The person signs up first, then you grant access." },
+    },
+  ])(
+    "hands members exactly its props for $name, under the default page's $status and headers",
+    async ({ status, drive, email, grantRole, fieldError }) => {
+      const page = recordingView<AuthIssuerMembersViewProps>();
+      const served = await serveWithAndWithout({ members: page.View }, drive, () => createFakeIssuerAdminStores([RETIRING], [held]));
+      expect({
+        head: served.own.head,
+        body: served.own.body,
+        keys: Object.keys(page.seen[0] ?? {}).sort(),
+        seen: page.seen,
+        grants: [...served.stores.grantRows.values()],
+        defaultRendered: served.fallback.refs.includes("issuer-member-submit"),
+      }).toStrictEqual({
+        head: { ...served.fallback.head, status },
+        body: issuerDocument("Access to Notes", OWN_PAGE),
+        keys: ["client", "csrfToken", "email", "fieldError", "grantRole", "icon", "members", "nextCursor", "routes"],
+        seen: [
+          {
+            client: RETIRING_SUMMARY,
+            members: [{ grant: held, email: "grace@example.com" }],
+            nextCursor: null,
+            email,
+            grantRole,
+            fieldError,
+            csrfToken: expect.any(String),
+            routes: adminRoutes,
+            icon: served.web.icon,
+          },
+        ],
+        grants: [held],
+        defaultRendered: true,
+      });
+    },
+  );
+
+  it("accepts the token handed to the members override on the add-member form, and refuses it on the access page's grant form", async () => {
+    const page = recordingView<AuthIssuerMembersViewProps>();
+    const { browser, stores } = await serveWithAndWithout({ members: page.View }, (served) => served.get(fixedMembers));
+    const token = page.seen[0]?.csrfToken ?? "";
+    const misused = await browser.post(graceGrants, { [CSRF_FIELD_DEFAULT]: token, client_id: id, role: "member" });
+    const sizeAfterMisuse = stores.grantRows.size;
+    const accepted = await browser.post(clients.addMember.href({ id }), { [CSRF_FIELD_DEFAULT]: token, email: fixedGrace.email, role: "editor" });
+    expect([
+      misused.status,
+      sizeAfterMisuse,
+      accepted.status,
+      accepted.headers.get("location"),
+      stores.grantRows.get(`${fixedGrace.id}/${id}`)?.role,
+    ]).toEqual([403, 0, 303, fixedMembers, "editor"]);
+  });
+
+  it.each([
+    { name: "the page", status: 200, drive: (browser: Browser) => browser.get(graceGrants), error: null },
+    {
+      name: "revoking a grant the account does not hold, refused",
+      status: 404,
+      drive: (browser: Browser) => browser.postWithToken(grants.revoke.href({ id: fixedGrace.id }), { client_id: id }),
+      error: "That account held no access to that app, so nothing was changed.",
+    },
+  ])("hands userGrants exactly its props for $name, under the default page's $status and headers", async ({ status, drive, error }) => {
+    const page = recordingView<AuthIssuerUserGrantsViewProps>();
+    const served = await serveWithAndWithout({ userGrants: page.View }, drive, () => createFakeIssuerAdminStores([RETIRING]));
+    const token = expect.any(String);
+    expect({
+      head: served.own.head,
+      body: served.own.body,
+      keys: Object.keys(page.seen[0] ?? {}).sort(),
+      seen: page.seen,
+      defaultRendered: served.fallback.refs.includes("issuer-grant-row"),
+    }).toStrictEqual({
+      head: { ...served.fallback.head, status },
+      body: issuerDocument("Access", OWN_PAGE),
+      keys: ["error", "icon", "putToken", "revokeToken", "routes", "rows", "user"],
+      seen: [
+        {
+          user: { id: fixedGrace.id, email: "grace@example.com" },
+          rows: [{ client: RETIRING_SUMMARY, grant: null }],
+          error,
+          putToken: token,
+          revokeToken: token,
+          routes: adminRoutes,
+          icon: served.web.icon,
+        },
+      ],
+      defaultRendered: true,
+    });
+  });
+
+  it("refuses, at compile time, one admin page's own view under another page's name", () => {
+    // @ts-expect-error -- `members` is held to `AuthIssuerMembersViewProps`, which carries no user, rows or grant tokens
+    const views: AuthIssuerAdminViews = { members: AuthIssuerUserGrantsView };
+    expect(views.members).toBe(AuthIssuerUserGrantsView);
+  });
+});
+
+describe("who each grant write is stamped with", () => {
+  it.each([
+    {
+      name: "adding a member",
+      grants: [],
+      drive: (b: Browser) => b.postWithToken(clients.addMember.href({ id }), { email: fixedGrace.email, role: "editor" }),
+    },
+    {
+      name: "granting on the access page",
+      grants: [],
+      drive: (b: Browser) => b.postWithToken(grants.put.href({ id: fixedGrace.id }), { client_id: id, role: "viewer" }),
+    },
+    {
+      name: "revoking on the access page",
+      grants: [grant(fixedGrace.id)],
+      drive: (b: Browser) => b.postWithToken(grants.revoke.href({ id: fixedGrace.id }), { client_id: id }),
+    },
+  ])("stamps $name with the admitted administrator's id and the request's time", async ({ grants: held, drive }) => {
+    const { browser, stores } = await signedIn(createFakeIssuerAdminStores([NOTES], held));
+    const before = Date.now();
+    const res = await drive(browser);
+    const after = Date.now();
+    expect([res.status, stores.stamps.map(({ at, adminId }) => ({ adminId, now: at >= before && at <= after }))]).toEqual([
+      303,
+      [{ adminId: fixedAda.id, now: true }],
+    ]);
   });
 });

@@ -16,17 +16,23 @@ describe("registerAuthRelying — construction", () => {
     expect(register({})).not.toThrow();
   });
 
+  it("accepts a publicOrigin with a port", () => {
+    expect(register({ publicOrigin: "https://notes.example.test:8443" })).not.toThrow();
+  });
+
   it.each([
-    ["an issuer with a trailing slash", { issuer: "https://auth.example.test/" }, /`issuer` must be the auth host's https origin/],
-    ["an issuer with a path", { issuer: "https://auth.example.test/auth" }, /`issuer` must be/],
-    ["an http issuer", { issuer: "http://auth.example.test" }, /`issuer` must be/],
-    ["an issuer that is no URL", { issuer: "auth.example.test" }, /`issuer` must be/],
     ["an authorize path on another host", { issuerPaths: { authorize: "//evil.example/authorize" } }, /`issuerPaths.authorize` must be/],
     ["a signed-out path that is a URL", { signedOutPath: "https://evil.example/" }, /`signedOutPath` must be/],
     ["a settled path without its slash", { settledPath: "home" }, /`settledPath` must be/],
     ["a step-up window under a second", { stepUpMaxAgeMs: 999 }, /stepUpMaxAgeMs is 999, below the 1000-millisecond floor/],
     ["a step-up window past a session", { stepUpMaxAgeMs: 604_800_001 }, /stepUpMaxAgeMs is 604800001, above/],
     ["a timeout past its ceiling", { timeoutMs: 60_000 }, /timeoutMs is 60000/],
+    ["an http publicOrigin", { publicOrigin: "http://notes.example.test" }, /`publicOrigin` must be/],
+    ["a publicOrigin with a trailing slash", { publicOrigin: "https://notes.example.test/" }, /`publicOrigin` must be/],
+    ["a publicOrigin with a path", { publicOrigin: "https://notes.example.test/app" }, /`publicOrigin` must be/],
+    ["a publicOrigin with no scheme", { publicOrigin: "notes.example.test" }, /`publicOrigin` must be/],
+    ["a publicOrigin with an uppercase host", { publicOrigin: "https://Notes.example.test" }, /`publicOrigin` must be/],
+    ["a wildcard publicOrigin", { publicOrigin: "https://*.example.com" }, /`publicOrigin` must be the https origin/],
   ])("refuses %s", (_label, overrides, message) => {
     expect(register(overrides)).toThrow(message);
   });

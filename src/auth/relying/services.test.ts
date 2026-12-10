@@ -17,6 +17,7 @@ import { fakeSessionCookie } from "../web/web.fixture";
 import { authGrantCtx, createAuthRelyingServices } from "./services";
 import type { AuthBackChannelBinding, AuthRelyingOptions } from "./types";
 
+const ISSUER = "https://auth.example.test";
 const CLIENT_ID = "01920000-0000-7000-8000-0000000000c1";
 const fixedClientSecret = base64urlEncode(new Uint8Array(32).fill(9));
 const TOKEN = "t".repeat(43);
@@ -48,7 +49,7 @@ function createFakeBinding(answer: () => unknown): AuthBackChannelBinding & { re
 }
 
 function relyingOptions(binding: AuthBackChannelBinding, overrides: Partial<AuthRelyingOptions> = {}): AuthRelyingOptions {
-  return { binding: () => binding, clientId: CLIENT_ID, clientSecret: () => fixedClientSecret, ...overrides };
+  return { issuer: ISSUER, binding: () => binding, clientId: CLIENT_ID, clientSecret: () => fixedClientSecret, ...overrides };
 }
 
 function relyingApp(options: AuthRelyingOptions, clock: { now: number } = { now: AT }, services = createAuthRelyingServices(options)): Forge {
@@ -314,6 +315,24 @@ describe("createAuthRelyingServices — construction", () => {
     ["a client slug in place of its UUID", { clientId: "notes" }, /`clientId` must be/],
   ])("refuses %s", (_label, overrides, message) => {
     expect(() => createAuthRelyingServices(relyingOptions(binding, overrides))).toThrow(message);
+  });
+
+  it.each([
+    ["an http issuer", "http://auth.example.test"],
+    ["an issuer with a trailing slash", "https://auth.example.test/"],
+    ["an issuer with a path", "https://auth.example.test/auth"],
+    ["a bare host", "auth.example.test"],
+    ["a wildcard issuer", "https://*.example.com"],
+  ])("refuses %s", (_label, issuer) => {
+    expect(() => createAuthRelyingServices(relyingOptions(binding, { issuer }))).toThrow(
+      new Error(
+        "createAuthRelyingServices: `issuer` must be the auth host's https origin, such as \"https://auth.example.com\", with no path or trailing slash — a callback's `iss` is compared to it character for character.",
+      ),
+    );
+  });
+
+  it("exposes the issuer it was built for", () => {
+    expect(createAuthRelyingServices(relyingOptions(binding)).issuer).toBe(ISSUER);
   });
 
   it("exposes the binding, client id and secret it was built over as client", async () => {

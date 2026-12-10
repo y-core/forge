@@ -1,8 +1,12 @@
 import { listSecretBindingNames } from "../../../config/secrets";
 import type { SecretDefinitions } from "../../../config/types";
 import { listDeployments } from "../config/environment";
+import type { ResolvedDeployment } from "../config/types";
 import type { WranglerConfig, WranglerEnvironmentConfig } from "../types";
-import type { SecretsConfigProblem } from "./types";
+import type { SecretsConfigProblem, ServedSecrets } from "./types";
+
+/** The environment served by `forge cf dev` alone. @internal */
+export const LOCAL_ENVIRONMENT = "dev";
 
 /** Whether a value is one a root's selector may hold: the slot it names. @internal */
 export function isSelectorValue(value: unknown): value is "A" | "B" {
@@ -23,8 +27,10 @@ function rootSlots(definitions: SecretDefinitions): Map<string, { root: string; 
   return slots;
 }
 
-function requiredProblems(prefix: string, required: readonly string[], definitions: SecretDefinitions): SecretsConfigProblem[] {
-  const { required: expected, optional } = listSecretBindingNames(definitions);
+function requiredProblems(prefix: string, required: readonly string[], definitions: SecretDefinitions, local: boolean): SecretsConfigProblem[] {
+  const names = listSecretBindingNames(definitions);
+  const { optional } = names;
+  const expected = local ? [...names.required, ...optional] : names.required;
   const stated = new Set(required);
   const declared = new Set(expected);
   const slots = rootSlots(definitions);
@@ -53,21 +59,21 @@ function varProblems(prefix: string, vars: Readonly<Record<string, unknown>>, de
 
 /** Every way each deployment's `secrets.required` and `vars` disagree with the declaration — wrangler inherits neither into an environment. @public */
 export function assessSecretsConfig(config: WranglerConfig, definitions: SecretDefinitions): SecretsConfigProblem[] {
-  return listDeployments(config).flatMap(({ prefix, effective }) => {
+  return listDeployments(config).flatMap(({ env, prefix, effective }) => {
     const vars = (effective.vars ?? {}) as Readonly<Record<string, unknown>>;
     const block: SecretsConfigProblem[] =
       effective.secrets === undefined
         ? [{ kind: "no-secrets-block", prefix }]
-        : requiredProblems(prefix, requiredList(effective.secrets), definitions);
+        : requiredProblems(prefix, requiredList(effective.secrets), definitions, env === LOCAL_ENVIRONMENT);
     return [...block, ...varProblems(prefix, vars, definitions)];
   });
 }
 
-function fixBlock(block: WranglerEnvironmentConfig, definitions: SecretDefinitions): WranglerEnvironmentConfig {
-  const { required, selectors } = listSecretBindingNames(definitions);
+function fixBlock(block: WranglerEnvironmentConfig, definitions: SecretDefinitions, local: boolean): WranglerEnvironmentConfig {
+  const { required, optional, selectors } = listSecretBindingNames(definitions);
   const vars = { ...(block.vars as Record<string, unknown> | undefined) };
   for (const selector of selectors) if (!Object.hasOwn(vars, selector)) vars[selector] = "A";
-  const secrets = { ...(block.secrets as Record<string, unknown> | undefined), required: [...required] };
+  const secrets = { ...(block.secrets as Record<string, unknown> | undefined), required: local ? [...required, ...optional] : [...required] };
   return { ...block, secrets, ...(Object.keys(vars).length === 0 ? {} : { vars }) };
 }
 
@@ -75,12 +81,19 @@ function isBlock(value: unknown): value is WranglerEnvironmentConfig {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-/** The config with every block's `secrets.required` set to the declared required names in order, so no optional one, and each missing selector added as `"A"`; no var is removed. @internal */
+/** The config with every block's `secrets.required` set to the declared required names in order, `env.dev`'s followed by the optional ones, and each missing selector added as `"A"`; no var is removed. @internal */
 export function repairSecretsConfig(config: WranglerConfig, definitions: SecretDefinitions): WranglerConfig {
-  const fixed = fixBlock(config, definitions) as WranglerConfig;
+  const fixed = fixBlock(config, definitions, false) as WranglerConfig;
   if (config.env === undefined) return fixed;
-  const env = Object.fromEntries(Object.entries(config.env).map(([name, block]) => [name, isBlock(block) ? fixBlock(block, definitions) : block]));
+  const env = Object.fromEntries(
+    Object.entries(config.env).map(([name, block]) => [name, isBlock(block) ? fixBlock(block, definitions, name === LOCAL_ENVIRONMENT) : block]),
+  );
   return { ...fixed, env };
+}
+
+/** The secret names the block `forge cf dev` serves would bind from its environment, and whether that block is the local `env.dev`. @internal */
+export function readServedSecrets(config: WranglerConfig, served: ResolvedDeployment): ServedSecrets {
+  return { required: new Set(requiredList(served.effective.secrets)), local: served.env === LOCAL_ENVIRONMENT && config.env !== undefined };
 }
 
 function withSelector(block: WranglerEnvironmentConfig, selector: string, to: "A" | "B"): WranglerEnvironmentConfig {

@@ -10,10 +10,11 @@ import type { RateLimit } from "../../../security/types";
 import { createAnonymousSession } from "../../../session/anonymous";
 import { generateUuidv7 } from "../../../storage/db/uuid";
 import { nullLogger } from "../../../testing/context";
+import { readAttributeValues } from "../../../testing/markup";
 import { mapHandler } from "../../../testing/route";
 import { AuthStoreError } from "../../errors";
 import type { AuthSecondFactorKind } from "../../factors/types";
-import type { AuthUser } from "../../types";
+import type { AdminUserStore, AuthUser } from "../../types";
 import { requireAuth } from "../../web/guards";
 import { listAuthEnrollmentPaths } from "../../web/paths";
 import type { AuthWebOptions } from "../../web/types";
@@ -29,11 +30,19 @@ import {
   fakeLimiterContribution,
   signedInSession,
 } from "../../web/web.fixture";
-import type { AuthClient, AuthClientGrant, AuthClientGrantStore, AuthClientStore } from "../types";
+import type {
+  AuthClient,
+  AuthClientEvent,
+  AuthClientEventStore,
+  AuthClientGrant,
+  AuthClientGrantStore,
+  AuthClientStore,
+  AuthClientWriteStamp,
+} from "../types";
 import { createAuthIssuerAdminGuards } from "./guards";
 import { registerAuthIssuerAdmin } from "./register";
 import { defineAuthIssuerAdminRoutes } from "./routes";
-import type { AuthIssuerAdminStores } from "./types";
+import type { AuthIssuerAdminStores, AuthIssuerAdminViews } from "./types";
 
 /** The bindings the admin mount reads. @internal */
 export interface IssuerAdminEnv extends Record<string, unknown> {
@@ -67,6 +76,7 @@ export const NOTES: AuthClient = {
   secretHash: new Uint8Array(32),
   previousSecretHash: null,
   disabledAt: null,
+  access: { policy: "invite" },
   createdAt: 1,
   updatedAt: 1,
 };
@@ -78,26 +88,35 @@ export const ISSUER_ADMIN_ORIGIN = "http://localhost";
 export const adminRoutes = defineAuthIssuerAdminRoutes("/admin");
 
 /** Which store the fake answers every call of with an error. @internal */
-export type IssuerAdminFailing = "clients" | "grants" | null;
+export type IssuerAdminFailing = "clients" | "grants" | "events" | null;
 
-/** In-memory admin stores over `clients` and `grants`, each kept in a map a test reads back. @internal */
+/** In-memory admin stores over `clients`, `grants` and `events`, each kept where a test reads it back, recording every write's stamp in `stamps`. @internal */
 export function createFakeIssuerAdminStores(
   clients: readonly AuthClient[] = [NOTES],
   grants: readonly AuthClientGrant[] = [],
   failing: IssuerAdminFailing = null,
-): AuthIssuerAdminStores & { readonly clientRows: Map<string, AuthClient>; readonly grantRows: Map<string, AuthClientGrant> } {
+  events: readonly AuthClientEvent[] = [],
+): AuthIssuerAdminStores & {
+  readonly clientRows: Map<string, AuthClient>;
+  readonly grantRows: Map<string, AuthClientGrant>;
+  readonly stamps: AuthClientWriteStamp[];
+} {
   const clientRows = new Map(clients.map((client) => [client.id, client]));
   const grantRows = new Map(grants.map((grant) => [`${grant.userId}/${grant.clientId}`, grant]));
+  const stamps: AuthClientWriteStamp[] = [];
   const down = (operation: string) => err(new AuthStoreError("unavailable", operation));
-  const change = async (id: string, operation: string, update: (client: AuthClient) => AuthClient) => {
+  const change = async (id: string, operation: string, stamp: AuthClientWriteStamp, update: (client: AuthClient) => AuthClient) => {
+    stamps.push(stamp);
     if (failing === "clients") return down(operation);
     const held = clientRows.get(id);
     if (held !== undefined) clientRows.set(id, update(held));
     return ok(held !== undefined);
   };
   const clientStore: AuthClientStore = {
-    create: async (input, at) => {
+    create: async (input, stamp) => {
+      stamps.push(stamp);
       if (failing === "clients") return down("clients.create");
+      const { at } = stamp;
       const client = { ...input, id: generateUuidv7(), previousSecretHash: null, disabledAt: null, createdAt: at, updatedAt: at };
       clientRows.set(client.id, client);
       return ok(client);
@@ -110,28 +129,52 @@ export function createFakeIssuerAdminStores(
       const sorted = [...clientRows.values()].sort((left, right) => left.slug.localeCompare(right.slug));
       return ok(sorted.filter((client) => page.after === undefined || client.slug > page.after).slice(0, page.limit ?? 50));
     },
-    setUris: (id, uris, at) => change(id, "clients.setUris", (client) => ({ ...client, ...uris, updatedAt: at })),
-    rotateSecret: async (id, secretHash, at) => {
+    setUris: (id, uris, stamp) => change(id, "clients.setUris", stamp, (client) => ({ ...client, ...uris, updatedAt: stamp.at })),
+    rotateSecret: async (id, secretHash, stamp) => {
+      stamps.push(stamp);
       if (failing === "clients") return down("clients.rotateSecret");
       const held = clientRows.get(id);
       if (held === undefined) return ok("not-found");
       if (held.previousSecretHash !== null) return ok("previous-secret-live");
-      clientRows.set(id, { ...held, previousSecretHash: held.secretHash, secretHash, updatedAt: at });
+      clientRows.set(id, { ...held, previousSecretHash: held.secretHash, secretHash, updatedAt: stamp.at });
       return ok("changed");
     },
-    retirePreviousSecret: (id, at) =>
-      change(id, "clients.retirePreviousSecret", (client) => ({ ...client, previousSecretHash: null, updatedAt: at })),
-    setDisabled: (id, disabled, at) =>
-      change(id, "clients.setDisabled", (client) => ({ ...client, disabledAt: disabled ? at : null, updatedAt: at })),
+    retirePreviousSecret: (id, stamp) =>
+      change(id, "clients.retirePreviousSecret", stamp, (client) => ({ ...client, previousSecretHash: null, updatedAt: stamp.at })),
+    setDisabled: (id, disabled, stamp) =>
+      change(id, "clients.setDisabled", stamp, (client) => ({ ...client, disabledAt: disabled ? stamp.at : null, updatedAt: stamp.at })),
+    setAccess: (id, access, stamp) => change(id, "clients.setAccess", stamp, (client) => ({ ...client, access, updatedAt: stamp.at })),
   };
   const grantStore: AuthClientGrantStore = {
-    put: async (member, role, at) => {
+    put: async (member, role, stamp) => {
+      stamps.push(stamp);
       if (failing === "grants") return down("clientGrants.put");
       const key = `${member.userId}/${member.clientId}`;
-      grantRows.set(key, { ...member, role, createdAt: grantRows.get(key)?.createdAt ?? at, updatedAt: at });
+      grantRows.set(key, { ...member, role, createdAt: grantRows.get(key)?.createdAt ?? stamp.at, updatedAt: stamp.at });
       return ok();
     },
     find: async (member) => (failing === "grants" ? down("clientGrants.find") : ok(grantRows.get(`${member.userId}/${member.clientId}`) ?? null)),
+    ensure: async (member, role, stamp) => {
+      stamps.push(stamp);
+      if (failing === "grants") return down("clientGrants.ensure");
+      const key = `${member.userId}/${member.clientId}`;
+      const existing = grantRows.get(key);
+      if (existing !== undefined) return ok({ grant: existing, created: false });
+      const grant = { ...member, role, createdAt: stamp.at, updatedAt: stamp.at };
+      grantRows.set(key, grant);
+      return ok({ grant, created: true });
+    },
+    grantOpenDefault: async (member, at) => {
+      if (failing === "grants") return down("clientGrants.grantOpenDefault");
+      const key = `${member.userId}/${member.clientId}`;
+      const existing = grantRows.get(key);
+      if (existing !== undefined) return ok(existing);
+      const client = clientRows.get(member.clientId);
+      if (client === undefined || client.access.policy !== "open" || client.disabledAt !== null) return ok(null);
+      const grant = { ...member, role: client.access.defaultRole, createdAt: at, updatedAt: at };
+      grantRows.set(key, grant);
+      return ok(grant);
+    },
     listByUser: async (userId, page = {}) => {
       if (failing === "grants") return down("clientGrants.listByUser");
       const held = [...grantRows.values()]
@@ -146,15 +189,27 @@ export function createFakeIssuerAdminStores(
         .sort((left, right) => left.userId.localeCompare(right.userId));
       return ok(held.filter((grant) => page.after === undefined || grant.userId > page.after).slice(0, page.limit ?? 50));
     },
-    revoke: async (member) => (failing === "grants" ? down("clientGrants.revoke") : ok(grantRows.delete(`${member.userId}/${member.clientId}`))),
+    revoke: async (member, stamp) => {
+      stamps.push(stamp);
+      return failing === "grants" ? down("clientGrants.revoke") : ok(grantRows.delete(`${member.userId}/${member.clientId}`));
+    },
   };
-  return { clients: clientStore, grants: grantStore, clientRows, grantRows };
+  const eventStore: Pick<AuthClientEventStore, "listByClient"> = {
+    listByClient: async (clientId, page = {}) => {
+      if (failing === "events") return down("clientEvents.listByClient");
+      const held = events.filter((event) => event.clientId === clientId).sort((left, right) => right.id.localeCompare(left.id));
+      return ok(held.filter((event) => page.after === undefined || event.id < page.after).slice(0, page.limit ?? 50));
+    },
+  };
+  return { clients: clientStore, grants: grantStore, events: eventStore, clientRows, grantRows, stamps };
 }
 
 /** What a test mounts the admin pages with: the stores, the account `/test/signin` signs in, and the step-up mark it stamps. @internal */
 export interface IssuerAdminMountOptions {
   readonly stores?: FakeIssuerAdminStores | undefined;
   readonly users?: readonly AuthUser[] | undefined;
+  /** What the administrative store answers in place of its reads over `users`, as a store that cannot say would. Defaults to none. */
+  readonly adminUsers?: Partial<AdminUserStore> | undefined;
   readonly userId?: string | undefined;
   /** Defaults to now, a fresh step-up; `null` signs in with none. */
   readonly stepUpAt?: number | null | undefined;
@@ -166,6 +221,8 @@ export interface IssuerAdminMountOptions {
   readonly mandatory?: readonly AuthSecondFactorKind[] | undefined;
   /** `false` guards the pages with `requireAuth` alone, as a host chain lacking `requireAdmin` would. Defaults to the full admin group. */
   readonly requireAdmin?: false | undefined;
+  /** The admin views the mount overrides. Defaults to none, so forge's own. */
+  readonly views?: AuthIssuerAdminViews | undefined;
 }
 
 /** The in-memory stores `fakeIssuerAdminStores` builds, with the maps a test reads back. @internal */
@@ -178,7 +235,7 @@ export function mountIssuerAdmin(options: IssuerAdminMountOptions = {}) {
   const services = createFakeAuthServicesResolver<IssuerAdminEnv>({
     sessions,
     users: createFakeAuthUserStore(users),
-    admin: createFakeAdminUserStore(users),
+    admin: createFakeAdminUserStore(users, options.adminUsers),
   });
   const web: AuthWebOptions<IssuerAdminEnv> = { ...createFakeAuthWebOptions(), resolveServices: services, now: undefined };
   const stores = options.stores ?? createFakeIssuerAdminStores();
@@ -211,7 +268,7 @@ export function mountIssuerAdmin(options: IssuerAdminMountOptions = {}) {
     csrf: { ring: (bindings) => importKeyRing([bindings.CSRF_SECRET]), subject: "session" },
     contributions: [fakeLimiterContribution, options.requireAdmin === false ? authOnly(contribution) : contribution],
   });
-  registerAuthIssuerAdmin(app, adminRoutes, { auth: web, stores: () => stores });
+  registerAuthIssuerAdmin(app, adminRoutes, { auth: web, stores: () => stores, views: options.views });
   const stepUpAt = options.stepUpAt === undefined ? Date.now() : (options.stepUpAt ?? undefined);
   mapHandler(app, "GET", "/test/signin", {
     middleware: [signedInSession(sessions, options.userId ?? fixedAda.id, stepUpAt)],
@@ -222,7 +279,7 @@ export function mountIssuerAdmin(options: IssuerAdminMountOptions = {}) {
     const c = getAppContext<IssuerAdminEnv>(context);
     return new Response(await issueCsrfToken(c, c.url.searchParams.get("for") ?? "/"));
   });
-  return { app, stores, sessions };
+  return { app, stores, sessions, web };
 }
 
 /** The bindings every test request is served with. @internal */
@@ -269,4 +326,36 @@ export function issuerAdminBrowser(app: Forge<IssuerAdminEnv>) {
     return post(action, { [CSRF_FIELD_DEFAULT]: token, ...fields });
   }
   return { get: (path: string) => send(path), post, submit, postWithToken, signIn: () => send("/test/signin") };
+}
+
+/** What an override may not change: the status, the header names, the content type and the caching. @internal */
+export function headOf(res: Response) {
+  return {
+    status: res.status,
+    names: [...new Set(res.headers.keys())].sort(),
+    contentType: res.headers.get("content-type"),
+    cacheControl: res.headers.get("cache-control"),
+  };
+}
+
+/** Drives one request through a default mount and one overriding `views`, each signed in as `fixedAda` over its own `stores()`. @internal */
+export async function serveWithAndWithout(
+  views: AuthIssuerAdminViews,
+  drive: (browser: ReturnType<typeof issuerAdminBrowser>) => Promise<Response>,
+  stores: () => FakeIssuerAdminStores = () => createFakeIssuerAdminStores(),
+) {
+  const fallback = issuerAdminBrowser(mountIssuerAdmin({ stores: stores() }).app);
+  await fallback.signIn();
+  const fallbackRes = await drive(fallback);
+  const mounted = mountIssuerAdmin({ stores: stores(), views });
+  const own = issuerAdminBrowser(mounted.app);
+  await own.signIn();
+  const ownRes = await drive(own);
+  return {
+    fallback: { head: headOf(fallbackRes), refs: readAttributeValues(await fallbackRes.text(), "data-ref") },
+    own: { head: headOf(ownRes), body: await ownRes.text() },
+    browser: own,
+    stores: mounted.stores,
+    web: mounted.web,
+  };
 }

@@ -597,6 +597,12 @@ export default defineRules([
     ],
   },
   {
+    id: "forge-csp-form-action-declared",
+    statement:
+      "A forge page's `form-action` shall list every origin its forms, or the redirects after them, may end on, taken from validated configuration.",
+    detectors: [{ kind: "test", path: "src/auth/relying/form-action.browser.ts" }],
+  },
+  {
     id: "forge-cors-per-route",
     statement: "An application shall mount `createCors` on the routes consumed cross-origin, not on every route.",
     detectors: [

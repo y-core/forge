@@ -102,13 +102,19 @@ Why the emitted SQL alters in place or rebuilds through a copy, and what a rebui
 forge db migrate                        # every pending migration
 forge db migrate --to 0004              # stop there, reporting the rest as left for a later run
 forge db migrate --dry-run              # what would run
+forge db migrate --tests                # the state `forge cf dev --tests` serves
 ```
+
+**`--tests` applies to the tests profile's state directory**, the local database `forge cf dev --tests` serves and clears when it starts, so a
+browser suite's setup migrates the database its server reads and leaves the dev state alone. It takes `--target local` only, and `--rehearse`
+refuses it ([`DATABASE_MANAGEMENT.md`][dm-2] §2).
 
 What each lint rule refuses is [`DATABASE_MANAGEMENT.md`][dm-5] §5. After lint, the analysis refuses a drop or rename that the file's own lines
 do not approve, on every target ([§9b][dm-9b]).
 
 **An app that composes `@y-core/forge/auth/relying/schema.sql` keeps a plain `user_id`**, with no foreign key to an `auth_` table, and removes a
-deleted user's rows through `syncAuthDeletions` (`auth-key-without-auth-schema`, [`DATABASE_MANAGEMENT.md`][dm-5] §5).
+deleted user's rows through `syncAuthDeletions` (`auth-key-without-auth-schema`, [`DATABASE_MANAGEMENT.md`][dm-5] §5). A pending migration's key
+passes when a later pending migration drops its table, so an embedded chain followed by the switch's drop migration lints clean.
 
 **Rehearsing runs the pending migrations against real rows first.** `--rehearse` loads the newest complete local R2 dump into a scratch database,
 applies there, and reports, then touches the target. `--dump <key>` rehearses against a dump you name instead. Rehearsal is worth its cost for a

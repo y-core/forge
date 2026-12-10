@@ -270,6 +270,18 @@ declare module "node:net" {
   export function connect(port: number, host: string, listener: () => void): Socket;
 }
 
+declare module "node:dns" {
+  type LookupOptions = number | Readonly<Record<string, unknown>>;
+  interface DnsPromises {
+    lookup(hostname: string, options?: LookupOptions): Promise<unknown>;
+  }
+  interface Dns {
+    readonly promises: DnsPromises;
+  }
+  const dns: Dns;
+  export default dns;
+}
+
 declare module "node:http" {
   import type { AddressInfo, Socket } from "node:net";
   type IncomingHttpHeaders = Record<string, string | string[] | undefined>;

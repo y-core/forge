@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -204,6 +204,110 @@ describe("forge db migrate", () => {
       expect(io.d1Calls).toEqual([]);
     });
   }
+});
+
+describe("forge db migrate --tests", () => {
+  const appliedTo = (io: FakeDbIo) =>
+    io.d1Calls
+      .filter((call) => call.source?.endsWith("0001_init.sql") && !call.home.startsWith("scratch:"))
+      .map((call) => [call.home, call.persistTo]);
+  const targetStates = (io: FakeDbIo) => [...new Set(io.d1Calls.filter((call) => !call.home.startsWith("scratch:")).map((call) => call.persistTo))];
+
+  it("applies into the tests state forge cf dev --tests serves, never .wrangler/state", async () => {
+    const root = appRoot();
+    const file = join(root, "config", "db", "migrations", "0001_init.sql");
+    const io = createFakeDbIo({ [file]: fixedInit }, { now: fixedNow });
+    wire(io);
+
+    const result = await drive(io, ["migrate", "--root", root, "--yes", "--tests"]);
+
+    const state = join(root, ".wrangler", "test-state", "v3");
+    expect([result.code, result.out, appliedTo(io), targetStates(io)]).toEqual([null, ["applied 1: 0001_init"], [["tests", state]], [state]]);
+  });
+
+  it("applies into the dev state without --tests", async () => {
+    const root = appRoot();
+    const file = join(root, "config", "db", "migrations", "0001_init.sql");
+    const io = createFakeDbIo({ [file]: fixedInit }, { now: fixedNow });
+    wire(io);
+
+    await drive(io, ["migrate", "--root", root, "--yes"]);
+
+    expect(appliedTo(io)).toEqual([["local", join(root, ".wrangler", "state", "v3")]]);
+  });
+
+  it("applies into the tests.persistTo .forge/settings.json names", async () => {
+    const root = appRoot();
+    mkdirSync(join(root, ".forge"));
+    writeFileSync(join(root, ".forge", "settings.json"), JSON.stringify({ tests: { persistTo: ".wrangler/e2e" } }));
+    const file = join(root, "config", "db", "migrations", "0001_init.sql");
+    const io = createFakeDbIo({ [file]: fixedInit }, { now: fixedNow });
+    wire(io);
+
+    await drive(io, ["migrate", "--root", root, "--yes", "--tests"]);
+
+    expect([appliedTo(io), targetStates(io)]).toEqual([[["tests", join(root, ".wrangler", "e2e", "v3")]], [join(root, ".wrangler", "e2e", "v3")]]);
+  });
+
+  it("reports the tests state's status under migrate status --tests", async () => {
+    const root = appRoot();
+    const io = createFakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: fixedInit }, { now: fixedNow });
+    wire(io);
+
+    const result = await drive(io, ["migrate", "status", "--root", root, "--check", "--tests"]);
+
+    expect([result.code, targetStates(io)]).toEqual([1, [join(root, ".wrangler", "test-state", "v3")]]);
+  });
+
+  it.each([
+    ["--rehearse", ["--rehearse"]],
+    ["--dump", ["--dump", "d1-backups/x/y.sql"]],
+  ])("refuses %s beside --tests, touching no database", async (_flag, extra) => {
+    const root = appRoot();
+    const io = createFakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: fixedInit }, { now: fixedNow });
+    wire(io);
+
+    const result = await drive(io, ["migrate", "--root", root, "--yes", "--tests", ...extra]);
+
+    expect([result.code, result.err, result.out, io.d1Calls, io.restCalls]).toEqual([
+      1,
+      ["Error: --rehearse restores a dump of the dev database; it never rehearses the tests state"],
+      [],
+      [],
+      [],
+    ]);
+  });
+
+  it.each(["standby", "remote"])("refuses --tests with --target %s, touching no database", async (target) => {
+    const root = appRoot();
+    const io = createFakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: fixedInit }, { now: fixedNow, homes: [REMOTE_HOME] });
+    wire(io);
+
+    const result = await drive(io, ["migrate", "--root", root, "--yes", "--tests", "--target", target]);
+
+    expect([result.code, result.err, io.d1Calls, io.restCalls]).toEqual([
+      1,
+      [`Error: --tests names the local database \`forge cf dev --tests\` serves; drop --target ${target}`],
+      [],
+      [],
+    ]);
+  });
+
+  it("refuses a .forge/settings.json forge cf dev refuses, with its text, touching no database", async () => {
+    const root = appRoot();
+    mkdirSync(join(root, ".forge"));
+    writeFileSync(join(root, ".forge", "settings.json"), "{ not json");
+    const io = createFakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: fixedInit }, { now: fixedNow });
+    wire(io);
+
+    const result = await drive(io, ["migrate", "--root", root, "--yes", "--tests"]);
+
+    expect([result.code, result.err, io.d1Calls]).toEqual([
+      1,
+      ["Error: `.forge/settings.json` cannot be read as JSON: fix it, or delete it to serve forge's defaults"],
+      [],
+    ]);
+  });
 });
 
 describe("forge db migrate against the deployed database", () => {

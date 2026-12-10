@@ -2,6 +2,15 @@ import type { Middleware, RequestContext } from "@remix-run/fetch-router";
 import type { RequestHandler } from "@remix-run/fetch-router";
 import type { Route } from "@remix-run/fetch-router/routes";
 
+import type {
+  AuthBackChannelDeletionsInput,
+  AuthBackChannelErrorCode,
+  AuthBackChannelSession,
+  AuthBackChannelSessionInput,
+  AuthBackChannelTokenInput,
+  AuthBackChannelUserExistsInput,
+} from "../auth/clients/types";
+import type { AuthBackChannelBinding, AuthUserDeletion } from "../auth/relying/types";
 import type { LogChannel, Logger, LogRecord } from "../logging/types";
 import type { RouteParams } from "../router/types";
 /** One enrolled factor on a `createFakeAuthD1` user. @public */
@@ -97,4 +106,63 @@ export interface TotpCodes {
   /** The step before the clock reading, which a server's one-step drift window still accepts. */
   previous: string;
   current: string;
+}
+
+/** What a `createFakeAuthBackChannel` method answers instead of serving the call: a refusal code, or `"hang"` for a call that never settles. @public */
+export type FakeAuthBackChannelFault = AuthBackChannelErrorCode | "hang";
+
+/** Options for `createFakeAuthBackChannel`. @public */
+export interface FakeAuthBackChannelOptions {
+  /** The client id every call must carry. */
+  clientId: string;
+  /** The client secret every call must carry: the base64url of 32 bytes, as `forge auth client add` mints. */
+  clientSecret: string;
+  /** The secret a rotation replaces, accepted alongside `clientSecret`. */
+  previousClientSecret?: string | undefined;
+  /** The redirect URIs a code may be redeemed for; omitted, any. */
+  redirectUris?: readonly string[] | undefined;
+  /** Defaults to `01920000-0000-7000-8000-00000000000a`, `ada@example.com`. */
+  user?: AuthBackChannelSession["user"] | undefined;
+  /** Defaults to `member`. */
+  role?: string | undefined;
+  /** Defaults to the clock reading at construction. */
+  stepUpAt?: number | null | undefined;
+  /** Defaults to `passkey`. */
+  stepUpKind?: AuthBackChannelSession["session"]["stepUpKind"] | undefined;
+  /** The user ids `userExists` holds; defaults to the user's. */
+  accounts?: readonly string[] | undefined;
+  /** The deletion feed; defaults to empty. */
+  tombstones?: readonly AuthUserDeletion[] | undefined;
+  /** Millisecond clock; defaults to `Date.now`. */
+  now?: (() => number) | undefined;
+}
+
+/** What a `createFakeAuthBackChannel` answers from, read on every call and free to change between calls. @public */
+export interface FakeAuthBackChannelState {
+  user: AuthBackChannelSession["user"];
+  role: string;
+  stepUpAt: number | null;
+  stepUpKind: AuthBackChannelSession["session"]["stepUpKind"];
+  /** The deletion feed, in any order; its least `seq` is the `oldest` the feed answers. */
+  tombstones: AuthUserDeletion[];
+  /** The user ids `userExists` holds, less any with a tombstone. */
+  readonly accounts: Set<string>;
+  /** Per method, what it answers in place of serving the call; `undefined` serves it. */
+  readonly faults: { [M in keyof AuthBackChannelBinding]?: FakeAuthBackChannelFault | undefined };
+}
+
+/** One call a `createFakeAuthBackChannel` received, with its input as sent and its `tokenHash` as base64url, or `null` for a call carrying none. @public */
+export type FakeAuthBackChannelCall =
+  | { readonly method: "token"; readonly tokenHash: string | null; readonly input: AuthBackChannelTokenInput }
+  | { readonly method: "resolve" | "revoke"; readonly tokenHash: string | null; readonly input: AuthBackChannelSessionInput }
+  | { readonly method: "deletions"; readonly tokenHash: string | null; readonly input: AuthBackChannelDeletionsInput }
+  | { readonly method: "userExists"; readonly tokenHash: string | null; readonly input: AuthBackChannelUserExistsInput };
+
+/** A stand-in for the auth host's back channel: the binding, the state it answers from, every call it received and the child sessions it holds by token hash. @public */
+export interface FakeAuthBackChannel {
+  binding: AuthBackChannelBinding;
+  state: FakeAuthBackChannelState;
+  calls: readonly FakeAuthBackChannelCall[];
+  /** The base64url token hashes of the child sessions it holds. */
+  sessions: Set<string>;
 }

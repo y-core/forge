@@ -1,13 +1,31 @@
-import { CLIENT_NAME_MAX, CLIENT_URI_MAX, CLIENT_URIS_MAX, checkClientName, checkClientUris, isClientSlug } from "../../auth/clients/registration";
-import { generateClientSecret, hashClientSecret } from "../../auth/clients/secret";
-import type { AuthClient, AuthClientStore } from "../../auth/issuer/types";
+import {
+  CLIENT_NAME_MAX,
+  CLIENT_ROLE_MAX,
+  CLIENT_URI_MAX,
+  CLIENT_URIS_MAX,
+  checkClientName,
+  checkClientUris,
+  isClientAccessPolicy,
+  isClientRole,
+  isClientSlug,
+} from "../../auth/clients/registration";
+import { CLIENT_SECRET_BYTES, generateClientSecret, hashClientSecret } from "../../auth/clients/secret";
+import { AUTH_UUID_SHAPE } from "../../auth/config";
+import { createAuthClientStore, isSameClientAccess, isSameUriList } from "../../auth/issuer/stores/clients";
+import { createAuthClientGrantStore } from "../../auth/issuer/stores/grants";
+import type { AuthClient, AuthClientAccess, AuthClientStore, AuthClientUris } from "../../auth/issuer/types";
+import { normalizeEmail } from "../../auth/stores/email";
+import { createUserStore } from "../../auth/stores/users";
+import type { AuthStoreResult } from "../../auth/types";
+import { base64urlDecodeCanonicalOrNull } from "../../crypto/primitives/base64";
 import { ok } from "../../result/result";
 import type { Result } from "../../result/types";
 import { CliError } from "../cli/errors";
+import { describeDbLocation } from "../db/context";
 import type { DbRunContext } from "../db/types";
-import { openAuthClientStore } from "./d1";
+import { openAuthClientStore, openAuthHostDb } from "./d1";
 import { assertDeliverable, deliverClientSecret } from "./deliver";
-import type { ClientRegistration, ClientReport, ClientSecretDelivery } from "./types";
+import type { ClientGrant, ClientRegistration, ClientReport, ClientSecretDelivery, ClientUpdate } from "./types";
 
 /** The provided secret an app reads its client secret from, as `src/auth/relying/README.md` names it. @internal */
 export const DEFAULT_CLIENT_SECRET_NAME = "AUTH_CLIENT_SECRET";
@@ -53,6 +71,26 @@ export function assertClientName(name: string): void {
   );
 }
 
+/** Refuses a policy that is neither `open` nor `invite`, a default role beside `invite`, `open` without one, or a role `isClientRole` refuses. @internal */
+export function assertClientAccess(policy: string, defaultRole: string | undefined): void {
+  if (!isClientAccessPolicy(policy)) refuse(`--policy ${JSON.stringify(policy)} is neither open nor invite`);
+  if (policy === "invite" && defaultRole !== undefined) {
+    refuse("--default-role is granted only by an open client; drop it, or pass --policy open");
+  }
+  if (policy === "open" && defaultRole === undefined) {
+    refuse("--policy open needs --default-role, the role an account is granted the first time it signs in");
+  }
+  if (defaultRole !== undefined && !isClientRole(defaultRole)) {
+    refuse(
+      `--default-role ${JSON.stringify(defaultRole)} is not a role: 1 to ${CLIENT_ROLE_MAX} lowercase letters, digits, dashes and underscores, starting with a letter`,
+    );
+  }
+}
+
+function readClientAccess(access: { policy: string; defaultRole: string | undefined }): AuthClientAccess {
+  return access.policy === "open" && access.defaultRole !== undefined ? { policy: "open", defaultRole: access.defaultRole } : { policy: "invite" };
+}
+
 /** The client as `forge auth client` reports it, holding no secret and no hash of one. @internal */
 export function reportClient(client: AuthClient): ClientReport {
   return {
@@ -63,6 +101,7 @@ export function reportClient(client: AuthClient): ClientReport {
     postLogoutUris: client.postLogoutUris,
     disabled: client.disabledAt !== null,
     previousSecretValid: client.previousSecretHash !== null,
+    access: client.access,
   };
 }
 
@@ -71,19 +110,44 @@ export function describeStoreFailure(error: Error): string {
   return error.cause instanceof Error ? `${error.message}: ${error.cause.message}` : error.message;
 }
 
-function where(run: DbRunContext): string {
-  return `${run.home.database} (${run.config.target.place})`;
-}
-
 async function findClient(store: AuthClientStore, slug: string, run: DbRunContext): Promise<AuthClient> {
   const found = await store.findBySlug(slug);
-  if (!found.ok) return external(`reading client ${slug} from ${where(run)} failed: ${describeStoreFailure(found.error)}`);
-  return found.data ?? refuse(`${where(run)} holds no client ${slug}; register it with \`forge auth client add ${slug}\``);
+  if (!found.ok) return external(`reading client ${slug} from ${describeDbLocation(run)} failed: ${describeStoreFailure(found.error)}`);
+  return found.data ?? refuse(`${describeDbLocation(run)} holds no client ${slug}; register it with \`forge auth client add ${slug}\``);
 }
 
 function assertMatched(matched: Result<boolean, Error>, what: string, run: DbRunContext): void {
-  if (!matched.ok) external(`${what} on ${where(run)} failed: ${describeStoreFailure(matched.error)}`);
-  if (!matched.data) external(`${what} on ${where(run)} matched no row; the client went while this ran`);
+  if (!matched.ok) external(`${what} on ${describeDbLocation(run)} failed: ${describeStoreFailure(matched.error)}`);
+  if (!matched.data) external(`${what} on ${describeDbLocation(run)} matched no row; the client went while this ran`);
+}
+
+function assertRegistrable(registration: ClientRegistration): void {
+  assertClientSlug(registration.slug);
+  assertClientName(registration.name);
+  assertClientUris("--redirect-uri", registration.redirectUris, true);
+  assertClientUris("--post-logout-uri", registration.postLogoutUris, false);
+  assertClientAccess(registration.policy, registration.defaultRole);
+}
+
+async function assertSlugFree(store: AuthClientStore, slug: string, run: DbRunContext): Promise<void> {
+  const existing = await store.findBySlug(slug);
+  if (!existing.ok) external(`reading client ${slug} from ${describeDbLocation(run)} failed: ${describeStoreFailure(existing.error)}`);
+  if (existing.data !== null) {
+    refuse(`${describeDbLocation(run)} already holds client ${slug} (${existing.data.id}); \`forge auth client rotate\` gives it a new secret`);
+  }
+}
+
+function registerClient(
+  store: AuthClientStore,
+  registration: ClientRegistration,
+  secretHash: Uint8Array<ArrayBuffer>,
+  run: DbRunContext,
+): Promise<AuthStoreResult<AuthClient>> {
+  const { id, slug, name, redirectUris, postLogoutUris } = registration;
+  return store.create(
+    { ...(id === undefined ? {} : { id }), slug, name, redirectUris, postLogoutUris, secretHash, access: readClientAccess(registration) },
+    { at: run.io.now().getTime(), adminId: null },
+  );
 }
 
 /** Registers a client on the auth host's database and sets its fresh secret on the app, answering the client and the line the set printed. @internal */
@@ -92,26 +156,103 @@ export async function addClient(
   registration: ClientRegistration,
   delivery: ClientSecretDelivery,
 ): Promise<{ client: ClientReport; delivered: string }> {
-  assertClientSlug(registration.slug);
-  assertClientName(registration.name);
-  assertClientUris("--redirect-uri", registration.redirectUris, true);
-  assertClientUris("--post-logout-uri", registration.postLogoutUris, false);
+  assertRegistrable(registration);
   await assertDeliverable(delivery, run);
   const store = await openAuthClientStore(run);
-  const existing = await store.findBySlug(registration.slug);
-  if (!existing.ok) external(`reading client ${registration.slug} from ${where(run)} failed: ${describeStoreFailure(existing.error)}`);
-  if (existing.data !== null) {
-    refuse(`${where(run)} already holds client ${registration.slug} (${existing.data.id}); \`forge auth client rotate\` gives it a new secret`);
-  }
+  await assertSlugFree(store, registration.slug, run);
   const secret = generateClientSecret();
   const delivered = await deliverClientSecret(secret, delivery, run);
-  const created = await store.create({ ...registration, secretHash: await hashClientSecret(secret) }, run.io.now().getTime());
+  const created = await registerClient(store, registration, await hashClientSecret(secret), run);
   if (!created.ok) {
     external(
-      `${registration.slug}'s secret was set on the app but registering the client on ${where(run)} failed: ${describeStoreFailure(created.error)}. Run the same add again; it sets a new secret`,
+      `${registration.slug}'s secret was set on the app but registering the client on ${describeDbLocation(run)} failed: ${describeStoreFailure(created.error)}. Run the same add again; it sets a new secret`,
     );
   }
   return { client: reportClient(created.data), delivered };
+}
+
+/** Registers a client on the tests state under the id and secret given, delivering the secret nowhere. @internal */
+export async function addTestsClient(run: DbRunContext, registration: ClientRegistration, secret: string): Promise<ClientReport> {
+  assertRegistrable(registration);
+  if (registration.id !== undefined && !AUTH_UUID_SHAPE.test(registration.id)) {
+    refuse(`--id ${JSON.stringify(registration.id)} is not a UUID such as 0190a5c2-7b1e-7c3d-8e4f-5a6b7c8d9e0f`);
+  }
+  if (base64urlDecodeCanonicalOrNull(secret)?.byteLength !== CLIENT_SECRET_BYTES) {
+    refuse(`the client secret piped in is not the unpadded base64url of ${CLIENT_SECRET_BYTES} bytes`);
+  }
+  const store = await openAuthClientStore(run);
+  await assertSlugFree(store, registration.slug, run);
+  const created = await registerClient(store, registration, await hashClientSecret(secret), run);
+  if (!created.ok) external(`registering ${registration.slug} on ${describeDbLocation(run)} failed: ${describeStoreFailure(created.error)}`);
+  return reportClient(created.data);
+}
+
+/** Admits an account, by email, to a client, by slug, in a role, or changes the role it holds. @internal */
+export async function grantClientRole(run: DbRunContext, grant: ClientGrant): Promise<ClientGrant> {
+  const { slug, email, role } = grant;
+  assertClientSlug(slug);
+  if (!isClientRole(role)) {
+    refuse(
+      `--role ${JSON.stringify(role)} is not a role: 1 to ${CLIENT_ROLE_MAX} lowercase letters, digits, dashes and underscores, starting with a letter`,
+    );
+  }
+  const db = await openAuthHostDb(run);
+  const client = await findClient(createAuthClientStore(db), slug, run);
+  const found = await createUserStore(db).findByEmailKey(normalizeEmail(email));
+  if (!found.ok) external(`reading ${email} from ${describeDbLocation(run)} failed: ${describeStoreFailure(found.error)}`);
+  const user = found.data ?? refuse(`${describeDbLocation(run)} holds no account for ${email}; create it with \`forge auth user add\``);
+  const put = await createAuthClientGrantStore(db).put({ userId: user.id, clientId: client.id }, role, {
+    at: run.io.now().getTime(),
+    adminId: null,
+  });
+  if (!put.ok) external(`granting ${email} ${role} on ${slug} on ${describeDbLocation(run)} failed: ${describeStoreFailure(put.error)}`);
+  return { slug, email, role };
+}
+
+function assertUpdatable(update: ClientUpdate): void {
+  const { slug, uris, policy, defaultRole } = update;
+  assertClientSlug(slug);
+  if (uris === undefined && policy === undefined) {
+    refuse(`name --redirect-uri or --policy; \`forge auth client update ${slug}\` changes nothing without one`);
+  }
+  if (defaultRole !== undefined && policy === undefined) refuse("--default-role is granted only by an open client; pass it with --policy open");
+  if (uris !== undefined) {
+    assertClientUris("--redirect-uri", uris.redirectUris, true);
+    assertClientUris("--post-logout-uri", uris.postLogoutUris, false);
+  }
+  if (policy !== undefined) assertClientAccess(policy, defaultRole);
+}
+
+async function setUpdatedAccess(
+  store: AuthClientStore,
+  client: AuthClient,
+  access: AuthClientAccess,
+  urisSet: boolean,
+  run: DbRunContext,
+): Promise<void> {
+  const set = await store.setAccess(client.id, access, { at: run.io.now().getTime(), adminId: null });
+  if (!urisSet) return assertMatched(set, `setting ${client.slug}'s access`, run);
+  if (set.ok && set.data) return;
+  const cause = set.ok ? "it matched no row, so the client went while this ran" : describeStoreFailure(set.error);
+  external(`${client.slug}'s URIs were replaced on ${describeDbLocation(run)}, but setting its access failed: ${cause}. Run the same update again`);
+}
+
+function holdsUris(client: AuthClient, uris: AuthClientUris): boolean {
+  return isSameUriList(client.redirectUris, uris.redirectUris) && isSameUriList(client.postLogoutUris, uris.postLogoutUris);
+}
+
+/** Replaces a client's URI lists, its access, or both, keeping its id and secret and writing neither part the client already holds. @internal */
+export async function updateClient(run: DbRunContext, update: ClientUpdate): Promise<ClientReport> {
+  assertUpdatable(update);
+  const store = await openAuthClientStore(run);
+  const client = await findClient(store, update.slug, run);
+  const { uris, policy } = update;
+  const urisSet = uris !== undefined && !holdsUris(client, uris);
+  if (urisSet)
+    assertMatched(await store.setUris(client.id, uris, { at: run.io.now().getTime(), adminId: null }), `replacing ${update.slug}'s URIs`, run);
+  const access = policy === undefined ? client.access : readClientAccess({ policy, defaultRole: update.defaultRole });
+  if (!isSameClientAccess(client.access, access)) await setUpdatedAccess(store, client, access, urisSet, run);
+  return reportClient({ ...client, ...(uris === undefined ? {} : uris), access });
 }
 
 /** Moves the client's current secret to the previous slot, stores a fresh one and sets it on the app; refused while a previous secret is still accepted. @internal */
@@ -125,7 +266,7 @@ export async function rotateClient(
   const store = await openAuthClientStore(run);
   const client = await findClient(store, slug, run);
   const secret = generateClientSecret();
-  const rotated = await store.rotateSecret(client.id, await hashClientSecret(secret), run.io.now().getTime());
+  const rotated = await store.rotateSecret(client.id, await hashClientSecret(secret), { at: run.io.now().getTime(), adminId: null });
   if (rotated.ok && rotated.data === "previous-secret-live") {
     refuse(
       `${slug} still accepts its previous secret, and a rotation would discard it. Once every deployment of the app holds the current secret, run \`forge auth client rotate ${slug} --retire-previous\`, then rotate`,
@@ -138,7 +279,7 @@ export async function rotateClient(
   } catch (error) {
     const cause = error instanceof Error ? error.message : String(error);
     return external(
-      `${slug} was rotated on ${where(run)}, but its new secret was not set on the app: ${cause}\nThe app still signs in with its previous secret, which stays valid. Once the cause is fixed, run \`forge auth client rotate ${slug} --retire-previous\`, then rotate again; the app is refused between the two`,
+      `${slug} was rotated on ${describeDbLocation(run)}, but its new secret was not set on the app: ${cause}\nThe app still signs in with its previous secret, which stays valid. Once the cause is fixed, run \`forge auth client rotate ${slug} --retire-previous\`, then rotate again; the app is refused between the two`,
     );
   }
 }
@@ -149,7 +290,11 @@ export async function retirePreviousSecret(run: DbRunContext, slug: string): Pro
   const store = await openAuthClientStore(run);
   const client = await findClient(store, slug, run);
   if (client.previousSecretHash === null) refuse(`${slug} holds no previous secret; nothing to retire`);
-  assertMatched(await store.retirePreviousSecret(client.id, run.io.now().getTime()), `retiring ${slug}'s previous secret`, run);
+  assertMatched(
+    await store.retirePreviousSecret(client.id, { at: run.io.now().getTime(), adminId: null }),
+    `retiring ${slug}'s previous secret`,
+    run,
+  );
   return reportClient({ ...client, previousSecretHash: null });
 }
 
@@ -160,6 +305,6 @@ export async function disableClient(run: DbRunContext, slug: string): Promise<Cl
   const client = await findClient(store, slug, run);
   if (client.disabledAt !== null) return reportClient(client);
   const at = run.io.now().getTime();
-  assertMatched(await store.setDisabled(client.id, true, at), `disabling ${slug}`, run);
+  assertMatched(await store.setDisabled(client.id, true, { at, adminId: null }), `disabling ${slug}`, run);
   return reportClient({ ...client, disabledAt: at });
 }

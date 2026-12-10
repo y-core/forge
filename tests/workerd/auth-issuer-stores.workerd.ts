@@ -4,13 +4,15 @@ import { expect, test } from "@playwright/test";
 import { createAuthClientSessionStore } from "../../src/auth/issuer/stores/client-sessions";
 import { createAuthClientStore } from "../../src/auth/issuer/stores/clients";
 import { deriveAuthCodeKey, createAuthCodeStore } from "../../src/auth/issuer/stores/codes";
+import { createAuthClientEventStore, purgeAuthClientEvents } from "../../src/auth/issuer/stores/events";
 import { createAuthClientGrantStore } from "../../src/auth/issuer/stores/grants";
 import { createAuthUserTombstoneStore } from "../../src/auth/issuer/stores/tombstones";
-import type { AuthClientSessionStore } from "../../src/auth/issuer/types";
+import type { AuthClientAccess, AuthClientSessionStore, AuthClientWriteStamp } from "../../src/auth/issuer/types";
 import { createAuthSessionStore } from "../../src/auth/stores/sessions";
 import { createD1Client } from "../../src/storage/db/client";
-import type { D1Client } from "../../src/storage/db/types";
-import { convertUuidToBytes, generateUuidv7 } from "../../src/storage/db/uuid";
+import type { D1Client, SqlFragment } from "../../src/storage/db/types";
+import { convertUuidToBytes, createUuidv7Bytes, generateUuidv7 } from "../../src/storage/db/uuid";
+import { explainPlan, hasIndexLookup, hasTableScan } from "../../src/testing/d1/mod";
 import type { TestD1 } from "../../src/testing/d1/types";
 import { insertSession, openAuthD1, signedUp, tokenHash } from "./auth-d1.fixture";
 
@@ -37,10 +39,14 @@ test.afterAll(async () => {
 
 test.beforeEach(() => db.reset());
 
-async function registered(slug: string): Promise<string> {
+async function registered(
+  slug: string,
+  access: AuthClientAccess = { policy: "invite" },
+  stamp: AuthClientWriteStamp = { at: SIGNED_IN_AT, adminId: null },
+): Promise<string> {
   const created = await createAuthClientStore(client).create(
-    { slug, name: slug, redirectUris: [`https://${slug}.example.test/cb`], postLogoutUris: [], secretHash: tokenHash() },
-    SIGNED_IN_AT,
+    { slug, name: slug, redirectUris: [`https://${slug}.example.test/cb`], postLogoutUris: [], secretHash: tokenHash(), access },
+    stamp,
   );
   if (!created.ok) throw created.error;
   return created.data.id;
@@ -61,7 +67,7 @@ async function signedIn(lastSeenAt = SIGNED_IN_AT): Promise<SignedIn> {
 }
 
 async function childOf(parent: SignedIn, clientId: string, role = "member"): Promise<Uint8Array<ArrayBuffer>> {
-  const granted = await createAuthClientGrantStore(client).put({ userId: parent.userId, clientId }, role, SIGNED_IN_AT);
+  const granted = await createAuthClientGrantStore(client).put({ userId: parent.userId, clientId }, role, { at: SIGNED_IN_AT, adminId: null });
   if (!granted.ok) throw granted.error;
   const hash = tokenHash();
   const created = await childSessions.create({ parentId: parent.parentId, clientId, tokenHash: hash, signedInAt: SIGNED_IN_AT });
@@ -137,7 +143,7 @@ test.describe("resolveForClient", () => {
     const [notes, books] = [await registered("notes"), await registered("books")];
     const parent = await signedIn();
     const hash = await childOf(parent, notes);
-    await createAuthClientGrantStore(client).put({ userId: parent.userId, clientId: books }, "member", SIGNED_IN_AT);
+    await createAuthClientGrantStore(client).put({ userId: parent.userId, clientId: books }, "member", { at: SIGNED_IN_AT, adminId: null });
     expect([await resolvedRole(hash, books, SIGNED_IN_AT + 1), await resolvedRole(hash, notes, SIGNED_IN_AT + 1)]).toEqual([null, "member"]);
   });
 
@@ -184,7 +190,7 @@ test.describe("resolveForClient", () => {
     const [notes, books] = [await registered("notes"), await registered("books")];
     const parent = await signedIn();
     const [notesHash, booksHash] = [await childOf(parent, notes), await childOf(parent, books)];
-    await createAuthClientStore(client).setDisabled(notes, true, SIGNED_IN_AT);
+    await createAuthClientStore(client).setDisabled(notes, true, { at: SIGNED_IN_AT, adminId: null });
     await db.binding
       .prepare("DELETE FROM auth_client_grants WHERE user_id = ? AND client_id = ?")
       .bind(convertUuidToBytes(parent.userId), convertUuidToBytes(books))
@@ -196,8 +202,8 @@ test.describe("resolveForClient", () => {
     const notes = await registered("notes");
     const hash = await childOf(await signedIn(), notes);
     const clients = createAuthClientStore(client);
-    await clients.setDisabled(notes, true, SIGNED_IN_AT);
-    await clients.setDisabled(notes, false, SIGNED_IN_AT + 1);
+    await clients.setDisabled(notes, true, { at: SIGNED_IN_AT, adminId: null });
+    await clients.setDisabled(notes, false, { at: SIGNED_IN_AT + 1, adminId: null });
     expect(await resolvedRole(hash, notes, SIGNED_IN_AT + 2)).toBeNull();
   });
 
@@ -230,7 +236,7 @@ test.describe("removal", () => {
     const adaBooks = await childOf(ada, books);
     const graceNotes = await childOf(grace, notes);
     const grants = createAuthClientGrantStore(client);
-    const revoked = await grants.revoke({ userId: ada.userId, clientId: notes });
+    const revoked = await grants.revoke({ userId: ada.userId, clientId: notes }, { at: Date.now(), adminId: null });
     expect({
       revoked,
       grant: await grants.find({ userId: ada.userId, clientId: notes }),
@@ -274,17 +280,119 @@ test.describe("removal", () => {
   });
 });
 
+async function boundRows<T>(statement: string, ...params: unknown[]): Promise<T[]> {
+  return (
+    await db.binding
+      .prepare(statement)
+      .bind(...params)
+      .all<T>()
+  ).results;
+}
+
+test.describe("ensure", () => {
+  async function grantRows(member: { readonly userId: string; readonly clientId: string }) {
+    return boundRows<{ role: string; created_at: number; updated_at: number }>(
+      "SELECT role, created_at, updated_at FROM auth_client_grants WHERE user_id = ? AND client_id = ?",
+      convertUuidToBytes(member.userId),
+      convertUuidToBytes(member.clientId),
+    );
+  }
+
+  test("writes the grant the first time and only reads it the second, leaving one row with its first created_at", async () => {
+    const grants = createAuthClientGrantStore(client);
+    const member = { userId: await signedUp(db, SIGNED_IN_AT), clientId: await registered("notes") };
+    const first = await grants.ensure(member, "member", { at: 2_000, adminId: null });
+    const second = await grants.ensure(member, "viewer", { at: 3_000, adminId: null });
+    expect([first, second, await grantRows(member)]).toEqual([
+      { ok: true, data: { grant: { ...member, role: "member", createdAt: 2_000, updatedAt: 2_000 }, created: true } },
+      { ok: true, data: { grant: { ...member, role: "member", createdAt: 2_000, updatedAt: 2_000 }, created: false } },
+      [{ role: "member", created_at: 2_000, updated_at: 2_000 }],
+    ]);
+  });
+
+  test("leaves a held admin grant's role and stamps alone", async () => {
+    const grants = createAuthClientGrantStore(client);
+    const member = { userId: await signedUp(db, SIGNED_IN_AT), clientId: await registered("notes") };
+    await grants.put(member, "admin", { at: 1_500, adminId: null });
+    expect([await grants.ensure(member, "member", { at: 2_000, adminId: null }), await grantRows(member)]).toEqual([
+      { ok: true, data: { grant: { ...member, role: "admin", createdAt: 1_500, updatedAt: 1_500 }, created: false } },
+      [{ role: "admin", created_at: 1_500, updated_at: 1_500 }],
+    ]);
+  });
+
+  test("two ensures racing for one member write exactly one grant, and both answer it", async () => {
+    const grants = createAuthClientGrantStore(client);
+    const member = { userId: await signedUp(db, SIGNED_IN_AT), clientId: await registered("notes") };
+    const raced = await Promise.all([
+      grants.ensure(member, "member", { at: 2_000, adminId: null }),
+      grants.ensure(member, "member", { at: 2_001, adminId: null }),
+    ]);
+    const rows = await grantRows(member);
+    expect([
+      raced.map((outcome) => (outcome.ok ? outcome.data.created : outcome.error.code)).sort(),
+      raced.map((outcome) => outcome.ok && outcome.data.grant.createdAt),
+      rows.length,
+    ]).toEqual([[false, true], [rows[0]?.created_at, rows[0]?.created_at], 1]);
+  });
+
+  test("refuses a user deleted since as a reference failure, writing no grant", async () => {
+    const member = { userId: await signedUp(db, SIGNED_IN_AT), clientId: await registered("notes") };
+    await db.binding.prepare("DELETE FROM auth_users WHERE id = ?").bind(convertUuidToBytes(member.userId)).run();
+    const ensured = await createAuthClientGrantStore(client).ensure(member, "member", { at: 2_000, adminId: null });
+    expect([!ensured.ok && ensured.error.code, await grantRows(member)]).toEqual(["reference", []]);
+  });
+});
+
+test.describe("access", () => {
+  test("an open client created with a default role reads back open, holding that role", async () => {
+    const clients = createAuthClientStore(client);
+    const created = await clients.create(
+      {
+        slug: "notes",
+        name: "Notes",
+        redirectUris: ["https://notes.example.test/cb"],
+        postLogoutUris: [],
+        secretHash: tokenHash(),
+        access: { policy: "open", defaultRole: "member" },
+      },
+      { at: SIGNED_IN_AT, adminId: null },
+    );
+    if (!created.ok) throw created.error;
+    const found = await clients.findById(created.data.id);
+    expect(found.ok && found.data?.access).toEqual({ policy: "open", defaultRole: "member" });
+  });
+
+  test("switching an open client to invite clears its default_role column, and it reads back invite", async () => {
+    const clients = createAuthClientStore(client);
+    const notes = await registered("notes");
+    const opened = await clients.setAccess(notes, { policy: "open", defaultRole: "member" }, { at: 2_000, adminId: null });
+    const closed = await clients.setAccess(notes, { policy: "invite" }, { at: 3_000, adminId: null });
+    const found = await clients.findById(notes);
+    expect([
+      opened,
+      closed,
+      await boundRows("SELECT access_policy, default_role, updated_at FROM auth_clients WHERE id = ?", convertUuidToBytes(notes)),
+      found.ok && found.data?.access,
+    ]).toEqual([
+      { ok: true, data: true },
+      { ok: true, data: true },
+      [{ access_policy: "invite", default_role: null, updated_at: 3_000 }],
+      { policy: "invite" },
+    ]);
+  });
+});
+
 test.describe("secret rotation", () => {
   test("refuses a second rotation while the previous secret is live, leaving both hashes as the first wrote them, until it is retired", async () => {
     const clients = createAuthClientStore(client);
     const notes = await registered("notes");
-    const first = await clients.rotateSecret(notes, tokenHash(), SIGNED_IN_AT);
+    const first = await clients.rotateSecret(notes, tokenHash(), { at: SIGNED_IN_AT, adminId: null });
     const afterFirst = await clients.findById(notes);
-    const second = await clients.rotateSecret(notes, tokenHash(), SIGNED_IN_AT + 1);
+    const second = await clients.rotateSecret(notes, tokenHash(), { at: SIGNED_IN_AT + 1, adminId: null });
     const afterSecond = await clients.findById(notes);
-    await clients.retirePreviousSecret(notes, SIGNED_IN_AT + 2);
-    const third = await clients.rotateSecret(notes, tokenHash(), SIGNED_IN_AT + 3);
-    const unknown = await clients.rotateSecret(generateUuidv7(), tokenHash(), SIGNED_IN_AT);
+    await clients.retirePreviousSecret(notes, { at: SIGNED_IN_AT + 2, adminId: null });
+    const third = await clients.rotateSecret(notes, tokenHash(), { at: SIGNED_IN_AT + 3, adminId: null });
+    const unknown = await clients.rotateSecret(generateUuidv7(), tokenHash(), { at: SIGNED_IN_AT, adminId: null });
     expect([first, second, afterSecond, third, unknown]).toEqual([
       { ok: true, data: "changed" },
       { ok: true, data: "previous-secret-live" },
@@ -306,5 +414,361 @@ test.describe("tombstones", () => {
     if (!rest.ok) throw rest.error;
     expect([...first.data, ...rest.data].map((tombstone) => tombstone.userId)).toEqual(users);
     expect([first.data.length, rest.data.length]).toEqual([2, 1]);
+  });
+});
+
+interface EventRow {
+  readonly action: string;
+  readonly client: string;
+  readonly user: string | null;
+  readonly admin: string | null;
+  readonly at: number;
+}
+
+const hexOf = (uuid: string) => uuid.replaceAll("-", "");
+
+async function eventRows(): Promise<EventRow[]> {
+  return boundRows<EventRow>(
+    `SELECT action, lower(hex(client_id)) AS client,
+            CASE WHEN user_id IS NULL THEN NULL ELSE lower(hex(user_id)) END AS user,
+            CASE WHEN admin_id IS NULL THEN NULL ELSE lower(hex(admin_id)) END AS admin, at
+       FROM auth_client_events ORDER BY id`,
+  );
+}
+
+function recorded(
+  action: string,
+  clientId: string,
+  at: number,
+  who: { readonly userId?: string; readonly adminId?: string | null } = {},
+): EventRow {
+  return {
+    action,
+    client: hexOf(clientId),
+    user: who.userId === undefined ? null : hexOf(who.userId),
+    admin: who.adminId === undefined || who.adminId === null ? null : hexOf(who.adminId),
+    at,
+  };
+}
+
+async function grantRowsOf(member: { readonly userId: string; readonly clientId: string }) {
+  return boundRows<{ role: string }>(
+    "SELECT role FROM auth_client_grants WHERE user_id = ? AND client_id = ?",
+    convertUuidToBytes(member.userId),
+    convertUuidToBytes(member.clientId),
+  );
+}
+
+test.describe("client events", () => {
+  const ADMIN_ID = generateUuidv7();
+  const byAdmin = (at: number): AuthClientWriteStamp => ({ at, adminId: ADMIN_ID });
+
+  test("create records client-created with the stamp's administrator, in the batch that wrote the client", async () => {
+    const notes = await registered("notes", { policy: "invite" }, byAdmin(2_000));
+    expect(await eventRows()).toEqual([recorded("client-created", notes, 2_000, { adminId: ADMIN_ID })]);
+  });
+
+  const clientWrites: {
+    readonly name: string;
+    readonly write: (clients: ReturnType<typeof createAuthClientStore>, id: string) => Promise<unknown>;
+    readonly actions: readonly string[];
+  }[] = [
+    {
+      name: "setUris",
+      write: (c, id) => c.setUris(id, { redirectUris: ["https://notes.example.test/new"], postLogoutUris: [] }, byAdmin(2_000)),
+      actions: ["client-updated"],
+    },
+    { name: "rotateSecret", write: (c, id) => c.rotateSecret(id, tokenHash(), byAdmin(2_000)), actions: ["secret-rotated"] },
+    {
+      name: "retirePreviousSecret",
+      write: async (c, id) => {
+        await c.rotateSecret(id, tokenHash(), byAdmin(2_000));
+        return c.retirePreviousSecret(id, byAdmin(2_000));
+      },
+      actions: ["secret-rotated", "secret-retired"],
+    },
+    { name: "setDisabled(true)", write: (c, id) => c.setDisabled(id, true, byAdmin(2_000)), actions: ["client-disabled"] },
+    {
+      name: "setDisabled(false)",
+      write: async (c, id) => {
+        await c.setDisabled(id, true, byAdmin(2_000));
+        return c.setDisabled(id, false, byAdmin(2_000));
+      },
+      actions: ["client-disabled", "client-enabled"],
+    },
+    {
+      name: "setAccess",
+      write: (c, id) => c.setAccess(id, { policy: "open", defaultRole: "member" }, byAdmin(2_000)),
+      actions: ["client-access-changed"],
+    },
+  ];
+
+  for (const { name, write, actions } of clientWrites) {
+    test(`${name} records ${actions.at(-1)} for the client with the stamp's administrator and no account`, async () => {
+      const notes = await registered("notes");
+      await write(createAuthClientStore(client), notes);
+      expect(await eventRows()).toEqual([
+        recorded("client-created", notes, SIGNED_IN_AT),
+        ...actions.map((action) => recorded(action, notes, 2_000, { adminId: ADMIN_ID })),
+      ]);
+    });
+  }
+
+  test("an update that matches a client records its event though it sets what the client already holds", async () => {
+    const notes = await registered("notes");
+    expect([await createAuthClientStore(client).setAccess(notes, { policy: "invite" }, byAdmin(2_000)), await eventRows()]).toEqual([
+      { ok: true, data: true },
+      [recorded("client-created", notes, SIGNED_IN_AT), recorded("client-access-changed", notes, 2_000, { adminId: ADMIN_ID })],
+    ]);
+  });
+
+  test("put records grant-added for a new grant and grant-role-changed for a new role, naming the account and the administrator", async () => {
+    const member = { userId: await signedUp(db, SIGNED_IN_AT), clientId: await registered("notes") };
+    const grants = createAuthClientGrantStore(client);
+    await grants.put(member, "member", byAdmin(2_000));
+    await grants.put(member, "admin", byAdmin(3_000));
+    expect((await eventRows()).slice(1)).toEqual([
+      recorded("grant-added", member.clientId, 2_000, { userId: member.userId, adminId: ADMIN_ID }),
+      recorded("grant-role-changed", member.clientId, 3_000, { userId: member.userId, adminId: ADMIN_ID }),
+    ]);
+  });
+
+  test("revoke records grant-revoked, naming the account and the administrator", async () => {
+    const member = { userId: await signedUp(db, SIGNED_IN_AT), clientId: await registered("notes") };
+    const grants = createAuthClientGrantStore(client);
+    await grants.put(member, "member", byAdmin(2_000));
+    expect([await grants.revoke(member, byAdmin(3_000)), (await eventRows()).at(-1)]).toEqual([
+      { ok: true, data: true },
+      recorded("grant-revoked", member.clientId, 3_000, { userId: member.userId, adminId: ADMIN_ID }),
+    ]);
+  });
+
+  test.describe("records nothing for a write that changed nothing", () => {
+    test("put at the role already held", async () => {
+      const member = { userId: await signedUp(db, SIGNED_IN_AT), clientId: await registered("notes") };
+      const grants = createAuthClientGrantStore(client);
+      await grants.put(member, "member", byAdmin(2_000));
+      const before = await eventRows();
+      expect([await grants.put(member, "member", byAdmin(3_000)), await eventRows()]).toEqual([{ ok: true, data: undefined }, before]);
+    });
+
+    test("revoke of a grant not held", async () => {
+      const member = { userId: await signedUp(db, SIGNED_IN_AT), clientId: await registered("notes") };
+      const before = await eventRows();
+      expect([await createAuthClientGrantStore(client).revoke(member, byAdmin(2_000)), await eventRows()]).toEqual([
+        { ok: true, data: false },
+        before,
+      ]);
+    });
+
+    test("ensure called twice, which records one grant-added", async () => {
+      const member = { userId: await signedUp(db, SIGNED_IN_AT), clientId: await registered("notes") };
+      const grants = createAuthClientGrantStore(client);
+      await grants.ensure(member, "member", byAdmin(2_000));
+      await grants.ensure(member, "member", byAdmin(3_000));
+      expect((await eventRows()).slice(1)).toEqual([recorded("grant-added", member.clientId, 2_000, { userId: member.userId, adminId: ADMIN_ID })]);
+    });
+
+    test("an update of a client that does not exist", async () => {
+      expect([
+        await createAuthClientStore(client).setUris(
+          generateUuidv7(),
+          { redirectUris: ["https://x.example.test/"], postLogoutUris: [] },
+          byAdmin(2_000),
+        ),
+        await eventRows(),
+      ]).toEqual([{ ok: true, data: false }, []]);
+    });
+  });
+
+  test.describe("records nothing for a write that failed", () => {
+    test("a create refused for a slug another client holds", async () => {
+      const notes = await registered("notes");
+      const second = await createAuthClientStore(client).create(
+        {
+          slug: "notes",
+          name: "Again",
+          redirectUris: ["https://notes.example.test/cb"],
+          postLogoutUris: [],
+          secretHash: tokenHash(),
+          access: { policy: "invite" },
+        },
+        byAdmin(2_000),
+      );
+      expect([!second.ok && second.error.code, await eventRows()]).toEqual(["conflict", [recorded("client-created", notes, SIGNED_IN_AT)]]);
+    });
+
+    test("a put for an account deleted since", async () => {
+      const member = { userId: await signedUp(db, SIGNED_IN_AT), clientId: await registered("notes") };
+      await db.binding.prepare("DELETE FROM auth_users WHERE id = ?").bind(convertUuidToBytes(member.userId)).run();
+      const put = await createAuthClientGrantStore(client).put(member, "member", byAdmin(2_000));
+      expect([!put.ok && put.error.code, await eventRows()]).toEqual(["reference", [recorded("client-created", member.clientId, SIGNED_IN_AT)]]);
+    });
+
+    test("a rotation refused while the previous secret is live", async () => {
+      const notes = await registered("notes");
+      const clients = createAuthClientStore(client);
+      await clients.rotateSecret(notes, tokenHash(), byAdmin(2_000));
+      const before = await eventRows();
+      expect([await clients.rotateSecret(notes, tokenHash(), byAdmin(3_000)), await eventRows()]).toEqual([
+        { ok: true, data: "previous-secret-live" },
+        before,
+      ]);
+    });
+  });
+
+  test("an account's deletion removes its grant with no event, and keeps the grant events naming it", async () => {
+    const member = { userId: await signedUp(db, SIGNED_IN_AT), clientId: await registered("notes") };
+    await createAuthClientGrantStore(client).put(member, "member", byAdmin(2_000));
+    const before = await eventRows();
+    await db.binding.prepare("DELETE FROM auth_users WHERE id = ?").bind(convertUuidToBytes(member.userId)).run();
+    expect([await grantRowsOf(member), await eventRows()]).toEqual([[], before]);
+  });
+
+  test("deleting a client deletes its events and leaves another client's", async () => {
+    const [notes, books] = [await registered("notes"), await registered("books")];
+    await db.binding.prepare("DELETE FROM auth_clients WHERE id = ?").bind(convertUuidToBytes(notes)).run();
+    expect(await eventRows()).toEqual([recorded("client-created", books, SIGNED_IN_AT)]);
+  });
+
+  test("listByClient answers one client's events newest first, and pages past its limit through `after` to the end", async () => {
+    const [notes, books] = [await registered("notes"), await registered("books")];
+    const clients = createAuthClientStore(client);
+    for (const at of [2_000, 3_000, 4_000, 5_000]) {
+      await clients.setUris(notes, { redirectUris: [`https://notes.example.test/${at}`], postLogoutUris: [] }, byAdmin(at));
+    }
+    await clients.setUris(books, { redirectUris: ["https://books.example.test/x"], postLogoutUris: [] }, byAdmin(6_000));
+    const events = createAuthClientEventStore(client);
+    const pages: number[][] = [];
+    let after: string | undefined;
+    for (;;) {
+      const page = await events.listByClient(notes, after === undefined ? { limit: 2 } : { limit: 2, after });
+      if (!page.ok) throw page.error;
+      if (page.data.length === 0) break;
+      pages.push(page.data.map((event) => event.at));
+      after = page.data.at(-1)?.id;
+    }
+    expect(pages).toEqual([[5_000, 4_000], [3_000, 2_000], [SIGNED_IN_AT]]);
+  });
+
+  test("listByClient reaches its rows through auth_client_events_client_id, in its order, with no scan or sort", async () => {
+    const fragments: SqlFragment[] = [];
+    const recording: D1Client = { ...client, query: (fragment) => (fragments.push(fragment), client.query(fragment)) };
+    const events = createAuthClientEventStore(recording);
+    await events.listByClient(generateUuidv7());
+    await events.listByClient(generateUuidv7(), { after: generateUuidv7() });
+    const plans = await Promise.all(fragments.map((fragment) => explainPlan(db, fragment.text, fragment.params)));
+    expect(
+      plans.map((plan) => ({
+        index: hasIndexLookup(plan, "auth_client_events_client_id"),
+        scan: hasTableScan(plan, "auth_client_events"),
+        sorted: plan.some((step) => step.detail.includes("TEMP B-TREE")),
+      })),
+    ).toEqual([
+      { index: true, scan: false, sorted: false },
+      { index: true, scan: false, sorted: false },
+    ]);
+  });
+
+  test("purgeAuthClientEvents deletes the events minted at or before the cutoff by their id, keeps a newer one, and reports the purge", async () => {
+    const AT = 1_700_000_000_000;
+    const TTL = 30 * 86_400_000;
+    const notes = await registered("notes");
+    await db.binding.prepare("DELETE FROM auth_client_events").run();
+    for (const minted of [AT - TTL - 86_400_000, AT - TTL, AT - TTL + 1]) {
+      await db.binding
+        .prepare("INSERT INTO auth_client_events (id, client_id, action, at) VALUES (?, ?, 'client-updated', ?)")
+        .bind(createUuidv7Bytes({ now: () => minted })(), convertUuidToBytes(notes), minted)
+        .run();
+    }
+    expect([await purgeAuthClientEvents(client, AT, { eventTtlMs: TTL }), (await eventRows()).map((row) => row.at)]).toEqual([
+      { ok: true, data: { deleted: 2, complete: true } },
+      [AT - TTL + 1],
+    ]);
+  });
+});
+
+test.describe("grantOpenDefault", () => {
+  async function openClient(defaultRole = "member"): Promise<string> {
+    return registered("notes", { policy: "open", defaultRole });
+  }
+
+  async function grantAutos(): Promise<EventRow[]> {
+    return (await eventRows()).filter((row) => row.action === "grant-auto");
+  }
+
+  test("grants an account with no grant the open client's default role, recording one grant-auto with no administrator", async () => {
+    const member = { userId: await signedUp(db, SIGNED_IN_AT), clientId: await openClient() };
+    expect([await createAuthClientGrantStore(client).grantOpenDefault(member, 2_000), await grantRowsOf(member), await grantAutos()]).toEqual([
+      { ok: true, data: { ...member, role: "member", createdAt: 2_000, updatedAt: 2_000 } },
+      [{ role: "member" }],
+      [recorded("grant-auto", member.clientId, 2_000, { userId: member.userId })],
+    ]);
+  });
+
+  test("writes the default role the client holds at write time, not the one a request read before it changed", async () => {
+    const member = { userId: await signedUp(db, SIGNED_IN_AT), clientId: await openClient("member") };
+    const read = await createAuthClientStore(client).findById(member.clientId);
+    await createAuthClientStore(client).setAccess(member.clientId, { policy: "open", defaultRole: "editor" }, { at: 2_000, adminId: null });
+    const granted = await createAuthClientGrantStore(client).grantOpenDefault(member, 3_000);
+    expect([read.ok && read.data?.access, granted.ok && granted.data?.role, await grantRowsOf(member)]).toEqual([
+      { policy: "open", defaultRole: "member" },
+      "editor",
+      [{ role: "editor" }],
+    ]);
+  });
+
+  for (const { name, close, action } of [
+    {
+      name: "switched to invite",
+      close: (id: string) => createAuthClientStore(client).setAccess(id, { policy: "invite" }, { at: 2_000, adminId: null }),
+      action: "client-access-changed",
+    },
+    {
+      name: "disabled",
+      close: (id: string) => createAuthClientStore(client).setDisabled(id, true, { at: 2_000, adminId: null }),
+      action: "client-disabled",
+    },
+  ]) {
+    test(`writes no grant and no grant-auto for a client ${name} after a request read it open`, async () => {
+      const member = { userId: await signedUp(db, SIGNED_IN_AT), clientId: await openClient() };
+      const read = await createAuthClientStore(client).findById(member.clientId);
+      await close(member.clientId);
+      expect([
+        read.ok && read.data?.access.policy,
+        await createAuthClientGrantStore(client).grantOpenDefault(member, 3_000),
+        await grantRowsOf(member),
+        (await eventRows()).map((row) => row.action),
+      ]).toEqual(["open", { ok: true, data: null }, [], ["client-created", action]]);
+    });
+  }
+
+  test("answers a grant already held unchanged, recording nothing", async () => {
+    const member = { userId: await signedUp(db, SIGNED_IN_AT), clientId: await openClient() };
+    await createAuthClientGrantStore(client).put(member, "admin", { at: 1_500, adminId: null });
+    const before = await eventRows();
+    expect([await createAuthClientGrantStore(client).grantOpenDefault(member, 2_000), await eventRows()]).toEqual([
+      { ok: true, data: { ...member, role: "admin", createdAt: 1_500, updatedAt: 1_500 } },
+      before,
+    ]);
+  });
+
+  test("two calls racing for one account write one grant and one grant-auto, and both answer it", async () => {
+    const member = { userId: await signedUp(db, SIGNED_IN_AT), clientId: await openClient() };
+    const grants = createAuthClientGrantStore(client);
+    const raced = await Promise.all([grants.grantOpenDefault(member, 2_000), grants.grantOpenDefault(member, 2_001)]);
+    const rows = await boundRows<{ created_at: number }>("SELECT created_at FROM auth_client_grants");
+    expect([raced.map((outcome) => outcome.ok && outcome.data?.createdAt), rows.length, (await grantAutos()).length]).toEqual([
+      [rows[0]?.created_at, rows[0]?.created_at],
+      1,
+      1,
+    ]);
+  });
+
+  test("refuses an account deleted since as a reference failure, recording no grant-auto", async () => {
+    const member = { userId: await signedUp(db, SIGNED_IN_AT), clientId: await openClient() };
+    await db.binding.prepare("DELETE FROM auth_users WHERE id = ?").bind(convertUuidToBytes(member.userId)).run();
+    const granted = await createAuthClientGrantStore(client).grantOpenDefault(member, 2_000);
+    expect([!granted.ok && granted.error.code, await grantRowsOf(member), await grantAutos()]).toEqual(["reference", [], []]);
   });
 });

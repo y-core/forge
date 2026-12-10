@@ -19,6 +19,7 @@ import type { CsrfFailure, CsrfPolicyOptions } from "../../form/types";
 import { requestLog } from "../../logging/request-logger";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
+import { createSecurityHeaders } from "../../security/headers";
 import { cfHeadersTrustedCtx } from "../../security/request-id";
 import { sessionCtx, createSessionMiddleware } from "../../session/session";
 import { createTestContext, nullLogger } from "../../testing/context";
@@ -97,6 +98,7 @@ import { listAuthEnrollmentPaths, createAuthPaths } from "./paths";
 import { AUTH_TOTP_SETUP_RESTARTED } from "./resolve";
 import { defineAuthRoutes } from "./routes";
 import type { AuthAdminGuardOptions, AuthIdentity, AuthRequestServices, AuthTurnstileOptions, AuthWebOptions } from "./types";
+import type { AuthJourneyOptions } from "./types";
 import { AUTH_ADMIN_USER_EDIT_ID } from "./views/admin-user-edit";
 import {
   admitAuthIdentity,
@@ -7461,5 +7463,68 @@ describe("an admitted request whose session holds no token", () => {
     ]);
     const res = await app.request("/admin/elevate", formBody({ confirm: "yes" }));
     expect({ status: res.status, location: res.headers.get("location"), claimed }).toEqual({ status: 303, location: "/auth/signin", claimed: [] });
+  });
+});
+
+describe("a sign-in journey's refused submission declares its client in form-action", () => {
+  const AUTHORIZE_NEXT = "/authorize?client_id=c1&redirect_uri=https%3A%2F%2Fnotes.example.test%2Fauth%2Fcallback&state=s";
+  const withNext = (path: string) => `${path}?next=${encodeURIComponent(AUTHORIZE_NEXT)}`;
+
+  function journeyApp(path: string, action: (options: AuthWebOptions) => TestAction, signin: AuthSigninFlow, seed: Seed = {}) {
+    const asked: string[] = [];
+    const journey: AuthJourneyOptions = {
+      resolveClient: async (_c, next) => (asked.push(next), { name: "Notes", origin: "https://notes.example.test" }),
+      resolveReturn: async () => null,
+    };
+    const services = createFakeAuthServices({ sessions: actionSessions, signin });
+    const app = actionApp(seed);
+    app.use("*", createSecurityHeaders());
+    mapHandler(app, "POST", path, action(postingOptions({ resolveServices: () => services, journey })));
+    return { app, asked };
+  }
+
+  async function answerOf(res: Response) {
+    const body = await res.text();
+    return {
+      status: res.status,
+      location: res.headers.get("location"),
+      formAction: /form-action [^;]*/.exec(res.headers.get("content-security-policy") ?? "")?.[0],
+      appName: textOf(body, "span", 'data-ref="journey-app-name"'),
+    };
+  }
+
+  it("answers a wrong verify code at 422 naming the app, reading the client once and listing its origin", async () => {
+    const signin = createFakeAuthSigninFlow({ complete: async () => err("unrecognized") });
+    const { app, asked } = journeyApp("/auth/verify", (options) => createVerifyActions(options).submit, signin, {
+      pendingEmail: "grace@example.com",
+    });
+    const res = await app.request(withNext("/auth/verify"), solvedBody("auth-verify", { code: "123456" }));
+    expect({ answer: await answerOf(res), asked }).toEqual({
+      answer: { status: 422, location: null, formAction: "form-action 'self' https://notes.example.test", appName: "Notes" },
+      asked: [AUTHORIZE_NEXT],
+    });
+  });
+
+  it("answers a refused sign-in address at 422 naming the app, reading the client once and listing its origin", async () => {
+    const { app, asked } = journeyApp("/auth/signin", (options) => createSigninActions(options).signinSubmit, createFakeAuthSigninFlow());
+    const res = await app.request(withNext("/auth/signin"), solvedBody("auth-signin", { email: "not-an-address" }));
+    expect({ answer: await answerOf(res), asked }).toEqual({
+      answer: { status: 422, location: null, formAction: "form-action 'self' https://notes.example.test", appName: "Notes" },
+      asked: [AUTHORIZE_NEXT],
+    });
+  });
+
+  it("reads no client when the verify code is accepted and the answer is a redirect", async () => {
+    const signin = createFakeAuthSigninFlow({
+      complete: async () => ok({ user: signedIn, kind: "email-otp" as const, resolution: { status: "satisfied" as const } }),
+    });
+    const { app, asked } = journeyApp("/auth/verify", (options) => createVerifyActions(options).submit, signin, {
+      pendingEmail: "grace@example.com",
+    });
+    const res = await app.request(withNext("/auth/verify"), solvedBody("auth-verify", { code: "123456" }));
+    expect({ answer: await answerOf(res), asked }).toEqual({
+      answer: { status: 303, location: AUTHORIZE_NEXT, formAction: "form-action 'self'", appName: "" },
+      asked: [],
+    });
   });
 });

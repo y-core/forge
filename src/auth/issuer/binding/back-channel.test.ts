@@ -120,6 +120,8 @@ describe("createAuthBackChannelService — the injected clock", () => {
       secret_hash: notes.client.secretHash,
       previous_secret_hash: null,
       disabled_at: null,
+      access_policy: "invite",
+      default_role: null,
       created_at: AT,
       updated_at: AT,
     };
@@ -168,6 +170,8 @@ describe("createAuthBackChannelService — the parent is held to the host's sess
       secret_hash: notes.client.secretHash,
       previous_secret_hash: notes.client.previousSecretHash,
       disabled_at: null,
+      access_policy: "invite",
+      default_role: null,
       created_at: AT,
       updated_at: AT,
     };

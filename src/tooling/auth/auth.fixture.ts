@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
 
 import { openBunD1 } from "../../testing/d1/bun";
 import type { TestD1 } from "../../testing/d1/bun";
@@ -36,6 +37,42 @@ export function authHostRoot(): string {
   const root = tempRoot("forge-auth-host-");
   const { path, text } = minimalWranglerConfig(root, { name: "auth-forge" });
   writeFileSync(path, text, "utf-8");
+  return root;
+}
+
+/** The hex slots `testsAuthHostRoot` commits as the `AUTH_KEY` root's fixtures. */
+export const TESTS_AUTH_KEY_SLOTS = { AUTH_KEY_A: "0123456789abcdef".repeat(4), AUTH_KEY_B: "fedcba9876543210".repeat(4) } as const;
+
+const TESTS_ROOTS = {
+  auth: ['AUTH_KEY: { kind: "root", domain: "auth", guards: [{ kind: "at-rest" }] },'],
+  none: ['APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] },'],
+  two: [
+    'AUTH_KEY: { kind: "root", domain: "auth", guards: [{ kind: "at-rest" }] },',
+    'SESSION_KEY: { kind: "root", domain: "auth", guards: [{ kind: "at-rest" }] },',
+  ],
+} as const;
+
+/** An auth host's root whose committed fixtures hold one `auth`-domain root, `AUTH_KEY`; under `none` an `app` root only, under `two` a second `auth` root. */
+export function testsAuthHostRoot(shape: "auth" | "none" | "two" = "auth"): string {
+  const root = tempRoot("forge-auth-tests-host-");
+  const declared = TESTS_ROOTS[shape];
+  const names = declared.map((line) => line.slice(0, line.indexOf(":")));
+  const vars = Object.fromEntries(names.map((name) => [`${name}_ACTIVE`, "A"]));
+  const { path, text } = minimalWranglerConfig(root, { name: "auth-forge", vars });
+  writeFileSync(path, text, "utf-8");
+  mkdirSync(join(root, "src", "app"), { recursive: true });
+  writeFileSync(
+    join(root, "src", "app", "secrets.ts"),
+    `import { defineSecrets } from ${JSON.stringify(secretsSource)};\n\nexport default defineSecrets({\n  ${declared.join("\n  ")}\n});\n`,
+  );
+  const [slotA, slotB] = [TESTS_AUTH_KEY_SLOTS.AUTH_KEY_A, TESTS_AUTH_KEY_SLOTS.AUTH_KEY_B];
+  const fixtures = Object.fromEntries(
+    names.flatMap((name, index) => [
+      [`${name}_A`, index === 0 ? slotA : slotB],
+      [`${name}_B`, index === 0 ? slotB : slotA],
+    ]),
+  );
+  writeFileSync(join(root, "src", "app", "secrets.fixtures.ts"), `export default ${JSON.stringify(fixtures)};\n`);
   return root;
 }
 
@@ -92,11 +129,13 @@ export function authIo(d1: TestD1, env?: Record<string, string>): FakeDbIo {
   return io;
 }
 
-/** Runs `forge auth …argv` in process, answering the buffered streams and the exit code. */
-export async function runAuth(io: FakeDbIo, argv: string[]): Promise<ReturnType<typeof bufferedIO>> {
+/** Runs `forge auth …argv` in process, with `input` piped in on stdin when given, answering the buffered streams and the exit code. */
+export async function runAuth(io: FakeDbIo, argv: string[], input?: string): Promise<ReturnType<typeof bufferedIO>> {
   const cli = bufferedIO();
+  const piped = new PassThrough();
+  piped.end(input ?? "");
   try {
-    await execute(createAuthCommands({ io }), argv, cli);
+    await execute(createAuthCommands({ io }, { input: piped }), argv, cli);
   } catch (thrown) {
     if ((thrown as Error).message !== "exit 1") throw thrown;
   }

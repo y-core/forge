@@ -1,6 +1,8 @@
 import { sanitizeRedirectPath } from "../../http/redirect-path";
+import { isSerializedHttpsOrigin } from "../../security/url";
 import { AUTH_FRESH_STEP_UP_MS, AUTH_SESSION_MAX_MS } from "../config";
 import { resolveAuthLimit } from "../limits";
+import { resolveAuthPublicOrigin } from "../web/options";
 import { assertAuthClientId, resolveAuthBackChannelTimeout, relyingFallbackLogger } from "./back-channel";
 import type { AuthRelyingRouteOptions, AuthRelyingRoutes, AuthRelyingSettings } from "./types";
 
@@ -8,17 +10,18 @@ const OPERATION = "registerAuthRelying";
 
 const STEP_UP_MIN_MS = 1_000;
 
-function assertIssuer(issuer: string): void {
-  const url = URL.canParse(issuer) ? new URL(issuer) : null;
-  if (url?.protocol === "https:" && url.origin === issuer) return;
+/** Throws unless `issuer` is the auth host's serialized https origin. @internal */
+export function assertAuthIssuer(operation: string, issuer: string): void {
+  if (isSerializedHttpsOrigin(issuer)) return;
   throw new Error(
-    `${OPERATION}: \`issuer\` must be the auth host's https origin, such as "https://auth.example.com", with no path or trailing slash — a callback's \`iss\` is compared to it character for character.`,
+    `${operation}: \`issuer\` must be the auth host's https origin, such as "https://auth.example.com", with no path or trailing slash — a callback's \`iss\` is compared to it character for character.`,
   );
 }
 
-function assertPath(option: string, path: string): string {
+/** Throws unless `path` is a same-origin path starting with `/`, answering it unchanged. @internal */
+export function assertAuthRelyingPath(operation: string, option: string, path: string): string {
   if (sanitizeRedirectPath(path, "") === path) return path;
-  throw new Error(`${OPERATION}: \`${option}\` must be a same-origin path starting with "/" (got ${JSON.stringify(path)}).`);
+  throw new Error(`${operation}: \`${option}\` must be a same-origin path starting with "/" (got ${JSON.stringify(path)}).`);
 }
 
 function stepUpMaxAge(requested: number | undefined): number {
@@ -41,19 +44,20 @@ export function resolveAuthRelyingSettings<Bindings>(
   routes: AuthRelyingRoutes,
 ): AuthRelyingSettings<Bindings> {
   assertAuthClientId(OPERATION, options.services.client.clientId);
-  assertIssuer(options.issuer);
-  const authorizePath = assertPath("issuerPaths.authorize", options.issuerPaths?.authorize ?? "/authorize");
-  const signoutPath = assertPath("issuerPaths.signout", options.issuerPaths?.signout ?? "/signout");
+  const authorizePath = assertAuthRelyingPath(OPERATION, "issuerPaths.authorize", options.issuerPaths?.authorize ?? "/authorize");
+  const signoutPath = assertAuthRelyingPath(OPERATION, "issuerPaths.signout", options.issuerPaths?.signout ?? "/signout");
   const logger = options.logger ?? (() => relyingFallbackLogger);
+  const { issuer } = options.services;
   return {
     options,
-    issuer: options.issuer,
-    authorizeUrl: `${options.issuer}${authorizePath}`,
-    signoutUrl: `${options.issuer}${signoutPath}`,
+    issuer,
+    authorizeUrl: `${issuer}${authorizePath}`,
+    signoutUrl: `${issuer}${signoutPath}`,
     callbackPath: routes.callback.href(),
+    publicOrigin: resolveAuthPublicOrigin(OPERATION, options.publicOrigin),
     stepUpMaxAge: stepUpMaxAge(options.stepUpMaxAgeMs),
-    settledPath: assertPath("settledPath", options.settledPath ?? "/"),
-    signedOutPath: assertPath("signedOutPath", options.signedOutPath ?? "/"),
+    settledPath: assertAuthRelyingPath(OPERATION, "settledPath", options.settledPath ?? "/"),
+    signedOutPath: assertAuthRelyingPath(OPERATION, "signedOutPath", options.signedOutPath ?? "/"),
     returnParam: options.returnParam ?? "next",
     timeoutMs: resolveAuthBackChannelTimeout(OPERATION, options.timeoutMs),
     logger,

@@ -1,5 +1,13 @@
 export type { FakeAuthFactor, FakeAuthUser } from "./types";
 export { createFakeAuthD1 } from "./auth-fakes";
+export type {
+  FakeAuthBackChannel,
+  FakeAuthBackChannelCall,
+  FakeAuthBackChannelFault,
+  FakeAuthBackChannelOptions,
+  FakeAuthBackChannelState,
+} from "./types";
+export { createFakeAuthBackChannel } from "./back-channel";
 export type { CollectedExecutionContext, TestContextOptions } from "./types";
 export { collectExecutionContext, createTestContext, createFakeExecutionContext, nullLogger } from "./context";
 export { issueTestCsrfToken } from "./csrf";

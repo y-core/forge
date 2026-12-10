@@ -6,7 +6,7 @@ import { confirm } from "../../cli/confirm";
 import { CliError } from "../../cli/errors";
 import { captureTimeTravelBookmark } from "../bookmark";
 import { wranglerHistoryTable } from "../config";
-import { resolveConfirmPrinter } from "../context";
+import { describeDbLocation, resolveConfirmPrinter } from "../context";
 import { executeSql, queryRows, queryRowsIfTable } from "../d1";
 import { composesRelyingAuth, declaredAppSchemas } from "../declared";
 import { refuseSchemaDrift, schemaDrift } from "../drift";
@@ -21,7 +21,7 @@ import { certifyFingerprintSql, compareChecksums, RECORDED_CHECKSUM_SELECT, toRe
 import { ensureCompanionTables } from "./companions";
 import { migrationsDigest, readMigrations } from "./files";
 import { schemaFingerprint } from "./fingerprint";
-import { formatLintFinding, lintCentralMigration, lintCentralSchema, lintMigrations } from "./lint";
+import { formatLintFinding, lintCentralMigrations, lintCentralSchema, lintMigrations } from "./lint";
 import { acquireApplyLock } from "./lock";
 import { planApply } from "./plan";
 import { rehearseMigrations } from "./rehearse";
@@ -38,10 +38,7 @@ function enforceLint(findings: readonly LintFinding[]): void {
 function lintAppMigrations(run: DbRunContext, pending: readonly Migration[]): LintFinding[] {
   if (!composesRelyingAuth(run)) return lintMigrations(pending);
   const schemaFiles = declaredAppSchemas(run).flatMap((source) => readDesiredState(run.io, source)?.files ?? []);
-  return [
-    ...schemaFiles.flatMap((file) => lintCentralSchema(file, run.io.readText(file))),
-    ...pending.flatMap((migration) => lintCentralMigration(migration.path, migration.sql)),
-  ];
+  return [...schemaFiles.flatMap((file) => lintCentralSchema(file, run.io.readText(file))), ...lintCentralMigrations(pending)];
 }
 
 async function confirmApply(run: DbRunContext, plan: ApplyPlan, bookmarked: boolean, findings: readonly MigrationFinding[]): Promise<void> {
@@ -67,7 +64,7 @@ async function confirmApply(run: DbRunContext, plan: ApplyPlan, bookmarked: bool
 function refuseDrift(run: DbRunContext, drift: readonly string[]): never {
   throw new CliError(
     "invalid-args",
-    `${run.home.database} (${run.config.target.place}) has applied migrations that are no longer on disk:\n  ${drift.join("\n  ")}\nRestore the file from version control, or reset the database; forge will not apply over an unknown history.`,
+    `${describeDbLocation(run)} has applied migrations that are no longer on disk:\n  ${drift.join("\n  ")}\nRestore the file from version control, or reset the database; forge will not apply over an unknown history.`,
   );
 }
 
@@ -75,7 +72,7 @@ function refuseEditedHistory(run: DbRunContext, mismatched: readonly string[]): 
   if (mismatched.length === 0) return;
   throw new CliError(
     "invalid-args",
-    `${run.home.database} (${run.config.target.place}) has applied migrations whose files were edited after they were applied:\n  ${mismatched.join("\n  ")}\nRestore each file from version control to the bytes _forge_migrations recorded, or reset the database; forge will not apply over an edited history.`,
+    `${describeDbLocation(run)} has applied migrations whose files were edited after they were applied:\n  ${mismatched.join("\n  ")}\nRestore each file from version control to the bytes _forge_migrations recorded, or reset the database; forge will not apply over an edited history.`,
   );
 }
 
@@ -98,7 +95,7 @@ export function refuseUncomposed(run: DbRunContext, pending: readonly Migration[
   if (found.length === 0) return;
   throw new CliError(
     "invalid-args",
-    `${run.home.database} (${run.config.target.place}) has ${found.length} pending migration(s) compose did not write, or that were edited after it wrote them, so nothing was applied:\n${found.map(formatLintFinding).join("\n")}`,
+    `${describeDbLocation(run)} has ${found.length} pending migration(s) compose did not write, or that were edited after it wrote them, so nothing was applied:\n${found.map(formatLintFinding).join("\n")}`,
   );
 }
 
@@ -119,7 +116,7 @@ function checkStamps(run: DbRunContext, discovered: readonly Migration[], pendin
   if (first === undefined) return;
   throw new CliError(
     "invalid-args",
-    `${run.home.database} (${run.config.target.place}): ${refused.length} pending generated migration(s) were composed against a different migration history than is now on disk:\n  ${refused.map((r) => r.detail).join("\n  ")}\nCompose again, or once the files before it are correct, restamp with \`forge db migrate compose --restamp ${first.name}\`.`,
+    `${describeDbLocation(run)}: ${refused.length} pending generated migration(s) were composed against a different migration history than is now on disk:\n  ${refused.map((r) => r.detail).join("\n  ")}\nCompose again, or once the files before it are correct, restamp with \`forge db migrate compose --restamp ${first.name}\`.`,
   );
 }
 
@@ -191,8 +188,8 @@ export async function runMigrate(run: DbRunContext, options: MigrateOptions): Pr
     if (options.dryRun) {
       const would =
         names.length === 0
-          ? `${home.database} (${config.target.place}) is up to date`
-          : `would apply ${names.length} to ${home.database} (${config.target.place}): ${names.join(", ")}`;
+          ? `${describeDbLocation(run)} is up to date`
+          : `would apply ${names.length} to ${describeDbLocation(run)}: ${names.join(", ")}`;
       say(would);
       if (options.rehearse && names.length > 0) say("--rehearse restores a dump and applies to it, so a dry run does not rehearse");
       return { applied: [], skipped, pending: names, dryRun: true };
@@ -205,7 +202,7 @@ export async function runMigrate(run: DbRunContext, options: MigrateOptions): Pr
         await executeSql(io, home, certifyFingerprintSql(drift.actual));
         say(`certified the schema fingerprint as ${drift.actual}`);
       }
-      say(`${home.database} (${config.target.place}) is up to date — ${applied.length} migration(s) applied`);
+      say(`${describeDbLocation(run)} is up to date — ${applied.length} migration(s) applied`);
       return { applied: [], skipped, dryRun: false };
     }
 

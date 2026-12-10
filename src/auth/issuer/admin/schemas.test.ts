@@ -4,15 +4,24 @@ import { v } from "../../../validation/validation";
 import { CLIENT_SLUG_MAX } from "../../clients/registration";
 import {
   AUTH_ISSUER_FIELD_REFUSALS,
+  createAuthIssuerAccessSchema,
   createAuthIssuerClientSchema,
   createAuthIssuerGrantSchema,
   createAuthIssuerMemberSchema,
   createAuthIssuerRevokeSchema,
   createAuthIssuerStatusSchema,
   createAuthIssuerUrisSchema,
+  readAuthIssuerAccess,
 } from "./schemas";
 
-const CLIENT = { name: "Tasks", slug: "tasks", redirect_uris: "https://tasks.example.test/cb", post_logout_uris: "" };
+const CLIENT = {
+  name: "Tasks",
+  slug: "tasks",
+  redirect_uris: "https://tasks.example.test/cb",
+  post_logout_uris: "",
+  access_policy: "invite",
+  default_role: "",
+};
 const CLIENT_ID = "01920000-0000-7000-8000-000000000001";
 
 function issueOf(schema: v.GenericSchema, input: unknown): string | null {
@@ -29,7 +38,14 @@ describe("createAuthIssuerClientSchema", () => {
         redirect_uris: " https://a.example.test/cb \r\n\r\nhttps://b.example.test/cb",
         post_logout_uris: "\n",
       }),
-    ).toEqual({ name: "Tasks", slug: "tasks", redirect_uris: ["https://a.example.test/cb", "https://b.example.test/cb"], post_logout_uris: [] });
+    ).toEqual({
+      name: "Tasks",
+      slug: "tasks",
+      redirect_uris: ["https://a.example.test/cb", "https://b.example.test/cb"],
+      post_logout_uris: [],
+      access_policy: "invite",
+      default_role: "",
+    });
   });
 
   it("admits a slug opening with a digit", () => {
@@ -60,6 +76,57 @@ describe("createAuthIssuerClientSchema", () => {
     ["a field the form never sends", { extra: "x" }, "extra"],
   ])("refuses %s, naming the field", (_name, change, field) => {
     expect(issueOf(createAuthIssuerClientSchema(), { ...CLIENT, ...change })).toBe(field);
+  });
+});
+
+describe("createAuthIssuerClientSchema — who can sign in", () => {
+  it.each([
+    { name: "an open app with a default role", change: { access_policy: "open", default_role: " member " }, read: ["open", "member"] },
+    { name: "an invite app with a role typed anyway", change: { access_policy: "invite", default_role: "member" }, read: ["invite", "member"] },
+  ])("admits $name", ({ change, read }) => {
+    const parsed = v.parse(createAuthIssuerClientSchema(), { ...CLIENT, ...change });
+    expect([parsed.access_policy, parsed.default_role]).toEqual(read);
+  });
+
+  it.each([
+    ["an open app with no default role", { access_policy: "open", default_role: " " }, "default_role"],
+    ["an open app with an uppercase default role", { access_policy: "open", default_role: "Admin" }, "default_role"],
+    ["an open app with a default role past 32 characters", { access_policy: "open", default_role: `r${"x".repeat(32)}` }, "default_role"],
+    ["a policy neither open nor invite", { access_policy: "public" }, "access_policy"],
+    ["no policy at all", { access_policy: undefined }, "access_policy"],
+  ])("refuses %s, naming the field", (_name, change, field) => {
+    expect(issueOf(createAuthIssuerClientSchema(), { ...CLIENT, ...change })).toBe(field);
+  });
+});
+
+describe("createAuthIssuerAccessSchema", () => {
+  it.each([
+    { name: "an invite app", input: { access_policy: "invite", default_role: "" } },
+    { name: "an open app with a default role", input: { access_policy: "open", default_role: "read_only-2" } },
+  ])("admits $name", ({ input }) => {
+    expect(v.parse(createAuthIssuerAccessSchema(), input)).toEqual(input);
+  });
+
+  it.each([
+    ["an open app with no default role", { access_policy: "open", default_role: "" }, "default_role"],
+    ["an open app whose default role opens with a digit", { access_policy: "open", default_role: "1st" }, "default_role"],
+    ["a policy neither open nor invite", { access_policy: "public", default_role: "member" }, "access_policy"],
+    ["a field the form never sends", { access_policy: "invite", default_role: "", slug: "notes" }, "slug"],
+  ])("refuses %s, naming the field", (_name, input, field) => {
+    expect(issueOf(createAuthIssuerAccessSchema(), input)).toBe(field);
+  });
+});
+
+describe("readAuthIssuerAccess", () => {
+  it.each([
+    {
+      name: "keeps an open app's default role",
+      typed: { access_policy: "open", default_role: "member" },
+      access: { policy: "open", defaultRole: "member" },
+    },
+    { name: "drops a role typed beside invite", typed: { access_policy: "invite", default_role: "member" }, access: { policy: "invite" } },
+  ] as const)("$name", ({ typed, access }) => {
+    expect(readAuthIssuerAccess(typed)).toStrictEqual(access);
   });
 });
 

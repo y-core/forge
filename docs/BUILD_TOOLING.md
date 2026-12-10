@@ -245,7 +245,7 @@ entry of the same name is written over that value on every deploy, so `forge cf 
 
 <!-- rule:forge-secrets-required-match --> Wrangler inherits no `secrets` block into an environment, so `validate-secrets-config` holds each
 deployment's own `secrets.required` to the names `defineSecrets` declares, both slots of each root included, and `forge cf sync --commit` writes it.
-A deployment that lists `secrets.required` with no declaration module fails too.
+A deployment that lists `secrets.required` with no declaration module fails too. `env.dev`, which nothing deploys, also lists optional names.
 
 <!-- rule:forge-secrets-selector-var --> A root resolves only when `{ROOT}_ACTIVE` names a slot, so each deployment's `vars` sets it to `"A"` or
 `"B"`, and `forge cf sync --commit` adds a missing one as `"A"`.
@@ -595,11 +595,11 @@ file, so neither a stray `.dev.vars`, which wrangler otherwise reads in place of
 reaches the Worker from the config's `vars`, which the check below proves present, so `forge cf dev` leaves it out of the environment. `forge cf
 dev` passes wrangler no argument but those its profile builds, so no `--env-file` or `--var` of the developer's reaches it. The `--var`s it passes
 are `SITE_ORIGIN`, set to the served origin, and each var in `.forge/settings.json`. The Worker therefore receives a local secret value only as an
-env binding, as Cloudflare delivers a deployed one.
+env binding, as Cloudflare delivers a deployed one. Wrangler never binds a value the served `secrets.required` omits: status reads it `unbound`.
 
 **Local settings that are not secrets live in `.forge/settings.json`.** The developer writes it, and forge only reads it. Wrangler binds an env
-variable only for a `vars` key or a `secrets.required` name, so a var travels as `--var`, not through the environment. A var is not a secret, so the
-file sits outside `.forge/secrets/`, with no mode or git guard, and a var name that a secret, slot, selector or `SITE_ORIGIN` owns is refused there.
+variable only for a `vars` key or a served `secrets.required` name, so a var travels as `--var`. A var is not a secret, so the file sits outside
+`.forge/secrets/`, with no mode or git guard, and a var name that a secret, slot, selector or `SITE_ORIGIN` owns is refused there.
 
 **`--tests` serves the committed fixtures instead.** The values come from the `secrets.fixtures.ts` beside the declaration, through the same
 delivery, under the same build condition and define, and nothing under `.forge/secrets/` is read or written. It serves on its own port, on a state
@@ -724,8 +724,8 @@ judgment holds only while that build is deterministic. Wrangler run directly, or
 <!-- rule:forge-cf-wrangler-args-forge-owned --> **Forge builds wrangler's arguments; it passes none of yours.** Each deploy verb takes a flag per
 use case and refuses any other, and anything after `--`, before any request or spawn, so a wrangler flag forge never judged cannot reach a deploy.
 Each forwarded value travels as one `--flag=value` token, so a value cannot smuggle a flag in. `forge cf dev` builds its arguments from a built-in
-profile and `.forge/settings.json`, which no deploy verb reads. Workers Builds can rename the upload through `WRANGLER_CI_OVERRIDE_NAME`, and
-wrangler then uploads to that Worker in place of the one forge judged, so a deploy verb refuses an override that differs from the config's Worker.
+profile, `.forge/settings.json` and its own `--ip`, `--port` and `--origin`, none of which a deploy verb reads. Workers Builds can rename the upload
+through `WRANGLER_CI_OVERRIDE_NAME`, sending it to a Worker forge never judged, so a deploy verb refuses one that differs from the config's Worker.
 
 <!-- rule:forge-cf-deploys-only-in-workers-builds --> **An app is deployed only by Workers Builds, from a pushed commit or a build retried in the
 dashboard**, because a deploy from a developer's machine ships a tree no one pushed, built by a toolchain no build log records. Workers Builds

@@ -20,16 +20,33 @@ import { createAuthClientStore, verifyClientSecret } from "@y-core/forge/auth/is
 ## Getting started
 
 The auth host composes two schemas: `@y-core/forge/auth/schema.sql`, which every auth deployment holds, and
-`@y-core/forge/auth/issuer/schema.sql`, which adds the clients, the grants and the child sessions ([`AUTH_CENTRAL.md`][ac-1] §1). Each store
-takes the same D1 client the base stores do:
+`@y-core/forge/auth/issuer/schema.sql`, which adds the clients, the grants, the child sessions and the client events
+([`AUTH_CENTRAL.md`][ac-1] §1). Each store takes the same D1 client the base stores do:
 
 ```ts
-import { createAuthClientGrantStore, createAuthClientStore } from "@y-core/forge/auth/issuer";
+import { createAuthClientEventStore, createAuthClientGrantStore, createAuthClientStore } from "@y-core/forge/auth/issuer";
 import { createD1Client } from "@y-core/forge/storage/db";
 
 const db = createD1Client(c.env.DB);
 const clients = createAuthClientStore(db);
 const grants = createAuthClientGrantStore(db);
+const events = createAuthClientEventStore(db);
+```
+
+Every client and grant write takes a stamp of `{ at, adminId }` and records a client event in its own batch, with `adminId: null` where no
+administrator acted ([`AUTH_CENTRAL.md`][ac-11] §11).
+
+**Client events are purged on the security events' terms, by a call of their own.** `purgeAuthEphemera` names no issuer table, so the auth
+host's scheduled handler calls `purgeAuthClientEvents` beside it. It keeps a row a year by default, refuses under thirty days, and answers
+`{ deleted, complete }`:
+
+```ts nocheck
+import { purgeAuthClientEvents } from "@y-core/forge/auth/issuer";
+import { purgeAuthEphemera } from "@y-core/forge/auth";
+
+const db = createD1Client(env.DB);
+await purgeAuthEphemera(db, Date.now());
+await purgeAuthClientEvents(db, Date.now());
 ```
 
 `createAuthClientSessionStore` requires both bounds, `absoluteLifetimeMs` and `idleTimeoutMs`, and a child session is held to its parent's
@@ -47,9 +64,15 @@ them, and `registerAuthIssuer` mounts them, through the same chain as the auth h
 
 ```ts nocheck
 import { createAuthClientGrantStore, createAuthClientStore, createAuthCodeStore } from "@y-core/forge/auth/issuer";
-import { createAuthIssuerGuards, defineAuthIssuerRoutes, registerAuthIssuer } from "@y-core/forge/auth/issuer";
+import { createAuthIssuerGuards, createAuthIssuerJourney, defineAuthIssuerRoutes, registerAuthIssuer } from "@y-core/forge/auth/issuer";
 
 const issuerMap = defineAuthIssuerRoutes("/");
+const stores = (c: AppContext<Env>) => {
+  const db = createD1Client(c.env.DB);
+  return { clients: createAuthClientStore(db), grants: createAuthClientGrantStore(db), codes: createAuthCodeStore(db) };
+};
+// Names the registered app on the sign-in pages; `options` is the auth host's own `AuthWebOptions`.
+const options: AuthWebOptions<Env> = { ...webOptions, journey: createAuthIssuerJourney({ routes: issuerMap, stores }) };
 
 applyMiddlewareChain<Env>(app, {
   // session, csrf, rateLimits, trustCfHeaders: true and `limit`, as the auth mount has them
@@ -67,14 +90,16 @@ applyMiddlewareChain<Env>(app, {
 });
 
 registerAuth(app, authMap, options);
-registerAuthIssuer(app, issuerMap, {
-  auth: options,
-  stores: (c) => {
-    const db = createD1Client(c.env.DB);
-    return { clients: createAuthClientStore(db), grants: createAuthClientGrantStore(db), codes: createAuthCodeStore(db) };
-  },
-});
+// The origin every app states as its `issuer`, sent as `iss`; the request's origin without it.
+registerAuthIssuer(app, issuerMap, { auth: options, stores, publicOrigin: "https://auth.example.com" });
 ```
+
+**`journey` names the requesting app on the auth host's sign-in, sign-up, verify and enrollment pages** as "Continue to {name}", and only for
+the issuer's own `/authorize` with an enabled client and its exact `redirect_uri`; anything else names nothing ([`AUTH_CENTRAL.md`][ac-2c] §2c).
+It reads the client once per rendered page, a refused submission's re-render included, and adds the client's origin to that page's
+`form-action`, so the sign-in's last redirect reaches the app ([`AUTH_CENTRAL.md`][ac-10] §10).
+Its `resolveReturn` turns a `?client=` naming an enabled client into a "Return to {name}" link to the origin of the client's first registered
+redirect URI, for a host `/account` page to render with `resolveAuthReturn` and `AuthReturnToApp` ([`AUTH_CENTRAL.md`][ac-2e] §2e).
 
 **`/authorize` first signs the visitor in, and clears any enrollment or step-up they owe**, then resumes the same request
 ([`AUTH_CENTRAL.md`][ac-2] §2). It then answers in this order:
@@ -82,17 +107,23 @@ registerAuthIssuer(app, issuerMap, {
 1. **A request no address in it is trusted for is refused on the auth host's own page**, with 400 and no redirect: one failing the query schema or
    repeating a parameter, one naming an unknown or disabled client, and one whose `redirect_uri` is not registered character for character. The
    page never echoes the address.
-2. **A visitor whose account holds no grant for the client sees the access-denied page**, with 403 and a link to sign out and switch account.
+2. **A visitor whose account holds no grant for an invite-only client sees the access-denied page**, with 403 and a link to sign out and
+   switch account, and a "Return to {name}" link to the origin of the client's first registered redirect URI, whatever `redirect_uri` the
+   request named ([`AUTH_CENTRAL.md`][ac-2e] §2e). An override names the app through `clientName` and links back through `returnTo`. At an
+   open client the account is granted the client's default role instead, once, by `grantOpenDefault`, which re-reads the policy, the disabled
+   state and the role as it writes. A client switched to invite
+   or disabled while the request was in flight writes no grant, and the visitor sees the access-denied page ([`AUTH_CENTRAL.md`][ac-2b] §2b).
 3. **A `max_age` the session's last step-up is not inside sends the visitor to the verify page**, returning to the same `/authorize` without
    `max_age`, since the step-up just made satisfies it. A session that never stepped up is outside every `max_age`, and `max_age=0` always asks.
-4. **Otherwise the visitor is sent to the `redirect_uri` with a fresh `code`, the `state` and `iss`**, the auth host's own origin
-   ([`AUTH_CENTRAL.md`][ac-2] §2).
+4. **Otherwise the visitor is sent to the `redirect_uri` with a fresh `code`, the `state` and `iss`**, the auth host's `publicOrigin`, or the
+   request's origin without one. Set it behind a proxy or a custom route, or every app refuses the callback ([`AUTH_CENTRAL.md`][ac-2] §2).
 
 A store that cannot answer is a 503 at any step, and nobody is redirected.
 
 **`/signout` is a confirm page and its form**, and its submission signs the browser out of every app ([`AUTH_CENTRAL.md`][ac-5] §5). It
 then lands on `post_logout_redirect_uri` when `client_id` names an enabled client that registered that address exactly, and on the auth
-host's sign-in page when the request named neither. Any other pairing is refused on the auth host's own page and the session is kept.
+host's sign-in page when the request named neither. The confirm page adds that address's origin to its `form-action` once it matched. Any
+other pairing is refused on the auth host's own page and the session is kept.
 Sign-out carries no `requireAuth`, because an app may send a browser the auth host has already signed out. It keeps `options.auth.signOut`,
 and does not send `Clear-Site-Data`.
 
@@ -154,7 +185,7 @@ An administrator of the auth host registers each app and decides who may use it.
 map and through the same chain ([`AUTH_MOUNTING.md`][am-1] §1):
 
 ```ts nocheck
-import { createAuthClientGrantStore, createAuthClientStore } from "@y-core/forge/auth/issuer";
+import { createAuthClientEventStore, createAuthClientGrantStore, createAuthClientStore } from "@y-core/forge/auth/issuer";
 import { createAuthIssuerAdminGuards, defineAuthIssuerAdminRoutes, registerAuthIssuerAdmin } from "@y-core/forge/auth/issuer";
 
 const issuerAdminMap = defineAuthIssuerAdminRoutes("/admin");
@@ -178,7 +209,7 @@ registerAuthIssuerAdmin(app, issuerAdminMap, {
   auth: options,
   stores: (c) => {
     const db = createD1Client(c.env.DB);
-    return { clients: createAuthClientStore(db), grants: createAuthClientGrantStore(db) };
+    return { clients: createAuthClientStore(db), grants: createAuthClientGrantStore(db), events: createAuthClientEventStore(db) };
   },
 });
 ```
@@ -192,19 +223,66 @@ policy and the `origin` allowlist, and spends the `rateLimit` the host names.
 | Page | Path | What it does |
 | --- | --- | --- |
 | Apps | `GET /admin/clients` | lists the registered apps by slug, with each one's status |
-| Register an app | `GET /admin/clients/new`, `POST /admin/clients` | takes a name, a slug and the address lists, and shows the client id and a fresh secret once |
-| One app | `GET /admin/clients/:id` | edits the sign-in and sign-out return addresses, issues a new secret, retires the previous one, and disables or enables the app |
+| Register an app | `GET /admin/clients/new`, `POST /admin/clients` | takes a name, a slug, the address lists and who can sign in, and shows the client id and a fresh secret once |
+| One app | `GET /admin/clients/:id` | edits the sign-in and sign-out return addresses, sets who can sign in (`POST /admin/clients/:id/access`), issues a new secret, retires the previous one, disables or enables the app, and shows its history: every change recorded on it, newest first, with who made it |
 | Members | `GET /admin/clients/:id/members` | lists who holds a grant and in what role, and grants an account access by its email address |
 | One account's access | `GET /admin/users/:id/grants` | lists every app against the account, and grants, changes the role of, or revokes each |
 
 **A secret is shown on the response that made it and never again.** A new secret takes the old one's place in the previous slot
 ([`AUTH_CENTRAL.md`][ac-3] §3), and is refused with 409 until that previous secret is retired on the app's page;
 [`forge auth client rotate`][auth-cli-readme] rotates it from the command line. Revoking a grant signs the account out of that app
-([`AUTH_CENTRAL.md`][ac-5] §5).
+([`AUTH_CENTRAL.md`][ac-5] §5); on an app anyone with an account can sign in to, the account's next sign-in grants the default role again, as
+the app page says ([`AUTH_CENTRAL.md`][ac-2b] §2b).
 
-**The admin pages and `forge auth client` refuse the same registrations**, because both check through `isClientSlug`, `checkClientName` and
-`checkClientUris`; `src/auth/clients/registration.ts` holds the limits. A return address must be https with no fragment and no user name, and is
-matched character for character ([`AUTH_CENTRAL.md`][ac-2] §2).
+**The admin pages and `forge auth client` refuse the same registrations**, because both check through `isClientSlug`, `checkClientName`,
+`checkClientUris` and `isClientRole`, which also holds every granted role; `src/auth/clients/registration.ts` holds the limits. A return
+address must be https with no fragment and no user name, and is matched character for character ([`AUTH_CENTRAL.md`][ac-2] §2).
+
+---
+
+## Replacing the markup of the issuer pages
+
+`AuthIssuerOptions.views` and `AuthIssuerAdminOptions.views` take one override per page, as `AuthWebOptions.views` does for the auth host's
+own pages ([`src/auth/README.md`][auth-views]). Each entry receives exactly the props forge's own view does, typed by `AuthIssuerViewProps` and
+`AuthIssuerAdminViewProps`, so an entry typed for the wrong page is a compile error rather than a view reading `undefined`:
+
+```tsx
+import { registerAuthIssuer, type AuthIssuerDeniedViewProps } from "@y-core/forge/auth/issuer";
+import { AuthReturnToApp } from "@y-core/forge/auth/web";
+
+const BrandDenied = ({ clientName, email, signoutPath, returnTo }: AuthIssuerDeniedViewProps) => (
+  <main>
+    <h1>You do not have access to {clientName}</h1>
+    <p>You are signed in as {email}.</p>
+    <a href={signoutPath}>Sign in with another account</a>
+    <AuthReturnToApp returnTo={returnTo} />
+  </main>
+);
+
+registerAuthIssuer(app, issuerMap, { auth: authOptions, stores, views: { denied: BrandDenied } });
+```
+
+| Entry | Option | Props | Status |
+| --- | --- | --- | --- |
+| `refused` | `AuthIssuerOptions.views` | `AuthIssuerRefusedViewProps` | 400 |
+| `denied` | `AuthIssuerOptions.views` | `AuthIssuerDeniedViewProps` | 403 |
+| `clients` | `AuthIssuerAdminOptions.views` | `AuthIssuerClientsViewProps` | 200 |
+| `clientNew` | `AuthIssuerAdminOptions.views` | `AuthIssuerClientNewViewProps` | 200; 413 or 422 for a refused form, 409 for a slug in use |
+| `clientSecret` | `AuthIssuerAdminOptions.views` | `AuthIssuerClientSecretViewProps` | 200 |
+| `client` | `AuthIssuerAdminOptions.views` | `AuthIssuerClientViewProps` | 200; 413 or 422 for a refused address list or access form, 409 for a refused new secret |
+| `members` | `AuthIssuerAdminOptions.views` | `AuthIssuerMembersViewProps` | 200; 413 or 422 for a refused form, 404 for an address no account uses |
+| `userGrants` | `AuthIssuerAdminOptions.views` | `AuthIssuerUserGrantsViewProps` | 200; 413 or 422 for a refused form, 404 for an app or grant gone |
+
+**An override supplies markup only.** Forge keeps each page's status, title and headers, and renders the override in the auth mount's
+document as it renders its own view.
+
+**The CSRF tokens arrive in the props**: `csrfToken`, `tokens`, `putToken` and `revokeToken`, each minted for its form's own action, with
+`csrfHeader` beside them. Put each into the form posting to that action — `Form` from `@y-core/forge/ui/core` does it from `csrfToken` and
+`csrfHeader` — or the chain's CSRF policy refuses the submission.
+
+**An admin view is shown an app as an `AuthIssuerClientSummary`**: its id, slug, name, `disabledAt` and `access`, never its secret hashes. The
+app page reads its address lists, as typed, from `values`, who can sign in, as typed, from `access`, and whether a previous secret still works
+from `previousSecretLive`.
 
 ---
 
@@ -216,7 +294,12 @@ matched character for character ([`AUTH_CENTRAL.md`][ac-2] §2).
 - [`src/auth/README.md`][auth-readme] — the identity domain both halves build on
 
 [ac-1]: ../../../docs/AUTH_CENTRAL.md#1-central-mode-authenticates-every-app-from-one-worker
+[ac-10]: ../../../docs/AUTH_CENTRAL.md#10-every-page-declares-its-form-destinations
+[ac-11]: ../../../docs/AUTH_CENTRAL.md#11-every-client-and-grant-write-is-recorded
 [ac-2]: ../../../docs/AUTH_CENTRAL.md#2-the-front-channel-is-a-code-with-pkce
+[ac-2b]: ../../../docs/AUTH_CENTRAL.md#2b-a-client-admits-invitees-or-anyone-signed-in
+[ac-2c]: ../../../docs/AUTH_CENTRAL.md#2c-the-sign-in-pages-name-a-registered-app-only
+[ac-2e]: ../../../docs/AUTH_CENTRAL.md#2e-account-and-denied-pages-link-to-the-app
 [ac-3]: ../../../docs/AUTH_CENTRAL.md#3-the-back-channel-runs-over-a-service-binding
 [ac-4]: ../../../docs/AUTH_CENTRAL.md#4-each-app-holds-a-child-session
 [ac-5]: ../../../docs/AUTH_CENTRAL.md#5-step-up-and-sign-out-act-on-the-parent
@@ -224,5 +307,6 @@ matched character for character ([`AUTH_CENTRAL.md`][ac-2] §2).
 [am-5]: ../../../docs/AUTH_MOUNTING.md#5-what-mounting-costs-you
 [auth-cli-readme]: ../../tooling/auth/README.md#rotating-a-secret
 [auth-readme]: ../README.md
+[auth-views]: ../README.md#replacing-the-markup-of-a-shipped-page
 [n-5h]: ../../../docs/NAMESPACES.md#5h-auth--identity-and-only-the-domain-of-it
 [relying-readme]: ../relying/README.md

@@ -44,7 +44,10 @@ interface LintContext {
   before: readonly SqlStatement[];
   file: string;
   central: boolean;
+  superseded: ReadonlySet<string>;
 }
+
+const NOTHING_SUPERSEDED: ReadonlySet<string> = new Set();
 
 interface Check {
   rule: LintRule;
@@ -129,6 +132,18 @@ function createdTables(statements: readonly SqlStatement[]): Set<string> {
       statement.raw,
       /\bCREATE\s+(?:TEMP\s+|TEMPORARY\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?("[^"]+"|`[^`]+`|\[[^\]]+\]|[A-Za-z_][A-Za-z0-9_]*)/i,
     );
+    if (name !== null) names.add(name);
+  }
+  return names;
+}
+
+const DROP_TABLE = /^\s*DROP\s+TABLE\b/i;
+
+function droppedTables(sql: string): Set<string> {
+  const names = new Set<string>();
+  for (const statement of splitSqlStatements(sql)) {
+    if (!DROP_TABLE.test(statement.masked)) continue;
+    const name = namedTable(statement.raw, /\bDROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?("[^"]+"|`[^`]+`|\[[^\]]+\]|[A-Za-z_][A-Za-z0-9_]*)/i);
     if (name !== null) names.add(name);
   }
   return names;
@@ -433,18 +448,25 @@ const CHECKS: readonly (Check | DetailedCheck)[] = [
   },
   {
     rule: "auth-key-without-auth-schema",
-    findEach: ({ statement, central }) => {
-      const found = central ? statementAuthKeys(statement) : null;
-      return found === null ? [] : centralAuthKeyHits(found);
+    findEach: ({ statement, central, superseded }) => {
+      if (!central) return [];
+      const found = statementAuthKeys(statement);
+      return found === null || superseded.has(sqlIdentifierKey(found.table)) ? [] : centralAuthKeyHits(found);
     },
   },
 ];
 
-function lintEachStatement(file: string, sql: string, rules: readonly LintRule[] | null, central: boolean): LintFinding[] {
+function lintEachStatement(
+  file: string,
+  sql: string,
+  rules: readonly LintRule[] | null,
+  central: boolean,
+  superseded: ReadonlySet<string> = NOTHING_SUPERSEDED,
+): LintFinding[] {
   const findings: LintFinding[] = [];
   const statements = splitSqlStatements(sql);
   for (const [i, statement] of statements.entries()) {
-    const context: LintContext = { statement, before: statements.slice(0, i), file, central };
+    const context: LintContext = { statement, before: statements.slice(0, i), file, central, superseded };
     for (const check of CHECKS) {
       if (rules !== null && !rules.includes(check.rule)) continue;
       for (const hit of checkHits(check, context))
@@ -454,7 +476,7 @@ function lintEachStatement(file: string, sql: string, rules: readonly LintRule[]
   return findings;
 }
 
-function lintComposedMigration(file: string, sql: string, central: boolean): LintFinding[] {
+function lintComposedMigration(file: string, sql: string, central: boolean, superseded: ReadonlySet<string> = NOTHING_SUPERSEDED): LintFinding[] {
   const header = parseMigrationHeader(sql);
   const findings: LintFinding[] = [];
   if (header.stamp === null) {
@@ -472,7 +494,7 @@ function lintComposedMigration(file: string, sql: string, central: boolean): Lin
       message: "a generated migration was edited after compose wrote it — edit schema.sql and compose again",
     });
   }
-  findings.push(...lintEachStatement(file, sql, null, central));
+  findings.push(...lintEachStatement(file, sql, null, central, superseded));
   return findings;
 }
 
@@ -484,6 +506,17 @@ export function lintMigration(file: string, sql: string): LintFinding[] {
 /** Checks one migration of an app that composes `auth/relying`, where any foreign key to an `auth_` table is the finding. @internal */
 export function lintCentralMigration(file: string, sql: string): LintFinding[] {
   return lintComposedMigration(file, sql, true);
+}
+
+/** Checks the pending migrations of an app that composes `auth/relying`, passing a foreign key to an `auth_` table whose own table a later migration in the chain drops. @internal */
+export function lintCentralMigrations(migrations: readonly Migration[]): LintFinding[] {
+  const linted: LintFinding[][] = [];
+  const later = new Set<string>();
+  for (const migration of [...migrations].reverse()) {
+    linted.unshift(lintComposedMigration(migration.path, migration.sql, true, new Set(later)));
+    for (const name of droppedTables(migration.sql)) later.add(name);
+  }
+  return linted.flat();
 }
 
 /** Checks one of a central-mode app's own schema files for a foreign key to an `auth_` table, the only rule that reads desired state. @internal */

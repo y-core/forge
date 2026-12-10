@@ -36,6 +36,7 @@ export async function registeredClient(id: string, slug: string, disabledAt: num
     secretHash: await hashClientSecret(secret),
     previousSecretHash: await hashClientSecret(previousSecret),
     disabledAt,
+    access: { policy: "invite" },
     createdAt: AT,
     updatedAt: AT,
   };

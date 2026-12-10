@@ -1,17 +1,21 @@
 import { createFormMultilineText, createFormText } from "../../../validation/form-text";
 import { v } from "../../../validation/validation";
 import {
+  CLIENT_ACCESS_POLICIES,
   CLIENT_NAME_MAX,
+  CLIENT_ROLE_MAX,
   CLIENT_SLUG_MAX,
   CLIENT_URIS_MAX,
   createClientNameSchema,
   createClientSlugSchema,
   createClientUrisSchema,
+  isClientRole,
 } from "../../clients/registration";
+import type { ClientAccessPolicy } from "../../clients/types";
 import { AUTH_UUID_SHAPE } from "../../config";
+import type { AuthClientAccess } from "../types";
 
-// Each app matches a role in its own code, so it is held to one plain spelling.
-const ROLE = /^[a-z][a-z0-9_-]{0,31}$/;
+const ROLE_RULE = `1 to ${CLIENT_ROLE_MAX} lowercase letters, digits, dashes and underscores, starting with a letter`;
 
 // Longest address the RFC 5321 path allows, so a hostile field cannot become an unbounded read.
 const EMAIL_MAX = 254;
@@ -23,7 +27,9 @@ export const AUTH_ISSUER_FIELD_REFUSALS: Readonly<Record<string, string>> = {
   redirect_uris: `Enter one to ${CLIENT_URIS_MAX} https addresses, one per line, none with a # fragment or a user name.`,
   post_logout_uris: `Enter up to ${CLIENT_URIS_MAX} https addresses, one per line, none with a # fragment or a user name.`,
   email: "Enter the email address of an existing account.",
-  role: "Use 1 to 32 lowercase letters, digits, dashes and underscores, starting with a letter.",
+  role: `Use ${ROLE_RULE}.`,
+  access_policy: "Choose who can sign in to the app.",
+  default_role: `For an app anyone with an account can sign in to, enter a default role of ${ROLE_RULE}.`,
 };
 
 /** The refusal for a field no entry names: a form someone built by hand. @internal */
@@ -43,7 +49,25 @@ function uriList(required: boolean) {
 }
 
 function roleField() {
-  return v.pipe(createFormText(), v.regex(ROLE));
+  return v.pipe(createFormText(), v.check(isClientRole));
+}
+
+interface AccessTyped {
+  readonly access_policy: ClientAccessPolicy;
+  readonly default_role: string;
+}
+
+function accessEntries() {
+  return { access_policy: v.picklist(CLIENT_ACCESS_POLICIES), default_role: createFormText() };
+}
+
+function opensWithRole(typed: AccessTyped): boolean {
+  return typed.access_policy === "invite" || isClientRole(typed.default_role);
+}
+
+/** The access a submitted access form grants; an invite-only app drops whatever role was typed. @internal */
+export function readAuthIssuerAccess(typed: AccessTyped): AuthClientAccess {
+  return typed.access_policy === "invite" ? { policy: "invite" } : { policy: "open", defaultRole: typed.default_role };
 }
 
 /** The address lists one app may send a browser back to, one per line, at most `CLIENT_URIS_MAX` each: at least one after sign-in, none required after sign-out. @internal */
@@ -51,13 +75,31 @@ export function createAuthIssuerUrisSchema() {
   return v.strictObject({ redirect_uris: uriList(true), post_logout_uris: uriList(false) });
 }
 
-/** The registration form: the app's name, its slug and its two address lists. @internal */
+/** Who may sign in to one app: only an account given access, or anyone with an account, admitted in the default role. @internal */
+export function createAuthIssuerAccessSchema() {
+  return v.pipe(
+    v.strictObject(accessEntries()),
+    v.forward(
+      v.check((typed) => opensWithRole(typed)),
+      ["default_role"],
+    ),
+  );
+}
+
+/** The registration form: the app's name, its slug, its two address lists and who may sign in. @internal */
 export function createAuthIssuerClientSchema() {
-  return v.strictObject({
-    name: v.pipe(createFormText(), createClientNameSchema()),
-    slug: v.pipe(createFormText(), createClientSlugSchema()),
-    ...createAuthIssuerUrisSchema().entries,
-  });
+  return v.pipe(
+    v.strictObject({
+      name: v.pipe(createFormText(), createClientNameSchema()),
+      slug: v.pipe(createFormText(), createClientSlugSchema()),
+      ...createAuthIssuerUrisSchema().entries,
+      ...accessEntries(),
+    }),
+    v.forward(
+      v.check((typed) => opensWithRole(typed)),
+      ["default_role"],
+    ),
+  );
 }
 
 /** The status form: the state the app is moved to. @internal */

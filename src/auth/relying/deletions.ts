@@ -1,8 +1,9 @@
 import type { Logger } from "../../logging/types";
+import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
 import { sql } from "../../storage/db/sql";
-import type { D1Client } from "../../storage/db/types";
-import { summarizeAuthFailure } from "../errors";
+import type { D1Client, D1Outcome } from "../../storage/db/types";
+import { AuthStoreError, summarizeAuthFailure } from "../errors";
 import { resolveAuthLimit } from "../limits";
 import {
   assertAuthClientId,
@@ -32,16 +33,27 @@ async function readCursor(db: D1Client): Promise<number | null> {
   return read.data?.last_seq ?? 0;
 }
 
-async function advanceCursor(db: D1Client, seq: number, at: number): Promise<boolean> {
+function advanceCursor(db: D1Client, seq: number, at: number): Promise<D1Outcome<{ rowsWritten: number; lastRowId?: number | null }>> {
   // Never moved backwards: two overlapping runs each hand the same page over, and whichever writes
   // last must not rewind the other's progress.
-  const written = await db.execute(
+  return db.execute(
     sql`INSERT INTO auth_deletion_cursor (id, last_seq, updated_at) VALUES (1, ${seq}, ${at})
         ON CONFLICT (id) DO UPDATE SET last_seq = excluded.last_seq, updated_at = excluded.updated_at
         WHERE excluded.last_seq > auth_deletion_cursor.last_seq`,
     { idempotent: true },
   );
-  return written.ok;
+}
+
+/** Moves the deletion cursor forward to `oldest - 1` after a `gap`, once the app has reconciled every local user; `true` when it moved, `false` when it already stood there or further. @public */
+export async function markAuthDeletionGapReconciled(
+  db: D1Client,
+  oldest: number,
+  at: number = Date.now(),
+): Promise<Result<boolean, AuthStoreError>> {
+  if (!Number.isSafeInteger(oldest) || oldest < 1) return err(new AuthStoreError("invalid", "relying.markAuthDeletionGapReconciled"));
+  const written = await advanceCursor(db, oldest - 1, at);
+  if (!written.ok) return err(new AuthStoreError("unavailable", "relying.markAuthDeletionGapReconciled", { cause: written.error }));
+  return ok(written.data.rowsWritten > 0);
 }
 
 async function failed(
@@ -93,7 +105,7 @@ export async function syncAuthDeletions(options: AuthDeletionSyncOptions): Promi
       } catch (thrown) {
         return failed(log, { cursor, pages, deletions, failedAt: "handler" }, { thrown: summarizeAuthFailure(thrown) });
       }
-      if (!(await advanceCursor(db, next, now()))) return failed(log, { cursor, pages, deletions, failedAt: "advance" });
+      if (!(await advanceCursor(db, next, now())).ok) return failed(log, { cursor, pages, deletions, failedAt: "advance" });
       cursor = next;
       deletions += listed.length;
     }

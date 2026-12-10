@@ -4,6 +4,8 @@ import { base64urlEncode } from "../../crypto/primitives/base64";
 import { randomBytes, utf8Encode } from "../../crypto/primitives/bytes";
 import { timingSafeEqual } from "../../crypto/primitives/timing";
 import { COOKIE_ATTRIBUTES_DEFAULT, createUnsignedCookie } from "../../http/cookie";
+import { err, ok } from "../../result/result";
+import type { Result } from "../../result/types";
 import { v } from "../../validation/validation";
 import { derivePkceChallenge, generatePkceVerifier } from "../clients/pkce";
 import type { AuthPendingSignin, AuthSigninMode } from "./types";
@@ -48,19 +50,22 @@ export async function startAuthSignin<Bindings>(
   return { state, challenge: await derivePkceChallenge(verifier) };
 }
 
-/** The sign-in this browser started, when its `state` equals `state`; `null` for no sign-in, a malformed one or another state. @internal */
-export async function readAuthSignin<Bindings>(c: AppContext<Bindings>, state: string): Promise<AuthPendingSignin | null> {
+/** The sign-in this browser started, when its `state` equals `state`; `unknown-state` for no sign-in or a malformed one, `state-mismatch` for another state. @internal */
+export async function readAuthSignin<Bindings>(
+  c: AppContext<Bindings>,
+  state: string,
+): Promise<Result<AuthPendingSignin, "unknown-state" | "state-mismatch">> {
   const held = await signinCookie.parse(c.request.headers.get("cookie"));
-  if (held === null || held === "") return null;
+  if (held === null || held === "") return err("unknown-state");
   let body: unknown;
   try {
     body = JSON.parse(held);
   } catch {
-    return null;
+    return err("unknown-state");
   }
   const parsed = v.safeParse(pendingSigninSchema, body);
-  if (!parsed.success) return null;
-  return timingSafeEqual(parsed.output.state, state) ? parsed.output : null;
+  if (!parsed.success) return err("unknown-state");
+  return timingSafeEqual(parsed.output.state, state) ? ok(parsed.output) : err("state-mismatch");
 }
 
 /** Queues removal of the sign-in cookie, once a callback has matched it. @internal */

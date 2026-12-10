@@ -272,6 +272,39 @@ the route once in development after you add it.
 
 ---
 
+## Declaring where a form may end
+
+The browser checks every redirect after a form submission against the `form-action` of the page that submitted it, so a form whose redirect
+leaves your origin must name the destination on that page ([`SECURITY_HARDENING.md`][sh-2h] §2h). `form-action` defaults to `'self'`. List a
+destination your app always has in `formAction`:
+
+```ts
+import { createSecurityHeaders } from "@y-core/forge/security";
+
+app.use("*", createSecurityHeaders({ formAction: ["'self'", "https://pay.example.com"] }));
+// form-action 'self' https://pay.example.com
+```
+
+**`formAction` takes only `'self'` and serialized https origins.** An origin has no path and no trailing slash, so `https://pay.example.com/`
+throws, and so do `*`, `https:`, a keyword and an empty list. `mergeSecurityHeaders` and `createRouteSecurityHeaders` append to the list and
+collapse duplicates.
+
+**A destination you learn only on the request is added with `addFormActionOrigin(c, origin)`**, once your code has verified it. It re-queues the
+CSP and its Report-Only candidate with the origin added for this request alone, and adding the same origin again does nothing:
+
+```ts
+import { addFormActionOrigin } from "@y-core/forge/security";
+
+// In a handler, after `checkout` is matched against your own configuration:
+addFormActionOrigin(c, new URL(checkout.returnUrl).origin);
+```
+
+It throws when `createSecurityHeaders` has not run on the request, and when `origin` is not a serialized https origin, `'self'` included: both are
+mistakes in your code, not in the visitor's request. A slice declares its destinations as a contribution's `formAction` instead
+([`src/app/README.md`][app-contributions]).
+
+---
+
 ## Keeping dev-only sources out of the production policy
 
 Compute dev-only CSP sources — a live-reload hash, a local tooling origin — as one more export on your app's `#app/relax` pair
@@ -821,6 +854,7 @@ when the app sends one. Why the two headers behave differently is [`SECURITY_HAR
   tiering (§3e), `allowedOrigins` in dev (§3f), rate-limit key selection (§4d), and the Cloudflare header trust boundary (§5c)
 - [`WORKERS_PLATFORM.md`][wp-4e] §4e — the https-everywhere dev transport posture the origin guards depend on
 
+[app-contributions]: ../app/README.md#wiring-the-middleware-chain
 [app-health]: ../app/README.md#reporting-whether-the-app-is-healthy
 [app-readme-bindings]: ../app/README.md#validating-bindings-before-anything-reads-them
 [assets-readme]: ../tooling/assets/README.md
@@ -849,6 +883,7 @@ when the app sends one. Why the two headers behave differently is [`SECURITY_HAR
 [sh-2e]: ../../docs/SECURITY_HARDENING.md#2e-default-header-set
 [sh-2f]: ../../docs/SECURITY_HARDENING.md#2f-createroutesecurityheaders-and-the-handler-set-csp
 [sh-2g]: ../../docs/SECURITY_HARDENING.md#2g-trusted-types-and-htmx--the-forge-htmx-policy
+[sh-2h]: ../../docs/SECURITY_HARDENING.md#2h-form-action-lists-every-form-destination
 [sh-3a]: ../../docs/SECURITY_HARDENING.md#3a-createcors-middleware-for-api-routes
 [sh-3d]: ../../docs/SECURITY_HARDENING.md#3d-createcrossoriginprotection--fetch-metadata
 [sh-3e]: ../../docs/SECURITY_HARDENING.md#3e-origin-guard-tiering--which-guard-when

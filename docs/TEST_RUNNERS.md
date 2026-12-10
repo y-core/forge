@@ -27,6 +27,7 @@ audience: consumer
 - §1e Media options and the harness `test`: the emulation options, and what keeps them honest
 - §1f The workerd set: forge inside the real Workers runtime, behind its own verb, on `createTestHarness` under node
 - §1g The cross-engine subset: which specs also run in Firefox and WebKit, at the scheduled tier, and how a skip on one engine is written
+- §1h Several Workers on `*.localhost` hosts: how a remote browser reaches each local Worker on its own host
 - §2 Co-located test files: tests live beside their source
 - §3 HTML entity exact-match assertion rule: the encoding contract
 - §3a The encoding map: character to entity, and what is not escaped
@@ -229,6 +230,15 @@ absent forced-colors palette.
 
 <!-- rule:forge-test-engine-skip-first --> Opening the case, `test.skip(browserName === "…", reason)` runs none of its setup on that engine and
 keeps the case in that engine's list, where a tag taken off would drop it without a word.
+
+### 1h. Several Workers on `*.localhost` hosts
+
+**A run serving several Workers gives each its own `https://*.localhost:<port>` origin through `enableLocalOrigins`, never an IP or a shared
+host,** because cookies ignore ports and a passkey RP ID cannot be an IP. The remote browser reaches them only through Playwright's tunnel, so
+each connection exposes `<loopback>` explicitly, since a project's own `connectOptions` replaces the environment's whole. The tunnel resolves
+names in the client, where the devbox answers every public name, so forge maps `localhost` and `*.localhost` to loopback in Node's lookup when
+the config module loads. Playwright loads the config in every worker; `globalSetup` reaches none, and `--host-resolver-rules` never reaches a
+remote browser. The wiring is in [`src/tooling/playwright/README.md`][playwright-local].
 
 ---
 
@@ -440,6 +450,10 @@ one serves.
 **declared, acceptable** edge — these utilities exist to drive the app and render pipelines. **This is the one place forge source may
 depend on the private `render/jsx` render helper**, re-exported as `render()`.
 
+`testing` also holds a type edge into `auth/relying` and a value edge into `auth`, each narrowed by `EDGE_MODULES` in `config/namespaces.ts` to
+the files `createFakeAuthBackChannel` reads. The fake answers through the auth host's own client-secret check, input schemas and page limit, so it
+cannot drift from the host it stands in for.
+
 ### 7b. In-memory fakes — each refuses what the platform refuses
 
 <!-- rule:forge-testing-fake-not-mocked --> `Map`-backed fakes implement the real structural contracts — the `storage/*` bindings, `ASSETS`, and the
@@ -461,6 +475,10 @@ The `rowsWritten` default is zero, so a guarded batch meant to commit shall say 
 
 **`createFakeR2`'s etag is a content hash**, because a random one would make a conditional-request assertion unwritable. **`createFakeAssetsFetcher`
 looks up the extension table `storage/r2` keeps raw**, so `/sw.js` comes back as `text/javascript`, where `inferContentType` would downgrade it.
+
+**`createFakeAuthBackChannel` refuses as the auth host's back channel does.** It checks credentials first, so a wrong client id or secret is
+`invalid_client` before a code is spent; input the host's schemas reject is `invalid_request`; a code is single-use, spent even by a failed
+redemption; a token hash it already holds is `invalid_request`; and `oldest` follows the tombstone feed rather than a setting of its own.
 
 ### 7f. Subpaths that are not on the barrel
 
@@ -556,6 +574,7 @@ a fake store should not pay for the whole component library. It needs no node mo
 [n-3c]: NAMESPACES.md#3c-a-surface-node-loads-is-published-prebuilt
 [n-4b]: ./NAMESPACES.md#4b-integration-namespace-rules
 [nd-1c]: ../warden/canon/libs/NAMESPACE_DESIGN.md#1c-what-the-export-gate-proves
+[playwright-local]: ../src/tooling/playwright/README.md#serving-several-workers-on-their-own-hosts
 [sb-1g]: ./STORAGE_BINDINGS.md#1g-transactions--batch-is-the-boundary
 [sot-2a]: ./SOURCE_OF_TRUTH.md#2a-package-and-configuration-facts
 [sot-2b]: ./SOURCE_OF_TRUTH.md#2b-checks-own-the-rules-they-enforce

@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
 
 import { INVENTORY_SELECT } from "../../../storage/db/schema";
@@ -701,6 +702,12 @@ function analyzedAs(io: FakeDbIo, marker: string, before: ReturnType<typeof user
   });
 }
 
+function answerOn(db: Database, statement: string): Record<string, unknown>[] {
+  if (/^\s*(?:SELECT|WITH)\b/i.test(statement)) return db.query(statement).all() as Record<string, unknown>[];
+  db.exec(statement);
+  return [];
+}
+
 const stagedForApply = (io: FakeDbIo) => [...io.files.keys()].filter((path) => path.startsWith("/app/.forge/scratch/migrate/"));
 
 describe("runMigrate() — the migration analysis", () => {
@@ -885,6 +892,69 @@ describe("lintPendingMigrations()", () => {
       await expect(runMigrate(run, OPTIONS)).rejects.toThrow(
         `${MIGRATIONS}/0002_next.sql:5 auth-key-without-auth-schema [forge-db-auth-key-central]`,
       );
+    });
+
+    const EMBEDDED = composed(`CREATE TABLE auth_users (id BLOB PRIMARY KEY) STRICT;\n${NOTES}`);
+    const SWITCH = composed(
+      [
+        '-- forge:drops table "auth_users"',
+        'CREATE TABLE "_forge_new_notes" (id INTEGER PRIMARY KEY, user_id BLOB NOT NULL) STRICT;',
+        'INSERT INTO "_forge_new_notes" (id, user_id) SELECT id, user_id FROM "notes";',
+        'DROP TABLE "notes";',
+        'ALTER TABLE "_forge_new_notes" RENAME TO "notes";',
+        "DROP TABLE IF EXISTS auth_users;",
+      ].join("\n"),
+    );
+    // The analysis scratch runs on a real SQLite database, so each migration's drops are read from what it did.
+    function switching(): { run: DbRunContext; io: FakeDbIo; close: () => void } {
+      const scratch = new Database(":memory:");
+      const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: EMBEDDED, [`${MIGRATIONS}/0002_switch.sql`]: SWITCH, [SCHEMA]: "" });
+      io.d1Rules.push(
+        { match: (_statement, home) => home.label === ANALYSIS, reply: (statement) => answerOn(scratch, statement) },
+        { match: (statement) => statement === RECORDED_CHECKSUM_SELECT, reply: () => noTable() as never },
+        { match: (statement) => statement === INVENTORY_SELECT, reply: [] },
+      );
+      return {
+        run: { ...run, host: { schemas: ["@y-core/forge/auth/relying/schema.sql", "config/db/schema.sql"] } },
+        io,
+        close: () => scratch.close(),
+      };
+    }
+
+    it("lints an embedded chain followed by the composed drop clean on an empty target", async () => {
+      const { run, close } = switching();
+      try {
+        expect(await lintPendingMigrations(run)).toEqual({
+          pending: ["0001_init", "0002_switch"],
+          findings: [],
+          approved: [
+            { migration: "0002_switch", severity: "destructive", change: { action: "drops", object: { type: "table", name: "auth_users" } } },
+          ],
+        });
+      } finally {
+        close();
+      }
+    });
+
+    it("applies the embedded chain and the composed drop to an empty target", async () => {
+      const { run, close } = switching();
+      try {
+        expect((await runMigrate(run, OPTIONS)).applied).toEqual(["0001_init", "0002_switch"]);
+      } finally {
+        close();
+      }
+    });
+
+    it("refuses --to 0001, which leaves the key with no later drop to supersede it", async () => {
+      const { run, io, close } = switching();
+      try {
+        await expect(runMigrate(run, { ...OPTIONS, to: "0001" })).rejects.toThrow(
+          `${MIGRATIONS}/0001_init.sql:6 auth-key-without-auth-schema [forge-db-auth-key-central]`,
+        );
+        expect(stagedForApply(io)).toEqual([]);
+      } finally {
+        close();
+      }
     });
   });
 

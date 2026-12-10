@@ -1,12 +1,14 @@
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import process, { exit } from "node:process";
 
 import { createCommand, addCommand } from "../../cli/command";
 import { CliError } from "../../cli/errors";
 import type { CliContext, CommandBase } from "../../cli/types";
 import { stylePlain } from "../../term/color";
+import { resolveServedProfile } from "../dev/command";
 import { locateWorkerConfig } from "../dev/deploy";
 import type { WranglerConfig } from "../types";
+import { readServedSecrets } from "./config";
 import { runSecretDelete } from "./delete";
 import { SECRETS_MODULE_DEFAULT } from "./fixtures";
 import { loadDeclaredSecrets, loadRemoteSecretStatus } from "./remote";
@@ -94,7 +96,8 @@ function locate(root: string, config: string | undefined): { configPath: string;
 async function statusReport(root: string, flags: { config: string | undefined; secrets: string | undefined }): Promise<SecretStatusReport> {
   const { configPath, config } = locate(root, flags.config);
   const definitions = await loadDeclaredSecrets(configPath, flags.secrets);
-  return assessLocalSecrets({ configPath, definitions: definitions ?? {}, config });
+  const { served } = resolveServedProfile(dirname(configPath), config, "dev");
+  return assessLocalSecrets({ configPath, definitions: definitions ?? {}, config, served: readServedSecrets(config, served) });
 }
 
 /** Reads the deployed Worker's secret status, or undefined when no secrets declaration sits beside the config. @internal */

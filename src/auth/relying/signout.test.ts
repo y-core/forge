@@ -1,6 +1,8 @@
 import { describe, expect, it } from "bun:test";
 
-import { CLIENT_ID, fixedClientSecret, copiedBrowser, ISSUER, mountRelying, relyingBrowser, createFakeIssuer } from "./relying.fixture";
+import { APP_ORIGIN, CLIENT_ID, fixedClientSecret, copiedBrowser, ISSUER, mountRelying, relyingBrowser, createFakeIssuer } from "./relying.fixture";
+
+const INTERNAL = "https://notes.internal:8787";
 
 describe("the sign-out route", () => {
   it("revokes this app's child over the binding, clears the session and lands on the signed-out path", async () => {
@@ -14,7 +16,7 @@ describe("the sign-out route", () => {
       status: res.status,
       location: res.headers.get("location"),
       revoked: issuer.calls.filter((call) => call.method === "revoke").map((call) => call.tokenHash),
-      held: issuer.children.size,
+      held: issuer.sessions.size,
       after: (await browser.get("/notes")).status,
     }).toEqual({ status: 303, location: "/", revoked: [child], held: 0, after: 302 });
   });
@@ -44,7 +46,7 @@ describe("the sign-out route", () => {
     const issuer = createFakeIssuer();
     const browser = relyingBrowser(mountRelying(issuer).app);
     await browser.signIn();
-    issuer.state.revoke = "down";
+    issuer.state.faults.revoke = "unavailable";
 
     expect([(await browser.signOut()).status, (await browser.get("/notes")).status]).toEqual([503, 200]);
   });
@@ -111,7 +113,7 @@ describe("the sign-out route", () => {
     await browser.signIn();
     const child = issuer.calls.find((call) => call.method === "token")?.tokenHash;
     await browser.get("/notes");
-    issuer.state.revoke = "down";
+    issuer.state.faults.revoke = "unavailable";
     const signedOut = await browser.signOut();
     const next = await browser.get("/notes");
 
@@ -120,5 +122,18 @@ describe("the sign-out route", () => {
       next: next.status,
       resolves: issuer.calls.filter((call) => call.method === "resolve" && call.tokenHash === child).length,
     }).toEqual({ signedOut: 503, next: 200, resolves: 2 });
+  });
+});
+
+describe("the global sign-out behind a proxy", () => {
+  it.each([
+    ["the public origin with publicOrigin", { publicOrigin: APP_ORIGIN }, `${APP_ORIGIN}/`],
+    ["the request's own origin without it", {}, `${INTERNAL}/`],
+  ])("sends %s as the post-logout URI", async (_label, overrides, expected) => {
+    const browser = relyingBrowser(mountRelying(createFakeIssuer(), { signOut: { global: true }, ...overrides }).app, { origin: INTERNAL });
+    await browser.signIn();
+    const res = await browser.signOut();
+
+    expect([res.status, new URL(res.headers.get("location") ?? "").searchParams.get("post_logout_redirect_uri")]).toEqual([303, expected]);
   });
 });

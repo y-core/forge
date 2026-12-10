@@ -12,7 +12,7 @@ WebKit and workerd projects, and it tells a workerd-only run apart by its argv. 
 the `webServer`, setup projects, timeouts, viewport and reporters.
 
 ```ts
-import { createChromiumProject, readPlaywrightServers } from "@y-core/forge/tooling/playwright";
+import { createChromiumProject, enableLocalOrigins, readPlaywrightServers } from "@y-core/forge/tooling/playwright";
 ```
 
 ## Getting started
@@ -104,7 +104,47 @@ launch script does not arm the build.
 
 ---
 
+## Serving several Workers on their own hosts
+
+**`enableLocalOrigins(env, origins)` lets the remote browser reach several Workers served in this container, each on its own `*.localhost`
+host.** Two Workers that each set a `__Host-` cookie need two hosts, since cookies ignore ports, and a passkey RP ID cannot be an IP. Each origin
+is a serialized `https://` origin on `localhost` or a `*.localhost` host, with an explicit port, and no two share a host or a port; anything else
+throws, naming the origin. It returns `connectOptions` for the Chromium project and `compat` for the cross-engine ones, each exposing
+`<loopback>` so the browser tunnels loopback traffic back here, and a `webServer` entry per origin. It also resolves `localhost` and every
+`*.localhost` name to loopback in this process, where Playwright's tunnel resolves them:
+
+```ts
+import process from "node:process";
+
+import { defineConfig } from "@playwright/test";
+import { createChromiumProject, createCrossEngineProjects, enableLocalOrigins, readPlaywrightServers } from "@y-core/forge/tooling/playwright";
+
+const { maxClients } = readPlaywrightServers(process.env);
+const local = enableLocalOrigins(process.env, [
+  { origin: "https://app.localhost:8788", command: "forge cf dev --tests --origin https://app.localhost:8788 --port 8788" },
+  { origin: "https://auth.localhost:8790", command: "forge cf dev --tests --origin https://auth.localhost:8790 --port 8790", cwd: "../auth" },
+]);
+const siteUse = { baseURL: "https://app.localhost:8788", ignoreHTTPSErrors: true };
+
+export default defineConfig({
+  workers: maxClients,
+  projects: [
+    createChromiumProject({ ...siteUse, connectOptions: local.connectOptions }),
+    ...createCrossEngineProjects(local.compat, siteUse),
+  ],
+  webServer: local.webServer,
+});
+```
+
+`forge cf dev --tests --origin … --port …` serves each Worker on the port its origin names and passes that origin as `SITE_ORIGIN`
+([`src/tooling/cf/README.md`][cf-run-override]).
+
+---
+
 ## Gotchas
+
+**Call `enableLocalOrigins` at the config's top level, never in `globalSetup`.** Playwright loads the config in every worker process, and the
+tunnel resolves names in the worker. `globalSetup` runs in another process, so a lookup it installs never reaches the tunnel.
 
 **The projects are built from your app's own `@playwright/test`.** The subpath resolves to a prebuilt `config.node.mjs`
 ([`NAMESPACES.md`][n-3c] §3c) that leaves `@playwright/test` external.
@@ -122,6 +162,7 @@ not load from `node_modules`. Call it from a script Bun runs.
   these projects
 
 [cf-fixtures]: ../cf/README.md#serving-the-committed-fixtures
+[cf-run-override]: ../cf/README.md#overriding-the-address-for-one-run
 [gate-readme]: ../gate/README.md
 [n-3c]: ../../../docs/NAMESPACES.md#3c-a-surface-node-loads-is-published-prebuilt
 [tr-1c]: ../../../docs/TEST_RUNNERS.md#1c-the-browser-set

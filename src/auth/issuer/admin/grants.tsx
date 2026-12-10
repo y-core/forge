@@ -8,9 +8,10 @@ import { ok } from "../../../result/result";
 import { normalizeEmail } from "../../stores/email";
 import { MAX_PAGE_LIMIT } from "../../stores/rows";
 import type { AuthStoreResult } from "../../types";
-import { authCsrfHeader, authNow, authServices, notFound, unavailable } from "../../web/options";
+import { authCsrfHeader, authServices, notFound, unavailable } from "../../web/options";
 import { createAuthRedirect } from "../../web/redirect";
 import { renderAuthDocument } from "../../web/render";
+import type { AuthIdentity } from "../../web/types";
 import type { AuthClient, AuthClientGrant } from "../types";
 import { AuthIssuerMembersView, AuthIssuerUserGrantsView } from "./grant-views";
 import {
@@ -20,6 +21,9 @@ import {
   readCursor,
   readIssuerSubmission,
   readRouteId,
+  stampOf,
+  summarizeIssuerClient,
+  viewAccountEmails,
   withAdmittedClient,
 } from "./request";
 import { createAuthIssuerGrantSchema, createAuthIssuerMemberSchema, createAuthIssuerRevokeSchema } from "./schemas";
@@ -74,15 +78,19 @@ export function createAuthIssuerGrantActions<Bindings>(
   readonly revoke: RequestHandler;
 } {
   const { icon } = options.auth;
+  const MembersView = options.views?.members ?? AuthIssuerMembersView;
+  const UserGrantsView = options.views?.userGrants ?? AuthIssuerUserGrantsView;
 
-  function withUser(handle: (c: AppContext<Bindings>, user: { readonly id: string; readonly email: string }) => Promise<Response>): RequestHandler {
+  function withUser(
+    handle: (c: AppContext<Bindings>, user: { readonly id: string; readonly email: string }, admin: AuthIdentity) => Promise<Response>,
+  ): RequestHandler {
     return async (context) => {
       const c = getAppContext<Bindings>(context);
       const admin = await resolveAdmittedAdmin(c, options);
       if (admin instanceof Response) return admin;
       const found = await (await authServices(c, options.auth)).admin.view(readRouteId(c));
       if (!found.ok) return unavailable();
-      return found.data === null ? notFound() : handle(c, { id: found.data.id, email: found.data.email });
+      return found.data === null ? notFound() : handle(c, { id: found.data.id, email: found.data.email }, admin);
     };
   }
 
@@ -92,17 +100,16 @@ export function createAuthIssuerGrantActions<Bindings>(
     const page = after === undefined ? { limit: AUTH_ISSUER_PAGE_SIZE } : { limit: AUTH_ISSUER_PAGE_SIZE, after };
     const listed = await (await options.stores(c)).grants.listByClient(client.id, page);
     if (!listed.ok) return unavailable();
-    const services = await authServices(c, options.auth);
-    const viewed = await Promise.all(listed.data.map((grant) => services.admin.view(grant.userId)));
-    const members: AuthIssuerMember[] = [];
-    for (const [index, grant] of listed.data.entries()) {
-      const user = viewed[index];
-      if (user === undefined || !user.ok) return unavailable();
-      members.push({ grant, email: user.data?.email ?? null });
-    }
+    const emails = await viewAccountEmails(
+      c,
+      options,
+      listed.data.map((grant) => grant.userId),
+    );
+    if (emails === null) return unavailable();
+    const members: AuthIssuerMember[] = listed.data.map((grant) => ({ grant, email: emails.get(grant.userId) ?? null }));
     const view = (
-      <AuthIssuerMembersView
-        client={client}
+      <MembersView
+        client={summarizeIssuerClient(client)}
         members={members}
         nextCursor={deriveNextCursor(listed.data.map((grant) => grant.userId))}
         email={state.email ?? ""}
@@ -128,9 +135,9 @@ export function createAuthIssuerGrantActions<Bindings>(
     const grants = await listEveryGrant(stores, user.id);
     if (!grants.ok) return unavailable();
     const held = new Map(grants.data.map((grant) => [grant.clientId, grant]));
-    const rows = clients.data.map((client) => ({ client, grant: held.get(client.id) ?? null }));
+    const rows = clients.data.map((client) => ({ client: summarizeIssuerClient(client), grant: held.get(client.id) ?? null }));
     const view = (
-      <AuthIssuerUserGrantsView
+      <UserGrantsView
         user={user}
         rows={rows}
         error={refusal?.error ?? null}
@@ -147,7 +154,7 @@ export function createAuthIssuerGrantActions<Bindings>(
   return {
     members: withAdmittedClient(options, (c, client) => renderMembers(c, client)),
 
-    addMember: withAdmittedClient(options, async (c, client) => {
+    addMember: withAdmittedClient(options, async (c, client, admin) => {
       const parsed = await readIssuerSubmission(c, createAuthIssuerMemberSchema());
       if (!parsed.ok) {
         const { values, fieldError, status } = parsed.error;
@@ -157,27 +164,27 @@ export function createAuthIssuerGrantActions<Bindings>(
       const found = await (await authServices(c, options.auth)).users.findByEmailKey(normalizeEmail(email));
       if (!found.ok) return unavailable();
       if (found.data === null) return renderMembers(c, client, { email, role, fieldError: { field: "email", message: NO_ACCOUNT }, status: 404 });
-      const put = await (await options.stores(c)).grants.put({ userId: found.data.id, clientId: client.id }, role, authNow(options.auth));
+      const put = await (await options.stores(c)).grants.put({ userId: found.data.id, clientId: client.id }, role, stampOf(options, admin));
       return put.ok ? createAuthRedirect(c, routes.clients.members.href({ id: client.id })) : unavailable();
     }),
 
     show: withUser((c, user) => renderGrants(c, user)),
 
-    put: withUser(async (c, user) => {
+    put: withUser(async (c, user, admin) => {
       const parsed = await readIssuerSubmission(c, createAuthIssuerGrantSchema());
       if (!parsed.ok) return renderGrants(c, user, { error: parsed.error.fieldError.message, status: parsed.error.status });
       const stores = await options.stores(c);
       const client = await stores.clients.findById(parsed.data.client_id);
       if (!client.ok) return unavailable();
       if (client.data === null) return renderGrants(c, user, { error: NO_CLIENT, status: 404 });
-      const put = await stores.grants.put({ userId: user.id, clientId: client.data.id }, parsed.data.role, authNow(options.auth));
+      const put = await stores.grants.put({ userId: user.id, clientId: client.data.id }, parsed.data.role, stampOf(options, admin));
       return put.ok ? createAuthRedirect(c, routes.grants.show.href({ id: user.id })) : unavailable();
     }),
 
-    revoke: withUser(async (c, user) => {
+    revoke: withUser(async (c, user, admin) => {
       const parsed = await readIssuerSubmission(c, createAuthIssuerRevokeSchema());
       if (!parsed.ok) return renderGrants(c, user, { error: parsed.error.fieldError.message, status: parsed.error.status });
-      const revoked = await (await options.stores(c)).grants.revoke({ userId: user.id, clientId: parsed.data.client_id });
+      const revoked = await (await options.stores(c)).grants.revoke({ userId: user.id, clientId: parsed.data.client_id }, stampOf(options, admin));
       if (!revoked.ok) return unavailable();
       return revoked.data
         ? createAuthRedirect(c, routes.grants.show.href({ id: user.id }))

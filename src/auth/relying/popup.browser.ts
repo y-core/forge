@@ -1,37 +1,15 @@
 import { expect } from "@playwright/test";
-import type { BrowserContext, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
-import notesSecrets from "../../../tests/fixtures/auth-central/app/secrets.fixtures";
-import { issuerSessionCookie, seedAuthCentralFleet } from "../../../tests/workerd/auth-central.fixture";
-import { harnessTest } from "../../../tests/workerd/harness.fixture";
+import { authCentralTest, signedInAtIssuer } from "../../../tests/workerd/auth-central-browser.fixture";
+import type { AuthCentralFleet } from "../../../tests/workerd/auth-central-browser.fixture";
 import { bundleModules } from "../../ui/client/browser.fixture";
 import { SIGNIN_POPUP, SIGNIN_POPUP_OUTCOME_EVENT } from "../signin-popup-contract";
 
-const fixture = new URL("../../../tests/fixtures/auth-central/", import.meta.url);
-const WORKER = { issuer: "auth-central-issuer", notes: "auth-central-notes" } as const;
 const TRIGGER = `[data-ref="${SIGNIN_POPUP.trigger}"]`;
 const DIALOG = `[data-ref="${SIGNIN_POPUP.dialog}"]`;
 
-// One harness port serves both: the auth host on `localhost`, and the app on `127.0.0.1`, which `notes/wrangler.jsonc` routes to it.
-// Two hosts are two sites, so each keeps its own `__Host-` cookies and the auth host's COOP really splits the popup from the opener.
-type Fleet = Awaited<ReturnType<typeof seedAuthCentralFleet>> & { readonly issuer: string; readonly notes: string };
-
-const test = harnessTest({
-  config: new URL("issuer/wrangler.jsonc", fixture).pathname,
-  secretsModule: "secrets.ts",
-  siteHost: "localhost",
-  protocol: "https",
-  with: [{ config: new URL("notes/wrangler.jsonc", fixture).pathname, secretsModule: "../app/secrets.ts" }],
-}).extend<object, { fleet: Fleet }>({
-  fleet: [
-    async ({ served }, use) => {
-      const notes = Object.assign(new URL(served.origin), { hostname: "127.0.0.1" }).origin;
-      const app = { worker: WORKER.notes, origin: notes, secret: notesSecrets.AUTH_CLIENT_SECRET, vars: { AUTH_ISSUER: served.origin } };
-      const seeded = await seedAuthCentralFleet(served, WORKER.issuer, [app]);
-      await use({ ...seeded, issuer: served.origin, notes });
-    },
-    { scope: "worker", timeout: 120_000 },
-  ],
+const test = authCentralTest.extend({
   context: async ({ context, fleet }, use) => {
     const bundle = await bundleModules({ forgeAuthClient: "./auth/client/mod.ts", forgeResume: "./ui/client/resume.ts" });
     await context.route(`${fleet.notes}/popup-client.js`, (route) =>
@@ -44,14 +22,6 @@ const test = harnessTest({
 test.use({ ignoreHTTPSErrors: true });
 test.describe.configure({ mode: "serial", timeout: 120_000 });
 
-async function signedInAtIssuer(context: BrowserContext, fleet: Fleet): Promise<string> {
-  const userId = await fleet.account({ [WORKER.notes]: "member" });
-  const pair = await issuerSessionCookie(fleet.issuerEnv, fleet.issuer, userId, Date.now() - 1_000);
-  const at = pair.indexOf("=");
-  await context.addCookies([{ name: pair.slice(0, at), value: pair.slice(at + 1), url: fleet.issuer }]);
-  return userId;
-}
-
 function notesFromOpener(page: Page): Promise<{ status: number; type: string; body: unknown }> {
   return page.evaluate(async () => {
     const res = await fetch("/notes", { redirect: "manual" });
@@ -59,7 +29,7 @@ function notesFromOpener(page: Page): Promise<{ status: number; type: string; bo
   });
 }
 
-async function openPopupPage(page: Page, fleet: Fleet, prevent: boolean): Promise<void> {
+async function openPopupPage(page: Page, fleet: AuthCentralFleet, prevent: boolean): Promise<void> {
   await page.goto(`${fleet.notes}/popup`);
   await page.evaluate(
     ({ event, preventing }) => {

@@ -63,8 +63,15 @@ interface Registered {
 async function registered(slug: string): Promise<Registered> {
   const secret = generateClientSecret();
   const created = await createAuthClientStore(client).create(
-    { slug, name: slug, redirectUris: [REDIRECT_URI], postLogoutUris: [], secretHash: await hashClientSecret(secret) },
-    SIGNED_IN_AT,
+    {
+      slug,
+      name: slug,
+      redirectUris: [REDIRECT_URI],
+      postLogoutUris: [],
+      secretHash: await hashClientSecret(secret),
+      access: { policy: "invite" },
+    },
+    { at: SIGNED_IN_AT, adminId: null },
   );
   if (!created.ok) throw created.error;
   return { id: created.data.id, secret };
@@ -80,7 +87,7 @@ async function issued(clientId: string): Promise<{ userId: string; code: string;
     expiresAt: SIGNED_IN_AT + BOUNDS.absoluteLifetimeMs,
     id: sessionId,
   });
-  const granted = await createAuthClientGrantStore(client).put({ userId, clientId }, "member", SIGNED_IN_AT);
+  const granted = await createAuthClientGrantStore(client).put({ userId, clientId }, "member", { at: SIGNED_IN_AT, adminId: null });
   if (!granted.ok) throw granted.error;
   const verifier = generatePkceVerifier();
   const code = base64urlEncode(crypto.getRandomValues(new Uint8Array(32)));
@@ -108,7 +115,10 @@ test.describe("client authentication", () => {
   test("refuses a wrong secret with invalid_client and admits the previous one after a rotation", async () => {
     const notes = await registered("notes");
     const wrong = await service.deletions(as(notes, generateClientSecret()), CALL);
-    const rotated = await createAuthClientStore(client).rotateSecret(notes.id, await hashClientSecret(generateClientSecret()), SIGNED_IN_AT);
+    const rotated = await createAuthClientStore(client).rotateSecret(notes.id, await hashClientSecret(generateClientSecret()), {
+      at: SIGNED_IN_AT,
+      adminId: null,
+    });
     const previous = await service.deletions(as(notes), CALL);
     expect([wrong, rotated.ok, previous.ok]).toEqual([{ ok: false, error: "invalid_client" }, true, true]);
   });
@@ -162,7 +172,7 @@ test.describe("sessions", () => {
   test("resolve with another client's hash finds none, and revoke by another client deletes nothing", async () => {
     const [notes, books] = [await registered("notes"), await registered("books")];
     const { userId, code, verifier } = await issued(notes.id);
-    await createAuthClientGrantStore(client).put({ userId, clientId: books.id }, "member", SIGNED_IN_AT);
+    await createAuthClientGrantStore(client).put({ userId, clientId: books.id }, "member", { at: SIGNED_IN_AT, adminId: null });
     const hash = tokenHash();
     await service.token({ ...as(notes), code, codeVerifier: verifier, redirectUri: REDIRECT_URI, tokenHash: hash }, CALL);
     const crossResolve = await service.resolve({ ...as(books), tokenHash: hash }, CALL);

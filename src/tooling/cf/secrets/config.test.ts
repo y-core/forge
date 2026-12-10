@@ -6,10 +6,11 @@ import { join } from "node:path";
 import { defineSecrets } from "../../../config/secrets";
 import { v } from "../../../validation/validation";
 import { diffConfig } from "../config/diff";
+import { readDeployment } from "../config/environment";
 import { loadWranglerConfig } from "../config/parse";
 import { writeWranglerConfig } from "../config/write";
 import type { WranglerConfig } from "../types";
-import { describeSecretsProblem, repairSecretsConfig, flipSelectorConfig, assessSecretsConfig } from "./config";
+import { describeSecretsProblem, repairSecretsConfig, flipSelectorConfig, assessSecretsConfig, readServedSecrets } from "./config";
 import type { SecretsConfigProblem } from "./types";
 
 const roots: string[] = [];
@@ -133,6 +134,81 @@ describe("assessSecretsConfig — an optional provided secret", () => {
     const config: WranglerConfig = { name: "app", secrets: { required: [...REQUIRED.required, "ADMIN_APPROVAL_CODE"] }, vars: SELECTED };
     const fixed = repairSecretsConfig(config, withOptional);
     expect([fixed.secrets, assessSecretsConfig(fixed, withOptional)]).toEqual([REQUIRED, []]);
+  });
+});
+
+describe("assessSecretsConfig — an optional provided secret in env.dev, which nothing deploys", () => {
+  const WITH_OPTIONAL = { required: [...REQUIRED.required, "ADMIN_APPROVAL_CODE"] };
+
+  it("reports env.dev leaving it out of `secrets.required`, since wrangler binds only what that list names", () => {
+    const config: WranglerConfig = { name: "app", secrets: REQUIRED, vars: SELECTED, env: { dev: { secrets: REQUIRED, vars: SELECTED } } };
+    expect(assessSecretsConfig(config, withOptional)).toEqual([{ kind: "unrequired", prefix: "env.dev.", name: "ADMIN_APPROVAL_CODE" }]);
+  });
+
+  it("accepts env.dev listing it", () => {
+    const config: WranglerConfig = { name: "app", secrets: REQUIRED, vars: SELECTED, env: { dev: { secrets: WITH_OPTIONAL, vars: SELECTED } } };
+    expect(assessSecretsConfig(config, withOptional)).toEqual([]);
+  });
+
+  it.each([
+    {
+      name: "the top level listing it",
+      top: WITH_OPTIONAL,
+      staging: REQUIRED,
+      expected: [{ kind: "optional-required", prefix: "", name: "ADMIN_APPROVAL_CODE" }],
+    },
+    {
+      name: "env.staging listing it",
+      top: REQUIRED,
+      staging: WITH_OPTIONAL,
+      expected: [{ kind: "optional-required", prefix: "env.staging.", name: "ADMIN_APPROVAL_CODE" }],
+    },
+    { name: "neither deployed block listing it", top: REQUIRED, staging: REQUIRED, expected: [] },
+  ])("still holds a deployed block to the required names beside an env.dev that lists it: $name", ({ top, staging, expected }) => {
+    const config: WranglerConfig = {
+      name: "app",
+      secrets: top,
+      vars: SELECTED,
+      env: { staging: { secrets: staging, vars: SELECTED }, dev: { secrets: WITH_OPTIONAL, vars: SELECTED } },
+    };
+    expect(assessSecretsConfig(config, withOptional)).toEqual(expected);
+  });
+
+  it("is written into env.dev alone by repairSecretsConfig, after the required names", () => {
+    const config: WranglerConfig = { name: "app", secrets: WITH_OPTIONAL, vars: SELECTED, env: { staging: { secrets: WITH_OPTIONAL }, dev: {} } };
+    const fixed = repairSecretsConfig(config, withOptional);
+    expect([fixed.secrets, fixed.env?.staging?.secrets, fixed.env?.dev?.secrets, assessSecretsConfig(fixed, withOptional)]).toEqual([
+      REQUIRED,
+      REQUIRED,
+      WITH_OPTIONAL,
+      [],
+    ]);
+  });
+});
+
+describe("readServedSecrets", () => {
+  const served = (config: WranglerConfig, env: string) => {
+    const deployment = readDeployment(config, env);
+    if (!deployment.ok) throw new Error(`no ${env} deployment`);
+    return readServedSecrets(config, deployment.data);
+  };
+
+  it("reads a stated env.dev as local, with its own list", () => {
+    const config: WranglerConfig = {
+      name: "app",
+      secrets: REQUIRED,
+      env: { dev: { secrets: { required: ["API_TOKEN", "ADMIN_APPROVAL_CODE"] } } },
+    };
+    expect(served(config, "dev")).toEqual({ required: new Set(["API_TOKEN", "ADMIN_APPROVAL_CODE"]), local: true });
+  });
+
+  it("reads dev served from a config with no env block as the top level a deploy reads, with the top-level list", () => {
+    expect(served({ name: "app", secrets: REQUIRED }, "dev")).toEqual({ required: new Set(REQUIRED.required), local: false });
+  });
+
+  it("reads env.staging as a deployed block", () => {
+    const config: WranglerConfig = { name: "app", secrets: REQUIRED, env: { staging: { secrets: { required: ["API_TOKEN"] } } } };
+    expect(served(config, "staging")).toEqual({ required: new Set(["API_TOKEN"]), local: false });
   });
 });
 

@@ -69,6 +69,8 @@ export interface CspDirectiveOptions {
   fontSrc?: CspValue;
   workerSrc?: CspValue;
   childSrc?: CspValue;
+  /** Only `'self'` and serialized https origins; defaults to `["'self'"]`, and route merges collapse duplicates. */
+  formAction?: string[];
   trustedTypes?: TrustedTypesOptions;
 }
 

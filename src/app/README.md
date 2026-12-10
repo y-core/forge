@@ -231,6 +231,18 @@ chain has no `csrf`, when the policy's `paths` miss the URL, or when an `exclude
 contribution or group that lists it. Every group `createAuthGuards` returns carries every auth route this way, and `defineApproval`'s
 contribution carries the approval prompt.
 
+**A contribution declares where its forms may end with `formAction`.** Each entry is a serialized https origin that a form, or the redirects
+after it, may end on, such as the auth host a sign-out goes to. The chain merges every contribution's origins into `securityHeaders` before
+`createSecurityHeaders` builds it, into the Report-Only policy too when you state one, and duplicates collapse into one entry.
+`createAuthRelyingGuards` declares the auth host this way. An entry that is not a serialized https origin throws at registration
+([`SECURITY_HARDENING.md`][sh-2h] §2h).
+
+```ts
+import type { MiddlewareContribution } from "@y-core/forge/app";
+
+const paymentsMiddleware: MiddlewareContribution<Bindings> = { formAction: ["https://pay.example.com"] };
+```
+
 The chain takes one session, so a second one throws at registration, the options' own `session` included. A binding name contributed twice throws
 too. That check cannot see inside `bindings`, which is an opaque schema, so a binding named in both is validated by both. A throw registers nothing.
 
@@ -820,5 +832,6 @@ hooks guarantee. A `use()` after the first request throws rather than being sile
 [router-readme]: ../router/README.md
 [security-monitor]: ../security/README.md#admitting-an-uptime-monitor-with-a-shared-secret
 [security-readme]: ../security/README.md
+[sh-2h]: ../../docs/SECURITY_HARDENING.md#2h-form-action-lists-every-form-destination
 [ui-readme]: ../ui/README.md#compose-the-bar-from-contributions
 [validation-readme]: ../validation/README.md

@@ -1,3 +1,12 @@
 export { createLoggingMailTransport } from "./logging";
+export { createDevMailbox, registerDevMailbox } from "./mailbox";
 export { createRecordingMailTransport } from "./recording";
-export type { LoggingMailTransportOptions, RecordedMailOutcome, RecordingMailTransport } from "./types";
+export type {
+  DevMailbox,
+  DevMailboxMessage,
+  DevMailboxOptions,
+  DevMailboxRouteOptions,
+  LoggingMailTransportOptions,
+  RecordedMailOutcome,
+  RecordingMailTransport,
+} from "./types";

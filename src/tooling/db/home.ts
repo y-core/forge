@@ -1,9 +1,11 @@
 import { dirname, join } from "node:path";
 
 import { readDeployment } from "../cf/config/environment";
+import { buildDevProfile, describeDevSettingsProblem, readDevSettings } from "../cf/dev/settings";
 import type { CfAuth } from "../cf/types";
 import { CliError } from "../cli/errors";
 import { createUndeclaredEnvError } from "./config";
+import { formatTarget } from "./target";
 import type { DbConfig, DbIo, Home, SynthesizeOptions } from "./types";
 
 /** Where wrangler keeps a local home's state: the `--persist-to` argument's own `v3` child. @internal */
@@ -17,17 +19,28 @@ function deployedDatabaseId(config: DbConfig): string | null {
   return null;
 }
 
-/** The app's own database: the checked-in config, and wrangler's default state directory beside it. @internal */
-export function appHome(config: DbConfig, auth: CfAuth | null = null): Home {
+/** The state directory `forge cf dev --tests` serves for the config in `configDir`, relative to it. @internal */
+export function deriveTestsStateDir(configDir: string): string {
+  const settings = readDevSettings(configDir);
+  if (!settings.ok) throw new CliError("invalid-args", describeDevSettingsProblem(settings.error));
+  return buildDevProfile("tests", settings.data).persistTo;
+}
+
+function localStateDir(dir: string, tests: boolean): string {
+  return tests ? join(dir, deriveTestsStateDir(dir)) : join(dir, ".wrangler", "state");
+}
+
+/** The app's own database: the checked-in config, and wrangler's default state directory beside it, or the tests profile's when `tests` is set. @internal */
+export function appHome(config: DbConfig, auth: CfAuth | null = null, tests = false): Home {
   const dir = dirname(config.configPath);
   const remote = config.target.place === "remote" || config.target.place === "preview";
   return {
-    label: config.target.place,
+    label: tests ? "tests" : config.target.place,
     database: config.entry.databaseName,
     binding: config.entry.binding,
     dir,
     configPath: config.configPath,
-    persistTo: remote ? null : join(dir, ".wrangler", "state"),
+    persistTo: remote ? null : localStateDir(dir, tests),
     place: config.target.place,
     env: config.env,
     databaseId: deployedDatabaseId(config),
@@ -91,9 +104,15 @@ export function scratchHome(config: DbConfig, io: DbIo, name: string, database: 
   return synthesizeHome(config, io, { label: `scratch:${name}`, database, dir: join(config.root, ".forge", "scratch", name) });
 }
 
-/** The home a target resolves to: the app's for `local`, `remote` and `preview`, a generated one for `standby`. @internal */
-export function resolveHome(config: DbConfig, io: DbIo, auth: CfAuth | null): Home {
-  return config.target.place === "standby" ? createStandbyHome(config, io) : appHome(config, auth);
+/** The home a target resolves to: the app's for `local`, `remote` and `preview`, a generated one for `standby`, and the tests state for `local` under `tests`. @internal */
+export function resolveHome(config: DbConfig, io: DbIo, auth: CfAuth | null, tests = false): Home {
+  if (tests && config.target.place !== "local") {
+    throw new CliError(
+      "invalid-args",
+      `--tests names the local database \`forge cf dev --tests\` serves; drop --target ${formatTarget(config.target)}`,
+    );
+  }
+  return config.target.place === "standby" ? createStandbyHome(config, io) : appHome(config, auth, tests);
 }
 
 /** Removes a generated local home's miniflare state, refusing the app's own home and a deployed one. @internal */

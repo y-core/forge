@@ -267,6 +267,18 @@ describe("AuthViews holds an override to its own page's props", () => {
     expect(views.signin).toBe(OwnSignin);
   });
 
+  it("admits a signin entry typed FC<SigninViewProps> that reads appName, and hands it the name", async () => {
+    const OwnSignin: FC<SigninViewProps> = ({ appName }) => <p data-view='consumer'>{appName ?? "no app"}</p>;
+    const views: AuthViews = { signin: OwnSignin };
+    const res = await renderAuthPage(context({ "HX-Request": "true", "HX-Request-Type": "partial" }), {
+      name: "signin",
+      view: ForgeSignin,
+      props: { ...signinProps("ada@example.com"), appName: "Notes" },
+      views,
+    });
+    expect(await res.text()).toBe('<p data-view="consumer">Notes</p>');
+  });
+
   it("refuses one page's own view under another page's name", () => {
     // @ts-expect-error -- `accountPasskeyEdit` is held to `PasskeyEditViewProps`, not the list view's
     const views: AuthViews = { accountPasskeyEdit: PasskeyListView };

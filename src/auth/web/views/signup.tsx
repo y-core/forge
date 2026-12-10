@@ -14,6 +14,7 @@ import { Turnstile } from "../../../ui/core/turnstile";
 import type { OtpLength } from "../../../ui/core/types";
 import { cn } from "../../../ui/core/utils/cn";
 import { AUTH_OTP_DIGITS } from "../../config";
+import { AuthJourneyApp } from "./journey";
 import type { SignupViewProps } from "./types";
 
 /** The id on the sign-up view's root, which its form swaps the re-rendered view into. @public */
@@ -38,6 +39,7 @@ export const SignupView: FC<SignupViewProps> = ({
   addsSecondFactor,
   codeDigits,
   turnstile,
+  appName,
   icon: AppIcon,
   class: cls,
   level,
@@ -50,6 +52,7 @@ export const SignupView: FC<SignupViewProps> = ({
           <Heading class='text-xl'>Create an account</Heading>
         </Card.Title>
         <Card.Description>{signupSteps(addsSecondFactor, codeDigits ?? AUTH_OTP_DIGITS)}</Card.Description>
+        <AuthJourneyApp appName={appName} />
       </Card.Header>
       <Card.Content>
         <Form

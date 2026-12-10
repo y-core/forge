@@ -3,6 +3,8 @@ import { applyMiddlewareChain } from "../../../app/middleware-chain";
 import { createPageShell } from "../../../app/shell";
 import { importKeyRing } from "../../../crypto/keyring/ring";
 import { CSRF_FIELD_DEFAULT } from "../../../form/constants";
+import { jsx } from "../../../render/jsx/jsx-runtime";
+import type { FC } from "../../../render/jsx/types";
 import { err, ok } from "../../../result/result";
 import type { RateLimit } from "../../../security/types";
 import { createAnonymousSession } from "../../../session/anonymous";
@@ -12,7 +14,7 @@ import { AuthStoreError } from "../../errors";
 import type { AuthFactorRegistry } from "../../factors/types";
 import type { AuthSessionStore } from "../../types";
 import { listAuthEnrollmentPaths } from "../../web/paths";
-import type { AuthWebOptions } from "../../web/types";
+import type { AuthPerRequest, AuthWebOptions } from "../../web/types";
 import {
   FAKE_RATE_LIMITS,
   createFakeAuthServicesResolver,
@@ -23,11 +25,29 @@ import {
   fakeLimiterContribution,
   signedInSession,
 } from "../../web/web.fixture";
-import type { AuthClient, AuthCodeGrant } from "../types";
+import type { AuthClient, AuthClientMember, AuthCodeGrant } from "../types";
 import { createAuthIssuerGuards } from "./guards";
 import { registerAuthIssuer } from "./register";
 import { defineAuthIssuerRoutes } from "./routes";
-import type { AuthIssuerStores } from "./types";
+import type { AuthIssuerStores, AuthIssuerViews } from "./types";
+
+/** A view override recording every props object it is handed, rendering `<main data-view="own">own page</main>`. @internal */
+export function recordingView<Props>(): { readonly View: FC<Props>; readonly seen: Props[] } {
+  const seen: Props[] = [];
+  const View: FC<Props> = (props) => {
+    seen.push(props);
+    return jsx("main", { "data-view": "own", children: "own page" });
+  };
+  return { View, seen };
+}
+
+/** The auth mount's document around `body`, titled `title`, as the fixture's page shell renders it. @internal */
+export function issuerDocument(title: string, body: string): string {
+  return (
+    '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
+    `<title>${title}</title><meta name="robots" content="noindex"><link rel="stylesheet" href="/assets/app.css"></head><body>${body}</body></html>`
+  );
+}
 
 /** The bindings the front-channel mount reads. @internal */
 export interface IssuerEnv extends Record<string, unknown> {
@@ -49,6 +69,7 @@ export const NOTES: AuthClient = {
   secretHash: new Uint8Array(32),
   previousSecretHash: null,
   disabledAt: null,
+  access: { policy: "invite" },
   createdAt: 1,
   updatedAt: 1,
 };
@@ -73,23 +94,45 @@ export function authorizeUrl(overrides: Record<string, string | null> = {}): str
   return `/authorize?${new URLSearchParams(kept).toString()}`;
 }
 
-/** In-memory issuer stores over `clients`, granting `fixedAda` each client `granted` names, recording each code put. @internal */
+/** One `grants.grantOpenDefault` call the fake stores recorded. @internal */
+export interface OpenedGrantCall {
+  readonly member: AuthClientMember;
+  readonly at: number;
+}
+
+/** In-memory issuer stores over `clients`, granting `fixedAda` each client `granted` names, recording each open-client grant and each code put. @internal */
 export function createFakeIssuerStores(
   clients: readonly AuthClient[] = [NOTES],
   granted: readonly string[] = [NOTES.id],
-  failing: "clients" | "grants" | "codes" | null = null,
-): AuthIssuerStores & { readonly codes: { readonly put: AuthIssuerStores["codes"]["put"]; readonly issued: Map<string, AuthCodeGrant> } } {
+  failing: "clients" | "grants" | "open" | "codes" | null = null,
+): AuthIssuerStores & {
+  readonly grants: AuthIssuerStores["grants"] & { readonly opened: OpenedGrantCall[] };
+  readonly codes: { readonly put: AuthIssuerStores["codes"]["put"]; readonly issued: Map<string, AuthCodeGrant> };
+} {
   const down = (operation: string) => err(new AuthStoreError("unavailable", operation));
   const issued = new Map<string, AuthCodeGrant>();
+  const roles = new Map(granted.map((clientId) => [`${fixedAda.id}/${clientId}`, "member"]));
+  const opened: OpenedGrantCall[] = [];
+  const held = (member: AuthClientMember) => {
+    const role = roles.get(`${member.userId}/${member.clientId}`);
+    return role === undefined ? null : { ...member, role, createdAt: 1, updatedAt: 1 };
+  };
   return {
     clients: {
       findById: async (id) => (failing === "clients" ? down("clients.findById") : ok(clients.find((client) => client.id === id) ?? null)),
     },
     grants: {
-      find: async (member) => {
-        if (failing === "grants") return down("clientGrants.find");
-        const held = member.userId === fixedAda.id && granted.includes(member.clientId);
-        return ok(held ? { ...member, role: "member", createdAt: 1, updatedAt: 1 } : null);
+      opened,
+      find: async (member) => (failing === "grants" ? down("clientGrants.find") : ok(held(member))),
+      grantOpenDefault: async (member, at) => {
+        opened.push({ member, at });
+        if (failing === "grants" || failing === "open") return down("clientGrants.grantOpenDefault");
+        const existing = held(member);
+        if (existing !== null) return ok(existing);
+        const client = clients.find((candidate) => candidate.id === member.clientId);
+        if (client === undefined || client.access.policy !== "open" || client.disabledAt !== null) return ok(null);
+        roles.set(`${member.userId}/${member.clientId}`, client.access.defaultRole);
+        return ok({ ...member, role: client.access.defaultRole, createdAt: at, updatedAt: at });
       },
     },
     codes: {
@@ -103,7 +146,7 @@ export function createFakeIssuerStores(
   };
 }
 
-/** What a test mounts the front channel with: the stores, the account the sign-in route signs in, and the step-up mark it stamps. @internal */
+/** What a test mounts the front channel with: the stores, the account the sign-in route signs in, the step-up mark it stamps, and the views it overrides. @internal */
 export interface IssuerMountOptions<Sessions extends AuthSessionStore> {
   readonly stores?: AuthIssuerStores;
   readonly sessions?: Sessions;
@@ -112,6 +155,8 @@ export interface IssuerMountOptions<Sessions extends AuthSessionStore> {
   readonly factors?: AuthFactorRegistry;
   readonly returnParam?: string;
   readonly web?: Pick<AuthWebOptions<IssuerEnv>, "signOut" | "signoutClearsSiteData">;
+  readonly views?: AuthIssuerViews;
+  readonly publicOrigin?: AuthPerRequest<IssuerEnv, string>;
 }
 
 /** The front channel mounted as a host mounts it, with `GET /test/signin` signing `options.userId`, else `fixedAda`, in on the session. @internal */
@@ -146,7 +191,12 @@ export function mountIssuer<Sessions extends AuthSessionStore = ReturnType<typeo
       }),
     ],
   });
-  registerAuthIssuer(app, issuerRoutes, { auth: web, stores: () => options.stores ?? createFakeIssuerStores() });
+  registerAuthIssuer(app, issuerRoutes, {
+    auth: web,
+    stores: () => options.stores ?? createFakeIssuerStores(),
+    views: options.views,
+    publicOrigin: options.publicOrigin,
+  });
   mapHandler(app, "GET", "/test/signin", {
     middleware: [signedInSession(sessions, options.userId ?? fixedAda.id, options.stepUpAt)],
     handler: () => new Response(null, { status: 204 }),

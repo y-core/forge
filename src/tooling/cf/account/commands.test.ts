@@ -985,6 +985,29 @@ export default defineSecrets({
     ]).toEqual([[], [`${SCRIPTS}/app-staging/secrets-bulk`], [["APP_KEY_A", "APP_KEY_B"]], true, []]);
   });
 
+  it("under --commit writes an optional declared name into env.dev's secrets.required alone, after the required names", async () => {
+    const config = makeApp();
+    writeFileSync(
+      join(config, "..", "src", "app", "secrets.ts"),
+      DECLARATION.replace(
+        "});\n",
+        '  ADMIN_APPROVAL_CODE: { kind: "provided", optional: true, source: "the operator", schema: v.string() },\n});\n',
+      ),
+      "utf-8",
+    );
+    const { exits } = await runSync(["-c", config, "--commit"]);
+    const written = JSON.parse(readFileSync(config, "utf-8")) as {
+      secrets?: { required?: string[] };
+      env: Record<string, { secrets?: { required?: string[] } }>;
+    };
+    expect([exits, written.secrets?.required, written.env.staging?.secrets?.required, written.env.dev?.secrets?.required]).toEqual([
+      [],
+      ["APP_KEY_A", "APP_KEY_B", "API_KEY"],
+      ["APP_KEY_A", "APP_KEY_B", "API_KEY"],
+      ["APP_KEY_A", "APP_KEY_B", "API_KEY", "ADMIN_APPROVAL_CODE"],
+    ]);
+  });
+
   const SETTLED = ["APP_KEY_A", "APP_KEY_B", "API_KEY"];
   const patchBodies = (sent: readonly Sent[]) =>
     sent.filter((request) => request.method === "PATCH").map((request) => [request.path, JSON.parse(request.body)]);

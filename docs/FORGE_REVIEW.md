@@ -193,6 +193,8 @@ These look wrong and are correct.
 | A `forge:auth-signin-popup` `{ kind: "signed-in" }` message accepted from any script on the app's origin | A ratified fail-open exception: the signal only closes a pending opener's dialog and reloads it or dispatches its outcome event. The session is set by the callback alone and every route still decides access through its guards, so a forged signal degrades presentation only. The exception is written into [`AUTH_CENTRAL.md`][ac-2a] §2a — [`BOUNDARIES.md`][b-5c] §5c |
 | `ui/client/htmx` logging and carrying on when htmx's `extensions` allowlist leaves `forge-htmx` out | A ratified fail-open exception: `forge-htmx` is a layer under the renderer's removal of a `js:` request value, not the control, and a throw from a side-effect import would stop every module imported after it. Under enforced Trusted Types the unregistered policy fails closed. The exception is written into [`UI_CLIENT_RUNTIME.md`][ucr-4] §4 — [`HTMX.md`][h-7a] §7a, [`BOUNDARIES.md`][b-5c] §5c |
 | An armed `mail.deliver` record from `createLoggingMailTransport` holding recipients, subject and content | A ratified exception to the no-PII-in-logs invariant: in an armed development build the record is the delivery. The exception is written into [`NAMESPACES.md`][n-5o] §5o — [`BOUNDARIES.md`][b-4a] §4a |
+| A module-scope `createDevMailbox()` instance in an app's `relax.dev.ts` | A ratified exception to the no-module-state rule: the ring outlives the request so a later one reads the mail an earlier one sent, it records only in an armed build, and an armed build is never deployed. The exception is written into [`NAMESPACES.md`][n-5o] §5o — [`CODE_RULES.md`][cr-1a] §1a, and for the app [`WORKERS_PLATFORM.md`][wp-1b] §1b |
+| `registerDevMailbox`'s `GET /__dev/mail` route mapped with no guard and no CSRF check | Deliberate: a safe-method read that changes nothing, mapped only in an armed build, so an unarmed app answers the path 404, and answering only a request bearing the configured token. The exception is written into [`NAMESPACES.md`][n-5o] §5o — [`BOUNDARIES.md`][b-2b] §2b |
 | A URL-valued `hx-*` attribute rendered verbatim beside an `href` collapsed to `"#"` | Deliberate: `sanitizeUrl`'s `"#"` is a live same-origin request once htmx fetches it, so sanitizing converts a refusal into a silent wrong request. Only a `js:` or `javascript:` request URL is touched, and it is dropped — [`HTMX.md`][h-7a] §7a |
 | A British spelling in a rule id or a canon-named term: `forge-sql-delete-authorised`, `namespace-design-behaviour-suffix`, `warden catalogue` and `CATALOGUE.md` | Not drift from [`PLAIN_LANGUAGE.md`][pl-11a] §11a, which keeps a name in code format as the code spells it and names `warden catalogue` itself. A rule id is permanent ([`AGENT_GUIDE.md`][ag-8] §8), and the canon's ids and warden's vocabulary are fleet decisions, so renaming any of them is a change to the canon rather than to forge |
 
@@ -271,12 +273,14 @@ closes the gap between forge's published a11y ids and its checked ones — the i
 [accessibility]: ../src/ui/design/reference/10-accessibility.md
 [ag-6c]: ../warden/canon/shared/AGENT_GUIDE.md#6c-decisions-versus-usage--the-readme-boundary
 [ag-8]: ../warden/canon/shared/AGENT_GUIDE.md#8-single-home-rule-and-the-source-of-truth-register
+[b-2b]: ../warden/canon/apps/BOUNDARIES.md#2b-guards-are-declared-never-inline
 [b-4a]: ../warden/canon/libs/BOUNDARIES.md#4a-the-prohibited-field-classes
 [b-5a]: ../warden/canon/libs/BOUNDARIES.md#5a-fail-closed-on-missing-critical-context
 [b-5c]: ../warden/canon/libs/BOUNDARIES.md#5c-recording-a-fail-open-exception
 [cb-2a]: ../warden/canon/apps/CONFIG_BASELINE.md#2a-the-shared-oxlint-base
 [cr]: ../warden/canon/libs/CODE_REVIEW.md
 [cr-1]: ../warden/canon/libs/CODE_REVIEW.md#1-how-a-review-proceeds
+[cr-1a]: ../warden/canon/shared/CODE_RULES.md#1a-no-module-level-mutable-variables
 [cr-1c]: ../warden/canon/shared/CODE_RULES.md#1c-constants-are-acceptable
 [cr-1d]: ../warden/canon/shared/CODE_RULES.md#1d-factory-verbs-and-bare-constructors
 [cr-1e]: ../warden/canon/shared/CODE_RULES.md#1e-browser-only-modules-are-exempt
@@ -322,3 +326,4 @@ closes the gap between forge's published a11y ids and its checked ones — the i
 [ucr-2d]: ./UI_CLIENT_RUNTIME.md#2d-the-disposer-contract
 [ucr-4]: ./UI_CLIENT_RUNTIME.md#4-htmx-bundle-import
 [udg-4a]: ./UI_DESIGN_GUIDANCE.md#4a-gate-enforcement-across-both-tiers
+[wp-1b]: ../warden/canon/apps/WORKERS_PLATFORM.md#1b-safe-and-unsafe-module-scope

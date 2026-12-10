@@ -109,6 +109,9 @@ export interface AuthBackChannelUserExists {
   readonly exists: boolean;
 }
 
+/** Who may sign in to a client: anyone with an account, granted its default role on first sign-in, or only an account given access. */
+export type ClientAccessPolicy = "open" | "invite";
+
 /** Why a client's display name was refused. */
 export type ClientNameReason = "empty" | "too-long";
 

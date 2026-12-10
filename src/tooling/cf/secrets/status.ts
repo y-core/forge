@@ -16,6 +16,7 @@ import type {
   SecretStatusReport,
   SecretStatusRow,
   SecretStatusState,
+  ServedSecrets,
   StraySecretFile,
 } from "./types";
 
@@ -117,6 +118,15 @@ function strayRow(stray: StraySecretFile, at: StatusPaths): SecretStatusRow {
   return { name, kind: "file", root: null, state: "stray", next: strayNext(stray, name, at.provided) };
 }
 
+function unboundRow(row: SecretStatusRow, optional: boolean, served: ServedSecrets, at: StatusPaths): SecretStatusRow {
+  if (row.state !== "ok" || served.required.has(row.name)) return row;
+  const next =
+    optional && !served.local
+      ? `\`forge cf dev\` serves a block a deploy reads, whose \`secrets.required\` lists no optional secret: serve \`env.dev\` (declare it, or set \`dev.env\` in .forge/settings.json), or remove it from ${at.provided}`
+      : "run `forge cf sync --commit`: the served block's `secrets.required` does not list it, and wrangler binds no other secret from forge cf dev's environment";
+  return { ...row, state: "unbound", next: [next] };
+}
+
 function uniqueProblems(problems: readonly LocalSecretsProblem[]): LocalSecretsProblem[] {
   const seen = new Set<string>();
   return problems.filter((problem) => {
@@ -127,9 +137,14 @@ function uniqueProblems(problems: readonly LocalSecretsProblem[]): LocalSecretsP
   });
 }
 
-/** One row per declared secret binding, each local secrets file at fault and each stray secret file beside the config, with the steps left. @internal */
-export function assessLocalSecrets(input: { configPath: string; definitions: SecretDefinitions; config: WranglerConfig }): SecretStatusReport {
-  const { configPath, definitions, config } = input;
+/** One row per declared secret binding, `unbound` where the block `forge cf dev` serves would not bind it, each local secrets file at fault and each stray secret file beside the config, with the steps left. @internal */
+export function assessLocalSecrets(input: {
+  configPath: string;
+  definitions: SecretDefinitions;
+  config: WranglerConfig;
+  served: ServedSecrets;
+}): SecretStatusReport {
+  const { configPath, definitions, config, served } = input;
   const appDir = dirname(resolve(configPath));
   const at: StatusPaths = { appDir, provided: relative(appDir, localSecretPaths(configPath).provided) };
   const generated = readGenerated(configPath);
@@ -138,8 +153,11 @@ export function assessLocalSecrets(input: { configPath: string; definitions: Sec
   const values = { ...(generated.ok ? generated.data : {}), ...providedValues };
   const states = assessSecretValues(definitions, values);
   const secretRows = Object.entries(definitions).flatMap(([name, definition]): SecretStatusRow[] => {
-    if (definition.kind === "provided") return [providedRow(name, definition, states.get(name) ?? "missing", at)];
-    return [`${name}_A`, `${name}_B`].map((slot) => slotRow(slot, name, states.get(slot) ?? "missing"));
+    if (definition.kind === "provided") {
+      const row = providedRow(name, definition, states.get(name) ?? "missing", at);
+      return [unboundRow(row, definition.optional === true, served, at)];
+    }
+    return [`${name}_A`, `${name}_B`].map((slot) => unboundRow(slotRow(slot, name, states.get(slot) ?? "missing"), false, served, at));
   });
   const problems = uniqueProblems([
     ...localSecretsExposure(configPath),

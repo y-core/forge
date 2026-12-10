@@ -1,14 +1,17 @@
 ---
 title: Auth Central
-description: "Central mode: one auth host signs every app in — the two channels, child sessions, step-up and sign-out, failing closed, deletions and the RP ID."
+description: "Central mode: one auth host signs every app in — the two channels, child sessions, step-up and sign-out, failing closed, deletions, the RP ID and form-action hops."
 audience: consumer
 ---
 
 # Auth central mode
 
-> Owns what central mode does once mounted: how one Worker, the auth host, signs every app in, the code-with-PKCE front channel (§2) and its
-> popup sign-in (§2a), the service-binding back channel (§3), the child session each app holds (§4), step-up and sign-out (§5), how an app
-> fails closed (§6), the deletion feed (§7), why no token is signed (§8), and the passkey RP ID (§9).
+> Owns what central mode does once mounted: how one Worker, the auth host, signs every app in, the code-with-PKCE front channel and the public
+> origin its URIs are built on (§2), its popup sign-in (§2a), who may sign in to each app (§2b), which app the sign-in pages name (§2c), how a
+> failed callback answers (§2d), which app the account and denied pages link back to (§2e), the service-binding back channel (§3), the child
+> session each app holds (§4), step-up and sign-out (§5), how an app fails closed (§6), the deletion feed (§7), why no token is signed (§8), the
+> passkey RP ID (§9), how each page declares its form destinations in `form-action` (§10), and the client events every client and grant write
+> records (§11).
 >
 > Reader: a developer who runs an auth host or an app in central mode and needs to know what each flow does across the two, or who reviews a
 > change to one.
@@ -20,18 +23,33 @@ audience: consumer
 
 ## 0. Quick Reference
 
-- §1 Central mode authenticates every app from one Worker: opt-in, the terms, the two subpaths, and each mode's schema
-- §2 The front channel is a code with PKCE: `S256` only, an exact `redirect_uri`, `state` and `iss` checked, a 60-second code
+- §1 Central mode authenticates every app from one Worker: opt-in, the terms, the two subpaths, `createAuthRelying` as an app's default mount,
+  and each mode's schema
+- §2 The front channel is a code with PKCE: `S256` only, an exact `redirect_uri` built on the app's `publicOrigin`, `state` and `iss`
+  checked, `iss` from the auth host's `publicOrigin`, a 60-second code
 - §2a A sign-in may run in a popup: why not a frame, the mode bound to `state` in the app's cookie, the payload-free `BroadcastChannel` signal,
   the full-page fallback, and the ratified fail-open of a forged signal
+- §2b A client admits invitees or anyone signed in: `invite` by default, an `open` client's default role, the auto-grant on a miss that
+  re-reads the policy at write time, and why removing a grant on an open client does not keep the account out
+- §2c The sign-in pages name a registered app only: `createAuthIssuerJourney`, an exact `redirect_uri` on the auth host's own `/authorize`,
+  nothing echoed otherwise, one read per rendered page, the origin it adds to `form-action`, and the popup
+- §2d A failed callback answers through the app's renderer: `onFailure`, each reason and its status, forge's status and `no-store`, and the
+  reason kept out of the response
+- §2e Account and denied pages link to the app: `?client=`, the first registered redirect URI's origin, enabled clients only, nothing
+  echoed, the https and scheme checks, one read on a `GET` with one well-formed `client`, and the kit's `accountUrl`
 - §3 The back channel runs over a service binding: Workers RPC to an entrypoint with no `fetch`, a two-slot client secret, results not throws
-- §4 Each app holds a child session: the app's own token, client-scoped resolve, every lifetime on the parent, no client on events
-- §5 Step-up and sign-out act on the parent: the app's `max_age` window, an app's sign-out, the global sign-out, and grant revocation
-- §6 An app resolves live and fails closed: the `cacheMs` bound and the 503
-- §7 Deletions are pulled from a tombstone feed: the soft `user_id`, the trigger, the app's cursor, the 90-day window and its gap, and a
-  deleted account's cached session
+- §4 Each app holds a child session: the app's own token, client-scoped resolve, every lifetime on the parent, no client on security events
+- §5 Step-up and sign-out act on the parent: the app's `max_age` window, an app's sign-out, the global sign-out as the kit's default, and grant
+  revocation
+- §6 An app resolves live and fails closed: the `cacheMs` bound, the 503, and a public page showing who is signed in
+- §7 Deletions are pulled from a tombstone feed: the soft `user_id`, the trigger, the app's cursor, the 90-day window and its gap,
+  `markAuthDeletionGapReconciled`, the kit's `reconcileGap` and when it marks a gap, and a deleted account's cached session
 - §8 Central mode signs no token: no public OIDC, no ID token, JWKS, signing key or audience, and what reopening it takes
 - §9 Passkeys are bound to the auth host's name: why the RP ID is the host, and why it never changes
+- §10 Every page declares its form destinations: the rule, each chain and the page that declares it, why route-only widening fails, and
+  htmx
+- §11 Every client and grant write is recorded: the table and its actions, the stamp's administrator, one batch per change and none
+  for an idempotent write, the History block, `purgeAuthClientEvents`, and a deleted account's grants
 
 ---
 
@@ -47,6 +65,11 @@ one client with one role. Permissions finer than that role belong to the app and
 **The two halves ship as `@y-core/forge/auth/issuer` for the auth host and `@y-core/forge/auth/relying` for an app.** `auth/web` shall
 import neither, under the one-way rule of [`NAMESPACES.md`][n-5h] §5h. The auth host and every app run in one Cloudflare account, and the apps may
 sit on several registrable domains.
+
+**An app mounts central mode with `createAuthRelying` by default.** The kit composes the parts `auth/relying` exports, the services, the routes, the
+guards, the soft identity, the role guard, the nav and the deletion pull, from one set of options that states `issuer` once. The parts stay exported
+for a mount the kit cannot express, and there too `issuer` is stated once, to `createAuthRelyingServices`, whose services the routes and the guards
+both read ([`AUTH_MOUNTING.md`][am-9] §9).
 
 **Each mode shall compose its own auth schema.** An embedded app composes `@y-core/forge/auth/schema.sql`. The auth host composes
 `@y-core/forge/auth/schema.sql` and `@y-core/forge/auth/issuer/schema.sql`, which adds the clients, the grants and the child sessions (§4). A
@@ -69,10 +92,21 @@ exists to keep out of it.
 **The `redirect_uri` shall equal one the client registered, character for character.** A prefix or a pattern match lets an attacker pick a URL
 under the registered one that leaks the code to them.
 
+**An app builds every URI it sends the auth host on its public origin.** The sign-in, popup and step-up routes send their callback as
+`redirect_uri`, the callback sends the same one when it redeems the code, and a global sign-out sends `post_logout_redirect_uri`. Behind a proxy
+or a custom route the Worker can see an origin the visitor never used, which no client registered, so the auth host would refuse it. An app sets
+`publicOrigin` on `registerAuthRelying`, a string or `(c) => string`, to the https origin it registered. A string is checked once at registration
+and a function on every call, and either fails unless it is an https origin with no path. Without it the request's own origin is used.
+
 **A visitor with a grant is sent to the `redirect_uri` with a code, the `state` and the auth host's `iss`.** The app shall check the `state`
 against the one it sent and the `iss` against the auth host it uses before it redeems the code. The `state` ties the answer to the browser that
-asked, and the `iss` stops a code from another issuer being redeemed here. A visitor without a grant sees an access-denied page on the auth host
-and is not redirected.
+asked, and the `iss` stops a code from another issuer being redeemed here. A visitor without a grant to an invite-only client sees an
+access-denied page on the auth host and is not redirected; at an open client the grant is written first (§2b).
+
+**The auth host sends its public origin as `iss`.** `registerAuthIssuer` takes `publicOrigin`, a string or `(c) => string`, held to the same
+rules as an app's: a string is checked once at registration and a function on every call, and either fails unless it is an https origin with no
+path. It shall be the origin each app states as its `issuer`. Without it the request's own origin is used, and behind a proxy or a custom route
+that origin is one no app states, so every callback is refused as `issuer-mismatch` (§2d).
 
 **A code is single-use and lives `AUTH_CODE_TTL_SECONDS` (60 seconds), in `auth_challenges`.** A second redemption of the same code fails, and
 so does one after that lifetime.
@@ -96,8 +130,8 @@ and no request can choose another.
 **The callback signals the opener over a same-origin `BroadcastChannel`, with no payload.** COOP cuts the opener's handle on the popup once the
 popup reaches the auth host, so `window.opener` and `postMessage` are gone. A popup-mode callback that succeeds answers a page whose
 nonce-carrying script posts `{ kind: "signed-in" }` on `forge:auth-signin-popup` and closes the window. Where the browser refuses to close it, the
-page tells the visitor they may close it and links to `next`. Every refusal keeps its plain answer (§2), and nothing is posted for one. The
-opener's controller closes its dialog and dispatches `auth-signin-popup:outcome`, whose default for `signed-in` reloads the page.
+page tells the visitor they may close it and links to `next`. Every refusal answers as a full-page callback's does (§2d), and nothing is posted
+for one. The opener's controller closes its dialog and dispatches `auth-signin-popup:outcome`, whose default for `signed-in` reloads the page.
 
 **One pending sign-in per browser decides every race, and none fails open:**
 
@@ -112,6 +146,96 @@ opener's controller closes its dialog and dispatches `auth-signin-popup:outcome`
 dispatch its outcome. That degrades presentation only: the session is set by the callback alone, every route still decides access through its
 guards, and script on the app's origin already owns the session. The surface is outside the security boundary, as
 [`BOUNDARIES.md`][b-5c] §5c requires.
+
+### 2b. A client admits invitees or anyone signed in
+
+**Each client admits under one access policy: `invite`, the default, or `open`.** An `invite` client admits only an account holding a grant,
+and every other account sees the access-denied page (§2). An `open` client admits any account signed in to the auth host, and grants its
+`default_role` the first time an account signs in to it. A client registered before the policy existed reads as `invite`, so the default fails
+closed.
+
+**An open client shall hold a default role, held to the rule a granted role is.** The schema refuses an `open` row without `default_role`. The
+admin form and `forge auth client add --policy open --default-role <role>` refuse a role `isClientRole` refuses, and
+`src/auth/clients/registration.ts` holds its shape. An `invite` client keeps no default role.
+
+**`/authorize` reads the grant first, and writes one only on a miss at an open client, and only while that client is still open.** The common
+path is the one read it always was. On a miss at an open client, `AuthClientGrantStore.grantOpenDefault` inserts the grant from the client row
+itself: `INSERT … SELECT … FROM auth_clients WHERE access_policy = 'open' AND disabled_at IS NULL … ON CONFLICT (user_id, client_id) DO NOTHING`,
+and reads it back in the same batch. The policy, the disabled state and the default role are re-read at write time, never taken from the read at
+the start of the request. A switch to `invite`, a disable or a default-role change that lands while a request is in flight therefore wins over
+it, and a miss after the switch renders the access-denied page. A replayed or concurrent request writes nothing more, and a grant already held
+keeps its role. A disabled client is refused before its policy is read. The grant is written before the `max_age` step-up (§5), so an account
+sent to step up returns holding it. The `grant-auto` client event (§11) is recorded only when the insert writes a row, and no security event is
+(§4).
+
+**Removing a grant on an open client is undone at that account's next `/authorize`.** The revoke still signs the account out of that client
+everywhere (§5), but its next sign-in grants the default role again. To keep one person out, make the client `invite` and then remove their
+grant: the switch keeps every grant already written, so everyone who has signed in keeps their access. There is no blocked-grant state. A grant
+is an admission, and a row that withholds one would be a second policy to keep consistent with the first.
+
+### 2c. The sign-in pages name a registered app only
+
+**The auth host's sign-in, sign-up, verify and enrollment pages say "Continue to {name}" when the return-to is a registered app.** The auth host
+sets `AuthWebOptions.journey` to `createAuthIssuerJourney({ routes, stores })`, over the same stores `registerAuthIssuer` is given. `auth/web`
+reads only that resolver, never `auth/issuer`, and hands the name to each of those views as `appName` (`AuthJourneyProps`). A `views` override
+receives the same prop. An access-denied override (§2) names the app through `clientName`.
+
+**A name shall show only for the auth host's own `/authorize` with an enabled client and an exact `redirect_uri`.** The resolver parses `next`
+against the auth host's origin and resolves nothing unless its path is the issuer's own `authorize` route. The `client_id` must name a client
+that is not disabled, and the `redirect_uri` must equal one it registered, character for character (§2). Anything else (an unregistered,
+mismatched, disabled or unparsable value) shows no name, and the page never echoes the value it was given. The name is the client's registered
+name, which only an administrator sets, and it is escaped as text.
+
+**The client is read once per rendered page that carries a return-to, with at most one primary-key read.** A `POST` that re-renders a page, such
+as a wrong code, reads it again, so the name stays on the page; a submission answered with a redirect reads nothing. The same read gives the
+client's origin, which the page adds to its `form-action` (§10), so every auth page rendered with a return-to reads it and only the journey pages
+show the name. A `next` that is not `/authorize` is refused before the stores are built, so it makes no read at all, and an auth host without
+`journey` makes none on any page. A store failure shows no name and adds no origin rather than failing the page, so the chain its form starts then
+stops closed at the hop to the app.
+
+**A popup sign-in shows the name too.** The popup of §2a renders the same pages on the auth host, so it carries the same line.
+
+### 2d. A failed callback answers through the app's renderer
+
+**A callback that cannot finish its sign-in answers through the app's `onFailure`, or in plain text without one.** `registerAuthRelying` takes
+`onFailure(c, failure)`, where `failure` is an `AuthRelyingFailure`. The callback is a handler, not a guard, so it may answer in the app's own
+page. A hook that returns `undefined` declines, and forge answers `Bad Request` or `Service Unavailable`.
+
+| `reason` | `status` | When |
+| --- | --- | --- |
+| `missing-params` | `400` | `code`, `state` or `iss` is absent, empty or repeated |
+| `unknown-state` | `400` | This browser holds no pending sign-in, or one that does not parse |
+| `state-mismatch` | `400` | The pending sign-in was started under another `state` |
+| `issuer-mismatch` | `400` | `iss` is not the auth host's origin |
+| `invalid-grant` | `400` | The auth host refused the code as spent, expired or mismatched |
+| `unavailable` | `503` | The auth host could not redeem the code: an outage, a timeout, an unreadable answer or any other refusal |
+
+**The status is forge's, and the response is never cached.** forge keeps the hook's body and headers, replaces its status with the one above
+and sets `cache-control: no-store`. A failed sign-in answered with a `200` would tell a cache or a monitor that it worked.
+
+**The reason is for the app's logs and branching, never for the visitor.** It names the check that failed, so the rule of
+[`FORGE_ERRORS.md`][fe-3e] §3e holds here too: no default writes it into a body or a header, and a hook shall not either.
+
+**The pending sign-in is cleared before the hook runs, once its `state` matched.** A `missing-params`, `unknown-state` or `state-mismatch`
+failure leaves it alone, so a forged callback cannot cancel the sign-in this browser really started. A popup-mode callback fails through the same
+hook, and its page posts nothing (§2a). The failure is logged as it was without the hook.
+
+### 2e. Account and denied pages link to the app
+
+**The auth host's account page and its access-denied page link back to a registered app.** A request whose `client` query names an enabled
+client renders "Return to {name}", the client's registered name, linking to that client's origin. The auth host sets `resolveReturn` on its
+`journey`, which `createAuthIssuerJourney` does over the same stores as §2c, and a host `/account` page renders
+`AuthReturnToApp({ returnTo: await resolveAuthReturn(c, options) })`. The kit's `accountUrl` carries `?client=` with the app's own `client_id`
+(§1), so the nav's account link brings the visitor back to it.
+
+**The link goes to the origin of the client's first registered redirect URI, and only an administrator sets it.** A client with several origins
+links to the first, whatever the request asked for, and the access-denied page does the same regardless of the request's `redirect_uri`. A
+disabled, unknown or malformed `client` renders no link, and the page never echoes the value it was given. The origin shall be a serialized
+https origin: the resolver answers no link otherwise, and `AuthReturnToApp` renders nothing for any other `href` a resolver hands it.
+
+**The client is read once, by primary key, only on a `GET` that carries exactly one well-formed `client`.** A repeated, empty or non-UUID value,
+another method or an auth host without `journey` reads nothing. A store failure is logged and renders no link rather than failing the page. The
+access-denied page reads nothing more: `/authorize` already holds the client.
 
 ## 3. The back channel runs over a service binding
 
@@ -169,10 +293,11 @@ every guard in [`AUTH_MOUNTING.md`][am-2] §2 reads it as it reads a local one. 
 account's security happens on the auth host, whichever app sent the visitor there, so the record of [`AUTH_FLOWS.md`][af-7] §7 is the same in both
 modes.
 
-**The auth host's admin pages record no security event.** Registering an app, issuing or retiring its secret, disabling it, and granting or revoking
-access each write no `auth_security_events` row and name no acting administrator. That record is the account holder's own: it shows a user what
-changed about their account's security ([`AUTH_FLOWS.md`][af-7] §7), and an app's registration or a grant is the fleet's configuration, not a change
-to the account. An operator who wants an audit trail of these writes logs them from the admin group's own middleware.
+**The auth host's admin pages record no security event; their writes go to the client events instead.** Registering an app, issuing or retiring
+its secret, disabling it, and granting or revoking access each write no `auth_security_events` row. That record is the account holder's own: it
+shows a user what changed about their account's security ([`AUTH_FLOWS.md`][af-7] §7), and an app's registration or a grant is the fleet's
+configuration, not a change to the account. Each of those writes records an `auth_client_events` row naming the acting administrator (§11), and
+so does the grant an open client writes at `/authorize` (§2b), with no administrator.
 
 ## 5. Step-up and sign-out act on the parent
 
@@ -182,11 +307,16 @@ ceremony every time. The step-up lands on the parent, so every app sees it (§4)
 
 **Signing out of an app deletes that app's child only.** The visitor stays signed in to the auth host and to every other app.
 
+**An app mounted with `createAuthRelying` signs out globally by default.** Its sign-out deletes the child, then sends the browser on to the auth
+host's `/signout`, because an app-only sign-out is undone by the next `/authorize`, which reuses the parent session silently. An app passes
+`signOut: { global: false }` to keep the app-only sign-out; one that mounts `registerAuthRelying` by hand opts in with `signOut: { global: true }`.
+
 **Signing out at the auth host's `/signout` deletes the parent, and every child goes with it.** This is the one way to sign a browser out of every
-app at once.
+app at once. Both this sign-out and an app's `signOut.global` leave their origin by a redirect after a form, which each page's `form-action`
+declares (§10).
 
 **Revoking a user's grant deletes every child that user holds for that client.** The user is signed out of that app on every browser, and stays
-signed in to the others.
+signed in to the others. On an open client the next `/authorize` grants the default role again (§2b).
 
 ## 6. An app resolves live and fails closed
 
@@ -200,6 +330,10 @@ the bound.
 
 **If the auth host cannot answer, the app shall answer 503.** It never treats the visitor as signed out, and never as signed in past `cacheMs`.
 This is the rule [`AUTH_FLOWS.md`][af-2c] §2c applies to a failed D1 read.
+
+**A public page that shows who is signed in fails closed too.** Behind the kit's `resolveSignedIn()`, a signed-in visitor's page answers 503
+when the auth host cannot answer. An anonymous visitor holds no session token, so the request never reaches the back channel, and the page stays
+up for them.
 
 ## 7. Deletions are pulled from a tombstone feed
 
@@ -227,11 +361,18 @@ purged tombstones, and `syncAuthDeletions` fails at the `gap` stage without hand
 `oldest`. `oldest` is read after the page, so a purge between the two reports a gap that was not there, never hides one.
 
 **The recovery from a gap is a full reconcile against `userExists`.** The app asks `checkAuthUserExists` for every user id its tables hold, removes
-the rows of each the auth host answers does not exist, and then writes `oldest - 1` to `last_seq` in `auth_deletion_cursor`. An outage, a refusal or
+the rows of each the auth host answers does not exist, and then calls `markAuthDeletionGapReconciled(db, oldest)`, which moves the cursor to
+`oldest - 1` and never backwards. The helper runs no reconcile, so the app calls it only once every user id has an answer. An outage, a refusal or
 an unreadable answer is a failure and never a `false`, so a user the app could not ask about keeps their rows and the cursor waits for the next
 attempt. Every tombstone below `oldest` was written before the gap was reported, so the reconcile sees its account as gone. Every tombstone from
-`oldest` on is still in the feed, and the next pull hands it over. An app that holds no user rows yet has nothing to reconcile and writes the cursor
-alone.
+`oldest` on is still in the feed, and the next pull hands it over. An app that holds no user rows yet has nothing to reconcile and calls
+`markAuthDeletionGapReconciled` alone.
+
+**`createAuthRelying`'s `scheduled` marks a gap reconciled only on the app's word.** It calls the app's `reconcileGap` with `oldest` and a
+`userExists` check only when a run failed at `gap`, its report carries `oldest`, and the app passed `reconcileGap`. It calls
+`markAuthDeletionGapReconciled` only when `reconcileGap` resolved exactly `true`, and pulls once more only when that call answered `ok`. Any other
+outcome answers the gap report and leaves the cursor where it was, and a throw from `reconcileGap` propagates. Without `reconcileGap` the kit
+never moves the cursor past a gap.
 
 **A deleted account's session cached in an app resolves for at most `cacheMs` in each isolate.** The delete reaches the app's child sessions at
 once on the auth host, but a pull evicts nothing from any app's cache, so the bound is §6's, not the feed's.
@@ -253,6 +394,67 @@ let every other host under that parent run ceremonies against these credentials.
 
 **The RP ID shall not change once a passkey exists.** A passkey is bound to the RP ID it was made under, so a change leaves every passkey unusable.
 
+## 10. Every page declares its form destinations
+
+**Each central-mode page lists in `form-action` every origin its forms may end on, by [`SECURITY_HARDENING.md`][sh-2h] §2h's rule.** Chromium
+and WebKit check every redirect after a form against the policy of the page that submitted it, so each chain that leaves its origin is declared
+on the page its form is on, from configuration forge has already validated:
+
+| Chain | Submitting page | Declared by |
+| --- | --- | --- |
+| 1. An app's global sign-out: its POST answers 303 to the auth host's `/signout` | Any app page with the sign-out form | `createAuthRelyingGuards` (the kit's `contribution`) |
+| 2. The auth host's sign-out: its POST answers 303 to the client's registered post-logout URI | The auth host's sign-out confirm page | The confirm page, which adds the post-logout URI's origin once it matched the client's registration |
+| 3. A sign-in: a POST to `/auth/verify` or the recovery-code confirm answers 303 to `/authorize`, which answers 302 to the client's `redirect_uri` | An auth host page carrying the return-to, a refused re-render included | `auth/web`, which adds the journey client's origin whenever the return-to resolves to a client (§2c) |
+| 4. An app's form to a `requireAuth` route with no session: 303 to the app's `/auth/signin`, which answers 302 to the auth host | Any app page with a form | `createAuthRelyingGuards` (the kit's `contribution`) |
+| 5. The same form with a step-up owed: 303 to the app's `/auth/step-up`, which answers 302 to the auth host | Any app page with a form | `createAuthRelyingGuards` (the kit's `contribution`) |
+
+Chain 3 runs inside the sign-in popup (§2a) too, on the same pages, so the popup is covered the same way. Every 302 and 303 is the one forge
+answered before; only the submitting page's header changed. `src/auth/relying/form-action.browser.ts` pins the chains with script disabled,
+over `tests/fixtures/auth-central`: chains 3 to 5 in Chromium, Firefox and WebKit, and chains 1 and 2 in Chromium and Firefox only. WebKit's run
+of chains 1 and 2 is not pinned: Playwright's WebKit closes the context on the confirm page's cross-origin 303.
+
+**Widening only the route that answers the redirect fixes nothing.** The browser checks the submitting page's policy, not the policy on the 303,
+so a `form-action` added to `/auth/signout`'s own response never reaches the check. A handoff page answered in place of each redirect would
+cover chains 1 to 3 at most. Chains 4 and 5 start from any form on the app, and their hops are reached by links too, where a handoff would add a
+page to every sign-in.
+
+**The return links of §2e are navigation, not forms, so they add nothing to `form-action`.** A link is not a form submission, and no
+`form-action` check applies to it. No form on the auth host's account page leaves the auth host.
+
+**An htmx submission is outside `form-action`, so the no-script path decides.** `createAuthRedirect` (`src/auth/web/redirect.ts`) answers an htmx
+request with `HX-Redirect`, and htmx navigates by setting `location.href` from script. That navigation, and every redirect after it, is not a
+form's. A page that works without script works under htmx too, and the reverse does not hold.
+
+## 11. Every client and grant write is recorded
+
+**Every write to a client or a grant records one `auth_client_events` row.** The table is `auth/issuer`'s own, in `src/auth/issuer/schema.sql`,
+because a client write has no subject account and `auth_security_events` holds a row per account. Each row names the client, the action, the
+instant, the account a grant event is about, and the administrator who acted. The actions are a closed `CHECK` set: `client-created`,
+`client-updated`, `client-disabled`, `client-enabled`, `client-access-changed`, `secret-rotated`, `secret-retired`, `grant-added`,
+`grant-role-changed`, `grant-revoked` and `grant-auto`. `client_id` cascades with its client. `user_id` and `admin_id` are soft references, so
+the record outlives the account and the administrator it names.
+
+**`admin_id` is the stamp's `adminId`, and `NULL` means no administrator acted.** Every `AuthClientStore` and `AuthClientGrantStore` write takes
+an `AuthClientWriteStamp` of `{ at, adminId }`. The admin pages stamp the signed-in administrator. `forge auth client` stamps `null`, as the
+system does for `grant-auto`, which the schema refuses to carry an administrator.
+
+**The event is written in the batch of the change it records, and only where that change wrote a row.** A failed write records nothing, and an
+event never exists without its change. An idempotent write records no event: an `ensure` or `grantOpenDefault` whose insert did nothing, a `put`
+of the role already held, a `revoke` of no grant, or an update that matched no client. An update that matches a client records its event even
+when it sets what the client already holds; the admin pages' address, access and status forms and `forge auth client update` skip such a save.
+The row holds no secret, hash or URI, only that one changed.
+
+**`AuthClientEventStore.listByClient` reads newest first, paged on the time-ordered id.** The admin client page shows one page of it as its
+History block, after Status. Each entry names the action, the instant, and who acted: the administrator's address, "the system" where none
+did, or "a removed administrator" once that account is gone. A grant event also names the account's address, or "a deleted account".
+
+**`purgeAuthClientEvents` deletes client events on the security events' terms.** It keeps a row `AUTH_SECURITY_EVENT_TTL_MS` by default, refuses
+a retention under thirty days, and deletes in the same bounded steps on the UUIDv7 floor of the id, answering `{ deleted, complete }`. It is not
+part of `purgeAuthEphemera`, because `auth/stores` sits below `auth/issuer` and cannot name an issuer table; an auth host schedules both.
+
+**A deleted account's grants are removed without an event.** The grant cascades with its `auth_users` row, and the deletion is already recorded
+in the tombstone feed (§7). The account's earlier grant events stay, and render "a deleted account".
+
 [af]: ./AUTH_FLOWS.md
 [af-10]: ./AUTH_FLOWS.md#10-personal-access-tokens
 [af-2]: ./AUTH_FLOWS.md#2-sign-in-is-a-request-then-a-verification
@@ -263,6 +465,8 @@ let every other host under that parent run ceremonies against these credentials.
 [am-9]: ./AUTH_MOUNTING.md#9-central-mode-one-auth-host-for-every-app
 [b-5c]: ../warden/canon/libs/BOUNDARIES.md#5c-recording-a-fail-open-exception
 [c-4]: ./CRYPTOGRAPHY.md#4-rules-for-a-new-primitive
+[fe-3e]: ./FORGE_ERRORS.md#3e-one-refusal-contract-for-every-guard
 [la-1d]: ../warden/canon/libs/LIBRARY_ARCHITECTURE.md#1d-web-apis-only-in-runtime-code
 [n-5h]: ./NAMESPACES.md#5h-auth--identity-and-only-the-domain-of-it
+[sh-2h]: ./SECURITY_HARDENING.md#2h-form-action-lists-every-form-destination
 [sh-8]: ./SECURITY_HARDENING.md#8-secret-strength--one-rule-for-every-secret

@@ -35,3 +35,24 @@ export interface TestServer {
   readonly baseURL: string;
   readonly ignoreHTTPSErrors: true;
 }
+
+/** A Worker served on its own `https://*.localhost:<port>` origin, and the command that starts it. @public */
+export interface LocalOrigin {
+  readonly origin: string;
+  readonly command: string;
+  readonly cwd?: string;
+}
+
+/** A Playwright `webServer` entry starting one local origin's Worker. @public */
+export interface LocalWebServer {
+  readonly command: string;
+  readonly port: number;
+  readonly cwd?: string;
+}
+
+/** What `enableLocalOrigins` returns: the connections that tunnel loopback back from the remote browsers, and a `webServer` per origin. @public */
+export interface LocalOriginNetwork {
+  readonly connectOptions: NonNullable<ProjectUse["connectOptions"]>;
+  readonly compat: CompatConnect | undefined;
+  readonly webServer: LocalWebServer[];
+}

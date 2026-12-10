@@ -436,3 +436,71 @@ describe("renderAuthNav merged with an app's contribution", () => {
     expect(tagOf(html, 'data-slot="form"')).toBe("");
   });
 });
+
+describe("renderAuthNav accountHref", () => {
+  const ACCOUNT_HREF = "https://auth.example.test/account";
+
+  function accountControl(state: NavState, inMenu: boolean): JSXNode {
+    const slot = state.slots["account"];
+    return typeof slot === "function" ? slot({ inMenu }) : slot;
+  }
+
+  it.each([
+    ["under a CSRF policy", {}],
+    ["on a request no CSRF policy covers", { policy: null }],
+  ] as const)("links a signed-in member to the account page %s", async (_label, seed) => {
+    const state = await signoutNav({ accountHref: ACCOUNT_HREF })(await navContext({ identity: createFakeIdentity(), ...seed }));
+    const html = await render(accountControl(state, false));
+
+    expect({
+      keys: Object.keys(state.slots),
+      attributes: readAttributes(html, 'data-ref="account"'),
+      text: textOf(html, "a", 'data-ref="account"'),
+    }).toEqual({
+      keys: ["account", AUTH_NAV_SIGNOUT_SLOT],
+      attributes: { href: ACCOUNT_HREF, "data-ref": "account", "data-slot": "button" },
+      text: "Account",
+    });
+  });
+
+  it("makes the account link a menu item inside a navbar menu, and in no copy that sits outside one", async () => {
+    const { slots } = await signoutNav({ accountHref: ACCOUNT_HREF })(await navContext({ identity: createFakeIdentity() }));
+    const config: NavDefinition = { sections: [{ items: [{ slot: "account" }, { label: "Me", items: [{ slot: "account" }] }] }] };
+    const html = await render(<Navbar config={config} resolveHref={(key) => key} icon={navIcon} slots={slots} />);
+    const rolesIn = (markup: string) => elementsOf(markup, "a", 'data-ref="account"').map((link) => attrsOf(link, 'data-ref="account"')["role"]);
+
+    expect({
+      everywhere: rolesIn(html),
+      menu: rolesIn(elementOf(html, "div", 'role="menu"')),
+      disclosure: rolesIn(elementOf(html, "details", 'data-slot="navbar-disclosure"')),
+    }).toEqual({ everywhere: [undefined, "menuitem", undefined], menu: ["menuitem"], disclosure: [undefined] });
+  });
+
+  it("adds no account slot without accountHref", async () => {
+    const state = await signoutNav()(await navContext({ identity: createFakeIdentity() }));
+
+    expect(Object.keys(state.slots)).toEqual([AUTH_NAV_SIGNOUT_SLOT]);
+  });
+
+  it("fills no slot for an anonymous visitor, account link included", async () => {
+    expect(await signoutNav({ accountHref: ACCOUNT_HREF })(await navContext())).toEqual({ activeFilters: [AUTH_NAV_FILTERS.anonymous], slots: {} });
+  });
+
+  it("throws at construction when the sign-out slot would take the account slot's key", () => {
+    expect(() => signoutNav({ slot: "account", accountHref: ACCOUNT_HREF })).toThrow(
+      new Error("renderAuthNav: `slot` names the account slot, so the sign-out would replace the account link — name another slot."),
+    );
+  });
+
+  it("lets the sign-out take the account key when there is no account link", async () => {
+    const state = await signoutNav({ slot: "account" })(await navContext({ identity: createFakeIdentity() }));
+
+    expect(Object.keys(state.slots)).toEqual(["account"]);
+  });
+
+  it("escapes the href it was given", async () => {
+    const state = await signoutNav({ accountHref: '/account?x="y"&z=<1>' })(await navContext({ identity: createFakeIdentity() }));
+
+    expect(attrOf(await render(accountControl(state, false)), 'data-ref="account"', "href")).toBe("/account?x=&quot;y&quot;&amp;z=&lt;1&gt;");
+  });
+});

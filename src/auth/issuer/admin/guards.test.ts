@@ -54,11 +54,22 @@ const PAGES = [
 ];
 
 const WRITES: readonly (readonly [string, Record<string, string>])[] = [
-  [adminRoutes.clients.create.href(), { name: "Tasks", slug: "tasks", redirect_uris: "https://tasks.example.test/cb", post_logout_uris: "" }],
+  [
+    adminRoutes.clients.create.href(),
+    {
+      name: "Tasks",
+      slug: "tasks",
+      redirect_uris: "https://tasks.example.test/cb",
+      post_logout_uris: "",
+      access_policy: "invite",
+      default_role: "",
+    },
+  ],
   [adminRoutes.clients.uris.href({ id }), { redirect_uris: "https://notes.example.test/cb", post_logout_uris: "" }],
   [adminRoutes.clients.rotate.href({ id }), {}],
   [adminRoutes.clients.retire.href({ id }), {}],
   [adminRoutes.clients.status.href({ id }), { status: "disabled" }],
+  [adminRoutes.clients.access.href({ id }), { access_policy: "open", default_role: "member" }],
   [adminRoutes.clients.addMember.href({ id }), { email: fixedGrace.email, role: "member" }],
   [adminRoutes.grants.put.href({ id: fixedGrace.id }), { client_id: id, role: "member" }],
   [adminRoutes.grants.revoke.href({ id: fixedGrace.id }), { client_id: id }],
@@ -92,6 +103,7 @@ describe("createAuthIssuerAdminGuards", () => {
         "/admin/clients/:id/secret",
         "/admin/clients/:id/secret/retire",
         "/admin/clients/:id/status",
+        "/admin/clients/:id/access",
         "/admin/clients/:id/members",
         "/admin/users/:id/grants",
         "/admin/users/:id/grants/revoke",
@@ -107,6 +119,7 @@ describe("createAuthIssuerAdminGuards", () => {
         "/admin/clients/id/secret",
         "/admin/clients/id/secret/retire",
         "/admin/clients/id/status",
+        "/admin/clients/id/access",
         "/admin/clients/id/members",
         "/admin/users/id/grants",
         "/admin/users/id/grants/revoke",
@@ -258,6 +271,13 @@ describe("the admin pages, mounted — the submission checks", () => {
     const { browser, stores } = await signedIn(fixedAda.id);
     const res = await browser.post(adminRoutes.clients.status.href({ id }), { status: "disabled" });
     expect([res.status, stores.clientRows.get(id)?.disabledAt]).toEqual([403, null]);
+  });
+
+  it("refuses an access write carrying the status form's token, the app's access unchanged", async () => {
+    const { browser, stores } = await signedIn(fixedAda.id);
+    const token = await (await browser.get(`/test/token?for=${encodeURIComponent(adminRoutes.clients.status.href({ id }))}`)).text();
+    const res = await browser.post(adminRoutes.clients.access.href({ id }), { _csrf: token, access_policy: "open", default_role: "member" });
+    expect([res.status, await res.text(), stores.clientRows.get(id)?.access]).toEqual([403, "Forbidden", { policy: "invite" }]);
   });
 
   it("refuses a cross-origin write carrying a valid token, changing nothing", async () => {

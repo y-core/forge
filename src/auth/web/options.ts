@@ -7,11 +7,12 @@ import { csrfHeaderCtx } from "../../form/csrf-context";
 import { sanitizeRedirectPath } from "../../http/redirect-path";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
+import { isSerializedHttpsOrigin } from "../../security/url";
 import { createAdminUserService } from "../admin/service";
 import type { AuthFactorService, EnrollableFactorService, TotpAppFactorService, TotpReplaceableFactorService } from "../factors/types";
 import { PASSKEY_CSRF_HEADER_DEFAULT } from "../passkey-contract";
 import type { AuthFactorKind, PasskeyMode } from "../types";
-import type { AuthRequestSurface, AuthTurnstileCheck, AuthTurnstileFlow, AuthTurnstileOptions, AuthWebOptions } from "./types";
+import type { AuthPerRequest, AuthRequestSurface, AuthTurnstileCheck, AuthTurnstileFlow, AuthTurnstileOptions, AuthWebOptions } from "./types";
 import type { AuthPasskeyContract, AuthTurnstileWidget } from "./views/types";
 
 type AuthServicesMemo = ContextVar<Promise<AuthRequestSurface>>;
@@ -37,6 +38,24 @@ export function authServices<Bindings>(c: AppContext<Bindings>, options: AuthWeb
   }));
   authServicesCtx.set(c, built);
   return built;
+}
+
+function assertAuthPublicOrigin(operation: string, origin: string): string {
+  if (isSerializedHttpsOrigin(origin)) return origin;
+  throw new Error(
+    `${operation}: \`publicOrigin\` must be the https origin browsers reach this Worker on, such as "https://example.com", with no path or trailing slash (got ${JSON.stringify(origin)}).`,
+  );
+}
+
+/** Reads `publicOrigin` per request, the request's own origin without one; a string is checked once, a function on every call. @internal */
+export function resolveAuthPublicOrigin<Bindings>(
+  operation: string,
+  publicOrigin: AuthPerRequest<Bindings, string> | undefined,
+): (c: AppContext<Bindings>) => string {
+  if (publicOrigin === undefined) return (c) => c.url.origin;
+  if (typeof publicOrigin === "function") return (c) => assertAuthPublicOrigin(operation, publicOrigin(c));
+  const origin = assertAuthPublicOrigin(operation, publicOrigin);
+  return () => origin;
 }
 
 /** This request's clock. @internal */

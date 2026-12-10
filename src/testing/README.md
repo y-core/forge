@@ -332,6 +332,35 @@ It takes the same options as `createFakeD1`. A `rowsWritten` you supply is asked
 
 ---
 
+## Standing in for the auth host's back channel
+
+`createFakeAuthBackChannel` is the auth host's back channel for an app in central mode: hand its `binding` to the relying kit, and a sign-in
+round trip runs through it without a second Worker. It holds one client, so state the id and secret the app is configured with.
+
+```ts
+import { createAuthRelying } from "@y-core/forge/auth/relying";
+import { createFakeAuthBackChannel } from "@y-core/forge/testing";
+
+const fake = createFakeAuthBackChannel({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET, role: "editor" });
+const relying = createAuthRelying<Env>({ ...kitOptions, binding: () => fake.binding, clientSecret: () => CLIENT_SECRET });
+```
+
+**`state` is read on every call**, so change it between requests rather than building a second fake. Set `role`, `stepUpAt` or `user` and the next
+`resolve` answers with it. Set `faults.resolve = "unavailable"` and the next `resolve` is refused with that code; `"hang"` never settles, which is
+how a test reaches the app's timeout. Clear the fault with `undefined`.
+
+`sessions` holds the base64url token hash of every child session the fake has issued and not revoked. `calls` records every call in order: its
+`method`, its input as sent, credentials included, and its `tokenHash` as base64url, or `null` for a call that carries none.
+
+**It refuses what the auth host refuses, with the host's error code**, so a test of a failure path sees the answer production gives;
+[`TEST_RUNNERS.md`][tr-7b] §7b lists each refusal. The secret you pass must be one the host could hold, 32 bytes as canonical base64url, or the
+constructor throws.
+
+The deletion feed is `state.tombstones`, and `oldest` is the least `seq` among them. To make a gap, remove the earliest tombstones: the feed then
+answers an `oldest` past the app's cursor, as a purged feed does. `userExists` answers `true` for an id in `state.accounts` without a tombstone.
+
+---
+
 ## Posting through CSRF protection
 
 `issueTestCsrfToken` mints a token with the production minter, so a POST test needs no prior GET and nothing is mocked
@@ -678,6 +707,7 @@ a value to survive a round trip through an unmodeled table, hand the code a stor
 - [`docs/TEST_RUNNERS.md`][tr-7] §7 — the rulings behind every fixture here, and why `testing` may import `app` and `render/jsx`
 - [`docs/TEST_RUNNERS.md`][tr-3c] §3c — render once, assert once
 - [`src/auth/README.md`][auth-readme] — testing an auth mount: sessions, challenges, and the CSRF round trip
+- [`src/auth/relying/README.md`][relying-readme] — mounting central mode, which `createFakeAuthBackChannel` stands behind
 - [`src/storage/README.md`][storage-readme] — the D1, KV and R2 clients these fakes stand in for
 - [`TESTING.md`][t-4] §4 — fakes over mocks, and the no-mock-library ban
 
@@ -686,6 +716,7 @@ a value to survive a round trip through an unmodeled table, hand the code a stor
 [config-fixtures]: ../config/README.md#giving-tests-a-value-for-each-secret
 [db-host-config]: ../tooling/db/README.md#declaring-what-forge-reads
 [db-querying]: ../storage/db/README.md#querying-d1
+[relying-readme]: ../auth/relying/README.md
 [sl-3d]: ../../docs/STRUCTURED_LOGGING.md#3d-forges-own-records-follow-the-request-logger
 [storage-readme]: ../storage/README.md
 [t-3a]: ../../warden/canon/libs/TESTING.md#3a-assert-the-escaped-form

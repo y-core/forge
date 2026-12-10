@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { createTestContext } from "../../../testing/context";
 import { fixedAda, adminRoutes, fixedGrace, issuerAdminBrowser, mountIssuerAdmin, NOTES } from "./admin.fixture";
-import { AUTH_ISSUER_PAGE_SIZE, deriveNextCursor, readCursor } from "./request";
+import { AUTH_ISSUER_PAGE_SIZE, deriveNextCursor, readCursor, summarizeIssuerClient } from "./request";
 
 describe("readCursor", () => {
   it.each([
@@ -16,6 +16,22 @@ describe("readCursor", () => {
   ])("reads %s", (_name, url, expected) => {
     expect(readCursor(createTestContext(new Request(url)))).toBe(expected);
   });
+});
+
+describe("summarizeIssuerClient", () => {
+  it.each([
+    { name: "an enabled app", client: NOTES, expected: { id: NOTES.id, slug: "notes", name: "Notes", disabledAt: null, access: NOTES.access } },
+    {
+      name: "a disabled app holding a previous secret",
+      client: { ...NOTES, disabledAt: 5, previousSecretHash: new Uint8Array(32).fill(7), createdAt: 2, updatedAt: 6 },
+      expected: { id: NOTES.id, slug: "notes", name: "Notes", disabledAt: 5, access: NOTES.access },
+    },
+  ])(
+    "keeps only the id, slug, name, disabled mark and access of $name, holding back its hashes, addresses, and creation and update times",
+    ({ client, expected }) => {
+      expect(summarizeIssuerClient(client)).toStrictEqual(expected);
+    },
+  );
 });
 
 describe("deriveNextCursor", () => {
@@ -34,8 +50,19 @@ describe("resolveAdmittedAdmin", () => {
   }
 
   const WRITES: readonly (readonly [string, Record<string, string>])[] = [
-    [adminRoutes.clients.create.href(), { name: "Tasks", slug: "tasks", redirect_uris: "https://tasks.example.test/cb", post_logout_uris: "" }],
+    [
+      adminRoutes.clients.create.href(),
+      {
+        name: "Tasks",
+        slug: "tasks",
+        redirect_uris: "https://tasks.example.test/cb",
+        post_logout_uris: "",
+        access_policy: "invite",
+        default_role: "",
+      },
+    ],
     [adminRoutes.clients.rotate.href({ id: NOTES.id }), {}],
+    [adminRoutes.clients.access.href({ id: NOTES.id }), { access_policy: "open", default_role: "member" }],
     [adminRoutes.grants.put.href({ id: fixedGrace.id }), { client_id: NOTES.id, role: "member" }],
   ];
 
@@ -66,7 +93,15 @@ describe("resolveAdmittedAdmin", () => {
       writes,
       slugs: [...stores.clientRows.values()].map((client) => client.slug).sort(),
       notesRotated: stores.clientRows.get(NOTES.id)?.previousSecretHash === NOTES.secretHash,
+      notesAccess: stores.clientRows.get(NOTES.id)?.access,
       grants: [...stores.grantRows.keys()],
-    }).toEqual({ page: 200, writes: [200, 200, 303], slugs: ["notes", "tasks"], notesRotated: true, grants: [`${fixedGrace.id}/${NOTES.id}`] });
+    }).toEqual({
+      page: 200,
+      writes: [200, 200, 303, 303],
+      slugs: ["notes", "tasks"],
+      notesRotated: true,
+      notesAccess: { policy: "open", defaultRole: "member" },
+      grants: [`${fixedGrace.id}/${NOTES.id}`],
+    });
   });
 });

@@ -15,6 +15,9 @@ export const AUTH_NAV_FILTERS = { anonymous: "anonymous", signedIn: "signedIn", 
 /** The key a `NavSlot` names to take the sign-out control. @public */
 export const AUTH_NAV_SIGNOUT_SLOT = "signout";
 
+/** The key a `NavSlot` names to take the link to the viewer's account page. @public */
+export const AUTH_NAV_ACCOUNT_SLOT = "account";
+
 function navFilters(context: AuthNavContext): string[] {
   const identity = authCtx.getOptional(context);
   if (identity === undefined) return [AUTH_NAV_FILTERS.anonymous];
@@ -36,24 +39,41 @@ function signoutLink(href: string, inMenu: boolean, props: AuthNavOptions["signo
   );
 }
 
+function accountLink(href: string, inMenu: boolean): JSXNode {
+  return (
+    <Button asChild tone='neutral' appearance='ghost' size='sm' class='w-full justify-start'>
+      <a href={href} role={inMenu ? "menuitem" : undefined} data-ref='account'>
+        Account
+      </a>
+    </Button>
+  );
+}
+
 // The identity and not the session decides: a session is on every request, so minting off it would
 // sign a token on every anonymous page render too.
 /** The `activeFilters` and `slots` a `Navbar` needs to show this request's viewer their own destinations. @public */
 export function renderAuthNav(options: AuthNavOptions): (context: AuthNavContext) => Promise<NavState> {
   const slotKey = options.slot ?? AUTH_NAV_SIGNOUT_SLOT;
+  const { accountHref } = options;
+  if (accountHref !== undefined && slotKey === AUTH_NAV_ACCOUNT_SLOT) {
+    throw new Error("renderAuthNav: `slot` names the account slot, so the sign-out would replace the account link — name another slot.");
+  }
+  const account: NavState["slots"] =
+    accountHref === undefined ? {} : { [AUTH_NAV_ACCOUNT_SLOT]: ({ inMenu }: { inMenu: boolean }) => accountLink(accountHref, inMenu) };
 
   return async (context: AuthNavContext): Promise<NavState> => {
     const activeFilters = navFilters(context);
     if (authCtx.getOptional(context) === undefined) return { activeFilters, slots: {} };
 
     if (csrfMinterCtx.getOptional(context) === undefined) {
-      return { activeFilters, slots: { [slotKey]: ({ inMenu }) => signoutLink(options.signoutPath, inMenu, options.signout) } };
+      return { activeFilters, slots: { ...account, [slotKey]: ({ inMenu }) => signoutLink(options.signoutPath, inMenu, options.signout) } };
     }
 
     const csrfToken = await issueCsrfToken(context, options.signoutPath);
     return {
       activeFilters,
       slots: {
+        ...account,
         [slotKey]: ({ inMenu }) => (
           <AuthSignout
             action={options.signoutPath}

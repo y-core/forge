@@ -2,8 +2,19 @@ import { describe, expect, it } from "bun:test";
 
 import { findElement, readAttribute, readInnerMarkup } from "../../../testing/markup";
 import type { AuthSessionStore } from "../../types";
-import { fixedAda, authorizeUrl, CHALLENGE, createFakeIssuerStores, issuerBrowser, mountIssuer, NOTES } from "./front.fixture";
+import {
+  fixedAda,
+  authorizeUrl,
+  CHALLENGE,
+  createFakeIssuerStores,
+  issuerBrowser,
+  issuerDocument,
+  mountIssuer,
+  NOTES,
+  recordingView,
+} from "./front.fixture";
 import type { IssuerMountOptions } from "./front.fixture";
+import type { AuthIssuerDeniedViewProps, AuthIssuerRefusedViewProps } from "./types";
 
 const CALLBACK = NOTES.redirectUris[0] ?? "";
 
@@ -21,7 +32,7 @@ function descriptionOf(html: string): string {
   return readInnerMarkup(findElement(html, "div", 'data-slot="card-description"'));
 }
 
-async function signedIn(options: Pick<IssuerMountOptions<AuthSessionStore>, "stores" | "stepUpAt"> = {}) {
+async function signedIn(options: Pick<IssuerMountOptions<AuthSessionStore>, "stores" | "stepUpAt" | "views" | "publicOrigin"> = {}) {
   const mounted = mountIssuer(options);
   const browser = issuerBrowser(mounted.app);
   expect((await browser.signIn()).status).toBe(204);
@@ -106,6 +117,29 @@ describe("/authorize — a signed-in visitor", () => {
     ]);
   });
 
+  it("without a grant is offered a link back to the app's registered origin", async () => {
+    const { browser } = await signedIn({ stores: createFakeIssuerStores([NOTES], []) });
+    const res = await browser.get(authorizeUrl());
+    const html = await res.text();
+    expect([
+      res.status,
+      readAttribute(html, "href", 'data-ref="auth-return-to-app"'),
+      readInnerMarkup(findElement(html, "a", 'data-ref="auth-return-to-app"')),
+    ]).toEqual([403, "https://notes.example.test", "Return to Notes"]);
+  });
+
+  it("without a grant is linked to the client's first registered origin, never the one the request's redirect_uri named", async () => {
+    const twoOrigins = { ...NOTES, redirectUris: ["https://a.example.test/cb", "https://b.example.test/cb"] };
+    const { browser } = await signedIn({ stores: createFakeIssuerStores([twoOrigins], []) });
+    const res = await browser.get(authorizeUrl({ redirect_uri: "https://b.example.test/cb" }));
+    const html = await res.text();
+    expect([res.status, readAttribute(html, "href", 'data-ref="auth-return-to-app"'), html.includes("b.example.test")]).toEqual([
+      403,
+      "https://a.example.test",
+      false,
+    ]);
+  });
+
   it("with a grant is sent to the exact redirect_uri with a code, the state and the auth host as iss", async () => {
     const stores = createFakeIssuerStores();
     const { browser } = await signedIn({ stores });
@@ -149,6 +183,37 @@ describe("/authorize — a signed-in visitor", () => {
   });
 });
 
+describe("/authorize — the iss on the code redirect", () => {
+  async function issOf(publicOrigin?: IssuerMountOptions<AuthSessionStore>["publicOrigin"], requests = 1): Promise<(string | null)[]> {
+    const { browser } = await signedIn(publicOrigin === undefined ? {} : { publicOrigin });
+    const seen: (string | null)[] = [];
+    for (let i = 0; i < requests; i++)
+      seen.push(new URL((await browser.get(authorizeUrl())).headers.get("location") ?? "").searchParams.get("iss"));
+    return seen;
+  }
+
+  it("is the configured publicOrigin, though the request reached the Worker at http://localhost", async () => {
+    expect(await issOf("https://auth.example.test")).toEqual(["https://auth.example.test"]);
+  });
+
+  it("asks a publicOrigin function on every request", async () => {
+    const answers = ["https://one.example.test", "https://two.example.test"];
+    expect(await issOf(() => answers.shift() ?? "", 2)).toEqual(["https://one.example.test", "https://two.example.test"]);
+  });
+
+  it("is the request's own origin without publicOrigin", async () => {
+    expect(await issOf()).toEqual(["http://localhost"]);
+  });
+
+  it("throws at registration on a publicOrigin with a trailing slash", () => {
+    expect(() => mountIssuer({ publicOrigin: "https://auth.example.test/" })).toThrow(
+      new Error(
+        'registerAuthIssuer: `publicOrigin` must be the https origin browsers reach this Worker on, such as "https://example.com", with no path or trailing slash (got "https://auth.example.test/").',
+      ),
+    );
+  });
+});
+
 describe("/authorize — max_age", () => {
   it("max_age=0 forces a step-up even on a session stepped up a moment ago, returning to /authorize without it", async () => {
     const stores = createFakeIssuerStores();
@@ -183,10 +248,186 @@ describe("/authorize — max_age", () => {
   });
 });
 
+describe("/authorize — a client's access policy", () => {
+  const OPEN: typeof NOTES = { ...NOTES, access: { policy: "open", defaultRole: "guest" } };
+  const MEMBER = { userId: fixedAda.id, clientId: NOTES.id };
+
+  function codeTarget(res: Response) {
+    const location = new URL(res.headers.get("location") ?? "", "http://localhost");
+    return [res.status, `${location.origin}${location.pathname}`, location.searchParams.has("code")];
+  }
+
+  it("grants a visitor with no grant the open client's default role, once, and sends them on with a code", async () => {
+    const stores = createFakeIssuerStores([OPEN], []);
+    const { browser } = await signedIn({ stores });
+    const before = Date.now();
+    const res = await browser.get(authorizeUrl());
+    const after = Date.now();
+    const [call] = stores.grants.opened;
+    const held = await stores.grants.find(MEMBER);
+    expect({
+      target: codeTarget(res),
+      opened: stores.grants.opened.map(({ member }) => member),
+      stampedNow: call !== undefined && call.at >= before && call.at <= after,
+      held: held.ok && held.data?.role,
+      codes: stores.codes.issued.size,
+    }).toEqual({ target: [302, CALLBACK, true], opened: [MEMBER], stampedNow: true, held: "guest", codes: 1 });
+  });
+
+  it("reads the grant the first visit wrote on the next one, writing nothing more", async () => {
+    const stores = createFakeIssuerStores([OPEN], []);
+    const { browser } = await signedIn({ stores });
+    const first = await browser.get(authorizeUrl());
+    const second = await browser.get(authorizeUrl());
+    expect([codeTarget(first), codeTarget(second), stores.grants.opened.length, stores.codes.issued.size]).toEqual([
+      [302, CALLBACK, true],
+      [302, CALLBACK, true],
+      1,
+      2,
+    ]);
+  });
+
+  it("leaves a grant already held on an open client alone, its role kept rather than the default", async () => {
+    const stores = createFakeIssuerStores([OPEN], [OPEN.id]);
+    const { browser } = await signedIn({ stores });
+    const res = await browser.get(authorizeUrl());
+    const held = await stores.grants.find(MEMBER);
+    expect([codeTarget(res), stores.grants.opened, held.ok && held.data?.role]).toEqual([[302, CALLBACK, true], [], "member"]);
+  });
+
+  it("denies a visitor with no grant on an invite client, writing no grant and issuing no code", async () => {
+    const stores = createFakeIssuerStores([NOTES], []);
+    const { browser } = await signedIn({ stores });
+    expect([await refusalOf(await browser.get(authorizeUrl())), stores.grants.opened, stores.codes.issued.size]).toEqual([
+      [403, null, "issuer-denied"],
+      [],
+      0,
+    ]);
+  });
+
+  it("refuses a disabled open client before reading its policy, writing no grant", async () => {
+    const stores = createFakeIssuerStores([{ ...OPEN, disabledAt: 5 }], []);
+    const { browser } = await signedIn({ stores });
+    expect([await refusalOf(await browser.get(authorizeUrl())), stores.grants.opened, stores.codes.issued.size]).toEqual([
+      [400, null, "issuer-refused"],
+      [],
+      0,
+    ]);
+  });
+
+  it.each([
+    { name: "switched to invite", now: { ...NOTES, access: { policy: "invite" } } },
+    { name: "disabled", now: { ...OPEN, disabledAt: 5 } },
+  ] as const)(
+    "denies a visitor whose open read went stale because the client was $name before the write, writing no grant and issuing no code",
+    async ({ now }) => {
+      const stores = createFakeIssuerStores([now], []);
+      const stale = { ...stores, clients: { findById: async () => ({ ok: true as const, data: OPEN }) } };
+      const { browser } = await signedIn({ stores: stale });
+      const res = await browser.get(authorizeUrl());
+      const held = await stores.grants.find(MEMBER);
+      expect([await refusalOf(res), stores.grants.opened, held, stores.codes.issued.size]).toEqual([
+        [403, null, "issuer-denied"],
+        [{ member: MEMBER, at: expect.any(Number) }],
+        { ok: true, data: null },
+        0,
+      ]);
+    },
+  );
+
+  it("answers 503 when the grant cannot be written, redirecting nowhere and issuing no code", async () => {
+    const stores = createFakeIssuerStores([OPEN], [], "open");
+    const { browser } = await signedIn({ stores });
+    const res = await browser.get(authorizeUrl());
+    expect([res.status, res.headers.get("location"), stores.grants.opened.length, stores.codes.issued.size]).toEqual([503, null, 1, 0]);
+  });
+
+  it("writes the grant before demanding a step-up for max_age=0, issuing no code until it is done", async () => {
+    const stores = createFakeIssuerStores([OPEN], []);
+    const { browser } = await signedIn({ stores, stepUpAt: Date.now() - 1 });
+    const res = await browser.get(authorizeUrl({ max_age: "0" }));
+    const location = new URL(res.headers.get("location") ?? "", "http://localhost");
+    const held = await stores.grants.find(MEMBER);
+    expect([res.status, location.pathname, stores.grants.opened.length, held.ok && held.data?.role, stores.codes.issued.size]).toEqual([
+      302,
+      "/auth/verify",
+      1,
+      "guest",
+      0,
+    ]);
+  });
+});
+
 describe("/authorize — a store that cannot answer", () => {
   it.each(["clients", "grants", "codes"] as const)("answers 503 when the %s store is down, redirecting nowhere", async (failing) => {
     const { browser } = await signedIn({ stores: createFakeIssuerStores(undefined, undefined, failing) });
     const res = await browser.get(authorizeUrl());
     expect([res.status, res.headers.get("location")]).toEqual([503, null]);
+  });
+});
+
+describe("/authorize — options.views", () => {
+  const OWN_PAGE = '<main data-view="own">own page</main>';
+
+  function headOf(res: Response) {
+    return { status: res.status, location: res.headers.get("location"), names: [...new Set(res.headers.keys())].sort() };
+  }
+
+  it.each([
+    ["malformed", authorizeUrl({ state: null }), "This sign-in link is not valid"],
+    ["unknown-client", authorizeUrl({ client_id: "01920000-0000-7000-8000-0000000000ff" }), "This app cannot sign you in here"],
+    ["unregistered-redirect", authorizeUrl({ redirect_uri: "https://evil.example.test/auth/callback" }), "This sign-in link is not valid"],
+  ] as const)(
+    "serves views.refused for the %s refusal with exactly its props, under the default page's 400 and headers",
+    async (refusal, url, title) => {
+      const refused = recordingView<AuthIssuerRefusedViewProps>();
+      const denied = recordingView<AuthIssuerDeniedViewProps>();
+      const fallback = await (await signedIn()).browser.get(url);
+      const res = await (await signedIn({ views: { refused: refused.View, denied: denied.View } })).browser.get(url);
+      expect({ head: headOf(res), body: await res.text(), refused: refused.seen, denied: denied.seen }).toStrictEqual({
+        head: { ...headOf(fallback), status: 400, location: null },
+        body: issuerDocument(title, OWN_PAGE),
+        refused: [{ refusal }],
+        denied: [],
+      });
+    },
+  );
+
+  it("serves views.denied to a visitor holding no grant with exactly its props, under the default page's 403 and headers, issuing no code", async () => {
+    const refused = recordingView<AuthIssuerRefusedViewProps>();
+    const denied = recordingView<AuthIssuerDeniedViewProps>();
+    const fallback = await (await signedIn({ stores: createFakeIssuerStores([NOTES], []) })).browser.get(authorizeUrl());
+    const stores = createFakeIssuerStores([NOTES], []);
+    const res = await (await signedIn({ stores, views: { refused: refused.View, denied: denied.View } })).browser.get(authorizeUrl());
+    expect({
+      head: headOf(res),
+      body: await res.text(),
+      refused: refused.seen,
+      denied: denied.seen,
+      codes: stores.codes.issued.size,
+    }).toStrictEqual({
+      head: { ...headOf(fallback), status: 403, location: null },
+      body: issuerDocument("No access", OWN_PAGE),
+      refused: [],
+      denied: [
+        { clientName: "Notes", email: "ada@example.com", signoutPath: "/signout", returnTo: { name: "Notes", href: "https://notes.example.test" } },
+      ],
+      codes: 0,
+    });
+  });
+
+  it("still sends a visitor holding a grant to the redirect_uri with a code, calling neither override", async () => {
+    const refused = recordingView<AuthIssuerRefusedViewProps>();
+    const denied = recordingView<AuthIssuerDeniedViewProps>();
+    const stores = createFakeIssuerStores();
+    const res = await (await signedIn({ stores, views: { refused: refused.View, denied: denied.View } })).browser.get(authorizeUrl());
+    const location = new URL(res.headers.get("location") ?? "");
+    expect([res.status, `${location.origin}${location.pathname}`, stores.codes.issued.size, refused.seen, denied.seen]).toEqual([
+      302,
+      CALLBACK,
+      1,
+      [],
+      [],
+    ]);
   });
 });

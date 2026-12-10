@@ -37,8 +37,31 @@ export interface DevProfile {
   readonly origin: string;
 }
 
-/** Why `.forge/settings.json` cannot be used: not readable as JSON, or holding settings `forge cf dev` refuses. @internal */
-export type DevSettingsProblem = { kind: "unreadable" } | { kind: "invalid"; issues: readonly string[] };
+/** `forge cf dev`'s `--ip`, `--port` and `--origin` as parsed, each absent when not given. @internal */
+export interface DevOverrideFlags {
+  readonly ip: string | undefined;
+  readonly port: string | undefined;
+  readonly origin: string | undefined;
+}
+
+/** The served profile's address for one run, from the flags, each key absent when its flag is. @internal */
+export interface DevOverride {
+  readonly ip?: string;
+  readonly port?: number;
+  readonly origin?: string;
+}
+
+/** A port a flag gives a profile, over its settings section and the default. @internal */
+export type DevPortFlags = Readonly<Partial<Record<DevProfileName, number>>>;
+
+/** Where a profile's port came from: a flag, `.forge/settings.json` or forge's default. @internal */
+export type DevPortSource = "flag" | "file" | "default";
+
+/** Why `.forge/settings.json` cannot be used: not readable as JSON, holding settings `forge cf dev` refuses, or giving both profiles one port. @internal */
+export type DevSettingsProblem =
+  | { kind: "unreadable" }
+  | { kind: "invalid"; issues: readonly string[] }
+  | { kind: "port-clash"; port: number; dev: DevPortSource; tests: DevPortSource };
 
 /** How a judged verb reaches Cloudflare for its secrets pre-check, each defaulting to the process's own. @internal */
 export interface JudgedRemoteDeps {

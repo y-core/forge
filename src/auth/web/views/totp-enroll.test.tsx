@@ -8,7 +8,7 @@ import { createIcon } from "../../../ui/core/icon";
 import type { ForgeIcon } from "../../../ui/core/types";
 import { createAuthPaths } from "../paths";
 import { defineAccountRoutes } from "../routes";
-import { attrOf, attrsOf, elementOf, tagOf, textOf, valuesOf } from "../web.fixture";
+import { attrOf, attrsOf, elementOf, elementsOf, tagOf, textOf, valuesOf } from "../web.fixture";
 import { AUTH_TOTP_ID, TotpEnrollView } from "./totp-enroll";
 import type { TotpEnrollViewProps } from "./types";
 
@@ -270,5 +270,19 @@ describe("TotpEnrollView before a setup has begun", () => {
       restart: textOf(elementOf(both, "div", 'data-ref="totp-restart"'), "div", 'data-slot="alert-description"'),
       quiet: [elementOf(neither, "div", 'data-ref="totp-error"'), elementOf(neither, "div", 'data-ref="totp-restart"')],
     }).toEqual({ error: "Your app was removed.", restart: "That setup expired.", quiet: ["", ""] });
+  });
+});
+
+describe("TotpEnrollView and the app the sign-in continues to", () => {
+  it.each([
+    { label: "before a setup has begun", state: { status: "unstarted", mode: "enroll", beginPath: fixedAccount.totpBegin() } as const },
+    { label: "while enrolling", state: ENROLLING },
+    { label: "once enrolled", state: ENROLLED },
+  ])("names the registered app in the header $label when given one, and renders no journey line otherwise", async ({ state }) => {
+    const named = elementOf(await totp({ state, appName: "Notes" }), "div", 'data-slot="card-header"');
+    expect({
+      named: textOf(named, "span", 'data-ref="journey-app-name"'),
+      unnamed: elementsOf(await totp({ state }), "div", 'data-ref="journey-app"'),
+    }).toEqual({ named: "Notes", unnamed: [] });
   });
 });

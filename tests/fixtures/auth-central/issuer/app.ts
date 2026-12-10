@@ -7,6 +7,7 @@ import {
   createAuthClientStore,
   createAuthCodeStore,
   createAuthIssuerGuards,
+  createAuthIssuerJourney,
   defineAuthIssuerRoutes,
   registerAuthIssuer,
 } from "@y-core/forge/auth/issuer";
@@ -21,13 +22,19 @@ import {
   registerAccount,
   registerAdmin,
   registerAuth,
+  requireAuth,
   resolveAuth,
+  resolveAuthReturn,
+  AuthReturnToApp,
 } from "@y-core/forge/auth/web";
 import type { AuthWebOptions } from "@y-core/forge/auth/web";
 import { createConfig } from "@y-core/forge/config";
+import { getAppContext } from "@y-core/forge/context";
 import { importKeyRing } from "@y-core/forge/crypto/keyring";
 import type { KeyRingResolver } from "@y-core/forge/crypto/keyring";
+import { renderToString } from "@y-core/forge/render/jsx";
 import { ok } from "@y-core/forge/result";
+import { get } from "@y-core/forge/router";
 import type { RateLimit } from "@y-core/forge/security";
 import { createAnonymousSession } from "@y-core/forge/session";
 import { createD1Client } from "@y-core/forge/storage/db";
@@ -37,7 +44,7 @@ import { v } from "@y-core/forge/validation";
 
 import secrets from "./secrets";
 
-/** The bindings `issuer/wrangler.jsonc` declares: the stores, the limiter, and each key root's two slots and selector. */
+/** The bindings `issuer/wrangler.jsonc` declares: the stores, the limiter, each key root's two slots and selector, and the public origin. */
 export interface IssuerEnv extends Record<string, unknown> {
   readonly DB: D1DatabaseLike;
   readonly KV: KVNamespace;
@@ -48,6 +55,7 @@ export interface IssuerEnv extends Record<string, unknown> {
   readonly AUTH_KEY_A: string;
   readonly AUTH_KEY_B: string;
   readonly AUTH_KEY_ACTIVE: "A" | "B";
+  readonly AUTH_PUBLIC_ORIGIN: string;
 }
 
 const RATELIMITS = { LIMITER: { limit: 1000, period: 60 } } as const;
@@ -67,6 +75,7 @@ const authMap = defineAuthRoutes("/auth");
 const accountMap = defineAccountRoutes("/account");
 const adminMap = defineAdminRoutes("/admin");
 const issuerMap = defineAuthIssuerRoutes("/");
+const accountPage = get("/account");
 const paths = { auth: createAuthPaths(authMap), account: createAuthPaths(accountMap), admin: createAuthPaths(adminMap) };
 
 const resolveServices = createAuthRequestServices<IssuerEnv>({
@@ -79,11 +88,17 @@ const resolveServices = createAuthRequestServices<IssuerEnv>({
   secondFactors: { "totp-app": { issuer: "Auth central", requirement: "mandatory" } },
 });
 
+const issuerStores = (c: Parameters<typeof resolveServices>[0]) => {
+  const db = createD1Client(c.env.DB);
+  return { clients: createAuthClientStore(db), grants: createAuthClientGrantStore(db), codes: createAuthCodeStore(db) };
+};
+
 const options: AuthWebOptions<IssuerEnv> = {
   resolveServices,
   paths,
   icon: () => null,
   turnstile: { keys: () => ({ siteKey: "auth-central-site-key", secretKey: "auth-central-secret-key" }) },
+  journey: createAuthIssuerJourney({ routes: issuerMap, stores: issuerStores }),
 };
 
 const enrollment = {
@@ -93,7 +108,12 @@ const enrollment = {
   settledPath: paths.account.passkeys(),
 };
 
-/** The auth host's public Worker: its own auth pages, `/authorize` and the global `/signout`, through one chain. */
+async function accountMarkup(c: Parameters<typeof resolveServices>[0]): Promise<string> {
+  const returnTo = await renderToString(AuthReturnToApp({ returnTo: await resolveAuthReturn(c, options) }));
+  return `<!DOCTYPE html><html lang="en"><head><title>Account</title></head><body><h1>Account</h1>${returnTo}</body></html>`;
+}
+
+/** The auth host's public Worker: its own auth pages, `/account`, `/authorize` and the global `/signout`, through one chain. */
 export function createIssuerApp(): Forge<IssuerEnv> {
   const app = new Forge<IssuerEnv>();
   app.setShell(createPageShell({ stylesheet: "/assets/app.css" }));
@@ -123,12 +143,11 @@ export function createIssuerApp(): Forge<IssuerEnv> {
   registerAuth(app, authMap, options);
   registerAccount(app, accountMap, options);
   registerAdmin(app, adminMap, options);
-  registerAuthIssuer(app, issuerMap, {
-    auth: options,
-    stores: (c) => {
-      const db = createD1Client(c.env.DB);
-      return { clients: createAuthClientStore(db), grants: createAuthClientGrantStore(db), codes: createAuthCodeStore(db) };
-    },
+  registerAuthIssuer(app, issuerMap, { auth: options, stores: issuerStores, publicOrigin: (c) => c.env.AUTH_PUBLIC_ORIGIN });
+  app.map(accountPage, {
+    middleware: [requireAuth<IssuerEnv>({ ...auth, factors: enrollment.factors, stepUpPath: enrollment.stepUpPath })],
+    handler: async (context) =>
+      new Response(await accountMarkup(getAppContext<IssuerEnv>(context)), { headers: { "content-type": "text/html; charset=utf-8" } }),
   });
   return app;
 }

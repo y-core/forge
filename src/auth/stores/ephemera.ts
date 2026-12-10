@@ -1,38 +1,28 @@
 import { err, ok } from "../../result/result";
 import { sql } from "../../storage/db/sql";
-import type { D1Client, SqlFragment } from "../../storage/db/types";
+import type { D1Client } from "../../storage/db/types";
 import { deriveUuidv7Floor } from "../../storage/db/uuid";
 import { AUTH_LAPSED_ACCESS_TOKEN_TTL_MS, AUTH_SECURITY_EVENT_TTL_MS, AUTH_UNVERIFIED_USER_TTL_MS, AUTH_USER_TOMBSTONE_TTL_MS } from "../config";
 import { resolveAuthLimit } from "../limits";
 import type { AuthStoreResult } from "../types";
 import { isAppKeyDeleteRefusal, storeError } from "./rows";
-import type { AuthEphemeraPurgeOptions, AuthEphemeraPurgeReport } from "./types";
+import type { AuthEphemeraPurgeOptions, AuthEphemeraPurgeReport, AuthPurgedRows, AuthPurgeStep } from "./types";
 
 const MIN_UNVERIFIED_USER_TTL_MS = 3_600_000;
 
-const MIN_SECURITY_EVENT_TTL_MS = 2_592_000_000;
+/** The shortest a security or client event may be kept: thirty days. @internal */
+export const AUTH_EVENT_TTL_MIN_MS = 2_592_000_000;
 
 const MIN_LAPSED_ACCESS_TOKEN_TTL_MS = 86_400_000;
 
-const PURGE_STEP_ROWS = 1000;
+/** The rows one bounded purge pass deletes at most. @internal */
+export const AUTH_PURGE_STEP_ROWS = 1000;
 
 const PURGE_USER_STEP_ROWS = 100;
 
 const PURGE_STEPS_PER_TABLE = 8;
 
 type PurgedTable = AuthEphemeraPurgeReport["deleted"][number]["table"];
-
-interface PurgeStep {
-  readonly table: PurgedTable;
-  readonly rows: number;
-  readonly statement: (limit: number) => SqlFragment;
-}
-
-interface PurgedRows {
-  readonly deleted: number;
-  readonly complete: boolean;
-  readonly blocked: boolean;
-}
 
 /** The separator between an ephemeral store's prefix and the caller's key. @internal */
 export const EPHEMERAL_SEPARATOR = "||";
@@ -85,7 +75,7 @@ export async function purgeAuthEphemera(
   });
   const securityEventTtlMs = resolveAuthLimit("purgeAuthEphemera", "securityEventTtlMs", options.securityEventTtlMs, {
     fallback: AUTH_SECURITY_EVENT_TTL_MS,
-    min: MIN_SECURITY_EVENT_TTL_MS,
+    min: AUTH_EVENT_TTL_MIN_MS,
     unit: "millisecond",
     floor: "a record kept under thirty days is gone before most account holders notice a change they did not make",
   });
@@ -103,34 +93,34 @@ export async function purgeAuthEphemera(
   const tombstoneCutoff = at - AUTH_USER_TOMBSTONE_TTL_MS;
   // Never `ORDER BY rowid`, which walks rowid order instead of the index; counted by `RETURNING`, not the change count a cascade inflates.
   // Accounts go last, so the sessions and events their deletion cascades into are already thinned.
-  const steps: readonly PurgeStep[] = [
+  const steps: readonly AuthPurgeStep<PurgedTable>[] = [
     {
       table: "challenges",
-      rows: PURGE_STEP_ROWS,
+      rows: AUTH_PURGE_STEP_ROWS,
       statement: (limit) =>
         sql`DELETE FROM auth_challenges WHERE rowid IN (SELECT rowid FROM auth_challenges WHERE expires_at <= ${at} ORDER BY expires_at LIMIT ${limit}) RETURNING rowid`,
     },
     {
       table: "nonces",
-      rows: PURGE_STEP_ROWS,
+      rows: AUTH_PURGE_STEP_ROWS,
       statement: (limit) =>
         sql`DELETE FROM auth_nonces WHERE rowid IN (SELECT rowid FROM auth_nonces WHERE expires_at <= ${at} ORDER BY expires_at LIMIT ${limit}) RETURNING rowid`,
     },
     {
       table: "sessions",
-      rows: PURGE_STEP_ROWS,
+      rows: AUTH_PURGE_STEP_ROWS,
       statement: (limit) =>
         sql`DELETE FROM auth_sessions WHERE rowid IN (SELECT rowid FROM auth_sessions WHERE expires_at <= ${at} ORDER BY expires_at LIMIT ${limit}) RETURNING rowid`,
     },
     {
       table: "securityEvents",
-      rows: PURGE_STEP_ROWS,
+      rows: AUTH_PURGE_STEP_ROWS,
       statement: (limit) =>
         sql`DELETE FROM auth_security_events WHERE rowid IN (SELECT rowid FROM auth_security_events WHERE id < ${eventFloor} ORDER BY id LIMIT ${limit}) RETURNING rowid`,
     },
     {
       table: "accessTokens",
-      rows: PURGE_STEP_ROWS,
+      rows: AUTH_PURGE_STEP_ROWS,
       // The predicate restates `auth_access_tokens_lapsed`'s own, which is what lets SQLite read the partial index.
       statement: (limit) =>
         sql`DELETE FROM auth_access_tokens WHERE rowid IN (SELECT rowid FROM auth_access_tokens
@@ -139,7 +129,7 @@ export async function purgeAuthEphemera(
     },
     {
       table: "tombstones",
-      rows: PURGE_STEP_ROWS,
+      rows: AUTH_PURGE_STEP_ROWS,
       statement: (limit) =>
         sql`DELETE FROM auth_user_tombstones WHERE seq IN (SELECT seq FROM auth_user_tombstones
               WHERE deleted_at < ${tombstoneCutoff} AND seq < (SELECT MAX(seq) FROM auth_user_tombstones)
@@ -156,7 +146,7 @@ export async function purgeAuthEphemera(
   const blocked: PurgedTable[] = [];
   let complete = true;
   for (const step of steps) {
-    const purged = await purgeTable(db, step);
+    const purged = await purgeAuthStep(db, step);
     if (!purged.ok) return purged;
     deleted.push({ table: step.table, rows: purged.data.deleted });
     complete &&= purged.data.complete;
@@ -165,7 +155,8 @@ export async function purgeAuthEphemera(
   return ok({ deleted, complete, blocked });
 }
 
-async function purgeTable(db: D1Client, step: PurgeStep): Promise<AuthStoreResult<PurgedRows>> {
+/** Runs `step` until a pass deletes under its row bound or `PURGE_STEPS_PER_TABLE` passes ran, reporting a constraint's refusal as blocked. @internal */
+export async function purgeAuthStep<Table extends string>(db: D1Client, step: AuthPurgeStep<Table>): Promise<AuthStoreResult<AuthPurgedRows>> {
   let deleted = 0;
   for (let taken = 0; taken < PURGE_STEPS_PER_TABLE; taken += 1) {
     // oxlint-disable-next-line forge/sql-in-loop -- one bounded step of a bulk delete per pass, capped at PURGE_STEPS_PER_TABLE, not a statement per item

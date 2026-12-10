@@ -30,6 +30,7 @@ audience: consumer
 - §2f createRouteSecurityHeaders and the handler-set CSP: why a response's own CSP combines with the app's, and how a route loosens it instead
 - §2g Trusted types and htmx — the forge-htmx policy: the name to list, why a pass-through policy is acceptable, how it fails closed, and what
   enforcement forbids
+- §2h Form-action lists every form destination: the measured engine behavior, where the list comes from, and why no interstitial
 - §3 CORS and origin protection: the cross-origin guards
 - §3a createCors middleware for API routes: scoped application and response rebuild
 - §3b createOriginGuard — strict origin allowlist: the Origin/Referer tier
@@ -84,8 +85,9 @@ names the nonce, the header names the same nonce, and nothing else in the docume
 
 **Every request gets a fresh nonce** — a static nonce defeats nonce enforcement entirely.
 
-**Only the nonce is per-request.** Every header is rendered once at factory time, each CSP into a template whose nonce placeholder no valid source
-token can contain, so a caller cannot reach it. Validation therefore throws from the factory, before the first request, never from a render.
+**Only the nonce and any added form-action origin are per request.** Every header is rendered once at factory time, each CSP into a template
+whose nonce and `form-action` placeholders no valid source token can contain, so a caller cannot reach them. Validation therefore throws from the
+factory, before the first request, never from a render. `addFormActionOrigin` (§2h) renders the same templates again with one more origin.
 
 **Computed headers are queued on the per-request pending-header channel** and flushed once by the app's outermost `applyHeaders` pass, rather than
 each middleware rebuilding its own `Response`.
@@ -179,6 +181,10 @@ request verb whose value begins `js:` or `javascript:` is dropped instead ([`HTM
   `new Function` path that otherwise stops `hx-on:*` ([`HTMX.md`][h-7b] §7b); `'unsafe-hashes'` admits only hashed handler attributes;
   `'wasm-unsafe-eval'` admits WebAssembly compilation and no JavaScript. The practical cost of each, and the pairing CSP Level 3 would ignore, are
   `src/security/README.md`'s.
+- **`form-action` defaults to `'self'` and takes `formAction`, validated strictly.** An entry is `'self'` or a serialized https origin such as
+  `https://auth.example.com`, with no path or trailing slash. A wildcard, a bare scheme, a keyword, a path, a placeholder symbol and an empty list
+  each throw, because a destination the browser may submit a form to is never broader than one origin. Merging appends the extra's origins to the
+  base list, or to `'self'` where the base states none, and collapses duplicates. Why the list exists is §2h.
 - **Trusted Types, violation reporting and a Report-Only policy are opt-in**, each with its own merge rule in `mergeSecurityHeaders`.
 
   `trustedTypes` adds `require-trusted-types-for 'script'` and a `trusted-types` list of grammar-checked policy names; `require: false` omits the
@@ -218,6 +224,8 @@ request's nonce. It is registered deeper than the app-level factory, so its queu
   so it is the only part whose route variant is built from the app's options and this request together. The rest of the set is origin-wide
   posture: HSTS, for one, is stored per hostname, so a per-route value is not one a browser can hold.
 - **The merged policy is rendered once per app options object**, so a request on the route pays what an app-level request does.
+- **An origin added for the request survives the route's render.** The route's template is rendered with every origin `addFormActionOrigin`
+  added earlier on the request, and an addition after the route middleware renders onto the route's template, the last one queued.
 - **An invalid merge throws at the route's first request, not at construction.** `extra` is validated alone when the middleware is built, but the
   app's options exist only on a request. A combination the validator refuses — `unsafeInline` merged onto a backfilled nonce (§2e) — is never
   cached, so it throws on every request to the route.
@@ -263,6 +271,35 @@ script, `eval` — has no policy and is refused. Only htmx holds `forge-htmx`, a
 
 `src/ui/client/htmx-security.browser.ts` pins the swap, both refusals, the lost `<script src>` swap and the `js:` refusal.
 `src/ui/client/turnstile.browser.ts` pins the script load and its CSP fallback, against a stand-in for Cloudflare's `api.js`.
+
+### 2h. Form-action lists every form destination
+
+<!-- rule:forge-csp-form-action-declared --> **The submitting page's policy governs the whole redirect chain.** Measured over
+`tests/fixtures/auth-central` with JavaScript off, Chromium and WebKit check every redirect that follows a form submission against the
+`form-action` of the page that submitted the form, not against the policy a hop carries. A `303` that leaves the origin stops at its first
+cross-origin hop unless the submitting page listed the destination, and widening the policy on the route that answers the redirect changes
+nothing. Firefox did not block the measured chains, so a Firefox-only check proves nothing.
+
+**The list is read from configuration forge already validates, in one of these places:**
+
+- **The app's `formAction`**, app-wide or merged per route (§2e, §2f), for destinations the app itself knows.
+- **A contribution's `formAction`** (`MiddlewareContribution`, [`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e), merged into the app's options before
+  `createSecurityHeaders` builds them. `createAuthRelyingGuards` declares the auth host here, so a sign-out, or a guarded submission sent to sign
+  in, reaches it from any page of the app.
+- **`addFormActionOrigin(c, origin)`**, for one request, where the destination is known only once the request is read and its target verified:
+  the registered client a sign-in journey returns to, or the post-logout URI an auth host's sign-out confirm page sends to. It throws when
+  `createSecurityHeaders` has not run, or when the origin is not a serialized https origin; either is a deployment defect, never a visitor's.
+
+**An embedded app declares its external destinations in its own `formAction` or a contribution's** — a payment provider, or a federation
+provider an app adds ([`AUTH_FLOWS.md`][af-8] §8). `addFormActionOrigin` is for a destination verified on the request itself.
+
+**No form is answered with an interstitial instead.** A page the visitor leaves by a link would get past the check, but it adds a step to every
+sign-in and a click to every sign-out, and it would cover only the hops it was built for.
+
+**Every `302` and `303` stays as it is.** No status, `Location` or route changes; only the submitting page's header names where its chain may end.
+`src/auth/relying/form-action.browser.ts` pins the central-mode chains: a sign-in and a guarded submission sent to sign in or to step up in
+Chromium, Firefox and WebKit, and the global sign-out round trip in Chromium and Firefox only. WebKit's run of the global sign-out round trip is
+not pinned: Playwright's WebKit closes the context on the confirm page's cross-origin 303.
 
 ---
 
@@ -679,6 +716,7 @@ answer `403`.
 closes over the KV namespace that `kv(env)` returned for the env that built it. A cache keyed on those values would give two tenants that share
 a cookie name, a secure flag and a ring one slot and one KV namespace, so tenant B would read and write tenant A's sessions.
 
+[af-8]: ./AUTH_FLOWS.md#8-limits-in-this-release
 [am-1]: ./AUTH_MOUNTING.md#1-the-mount-in-order
 [b-2]: ../warden/canon/libs/BOUNDARIES.md#2-transport-versus-application-security-layer
 [b-2c]: ../warden/canon/apps/BOUNDARIES.md#2c-guard-order-within-a-route

@@ -40,6 +40,7 @@ export type SecretStatusState =
   | SecretValueState
   | "generated-on-first-run"
   | "optional-absent"
+  | "unbound"
   | "loose-permissions"
   | "undeclared"
   | "stray"
@@ -49,6 +50,12 @@ export type SecretStatusState =
   | "tracked"
   | "unignored"
   | "git-failed";
+
+/** The secret names the block `forge cf dev` serves lists in `secrets.required`, and whether that block is `env.dev`, which nothing deploys. @internal */
+export interface ServedSecrets {
+  readonly required: ReadonlySet<string>;
+  readonly local: boolean;
+}
 
 /** One row of `forge cf secret status`: a secret binding or a file, its state and the steps that would make it ready. @public */
 export interface SecretStatusRow {

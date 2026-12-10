@@ -1,21 +1,17 @@
 import { applyMiddlewareChain, Forge } from "@y-core/forge/app";
-import { SIGNIN_POPUP, SIGNIN_POPUP_PATH_ATTR, SIGNIN_POPUP_SCOPE } from "@y-core/forge/auth";
-import {
-  authGrantCtx,
-  createAuthRelyingGuards,
-  createAuthRelyingServices,
-  defineAuthRelyingRoutes,
-  registerAuthRelying,
-  requireClientRole,
-  syncAuthDeletions,
-} from "@y-core/forge/auth/relying";
-import type { AuthBackChannelBinding, AuthDeletionSyncReport, AuthRelyingOptions } from "@y-core/forge/auth/relying";
-import { authCtx, requireAuth } from "@y-core/forge/auth/web";
+import type { MiddlewareContribution } from "@y-core/forge/app";
+import { AUTH_FRESH_STEP_UP_MS } from "@y-core/forge/auth";
+import { authGrantCtx, createAuthRelying, defineAuthRelyingRoutes } from "@y-core/forge/auth/relying";
+import type { AuthBackChannelBinding, AuthRelyingFailure, AuthRelyingKit, AuthRelyingSigninPopupMarkup } from "@y-core/forge/auth/relying";
+import { authCtx, requireFreshStepUp } from "@y-core/forge/auth/web";
+import type { AuthNavContext } from "@y-core/forge/auth/web";
 import { createConfig } from "@y-core/forge/config";
 import { importKeyRing } from "@y-core/forge/crypto/keyring";
 import type { KeyRingResolver } from "@y-core/forge/crypto/keyring";
 import { CSRF_FIELD_DEFAULT, issueCsrfToken } from "@y-core/forge/form";
-import { get, route } from "@y-core/forge/router";
+import { escapeHtml } from "@y-core/forge/html";
+import { renderToString } from "@y-core/forge/render/jsx";
+import { get, post, route } from "@y-core/forge/router";
 import { getNonce } from "@y-core/forge/security";
 import type { RateLimit } from "@y-core/forge/security";
 import { createAnonymousSession } from "@y-core/forge/session";
@@ -41,6 +37,7 @@ export interface AppEnv extends Record<string, unknown> {
 }
 
 const RATELIMITS = { LIMITER: { limit: 1000, period: 60 } } as const;
+const limiterContribution: MiddlewareContribution<AppEnv> = { bindings: [{ name: "LIMITER", methods: ["limit"], label: "a rate-limit binding" }] };
 
 const appKey = secrets.secret("APP_KEY");
 const clientSecret = secrets.secret("AUTH_CLIENT_SECRET");
@@ -48,20 +45,32 @@ const config = createConfig({ appKey, clientSecret }, v.object({ appKey: appKey.
 const appRing: KeyRingResolver<AppEnv> = (env) => importKeyRing(config.get(env).appKey);
 
 const authRoutes = defineAuthRelyingRoutes("/auth");
-const pages = route("/", { home: get("/"), notes: get("/notes"), admin: get("/admin"), account: get("/account"), popup: get("/popup") });
+const pages = route("/", {
+  home: get("/"),
+  notes: get("/notes"),
+  admin: get("/admin"),
+  account: get("/account"),
+  popup: get("/popup"),
+  compose: get("/compose"),
+  composeSubmit: post("/compose"),
+});
 
 /** Where the popup page loads `@y-core/forge/auth/client` from; a browser spec serves the bundle there. */
 export const POPUP_CLIENT_SCRIPT = "/popup-client.js";
 
-function popupPage(nonce: string): string {
-  const popupPath = `${authRoutes.signinPopup.href()}?next=%2Fpopup`;
-  const signinPath = `${authRoutes.signin.href()}?next=%2Fpopup`;
+function attributes(record: Readonly<Record<string, string>>): string {
+  return Object.entries(record)
+    .map(([name, value]) => `${name}="${escapeHtml(value)}"`)
+    .join(" ");
+}
+
+function popupPage(markup: AuthRelyingSigninPopupMarkup, nonce: string): string {
   return `<!DOCTYPE html><html lang="en"><head><title>Notes</title></head><body>
-<div data-scope="${SIGNIN_POPUP_SCOPE}" ${SIGNIN_POPUP_PATH_ATTR}="${popupPath}">
-  <a data-ref="${SIGNIN_POPUP.trigger}" href="${signinPath}">Sign in</a>
-  <dialog data-ref="${SIGNIN_POPUP.dialog}" aria-labelledby="signin-popup-title">
+<div ${attributes(markup.root)}>
+  <a ${attributes(markup.trigger)}>Sign in</a>
+  <dialog ${attributes(markup.dialog)} aria-labelledby="signin-popup-title">
     <h2 id="signin-popup-title">Finish signing in</h2>
-    <button type="button" data-ref="${SIGNIN_POPUP.retry}">Open the sign-in window again</button>
+    <button type="button" ${attributes(markup.retry)}>Open the sign-in window again</button>
     <form method="dialog"><button>Cancel</button></form>
   </dialog>
 </div>
@@ -69,13 +78,51 @@ function popupPage(nonce: string): string {
 </body></html>`;
 }
 
-function relyingOptions(env: AppEnv): AuthRelyingOptions<AppEnv> {
-  return { binding: (c) => c.env.AUTH, clientId: env.AUTH_CLIENT_ID, clientSecret: (c) => config.get(c.env).clientSecret, cacheMs: 0 };
+async function navMarkup(nav: AuthRelyingKit<AppEnv>["nav"], context: AuthNavContext): Promise<string> {
+  const { slots } = await nav(context);
+  const rendered = await Promise.all(
+    Object.values(slots).map((slot) => renderToString(typeof slot === "function" ? slot({ inMenu: false }) : slot)),
+  );
+  return rendered.join("");
 }
 
-/** A central-mode app: the sign-in routes under `/auth`, `/notes` and `/account` for any granted user, `/admin` for the `admin` role, and `/popup` signing in through a popup. */
+function signinFailed(failure: AuthRelyingFailure): Response {
+  // The page names no reason: that is for the app's logs, never for the visitor.
+  const page = `<!DOCTYPE html><html lang="en"><head><title>Notes</title></head><body>
+<h1>Sign-in did not finish</h1>
+<p><a href="${authRoutes.signin.href()}">Try again</a></p>
+</body></html>`;
+  return new Response(page, { status: failure.status, headers: { "content-type": "text/html; charset=utf-8" } });
+}
+
+/** The notes app's central mode, mounted through `createAuthRelying`: its routes, guards, nav and deletion cron. */
+export function createNotesRelying(env: AppEnv): AuthRelyingKit<AppEnv> {
+  return createAuthRelying<AppEnv>({
+    issuer: env.AUTH_ISSUER,
+    clientId: env.AUTH_CLIENT_ID,
+    binding: (bindings) => bindings.AUTH,
+    clientSecret: (bindings) => config.get(bindings).clientSecret,
+    cacheMs: 0,
+    routes: authRoutes,
+    origin: { allowedOrigins: (c) => [c.url.origin] },
+    rateLimit: { binding: "LIMITER" },
+    onFailure: (_c, failure) => signinFailed(failure),
+    nav: { signout: { label: "Sign out everywhere" } },
+    deletions: {
+      db: (bindings) => createD1Client(bindings.DB),
+      onDeletions: async (deletions, bindings) => {
+        const removed = await createD1Client(bindings.DB).batch(
+          deletions.map((deletion) => sql`DELETE FROM notes WHERE user_id = ${deletion.userId}`),
+        );
+        if (!removed.ok) throw removed.error;
+      },
+    },
+  });
+}
+
+/** A central-mode app: the sign-in routes under `/auth`, `/notes` and `/account` for any granted user, `/admin` for the `admin` role, `/popup` signing in through a popup, and `/compose` posting to a route that owes sign-in and a fresh step-up. */
 export function createRelyingApp(env: AppEnv): Forge<AppEnv> {
-  const services = createAuthRelyingServices<AppEnv>(relyingOptions(env));
+  const relying = createNotesRelying(env);
   const app = new Forge<AppEnv>();
   applyMiddlewareChain<AppEnv>(app, {
     securityHeaders: {},
@@ -84,48 +131,37 @@ export function createRelyingApp(env: AppEnv): Forge<AppEnv> {
     // The auth host holds what can be revoked, so the app's session cookie carries only its own token.
     session: createAnonymousSession<AppEnv>({ ring: appRing, storage: "cookie" }),
     csrf: { ring: appRing, subject: "session" },
-    contributions: [
-      { bindings: [{ name: "LIMITER", methods: ["limit"], label: "a rate-limit binding" }] },
-      createAuthRelyingGuards<AppEnv>({ routes: authRoutes, origin: { allowedOrigins: (c) => [c.url.origin] }, rateLimit: { binding: "LIMITER" } }),
+    guards: [
+      { paths: [pages.composeSubmit.pattern.source], origin: { allowedOrigins: (c) => [c.url.origin] }, csrfCovers: [pages.compose.href()] },
     ],
+    contributions: [limiterContribution, relying.contribution],
   });
-  registerAuthRelying(app, authRoutes, { issuer: env.AUTH_ISSUER, services, signOut: { global: true } });
+  const { signinPopup } = relying.register(app);
 
-  const signedIn = requireAuth<AppEnv>({
-    services,
-    factors: services.factors,
-    signinPath: authRoutes.signin.href(),
-    stepUpPath: authRoutes.stepUp.href(),
-  });
+  const signedIn = relying.requireSignedIn();
   app.map(pages.home, () => new Response("Signed out."));
-  app.map(pages.popup, (context) => new Response(popupPage(getNonce(context)), { headers: { "content-type": "text/html; charset=utf-8" } }));
+  app.map(
+    pages.popup,
+    (context) =>
+      new Response(popupPage(signinPopup(pages.popup.href()), getNonce(context)), { headers: { "content-type": "text/html; charset=utf-8" } }),
+  );
   app.map(pages.notes, {
     middleware: [signedIn],
     handler: (context) => Response.json({ userId: authCtx.get(context).userId, role: authGrantCtx.get(context).role }),
   });
-  app.map(pages.admin, { middleware: [signedIn, requireClientRole(["admin"])], handler: () => new Response("Administration.") });
+  app.map(pages.admin, { middleware: [signedIn, relying.requireRole(["admin"])], handler: () => new Response("Administration.") });
   app.map(pages.account, {
     middleware: [signedIn],
-    handler: async (context) => {
-      const token = await issueCsrfToken(context, authRoutes.signout.href());
-      const form = `<form method="post" action="${authRoutes.signout.href()}"><input type="hidden" name="${CSRF_FIELD_DEFAULT}" value="${token}"><button>Sign out everywhere</button></form>`;
-      return new Response(form, { headers: { "content-type": "text/html; charset=utf-8" } });
-    },
+    handler: async (context) => new Response(await navMarkup(relying.nav, context), { headers: { "content-type": "text/html; charset=utf-8" } }),
+  });
+  app.map(pages.compose, async (context) => {
+    const token = await issueCsrfToken(context, pages.composeSubmit.href());
+    const form = `<form method="post" action="${pages.composeSubmit.href()}"><input type="hidden" name="${CSRF_FIELD_DEFAULT}" value="${token}"><button>Save</button></form>`;
+    return new Response(form, { headers: { "content-type": "text/html; charset=utf-8" } });
+  });
+  app.map(pages.composeSubmit, {
+    middleware: [signedIn, requireFreshStepUp({ stepUpPath: authRoutes.stepUp.href(), freshStepUpMaxAgeMs: AUTH_FRESH_STEP_UP_MS })],
+    handler: () => new Response("Saved."),
   });
   return app;
-}
-
-/** Pulls the auth host's deletion feed from the app's cursor, removing each deleted user's notes before the cursor moves past them. */
-export function pullDeletions(env: AppEnv): Promise<AuthDeletionSyncReport> {
-  const db = createD1Client(env.DB);
-  return syncAuthDeletions({
-    binding: env.AUTH,
-    clientId: env.AUTH_CLIENT_ID,
-    clientSecret: config.get(env).clientSecret,
-    db,
-    onDeletions: async (deletions) => {
-      const removed = await db.batch(deletions.map((deletion) => sql`DELETE FROM notes WHERE user_id = ${deletion.userId}`));
-      if (!removed.ok) throw removed.error;
-    },
-  });
 }

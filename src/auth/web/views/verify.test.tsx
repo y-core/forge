@@ -356,3 +356,13 @@ describe("VerifyView and its Turnstile challenges", () => {
     });
   }
 });
+
+describe("VerifyView and the app the sign-in continues to", () => {
+  it("names the registered app in the header when given one, and renders no journey line otherwise", async () => {
+    const named = elementOf(await verify({ appName: "Notes" }), "div", 'data-slot="card-header"');
+    expect({
+      named: textOf(named, "span", 'data-ref="journey-app-name"'),
+      unnamed: elementsOf(await verify(), "div", 'data-ref="journey-app"'),
+    }).toEqual({ named: "Notes", unnamed: [] });
+  });
+});

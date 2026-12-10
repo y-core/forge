@@ -36,7 +36,7 @@ describe("requireClientRole", () => {
   it("answers the refusal through onRefuse with requireAdmin's refusal", async () => {
     const issuer = createFakeIssuer("member");
     const services = createAuthRelyingServices(relyingOptions(issuer.binding));
-    issuer.children.add(base64urlEncode(await sha256(TOKEN)));
+    issuer.sessions.add(base64urlEncode(await sha256(TOKEN)));
     const refusals: unknown[] = [];
     const app = new Forge();
     app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));

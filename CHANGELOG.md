@@ -89,7 +89,8 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   gone. Rule `forge-harness-copy-ignored` is retired, and `.wrangler-harness-*.json` need no longer be gitignored
   (`BUILD_TOOLING.md` §4d, §4i). Rule `forge-cf-ring-push-create-only` is retired for `forge-cf-sync-pushes-no-local-secret`. Migration steps 3,
   4 and 6.
-- **`forge cf dev` takes only `--tests` and `--secrets`, passes no flag through to wrangler, and serves one of two built-in profiles.**
+- **`forge cf dev` takes only its own flags: `--tests`, `--secrets`, `--ip`, `--port` and `--origin`, passes no flag through to wrangler, and
+  serves one of two built-in profiles.**
   `forge cf dev` serves `env.dev` on `https://127.0.0.1:8787`, with live reload and wrangler's interactive prompt on and its state in
   `.wrangler/state`. `forge cf dev --tests` serves `env.dev` on `https://127.0.0.1:8788` with both off, on `.wrangler/test-state` cleared at
   start, with the committed `secrets.fixtures.ts` values, and reads and writes nothing under `.forge/secrets/`. Both serve https and set
@@ -1447,6 +1448,62 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Added
 
+- **`createFakeAuthBackChannel(options)` in `@y-core/forge/testing` stands in for the auth host's back channel**, typed against
+  `AuthBackChannelBinding`, so a relying app's seam test drives a sign-in round trip without a second Worker. It answers a
+  `FakeAuthBackChannel` of `binding`, a mutable `FakeAuthBackChannelState` read on every call, the `FakeAuthBackChannelCall`s it received and the
+  token hashes of the child `sessions` it holds; `FakeAuthBackChannelOptions` seeds it, and a `FakeAuthBackChannelFault` per method refuses a
+  call or hangs it. Each refusal mirrors the host: credentials are checked first, with the host's client-secret check, so a bad secret spends no
+  code; input the host's schemas reject is `invalid_request`; a code is single-use, as the host takes it before checking it; a held token hash is
+  `invalid_request`, as the host's unique index refuses it; and `oldest` is the feed's least `seq`, as the host derives it
+  ([`TEST_RUNNERS.md`](docs/TEST_RUNNERS.md) §7b).
+- **`createAuthRelying(options)` in `@y-core/forge/auth/relying` mounts an app's central mode from one set of options**, and answers an
+  `AuthRelyingKit`: the guards' `contribution`, `register(app)`, `resolveSignedIn`, `requireSignedIn`, `requireRole`, `nav`, `accountUrl` and
+  `scheduled(env)`. `accountUrl` carries `?client=` with the app's `clientId`, so the auth host's account page can link back to it.
+  `AuthRelyingKitOptions` states `issuer` once and reads the back channel's `binding` and `clientSecret` off `env`; `register` answers an
+  `AuthRelyingRegistration` whose `signinPopup(next)` builds an `AuthRelyingSigninPopupMarkup`. Its sign-out is global unless
+  `signOut: { global: false }`. `scheduled` runs `syncAuthDeletions` over `AuthRelyingDeletionOptions`, and on a `gap` hands an
+  `AuthRelyingDeletionGap` to `reconcileGap`, marking the gap and pulling once more only when it resolves `true`. `resolveSignedIn()` is
+  `resolveAuth` over the kit's services, so `nav` shows a signed-in viewer on a public page; it admits no one and answers 503 when the auth host
+  cannot answer for a signed-in visitor. The parts stay exported ([`AUTH_CENTRAL.md`](docs/AUTH_CENTRAL.md) §1, §5, §6, §7).
+- **`AuthNavOptions.accountHref` has `renderAuthNav` link the viewer's account page in the `AUTH_NAV_ACCOUNT_SLOT` slot** for a signed-in
+  request. A `slot` naming that slot while `accountHref` is set throws at construction ([`AUTH_MOUNTING.md`](docs/AUTH_MOUNTING.md) §9b).
+- **`CspDirectiveOptions.formAction` sets the policy's `form-action`, which defaults to `'self'`, and admits only `'self'` and serialized https
+  origins.** A wildcard, a bare scheme, a keyword, a path, a placeholder symbol and an empty list each throw where the options are validated.
+  `mergeSecurityHeaders` and `createRouteSecurityHeaders` append to the list and collapse duplicates
+  ([`SECURITY_HARDENING.md`](docs/SECURITY_HARDENING.md) §2e, §2h).
+- **`addFormActionOrigin(c, origin)` in `@y-core/forge/security` adds one https origin to this request's `form-action`**, and re-queues the
+  CSP and its Report-Only candidate under the request's nonce. Adding an origin twice does nothing. It throws when `createSecurityHeaders` has
+  not run on the request, and for an origin that is not a serialized https origin, `'self'` included
+  ([`SECURITY_HARDENING.md`](docs/SECURITY_HARDENING.md) §2h).
+- **`MiddlewareContribution.formAction` declares the origins a slice's forms, or the redirects after them, may end on.** `applyMiddlewareChain`
+  merges every contribution's origins into `securityHeaders` before `createSecurityHeaders` builds it, into `reportOnly` too where the app states
+  one, and duplicates collapse. An entry that is not a serialized https origin throws at registration
+  ([`ROUTING_AND_MIDDLEWARE.md`](docs/ROUTING_AND_MIDDLEWARE.md) §3e).
+- **`registerAuthRelying` takes `onFailure`, so a failed sign-in callback renders in the app's own page.** The hook receives an
+  `AuthRelyingFailure`, a `400` or `503` with an `AuthRelyingFailureReason`: `missing-params`, `unknown-state`, `state-mismatch`,
+  `issuer-mismatch`, `invalid-grant` or `unavailable`, and is typed `AuthRelyingFailureHook`. forge keeps its own status and sets
+  `cache-control: no-store` on what the hook returns, and returning `undefined` keeps the plain-text answer. A popup-mode callback fails
+  through the same hook ([`AUTH_CENTRAL.md`](docs/AUTH_CENTRAL.md) §2d).
+- **`markAuthDeletionGapReconciled(db, oldest)` in `@y-core/forge/auth/relying` moves the deletion cursor to `oldest - 1` after a `gap`**, so an app
+  recovers without raw SQL on `auth_deletion_cursor`. It moves the cursor only forward and answers `ok(true)` when it moved, `ok(false)` when it
+  already stood there or further, and an `AuthStoreError` for an invalid `oldest` or a failed write. It runs no reconcile
+  ([`AUTH_CENTRAL.md`](docs/AUTH_CENTRAL.md) §7).
+- **The auth host's sign-in, sign-up, verify and enrollment pages name the registered app a sign-in continues to.** `AuthWebOptions.journey`
+  (`AuthJourneyOptions`, resolving to an `AuthJourneyClient`) hands its name to those views as `appName` through `AuthJourneyProps`, and they
+  render "Continue to {name}" in their header. `createAuthIssuerJourney` in `@y-core/forge/auth/issuer`, built from `AuthIssuerJourneyOptions`,
+  names a client only for the issuer's own `/authorize` with an enabled client and an exact `redirect_uri`, and nothing otherwise. It reads once
+  per rendered page that carries a return-to, a refused submission's re-render included, with at most one primary-key read, none when a
+  submission redirects, and none without `journey`; a failed read names nothing and is logged to `AuthIssuerJourneyOptions.logger`. The page
+  adds the client's origin to its `form-action`, so the sign-in's last redirect reaches the app. An access-denied override names the app
+  through `AuthIssuerDeniedViewProps.clientName` ([`AUTH_CENTRAL.md`](docs/AUTH_CENTRAL.md) §2c, §10).
+- **The auth host's account and access-denied pages link back to a registered app.** `AuthJourneyOptions.resolveReturn`, required, turns a
+  `client` id into an `AuthReturnLink` (`name`, `href`), and `createAuthIssuerJourney` implements it: an enabled client links to the origin of
+  its first registered redirect URI, and an unknown or disabled client, a failed read (logged) or an origin that is not https links nowhere.
+  `resolveAuthReturn(c, options)` in `@y-core/forge/auth/web` reads only on a `GET` carrying exactly one well-formed `client`, with one
+  primary-key read, and `AuthReturnToApp` (`AuthReturnToAppProps`) renders "Return to {name}", or nothing for `null` or a non-https-origin `href`; the query value is
+  never echoed. The access-denied page renders the same link from
+  `AuthIssuerDeniedViewProps.returnTo`, whatever `redirect_uri` the request named. The link is navigation and adds nothing to `form-action`
+  ([`AUTH_CENTRAL.md`](docs/AUTH_CENTRAL.md) §2e, §10).
 - **`cc-prereview` reads a finished change before its first handoff and returns its findings to the author.** It is read-only, runs
   `warden-review` with the reviewer's one-pass and class-sweep rules, holds no ledger tool and gives no verdict (`AGENT_WORKFLOW.md` §5a).
   `warden sync` writes it into `.claude/agents/`; name it in your `CLAUDE.md`, beside the other agents, or `warden sync --check` fails.
@@ -1490,12 +1547,14 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **A provided secret can be declared `optional: true`, so an app can retire it without undeclaring it.** `secret("NAME")` resolves to
   `T | undefined`: an unset or `""` binding resolves to `undefined`, and a value that is set still runs the declared `schema`.
   `listSecretBindingNames` returns the name under a new `optional` list and keeps it out of `required`. `validate-secrets-config` accepts it
-  absent from `secrets.required`, and reports it there as the new `optional-required` problem, because a deploy would fail once the secret is
-  deleted; `forge cf sync --commit` drops it. `forge cf gen env` types it `v.optional(…)` from the declaration beside the wrangler config.
-  `forge cf dev` starts without a local value for it, `SecretFixtures` and `checkSecretFixtures` do not demand one, and `forge cf secret status`
-  shows it absent as the settled state `optional-absent`; `forge cf sync` reports a deployed Worker without it as in sync, naming no step to
-  set it. A deployed one is never stale, and `--prune` refuses it, as it does any declared name. The `SecretsPlanRow` of a provided secret
-  gains `optional` (`src/config/README.md`).
+  absent from a deployed block's `secrets.required`, and reports it there as the new `optional-required` problem, because a deploy would fail
+  once the secret is deleted; `forge cf sync --commit` drops it. `env.dev`, which nothing deploys, lists it after the required names, because
+  wrangler binds no other secret from `forge cf dev`'s environment. `forge cf gen env` types it `v.optional(…)` from the declaration beside the
+  wrangler config. `forge cf dev` starts without a local value for it, `SecretFixtures` and `checkSecretFixtures` do not demand one, and
+  `forge cf secret status` shows it absent as the settled state `optional-absent`. `forge cf sync` reports a deployed Worker without it as in
+  sync, naming no step to set it. A deployed one is never stale, and `--prune` refuses it, as it does any declared name. The `SecretsPlanRow` of
+  a provided secret gains `optional` (`src/config/README.md`). Separately, `SecretStatusState` gains `unbound`: a value set locally that the
+  block `forge cf dev` serves does not list in `secrets.required`, so wrangler would not bind it, and `forge cf dev` refuses to start on it.
 - **`validate-test-imports`, `validate-constant-casing` and `validate-fake-names`**, published from `@y-core/forge/tooling/gate` as
   `checkTestImports`, `checkConstantCasing` and `checkFakeNames` with their `create*Step` builders, and run on forge's own tree. The first
   fails a spec that takes a re-exported name through a `mod` or `index` barrel other than its own; the second fails a module-level
@@ -1525,9 +1584,11 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `registerAuthIssuer` serve `/authorize` behind `requireAuth`, `requireEnrollment` and a per-IP limit (`createAuthIssuerGuards` takes `auth`,
   `enrollment` and `web` as `createAuthGuards` does), so an account owing a second-factor enrollment enrolls on the auth host and returns to the
   same `/authorize` request before any code is issued. An exact registered `redirect_uri`, PKCE `S256` and a held grant earn a one-time
-  60 s code with `state` and `iss`, `max_age` asks for a step-up first, a missing grant gets an access-denied page, and a bad request renders locally without redirecting. `/signout` deletes the parent session and every app's child session, and
-  returns only to an exact registered post-logout URI. `createAuthBackChannelService` takes the resolver `createAuthRequestServices`
-  returns as `services`, so it holds a parent session to the auth host's own idle and absolute bounds, and serves `token`, `resolve`, `revoke`,
+  60 s code with `state` and `iss`, the `iss` taken from `AuthIssuerOptions.publicOrigin`, a string or `(c) => string` checked as an app's
+  `publicOrigin` is, or from the request's origin without it, so an auth host behind a proxy sends the origin its apps state
+  ([`AUTH_CENTRAL.md`](docs/AUTH_CENTRAL.md) §2). `max_age` asks for a step-up first, a missing grant gets an access-denied page, and a bad
+  request renders locally without redirecting. `/signout` deletes the parent session and every app's child session, and returns only to an
+  exact registered post-logout URI. `createAuthBackChannelService` takes the resolver `createAuthRequestServices` returns as `services`, so it holds a parent session to the auth host's own idle and absolute bounds, and serves `token`, `resolve`, `revoke`,
   `deletions` and `userExists` over Workers RPC: the host's own `WorkerEntrypoint`, which declares no `fetch`, delegates each method to it, so nothing
   reaches the back channel over HTTP. Each call carries the app's client id and secret, checked against the current slot then the
   previous, has its input read through a schema, and answers a result with a stable error code rather than throwing. Authorization codes
@@ -1539,8 +1600,19 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `requireClientRole`. `defineAuthRelyingRoutes`, `createAuthRelyingGuards` and `registerAuthRelying` mount sign-in (state and
   PKCE in a `__Host-` cookie), the callback (checks `state` and `iss`, mints the app's own session token and redeems the code with its hash),
   step-up (`max_age` from the app's window) and sign-out (revokes the app's session, optionally the whole browser at the auth host).
-  `registerAuthRelying` takes the `services` the guards read and nothing that repeats them: it calls the auth host over their `client`
-  (binding, client id and secret), and a sign-out or re-sign-in evicts the session it revoked from their cache.
+  `createAuthRelyingGuards` takes the same `services`, required as `AuthRelyingGuardOptions.services`, and lists their `issuer` in every page's
+  `form-action`; the auth host's sign-out confirm page lists the post-logout URI's origin. Chromium and WebKit check every redirect after a form
+  against the submitting page's policy, so a global sign-out, and a form to a `requireAuth` route with no session or a step-up owed, reach the
+  auth host. The sign-in and guarded-submission chains are pinned in Chromium, Firefox and WebKit; the global sign-out round trip is pinned in
+  Chromium and Firefox only, as Playwright's WebKit closes the context on the confirm page's cross-origin 303
+  (`docs/AUTH_CENTRAL.md` §10).
+  `AuthRelyingOptions.issuer` states the auth host's https origin once: `createAuthRelyingServices` throws on any other value and exposes it
+  as `AuthRelyingServices.issuer`. `registerAuthRelying` takes the `services` the guards read and nothing that repeats them: it sends a sign-in
+  to their `issuer`, checks a callback's `iss` against it, calls the auth host over their `client` (binding, client id and secret), and a
+  sign-out or re-sign-in evicts the session it revoked from their cache. Its `publicOrigin`, a string or `(c) => string`, is the https origin
+  every redirect URI it sends the auth host is built on: the sign-in, popup and step-up callbacks, the code's redemption and a global
+  sign-out's `post_logout_redirect_uri`, so an app behind a proxy or a custom route sends the one its client registered. Without it the
+  request's origin is used.
   `syncAuthDeletions` pages the auth host's deletion feed from a cron and advances its cursor only after the app's handler succeeds; a
   cursor below the oldest tombstone the feed still holds fails at `gap`, carrying `oldest`, rather than report caught up past purged deletions,
   and the app recovers with a full reconcile through `checkAuthUserExists`, which answers `false` only on the auth host's word and an
@@ -1552,12 +1624,45 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   and enable it,
   and grant a user access by email, change the role or revoke it. Disabling an app deletes every session it holds, so enabling it again
   revives none.
-- **`forge auth client add|rotate|disable`** registers an app on the auth host's D1, locally or with `--target remote`, and sets the app's
+- **The auth host's issuer pages take your markup.** `AuthIssuerOptions.views` (`AuthIssuerViews`, keyed by `AuthIssuerViewProps`)
+  replaces the `refused` and `denied` pages of the front channel, and `AuthIssuerAdminOptions.views` (`AuthIssuerAdminViews`, keyed by
+  `AuthIssuerAdminViewProps`) replaces the `clients`, `clientNew`, `clientSecret`, `client`, `members` and `userGrants` admin pages. Each
+  entry receives exactly the props forge's own view does, and forge keeps the status, title and headers. The props are now exported from
+  `@y-core/forge/auth/issuer`: `AuthIssuerRefusal`, `AuthIssuerRefusedViewProps`, `AuthIssuerDeniedViewProps`, `AuthIssuerAdminIcon`,
+  `AuthIssuerClientSummary`, `AuthIssuerClientEditFields`, `AuthIssuerClientFields`, `AuthIssuerFieldError`, `AuthIssuerClientsViewProps`,
+  `AuthIssuerClientNewViewProps`, `AuthIssuerClientSecretViewProps`, `AuthIssuerClientTokens`, `AuthIssuerClientViewProps`,
+  `AuthIssuerMember`, `AuthIssuerMembersViewProps`, `AuthIssuerUserGrantRow` and `AuthIssuerUserGrantsViewProps`. An admin view is shown
+  an app as an `AuthIssuerClientSummary` (id, slug, name, `disabledAt`, `access`), never its secret hashes, and the app page reads
+  `previousSecretLive` rather than the previous hash.
+- **`forge auth client add|update|rotate|disable`** registers an app on the auth host's D1, locally or with `--target remote`, and sets the app's
   client secret through `forge cf secret set` without ever printing it; `rotate` keeps the previous secret valid until
   `rotate --retire-previous`, and that and `disable` ask first. It and the admin pages check one set of registration rules: a slug of lowercase letters, digits and
-  inner hyphens up to 64 characters, a name up to 100, and at most 10 exact https URIs of up to 2048 characters per list.
+  inner hyphens up to 64 characters, a name up to 100, and at most 10 exact https URIs of up to 2048 characters per list. `update` replaces a
+  client's redirect and post-logout URIs as a pair, its `--policy` and `--default-role`, or both, keeping its id and secret.
+- **An app admits by invitation or anyone signed in.** `auth_clients` gains `access_policy` (`'invite'`, the default, or `'open'`) and
+  `default_role`, which an open client must hold; run `forge db migrate compose` to pick the columns up. An `AuthClient` and an
+  `AuthClientInput` carry `access` (`AuthClientAccess`, over `ClientAccessPolicy`), and `AuthClientStore.setAccess` replaces it. On an open
+  client, `/authorize` admits an account holding no grant in the default role through `AuthClientGrantStore.grantOpenDefault`, so
+  `AuthIssuerStores.grants` now picks `find` and `grantOpenDefault`. The new `AuthClientGrantStore.ensure` stays the generic insert-if-absent:
+  it inserts a grant unless one is held and reads it back in one batch (`AuthClientGrantEnsured`). The default role is held to `isClientRole` (at most `CLIENT_ROLE_MAX` characters), as a granted role is. The admin
+  app page and the registration form set who can sign in, and `forge auth client add` takes `--policy open|invite` and `--default-role`,
+  refusing `open` without a role. Removing an account's grant on an open client is undone at its next sign-in; to keep one person out,
+  make the app invite only ([`AUTH_CENTRAL.md`](docs/AUTH_CENTRAL.md) §2b).
+- **`AuthClientGrantStore.grantOpenDefault(member, at)` grants an open client's default role only while the client is still open and
+  enabled**, reading the policy, the disabled state and the role inside its own insert and reading the grant back in the same batch, or
+  answering `null`. A switch to invite, a disable or a role change that lands while an `/authorize` request is in flight now wins over it, so
+  that request renders the access-denied page instead of writing a lasting grant on an invite-only client
+  ([`AUTH_CENTRAL.md`](docs/AUTH_CENTRAL.md) §2b).
+- **Every client and grant write records a client event.** `auth/issuer/schema.sql` gains `auth_client_events`; run
+  `forge db migrate compose` to pick it up. Every `AuthClientStore` and `AuthClientGrantStore` write (`create`, `setUris`, `rotateSecret`,
+  `retirePreviousSecret`, `setDisabled`, `setAccess`, `put`, `ensure` and `revoke`) takes a `stamp: AuthClientWriteStamp` of
+  `{ at, adminId }` in place of `at`, and records an `AuthClientEvent` (`AuthClientEventAction`) in its own batch where it changed a row.
+  `createAuthClientEventStore` reads them as an `AuthClientEventStore`, `AuthIssuerAdminStores.events` takes it, and the admin app page shows
+  a History block of `AuthIssuerClientHistoryEntry` rows. `purgeAuthClientEvents` deletes them on the security events' terms
+  (`AuthClientEventPurgeOptions`, `AuthClientEventPurgeReport`) ([`AUTH_CENTRAL.md`](docs/AUTH_CENTRAL.md) §11).
 - **`forge db lint` refuses a foreign key to an `auth_` table in an app that composes `@y-core/forge/auth/relying/schema.sql`**
-  (`auth-key-without-auth-schema`): keep a plain `user_id` and remove a deleted user's rows in `syncAuthDeletions`.
+  (`auth-key-without-auth-schema`): keep a plain `user_id` and remove a deleted user's rows in `syncAuthDeletions`. It lints the pending
+  chain's net effect, so a key whose table a later pending migration drops, as the embedded-to-central switch does, passes.
 - **`serveWorker` starts companion Workers with `with`**, each with its own config, fixtures, `secrets` and `vars`, in the same harness, and
   `ServedWorker.setVars` sets vars by Worker name, so a suite tests an app against a real auth host over a service binding. Every companion
   is served over the primary's `protocol`, so each Worker sees one scheme on every request, after a reload too. A fake that builds a whole
@@ -1616,7 +1721,10 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   the passkey rpId and `Origin` checks name the origin the browser uses while wrangler still listens on `ip` and `port`. It defaults to the
   served `https://ip:port`, and a value with another scheme, a path, a query, a fragment or userinfo is refused. `readTestServer()` in
   `@y-core/forge/tooling/playwright` returns the `tests` profile's `command`, its origin as `baseURL` and the port served on as `port`, from the
-  same defaults and settings (`src/tooling/cf/README.md` "Overriding a profile in `.forge/settings.json`").
+  same defaults and settings (`src/tooling/cf/README.md` "Overriding a profile in `.forge/settings.json`"). `forge cf dev --ip`, `--port` and
+  `--origin` override the served profile for one run, over its section and the default, deriving the origin from the effective address when none
+  is given; forge refuses `dev` and `tests` on one port, naming where each port came from (`src/tooling/cf/README.md` "Overriding the address for
+  one run").
 - **`createSharedSecretCheck(name, secret)` in `@y-core/forge/security`** builds an access check admitting a request whose `name` header equals
   `secret(env)`, compared in constant time. A secret failing `SECURITY_HARDENING.md` §8's strength rule throws on the request that checks it
   (`src/security/README.md` "Admitting an uptime monitor with a shared secret").
@@ -1671,6 +1779,32 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **`TURNSTILE_ATTRS`, `TURNSTILE_LOAD_ON_FOCUS` and `TURNSTILE_CHALLENGE_ON_SUBMIT`** in `@y-core/forge/ui/contracts` name the
   `data-*` attribute each `Turnstile` prop is written to and the two deferring values; `Turnstile` and `mountTurnstile` both read them, so the
   two halves cannot drift.
+- **`enableLocalOrigins(env, origins)` in `@y-core/forge/tooling/playwright`** lets a remote-browser run reach several Workers served in the
+  client container, each on its own `https://*.localhost:<port>` origin. It returns `connectOptions` and `compat` exposing `<loopback>`, and a
+  `webServer` entry per origin, refusing an origin that is not a serialized https `localhost` or `*.localhost` origin with a port, or that repeats
+  a host or a port. Called at the config's top level, it maps `localhost` and `*.localhost` to loopback in Node's lookup, where Playwright's
+  tunnel resolves them. **Exports:** `enableLocalOrigins` and the types
+  `LocalOrigin`, `LocalWebServer` and `LocalOriginNetwork` (`tooling/playwright`; `src/tooling/playwright/README.md` "Serving several Workers
+  on their own hosts", `TEST_RUNNERS.md` §1h).
+- **A dev mailbox in `@y-core/forge/services/mail/dev`** lets an integration suite read a sent message over HTTP instead of scraping the log.
+  `createDevMailbox({ capacity })` keeps the last 50 messages by default, newest first, and its `transport(inner)` records each message `inner`
+  sends. `registerDevMailbox(app, mailbox, { token, path })` maps `GET /__dev/mail`, answering `{ messages: [{ to, subject, text, sentAt }] }`,
+  filtered by `?to=`, with `Cache-Control: no-store`, only to a request bearing `Authorization: Bearer <token>` that matches the required
+  `DevMailboxRouteOptions.token`, a dev secret the reading suite also knows, compared in constant time. A missing or wrong token, or an unset or
+  empty configured one, answers the 404 an unmapped path gets, so a peer that reaches the dev server reads no sign-in code without it. Both halves act only in an armed build:
+  unarmed, nothing is recorded and the path answers 404. **Exports:** `createDevMailbox`, `registerDevMailbox` and the types `DevMailbox`, `DevMailboxMessage`, `DevMailboxOptions` and
+  `DevMailboxRouteOptions` (`services/mail/dev`; `src/services/mail/dev/README.md` "The dev mailbox", `NAMESPACES.md` §5o).
+- **`forge db migrate --tests` and `forge db migrate status --tests` act on the local database `forge cf dev --tests` serves**: the tests
+  profile's state directory, cleared when that server starts, so an integration run migrates the database its server reads and leaves the dev
+  state alone. `SharedDbFlags.tests` carries it into `resolveDbContext`. It takes `--target local` only, and `--rehearse` and `--dump` refuse it
+  (`DATABASE_MANAGEMENT.md` §2, `src/tooling/db/README.md` "Applying migrations").
+- **`forge auth` provisions an integration run's state on the auth host from code.** `forge auth client add --tests` registers a client under a
+  fixed `--id` with a secret piped in on stdin and set nowhere, and `forge auth client update --tests` edits it; `--id` is refused without
+  `--tests`. `forge auth user add --tests` creates a verified account, an administrator with `--admin`, and with `--totp` a confirmed
+  authenticator app whose base32 secret is piped in, sealed under the auth root of the committed `secrets.fixtures.ts`.
+  `forge auth client grant <slug> <email> --role <role>` admits an account to a client in a role, or changes the role it holds. No secret is
+  printed. `AuthClientInput.id` in `@y-core/forge/auth/issuer` registers a client under a given id rather than a fresh one
+  (`src/tooling/auth/README.md` "Provisioning an integration run", "Granting a role").
 
 ### Changed
 

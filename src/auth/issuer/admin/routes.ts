@@ -12,6 +12,7 @@ export function defineAuthIssuerAdminRoutes<base extends string>(basePath: base)
       rotate: post("/clients/:id/secret"),
       retire: post("/clients/:id/secret/retire"),
       status: post("/clients/:id/status"),
+      access: post("/clients/:id/access"),
       members: get("/clients/:id/members"),
       addMember: post("/clients/:id/members"),
     },

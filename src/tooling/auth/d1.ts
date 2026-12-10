@@ -1,7 +1,7 @@
 import { createAuthClientStore } from "../../auth/issuer/stores/clients";
 import type { AuthClientStore } from "../../auth/issuer/types";
 import { createD1Client } from "../../storage/db/client";
-import type { D1PreparedStatement, D1Queryable, D1Result } from "../../storage/db/types";
+import type { D1Client, D1PreparedStatement, D1Queryable, D1Result } from "../../storage/db/types";
 import { CliError } from "../cli/errors";
 import { queryBatches } from "../db/d1";
 import { sqlValueExpression } from "../db/literal";
@@ -93,12 +93,17 @@ function isD1Queryable(value: unknown): value is D1Queryable {
   return typeof candidate?.prepare === "function" && typeof candidate.batch === "function";
 }
 
-/** The client store over the run's database: the in-process binding for a local place, SQL text over the D1 REST API for a deployed one. @internal */
-export async function openAuthClientStore(run: DbRunContext): Promise<AuthClientStore> {
+/** The run's database as a D1 client: the in-process binding for a local place, SQL text over the D1 REST API for a deployed one. @internal */
+export async function openAuthHostDb(run: DbRunContext): Promise<D1Client> {
   if (isRemotePlace(run.home.place)) {
-    return createAuthClientStore(createD1Client(createStatementD1((statements) => queryBatches(run.io, run.home, statements))));
+    return createD1Client(createStatementD1((statements) => queryBatches(run.io, run.home, statements)));
   }
   const database: unknown = await run.io.database(run.home, run.home.binding);
   if (!isD1Queryable(database)) throw new CliError("invalid-args", `${run.home.configPath} binds no D1 database as ${run.home.binding}`);
-  return createAuthClientStore(createD1Client(database));
+  return createD1Client(database);
+}
+
+/** The client store over the run's database, as `openAuthHostDb` opens it. @internal */
+export async function openAuthClientStore(run: DbRunContext): Promise<AuthClientStore> {
+  return createAuthClientStore(await openAuthHostDb(run));
 }

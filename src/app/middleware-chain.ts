@@ -8,10 +8,11 @@ import { assertCsrfMaxAge, assertCsrfRing, createCsrfMintStage, csrfPolicyRequir
 import { isWebSocketUpgrade } from "../http/upgrade";
 import { createRequestLogger } from "../logging/request-logger";
 import { createOriginProtection } from "../security/cop";
-import { createSecurityHeaders } from "../security/headers";
+import { createSecurityHeaders, mergeSecurityHeaders } from "../security/headers";
 import { createRateLimiter, rateLimitsCtx } from "../security/rate-limit";
 import { composeRefuseHooks, createRefusalAnswer } from "../security/refusal";
 import { cfHeadersTrustedCtx, createRequestIdMiddleware } from "../security/request-id";
+import type { SecurityHeadersOptions } from "../security/types";
 import { sessionCtx } from "../session/session";
 import type { SessionMiddleware } from "../session/types";
 import type { Forge } from "./forge-app";
@@ -244,6 +245,15 @@ function assertCsrfCovers<Bindings>(
   }
 }
 
+function withContributedFormAction<Bindings>(
+  base: SecurityHeadersOptions,
+  contributions: readonly MiddlewareContribution<Bindings>[],
+): SecurityHeadersOptions {
+  const formAction = contributions.flatMap((contribution) => contribution.formAction ?? []);
+  if (formAction.length === 0) return base;
+  return mergeSecurityHeaders(base, { formAction, ...(base.reportOnly !== undefined && { reportOnly: { formAction } }) });
+}
+
 function groupRateLimit<Bindings extends object>(paths: readonly string[], options: GroupRateLimit<Bindings>): Middleware {
   try {
     return createRateLimiter<Bindings>(options);
@@ -389,7 +399,7 @@ export function applyMiddlewareChain<Bindings extends object = Record<string, un
   }
   if (options.before?.length) registrations.push(["*", [...options.before]]);
   if (options.requestId !== false) registrations.push(["*", [createRequestIdMiddleware({ trustCfHeaders })]]);
-  registrations.push(["*", [createSecurityHeaders(options.securityHeaders)]]);
+  registrations.push(["*", [createSecurityHeaders(withContributedFormAction(options.securityHeaders, contributions))]]);
   if (options.logging) registrations.push(["*", [createRequestLogger<Bindings>(options.logging)]]);
   if (options.bindings) registrations.push(["*", [validateBindings(options.bindings)]]);
   if (specs.length > 0) registrations.push(["*", [validateBindings(createBindingSetSchema(specs))]]);

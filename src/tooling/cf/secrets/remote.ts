@@ -15,13 +15,11 @@ import { listDeployments, readDeployment } from "../config/environment";
 import type { ResolvedDeployment } from "../config/types";
 import type { CfCredentialEnv } from "../types";
 import type { WranglerConfig } from "../types";
+import { LOCAL_ENVIRONMENT } from "./config";
 import { loadSecretDeclaration } from "./declaration";
 import { generateSecret } from "./random";
 import { BUILD_DEPLOY_STEP, pruneFlag, assessRemoteSecrets } from "./status";
 import type { SecretsPlan, SecretsPlanRow, SecretsTarget, SecretStatusReport, SecretsWriteFailure } from "./types";
-
-/** The environment served by `forge cf dev` alone. @internal */
-export const LOCAL_ENVIRONMENT = "dev";
 
 /** The most secrets Cloudflare takes in one bulk write. @internal */
 export const SECRETS_BULK_MAX = 100;

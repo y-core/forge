@@ -3,8 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { buildDevProfile, describeDevSettingsProblem, readDevSettings } from "./settings";
-import type { DevProfile, DevSettings } from "./types";
+import { buildDevProfile, describeDevSettingsProblem, readDevOverride, readDevSettings } from "./settings";
+import type { DevOverride, DevOverrideFlags, DevProfile, DevSettings } from "./types";
 
 const roots: string[] = [];
 
@@ -247,6 +247,107 @@ describe("readDevSettings — no value is printed", () => {
   });
 });
 
+describe("readDevSettings — dev and tests on one port", () => {
+  const clash = (port: number, dev: string, tests: string) => ({ ok: false, error: { kind: "port-clash", port, dev, tests } });
+
+  const cases: { name: string; root: () => string; flags: { dev?: number; tests?: number }; expected: unknown }[] = [
+    {
+      name: "file dev.port 8788 against the tests default",
+      root: () => planted({ dev: { port: 8788 } }),
+      flags: {},
+      expected: clash(8788, "file", "default"),
+    },
+    {
+      name: "file tests.port 8787 against the dev default",
+      root: () => planted({ tests: { port: 8787 } }),
+      flags: {},
+      expected: clash(8787, "default", "file"),
+    },
+    {
+      name: "both ports equal in the file",
+      root: () => planted({ dev: { port: 9000 }, tests: { port: 9000 } }),
+      flags: {},
+      expected: clash(9000, "file", "file"),
+    },
+    { name: "a dev flag of 8788 with no file", root: fresh, flags: { dev: 8788 }, expected: clash(8788, "flag", "default") },
+    {
+      name: "a tests flag equal to the file's dev.port",
+      root: () => planted({ dev: { port: 9100 } }),
+      flags: { tests: 9100 },
+      expected: clash(9100, "file", "flag"),
+    },
+    {
+      name: "a dev flag moving off the file's clashing dev.port",
+      root: () => planted({ dev: { port: 8788 } }),
+      flags: { dev: 9000 },
+      expected: { ok: true, data: { dev: { port: 8788 } } },
+    },
+    { name: "forge's defaults", root: fresh, flags: {}, expected: { ok: true, data: {} } },
+  ];
+  for (const { name, root, flags, expected } of cases) {
+    it(`answers ${JSON.stringify(expected)} for ${name}`, () => {
+      expect(readDevSettings(root(), flags)).toEqual(expected);
+    });
+  }
+
+  it("names the port and where each profile took it from", () => {
+    const read = readDevSettings(planted({ dev: { port: 9100 } }), { tests: 9100 });
+    expect(read.ok ? "" : describeDevSettingsProblem(read.error)).toBe(
+      "`dev` and `tests` would both serve port 9100 (`dev` from `.forge/settings.json`, `tests` from `--port`): give one of them another port, so `forge cf dev` and `forge cf dev --tests` can run side by side",
+    );
+  });
+
+  it("names forge's default as a source", () => {
+    expect(describeDevSettingsProblem({ kind: "port-clash", port: 8788, dev: "flag", tests: "default" })).toBe(
+      "`dev` and `tests` would both serve port 8788 (`dev` from `--port`, `tests` from forge's default): give one of them another port, so `forge cf dev` and `forge cf dev --tests` can run side by side",
+    );
+  });
+});
+
+describe("readDevOverride", () => {
+  const NONE: DevOverrideFlags = { ip: undefined, port: undefined, origin: undefined };
+  const PORT = "`--port` must be a whole number from 1 to 65535";
+  const IP = "`--ip` must be an IPv4 address or `localhost`";
+  const ORIGIN = "`--origin` must be an https origin, with no path, query, fragment or userinfo";
+
+  it("reads no override when no flag is given", () => {
+    expect(readDevOverride(NONE)).toEqual({ ok: true, data: {} });
+  });
+
+  const accepted: { flags: Partial<DevOverrideFlags>; expected: DevOverride }[] = [
+    { flags: { port: "8790" }, expected: { port: 8790 } },
+    { flags: { port: "1" }, expected: { port: 1 } },
+    { flags: { port: "65535" }, expected: { port: 65535 } },
+    { flags: { origin: "https://Auth.Localhost:8790/" }, expected: { origin: "https://auth.localhost:8790" } },
+    { flags: { ip: "0.0.0.0" }, expected: { ip: "0.0.0.0" } },
+    { flags: { ip: "localhost" }, expected: { ip: "localhost" } },
+    {
+      flags: { ip: "127.0.0.1", port: "9100", origin: "https://auth.localhost:9100" },
+      expected: { ip: "127.0.0.1", port: 9100, origin: "https://auth.localhost:9100" },
+    },
+  ];
+  for (const { flags, expected } of accepted) {
+    it(`reads ${JSON.stringify(flags)} as ${JSON.stringify(expected)}`, () => {
+      expect(readDevOverride({ ...NONE, ...flags })).toEqual({ ok: true, data: expected });
+    });
+  }
+
+  const refused: { flags: Partial<DevOverrideFlags>; issue: string }[] = [
+    ...["0", "65536", "80a", "", "+80", "8.5"].map((port) => ({ flags: { port }, issue: PORT })),
+    { flags: { ip: "example.com" }, issue: IP },
+    ...["http://x.test", "https://x.test/p", "https://u@x.test", "https://x.test?q"].map((origin) => ({ flags: { origin }, issue: ORIGIN })),
+  ];
+  for (const { flags, issue } of refused) {
+    it(`refuses ${JSON.stringify(flags)}, naming the flag`, () => {
+      expect(readDevOverride({ ...NONE, ...flags })).toEqual({ ok: false, error: [issue] });
+    });
+  }
+
+  it("reports every bad flag at once", () => {
+    expect(readDevOverride({ ip: "example.com", port: "0", origin: "http://x.test" })).toEqual({ ok: false, error: [IP, PORT, ORIGIN] });
+  });
+});
+
 describe("describeDevSettingsProblem", () => {
   it("describes an unreadable file in one line", () => {
     expect(describeDevSettingsProblem({ kind: "unreadable" })).toBe(
@@ -348,5 +449,41 @@ describe("buildDevProfile", () => {
   it("takes neither interactive nor clearState from a section that slipped past the reader", () => {
     const settings = { dev: { interactive: false, clearState: true }, tests: { interactive: true, clearState: false } } as DevSettings;
     expect([buildDevProfile("dev", settings), buildDevProfile("tests", settings)]).toEqual([DEV, TESTS]);
+  });
+});
+
+describe("buildDevProfile — a run's override", () => {
+  const SECTION = { ip: "10.0.0.2", port: 9001, origin: "https://app.devbox.test" };
+  const OVERRIDE = { ip: "localhost", port: 9300, origin: "https://auth.localhost:9300" };
+  const keys = ["ip", "port", "origin"] as const;
+  type Key = (typeof keys)[number];
+  const DEFAULT: Record<Key, string | number> = { ip: DEV.ip, port: DEV.port, origin: DEV.origin };
+
+  for (const key of keys) {
+    const layers: { name: string; section: DevSettings["dev"]; override: DevOverride; expected: string | number }[] = [
+      { name: "the default with neither", section: {}, override: {}, expected: DEFAULT[key] },
+      { name: "the section over the default", section: { [key]: SECTION[key] }, override: {}, expected: SECTION[key] },
+      { name: "the override over the section", section: { [key]: SECTION[key] }, override: { [key]: OVERRIDE[key] }, expected: OVERRIDE[key] },
+      { name: "the override over the default", section: {}, override: { [key]: OVERRIDE[key] }, expected: OVERRIDE[key] },
+    ];
+    for (const { name, section, override, expected } of layers) {
+      it(`serves ${key} from ${name}`, () => {
+        expect(buildDevProfile("dev", { dev: section }, override)[key]).toBe(expected);
+      });
+    }
+  }
+
+  it("derives the origin from the overridden ip and port, reporting loopback for 0.0.0.0", () => {
+    const profile = buildDevProfile("tests", { tests: { ip: "10.0.0.2", port: 9001 } }, { ip: "0.0.0.0", port: 9200 });
+    expect([profile.ip, profile.port, profile.origin]).toEqual(["0.0.0.0", 9200, "https://127.0.0.1:9200"]);
+  });
+
+  it("keeps the file's origin when only the port is overridden", () => {
+    const profile = buildDevProfile("dev", { dev: { port: 9001, origin: "https://app.devbox.test" } }, { port: 9300 });
+    expect([profile.port, profile.origin]).toEqual([9300, "https://app.devbox.test"]);
+  });
+
+  it("changes nothing else in the profile", () => {
+    expect(buildDevProfile("tests", {}, OVERRIDE)).toEqual({ ...TESTS, ...OVERRIDE });
   });
 });

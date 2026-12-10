@@ -1,9 +1,12 @@
 import { describe, expect, it } from "bun:test";
 
+import type { Middleware } from "@remix-run/fetch-router";
+
 import { Forge } from "../app/forge-app";
 import { setPendingHeader } from "../context/pending-headers";
 import { mapHandler } from "../testing/route";
 import {
+  addFormActionOrigin,
   applySecurityHeaders,
   listAssetSecurityHeaders,
   createRouteSecurityHeaders,
@@ -1159,5 +1162,284 @@ describe("listAssetSecurityHeaders", () => {
     for (const [name, value] of listAssetSecurityHeaders(options)) {
       if (name !== "content-security-policy") expect(page.get(name)).toBe(value);
     }
+  });
+});
+
+const DEFAULT_CSP =
+  "default-src 'self'; script-src 'self' 'nonce-abc'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; frame-src 'self'; object-src 'none'; base-uri 'self'; upgrade-insecure-requests";
+
+const AUTH = "https://auth.example.com";
+
+const PAY = "https://pay.example";
+
+const cspWithFormAction = (sources: string, nonce = "abc") =>
+  DEFAULT_CSP.replace("form-action 'self';", `form-action ${sources};`).replace("'nonce-abc'", `'nonce-${nonce}'`);
+
+const reportOnlyOf = (csp: string) => csp.replace("; upgrade-insecure-requests", "");
+
+const formActionMessage = (name: string, shown: string) =>
+  `Invalid CSP directive "${name}": ${shown} is not 'self' or a serialized https origin — form-action admits no wildcard, scheme, keyword, path or placeholder (write an origin as "https://auth.example.com")`;
+
+const emptyFormActionMessage = (name: string) =>
+  `Invalid CSP directive "${name}": form-action lists no source — list 'self', an https origin, or both`;
+
+const addRefusedMessage = (shown: string) =>
+  `addFormActionOrigin: ${shown} is not a serialized https origin, such as "https://app.example.com" with no path or trailing slash`;
+
+const MALFORMED_ORIGINS: readonly { source: string; shown: string }[] = [
+  { source: "*", shown: '"*"' },
+  { source: "https://*.example.com", shown: '"https://*.example.com"' },
+  { source: "https:", shown: '"https:"' },
+  { source: "data:", shown: '"data:"' },
+  { source: "blob:https://a.com/x", shown: '"blob:https://a.com/x"' },
+  { source: "http://a.com", shown: '"http://a.com"' },
+  { source: "'none'", shown: `"'none'"` },
+  { source: "'SELF'", shown: `"'SELF'"` },
+  { source: "'unsafe-inline'", shown: `"'unsafe-inline'"` },
+  { source: "https://a.com/", shown: '"https://a.com/"' },
+  { source: "https://a.com/x", shown: '"https://a.com/x"' },
+  { source: "https://A.com", shown: '"https://A.com"' },
+  { source: "https://a.com:443", shown: '"https://a.com:443"' },
+  { source: "https://u@a.com", shown: '"https://u@a.com"' },
+  // A control character, which JSON quoting shows escaped rather than raw in the message.
+  { source: "\u0001", shown: '"\\u0001"' },
+];
+
+const REFUSED_FORM_ACTION: readonly { label: string; sources: string[]; shown: string }[] = [
+  ...MALFORMED_ORIGINS.map(({ source, shown }) => ({ label: shown, sources: [source], shown })),
+  { label: "an origin with a path after 'self'", sources: ["'self'", "https://a.com/"], shown: '"https://a.com/"' },
+  { label: "nonceKey", sources: [nonceKey as unknown as string], shown: "a placeholder symbol" },
+  { label: "unsafeInline", sources: [unsafeInline as unknown as string], shown: "a placeholder symbol" },
+];
+
+const ACCEPTED_ORIGINS = ["https://[::1]:8443", "https://xn--bcher-kva.example", "https://a.com:8443"] as const;
+
+const FORM_ACTION_ENTRY_POINTS: readonly { label: string; build: (options: CspOptions) => unknown }[] = [
+  { label: "createSecurityHeaders", build: (options) => createSecurityHeaders(options) },
+  { label: "applySecurityHeaders", build: (options) => applySecurityHeaders(new Response("ok"), options) },
+  { label: "createRouteSecurityHeaders", build: (options) => createRouteSecurityHeaders(options) },
+];
+
+const FORM_ACTION_POSITIONS: readonly { name: string; place: (sources: string[]) => CspOptions }[] = [
+  { name: "formAction", place: (sources) => ({ formAction: sources }) },
+  { name: "reportOnly.formAction", place: (sources) => ({ reportOnly: { formAction: sources } }) },
+];
+
+describe("formAction — rendering", () => {
+  it("renders form-action 'self' alone by default, before frame-ancestors", async () => {
+    const headers = await headersFor(createSecurityHeaders());
+    const csp = headers.get("content-security-policy") ?? "";
+    expect({ applied: hardenedWith({}).get("content-security-policy"), mounted: csp }).toEqual({
+      applied: DEFAULT_CSP,
+      mounted: cspWithFormAction("'self'", nonceIn(csp)),
+    });
+  });
+
+  it.each<{ sources: string[]; expected: string }>([
+    { sources: ["'self'", AUTH], expected: `'self' ${AUTH}` },
+    { sources: [AUTH, "'self'"], expected: `${AUTH} 'self'` },
+    { sources: [PAY], expected: PAY },
+  ])("renders formAction $sources in the order stated", ({ sources, expected }) => {
+    expect(hardenedWith({ formAction: sources }).get("content-security-policy")).toBe(cspWithFormAction(expected));
+  });
+
+  it("lets reportOnly.formAction replace the enforced list in the Report-Only policy alone", () => {
+    const headers = hardenedWith({ formAction: ["'self'", AUTH], reportOnly: { formAction: ["'self'", PAY] } });
+    expect({ enforced: headers.get("content-security-policy"), reportOnly: headers.get("content-security-policy-report-only") }).toEqual({
+      enforced: cspWithFormAction(`'self' ${AUTH}`),
+      reportOnly: reportOnlyOf(cspWithFormAction(`'self' ${PAY}`)),
+    });
+  });
+
+  it("inherits the enforced formAction in the Report-Only policy when reportOnly states none", () => {
+    const headers = hardenedWith({ formAction: ["'self'", AUTH], reportOnly: { connectSrc: ["'self'"] } });
+    expect(headers.get("content-security-policy-report-only")).toBe(reportOnlyOf(cspWithFormAction(`'self' ${AUTH}`)));
+  });
+
+  it.each(ACCEPTED_ORIGINS)("accepts and renders the serialized https origin %s", (origin) => {
+    expect(hardenedWith({ formAction: ["'self'", origin] }).get("content-security-policy")).toBe(cspWithFormAction(`'self' ${origin}`));
+  });
+});
+
+describe("formAction — refused at construction", () => {
+  for (const entry of FORM_ACTION_ENTRY_POINTS) {
+    for (const position of FORM_ACTION_POSITIONS) {
+      for (const { label, sources, shown } of REFUSED_FORM_ACTION) {
+        it(`${entry.label} refuses ${label} at ${position.name}`, () => {
+          expect(() => entry.build(position.place(sources))).toThrow(formActionMessage(position.name, shown));
+        });
+      }
+
+      it(`${entry.label} refuses an empty list at ${position.name}`, () => {
+        expect(() => entry.build(position.place([]))).toThrow(emptyFormActionMessage(position.name));
+      });
+    }
+  }
+});
+
+describe("mergeSecurityHeaders — formAction", () => {
+  it.each<{ label: string; base: SecurityHeadersOptions; extra: string[]; expected: string[] }>([
+    { label: "lays an extra origin after the default 'self'", base: {}, extra: [AUTH], expected: ["'self'", AUTH] },
+    { label: "lays an extra origin after a stated base, dropping the default", base: { formAction: [PAY] }, extra: [AUTH], expected: [PAY, AUTH] },
+    {
+      label: "collapses a source already in the base, keeping first-seen order",
+      base: { formAction: ["'self'", AUTH] },
+      extra: [AUTH, "'self'", PAY],
+      expected: ["'self'", AUTH, PAY],
+    },
+  ])("$label", ({ base, extra, expected }) => {
+    expect(mergeSecurityHeaders(base, { formAction: extra }).formAction).toEqual(expected);
+  });
+
+  it("backfills a Report-Only formAction the base never stated from the merged enforced list", () => {
+    const merged = mergeSecurityHeaders({ formAction: [PAY] }, { formAction: [AUTH], reportOnly: { formAction: ["https://beta.example"] } });
+    expect(merged.reportOnly?.formAction).toEqual([PAY, AUTH, "https://beta.example"]);
+  });
+
+  it("lays a Report-Only formAction onto the base's own Report-Only list", () => {
+    const merged = mergeSecurityHeaders({ reportOnly: { formAction: ["'self'", PAY] } }, { reportOnly: { formAction: [AUTH] } });
+    expect(merged.reportOnly?.formAction).toEqual(["'self'", PAY, AUTH]);
+  });
+
+  it("leaves formAction unstated when the extra states none", () => {
+    expect(Object.hasOwn(mergeSecurityHeaders({}, { connectSrc: [PAY] }), "formAction")).toBe(false);
+  });
+});
+
+function formActionApp(stages: readonly Middleware[], add: (context: Parameters<typeof addFormActionOrigin>[0]) => void) {
+  const seen: { nonce: string; refusal: string | undefined } = { nonce: "", refusal: undefined };
+  const app = new Forge();
+  for (const stage of stages) app.use("*", stage);
+  mapHandler(app, "GET", "/", (context) => {
+    seen.nonce = getNonce(context);
+    try {
+      add(context);
+    } catch (error) {
+      seen.refusal = (error as Error).message;
+    }
+    return new Response("ok");
+  });
+  return { app, seen };
+}
+
+function cspFamily(headers: Headers) {
+  return { enforced: headers.get("content-security-policy"), reportOnly: headers.get("content-security-policy-report-only") };
+}
+
+const TRUSTED_REPORT_ONLY: SecurityHeadersOptions = { reportOnly: { trustedTypes: { policies: ["forge"] } } };
+
+const withTrustedTypes = (csp: string) => `${reportOnlyOf(csp)}; require-trusted-types-for 'script'; trusted-types forge`;
+
+describe("createRouteSecurityHeaders — formAction", () => {
+  it("lists the route's origin in both CSP headers under the request's nonce", async () => {
+    const { app, seen } = formActionApp([createSecurityHeaders(TRUSTED_REPORT_ONLY), createRouteSecurityHeaders({ formAction: [AUTH] })], () => {});
+    const res = await app.request("/");
+    expect(cspFamily(res.headers)).toEqual({
+      enforced: cspWithFormAction(`'self' ${AUTH}`, seen.nonce),
+      reportOnly: withTrustedTypes(cspWithFormAction(`'self' ${AUTH}`, seen.nonce)),
+    });
+  });
+});
+
+describe("addFormActionOrigin", () => {
+  it("throws when createSecurityHeaders has not run, queuing no CSP", async () => {
+    const { app, seen } = formActionApp([], (context) => addFormActionOrigin(context, AUTH));
+    const res = await app.request("/");
+    expect({ refusal: seen.refusal, csp: res.headers.get("content-security-policy") }).toEqual({
+      refusal: "addFormActionOrigin: createSecurityHeaders must run earlier on this request",
+      csp: null,
+    });
+  });
+
+  it.each([...MALFORMED_ORIGINS, { source: "'self'", shown: `"'self'"` }])(
+    "throws for $shown, leaving the queued CSP as it was",
+    async ({ source, shown }) => {
+      const { app, seen } = formActionApp([createSecurityHeaders()], (context) => addFormActionOrigin(context, source));
+      const res = await app.request("/");
+      expect({ refusal: seen.refusal, csp: res.headers.get("content-security-policy") }).toEqual({
+        refusal: addRefusedMessage(shown),
+        csp: cspWithFormAction("'self'", seen.nonce),
+      });
+    },
+  );
+
+  it.each(ACCEPTED_ORIGINS)("adds the serialized https origin %s", async (origin) => {
+    const { app, seen } = formActionApp([createSecurityHeaders()], (context) => addFormActionOrigin(context, origin));
+    const res = await app.request("/");
+    expect({ refusal: seen.refusal, csp: res.headers.get("content-security-policy") }).toEqual({
+      refusal: undefined,
+      csp: cspWithFormAction(`'self' ${origin}`, seen.nonce),
+    });
+  });
+
+  it("lists the origin in the enforced and Report-Only policies under the request's unchanged nonce", async () => {
+    const { app, seen } = formActionApp([createSecurityHeaders(TRUSTED_REPORT_ONLY)], (context) => addFormActionOrigin(context, AUTH));
+    const res = await app.request("/");
+    expect(seen.nonce).not.toBe("");
+    expect(cspFamily(res.headers)).toEqual({
+      enforced: cspWithFormAction(`'self' ${AUTH}`, seen.nonce),
+      reportOnly: withTrustedTypes(cspWithFormAction(`'self' ${AUTH}`, seen.nonce)),
+    });
+  });
+
+  it("leaves every header outside the CSP family exactly as createSecurityHeaders queued it", async () => {
+    const options: SecurityHeadersOptions = { ...TRUSTED_REPORT_ONLY, reporting: { endpoint: R } };
+    const outsideCsp = (headers: Headers) => [...headers].filter(([name]) => !name.startsWith("content-security-policy"));
+    const added = await formActionApp([createSecurityHeaders(options)], (context) => addFormActionOrigin(context, AUTH)).app.request("/");
+    const untouched = await formActionApp([createSecurityHeaders(options)], () => {}).app.request("/");
+    expect(outsideCsp(added.headers)).toEqual(outsideCsp(untouched.headers));
+  });
+
+  it.each([
+    { label: "lists an origin added twice once", origins: [AUTH, AUTH], expected: `'self' ${AUTH}` },
+    { label: "keeps two origins in call order", origins: [AUTH, PAY], expected: `'self' ${AUTH} ${PAY}` },
+    { label: "keeps two origins in call order, reversed", origins: [PAY, AUTH], expected: `'self' ${PAY} ${AUTH}` },
+  ])("$label", async ({ origins, expected }) => {
+    const { app, seen } = formActionApp([createSecurityHeaders()], (context) => {
+      for (const origin of origins) addFormActionOrigin(context, origin);
+    });
+    const res = await app.request("/");
+    expect(res.headers.get("content-security-policy")).toBe(cspWithFormAction(expected, seen.nonce));
+  });
+
+  it("adds after a route's own formAction when called behind createRouteSecurityHeaders", async () => {
+    const { app, seen } = formActionApp(
+      [createSecurityHeaders(TRUSTED_REPORT_ONLY), createRouteSecurityHeaders({ formAction: [PAY] })],
+      (context) => addFormActionOrigin(context, AUTH),
+    );
+    const res = await app.request("/");
+    expect(cspFamily(res.headers)).toEqual({
+      enforced: cspWithFormAction(`'self' ${PAY} ${AUTH}`, seen.nonce),
+      reportOnly: withTrustedTypes(cspWithFormAction(`'self' ${PAY} ${AUTH}`, seen.nonce)),
+    });
+  });
+
+  it("survives a createRouteSecurityHeaders that re-queues the CSP after it", async () => {
+    const addingFirst: Middleware = (context, next) => {
+      addFormActionOrigin(context, AUTH);
+      return next();
+    };
+    const { app, seen } = formActionApp(
+      [createSecurityHeaders(TRUSTED_REPORT_ONLY), addingFirst, createRouteSecurityHeaders({ formAction: [PAY] })],
+      () => {},
+    );
+    const res = await app.request("/");
+    expect(cspFamily(res.headers)).toEqual({
+      enforced: cspWithFormAction(`'self' ${PAY} ${AUTH}`, seen.nonce),
+      reportOnly: withTrustedTypes(cspWithFormAction(`'self' ${PAY} ${AUTH}`, seen.nonce)),
+    });
+  });
+
+  it("does not carry an origin into the next request", async () => {
+    const { app, seen } = formActionApp([createSecurityHeaders()], (context) => {
+      if (new URL(context.request.url).searchParams.has("add")) addFormActionOrigin(context, AUTH);
+    });
+    const first = await app.request("/?add");
+    const firstNonce = seen.nonce;
+    const second = await app.request("/");
+    expect([first.headers.get("content-security-policy"), second.headers.get("content-security-policy")]).toEqual([
+      cspWithFormAction(`'self' ${AUTH}`, firstNonce),
+      cspWithFormAction("'self'", seen.nonce),
+    ]);
   });
 });

@@ -6,7 +6,8 @@ import type { FC } from "../../../render/jsx/types";
 import { Card } from "../../../ui/core/card";
 import { Link } from "../../../ui/core/link";
 import { renderAuthDocument } from "../../web/render";
-import type { AuthIssuerDeniedViewProps, AuthIssuerRefusal, AuthIssuerRefusedViewProps } from "./types";
+import { AuthReturnToApp } from "../../web/views/journey";
+import type { AuthIssuerDeniedViewProps, AuthIssuerRefusal, AuthIssuerRefusedViewProps, AuthIssuerViews } from "./types";
 
 // The visitor arrived from an app they trust, so the copy names the request, never the address
 // the app asked for: echoing an unregistered URL would lend it the auth host's credibility.
@@ -42,7 +43,7 @@ export const AuthIssuerRefusedView: FC<AuthIssuerRefusedViewProps> = ({ refusal 
 };
 
 /** The page a signed-in visitor holding no grant for the app lands on, with the way out to another account. @internal */
-export const AuthIssuerDeniedView: FC<AuthIssuerDeniedViewProps> = ({ clientName, email, signoutPath }) => (
+export const AuthIssuerDeniedView: FC<AuthIssuerDeniedViewProps> = ({ clientName, email, signoutPath, returnTo }) => (
   <Card class='mx-auto w-full max-w-md' data-ref='issuer-denied'>
     <Card.Header>
       <Card.Title>
@@ -56,16 +57,19 @@ export const AuthIssuerDeniedView: FC<AuthIssuerDeniedViewProps> = ({ clientName
       <Link href={signoutPath} data-ref='issuer-switch-account'>
         Sign out
       </Link>
+      <AuthReturnToApp returnTo={returnTo} />
     </Card.Content>
   </Card>
 );
 
-/** Renders the refusal page in the auth mount, answering `400`. @internal */
-export function renderAuthIssuerRefused(c: RequestContext, refusal: AuthIssuerRefusal): Promise<Response> {
-  return renderAuthDocument(c, <AuthIssuerRefusedView refusal={refusal} />, { page: "issuerRefused", title: REFUSALS[refusal].title, status: 400 });
+/** Renders the refusal page, `views.refused` or forge's own, in the auth mount, answering `400`. @internal */
+export function renderAuthIssuerRefused(c: RequestContext, refusal: AuthIssuerRefusal, views: AuthIssuerViews | undefined): Promise<Response> {
+  const View = views?.refused ?? AuthIssuerRefusedView;
+  return renderAuthDocument(c, <View refusal={refusal} />, { page: "issuerRefused", title: REFUSALS[refusal].title, status: 400 });
 }
 
-/** Renders the access-denied page in the auth mount, answering `403`. @internal */
-export function renderAuthIssuerDenied(c: RequestContext, props: AuthIssuerDeniedViewProps): Promise<Response> {
-  return renderAuthDocument(c, <AuthIssuerDeniedView {...props} />, { page: "issuerDenied", title: "No access", status: 403 });
+/** Renders the access-denied page, `views.denied` or forge's own, in the auth mount, answering `403`. @internal */
+export function renderAuthIssuerDenied(c: RequestContext, props: AuthIssuerDeniedViewProps, views: AuthIssuerViews | undefined): Promise<Response> {
+  const View = views?.denied ?? AuthIssuerDeniedView;
+  return renderAuthDocument(c, <View {...props} />, { page: "issuerDenied", title: "No access", status: 403 });
 }

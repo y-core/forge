@@ -175,6 +175,8 @@ prints a value.
 | State | Meaning | Next step |
 | --- | --- | --- |
 | ok | set, and it passes its check | none |
+| optional absent | an `optional: true` provided value absent from `provided.json`; the Worker boots with it undefined | none, or `forge cf secret set NAME` to set it |
+| unbound | set, but the block `forge cf dev` serves does not list it in `secrets.required`, so wrangler would not bind it | `forge cf sync --commit`; for an optional secret served from a block a deploy reads, serve `env.dev` instead or remove the value |
 | generated on first run | a root's slot that `forge cf dev` has not generated yet | none: `forge cf dev` generates it |
 | missing | a provided value absent from `.forge/secrets/provided.json` | `forge cf secret set NAME`; the row names its `source` |
 | invalid | a slot that is not a hex key or equals its sibling, a provided value its schema refuses, or a file that is not one JSON object of strings | `forge cf dev` replaces a slot; replace a provided value or fix the file yourself |
@@ -739,13 +741,14 @@ export type Env = Omit<GeneratedEnv, "AUTH"> & { AUTH: AuthBackChannelBinding };
 
 Both serve https with wrangler's own self-signed certificate, whatever the config's `dev.local_protocol` says. Both set `SITE_ORIGIN` to the
 profile's origin, the served one unless `.forge/settings.json` names another, over any other value, as `serveWorker` does
-([`src/testing/README.md`][testing-workerd]). Its flags are `--tests` and `--secrets <module>`. Any other flag, and anything after `--`, is
-refused before wrangler starts.
+([`src/testing/README.md`][testing-workerd]). Its flags are `--tests`, `--secrets <module>`, and `--ip`, `--port` and `--origin`, which
+override the served profile for one run. Any other flag, and anything after `--`, is refused before wrangler starts.
 
 **`forge cf dev` passes your app's declared secrets to wrangler in its environment.** Before wrangler starts, it:
 
 1. Checks the served environment's `secrets.required`, root selectors and `vars` against the declaration. On a mismatch it refuses, naming each
-   key, with `forge cf sync --commit` as the fix.
+   key, with `forge cf sync --commit` as the fix. `env.dev` lists the optional secrets too, so wrangler binds one you set; for one you leave unset,
+   wrangler prints a missing-secret warning and the Worker boots with it undefined, as it would deployed.
 2. Generates each root slot that is missing or invalid in `.forge/secrets/generated.json`, and prunes a key that no root declares. It prints the
    names, never the values.
 3. Refuses while `forge cf secret status` has a step left, and prints that report ([First run after cloning](#first-run-after-cloning)).
@@ -776,7 +779,22 @@ each developer keeps their own. Its sections are `dev` and `tests`, and each tak
 
 `forge cf dev` refuses a file that is not JSON, a key it does not read, a value of the wrong type, and a var name that is not a binding name. It
 also refuses a var that a declared secret, slot or selector, a served `secrets.required` entry or `SITE_ORIGIN` owns. Each refusal names the key,
-never its value. `forge cf deploy`, `forge cf upload` and `forge cf preview` never read the file.
+never its value. It refuses `dev` and `tests` on one port, from whatever source each takes it. `forge cf deploy`, `forge cf upload` and
+`forge cf preview` never read the file.
+
+### Overriding the address for one run
+
+**`--ip`, `--port` and `--origin` override the served profile for one run, without editing anyone's `.forge/settings.json`.** Each flag wins over
+that profile's section of the file, which wins over forge's default. They take the forms the file's `ip`, `port` and `origin` keys take, and a
+refusal names the flag, never its value. When neither a flag nor the file gives an origin, it is derived from the effective address, so a
+`--port` alone moves `SITE_ORIGIN` with it:
+
+```bash
+forge cf dev --tests --port 8790 --origin https://auth.localhost:8790
+```
+
+`forge cf dev` refuses to start when `dev` and `tests` would serve one port, naming where each port came from — `--port`,
+`.forge/settings.json` or forge's default — so `forge cf dev` and `forge cf dev --tests` can always run side by side.
 
 ### Serving the committed fixtures
 

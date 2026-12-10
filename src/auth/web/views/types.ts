@@ -26,6 +26,25 @@ export interface AuthViewChrome {
   readonly level?: 1 | 2 | 3 | 4 | 5 | 6 | undefined;
 }
 
+/** The registered app a sign-in journey continues to, which the journey pages name in their header. @public */
+export type AuthJourneyProps = {
+  /** The client's registered name, present only when the return-to resolved to a registered app. */
+  readonly appName?: string | undefined;
+};
+
+/** A link back to a registered app: its name and the origin the link leads to. @public */
+export interface AuthReturnLink {
+  /** The client's registered name, which the link text shows. */
+  readonly name: string;
+  /** The origin of the client's first registered redirect URI. */
+  readonly href: string;
+}
+
+/** What the return-to-app link renders. @public */
+export interface AuthReturnToAppProps {
+  readonly returnTo: AuthReturnLink | null;
+}
+
 /** What the first-admin elevation page renders. @public */
 export type AdminElevateViewProps = AuthViewChrome &
   AuthCsrfHeaderProps & {
@@ -175,7 +194,8 @@ export type AuthPasskeyContract = AuthCsrfHeaderProps & {
 
 /** What the passkey enrollment page renders. @public */
 export type PasskeyEnrollViewProps = AuthViewChrome &
-  AuthCsrfHeaderProps & {
+  AuthCsrfHeaderProps &
+  AuthJourneyProps & {
     readonly contract: AuthPasskeyContract;
     /** The way off the page: a sign-out form for an owed enrollment, whose POST needs its own token, or a link back for an optional one. */
     readonly exit:
@@ -250,7 +270,8 @@ export type AuthTurnstileWidget = { readonly siteKey: string; readonly action: s
 
 /** What the sign-in page renders. @public */
 export type SigninViewProps = AuthViewChrome &
-  AuthCsrfHeaderProps & {
+  AuthCsrfHeaderProps &
+  AuthJourneyProps & {
     readonly submitPath: string;
     readonly signupPath: string;
     readonly csrfToken: string;
@@ -268,7 +289,8 @@ export type SigninViewProps = AuthViewChrome &
 
 /** What the sign-up page renders. @public */
 export type SignupViewProps = AuthViewChrome &
-  AuthCsrfHeaderProps & {
+  AuthCsrfHeaderProps &
+  AuthJourneyProps & {
     readonly submitPath: string;
     readonly signinPath: string;
     readonly csrfToken: string;
@@ -339,7 +361,8 @@ export type TotpEnrollState =
 
 /** What the authenticator-app page renders. @public */
 export type TotpEnrollViewProps = AuthViewChrome &
-  AuthCsrfHeaderProps & {
+  AuthCsrfHeaderProps &
+  AuthJourneyProps & {
     readonly state: TotpEnrollState;
     /** Where the confirmation code is posted — the replacement's own confirmation while `replacing`. */
     readonly enrollPath: string;
@@ -363,7 +386,8 @@ export type TotpEnrollViewProps = AuthViewChrome &
 
 /** What the verification page renders. @public */
 export type VerifyViewProps = AuthViewChrome &
-  AuthCsrfHeaderProps & {
+  AuthCsrfHeaderProps &
+  AuthJourneyProps & {
     /** Which enrolled factor is being presented; a `passkey` step-up is a ceremony, not a code. */
     readonly factor: AuthFactorKind;
     /** How wide the code field is, read off the factor being presented. Defaults to the six digits forge's own OTP uses. */

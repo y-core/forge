@@ -48,6 +48,7 @@ export const EDGES: Record<string, Record<string, EdgeKind>> = {
     form: "value",
     logging: "value",
     "render/jsx": "type",
+    security: "value",
     session: "value",
     "storage/db": "value",
     "ui/core": "value",
@@ -101,7 +102,7 @@ export const EDGES: Record<string, Record<string, EdgeKind>> = {
   "render/pdf/fonts": { "render/pdf": "type" },
   security: { http: "value", logging: "value", relax: "value" },
   "services/mail": { config: "value", logging: "value" },
-  "services/mail/dev": { logging: "value", relax: "value", "services/mail": "value" },
+  "services/mail/dev": { app: "type", logging: "value", relax: "value", "services/mail": "value" },
   session: { "crypto/keyring": "value", http: "value" },
   "storage/backup": { "storage/db": "value" },
   "storage/db": { http: "value", logging: "value" },
@@ -110,6 +111,8 @@ export const EDGES: Record<string, Record<string, EdgeKind>> = {
   testing: {
     app: "type",
     "assets/client": "type",
+    auth: "value",
+    "auth/relying": "type",
     "crypto/keyring": "value",
     form: "value",
     logging: "value",
@@ -181,5 +184,9 @@ export const EDGE_MODULES: Record<string, Record<string, readonly string[]>> = {
     "render/markdown": ["src/render/markdown/callout.ts", "src/render/markdown/editing.ts", "src/render/markdown/trusted-types.ts"],
   },
   "render/markdown/editor/textarea/client": { "render/markdown": ["src/render/markdown/editing.ts"], "ui/client": ["src/ui/client/dom.ts"] },
+  testing: {
+    auth: ["src/auth/clients/back-channel.ts", "src/auth/clients/secret.ts", "src/auth/clients/types.ts", "src/auth/stores/rows.ts"],
+    "auth/relying": ["src/auth/relying/types.ts"],
+  },
   "testing/d1": { testing: ["src/testing/bind-values.ts"] },
 };

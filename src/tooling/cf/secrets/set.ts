@@ -13,6 +13,7 @@ import { describeCfFailure } from "../api/errors";
 import { resolveCfAuth } from "../auth";
 import { locateWorkerConfig } from "../dev/deploy";
 import type { CfAuth, WranglerConfig } from "../types";
+import { LOCAL_ENVIRONMENT } from "./config";
 import { loadSecretFixtures, SECRETS_MODULE_DEFAULT } from "./fixtures";
 import {
   adoptGeneratedSlot,
@@ -23,14 +24,7 @@ import {
   readProvided,
   writeProvided,
 } from "./local";
-import {
-  LOCAL_ENVIRONMENT,
-  describeSecretsWriteFailure,
-  loadDeclaredSecrets,
-  readRemoteSecretNames,
-  resolveSecretsTargets,
-  writeSecrets,
-} from "./remote";
+import { describeSecretsWriteFailure, loadDeclaredSecrets, readRemoteSecretNames, resolveSecretsTargets, writeSecrets } from "./remote";
 import type { LocalSecretsProblem, SecretCommandDeps, SecretsTarget } from "./types";
 
 type SetTarget = { readonly kind: "local" } | { readonly kind: "remote"; readonly target: SecretsTarget; readonly auth: CfAuth };

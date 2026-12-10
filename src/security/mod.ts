@@ -3,6 +3,7 @@ export { isSafeMethod, requireFormContentType } from "./content-type";
 export { checkCrossOriginProtection, createCrossOriginProtection, createOriginProtection } from "./cop";
 export { createCors, matchOrigin } from "./cors";
 export {
+  addFormActionOrigin,
   applySecurityHeaders,
   listAssetSecurityHeaders,
   createRouteSecurityHeaders,

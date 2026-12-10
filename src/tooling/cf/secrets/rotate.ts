@@ -25,11 +25,11 @@ import type { LoadedWranglerConfig, PreparedConfigWrite } from "../config/types"
 import { commitWranglerConfigWrite, prepareWranglerConfigWrite } from "../config/write";
 import { locateWorkerConfig } from "../dev/deploy";
 import type { WranglerConfig } from "../types";
-import { describeSecretsProblem, flipSelectorConfig, assessSecretsConfig, isSelectorValue } from "./config";
+import { describeSecretsProblem, flipSelectorConfig, assessSecretsConfig, isSelectorValue, LOCAL_ENVIRONMENT } from "./config";
 import { SECRETS_MODULE_DEFAULT } from "./fixtures";
 import { localSecretPaths, rotateGeneratedSlot } from "./local";
 import { generateSecret } from "./random";
-import { LOCAL_ENVIRONMENT, describeSecretsWriteFailure, loadDeclaredSecrets, resolveSecretsTargets, writeSecrets } from "./remote";
+import { describeSecretsWriteFailure, loadDeclaredSecrets, resolveSecretsTargets, writeSecrets } from "./remote";
 import { describeLocalSecretsProblem } from "./set";
 import { BUILD_DEPLOY_STEP, describeSyncCommand } from "./status";
 import type {

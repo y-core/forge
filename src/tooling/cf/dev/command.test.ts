@@ -213,14 +213,12 @@ describe("createDevCommand — the flags it takes", () => {
 
   const unknown = [
     "--env dev",
-    "--port 8788",
     "--with x",
     "--fixtures",
     "--var A:1",
     "--env-file x",
     "--config x",
     "-c x",
-    "--ip 127.0.0.1",
     "--live-reload",
     "--persist-to x",
     "--inspector-port 1",
@@ -280,9 +278,9 @@ describe("createDevCommand — help", () => {
     ]).toEqual([true, true, true]);
   });
 
-  it("takes no arguments and declares only --tests and --secrets", () => {
+  it("takes no arguments and declares only --tests, --secrets, --ip, --port and --origin", () => {
     const dev = createDevCommand(spawn);
-    expect([dev.name, dev.args, Object.keys(dev.flags)]).toEqual(["dev", { kind: "none" }, ["tests", "secrets"]]);
+    expect([dev.name, dev.args, Object.keys(dev.flags)]).toEqual(["dev", { kind: "none" }, ["tests", "secrets", "ip", "port", "origin"]]);
   });
 });
 
@@ -385,7 +383,12 @@ function printedOf(run: { out: string[]; err: string[] }, values: readonly strin
 }
 
 function report(root: string): SecretStatusReport {
-  return assessLocalSecrets({ configPath: join(root, "wrangler.jsonc"), definitions: DEFINITIONS, config: READY_CONFIG as WranglerConfig });
+  return assessLocalSecrets({
+    configPath: join(root, "wrangler.jsonc"),
+    definitions: DEFINITIONS,
+    config: READY_CONFIG as WranglerConfig,
+    served: { required: new Set(READY_CONFIG.secrets.required), local: false },
+  });
 }
 
 function statusReport(root: string): string {
@@ -545,14 +548,92 @@ describe("createDevCommand — an optional provided secret", () => {
     }
   });
 
-  it("passes a local value for it when one is set", async () => {
+  it("passes a local value for it when one is set and env.dev lists it", async () => {
     const code = "c".repeat(32);
-    const root = securedApp(READY_CONFIG, {
+    const required = [...READY_CONFIG.secrets.required, "ADMIN_APPROVAL_CODE"];
+    const config = { ...READY_CONFIG, env: { dev: { secrets: { required }, vars: READY_CONFIG.vars } } };
+    const root = securedApp(config, {
       declaration: OPTIONAL_DECLARATION,
       provided: { TURNSTILE_SECRET_KEY: TURNSTILE, ADMIN_APPROVAL_CODE: code },
     });
     const run = await runDev([], root);
-    expect([run.exits, spawned().opts.env.ADMIN_APPROVAL_CODE]).toEqual([[], code]);
+    expect([run.exits, spawned().opts.env.ADMIN_APPROVAL_CODE, spawned().args.join("\n").includes(code)]).toEqual([[], code, false]);
+  });
+
+  const OPTIONAL_DEFINITIONS: SecretDefinitions = {
+    ...DEFINITIONS,
+    ADMIN_APPROVAL_CODE: { kind: "provided", optional: true, source: "the operator", schema: v.pipe(v.string(), v.minLength(32)) },
+  };
+  const STAGED = { ...READY_CONFIG, env: { staging: { secrets: READY_CONFIG.secrets, vars: READY_CONFIG.vars } } };
+
+  it("refuses an env.dev that leaves it out of secrets.required, naming it and the fix, before touching .forge/secrets or spawning", async () => {
+    const config = { ...READY_CONFIG, env: { dev: { secrets: READY_CONFIG.secrets, vars: READY_CONFIG.vars } } };
+    const root = securedApp(config, {
+      declaration: OPTIONAL_DECLARATION,
+      provided: { TURNSTILE_SECRET_KEY: TURNSTILE, ADMIN_APPROVAL_CODE: "c".repeat(32) },
+    });
+    const provided = join(root, ".forge", "secrets", "provided.json");
+    const before = readFileSync(provided, "utf-8");
+    const run = await runDev([], root);
+    expect([
+      run.exits,
+      run.err,
+      spawn.mock.calls.length,
+      readFileSync(provided, "utf-8"),
+      existsSync(join(root, ".forge", "secrets", "generated.json")),
+    ]).toEqual([
+      [1],
+      [
+        "Error: `env.dev` does not list the declared secret `ADMIN_APPROVAL_CODE` in `secrets.required`\nrun `forge cf sync --commit` to fix the wrangler config",
+      ],
+      0,
+      before,
+      false,
+    ]);
+  });
+
+  it("refuses a value set for it while .forge/settings.json serves a deployed block, with the status report showing it unbound and no value", async () => {
+    const code = "c".repeat(32);
+    const root = securedApp(STAGED, {
+      declaration: OPTIONAL_DECLARATION,
+      provided: { TURNSTILE_SECRET_KEY: TURNSTILE, ADMIN_APPROVAL_CODE: code },
+    });
+    settings(root, { dev: { env: "staging" } });
+    const run = await runDev([], root);
+    const served = assessLocalSecrets({
+      configPath: join(root, "wrangler.jsonc"),
+      definitions: OPTIONAL_DEFINITIONS,
+      config: STAGED as WranglerConfig,
+      served: { required: new Set(READY_CONFIG.secrets.required), local: false },
+    });
+    expect([
+      run.exits,
+      run.err,
+      served.rows.find((row) => row.name === "ADMIN_APPROVAL_CODE"),
+      printedOf(run, [code]),
+      spawn.mock.calls.length,
+    ]).toEqual([
+      [1],
+      [renderSecretStatus(served, { width: readTerminalWidth() })],
+      {
+        name: "ADMIN_APPROVAL_CODE",
+        kind: "provided",
+        root: null,
+        state: "unbound",
+        next: [
+          "`forge cf dev` serves a block a deploy reads, whose `secrets.required` lists no optional secret: serve `env.dev` (declare it, or set `dev.env` in .forge/settings.json), or remove it from .forge/secrets/provided.json",
+        ],
+      },
+      [],
+      0,
+    ]);
+  });
+
+  it("starts while .forge/settings.json serves a deployed block and no value is set for it", async () => {
+    const root = securedApp(STAGED, { declaration: OPTIONAL_DECLARATION });
+    settings(root, { dev: { env: "staging" } });
+    const run = await runDev([], root);
+    expect([run.exits, spawned().args.includes("--env=staging"), "ADMIN_APPROVAL_CODE" in spawned().opts.env]).toEqual([[], true, false]);
   });
 
   it("starts under --tests with no fixture for it", async () => {
@@ -1061,6 +1142,97 @@ describe("createDevCommand — .forge/settings.json", () => {
     settings(root, { dev: { vars: { X: "v" } } });
     const run = await runDev([], root);
     expect([run.exits, run.err, spawn.mock.calls.length]).toEqual([[1], [owned("dev", "X")], 0]);
+  });
+});
+
+describe("createDevCommand — --ip, --port and --origin", () => {
+  const addressOf = (args: string[]): string[] => args.filter((arg) => /^--(ip|port|var)=/.test(arg));
+
+  it("serves --port and --origin over the file's dev.port, passing the origin as the last --var and in the child's env", async () => {
+    const root = plainApp();
+    settings(root, { dev: { port: 8790 } });
+    const { exits } = await runDev(["--port", "9100", "--origin", "https://auth.localhost:9100"], root);
+    expect([exits, addressOf(spawned().args), spawned().args.at(-1), spawned().opts.env.SITE_ORIGIN]).toEqual([
+      [],
+      ["--ip=127.0.0.1", "--port=9100", "--var=SITE_ORIGIN:https://auth.localhost:9100"],
+      "--var=SITE_ORIGIN:https://auth.localhost:9100",
+      "https://auth.localhost:9100",
+    ]);
+  });
+
+  it("serves --port on the tests profile under --tests", async () => {
+    const root = plainApp();
+    const { exits } = await runDev(["--tests", "--port", "9200"], root);
+    expect([exits, addressOf(spawned().args)]).toEqual([[], ["--ip=127.0.0.1", "--port=9200", "--var=SITE_ORIGIN:https://127.0.0.1:9200"]]);
+  });
+
+  it("listens on --ip 0.0.0.0, reporting the loopback origin", async () => {
+    const root = plainApp();
+    const { exits } = await runDev(["--ip", "0.0.0.0"], root);
+    expect([exits, addressOf(spawned().args)]).toEqual([[], ["--ip=0.0.0.0", "--port=8787", "--var=SITE_ORIGIN:https://127.0.0.1:8787"]]);
+  });
+
+  it("refuses --port abc naming --port, spawning nothing", async () => {
+    const run = await runDev(["--port", "abc"], plainApp());
+    expect([run.exits, run.err, spawn.mock.calls.length]).toEqual([[1], ["Error: `--port` must be a whole number from 1 to 65535"], 0]);
+  });
+
+  it("refuses every bad flag in one message, spawning nothing", async () => {
+    const run = await runDev(["--ip", "example.com", "--origin", "http://x.test"], plainApp());
+    expect([run.exits, run.err, spawn.mock.calls.length]).toEqual([
+      [1],
+      ["Error: `--ip` must be an IPv4 address or `localhost`\n`--origin` must be an https origin, with no path, query, fragment or userinfo"],
+      0,
+    ]);
+  });
+
+  it("refuses --port 8788 with no settings, naming --port and forge's default, spawning nothing and clearing nothing", async () => {
+    const root = plainApp();
+    plantState(root, ".wrangler/state");
+    plantState(root, ".wrangler/test-state");
+    const run = await runDev(["--port", "8788"], root);
+    expect([
+      run.exits,
+      run.err,
+      spawn.mock.calls.length,
+      existsSync(join(root, ".wrangler", "state", "marker")),
+      existsSync(join(root, ".wrangler", "test-state", "marker")),
+    ]).toEqual([
+      [1],
+      [
+        "Error: `dev` and `tests` would both serve port 8788 (`dev` from `--port`, `tests` from forge's default): give one of them another port, so `forge cf dev` and `forge cf dev --tests` can run side by side",
+      ],
+      0,
+      true,
+      true,
+    ]);
+  });
+
+  it("refuses --tests --port 8787 with no settings before clearing the tests state", async () => {
+    const root = plainApp();
+    plantState(root, ".wrangler/test-state");
+    const run = await runDev(["--tests", "--port", "8787"], root);
+    expect([run.exits, run.err, spawn.mock.calls.length, existsSync(join(root, ".wrangler", "test-state", "marker"))]).toEqual([
+      [1],
+      [
+        "Error: `dev` and `tests` would both serve port 8787 (`dev` from forge's default, `tests` from `--port`): give one of them another port, so `forge cf dev` and `forge cf dev --tests` can run side by side",
+      ],
+      0,
+      true,
+    ]);
+  });
+
+  it("refuses a settings file whose dev.port takes the tests default, with no flag", async () => {
+    const root = plainApp();
+    settings(root, { dev: { port: 8788 } });
+    const run = await runDev([], root);
+    expect([run.exits, run.err, spawn.mock.calls.length]).toEqual([
+      [1],
+      [
+        "Error: `dev` and `tests` would both serve port 8788 (`dev` from `.forge/settings.json`, `tests` from forge's default): give one of them another port, so `forge cf dev` and `forge cf dev --tests` can run side by side",
+      ],
+      0,
+    ]);
   });
 });
 

@@ -385,6 +385,8 @@ export interface SharedDbFlags {
   root: string | undefined;
   json: boolean;
   yes: boolean;
+  /** Act on the local state `forge cf dev --tests` serves rather than the dev state. */
+  tests?: boolean | undefined;
 }
 
 /** What `resolveDbConfig` reads from the shared flags. @internal */

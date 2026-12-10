@@ -1,4 +1,7 @@
-import { describe, expect, it } from "bun:test";
+import { afterAll, describe, expect, it } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { CliError } from "../cli/errors";
 import { createFakeDbIo } from "./db.fixture";
@@ -290,5 +293,103 @@ describe("resolveHome()", () => {
       ["remote", false],
       ["preview", false],
     ]);
+  });
+});
+
+describe("resolveHome() — the tests state `forge cf dev --tests` serves", () => {
+  const roots: string[] = [];
+  afterAll(() => {
+    for (const root of roots) rmSync(root, { recursive: true, force: true });
+  });
+
+  function appAt(settings?: string): DbConfig {
+    const root = mkdtempSync(join(tmpdir(), "forge-db-tests-home-"));
+    roots.push(root);
+    if (settings !== undefined) {
+      mkdirSync(join(root, ".forge"));
+      writeFileSync(join(root, ".forge", "settings.json"), settings);
+    }
+    return dbConfig({ root, configPath: join(root, "wrangler.jsonc") });
+  }
+
+  function refusalOf(config: DbConfig): [string, string] | null {
+    try {
+      resolveHome(config, createFakeDbIo(), null, true);
+      return null;
+    } catch (cause) {
+      return cause instanceof CliError ? [cause.kind, cause.message] : ["not a CliError", String(cause)];
+    }
+  }
+
+  it("labels the app's database `tests` and persists it in .wrangler/test-state beside the config", () => {
+    const config = appAt();
+    const home = resolveHome(config, createFakeDbIo(), null, true);
+    expect([home.label, home.persistTo, home.place, home.database, home.synthesized]).toEqual([
+      "tests",
+      join(config.root, ".wrangler", "test-state"),
+      "local",
+      "app-db",
+      false,
+    ]);
+  });
+
+  it("keeps the dev state in .wrangler/state when tests is not set", () => {
+    const config = appAt();
+    const home = resolveHome(config, createFakeDbIo(), null);
+    expect([home.label, home.persistTo]).toEqual(["local", join(config.root, ".wrangler", "state")]);
+  });
+
+  it("honors the tests.persistTo .forge/settings.json names", () => {
+    const config = appAt(JSON.stringify({ tests: { persistTo: ".wrangler/e2e" } }));
+    expect(resolveHome(config, createFakeDbIo(), null, true).persistTo).toBe(join(config.root, ".wrangler", "e2e"));
+  });
+
+  it("leaves the dev state where it was when the settings move only the tests state", () => {
+    const config = appAt(JSON.stringify({ tests: { persistTo: ".wrangler/e2e" } }));
+    expect(resolveHome(config, createFakeDbIo(), null).persistTo).toBe(join(config.root, ".wrangler", "state"));
+  });
+
+  it.each([
+    {
+      name: "a file that is not JSON",
+      settings: "{ not json",
+      message: "`.forge/settings.json` cannot be read as JSON: fix it, or delete it to serve forge's defaults",
+    },
+    {
+      name: "a tests state inside dev's",
+      settings: JSON.stringify({ tests: { persistTo: ".wrangler/state" } }),
+      message: [
+        "`.forge/settings.json` holds settings forge cf dev cannot use:",
+        "  `tests.persistTo` shares a directory with `dev`'s state, which `forge cf dev --tests` clears at start",
+        "fix them, or delete the file to serve forge's defaults",
+      ].join("\n"),
+    },
+    {
+      name: "a tests state outside .wrangler/",
+      settings: JSON.stringify({ tests: { persistTo: "../elsewhere" } }),
+      message: [
+        "`.forge/settings.json` holds settings forge cf dev cannot use:",
+        "  `tests.persistTo` must be a relative path inside `.wrangler/`",
+        "fix them, or delete the file to serve forge's defaults",
+      ].join("\n"),
+    },
+  ])("refuses $name with the text forge cf dev refuses it with", ({ settings, message }) => {
+    expect(refusalOf(appAt(settings))).toEqual(["invalid-args", message]);
+  });
+
+  it.each([
+    ["standby", "--tests names the local database `forge cf dev --tests` serves; drop --target standby"],
+    ["remote", "--tests names the local database `forge cf dev --tests` serves; drop --target remote"],
+    ["preview", "--tests names the local database `forge cf dev --tests` serves; drop --target preview"],
+  ] as const)("refuses the %s target, generating no home", (place, message) => {
+    const io = createFakeDbIo();
+    const config = { ...appAt(), target: { place, database: null } };
+    let refused: unknown;
+    try {
+      resolveHome(config, io, null, true);
+    } catch (cause) {
+      refused = cause;
+    }
+    expect([refused instanceof CliError && [refused.kind, refused.message], io.files.size]).toEqual([["invalid-args", message], 0]);
   });
 });

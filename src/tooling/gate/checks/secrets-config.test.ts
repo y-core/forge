@@ -172,6 +172,29 @@ describe("checkSecretsConfig — an optional provided secret", () => {
       ],
     ]);
   });
+
+  it("fails an env.dev that leaves it out of `secrets.required`, since wrangler binds a local value only for a listed name", async () => {
+    const wrangler = `{ "name": "app", ${IN_STEP}, "env": { "dev": { ${IN_STEP} } } }`;
+    const result = await checkSecretsConfig({ root: root({ "src/app/secrets.ts": OPTIONAL_DECLARATION, "wrangler.jsonc": wrangler }) });
+    expect([result.ok, rows(result)]).toEqual([
+      false,
+      [
+        [
+          "wrangler.jsonc",
+          "forge-secrets-required-match",
+          "`env.dev` does not list the declared secret `ADMIN_APPROVAL_CODE` in `secrets.required`",
+          [SYNC_FIX],
+        ],
+      ],
+    ]);
+  });
+
+  it("passes an env.dev that lists it beside a top level that does not", async () => {
+    const dev = IN_STEP.replace('"API_TOKEN"]', '"API_TOKEN", "ADMIN_APPROVAL_CODE"]');
+    const wrangler = `{ "name": "app", ${IN_STEP}, "env": { "dev": { ${dev} } } }`;
+    const result = await checkSecretsConfig({ root: root({ "src/app/secrets.ts": OPTIONAL_DECLARATION, "wrangler.jsonc": wrangler }) });
+    expect([result.ok, rows(result)]).toEqual([true, []]);
+  });
 });
 
 describe("checkSecretsConfig — no declaration", () => {

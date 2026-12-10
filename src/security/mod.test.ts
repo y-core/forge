@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { judgeCrossOrigin } from "./cop";
+import { addFormActionOrigin } from "./headers";
 import * as securityBarrel from "./mod";
 import { appendExtraOrigins } from "./origin";
 import { deriveRouteKeySuffix, limitRequests, createRateLimitCheck } from "./rate-limit";
@@ -14,6 +15,10 @@ describe("the security barrel", () => {
 
   it("publishes deriveRouteKeySuffix as the rate-limit module defines it", () => {
     expect(securityBarrel.deriveRouteKeySuffix).toBe(deriveRouteKeySuffix);
+  });
+
+  it("publishes addFormActionOrigin as the headers module defines it", () => {
+    expect(securityBarrel.addFormActionOrigin).toBe(addFormActionOrigin);
   });
 
   it("exports each unsafe CSP placeholder under the exportName its table entry names", () => {

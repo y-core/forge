@@ -26,10 +26,14 @@ var BINDING_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 var IPV4 = /^(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
 var ANY_ADDRESS = "0.0.0.0";
 var LOOPBACK = "127.0.0.1";
+var MAX_PORT = 65535;
 var DEFAULTS = {
   dev: { env: "dev", ip: LOOPBACK, port: 8787, liveReload: true, interactive: true, persistTo: ".wrangler/state", clearState: false },
   tests: { env: "dev", ip: LOOPBACK, port: 8788, liveReload: false, interactive: false, persistTo: ".wrangler/test-state", clearState: true }
 };
+function isServableIp(ip) {
+  return ip === "localhost" || IPV4.test(ip);
+}
 function isHttpsOrigin(value) {
   if (/[?#]/.test(value) || !URL.canParse(value)) return false;
   const url = new URL(value);
@@ -55,13 +59,8 @@ var notArray = (schema) => v.pipe(
 var SectionSchema = notArray(
   v.strictObject({
     env: v.optional(v.pipe(v.string(), v.minLength(1))),
-    port: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(65535))),
-    ip: v.optional(
-      v.pipe(
-        v.string(),
-        v.check((ip) => ip === "localhost" || IPV4.test(ip))
-      )
-    ),
+    port: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(MAX_PORT))),
+    ip: v.optional(v.pipe(v.string(), v.check(isServableIp))),
     liveReload: v.optional(v.boolean()),
     persistTo: v.optional(v.pipe(v.string(), v.check(isStateDirectory))),
     with: v.optional(v.array(v.pipe(v.string(), v.minLength(1)))),
@@ -99,7 +98,7 @@ function describeIssue(issue) {
   if (keys[1] === "vars" && keys.length === 3) return `${at} must be a string`;
   return `${at} ${PHRASES[keys[1] ?? ""] ?? "is not valid"}`;
 }
-function readDevSettings(configDir) {
+function readSettingsFile(configDir) {
   const path = join(configDir, DEV_SETTINGS_FILE);
   if (!existsSync(path)) return ok({});
   let parsed;
@@ -120,19 +119,43 @@ function readDevSettings(configDir) {
   }
   return ok(result.output);
 }
+function resolvePort(name, settings, flagPorts) {
+  const flag = flagPorts[name];
+  if (flag !== void 0) return { port: flag, source: "flag" };
+  const file = settings[name]?.port;
+  if (file !== void 0) return { port: file, source: "file" };
+  return { port: DEFAULTS[name].port, source: "default" };
+}
+function readDevSettings(configDir, flagPorts = {}) {
+  const settings = readSettingsFile(configDir);
+  if (!settings.ok) return settings;
+  const dev = resolvePort("dev", settings.data, flagPorts);
+  const tests = resolvePort("tests", settings.data, flagPorts);
+  if (dev.port === tests.port) return err({ kind: "port-clash", port: dev.port, dev: dev.source, tests: tests.source });
+  return settings;
+}
+var PORT_SOURCE_LABELS = {
+  flag: "`--port`",
+  file: `\`${DEV_SETTINGS_FILE}\``,
+  default: "forge's default"
+};
 function describeDevSettingsProblem(problem) {
   if (problem.kind === "unreadable") return `\`${DEV_SETTINGS_FILE}\` cannot be read as JSON: fix it, or delete it to serve forge's defaults`;
+  if (problem.kind === "port-clash") {
+    const { port, dev, tests } = problem;
+    return `\`dev\` and \`tests\` would both serve port ${port} (\`dev\` from ${PORT_SOURCE_LABELS[dev]}, \`tests\` from ${PORT_SOURCE_LABELS[tests]}): give one of them another port, so \`forge cf dev\` and \`forge cf dev --tests\` can run side by side`;
+  }
   return [
     `\`${DEV_SETTINGS_FILE}\` holds settings forge cf dev cannot use:`,
     ...problem.issues.map((issue) => `  ${issue}`),
     "fix them, or delete the file to serve forge's defaults"
   ].join("\n");
 }
-function buildDevProfile(name, settings) {
+function buildDevProfile(name, settings, override = {}) {
   const section = settings[name] ?? {};
   const base = DEFAULTS[name];
-  const ip = section.ip ?? base.ip;
-  const port = section.port ?? base.port;
+  const ip = override.ip ?? section.ip ?? base.ip;
+  const port = override.port ?? section.port ?? base.port;
   return {
     name,
     env: section.env ?? base.env,
@@ -144,12 +167,27 @@ function buildDevProfile(name, settings) {
     clearState: base.clearState,
     with: section.with ?? [],
     vars: section.vars ?? {},
-    origin: section.origin ?? `${LOCAL_PROTOCOL}://${ip === ANY_ADDRESS ? LOOPBACK : ip}:${port}`
+    origin: override.origin ?? section.origin ?? `${LOCAL_PROTOCOL}://${ip === ANY_ADDRESS ? LOOPBACK : ip}:${port}`
   };
 }
 
-// src/tooling/playwright/config.ts
-var PROJECTS = { chromium: "chromium", firefox: "firefox", webkit: "webkit", workerd: "workerd" };
+// src/tooling/playwright/loopback.ts
+import dns from "node:dns";
+var installedMarker = /* @__PURE__ */ Symbol.for("forge.loopback-lookup");
+function isLoopbackName(hostname) {
+  const name = hostname.toLowerCase();
+  return name === "localhost" || name.endsWith(".localhost");
+}
+function installLoopbackLookup(host = dns) {
+  const promises = host.promises;
+  if (promises[installedMarker] === true) return;
+  const original = promises.lookup.bind(promises);
+  const lookup = (hostname, options) => original(isLoopbackName(hostname) ? "localhost" : hostname, options);
+  Object.defineProperty(promises, "lookup", { value: lookup, writable: true, configurable: true, enumerable: true });
+  Object.defineProperty(promises, installedMarker, { value: true });
+}
+
+// src/tooling/playwright/servers.ts
 function parseJson(raw) {
   try {
     return JSON.parse(raw);
@@ -163,10 +201,13 @@ function parseHeaders(raw) {
   if (!valid) throw new Error("PW_TEST_CONNECT_HEADERS must be a JSON object of header names to string values");
   return parsed;
 }
+function readWsEndpoint(env) {
+  const wsEndpoint = env["PW_TEST_CONNECT_WS_ENDPOINT"];
+  if (!wsEndpoint) throw new Error("PW_TEST_CONNECT_WS_ENDPOINT is unset; set it to the Playwright container's ws:// URL");
+  return wsEndpoint;
+}
 function readPlaywrightServers(env) {
-  if (!env["PW_TEST_CONNECT_WS_ENDPOINT"]) {
-    throw new Error("PW_TEST_CONNECT_WS_ENDPOINT is unset; set it to the Playwright container's ws:// URL");
-  }
+  readWsEndpoint(env);
   const maxClients = Number(env["PLAYWRIGHT_SERVER_MAX_CLIENTS"]);
   if (!Number.isInteger(maxClients) || maxClients < 1) {
     throw new Error("PLAYWRIGHT_SERVER_MAX_CLIENTS must be the Playwright container's --max-clients, a positive integer");
@@ -178,6 +219,56 @@ function readPlaywrightServers(env) {
   const compat = { wsEndpoint, ...exposeNetwork ? { exposeNetwork } : {}, ...headers ? { headers: parseHeaders(headers) } : {} };
   return { maxClients, compat };
 }
+
+// src/tooling/playwright/local-origins.ts
+var LOOPBACK_PATTERN = "<loopback>";
+function withLoopback(pattern) {
+  if (pattern === void 0 || pattern === "") return LOOPBACK_PATTERN;
+  const tokens = pattern.split(",").map((token) => token.trim());
+  if (tokens.includes(LOOPBACK_PATTERN) || tokens.includes("*")) return pattern;
+  return `${pattern},${LOOPBACK_PATTERN}`;
+}
+function isLocalHost(hostname) {
+  return hostname === "localhost" || hostname.endsWith(".localhost");
+}
+function readLocalOrigin(value) {
+  const url = URL.canParse(value) ? new URL(value) : void 0;
+  const local = url !== void 0 && url.protocol === "https:" && url.origin === value && isLocalHost(url.hostname) && url.port !== "";
+  if (!local) {
+    throw new Error(`\`${value}\` is not a local origin: name a serialized https origin on \`localhost\` or a \`*.localhost\` host, with its port`);
+  }
+  return url;
+}
+function buildLocalWebServers(origins) {
+  const hosts = /* @__PURE__ */ new Set();
+  const ports = /* @__PURE__ */ new Set();
+  return origins.map(({ origin, command, cwd }) => {
+    const url = readLocalOrigin(origin);
+    if (hosts.has(url.hostname)) throw new Error(`\`${origin}\` repeats the host \`${url.hostname}\`: give each Worker its own host`);
+    if (ports.has(url.port)) throw new Error(`\`${origin}\` repeats the port ${url.port}: give each Worker its own port`);
+    hosts.add(url.hostname);
+    ports.add(url.port);
+    return { command, port: Number(url.port), ...cwd === void 0 ? {} : { cwd } };
+  });
+}
+function enableLocalOriginsWith(env, origins, install) {
+  const { compat } = readPlaywrightServers(env);
+  const headers = env["PW_TEST_CONNECT_HEADERS"];
+  const connectOptions = {
+    wsEndpoint: readWsEndpoint(env),
+    exposeNetwork: withLoopback(env["PW_TEST_CONNECT_EXPOSE_NETWORK"]),
+    ...headers ? { headers: parseHeaders(headers) } : {}
+  };
+  const webServer = buildLocalWebServers(origins);
+  install();
+  return { connectOptions, compat: compat === void 0 ? void 0 : { ...compat, exposeNetwork: withLoopback(compat.exposeNetwork) }, webServer };
+}
+function enableLocalOrigins(env, origins = []) {
+  return enableLocalOriginsWith(env, origins, installLoopbackLookup);
+}
+
+// src/tooling/playwright/config.ts
+var PROJECTS = { chromium: "chromium", firefox: "firefox", webkit: "webkit", workerd: "workerd" };
 function createChromiumProject(use = {}, fields = {}) {
   return { name: PROJECTS.chromium, ...fields, use: { ...devices["Desktop Chrome"], channel: "chromium", ...use } };
 }
@@ -215,6 +306,7 @@ export {
   createChromiumProject,
   createCrossEngineProjects,
   createWorkerdProject,
+  enableLocalOrigins,
   isWorkerdOnlyRun,
   readPlaywrightServers,
   readTestServer

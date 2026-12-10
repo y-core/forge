@@ -1,4 +1,7 @@
-import type { MiddlewareGuardGroup } from "../../app/types";
+import type { Middleware } from "@remix-run/fetch-router";
+
+import type { Forge } from "../../app/forge-app";
+import type { MiddlewareContribution, MiddlewareGuardGroup } from "../../app/types";
 import type { AppContext, RefuseHook } from "../../context/types";
 import type { Logger } from "../../logging/types";
 import type { Result } from "../../result/types";
@@ -16,7 +19,8 @@ import type {
   AuthBackChannelUserExistsInput,
 } from "../clients/types";
 import type { AuthFactorRegistry } from "../factors/types";
-import type { AuthGuardResolver, AuthGuardServices } from "../web/types";
+import type { renderAuthNav } from "../web/nav";
+import type { AuthGuardOptions, AuthGuardResolver, AuthGuardServices, AuthNavOptions, AuthPerRequest } from "../web/types";
 import type { defineAuthRelyingRoutes } from "./routes";
 
 /** The RPC methods of the service binding an app holds to the auth host's back-channel entrypoint, its `AUTH`. @public */
@@ -30,6 +34,8 @@ export interface AuthBackChannelBinding {
 
 /** How an app reaches the auth host's back channel and how long it may reuse a resolved session. @public */
 export interface AuthRelyingOptions<Bindings = Record<string, unknown>> {
+  /** The auth host's https origin, such as `https://auth.example.com`: where a sign-in is sent, the `iss` a callback must carry, and every page's `form-action`. */
+  readonly issuer: string;
   /** The service binding to the auth host's back-channel entrypoint, such as `(c) => c.env.AUTH`. */
   readonly binding: (c: AppContext<Bindings>) => AuthBackChannelBinding;
   /** This app's client id on the auth host: the client's UUID. */
@@ -51,6 +57,8 @@ export interface AuthRelyingServices<Bindings = Record<string, unknown>> extends
   readonly evictSession: (tokenHash: Uint8Array<ArrayBuffer>) => void;
   /** The binding, client id and secret these services reach the auth host with, which `registerAuthRelying`'s routes call it over too. */
   readonly client: Pick<AuthRelyingOptions<Bindings>, "binding" | "clientId" | "clientSecret">;
+  /** The auth host's origin these services were built for, which the guards and routes read. */
+  readonly issuer: string;
 }
 
 /** The grant the request's session was resolved under: the role the auth host holds for this user in this app. @public */
@@ -101,9 +109,7 @@ export type AuthRelyingRoutes = ReturnType<typeof defineAuthRelyingRoutes<string
 
 /** What `registerAuthRelying` mounts the sign-in, callback, step-up and sign-out routes with. @public */
 export interface AuthRelyingRouteOptions<Bindings = Record<string, unknown>> extends Pick<AuthRelyingOptions<Bindings>, "timeoutMs" | "logger"> {
-  /** The auth host's origin, such as `https://auth.example.com`: where a sign-in is sent, and the `iss` a callback must carry. */
-  readonly issuer: string;
-  /** The services `requireAuth` reads, whose `client` the routes call the auth host over and whose cache they evict from. */
+  /** The services `requireAuth` reads, whose `client` the routes call the auth host over, whose `issuer` they send a sign-in to and whose cache they evict from. */
   readonly services: AuthRelyingServices<Bindings>;
   /** The paths `defineAuthIssuerRoutes` mounted the auth host's `/authorize` and `/signout` on. Each defaults to its name at the root. */
   readonly issuerPaths?: { readonly authorize?: string | undefined; readonly signout?: string | undefined } | undefined;
@@ -117,11 +123,31 @@ export interface AuthRelyingRouteOptions<Bindings = Record<string, unknown>> ext
   readonly returnParam?: string | undefined;
   /** Sign-out destroys the session; `keepVisitorData` drops only the auth keys and rotates the id instead, and `global` sends the browser on to the auth host's sign-out, which ends every app's session. */
   readonly signOut?: { readonly keepVisitorData?: true | undefined; readonly global?: true | undefined } | undefined;
+  /** This app's public https origin, which every redirect URI sent to the auth host is built on. Defaults to the request's origin. */
+  readonly publicOrigin?: AuthPerRequest<Bindings, string> | undefined;
+  /** Answers a failed callback in the app's own shell, declining with `undefined` to forge's plain-text answer. */
+  readonly onFailure?: AuthRelyingFailureHook<Bindings> | undefined;
 }
+
+/** Why a callback could not finish its sign-in; for the app's logs and branching, never for the visitor. @public */
+export type AuthRelyingFailureReason = "missing-params" | "unknown-state" | "state-mismatch" | "issuer-mismatch" | "invalid-grant" | "unavailable";
+
+/** A callback that could not finish its sign-in: `400` for a request the visitor can retry, `503` when the auth host could not redeem the code. @public */
+export type AuthRelyingFailure =
+  | { readonly status: 400; readonly reason: Exclude<AuthRelyingFailureReason, "unavailable"> }
+  | { readonly status: 503; readonly reason: "unavailable" };
+
+/** Renders a failed callback, or declines with `undefined`; forge keeps its own status and sets `cache-control: no-store` on what it returns. @public */
+export type AuthRelyingFailureHook<Bindings = Record<string, unknown>> = (
+  c: AppContext<Bindings>,
+  failure: AuthRelyingFailure,
+) => Response | undefined | Promise<Response | undefined>;
 
 /** What `createAuthRelyingGuards` wires the sign-in routes' middleware groups from. @public */
 export interface AuthRelyingGuardOptions<Bindings = Record<string, unknown>> {
   readonly routes: AuthRelyingRoutes;
+  /** The services whose `issuer` is declared in every page's `form-action`. */
+  readonly services: Pick<AuthRelyingServices<Bindings>, "issuer">;
   /** Origin/Referer allowlist for the sign-out submission; forge cannot pick your origins. */
   readonly origin: NonNullable<MiddlewareGuardGroup<Bindings>["origin"]>;
   /** The limit every sign-in route request spends, keyed by the client IP unless it names a `key` of its own. Forge picks no numbers. */
@@ -175,6 +201,72 @@ export interface AuthDeletionSyncReport {
   readonly oldest?: number | undefined;
 }
 
+/** What `createAuthRelying` mounts central mode from: the parts' options, with the back channel read off the Worker's `env`. @public */
+export interface AuthRelyingKitOptions<Bindings = Record<string, unknown>>
+  extends
+    Pick<AuthRelyingOptions<Bindings>, "issuer" | "clientId" | "cacheMs" | "timeoutMs" | "logger">,
+    Pick<AuthRelyingRouteOptions<Bindings>, "stepUpMaxAgeMs" | "settledPath" | "signedOutPath" | "returnParam" | "publicOrigin" | "onFailure">,
+    Pick<AuthRelyingGuardOptions<Bindings>, "routes" | "origin" | "rateLimit" | "onRefuse"> {
+  /** The service binding to the auth host's back-channel entrypoint, read off `env` per request and per cron run. */
+  readonly binding: (env: Bindings) => AuthBackChannelBinding;
+  /** This app's client secret, read off `env` per request and per cron run. */
+  readonly clientSecret: (env: Bindings) => string | Promise<string>;
+  /** The paths the auth host mounted its `/authorize`, `/signout` and account page on; `account` defaults to `/account`. */
+  readonly issuerPaths?:
+    | { readonly authorize?: string | undefined; readonly signout?: string | undefined; readonly account?: string | undefined }
+    | undefined;
+  /** Sign-out ends every app's session on the auth host unless `global` is `false`. */
+  readonly signOut?: { readonly keepVisitorData?: true | undefined; readonly global?: boolean | undefined } | undefined;
+  /** Composed onto `nav`, whose sign-out path and account link the kit sets. */
+  readonly nav?: Omit<AuthNavOptions, "signoutPath" | "accountHref"> | undefined;
+  readonly deletions: AuthRelyingDeletionOptions<Bindings>;
+}
+
+/** What the kit's `scheduled` pulls the deletion feed with, and how it recovers a gap. @public */
+export interface AuthRelyingDeletionOptions<Bindings = Record<string, unknown>> extends Pick<AuthDeletionSyncOptions, "maxPages" | "now"> {
+  /** The app's database, holding `auth_deletion_cursor`. */
+  readonly db: (env: Bindings) => D1Client;
+  /** Removes the app's own rows for every user on one page; idempotent, as `syncAuthDeletions` hands a page over again after a throw. */
+  readonly onDeletions: (deletions: readonly AuthUserDeletion[], env: Bindings) => void | Promise<void>;
+  readonly logger?: ((env: Bindings) => Logger) | undefined;
+  /** Reconciles every local user after a `gap`; only a resolved `true` moves the cursor to `oldest - 1` and pulls again. */
+  readonly reconcileGap?: ((gap: AuthRelyingDeletionGap<Bindings>) => Promise<boolean>) | undefined;
+}
+
+/** A deletion feed gap handed to `reconcileGap`: the cron's `env`, the oldest `seq` the feed still holds, and the check each local user is reconciled with. @public */
+export interface AuthRelyingDeletionGap<Bindings = Record<string, unknown>> {
+  readonly env: Bindings;
+  readonly oldest: number;
+  readonly userExists: (userId: string) => Promise<Result<boolean, AuthBackChannelFailure>>;
+}
+
+/** The attributes of the popup sign-in's root, trigger link, dialog and retry control. @public */
+export interface AuthRelyingSigninPopupMarkup {
+  readonly root: Readonly<Record<string, string>>;
+  readonly trigger: Readonly<Record<string, string>>;
+  readonly dialog: Readonly<Record<string, string>>;
+  readonly retry: Readonly<Record<string, string>>;
+}
+
+/** What `register` answers once the routes are mounted. @public */
+export interface AuthRelyingRegistration {
+  /** The popup sign-in markup returning to `next`. */
+  readonly signinPopup: (next: string) => AuthRelyingSigninPopupMarkup;
+}
+
+/** Central mode as one mount: the guards' contribution, the route registration, the guards, the nav, the account page and the deletion cron. @public */
+export interface AuthRelyingKit<Bindings extends object = Record<string, unknown>> {
+  readonly contribution: MiddlewareContribution<Bindings>;
+  readonly register: (app: Forge<Bindings>) => AuthRelyingRegistration;
+  readonly resolveSignedIn: () => Middleware;
+  readonly requireSignedIn: (options?: Pick<AuthGuardOptions<Bindings>, "medium">) => Middleware;
+  readonly requireRole: (roles: readonly string[], options?: AuthClientRoleGuardOptions<Bindings>) => Middleware;
+  readonly nav: ReturnType<typeof renderAuthNav>;
+  /** The auth host's account page. */
+  readonly accountUrl: string;
+  readonly scheduled: (env: Bindings) => Promise<AuthDeletionSyncReport>;
+}
+
 /** The route options, checked once at registration and resolved to what each request reads. @internal */
 export interface AuthRelyingSettings<Bindings> {
   readonly options: AuthRelyingRouteOptions<Bindings>;
@@ -182,6 +274,8 @@ export interface AuthRelyingSettings<Bindings> {
   readonly authorizeUrl: string;
   readonly signoutUrl: string;
   readonly callbackPath: string;
+  /** The origin every redirect URI sent to the auth host is built on. */
+  readonly publicOrigin: (c: AppContext<Bindings>) => string;
   /** The `max_age` the step-up route sends, in whole seconds. */
   readonly stepUpMaxAge: number;
   readonly settledPath: string;

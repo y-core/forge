@@ -4201,3 +4201,68 @@ describe("applyMiddlewareChain — an app with no csrf policy", () => {
     expect({ status: res.status, ran }).toEqual({ status: 200, ran: ["/save"] });
   });
 });
+
+describe("applyMiddlewareChain — a contribution's formAction", () => {
+  const A = "https://auth.example.com";
+  const B = "https://pay.example";
+  const X = "https://x.example";
+
+  const chainCsp = (formAction: string, nonce: string) =>
+    `default-src 'self'; script-src 'self' 'nonce-${nonce}'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action ${formAction}; frame-ancestors 'none'; frame-src 'self'; object-src 'none'; base-uri 'self'; upgrade-insecure-requests`;
+
+  async function cspUnder(options: Pick<MiddlewareChainOptions, "securityHeaders" | "contributions">) {
+    let nonce = "";
+    const app = new Forge();
+    applyMiddlewareChain(app, { csrf: false, ...options });
+    mapHandler(app, "GET", "/", (context) => {
+      nonce = getNonce(context);
+      return new Response("ok");
+    });
+    const res = await app.request("/");
+    return { nonce, enforced: res.headers.get("content-security-policy"), reportOnly: res.headers.get("content-security-policy-report-only") };
+  }
+
+  it("renders today's CSP, form-action 'self' alone, when no contribution states one", async () => {
+    const { nonce, enforced } = await cspUnder({ securityHeaders: {}, contributions: [{ globals: [] }, { formAction: undefined }] });
+    expect(enforced).toBe(chainCsp("'self'", nonce));
+  });
+
+  it.each([
+    { label: "one origin", contributions: [{ formAction: [A] }], expected: `'self' ${A}` },
+    { label: "two origins from one contribution", contributions: [{ formAction: [A, B] }], expected: `'self' ${A} ${B}` },
+    { label: "an origin from each of two contributions", contributions: [{ formAction: [A] }, { formAction: [B] }], expected: `'self' ${A} ${B}` },
+    { label: "the same origin from two contributions, once", contributions: [{ formAction: [A] }, { formAction: [A] }], expected: `'self' ${A}` },
+  ])("adds $label after 'self' on every page", async ({ contributions, expected }) => {
+    const { nonce, enforced } = await cspUnder({ securityHeaders: {}, contributions });
+    expect(enforced).toBe(chainCsp(expected, nonce));
+  });
+
+  it("adds the contributed origins after the app's own securityHeaders.formAction", async () => {
+    const { nonce, enforced } = await cspUnder({ securityHeaders: { formAction: [X] }, contributions: [{ formAction: [A, B] }] });
+    expect(enforced).toBe(chainCsp(`${X} ${A} ${B}`, nonce));
+  });
+
+  it("lists the contributed origins in the Report-Only policy too when the app sets one", async () => {
+    const { nonce, enforced, reportOnly } = await cspUnder({
+      securityHeaders: { reportOnly: { connectSrc: ["'self'"] } },
+      contributions: [{ formAction: [A, B] }],
+    });
+    const listed = chainCsp(`'self' ${A} ${B}`, nonce);
+    expect({ enforced, reportOnly }).toEqual({ enforced: listed, reportOnly: listed.replace("; upgrade-insecure-requests", "") });
+  });
+
+  it("adds the contributed origins after a Report-Only formAction the app states", async () => {
+    const { nonce, reportOnly } = await cspUnder({ securityHeaders: { reportOnly: { formAction: [X] } }, contributions: [{ formAction: [A] }] });
+    expect(reportOnly).toBe(chainCsp(`${X} ${A}`, nonce).replace("; upgrade-insecure-requests", ""));
+  });
+
+  it("throws at applyMiddlewareChain for a contributed origin that is not https", () => {
+    expect(() =>
+      applyMiddlewareChain(new Forge(), { csrf: false, securityHeaders: {}, contributions: [{ formAction: ["http://a.com"] }] }),
+    ).toThrow(
+      new Error(
+        `Invalid CSP directive "formAction": "http://a.com" is not 'self' or a serialized https origin — form-action admits no wildcard, scheme, keyword, path or placeholder (write an origin as "https://auth.example.com")`,
+      ),
+    );
+  });
+});

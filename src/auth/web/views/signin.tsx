@@ -13,6 +13,7 @@ import { Link } from "../../../ui/core/link";
 import { Turnstile } from "../../../ui/core/turnstile";
 import type { ForgeIcon } from "../../../ui/core/types";
 import { cn } from "../../../ui/core/utils/cn";
+import { AuthJourneyApp } from "./journey";
 import type { AuthTurnstileWidget, SigninViewProps } from "./types";
 
 /** The id on the sign-in view's root, which its form swaps the re-rendered view into. @public */
@@ -62,6 +63,7 @@ export const SigninView: FC<SigninViewProps> = ({
   error,
   turnstile,
   unlocked,
+  appName,
   icon: AppIcon,
   class: cls,
   level,
@@ -74,6 +76,7 @@ export const SigninView: FC<SigninViewProps> = ({
           <Heading class='text-xl'>Sign in</Heading>
         </Card.Title>
         <Card.Description>We email you a single-use code — there is no password.</Card.Description>
+        <AuthJourneyApp appName={appName} />
       </Card.Header>
       <Card.Content class='flex flex-col gap-6'>
         {unlocked === true ? (

@@ -1,0 +1,348 @@
+import { describe, expect, it } from "bun:test";
+
+import type { AuthBackChannelBinding, AuthUserDeletion } from "../auth/relying/types";
+import { createFakeAuthBackChannel } from "./back-channel";
+import type { FakeAuthBackChannelOptions } from "./types";
+
+const CLIENT_ID = "01920000-0000-7000-8000-0000000000c1";
+// 32 bytes of 0x09, 0x01 and 0x02, each as unpadded base64url.
+const SECRET = "CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk";
+const WRONG_SECRET = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE";
+const PREVIOUS_SECRET = "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI";
+const DEFAULT_USER_ID = "01920000-0000-7000-8000-00000000000a";
+const CALLBACK = "https://notes.example.test/auth/callback";
+const CREDENTIALS = { clientId: CLIENT_ID, clientSecret: SECRET };
+
+function hashOf(fill: number): Uint8Array {
+  return new Uint8Array(32).fill(fill);
+}
+
+function createFakeChannel(overrides: Partial<FakeAuthBackChannelOptions> = {}) {
+  return createFakeAuthBackChannel({ clientId: CLIENT_ID, clientSecret: SECRET, now: () => 1_000, ...overrides });
+}
+
+function tokenInput(code: string, fill: number, extra: Record<string, unknown> = {}) {
+  return { ...CREDENTIALS, code, codeVerifier: "verifier", redirectUri: CALLBACK, tokenHash: hashOf(fill), ...extra };
+}
+
+function tombstonesOf(seqs: readonly number[]): AuthUserDeletion[] {
+  return seqs.map((seq) => ({ seq, userId: `user-${seq}`, deletedAt: seq * 10 }));
+}
+
+type Method = keyof AuthBackChannelBinding;
+
+const METHODS: readonly Method[] = ["token", "resolve", "revoke", "deletions", "userExists"];
+
+function call(binding: AuthBackChannelBinding, method: Method, credentials: Record<string, unknown> = CREDENTIALS) {
+  switch (method) {
+    case "token":
+      return binding.token({ ...tokenInput("c0de", 7), ...credentials } as never);
+    case "resolve":
+      return binding.resolve({ ...credentials, tokenHash: hashOf(7) } as never);
+    case "revoke":
+      return binding.revoke({ ...credentials, tokenHash: hashOf(7) } as never);
+    case "deletions":
+      return binding.deletions({ ...credentials } as never);
+    case "userExists":
+      return binding.userExists({ ...credentials, userId: DEFAULT_USER_ID } as never);
+  }
+}
+
+describe("createFakeAuthBackChannel — construction", () => {
+  it.each([
+    [
+      "clientSecret",
+      { clientSecret: "not-a-secret" },
+      "createFakeAuthBackChannel: clientSecret is not a client secret — 32 bytes as canonical base64url, as forge auth client add mints",
+    ],
+    [
+      "previousClientSecret",
+      { previousClientSecret: "CQkJ" },
+      "createFakeAuthBackChannel: previousClientSecret is not a client secret — 32 bytes as canonical base64url, as forge auth client add mints",
+    ],
+  ])("throws on a malformed %s", (_field, overrides, message) => {
+    expect(() => createFakeChannel(overrides)).toThrow(new TypeError(message));
+  });
+});
+
+describe("createFakeAuthBackChannel — credentials", () => {
+  it.each(METHODS)("serves %s to the right client id and secret", async (method) => {
+    expect((await call(createFakeChannel().binding, method)).ok).toBe(true);
+  });
+
+  const refusals = [
+    { label: "a wrong clientId", credentials: { clientId: "01920000-0000-7000-8000-0000000000c2", clientSecret: SECRET } },
+    { label: "a wrong secret", credentials: { clientId: CLIENT_ID, clientSecret: WRONG_SECRET } },
+    { label: "a malformed secret", credentials: { clientId: CLIENT_ID, clientSecret: "not-a-secret" } },
+  ];
+
+  it.each(METHODS.flatMap((method) => refusals.map(({ label, credentials }) => ({ method, label, credentials }))))(
+    "refuses $method with $label as invalid_client",
+    async ({ method, credentials }) => {
+      expect(await call(createFakeChannel().binding, method, credentials)).toEqual({ ok: false, error: "invalid_client" });
+    },
+  );
+
+  it("accepts the previousClientSecret alongside the current one", async () => {
+    const fake = createFakeChannel({ previousClientSecret: PREVIOUS_SECRET });
+    const answer = await fake.binding.userExists({ clientId: CLIENT_ID, clientSecret: PREVIOUS_SECRET, userId: DEFAULT_USER_ID });
+
+    expect(answer).toEqual({ ok: true, data: { exists: true } });
+  });
+
+  it("leaves a code unspent when it refuses the credentials, so the code then redeems with the right ones", async () => {
+    const fake = createFakeChannel();
+    const refused = await fake.binding.token(tokenInput("c0de", 7, { clientSecret: WRONG_SECRET }));
+    const redeemed = await fake.binding.token(tokenInput("c0de", 7));
+
+    expect({ refused, redeemed: redeemed.ok }).toEqual({ refused: { ok: false, error: "invalid_client" }, redeemed: true });
+  });
+});
+
+describe("createFakeAuthBackChannel — token", () => {
+  it("redeems a code into a child session for the configured user, role and step-up", async () => {
+    const fake = createFakeChannel({ role: "editor", stepUpAt: 7, stepUpKind: "totp-app" });
+    const answer = await fake.binding.token(tokenInput("c0de", 7));
+    if (!answer.ok) throw new Error(`token refused: ${answer.error}`);
+
+    expect({
+      user: answer.data.user,
+      role: answer.data.role,
+      stepUp: [answer.data.session.stepUpAt, answer.data.session.stepUpKind],
+      child: [answer.data.clientSession.signedInAt, answer.data.clientSession.lastSeenAt],
+      held: [...fake.sessions],
+    }).toEqual({
+      user: { id: DEFAULT_USER_ID, email: "ada@example.com" },
+      role: "editor",
+      stepUp: [7, "totp-app"],
+      child: [1_000, 1_000],
+      held: ["BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"],
+    });
+  });
+
+  it("defaults to a member whose step-up is the clock at construction, by passkey", async () => {
+    const answer = await createFakeChannel().binding.token(tokenInput("c0de", 7));
+    if (!answer.ok) throw new Error(`token refused: ${answer.error}`);
+
+    expect([answer.data.role, answer.data.session.stepUpAt, answer.data.session.stepUpKind]).toEqual(["member", 1_000, "passkey"]);
+  });
+
+  it("refuses a second redemption of the same code as invalid_grant", async () => {
+    const fake = createFakeChannel();
+    const first = await fake.binding.token(tokenInput("c0de", 7));
+    const second = await fake.binding.token(tokenInput("c0de", 8));
+
+    expect({ first: first.ok, second }).toEqual({ first: true, second: { ok: false, error: "invalid_grant" } });
+  });
+
+  it("spends a code it refuses for its redirectUri, so a retry with the registered URI is invalid_grant", async () => {
+    const fake = createFakeChannel({ redirectUris: [CALLBACK] });
+    const wrongUri = await fake.binding.token(tokenInput("c0de", 7, { redirectUri: "https://evil.example.test/callback" }));
+    const retried = await fake.binding.token(tokenInput("c0de", 7));
+    const fresh = await fake.binding.token(tokenInput("c0de-2", 7));
+
+    expect({ wrongUri, retried, fresh: fresh.ok }).toEqual({
+      wrongUri: { ok: false, error: "invalid_grant" },
+      retried: { ok: false, error: "invalid_grant" },
+      fresh: true,
+    });
+  });
+
+  it("redeems for any redirectUri when redirectUris is unset", async () => {
+    const answer = await createFakeChannel().binding.token(tokenInput("c0de", 7, { redirectUri: "https://elsewhere.example.test/cb" }));
+
+    expect(answer.ok).toBe(true);
+  });
+});
+
+describe("createFakeAuthBackChannel — invalid_request", () => {
+  it("refuses a token whose hash it already holds", async () => {
+    const fake = createFakeChannel();
+    fake.sessions.add("BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc");
+
+    expect(await fake.binding.token(tokenInput("c0de", 7))).toEqual({ ok: false, error: "invalid_request" });
+  });
+
+  it("refuses deletions after a negative cursor", async () => {
+    expect(await createFakeChannel().binding.deletions({ ...CREDENTIALS, after: -1 })).toEqual({ ok: false, error: "invalid_request" });
+  });
+
+  it("refuses resolve without a tokenHash", async () => {
+    expect(await createFakeChannel().binding.resolve({ ...CREDENTIALS } as never)).toEqual({ ok: false, error: "invalid_request" });
+  });
+});
+
+describe("createFakeAuthBackChannel — state", () => {
+  it("answers resolve with the role and step-up the state holds at the time of the call", async () => {
+    const fake = createFakeChannel();
+    await fake.binding.token(tokenInput("c0de", 7));
+    fake.state.role = "admin";
+    fake.state.stepUpAt = 5_000;
+    const answer = await fake.binding.resolve({ ...CREDENTIALS, tokenHash: hashOf(7) });
+    if (!answer.ok || answer.data === null) throw new Error("resolve answered no session");
+
+    expect([answer.data.role, answer.data.session.stepUpAt]).toEqual(["admin", 5_000]);
+  });
+});
+
+describe("createFakeAuthBackChannel — sessions", () => {
+  it("resolves a hash it does not hold to null", async () => {
+    expect(await createFakeChannel().binding.resolve({ ...CREDENTIALS, tokenHash: hashOf(7) })).toEqual({ ok: true, data: null });
+  });
+
+  it("revokes a held child once, after which it resolves to null", async () => {
+    const fake = createFakeChannel();
+    await fake.binding.token(tokenInput("c0de", 7));
+    const first = await fake.binding.revoke({ ...CREDENTIALS, tokenHash: hashOf(7) });
+    const second = await fake.binding.revoke({ ...CREDENTIALS, tokenHash: hashOf(7) });
+    const resolved = await fake.binding.resolve({ ...CREDENTIALS, tokenHash: hashOf(7) });
+
+    expect({ first, second, resolved }).toEqual({
+      first: { ok: true, data: { revoked: true } },
+      second: { ok: true, data: { revoked: false } },
+      resolved: { ok: true, data: null },
+    });
+  });
+
+  it("resolves a hash added to sessions directly", async () => {
+    const fake = createFakeChannel();
+    fake.sessions.add("BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc");
+    const answer = await fake.binding.resolve({ ...CREDENTIALS, tokenHash: hashOf(7) });
+    if (!answer.ok || answer.data === null) throw new Error("resolve answered no session");
+
+    expect([answer.data.user.id, answer.data.role]).toEqual([DEFAULT_USER_ID, "member"]);
+  });
+});
+
+describe("createFakeAuthBackChannel — faults", () => {
+  const codes = ["invalid_client", "invalid_grant", "invalid_request", "server_error", "unavailable"] as const;
+
+  it.each(METHODS.flatMap((method) => codes.map((code) => ({ method, code }))))(
+    "answers $method with the scripted $code, still recording the call",
+    async ({ method, code }) => {
+      const fake = createFakeChannel();
+      fake.state.faults[method] = code;
+      const answer = await call(fake.binding, method);
+
+      expect({ answer, recorded: fake.calls.map((recorded) => recorded.method) }).toEqual({
+        answer: { ok: false, error: code },
+        recorded: [method],
+      });
+    },
+  );
+
+  it.each(METHODS)("leaves %s unsettled under hang, still recording the call", async (method) => {
+    const fake = createFakeChannel();
+    fake.state.faults[method] = "hang";
+    const later = new Promise<string>((resolve) => setTimeout(() => resolve("still pending"), 0));
+    const settled = await Promise.race([call(fake.binding, method).then(() => "settled"), later]);
+
+    expect({ settled, recorded: fake.calls.map((recorded) => recorded.method) }).toEqual({ settled: "still pending", recorded: [method] });
+  });
+
+  it("serves normally again once the fault is set back to undefined", async () => {
+    const fake = createFakeChannel();
+    fake.state.faults.userExists = "unavailable";
+    const faulted = await call(fake.binding, "userExists");
+    fake.state.faults.userExists = undefined;
+    const restored = await call(fake.binding, "userExists");
+
+    expect({ faulted, restored }).toEqual({ faulted: { ok: false, error: "unavailable" }, restored: { ok: true, data: { exists: true } } });
+  });
+});
+
+describe("createFakeAuthBackChannel — deletions", () => {
+  const seqs = (count: number) => Array.from({ length: count }, (_, index) => index + 1);
+
+  it("pages 51 tombstones as 50 with more, then the last one without", async () => {
+    const fake = createFakeChannel({ tombstones: tombstonesOf(seqs(51)) });
+    const first = await fake.binding.deletions({ ...CREDENTIALS, after: 0 });
+    const next = await fake.binding.deletions({ ...CREDENTIALS, after: 50 });
+
+    expect({ first, next }).toEqual({
+      first: { ok: true, data: { deletions: tombstonesOf(seqs(50)), cursor: 50, more: true, oldest: 1 } },
+      next: { ok: true, data: { deletions: tombstonesOf([51]), cursor: 51, more: false, oldest: 1 } },
+    });
+  });
+
+  it.each([
+    { label: "raises a limit of 0 to a page of 1", seeded: 51, limit: 0, page: 1 },
+    { label: "caps a limit of 500 at a page of 200", seeded: 250, limit: 500, page: 200 },
+  ])("$label", async ({ seeded, limit, page }) => {
+    const answer = await createFakeChannel({ tombstones: tombstonesOf(seqs(seeded)) }).binding.deletions({ ...CREDENTIALS, after: 0, limit });
+
+    expect(answer).toEqual({ ok: true, data: { deletions: tombstonesOf(seqs(page)), cursor: page, more: true, oldest: 1 } });
+  });
+
+  it("lists an unsorted feed in seq order", async () => {
+    const answer = await createFakeChannel({ tombstones: tombstonesOf([3, 1, 2]) }).binding.deletions({ ...CREDENTIALS, after: 0 });
+
+    expect(answer).toEqual({ ok: true, data: { deletions: tombstonesOf([1, 2, 3]), cursor: 3, more: false, oldest: 1 } });
+  });
+
+  it("answers an empty feed with oldest 0 and the cursor it was given", async () => {
+    const answer = await createFakeChannel().binding.deletions({ ...CREDENTIALS, after: 9 });
+
+    expect(answer).toEqual({ ok: true, data: { deletions: [], cursor: 9, more: false, oldest: 0 } });
+  });
+
+  it("answers oldest from the least seq the feed holds, raised when the first tombstones leave state", async () => {
+    const fake = createFakeChannel({ tombstones: tombstonesOf([7, 5, 6]) });
+    const before = await fake.binding.deletions({ ...CREDENTIALS, after: 7 });
+    fake.state.tombstones = fake.state.tombstones.filter((tombstone) => tombstone.seq > 6);
+    const after = await fake.binding.deletions({ ...CREDENTIALS, after: 7 });
+
+    expect([before.ok && before.data.oldest, after.ok && after.data.oldest]).toEqual([5, 7]);
+  });
+});
+
+describe("createFakeAuthBackChannel — userExists", () => {
+  it.each([
+    { label: "holds the default user", seed: {}, userId: DEFAULT_USER_ID, exists: true },
+    { label: "does not hold an unknown id", seed: {}, userId: "01920000-0000-7000-8000-0000000000ff", exists: false },
+    {
+      label: "does not hold a tombstoned id",
+      seed: { tombstones: [{ seq: 1, userId: DEFAULT_USER_ID, deletedAt: 10 }] },
+      userId: DEFAULT_USER_ID,
+      exists: false,
+    },
+  ])("$label", async ({ seed, userId, exists }) => {
+    expect(await createFakeChannel(seed).binding.userExists({ ...CREDENTIALS, userId })).toEqual({ ok: true, data: { exists } });
+  });
+
+  it("holds an id added to accounts", async () => {
+    const fake = createFakeChannel();
+    fake.state.accounts.add("01920000-0000-7000-8000-0000000000b2");
+
+    expect(await fake.binding.userExists({ ...CREDENTIALS, userId: "01920000-0000-7000-8000-0000000000b2" })).toEqual({
+      ok: true,
+      data: { exists: true },
+    });
+  });
+});
+
+describe("createFakeAuthBackChannel — calls", () => {
+  it("records each call's method, its tokenHash as base64url or null, and its input as sent", async () => {
+    const fake = createFakeChannel();
+    const inputs = {
+      token: tokenInput("c0de", 7),
+      resolve: { ...CREDENTIALS, tokenHash: hashOf(1) },
+      revoke: { clientId: CLIENT_ID, clientSecret: WRONG_SECRET, tokenHash: hashOf(2) },
+      deletions: { ...CREDENTIALS, after: 3 },
+      userExists: { ...CREDENTIALS, userId: DEFAULT_USER_ID },
+    };
+    await fake.binding.token(inputs.token);
+    await fake.binding.resolve(inputs.resolve);
+    await fake.binding.revoke(inputs.revoke);
+    await fake.binding.deletions(inputs.deletions);
+    await fake.binding.userExists(inputs.userExists);
+
+    expect(fake.calls).toEqual([
+      { method: "token", tokenHash: "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc", input: inputs.token },
+      { method: "resolve", tokenHash: "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE", input: inputs.resolve },
+      { method: "revoke", tokenHash: "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI", input: inputs.revoke },
+      { method: "deletions", tokenHash: null, input: inputs.deletions },
+      { method: "userExists", tokenHash: null, input: inputs.userExists },
+    ]);
+  });
+});

@@ -16,9 +16,11 @@ import { renderToString } from "../../render/jsx/render-to-string";
 import type { FC, JSXElement } from "../../render/jsx/types";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
+import { createSecurityHeaders } from "../../security/headers";
 import { sessionCtx, createSessionMiddleware } from "../../session/session";
 import { createD1Client } from "../../storage/db/client";
 import { createFakeAuthD1 } from "../../testing/auth-fakes";
+import { createTestContext } from "../../testing/context";
 import { diffClasses, readClasses } from "../../testing/markup";
 import { mapHandler } from "../../testing/route";
 import type { FakeAuthFactor } from "../../testing/types";
@@ -70,17 +72,18 @@ import {
   AUTH_VIEW_GUARDS,
   authAfterEnrollTarget,
   authAfterStepUpTarget,
+  resolveAuthReturn,
   resolveAuthView,
   resolveRecoveryStanding,
 } from "./resolve";
 import { AUTH_ROUTE_GROUPS } from "./routes";
 import type { AuthAdminGuardOptions, AuthGuardName, AuthIdentity } from "./types";
-import type { AuthPageState, AuthRequestServices, AuthWebOptions } from "./types";
+import type { AuthJourneyClient, AuthJourneyOptions, AuthPageState, AuthRequestServices, AuthWebOptions } from "./types";
 import type { AuthViewName, AuthViewProps } from "./types";
 import type { AuthViewRequest } from "./types";
 import { SigninView } from "./views/signin";
 import type { SigninViewProps } from "./views/types";
-import type { AuthViewChrome } from "./views/types";
+import type { AuthReturnLink, AuthViewChrome } from "./views/types";
 import {
   admitAuthIdentity,
   createFakeAdminGuardChain,
@@ -99,6 +102,8 @@ import {
   createFakeRecoveryCodeService,
   createFakeSecondFactorOffering,
   fakeSessionCookie,
+  HOSTILE_TEXT,
+  HOSTILE_TEXT_ESCAPED,
   signedInSession,
   attrOf,
   attrsOf,
@@ -2589,5 +2594,299 @@ describe("the authenticator-app pages on a GET, over the real factor", () => {
       statuses.push((await pages.get(load)).status);
     }
     expect(statuses).toEqual([404, 404, 404]);
+  });
+});
+
+describe("resolveAuthView names the registered app a sign-in journey continues to", () => {
+  const AUTHORIZE_NEXT = "/authorize?client_id=c1&redirect_uri=https%3A%2F%2Fnotes.example.test%2Fauth%2Fcallback&state=s";
+  const NOTES_CLIENT: AuthJourneyClient = { name: "Notes", origin: "https://notes.example.test" };
+
+  function recordingJourney(answer: AuthJourneyClient | null = NOTES_CLIENT) {
+    const asked: string[] = [];
+    const journey: AuthJourneyOptions = { resolveClient: async (_c, next) => (asked.push(next), answer), resolveReturn: async () => null };
+    return { journey, asked };
+  }
+
+  function caseOf(label: string): Case {
+    const found = CASES.find((one) => one.label === label);
+    if (found === undefined) throw new Error(`caseOf: no case labelled ${label}`);
+    return found;
+  }
+
+  const withNext = (one: Case, next: string, param = "next") => `${one.path ?? "/page"}?${param}=${encodeURIComponent(next)}`;
+
+  interface Resolved {
+    readonly status: number;
+    readonly props: Readonly<Record<string, unknown>>;
+    readonly html: string;
+    readonly formAction: string | undefined;
+    readonly error: string | undefined;
+  }
+
+  async function resolvedWith(one: Case, path: string, extra: Partial<AuthWebOptions> = {}, method: "GET" | "POST" = "GET"): Promise<Resolved> {
+    const options: AuthWebOptions = { ...one.options, ...extra };
+    let props: Readonly<Record<string, unknown>> = {};
+    let html = "";
+    const handler = async (c: AppContext): Promise<Response> => {
+      const view = await resolveAuthView(c, options, { name: one.name, state: one.state ?? {}, guarded: AUTH_VIEW_GUARDS[one.name] });
+      if (!view.ok) return view.error;
+      props = Object.fromEntries(Object.entries(view.data.props));
+      html = String(await renderToString(view.data.node));
+      return new Response("");
+    };
+    const app = guardedApp(handler, one.identity ?? null, one.pattern ?? "/page", [
+      createSecurityHeaders(),
+      createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie),
+      ...(one.guards ?? []),
+    ]);
+    mapHandler(app, "POST", one.pattern ?? "/page", (context) => handler(getAppContext(context)));
+    let error: string | undefined;
+    app.setOnError((thrown) => ((error = thrown.message), new Response("error", { status: 500 })));
+    const res = await app.request(path, { method });
+    const formAction = /form-action [^;]*/.exec(res.headers.get("content-security-policy") ?? "")?.[0];
+    return { status: res.status, props, html, formAction, error };
+  }
+
+  const SELF_ONLY = "form-action 'self'";
+  const NOTES_LISTED = "form-action 'self' https://notes.example.test";
+
+  const nameIn = (html: string) => textOf(html, "span", 'data-ref="journey-app-name"');
+
+  it("hands the sign-in page the app's name on a GET, asking the resolver once with the sanitized return-to", async () => {
+    const { journey, asked } = recordingJourney();
+    const one = caseOf("signin");
+    const { props, html } = await resolvedWith(one, withNext(one, `/x/..${AUTHORIZE_NEXT}`), { journey });
+    expect({ asked, appName: props.appName, named: nameIn(html) }).toEqual({ asked: [AUTHORIZE_NEXT], appName: "Notes", named: "Notes" });
+  });
+
+  it.each(["signup", "verify", "enrollPasskey", "enrollTotp"])("hands the %s page the app's name on a GET", async (label) => {
+    const { journey, asked } = recordingJourney();
+    const one = caseOf(label);
+    const { status, props, html } = await resolvedWith(one, withNext(one, AUTHORIZE_NEXT), { journey });
+    expect({ status, asked, appName: props.appName, named: nameIn(html) }).toEqual({
+      status: 200,
+      asked: [AUTHORIZE_NEXT],
+      appName: "Notes",
+      named: "Notes",
+    });
+  });
+
+  it.each(["signoutConfirm", "unlock", "accountTotp", "accountPasskeyEnroll"])(
+    "asks once and sets no appName on the %s page, which is no step of the journey",
+    async (label) => {
+      const { journey, asked } = recordingJourney();
+      const one = caseOf(label);
+      const { status, props } = await resolvedWith(one, withNext(one, AUTHORIZE_NEXT), { journey });
+      expect({ status, asked, keyed: Object.hasOwn(props, "appName") }).toStrictEqual({ status: 200, asked: [AUTHORIZE_NEXT], keyed: false });
+    },
+  );
+
+  it("asks once and keeps the app's name when a POST re-renders the sign-in page", async () => {
+    const { journey, asked } = recordingJourney();
+    const one = caseOf("signin+refusal");
+    const { props } = await resolvedWith(one, withNext(one, AUTHORIZE_NEXT), { journey }, "POST");
+    expect({ asked, appName: props.appName, csrf: props.csrfToken }).toStrictEqual({
+      asked: [AUTHORIZE_NEXT],
+      appName: "Notes",
+      csrf: "csrf-for:/auth/signin",
+    });
+  });
+
+  it("sets no appName when the mount configured no journey", async () => {
+    const one = caseOf("signin");
+    const { props, html } = await resolvedWith(one, withNext(one, AUTHORIZE_NEXT));
+    expect({ keyed: Object.hasOwn(props, "appName"), line: elementsOf(html, "div", 'data-ref="journey-app"') }).toStrictEqual({
+      keyed: false,
+      line: [],
+    });
+  });
+
+  it("asks nothing when the request carries no return-to", async () => {
+    const { journey, asked } = recordingJourney();
+    const { props } = await resolvedWith(caseOf("signin"), "/page", { journey });
+    expect({ asked, keyed: Object.hasOwn(props, "appName") }).toStrictEqual({ asked: [], keyed: false });
+  });
+
+  it.each(["//evil.example", `https://evil.example${AUTHORIZE_NEXT}`])("asks nothing for the off-site return-to %s", async (next) => {
+    const { journey, asked } = recordingJourney();
+    const one = caseOf("signin");
+    const { props } = await resolvedWith(one, withNext(one, next), { journey });
+    expect({ asked, keyed: Object.hasOwn(props, "appName") }).toStrictEqual({ asked: [], keyed: false });
+  });
+
+  it("asks nothing when the verify page detours to an owed enrollment instead of rendering", async () => {
+    const { journey, asked } = recordingJourney();
+    const guard = resolveAuth({
+      services: createFakeAuthServicesResolver({ sessions: createFakeAuthSessionStore([viewer]) }),
+      stepUpMaxAgeMs: 30_000,
+    });
+    const owing: Case = {
+      label: "verify+owed",
+      name: "verify",
+      load: loadVerify,
+      options: optionsWith({ users: createFakeAuthUserStore([viewer]), ...holdingServices(["recovery-code"], { mandatory: ["totp-app"] }) }),
+      identity: { ...member, stepUpAt: Date.now() - 5_000 },
+      guards: [guard],
+    };
+    const { status } = await resolvedWith(owing, withNext(owing, AUTHORIZE_NEXT), { journey });
+    expect({ status, asked }).toEqual({ status: 303, asked: [] });
+  });
+
+  it("sets no appName and renders no journey line when the resolver vouches for no client", async () => {
+    const { journey, asked } = recordingJourney(null);
+    const one = caseOf("signin");
+    const { props, html } = await resolvedWith(one, withNext(one, AUTHORIZE_NEXT), { journey });
+    expect({ asked, keyed: Object.hasOwn(props, "appName"), line: elementsOf(html, "div", 'data-ref="journey-app"') }).toStrictEqual({
+      asked: [AUTHORIZE_NEXT],
+      keyed: false,
+      line: [],
+    });
+  });
+
+  it("reads the return-to from the mount's own returnParam, not from next", async () => {
+    const { journey, asked } = recordingJourney();
+    const path = `/page?next=${encodeURIComponent("/elsewhere")}&return=${encodeURIComponent(AUTHORIZE_NEXT)}`;
+    const { props } = await resolvedWith(caseOf("signin"), path, { journey, returnParam: "return" });
+    expect({ asked, appName: props.appName }).toEqual({ asked: [AUTHORIZE_NEXT], appName: "Notes" });
+  });
+
+  it("hands a views.signin override the app's name", async () => {
+    const { journey } = recordingJourney();
+    const seen: (string | undefined)[] = [];
+    const Own: FC<SigninViewProps> = ({ appName }) => (seen.push(appName), (<p data-view='consumer'>{appName}</p>));
+    const one = caseOf("signin");
+    const { html } = await resolvedWith(one, withNext(one, AUTHORIZE_NEXT), { journey, views: { signin: Own } });
+    expect({ seen, html }).toEqual({ seen: ["Notes"], html: '<p data-view="consumer">Notes</p>' });
+  });
+
+  it("escapes an administrator-chosen name on the page", async () => {
+    const { journey } = recordingJourney({ name: HOSTILE_TEXT, origin: "https://notes.example.test" });
+    const one = caseOf("signin");
+    expect(nameIn((await resolvedWith(one, withNext(one, AUTHORIZE_NEXT), { journey })).html)).toBe(HOSTILE_TEXT_ESCAPED);
+  });
+
+  it("lists the client origin in form-action on a sign-in GET whose return-to resolves, reading once and naming the app", async () => {
+    const { journey, asked } = recordingJourney();
+    const one = caseOf("signin");
+    const { status, props, formAction } = await resolvedWith(one, withNext(one, AUTHORIZE_NEXT), { journey });
+    expect({ status, asked, appName: props.appName, formAction }).toEqual({
+      status: 200,
+      asked: [AUTHORIZE_NEXT],
+      appName: "Notes",
+      formAction: NOTES_LISTED,
+    });
+  });
+
+  it("lists the client origin on a verify POST re-rendered with an error, reading once and naming the app", async () => {
+    const { journey, asked } = recordingJourney();
+    const one: Case = { ...caseOf("verify"), state: { email: "ada@example.com", error: "That did not match.", status: 422 } };
+    const { status, props, formAction } = await resolvedWith(one, withNext(one, AUTHORIZE_NEXT), { journey }, "POST");
+    expect({ status, asked, appName: props.appName, error: props.error, formAction }).toEqual({
+      status: 200,
+      asked: [AUTHORIZE_NEXT],
+      appName: "Notes",
+      error: "That did not match.",
+      formAction: NOTES_LISTED,
+    });
+  });
+
+  it("lists the client origin on the recovery-code page a journey passes through, without naming the app", async () => {
+    const { journey, asked } = recordingJourney();
+    const one = caseOf("accountRecoveryCodes");
+    const { status, props, formAction } = await resolvedWith(one, withNext(one, AUTHORIZE_NEXT), { journey });
+    expect({ status, asked, keyed: Object.hasOwn(props, "appName"), formAction }).toStrictEqual({
+      status: 200,
+      asked: [AUTHORIZE_NEXT],
+      keyed: false,
+      formAction: NOTES_LISTED,
+    });
+  });
+
+  it.each([
+    { label: "the request carries no return-to", answer: NOTES_CLIENT, next: null, asked: [] },
+    { label: "the resolver vouches for no client", answer: null, next: AUTHORIZE_NEXT, asked: [AUTHORIZE_NEXT] },
+  ])("keeps form-action at 'self' alone when $label", async ({ answer, next, asked: expectedAsked }) => {
+    const { journey, asked } = recordingJourney(answer);
+    const one = caseOf("signin");
+    const { status, formAction } = await resolvedWith(one, next === null ? "/page" : withNext(one, next), { journey });
+    expect({ status, asked, formAction }).toEqual({ status: 200, asked: expectedAsked, formAction: SELF_ONLY });
+  });
+
+  it("keeps form-action at 'self' alone when the mount configured no journey", async () => {
+    const one = caseOf("signin");
+    const { status, formAction } = await resolvedWith(one, withNext(one, AUTHORIZE_NEXT));
+    expect({ status, formAction }).toEqual({ status: 200, formAction: SELF_ONLY });
+  });
+
+  it.each([
+    { label: "redirects an anonymous visitor to sign in", identity: undefined, status: 302 },
+    { label: "refuses an account that is no administrator", identity: member, status: 403 },
+  ])("reads nothing and lists no origin when the page's guard $label", async ({ identity, status: expectedStatus }) => {
+    const { journey, asked } = recordingJourney();
+    const { identity: _admin, ...anonymous } = caseOf("adminUsers");
+    const one: Case = identity === undefined ? anonymous : { ...anonymous, identity };
+    const { status, formAction } = await resolvedWith(one, withNext(one, AUTHORIZE_NEXT), { journey });
+    expect({ status, asked, formAction }).toEqual({ status: expectedStatus, asked: [], formAction: SELF_ONLY });
+  });
+
+  it("fails the render when the resolver answers an origin that is not https", async () => {
+    const { journey } = recordingJourney({ name: "Notes", origin: "http://x" });
+    const one = caseOf("signin");
+    const { status, error } = await resolvedWith(one, withNext(one, AUTHORIZE_NEXT), { journey });
+    expect({ status, error }).toEqual({
+      status: 500,
+      error: 'addFormActionOrigin: "http://x" is not a serialized https origin, such as "https://app.example.com" with no path or trailing slash',
+    });
+  });
+});
+
+describe("resolveAuthReturn", () => {
+  const CLIENT_ID = "01920000-0000-7000-8000-000000000001";
+  const NOTES_RETURN: AuthReturnLink = { name: "Notes", href: "https://notes.example.test" };
+
+  function recordingReturn() {
+    const asked: string[] = [];
+    const journey: AuthJourneyOptions = {
+      resolveClient: async () => null,
+      resolveReturn: async (_c, clientId) => (asked.push(clientId), NOTES_RETURN),
+    };
+    return { journey, asked };
+  }
+
+  async function returnFor(query: string, { journey, method = "GET" }: { journey?: AuthJourneyOptions; method?: string } = {}) {
+    const c = createTestContext(new Request(`https://auth.example.test/account${query}`, { method }));
+    return resolveAuthReturn(c, { ...createFakeAuthWebOptions(), journey });
+  }
+
+  it("asks the journey once with the client id and answers its link", async () => {
+    const { journey, asked } = recordingReturn();
+    expect({ returnTo: await returnFor(`?client=${CLIENT_ID}`, { journey }), asked }).toEqual({ returnTo: NOTES_RETURN, asked: [CLIENT_ID] });
+  });
+
+  it("answers null without a journey", async () => {
+    expect(await returnFor(`?client=${CLIENT_ID}`)).toBeNull();
+  });
+
+  it("answers null on a POST, asking nothing", async () => {
+    const { journey, asked } = recordingReturn();
+    expect({ returnTo: await returnFor(`?client=${CLIENT_ID}`, { journey, method: "POST" }), asked }).toEqual({ returnTo: null, asked: [] });
+  });
+
+  it.each([
+    { label: "no client", query: "" },
+    { label: "an empty client", query: "?client=" },
+    { label: "a repeated client", query: `?client=${CLIENT_ID}&client=${CLIENT_ID}` },
+    { label: "a client that is no UUID", query: "?client=notes" },
+    { label: "a javascript: URL as the client", query: `?client=${encodeURIComponent("javascript:alert(1)")}` },
+    { label: "a UUID with a trailing character", query: `?client=${CLIENT_ID}x` },
+  ])("answers null for $label, asking nothing", async ({ query }) => {
+    const { journey, asked } = recordingReturn();
+    expect({ returnTo: await returnFor(query, { journey }), asked }).toEqual({ returnTo: null, asked: [] });
+  });
+
+  it("answers null when the journey vouches for no client", async () => {
+    const asked: string[] = [];
+    const journey: AuthJourneyOptions = { resolveClient: async () => null, resolveReturn: async (_c, clientId) => (asked.push(clientId), null) };
+    expect({ returnTo: await returnFor(`?client=${CLIENT_ID}`, { journey }), asked }).toEqual({ returnTo: null, asked: [CLIENT_ID] });
   });
 });

@@ -8,6 +8,7 @@ import { generateClientSecret, hashClientSecret } from "../../src/auth/clients/s
 import { createAuthClientStore } from "../../src/auth/issuer/stores/clients";
 import { createAuthClientGrantStore } from "../../src/auth/issuer/stores/grants";
 import { createAuthUserTombstoneStore } from "../../src/auth/issuer/stores/tombstones";
+import { markAuthDeletionGapReconciled } from "../../src/auth/relying/deletions";
 import { createAdminUserStore } from "../../src/auth/stores/admin-users";
 import { createFactorStore } from "../../src/auth/stores/factors";
 import { createUserStore } from "../../src/auth/stores/users";
@@ -29,7 +30,14 @@ const ISSUER = "https://auth.devbox.test:8443";
 const NOTES = "https://notes.devbox.test:8443";
 const BOOKS = "https://books.devbox.test:8443";
 const WORKER = { issuer: "auth-central-issuer", notes: "auth-central-notes", books: "auth-central-books" } as const;
-const HOSTS = { [new URL(ISSUER).host]: WORKER.issuer, [new URL(NOTES).host]: WORKER.notes, [new URL(BOOKS).host]: WORKER.books };
+// The auth host reached on an internal name, as behind a proxy that rewrites the Host; its public origin stays ISSUER.
+const ISSUER_ALIAS = "https://auth-internal.devbox.test:8443";
+const HOSTS = {
+  [new URL(ISSUER).host]: WORKER.issuer,
+  [new URL(ISSUER_ALIAS).host]: WORKER.issuer,
+  [new URL(NOTES).host]: WORKER.notes,
+  [new URL(BOOKS).host]: WORKER.books,
+};
 const booksSecret = generateClientSecret();
 
 let fleet: ServedWorker;
@@ -47,8 +55,15 @@ function schema(path: string): { name: string; sql: string } {
 
 async function register(slug: string, origin: string, secret: string): Promise<string> {
   const created = await createAuthClientStore(createD1Client(issuerDb)).create(
-    { slug, name: slug, redirectUris: [`${origin}/auth/callback`], postLogoutUris: [`${origin}/`], secretHash: await hashClientSecret(secret) },
-    Date.now(),
+    {
+      slug,
+      name: slug,
+      redirectUris: [`${origin}/auth/callback`],
+      postLogoutUris: [`${origin}/`],
+      secretHash: await hashClientSecret(secret),
+      access: { policy: "invite" },
+    },
+    { at: Date.now(), adminId: null },
   );
   if (!created.ok) throw created.error;
   return created.data.id;
@@ -97,7 +112,7 @@ async function account(grants: Partial<Record<keyof typeof clients, string>>, { 
     const granted = await createAuthClientGrantStore(createD1Client(issuerDb)).put(
       { userId: created.data.id, clientId: clients[app as keyof typeof clients] },
       role,
-      Date.now(),
+      { at: Date.now(), adminId: null },
     );
     if (!granted.ok) throw granted.error;
   }
@@ -148,6 +163,11 @@ function textAt(html: string, ref: string): string {
   return (new RegExp(`data-ref="${ref}"[^>]*>([^<]*)<`).exec(html)?.[1] ?? "").replaceAll("&amp;", "&").trim();
 }
 
+function hrefAt(html: string, ref: string): string | undefined {
+  const tag = new RegExp(`<a\\b[^>]*\\bdata-ref="${ref}"[^>]*>`).exec(html)?.[0] ?? "";
+  return /\bhref="([^"]*)"/.exec(tag)?.[1];
+}
+
 async function refusal(res: Response): Promise<{ status: number; location: string | null }> {
   await res.body?.cancel();
   return { status: res.status, location: res.headers.get("location") };
@@ -168,6 +188,75 @@ test("signs in through /authorize and the callback with a code and PKCE, landing
     callback.searchParams.get("state") === authorize.searchParams.get("state"),
   ]).toEqual([clients.notes, `${NOTES}/auth/callback`, "S256", ISSUER, true]);
   expect([res.status, await res.json()]).toEqual([200, { userId, role: "member" }]);
+});
+
+test("answers a callback whose code the auth host cannot redeem with the app's own 503 page, uncached and naming no reason", async () => {
+  const userId = await account({ books: "member" });
+  const browser = await atIssuer(userId);
+  const clientStore = createAuthClientStore(createD1Client(issuerDb));
+  const started = await browser.send(`${BOOKS}/auth/signin`);
+  const authorized = await browser.send(started.headers.get("location") ?? "");
+  const callback = authorized.headers.get("location") ?? "";
+  let res: Response;
+  let body: string;
+  try {
+    const disabled = await clientStore.setDisabled(clients.books, true, { at: Date.now(), adminId: null });
+    if (!disabled.ok || !disabled.data) throw new Error("the books client was not disabled");
+    res = await browser.send(callback);
+    body = await res.text();
+  } finally {
+    await clientStore.setDisabled(clients.books, false, { at: Date.now(), adminId: null });
+  }
+
+  expect([started.status, authorized.status, at(callback)]).toEqual([302, 302, `${BOOKS}/auth/callback`]);
+  expect([res.status, res.headers.get("content-type"), res.headers.get("cache-control"), body]).toEqual([
+    503,
+    "text/html; charset=utf-8",
+    "no-store",
+    `<!DOCTYPE html><html lang="en"><head><title>Notes</title></head><body>
+<h1>Sign-in did not finish</h1>
+<p><a href="/auth/signin">Try again</a></p>
+</body></html>`,
+  ]);
+  expect(body.includes("unavailable")).toBe(false);
+});
+
+test("names the registered app on the issuer's sign-in page, in the popup too, and no app for a client paired with another's callback", async () => {
+  const browser = fleetBrowser(fleet.harness, HOSTS);
+  const page = await browser.follow(`${NOTES}/notes`);
+  const popup = await browser.follow(`${NOTES}/auth/signin/popup`);
+  const signinFor = (clientId: string) => {
+    const authorize = new URLSearchParams({
+      client_id: clientId,
+      redirect_uri: `${NOTES}/auth/callback`,
+      state: "s-123",
+      code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+      code_challenge_method: "S256",
+    });
+    return `${ISSUER}/auth/signin?next=${encodeURIComponent(`/authorize?${authorize.toString()}`)}`;
+  };
+  const paired = await browser.send(signinFor(clients.notes));
+  const mismatched = await browser.send(signinFor(clients.books));
+  const mismatchedHtml = await mismatched.text();
+  const header = /data-slot="card-header"[\s\S]*?data-slot="card-content"/.exec(mismatchedHtml)?.[0] ?? "";
+
+  expect([page.visited.map(at), page.res.status, textAt(await page.res.text(), "journey-app-name")]).toEqual([
+    [`${NOTES}/notes`, `${NOTES}/auth/signin`, `${ISSUER}/authorize`, `${ISSUER}/auth/signin`],
+    200,
+    "notes",
+  ]);
+  expect([popup.visited.map(at).at(-1), popup.res.status, textAt(await popup.res.text(), "journey-app-name")]).toEqual([
+    `${ISSUER}/auth/signin`,
+    200,
+    "notes",
+  ]);
+  expect([paired.status, textAt(await paired.text(), "journey-app-name")]).toEqual([200, "notes"]);
+  expect([mismatched.status, mismatchedHtml.includes('data-ref="journey-app"'), header === "", /notes|books|Continue to/i.test(header)]).toEqual([
+    200,
+    false,
+    false,
+    false,
+  ]);
 });
 
 test("sends a user owing an enrollment from /authorize to enroll, and returns them to /authorize once enrolled", async () => {
@@ -231,11 +320,78 @@ test("sends a visitor the auth host holds no grant for to its access-denied page
   ]);
 });
 
+test("sends ISSUER as iss from an /authorize reached on another host, and the app's callback accepts it", async () => {
+  const userId = await account({ notes: "member" });
+  const browser = fleetBrowser(fleet.harness, HOSTS);
+  const [name, value] = (await issuerSessionCookie(issuerEnv, ISSUER_ALIAS, userId, Date.now() - 1_000)).split("=") as [string, string];
+  browser.jar(new URL(ISSUER_ALIAS).host).set(name, value);
+  const started = await browser.send(`${NOTES}/notes`);
+  const signin = await browser.send(new URL(started.headers.get("location") ?? "", NOTES).href);
+  const authorize = new URL(signin.headers.get("location") ?? "");
+  const aliased = new URL(`${authorize.pathname}${authorize.search}`, ISSUER_ALIAS).href;
+  const authorized = await browser.send(aliased);
+  const callback = new URL(authorized.headers.get("location") ?? "");
+  const { res, visited } = await browser.follow(callback.href);
+
+  expect([at(authorize.href), authorized.status, at(callback.href), callback.searchParams.get("iss")]).toEqual([
+    `${ISSUER}/authorize`,
+    302,
+    `${NOTES}/auth/callback`,
+    ISSUER,
+  ]);
+  expect([visited.map(at), res.status, await res.json()]).toEqual([[`${NOTES}/auth/callback`, `${NOTES}/notes`], 200, { userId, role: "member" }]);
+});
+
+test("links the auth host's /account back to the app its ?client= names, at the app's registered origin", async () => {
+  const browser = await atIssuer(await account({ notes: "member" }));
+  const res = await browser.send(`${ISSUER}/account?client=${clients.notes}`);
+  const html = await res.text();
+  expect([res.status, hrefAt(html, "auth-return-to-app"), textAt(html, "auth-return-to-app")]).toEqual([200, NOTES, "Return to notes"]);
+});
+
+const ACCOUNT_WITHOUT_LINK = '<!DOCTYPE html><html lang="en"><head><title>Account</title></head><body><h1>Account</h1></body></html>';
+
+for (const { label, client } of [
+  { label: "an unregistered client", client: () => generateUuidv7() },
+  { label: "a value that is no client id", client: () => "javascript:alert(1)" },
+]) {
+  test(`renders the auth host's /account with no link back, and no echo, for ${label}`, async () => {
+    const browser = await atIssuer(await account({ notes: "member" }));
+    const res = await browser.send(`${ISSUER}/account?client=${encodeURIComponent(client())}`);
+    expect([res.status, await res.text()]).toEqual([200, ACCOUNT_WITHOUT_LINK]);
+  });
+}
+
+test("renders the auth host's /account with no link back, and no echo, for a disabled client", async () => {
+  const browser = await atIssuer(await account({ books: "member" }));
+  const clientStore = createAuthClientStore(createD1Client(issuerDb));
+  let res: Response;
+  let body: string;
+  try {
+    const disabled = await clientStore.setDisabled(clients.books, true, { at: Date.now(), adminId: null });
+    if (!disabled.ok || !disabled.data) throw new Error("the books client was not disabled");
+    res = await browser.send(`${ISSUER}/account?client=${clients.books}`);
+    body = await res.text();
+  } finally {
+    await clientStore.setDisabled(clients.books, false, { at: Date.now(), adminId: null });
+  }
+  expect([res.status, body]).toEqual([200, ACCOUNT_WITHOUT_LINK]);
+});
+
+test("points the app's nav account link at the auth host's /account naming the app's client", async () => {
+  const browser = await signedIn(await account({ notes: "member" }));
+  const page = await (await browser.send(`${NOTES}/account`)).text();
+  expect(hrefAt(page, "account")).toBe(`${ISSUER}/account?client=${clients.notes}`);
+});
+
 test("a revoked grant refuses the app's very next request", async () => {
   const userId = await account({ notes: "member" });
   const browser = await signedIn(userId);
   const before = await browser.send(`${NOTES}/notes`);
-  const revoked = await createAuthClientGrantStore(createD1Client(issuerDb)).revoke({ userId, clientId: clients.notes });
+  const revoked = await createAuthClientGrantStore(createD1Client(issuerDb)).revoke(
+    { userId, clientId: clients.notes },
+    { at: Date.now(), adminId: null },
+  );
   const after = await browser.send(`${NOTES}/notes`);
   expect([before.status, await before.json(), revoked]).toEqual([200, { userId, role: "member" }, { ok: true, data: true }]);
   expect(await refusal(after)).toEqual({ status: 302, location: "/auth/signin?next=%2Fnotes" });
@@ -245,7 +401,10 @@ test("a demotion is seen by requireClientRole on the app's very next request", a
   const userId = await account({ notes: "admin" });
   const browser = await signedIn(userId);
   const before = await browser.send(`${NOTES}/admin`);
-  const demoted = await createAuthClientGrantStore(createD1Client(issuerDb)).put({ userId, clientId: clients.notes }, "member", Date.now());
+  const demoted = await createAuthClientGrantStore(createD1Client(issuerDb)).put({ userId, clientId: clients.notes }, "member", {
+    at: Date.now(),
+    adminId: null,
+  });
   const after = await browser.send(`${NOTES}/admin`);
   const still = await browser.send(`${NOTES}/notes`);
   expect([before.status, await before.text(), demoted.ok]).toEqual([200, "Administration.", true]);
@@ -323,10 +482,8 @@ test("a cursor below a purged tombstone fails the pull at gap, and resumes at ol
   const gapped = await fleet.harness.getWorker(WORKER.notes).scheduled({ cron: "*/5 * * * *" });
   const held = await notesDb.prepare("SELECT body FROM notes WHERE body IN ('lost', 'seen') ORDER BY id").all<{ body: string }>();
   const stayed = await notesDb.prepare("SELECT last_seq FROM auth_deletion_cursor").first<{ last_seq: number }>();
-  await notesDb.batch([
-    notesDb.prepare("DELETE FROM notes WHERE user_id = ?").bind(lost),
-    notesDb.prepare("UPDATE auth_deletion_cursor SET last_seq = ? WHERE id = 1").bind(oldest.data - 1),
-  ]);
+  await notesDb.prepare("DELETE FROM notes WHERE user_id = ?").bind(lost).run();
+  const skipped = await markAuthDeletionGapReconciled(createD1Client(notesDb), oldest.data);
   const resumed = await fleet.harness.getWorker(WORKER.notes).scheduled({ cron: "*/5 * * * *" });
   const left = await notesDb.prepare("SELECT body FROM notes WHERE body IN ('lost', 'seen')").all<{ body: string }>();
   const after = await notesDb.prepare("SELECT last_seq FROM auth_deletion_cursor").first<{ last_seq: number }>();
@@ -336,5 +493,30 @@ test("a cursor below a purged tombstone fails the pull at gap, and resumes at ol
     { ok: true, data: "changed" },
   ]);
   expect([gapped.outcome, held.results.map((row) => row.body), stayed?.last_seq]).toEqual(["exception", ["lost", "seen"], before?.last_seq]);
+  expect(skipped).toEqual({ ok: true, data: true });
   expect([resumed.outcome, left.results, after?.last_seq]).toEqual(["ok", [], oldest.data]);
+});
+
+test("markAuthDeletionGapReconciled moves an app's cursor to oldest - 1, never backwards, over the app's own D1", async () => {
+  const booksDb = (await fleet.harness.getWorker<{ DB: D1Database }>(WORKER.books).getEnv()).DB;
+  const db = createD1Client(booksDb);
+  const cursor = () => booksDb.prepare("SELECT last_seq, updated_at FROM auth_deletion_cursor").all<{ last_seq: number; updated_at: number }>();
+  const empty = (await cursor()).results;
+  const seen: unknown[] = [];
+  for (const [oldest, stamp] of [
+    [10, 1000],
+    [10, 2000],
+    [5, 3000],
+    [20, 4000],
+  ] as const) {
+    seen.push([await markAuthDeletionGapReconciled(db, oldest, stamp), (await cursor()).results]);
+  }
+
+  expect(empty).toEqual([]);
+  expect(seen).toEqual([
+    [{ ok: true, data: true }, [{ last_seq: 9, updated_at: 1000 }]],
+    [{ ok: true, data: false }, [{ last_seq: 9, updated_at: 1000 }]],
+    [{ ok: true, data: false }, [{ last_seq: 9, updated_at: 1000 }]],
+    [{ ok: true, data: true }, [{ last_seq: 19, updated_at: 4000 }]],
+  ]);
 });

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { isManagedObject } from "../../../storage/db/schema";
 import { CliError } from "../../cli/errors";
 import { wranglerHistoryTable } from "../config";
+import { describeDbLocation } from "../context";
 import { executeFile } from "../d1";
 import { diffSchemaModels } from "../schema/diff";
 import { parseMigrationHeader } from "../schema/header";
@@ -20,10 +21,6 @@ const APPROVAL_LINE = /^-- forge:(drops|renames)(?:\s|$)/;
 const VIRTUAL_TABLE = /^\s*CREATE\s+VIRTUAL\s+TABLE\b/i;
 
 const errorDetail = (error: unknown): string => (error instanceof Error ? error.message : String(error));
-
-function describeTarget(run: DbRunContext): string {
-  return `${run.home.database} (${run.config.target.place})`;
-}
 
 function copiedStatements(run: DbRunContext, inventory: readonly SchemaObject[]): string[] {
   const history = sqlIdentifierKey(wranglerHistoryTable(run.config));
@@ -44,7 +41,7 @@ export async function copyTargetSchema(
   if (virtual !== undefined) {
     throw new CliError(
       "invalid-args",
-      `${virtual.name} in ${describeTarget(run)} is a virtual table, which no schema model describes — the migration analysis cannot judge a migration against it`,
+      `${virtual.name} in ${describeDbLocation(run)} is a virtual table, which no schema model describes — the migration analysis cannot judge a migration against it`,
     );
   }
   const statements = copiedStatements(run, inventory);
@@ -57,7 +54,7 @@ export async function copyTargetSchema(
   } catch (error) {
     throw new CliError(
       "invalid-args",
-      `the schema of ${describeTarget(run)} does not rebuild on a scratch database, so the migration analysis cannot start:\n${errorDetail(error)}`,
+      `the schema of ${describeDbLocation(run)} does not rebuild on a scratch database, so the migration analysis cannot start:\n${errorDetail(error)}`,
     );
   }
   return home;
@@ -154,7 +151,7 @@ export function refuseUnapprovedFindings(
   ];
   throw new CliError(
     "invalid-args",
-    `${migration} does not match the lines compose wrote for it on ${describeTarget(run)}, so nothing was applied:\n  ${lines.join("\n  ")}\nThe target's schema is not the one the file was composed against: restore it to the schema its migrations describe, or compose again and approve the change with --allow-destructive.`,
+    `${migration} does not match the lines compose wrote for it on ${describeDbLocation(run)}, so nothing was applied:\n  ${lines.join("\n  ")}\nThe target's schema is not the one the file was composed against: restore it to the schema its migrations describe, or compose again and approve the change with --allow-destructive.`,
   );
 }
 
@@ -250,7 +247,7 @@ export async function analyzeMigrations(
       try {
         await applyMigrations(run, home, [migration], { label: join("compose", "analysis"), record: false });
       } catch (error) {
-        const target = describeTarget(run);
+        const target = describeDbLocation(run);
         throw new CliError(
           "invalid-args",
           `${migration.name} does not apply to a copy of ${target}'s schema, so it would fail there too — nothing was applied to ${run.home.database}:\n${errorDetail(error)}`,

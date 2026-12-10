@@ -41,6 +41,13 @@ export function isHttpsOrLoopback(url: URL): boolean {
   return url.protocol === "https:" || (url.protocol === "http:" && (url.hostname === "localhost" || url.hostname === "127.0.0.1"));
 }
 
+/** Whether `source` is a serialized https origin with no wildcard, path or trailing slash. @internal */
+export function isSerializedHttpsOrigin(source: string): boolean {
+  if (source.includes("*") || !URL.canParse(source)) return false;
+  const url = new URL(source);
+  return url.protocol === "https:" && url.origin === source;
+}
+
 /** Parses a URL string into its origin, hostname and protocol; throws on invalid input. @public */
 export function parseUrl(input: string): ParsedUrl {
   const url = new URL(input);

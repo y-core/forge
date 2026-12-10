@@ -613,4 +613,17 @@ export default defineSecrets({
       { name: "ADMIN_APPROVAL_CODE", expr: "v.optional(v.string())" },
     ]);
   });
+
+  it("renders the same bytes whether or not env.dev lists it, keeping it v.optional", async () => {
+    const config = (dev: readonly string[]) =>
+      JSON.stringify({ name: "app", secrets: { required: ["API_KEY"] }, env: { dev: { secrets: { required: dev } } } });
+    const { dir, flags } = app(config(["API_KEY"]));
+    const without = await renderEnvSchema(dir, flags, mockSpawnSync);
+    writeFileSync(flags.wrangler, config(["API_KEY", "ADMIN_APPROVAL_CODE"]));
+    const withIt = await renderEnvSchema(dir, flags, mockSpawnSync);
+    expect([withIt.text === without.text, withIt.entries.find((entry) => entry.name === "ADMIN_APPROVAL_CODE")]).toEqual([
+      true,
+      { name: "ADMIN_APPROVAL_CODE", expr: "v.optional(v.string())" },
+    ]);
+  });
 });

@@ -22,6 +22,7 @@ import {
   attrsOf,
   authFactorGrid,
   elementOf,
+  elementsOf,
   factorDemand,
   HOSTILE_TEXT,
   HOSTILE_TEXT_ESCAPED,
@@ -182,5 +183,15 @@ describe("PasskeyEnrollView exit", () => {
         "registration",
       ]);
     }
+  });
+});
+
+describe("PasskeyEnrollView and the app the sign-in continues to", () => {
+  it("names the registered app in the header when given one, and renders no journey line otherwise", async () => {
+    const named = elementOf(await enroll({ appName: "Notes" }), "div", 'data-slot="card-header"');
+    expect({
+      named: textOf(named, "span", 'data-ref="journey-app-name"'),
+      unnamed: elementsOf(await enroll(), "div", 'data-ref="journey-app"'),
+    }).toEqual({ named: "Notes", unnamed: [] });
   });
 });

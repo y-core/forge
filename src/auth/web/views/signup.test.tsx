@@ -149,3 +149,13 @@ describe("SignupView and its Turnstile challenge", () => {
     });
   }
 });
+
+describe("SignupView and the app the sign-in continues to", () => {
+  it("names the registered app in the header when given one, and renders no journey line otherwise", async () => {
+    const named = elementOf(await signup({ appName: "Notes" }), "div", 'data-slot="card-header"');
+    expect({
+      named: textOf(named, "span", 'data-ref="journey-app-name"'),
+      unnamed: elementsOf(await signup(), "div", 'data-ref="journey-app"'),
+    }).toEqual({ named: "Notes", unnamed: [] });
+  });
+});

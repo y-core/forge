@@ -217,8 +217,9 @@ A secret is one of two kinds:
   `challenges.cloudflare.com` for Turnstile, and `forge cf secret status` then prints the egress step that lets your workspace reach it
   ([`src/tooling/cf/README.md`][cf-first-run]). Set `optional: true` on one your app can run without, such as a code it retires once used:
   an unset or empty binding then resolves to `undefined` rather than throwing, and a value that is set still runs `schema`. The name stays out
-  of `secrets.required`, so a deploy succeeds once the secret is deleted. `forge cf gen env` types it `v.optional`, `forge cf dev` starts
-  without a local value for it, and `SecretFixtures` does not demand one.
+  of a deployed block's `secrets.required`, so a deploy succeeds once the secret is deleted; `env.dev`, which nothing deploys, lists it, so
+  `forge cf dev` binds a local value you set. `forge cf gen env` types it `v.optional`, `forge cf dev` starts without a local value for it, and
+  `SecretFixtures` does not demand one.
 
 `defineSecrets` throws on a malformed declaration, and the message names the secret and the problem. How long a `ttl` guard's lifetimes may run
 against the root's `maxAgeMs` is [`CRYPTOGRAPHY.md`][c-7c] §7c's.

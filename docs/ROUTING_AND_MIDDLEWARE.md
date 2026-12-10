@@ -336,8 +336,9 @@ normative statement of that order; every other page defers here**:
   `maxAge` is unset or shorter than a contribution's `sessionMaxAgeAtLeastMs`; a contribution's or guard group's `csrfCovers` path under no `csrf`
   policy, outside its `paths` or inside its `exclude`; a `maxAgeMs` that is not a whole number of at least one millisecond; a group's binding
   missing from `bindings` or `rateLimits`; a group's limit with no `key` under a chain that does not set `trustCfHeaders`
-  ([`SECURITY_HARDENING.md`][sh-4d] §4d); a binding contributed twice; a CSRF `ring` that `assertCsrfRing` refuses; and a guard or policy path
-  that is neither `"*"` nor a `/prefix/*` suffix.
+  ([`SECURITY_HARDENING.md`][sh-4d] §4d); a binding contributed twice; a CSRF `ring` that `assertCsrfRing` refuses; a contributed `formAction`
+  entry that is not a serialized https origin ([`SECURITY_HARDENING.md`][sh-2h] §2h); and a guard or policy path that is neither `"*"` nor a
+  `/prefix/*` suffix.
 - <!-- rule:forge-action-validation-order --> **The guard order** is the chain's above, continued after the router's final verify by the route's
   `middleware`, then a submission's `rateLimit` stage, Turnstile and schema. A group's limit therefore spends before the token and every guard are
   checked, so its `key` runs before anything a guard sets. Identity for a key comes from `globals[]` middleware such as `resolveAuth`; a limit keyed
@@ -357,9 +358,11 @@ normative statement of that order; every other page defers here**:
   cross-origin request unless it passes the preflight: a browser sends a preflight without cookies.
 
 **`contributions[]` fills the same slots and has no position of its own.** Each contribution's `globals` and `guards` join their slot after the
-options' own, in array order, and its `bindings` are validated right after the options' `bindings`. **`validateBindings` sits after
-`createSecurityHeaders` because a shape refusal throws**, and a throw ahead of the header factory strips the error page of every header it would
-have set, `Strict-Transport-Security` and `X-Request-Id` among them; "validate first" is the wrong reading ([`FORGE_ERRORS.md`][fe-5b] §5b).
+options' own, in array order, and its `bindings` are validated right after the options' `bindings`. Its `formAction` origins are merged into
+`securityHeaders` before `createSecurityHeaders` builds it, into the Report-Only policy too where the app states one. **`validateBindings` sits
+after `createSecurityHeaders` because a shape refusal throws**, and a throw ahead of the header factory strips the error page of every header it
+would have set, `Strict-Transport-Security` and `X-Request-Id` among them; "validate first" is the wrong reading ([`FORGE_ERRORS.md`][fe-5b]
+§5b).
 
 **A guard group registers its whole chain once, for all of its `paths`**, compiled into one matcher for `app.use(paths, ...chain)`; per-path
 registration would give each path its own `rateLimit`, so overlapping patterns (`/api/*` and `/api/users`) would spend a request's budget twice and
@@ -687,6 +690,7 @@ because that is the only host whose surface was enumerated. The dynamic-redirect
 [sh]: ./SECURITY_HARDENING.md
 [sh-2d]: ./SECURITY_HARDENING.md#2d-getnonce-and-automatic-url-sanitization
 [sh-2g]: ./SECURITY_HARDENING.md#2g-trusted-types-and-htmx--the-forge-htmx-policy
+[sh-2h]: ./SECURITY_HARDENING.md#2h-form-action-lists-every-form-destination
 [sh-3a]: ./SECURITY_HARDENING.md#3a-createcors-middleware-for-api-routes
 [sh-3e]: ./SECURITY_HARDENING.md#3e-origin-guard-tiering--which-guard-when
 [sh-4d]: ./SECURITY_HARDENING.md#4d-rate-limit-key-selection

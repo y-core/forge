@@ -37,7 +37,8 @@ audience: consumer
   and why the forms submit over htmx
 - §9 Central mode: one auth host for every app: when to choose it over embedded mode, and the fixture that holds the working mount
 - §9a Mounting the auth host: the two schemas, the issuer and admin groups, and the back channel's entrypoint with no `fetch`
-- §9b Mounting a central-mode app: the relying schema, the `AUTH` binding, the client secret, the guards, the role and the deletion cron
+- §9b Mounting a central-mode app: the relying schema, the `AUTH` binding, the client secret, the `createAuthRelying` kit, its nav's account
+  link and the deletion cron
 - §9c Registering an app with the auth host: `forge auth client add`, and why the redirect URI is exact
 - §9d Running both Workers locally and in tests: `with` under `forge cf dev` and under `serveWorker`
 - §9e Declaring the rate-limit binding every group spends: what the chain throws on at startup
@@ -289,6 +290,10 @@ one reopens the race it closes. How to build and wire one is [`src/auth/README.m
 | `OtpStateStore.issue` / `countAttempt` / `read` | Key each code by the account and `binding`. `issue` replaces only that binding's code, refuses inside `cooldownMs` of the account's last issue under any binding, and refuses a new binding while `maxPending` others hold live codes. The guess budget is the account's and no issue resets it, and neither does `discard`; `failed_total` spans every window. `countAttempt` and `read` match the binding, so another browser's guess spends nothing |
 | `AccessTokenStore.recordUse` | Decide the throttle in the one conditional statement: stamp `last_used_at` only where none landed after `at - intervalMs`, and report whether it did |
 | `AccessTokenStore.findByHash` | Answer `null` for a token whose owner is deactivated, so a deactivated account's tokens stop verifying without being revoked |
+| `AuthClientStore.setAccess` | Write the policy and the default role in the one statement, clearing the default role for `invite`, so no row is left `open` without a role or `invite` holding one ([`AUTH_CENTRAL.md`][ac-2b] §2b), and record `client-access-changed` in its batch. Answer `false` when there is no such client |
+| `AuthClientGrantStore.ensure` | Insert the grant only where the user holds none for that client, record `grant-added` only where that insert landed, and read the held grant back, in one batch. Never change the role of a grant already held, and answer `created` from whether the insert landed. An upsert in its place, as `put` writes, overwrites a role an administrator set |
+| `AuthClientGrantStore.grantOpenDefault` | Insert the grant from the client row itself, only where it is `open` and not disabled, in its `default_role`, and never over a grant already held; record `grant-auto` with no administrator only where that insert landed; then read the grant back, all in one batch. Answer `null` where none is held. Taking the policy or the role from a read made earlier lets a request in flight grant access after a switch to `invite` or a disable ([`AUTH_CENTRAL.md`][ac-2b] §2b) |
+| Every `AuthClientStore` and `AuthClientGrantStore` write | Record one `auth_client_events` row naming `stamp.adminId`, in the batch of the change and only where it matched a row, so a failed write, or one that matched nothing, records nothing ([`AUTH_CENTRAL.md`][ac-11] §11). `put` writes the event before its upsert, so the event reads the grant as it stood; `grantOpenDefault` records no administrator |
 
 Every method keeps these rules:
 
@@ -595,7 +600,8 @@ real service bindings. Copy the wiring from there; how each call is made is [`sr
    the `schemas` of your host config ([`DATABASE_MANAGEMENT.md`][dm] §8). The issuer schema's child sessions reference `auth_sessions`.
 2. **Mount embedded auth as §1 sets it.** The auth host is an embedded deployment that also answers the apps.
 3. **Add the front channel and the admin pages to the same chain**: `createAuthIssuerGuards` and `createAuthIssuerAdminGuards` as
-   contributions, then `registerAuthIssuer` and `registerAuthIssuerAdmin` after the embedded routes.
+   contributions, then `registerAuthIssuer` and `registerAuthIssuerAdmin` after the embedded routes. Set `AuthWebOptions.journey` to
+   `createAuthIssuerJourney` over the same routes and stores, so the sign-in pages name the registered app ([`AUTH_CENTRAL.md`][ac-2c] §2c).
 4. **Serve the back channel from a named `WorkerEntrypoint` with no `fetch` handler**, each RPC method delegating to the service
    `createAuthBackChannelService` builds over §1's `createAuthRequestServices` resolver as `services`, which sets its session bounds (§5).
 
@@ -621,13 +627,19 @@ for the reason [`AUTH_CENTRAL.md`][ac-3] §3 gives, and keep the class name once
 
 3. **Declare `AUTH_CLIENT_SECRET` as a `provided` secret** in your secrets declaration, as `tests/fixtures/auth-central/app/secrets.ts` does. The
    auth host generates it, and `forge auth client add` sets it on the app (§9c).
-4. **Mount the sign-in routes, and guard your pages with the embedded `requireAuth`** over the services `createAuthRelyingServices` builds.
-   `registerAuthRelying` calls the auth host over those `services` and evicts from their cache. `requireClientRole` gates on the grant's role.
-   `clientId` and `issuer` are values, not resolvers, so the fixture's `worker.ts` builds the app once per isolate from the first request's
-   `env`.
-5. **Pull the deletion feed from a cron.** Add a cron trigger, and call `syncAuthDeletions` from `scheduled` with an `onDeletions` that removes
-   the listed users' rows. Throw on a `failed` report, so the run reads as failed; the cursor stays where the last handled page left it
-   ([`AUTH_CENTRAL.md`][ac-7] §7).
+4. **Mount central mode with `createAuthRelying`.** Pass its `contribution` in `contributions`, mount `resolveSignedIn()` on `*` and then call
+   `register(app)` after the chain, and guard your pages with `requireSignedIn()` and `requireRole(roles)`. `clientId` and `issuer` are values, not
+   resolvers, so the fixture's `worker.ts` builds the app once per isolate from the first request's `env`. The kit hands the one `issuer` to the
+   services, which the routes and the guards both read; the guards contribute its origin to every page's `form-action`, so a sign-out or a guarded
+   form can reach the auth host ([`AUTH_CENTRAL.md`][ac-10] §10). The parts it composes stay exported for a mount the kit cannot express
+   ([`src/auth/relying/README.md`][relying-readme]).
+5. **Pull the deletion feed from a cron.** Add a cron trigger, and call the kit's `scheduled(env)` from `scheduled`, with a `deletions.onDeletions`
+   that removes the listed users' rows. Throw on a `failed` report, so the run reads as failed; the cursor stays where the last handled page left
+   it ([`AUTH_CENTRAL.md`][ac-7] §7).
+
+**The kit's `nav` is `renderAuthNav` with the sign-out route and the auth host's account page set.** `renderAuthNav` links an account page only
+when `accountHref` is given, which the kit always passes; an embedded mount passes it when it has an account page to link. A public page shows the
+signed-in viewer only behind `resolveSignedIn()`, since `nav` reads the identity a guard established.
 
 ### 9c. Registering an app with the auth host
 
@@ -643,7 +655,10 @@ forge auth client add task-forge --app ../task-forge --name "Task Forge" \
 **A redirect URI matches character for character, the scheme and the port included** ([`AUTH_CENTRAL.md`][ac-2] §2). Register the origin the
 browser reaches the app on. In a devbox that is an https host such as `https://task-forge.devbox.test:8443`, and no `localhost` or `http` URI is
 accepted. The callback is `/auth/callback` under the base `defineAuthRelyingRoutes` was given, and the post-logout URI is the app's
-`signedOutPath`, `/` by default. Rotating and disabling a client is [`src/tooling/auth/README.md`][auth-cli].
+`signedOutPath`, `/` by default. Updating a client's URIs in place, rotating it and disabling it is [`src/tooling/auth/README.md`][auth-cli].
+
+**A client admits only the accounts granted access, unless `--policy open --default-role <role>` lets anyone with an account sign in** and
+grants them that role on their first sign-in ([`AUTH_CENTRAL.md`][ac-2b] §2b).
 
 ### 9d. Running both Workers locally and in tests
 
@@ -668,7 +683,11 @@ opens its contributions with `{ bindings: [{ name: "LIMITER", … }] }` and pass
 `trustCfHeaders: true`, so a chain without it throws at registration.
 
 [ac-1]: ./AUTH_CENTRAL.md#1-central-mode-authenticates-every-app-from-one-worker
+[ac-10]: ./AUTH_CENTRAL.md#10-every-page-declares-its-form-destinations
+[ac-11]: ./AUTH_CENTRAL.md#11-every-client-and-grant-write-is-recorded
 [ac-2]: ./AUTH_CENTRAL.md#2-the-front-channel-is-a-code-with-pkce
+[ac-2b]: ./AUTH_CENTRAL.md#2b-a-client-admits-invitees-or-anyone-signed-in
+[ac-2c]: ./AUTH_CENTRAL.md#2c-the-sign-in-pages-name-a-registered-app-only
 [ac-3]: ./AUTH_CENTRAL.md#3-the-back-channel-runs-over-a-service-binding
 [ac-7]: ./AUTH_CENTRAL.md#7-deletions-are-pulled-from-a-tombstone-feed
 [af]: ./AUTH_FLOWS.md

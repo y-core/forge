@@ -15,6 +15,7 @@ import { cn } from "../../../ui/core/utils/cn";
 import { AUTH_OTP_DIGITS } from "../../config";
 import { PASSKEY } from "../../passkey-contract";
 import type { AuthFactorKind } from "../../types";
+import { AuthJourneyApp } from "./journey";
 import { AuthPasskeyScope, AuthPasskeyStatus } from "./passkey-enroll";
 import { RecoveryCodeField } from "./recovery-codes";
 import type { VerifyViewProps } from "./types";
@@ -75,6 +76,7 @@ export const VerifyView: FC<VerifyViewProps> = ({
   error,
   turnstile,
   resendTurnstile,
+  appName,
   icon: AppIcon,
   class: cls,
   level,
@@ -91,6 +93,7 @@ export const VerifyView: FC<VerifyViewProps> = ({
           {factor === "email-otp" && codeSent === false ? UNSENT_PROMPT : PROMPT[factor]}
           {factor === "email-otp" && email !== undefined && codeSent !== false ? ` Sent to ${email}.` : ""}
         </Card.Description>
+        <AuthJourneyApp appName={appName} />
       </Card.Header>
       <Card.Content class='flex flex-col gap-6'>
         {error === undefined ? null : (

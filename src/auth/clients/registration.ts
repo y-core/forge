@@ -2,7 +2,7 @@ import { err, ok } from "../../result/result";
 import type { GuardResult } from "../../result/types";
 import { v } from "../../validation/validation";
 import { checkClientRedirectUri } from "./redirect";
-import type { ClientNameReason, ClientUrisRefusal } from "./types";
+import type { ClientAccessPolicy, ClientNameReason, ClientUrisRefusal } from "./types";
 
 /** The longest slug a client registers. */
 export const CLIENT_SLUG_MAX = 64;
@@ -22,9 +22,28 @@ export const CLIENT_URIS_MAX = 10;
 /** RFC 9110 §4.1 recommends at least 8000 octets; a registered URI is shorter by far, and fits what browsers carry. */
 export const CLIENT_URI_MAX = 2048;
 
+/** The longest role a grant or a client's default role holds. */
+export const CLIENT_ROLE_MAX = 32;
+
+// Each app matches a role in its own code, so it is held to one plain spelling.
+const CLIENT_ROLE_SHAPE = new RegExp(`^[a-z][a-z0-9_-]{0,${CLIENT_ROLE_MAX - 1}}$`);
+
+/** Each policy a client admits sign-ins under. @internal */
+export const CLIENT_ACCESS_POLICIES: readonly ClientAccessPolicy[] = ["invite", "open"];
+
 /** Whether `slug` is 1 to `CLIENT_SLUG_MAX` lowercase letters, digits and hyphens, opening and closing on a letter or digit. */
 export function isClientSlug(slug: string): boolean {
   return CLIENT_SLUG_SHAPE.test(slug);
+}
+
+/** Whether `role` is 1 to `CLIENT_ROLE_MAX` lowercase letters, digits, dashes and underscores, opening on a letter. */
+export function isClientRole(role: string): boolean {
+  return CLIENT_ROLE_SHAPE.test(role);
+}
+
+/** Whether `policy` names one of `CLIENT_ACCESS_POLICIES`. @internal */
+export function isClientAccessPolicy(policy: string): policy is ClientAccessPolicy {
+  return CLIENT_ACCESS_POLICIES.some((known) => known === policy);
 }
 
 /** Checks `name` holds more than whitespace and at most `CLIENT_NAME_MAX` characters. */
