@@ -39,7 +39,7 @@ export const EDGES: Record<string, Record<string, EdgeKind>> = {
     session: "value",
     "ui/contracts": "value",
   },
-  auth: { "crypto/keyring": "value", logging: "value", session: "value", "storage/db": "value" },
+  auth: { "crypto/keyring": "value", logging: "value", "services/mail": "type", session: "value", "storage/db": "value" },
   "auth/client": { auth: "value", http: "value", "ui/client": "value", "ui/core": "value" },
   "auth/issuer": {
     app: "type",
@@ -100,6 +100,8 @@ export const EDGES: Record<string, Record<string, EdgeKind>> = {
   "render/pdf/build": { "render/pdf": "value" },
   "render/pdf/fonts": { "render/pdf": "type" },
   security: { http: "value", logging: "value", relax: "value" },
+  "services/mail": { config: "value", logging: "value" },
+  "services/mail/dev": { logging: "value", relax: "value", "services/mail": "value" },
   session: { "crypto/keyring": "value", http: "value" },
   "storage/backup": { "storage/db": "value" },
   "storage/db": { http: "value", logging: "value" },

@@ -236,7 +236,24 @@ for the matching `AUTH_*` constant.
 
 ## Sending the codes and links yourself
 
-Forge ships the delivery contract and **no mailer**. Nothing is emailed until you implement one method:
+**`createMailAuthNotifier` is the notifier to reach for.** It mails each code, link and notice through a `MailTransport` from
+[`@y-core/forge/services/mail`][mail-readme], as plain text in forge's copy:
+
+```ts
+import { createMailAuthNotifier } from "@y-core/forge/auth";
+import { createCloudflareEmailTransport } from "@y-core/forge/services/mail";
+
+const notifier = createMailAuthNotifier(createCloudflareEmailTransport(env.EMAIL, { from: "auth@example.com" }), {
+  timeZone: "Africa/Johannesburg",
+});
+```
+
+`timeZone` (default `UTC`) is the zone expiry and notice times are written in, and an unknown zone throws when the notifier is built. `copy`
+replaces the subject and text for the messages you switch on, and `render` adds an html part, which is only ever yours: `auth` renders no
+markup. A failed send answers `AuthStoreError("unavailable", "notifier.send")`, logged as `auth.notify.failed` with the message kind and the
+failure class alone. In development, hand it the logging transport from `@y-core/forge/services/mail/dev`.
+
+To deliver some other way, implement the one method yourself:
 
 ```ts
 import { AuthStoreError, type AuthMessage, type AuthNotifier, type AuthStoreResult } from "@y-core/forge/auth";
@@ -1392,6 +1409,7 @@ the Workers binding ([`FORGE_ERRORS.md`][fe-3e] §3e, [`AUTH_FLOWS.md`][af-8] §
 [iv-4a]: ../../docs/INPUT_VALIDATION.md#4a-verifyturnstile--cloudflare-turnstile-captcha
 [keyring-readme]: ../crypto/keyring/README.md
 [keyring-rotate]: ../crypto/keyring/README.md#rotating-the-roots-keys
+[mail-readme]: ../services/mail/README.md
 [n-5h]: ../../docs/NAMESPACES.md#5h-auth--identity-and-only-the-domain-of-it
 [ram-1e]: ../../docs/ROUTING_AND_MIDDLEWARE.md#1e-the-unmatched-url
 [ram-3e]: ../../docs/ROUTING_AND_MIDDLEWARE.md#3e-applymiddlewarechain-canonical-chain-builder

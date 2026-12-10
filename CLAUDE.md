@@ -61,4 +61,5 @@ runs on Workers. `src/tooling/` is the build-time exception.
 | A build-time module | drives a builder: `src/tooling/assets`; is a builder: the namespace that owns the artifact | `ASSET_PIPELINE.md` §2c |
 | A relaxation that production shall not hold | a `*.dev.ts` behind a strict-by-default `#relax` import | `NAMESPACES.md` §5i |
 | An app secret recoverable at rest | `crypto/keyring`, not `auth` | `NAMESPACES.md` §5k |
+| A client for an external delivery service (mail, a binding or HTTP API called at request time) | a child of `services/`; a new provider is a transport inside its capability's child | `NAMESPACES.md` §5o |
 | A command, gate check, lint rule, release step, D1 verb | `src/tooling/*` — never Worker-reachable | `NAMESPACES.md` §5g |

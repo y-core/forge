@@ -597,6 +597,39 @@ describe("forge's own production barrels", () => {
   });
 });
 
+describe("the `services/mail` barrels, bundled for real", () => {
+  const FORGE_ROOT = resolve(import.meta.dir, "../../../..");
+
+  it("bundle nothing from `src/services/mail/dev/` and no arming check into a strict Worker using the mail transport", async () => {
+    const bundled = await bundleWorker(FORGE_ROOT, "tests/fixtures/dev-bundle-production/mail.ts", WRANGLER_CONDITIONS);
+    const inputs = Object.values(bundled.outputs).flatMap((output) =>
+      Object.entries(output.inputs)
+        .filter(([, { bytesInOutput }]) => bytesInOutput > 0)
+        .map(([input]) => input),
+    );
+
+    expect(inputs).toContain("src/services/mail/mailchannels.ts");
+    expect(inputs.filter((input) => input.startsWith("src/services/mail/dev/") || input === "src/relax/armed.ts")).toEqual([]);
+  });
+
+  it("resolve `@y-core/forge/services/mail/dev` only under `forge-dev`", async () => {
+    const root = gateFixtureRoot(
+      {
+        "src/worker.ts":
+          'import { createLoggingMailTransport } from "@y-core/forge/services/mail/dev";\nexport default { transport: createLoggingMailTransport() };\n',
+      },
+      "forge-mail-dev-",
+    );
+    roots.push(root);
+    mkdirSync(join(root, "node_modules", "@y-core"), { recursive: true });
+    symlinkSync(FORGE_ROOT, join(root, "node_modules", "@y-core", "forge"), "dir");
+
+    await expect(bundleWorker(root, "src/worker.ts", WRANGLER_CONDITIONS)).rejects.toThrow(/services\/mail\/dev/);
+    const dev = await bundleWorker(root, "src/worker.ts", [...WRANGLER_CONDITIONS, DEV_CONDITION]);
+    expect(Object.keys(dev.inputs).some((input) => input.endsWith("src/services/mail/dev/logging.ts"))).toBe(true);
+  });
+});
+
 describe("the `#relax` imports map, bundled for real", () => {
   const FORGE_ROOT = resolve(import.meta.dir, "../../../..");
   const ENTRY = "tests/fixtures/dev-relax/worker.ts";

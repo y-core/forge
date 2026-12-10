@@ -261,7 +261,12 @@ const TIERS: StepTiers = {
       sources: ["src"],
       crossings: TOOLING_CROSSINGS,
     }),
-    createDevBoundaryStep({ root: repoRoot, sources: ["src"], workerConfig: null, devOnlyDirs: ["src/relax", "src/testing"] }),
+    createDevBoundaryStep({
+      root: repoRoot,
+      sources: ["src"],
+      workerConfig: null,
+      devOnlyDirs: ["src/relax", "src/services/mail/dev", "src/testing"],
+    }),
     createSecretsBoundaryStep({
       root: repoRoot,
       sources: ["src", "!src/tooling", "!src/relax", "!src/testing"],

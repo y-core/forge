@@ -192,6 +192,7 @@ These look wrong and are correct.
 | A `navbar:filters` document event accepted from any script on the page | A ratified fail-open exception: `filters` repaints already-delivered items and never decides what a viewer may reach, so a forged event degrades presentation only — route guards are the enforcement point. The exception is written into [`UI_CLIENT_RUNTIME.md`][ucr-2b] §2b — [`BOUNDARIES.md`][b-5c] §5c |
 | A `forge:auth-signin-popup` `{ kind: "signed-in" }` message accepted from any script on the app's origin | A ratified fail-open exception: the signal only closes a pending opener's dialog and reloads it or dispatches its outcome event. The session is set by the callback alone and every route still decides access through its guards, so a forged signal degrades presentation only. The exception is written into [`AUTH_CENTRAL.md`][ac-2a] §2a — [`BOUNDARIES.md`][b-5c] §5c |
 | `ui/client/htmx` logging and carrying on when htmx's `extensions` allowlist leaves `forge-htmx` out | A ratified fail-open exception: `forge-htmx` is a layer under the renderer's removal of a `js:` request value, not the control, and a throw from a side-effect import would stop every module imported after it. Under enforced Trusted Types the unregistered policy fails closed. The exception is written into [`UI_CLIENT_RUNTIME.md`][ucr-4] §4 — [`HTMX.md`][h-7a] §7a, [`BOUNDARIES.md`][b-5c] §5c |
+| An armed `mail.deliver` record from `createLoggingMailTransport` holding recipients, subject and content | A ratified exception to the no-PII-in-logs invariant: in an armed development build the record is the delivery. The exception is written into [`NAMESPACES.md`][n-5o] §5o — [`BOUNDARIES.md`][b-4a] §4a |
 | A URL-valued `hx-*` attribute rendered verbatim beside an `href` collapsed to `"#"` | Deliberate: `sanitizeUrl`'s `"#"` is a live same-origin request once htmx fetches it, so sanitizing converts a refusal into a silent wrong request. Only a `js:` or `javascript:` request URL is touched, and it is dropped — [`HTMX.md`][h-7a] §7a |
 | A British spelling in a rule id or a canon-named term: `forge-sql-delete-authorised`, `namespace-design-behaviour-suffix`, `warden catalogue` and `CATALOGUE.md` | Not drift from [`PLAIN_LANGUAGE.md`][pl-11a] §11a, which keeps a name in code format as the code spells it and names `warden catalogue` itself. A rule id is permanent ([`AGENT_GUIDE.md`][ag-8] §8), and the canon's ids and warden's vocabulary are fleet decisions, so renaming any of them is a change to the canon rather than to forge |
 
@@ -270,6 +271,7 @@ closes the gap between forge's published a11y ids and its checked ones — the i
 [accessibility]: ../src/ui/design/reference/10-accessibility.md
 [ag-6c]: ../warden/canon/shared/AGENT_GUIDE.md#6c-decisions-versus-usage--the-readme-boundary
 [ag-8]: ../warden/canon/shared/AGENT_GUIDE.md#8-single-home-rule-and-the-source-of-truth-register
+[b-4a]: ../warden/canon/libs/BOUNDARIES.md#4a-the-prohibited-field-classes
 [b-5a]: ../warden/canon/libs/BOUNDARIES.md#5a-fail-closed-on-missing-critical-context
 [b-5c]: ../warden/canon/libs/BOUNDARIES.md#5c-recording-a-fail-open-exception
 [cb-2a]: ../warden/canon/apps/CONFIG_BASELINE.md#2a-the-shared-oxlint-base
@@ -304,6 +306,7 @@ closes the gap between forge's published a11y ids and its checked ones — the i
 [n-5b]: ./NAMESPACES.md#5b-uicore--ssr-components-only
 [n-5d]: ./NAMESPACES.md#5d-http--responses-headers-and-paths
 [n-5e]: ./NAMESPACES.md#5e-exported-factory-and-type-naming-convention
+[n-5o]: ./NAMESPACES.md#5o-services--clients-for-external-delivery-services
 [nd-2c]: ../warden/canon/libs/NAMESPACE_DESIGN.md#2c-granting-an-exemption
 [pl-11a]: ../warden/canon/shared/PLAIN_LANGUAGE.md#11a-spelling-is-us-english
 [ram-3f]: ./ROUTING_AND_MIDDLEWARE.md#3f-one-csrf-policy-per-app-verified-once

@@ -46,6 +46,8 @@ export type { EmailOtpOptions } from "./factors/types";
 export { createEmailOtpFactor } from "./factors/email-otp";
 export type { AuthStoreErrorCode } from "./types";
 export { AuthStoreError } from "./errors";
+export { createMailAuthNotifier } from "./notify/mail-notifier";
+export type { AuthMailCopy, MailAuthNotifierOptions } from "./notify/types";
 export { createAccessTokenStore } from "./stores/access-tokens";
 export { createAdminUserStore } from "./stores/admin-users";
 export { createCredentialStore } from "./stores/credentials";

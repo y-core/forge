@@ -22,6 +22,7 @@
   "forge": {
     "devOnly": [
       "./relax",
+      "./services/mail/dev",
       "./testing",
       "./testing/coverage",
       "./testing/d1",
@@ -339,6 +340,15 @@
       "types": "./src/security/mod.ts",
       "import": "./src/security/mod.ts"
     },
+    "./services/mail": {
+      "types": "./src/services/mail/mod.ts",
+      "import": "./src/services/mail/mod.ts"
+    },
+    "./services/mail/dev": {
+      "types": "./src/services/mail/dev/mod.ts",
+      "forge-dev": "./src/services/mail/dev/mod.ts",
+      "bun": "./src/services/mail/dev/mod.ts"
+    },
     "./session": {
       "types": "./src/session/mod.ts",
       "import": "./src/session/mod.ts"
@@ -572,6 +582,7 @@
     "src/result/",
     "src/router/",
     "src/security/",
+    "src/services/",
     "src/session/",
     "src/site/",
     "src/storage/",

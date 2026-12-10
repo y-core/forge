@@ -44,6 +44,7 @@ audience: internal
 - §5l `security` — webhook message authentication, by local ruling: why a body-reading signature check is transport-layer
 - §5m `html` — safe-markup primitives: what belongs here, and why it is a leaf below both `http` and `render`
 - §5n `security` — a shared-secret header check, by local ruling: why a check against one deployment secret is not an API key
+- §5o `services/` — external delivery service clients: admission, one capability per child, the dev subpath and its log exception
 - §7 Binding a subpath to its governance: a prose rule binds a subpath, and naming it does not
 
 ---
@@ -524,6 +525,53 @@ transport guard. `auth` would put a comparison that needs no session or key ring
 **A credential that names its caller is not this check.** One secret per caller, or one a caller is issued and can lose, is an API key and
 belongs in `auth` (§5h).
 
+### 5o. `services/` — clients for external delivery services
+
+**`services/` is a container, not a namespace.** Like `render/` and `storage/`, it owns no code and has no barrel or export entry; each child is
+its own namespace, classified, documented and gated separately. `@y-core/forge/services/mail` is its first child and, by this ruling, its only
+one until another external service is integrated. The countable trigger of [`NAMESPACE_DESIGN.md`][nd-5c] §5c is waived for the container.
+
+**A child of `services/` is a client for one external delivery service a Worker calls at request time, over HTTP or a Workers binding.** It
+returns a `Result` with a typed error, takes a caller `AbortSignal`, takes an injectable `fetch` where it uses HTTP, and logs status, code and
+error name only — never an address, a body or provider text ([`BOUNDARIES.md`][b-4a] §4a). What follows from the rule:
+
+- **A child is one capability behind one contract, not one provider.** `./services/mail` holds the `MailTransport` contract and one transport per
+  provider inside it: the Cloudflare Email Service `send_email` binding and MailChannels over HTTP. Another mail provider is another transport in
+  the same child, never a sibling.
+- **Build-time clients and browser code are not admitted.** A Cloudflare API call made from a command is `tooling/cf`'s (§5g); a browser controller
+  is `ui/client`'s (§5f).
+- **A client that is first a guard for another concern stays with that concern.** `form/turnstile.ts` calls an external API, and it stays in `form`
+  because what it answers is whether a submission may proceed.
+- **Beyond the primitives of §4c, a child imports only `config` and `logging`, each a declared edge.** No child imports `auth`, `http` or a
+  renderer: a message arrives already rendered, and what the caller does with a failure is the caller's. Each edge is declared in
+  `config/namespaces.ts` by the change that adds its import, because the graph gate fails a declared edge no source uses (§4b).
+
+**A child's development stand-ins are published on its own `/dev` subpath, which only a development build resolves.** `./services/mail/dev` maps
+`types`, `forge-dev` and `bun` and no `default`, the shape of `./relax` (§5i), so a Worker bundled without `forge-dev` fails to resolve it. It
+targets `src/services/mail/dev/mod.ts`, a directory of its own, because `validate-dev-bundle` forbids the whole directory a dev-only export points
+into and the strict transports beside it must stay bundleable. `forge.devOnly` lists `./services/mail/dev`, so `validate-dev-boundary` holds an
+app's value import of it to a `*.dev.ts` module, and the step's `devOnlyDirs` lists `src/services/mail/dev`. A stand-in whose output reveals a
+message routes that output through `whenArmed`, so a stand-in a strict path reaches by mistake reveals nothing. A `/dev` child takes two edges
+beyond the imports above, both at value: `services/mail/dev` reaches `services/mail`, because a stand-in holds a message to the same validator and
+answers the same error class a real transport does, and `relax`, for `whenArmed`.
+
+**The armed `mail.deliver` record of `createLoggingMailTransport` is the one exception to [`BOUNDARIES.md`][b-4a] §4a in `services/`.** In a build
+armed for development, that record holds the recipients' addresses, the subject, the text, the html and the attachment filenames, because the record
+is the delivery: a developer reads a sign-in code from it instead of a mailbox. The exception holds under three conditions together. The module is
+published only on `./services/mail/dev`, which a Worker bundled without `forge-dev` cannot resolve. The revealing branch runs only through
+`whenArmed`, and an unarmed run writes the recipient count and the message size alone. An armed build is never deployed ([`BUILD_TOOLING.md`][bt-8b]
+§8b). Key-name redaction does not mask the record, since `to`, `subject` and `text` are no redaction stem, and no masking is wanted where the
+content is the point; the conditions above, not redaction, are the control. No other `services/` record, and no strict transport's record, holds an
+address or content.
+
+**The edge from `auth` is one-way and type-only.** `createMailAuthNotifier` mails through a `MailTransport` the app hands it and imports only its
+types, so `auth → services/mail` is a `type` edge and `auth` takes no runtime dependency on mail. `services/mail` never imports `auth`: mail that is
+not about sign-in, such as a contact form or a staff notice, is sent through the same transport.
+
+**Rejected placements.** `render/email` would hold a transport in a renderer's container (§5j) and give `auth`, which renders no markup (§5h), an
+edge into `render`. Splitting templates from transport leaves the template half with nothing to hold. A mailer inside `auth` would strand every
+message that is not about identity.
+
 ---
 
 ## 7. Binding a subpath to its governance
@@ -533,8 +581,9 @@ not tell them which rule decides what may go in there, what may not, and what th
 table row is governed by nothing, however complete the table looks.
 
 **Every published subpath is bound by at least one prose rule, or is declared exempt with its reason.** A rule binds a subpath by naming it in
-prose: `./ui/client` is bound by §5f, `./http` by §5d, `./tooling/*` by §5g. An exemption is as good as a rule when the reason is stated — the
-`./render/jsx/jsx-runtime` family is written by the compiler and reached by no author, so no rule about what belongs there could be acted on.
+prose: `./ui/client` is bound by §5f, `./http` by §5d, `./tooling/*` by §5g, `./services/mail` and `./services/mail/dev` by §5o. An exemption is as
+good as a rule when the reason is stated — the `./render/jsx/jsx-runtime` family is written by the compiler and reached by no author, so no rule
+about what belongs there could be acted on.
 
 **Existence only.** The reconciliation runs both ways — every subpath has a rule, and every rule names a live subpath — and it asks nothing about
 whether the rule is any good. Adequacy is a judgment a check cannot make, and a check that pretended to make it would be trusted for a guarantee it
@@ -557,9 +606,11 @@ second repository needs it.
 [b-2a]: ../warden/canon/libs/BOUNDARIES.md#2a-what-belongs-at-the-transport-layer
 [b-2b]: ../warden/canon/libs/BOUNDARIES.md#2b-what-does-not
 [b-2c]: ../warden/canon/libs/BOUNDARIES.md#2c-why-identity-is-application-layer
+[b-4a]: ../warden/canon/libs/BOUNDARIES.md#4a-the-prohibited-field-classes
 [bt-2i]: ./BUILD_TOOLING.md#2i-checks-are-functions-not-scripts
 [bt-2n]: ./BUILD_TOOLING.md#2n-a-node-reached-export-is-declared-under-forgenode
 [bt-8]: ./BUILD_TOOLING.md#8-an-apps-development-relaxations
+[bt-8b]: ./BUILD_TOOLING.md#8b-an-armed-build-is-never-deployed
 [cf-readme]: ../src/tooling/cf/README.md#running-the-app-locally
 [cr]: ../warden/canon/shared/CODE_RULES.md
 [cr-1d]: ../warden/canon/shared/CODE_RULES.md#1d-factory-verbs-and-bare-constructors

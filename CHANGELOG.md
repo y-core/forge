@@ -1447,6 +1447,18 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Added
 
+- **`@y-core/forge/services/mail` sends email from a Worker behind one `MailTransport` contract.** `createCloudflareEmailTransport` sends
+  through a Cloudflare Email Service `send_email` binding and `createMailChannelsTransport` posts to MailChannels. Each answers a `Result`
+  whose `MailDeliveryError.failure` (`invalid`, `rejected`, `unavailable` or `unknown`) says whether a retry is safe, and logs no address or
+  content. A message is checked before sending against `MAIL_LIMITS` and the header-injection rules. `sendMailToEach` sends each `to` address
+  its own copy and reports failures by index, and `createMailChannelsConfigSchema` validates MailChannels' settings as a required config group
+  ([`src/services/mail/README.md`](src/services/mail/README.md)).
+- **`createMailAuthNotifier` in `@y-core/forge/auth` is an `AuthNotifier` over a `MailTransport`.** It mails every code, link and security
+  notice as plain text in forge's copy, in the `timeZone` you name; `copy` replaces the text and `render` adds your html. A failed send
+  answers `AuthStoreError("unavailable", "notifier.send")` ([`src/auth/README.md`](src/auth/README.md)).
+- **`@y-core/forge/services/mail/dev`, a dev-only subpath, holds `createLoggingMailTransport` and `createRecordingMailTransport`.** The first
+  writes each message to the log, in full only in an armed build; the second keeps each message for a test to assert on. A Worker bundled
+  without `forge-dev` cannot resolve it ([`NAMESPACES.md`](docs/NAMESPACES.md) §5o).
 - **An app in central mode can sign in through a popup while its page stays in place.** `defineAuthRelyingRoutes` mounts
   `GET /signin/popup` beside `GET /signin`, and its sign-in's callback answers a page that signals the opener over a same-origin
   `BroadcastChannel` instead of redirecting. `@y-core/forge/auth/client` registers the `auth-signin-popup` scope, whose contract
