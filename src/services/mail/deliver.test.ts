@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { captureLogs } from "../../testing/logs";
+import { captureLogs, lateLandingLogger } from "../../testing/logs";
 import { MAIL_TIMEOUT_MS, createMailDeadline, reportMailFailure } from "./deliver";
 
 describe("createMailDeadline", () => {
@@ -29,9 +29,9 @@ describe("createMailDeadline", () => {
 });
 
 describe("reportMailFailure", () => {
-  it("logs one record naming the thrown error's name only, and answers the error", () => {
+  it("logs one record naming the thrown error's name only, and answers the error", async () => {
     const logs = captureLogs();
-    const result = reportMailFailure(logs.logger, "mailchannels", "unknown", { status: null }, new TypeError("to alice@example.com"));
+    const result = await reportMailFailure(logs.logger, "mailchannels", "unknown", { status: null }, new TypeError("to alice@example.com"));
 
     expect(result.ok ? null : result.error.failure).toBe("unknown");
     expect(logs.records.map((record) => [record.level, record.message, record.data])).toEqual([
@@ -39,9 +39,16 @@ describe("reportMailFailure", () => {
     ]);
   });
 
-  it("names a thrown non-error by its type", () => {
+  it("names a thrown non-error by its type", async () => {
     const logs = captureLogs();
-    reportMailFailure(logs.logger, "dev", "unknown", {}, "a string");
+    await reportMailFailure(logs.logger, "dev", "unknown", {}, "a string");
     expect(logs.records[0]?.data?.thrown).toBe("string");
+  });
+
+  it("answers only after an asynchronous channel has written the record", async () => {
+    const late = lateLandingLogger();
+    await reportMailFailure(late.logger, "mailchannels", "unknown", { status: 503 });
+    late.landed.push("answered");
+    expect(late.landed).toEqual(["mail.send.failed", "answered"]);
   });
 });

@@ -1838,6 +1838,10 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Fixed
 
+- **`createMailAuthNotifier`, `createCloudflareEmailTransport` and `createMailChannelsTransport` flush their logger before a failed `send`
+  settles, and `createLoggingMailTransport` before every `send` settles**, so an `auth.notify.failed`, `mail.send.failed` or `mail.deliver`
+  record on an asynchronous channel such as `createKvLogChannel` is written by the time the result arrives. Each defaults to its own logger,
+  which the calling flow's flush did not cover.
 - **`forge assets` writes a `_headers` rule for each file a `site` block emits**, `/robots.txt` and `/sitemap.xml` at the path the site
   `outDir` serves them from, with `Cache-Control: no-cache` and the asset security headers. A site file excluded from
   `assets.run_worker_first` is served by the assets binding alone, so it went out with no HSTS, `nosniff` or CSP.

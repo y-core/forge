@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { captureLogs } from "../../testing/logs";
+import { captureLogs, lateLandingLogger } from "../../testing/logs";
 import { createMailChannelsPayload, createMailChannelsTransport, MAILCHANNELS_API_URL, parseRetryAfter } from "./mailchannels";
 import type { MailFetch, MailMessage } from "./types";
 
@@ -198,6 +198,15 @@ describe("createMailChannelsTransport", () => {
       { provider: "mailchannels", failure: "unknown", status: null, code: null, thrown: "TypeError" },
       { provider: "mailchannels", failure: "invalid", status: null, code: "no-subject" },
     ]);
+  });
+
+  it("settles on a failure only after an asynchronous channel has written `mail.send.failed`", async () => {
+    const late = lateLandingLogger();
+    const { fetch } = createFetch(() => new Response(null, { status: 503 }));
+    const result = await createMailChannelsTransport(CONFIG, { fetch, logger: late.logger }).send(MESSAGE);
+    late.landed.push("settled");
+    expect(result.ok).toBe(false);
+    expect(late.landed).toEqual(["mail.send.failed", "settled"]);
   });
 });
 

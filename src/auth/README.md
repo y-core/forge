@@ -320,7 +320,8 @@ failures, to the request logger, or to the console without one; its `logger` opt
 
 **Deferred work flushes its logger before it settles**, so the promise handed to `defer` also covers the writes of an asynchronous channel such
 as `createKvLogChannel`. A flow flushes only its own logger, so give a hand-built factor the same logger as the flows that call it. Otherwise the
-lines the factor writes during their deferred work are not awaited.
+lines the factor writes during their deferred work are not awaited. `createMailAuthNotifier` flushes its own logger too, so its
+`auth.notify.failed` line is written even when it does not share the flows' logger.
 
 ---
 

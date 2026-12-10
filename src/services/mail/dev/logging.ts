@@ -6,7 +6,7 @@ import { readMailAddress, validateMailMessage } from "../message";
 import type { MailMessage, MailResult, MailTransport } from "../types";
 import type { LoggingMailTransportOptions } from "./types";
 
-/** Builds the dev transport that logs each message: the whole message when armed, only its recipient count and size when not. @public */
+/** Builds the dev transport that logs each message: the whole message when armed, only its recipient count and size when not, and flushes before `send` answers. @public */
 export function createLoggingMailTransport(options: LoggingMailTransportOptions = {}): MailTransport {
   return createLoggingMailTransportWith(options, isDevBuildArmed);
 }
@@ -28,9 +28,11 @@ export function createLoggingMailTransportWith(options: LoggingMailTransportOpti
       const validated = validateMailMessage({ ...message, from: message.from ?? from }, "dev");
       if (!validated.ok) {
         logger.error("mail.send.failed", { provider: "dev", failure: "invalid", status: null, code: validated.error.code });
+        await logger.flush();
         return validated;
       }
       write(validated.data);
+      await logger.flush();
       return ok({ provider: "dev", messageId: null });
     },
   };

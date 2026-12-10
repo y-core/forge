@@ -6,8 +6,9 @@ import type { LogRecord } from "../../logging/types";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
 import { generateUuidv7 } from "../../storage/db/uuid";
+import { lateLandingLogger } from "../../testing/logs";
 import { AuthStoreError } from "../errors";
-import { createFakeFactorCaller, lateLandingLogger } from "../factors/factors.fixture";
+import { createFakeFactorCaller } from "../factors/factors.fixture";
 import { createFactorRegistry } from "../factors/registry";
 import type {
   AuthFactorCaller,

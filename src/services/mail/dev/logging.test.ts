@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { captureLogs } from "../../../testing/logs";
+import { captureLogs, lateLandingLogger } from "../../../testing/logs";
 import type { MailMessage } from "../types";
 import { createLoggingMailTransport, createLoggingMailTransportWith, measureMailBytes } from "./logging";
 
@@ -54,6 +54,16 @@ describe("createLoggingMailTransport", () => {
   it("rejects when the caller aborts", async () => {
     const transport = createLoggingMailTransportWith({ logger: captureLogs().logger }, () => true);
     await expect(transport.send(MESSAGE, { signal: AbortSignal.abort() })).rejects.toThrow();
+  });
+
+  it.each([
+    ["a delivered message", MESSAGE, "mail.deliver"],
+    ["an invalid message", { ...MESSAGE, subject: "a\nb" }, "mail.send.failed"],
+  ] as const)("settles on %s only after an asynchronous channel has written its record", async (_, message, landed) => {
+    const late = lateLandingLogger();
+    await createLoggingMailTransportWith({ logger: late.logger }, () => true).send(message);
+    late.landed.push("settled");
+    expect(late.landed).toEqual([landed, "settled"]);
   });
 });
 

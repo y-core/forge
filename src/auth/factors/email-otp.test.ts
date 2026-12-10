@@ -6,6 +6,7 @@ import { createLogger } from "../../logging/logger";
 import type { Logger, LogRecord } from "../../logging/types";
 import { err, ok } from "../../result/result";
 import { generateUuidv7 } from "../../storage/db/uuid";
+import { lateLandingLogger } from "../../testing/logs";
 import { AuthStoreError } from "../errors";
 import { redactSigninReason } from "../flows/signin";
 import { importAuthKeyRing } from "../keys/ring";
@@ -15,7 +16,7 @@ import type { AuthSqlite } from "../stores/schema.fixture";
 import type { AuthMessage, AuthNotifier, NonceStore, OtpState, OtpStateStore } from "../types";
 import { createEmailOtpFactor } from "./email-otp";
 import { decodeAuthOtpUnlockToken } from "./email-otp-unlock";
-import { createFakeFactorCaller, installTimingProbe, lateLandingLogger } from "./factors.fixture";
+import { createFakeFactorCaller, installTimingProbe } from "./factors.fixture";
 import type { TimingProbeHandle } from "./factors.fixture";
 
 const SECRET = "17bd3b2b6521b7cfde60fad521de43d2860704680c51641152e6e05aa786d162";

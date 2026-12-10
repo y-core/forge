@@ -15,17 +15,18 @@ export function createMailDeadline(
   return { deadline, signal: callerSignal ? AbortSignal.any([deadline, callerSignal]) : deadline };
 }
 
-/** Logs one `mail.send.failed` record of provider, failure, status, code and thrown name — never content — and answers the error. @internal */
-export function reportMailFailure(
+/** Logs one `mail.send.failed` record of provider, failure, status, code and thrown name — never content — and flushes before it answers the error. @internal */
+export async function reportMailFailure(
   logger: Logger,
   provider: MailProvider,
   failure: MailFailure,
   details: MailDeliveryErrorDetails = {},
   thrown?: unknown,
-): MailResult {
+): Promise<MailResult> {
   const error = new MailDeliveryError(failure, provider, details);
   const record: Record<string, unknown> = { provider, failure, status: error.status, code: error.code };
   if (thrown !== undefined) record.thrown = thrown instanceof Error ? thrown.name : typeof thrown;
   logger.error("mail.send.failed", record);
+  await logger.flush();
   return err(error);
 }

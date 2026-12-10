@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { captureLogs } from "../../testing/logs";
+import { captureLogs, lateLandingLogger } from "../../testing/logs";
 import { classifyCloudflareError, createCloudflareEmailMessage, createCloudflareEmailTransport } from "./cloudflare";
 import type { CloudflareEmailMessage, MailMessage, SendEmailBinding } from "./types";
 
@@ -183,5 +183,16 @@ describe("createCloudflareEmailTransport", () => {
       { provider: "cloudflare", failure: "unknown", status: null, code: "E_DELIVERY_FAILED", thrown: "Error" },
       { provider: "cloudflare", failure: "invalid", status: null, code: "malformed", thrown: "TypeError" },
     ]);
+  });
+
+  it("settles on a failure only after an asynchronous channel has written `mail.send.failed`", async () => {
+    const late = lateLandingLogger();
+    const { binding } = createBinding(async () => {
+      throw codedError("E_DELIVERY_FAILED");
+    });
+    const result = await createCloudflareEmailTransport(binding, { from: "app@example.com" }, { logger: late.logger }).send(MESSAGE);
+    late.landed.push("settled");
+    expect(result.ok).toBe(false);
+    expect(late.landed).toEqual(["mail.send.failed", "settled"]);
   });
 });

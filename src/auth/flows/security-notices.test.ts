@@ -3,8 +3,8 @@ import { describe, expect, it } from "bun:test";
 import { createLogger } from "../../logging/logger";
 import type { LogRecord } from "../../logging/types";
 import { err, ok } from "../../result/result";
+import { lateLandingLogger } from "../../testing/logs";
 import { AuthStoreError } from "../errors";
-import { lateLandingLogger } from "../factors/factors.fixture";
 import type { AuthMessage, AuthNotifier, AuthSecurityNotice } from "../types";
 import { createSecurityNotices } from "./security-notices";
 

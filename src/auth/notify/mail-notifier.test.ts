@@ -1,7 +1,11 @@
 import { describe, expect, it } from "bun:test";
 
+import { err } from "../../result/result";
 import { createRecordingMailTransport } from "../../services/mail/dev/recording";
-import { captureLogs } from "../../testing/logs";
+import { MailDeliveryError } from "../../services/mail/errors";
+import { createMailChannelsTransport } from "../../services/mail/mailchannels";
+import type { MailTransport } from "../../services/mail/types";
+import { captureLogs, lateLandingLogger } from "../../testing/logs";
 import { AuthStoreError } from "../errors";
 import type { AuthMessage } from "../types";
 import { createMailAuthNotifier } from "./mail-notifier";
@@ -77,5 +81,26 @@ describe("createMailAuthNotifier", () => {
 
   it("rejects when the flow's signal is already aborted", async () => {
     await expect(createMailAuthNotifier(createRecordingMailTransport()).send(otpMessage, AbortSignal.abort())).rejects.toThrow();
+  });
+
+  it("settles on a failed send only after an asynchronous channel has written `auth.notify.failed`", async () => {
+    const late = lateLandingLogger();
+    const rejecting: MailTransport = { provider: "dev", send: async () => err(new MailDeliveryError("rejected", "dev")) };
+    const result = await createMailAuthNotifier(rejecting, { logger: late.logger }).send(otpMessage, live());
+    late.landed.push("settled");
+    expect(result.ok).toBe(false);
+    expect(late.landed).toEqual(["auth.notify.failed", "settled"]);
+  });
+
+  it("still awaits the notifier's record on a logger the transport has already flushed", async () => {
+    const late = lateLandingLogger();
+    const { logger } = late;
+    const transport = createMailChannelsTransport(
+      { apiKey: "mc-key", from: "sender@example.com" },
+      { fetch: async () => new Response(null, { status: 400 }), logger },
+    );
+    await createMailAuthNotifier(transport, { logger }).send(otpMessage, live());
+    late.landed.push("settled");
+    expect(late.landed).toEqual(["mail.send.failed", "auth.notify.failed", "settled"]);
   });
 });

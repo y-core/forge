@@ -105,7 +105,8 @@ transport in [`./dev`][dev-readme].
 code and, for a thrown error, its name. There is no success record. The transport never reads the provider's response body, which echoes
 the addresses and content it refused, and an error's message is fixed per failure class, so logging the error is safe too.
 
-**The default logger is not your request logger.** Pass `logger` to put the failure record on your request's log.
+**The default logger is not your request logger.** Pass `logger` to put the failure record on your request's log. A transport flushes its
+logger before a failed `send` settles, so the failure record on an asynchronous channel is written by the time the result arrives.
 
 ---
 

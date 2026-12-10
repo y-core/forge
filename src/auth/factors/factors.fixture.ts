@@ -1,5 +1,3 @@
-import { createLogger } from "../../logging/logger";
-import type { Logger } from "../../logging/types";
 import { ok } from "../../result/result";
 import type { AuthChallenge, ChallengeStore } from "../types";
 import type { AuthFactorCaller } from "./types";
@@ -51,15 +49,6 @@ export function createFakeFactorCaller(
   sessionTokenHash: Uint8Array<ArrayBuffer> | null = null,
 ): AuthFactorCaller {
   return { binding, sessionTokenHash };
-}
-
-/** A logger whose channel lands each write a macrotask later, as a KV channel does, listing the message of every write that has landed. @internal */
-export function lateLandingLogger(): { readonly logger: Logger; readonly landed: string[] } {
-  const landed: string[] = [];
-  const logger = createLogger("auth", {
-    channels: [{ write: (record) => new Promise<void>((resolve) => setTimeout(() => resolve(void landed.push(record.message)), 0)) }],
-  });
-  return { logger, landed };
 }
 
 /** A challenge store held in memory, ignoring lifetimes, whose `take` removes what it answers as the real store's does. @internal */
