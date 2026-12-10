@@ -1,6 +1,8 @@
 import { describe, expect, it } from "bun:test";
 
 import {
+  collectExportOwners,
+  findBarrelTarget,
   findPublicSymbols,
   parseBarrelExportNames,
   parseBarrelExports,
@@ -405,5 +407,39 @@ describe("barrel-parse — every declaration form an export can lead", () => {
       "walk",
       "Shape",
     ]);
+  });
+});
+
+describe("findBarrelTarget() — the source module an exports entry names", () => {
+  it("takes a string entry that is TypeScript, and the import or types target of a conditional one", () => {
+    expect(findBarrelTarget("./src/a/mod.ts")).toBe("./src/a/mod.ts");
+    expect(findBarrelTarget({ import: "./src/b/mod.tsx", types: "./src/b/mod.d.ts" })).toBe("./src/b/mod.tsx");
+    expect(findBarrelTarget({ import: "./dist/c.js", types: "./src/c/types.d.ts" })).toBe("./src/c/types.d.ts");
+  });
+
+  it("answers undefined for an entry that names no TypeScript module", () => {
+    expect(findBarrelTarget("./styles/base.css")).toBeUndefined();
+    expect(findBarrelTarget({ workerd: "./src/w.ts" })).toBeUndefined();
+  });
+});
+
+describe("collectExportOwners() — which subpaths export each name", () => {
+  const sources: Record<string, string> = {
+    "./src/a/mod.ts": 'export { make, type Made } from "./make";\nexport { shared } from "./shared";',
+    "./src/b/mod.ts": 'export { shared as shared } from "../a/shared";\nexport function only() {}',
+  };
+  const read = (target: string): string | undefined => sources[target];
+
+  it("maps each consumer-importable name to every key that exports it", () => {
+    const owners = collectExportOwners({ "./a": "./src/a/mod.ts", "./b": { import: "./src/b/mod.ts" } }, read);
+    expect(Object.fromEntries(owners)).toEqual({ make: ["./a"], Made: ["./a"], shared: ["./a", "./b"], only: ["./b"] });
+  });
+
+  it("skips wildcard keys, declaration files, non-TypeScript entries and targets the reader cannot answer", () => {
+    const owners = collectExportOwners(
+      { "./star/*": "./src/a/mod.ts", "./decl": "./src/a/mod.d.ts", "./css": "./a.css", "./gone": "./src/gone/mod.ts" },
+      read,
+    );
+    expect(owners.size).toBe(0);
   });
 });

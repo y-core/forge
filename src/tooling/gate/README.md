@@ -671,6 +671,29 @@ if (result.ok) console.log(result.data);
 [`BUILD_TOOLING.md`][bt-2d] §2d owns the heading grammar that a parse holds a changelog to, what makes `unreleased.empty` true, and the round-trip
 guarantee. The compare link is omitted when `compareUrlBase` is absent or no earlier released version exists.
 
+**`createChangelogCoverageStep` holds `[Unreleased]` to the public surface a change touches.** It compares the `exports` keys and each barrel's
+names at `HEAD` with the working tree's, and fails each subpath or name added or removed that the `[Unreleased]` body does not name. It reads
+`HEAD` through git, so the root has to sit in a work tree; a tree whose surface matches `HEAD` passes as a no-op.
+
+```ts
+import { createChangelogCoverageStep, createDocSymbolsStep } from "@y-core/forge/tooling/gate";
+
+const coverage = createChangelogCoverageStep({ root, packageName: "@acme/kit" });
+const symbols = createDocSymbolsStep({
+  root,
+  exports,
+  docs: ["docs", "src/README.md"],
+  sources: ["src"], // a declaration here resolves a citation of an internal function
+  changelog: "CHANGELOG.md",
+  releaseTagPrefix: "v", // a name the newest release tag exported resolves a changelog citation of its removal
+  documentedNonExports: new Map([["createTestHarness", "wrangler's API"]]),
+});
+```
+
+**`createDocSymbolsStep` fails a cited symbol that does not exist.** A bare camelCase identifier in an inline code span that opens with a verb of
+`DOC_SYMBOL_VERBS` reads as a callable, and it has to resolve to a barrel export, a fence of the same document, a source declaration or an entry
+of `documentedNonExports`. `reportOnly: true` reports each hit as a warning, for a triage before the row fails.
+
 For versions on their own, parse with `parseSemVer`; the other semver functions work over what it returns.
 
 ```ts

@@ -5,6 +5,8 @@ import { join } from "node:path";
 
 import {
   createAssetManifestStep,
+  createChangelogCoverageStep,
+  createDocSymbolsStep,
   createAssetRootStep,
   createBrowserStep,
   createBrowserRequirement,
@@ -119,6 +121,26 @@ describe("builders — the two step kinds", () => {
       "validate-asset-manifest",
       "validate-faded-text",
     ]);
+  });
+});
+
+describe("createChangelogCoverageStep()", () => {
+  it("declares no watches, since it reads every exports target and git's HEAD, so --affected never skips it", () => {
+    expect(createChangelogCoverageStep({ root: "/nowhere", packageName: "@acme/kit" }).watches).toBeUndefined();
+  });
+});
+
+describe("createDocSymbolsStep()", () => {
+  it("watches package.json, every barrel target of any name, the docs, the sources and the changelog", () => {
+    const step = createDocSymbolsStep({
+      root: "/nowhere",
+      exports: { "./a": "./src/a/mod.ts", "./h": { import: "./src/testing/harness.ts" }, "./css": "./a.css" },
+      docs: ["docs"],
+      sources: ["config"],
+      changelog: "CHANGELOG.md",
+    });
+
+    expect(step.watches).toEqual(["package.json", "src/a/mod.ts", "src/testing/harness.ts", "docs/**/*.md", "config", "config/**", "CHANGELOG.md"]);
   });
 });
 

@@ -1,4 +1,5 @@
 import { maskSourceComments } from "./source-scan";
+import type { ExportsMap } from "./types";
 
 const EXPORT_STAR_RE = /(?<![\w$])export\s*(?:type\s*)?\*(?:\s*as\s+[A-Za-z_$][\w$]*)?\s*from\s*["']/;
 
@@ -256,4 +257,22 @@ export function findPublicSymbols(source: string): string[] {
     }
   }
   return found;
+}
+
+/** The source module an `exports` entry resolves to — the first `.ts`/`.tsx` of the string, `import` or `types` target — or `undefined` when it names none. */
+export function findBarrelTarget(entry: ExportsMap[string]): string | undefined {
+  return (typeof entry === "string" ? [entry] : [entry.import, entry.types]).find((path) => path !== undefined && /\.tsx?$/.test(path));
+}
+
+/** Every name a consumer can import, mapped to the `exports` keys that export it; `read` answers a target's source, `undefined` where none is there, and wildcard and `.d.ts` entries are skipped. @public */
+export function collectExportOwners(exports: ExportsMap, read: (target: string) => string | undefined): Map<string, string[]> {
+  const owners = new Map<string, string[]>();
+  for (const [key, entry] of Object.entries(exports)) {
+    const target = findBarrelTarget(entry);
+    if (target === undefined || key.includes("*") || target.endsWith(".d.ts")) continue;
+    const source = read(target);
+    if (source === undefined) continue;
+    for (const name of parseConsumerExportNames(source)) owners.set(name, [...(owners.get(name) ?? []), key]);
+  }
+  return owners;
 }

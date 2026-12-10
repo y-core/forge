@@ -6,8 +6,10 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { importClosure } from "../assets/closure";
 import { checkAssetManifest } from "./checks/asset-manifest";
 import { checkAssetRoot } from "./checks/asset-root";
+import { findBarrelTarget } from "./checks/barrel-parse";
 import { checkBundle, checkNodeExports, hasEsbuild } from "./checks/bundle";
 import { checkBundleShadows } from "./checks/bundle-shadow";
+import { checkChangelogCoverage } from "./checks/changelog-coverage";
 import { checkClassGroups } from "./checks/class-groups";
 import { checkClassOrder } from "./checks/class-order";
 import { checkClassTokens } from "./checks/class-tokens";
@@ -28,6 +30,7 @@ import { checkDesignScale } from "./checks/design-scale";
 import { hasTailwind } from "./checks/design-system";
 import { checkDevBoundary } from "./checks/dev-boundary";
 import { checkDevBundle } from "./checks/dev-bundle";
+import { checkDocSymbols } from "./checks/doc-symbols";
 import { checkExports } from "./checks/exports";
 import { checkExposure } from "./checks/exposure";
 import { checkFadedText } from "./checks/faded-text";
@@ -51,6 +54,7 @@ import { checkStubGlobals } from "./checks/stub-globals";
 import { checkTestImports } from "./checks/test-imports";
 import type { AssetManifestCheckOptions } from "./checks/types";
 import type { AssetRootCheckOptions } from "./checks/types";
+import type { ChangelogCoverageCheckOptions } from "./checks/types";
 import type { ServiceWorkerCheckOptions } from "./checks/types";
 import type { BundleCheckOptions, BundleShadowCheckOptions, IccProfileCheckOptions, NodeExportsCheckOptions } from "./checks/types";
 import type { ClassGroupsCheckOptions } from "./checks/types";
@@ -72,6 +76,7 @@ import type { DeclaredImportsCheckOptions } from "./checks/types";
 import type { DeployUnarmedCheckOptions } from "./checks/types";
 import type { DevBoundaryCheckOptions } from "./checks/types";
 import type { DevBundleCheckOptions } from "./checks/types";
+import type { DocSymbolsCheckOptions } from "./checks/types";
 import type { ExportsCheckOptions } from "./checks/types";
 import type { ExposureCheckOptions } from "./checks/types";
 import type { ImportBoundaryCheckOptions } from "./checks/types";
@@ -462,6 +467,28 @@ export function createDbSteps(
 /** Audits the `exports` map against what is on disk and what is published. @public */
 export function createExportsStep(config: ExportsCheckOptions, options: StepOptions = {}): CheckStep {
   return createCheckStep("validate-exports", () => checkExports(config), options);
+}
+
+/** Fails each public name or subpath changed since `HEAD` that the changelog's `[Unreleased]` body does not name. @public */
+export function createChangelogCoverageStep(config: ChangelogCoverageCheckOptions, options: StepOptions = {}): CheckStep {
+  // No watches: it reads every `exports` target, of any name, and git's HEAD, which no path list bounds.
+  return createCheckStep("validate-changelog-coverage", () => checkChangelogCoverage(config), options);
+}
+
+/** Fails each verb-prefixed identifier a document cites that nothing exports, declares or exempts. @public */
+export function createDocSymbolsStep(config: DocSymbolsCheckOptions, options: StepOptions = {}): CheckStep {
+  const barrels = Object.values(config.exports).flatMap((entry) => findBarrelTarget(entry)?.replace(/^\.\//, "") ?? []);
+  return createCheckStep("validate-doc-symbols", () => checkDocSymbols(config), options, {
+    watches: [
+      ...new Set([
+        "package.json",
+        ...barrels,
+        ...deriveMarkdownWatches(config.docs),
+        ...deriveSourceWatches(config.sources ?? []),
+        ...(config.changelog === undefined ? [] : [config.changelog]),
+      ]),
+    ],
+  });
 }
 
 /** Diffs the observed cross-namespace imports against the declared graph. @public */

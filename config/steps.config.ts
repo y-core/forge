@@ -10,6 +10,7 @@ import {
   createClassGroupsStep,
   createClassOrderStep,
   createClassTokensStep,
+  createChangelogCoverageStep,
   createCoLocationStep,
   createCommentBudgetStep,
   createConfigFileStep,
@@ -23,6 +24,7 @@ import {
   createDesignScaleStep,
   createDeclaredImportsStep,
   createDevBoundaryStep,
+  createDocSymbolsStep,
   createExportsStep,
   createFakeNamesStep,
   createFadedTextStep,
@@ -70,6 +72,7 @@ import {
   CN_FIXTURE_SPECS,
   CO_LOCATION_EXEMPT,
   DESIGN_CORPUS_EXCLUDED,
+  DOC_SYMBOL_NON_EXPORTS,
   LICENSE_HEADERS,
   SEALED_INTERNAL,
   SURFACE_SPECS,
@@ -133,6 +136,8 @@ const readmeFences = resolveSources(
 const WORKERS_GLOBALS = [...new Set(bindingRegistry.map((binding) => binding.tsType).filter((type) => /^[A-Z]\w*$/.test(type)))];
 
 const docFences = resolveSources(repoRoot, ["docs"], (name) => name.endsWith(".md"));
+
+const sourceReadmes = resolveSources(repoRoot, ["src"], (name) => name === "README.md");
 
 const workerFences = createDocFencesStep({
   root: repoRoot,
@@ -324,6 +329,16 @@ const TIERS: StepTiers = {
       },
     },
     createChangelogStep({ root: repoRoot, packageVersion: pkg.version }),
+    createChangelogCoverageStep({ root: repoRoot, packageName: pkg.name }),
+    createDocSymbolsStep({
+      root: repoRoot,
+      exports: EXPORTS,
+      docs: ["docs", ...sourceReadmes],
+      sources: ["src", "warden/src", "config"],
+      changelog: "CHANGELOG.md",
+      releaseTagPrefix: "v",
+      documentedNonExports: DOC_SYMBOL_NON_EXPORTS,
+    }),
     createDesignStep({
       root: repoRoot,
       packageName: pkg.name,

@@ -187,6 +187,56 @@ export interface ClassOrderCheckOptions {
   sources: readonly string[];
 }
 
+/** What the changelog coverage check needs to know about the project. @public */
+export interface ChangelogCoverageCheckOptions {
+  /** Repository root, inside a git work tree; every path is relative to it. */
+  root: string;
+  /** The package name consumers import under, e.g. `@y-core/forge`. */
+  packageName: string;
+  /** The changelog whose `[Unreleased]` body must name each change. Defaults to `"CHANGELOG.md"`. */
+  changelog?: string;
+}
+
+/** One change to the public surface between `HEAD` and the working tree. @public */
+export interface SurfaceChange {
+  change: "added" | "removed";
+  /** A subpath change names the `exports` key; a name change names the identifier. */
+  kind: "subpath" | "name";
+  subject: string;
+  /** The `exports` keys the change happened under. */
+  subpaths: readonly string[];
+}
+
+/** A package's public surface: each `exports` key mapped to the names its barrel lets a consumer import. @public */
+export type PublicSurface = ReadonlyMap<string, ReadonlySet<string>>;
+
+/** What the doc-symbol check needs to know about the project. @public */
+export interface DocSymbolsCheckOptions {
+  /** Repository root; every path is relative to it. */
+  root: string;
+  /** The `exports` map, verbatim from `package.json`; each barrel's names resolve a cited symbol. */
+  exports: ExportsMap;
+  /** Markdown files and directories to read, relative to `root`; a `!`-prefixed entry excludes a subtree. */
+  docs: readonly string[];
+  /** Source files and directories whose declarations resolve a cited name, test files excluded; an internal function a doc cites by path is real. */
+  sources?: readonly string[];
+  /** The changelog whose `[Unreleased]` body is read as well; omit to read none. */
+  changelog?: string;
+  /** The prefix release tags carry, e.g. `"v"`; a name the newest such tag reachable from `HEAD` exported resolves a changelog citation, since `[Unreleased]` names what it removes. With no such tag yet, none is read. */
+  releaseTagPrefix?: string;
+  /** Verb-prefixed names a document may cite though no barrel exports them, each mapped to why. */
+  documentedNonExports?: ReadonlyMap<string, string>;
+  /** Report each unresolved symbol as a warning rather than a failure, for the triage before a rollout. */
+  reportOnly?: boolean;
+}
+
+/** One verb-prefixed identifier a document cites in an inline code span. @public */
+export interface DocSymbolCitation {
+  name: string;
+  /** 1-based line of the span. */
+  line: number;
+}
+
 /** What the test-import, constant-casing and fake-name checks need to know about the project. @public */
 export interface SourceConventionCheckOptions {
   /** Repository root; every reported path is relative to it. */

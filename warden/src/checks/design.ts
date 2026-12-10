@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { parseConsumerExportNames } from "../../../src/tooling/gate/checks/barrel-parse";
+import { collectExportOwners, findBarrelTarget, parseConsumerExportNames } from "../../../src/tooling/gate/checks/barrel-parse";
 import {
   findBarrelImports,
   findCustomPropertyCitations,
@@ -88,17 +88,17 @@ function checkFences(
 
   const untyped = new Set(untypedSubpaths);
   const paths: Record<string, string[]> = {};
-  const owners = new Map<string, string[]>();
   for (const [key, value] of Object.entries(config.exports)) {
-    const target = (typeof value === "string" ? [value] : [value.import, value.types]).find((path) => path !== undefined && /\.tsx?$/.test(path));
-    if (target === undefined) continue;
-    const specifier = `${packageName}${key.slice(1)}`;
-    if (!untyped.has(key)) paths[specifier] = [resolve(root, target)];
-    if (key.includes("*") || target.endsWith(".d.ts") || !existsSync(resolve(root, target))) continue;
-    for (const name of parseConsumerExportNames(readFileSync(resolve(root, target), "utf-8"))) {
-      owners.set(name, [...(owners.get(name) ?? []), specifier]);
-    }
+    const target = findBarrelTarget(value);
+    if (target !== undefined && !untyped.has(key)) paths[`${packageName}${key.slice(1)}`] = [resolve(root, target)];
   }
+  const readTarget = (target: string): string | undefined => {
+    const path = resolve(root, target);
+    return existsSync(path) ? readFileSync(path, "utf-8") : undefined;
+  };
+  const owners = new Map(
+    [...collectExportOwners(config.exports, readTarget)].map(([name, keys]) => [name, keys.map((key) => `${packageName}${key.slice(1)}`)]),
+  );
   const project = { tsconfig: resolve(root, tsconfig), paths };
   const describe = (diagnostic: FenceDiagnostic, lang: FenceLang): string => {
     const name = findUnresolvedName(diagnostic);

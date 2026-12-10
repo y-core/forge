@@ -765,6 +765,17 @@ export default defineRules([
     detectors: [{ kind: "step", label: "validate-ssr-boundary" }],
   },
   {
+    id: "forge-changelog-covers-surface",
+    statement: "Each public subpath or name a change adds or removes against `HEAD` shall be named in the changelog's `[Unreleased]` body.",
+    detectors: [{ kind: "step", label: "validate-changelog-coverage" }],
+  },
+  {
+    id: "forge-doc-symbol-resolves",
+    statement:
+      "A verb-prefixed identifier a document cites in an inline code span shall resolve to an export, a declaration in the same document or the source, or a recorded exemption.",
+    detectors: [{ kind: "step", label: "validate-doc-symbols" }],
+  },
+  {
     id: "forge-gate-no-build-step",
     statement: "No step of `bun run verify` shall build the library, which is always consumed as raw TypeScript.",
     detectors: [{ kind: "step", label: "validate-no-build" }],

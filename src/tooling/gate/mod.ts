@@ -9,6 +9,7 @@ export {
   createBrowserStep,
   createBundleShadowStep,
   createBundleStep,
+  createChangelogCoverageStep,
   createClassGroupsStep,
   createClassOrderStep,
   createClassTokensStep,
@@ -28,6 +29,7 @@ export {
   createDeployUnarmedStep,
   createDevBoundaryStep,
   createDevBundleStep,
+  createDocSymbolsStep,
   createExportsStep,
   createExposureStep,
   createFadedTextStep,
@@ -59,7 +61,9 @@ export {
   createWorkerdStep,
 } from "./builders";
 export {
+  collectExportOwners,
   exportNamesFromLine,
+  findBarrelTarget,
   findPublicSymbols,
   parseBarrelExportNames,
   parseBarrelExports,
@@ -67,6 +71,18 @@ export {
   parseConsumerExportNames,
   parseTypeExportNames,
 } from "./checks/barrel-parse";
+export type { ChangelogCoverageCheckOptions, PublicSurface, SurfaceChange } from "./checks/types";
+export { checkChangelogCoverage, findSurfaceChanges, parsePublicSurface, validateChangelogCoverage } from "./checks/changelog-coverage";
+export type { DocSymbolCitation, DocSymbolsCheckOptions } from "./checks/types";
+export {
+  checkDocSymbols,
+  DOC_SYMBOL_VERBS,
+  findDocSymbolCitations,
+  findFenceDeclarations,
+  findSourceDeclarations,
+  parseDocCode,
+  validateDocSymbols,
+} from "./checks/doc-symbols";
 export type { AssetManifestCheckOptions } from "./checks/types";
 export { checkAssetManifest } from "./checks/asset-manifest";
 export type { ServiceWorkerCheckOptions } from "./checks/types";

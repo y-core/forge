@@ -4,7 +4,7 @@ import { mkdtempSync, readdirSync, rmSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 
-import { capture, captureStreams, hasTool, insertPath, isCommandRunnable, requireTools, run, runUnchecked, shellQuote } from "./proc";
+import { capture, captureBytes, captureStreams, hasTool, insertPath, isCommandRunnable, requireTools, run, runUnchecked, shellQuote } from "./proc";
 import type { SpawnOptions, SpawnOutcome, SpawnSync } from "./types";
 
 // The injected seam, not `mock.module`: a module mock is process-global and Bun never restores it,
@@ -197,6 +197,20 @@ describe("capture()", () => {
       during: [[true], [true]],
       after: [],
     });
+  });
+});
+
+describe("captureBytes()", () => {
+  it("returns stdout byte for byte, a byte that is no UTF-8 intact, with the exit code", () => {
+    const result = captureBytes("printf", [String.raw`\377a`], {});
+
+    expect(result.code).toBe(0);
+    expect([...result.stdout]).toEqual([0xff, 0x61]);
+  });
+
+  it("feeds input on stdin, and answers a non-zero code for a command that cannot start", () => {
+    expect(new TextDecoder().decode(captureBytes("cat", [], { input: "piped" }).stdout)).toBe("piped");
+    expect(captureBytes("forge-no-such-command", [], {}).code).not.toBe(0);
   });
 });
 

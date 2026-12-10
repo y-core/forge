@@ -399,6 +399,14 @@ change any row's verdict — so under `--affected` a change to one runs every st
 list bounds what it reads** — the whole type program, an unbounded import graph, every path a document names, or the whole surface the exports map
 declares.
 
+`validate-changelog-coverage` holds `[Unreleased]` to the public surface a change adds or removes ([`BUILD_TOOLING.md`][bt-2e] §2e).
+
+<!-- rule:forge-doc-symbol-resolves --> `validate-doc-symbols` reads every inline code span in `docs/*.md`, each `src/**/README.md` and the
+`[Unreleased]` body. A bare verb-prefixed identifier (`create…`, `parse…`, `is…`) resolves to a barrel export, a fence of the same document, a
+non-test source declaration under `src`, `warden/src` or `config`, or `DOC_SYMBOL_NON_EXPORTS` in `config/exemptions.ts`. A changelog citation
+also resolves against what the newest `v*` tag reachable from `HEAD` exported, because `[Unreleased]` names what it removes; an open
+release's version has no tag until its gate passes, so the step never reads it.
+
 <!-- rule:forge-gate-playwright-no-watches --> A spec reaches the app through the server it starts, not an import, so a hand-kept list can only drop
 a run `--affected` should make.
 
@@ -540,6 +548,7 @@ a fake store should not pay for the whole component library. It needs no node mo
 `barrel/component` because `Input` names a component in both `core` and `controls`.
 
 [ae-2b]: ./AGENT_EVALS.md#2b-proving-a-spec-without-a-session
+[bt-2e]: ./BUILD_TOOLING.md#2e-changelog-gate-invariants
 [cb-1]: ../warden/canon/apps/CONFIG_BASELINE.md#1-the-tsconfig-base
 [cr-1a]: ../warden/canon/libs/CODE_REVIEW.md#1a-preparing-before-the-review-starts
 [db-host-config]: ../src/tooling/db/README.md#declaring-what-forge-reads

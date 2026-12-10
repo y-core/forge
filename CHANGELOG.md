@@ -647,7 +647,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   | `signature` | `deriveUtilitySignature` | `tooling/gate` |
   | `stringLiterals` | `extractStringLiterals` | `tooling/gate` |
   | `suppressedBy` | `createSuppressionReader` | `tooling/gate` |
-  | `workerMainClosure` | removed, as `resolveWorkerMainClosure` below records | `tooling/gate` |
+  | `workerMainClosure` | removed, as the entry below records | `tooling/gate` |
   | `contrastRatio` | `computeContrastRatio`, imported from `ui/contracts/theme` | `tooling/gate` |
   | `relativeLuminance` | `computeRelativeLuminance`, imported from `ui/contracts/theme` | `tooling/gate` |
 
@@ -983,8 +983,8 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   shape (`NAMESPACE_DESIGN.md` §4b). Each `*CheckConfig` the `tooling/gate` and `tooling/gate/types` barrels publish is now `*CheckOptions`, and
   `GateCommandConfig` is `GateCommandOptions`; `StepsConfig` is unchanged. All shipped at v0.8.4 under the old names
   (`git show v0.8.4:src/tooling/gate/mod.ts`). Migration step 62.
-- **`resolveWorkerMainClosure` is removed from `@y-core/forge/tooling/gate`.** Nothing called it, and no README taught it. It shipped at v0.8.4
-  as `workerMainClosure` (`git show v0.8.4:src/tooling/gate/mod.ts`, line 263). Migration step 63.
+- **`workerMainClosure` is removed from `@y-core/forge/tooling/gate`.** Nothing called it, and no README taught it. It shipped at v0.8.4
+  under that name (`git show v0.8.4:src/tooling/gate/mod.ts`, line 263). Migration step 63.
 - **The shipped `oxlint.base.json` turns on `forge/catalog-wrong-raw-input` and `forge/interaction-filter-group-required`** for every file but
   a spec, as the two Floor rules that cite them promise. The v0.8.4 base left both off (`git show v0.8.4:src/tooling/config/oxlint.base.json`), so an
   app's raw `<input>`, `<button>` or loose `Filter.Item` is now a finding, and an app's own entry naming either is refused by
@@ -1447,6 +1447,19 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Added
 
+- **`createChangelogCoverageStep` in `@y-core/forge/tooling/gate` fails a public change `[Unreleased]` does not name.** It compares the
+  `exports` keys and each barrel's names at `HEAD` with the working tree's, and fails each subpath, and each name added to or removed from a
+  subpath, that the `[Unreleased]` body does not mention; a tree whose surface matches `HEAD` passes. `checkChangelogCoverage`,
+  `parsePublicSurface`, `findSurfaceChanges` and `validateChangelogCoverage` are its layers, typed by `ChangelogCoverageCheckOptions`,
+  `PublicSurface` and `SurfaceChange` ([`BUILD_TOOLING.md`](docs/BUILD_TOOLING.md) §2e).
+- **`createDocSymbolsStep` fails a verb-prefixed symbol a document cites that nothing exports or declares.** It reads the inline code spans
+  of the docs you list and the `[Unreleased]` body, and a bare identifier that opens with a verb of `DOC_SYMBOL_VERBS` has to resolve to a
+  barrel export, a fence of the same document, a source declaration, a name the newest release tag exported, or an entry of `documentedNonExports`.
+  `checkDocSymbols`, `parseDocCode`, `findDocSymbolCitations`, `findFenceDeclarations`, `findSourceDeclarations` and `validateDocSymbols` are
+  its layers, typed by `DocSymbolsCheckOptions` and `DocSymbolCitation` ([`TEST_RUNNERS.md`](docs/TEST_RUNNERS.md) §6).
+- **`collectExportOwners` and `findBarrelTarget` in `@y-core/forge/tooling/gate` read an `exports` map's barrels.** The first maps each
+  consumer-importable name to the keys that export it, through a reader you pass, so it reads a barrel at a commit as readily as on disk; the
+  second picks the TypeScript module an entry resolves to.
 - **`@y-core/forge/services/mail` sends email from a Worker behind one `MailTransport` contract.** `createCloudflareEmailTransport` sends
   through a Cloudflare Email Service `send_email` binding and `createMailChannelsTransport` posts to MailChannels. Each answers a `Result`
   whose `MailDeliveryError.failure` (`invalid`, `rejected`, `unavailable` or `unknown`) says whether a retry is safe, and logs no address or
@@ -2617,7 +2630,7 @@ Take these steps in order.
     `--wrangler`) naming it on each `forge cf sync`, `sync lifecycle`, `sync zone` and `gen env` line.
 62. **Rename each `*CheckConfig` you import from `@y-core/forge/tooling/gate` or `tooling/gate/types` to `*CheckOptions`**, and
     `GateCommandConfig` to `GateCommandOptions`.
-63. **Replace a call to `resolveWorkerMainClosure`** with `importClosure` from `@y-core/forge/tooling/assets`, handed the `main` your wrangler
+63. **Replace a call to `workerMainClosure`** with `importClosure` from `@y-core/forge/tooling/assets`, handed the `main` your wrangler
     config names.
 64. **Delete any `forge/catalog-wrong-raw-input` or `forge/interaction-filter-group-required` entry from your `.oxlintrc.json`**, then compose
     each raw `<input>` or `<button>` it reports from `ui/core`, and put each loose `Filter.Item` in a `Filter.Group`.

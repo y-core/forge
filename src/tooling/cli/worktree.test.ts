@@ -11,6 +11,9 @@ import {
   worktreeGitPath,
   worktreeHash,
   worktreeHead,
+  worktreeSourceAt,
+  worktreeSourcesAt,
+  worktreeLatestTag,
   worktreeTracked,
   worktreeUnignored,
 } from "./worktree";
@@ -264,6 +267,96 @@ describe("worktreeHead()", () => {
 
     expect(worktreeHead(root)).toBeUndefined();
     expect(worktreeHead(fixtureRoot())).toBeUndefined();
+  });
+});
+
+describe("worktreeSourceAt()", () => {
+  it("answers a file's committed bytes, whatever the working tree holds, and null for a path HEAD does not hold", () => {
+    const root = worktreeClone();
+    writeFileSync(join(root, "src/b.txt"), "edited\n");
+    writeFileSync(join(root, "new.txt"), "fresh\n");
+
+    expect(worktreeSourceAt(root, "src/b.txt")).toBe("beta\n");
+    expect(worktreeSourceAt(root, "new.txt")).toBeNull();
+  });
+
+  it("reads the path relative to cwd, not to the repository root", () => {
+    const root = worktreeClone();
+
+    expect(worktreeSourceAt(join(root, "src"), "b.txt")).toBe("beta\n");
+  });
+
+  it("reads at another ref, and is undefined for a ref that names no commit", () => {
+    const root = worktreeClone();
+    gitIn(root, ["tag", "v1"]);
+    writeFileSync(join(root, "a.txt"), "second\n");
+    gitIn(root, ["-c", "user.name=t", "-c", "user.email=t@fixture.invalid", "-c", "commit.gpgsign=false", "commit", "-qam", "second"]);
+
+    expect(worktreeSourceAt(root, "a.txt")).toBe("second\n");
+    expect(worktreeSourceAt(root, "a.txt", "v1")).toBe("alpha\n");
+    expect(worktreeSourceAt(root, "a.txt", "v9")).toBeUndefined();
+  });
+
+  it("is undefined in a repository with no commit yet, and outside a work tree", () => {
+    const root = fixtureRoot(FILES, "forge-worktree-");
+    gitIn(root, ["init", "-q"]);
+
+    expect(worktreeSourceAt(root, "a.txt")).toBeUndefined();
+    expect(worktreeSourceAt(fixtureRoot(FILES), "a.txt")).toBeUndefined();
+  });
+});
+
+describe("worktreeLatestTag()", () => {
+  it("names the newest matching tag reachable from HEAD, ignoring tags of another prefix", () => {
+    const root = worktreeClone();
+    gitIn(root, ["tag", "v1.0.0"]);
+    writeFileSync(join(root, "a.txt"), "second\n");
+    gitIn(root, ["-c", "user.name=t", "-c", "user.email=t@fixture.invalid", "-c", "commit.gpgsign=false", "commit", "-qam", "second"]);
+    gitIn(root, ["tag", "v1.1.0"]);
+    gitIn(root, ["tag", "other-9"]);
+
+    expect(worktreeLatestTag(root, "v")).toBe("v1.1.0");
+  });
+
+  it("is undefined where no tag matches, and outside a work tree", () => {
+    expect(worktreeLatestTag(worktreeClone(), "v")).toBeUndefined();
+    expect(worktreeLatestTag(fixtureRoot(FILES), "v")).toBeUndefined();
+  });
+});
+
+describe("worktreeSourcesAt()", () => {
+  it("answers every path in one call, multi-byte content intact, null for a path absent or a directory", () => {
+    const root = worktreeClone();
+    writeFileSync(join(root, "wide.txt"), "é — ✓\nsecond line\n");
+    gitIn(root, ["add", "wide.txt"]);
+    gitIn(root, ["-c", "user.name=t", "-c", "user.email=t@fixture.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "wide"]);
+    const sources = worktreeSourcesAt(root, ["wide.txt", "a.txt", "absent.txt", "src"]);
+
+    expect(sources && Object.fromEntries(sources)).toEqual({
+      "wide.txt": "é — ✓\nsecond line\n",
+      "a.txt": "alpha\n",
+      "absent.txt": null,
+      src: null,
+    });
+  });
+
+  it("reads every path after a directory or a binary blob exactly, counting git's sizes as bytes", () => {
+    const root = worktreeClone();
+    writeFileSync(join(root, "wide.txt"), "é — ✓\n");
+    writeFileSync(join(root, "binary.bin"), new Uint8Array([0xff, 0xfe, 0x00, 0x80, 0x0a]));
+    gitIn(root, ["add", "wide.txt", "binary.bin"]);
+    gitIn(root, ["-c", "user.name=t", "-c", "user.email=t@fixture.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "bytes"]);
+
+    const afterDirectory = worktreeSourcesAt(root, ["a.txt", "src", "wide.txt"]);
+    expect(afterDirectory && Object.fromEntries(afterDirectory)).toEqual({ "a.txt": "alpha\n", src: null, "wide.txt": "é — ✓\n" });
+    expect(worktreeSourcesAt(root, ["binary.bin", "a.txt"])?.get("a.txt")).toBe("alpha\n");
+  });
+
+  it("answers an empty map for no paths, and undefined for a ref that names no commit", () => {
+    const root = worktreeClone();
+
+    expect(worktreeSourcesAt(root, [])?.size).toBe(0);
+    expect(worktreeSourcesAt(root, ["a.txt"], "v9")).toBeUndefined();
   });
 });
 

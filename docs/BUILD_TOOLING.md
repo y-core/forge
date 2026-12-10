@@ -185,8 +185,7 @@ nothing from `node:`, and file I/O lives in `src/tooling/release/pkg-json.ts`.
 
 ### 2e. Changelog gate invariants
 
-**`CHANGELOG.md` is checked by a `static`-tier step** ([`TEST_RUNNERS.md`][tr-6] §6) with the parser release promotes with. It asks nothing of
-`[Unreleased]` beyond its place. Failing invariants:
+**`CHANGELOG.md` is checked by a `static`-tier step** ([`TEST_RUNNERS.md`][tr-6] §6) with the parser release promotes with. Failing invariants:
 
 - The grammar parses: one `[Unreleased]`, first, and every other heading well-formed.
 - No version appears twice, and versions run strictly descending.
@@ -195,6 +194,7 @@ nothing from `node:`, and file I/O lives in `src/tooling/release/pkg-json.ts`.
 - Every link reference definition names a heading that exists.
 - **Every released section matches its digest in `config/changelog-sections.json`**, and no digest outlives its section.
 - Every version whose tag exists, from the oldest heading up, still has a section; only the oldest releases may be trimmed.
+- <!-- rule:forge-changelog-covers-surface --> **`[Unreleased]` names each public subpath and name added or removed against `HEAD`.**
 
 A heading with no link definition is a warning only. Deliberately unchecked, because the file disproves them: `---` separators between sections,
 version contiguity, and a trailing newline (§2d).

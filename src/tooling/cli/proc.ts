@@ -93,6 +93,23 @@ export function capture(
   }
 }
 
+/** Spawns `cmd args` and returns its exit code and stdout as raw bytes, for output whose byte offsets matter, without throwing. */
+export function captureBytes(
+  cmd: string,
+  args: string[],
+  opts: { cwd?: string; env?: typeof process.env; maxBuffer?: number; input?: string },
+): { code: number; stdout: Uint8Array } {
+  const r = spawnSync(cmd, args, {
+    stdio: [opts.input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
+    env: opts.env ?? process.env,
+    ...(opts.input === undefined ? {} : { input: opts.input }),
+    ...(opts.cwd ? { cwd: opts.cwd } : {}),
+    ...(opts.maxBuffer === undefined ? {} : { maxBuffer: opts.maxBuffer }),
+  });
+  const stdout = typeof r.stdout === "string" ? new TextEncoder().encode(r.stdout) : r.stdout;
+  return { code: r.error ? 1 : (r.status ?? 1), stdout: stdout ?? new Uint8Array() };
+}
+
 /** Spawns `cmd args` with stdout and stderr captured apart, returning the exit code without throwing. */
 export function captureStreams(
   cmd: string,

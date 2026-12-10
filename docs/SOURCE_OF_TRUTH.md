@@ -116,6 +116,8 @@ its derived table, the committed module is the row — `class-groups.ts` and `de
 | The SSR/browser import boundary as _enforced_ | `src/tooling/gate/checks/ssr-boundary.ts` |
 | The Worker secrets boundary as _enforced_ — fixtures, `src/tooling/` and `.forge/secrets`, in source and in the bundle | `src/tooling/gate/checks/secrets-boundary.ts` + `isSecretsBoundaryTarget` in `src/tooling/gate/checks/dev-bundle.ts` |
 | Changelog and package-version agreement as _enforced_ | `warden/src/checks/changelog.ts` |
+| Which public names and subpaths `[Unreleased]` shall name, as _enforced_ | `src/tooling/gate/checks/changelog-coverage.ts` |
+| Which code spans in a document read as a symbol, and what resolves one, as _enforced_ | `src/tooling/gate/checks/doc-symbols.ts` + `DOC_SYMBOL_NON_EXPORTS` in `config/exemptions.ts` |
 | Which documents warden reads as the governed corpus | `warden/src/corpus/source.ts` |
 | The `warden` command surface — every command, its flags, and what each writes | `warden/src/cli/commands.ts` |
 | Which modern-CSS findings fail, warn, or are deferred, as _enforced_ | `src/tooling/gate/checks/modern-css.ts` + `src/tooling/gate/checks/modern-css-deferred.ts` |

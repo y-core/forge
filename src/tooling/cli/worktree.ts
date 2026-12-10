@@ -2,7 +2,7 @@ import { copyFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, posix, resolve } from "node:path";
 
-import { captureStreams } from "./proc";
+import { captureBytes, captureStreams } from "./proc";
 import type { WorktreeListing } from "./types";
 
 const GIT_LOCATION_VARIABLES = [
@@ -72,6 +72,50 @@ export function worktreeHash(cwd: string): string | undefined {
 export function worktreeHead(cwd: string): string | undefined {
   const head = git(cwd, ["rev-parse", "--verify", "--quiet", "HEAD"]);
   return head.ok ? head.out.trim() : undefined;
+}
+
+function parseCatFileBatch(bytes: Uint8Array, count: number): (string | null)[] | undefined {
+  const decoder = new TextDecoder();
+  const contents: (string | null)[] = [];
+  let at = 0;
+  while (contents.length < count) {
+    const end = bytes.indexOf(10, at);
+    if (end < 0) return undefined;
+    const header = decoder.decode(bytes.subarray(at, end));
+    at = end + 1;
+    if (header.endsWith(" missing")) {
+      contents.push(null);
+      continue;
+    }
+    const size = Number(header.split(" ")[2]);
+    if (!Number.isInteger(size)) return undefined;
+    contents.push(header.split(" ")[1] === "blob" ? decoder.decode(bytes.subarray(at, at + size)) : null);
+    at += size + 1;
+  }
+  return contents;
+}
+
+/** The content commit `ref` holds at each of `files`, relative to `cwd`, in one git call: `null` for a path the commit holds no file at, `undefined` outside a work tree or where `ref` names no commit. */
+export function worktreeSourcesAt(cwd: string, files: readonly string[], ref = "HEAD"): Map<string, string | null> | undefined {
+  if (!git(cwd, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).ok) return undefined;
+  if (files.length === 0) return new Map();
+  const input = files.map((path) => `${ref}:./${path}\n`).join("");
+  // Bytes, not text: git counts each object's size in bytes, and a tree or binary blob does not survive a UTF-8 round trip.
+  const result = captureBytes("git", ["cat-file", "--batch"], { cwd, env: worktreeGitEnv(), maxBuffer: GIT_LISTING_MAX_BYTES, input });
+  if (result.code !== 0) return undefined;
+  const contents = parseCatFileBatch(result.stdout, files.length);
+  return contents === undefined ? undefined : new Map(files.map((path, index) => [path, contents[index] ?? null]));
+}
+
+/** The newest tag reachable from `HEAD` whose name starts with `prefix`, or `undefined` where none is, or outside a work tree. */
+export function worktreeLatestTag(cwd: string, prefix: string): string | undefined {
+  const described = git(cwd, ["describe", "--tags", "--abbrev=0", "--match", `${prefix}*`, "HEAD"]);
+  return described.ok && described.out.trim() !== "" ? described.out.trim() : undefined;
+}
+
+/** The content commit `ref` holds at `path`, relative to `cwd`: `null` where the commit holds no such file, `undefined` outside a work tree or where `ref` names no commit. */
+export function worktreeSourceAt(cwd: string, path: string, ref = "HEAD"): string | null | undefined {
+  return worktreeSourcesAt(cwd, [path], ref)?.get(path);
 }
 
 function paths(out: string): string[] {

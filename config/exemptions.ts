@@ -97,3 +97,12 @@ export const CO_LOCATION_EXEMPT: ReadonlyMap<string, string> = new Map([
   ],
   ["src/testing/bun.d.ts", "a declaration file — `typecheck:testing-stubs-consumer` holds it against the apps' `bun:test` and `bun:sqlite` calls"],
 ]);
+
+/** Verb-prefixed names a document cites though nothing in forge exports or declares them, each mapped to why the citation is right. */
+export const DOC_SYMBOL_NON_EXPORTS: ReadonlyMap<string, string> = new Map([
+  ["checkX", "the placeholder `BUILD_TOOLING.md` §2i uses for any check's verb pair"],
+  ["createD1UserStore", "the counter-example `NAMESPACES.md` names as the adapter name forge never uses"],
+  ["createDurableChallengeStore", "the counter-example `NAMESPACES.md` names as the adapter name forge never uses"],
+  ["createTestHarness", "wrangler's API, which the runtime suites and `testing/harness` run on"],
+  ["isWorkingTreeClean", "the `createReleaseCommand` dependency `[Unreleased]` records as dropped"],
+]);
