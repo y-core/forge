@@ -219,10 +219,15 @@ gate does not clear it. The reverse holds too: disorder fixed outside the change
 - **Major — fix before merge.** A handler calling an external API directly; a view containing business logic or a service call; a route defined
   outside the route map; a re-implementation of a library capability; a missing fail-case test on a guarded route; wrong guard order; a raw
   environment read for a configured value; any gate step failing; a comment outside the [`CODE_RULES.md`][cr-5a] §5a budget.
-- **Minor — consider fixing.** An exported function with no TSDoc line at all; a substring assertion where an exact one is possible; an unused
-  import; an imperative loop where an array method reads better.
-- **Informational — note only.** Alternative interaction patterns; future integration suggestions; additional edge-case tests; performance
-  observations with no security impact; a missing second layer where another layer already blocks the attack.
+- **Minor — a nit, fixed before the commit.** An exported function with no TSDoc line at all; a substring assertion where an exact one is possible;
+  an unused import; an imperative loop where an array method reads better.
+- **Informational — a nit, fixed before the commit.** An edge-case test beside a path already covered; a performance cost with no security impact
+  that a local change removes; a missing second layer where another layer already blocks the attack.
+
+**A speculative observation is not a finding**: a future split, an alternative design or a suggested integration has no change that closes
+it, so it is not reported as one.
+
+**What a severity does in the ledger is `AGENT_WORKFLOW.md` §5a's.**
 
 **Excess prose is Major, absence is Minor — the asymmetry is deliberate.** A missing summary line costs one read; an unbudgeted one is re-read on
 every pass, reachable by no gate, and stale silently. **"Expand this comment" is not a finding.**

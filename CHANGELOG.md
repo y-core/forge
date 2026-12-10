@@ -1447,6 +1447,9 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Added
 
+- **`cc-prereview` reads a finished change before its first handoff and returns its findings to the author.** It is read-only, runs
+  `warden-review` with the reviewer's one-pass and class-sweep rules, holds no ledger tool and gives no verdict (`AGENT_WORKFLOW.md` §5a).
+  `warden sync` writes it into `.claude/agents/`; name it in your `CLAUDE.md`, beside the other agents, or `warden sync --check` fails.
 - **`forge cf secret delete NAME --env X | --remote` removes a declared optional secret from a deployed Worker**, so an operator retires a
   one-time value such as a bootstrap code without dropping to `wrangler secret delete`. `forge cf secret status` then reports it `optional
   absent`. It refuses a required secret and a declared root's slot, sends an undeclared name to the `forge cf sync --prune` or `--prune-key`
@@ -1671,6 +1674,16 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Changed
 
+- **The review protocol spends fewer rounds without weakening a verdict** (`AGENT_WORKFLOW.md` §4b, §5a, §5b; `CODE_REVIEW.md` §4). `cc-reviewer`
+  reads the whole scope once and sweeps each finding's class. A finding's severity decides the ledger action: a Critical or Major finding reopens
+  only the task that holds it, while a Minor or Informational one is a nit, fixed before the commit as `CODE_REVIEW.md` §4 now labels both, and
+  every task stays in review; a speculative observation is no longer a finding. Each task records `reviewed`, `reviewed-with-nits`, `examined` or
+  `reopened`. **The tree hash is no longer written to the ledger**: the reviewer's verdict block and `cc-tester`'s report name it, and the session
+  commits only when its `--reuse` run names the same tree. After the first round, `handoff` sends the scope `uncommitted since <hash>` and the
+  reviewer reads only the delta, unless a bug it filed names a file the delta does not touch. It reads in full when the delta touches a governing
+  document or over a third of the scope, or on the third delta in a row. A set commits only once every task of it is `reviewed` on the final tree,
+  and a handoff holds one wave. `handoff` gains a pre-handoff checklist and a `cc-prereview` pass. Run `warden sync` to take the new agent and skill
+  text.
 - **`verify --fix` runs the formatter's fixer last**, wherever the table lists `format`, so a fixer that rewrites source after it no longer
   leaves its write unformatted.
 - **Under `challenge="submit"`, Turnstile holds the pressed submitter with `aria-disabled` and `aria-busy`, no longer native `disabled`**, which

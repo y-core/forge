@@ -200,10 +200,15 @@ gate does not clear it. The reverse holds too: disorder fixed outside the change
 - **Major — fix before merge.** A new export missing from its barrel; a security test missing its fail case; an undeclared cross-namespace edge;
   wrong entity encoding in an assertion; a route registered outside the declarative pattern; any gate step failing; a comment outside the
   [`CODE_RULES.md`][cr-5a] §5a budget.
-- **Minor — consider fixing.** An export with no TSDoc line at all; an imperative loop where an array method reads better; a name breaking the
-  [`NAMESPACE_DESIGN.md`][nd-4b] §4b suffix convention.
-- **Informational — note only.** Future namespace splits, alternative API designs, performance observations with no security impact; a missing
-  second layer where another layer already blocks the attack.
+- **Minor — a nit, fixed before the commit.** An export with no TSDoc line at all; an imperative loop where an array method reads better; a name
+  breaking the [`NAMESPACE_DESIGN.md`][nd-4b] §4b suffix convention.
+- **Informational — a nit, fixed before the commit.** An edge-case test beside a path already covered; a performance cost with no security impact
+  that a local change removes; a missing second layer where another layer already blocks the attack.
+
+**A speculative observation is not a finding**: a future split, an alternative design or a suggested integration has no change that closes
+it, so it is not reported as one.
+
+**What a severity does in the ledger is `AGENT_WORKFLOW.md` §5a's.**
 
 **Excess prose is Major, absence is Minor — the asymmetry is deliberate**: a missing summary line costs one read, an unbudgeted one is re-read on
 every pass and goes stale silently. **"Expand this comment" is not a finding.**

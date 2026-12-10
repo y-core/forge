@@ -259,8 +259,8 @@ describe("the shipped agent definitions, merged per kind", () => {
 
   it("are merged for both kinds, every slot filled", () => {
     expect(agents.map(({ name }) => name)).toEqual([
-      ...["cc-dev.md", "cc-doc.md", "cc-plan.md", "cc-reviewer.md", "cc-test.md", "cc-tester.md"].map((file) => `apps/${file}`),
-      ...["cc-dev.md", "cc-doc.md", "cc-plan.md", "cc-reviewer.md", "cc-test.md", "cc-tester.md"].map((file) => `libs/${file}`),
+      ...["cc-dev.md", "cc-doc.md", "cc-plan.md", "cc-prereview.md", "cc-reviewer.md", "cc-test.md", "cc-tester.md"].map((file) => `apps/${file}`),
+      ...["cc-dev.md", "cc-doc.md", "cc-plan.md", "cc-prereview.md", "cc-reviewer.md", "cc-test.md", "cc-tester.md"].map((file) => `libs/${file}`),
     ]);
   });
 
@@ -340,6 +340,26 @@ describe("the shipped reviewers", () => {
     expect([tools.includes("Agent"), tools.includes("Edit"), tools.includes("Write")]).toEqual([false, false, false]);
     expect(/^skills: (.*)$/m.exec(source)?.[1]).toBe("warden-review, doc-standard");
   });
+
+  it("cc-prereview cannot edit, spawn a stand-in, reach the ledger, or skip the review skill", () => {
+    const source = readFileSync(join(wardenRoot, "claude/agents/shared/cc-prereview.md"), "utf-8");
+    expect(/^tools: (.*)$/m.exec(source)?.[1]?.split(", ")).toEqual(["Read", "Grep", "Glob", "LSP", "Bash"]);
+    expect(/^disallowedTools: (.*)$/m.exec(source)?.[1]?.split(", ")).toEqual(["Edit", "Write"]);
+    expect(/^skills: (.*)$/m.exec(source)?.[1]).toBe("warden-review, doc-standard");
+    expect(source).toContain("Not for giving a verdict");
+  });
+
+  it("cc-reviewer records each verdict in the ledger, names its tree only in the verdict block, reopens by severity and reviews a `since` scope as a delta", () => {
+    const source = readFileSync(join(wardenRoot, "claude/agents/shared/cc-reviewer.md"), "utf-8");
+    for (const verdict of ["`reviewed`", "`reviewed-with-nits`", "`examined`", "`reopened`"]) expect(source).toContain(verdict);
+    expect([
+      source.includes("uncommitted since <hash>"),
+      source.includes("git diff <old-tree>"),
+      source.includes("nits: <bug-id>"),
+      source.includes("tree: <hash>"),
+      source.includes("**Write no tree hash to the"),
+    ]).toEqual([true, true, true, true, true]);
+  });
 });
 
 describe("the shipped session skills", () => {
@@ -363,6 +383,16 @@ describe("the shipped session skills", () => {
 
   it("end handoff at the user's commit approval", () => {
     expect(readFileSync(join(SKILLS, "handoff/SKILL.md"), "utf-8")).toContain("ask the user to approve the commit");
+  });
+
+  it("pre-review a set before its first handoff, take nits back through a delta, and commit only a set reviewed on one tree", () => {
+    const text = readFileSync(join(SKILLS, "handoff/SKILL.md"), "utf-8");
+    expect([
+      text.includes("dispatch `cc-prereview`"),
+      text.includes("## On a nit verdict"),
+      text.includes("`uncommitted since <hash>`"),
+      text.includes("never write it to the ledger"),
+    ]).toEqual([true, true, true, true]);
   });
 });
 

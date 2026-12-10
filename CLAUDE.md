@@ -8,17 +8,17 @@ Forge ships raw TypeScript with no build step, consumed through the `@y-core/for
 The rules are the governing documents: the fleet canon under `warden/canon/` (identical across the fleet; `warden/CATALOGUE.md` lists it) and
 forge's own rulings in `docs/`. Cite the canon by document and section (`AGENT_GUIDE.md` §1), and put a ruling of forge's own in `docs/`.
 
-The agents are `cc-plan` → `cc-dev` → `cc-test`, with `cc-doc`, `cc-tester` and `cc-reviewer`. `warden sync` writes them from `warden/claude/`.
-A task moved to review ends with the `handoff` skill. That skill records the task's scope, `uncommitted` or `HEAD~<n>..HEAD`, and dispatches
-`cc-reviewer` to review it in place. On a clean verdict `cc-tester` runs the full gate, and the task is committed on `main` once the user approves
-the commit; the user pushes to GitHub from the host (`AGENT_WORKFLOW.md` §5b). A release the user asked for goes through the `release` skill,
-which commits and tags the release on `main` (`AGENT_WORKFLOW.md` §4b). A code review starts with the `warden-review` skill.
+The agents are `cc-plan` → `cc-dev` → `cc-test`, with `cc-doc`, `cc-prereview`, `cc-tester` and `cc-reviewer`. `warden sync` writes them from
+`warden/claude/`. A task moved to review ends with the `handoff` skill. That skill records the task's scope, `uncommitted` or `HEAD~<n>..HEAD`, and
+dispatches `cc-reviewer` to review it in place. On a clean verdict `cc-tester` runs the full gate, and the task is committed on `main` once the user
+approves the commit; the user pushes to GitHub from the host (`AGENT_WORKFLOW.md` §5b). A release the user asked for goes through the `release`
+skill, which commits and tags the release on `main` (`AGENT_WORKFLOW.md` §4b). A code review starts with the `warden-review` skill.
 
 Sessions and agents work in `/src/forge`, the host repository mounted read-write, on `main`, one handoff at a time. No agent commits without the
 user's approval, and none pushes, switches branch or makes a worktree (`BUILD_TOOLING.md` §2j).
 
-When compacting, keep the task ids and their lanes, the epic, any open handoff, each in-review task's scope, the reviewed but uncommitted task
-awaiting approval, and the last check.
+When compacting, keep the task ids and their lanes, the epic, any open handoff, each in-review task's scope, the tree the open handoff's last
+verdict block named, the reviewed but uncommitted task awaiting approval, and the last check.
 
 ## Checks
 
@@ -36,7 +36,7 @@ belongs to the release command and the daily cron. Agents run it only through a 
 `bun run verify --json` prints only the failures, each as `{ step, rule, file, line, message }`. `warden check --diff HEAD` runs
 the register's review patterns over the uncommitted change and reports each hit with its triage.
 
-Agents that edit list `REPL`; `cc-reviewer` and `cc-tester` do not, so they stay read-only.
+Agents that edit list `REPL`; `cc-prereview`, `cc-reviewer` and `cc-tester` do not, so they stay read-only.
 
 Use `oxlint` (not `eslint`), `bun fmt` (not `prettier`, `oxfmt` or `biome`), `bun check` (not `tsc`), and the custom types stub (not `bun-types`,
 `TEST_RUNNERS.md` §1b).
