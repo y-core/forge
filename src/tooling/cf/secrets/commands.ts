@@ -7,6 +7,7 @@ import type { CliContext, CommandBase } from "../../cli/types";
 import { stylePlain } from "../../term/color";
 import { locateWorkerConfig } from "../dev/deploy";
 import type { WranglerConfig } from "../types";
+import { runSecretDelete } from "./delete";
 import { SECRETS_MODULE_DEFAULT } from "./fixtures";
 import { loadDeclaredSecrets, loadRemoteSecretStatus } from "./remote";
 import { runSecretRotate } from "./rotate";
@@ -73,6 +74,17 @@ const ROTATE_FLAGS = {
   },
 };
 
+const DELETE_FLAGS = {
+  config: CONFIG_FLAG,
+  secrets: SECRETS_FLAG,
+  env: {
+    type: "string" as const,
+    short: "e",
+    description: "Delete it from the deployed Worker of this wrangler environment, with a Workers Scripts Edit token; refused in a workspace",
+  },
+  remote: { type: "boolean" as const, description: "Delete it from the top-level deployed Worker; refused in a workspace" },
+};
+
 function locate(root: string, config: string | undefined): { configPath: string; config: WranglerConfig } {
   const located = locateWorkerConfig(root, config);
   if ("message" in located) throw new CliError("invalid-args", [located.message, ...located.detail].join("\n"));
@@ -121,9 +133,12 @@ function printStatus(report: SecretStatusReport, json: boolean, ctx: CliContext 
   else stdout(renderSecretStatus(report, { style: ctx?.out ?? stylePlain, ...(ctx === undefined ? {} : { width: ctx.width }) }));
 }
 
-/** Builds the `forge cf secret` group: `status`, `set` and `rotate`. @public */
+/** Builds the `forge cf secret` group: `status`, `set`, `rotate` and `delete`. @public */
 export function createSecretCommand(deps: SecretCommandDeps = {}): CommandBase {
-  const group = createCommand({ name: "secret", description: "Inspect, set and rotate the app's declared secrets — never showing a value" });
+  const group = createCommand({
+    name: "secret",
+    description: "Inspect, set, rotate and delete the app's declared secrets — never showing a value",
+  });
   const status = createCommand({
     name: "status",
     description:
@@ -158,8 +173,17 @@ export function createSecretCommand(deps: SecretCommandDeps = {}): CommandBase {
     run: (args, flags, ctx) =>
       runSecretRotate(args, { ...flags, remote: Boolean(flags.remote), force: Boolean(flags.force), check: Boolean(flags.check) }, deps, ctx),
   });
+  const remove = createCommand({
+    name: "delete",
+    description:
+      "Delete a declared optional secret from the deployed Worker that --env X or --remote names, so `forge cf secret status` reports it optional absent. Refuses a required secret, a key root's material and an undeclared name, which `forge cf sync --prune` owns; a name the Worker does not hold is a no-op",
+    flags: DELETE_FLAGS,
+    args: { kind: "min", min: 1 },
+    run: (args, flags, ctx) => runSecretDelete(args, { ...flags, remote: Boolean(flags.remote) }, deps, ctx),
+  });
   addCommand(group, status);
   addCommand(group, set);
   addCommand(group, rotate);
+  addCommand(group, remove);
   return group;
 }

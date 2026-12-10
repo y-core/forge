@@ -233,6 +233,7 @@ exact command. It reads secret names only and never a value, so its token needs 
 | ok | a root's slot exists on the Worker | none |
 | missing | a root's slot, or a provided value, that the Worker lacks | a slot: `forge cf sync --commit`; a provided value: `forge cf secret set` |
 | unverified | a provided value the Worker holds; Cloudflare never returns a value, so forge cannot compare it | none |
+| optional absent | an `optional: true` provided value the Worker does not hold; it never blocks a deploy | none, or `forge cf secret set` to set it |
 | stale | a secret on the Worker that no declaration holds, such as a renamed one; kept, and it never blocks a deploy | `forge cf sync --commit --prune NAME` once nothing reads it; `--prune-key` for a `{ROOT}_A`/`_B` slot or a `*_KEY_RING` |
 | drift | the environment's `secrets.required` or a selector disagrees with the declaration, or a var has a secret's name | `forge cf sync --commit`; remove a var yourself |
 
@@ -286,6 +287,24 @@ comma-joined list. A third key has no slot, so re-seal a value sealed under it, 
 `forge cf secret rotate` is the only way to replace it. If `sync --commit` or `forge cf dev` filled the slot first, the key you meant to carry is
 not in it, and values sealed under that key stay unreadable until it is in a slot. It also refuses a value that is not a hex key it accepts, naming
 the requirement, a value equal to a committed fixture, and a local value equal to the other slot.
+
+### Retiring an optional secret
+
+`forge cf secret delete NAME` removes a provided secret declared `optional: true` from a deployed Worker, such as a one-time bootstrap code once
+it has done its job. Run it on the host, never in an agent workspace:
+
+```bash
+forge cf secret delete ADMIN_APPROVAL_CODE --env staging   # the Worker of env.staging
+forge cf secret delete ADMIN_APPROVAL_CODE --remote        # the top-level Worker
+```
+
+Expected result: `deleted ADMIN_APPROVAL_CODE from <worker>`, and `forge cf secret status --env staging` then reports it `optional absent`. A
+name the Worker does not hold prints `nothing to delete` and sends no write.
+
+**It deletes only a declared optional secret.** It refuses a required one, which the Worker would fail to resolve, until you declare it `optional:
+true`. It refuses a declared root's slot, which only `forge cf secret rotate` replaces. A name no declaration holds belongs to `forge cf sync
+--commit`, under `--prune-key` for key material and `--prune` otherwise, and the refusal names the exact command. Its token needs Account → Workers
+Scripts → Edit, and under `IS_SANDBOX=1` it refuses before it reads the config.
 
 ### Running the checks in the deploy pipeline
 

@@ -508,15 +508,15 @@ differ.
 
 **No flag takes the token or the account.** A token on a command line lands in shell history, and no file holds one, because the token is a CLI
 credential and not a Worker secret. Each verb's refusal names the token permission it needs: Workers Scripts Read for `forge cf secret status
---env` and `forge cf secret rotate --check`, Workers Scripts Edit for `forge cf sync`, `forge cf secret set --env` and `forge cf secret rotate
---env`.
+--env` and `forge cf secret rotate --check`, Workers Scripts Edit for `forge cf sync` and `forge cf secret set`, `rotate` and `delete`
+under `--env`.
 
 <!-- rule:forge-cf-secret-writes-not-in-workspace --> **A deployed environment's secrets are written from its deploy pipeline or the host, never a
-workspace**, because a Workers Scripts Edit token in a workspace lets an agent deploy any code. A workspace is the shell where `IS_SANDBOX=1`,
-and `secret set` and `secret rotate` refuse there before they read the config or a credential, so the answer is the same with or without a
-token. `forge cf sync --commit` sends no secrets write there, no slot, deletion or draft: each target's pending row reads `error`, naming the host
-or the deploy pipeline, and the run exits non-zero, while its other resource types still reconcile. The local form
-of each still runs there, because a local value is throwaway, and so do the read-only `secret status --env`, `secret rotate --check` and the
+workspace**, because a Workers Scripts Edit token in a workspace lets an agent deploy any code. A workspace is the shell where `IS_SANDBOX=1`, and
+`secret set`, `secret rotate` and `secret delete` refuse there before they read the config or a credential, so the answer is the same with or
+without a token. `forge cf sync --commit` sends no secrets write there, no slot, deletion or draft: each target's pending row reads `error`, naming
+the host or the deploy pipeline, and the run exits non-zero, while its other resource types still reconcile. The local form of each still runs
+there, because a local value is throwaway, and so do the read-only `secret status --env`, `secret rotate --check` and the
 `forge cf sync` dry run.
 
 **`forge cf deploy`, `forge cf upload` and `forge cf preview` check the deployed Worker's secrets before they build**, `--check` included, whenever

@@ -1447,6 +1447,11 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Added
 
+- **`forge cf secret delete NAME --env X | --remote` removes a declared optional secret from a deployed Worker**, so an operator retires a
+  one-time value such as a bootstrap code without dropping to `wrangler secret delete`. `forge cf secret status` then reports it `optional
+  absent`. It refuses a required secret and a declared root's slot, sends an undeclared name to the `forge cf sync --prune` or `--prune-key`
+  command that owns it, and refuses under
+  `IS_SANDBOX=1`; a name the Worker does not hold is a no-op ([`src/tooling/cf/README.md`](src/tooling/cf/README.md)).
 - **`createChangelogCoverageStep` in `@y-core/forge/tooling/gate` fails a public change `[Unreleased]` does not name.** It compares the
   `exports` keys and each barrel's names at `HEAD` with the working tree's, and fails each subpath, and each name added to or removed from a
   subpath, that the `[Unreleased]` body does not mention; a tree whose surface matches `HEAD` passes. `checkChangelogCoverage`,

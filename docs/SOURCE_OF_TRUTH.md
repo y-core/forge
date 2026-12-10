@@ -150,6 +150,7 @@ restates a naming rule or a handler's plan.
 | What each deployment's `secrets.required` and root selectors shall hold, and what `--commit` writes | `assessSecretsConfig` and `repairSecretsConfig` in `src/tooling/cf/secrets/config.ts` |
 | Which files beside a wrangler config are a stray source of secret values | `detectStraySecretFiles` in `src/tooling/cf/secrets/stray.ts` |
 | Which slot `forge cf secret rotate` writes, when the deployed selector last flipped, each guard's verdict, and what `--check` reports | `src/tooling/cf/secrets/rotate.ts` |
+| Which declared secrets `forge cf secret delete` may remove from a deployed Worker | `findDeleteRefusal` in `src/tooling/cf/secrets/delete.ts` |
 | The `forge cf sync` command surface and its flags | `createSyncAccountCommand` in `src/tooling/cf/account/commands.ts` |
 | The `forge` command tree — which first-party commands attach, and where an app's own are loaded from | `src/tooling/root/root.ts` |
 

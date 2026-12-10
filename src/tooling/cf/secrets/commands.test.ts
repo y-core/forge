@@ -12,9 +12,9 @@ import { assessLocalSecrets, renderSecretStatus } from "./status";
 import type { SecretCommandDeps, SecretStatusReport } from "./types";
 
 describe("createSecretCommand", () => {
-  it("is the `secret` group, holding the `status`, `set` and `rotate` verbs", () => {
+  it("is the `secret` group, holding the `status`, `set`, `rotate` and `delete` verbs", () => {
     const group = createSecretCommand();
-    expect([group.name, group.commands.map((command) => command.name)]).toEqual(["secret", ["status", "set", "rotate"]]);
+    expect([group.name, group.commands.map((command) => command.name)]).toEqual(["secret", ["status", "set", "rotate", "delete"]]);
   });
 });
 
