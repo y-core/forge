@@ -75,12 +75,13 @@ export default {
 - **`register(app)`** mounts the routes [Mounting the parts by hand](#mounting-the-parts-by-hand) lists, and answers `{ signinPopup }`.
   `signinPopup(next)` answers the attributes of the popup sign-in's `root`, `trigger`, `dialog` and `retry`, each returning to `next`, which
   [Signing in in a popup](#signing-in-in-a-popup) places.
-- **`resolveSignedIn()`** is `resolveAuth` over the kit's services, so a public page shows a signed-in viewer. An anonymous visitor costs no
-  call to the auth host, and a signed-in one a resolve per request, or none within `cacheMs`; `requireSignedIn()` behind it reuses that
-  identity, with no second read. It admits no one, so `requireRole` still needs `requireSignedIn()`. When the auth host cannot answer for a
-  signed-in visitor, it answers 503 ([`AUTH_CENTRAL.md`][ac-6] §6).
+- **`resolveSignedIn()`** is `resolveAuth` over the kit's services, so a public page shows a signed-in viewer. An anonymous visitor costs no call to
+  the auth host, and a signed-in one a resolve per request, or none within `cacheMs`; `requireSignedIn()` behind it reuses that identity, with no
+  second read. It admits no one, so `requireRole` still needs `requireSignedIn()`. When the auth host cannot answer for a signed-in visitor, it
+  answers 503 ([`AUTH_CENTRAL.md`][ac-6] §6), through the `onRefuse` you pass it, else the chain's, so a public page can render the outage in its
+  shell.
 - **`requireSignedIn()`** is `requireAuth` over the kit's services, sending an anonymous request to the sign-in route and an owed step-up to the
-  step-up route. Pass `{ medium: "json" }` for an API group.
+  step-up route. Pass `{ medium: "json" }` for an API group, and `{ onRefuse }` to render its 503.
 - **`requireRole(roles)`** is `requireClientRole`; mount it after `requireSignedIn()` ([Requiring a role](#requiring-a-role)).
 - **`nav`** is `renderAuthNav` with the sign-out path set to the kit's route and an account link to `accountUrl` in the
   `AUTH_NAV_ACCOUNT_SLOT` slot, shown to a signed-in viewer only ([`src/auth/README.md`][auth-readme]). It shows the signed-in state only behind

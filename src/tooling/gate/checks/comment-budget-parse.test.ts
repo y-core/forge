@@ -152,6 +152,29 @@ describe("isToolingDirective() — outside the budget entirely", () => {
     expect(sources.map((source) => isToolingDirective(only(source)))).toEqual([true, true, false, false]);
   });
 
+  it("is true of a well-formed `forge curate` marker, in a `//` line or a one-line block", () => {
+    const sources = [
+      "// feature:showcase",
+      "// feature:showcase:begin",
+      "// feature:showcase:end",
+      "// feature:showcase,contact:begin",
+      "/* feature:showcase */",
+      "/* feature:showcase:end */",
+    ];
+    expect(sources.map((source) => isToolingDirective(only(source)))).toEqual([true, true, true, true, true, true]);
+  });
+
+  it("is false of prose opening with `feature:`, a malformed marker, a TSDoc block and a block spanning lines", () => {
+    const sources = [
+      "// feature: showcase is the demo",
+      "// feature:showcase:middle",
+      "/** feature:showcase */",
+      "/*\n  feature:showcase\n*/",
+      "// feature:Showcase",
+    ];
+    expect(sources.map((source) => isToolingDirective(only(source)))).toEqual([false, false, false, false, false]);
+  });
+
   it("is false of a `<marker>: <rule> — <reason>` block that runs past its first line", () => {
     expect(isToolingDirective(only("/* modern-css-allow: forge-ui-platform-isolation — behind an ancestor\n   and an essay below it\n*/"))).toBe(
       false,
@@ -414,6 +437,12 @@ describe("validateCommentBudget() — §5a form 3, a one-or-two-line inline why"
     ]);
   });
 
+  it("passes a two-line why under a curation marker, which does not join the run", () => {
+    const source =
+      "const a = 1;\n// feature:showcase:begin\n// Workers caps a subrequest at fifty, so this batches.\n// Fewer would starve the queue under load.\nconst b = 2;\n";
+    expect(messages(source)).toEqual([]);
+  });
+
   it("passes a two-line block-form why, and fails a three-line one", () => {
     expect(messages("/* one\n   two */\nconst a = 1;\n/* one\n   two\n   three */\nconst b = 2;\n")).toEqual([
       "inline why spans 3 lines — the comment budget caps one at two",
@@ -457,6 +486,20 @@ describe("validateCommentBudget() — §5d, a test-intent comment in a test", ()
   it("passes a note above a `test.skip(condition, reason)` inside a case, which opens no case", () => {
     const source = 'test("n", async ({ browserName }) => {\n  // Firefox lacks it.\n  test.skip(browserName === "firefox", "no overlay");\n});\n';
     expect(messagesIn("tests/a.browser.ts", source)).toEqual([]);
+  });
+
+  it("passes a curation region around a test case, in `//` and in one-line block form", () => {
+    const line = 'describe("x", () => {\n  // feature:showcase:begin\n  it("n", () => {});\n  // feature:showcase:end\n});\n';
+    const block = 'describe("x", () => {\n  /* feature:showcase:begin */\n  it("n", () => {});\n  /* feature:showcase:end */\n});\n';
+    expect([messagesIn("src/a.test.ts", line), messagesIn("src/a.test.ts", block)]).toEqual([[], []]);
+  });
+
+  it("passes a curation marker trailing an assertion", () => {
+    expect(messagesIn("src/a.test.ts", 'it("n", () => {\n  expect(1).toBe(1); // feature:showcase\n});\n')).toEqual([]);
+  });
+
+  it("fails prose that opens with `feature:` above a test case, which is no marker", () => {
+    expect(messagesIn("src/a.test.ts", 'describe("x", () => {\n  // feature: showcase is gated\n  it("n", () => {});\n});\n')).toEqual([ABOVE]);
   });
 
   it("passes a `//` above a test case in a source that is not a test", () => {
@@ -707,6 +750,11 @@ describe("validateCommentBudget() — a `//` summary on an unexported helper", (
     expect(messages("// The platform rewrites this.\nconst LIMIT = 4;\n")).toEqual([]);
     expect(messages("// The platform rewrites this.\n\nfunction parse(): void {}\n")).toEqual([]);
     expect(messages("function parse(): void {\n  // The platform rewrites this.\n  return;\n}\n")).toEqual([]);
+  });
+
+  it("passes a helper inside a curation region", () => {
+    const source = "// feature:showcase:begin\nfunction helper(): number {\n  return 1;\n}\n// feature:showcase:end\nexport const x = helper();\n";
+    expect(messages(source)).toEqual([]);
   });
 
   it("passes a helper whose only comment is a tooling directive", () => {

@@ -208,6 +208,7 @@ describe("refuseAsProblem", () => {
     { refusal: { guard: "csrf", status: 413, reason: "too-large" }, expected: { status: 413, title: "Content Too Large" } },
     { refusal: { guard: "rate-limit", status: 429 }, expected: { status: 429, title: "Too Many Requests" } },
     { refusal: { guard: "rate-limit", status: 503, reason: "key-failed" }, expected: { status: 503, title: "Service Unavailable" } },
+    { refusal: { guard: "auth", status: 503, reason: "unavailable" }, expected: { status: 503, title: "Service Unavailable" } },
   ];
 
   for (const { refusal, expected } of cases) {

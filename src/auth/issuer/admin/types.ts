@@ -29,16 +29,19 @@ export interface AuthIssuerAdminOptions<Bindings = Record<string, unknown>> {
 /** What `createAuthIssuerAdminGuards` wires the admin pages' one guard group from: the `auth`, `enrollment`, `web` and `origin` options `createAuthGuards` takes. @public */
 export interface AuthIssuerAdminGuardOptions<Bindings = Record<string, unknown>> {
   readonly routes: AuthIssuerAdminRoutes;
-  readonly auth: Omit<AuthGuardOptions<Bindings>, "factors" | "stepUpPath" | "stepUpMaxAgeMs" | "clearsStepUp" | "medium" | "returnParam">;
+  readonly auth: Omit<
+    AuthGuardOptions<Bindings>,
+    "factors" | "stepUpPath" | "stepUpMaxAgeMs" | "clearsStepUp" | "medium" | "returnParam" | "onRefuse"
+  >;
   /** The options `createAuthGuards` takes as `enrollment`. */
-  readonly enrollment: Omit<AuthEnrollmentGuardOptions<Bindings>, "returnParam">;
+  readonly enrollment: Omit<AuthEnrollmentGuardOptions<Bindings>, "returnParam" | "onRefuse">;
   /** The `AuthWebOptions` the auth host's pages are registered with, whose `returnParam` the guards write the return-to under. */
   readonly web: Pick<AuthWebOptions<Bindings>, "returnParam">;
   /** Origin/Referer allowlist for every submission; forge cannot pick your origins. */
   readonly origin: NonNullable<MiddlewareGuardGroup<Bindings>["origin"]>;
   /** The limit every admin request spends. Forge picks no numbers. */
   readonly rateLimit: NonNullable<MiddlewareGuardGroup<Bindings>["rateLimit"]>;
-  /** Answers the group's origin, rate-limit, CSRF and `require-admin` refusals, declining with `undefined` to the chain's. */
+  /** Answers the group's origin, rate-limit, CSRF and `require-admin` refusals and the auth guards' 503, declining with `undefined` to the chain's. */
   readonly onRefuse?: RefuseHook<Bindings> | undefined;
 }
 

@@ -258,8 +258,8 @@ export interface AuthRelyingRegistration {
 export interface AuthRelyingKit<Bindings extends object = Record<string, unknown>> {
   readonly contribution: MiddlewareContribution<Bindings>;
   readonly register: (app: Forge<Bindings>) => AuthRelyingRegistration;
-  readonly resolveSignedIn: () => Middleware;
-  readonly requireSignedIn: (options?: Pick<AuthGuardOptions<Bindings>, "medium">) => Middleware;
+  readonly resolveSignedIn: (options?: Pick<AuthGuardOptions<Bindings>, "onRefuse">) => Middleware;
+  readonly requireSignedIn: (options?: Pick<AuthGuardOptions<Bindings>, "medium" | "onRefuse">) => Middleware;
   readonly requireRole: (roles: readonly string[], options?: AuthClientRoleGuardOptions<Bindings>) => Middleware;
   readonly nav: ReturnType<typeof renderAuthNav>;
   /** The auth host's account page. */

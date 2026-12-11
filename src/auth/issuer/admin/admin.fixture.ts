@@ -2,6 +2,7 @@ import { Forge } from "../../../app/forge-app";
 import { applyMiddlewareChain } from "../../../app/middleware-chain";
 import { createPageShell } from "../../../app/shell";
 import { getAppContext } from "../../../context/types";
+import type { RefuseHook } from "../../../context/types";
 import { importKeyRing } from "../../../crypto/keyring/ring";
 import { CSRF_FIELD_DEFAULT } from "../../../form/constants";
 import { issueCsrfToken } from "../../../form/csrf";
@@ -14,7 +15,7 @@ import { readAttributeValues } from "../../../testing/markup";
 import { mapHandler } from "../../../testing/route";
 import { AuthStoreError } from "../../errors";
 import type { AuthSecondFactorKind } from "../../factors/types";
-import type { AdminUserStore, AuthUser } from "../../types";
+import type { AdminUserStore, AuthSessionStore, AuthUser } from "../../types";
 import { requireAuth } from "../../web/guards";
 import { listAuthEnrollmentPaths } from "../../web/paths";
 import type { AuthWebOptions } from "../../web/types";
@@ -223,6 +224,10 @@ export interface IssuerAdminMountOptions {
   readonly requireAdmin?: false | undefined;
   /** The admin views the mount overrides. Defaults to none, so forge's own. */
   readonly views?: AuthIssuerAdminViews | undefined;
+  /** What the session store answers in place of its reads over `users`, as a store that cannot be read would. Defaults to none. */
+  readonly sessions?: Partial<AuthSessionStore> | undefined;
+  /** The refusal hook the guards answer through. Defaults to none. */
+  readonly onRefuse?: RefuseHook<IssuerAdminEnv> | undefined;
 }
 
 /** The in-memory stores `fakeIssuerAdminStores` builds, with the maps a test reads back. @internal */
@@ -231,7 +236,7 @@ export type FakeIssuerAdminStores = ReturnType<typeof createFakeIssuerAdminStore
 /** The admin pages mounted as a host mounts them, with `GET /test/signin` signing `options.userId`, else `fixedAda`, in. @internal */
 export function mountIssuerAdmin(options: IssuerAdminMountOptions = {}) {
   const users = options.users ?? [fixedAda, fixedGrace];
-  const sessions = createFakeAuthSessionStore(users);
+  const sessions = { ...createFakeAuthSessionStore(users), ...options.sessions };
   const services = createFakeAuthServicesResolver<IssuerAdminEnv>({
     sessions,
     users: createFakeAuthUserStore(users),
@@ -250,6 +255,7 @@ export function mountIssuerAdmin(options: IssuerAdminMountOptions = {}) {
     enrollment: { factors, enrollmentPaths: listAuthEnrollmentPaths(web.paths.auth), stepUpPath, settledPath: "/" },
     origin: { allowedOrigins: [options.origin ?? ISSUER_ADMIN_ORIGIN] },
     rateLimit: { binding: "LIMITER" },
+    ...(options.onRefuse === undefined ? {} : { onRefuse: options.onRefuse }),
   });
   const authOnly = (full: typeof contribution): typeof contribution => ({
     ...full,

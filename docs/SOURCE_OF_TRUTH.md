@@ -192,7 +192,7 @@ test separates the two, and a ruling has a single home for the same reason a tab
 | The `config` namespace's rulings — the two layers, how a store resolves, and when a group is required | [`BUILD_TOOLING.md`][bt-9] §9 |
 | The `session` namespace's rulings — cookie construction, signing, expiry, storage, and when the middleware writes | [`SECURITY_HARDENING.md`][sh-9] §9 |
 | The `site` namespace's rulings — the derived surface, the allow-list's deploy order, and the apex | [`ROUTING_AND_MIDDLEWARE.md`][ram-7] §7 |
-| The `tooling/cf` rulings — the `cf·verb·object` grammar, id-is-identity, vars never pushed, the root selector, local secret values | [`BUILD_TOOLING.md`][bt-4] §4 |
+| The `tooling/cf` rulings — the `cf·verb·object` grammar, id-is-identity, vars never pushed, the root selector, local secret values | [`CLOUDFLARE_TOOLING.md`][ct-1] §1 |
 | The `tooling/term` rulings — the terminal-output surface and what may call it | [`BUILD_TOOLING.md`][bt-5] §5 |
 | The `tooling/curate` rulings — markers matched on a comment, the closure directions, refusal before any write, regeneration | [`BUILD_TOOLING.md`][bt-6] §6 |
 | The `render/pdf` rulings — the page ceiling as a runaway guard, the tagging default, word overflow, PDF/A-1 not admitted, what the engine is not | [`NAMESPACES.md`][n-5j] §5j |
@@ -294,12 +294,12 @@ hide the invariants that rest on review alone. The baseline counts live in `conf
 [ag-8]: ../warden/canon/shared/AGENT_GUIDE.md#8-single-home-rule-and-the-source-of-truth-register
 [am-7]: ./AUTH_MOUNTING.md#7-rotating-the-key-ring
 [bt-2f]: ./BUILD_TOOLING.md#2f-creategatecommand--the-published-verification-gate
-[bt-4]: ./BUILD_TOOLING.md#4-reconciling-a-worker-with-cloudflare
 [bt-5]: ./BUILD_TOOLING.md#5-terminal-output-measured-in-one-place
 [bt-6]: ./BUILD_TOOLING.md#6-curating-a-demonstrator-into-a-skeleton
 [bt-9]: ./BUILD_TOOLING.md#9-environment-configuration-in-two-layers
 [c-7]: ./CRYPTOGRAPHY.md#7-the-app-key-ring
 [cr-5]: ../warden/canon/shared/CODE_RULES.md#5-comment-budget-rule
+[ct-1]: ./CLOUDFLARE_TOOLING.md#1-reconciling-a-worker-with-cloudflare
 [fe-3e]: ./FORGE_ERRORS.md#3e-one-refusal-contract-for-every-guard
 [fs-10]: ./FORGE_STRUCTURE.md#10-stylesheets-take-the-source-comment-forms
 [n-3a]: ./NAMESPACES.md#3a-a-namespace-is-described-by-its-own-readme

@@ -143,8 +143,8 @@ applyMiddlewareChain(app, {
 Which groups verify the CSRF token, and in what order, is the guard policy table's ([`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e).
 
 **`onRefuse` answers every guard's refusal in one place.** Declared on the chain, it receives the request and a `Refusal`. The `Refusal` is narrowed
-by `guard` (`csrf`, `origin`, `rate-limit` or `admin`) and carries a `status` and, for the operator, a `reason`. A group's own `onRefuse` answers
-that group's origin check, rate limit and CSRF verify instead. Which hook answers where none is declared is the same table's.
+by `guard` (`csrf`, `origin`, `rate-limit`, `admin` or `auth`) and carries a `status` and, for the operator, a `reason`. A group's own `onRefuse`
+answers that group's origin check, rate limit and CSRF verify instead. Which hook answers where none is declared is the same table's.
 
 ```ts
 import { applyMiddlewareChain } from "@y-core/forge/app";

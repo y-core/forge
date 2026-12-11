@@ -139,6 +139,8 @@ Set `TURNSTILE_SECRET` before deploying.
 ```
 
 Regions do not nest, and an end names the same features as its begin. A region's markers stay in a copy that keeps its feature.
+`validate-comment-budget` reads a well-formed marker as a directive, not a comment, so one may sit directly above a test case, an assertion or a
+helper.
 
 ---
 

@@ -7,8 +7,13 @@ function isTreePath(path: string): boolean {
 
 const TreePathSchema = v.pipe(v.string(), v.nonEmpty(), v.check(isTreePath, "must be root-relative with no `..` segment"));
 
+const FEATURE_NAME_PATTERN = "[a-z][a-z0-9-]*";
+
 /** The spelling a feature name takes in the manifest and in every marker that names it. @internal */
-export const FEATURE_NAME = /^[a-z][a-z0-9-]*$/;
+export const FEATURE_NAME = new RegExp(`^${FEATURE_NAME_PATTERN}$`);
+
+/** A curation marker's text once its comment delimiters are stripped: `feature:<feature>[,<feature>…][:begin|:end]`. @internal */
+export const FEATURE_MARKER = new RegExp(`^feature:${FEATURE_NAME_PATTERN}(?:,${FEATURE_NAME_PATTERN})*(?::begin|:end)?$`);
 
 const FeatureNameSchema = v.pipe(v.string(), v.regex(FEATURE_NAME, "must be lowercase letters, digits and `-`, starting with a letter"));
 

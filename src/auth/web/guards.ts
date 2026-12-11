@@ -5,7 +5,7 @@ import type { RouteMap } from "@remix-run/fetch-router/routes";
 import { refuseAsProblem } from "../../app/refusal";
 import type { MiddlewareGuardGroup } from "../../app/types";
 import { createContextVar } from "../../context/accessor";
-import type { RefuseHook } from "../../context/types";
+import type { Refusal, RefuseHook } from "../../context/types";
 import { getAppContext } from "../../context/types";
 import { signWithKeyRing, verifyWithKeyRing } from "../../crypto/keyring/sign";
 import type { KeyRing } from "../../crypto/keyring/types";
@@ -18,7 +18,7 @@ import { isHxRequest } from "../../render/htmx/hx-request";
 import { requireFormContentType } from "../../security/content-type";
 import { deriveRouteKeySuffix } from "../../security/rate-limit";
 import { composeRefuseHooks, createRefusalAnswer } from "../../security/refusal";
-import type { RateLimitOptions } from "../../security/types";
+import type { RateLimitOptions, RefusalAnswer } from "../../security/types";
 import { sessionCtx } from "../../session/session";
 import { AUTH_FRESH_STEP_UP_MS, AUTH_SESSION_MAX_MS, AUTH_STEP_UP_MAX_MS } from "../config";
 import type { AuthFactorResolution } from "../factors/types";
@@ -49,6 +49,7 @@ export const AUTH_STEP_UP_STALE = "This change needs a fresh verification.";
 
 const NOTHING_OWED = "This account owes no factor enrollment.";
 const UNAVAILABLE = "Service Unavailable";
+const AUTH_UNAVAILABLE = { guard: "auth", status: 503, reason: "unavailable" } as const satisfies Refusal;
 const NOT_FOUND = "Not Found";
 const APPROVAL_OWED = "This needs an administrator's approval.";
 
@@ -120,8 +121,8 @@ function notFound(medium: AuthMedium | undefined): Response {
   return refuse(medium, NOT_FOUND, 404, () => new Response(NOT_FOUND, { status: 404 }));
 }
 
-function unavailable(medium: AuthMedium | undefined): Response {
-  return refuse(medium, UNAVAILABLE, 503, () => new Response(UNAVAILABLE, { status: 503 }));
+function unavailable(context: Parameters<Middleware>[0], medium: AuthMedium | undefined, answer: RefusalAnswer): Response | Promise<Response> {
+  return medium === "json" ? createJsonResponse({ error: UNAVAILABLE }, 503) : answer(context, AUTH_UNAVAILABLE);
 }
 
 /** Establishes the request's identity from the session, sending an anonymous request to sign-in. @public */
@@ -129,9 +130,10 @@ export function requireAuth<Bindings = Record<string, unknown>>(options: AuthGua
   assertServices("requireAuth", options.services);
   assertStepUpMaxAge("requireAuth", "stepUpMaxAgeMs", options.stepUpMaxAgeMs);
   const returnParam = options.returnParam ?? "next";
+  const answer = createRefusalAnswer<Bindings>(options.onRefuse);
   return async (context, next) => {
     const identity = await establishIdentity<Bindings>(context, options);
-    if (identity === undefined) return unavailable(options.medium);
+    if (identity === undefined) return unavailable(context, options.medium, answer);
     if (identity === null) {
       return refuse(options.medium, NOT_SIGNED_IN, 401, () => redirectWithReturn(context, options.signinPath, returnParam));
     }
@@ -142,7 +144,7 @@ export function requireAuth<Bindings = Record<string, unknown>>(options: AuthGua
     // step-up is only enforced by the groups that happen to list an enrollment guard.
     if (options.clearsStepUp !== true) {
       const resolved = await resolveFactorDemand(context, identity, options);
-      if (resolved === undefined) return unavailable(options.medium);
+      if (resolved === undefined) return unavailable(context, options.medium, answer);
       if (authStepUpOwed(resolved, identity.stepUpAt, stepUpWindow(options))) {
         return refuse(options.medium, STEP_UP_OWED, 403, () => createAuthRedirect(context, withReturn(context, options.stepUpPath, returnParam)));
       }
@@ -155,13 +157,14 @@ export function requireAuth<Bindings = Record<string, unknown>>(options: AuthGua
 
 /** Establishes the request's identity when the session carries one, and admits an anonymous request unchanged. @public */
 export function resolveAuth<Bindings = Record<string, unknown>>(
-  options: Pick<AuthGuardOptions<Bindings>, "services" | "stepUpMaxAgeMs" | "now">,
+  options: Pick<AuthGuardOptions<Bindings>, "services" | "stepUpMaxAgeMs" | "now" | "medium" | "onRefuse">,
 ): Middleware {
   assertServices("resolveAuth", options.services);
   assertStepUpMaxAge("resolveAuth", "stepUpMaxAgeMs", options.stepUpMaxAgeMs);
+  const answer = createRefusalAnswer<Bindings>(options.onRefuse);
   return async (context, next) => {
     const identity = await establishIdentity<Bindings>(context, options);
-    if (identity === undefined) return unavailable(undefined);
+    if (identity === undefined) return unavailable(context, options.medium, answer);
     if (identity !== null) establish(context, identity, options);
     return next();
   };
@@ -441,6 +444,7 @@ export function requireEnrollment<Bindings = Record<string, unknown>>(options: A
   assertStepUpMaxAge("requireEnrollment", "stepUpMaxAgeMs", options.stepUpMaxAgeMs);
   assertEnrollmentPaths("requireEnrollment", options.enrollmentPaths);
   const returnParam = options.returnParam ?? "next";
+  const answer = createRefusalAnswer<Bindings>(options.onRefuse);
 
   return async (context, next) => {
     const identity = establishedIdentity(context, "requireEnrollment");
@@ -455,7 +459,7 @@ export function requireEnrollment<Bindings = Record<string, unknown>>(options: A
     }
     // Refused rather than redirected: an unknown demand cannot pick a remedy, and every remedy page
     // asks the same unavailable store, so a redirect here is a loop.
-    if (demand.status === "unknown") return unavailable(options.medium);
+    if (demand.status === "unknown") return unavailable(context, options.medium, answer);
     return next();
   };
 }
@@ -466,6 +470,7 @@ export function requirePendingEnrollment<Bindings = Record<string, unknown>>(opt
   assertEnrollmentPaths("requirePendingEnrollment", options.enrollmentPaths);
   const returnParam = options.returnParam ?? "next";
   const freshMaxAgeMs = freshStepUpMaxAge("requirePendingEnrollment", options);
+  const answer = createRefusalAnswer<Bindings>(options.onRefuse);
 
   return async (context, next) => {
     // The enrollment handlers measure a step-up, or a sign-in, against the window the account pages use.
@@ -482,7 +487,7 @@ export function requirePendingEnrollment<Bindings = Record<string, unknown>>(opt
         createAuthRedirect(context, withReturn(context, options.stepUpPath, returnParam, returnTo)),
       );
     }
-    if (demand.status === "unknown") return unavailable(options.medium);
+    if (demand.status === "unknown") return unavailable(context, options.medium, answer);
     return refuse(options.medium, NOTHING_OWED, 403, () => createAuthRedirect(context, returnTo ?? options.settledPath));
   };
 }
@@ -660,6 +665,8 @@ export function createAuthGuardMiddleware<Bindings>(
       services: options.auth.services,
       ...(options.auth.now === undefined ? {} : { now: options.auth.now }),
       ...(options.enrollment.stepUpMaxAgeMs === undefined ? {} : { stepUpMaxAgeMs: options.enrollment.stepUpMaxAgeMs }),
+      medium,
+      onRefuse: options.onRefuse,
     });
   if (name === "require-auth")
     return requireAuth({
@@ -670,15 +677,17 @@ export function createAuthGuardMiddleware<Bindings>(
       ...(options.enrollment.stepUpMaxAgeMs === undefined ? {} : { stepUpMaxAgeMs: options.enrollment.stepUpMaxAgeMs }),
       ...(group.clearsStepUp === true ? { clearsStepUp: true } : {}),
       medium,
+      onRefuse: options.onRefuse,
     });
   if (name === "require-admin") return requireAdmin<Bindings>({ onRefuse: options.onRefuse });
-  if (name === "require-pending-enrollment") return requirePendingEnrollment({ ...deriveEnrollmentOptions(options), medium });
+  if (name === "require-pending-enrollment")
+    return requirePendingEnrollment({ ...deriveEnrollmentOptions(options), medium, onRefuse: options.onRefuse });
   if (name === "require-fresh-step-up") return requireFreshStepUp({ ...deriveEnrollmentOptions(options), medium });
   if (name === "require-approval") {
     const { approval } = options;
     return approval === undefined ? () => notFound(medium) : requireApproval(approval, { medium });
   }
-  return requireEnrollment({ ...deriveEnrollmentOptions(options), medium });
+  return requireEnrollment({ ...deriveEnrollmentOptions(options), medium, onRefuse: options.onRefuse });
 }
 
 /** The web options' `returnParam` as a guard option, or nothing where they name none. @internal */

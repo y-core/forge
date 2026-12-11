@@ -1,3 +1,4 @@
+import { FEATURE_MARKER } from "../../curate/types";
 import { createFailure } from "../finding";
 import type { Finding } from "../types";
 import { LEDGER_ID, ledgerIdMessage } from "./ledger-ids";
@@ -86,7 +87,10 @@ export function isToolingDirective(span: CommentSpan): boolean {
   const text = body(span);
   const declaresGlobals = span.kind === "block" && GLOBALS.test(text);
   const singleLineTooling = TOOLING.test(text) && !text.includes("\n");
-  return singleLineTooling || declaresGlobals || SUPPRESSION.test(span.text) || TRIPLE_SLASH.test(span.text) || isAnnotationBlock(span);
+  const curationMarker = !span.text.includes("\n") && !span.text.startsWith("/**") && FEATURE_MARKER.test(text);
+  return (
+    singleLineTooling || declaresGlobals || curationMarker || SUPPRESSION.test(span.text) || TRIPLE_SLASH.test(span.text) || isAnnotationBlock(span)
+  );
 }
 
 const INLINE_LINK = /\{@link\s[^}]*\}/g;

@@ -331,9 +331,11 @@ the bound.
 **If the auth host cannot answer, the app shall answer 503.** It never treats the visitor as signed out, and never as signed in past `cacheMs`.
 This is the rule [`AUTH_FLOWS.md`][af-2c] §2c applies to a failed D1 read.
 
-**A public page that shows who is signed in fails closed too.** Behind the kit's `resolveSignedIn()`, a signed-in visitor's page answers 503
-when the auth host cannot answer. An anonymous visitor holds no session token, so the request never reaches the back channel, and the page stays
-up for them.
+**A public page that shows who is signed in fails closed too.** Behind the kit's `resolveSignedIn()`, a signed-in visitor's page answers 503 when
+the auth host cannot answer. An anonymous visitor holds no session token, so the request never reaches the back channel, and the page stays up for
+them. That 503 is the refusal `{ guard: "auth", status: 503, reason: "unavailable" }`: an `onRefuse` passed to `resolveSignedIn()` or
+`requireSignedIn()`, else the chain's, may render it in the app's shell with the status kept, and with neither the answer is plain text
+([`FORGE_ERRORS.md`][fe-3e] §3e).
 
 ## 7. Deletions are pulled from a tombstone feed
 

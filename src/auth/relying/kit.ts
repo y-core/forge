@@ -83,7 +83,7 @@ export function createAuthRelying<Bindings extends object = Record<string, unkno
     };
   }
 
-  function requireSignedIn(guard: Pick<AuthGuardOptions<Bindings>, "medium"> = {}) {
+  function requireSignedIn(guard: Pick<AuthGuardOptions<Bindings>, "medium" | "onRefuse"> = {}) {
     return requireAuth<Bindings>({
       services,
       factors: services.factors,
@@ -91,11 +91,12 @@ export function createAuthRelying<Bindings extends object = Record<string, unkno
       stepUpPath: routes.stepUp.href(),
       returnParam,
       ...defined("medium", guard.medium),
+      ...defined("onRefuse", guard.onRefuse),
     });
   }
 
-  function resolveSignedIn() {
-    return resolveAuth<Bindings>({ services });
+  function resolveSignedIn(guard: Pick<AuthGuardOptions<Bindings>, "onRefuse"> = {}) {
+    return resolveAuth<Bindings>({ services, ...defined("onRefuse", guard.onRefuse) });
   }
 
   async function scheduled(env: Bindings): Promise<AuthDeletionSyncReport> {

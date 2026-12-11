@@ -1,7 +1,8 @@
 import { describe, expect, it } from "bun:test";
 
 import { v } from "../../validation/validation";
-import { FEATURE_NAME, FeatureManifestSchema } from "./types";
+import { REJECTED_MARKER_BODIES } from "./curate.fixture";
+import { FEATURE_MARKER, FEATURE_NAME, FeatureManifestSchema } from "./types";
 
 const NAME_RULE = "must be lowercase letters, digits and `-`, starting with a letter";
 const PATH_RULE = "must be root-relative with no `..` segment";
@@ -168,4 +169,24 @@ describe("FEATURE_NAME", () => {
     expect(FEATURE_NAME.test("showcase")).toBe(true);
     expect(FEATURE_NAME.test("showcase extra")).toBe(false);
   });
+});
+
+describe("FEATURE_MARKER", () => {
+  const WELL_FORMED: [string, string][] = [
+    ["a line marker", "feature:showcase"],
+    ["a region's begin", "feature:showcase:begin"],
+    ["a region's end", "feature:showcase:end"],
+    ["a list of features opening a region", "feature:showcase,contact:begin"],
+  ];
+  for (const [kind, body] of WELL_FORMED) {
+    it(`matches ${kind}`, () => {
+      expect(FEATURE_MARKER.test(body)).toBe(true);
+    });
+  }
+
+  for (const [kind, body] of REJECTED_MARKER_BODIES) {
+    it(`rejects ${kind}`, () => {
+      expect(FEATURE_MARKER.test(body)).toBe(false);
+    });
+  }
 });

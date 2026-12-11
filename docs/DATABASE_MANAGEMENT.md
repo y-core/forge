@@ -487,7 +487,7 @@ expects a column no migration has applied, at the last cheap place to catch it.
 ### 9a. The Workers builds deploy command
 
 **The Workers Builds deploy command is `forge cf apply --commit`, the README's `deploy` row** ([Wiring it into scripts and CI][db-readme-ci]).
-Its remote migrate is one of its steps, and `BUILD_TOOLING.md` §4b rules their order, including that the bundle is judged before the migrate step.
+Its remote migrate is one of its steps, and `CLOUDFLARE_TOOLING.md` §1b rules that the bundle is judged before the migrate step.
 
 **`apply` stops at the first step that fails, so no build ships code ahead of its schema.** Every refusal of §6d and §9b exits non-zero having
 run no migration, and a failed migration exits non-zero too, so either way the build deploys nothing and the previous Worker keeps serving.
@@ -496,8 +496,8 @@ run no migration, and a failed migration exits non-zero too, so either way the b
 `--yes` the migrate would be refused and the build would ship nothing. `--yes` confirms the migrations; it passes no refusal.
 
 **The build authenticates with `CLOUDFLARE_API_TOKEN`**, set as a build secret, never with `wrangler login`, and resolves the account as
-`BUILD_TOOLING.md` §4d sets. The token needs `Account → D1 → Edit` beside what `wrangler deploy` needs, and a refusal names that permission and
-which migrations ran. `forge cf sync --commit` notes D1 write access is unverified unless it created a database.
+`CLOUDFLARE_TOOLING.md` §1d sets. The token needs `Account → D1 → Edit` beside what `wrangler deploy` needs, and a refusal names that permission
+and which migrations ran. `forge cf sync --commit` notes D1 write access is unverified unless it created a database.
 
 **A team that runs its migrations by hand cannot use `forge cf apply`**, which always runs the migrate step when the config declares D1. Its
 deploy command is `forge db migrate status --check --target remote && forge cf deploy`: the check exits 1 while anything is pending (§6c), so no

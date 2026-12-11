@@ -1,9 +1,11 @@
 import { describe, expect, it } from "bun:test";
 
-import type { RefuseHook } from "../../../context/types";
+import type { Refusal, RefuseHook } from "../../../context/types";
+import { err } from "../../../result/result";
 import { AUTH_SESSION_MAX_MS } from "../../config";
+import { AuthStoreError } from "../../errors";
 import type { AuthSessionStore } from "../../types";
-import { createFakeAuthServicesResolver, createFakeFactorRegistry, createFakeFactorStore } from "../../web/web.fixture";
+import { createFakeAuthServicesResolver, createFakeAuthSessionStore, createFakeFactorRegistry, createFakeFactorStore } from "../../web/web.fixture";
 import { authorizeUrl, createFakeIssuerStores, issuerBrowser, issuerRoutes, mountIssuer, NOTES } from "./front.fixture";
 import type { IssuerMountOptions } from "./front.fixture";
 import { createAuthIssuerGuards } from "./guards";
@@ -169,6 +171,41 @@ describe("/authorize — a signed-in user who owes a second-factor enrollment", 
     });
     const res = await browser.get(authorizeUrl());
     expect([res.status, res.headers.get("location"), await res.text(), stores.codes.issued.size]).toEqual([503, null, "Service Unavailable", 0]);
+  });
+});
+
+describe("/authorize — a signed-in user whose session store cannot be read", () => {
+  async function authorizeDuringOutage(options: Pick<IssuerMountOptions<AuthSessionStore>, "onRefuse"> = {}) {
+    const stores = createFakeIssuerStores();
+    const sessions: AuthSessionStore = {
+      ...createFakeAuthSessionStore([]),
+      resolve: async () => err(new AuthStoreError("unavailable", "sessions.resolve")),
+    };
+    const browser = issuerBrowser(mountIssuer({ ...options, sessions, stores }).app);
+    expect((await browser.signIn()).status).toBe(204);
+    const res = await browser.get(authorizeUrl());
+    return { res, issued: stores.codes.issued.size };
+  }
+
+  it("is answered through the guards' `onRefuse`, handed the auth refusal, and issued no code", async () => {
+    const refusals: Refusal[] = [];
+    const outagePage: RefuseHook = (c, refusal) => {
+      refusals.push(refusal);
+      return new Response(`outage page for ${c.url.pathname}`, { status: refusal.status, headers: { "content-type": "text/html" } });
+    };
+    const { res, issued } = await authorizeDuringOutage({ onRefuse: outagePage });
+    expect([res.status, res.headers.get("content-type"), await res.text(), refusals, issued]).toEqual([
+      503,
+      "text/html",
+      "outage page for /authorize",
+      [{ guard: "auth", status: 503, reason: "unavailable" }],
+      0,
+    ]);
+  });
+
+  it("is answered a plain-text 503 with no redirect when no hook was passed", async () => {
+    const { res, issued } = await authorizeDuringOutage();
+    expect([res.status, res.headers.get("location"), await res.text(), issued]).toEqual([503, null, "Service Unavailable", 0]);
   });
 });
 

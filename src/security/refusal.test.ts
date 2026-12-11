@@ -28,6 +28,7 @@ describe("defaultRefusalResponse", () => {
     { refusal: { guard: "rate-limit", status: 503, reason: "key-failed" }, status: 503, body: "Service Unavailable" },
     { refusal: { guard: "rate-limit", status: 503, reason: "binding-failed" }, status: 503, body: "Service Unavailable" },
     { refusal: { guard: "admin", status: 403 }, status: 403, body: "Forbidden" },
+    { refusal: { guard: "auth", status: 503, reason: "unavailable" }, status: 503, body: "Service Unavailable" },
   ];
 
   for (const { refusal, status, body } of cases) {
@@ -167,6 +168,7 @@ describe("createRefusalAnswer — the refusal log", () => {
     { refusal: { guard: "rate-limit", status: 429 }, level: "warn", reason: null },
     { refusal: { guard: "rate-limit", status: 503, reason: "binding-absent" }, level: "error", reason: "binding-absent" },
     { refusal: { guard: "admin", status: 403 }, level: "warn", reason: null },
+    { refusal: { guard: "auth", status: 503, reason: "unavailable" }, level: "error", reason: "unavailable" },
   ];
 
   for (const { refusal, level, reason } of levels) {

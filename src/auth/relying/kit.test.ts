@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { AppContext } from "../../context/types";
+import type { AppContext, Refusal, RefuseHook } from "../../context/types";
 import { createHtmlResponse } from "../../http/response";
 import { ok } from "../../result/result";
 import { sessionCtx } from "../../session/session";
@@ -34,7 +34,7 @@ import {
 } from "./relying.fixture";
 import type { RelyingEnv } from "./relying.fixture";
 import { authGrantCtx } from "./services";
-import type { AuthBackChannelBinding, AuthRelyingDeletionGap, AuthRelyingKitOptions, AuthUserDeletion } from "./types";
+import type { AuthBackChannelBinding, AuthRelyingDeletionGap, AuthRelyingKit, AuthRelyingKitOptions, AuthUserDeletion } from "./types";
 
 type Browser = ReturnType<typeof relyingBrowser>;
 
@@ -392,11 +392,14 @@ describe("createAuthRelying — resolveSignedIn", () => {
   const ANONYMOUS: NavState = { activeFilters: ["anonymous"], slots: {} };
   const USER_ID = "01920000-0000-7000-8000-00000000000a";
 
-  function mountHome(options: Parameters<typeof mountRelyingKit>[0] = {}) {
+  function mountHome(
+    options: Parameters<typeof mountRelyingKit>[0] = {},
+    guard: Parameters<AuthRelyingKit<RelyingEnv>["resolveSignedIn"]>[0] = {},
+  ) {
     const mounted = mountRelyingKit(options);
     const seen: { state?: NavState; handled: number } = { handled: 0 };
     mapHandler(mounted.app, "GET", "/home", {
-      middleware: [mounted.kit.resolveSignedIn()],
+      middleware: [mounted.kit.resolveSignedIn(guard)],
       handler: async (context) => {
         seen.handled += 1;
         seen.state = await mounted.kit.nav(context);
@@ -497,6 +500,66 @@ describe("createAuthRelying — resolveSignedIn", () => {
       const res = await browser.get("/home");
 
       expect([res.status, await res.text(), seen.handled]).toEqual([503, "Service Unavailable", 0]);
+    });
+
+    function recordingOutagePage() {
+      const refusals: Refusal[] = [];
+      const hook: RefuseHook<RelyingEnv> = (c, refusal) => {
+        refusals.push(refusal);
+        return createHtmlResponse(`<p>outage on ${c.url.pathname}</p>`, refusal.status);
+      };
+      return { refusals, hook };
+    }
+
+    async function signedInDuringOutage(app: Parameters<typeof relyingBrowser>[0], issuer: ReturnType<typeof createFakeIssuer>, path: string) {
+      const browser = relyingBrowser(app);
+      await browser.signIn();
+      issuer.state.faults.resolve = "unavailable";
+      return browser.get(path);
+    }
+
+    it("renders a signed-in visitor's outage through the `onRefuse` passed to it, without running the page", async () => {
+      const { refusals, hook } = recordingOutagePage();
+      const { app, issuer, seen } = mountHome({}, { onRefuse: hook });
+      const res = await signedInDuringOutage(app, issuer, "/home");
+
+      expect([res.status, await res.text(), refusals, seen.handled]).toEqual([
+        503,
+        "<!DOCTYPE html><p>outage on /home</p>",
+        [{ guard: "auth", status: 503, reason: "unavailable" }],
+        0,
+      ]);
+    });
+
+    it("renders requireSignedIn's outage through the `onRefuse` passed to it, without running the page", async () => {
+      const { refusals, hook } = recordingOutagePage();
+      const { app, kit, issuer } = mountRelyingKit();
+      let handled = 0;
+      mapHandler(app, "GET", "/private", {
+        middleware: [kit.requireSignedIn({ onRefuse: hook })],
+        handler: () => ((handled += 1), new Response("private")),
+      });
+      const res = await signedInDuringOutage(app, issuer, "/private");
+
+      expect([res.status, await res.text(), refusals, handled]).toEqual([
+        503,
+        "<!DOCTYPE html><p>outage on /private</p>",
+        [{ guard: "auth", status: 503, reason: "unavailable" }],
+        0,
+      ]);
+    });
+
+    it("renders a hookless resolveSignedIn's outage through the chain's `onRefuse`", async () => {
+      const { refusals, hook } = recordingOutagePage();
+      const { app, issuer, seen } = mountHome({ onRefuse: hook });
+      const res = await signedInDuringOutage(app, issuer, "/home");
+
+      expect([res.status, await res.text(), refusals, seen.handled]).toEqual([
+        503,
+        "<!DOCTYPE html><p>outage on /home</p>",
+        [{ guard: "auth", status: 503, reason: "unavailable" }],
+        0,
+      ]);
     });
 
     it("serves an anonymous visitor the anonymous nav", async () => {

@@ -70,15 +70,18 @@ export type AuthIssuerViews = { readonly [Name in keyof AuthIssuerViewProps]?: F
 export interface AuthIssuerGuardOptions<Bindings = Record<string, unknown>> {
   readonly routes: AuthIssuerRoutes;
   /** The `requireAuth` options the auth host's own signed-in pages are guarded with, so `/authorize` signs a visitor in through the same flow. */
-  readonly auth: Omit<AuthGuardOptions<Bindings>, "factors" | "stepUpPath" | "stepUpMaxAgeMs" | "clearsStepUp" | "medium" | "returnParam">;
+  readonly auth: Omit<
+    AuthGuardOptions<Bindings>,
+    "factors" | "stepUpPath" | "stepUpMaxAgeMs" | "clearsStepUp" | "medium" | "returnParam" | "onRefuse"
+  >;
   /** The options `createAuthGuards` takes as `enrollment`. */
-  readonly enrollment: Omit<AuthEnrollmentGuardOptions<Bindings>, "returnParam">;
+  readonly enrollment: Omit<AuthEnrollmentGuardOptions<Bindings>, "returnParam" | "onRefuse">;
   /** The `AuthWebOptions` the auth host's pages are registered with, whose `returnParam` the guards write the return-to under. */
   readonly web: Pick<AuthWebOptions<Bindings>, "returnParam">;
   /** Origin/Referer allowlist for the sign-out submission; forge cannot pick your origins. */
   readonly origin: NonNullable<MiddlewareGuardGroup<Bindings>["origin"]>;
   /** The limit every front-channel request spends, keyed by the client IP unless it names a `key` of its own. Forge picks no numbers. */
   readonly rateLimit: NonNullable<MiddlewareGuardGroup<Bindings>["rateLimit"]>;
-  /** Answers the groups' origin, rate-limit and CSRF refusals, declining with `undefined` to the chain's. */
+  /** Answers the groups' origin, rate-limit and CSRF refusals and the auth guards' 503, declining with `undefined` to the chain's. */
   readonly onRefuse?: RefuseHook<Bindings> | undefined;
 }

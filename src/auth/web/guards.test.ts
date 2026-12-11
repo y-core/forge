@@ -70,7 +70,15 @@ import {
 import { listAuthEnrollmentPaths, createAuthPaths } from "./paths";
 import { defineAccountRoutes, defineAdminRoutes, AUTH_ROUTE_GROUPS, defineAuthRoutes } from "./routes";
 import { createAuthRequestServices } from "./services";
-import type { AuthGuardChainOptions, AuthGuardServices, AuthIdentity, AuthRequestServicesResolver, AuthRouteGroup, AuthRouteMaps } from "./types";
+import type {
+  AuthGuardChainOptions,
+  AuthGuardServices,
+  AuthIdentity,
+  AuthMedium,
+  AuthRequestServicesResolver,
+  AuthRouteGroup,
+  AuthRouteMaps,
+} from "./types";
 import {
   approvedSession,
   FAKE_APPROVAL_CODE,
@@ -204,6 +212,32 @@ const bodyOf = async (res: Response) => ({ status: res.status, body: await res.t
 
 const UNAVAILABLE = { status: 503, body: "Service Unavailable" };
 
+const AUTH_OUTAGE: Refusal = { guard: "auth", status: 503, reason: "unavailable" };
+
+const JSON_OUTAGE = { status: 503, type: "application/json; charset=utf-8", body: '{"error":"Service Unavailable"}' };
+
+const typedBodyOf = async (res: Response) => ({ status: res.status, type: res.headers.get("content-type"), body: await res.text() });
+
+function recordingOutagePage(answer: "page" | "decline" = "page") {
+  const refusals: Refusal[] = [];
+  const hook: RefuseHook = (c, refusal) => {
+    refusals.push(refusal);
+    if (answer === "decline") return undefined;
+    return new Response(`outage page for ${c.url.pathname}`, { status: refusal.status, headers: { "content-type": "text/html" } });
+  };
+  return { refusals, hook };
+}
+
+const OUTAGE_PAGE = { status: 503, type: "text/html", body: "outage page for /account/passkeys" };
+
+function logInto(capture: ReturnType<typeof captureLogs>): Parameters<Forge["use"]>[1] {
+  return (context, next) => {
+    requestLog.set(context, capture.logger);
+    requestIdCtx.set(context, "req-auth-1");
+    return next();
+  };
+}
+
 async function sessionOf(res: Response): Promise<Record<string, unknown>> {
   const pair =
     res.headers
@@ -315,6 +349,37 @@ describe("requireAuth", () => {
       session: [AUTH_SESSION_TOKEN_KEY],
     });
   });
+
+  const outages = [
+    { name: "an unreadable session store", sessions: unavailableSessions, factors: satisfied },
+    { name: "an unreadable factor store", sessions: createFakeSessions([createFakeAuthUser()]), factors: perRequest(unavailableFactors) },
+  ];
+
+  for (const { name, sessions, factors } of outages) {
+    it(`answers ${name} through its own \`onRefuse\` with the auth refusal`, async () => {
+      const { refusals, hook } = recordingOutagePage();
+      const app = guardedApp([requireAuth({ ...guardOptions(sessions, factors), onRefuse: hook })], { userId: "u1" });
+
+      expect({ answer: await typedBodyOf(await app.request("/account/passkeys")), refusals }).toEqual({
+        answer: OUTAGE_PAGE,
+        refusals: [AUTH_OUTAGE],
+      });
+    });
+
+    it(`answers ${name} on a \`json\` group in JSON, asking no hook and logging nothing`, async () => {
+      const capture = captureLogs();
+      const own = recordingOutagePage();
+      const published = recordingOutagePage();
+      const guard = requireAuth({ ...guardOptions(sessions, factors), medium: "json", onRefuse: own.hook });
+      const app = guardedApp([logInto(capture), publishRefuseHook(published.hook), guard], { userId: "u1" });
+
+      expect({
+        answer: await typedBodyOf(await app.request("/account/passkeys")),
+        asked: [...own.refusals, ...published.refusals],
+        logged: capture.records,
+      }).toEqual({ answer: JSON_OUTAGE, asked: [], logged: [] });
+    });
+  }
 
   it("sends a session unused for the whole idle bound to sign in, and admits one used inside it", async () => {
     const users = createFakeSessions([createFakeAuthUser()]);
@@ -641,6 +706,98 @@ describe("resolveAuth", () => {
       status: 503,
       body: "Service Unavailable",
       session: [AUTH_SESSION_TOKEN_KEY],
+    });
+  });
+
+  it("answers the outage through its own `onRefuse`, handed the request's app context and the auth refusal, keeping the session token", async () => {
+    const { refusals, hook } = recordingOutagePage();
+    const app = guardedApp([resolveAuth({ ...guardOptions(unavailableSessions), onRefuse: hook })], { userId: "u1", signedInAt: Date.now() });
+    const res = await app.request("/account/passkeys");
+
+    expect({ answer: await typedBodyOf(res), session: Object.keys(await sessionOf(res)), refusals }).toEqual({
+      answer: OUTAGE_PAGE,
+      session: [AUTH_SESSION_TOKEN_KEY],
+      refusals: [AUTH_OUTAGE],
+    });
+  });
+
+  it("answers the outage with no hook anywhere exactly as a plain-text `Service Unavailable` response would", async () => {
+    const app = guardedApp([resolveAuth(guardOptions(unavailableSessions))], { userId: "u1", signedInAt: Date.now() });
+    const plain = new Response("Service Unavailable", { status: 503 });
+
+    expect(await typedBodyOf(await app.request("/account/passkeys"))).toEqual(await typedBodyOf(plain));
+  });
+
+  it("answers the outage through the hook published on the request when given none of its own", async () => {
+    const published = recordingOutagePage();
+    const app = guardedApp([publishRefuseHook(published.hook), resolveAuth(guardOptions(unavailableSessions))], { userId: "u1" });
+
+    expect({ answer: await typedBodyOf(await app.request("/account/passkeys")), refusals: published.refusals }).toEqual({
+      answer: OUTAGE_PAGE,
+      refusals: [AUTH_OUTAGE],
+    });
+  });
+
+  it("passes the outage its own `onRefuse` declines to the published hook, and to the plain default when that declines too", async () => {
+    const outage = async (publishedAnswer: "page" | "decline") => {
+      const own = recordingOutagePage("decline");
+      const published = recordingOutagePage(publishedAnswer);
+      const guards = [publishRefuseHook(published.hook), resolveAuth({ ...guardOptions(unavailableSessions), onRefuse: own.hook })];
+      const answer = await bodyOf(await guardedApp(guards, { userId: "u1" }).request("/account/passkeys"));
+      return { answer, asked: [own.refusals.length, published.refusals.length] };
+    };
+
+    expect([await outage("page"), await outage("decline")]).toEqual([
+      { answer: { status: 503, body: "outage page for /account/passkeys" }, asked: [1, 1] },
+      { answer: UNAVAILABLE, asked: [1, 1] },
+    ]);
+  });
+
+  it('answers the outage with `medium: "json"` in JSON, asking no hook and logging nothing', async () => {
+    const capture = captureLogs();
+    const own = recordingOutagePage();
+    const published = recordingOutagePage();
+    const guard = resolveAuth({ ...guardOptions(unavailableSessions), medium: "json", onRefuse: own.hook });
+    const app = guardedApp([logInto(capture), publishRefuseHook(published.hook), guard], { userId: "u1" });
+
+    expect({
+      answer: await typedBodyOf(await app.request("/account/passkeys")),
+      asked: [...own.refusals, ...published.refusals],
+      logged: capture.records,
+    }).toEqual({ answer: JSON_OUTAGE, asked: [], logged: [] });
+  });
+
+  it("never asks its `onRefuse` for an anonymous request, which reads no store that could be down", async () => {
+    const { refusals, hook } = recordingOutagePage();
+    const app = guardedApp([resolveAuth({ ...guardOptions(unavailableSessions), onRefuse: hook })]);
+
+    expect({ answer: await bodyOf(await app.request("/account/passkeys")), refusals }).toEqual({
+      answer: { status: 200, body: "passkeys" },
+      refusals: [],
+    });
+  });
+
+  it("logs the HTML outage once as a security.auth.refused error naming the route and request id", async () => {
+    const capture = captureLogs();
+    const app = guardedApp([logInto(capture), resolveAuth(guardOptions(unavailableSessions))], { userId: "u1" });
+    const res = await app.request("/account/passkeys");
+
+    expect({ status: res.status, logged: capture.records.map(({ level, message, data }) => ({ level, message, data })) }).toEqual({
+      status: 503,
+      logged: [
+        {
+          level: "error",
+          message: "security.auth.refused",
+          data: {
+            source: "security",
+            refusedBy: "auth",
+            status: 503,
+            refusal: "unavailable",
+            routePattern: "/account/passkeys",
+            requestId: "req-auth-1",
+          },
+        },
+      ],
     });
   });
 
@@ -1027,6 +1184,45 @@ describe("requireEnrollment", () => {
     );
     expect(await bodyOf(await app.request("/account/passkeys"))).toEqual(UNAVAILABLE);
   });
+});
+
+describe("the enrollment guards — a factor store that cannot be read", () => {
+  const behindStepUpClearingAuth = (guard: Parameters<Forge["use"]>[1], published?: RefuseHook) =>
+    guardedApp(
+      [
+        ...(published === undefined ? [] : [publishRefuseHook(published)]),
+        requireAuth({ ...guardOptions(createFakeSessions([createFakeAuthUser()]), perRequest(unavailableFactors)), clearsStepUp: true }),
+        guard,
+      ],
+      { userId: "u1" },
+    );
+
+  for (const [name, build] of [
+    ["requireEnrollment", requireEnrollment],
+    ["requirePendingEnrollment", requirePendingEnrollment],
+  ] as const) {
+    it(`answers \`${name}\`'s unknown demand through its own \`onRefuse\` with the auth refusal`, async () => {
+      const { refusals, hook } = recordingOutagePage();
+      const app = behindStepUpClearingAuth(build({ factors: perRequest(unavailableFactors), ...enrollment, onRefuse: hook }));
+
+      expect({ answer: await typedBodyOf(await app.request("/account/passkeys")), refusals }).toEqual({
+        answer: OUTAGE_PAGE,
+        refusals: [AUTH_OUTAGE],
+      });
+    });
+
+    it(`answers \`${name}\`'s unknown demand on a \`json\` group in JSON, asking no hook`, async () => {
+      const own = recordingOutagePage();
+      const published = recordingOutagePage();
+      const guard = build({ factors: perRequest(unavailableFactors), ...enrollment, medium: "json", onRefuse: own.hook });
+      const app = behindStepUpClearingAuth(guard, published.hook);
+
+      expect({ answer: await typedBodyOf(await app.request("/account/passkeys")), asked: [...own.refusals, ...published.refusals] }).toEqual({
+        answer: JSON_OUTAGE,
+        asked: [],
+      });
+    });
+  }
 });
 
 describe("requireEnrollment step-up memory", () => {
@@ -3014,6 +3210,46 @@ describe("requireBearer", () => {
     // @ts-expect-error — "admin" is not one of the service's scopes.
     expect(() => requireBearer({ tokens: perRequest(service), scopes: ["admin"] })).not.toThrow();
   });
+});
+
+describe("createAuthGuards — the auth guards' outage", () => {
+  const readable = createFakeSessions([createFakeAuthUser()]);
+  const cases: readonly { guards: AuthRouteGroup["guards"]; sessions: Pick<AuthSessionStore, "resolve">; mediums: readonly AuthMedium[] }[] = [
+    { guards: ["resolve-auth"], sessions: unavailableSessions, mediums: ["html", "json"] },
+    { guards: ["require-auth"], sessions: unavailableSessions, mediums: ["html", "json"] },
+    { guards: ["require-auth", "require-enrollment"], sessions: readable, mediums: ["html", "json"] },
+    { guards: ["require-auth", "require-pending-enrollment"], sessions: readable, mediums: ["html", "json"] },
+  ];
+
+  function groupApp(guards: AuthRouteGroup["guards"], sessions: Pick<AuthSessionStore, "resolve">, medium: AuthMedium, onRefuse: RefuseHook) {
+    const { guards: groups } = createAuthGuards({
+      routes: { account: flatAccountMap },
+      groups: [{ path: ["account"], guards, medium, clearsStepUp: true }],
+      auth: guardOptions(sessions),
+      enrollment: { factors: perRequest(unavailableFactors), ...enrollment },
+      web: {},
+      origin: { allowedOrigins: ["http://localhost"] },
+      rateLimit: { account: false },
+      onRefuse,
+    });
+    return guardedApp(
+      groups.flatMap((group) => group.guards ?? []),
+      { userId: "u1" },
+    );
+  }
+
+  for (const { guards, sessions, mediums } of cases) {
+    for (const medium of mediums) {
+      it(`answers a ${medium} group's [${guards.join(", ")}] outage ${medium === "html" ? "through the chain options' `onRefuse`" : "in JSON, asking no hook"}`, async () => {
+        const { refusals, hook } = recordingOutagePage();
+        const res = await groupApp(guards, sessions, medium, hook).request("/account/passkeys");
+
+        expect({ answer: await typedBodyOf(res), refusals }).toEqual(
+          medium === "html" ? { answer: OUTAGE_PAGE, refusals: [AUTH_OUTAGE] } : { answer: JSON_OUTAGE, refusals: [] },
+        );
+      });
+    }
+  }
 });
 
 describe("createAuthGuards — the HTML groups' refusal hook", () => {

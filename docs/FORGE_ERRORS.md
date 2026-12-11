@@ -148,9 +148,10 @@ rather than swapping it ([`UI_CLIENT_RUNTIME.md`][ucr-4a] §4a), and without tha
 body instead, it answers through the refusal hook (§3e) rather than expecting forge to guess one.
 
 **`auth/web`'s guards are the documented exception, and mostly are not refusals at all.** They route through `refuse()`, which redirects an HTML
-request to the remedy page and answers a JSON one with a JSON body. `requireAdmin`'s 403 is a refusal like any other guard's and answers through
-the same hook (§3e). The one plain-text answer left is the unknown-demand `Service Unavailable` (503), which cannot redirect because every remedy
-page asks the same unavailable store and the redirect would loop.
+request to the remedy page and answers a JSON one with a JSON body. `requireAdmin`'s 403 is a refusal like any other guard's and answers through the
+same hook (§3e). Their `503`, for a session or factor store that cannot be read, cannot redirect, because every remedy page asks the same
+unavailable store and the redirect would loop. It is a refusal, answered through the same hook, and a `json` group answers it in JSON, asking no
+hook and logging nothing.
 
 ### 3e. One refusal contract for every guard
 
@@ -168,16 +169,17 @@ forge's own answers stay plain text (§3d), every refusal is logged as `security
 | `rate-limit` | `429` | `retryAfter`, in seconds | `Too many requests. Please try again later.` |
 | `rate-limit` | `503` | `reason`: `binding-absent`, `key-failed` or `binding-failed` | `Service Unavailable` |
 | `admin` | `403` | nothing more | `Forbidden` |
+| `auth` | `503` | `reason: "unavailable"`: the session or factor store could not be read. A `json` medium answers `{ "error": "Service Unavailable" }` and asks no hook | `Service Unavailable` |
 
 <!-- rule:forge-refusal-reason-not-sent --> **A reason names the check that failed, which is what a client probing the guard wants to learn.** No
 default writes it into a body or a header, and a hook that echoes it breaks [`ERROR_HANDLING.md`][eh-3b] §3b.
 
 **Where the hook is declared.** `applyMiddlewareChain` takes `onRefuse` once, and a guard group may take its own, which answers for the stages that
 group expands: its origin check, its rate limit and its CSRF verify. A CSRF refusal at a group's verify stage is answered by the last-registered
-group that matches the request outside its `exclude`, carries a verify stage and declares a hook, whichever group's stage ran the check; with
-none, and at the router's final verify stage, the chain's answers. The chain publishes its hook on the request context, so a `createRateLimiter` or
-`createOriginProtection` mounted on a route with no hook of its own answers through the chain's, and so does `requireAdmin` given none. Where no
-hook is declared anywhere, the guard answers with the default body above.
+group that matches the request outside its `exclude`, carries a verify stage and declares a hook, whichever group's stage ran the check; with none,
+and at the router's final verify stage, the chain's answers. The chain publishes its hook on the request context, so a `createRateLimiter` or
+`createOriginProtection` mounted on a route with no hook of its own answers through the chain's, and so do `requireAdmin` and the `auth/web` guards'
+`503` given none. Where no hook is declared anywhere, the guard answers with the default body above.
 
 **A hook may decline a refusal by returning `undefined`.** The refusal then falls through to the next hook out: a stage's own, then its
 group's, which on an `auth/web` HTML group is the `onRefuse` passed to `createAuthGuards`, then the chain's, and past the last to the default
@@ -220,12 +222,12 @@ remedy page, as the sign-out confirm does ([`AUTH_MOUNTING.md`][am-1] §1); `isH
 hook's response already carries one. The binding reports nothing more, so the period is an honest upper bound. A `createRateLimiter` on a request no
 chain published `rateLimits` for knows no period, so its refusal carries no `retryAfter` and its `429` no `Retry-After`, rather than a guessed one.
 
-**Every refusal is logged once, as `security.<guard>.refused`** — `security.csrf.refused`, `security.origin.refused`,
-`security.rate-limit.refused`, `security.admin.refused` — at `warn` for a 4xx and `error` for a 5xx ([`STRUCTURED_LOGGING.md`][sl-4a] §4a).
-It records the guard as `refusedBy`, `status`, the reason as `refusal`, the matched `routePattern` and the `requestId`, and never a token, a
-session id, a client address or a rate-limit key. Identical `429` lines — the same guard, reason and route — collapse within a window, per guard
-instance and so per isolate: the first is written, and the count collapsed into it rides on the next one written. The `503` for an absent binding
-is logged like every other.
+**Every refusal is logged once, as `security.<guard>.refused`** — `security.csrf.refused`, `security.origin.refused`, `security.rate-limit.refused`,
+`security.auth.refused`, `security.admin.refused` — at `warn` for a 4xx and `error` for a 5xx ([`STRUCTURED_LOGGING.md`][sl-4a] §4a). It records the
+guard as `refusedBy`, `status`, the reason as `refusal`, the matched `routePattern` and the `requestId`, and never a token, a session id, a client
+address or a rate-limit key. Identical `429` lines — the same guard, reason and route — collapse within a window, per guard instance and so per
+isolate: the first is written, and the count collapsed into it rides on the next one written. The `503` for an absent binding is logged like every
+other. The one refusal never logged is the auth `503` a `json` group answers in JSON (§3d).
 
 **A CSRF body problem is not a token failure.** A body over the policy's `maxBytes` is refused `413` with reason `too-large`, and a body the
 policy cannot parse `400` with reason `unreadable-body`, each through the hook ([`INPUT_VALIDATION.md`][iv-3a] §3a).

@@ -23,6 +23,7 @@ import { renderDefinitionList } from "../term/grid";
 import { DEFAULT_FEATURE_MANIFEST, loadFeatures } from "./config";
 import { describeFeatureGraph, featureGraph, quoteList, resolveFeatures } from "./graph";
 import { trimScripts } from "./scripts";
+import { FEATURE_MARKER } from "./types";
 import type {
   CurateReport,
   CurateRequest,
@@ -143,13 +144,13 @@ function readMarker(line: string, at: string, scope: MarkerScope): Marker | unde
   const match = MARKER.exec(line);
   if (match === null) return undefined;
   const body = match.slice(1).find((group) => group !== undefined) ?? "";
-  const [names = "", edge, ...rest] = body.split(":");
-  if (rest.length > 0 || (edge !== undefined && edge !== "begin" && edge !== "end")) {
+  if (!FEATURE_MARKER.test(`feature:${body}`)) {
     throw new CliError(
       "invalid-args",
       `\`${at}\` ends with malformed marker \`feature:${body}\` — write \`feature:<feature>[,<feature>…][:begin|:end]\``,
     );
   }
+  const [names = "", edge] = body.split(":");
   const features = names.split(",");
   const repeated = features.find((feature, index) => features.indexOf(feature) !== index);
   if (repeated !== undefined) throw new CliError("invalid-args", `\`${at}\` names feature \`${repeated}\` twice`);
@@ -161,7 +162,7 @@ function readMarker(line: string, at: string, scope: MarkerScope): Marker | unde
       throw new CliError("invalid-args", `\`${at}\` marks feature \`${feature}\`, but \`${scope.file}\` is not one of its seams in the manifest`);
     }
   }
-  return { features, edge: edge ?? "line" };
+  return { features, edge: edge === "begin" || edge === "end" ? edge : "line" };
 }
 
 function sameFeatures(a: readonly string[], b: readonly string[]): boolean {

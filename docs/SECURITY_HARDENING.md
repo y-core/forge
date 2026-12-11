@@ -608,8 +608,8 @@ passes it, so passing proves nothing about a secret chosen by hand.
 the repository.
 
 **The rule assumes a secret generated from a CSPRNG**, which the variety check cannot confirm. `forge cf dev` generates each local slot of a key
-root ([`BUILD_TOOLING.md`][bt-4i] §4i). `forge cf sync --commit` generates each missing slot of a deployed Worker in memory and writes it
-straight to Cloudflare ([`BUILD_TOOLING.md`][bt-4d] §4d). `forge cf secret rotate` generates the fresh value for a slot that holds a key in
+root ([`CLOUDFLARE_TOOLING.md`][ct-1i] §1i). `forge cf sync --commit` generates each missing slot of a deployed Worker in memory and writes it
+straight to Cloudflare ([`CLOUDFLARE_TOOLING.md`][ct-1d] §1d). `forge cf secret rotate` generates the fresh value for a slot that holds a key in
 the same way ([Rotating the root's keys][keyring-rotate]), and generating a webhook secret is [Signing and verifying webhooks][security-webhooks]'s.
 
 **`secret()` checks a key root's slots earlier**, when the app resolves its config ([`INPUT_VALIDATION.md`][iv-5a] §5a). It refuses a slot
@@ -721,9 +721,9 @@ a cookie name, a secure flag and a ring one slot and one KV namespace, so tenant
 [b-2]: ../warden/canon/libs/BOUNDARIES.md#2-transport-versus-application-security-layer
 [b-2c]: ../warden/canon/apps/BOUNDARIES.md#2c-guard-order-within-a-route
 [b-5b]: ../warden/canon/libs/BOUNDARIES.md#5b-required-false--non-security-features-only
-[bt-4d]: ./BUILD_TOOLING.md#4d-secrets-are-never-read-back-or-echoed
-[bt-4i]: ./BUILD_TOOLING.md#4i-local-secrets-have-fixed-paths-and-one-delivery
 [cf-armed]: ../src/tooling/cf/README.md#running-the-app-locally
+[ct-1d]: ./CLOUDFLARE_TOOLING.md#1d-secrets-are-never-read-back-or-echoed
+[ct-1i]: ./CLOUDFLARE_TOOLING.md#1i-local-secrets-have-fixed-paths-and-one-delivery
 [fe-2d]: ./FORGE_ERRORS.md#2d-fragment-options-and-escaping
 [fe-3e]: ./FORGE_ERRORS.md#3e-one-refusal-contract-for-every-guard
 [h-11]: ./HTMX.md#11-responses-vary-on-the-htmx-headers-they-read

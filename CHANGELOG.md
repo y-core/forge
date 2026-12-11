@@ -69,7 +69,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `generated.json` or `provided.json` there that git does not ignore. `validate-secrets-boundary` fails Worker code that imports or `require()`s
   a `secrets.fixtures` module or a module under `src/tooling/`, directly, through `#imports` or through a tsconfig `paths` or `baseUrl` alias; it
   also fails an import of `@y-core/forge/tooling` and a module that names `.forge/secrets`. `validate-env-schema` no
-  longer checks for a `secrets` block, and `forge cf gen env` drops `--dev-vars` and its `.dev.vars` fallback (`BUILD_TOOLING.md` §2g, §4h).
+  longer checks for a `secrets` block, and `forge cf gen env` drops `--dev-vars` and its `.dev.vars` fallback (`BUILD_TOOLING.md` §2g, `CLOUDFLARE_TOOLING.md` §1h).
   `validate-secrets-boundary` also fails a self-import by the package's own name, read from the root's `package.json` `name` and `exports`,
   which `SecretsBoundaryCheckConfig`'s `packageName` and `exports` override. Rules `forge-csrf-config-via-store` and
   `forge-signed-url-own-secret` are retired, and `forge-local-secrets-gitignored` is added.
@@ -79,7 +79,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   It refuses to start, printing the status report, while the served environment's wrangler config disagrees with the declaration or a local
   value is missing or invalid. Forge refuses every local secrets read and write while `.forge`, `.forge/secrets`, `generated.json` or
   `provided.json` is a symbolic link, and every write while git tracks a file under `.forge/secrets/` or does not ignore either value file
-  (`BUILD_TOOLING.md` §4i). The `# forge:generate`, `# forge:push` and `# forge:ring` markers and `cf sync --local`, `--rotate` and `--yes` are removed, and
+  (`CLOUDFLARE_TOOLING.md` §1i). The `# forge:generate`, `# forge:push` and `# forge:ring` markers and `cf sync --local`, `--rotate` and `--yes` are removed, and
   `cf sync` pushes no value read from a local file, `--commit` included. `serveWorker` serves its config copy from a temp directory and binds
   every secret from the app's `secrets.fixtures.ts`, with `secrets` over it and a new `secretsModule` option; a missing fixture throws, and
   neither `.dev.vars` nor the shell reaches the Worker. **Removed from `@y-core/forge/tooling/cf`:** `resolveRotation`, `DevVar`, `DevVarKind`,
@@ -87,7 +87,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `createLocalVarsHandler`, `RotationPlan`, `RotationRefusal`, `describeRefusal`, `planRotation`, `rotateSecrets`,
   `createRotatableSecretsHandler`; `createVarsHandler` takes no argument, and the report actions `local-only`, `would-rotate` and `rotated` are
   gone. Rule `forge-harness-copy-ignored` is retired, and `.wrangler-harness-*.json` need no longer be gitignored
-  (`BUILD_TOOLING.md` §4d, §4i). Rule `forge-cf-ring-push-create-only` is retired for `forge-cf-sync-pushes-no-local-secret`. Migration steps 3,
+  (`CLOUDFLARE_TOOLING.md` §1d, §1i). Rule `forge-cf-ring-push-create-only` is retired for `forge-cf-sync-pushes-no-local-secret`. Migration steps 3,
   4 and 6.
 - **`forge cf dev` takes only its own flags: `--tests`, `--secrets`, `--ip`, `--port` and `--origin`, passes no flag through to wrangler, and
   serves one of two built-in profiles.**
@@ -120,7 +120,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   missing or empty token is refused before any request, naming the variable and the token permission that verb needs, never a value. The
   account is the wrangler config's `account_id` for the selected environment, inherited by an `env.<name>` block, then `CLOUDFLARE_ACCOUNT_ID`,
   then the one account the token reaches; a token that reaches several or none is refused, naming both ways to state the account.
-  `forge cf sync` refuses environments whose `account_id`s differ. `--zone-id` and `CLOUDFLARE_ZONE_ID` are unchanged (`BUILD_TOOLING.md` §4d).
+  `forge cf sync` refuses environments whose `account_id`s differ. `--zone-id` and `CLOUDFLARE_ZONE_ID` are unchanged (`CLOUDFLARE_TOOLING.md` §1d).
   Migration steps 1 and 2.
 - **`forge cf sync` reconciles the secrets of each deployed Worker, one wrangler environment at a time.** It compares names only, for every
   environment but `dev`, or for the one a new `--env`/`-e` names. Under `--commit` it generates each missing root slot in memory and writes it
@@ -135,14 +135,14 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `IS_SANDBOX=1`, `--commit` writes no secret to any Worker, `--env dev` included, and reports each pending write as an error, so the run fails.
   It reads the declaration from `--secrets`, resolved beside the wrangler config. The report gains the actions `missing`, `unverified`, `stale`, `would-delete` and
   `deleted`, and `createSecretsHandler` takes `SecretsHandlerOptions`, with an optional `prune`, in place of a config path. Rule
-  `forge-cf-sync-secrets-create-only` is added (`BUILD_TOOLING.md` §4d, `AUTH_MOUNTING.md` §7). Migration steps 10 and 11.
+  `forge-cf-sync-secrets-create-only` is added (`CLOUDFLARE_TOOLING.md` §1d, `AUTH_MOUNTING.md` §7). Migration steps 10 and 11.
 - **`forge cf sync zone --commit` owns only the two rules it marks, and writes every other rule back unchanged and in place.** Forge's rules
   carry exactly the `ref` `forge:firewall:allow` or `forge:redirect:apex`, and forge creates, updates and deletes them. Every other rule is
   foreign, one with another `forge:*` ref included: it keeps its `id`, `ref` and position and never counts as drift for `--check`. A phase holding
   only foreign rules is not written, and an existing ruleset keeps its description. A rule an earlier forge wrote carries no `ref`, so it is
   foreign too: the first `--commit` keeps it and appends forge's marked rule after it, and nothing flags it. The table is one row per rule,
   `Phase | Rule | Owner | Action | Detail`, and each `--json` phase gains `rules: [{ ref, owner, action, description }]`
-  (`BUILD_TOOLING.md` §4f). Migration step 10.
+  (`CLOUDFLARE_TOOLING.md` §1f). Migration step 10.
 - **`@y-core/forge/tooling/cf` drops `rulesInSync`; `planZoneRules` returns `desired[].ref`.**
   `forge cf sync zone --check` replaces a positional `rulesInSync(desired, remote)` comparison, and fails only on forge's own rules.
 - **The canon refuses a deploy that bypasses forge.** `workers-platform-gate-before-deploy` fails a `package.json` or `.github/workflows/` line
@@ -1445,6 +1445,13 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   the asset rule and its own site rule in `_headers`, so every security header was sent twice. At v0.8.4 a `site` block loaded with any
   `outDir` (`git show v0.8.4:src/tooling/assets/config.ts`, line 121). A `paths.publicPrefix` of `"/"` covers every path, so it is refused
   beside any `site` whose `outDir` lies in the deploy root. Migration step 175.
+- **The `auth/web` guards answer a store they cannot read through the refusal hook, as the new `Refusal` `{ guard: "auth", status: 503, reason:
+  "unavailable" }`.** `resolveAuth`, `requireAuth`, `requireEnrollment` and `requirePendingEnrollment` take `onRefuse`, and `createAuthGuards`,
+  `createAuthIssuerGuards` and `createAuthIssuerAdminGuards` pass theirs to each. With no hook anywhere, the answer is the same plain-text `Service
+  Unavailable`, now logged as `security.auth.refused`, and a `json` medium still answers `{ "error": "Service Unavailable" }`, unlogged.
+  `resolveAuth` also takes `medium`, and `createAuthGuards` passes the group's, so `resolve-auth` on a `json` group answers JSON, not the plain-text
+  body. v0.8.4 answered plain text no hook could reach (`git show v0.8.4:src/auth/web/guards.ts`, line 105)
+  ([`FORGE_ERRORS.md`](docs/FORGE_ERRORS.md) §3e). Migration step 176.
 
 ### Added
 
@@ -1464,7 +1471,8 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `signOut: { global: false }`. `scheduled` runs `syncAuthDeletions` over `AuthRelyingDeletionOptions`, and on a `gap` hands an
   `AuthRelyingDeletionGap` to `reconcileGap`, marking the gap and pulling once more only when it resolves `true`. `resolveSignedIn()` is
   `resolveAuth` over the kit's services, so `nav` shows a signed-in viewer on a public page; it admits no one and answers 503 when the auth host
-  cannot answer for a signed-in visitor. The parts stay exported ([`AUTH_CENTRAL.md`](docs/AUTH_CENTRAL.md) §1, §5, §6, §7).
+  cannot answer for a signed-in visitor, through an `onRefuse` it or `requireSignedIn` is passed. The parts stay exported
+  ([`AUTH_CENTRAL.md`](docs/AUTH_CENTRAL.md) §1, §5, §6, §7).
 - **`AuthNavOptions.accountHref` has `renderAuthNav` link the viewer's account page in the `AUTH_NAV_ACCOUNT_SLOT` slot** for a signed-in
   request. A `slot` naming that slot while `accountHref` is set throws at construction ([`AUTH_MOUNTING.md`](docs/AUTH_MOUNTING.md) §9b).
 - **`CspDirectiveOptions.formAction` sets the policy's `form-action`, which defaults to `'self'`, and admits only `'self'` and serialized https
@@ -1566,7 +1574,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   prints one combined plan and exits 1 where `--commit` would stop; `--json` prints that plan as one document. `--commit` runs only inside
   Workers Builds, judges the bundle before the migrate step, and stops at the first step that fails. The zone, secrets and migrate steps are
   skipped without a `zone`, a secrets declaration or a D1 database. `createCfCommands({ migrate })` takes the migrate step from `tooling/db`;
-  without one, the migrate step fails a config that declares a D1 database rather than deploy past it (`BUILD_TOOLING.md` §4b,
+  without one, the migrate step fails a config that declares a D1 database rather than deploy past it (`CLOUDFLARE_TOOLING.md` §1b,
   `src/tooling/cf/README.md` "Running the checks in the deploy pipeline").
 - **`AuthCsrfHeaderProps` (`auth/web`) carries the `csrfHeader` field every auth form's props share**, so the field and its gloss are stated
   once; each view prop type that took `csrfHeader` now extends it, with the same optional field.
@@ -2396,7 +2404,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   reads and fills its own app's cache.
 - **`forge cf gen env` types a binding only a named environment declares, optional, and a var an environment gives another type as the union of
   them**, as `wrangler types` does. The binding went untyped and unvalidated, and the var failed validation in that environment
-  (`BUILD_TOOLING.md` §4h).
+  (`CLOUDFLARE_TOOLING.md` §1h).
 - **A local `forge db restore` refuses a dump whose bytes do not hash to its sidecar's md5**, as the deployed import does
   (`DATABASE_BACKUPS.md` §4b).
 - **`forge db migrate --json` writes its progress to stderr**, where it dropped it. A deployed run now names the Time Travel undo there, before it
@@ -2597,6 +2605,11 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   canon-relative path, which no file in the repository opens.
 - **`createWardenStep`'s catalogue check compares `CATALOGUE.md` byte for byte**, where a comparison that erased whitespace passed merged list
   items and run-together words.
+- **`validate-comment-budget` reads a `forge curate` marker as a directive, not a comment**: `feature:<feature>`, its `:begin` and `:end` forms
+  and a list of features, in a `//` comment or a one-line `/* */`. A marker above a test case, on an assertion, in a comment run or above a
+  helper was counted as a test-intent comment, a run line or a helper summary, so an app had to restructure a test to keep a marker the curation
+  needs (`git show v0.8.4:src/tooling/gate/checks/comment-budget-parse.ts`, line 91). Curate and the gate now read one marker grammar, so a
+  marker naming a feature no manifest can spell, such as `feature:Showcase`, is refused as malformed where curate called it an unknown feature.
 
 ### Migration
 
@@ -2983,6 +2996,8 @@ Take these steps in order.
 174. **Pass `icon` to `defineApproval`**, the same icon `AuthWebOptions.icon` holds.
 175. **Move a `site` block's `outDir` out of the asset prefix**, for example from `public/assets` to `public`, so `/robots.txt` and
    `/sitemap.xml` are served beside the assets rather than under them.
+176. **Give a `switch` over a `Refusal`'s `guard` that must be exhaustive an `"auth"` case**, and check that a chain `onRefuse` answering every
+   refusal renders a `503` as an outage, not as a refused page.
 
 ## [0.8.4] — 2026-12-05
 

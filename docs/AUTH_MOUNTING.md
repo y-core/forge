@@ -505,7 +505,7 @@ signing secret”.
 <!-- rule:forge-cf-sync-secrets-create-only --> **An overwritten slot is a key dropped early**: the retired key in it still opens every token
 in flight and every row sealed under it, which is the early drop this section prices. Cloudflare never returns a secret's value, so forge cannot
 tell whether a write keeps a key that something still needs. Sync therefore fills only an empty slot, and refreshing a slot that holds a key is
-`forge cf secret rotate`'s ([`BUILD_TOOLING.md`][bt-4d] §4d), behind the root's guards ([`CRYPTOGRAPHY.md`][c-7c] §7c).
+`forge cf secret rotate`'s ([`CLOUDFLARE_TOOLING.md`][ct-1d] §1d), behind the root's guards ([`CRYPTOGRAPHY.md`][c-7c] §7c).
 
 <!-- rule:forge-cf-adopt-absent-slot-only --> **A key from before the migration moves into an empty slot, never over one.** A key's id is
 derived from its bytes, so the same key in `{ROOT}_A` opens everything sealed under it. `--adopt` fills only an absent slot and takes one key,
@@ -707,11 +707,11 @@ opens its contributions with `{ bindings: [{ name: "LIMITER", … }] }` and pass
 [auth-readme-embed]: ../src/auth/README.md#placing-one-auth-page-inside-a-page-of-your-own
 [auth-readme-mount]: ../src/auth/README.md#mounting-the-auth-pages
 [auth-readme-store]: ../src/auth/README.md#backing-a-store-contract-yourself
-[bt-4d]: ./BUILD_TOOLING.md#4d-secrets-are-never-read-back-or-echoed
 [c-7b]: ./CRYPTOGRAPHY.md#7b-a-frame-carries-no-version-byte
 [c-7c]: ./CRYPTOGRAPHY.md#7c-slotted-key-roots-retired-behind-a-guard
 [cf-readme-entrypoint]: ../src/tooling/cf/README.md#binding-another-workers-entrypoint
 [cf-readme-settings]: ../src/tooling/cf/README.md#overriding-a-profile-in-forgesettingsjson
+[ct-1d]: ./CLOUDFLARE_TOOLING.md#1d-secrets-are-never-read-back-or-echoed
 [db-readme-apply]: ../src/tooling/db/README.md#applying-migrations
 [dm]: ./DATABASE_MANAGEMENT.md
 [fe-3e]: ./FORGE_ERRORS.md#3e-one-refusal-contract-for-every-guard

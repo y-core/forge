@@ -326,6 +326,7 @@ normative statement of that order; every other page defers here**:
 | Rate limit, by address | a group's `rateLimit` | off; every method; by client IP | `429`, `Retry-After`; `503` | `security.rate-limit.refused` |
 | Rate limit, by user or param | the builders' `rateLimit` (§2d) | off; every method | `429`, `Retry-After`; `503` | `security.rate-limit.refused` |
 | Administrator | `requireAdmin` in `guards[]` or `middleware` | off | `403` | `security.admin.refused` |
+| Authentication outage | `resolveAuth`, `requireAuth` and the enrollment guards, in `guards[]` or `middleware` | on | `503`; JSON for a `json` medium | `security.auth.refused`; none for a `json` medium |
 
 - **Each rule has one owner.** The session is §3h's and CSRF §3f's. Origin is [`SECURITY_HARDENING.md`][sh-3e] §3e's, and a rate limit — by
   `binding:` name, one or an array, `methods` — is [`SECURITY_HARDENING.md`][sh-4e] §4e's. The statuses, reasons and log fields
@@ -626,7 +627,7 @@ What the descriptor deliberately does not do:
 ## 7. The site surface derived from routes
 
 The `site` namespace turns a route map into `robots.txt`, `sitemap.xml` and a Cloudflare edge allow-list. [`src/site/README.md`][site-readme]
-teaches the calls, and `forge cf sync zone` writes the rules ([`BUILD_TOOLING.md`][bt-4f] §4f).
+teaches the calls, and `forge cf sync zone` writes the rules ([`CLOUDFLARE_TOOLING.md`][ct-1f] §1f).
 
 ### 7a. The served surface is derived
 
@@ -676,8 +677,8 @@ because that is the only host whose surface was enumerated. The dynamic-redirect
 [b-2b]: ../warden/canon/apps/BOUNDARIES.md#2b-guards-are-declared-never-inline
 [b-2c]: ../warden/canon/apps/BOUNDARIES.md#2c-guard-order-within-a-route
 [b-3a]: ../warden/canon/libs/BOUNDARIES.md#3a-the-boundary-rule
-[bt-4f]: ./BUILD_TOOLING.md#4f-forge-owns-only-its-marked-rules
 [cr-1a]: ../warden/canon/shared/CODE_RULES.md#1a-no-module-level-mutable-variables
+[ct-1f]: ./CLOUDFLARE_TOOLING.md#1f-forge-owns-only-its-marked-rules
 [fe-2]: ./FORGE_ERRORS.md#2-fragment-renderers-renderhtmx-namespace
 [fe-3e]: ./FORGE_ERRORS.md#3e-one-refusal-contract-for-every-guard
 [fe-5b]: ./FORGE_ERRORS.md#5b-unexpected-errors--the-router-error-boundary

@@ -1783,6 +1783,7 @@ describe("createAuthCsrfRecovery", () => {
       { guard: "rate-limit", status: 429 },
       { guard: "rate-limit", status: 503, reason: "binding-failed" },
       { guard: "admin", status: 403 },
+      { guard: "auth", status: 503, reason: "unavailable" },
     ];
 
     const answers = await Promise.all(

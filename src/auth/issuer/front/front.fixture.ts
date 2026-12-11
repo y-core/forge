@@ -1,6 +1,7 @@
 import { Forge } from "../../../app/forge-app";
 import { applyMiddlewareChain } from "../../../app/middleware-chain";
 import { createPageShell } from "../../../app/shell";
+import type { RefuseHook } from "../../../context/types";
 import { importKeyRing } from "../../../crypto/keyring/ring";
 import { CSRF_FIELD_DEFAULT } from "../../../form/constants";
 import { jsx } from "../../../render/jsx/jsx-runtime";
@@ -146,7 +147,7 @@ export function createFakeIssuerStores(
   };
 }
 
-/** What a test mounts the front channel with: the stores, the account the sign-in route signs in, the step-up mark it stamps, and the views it overrides. @internal */
+/** What a test mounts the front channel with: the stores, the account the sign-in route signs in, the step-up mark it stamps, the views it overrides, and the refusal hook the guards answer through. @internal */
 export interface IssuerMountOptions<Sessions extends AuthSessionStore> {
   readonly stores?: AuthIssuerStores;
   readonly sessions?: Sessions;
@@ -157,6 +158,7 @@ export interface IssuerMountOptions<Sessions extends AuthSessionStore> {
   readonly web?: Pick<AuthWebOptions<IssuerEnv>, "signOut" | "signoutClearsSiteData">;
   readonly views?: AuthIssuerViews;
   readonly publicOrigin?: AuthPerRequest<IssuerEnv, string>;
+  readonly onRefuse?: RefuseHook<IssuerEnv>;
 }
 
 /** The front channel mounted as a host mounts it, with `GET /test/signin` signing `options.userId`, else `fixedAda`, in on the session. @internal */
@@ -188,6 +190,7 @@ export function mountIssuer<Sessions extends AuthSessionStore = ReturnType<typeo
         },
         origin: { allowedOrigins: ["http://localhost"] },
         rateLimit: { binding: "LIMITER" },
+        ...(options.onRefuse === undefined ? {} : { onRefuse: options.onRefuse }),
       }),
     ],
   });

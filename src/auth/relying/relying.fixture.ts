@@ -1,5 +1,6 @@
 import { Forge } from "../../app/forge-app";
 import { applyMiddlewareChain } from "../../app/middleware-chain";
+import type { RefuseHook } from "../../context/types";
 import { importKeyRing } from "../../crypto/keyring/ring";
 import { base64urlEncode } from "../../crypto/primitives/base64";
 import { CSRF_FIELD_DEFAULT } from "../../form/constants";
@@ -138,7 +139,11 @@ export function relyingKitOptions(
 
 /** An app in central mode mounted through `createAuthRelying`: the routes under `/auth`, `/notes` behind `requireSignedIn`, `/admin` behind `requireRole(["admin"])`, and `/page` rendering a sign-out token. @internal */
 export function mountRelyingKit(
-  options: { readonly issuer?: FakeAuthBackChannel; readonly overrides?: Partial<AuthRelyingKitOptions<RelyingEnv>> } = {},
+  options: {
+    readonly issuer?: FakeAuthBackChannel;
+    readonly overrides?: Partial<AuthRelyingKitOptions<RelyingEnv>>;
+    readonly onRefuse?: RefuseHook<RelyingEnv>;
+  } = {},
 ) {
   const issuer = options.issuer ?? createFakeIssuer();
   const kit = createAuthRelying<RelyingEnv>(relyingKitOptions(issuer, options.overrides));
@@ -150,6 +155,7 @@ export function mountRelyingKit(
     session: createAnonymousSession<RelyingEnv>({ ring: (bindings) => importKeyRing([bindings.SESSION_SECRET]), storage: "cookie" }),
     csrf: { ring: (bindings) => importKeyRing([bindings.CSRF_SECRET]), subject: "session" },
     contributions: [fakeLimiterContribution, kit.contribution],
+    ...(options.onRefuse === undefined ? {} : { onRefuse: options.onRefuse }),
   });
   kit.register(app);
   const signedIn = kit.requireSignedIn();

@@ -114,9 +114,9 @@ the dump is read whole first; a local database is dev-sized.
 
 ### 3a. Scheduled backups run from CI or cron
 
-**A backup on a schedule is `forge db backup --target remote` run by a CI schedule or a cron job,** with `CLOUDFLARE_API_TOKEN` exported from
-that runner's secrets and the account resolved as `BUILD_TOOLING.md` §4d sets. No Worker starts a backup, and the app's wrangler config declares
-no trigger for one. Old dumps age out with `--keep`, or with an R2 lifecycle rule set by `forge cf sync lifecycle`, which R2 applies on its own.
+**A backup on a schedule is `forge db backup --target remote` run by a CI schedule or a cron job,** with `CLOUDFLARE_API_TOKEN` exported from that
+runner's secrets and the account resolved as `CLOUDFLARE_TOOLING.md` §1d sets. No Worker starts a backup, and the app's wrangler config declares no
+trigger for one. Old dumps age out with `--keep`, or with an R2 lifecycle rule set by `forge cf sync lifecycle`, which R2 applies on its own.
 
 ### 3b. A failed run is run again
 

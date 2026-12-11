@@ -2,8 +2,10 @@ import { describe, expect, it } from "bun:test";
 
 import { get, post, route } from "@remix-run/fetch-router/routes";
 
-import type { RefuseHook } from "../../../context/types";
+import type { Refusal, RefuseHook } from "../../../context/types";
+import { err } from "../../../result/result";
 import { AUTH_SESSION_MAX_MS } from "../../config";
+import { AuthStoreError } from "../../errors";
 import { createAuthGuardMiddleware } from "../../web/guards";
 import { AUTH_ROUTE_GROUPS } from "../../web/routes";
 import type { AuthRouteGroup } from "../../web/types";
@@ -18,6 +20,7 @@ import {
   mountIssuerAdmin,
   NOTES,
 } from "./admin.fixture";
+import type { IssuerAdminMountOptions } from "./admin.fixture";
 import { createAuthIssuerAdminGuards } from "./guards";
 import type { AuthIssuerAdminGuardOptions } from "./types";
 
@@ -75,11 +78,15 @@ const WRITES: readonly (readonly [string, Record<string, string>])[] = [
   [adminRoutes.grants.revoke.href({ id: fixedGrace.id }), { client_id: id }],
 ];
 
-async function signedIn(userId: string, stepUpAt?: number | null) {
-  const mounted = mountIssuerAdmin({ userId, stepUpAt });
+async function signedInWith(options: IssuerAdminMountOptions) {
+  const mounted = mountIssuerAdmin(options);
   const browser = issuerAdminBrowser(mounted.app);
   expect((await browser.signIn()).status).toBe(204);
   return { ...mounted, browser };
+}
+
+function signedIn(userId: string, stepUpAt?: number | null) {
+  return signedInWith({ userId, stepUpAt });
 }
 
 describe("createAuthIssuerAdminGuards — the CSRF cover of a route with an optional segment or a wildcard", () => {
@@ -167,6 +174,34 @@ describe("the admin pages, mounted — who is refused", () => {
     const { browser, stores } = await signedIn(fixedGrace.id);
     const res = await browser.postWithToken(action, fields);
     expect([res.status, await res.text(), [...stores.clientRows.values()], stores.grantRows.size]).toEqual([403, "Forbidden", [NOTES], 0]);
+  });
+});
+
+describe("the admin pages, mounted — an administrator whose session store cannot be read", () => {
+  async function pageDuringOutage(options: Pick<IssuerAdminMountOptions, "onRefuse"> = {}) {
+    const unreadable = async () => err(new AuthStoreError("unavailable", "sessions.resolve"));
+    const { browser } = await signedInWith({ ...options, sessions: { resolve: unreadable } });
+    return browser.get(adminRoutes.clients.list.href());
+  }
+
+  it("is answered through the guards' `onRefuse`, handed the auth refusal", async () => {
+    const refusals: Refusal[] = [];
+    const outagePage: RefuseHook = (c, refusal) => {
+      refusals.push(refusal);
+      return new Response(`outage page for ${c.url.pathname}`, { status: refusal.status, headers: { "content-type": "text/html" } });
+    };
+    const res = await pageDuringOutage({ onRefuse: outagePage });
+    expect([res.status, res.headers.get("content-type"), await res.text(), refusals]).toEqual([
+      503,
+      "text/html",
+      "outage page for /admin/clients",
+      [{ guard: "auth", status: 503, reason: "unavailable" }],
+    ]);
+  });
+
+  it("is answered a plain-text 503 with no redirect when no hook was passed", async () => {
+    const res = await pageDuringOutage();
+    expect([res.status, res.headers.get("location"), await res.text()]).toEqual([503, null, "Service Unavailable"]);
   });
 });
 

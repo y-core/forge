@@ -587,6 +587,11 @@ every hop:
 **`resolveAuth` and `requireAuth` take `services`, the `createAuthRequestServices` resolver.** An anonymous request never asks it for the session
 store, so a page view with no one signed in reads nothing from D1. A guard built without one throws rather than admit every visitor as anonymous.
 
+**A store that cannot be read is answered 503, through the refusal hook.** `resolveAuth`, `requireAuth`, `requireEnrollment` and
+`requirePendingEnrollment` take `onRefuse`, which receives `{ guard: "auth", status: 503, reason: "unavailable" }`. Without one, the chain's hook
+answers, else plain-text `Service Unavailable`. A `json` medium answers `{ "error": "Service Unavailable" }` and asks no hook
+([`FORGE_ERRORS.md`][fe-3e] §3e).
+
 Between requests, a sign-in is written in one place per fact: `establishAuthSession`, `markAuthStepUp`, `revokeOtherAuthSessions`,
 `clearAuthSession`, and `markAuthSigninPending` / `resolveAuthSigninPending`. Each of the first four writes to D1 and answers an
 `AuthStoreResult`; on a failure the session is left as it was, so answer 503 and let the visitor retry.

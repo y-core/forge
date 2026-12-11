@@ -93,6 +93,8 @@ export interface AuthGuardOptions<Bindings = Record<string, unknown>> {
   readonly medium?: AuthMedium;
   /** This request's clock, which the absolute session lifetime is measured against. Defaults to `Date.now`. */
   readonly now?: () => number;
+  /** Answers the 503 for a session or factor store that cannot be read, in place of the chain's hook, or declines with `undefined` to it; a `json` medium answers JSON and asks neither. */
+  readonly onRefuse?: RefuseHook<Bindings> | undefined;
 }
 
 /** Where an owed enrollment is sent: each enrollable kind's own page. @public */
@@ -120,6 +122,8 @@ export interface AuthEnrollmentGuardOptions<Bindings = Record<string, unknown>> 
   readonly medium?: AuthMedium;
   /** This request's clock, which the age of the session's step-up mark is measured against. Defaults to `Date.now`. */
   readonly now?: () => number;
+  /** Answers the 503 for a factor store that cannot be read, in place of the chain's hook, or declines with `undefined` to it; a `json` medium answers JSON and asks neither. */
+  readonly onRefuse?: RefuseHook<Bindings> | undefined;
 }
 
 /** What `requireBearer` needs to admit a request by the access token it presents. @public */
@@ -146,8 +150,8 @@ export interface AuthAdminGuardOptions<Bindings = Record<string, unknown>> {
 /** What `createAuthGuards` needs to wire `AUTH_ROUTE_GROUPS` onto a middleware chain. @public */
 export interface AuthGuardChainOptions<Bindings = Record<string, unknown>> {
   readonly routes: AuthRouteMaps;
-  readonly auth: Omit<AuthGuardOptions<Bindings>, "factors" | "stepUpPath" | "stepUpMaxAgeMs" | "clearsStepUp" | "returnParam">;
-  readonly enrollment: Omit<AuthEnrollmentGuardOptions<Bindings>, "returnParam">;
+  readonly auth: Omit<AuthGuardOptions<Bindings>, "factors" | "stepUpPath" | "stepUpMaxAgeMs" | "clearsStepUp" | "returnParam" | "onRefuse">;
+  readonly enrollment: Omit<AuthEnrollmentGuardOptions<Bindings>, "returnParam" | "onRefuse">;
   /** The options the pages are registered with, whose `returnParam` every guard writes the return-to under; pass the same object `registerAuth` gets. */
   readonly web: Pick<AuthWebOptions<Bindings>, "returnParam">;
   /** Group table to wire. Defaults to `AUTH_ROUTE_GROUPS`. */
@@ -158,7 +162,7 @@ export interface AuthGuardChainOptions<Bindings = Record<string, unknown>> {
   readonly rateLimit: Readonly<Record<string, NonNullable<MiddlewareGuardGroup<Bindings>["rateLimit"]> | false>>;
   /** What a group listing `require-approval` holds its requests to; without it every such group answers 404. */
   readonly approval?: Approval<Bindings> | undefined;
-  /** The refusal hook every HTML group answers its origin, rate-limit, CSRF and `require-admin` refusals through after the sign-out recovery, declining with `undefined` to the chain's; the JSON groups always answer problem+json. */
+  /** The refusal hook every HTML group answers its origin, rate-limit, CSRF and `require-admin` refusals and the auth guards' 503 through after the sign-out recovery, declining with `undefined` to the chain's; the JSON groups' stage refusals answer problem+json. */
   readonly onRefuse?: AuthAdminGuardOptions<Bindings>["onRefuse"];
 }
 

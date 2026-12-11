@@ -43,6 +43,16 @@ const UNTRACKED: Record<string, string> = {
   "node_modules/pkg/index.js": "module.exports = 1;\n",
 };
 
+/** Marker texts `FEATURE_MARKER` rejects, each with why: curate may refuse one as malformed or leave it as prose, never act on it as a marker. */
+export const REJECTED_MARKER_BODIES: readonly (readonly [string, string])[] = [
+  ["a space after the colon, which is prose", "feature: showcase"],
+  ["an edge other than begin or end", "feature:showcase:middle"],
+  ["a feature name no manifest can spell", "feature:Showcase"],
+  ["two edges", "feature:showcase:begin:end"],
+  ["no feature at all", "feature:"],
+  ["prose after the marker", "feature:showcase extra"],
+];
+
 /** The manifest the fixture's markers are written against, as `CURATE_FIXTURE_MANIFEST` spells it. */
 export const CURATE_FIXTURE_FEATURES: FeatureManifest = {
   features: {

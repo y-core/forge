@@ -414,10 +414,13 @@ test.describe("htmx — a failure fragment forge answers", () => {
     { guard: "csrf", status: 413, reason: "too-large" },
     { guard: "rate-limit", status: 429 },
     { guard: "rate-limit", status: 503, reason: "binding-absent" },
+    { guard: "auth", status: 503, reason: "unavailable" },
   ];
 
   for (const refusal of refusals) {
-    test(`swaps refuseAsFragment's ${refusal.status} panel into its HX-Retarget and announces it once on failure`, async ({ page }) => {
+    test(`swaps refuseAsFragment's ${refusal.guard} ${refusal.status} panel into its HX-Retarget and announces it once on failure`, async ({
+      page,
+    }) => {
       const message = `Refused with ${refusal.status}.`;
       const hook = refuseAsFragment({ target: "#notice", render: () => ({ message, panel: jsx("p", { children: "Try again later." }) }) });
       const response = await hook(createTestContext(new Request("http://forge.test/results", { headers: { "HX-Request": "true" } })), refusal);

@@ -27,7 +27,7 @@ forge cf sync --commit   # create the missing remotes and write their ids back
 ```
 
 Every verb reports and changes nothing until you add `--commit`, which permits both kinds of write: creating resources on Cloudflare and editing
-your `wrangler.jsonc` ([`BUILD_TOOLING.md`][bt-4a] §4a). `forge cf --help` lists the verbs.
+your `wrangler.jsonc` ([`CLOUDFLARE_TOOLING.md`][ct-1a] §1a). `forge cf --help` lists the verbs.
 
 **Every verb reads the wrangler config wrangler itself would:** `wrangler.json`, else `wrangler.jsonc`, and it refuses a `wrangler.toml`.
 `--config` names another file, or `--wrangler` on `forge cf gen env` and `forge cf sync zone`.
@@ -38,7 +38,7 @@ your `wrangler.jsonc` ([`BUILD_TOOLING.md`][bt-4a] §4a). `forge cf --help` list
 
 `forge cf sync` is `forge cf sync account`: the bindings, vars and secrets of the Worker. `forge cf sync zone` reconciles the zone's rules with your
 site config ([Reconciling zone rules](#reconciling-zone-rules)). Each report names its scope in its header, and a run on the account scope says
-so when a zone config exists that it did not touch. Why the scopes are the objects is [`BUILD_TOOLING.md`][bt-4b] §4b.
+so when a zone config exists that it did not touch. Why the scopes are the objects is [`CLOUDFLARE_TOOLING.md`][ct-1b] §1b.
 
 ---
 
@@ -67,7 +67,7 @@ The table prints the label; `--json` carries the action id.
 | deleted | `deleted` | a write happened — `--commit` deleted a secret `--prune` named, or an orphan `--prune-resource` named |
 
 **`unavailable` means a missing remote _target_**, such as a Worker script that is not there. A binding that `--commit` would create reads
-create on --commit. What each row claims, and why `Remote: yes` means presence rather than success, is [`BUILD_TOOLING.md`][bt-4a] §4a. A
+create on --commit. What each row claims, and why `Remote: yes` means presence rather than success, is [`CLOUDFLARE_TOOLING.md`][ct-1a] §1a. A
 presence read the token lacks the permission for also reads `unavailable`, naming the permission, and never fails the run.
 
 ---
@@ -81,7 +81,7 @@ config. When an id in the config resolves to nothing, the lookup falls back to t
 resource. For each environment it only checks the D1 entries and fixes their ids ([Setting up a D1 database](#setting-up-a-d1-database)).
 
 A created binding is named after the project and the binding: project `my.app` and binding `CACHE` give `MY_APP_CACHE`, and `my-app-cache` for
-an R2 bucket or a queue. A var or a secret keeps its local name. The lookup order and the naming rule are [`BUILD_TOOLING.md`][bt-4c] §4c.
+an R2 bucket or a queue. A var or a secret keeps its local name. The lookup order and the naming rule are [`CLOUDFLARE_TOOLING.md`][ct-1c] §1c.
 
 **A name the project name does not derive is bound only under `--commit --adopt`.** Such a match may be another project's resource, so it reads
 `would-adopt`, and `--commit` alone creates nothing for it and exits `1`. An explicit R2 `bucket_name` or queue name is the identity and binds
@@ -90,7 +90,7 @@ with no flag.
 **A resource that carries the project prefix and that no deployment declares is an orphan**, reported `remote-only`, and `--check` fails on it.
 Delete one with `--commit --prune-resource NAME --prune-data`, since every delete destroys what the resource holds. `IS_SANDBOX=1` refuses
 it, and a bucket that still holds objects is refused. Under `--no-prefix` no orphan is reported. The ownership rule is
-[`BUILD_TOOLING.md`][bt-4f] §4f.
+[`CLOUDFLARE_TOOLING.md`][ct-1f] §1f.
 
 ---
 
@@ -121,8 +121,8 @@ these as `drift`:
 - an entry whose `database_id` and `database_name` name two different databases.
 
 Write each environment's entries yourself. `--commit` fixes a missing or stale `database_id` from the entry's own `database_name`, and a stale
-`preview_database_id` from a `<name>-preview` database; an id that resolves to nothing is reported `unavailable` ([`BUILD_TOOLING.md`][bt-4c]
-§4c).
+`preview_database_id` from a `<name>-preview` database; an id that resolves to nothing is reported `unavailable` ([`CLOUDFLARE_TOOLING.md`][ct-1c]
+§1c).
 
 A preview database is never created for you: create `<name>-preview` with `wrangler d1 create` and set its id as `preview_database_id`.
 
@@ -200,7 +200,7 @@ prints a value.
    and the file owner-only.
 
    Use a sandbox or least-scope key, even where the provider calls a key a test key: any agent in your workspace can read the file
-   ([`BUILD_TOOLING.md`][bt-4i] §4i).
+   ([`CLOUDFLARE_TOOLING.md`][ct-1i] §1i).
 3. If a row prints a `devctl egress allow` line, run it on the host, outside the workspace. It lets the workspace reach the provider's host, which
    the declaration names as `host`.
 4. Run `bun run dev`. On the first run `forge cf dev` writes both slots of each root to `.forge/secrets/generated.json` and prints their names.
@@ -254,7 +254,7 @@ exact command. It reads secret names only and never a value, so its token needs 
    with its `workers.dev` route and preview URLs off.
 3. Run `forge cf sync --env staging --commit`. It generates each missing slot in memory and writes it straight to Cloudflare, deletes a stale
    secret only when you name it with `--prune`, and fixes the drift in `wrangler.jsonc`. It never overwrites a secret and never sets a provided one
-   ([`BUILD_TOOLING.md`][bt-4d] §4d). It refuses `--env dev` before any request, since `dev` is local: run `forge cf dev` for it. Under
+   ([`CLOUDFLARE_TOOLING.md`][ct-1d] §1d). It refuses `--env dev` before any request, since `dev` is local: run `forge cf dev` for it. Under
    `IS_SANDBOX=1` it writes no secret to any Worker: each row it would have written reads `error`, saying to run it on the host or in the deploy
    pipeline, and the run exits `1`. The dry run still reports the plan there.
 4. Push the commit to the branch the staging Worker's Workers Builds connection deploys. Its deploy command runs `forge cf deploy --env staging`
@@ -375,7 +375,7 @@ selector edit to make by hand.
 if it moved, but a deploy that lands between that read and the write is not seen.
 
 **Under `IS_SANDBOX=1` it refuses every deployed Worker**, `--env dev` included, before it reads your config or a credential
-([`BUILD_TOOLING.md`][bt-4d] §4d). The local rotation and `--check` still run there.
+([`CLOUDFLARE_TOOLING.md`][ct-1d] §1d). The local rotation and `--check` still run there.
 
 ### When a rotation is refused
 
@@ -453,7 +453,7 @@ the `package.json` beside `wrangler.jsonc`:
 ```
 
 `cf sync` reads `BUN_VERSION` from it and reports a row for each build settings scope: production, and previews when previews are enabled.
-`--commit` writes it, overwriting a different value ([`BUILD_TOOLING.md`][bt-4c] §4c). A version that is not an exact `bun@X.Y.Z` is
+`--commit` writes it, overwriting a different value ([`CLOUDFLARE_TOOLING.md`][ct-1c] §1c). A version that is not an exact `bun@X.Y.Z` is
 refused. With no `bun@` entry there is no row, and a Worker with no Workers Builds configuration reads `unavailable`.
 
 ---
@@ -504,7 +504,7 @@ If the token reaches several accounts, or none, the verb refuses and lists the a
 `CLOUDFLARE_ACCOUNT_ID`. Where `CI` or `WORKERS_CI` is set, the list shows each account's id without its name.
 
 **`forge cf sync` reconciles one account per run**, so it refuses environments whose `account_id`s differ from the top level's. State
-`account_id` at the top level, which every environment inherits. Why forge resolves the account this way is [`BUILD_TOOLING.md`][bt-4d] §4d.
+`account_id` at the top level, which every environment inherits. Why forge resolves the account this way is [`CLOUDFLARE_TOOLING.md`][ct-1d] §1d.
 
 The account scope needs one account permission per resource type it touches: **Read** for a status run, **Edit** for `--commit`:
 
@@ -531,7 +531,7 @@ curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
 
 A `success: false` there is the token; a `success: true` alongside a failing sync is a missing permission.
 
-**Keep the token out of `.forge/secrets/provided.json`.** It is a CLI credential, not a Worker secret ([`BUILD_TOOLING.md`][bt-4d] §4d), and
+**Keep the token out of `.forge/secrets/provided.json`.** It is a CLI credential, not a Worker secret ([`CLOUDFLARE_TOOLING.md`][ct-1d] §1d), and
 `provided.json` refuses a key that no provided secret declares.
 
 ---
@@ -550,9 +550,9 @@ It reads the `zone` block of a [`@y-core/forge/site`][site-readme] config and re
 
 **Forge owns only the rules it marked.** Each of its rules carries a `ref`, `forge:firewall:allow` or `forge:redirect:apex`, and forge owns exactly
 those two refs. Every other rule in the phase — one you wrote in the dashboard, AI Crawl Control's block rule, another tool's, any other `ref` such
-as `forge:other` — is foreign, and `--commit` writes it back unchanged, with its `id` and in its place ([`BUILD_TOOLING.md`][bt-4f] §4f). The report
-has one row per rule, with an `Owner` column: forge's rows read `in sync`, `create`, `update` or `delete on --commit`, foreign rows read `kept` and
-never count as drift. A phase holding only foreign rules is never written, and an existing ruleset keeps its description.
+as `forge:other` — is foreign, and `--commit` writes it back unchanged, with its `id` and in its place ([`CLOUDFLARE_TOOLING.md`][ct-1f] §1f). The
+report has one row per rule, with an `Owner` column: forge's rows read `in sync`, `create`, `update` or `delete on --commit`, foreign rows read
+`kept` and never count as drift. A phase holding only foreign rules is never written, and an existing ruleset keeps its description.
 
 **A rule without forge's `ref` is foreign, whatever it holds.** One identical to what forge writes for the current config is kept beside forge's
 marked rule and never claimed, so delete such a duplicate in the dashboard.
@@ -593,8 +593,8 @@ forge cf sync lifecycle --bucket BACKUPS --expire-days 90 --ia-days 30 --commit 
 **`--bucket` takes the `r2_buckets` binding or the bucket's own name.** Pass `--prefix` the prefix `forge db backup` was given,
 `d1-backups` by default, so each dump and its `.json` sidecar expire together.
 
-Forge's rule has the id `forge-d1-backups` for the default prefix, and every other rule on the bucket is kept ([`BUILD_TOOLING.md`][bt-4f]
-§4f). A move to Infrequent Access that would come no earlier than the expiry is refused, and so is an empty `--prefix`, which would cover the
+Forge's rule has the id `forge-d1-backups` for the default prefix, and every other rule on the bucket is kept ([`CLOUDFLARE_TOOLING.md`][ct-1f]
+§1f). A move to Infrequent Access that would come no earlier than the expiry is refused, and so is an empty `--prefix`, which would cover the
 whole bucket. An expiry deletes data, so its `--commit` is refused in a workspace (`IS_SANDBOX=1`). The token needs Account → Workers R2 Storage →
 Edit.
 
@@ -755,7 +755,7 @@ override the served profile for one run. Any other flag, and anything after `--`
 
 It then runs `wrangler dev` with every value in the child process's environment and `--env-file` naming an empty file, so a `.dev.vars` or a
 `.env` supplies nothing. A root's selector comes from `vars` in `wrangler.jsonc`. Why the paths are fixed and the delivery is one is
-[`BUILD_TOOLING.md`][bt-4i] §4i.
+[`CLOUDFLARE_TOOLING.md`][ct-1i] §1i.
 
 ### Overriding a profile in `.forge/settings.json`
 
@@ -1028,7 +1028,7 @@ import {
 Each `create*Command` returns the `Command` the `forge` binary attaches, ready to hand to `execute`. The engine beneath them is `@internal`,
 so drive a reconciliation through its command.
 
-**Drive generation through `createGenEnvCommand`**, the one supported entry point ([`BUILD_TOOLING.md`][bt-4h] §4h).
+**Drive generation through `createGenEnvCommand`**, the one supported entry point ([`CLOUDFLARE_TOOLING.md`][ct-1h] §1h).
 
 ---
 
@@ -1041,18 +1041,18 @@ Worker**, as a `ratelimit` entry in its settings.
 
 **A var that is absent remotely reads `deploy-pushes`, and one that has drifted reads `drift`.** A string var is compared with its `plain_text`
 binding, and a number, boolean or object var with the `json` binding wrangler deploys it as. `sync` never writes a var to Cloudflare,
-`--commit` included; your next deploy pushes it ([`BUILD_TOOLING.md`][bt-4d] §4d). The one var `--commit` writes is a missing root selector, and it
-writes it into `wrangler.jsonc`.
+`--commit` included; your next deploy pushes it ([`CLOUDFLARE_TOOLING.md`][ct-1d] §1d). The one var `--commit` writes is a missing root
+selector, and it writes it into `wrangler.jsonc`.
 
-**A config declaring `pages_build_output_dir` stops the run** before any request ([`BUILD_TOOLING.md`][bt-4g] §4g).
+**A config declaring `pages_build_output_dir` stops the run** before any request ([`CLOUDFLARE_TOOLING.md`][ct-1g] §1g).
 
 **If you reach for Cloudflare's `cf` CLI, use it only for a remote account or API task that no `forge cf` or `forge db` verb covers.** Keep
 `wrangler.jsonc`, and add no `cloudflare.config.ts`: forge reads wrangler's config, and `cf` cannot load a TypeScript config under Bun
-([`BUILD_TOOLING.md`][bt-4j] §4j).
+([`CLOUDFLARE_TOOLING.md`][ct-1j] §1j).
 
 **If a write-back to `wrangler.jsonc` cannot be made as a splice, the run refuses**, naming the paths and the comments at risk: an added or
 resized array of objects, a removed key or a changed type. `--force` rewrites the whole file and reports what it destroyed
-([`BUILD_TOOLING.md`][bt-4g] §4g).
+([`CLOUDFLARE_TOOLING.md`][ct-1g] §1g).
 
 **`--force` means different things on `forge cf sync` and `forge cf secret rotate`.** On `sync --commit` it rewrites `wrangler.jsonc` and drops
 its comments. On `rotate` it overrides an unmet `ttl` guard and kills the tokens under the overwritten key. Neither one implies the other.
@@ -1064,7 +1064,7 @@ on another environment keeps the slot it had.
 
 ## See also
 
-- [`docs/BUILD_TOOLING.md`][bt-4] §4 — the decisions behind every verb here
+- [`docs/CLOUDFLARE_TOOLING.md`][ct-1] §1 — the decisions behind every verb here
 - [`docs/CRYPTOGRAPHY.md`][c-7c] §7c — the key-root slots, and the guards a rotation checks
 - [`src/site/README.md`][site-readme] — the zone block this reconciles
 - [`src/config/README.md`][config-readme] — the three-part env setup `gen env` is one third of
@@ -1077,22 +1077,22 @@ on another environment keeps the slot it had.
 [am-9d]: ../../../docs/AUTH_MOUNTING.md#9d-running-both-workers-locally-and-in-tests
 [auth-turnstile]: ../../auth/README.md#challenging-bots-on-the-sign-in-and-sign-up-forms
 [bt-2g]: ../../../docs/BUILD_TOOLING.md#2g-createcloudflareworkersteps--the-fleet-preset
-[bt-4]: ../../../docs/BUILD_TOOLING.md#4-reconciling-a-worker-with-cloudflare
-[bt-4a]: ../../../docs/BUILD_TOOLING.md#4a-reports-by-default-writes-on-commit
-[bt-4b]: ../../../docs/BUILD_TOOLING.md#4b-the-verb-and-object-grammar
-[bt-4c]: ../../../docs/BUILD_TOOLING.md#4c-the-id-is-the-bindings-identity
-[bt-4d]: ../../../docs/BUILD_TOOLING.md#4d-secrets-are-never-read-back-or-echoed
-[bt-4f]: ../../../docs/BUILD_TOOLING.md#4f-forge-owns-only-its-marked-rules
-[bt-4g]: ../../../docs/BUILD_TOOLING.md#4g-config-edits-are-surgical-or-refused
-[bt-4h]: ../../../docs/BUILD_TOOLING.md#4h-the-env-schema-is-generated-never-assembled
-[bt-4i]: ../../../docs/BUILD_TOOLING.md#4i-local-secrets-have-fixed-paths-and-one-delivery
-[bt-4j]: ../../../docs/BUILD_TOOLING.md#4j-forge-calls-the-cloudflare-api-itself
 [bt-8b]: ../../../docs/BUILD_TOOLING.md#8b-an-armed-build-is-never-deployed
 [c-7c]: ../../../docs/CRYPTOGRAPHY.md#7c-slotted-key-roots-retired-behind-a-guard
 [config-fixtures]: ../../config/README.md#giving-tests-a-value-for-each-secret
 [config-readme]: ../../config/README.md
 [config-secrets]: ../../config/README.md#declaring-your-secrets
 [context-readme]: ../../context/README.md
+[ct-1]: ../../../docs/CLOUDFLARE_TOOLING.md#1-reconciling-a-worker-with-cloudflare
+[ct-1a]: ../../../docs/CLOUDFLARE_TOOLING.md#1a-reports-by-default-writes-on-commit
+[ct-1b]: ../../../docs/CLOUDFLARE_TOOLING.md#1b-the-verb-and-object-grammar
+[ct-1c]: ../../../docs/CLOUDFLARE_TOOLING.md#1c-the-id-is-the-bindings-identity
+[ct-1d]: ../../../docs/CLOUDFLARE_TOOLING.md#1d-secrets-are-never-read-back-or-echoed
+[ct-1f]: ../../../docs/CLOUDFLARE_TOOLING.md#1f-forge-owns-only-its-marked-rules
+[ct-1g]: ../../../docs/CLOUDFLARE_TOOLING.md#1g-config-edits-are-surgical-or-refused
+[ct-1h]: ../../../docs/CLOUDFLARE_TOOLING.md#1h-the-env-schema-is-generated-never-assembled
+[ct-1i]: ../../../docs/CLOUDFLARE_TOOLING.md#1i-local-secrets-have-fixed-paths-and-one-delivery
+[ct-1j]: ../../../docs/CLOUDFLARE_TOOLING.md#1j-forge-calls-the-cloudflare-api-itself
 [db-scripts]: ../db/README.md#wiring-it-into-scripts-and-ci
 [gate-readme]: ../gate/README.md
 [gate-secrets]: ../gate/README.md#holding-secrets-to-the-declaration

@@ -19,7 +19,13 @@ import { CliError } from "../cli/errors";
 import { execute } from "../cli/execute";
 import type { CaptureResult, CliIO } from "../cli/types";
 import { createCurateCommand, copyCuratedTree, listWorkingTree } from "./commands";
-import { CURATE_FIXTURE_FEATURES, CURATE_FIXTURE_MANIFEST, curateFixtureRepo, curateFixtureTemplate } from "./curate.fixture";
+import {
+  CURATE_FIXTURE_FEATURES,
+  CURATE_FIXTURE_MANIFEST,
+  curateFixtureRepo,
+  curateFixtureTemplate,
+  REJECTED_MARKER_BODIES,
+} from "./curate.fixture";
 import type { CurateRequest, CurateRunner, FeatureManifest } from "./types";
 
 const scratch: string[] = [];
@@ -52,6 +58,11 @@ function failure(body: () => unknown): Error {
 function refusal(body: () => unknown): CliError {
   const error = failure(body);
   if (error instanceof CliError) return error;
+  throw error;
+}
+
+function refusalMessage(error: unknown): string {
+  if (error instanceof CliError) return error.message;
   throw error;
 }
 
@@ -683,6 +694,8 @@ describe("copyCuratedTree() — refusals, each before anything is written", () =
   const MALFORMED: [string, string][] = [
     ["an edge that is neither begin nor end", "feature:showcase:middle"],
     ["a segment after the edge", "feature:showcase:begin:x"],
+    ["a feature name no manifest can spell", "feature:Showcase"],
+    ["an empty name in its list", "feature:,showcase"],
   ];
   for (const [kind, marker] of MALFORMED) {
     it(`refuses a marker with ${kind}`, () => {
@@ -692,6 +705,26 @@ describe("copyCuratedTree() — refusals, each before anything is written", () =
       expect(refused({ root, config: CURATE_FIXTURE_FEATURES, selection: { drop: [] } })).toBe(
         `\`src/app.ts:6\` ends with malformed marker \`${marker}\` — write \`feature:<feature>[,<feature>…][:begin|:end]\``,
       );
+    });
+  }
+
+  for (const [kind, body] of REJECTED_MARKER_BODIES) {
+    it(`never acts on a marker FEATURE_MARKER rejects: ${kind}`, () => {
+      const root = repo();
+      const line = `tail(); // ${body}`;
+      writeFileSync(join(root, "src/app.ts"), `${APP.join("\n")}${line}\n`, "utf-8");
+      const target = freshTarget();
+      const request = { root, target, config: CURATE_FIXTURE_FEATURES, selection: { drop: ["showcase"] } };
+      const malformed = `\`src/app.ts:6\` ends with malformed marker \`${body}\` — write \`feature:<feature>[,<feature>…][:begin|:end]\``;
+
+      let refusedWith: string | undefined;
+      try {
+        copyCuratedTree(request);
+      } catch (error) {
+        refusedWith = refusalMessage(error);
+      }
+      if (refusedWith === undefined) expect(read(target, "src/app.ts")).toContain(line);
+      else expect(refusedWith).toBe(malformed);
     });
   }
 
