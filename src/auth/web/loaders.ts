@@ -136,6 +136,15 @@ export function loadEmailChange<Bindings>(
   return authPage(c, options, { name: "accountEmailChange", state, guarded: AUTH_VIEW_GUARDS.accountEmailChange });
 }
 
+/** The page a mailed email-change link opens, which answers nothing until its button is pressed. @public */
+export function loadEmailChangeConfirm<Bindings>(
+  c: AppContext<Bindings>,
+  options: AuthWebOptions<Bindings>,
+  state: AuthPageState = {},
+): Promise<Response> {
+  return authPage(c, options, { name: "accountEmailChangeConfirm", state, guarded: AUTH_VIEW_GUARDS.accountEmailChangeConfirm });
+}
+
 /** The visitor's own factors, as the panel an htmx press swaps in. @public */
 export function loadAccountFactors<Bindings>(
   c: AppContext<Bindings>,

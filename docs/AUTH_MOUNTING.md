@@ -26,7 +26,7 @@ audience: consumer
 
 - §1 The mount, in order: the builders, the one order that works, and the test that holds the mount itself
 - §2 The route groups and their guards: where the group table lives, and why each group is guarded as it is
-- §3 What forge does not ship: the mailer, the deferral, the confirm route, the unlock link's origin, and the bindings
+- §3 What forge does not ship: the mailer, the deferral, the origin of the unlock and confirm links, and the bindings
 - §3a What a store of your own shall do: what each store method decides in one statement or batch, and the rules every method keeps
 - §4 Why guards are wired separately from routes: one table, two readers, and why each stack mounts on route patterns, not on routes
 - §5 What mounting costs you: the bindings, the fixtures they break, the session lifetimes against AAL1 and AAL2, the reads each request makes,
@@ -203,6 +203,12 @@ nothing from its parent, so it names every `account` guard again, and its POSTs 
 rate-limit key is `account.passkeyCeremony`, apart from `account`'s, so a limit set for the account pages does not reach the ceremony. Where its
 `require-fresh-step-up` refusal sits in the flow is [`AUTH_FLOWS.md`][af-3a] §3a.
 
+**`account.emailChangeConfirm` carries no guard, because the mailbox authorizes it.** It is the page an email-change link opens and the `POST`
+that answers it, nested under `account` so that none of the account guards reaches it. The second link is opened in whatever browser reads the new
+inbox, often with no session, and a completed move signs every session out anyway ([`AUTH_FLOWS.md`][af-5] §5). Its `POST` still gets the origin
+check and the CSRF policy, and it inherits `account`'s limit per route unless `rateLimit` keys `account.emailChangeConfirm`. A `groups` table of
+your own names it, or `createAuthGuards` refuses the route.
+
 **`require-fresh-step-up` gates only what changes something, and it is on unless you turn it off.** Every `POST`, `PATCH` or `DELETE` in a group
 that carries it needs a step-up inside the window — what stands between a long-lived session and removing a second factor, moving the address, or
 changing somebody's role. A `GET` is always admitted: reading the page that offers an action is not the action. The pages that hand out a way past
@@ -232,8 +238,7 @@ Every item here is a seam with a contract and no implementation, and the matchin
 | --- | --- |
 | An `AuthNotifier` | Forge ships the delivery contract and no mailer. Nothing is emailed until you implement `send`. |
 | An `AuthDeferral` — `executionCtx.waitUntil` in a Worker | Both signup and sign-in return before the credential is issued. Doing the work inline reopens the timing oracle the decoy exists to close. |
-| The email-change **confirm route** | Forge mounts no route that calls `AuthEmailChangeFlow.confirm`; see [`AUTH_FLOWS.md`][af-5] §5. |
-| `unlockUrl` on `createAuthRequestServices` | The emailed-code unlock link ([`AUTH_FLOWS.md`][af-8] §8) is absolute, and forge does not know your origin. Forge mounts the route itself, as `defineAuthRoutes`' `unlock` and `unlockSubmit` in the `auth` group, so build the URL from `paths.auth.unlock(null, { searchParams: { token } })`. |
+| `confirmUrl` and `unlockUrl` on `createAuthRequestServices` | Both links are absolute, and forge does not know your origin. Forge mounts both routes itself, `defineAccountRoutes`' `emailChangeConfirm` and `defineAuthRoutes`' `unlock`, so build each URL from its path: `paths.account.emailChangeConfirm.show(null, { searchParams: { token } })` and `paths.auth.unlock(null, { searchParams: { token } })` ([`AUTH_FLOWS.md`][af-5] §5, [`AUTH_FLOWS.md`][af-8] §8). |
 | A D1 binding and the applied auth schema | Every auth store — the durable ones, the signed-in sessions, and the ephemeral ceremony pair, challenges and one-shot nonces. The package publishes `src/auth/schema.sql` and no SQL that runs: the app names that file by path in its own `forge db` host config, composes it into a migration of its own with `forge db migrate compose`, then applies it with `forge db migrate`. How that database is migrated, backed up and seeded is [`DATABASE_MANAGEMENT.md`][dm]. |
 | A scheduled call to `purgeAuthEphemera` | SQLite keeps an expired row until something deletes it. Every read holds a row against the clock, so a dead one is already inert — a deployment that never purges is slower, not wrong, for those rows. Nothing else deletes an account that never verified its address or a security event past its retention. The purge leaves expired emailed codes in `auth_otp_state` alone: each issue first deletes the user's expired codes and holds at most `AUTH_OTP_MAX_PENDING` other browsers' codes beside its own, so the rows one user can leave behind are bounded, and deleting the user deletes them. One run deletes a bounded amount, names any table an app key's constraint blocked, and answers whether it reached every lapsed row, so how often to schedule it is the app's call; [`src/auth/README.md`][auth-readme]'s "Clearing expired challenges, nonces and sessions" reads the report. |
 | The `AUTH_KEY` root | A hex key in each of the Worker secrets `AUTH_KEY_A` and `AUTH_KEY_B`, each held to [`SECURITY_HARDENING.md`][sh-8] §8's strength rule, and the var `AUTH_KEY_ACTIVE` naming the one that signs. Rotating it is an ongoing obligation, not a one-off (§7). |
@@ -602,11 +607,12 @@ real service bindings. Copy the wiring from there; how each call is made is [`sr
 3. **Add the front channel and the admin pages to the same chain**: `createAuthIssuerGuards` and `createAuthIssuerAdminGuards` as
    contributions, then `registerAuthIssuer` and `registerAuthIssuerAdmin` after the embedded routes. Set `AuthWebOptions.journey` to
    `createAuthIssuerJourney` over the same routes and stores, so the sign-in pages name the registered app ([`AUTH_CENTRAL.md`][ac-2c] §2c).
-4. **Serve the back channel from a named `WorkerEntrypoint` with no `fetch` handler**, each RPC method delegating to the service
-   `createAuthBackChannelService` builds over §1's `createAuthRequestServices` resolver as `services`, which sets its session bounds (§5).
+4. **Serve the back channel from the class `createAuthBackChannelEntrypoint` builds over `WorkerEntrypoint`**, exported under a name of
+   your choosing, and over the service `createAuthBackChannelService` builds with §1's `createAuthRequestServices` resolver as `services`,
+   which sets its session bounds (§5).
 
-**The entrypoint class is yours, and its name is part of every app's binding.** Declare one method per call of the service and nothing else,
-for the reason [`AUTH_CENTRAL.md`][ac-3] §3 gives, and keep the class name once an app binds to it.
+**The entrypoint's export name is part of every app's binding**, so keep that name after an app binds to it. The class declares one method
+per call of the service and nothing else, for the reason [`AUTH_CENTRAL.md`][ac-3] §3 gives, and forge adds a method when it adds a call.
 
 ### 9b. Mounting a central-mode app
 

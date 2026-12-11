@@ -679,7 +679,7 @@ export function createAuthGuardMiddleware<Bindings>(
       medium,
       onRefuse: options.onRefuse,
     });
-  if (name === "require-admin") return requireAdmin<Bindings>({ onRefuse: options.onRefuse });
+  if (name === "require-admin") return requireAdmin<Bindings>({ onRefuse: medium === "json" ? refuseAsProblem<Bindings>() : options.onRefuse });
   if (name === "require-pending-enrollment")
     return requirePendingEnrollment({ ...deriveEnrollmentOptions(options), medium, onRefuse: options.onRefuse });
   if (name === "require-fresh-step-up") return requireFreshStepUp({ ...deriveEnrollmentOptions(options), medium });

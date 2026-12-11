@@ -39,7 +39,7 @@ import { authCtx, establishAuthSession } from "./identity";
 import { AUTH_NAV_FILTERS, AUTH_NAV_SIGNOUT_SLOT, renderAuthNav } from "./nav";
 import { listAuthEnrollmentPaths, createAuthPaths } from "./paths";
 import { defineAccountRoutes, defineAdminRoutes, defineAuthRoutes } from "./routes";
-import { createAuthRequestServices } from "./services";
+import { createAuthRequestServices, listAuthSecondFactorKinds } from "./services";
 import type { AuthRequestServicesOptions, AuthSecondFactorOffers } from "./types";
 import { FAKE_UNLIMITED_GROUPS, fakeSessionCookie } from "./web.fixture";
 
@@ -352,6 +352,53 @@ describe("createAuthRequestServices second factors", () => {
     await createAuthRequestServices(servicesOver(adaD1(), { secondFactors: { passkey: { ...PASSKEY, origin } } }))(c);
 
     expect([passkey.mock.calls[0]?.[0].origin, passkey.mock.calls[0]?.[0].sessionId, asked]).toEqual(["https://three.app.test", "sess-1", [c]]);
+  });
+});
+
+describe("listAuthSecondFactorKinds", () => {
+  const MANDATORY_PASSKEY = { ...PASSKEY, requirement: "mandatory" } as const;
+  const MANDATORY_TOTP = { ...TOTP, requirement: "mandatory" } as const;
+
+  it.each([
+    { name: "an optional passkey alone", offers: { passkey: PASSKEY }, expected: { offered: ["passkey"], mandatory: [] } },
+    {
+      name: "a mandatory authenticator app alone",
+      offers: { "totp-app": MANDATORY_TOTP },
+      expected: { offered: ["totp-app"], mandatory: ["totp-app"] },
+    },
+    {
+      name: "a mandatory authenticator app written before an optional passkey",
+      offers: { "totp-app": MANDATORY_TOTP, passkey: PASSKEY },
+      expected: { offered: ["totp-app", "passkey"], mandatory: ["totp-app"] },
+    },
+    {
+      name: "a mandatory passkey written before an optional authenticator app",
+      offers: { passkey: MANDATORY_PASSKEY, "totp-app": TOTP },
+      expected: { offered: ["passkey", "totp-app"], mandatory: ["passkey"] },
+    },
+    {
+      name: "both mandatory, the passkey written first",
+      offers: { passkey: MANDATORY_PASSKEY, "totp-app": MANDATORY_TOTP },
+      expected: { offered: ["passkey", "totp-app"], mandatory: ["passkey", "totp-app"] },
+    },
+    { name: "no offers", offers: {}, expected: { offered: [], mandatory: [] } },
+    { name: "every offer present but undefined", offers: { passkey: undefined, "totp-app": undefined }, expected: { offered: [], mandatory: [] } },
+    {
+      name: "an undefined passkey beside a mandatory authenticator app",
+      offers: { passkey: undefined, "totp-app": MANDATORY_TOTP },
+      expected: { offered: ["totp-app"], mandatory: ["totp-app"] },
+    },
+  ] satisfies { name: string; offers: AuthSecondFactorOffers; expected: { offered: AuthSecondFactorKind[]; mandatory: AuthSecondFactorKind[] } }[])(
+    "lists the kinds offered and those made mandatory, in the order written, for $name",
+    ({ offers, expected }) => {
+      expect(listAuthSecondFactorKinds(offers)).toEqual(expected);
+    },
+  );
+
+  it("lists no key that is not a second factor, cast past the type", () => {
+    const offers = { "totp-app": MANDATORY_TOTP, "email-otp": { requirement: "mandatory" } } as never;
+
+    expect(listAuthSecondFactorKinds(offers)).toEqual({ offered: ["totp-app"], mandatory: ["totp-app"] });
   });
 });
 

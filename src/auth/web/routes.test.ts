@@ -65,6 +65,10 @@ describe("AUTH_ROUTE_GROUPS", () => {
     }).toEqual({ usersAdmin: true, elevateAdmin: false, elevateApproval: true });
   });
 
+  it("holds `account.emailChangeConfirm` to no guard of its parent's, because holding the mailed link is what authorizes the change", () => {
+    expect(groupAt(["account", "emailChangeConfirm"])).toEqual({ path: ["account", "emailChangeConfirm"], guards: [], medium: "html" });
+  });
+
   it("admits `auth.enroll` only on an owed enrollment, so the group that makes the factor is not reachable without owing one", () => {
     const gates = (path: readonly string[]) => {
       const guards = groupAt(path)?.guards ?? [];
@@ -153,6 +157,8 @@ describe("defineAccountRoutes", () => {
         "/account/totp/replace/begin",
         "/account/email-change",
         "/account/email-change",
+        "/account/email-change/confirm",
+        "/account/email-change/confirm",
         "/account/factors",
         "/account/recovery-codes",
         "/account/recovery-codes",
@@ -162,6 +168,16 @@ describe("defineAccountRoutes", () => {
         "/account/sessions/revoke-others",
       ].sort(),
     );
+  });
+  it("reads an email-change link with a GET and answers it with a POST, at one path", () => {
+    const { show, submit } = defineAccountRoutes("/account").emailChangeConfirm;
+    expect([
+      { method: show.method, pattern: show.pattern.source },
+      { method: submit.method, pattern: submit.pattern.source },
+    ]).toEqual([
+      { method: "GET", pattern: "/account/email-change/confirm" },
+      { method: "POST", pattern: "/account/email-change/confirm" },
+    ]);
   });
 });
 

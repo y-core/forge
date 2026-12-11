@@ -6,6 +6,8 @@ import {
   AUTH_OTP_MAX_PENDING,
   AUTH_TOTP_MAX_ATTEMPTS,
 } from "../../../src/auth/config";
+import { createEmailChangeFlow } from "../../../src/auth/flows/email-change";
+import { importAuthKeyRing } from "../../../src/auth/keys/ring";
 import { createAccessTokenStore } from "../../../src/auth/stores/access-tokens";
 import { createAdminUserStore } from "../../../src/auth/stores/admin-users";
 import { createChallengeStore } from "../../../src/auth/stores/challenges";
@@ -23,12 +25,18 @@ import type {
   AccessTokenStore,
   AuthFactor,
   AuthGuessBudget,
+  AuthMessage,
   AuthOtpGuessBudget,
   AuthOtpGuessSpent,
   FactorStore,
   OtpStateStore,
 } from "../../../src/auth/types";
 import { requireBearer } from "../../../src/auth/web/guards";
+import { createAuthPaths } from "../../../src/auth/web/paths";
+import { defineAccountRoutes } from "../../../src/auth/web/routes";
+import { listAuthSecondFactorKinds } from "../../../src/auth/web/services";
+import type { AuthSecondFactorOffers } from "../../../src/auth/web/types";
+import { ok } from "../../../src/result/result";
 import type { Result } from "../../../src/result/types";
 import { createD1Client } from "../../../src/storage/db/client";
 import { requireRowsWritten } from "../../../src/storage/db/sql";
@@ -701,6 +709,10 @@ async function probeReferenced(db: D1Database): Promise<Record<string, unknown>>
 
 const APP_MANDATORY = ["totp-app"] as const;
 const BOTH_MANDATORY = ["totp-app", "passkey"] as const;
+const PURGE_OFFERS = {
+  "totp-app": { issuer: "auth-d1", requirement: "mandatory" },
+  passkey: { rpId: "example.test", rpName: "auth-d1", origin: "https://example.test", requirement: "optional" },
+} as const satisfies AuthSecondFactorOffers;
 
 async function probeSecondFactorFloor(db: D1Database): Promise<Record<string, unknown>> {
   const { users, admins, credentials, factors, sessions } = await storesOn(db);
@@ -916,7 +928,7 @@ async function probeStaleTotpPurge(db: D1Database): Promise<Record<string, unkno
     await purgeStaleTotpSecrets(client, AT + 2 * DAY, {
       keys: { activeKeyId: "AAAAAAAA", keys: {} },
       idleForMs: DAY,
-      factors: { offered: ["totp-app", "passkey"], mandatory: APP_MANDATORY },
+      factors: listAuthSecondFactorKinds(PURGE_OFFERS),
     }),
     "purge stale totp secrets",
   );
@@ -1174,6 +1186,100 @@ async function probeTokenRevocation(db: D1Database): Promise<Record<string, unkn
   return { consume, changeEmail };
 }
 
+function reasonOf(outcome: Result<unknown, string>): string {
+  return outcome.ok ? "ok" : outcome.error;
+}
+
+async function probeEmailChange(db: D1Database): Promise<Response> {
+  const { users, nonces, sessions } = await storesOn(db);
+  const keys = await importAuthKeyRing(["0ebb4b947b8932ef8a3c1f23c024a2cdf4abcd964cc1d3d064e2c068e432f1cf"]);
+  const sent: AuthMessage[] = [];
+  const deferred: Promise<unknown>[] = [];
+  const settle = async () => {
+    while (deferred.length > 0) await Promise.all(deferred.splice(0));
+  };
+  const paths = createAuthPaths(defineAccountRoutes("/account"));
+  const flow = createEmailChangeFlow({
+    keys,
+    users,
+    nonces,
+    notifier: {
+      send: async (message) => {
+        sent.push(message);
+        return ok();
+      },
+    },
+    defer: (work) => void deferred.push(work),
+    ttlMs: 3_600_000,
+    cooldownMs: 60_000,
+    confirmUrl: (token) => `https://auth.example.test${paths.emailChangeConfirm.show(null, { searchParams: { token } })}`,
+  });
+  const linkTo = (address: string): URL => {
+    const message = sent.filter((one) => one.kind === "email-change" && one.to === address).at(-1);
+    if (message?.kind !== "email-change") throw new Error(`no email-change link went to ${address}`);
+    return new URL(message.url);
+  };
+  const tokenTo = (address: string): string => linkTo(address).searchParams.get("token") ?? "";
+  const account = async (local: string, fill: number): Promise<string> => {
+    const email = `${local}@example.test`;
+    const userId = must(await users.create({ email, emailKey: email, emailVerifiedAt: AT }, AT), `create ${local}`).id;
+    must(
+      await sessions.create({ tokenHash: new Uint8Array(32).fill(fill), userId, signedInAt: AT, signedInWith: "email-otp" }, null),
+      `sign ${local} in`,
+    );
+    return userId;
+  };
+  const request = async (userId: string, email: string, at: number) => {
+    must(await flow.request(userId, email, at), `request ${email}`);
+    await settle();
+  };
+
+  const eve = await account("eve", 41);
+  await request(eve, "eve2@example.test", AT);
+  const { pathname } = linkTo("eve@example.test");
+  const approve = tokenTo("eve@example.test");
+  const inspected = [await flow.inspect(approve, AT), await flow.inspect(approve, AT)];
+  const forwarding = await flow.confirm(approve, AT + 1);
+  await settle();
+  const forwarded =
+    forwarding.ok && forwarding.data.status === "forwarded"
+      ? { status: forwarding.data.status, sentTo: forwarding.data.sentTo }
+      : reasonOf(forwarding);
+  const move = tokenTo("eve2@example.test");
+  const moving = await flow.confirm(move, AT + 2);
+  await settle();
+  const moved =
+    moving.ok && moving.data.status === "moved"
+      ? { status: moving.data.status, email: moving.data.user.email, emailVerifiedAt: moving.data.user.emailVerifiedAt }
+      : reasonOf(moving);
+  const held = must(await users.findById(eve), "read eve back");
+  const owned = await db.prepare("SELECT COUNT(*) AS n FROM auth_sessions WHERE user_id = ?").bind(convertUuidToBytes(eve)).first<{ n: number }>();
+  const sessionsLeft = owned?.n ?? 0;
+  const reused = reasonOf(await flow.confirm(move, AT + 3));
+
+  const fay = await account("fay", 42);
+  await request(fay, "fay2@example.test", AT);
+  const replacedLink = tokenTo("fay@example.test");
+  await request(fay, "fay3@example.test", AT + 60_000);
+  const stale = reasonOf(await flow.confirm(replacedLink, AT + 60_001));
+
+  const gus = await account("gus", 43);
+  await request(gus, "gus2@example.test", AT);
+  const expired = reasonOf(await flow.confirm(tokenTo("gus@example.test"), AT + 3_600_001));
+
+  return json({
+    pathname,
+    inspected,
+    forwarded,
+    moved,
+    row: held === null ? null : { email: held.email, emailVerifiedAt: held.emailVerifiedAt },
+    sessionsLeft,
+    reused,
+    stale,
+    expired,
+  });
+}
+
 async function probeLocks(db: D1Database): Promise<Response> {
   return json({ factorLock: await probeFactorLock(db), otpLock: await probeOtpLock(db), tokenRevocation: await probeTokenRevocation(db) });
 }
@@ -1208,6 +1314,7 @@ export default {
       if (pathname === "/rows-written") return await probeRowsWritten(env.DB);
       if (pathname === "/guards") return await probeGuards(env.DB);
       if (pathname === "/locks") return await probeLocks(env.DB);
+      if (pathname === "/email-change") return await probeEmailChange(env.DB);
     } catch (thrown) {
       return json({ unexpected: messageOf(thrown) });
     }

@@ -65,6 +65,7 @@ import {
   createAdminElevateActions,
   createAdminUserActions,
   createEmailChangeActions,
+  createEmailChangeConfirmActions,
   createPasskeyAccountEnrollActions,
   createPasskeyEnrollActions,
   createPasskeyManageActions,
@@ -104,6 +105,7 @@ import {
   admitAuthIdentity,
   approvedSession,
   attrOf,
+  attrsOf,
   demoteAuthIdentity,
   elementOf,
   elementsOf,
@@ -364,6 +366,110 @@ describe("createUnlockActions", () => {
       confirmed: [TOKEN],
       sent: [],
     });
+  });
+});
+
+describe("createEmailChangeConfirmActions", () => {
+  const NOW = 20_000_000;
+  const TOKEN = "ZW1haWwtY2hhbmdlLXRva2Vu";
+
+  async function confirmWith(confirm: AuthRequestServices["emailChange"]["confirm"], body: Record<string, string> = { token: TOKEN }) {
+    const confirmed: [string, number][] = [];
+    const emailChange = createFakeAuthEmailChangeFlow({
+      inspect: async () => {
+        throw new Error("the POST read the link instead of answering it");
+      },
+      confirm: async (token, at) => (confirmed.push([token, at]), confirm(token, at)),
+    });
+    const options = optionsWith({ emailChange });
+    const app = mounted(
+      actionApp(),
+      "POST",
+      "/account/email-change/confirm",
+      createEmailChangeConfirmActions({ ...options, now: () => NOW }).submit,
+    );
+    const res = await app.request("/account/email-change/confirm", formBody(body));
+    const html = await res.text();
+    return {
+      status: res.status,
+      answer: attrsOf(html, 'data-slot="alert"')["data-ref"] ?? null,
+      title: textOf(html, "div", 'data-slot="alert-title"'),
+      description: textOf(html, "div", 'data-slot="alert-description"'),
+      forms: elementsOf(html, "form", 'data-slot="form"').length,
+      signin: attrOf(html, 'data-slot="link"', "href"),
+      confirmed,
+    };
+  }
+
+  it("answers an approve link with the second link's address, spending the posted token now", async () => {
+    const answer = await confirmWith(async () => ok({ status: "forwarded", sentTo: "new@example.com", expiresAt: NOW + 3_600_000 }));
+    expect(answer).toEqual({
+      status: 200,
+      answer: "email-change-forwarded",
+      title: "One step left",
+      description: "We sent a link to new@example.com. Your address changes only once you open it there.",
+      forms: 0,
+      signin: "",
+      confirmed: [[TOKEN, NOW]],
+    });
+  });
+
+  it("answers a move link with the address the account now signs in with, and the way back to sign-in", async () => {
+    const user = createFakeAuthUser({ id: "u9", email: "new@example.com" });
+    expect(await confirmWith(async () => ok({ status: "moved", user }))).toEqual({
+      status: 200,
+      answer: "email-change-moved",
+      title: "Address changed",
+      description: "You now sign in with new@example.com. Every session was signed out, so sign in again.",
+      forms: 0,
+      signin: "/auth/signin",
+      confirmed: [[TOKEN, NOW]],
+    });
+  });
+
+  for (const reason of ["consumed", "expired", "unrecognized", "deactivated"] as const) {
+    it(`refuses a link the flow answers as ${reason} at 422, as unusable and with no form`, async () => {
+      expect(await confirmWith(async () => err(reason))).toEqual({
+        status: 422,
+        answer: "email-change-refused",
+        title: "This link can&#39;t be used",
+        description: "It has expired or was already used. Ask for the change again from your account.",
+        forms: 0,
+        signin: "/auth/signin",
+        confirmed: [[TOKEN, NOW]],
+      });
+    });
+  }
+
+  it("refuses a stale link at 422 as replaced, pointing at the latest email", async () => {
+    expect(await confirmWith(async () => err("stale" as const))).toEqual({
+      status: 422,
+      answer: "email-change-refused",
+      title: "This link was replaced",
+      description: "A newer request replaced it. Use the link in the latest email we sent.",
+      forms: 0,
+      signin: "/auth/signin",
+      confirmed: [[TOKEN, NOW]],
+    });
+  });
+
+  it("answers 503 where the stores behind the link are down", async () => {
+    const emailChange = createFakeAuthEmailChangeFlow({ confirm: async () => err("unavailable" as const) });
+    const app = mounted(actionApp(), "POST", "/account/email-change/confirm", createEmailChangeConfirmActions(optionsWith({ emailChange })).submit);
+    const res = await app.request("/account/email-change/confirm", formBody({ token: TOKEN }));
+    expect({ status: res.status, body: await res.text() }).toEqual({ status: 503, body: "Service Unavailable" });
+  });
+
+  it("refuses a body that is no token at the schema as unusable, spending nothing", async () => {
+    const answered = async () => ok({ status: "forwarded" as const, sentTo: "new@example.com", expiresAt: NOW });
+    const refusals = [
+      await confirmWith(answered, { token: "not a token!" }),
+      await confirmWith(answered, { token: TOKEN, extra: "1" }),
+      await confirmWith(answered, { token: "a".repeat(4_097) }),
+    ];
+    expect(refusals.map(({ status, answer, title, forms, confirmed }) => ({ status, answer, title, forms, confirmed }))).toEqual(
+      refusals.map(() => ({ status: 422, answer: "email-change-refused", title: "This link can&#39;t be used", forms: 0, confirmed: [] })),
+    );
   });
 });
 
@@ -6665,6 +6771,26 @@ describe("every auth action that reads a form holds it to 100 KiB, whatever an e
           "POST",
           "/account/email-change",
           createEmailChangeActions(options).emailChangeSubmit,
+        );
+      },
+    },
+    {
+      action: "an email-change link's confirmation",
+      method: "POST",
+      path: "/account/email-change/confirm",
+      fields: { token: "ZW1haWwtY2hhbmdl" },
+      acted: ["confirm:ZW1haWwtY2hhbmdl"],
+      refusal: "This link can&#39;t be used",
+      read: (html) => textOf(html, "div", 'data-slot="alert-title"'),
+      build: (calls, ahead) => {
+        const emailChange = createFakeAuthEmailChangeFlow({
+          confirm: async (token) => (calls.push(`confirm:${token}`), err("unavailable" as const)),
+        });
+        return mounted(
+          ahead(actionApp()),
+          "POST",
+          "/account/email-change/confirm",
+          createEmailChangeConfirmActions(optionsWith({ emailChange })).submit,
         );
       },
     },

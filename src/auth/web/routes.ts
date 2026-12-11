@@ -11,6 +11,7 @@ export const AUTH_ROUTE_GROUPS: readonly AuthRouteGroup[] = [
   { path: ["auth", "enroll", "ceremony"], guards: ["require-auth", "require-pending-enrollment"], medium: "json" },
   { path: ["account"], guards: ["require-auth", "require-enrollment", "require-fresh-step-up"], medium: "html" },
   { path: ["account", "passkeyCeremony"], guards: ["require-auth", "require-enrollment", "require-fresh-step-up"], medium: "json" },
+  { path: ["account", "emailChangeConfirm"], guards: [], medium: "html" },
   { path: ["admin"], guards: [], medium: "html" },
   { path: ["admin", "users"], guards: ["require-auth", "require-enrollment", "require-admin", "require-fresh-step-up"], medium: "html" },
   { path: ["admin", "elevate"], guards: ["require-auth", "require-enrollment", "require-fresh-step-up", "require-approval"], medium: "html" },
@@ -44,7 +45,7 @@ export function defineAuthRoutes<base extends string>(basePath: base) {
   });
 }
 
-/** Builds the signed-in self-service routes — factor management, email change and the session list — under `basePath`. @public */
+/** Builds the self-service routes — factor management, email change and the page its mailed link opens, and the session list — under `basePath`. @public */
 export function defineAccountRoutes<base extends string>(basePath: base) {
   return route(basePath, {
     passkeys: get("/passkeys"),
@@ -67,6 +68,7 @@ export function defineAccountRoutes<base extends string>(basePath: base) {
     recoveryCodesConfirm: post("/recovery-codes/confirm"),
     emailChange: get("/email-change"),
     emailChangeSubmit: post("/email-change"),
+    emailChangeConfirm: { show: get("/email-change/confirm"), submit: post("/email-change/confirm") },
     sessions: get("/sessions"),
     sessionRevoke: post("/sessions/revoke"),
     sessionsRevokeOthers: post("/sessions/revoke-others"),

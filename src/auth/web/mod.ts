@@ -2,6 +2,7 @@ export {
   createAdminElevateActions,
   createAdminUserActions,
   createEmailChangeActions,
+  createEmailChangeConfirmActions,
   createPasskeyAccountEnrollActions,
   createPasskeyEnrollActions,
   createPasskeyManageActions,
@@ -68,6 +69,7 @@ export {
   loadAdminUserFactors,
   loadAdminUsers,
   loadEmailChange,
+  loadEmailChangeConfirm,
   loadEnrollTotp,
   loadPasskey,
   loadPasskeyEdit,
@@ -95,7 +97,7 @@ export type {
   AuthSecondFactorOffers,
   AuthTotpAppOffer,
 } from "./types";
-export { createAuthRequestServices } from "./services";
+export { createAuthRequestServices, listAuthSecondFactorKinds } from "./services";
 export type { AuthPageOptions, AuthViewName, AuthViewProps, AuthViews } from "./types";
 export { AUTH_VIEWS, renderAuthPage } from "./render";
 export type { AuthViewRequest, AuthViewResolved } from "./types";
@@ -107,6 +109,7 @@ export {
   createAuthAdminSearchSchema,
   createApprovalSchema,
   createAuthAdminUserSchema,
+  createAuthEmailChangeConfirmSchema,
   createAuthEmailChangeSchema,
   createAuthPasskeyLabelSchema,
   createAuthSessionRevokeSchema,
@@ -120,7 +123,7 @@ export type { AuthCsrfHeaderProps, AuthJourneyProps, AuthViewChrome } from "./vi
 export type { AuthTurnstileWidget } from "./views/types";
 export type { AuthReturnLink, AuthReturnToAppProps } from "./views/types";
 export { AuthReturnToApp } from "./views/journey";
-export type { EmailChangeConfirmViewProps, EmailChangeViewProps } from "./views/types";
+export type { EmailChangeConfirmState, EmailChangeConfirmViewProps, EmailChangeViewProps } from "./views/types";
 export { AUTH_EMAIL_CHANGE_ID, EmailChangeConfirmView, EmailChangeView } from "./views/email-change";
 export type { AuthPasskeyContract, PasskeyEnrollViewProps } from "./views/types";
 export { PasskeyEnrollView } from "./views/passkey-enroll";

@@ -49,6 +49,8 @@ import type { AuthFactorsViewProps } from "./views/types";
 import type { AuthReturnLink } from "./views/types";
 import type { AuthSignoutProps } from "./views/types";
 import type { AuthSiteDataProps } from "./views/types";
+import type { EmailChangeConfirmState } from "./views/types";
+import type { EmailChangeConfirmViewProps } from "./views/types";
 import type { EmailChangeViewProps } from "./views/types";
 import type { PasskeyEditViewProps } from "./views/types";
 import type { PasskeyEnrollViewProps } from "./views/types";
@@ -274,7 +276,7 @@ export interface AuthRequestServicesOptions<Bindings = Record<string, unknown>> 
   readonly notifier: (c: AppContext<Bindings>) => AuthNotifier;
   /** `executionCtx.waitUntil` or an equivalent, never inline. */
   readonly defer: (c: AppContext<Bindings>) => AuthDeferral;
-  /** The link an email-change confirmation carries, given the token that authorizes it. */
+  /** The absolute link an email-change mail carries, given its token — forge's own `account.emailChangeConfirm.show` route on your origin, with the token as its `token` query parameter. */
   readonly confirmUrl: (c: AppContext<Bindings>, token: string) => string;
   /** The absolute link an emailed-code unlock mail carries, given its token — forge's own `auth.unlock` route on your origin, with the token as its `token` query parameter. */
   readonly unlockUrl: (c: AppContext<Bindings>, token: string) => string;
@@ -380,6 +382,8 @@ export interface AuthPageState {
   readonly outcome?: AdminUserOutcome | undefined;
   /** A recovery-code set just staged, shown on this render and never again. */
   readonly issuedCodes?: readonly string[] | undefined;
+  /** What answering an email-change link did, rendered in place of the link's form. */
+  readonly emailChangeConfirm?: EmailChangeConfirmState | undefined;
   readonly status?: number | undefined;
 }
 
@@ -417,6 +421,7 @@ export interface AuthViewProps {
   readonly accountTotp: TotpEnrollViewProps;
   readonly accountTotpReplace: TotpEnrollViewProps;
   readonly accountEmailChange: EmailChangeViewProps;
+  readonly accountEmailChangeConfirm: EmailChangeConfirmViewProps;
   readonly accountFactors: AuthFactorsViewProps;
   readonly accountRecoveryCodes: RecoveryCodesViewProps;
   readonly accountSessions: SessionListViewProps;

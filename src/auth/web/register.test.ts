@@ -193,6 +193,53 @@ describe("registerAuth — the public credential POSTs refuse to run outside `cr
   });
 });
 
+describe("registerAccount — the email-change confirmation POST refuses to run outside `createAuthGuards`", () => {
+  const CONFIRM_POST = "/account/email-change/confirm";
+
+  async function answer(app: Forge) {
+    app.setOnError((error) => new Response(error.message, { status: 500 }));
+    const res = await app.request(CONFIRM_POST, formBody({}));
+    return { status: res.status, body: res.status === 500 ? await res.text() : "" };
+  }
+
+  it("answers 500, naming the route and both ways to guard it, when no `createAuthGuards` group covers it", async () => {
+    const app = authApp({ fixedCsrf: true });
+    registerAccount(app, defineAccountRoutes("/account"), createFakeAuthWebOptions());
+    expect(await answer(app)).toEqual({
+      status: 500,
+      body: `registerAccount: \`POST ${CONFIRM_POST}\` ran without the origin check and rate limit \`createAuthGuards\` provides — pass its contribution to \`applyMiddlewareChain\`, or set \`guards: false\` on the options if the app guards this route itself.`,
+    });
+  });
+
+  it("serves it behind the guards of its own `createAuthGuards` group", async () => {
+    const app = authApp({ fixedCsrf: true });
+    const { guards } = createAuthGuards({
+      routes: { auth: defineAuthRoutes("/auth"), account: defineAccountRoutes("/account"), admin: defineAdminRoutes("/admin") },
+      auth: { services: createFakeAuthServicesResolver({ sessions: createFakeAuthSessionStore([]) }), signinPath: "/auth/signin" },
+      enrollment: {
+        factors: () => createFakeFactorRegistry([]),
+        enrollmentPaths: { kinds: { "totp-app": "/auth/enroll/totp" } },
+        stepUpPath: "/auth/verify",
+        settledPath: "/",
+      },
+      web: {},
+      origin: { allowedOrigins: ["https://app.example"] },
+      rateLimit: { auth: false, account: false, admin: false },
+    });
+    for (const group of guards) {
+      if (group.paths.includes(CONFIRM_POST)) app.use(CONFIRM_POST, ...(group.guards ?? []));
+    }
+    registerAccount(app, defineAccountRoutes("/account"), createFakeAuthWebOptions());
+    expect(await answer(app)).toEqual({ status: 422, body: "" });
+  });
+
+  it("serves it under `guards: false`, for an app that guards it itself", async () => {
+    const app = authApp({ fixedCsrf: true });
+    registerAccount(app, defineAccountRoutes("/account"), { ...createFakeAuthWebOptions(), guards: false });
+    expect(await answer(app)).toEqual({ status: 422, body: "" });
+  });
+});
+
 describe("registerAuth mounted against the pieces on a custom route", () => {
   it("renders byte-identical markup for a page a consumer mounted itself", async () => {
     const options = createFakeAuthWebOptions();
@@ -236,6 +283,7 @@ describe("register* independence", () => {
 
     const fetch = client(app);
     expect((await fetch("/account/passkeys")).status).toBe(200);
+    expect((await fetch("/account/email-change/confirm")).status).toBe(200);
     expect((await fetch("/auth/signin")).status).toBe(404);
     expect((await fetch("/admin/users")).status).toBe(404);
   });

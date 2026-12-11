@@ -685,6 +685,7 @@ export const FAKE_UNLIMITED_GROUPS = {
   "auth.enroll.ceremony": false,
   account: false,
   "account.passkeyCeremony": false,
+  "account.emailChangeConfirm": false,
   "admin.users": false,
   "admin.elevate": false,
 } as const;

@@ -2085,6 +2085,52 @@ describe("createAuthGuards", () => {
     expect({ status: res.status, body: await res.text() }).toEqual({ status: 200, body: "users" });
   });
 
+  describe("`require-admin` on an `admin.users` group of each medium, behind a chain whose `onRefuse` renders an HTML page", () => {
+    function adminGroupOf(medium: AuthMedium): Partial<AuthGuardChainOptions> {
+      return {
+        routes: { admin: { users: adminMap.users } },
+        groups: [{ path: ["admin", "users"], guards: ["require-auth", "require-admin"], medium }],
+      };
+    }
+
+    function recordingAdminPage() {
+      const refusals: Refusal[] = [];
+      const onRefuse: RefuseHook = (c, refusal) => (
+        refusals.push(refusal),
+        new Response(`<p>admin only: ${c.url.pathname}</p>`, { status: refusal.status, headers: { "content-type": "text/html" } })
+      );
+      return { refusals, onRefuse };
+    }
+
+    it("answers a non-administrator on the `json` group with a problem+json 403, never asking the HTML hook", async () => {
+      const { refusals, onRefuse } = recordingAdminPage();
+      const res = await adminListApp({ ...adminGroupOf("json"), onRefuse }).request("/admin/users");
+      expect({ answer: await typedBodyOf(res), refusals }).toEqual({
+        answer: { status: 403, type: "application/problem+json; charset=utf-8", body: '{"type":"about:blank","title":"Forbidden","status":403}' },
+        refusals: [],
+      });
+    });
+
+    it("answers a non-administrator on the `html` group through the HTML hook, handed the admin refusal", async () => {
+      const { refusals, onRefuse } = recordingAdminPage();
+      const res = await adminListApp({ ...adminGroupOf("html"), onRefuse }).request("/admin/users");
+      expect({ answer: await typedBodyOf(res), refusals }).toEqual({
+        answer: { status: 403, type: "text/html", body: "<p>admin only: /admin/users</p>" },
+        refusals: [{ guard: "admin", status: 403 }],
+      });
+    });
+
+    it("admits an administrator on the `json` group, never asking the HTML hook", async () => {
+      const { refusals, onRefuse } = recordingAdminPage();
+      const admin = guardOptions(createFakeSessions([createFakeAuthUser({ isAdmin: true })]));
+      const res = await adminListApp({ ...adminGroupOf("json"), auth: admin, onRefuse }).request("/admin/users");
+      expect({ answer: { status: res.status, body: await res.text() }, refusals }).toEqual({
+        answer: { status: 200, body: "users" },
+        refusals: [],
+      });
+    });
+  });
+
   describe("a single-factor administrator on every state-changing account and admin route", () => {
     type Leaf = { readonly method: string; readonly pattern: { readonly source: string } };
     const leavesOf = (map: object): Leaf[] =>
@@ -2092,7 +2138,7 @@ describe("createAuthGuards", () => {
         typeof value === "object" && value !== null && "method" in value ? [value as Leaf] : leavesOf(value as object),
       );
     const mutations = [...leavesOf(accountMap), ...leavesOf(adminMap)]
-      .filter((leaf) => leaf.method !== "GET")
+      .filter((leaf) => leaf.method !== "GET" && leaf !== accountMap.emailChangeConfirm.submit)
       .map((leaf) => ({ method: leaf.method as "POST" | "PATCH" | "DELETE", pattern: leaf.pattern.source }));
     const TO_VERIFY = { status: 303, location: "/auth/verify", body: "" };
     const STALE_JSON = { status: 403, location: null, body: JSON.stringify({ error: "This change needs a fresh verification." }) };
@@ -2369,10 +2415,48 @@ describe("createAuthGuards", () => {
     expect(account.headers.get("location")).toBe("/auth/signin?next=%2Faccount%2Fpasskeys");
   });
 
-  it("wires a stack for each of the nine groups the shipped table mounts a route for", () => {
+  function emailChangeConfirmApp(): Forge {
+    const app = new Forge();
+    app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
+    for (const group of createAuthGuards(chain).guards) app.use([...group.paths], ...(group.guards ?? []));
+    mapHandler(app, "GET", "/account/email-change/confirm", () => new Response("link read"));
+    mapHandler(app, "GET", "/account/passkeys", () => new Response("passkeys"));
+    return app;
+  }
+
+  it("lets an anonymous visitor open an email-change link, while the rest of `account` still sends them to sign-in", async () => {
+    const app = emailChangeConfirmApp();
+    const confirm = await app.request("/account/email-change/confirm?token=T0k");
+    const passkeys = await app.request("/account/passkeys");
+    expect([
+      { status: confirm.status, location: confirm.headers.get("location"), body: await confirm.text() },
+      { status: passkeys.status, location: passkeys.headers.get("location") },
+    ]).toEqual([
+      { status: 200, location: null, body: "link read" },
+      { status: 302, location: "/auth/signin?next=%2Faccount%2Fpasskeys" },
+    ]);
+  });
+
+  it("hands `account`'s limit to the unkeyed email-change confirmation group, keyed per route rather than shared", () => {
+    const limit = { binding: "LIMITER" };
+    const { "account.emailChangeConfirm": _confirm, ...keyed } = FAKE_UNLIMITED_GROUPS;
+    const { guards: groups } = createAuthGuards({ ...chain, rateLimit: { ...keyed, account: limit } });
+    const on = (path: string) => groups.find((group) => group.paths.includes(path))?.rateLimit as RateLimitOptions;
+
+    expect({
+      account: on("/account/passkeys"),
+      confirm: {
+        binding: on("/account/email-change/confirm").binding,
+        key: on("/account/email-change/confirm").key,
+        keySuffix: on("/account/email-change/confirm").keySuffix?.(contextMatching("/account/email-change/confirm")),
+      },
+    }).toEqual({ account: limit, confirm: { binding: "LIMITER", key: undefined, keySuffix: "/account/email-change/confirm" } });
+  });
+
+  it("wires a stack for each of the ten groups the shipped table mounts a route for", () => {
     const { guards: groups } = createAuthGuards(chain);
 
-    expect(groups).toHaveLength(9);
+    expect(groups).toHaveLength(10);
     expect(groups.flatMap((group) => group.paths)).toContain("/admin/users/:id");
     expect(groups.flatMap((group) => group.paths)).toContain("/admin/elevate");
     expect(groups.flatMap((group) => group.paths)).toContain("/auth/verify/passkey/finish");
@@ -2391,7 +2475,7 @@ describe("createAuthGuards", () => {
     const rateLimit = { ...FAKE_UNLIMITED_GROUPS, auth: limit };
     const { guards: groups } = createAuthGuards({ ...chain, rateLimit });
 
-    expect(groups).toHaveLength(9);
+    expect(groups).toHaveLength(10);
     expect(groups.find((group) => group.paths.includes("/auth/signin"))?.rateLimit).toBe(limit);
     expect(groups.find((group) => group.paths.includes("/account/passkeys"))?.rateLimit).toBeUndefined();
   });
@@ -2473,7 +2557,7 @@ describe("createAuthGuards", () => {
     const limit = { binding: "LIMITER", required: false };
 
     expect(() => createAuthGuards({ ...chain, rateLimit: { auth: limit, acount: limit } })).toThrow(
-      "createAuthGuards: `rateLimit` names `acount`, which is no group in the table — key a limit by a group's dotted path: `auth`, `auth.verify`, `auth.verify.ceremony`, `auth.enroll`, `auth.enroll.ceremony`, `account`, `account.passkeyCeremony`, `admin`, `admin.users`, `admin.elevate`.",
+      "createAuthGuards: `rateLimit` names `acount`, which is no group in the table — key a limit by a group's dotted path: `auth`, `auth.verify`, `auth.verify.ceremony`, `auth.enroll`, `auth.enroll.ceremony`, `account`, `account.passkeyCeremony`, `account.emailChangeConfirm`, `admin`, `admin.users`, `admin.elevate`.",
     );
   });
 
@@ -2512,7 +2596,7 @@ describe("createAuthGuards", () => {
     );
   });
 
-  it("accepts a limit for each of the nine groups the shipped table emits, and puts each on its own group", () => {
+  it("accepts a limit for each of the ten groups the shipped table emits, and puts each on its own group", () => {
     const representative = {
       auth: "/auth/signin",
       "auth.verify": "/auth/verify",
@@ -2521,13 +2605,14 @@ describe("createAuthGuards", () => {
       "auth.enroll.ceremony": "/auth/enroll/passkey/register/finish",
       account: "/account/passkeys",
       "account.passkeyCeremony": "/account/passkeys/register/begin",
+      "account.emailChangeConfirm": "/account/email-change/confirm",
       "admin.users": "/admin/users/:id",
       "admin.elevate": "/admin/elevate",
     };
     const limits = Object.fromEntries(Object.keys(representative).map((name) => [name, { binding: "LIMITER", required: false }]));
     const { guards: groups } = createAuthGuards({ ...chain, rateLimit: limits });
 
-    expect(groups).toHaveLength(9);
+    expect(groups).toHaveLength(10);
     for (const [name, path] of Object.entries(representative)) {
       expect({ name, rateLimit: groups.find((group) => group.paths.includes(path))?.rateLimit }).toEqual({ name, rateLimit: limits[name] });
     }
@@ -2721,6 +2806,7 @@ describe("createAuthGuards", () => {
       "/recovery-codes",
       "/recovery-codes/confirm",
       "/email-change",
+      "/email-change/confirm",
     ];
     const sessions = ["/sessions", "/sessions/revoke", "/sessions/revoke-others"];
     const admin = [

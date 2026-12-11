@@ -1,19 +1,20 @@
 ---
 title: Cloudflare tooling
-description: "The decisions behind `forge cf`: how it reconciles a Worker with Cloudflare, guards secrets, edits config and generates the env schema."
+description: "The decisions behind `forge cf`: how it reconciles a Worker with Cloudflare, guards secrets, edits config and generates the env schema, and why only Workers Builds deploys, never an armed Worker."
 audience: consumer
 ---
 
 # Cloudflare tooling
 
 > Owns the decisions behind `tooling/cf`: how `forge cf` reconciles a Worker's config with Cloudflare, generates the env schema, and runs and
-> deploys the app. [`src/tooling/cf/README.md`][cf-readme] teaches each command.
+> deploys the app (§1), and why no deploy ships an armed Worker and only Workers Builds deploys (§2). [`src/tooling/cf/README.md`][cf-readme]
+> teaches each command.
 >
 > Reader: a contributor changing `src/tooling/cf/`, or an app developer who reconciles, runs or deploys a Worker with `forge cf` and asks why a
 > command behaves as it does.
 >
-> Defers to: [`BUILD_TOOLING.md`][bt-2g] §2g for the gate rows that hold an app's secrets to its declaration; [`BUILD_TOOLING.md`][bt-8b] §8b for
-> why no deploy ships an armed Worker and why only Workers Builds deploys.
+> Defers to: [`BUILD_TOOLING.md`][bt-2g] §2g for the gate rows that hold an app's secrets to its declaration; [`BUILD_TOOLING.md`][bt-8] §8 for
+> the app's development relaxations, which an armed build carries.
 
 ---
 
@@ -29,6 +30,7 @@ audience: consumer
 - §1h The env schema is generated, never assembled: the header, where secret names come from, and the one entry point
 - §1i Local secrets have fixed paths and one delivery: `.forge/secrets`, its two files, the env delivery, `--tests` and the refusal
 - §1j Forge calls the Cloudflare API itself: wrangler as bundler, runtime and config only, why not Cloudflare's `cf` CLI, and what reopens it
+- §2 An armed build is never deployed: the condition stays in the child process, and every deploy goes through forge
 
 ---
 
@@ -61,8 +63,8 @@ step calls that verb's runner function, never a subprocess**, and `apply` adds n
 the zone step, because a report claims only what it looked at (§1a). In the plan, account rows read in the `ACTION_LABELS` vocabulary and zone and
 secret rows keep their own §1a labels, never Alchemy's glyphs.
 
-**`--commit` runs only inside Workers Builds** ([`BUILD_TOOLING.md`][bt-8b] §8b), **and it judges the bundle before the migrate step**, so a
-refused deploy never leaves a migrated schema.
+**`--commit` runs only inside Workers Builds** (§2), **and it judges the bundle before the migrate step**, so a refused deploy never leaves a
+migrated schema.
 
 **The migrate step is injected, because `tooling/db` imports `tooling/cf`** and the reverse import would add a namespace edge:
 `createCfCommands({ migrate })` takes the step as a function that `tooling/root/root.ts` supplies from `tooling/db`. Without it, the migrate step
@@ -211,7 +213,7 @@ advisory ([`warden/README.md`][warden-readme]).
 
 **Every value reaches `wrangler dev` through the child process's environment, and nowhere else**, so the Worker receives a local secret value only
 as an env binding, as Cloudflare delivers a deployed one. How `forge cf dev` shuts out `.dev.vars` and `.env` is
-[`src/tooling/cf/README.md`][cf-local]'s, and it passes wrangler none of the developer's arguments ([`BUILD_TOOLING.md`][bt-8b] §8b).
+[`src/tooling/cf/README.md`][cf-local]'s, and it passes wrangler none of the developer's arguments (§2).
 
 **Local settings that are not secrets live in `.forge/settings.json`.** The developer writes it, and forge only reads it. Wrangler binds an env
 variable only for a `vars` key or a served `secrets.required` name, so a var travels as `--var`. A var is not a secret, so the file sits outside
@@ -236,9 +238,9 @@ a JSON-over-stdout contract and a second account resolver.
 
 **Wrangler stays for what only it does: bundling, uploading the Worker, the local runtime, type generation and the config format.** `forge cf dev`
 runs `wrangler dev`, and `forge cf build --dev` runs `wrangler deploy --dry-run`, which bundles and uploads nothing. `forge cf deploy`, `upload`
-and `preview` are the one exception to the rule above: run only by Workers Builds ([`BUILD_TOOLING.md`][bt-8b] §8b), each bundles with a dry run
-first, then uploads the Worker through `wrangler deploy`, `versions upload` or `preview`. The gate runs `wrangler types`. A new verb that only talks
-to the API adds an endpoint to the client, not a subprocess.
+and `preview` are the one exception to the rule above: run only by Workers Builds (§2), each bundles with a dry run first, then uploads the
+Worker through `wrangler deploy`, `versions upload` or `preview`. The gate runs `wrangler types`. A new verb that only talks to the API adds an
+endpoint to the client, not a subprocess.
 
 **Cloudflare's `cf` CLI does not replace wrangler here.** Its `dev`, `build` and `deploy` hand off to Vite or to wrangler, so wrangler would stay
 underneath. It refuses to load `cloudflare.config.ts` under Bun, and it loads the nearest config for every command, so it cannot run in a forge
@@ -249,8 +251,8 @@ read. **Wrangler's config is forge's real coupling to wrangler**, read across `t
 **The decision reopens when any of these holds:**
 
 - `cf` loads `cloudflare.config.ts` under Bun, or forge apps run their tooling on Node.
-- Cloudflare declares the Build Output layout (`.cloudflare/output/v1/`) and `wrangler.config.ts` stable, so the armed-build check
-  ([`BUILD_TOOLING.md`][bt-8b] §8b) could read Build Output instead of running `wrangler deploy --dry-run`.
+- Cloudflare declares the Build Output layout (`.cloudflare/output/v1/`) and `wrangler.config.ts` stable, so the armed-build check (§2)
+  could read Build Output instead of running `wrangler deploy --dry-run`.
 - Cloudflare deprecates `wrangler.jsonc` for Workers projects.
 
 The migration is then an epic of its own: one config source read from `wrangler.jsonc` or from `cloudflare.config.ts` evaluated per mode,
@@ -258,14 +260,53 @@ resource ids written back as data the config imports, `--env` renamed `--mode` a
 
 ---
 
+## 2. An armed build is never deployed
+
+An armed build is one built under the `forge-dev` condition with `__FORGE_DEV__` defined ([`NAMESPACES.md`][n-5i] §5i);
+[`src/tooling/cf/README.md`][cf-local] lists the builds that arm a Worker.
+
+<!-- rule:forge-cf-no-ambient-dev-condition --> **An armed build sets the condition in its child process only, because a deploy inherits an exported
+one.** A shell whose `WRANGLER_BUILD_CONDITIONS` carries `forge-dev` would bundle every development module into each deploy started from it, and so
+would an env file that wrangler loads.
+
+<!-- rule:forge-cf-armed-never-deployed --> **`validate-deploy-unarmed` refuses each way a deploy could ship an armed Worker**, on the `static`
+tier, with no option that removes it; `forge cf build --dev` writes only under `.forge/` and marks what it writes.
+
+<!-- rule:forge-cf-deploy-through-forge --> **Every committed deploy goes through forge, because only forge judges the bundle wrangler uploads.**
+Each of its deploy commands, which [`src/tooling/cf/README.md`][cf-readme] lists, refuses every setting above, then builds the Worker in a dry run
+and refuses any development module, armed file or armed banner in it before wrangler uploads anything. Wrangler uploads its own later build, so the
+judgment holds only while that build is deterministic. Wrangler run directly, or through its GitHub action, uploads a bundle nothing judged.
+
+<!-- rule:forge-cf-wrangler-args-forge-owned --> **Forge builds wrangler's arguments; it passes none of yours.** Each deploy verb takes a flag per
+use case and refuses any other, and anything after `--`, before any request or spawn, so a wrangler flag forge never judged cannot reach a deploy.
+Each forwarded value travels as one `--flag=value` token, so a value cannot smuggle a flag in. `forge cf dev` builds its arguments from a built-in
+profile, `.forge/settings.json` and its own `--ip`, `--port` and `--origin`, none of which a deploy verb reads. Workers Builds can rename the upload
+through `WRANGLER_CI_OVERRIDE_NAME`, sending it to a Worker forge never judged, so a deploy verb refuses one that differs from the config's Worker.
+
+<!-- rule:forge-cf-deploys-only-in-workers-builds --> **An app is deployed only by Workers Builds, from a pushed commit or a build retried in the
+dashboard**, because a deploy from a developer's machine ships a tree no one pushed, built by a toolchain no build log records. Workers Builds
+injects `WORKERS_CI=1` into its commands, and a laptop, an agent workspace or another CI, GitHub Actions included, does not, so the variable is how
+a deploy verb tells where it runs. A judged bundle that uploads nothing is safe anywhere, so it is run before a push. A refusal that needs a
+deploy names a push to the connected branch, a retried build or a traffic split set in the dashboard, never a command. Bindings, secrets and
+settings are reconciled through `forge cf sync`, which never uploads the app. The variable stops an accident, not a determined person: a token
+holding Workers Scripts Edit can deploy through wrangler itself, so the boundary that holds is the token.
+
+**`warden/claude/settings.json` denies no deploy command.** `validate-deploy-unarmed` and `forge cf sync --check`
+([`src/tooling/cf/README.md`][cf-builds]) judge committed deploys only, and the fleet settings assume an agent's workspace holds no Cloudflare
+credential; a consumer whose does may add a deny in `settings.local.json`.
+
+---
+
 [bt-2g]: ./BUILD_TOOLING.md#2g-createcloudflareworkersteps--the-fleet-preset
-[bt-8b]: ./BUILD_TOOLING.md#8b-an-armed-build-is-never-deployed
+[bt-8]: ./BUILD_TOOLING.md#8-an-apps-development-relaxations
 [cf-before-deploy]: ../src/tooling/cf/README.md#before-deploying-an-environment
 [cf-bindings]: ../src/tooling/cf/README.md#reconciling-account-bindings
+[cf-builds]: ../src/tooling/cf/README.md#checking-the-workers-builds-deploy-commands
 [cf-credentials]: ../src/tooling/cf/README.md#setting-up-credentials
 [cf-local]: ../src/tooling/cf/README.md#running-the-app-locally
 [cf-pipeline]: ../src/tooling/cf/README.md#running-the-checks-in-the-deploy-pipeline
 [cf-readme]: ../src/tooling/cf/README.md
 [fs-7]: ./FORGE_STRUCTURE.md#7-pre-10-api-evolution
+[n-5i]: ./NAMESPACES.md#5i-dev-only-relaxations-live-in-relax
 [ram-7b]: ./ROUTING_AND_MIDDLEWARE.md#7b-the-edge-allow-list-and-its-deploy-order
 [warden-readme]: ../warden/README.md

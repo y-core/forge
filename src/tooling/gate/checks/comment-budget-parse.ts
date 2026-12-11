@@ -445,7 +445,23 @@ export function isHelperSummary(finding: Finding): boolean {
   return finding.message.startsWith(HELPER_SUMMARY);
 }
 
-function judgeHelperSummaries(file: string, source: string, spans: readonly CommentSpan[]): Finding[] {
+function blankDirectives(source: string, directives: readonly CommentSpan[]): string {
+  let blanked = "";
+  let from = 0;
+  for (const span of directives) {
+    blanked += source.slice(from, span.start) + span.text.replace(/[^\n]/g, " ");
+    from = span.end;
+  }
+  return blanked + source.slice(from);
+}
+
+function belowDirectiveLines(sourceLines: readonly string[], transparentLines: readonly string[], line: number): number {
+  let below = line + 1;
+  while ((transparentLines[below - 1] ?? "x").trim() === "" && (sourceLines[below - 1] ?? "").trim() !== "") below++;
+  return below;
+}
+
+function judgeHelperSummaries(file: string, source: string, transparent: string, spans: readonly CommentSpan[]): Finding[] {
   const runs = spans.filter((span) => span.kind === "line" && (span.start === 0 || source[span.start - 1] === "\n"));
   if (runs.length === 0 || file.endsWith(".d.ts")) return [];
   const code = blankSourceLiterals(source);
@@ -454,12 +470,14 @@ function judgeHelperSummaries(file: string, source: string, spans: readonly Comm
       .statements.filter((statement) => !statement.exported && statement.name !== undefined && HELPER.test(statement.text))
       .map((statement) => [lineOf(source, statement.start), statement.name ?? ""]),
   );
+  const sourceLines = source.split("\n");
+  const transparentLines = transparent.split("\n");
   const findings: Finding[] = [];
   for (let index = 0; index < runs.length; index++) {
     const span = runs[index];
     const next = runs[index + 1];
     if (span === undefined || (next !== undefined && next.line === span.line + 1)) continue;
-    const helper = helpers.get(span.line + 1);
+    const helper = helpers.get(belowDirectiveLines(sourceLines, transparentLines, span.line));
     if (helper === undefined) continue;
     let head = span;
     for (let back = index - 1; back >= 0 && runs[back]?.line === head.line - 1; back--) head = runs[back] ?? head;
@@ -633,6 +651,10 @@ export function validateCommentBudget(file: string, source: string, licensed = f
   const stylesheet = file.endsWith(".css");
   const comments = stylesheet ? findStylesheetComments(source) : findComments(source);
   const spans = comments.filter((span) => !isToolingDirective(span));
+  const transparent = blankDirectives(
+    source,
+    comments.filter((span) => isToolingDirective(span)),
+  );
   const perComment = spans.flatMap((span) => [
     ...(span.kind === "block"
       ? [...judgeBlock(file, span, stylesheet), ...(stylesheet ? [] : judgeGloss(file, source, span))]
@@ -647,9 +669,9 @@ export function validateCommentBudget(file: string, source: string, licensed = f
     ? []
     : [
         ...judgePlacements(file, source, spans),
-        ...judgeHelperSummaries(file, source, spans),
+        ...judgeHelperSummaries(file, source, transparent, spans),
         ...judgeDoubledGlosses(file, source, spans),
-        ...judgeTestIntent(file, source, spans),
+        ...judgeTestIntent(file, transparent, spans),
       ];
   return [...perComment, ...unactionable, ...placements, ...ledgerIds, ...judgeRuns(file, source, spans, licensed)].sort(
     (a, b) => (a.line ?? 0) - (b.line ?? 0),

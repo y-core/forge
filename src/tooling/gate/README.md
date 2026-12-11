@@ -193,7 +193,7 @@ Most rows are opt-in, and each option is a question about your repository, not a
 **Some rows have no opt-out**, because each guards something an app gets wrong without noticing: `validate-dev-boundary`,
 `validate-deploy-unarmed` and `validate-declared-imports` on `static`, and `validate-dev-bundle` on `scheduled`. Name the app's own dev-only code
 `*.dev.ts`, and put code that the shared path calls behind the app's `#app/relax` alias ([`src/relax/README.md`][relax-readme]).
-[`NAMESPACES.md`][n-5i] §5i, [`BUILD_TOOLING.md`][bt-8b] §8b and [`FORGE_CONSUMPTION.md`][fc-2b] §2b own what they fail.
+[`NAMESPACES.md`][n-5i] §5i, [`CLOUDFLARE_TOOLING.md`][ct-2] §2 and [`FORGE_CONSUMPTION.md`][fc-2b] §2b own what they fail.
 
 **`validate-consumer-css-sources` asks for one `@import` per namespace whose markup you render.** Add each line its finding names,
 `@import "@y-core/forge/<ns>/sources.css";`, verbatim to a `css[].input` of your assets config, or forge's markup renders unstyled.
@@ -746,11 +746,11 @@ that row yourself, or add the module's path to the table's `inputs`.
 [bt-2h]: ../../../docs/BUILD_TOOLING.md#2h-roots-are-stated-or-derived-never-discovered
 [bt-2i]: ../../../docs/BUILD_TOOLING.md#2i-checks-are-functions-not-scripts
 [bt-2n]: ../../../docs/BUILD_TOOLING.md#2n-a-node-reached-export-is-declared-under-forgenode
-[bt-8b]: ../../../docs/BUILD_TOOLING.md#8b-an-armed-build-is-never-deployed
 [cb-6]: ../../../warden/canon/apps/CONFIG_BASELINE.md#6-config-modules-under-config
 [cf-secrets]: ../cf/README.md#keeping-secretsrequired-in-step-with-the-declaration
 [cli-readme]: ../cli/README.md
 [config-secrets]: ../../config/README.md#declaring-your-secrets
+[ct-2]: ../../../docs/CLOUDFLARE_TOOLING.md#2-an-armed-build-is-never-deployed
 [fc-1d]: ../../../warden/canon/apps/FORGE_CONSUMPTION.md#1d-the-gate-steps-are-a-capability-too
 [fc-2b]: ../../../warden/canon/apps/FORGE_CONSUMPTION.md#2b-never-reach-into-node_modules
 [lint-readme]: ../lint/README.md

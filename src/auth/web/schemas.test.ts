@@ -1,12 +1,15 @@
 import { describe, expect, it } from "bun:test";
 
+import { base64urlEncode } from "../../crypto/primitives/base64";
 import { describeValidationIssue } from "../../validation/format-issues";
 import { v } from "../../validation/validation";
+import { encodeAuthToken } from "../keys/token";
 import {
   createApprovalSchema,
   createAuthAdminElevateSchema,
   createAuthAdminSearchSchema,
   createAuthAdminUserSchema,
+  createAuthEmailChangeConfirmSchema,
   createAuthEmailChangeSchema,
   createAuthPasskeyLabelSchema,
   createAuthSessionRevokeSchema,
@@ -16,6 +19,7 @@ import {
   createAuthUnlockSchema,
   createAuthVerifySchema,
 } from "./schemas";
+import { fakeWebRing } from "./web.fixture";
 
 function fieldsRejected(schema: v.GenericSchema, input: unknown): string[] {
   const parsed = v.safeParse(schema, input);
@@ -246,6 +250,32 @@ describe("createAuthUnlockSchema", () => {
     }
     expect(fieldsRejected(createAuthUnlockSchema(), {})).toEqual(["token"]);
     expect(fieldsRejected(createAuthUnlockSchema(), { token: "AQID", extra: "1" })).toEqual(["extra"]);
+  });
+});
+
+describe("createAuthEmailChangeConfirmSchema", () => {
+  it("accepts a base64url token", () => {
+    expect(output(createAuthEmailChangeConfirmSchema(), { token: "AQID-_x9" })).toEqual({ token: "AQID-_x9" });
+  });
+
+  it("accepts the sealed token of a link naming two 254-unit addresses of three-byte characters", async () => {
+    const token = await encodeAuthToken(fakeWebRing, "identity", base64urlEncode(crypto.getRandomValues(new Uint8Array(2_116))), 60_000);
+    expect(output(createAuthEmailChangeConfirmSchema(), { token })).toEqual({ token });
+  });
+
+  it("rejects a token past 4,096 characters, outside the base64url alphabet, empty, absent, or beside another field", () => {
+    expect({
+      long: fieldsRejected(createAuthEmailChangeConfirmSchema(), { token: "a".repeat(4_097) }),
+      dotted: fieldsRejected(createAuthEmailChangeConfirmSchema(), { token: "AQID.AQID" }),
+      spaced: fieldsRejected(createAuthEmailChangeConfirmSchema(), { token: "AQID AQID" }),
+      empty: fieldsRejected(createAuthEmailChangeConfirmSchema(), { token: "" }),
+      absent: fieldsRejected(createAuthEmailChangeConfirmSchema(), {}),
+      extra: fieldsRejected(createAuthEmailChangeConfirmSchema(), { token: "AQID", extra: "1" }),
+    }).toEqual({ long: ["token"], dotted: ["token"], spaced: ["token"], empty: ["token"], absent: ["token"], extra: ["extra"] });
+  });
+
+  it("accepts a token of exactly 4,096 characters", () => {
+    expect(fieldsRejected(createAuthEmailChangeConfirmSchema(), { token: "a".repeat(4_096) })).toEqual([]);
   });
 });
 

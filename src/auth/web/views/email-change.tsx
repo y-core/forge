@@ -12,7 +12,7 @@ import { Input } from "../../../ui/core/input";
 import { Link } from "../../../ui/core/link";
 import { Turnstile } from "../../../ui/core/turnstile";
 import { cn } from "../../../ui/core/utils/cn";
-import type { EmailChangeConfirmViewProps, EmailChangeViewProps } from "./types";
+import type { EmailChangeConfirmState, EmailChangeConfirmViewProps, EmailChangeViewProps } from "./types";
 
 /** The id on the email-change view's root, which its form swaps the re-rendered view into. @public */
 export const AUTH_EMAIL_CHANGE_ID = "auth-email-change";
@@ -99,41 +99,111 @@ export const EmailChangeView: FC<EmailChangeViewProps> = ({
   );
 };
 
-/** The email-change confirmation form a mailed link opens, posting the link's token back. @public */
-export const EmailChangeConfirmView: FC<EmailChangeConfirmViewProps> = ({
-  stage,
-  address,
-  token,
+function confirmHeading(state: EmailChangeConfirmState): string {
+  switch (state.status) {
+    case "confirming":
+      return state.stage === "approve" ? "Approve the new email address" : "Confirm your new email address";
+    case "forwarded":
+      return "Check your new inbox";
+    case "moved":
+      return "Email address changed";
+    case "replaced":
+    case "unusable":
+      return "Change your email address";
+  }
+}
+
+const SigninLink: FC<{ readonly href: string }> = ({ href }) => (
+  <p class='max-w-prose text-sm text-pretty text-muted-foreground'>
+    <Link href={href}>Go to sign-in</Link>
+  </p>
+);
+
+const ConfirmAnswer: FC<Omit<EmailChangeConfirmViewProps, "class" | "level">> = ({
+  state,
   submitPath,
+  signinPath,
   csrfToken,
   csrfHeader,
-  class: cls,
-  level,
+  icon: AppIcon,
 }) => {
+  switch (state.status) {
+    case "confirming":
+      return (
+        <Form action={submitPath} csrfToken={csrfToken} csrfHeader={csrfHeader} class='flex flex-col gap-6'>
+          <input type='hidden' name='token' value={state.token} />
+          <Button type='submit'>{state.stage === "approve" ? "Approve the change" : "Confirm the new address"}</Button>
+        </Form>
+      );
+    case "forwarded":
+      return (
+        <Alert tone='success' data-ref='email-change-forwarded'>
+          <AppIcon name='mail' class='size-4' />
+          <Alert.Title>One step left</Alert.Title>
+          <Alert.Description>We sent a link to {state.sentTo}. Your address changes only once you open it there.</Alert.Description>
+        </Alert>
+      );
+    case "moved":
+      return (
+        <>
+          <Alert tone='success' data-ref='email-change-moved'>
+            <AppIcon name='mail' class='size-4' />
+            <Alert.Title>Address changed</Alert.Title>
+            <Alert.Description>You now sign in with {state.address}. Every session was signed out, so sign in again.</Alert.Description>
+          </Alert>
+          <SigninLink href={signinPath} />
+        </>
+      );
+    case "replaced":
+      return (
+        <>
+          <Alert tone='destructive' data-ref='email-change-refused'>
+            <AppIcon name='alert' class='size-4' />
+            <Alert.Title>This link was replaced</Alert.Title>
+            <Alert.Description>A newer request replaced it. Use the link in the latest email we sent.</Alert.Description>
+          </Alert>
+          <SigninLink href={signinPath} />
+        </>
+      );
+    case "unusable":
+      return (
+        <>
+          <Alert tone='destructive' data-ref='email-change-refused'>
+            <AppIcon name='alert' class='size-4' />
+            <Alert.Title>This link can't be used</Alert.Title>
+            <Alert.Description>It has expired or was already used. Ask for the change again from your account.</Alert.Description>
+          </Alert>
+          <SigninLink href={signinPath} />
+        </>
+      );
+  }
+};
+
+/** The page an email-change link opens: the form that answers it, what answering it did, or why it cannot be used. @public */
+export const EmailChangeConfirmView: FC<EmailChangeConfirmViewProps> = ({ class: cls, level, ...answer }) => {
   const Heading = `h${level ?? 1}` as "h1";
-  const approving = stage === "approve";
+  const { state } = answer;
   return (
     <Card class={cn("mx-auto w-full max-w-md", cls)}>
       <Card.Header>
         <Card.Title>
-          <Heading class='text-xl'>{approving ? "Approve the new email address" : "Confirm your new email address"}</Heading>
+          <Heading class='text-xl'>{confirmHeading(state)}</Heading>
         </Card.Title>
-        <Card.Description>
-          {approving ? (
-            <>
-              Someone signed in to your account asked to move it to {address}. Approve only if that was you — we then send a link to {address} to
-              finish.
-            </>
-          ) : (
-            <>Confirm {address} as the address you sign in with. Every session signs out once it changes.</>
-          )}
-        </Card.Description>
+        {state.status === "confirming" ? (
+          <Card.Description>
+            {state.stage === "approve" ? (
+              <>
+                Someone signed in to your account asked to move it to {state.address}. Approve only if that was you — we then send a link to{" "}
+                {state.address} to finish.
+              </>
+            ) : (
+              <>Confirm {state.address} as the address you sign in with. Every session signs out once it changes.</>
+            )}
+          </Card.Description>
+        ) : null}
       </Card.Header>
-      <Card.Content>
-        <Form action={submitPath} csrfToken={csrfToken} csrfHeader={csrfHeader} class='flex flex-col gap-6'>
-          <input type='hidden' name='token' value={token} />
-          <Button type='submit'>{approving ? "Approve the change" : "Confirm the new address"}</Button>
-        </Form>
+      <Card.Content class='flex flex-col gap-6'>
+        <ConfirmAnswer {...answer} />
       </Card.Content>
     </Card>
   );

@@ -48,6 +48,7 @@ import {
   unavailable,
 } from "./options";
 import {
+  AUTH_EMAIL_CHANGE_TOKEN_PARAM,
   AUTH_FACTOR_PARAM,
   AUTH_RECOVERED_PARAM,
   AUTH_RESENT_PARAM,
@@ -70,6 +71,7 @@ import { ADMIN_REFUSAL_REASON } from "./views/admin-user-edit";
 import type { AuthFactorRow, AuthFactorsViewProps } from "./views/types";
 import type { AuthFactorChoice, AuthPasskeyContract } from "./views/types";
 import type { AuthReturnLink } from "./views/types";
+import type { EmailChangeConfirmState } from "./views/types";
 import type { PasskeyListViewProps } from "./views/types";
 import type { TotpEnrollState, TotpEnrollViewProps } from "./views/types";
 
@@ -806,6 +808,30 @@ async function resolveEmailChange<Bindings>(
   });
 }
 
+async function inspectEmailChangeLink<Bindings>(c: AppContext<Bindings>, options: AuthWebOptions<Bindings>): Promise<EmailChangeConfirmState> {
+  const token = c.url.searchParams.get(AUTH_EMAIL_CHANGE_TOKEN_PARAM);
+  if (token === null) return { status: "unusable" };
+  const link = await (await authServices(c, options)).emailChange.inspect(token, authNow(options));
+  return link.ok ? { status: "confirming", stage: link.data.stage, address: link.data.address, token } : { status: "unusable" };
+}
+
+async function resolveEmailChangeConfirm<Bindings>(
+  c: AppContext<Bindings>,
+  options: AuthWebOptions<Bindings>,
+  _viewer: AuthIdentity | null,
+  state: AuthPageState,
+): Promise<Result<AuthViewProps["accountEmailChangeConfirm"], Response>> {
+  const submitPath = options.paths.account.emailChangeConfirm.submit();
+  return ok({
+    state: state.emailChangeConfirm ?? (await inspectEmailChangeLink(c, options)),
+    submitPath,
+    signinPath: options.paths.auth.signin(),
+    csrfToken: await issueCsrfToken(c, submitPath),
+    ...authCsrfHeader(c),
+    icon: options.icon,
+  });
+}
+
 function factorRowsOf(services: AuthRequestSurface, enrollments: readonly AuthFactor[]): AuthFactorRow[] {
   return services.factors.offered.map((service): AuthFactorRow => {
     if (service === services.factors.primary) return { kind: service.kind, state: "always", at: null };
@@ -1028,6 +1054,7 @@ const AUTH_VIEW_RESOLVERS: { readonly [Name in AuthViewName]: AuthViewResolver<N
   accountTotp: resolveTotpEnroll,
   accountTotpReplace: resolveTotpReplace,
   accountEmailChange: resolveEmailChange,
+  accountEmailChangeConfirm: resolveEmailChangeConfirm,
   accountFactors: resolveAccountFactors,
   accountRecoveryCodes: resolveRecoveryCodes,
   accountSessions: resolveAccountSessions,
@@ -1054,6 +1081,7 @@ export const AUTH_VIEW_GUARDS = {
   accountTotp: ["require-auth", "require-enrollment", "require-fresh-step-up"],
   accountTotpReplace: ["require-auth", "require-enrollment", "require-fresh-step-up"],
   accountEmailChange: ["require-auth", "require-enrollment", "require-fresh-step-up"],
+  accountEmailChangeConfirm: [],
   accountFactors: ["require-auth", "require-enrollment", "require-fresh-step-up"],
   accountRecoveryCodes: ["require-auth", "require-enrollment", "require-fresh-step-up"],
   accountSessions: ["require-auth", "require-enrollment", "require-fresh-step-up"],

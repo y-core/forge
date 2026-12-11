@@ -368,7 +368,8 @@ with the strict export as the other branch, so the strict answer has one home to
 strict. Each armed build sets both, in wrangler's process only: `forge cf dev`, `forge cf build --dev` and the test harness's
 `serveWorker({ dev: true })` ([`src/tooling/cf/README.md`][cf-readme] is the one list).
 
-**What binds an app is [`BUILD_TOOLING.md`][bt-8] §8**: its one `#app/relax` alias pair, and why an armed build is never deployed.
+**What binds an app is [`BUILD_TOOLING.md`][bt-8] §8**, its one `#app/relax` alias pair, **and [`CLOUDFLARE_TOOLING.md`][ct-2] §2**, why an
+armed build is never deployed.
 
 **The arming check is published on a subpath only a development build resolves.** `./relax` maps `types`, `forge-dev` and `bun`, and no `default`,
 so a Worker bundled without `forge-dev` fails to resolve it rather than shipping an arming check. Bun resolves it because an app's tests run there,
@@ -560,10 +561,10 @@ route on.
 armed for development, that record holds the recipients' addresses, the subject, the text, the html and the attachment filenames, because the record
 is the delivery: a developer reads a sign-in code from it instead of a mailbox. The exception holds under three conditions together. The module is
 published only on `./services/mail/dev`, which a Worker bundled without `forge-dev` cannot resolve. The revealing branch runs only through
-`whenArmed`, and an unarmed run writes the recipient count and the message size alone. An armed build is never deployed ([`BUILD_TOOLING.md`][bt-8b]
-§8b). Key-name redaction does not mask the record, since `to`, `subject` and `text` are no redaction stem, and no masking is wanted where the
-content is the point; the conditions above, not redaction, are the control. No other `services/` record, and no strict transport's record, holds an
-address or content.
+`whenArmed`, and an unarmed run writes the recipient count and the message size alone. An armed build is never deployed
+([`CLOUDFLARE_TOOLING.md`][ct-2] §2). Key-name redaction does not mask the record, since `to`, `subject` and `text` are no redaction stem, and no
+masking is wanted where the content is the point; the conditions above, not redaction, are the control. No other `services/` record, and no strict
+transport's record, holds an address or content.
 
 **The dev mailbox is the second dev-only exception in `services/`, and its one module-scope state.** An app keeps the `createDevMailbox` instance at
 module scope in its `relax.dev.ts`, an exception to [`CODE_RULES.md`][cr-1a] §1a and, for the app, to [`WORKERS_PLATFORM.md`][wp-1b] §1b, because a
@@ -572,8 +573,8 @@ text, content the armed `mail.deliver` record already holds.
 
 **The exception holds under these conditions together.** The module is published only on `./services/mail/dev`. Both halves run through
 `whenArmed`: unarmed, `transport` records nothing and `registerDevMailbox` maps no route, so the path answers 404 like any unmapped one. An armed
-build is never deployed ([`BUILD_TOOLING.md`][bt-8b] §8b). The ring is bounded and is lost on a reload, so a reader polls. The `?to=` address never
-reaches a log: the request log records the path alone, and a URL field goes through `logSafeUrl`.
+build is never deployed ([`CLOUDFLARE_TOOLING.md`][ct-2] §2). The ring is bounded and is lost on a reload, so a reader polls. The `?to=` address
+never reaches a log: the request log records the path alone, and a URL field goes through `logSafeUrl`.
 
 **A shared token closes the read.** The route answers only a request bearing `Authorization: Bearer <token>` equal to the configured
 `token`, compared in constant time; any other, or an unset or empty configured token, gets the 404 an unmapped path gets, and the token is never
@@ -627,12 +628,12 @@ second repository needs it.
 [bt-2i]: ./BUILD_TOOLING.md#2i-checks-are-functions-not-scripts
 [bt-2n]: ./BUILD_TOOLING.md#2n-a-node-reached-export-is-declared-under-forgenode
 [bt-8]: ./BUILD_TOOLING.md#8-an-apps-development-relaxations
-[bt-8b]: ./BUILD_TOOLING.md#8b-an-armed-build-is-never-deployed
 [cf-readme]: ../src/tooling/cf/README.md#running-the-app-locally
 [cr]: ../warden/canon/shared/CODE_RULES.md
 [cr-1a]: ../warden/canon/shared/CODE_RULES.md#1a-no-module-level-mutable-variables
 [cr-1d]: ../warden/canon/shared/CODE_RULES.md#1d-factory-verbs-and-bare-constructors
 [cr-7]: ../warden/canon/shared/CODE_RULES.md#7-name-distinctiveness-rule
+[ct-2]: ./CLOUDFLARE_TOOLING.md#2-an-armed-build-is-never-deployed
 [dm]: ./DATABASE_MANAGEMENT.md
 [fe-1]: ./FORGE_ERRORS.md#1-predictable-failures-return-a-result
 [fe-1a]: ./FORGE_ERRORS.md#1a-one-result-primitive-and-its-helpers

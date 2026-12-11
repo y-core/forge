@@ -18,6 +18,9 @@ export const AUTH_UNLOCKED_PARAM = "unlocked";
 /** The query parameter an emailed-code unlock link carries its token in. @internal */
 export const AUTH_UNLOCK_TOKEN_PARAM = "token";
 
+/** The query parameter an email-change confirmation link carries its token in. @internal */
+export const AUTH_EMAIL_CHANGE_TOKEN_PARAM = "token";
+
 /** The query flag a replacement lands back on the authenticator-app page with when the row it was replacing went first. @internal */
 export const AUTH_TOTP_REMOVED_PARAM = "removed";
 

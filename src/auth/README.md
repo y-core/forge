@@ -53,7 +53,7 @@ const resolveServices = createAuthRequestServices<Env>({
   db: (c) => createD1Client(c.env.DB),
   notifier: () => notifier,
   defer: (c) => (work) => c.executionCtx.waitUntil(work),
-  confirmUrl: (c, token) => `${c.env.ORIGIN}/email/confirm?t=${token}`,
+  confirmUrl: (c, token) => `${c.env.ORIGIN}/account/email-change/confirm?token=${token}`,
   unlockUrl: (c, token) => `${c.env.ORIGIN}/auth/unlock?token=${token}`,
   secondFactors: {
     "totp-app": { issuer: "Example", requirement: "mandatory" },
@@ -70,9 +70,9 @@ opened: the emailed code's `AUTH_OTP_TTL_MS`, and the hour that an unlock link a
 email-change flow you build yourself with `createEmailChangeFlow` and a `ttlMs` of up to 24 hours adds that lifetime to the list.
 
 The seams with no default are `notifier` (next section), `defer`, `confirmUrl` and `unlockUrl`. Pass `executionCtx.waitUntil` or an equivalent as
-`defer`; never run the work inline. `confirmUrl` names the confirm route you mount yourself ([`AUTH_MOUNTING.md`][am-3] §3). `unlockUrl` names
-forge's own `unlock` route, on your origin and under the path you mount `defineAuthRoutes` at, with the token as its `token` query
-parameter.
+`defer`; never run the work inline. `confirmUrl` names forge's own `emailChangeConfirm.show` route, on your origin and under the path you mount
+`defineAccountRoutes` at, with the token as its `token` query parameter. `unlockUrl` names forge's own `unlock` route, on your origin and under
+the path you mount `defineAuthRoutes` at, with the token as its `token` query parameter.
 
 **`secondFactors` lists what a user may enroll after the emailed code**, in the order the pages list them and owed factors are enrolled in.
 Any entry brings recovery codes with it. Leave it out and every sign-in is the emailed code alone. Where the host or the env varies, `rpId`,
@@ -375,51 +375,44 @@ their only documentation.
 
 ---
 
-## Completing an address change on your route
+## Completing an address change
 
-Forge mounts every auth route except this one: the confirmation URL is yours, so its handlers are too. Build the link with
-`AuthEmailChangeOptions.confirmUrl`, then answer it in two requests — **a `GET` that calls `inspect` and renders `EmailChangeConfirmView`, and a
-`POST` from that form that calls `confirm`**:
+**`registerAccount` mounts the page an email-change link opens.** `defineAccountRoutes` declares `emailChangeConfirm.show`, a `GET`, and
+`emailChangeConfirm.submit`, a `POST`, both at `/email-change/confirm` under the account mount, and `registerAccount` maps them with
+`loadEmailChangeConfirm` and `createEmailChangeConfirmActions`. Point `confirmUrl` at the `GET`, on your origin:
 
-```tsx
-import { EmailChangeConfirmView } from "@y-core/forge/auth/web";
-import { issueCsrfToken, parseFormData } from "@y-core/forge/form";
+```ts
+import { createAuthRequestServices } from "@y-core/forge/auth/web";
 
-// GET /email/confirm?t=…
-async function showConfirm() {
-  const token = c.url.searchParams.get("t") ?? "";
-  const link = await services.emailChange.inspect(token, Date.now());
-  if (!link.ok) return refusalPage(link.error);
-  return confirmPage(
-    <EmailChangeConfirmView {...link.data} token={token} submitPath='/email/confirm' csrfToken={await issueCsrfToken(c, "/email/confirm")} />,
-  );
-}
-
-// POST /email/confirm
-async function confirm() {
-  const form = await parseFormData(c);
-  const outcome = await services.emailChange.confirm(String(form.get("token") ?? ""), Date.now());
-  if (!outcome.ok) return outcome.error === "unavailable" ? unavailablePage() : refusalPage(outcome.error);
-  if (outcome.data.status === "forwarded") return checkInboxPage(outcome.data.sentTo);
-  return changedPage(outcome.data.user);
-}
+const resolveServices = createAuthRequestServices<Env>({
+  ...servicesOptions,
+  confirmUrl: (c, token) => `${c.url.origin}${paths.account.emailChangeConfirm.show(null, { searchParams: { token } })}`,
+});
 ```
 
-**Never call `confirm` from the `GET`.** A mail client's link scanner opens the link before its owner does, and whichever request calls
-`confirm` is the one that moves the account; `inspect` reads the link and writes nothing ([`AUTH_FLOWS.md`][af-5] §5).
+Its group, `account.emailChangeConfirm`, asks for no sign-in ([`AUTH_MOUNTING.md`][am-2] §2).
 
-The **error** channel is a reason string, and `unavailable` is a store outage rather than a bad link, so it gets the outage page. The
-**success** value is discriminated on `status`, and a `forwarded` page shall say a step is left — [`AUTH_FLOWS.md`][af-5] §5 owns both stages,
-and why a completed move signs every session out.
+**The `GET` reads the link and spends nothing**, so a link scanner's prefetch changes nothing. The `POST` spends it. What the page renders
+is an `EmailChangeConfirmState`, discriminated on `status`:
 
-**`refusalPage` maps a reason to your own copy, never to the reason itself.** `stale` is a link a newer request or a completed change replaced:
-tell the visitor "This link was replaced by a newer request — use the latest email." The other reasons read as an invalid or expired link.
+| `status` | When | HTTP status |
+| --- | --- | --- |
+| `confirming` | The `GET` of a link that reads | 200 |
+| `forwarded` | An `approve` link answered; the page says one step is left | 200 |
+| `moved` | The address changed and every session was signed out; the page links to sign-in | 200 |
+| `replaced` | The `POST` of a link a newer request or a completed change retired | 422 |
+| `unusable` | A missing, expired, reused or unreadable link | 200 on the `GET`, 422 on the `POST` |
+
+A store outage answers 503. **A `GET` cannot tell a reused or replaced link from a fresh one**, because only the `POST` reads the store, so it
+shows the form and the `POST` says why the link cannot be used. Why the change takes an approving link and a moving one, why the `GET` only
+reads and why a move signs every session out are [`AUTH_FLOWS.md`][af-5] §5's.
+
+**Replace the page through `AuthWebOptions.views.accountEmailChangeConfirm`.** The override receives `EmailChangeConfirmViewProps` and renders
+each `state`; in `confirming` it posts `state.token` with the CSRF token to `submitPath`
+([Replacing the markup of a shipped page](#replacing-the-markup-of-a-shipped-page)).
 
 On the request side, render `AuthEmailChangeRequest.sentTo` and never the address the visitor typed: which address was mailed
 depends on whether the account's own is verified.
-
-`EmailChangeConfirmView` is the form alone, and `resolveAuthView` does not reach it — it is no `AuthViewName`. Render it, and the refusal and
-outcome pages, through the same document shell the auth pages use ([`ROUTING_AND_MIDDLEWARE.md`][ram-6] §6).
 
 ---
 
@@ -1182,25 +1175,24 @@ A `totpWrap` secret is droppable once no factor is sealed under it, and a verifi
 in. `purgeStaleTotpSecrets` closes the window on the ones who do not:
 
 ```ts
-import { purgeStaleTotpSecrets, type TotpSecretPurgeOptions } from "@y-core/forge/auth";
+import { purgeStaleTotpSecrets } from "@y-core/forge/auth";
+import { listAuthSecondFactorKinds } from "@y-core/forge/auth/web";
 import { createD1Client } from "@y-core/forge/storage/db";
-
-const SECOND_FACTORS: TotpSecretPurgeOptions["factors"] = { offered: ["totp-app", "passkey"], mandatory: ["totp-app"] };
 
 async function sweepStaleTotpSecrets(env: Env) {
   const swept = await purgeStaleTotpSecrets(createD1Client(env.DB), Date.now(), {
     keys: ring,
     idleForMs: 90 * 86_400_000,
-    factors: SECOND_FACTORS,
+    factors: listAuthSecondFactorKinds(secondFactors),
   });
   if (!swept.ok) throw swept.error;
   console.log(JSON.stringify({ event: "auth.totp-purge", ...swept.data }));
 }
 ```
 
-**`factors` is plain values, not the registry**, because a scheduled handler has no request to build factor services from. Keep it in a
-constant beside the `second` offering your request-time registry uses: the kinds of its `offered` list, and those of them marked
-`"mandatory"`.
+**`factors` is plain values, not the registry**, because a scheduled handler has no request to build factor services from. Derive it with
+`listAuthSecondFactorKinds` from the same `AuthSecondFactorOffers` you pass `createAuthRequestServices` as `secondFactors`. It lists the kinds
+in the order you wrote them and the ones marked `"mandatory"`, so a kind you add to the offers is purged without a second edit.
 
 **A stale row is `kept` while its owner has nothing else to step up with**, because deleting it would let a mailbox enroll a new one
 ([`AUTH_FLOWS.md`][af-9b] §9b); a later run purges it when they hold another second factor or an unused recovery code. **Pass the ring, not a

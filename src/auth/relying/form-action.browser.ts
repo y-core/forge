@@ -126,7 +126,7 @@ test(
   async ({ browserName, context, fleet }) => {
     test.skip(
       browserName === "webkit",
-      "bug-261210-115: the browser context closes after the sign-out confirm POST's cross-origin 303 is followed",
+      "Playwright 1.65's WebKit closes the context when a POST's 303 sends the page back to another site that sent COOP same-origin (https://github.com/microsoft/playwright/issues/44254)",
     );
     const csp = collectFormActionRefusals(context);
     await signedInAtIssuer(context, fleet);

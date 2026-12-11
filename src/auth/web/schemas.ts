@@ -20,6 +20,8 @@ const APPROVAL_CODE_MAX = 512;
 
 const UNLOCK_TOKEN_MAX = 512;
 
+const EMAIL_CHANGE_TOKEN_MAX = 4096;
+
 const BASE64URL = /^[A-Za-z0-9_-]+$/;
 
 function emailField() {
@@ -83,6 +85,11 @@ export function createApprovalSchema() {
 /** The unlock form: the link's own token, posted back so `confirm` can burn it. @public */
 export function createAuthUnlockSchema() {
   return v.strictObject({ token: v.pipe(createFormText(), v.maxLength(UNLOCK_TOKEN_MAX), v.regex(BASE64URL)) });
+}
+
+/** The email-change confirmation form: the link's own token, posted back so `confirm` can burn it. @public */
+export function createAuthEmailChangeConfirmSchema() {
+  return v.strictObject({ token: v.pipe(createFormText(), v.maxLength(EMAIL_CHANGE_TOKEN_MAX), v.regex(BASE64URL)) });
 }
 
 /** The admin user-list query: a search term and a page cursor, both optional — the cursor a user id when listing, an email key when searching. @public */

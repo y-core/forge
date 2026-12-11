@@ -589,3 +589,38 @@ test.describe("adminUsers.remove and the schema's cascade, on a private real D1"
     });
   });
 });
+
+test.describe("an address change through both confirmation links against real D1", () => {
+  const AT = 1_700_000_000_000;
+  let change: Record<string, unknown>;
+
+  test.beforeAll(async ({ served }) => {
+    expect((await applySchema(served.origin)).failures).toBe(0);
+    change = await get(served.origin, "/email-change");
+  });
+
+  test("mails the approve link at the path paths.emailChangeConfirm.show builds, and two inspects of it read the same stage and address", () => {
+    const read = { ok: true, data: { stage: "approve", address: "eve2@example.test" } };
+    expect({ pathname: change.pathname, inspected: change.inspected }).toEqual({
+      pathname: "/account/email-change/confirm",
+      inspected: [read, read],
+    });
+  });
+
+  test("forwards on the approve link and moves the account on the move link, signing every session out", () => {
+    expect({ forwarded: change.forwarded, moved: change.moved, row: change.row, sessionsLeft: change.sessionsLeft }).toEqual({
+      forwarded: { status: "forwarded", sentTo: "eve2@example.test" },
+      moved: { status: "moved", email: "eve2@example.test", emailVerifiedAt: AT + 2 },
+      row: { email: "eve2@example.test", emailVerifiedAt: AT + 2 },
+      sessionsLeft: 0,
+    });
+  });
+
+  test("refuses a reused move link as consumed, a replaced link as stale and a lapsed one as expired", () => {
+    expect({ reused: change.reused, stale: change.stale, expired: change.expired }).toEqual({
+      reused: "consumed",
+      stale: "stale",
+      expired: "expired",
+    });
+  });
+});

@@ -7,13 +7,14 @@ import { loggerFor } from "../../logging/request-logger";
 import { err, ok } from "../../result/result";
 import { sessionCtx } from "../../session/session";
 import type { D1Client } from "../../storage/db/types";
+import { AUTH_SECOND_FACTORS } from "../config";
 import { AuthStoreError } from "../errors";
 import { createEmailOtpFactor } from "../factors/email-otp";
 import { createPasskeyFactor } from "../factors/passkey";
 import { createRecoveryCodeFactor } from "../factors/recovery-code";
 import { createFactorRegistry } from "../factors/registry";
 import { createTotpAppFactor } from "../factors/totp-app";
-import type { AuthSecondFactorOffer, AuthSecondFactorOffering } from "../factors/types";
+import type { AuthSecondFactorKind, AuthSecondFactorOffer, AuthSecondFactorOffering } from "../factors/types";
 import { createEmailChangeFlow } from "../flows/email-change";
 import { createOtpUnlockFlow } from "../flows/otp-unlock";
 import { createSecurityNotices } from "../flows/security-notices";
@@ -29,6 +30,7 @@ import { createNonceStore } from "../stores/nonces";
 import { createOtpStateStore } from "../stores/otp-state";
 import { createRecoveryCodeStore } from "../stores/recovery-codes";
 import { authSessionBounds, createAuthSessionStore } from "../stores/sessions";
+import type { TotpSecretPurgeOptions } from "../stores/types";
 import { createUserStore } from "../stores/users";
 import type { AuthAlgorithm, AuthSessionStore, AuthStoreResult, ChallengeStore, CredentialStore, FactorStore, UserStore } from "../types";
 import type { AuthPerRequest, AuthRequestServices, AuthRequestServicesOptions, AuthRequestServicesResolver, AuthSecondFactorOffers } from "./types";
@@ -81,6 +83,15 @@ function assertOfferNames<Bindings>(offers: AuthSecondFactorOffers<Bindings> | u
   if (rpName !== undefined && typeof rpName !== "function") offerName(RP_NAME, rpName);
   const issuer = offers?.["totp-app"]?.issuer;
   if (issuer !== undefined && typeof issuer !== "function") issuerName(issuer);
+}
+
+/** The kinds `offers` lists and those of them it makes mandatory, in the order written, as `purgeStaleTotpSecrets` takes them. @public */
+export function listAuthSecondFactorKinds<Bindings>(offers: AuthSecondFactorOffers<Bindings>): TotpSecretPurgeOptions["factors"] {
+  const offered = Object.keys(offers).filter(
+    (kind): kind is AuthSecondFactorKind =>
+      AUTH_SECOND_FACTORS.some((known) => known === kind) && offers[kind as AuthSecondFactorKind] !== undefined,
+  );
+  return { offered, mandatory: offered.filter((kind) => offers[kind]?.requirement === "mandatory") };
 }
 
 function offerOf<Bindings>(

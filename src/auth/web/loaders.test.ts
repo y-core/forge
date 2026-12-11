@@ -14,6 +14,7 @@ import { issueTestCsrfToken } from "../../testing/csrf";
 import { mapHandler } from "../../testing/route";
 import { createFactorRegistry } from "../factors/registry";
 import type { AuthSecondFactorRequirement, AuthSecondFactorService } from "../factors/types";
+import type { AuthEmailChangeFlow } from "../flows/types";
 import { SITE_DATA_CSRF_HEADER_ATTR, SITE_DATA_PATH_ATTR, SITE_DATA_SCOPE, SITE_DATA_TOKEN_ATTR } from "../site-data-contract";
 import { approvalCtx, requireFreshStepUp } from "./guards";
 import { AUTH_SITE_DATA_OWED_SESSION_KEY } from "./identity";
@@ -23,6 +24,7 @@ import {
   loadAdminUserEdit,
   loadAdminUsers,
   loadEmailChange,
+  loadEmailChangeConfirm,
   loadPasskey,
   loadPasskeyEdit,
   loadPasskeyEnroll,
@@ -43,6 +45,7 @@ import {
   createFakeAdminUserStore,
   createFakeAuthCredential,
   createFakeAuthCredentialStore,
+  createFakeAuthEmailChangeFlow,
   createFakeAuthServices,
   createFakeAuthSessionStore,
   createFakeAuthUser,
@@ -480,6 +483,104 @@ describe("loadEmailChange", () => {
   });
 });
 
+describe("loadEmailChangeConfirm", () => {
+  const CONFIRM_PATH = "/account/email-change/confirm";
+
+  function createFakeLinkReader(answer: Awaited<ReturnType<AuthEmailChangeFlow["inspect"]>>) {
+    const inspected: [string, number][] = [];
+    const flow = createFakeAuthEmailChangeFlow({
+      inspect: async (token, at) => {
+        inspected.push([token, at]);
+        return answer;
+      },
+      confirm: async () => {
+        throw new Error("a GET of the link answered it");
+      },
+    });
+    return { inspected, options: optionsWith({ emailChange: flow }) };
+  }
+
+  async function opened(path: string, reader: ReturnType<typeof createFakeLinkReader>) {
+    const response = await loaderApp(loadEmailChangeConfirm, reader.options, CONFIRM_PATH).request(path);
+    const html = await response.text();
+    return {
+      status: response.status,
+      heading: textOf(html, "h1", 'class="text-xl"'),
+      action: attrOf(html, 'data-slot="form"', "action"),
+      fields: valuesOf(elementOf(html, "form", 'data-slot="form"'), "name"),
+      token: attrOf(html, 'name="token"', "value"),
+      refused: textOf(elementOf(html, "div", 'data-ref="email-change-refused"'), "div", 'data-slot="alert-title"'),
+      inspected: reader.inspected,
+    };
+  }
+
+  for (const { stage, heading } of [
+    { stage: "approve", heading: "Approve the new email address" },
+    { stage: "move", heading: "Confirm your new email address" },
+  ] as const) {
+    it(`renders the ${stage} link's form to an anonymous visitor, reading the link and answering nothing`, async () => {
+      const reader = createFakeLinkReader(ok({ stage, address: "grace.new@example.com" }));
+      expect(await opened(`${CONFIRM_PATH}?token=T0k-en_1`, reader)).toEqual({
+        status: 200,
+        heading,
+        action: CONFIRM_PATH,
+        fields: ["_csrf", "token"],
+        token: "T0k-en_1",
+        refused: "",
+        inspected: [["T0k-en_1", 1_000]],
+      });
+    });
+  }
+
+  it("refuses a link with no token, without reading anything", async () => {
+    const reader = createFakeLinkReader(ok({ stage: "approve", address: "grace.new@example.com" }));
+    expect(await opened(CONFIRM_PATH, reader)).toEqual({
+      status: 200,
+      heading: "Change your email address",
+      action: "",
+      fields: [],
+      token: "",
+      refused: "This link can&#39;t be used",
+      inspected: [],
+    });
+  });
+
+  for (const reason of ["expired", "unrecognized"] as const) {
+    it(`refuses a link the flow reads as ${reason}, with no form`, async () => {
+      const reader = createFakeLinkReader(err(reason));
+      expect(await opened(`${CONFIRM_PATH}?token=T0k`, reader)).toEqual({
+        status: 200,
+        heading: "Change your email address",
+        action: "",
+        fields: [],
+        token: "",
+        refused: "This link can&#39;t be used",
+        inspected: [["T0k", 1_000]],
+      });
+    });
+  }
+
+  it("renders the answer a submit hands it in place of reading the link, at the status it was given", async () => {
+    const reader = createFakeLinkReader(ok({ stage: "approve", address: "grace.new@example.com" }));
+    const app = new Forge();
+    app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
+    app.use("*", (context, next) => {
+      csrfMinterCtx.set(context, createFakeMinter);
+      return next();
+    });
+    mapHandler(app, "GET", CONFIRM_PATH, (context) =>
+      loadEmailChangeConfirm(getAppContext(context), reader.options, { emailChangeConfirm: { status: "replaced" }, status: 422 }),
+    );
+    const response = await app.request(`${CONFIRM_PATH}?token=T0k`);
+    const html = await response.text();
+    expect({
+      status: response.status,
+      title: textOf(elementOf(html, "div", 'data-ref="email-change-refused"'), "div", 'data-slot="alert-title"'),
+      inspected: reader.inspected,
+    }).toEqual({ status: 422, title: "This link was replaced", inspected: [] });
+  });
+});
+
 describe("loadAdminUsers", () => {
   const roster = [createFakeAuthUser({ id: "u1", email: "ada@example.com" }), createFakeAuthUser({ id: "u2", email: "bob@example.com" })];
 
@@ -649,6 +750,14 @@ describe("every token a page renders is bound to the path its own control submit
 
     const ring = await importKeyRing([CSRF_SECRET]);
     expect(await verifyCsrfToken(ring, headerToken(html, "hx-patch"), "/admin/users/u2")).toEqual(ok());
+  });
+
+  it("binds an email-change link's form token to the confirmation submit path", async () => {
+    const options = optionsWith({
+      emailChange: createFakeAuthEmailChangeFlow({ inspect: async () => ok({ stage: "approve", address: "grace.new@example.com" }) }),
+    });
+    const html = await page(loaderApp(loadEmailChangeConfirm, options, "/page", undefined, realMinter), "/page?token=T0k");
+    await boundTo(html, 'data-slot="form-csrf"', "value", "/account/email-change/confirm");
   });
 
   it("binds the elevation form's token to the elevation submit path", async () => {

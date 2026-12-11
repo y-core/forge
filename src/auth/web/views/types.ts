@@ -157,16 +157,39 @@ export type EmailChangeViewProps = AuthViewChrome &
     readonly icon: ForgeIcon<"alert" | "mail">;
   };
 
-/** What the email-change confirmation form renders, from what `AuthEmailChangeFlow.inspect` read off the link. @public */
+/** What the email-change confirmation page shows: the form a link opens, what answering it did, or why the link cannot be used. @public */
+export type EmailChangeConfirmState =
+  | {
+      readonly status: "confirming";
+      readonly stage: AuthEmailChangeStage;
+      /** The address the account moves to. */
+      readonly address: string;
+      /** The link's own token, posted back so `confirm` can burn it. */
+      readonly token: string;
+    }
+  | {
+      readonly status: "forwarded";
+      /** The new address the second link went to. */
+      readonly sentTo: string;
+    }
+  | {
+      readonly status: "moved";
+      /** The address the account now signs in with. */
+      readonly address: string;
+    }
+  | { readonly status: "replaced" }
+  | { readonly status: "unusable" };
+
+/** What the email-change confirmation page renders. @public */
 export type EmailChangeConfirmViewProps = AuthViewChrome &
   AuthCsrfHeaderProps & {
-    readonly stage: AuthEmailChangeStage;
-    /** The address the account moves to. */
-    readonly address: string;
-    /** The link's own token, posted back so `confirm` can burn it. */
-    readonly token: string;
+    readonly state: EmailChangeConfirmState;
+    /** Where the form posts, from `createAuthPaths(...).account.emailChangeConfirm.submit()`. */
     readonly submitPath: string;
+    /** Where a moved account and a link that cannot be used send the visitor. */
+    readonly signinPath: string;
     readonly csrfToken: string;
+    readonly icon: ForgeIcon<"alert" | "mail">;
   };
 
 /** What the passkey rename page renders. @public */

@@ -8,7 +8,7 @@ import { createIcon } from "../../../ui/core/icon";
 import type { ForgeIcon } from "../../../ui/core/types";
 import { attrOf, attrsOf, elementOf, elementsOf, HOSTILE_TEXT, HOSTILE_TEXT_ESCAPED, tagOf, textOf, valuesOf } from "../web.fixture";
 import { AUTH_EMAIL_CHANGE_ID, EmailChangeConfirmView, EmailChangeView } from "./email-change";
-import type { EmailChangeConfirmViewProps, EmailChangeViewProps } from "./types";
+import type { EmailChangeConfirmState, EmailChangeConfirmViewProps, EmailChangeViewProps } from "./types";
 
 const AppIcon = createIcon("/assets/icons.svg") as ForgeIcon<"alert" | "mail">;
 
@@ -86,14 +86,21 @@ describe("EmailChangeView once the confirmation has gone out", () => {
   });
 });
 
-function confirmPage(props: Partial<EmailChangeConfirmViewProps> = {}) {
+type ConfirmingLink = Partial<Omit<Extract<EmailChangeConfirmState, { status: "confirming" }>, "status">>;
+
+function confirmPage({
+  stage = "approve",
+  address = "grace@example.com",
+  token = "link-token-1",
+  ...props
+}: Partial<EmailChangeConfirmViewProps> & ConfirmingLink = {}) {
   return render(
     <EmailChangeConfirmView
-      stage='approve'
-      address='grace@example.com'
-      token='link-token-1'
+      state={{ status: "confirming", stage, address, token }}
       submitPath='/email/confirm'
+      signinPath='/auth/signin'
       csrfToken='csrf-1'
+      icon={AppIcon}
       {...props}
     />,
   );
@@ -208,5 +215,99 @@ describe("EmailChangeConfirmView", () => {
 
   it("offers no link back to an account the visitor may not be signed in to", async () => {
     expect(valuesOf(await confirmPage(), "href")).toEqual([]);
+  });
+});
+
+async function answered(state: EmailChangeConfirmState) {
+  const html = await confirmPage({ state });
+  return {
+    heading: textOf(html, "h1", 'class="text-xl"'),
+    descriptions: elementsOf(html, "div", 'data-slot="card-description"').length,
+    alert: attrsOf(html, 'data-slot="alert"')["data-ref"],
+    tone: attrOf(html, 'data-slot="alert"', "data-tone"),
+    title: textOf(html, "div", 'data-slot="alert-title"'),
+    description: textOf(html, "div", 'data-slot="alert-description"'),
+    forms: elementsOf(html, "form", 'data-slot="form"').length,
+    links: elementsOf(html, "a", 'data-slot="link"').map((link) => [
+      attrOf(link, 'data-slot="link"', "href"),
+      textOf(link, "a", 'data-slot="link"'),
+    ]),
+  };
+}
+
+describe("EmailChangeConfirmView once the link is answered or refused", () => {
+  const CASES: readonly { name: string; state: EmailChangeConfirmState; expected: Awaited<ReturnType<typeof answered>> }[] = [
+    {
+      name: "points an approved link at the second link in the new inbox, offering no way into an account it does not sign in to",
+      state: { status: "forwarded", sentTo: "grace.new@example.com" },
+      expected: {
+        heading: "Check your new inbox",
+        descriptions: 0,
+        alert: "email-change-forwarded",
+        tone: "success",
+        title: "One step left",
+        description: "We sent a link to grace.new@example.com. Your address changes only once you open it there.",
+        forms: 0,
+        links: [],
+      },
+    },
+    {
+      name: "names the address a moved account now signs in with, and sends the signed-out visitor to sign-in",
+      state: { status: "moved", address: "grace.new@example.com" },
+      expected: {
+        heading: "Email address changed",
+        descriptions: 0,
+        alert: "email-change-moved",
+        tone: "success",
+        title: "Address changed",
+        description: "You now sign in with grace.new@example.com. Every session was signed out, so sign in again.",
+        forms: 0,
+        links: [["/auth/signin", "Go to sign-in"]],
+      },
+    },
+    {
+      name: "tells the holder of a replaced link to use the latest email, with no form to post it again",
+      state: { status: "replaced" },
+      expected: {
+        heading: "Change your email address",
+        descriptions: 0,
+        alert: "email-change-refused",
+        tone: "destructive",
+        title: "This link was replaced",
+        description: "A newer request replaced it. Use the link in the latest email we sent.",
+        forms: 0,
+        links: [["/auth/signin", "Go to sign-in"]],
+      },
+    },
+    {
+      name: "refuses an expired or spent link, with no form to post it again",
+      state: { status: "unusable" },
+      expected: {
+        heading: "Change your email address",
+        descriptions: 0,
+        alert: "email-change-refused",
+        tone: "destructive",
+        title: "This link can&#39;t be used",
+        description: "It has expired or was already used. Ask for the change again from your account.",
+        forms: 0,
+        links: [["/auth/signin", "Go to sign-in"]],
+      },
+    },
+  ];
+
+  for (const { name, state, expected } of CASES) {
+    it(name, async () => {
+      expect(await answered(state)).toEqual(expected);
+    });
+  }
+
+  it("escapes the address it forwarded to and the one it moved to", async () => {
+    expect([
+      (await answered({ status: "forwarded", sentTo: HOSTILE_TEXT })).description,
+      (await answered({ status: "moved", address: HOSTILE_TEXT })).description,
+    ]).toEqual([
+      `We sent a link to ${HOSTILE_TEXT_ESCAPED}. Your address changes only once you open it there.`,
+      `You now sign in with ${HOSTILE_TEXT_ESCAPED}. Every session was signed out, so sign in again.`,
+    ]);
   });
 });

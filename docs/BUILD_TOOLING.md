@@ -51,9 +51,8 @@ audience: consumer
 - §6c A curation refuses before it writes: the whole-manifest check and the kept bytes
 - §6d Regeneration runs only after a drop: when a feature's `regenerate` runs
 - §7 A tooling subpath is build-time only: which of an app's trees may import one
-- §8 An app's development relaxations: what binds the app, and where forge's hook mechanics live
+- §8 An app's development relaxations: what binds the app, and where the deploy rule and forge's hook mechanics live
 - §8a One alias pair holds every relaxation: the `#app/relax` pair and the `typeof` annotation
-- §8b An armed build is never deployed: the condition stays in the child process, and every deploy goes through forge
 - §9 Environment configuration in two layers: generated bindings, written app config, and how a config resolves
 - §9a A guard's configuration is a required group: why a missing guard key fails the request rather than dropping the guard
 
@@ -445,8 +444,9 @@ load. Only the build-time trees of an app's layout may reach one ([`CONFIG_BASEL
 
 ## 8. An app's development relaxations
 
-An app loosens a production rule in development only through a module the build selects. This section holds what binds the app;
-[`NAMESPACES.md`][n-5i] §5i holds forge's hook mechanics, and [`src/relax/README.md`][relax-readme] teaches the recipe.
+An app loosens a production rule in development only through a module the build selects. §8a holds what binds the app;
+[`CLOUDFLARE_TOOLING.md`][ct-2] §2 holds why an armed build is never deployed, [`NAMESPACES.md`][n-5i] §5i holds forge's hook mechanics, and
+[`src/relax/README.md`][relax-readme] teaches the recipe.
 
 ### 8a. One alias pair holds every relaxation
 
@@ -456,41 +456,6 @@ rule. A path import pins the strict file under every condition. A fake binding i
 
 <!-- rule:forge-relax-dev-export-typeof --> **Each dev export is a `const` annotated `typeof` its strict twin.** `bun check` reads only the strict
 file, so the annotation alone holds the dev export's shape.
-
-### 8b. An armed build is never deployed
-
-An armed build is one built under the `forge-dev` condition with `__FORGE_DEV__` defined ([`NAMESPACES.md`][n-5i] §5i);
-[`src/tooling/cf/README.md`][cf-local] lists the builds that arm a Worker.
-
-<!-- rule:forge-cf-no-ambient-dev-condition --> **An armed build sets the condition in its child process only, because a deploy inherits an exported
-one.** A shell whose `WRANGLER_BUILD_CONDITIONS` carries `forge-dev` would bundle every development module into each deploy started from it, and so
-would an env file that wrangler loads.
-
-<!-- rule:forge-cf-armed-never-deployed --> **`validate-deploy-unarmed` refuses each way a deploy could ship an armed Worker**, on the `static`
-tier, with no option that removes it; `forge cf build --dev` writes only under `.forge/` and marks what it writes.
-
-<!-- rule:forge-cf-deploy-through-forge --> **Every committed deploy goes through forge, because only forge judges the bundle wrangler uploads.**
-Each of its deploy commands, which [`src/tooling/cf/README.md`][cf-readme] lists, refuses every setting above, then builds the Worker in a dry run
-and refuses any development module, armed file or armed banner in it before wrangler uploads anything. Wrangler uploads its own later build, so the
-judgment holds only while that build is deterministic. Wrangler run directly, or through its GitHub action, uploads a bundle nothing judged.
-
-<!-- rule:forge-cf-wrangler-args-forge-owned --> **Forge builds wrangler's arguments; it passes none of yours.** Each deploy verb takes a flag per
-use case and refuses any other, and anything after `--`, before any request or spawn, so a wrangler flag forge never judged cannot reach a deploy.
-Each forwarded value travels as one `--flag=value` token, so a value cannot smuggle a flag in. `forge cf dev` builds its arguments from a built-in
-profile, `.forge/settings.json` and its own `--ip`, `--port` and `--origin`, none of which a deploy verb reads. Workers Builds can rename the upload
-through `WRANGLER_CI_OVERRIDE_NAME`, sending it to a Worker forge never judged, so a deploy verb refuses one that differs from the config's Worker.
-
-<!-- rule:forge-cf-deploys-only-in-workers-builds --> **An app is deployed only by Workers Builds, from a pushed commit or a build retried in the
-dashboard**, because a deploy from a developer's machine ships a tree no one pushed, built by a toolchain no build log records. Workers Builds
-injects `WORKERS_CI=1` into its commands, and a laptop, an agent workspace or another CI, GitHub Actions included, does not, so the variable is how
-a deploy verb tells where it runs. A judged bundle that uploads nothing is safe anywhere, so it is run before a push. A refusal that needs a
-deploy names a push to the connected branch, a retried build or a traffic split set in the dashboard, never a command. Bindings, secrets and
-settings are reconciled through `forge cf sync`, which never uploads the app. The variable stops an accident, not a determined person: a token
-holding Workers Scripts Edit can deploy through wrangler itself, so the boundary that holds is the token.
-
-**`warden/claude/settings.json` denies no deploy command.** `validate-deploy-unarmed` and `forge cf sync --check`
-([`src/tooling/cf/README.md`][cf-builds]) judge committed deploys only, and the fleet settings assume an agent's workspace holds no Cloudflare
-credential; a consumer whose does may add a deny in `settings.local.json`.
 
 ---
 
@@ -523,14 +488,12 @@ required group throws on every request and names the missing key. **A blank valu
 [cb-1]: ../warden/canon/apps/CONFIG_BASELINE.md#1-the-tsconfig-base
 [cb-4]: ../warden/canon/apps/CONFIG_BASELINE.md#4-the-script-set
 [cb-6]: ../warden/canon/apps/CONFIG_BASELINE.md#6-config-modules-under-config
-[cf-builds]: ../src/tooling/cf/README.md#checking-the-workers-builds-deploy-commands
-[cf-local]: ../src/tooling/cf/README.md#running-the-app-locally
-[cf-readme]: ../src/tooling/cf/README.md
 [cli-readme]: ../src/tooling/cli/README.md
 [config-readme]: ../src/config/README.md
 [cr-1a]: ../warden/canon/libs/CODE_REVIEW.md#1a-preparing-before-the-review-starts
 [ct-1]: ./CLOUDFLARE_TOOLING.md#1-reconciling-a-worker-with-cloudflare
 [ct-1h]: ./CLOUDFLARE_TOOLING.md#1h-the-env-schema-is-generated-never-assembled
+[ct-2]: ./CLOUDFLARE_TOOLING.md#2-an-armed-build-is-never-deployed
 [curate-readme]: ../src/tooling/curate/README.md
 [fc-4c]: ../warden/canon/apps/FORGE_CONSUMPTION.md#4c-upgrading-the-library
 [fe-5e]: ./FORGE_ERRORS.md#5e-startup-invariants--env-validation-and-binding-resolvers-throw

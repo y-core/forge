@@ -467,8 +467,26 @@ describe("validateCommentBudget() — §5d, a test-intent comment in a test", ()
     expect(messagesIn("tests/a.workerd.ts", '// why\ntest("n", async () => {});\n')).toEqual([ABOVE]);
   });
 
+  it("fails prose above a test case at its own line, whether a lint directive or a curation marker stands between or not", () => {
+    for (const between of ["", "  // oxlint-disable-next-line no-explicit-any\n", "  // feature:showcase:begin\n"]) {
+      const source = `describe("x", () => {\n  // The platform folds case.\n${between}  it("n", () => {});\n});\n`;
+      expect(validateCommentBudget("src/a.test.ts", source).map((finding) => [finding.message, finding.line])).toEqual([[ABOVE, 2]]);
+    }
+  });
+
+  it("passes a lint directive alone above a test case", () => {
+    expect(
+      messagesIn("src/a.test.ts", 'describe("x", () => {\n  // oxlint-disable-next-line no-explicit-any\n  it("n", () => {});\n});\n'),
+    ).toEqual([]);
+  });
+
   it("fails a trailing note on an assertion line", () => {
     expect(messagesIn("src/a.test.ts", 'it("n", () => {\n  expect(f()).toBe(3); // three, because two rounds up\n});\n')).toEqual([ON_ASSERTION]);
+  });
+
+  it("fails a trailing note on an assertion a directive block opens the line of", () => {
+    const source = 'it("n", () => {\n  /* @ts-expect-error */ expect(f()).toBe(3); // three, because two rounds up\n});\n';
+    expect(validateCommentBudget("src/a.test.ts", source).map((finding) => [finding.message, finding.line])).toEqual([[ON_ASSERTION, 2]]);
   });
 
   it("fails a note inside a case that names the test's own claim", () => {
@@ -759,6 +777,17 @@ describe("validateCommentBudget() — a `//` summary on an unexported helper", (
 
   it("passes a helper whose only comment is a tooling directive", () => {
     expect(messages("// oxlint-disable-next-line no-unused-vars\nfunction parse(): void {}\n")).toEqual([]);
+  });
+
+  it("fails a `//` above an unexported function at its own line, whether a lint directive stands between or not", () => {
+    for (const between of ["", "// oxlint-disable-next-line no-unused-vars\n"]) {
+      const result = validateCommentBudget("src/a.ts", `// Parses the header.\n${between}function parse(): void {}\n`);
+      expect(result.map((finding) => [finding.line, finding.message])).toEqual([[1, refused("parse")]]);
+    }
+  });
+
+  it("passes a `//` a blank line parts from the lint directive above an unexported function", () => {
+    expect(messages("// The platform rewrites this.\n\n// oxlint-disable-next-line no-unused-vars\nfunction parse(): void {}\n")).toEqual([]);
   });
 });
 

@@ -39,6 +39,7 @@ import {
   loadAdminUserEdit,
   loadAdminUserFactors,
   loadEmailChange,
+  loadEmailChangeConfirm,
   loadEnrollTotp,
   loadPasskeyEdit,
   loadPasskeyList,
@@ -83,6 +84,7 @@ import {
 import {
   createAuthAdminElevateSchema,
   createAuthAdminUserSchema,
+  createAuthEmailChangeConfirmSchema,
   createAuthEmailChangeSchema,
   createAuthPasskeyLabelSchema,
   createAuthSessionRevokeSchema,
@@ -96,6 +98,7 @@ import { clearSiteDataOwedCookie, hasSiteDataOwedCookie, markSiteDataOwedCookie 
 import type { AuthEntryPaths, AuthIdentity } from "./types";
 import type { AuthTurnstileCheck } from "./types";
 import type { AuthPageState, AuthRequestSurface, AuthWebOptions } from "./types";
+import type { EmailChangeConfirmState } from "./views/types";
 
 const SIGNIN_NOTICE: Readonly<Record<Exclude<AuthSigninNotice, "throttled" | "unrecognized">, string>> = {
   locked: AUTH_FACTOR_LOCKED_NOTICE,
@@ -1026,6 +1029,29 @@ export function createEmailChangeActions<Bindings>(options: AuthWebOptions<Bindi
         return loadEmailChange(c, options, { email: parsed.data.email, error: notice, status: 422 });
       }
       return loadEmailChange(c, options, { sentTo: requested.data.sentTo });
+    },
+  };
+}
+
+/** The POST an email-change link's page sends, which answers the link once and renders what that did. @public */
+export function createEmailChangeConfirmActions<Bindings>(options: AuthWebOptions<Bindings>): { readonly submit: RequestHandler } {
+  return {
+    submit: async (context) => {
+      const c = getAppContext<Bindings>(context);
+      const services = await authServices(c, options);
+      const parsed = await readAuthSubmission(c, createAuthEmailChangeConfirmSchema());
+      if (!parsed.ok) return loadEmailChangeConfirm(c, options, { emailChangeConfirm: { status: "unusable" }, status: parsed.error.status });
+      const confirmed = await services.emailChange.confirm(parsed.data.token, authNow(options));
+      if (!confirmed.ok) {
+        if (confirmed.error === "unavailable") return unavailable();
+        const refused: EmailChangeConfirmState = { status: confirmed.error === "stale" ? "replaced" : "unusable" };
+        return loadEmailChangeConfirm(c, options, { emailChangeConfirm: refused, status: 422 });
+      }
+      const answered: EmailChangeConfirmState =
+        confirmed.data.status === "forwarded"
+          ? { status: "forwarded", sentTo: confirmed.data.sentTo }
+          : { status: "moved", address: confirmed.data.user.email };
+      return loadEmailChangeConfirm(c, options, { emailChangeConfirm: answered });
     },
   };
 }

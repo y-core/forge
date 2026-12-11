@@ -27,6 +27,7 @@ import { mapHandler } from "../../testing/route";
 import { deriveTotpCodes } from "../../testing/totp";
 import type { FakeAuthUser } from "../../testing/types";
 import {
+  AUTH_EMAIL_CHANGE_COOLDOWN_MS,
   AUTH_FRESH_STEP_UP_MS,
   AUTH_OTP_COOLDOWN_MS,
   AUTH_OTP_GUESS_CEILING,
@@ -2328,7 +2329,15 @@ function hybridMount(
   storage: "cookie" | "kv",
   hybridServices: AuthRequestServicesResolver<MountEnv> = hybridServicesOver(),
   now?: () => number,
-  { clockGuards = false, logging }: { readonly clockGuards?: boolean; readonly logging?: RequestLoggerOptions<MountEnv> } = {},
+  {
+    clockGuards = false,
+    logging,
+    rateLimit = FAKE_UNLIMITED_GROUPS,
+  }: {
+    readonly clockGuards?: boolean;
+    readonly logging?: RequestLoggerOptions<MountEnv>;
+    readonly rateLimit?: AuthGuardChainOptions<MountEnv>["rateLimit"];
+  } = {},
 ): Forge<MountEnv> {
   const guardClock = clockGuards && now !== undefined ? { now } : {};
   const app = new Forge<MountEnv>(nullLogger);
@@ -2364,7 +2373,7 @@ function hybridMount(
           ...guardClock,
         },
         origin: { allowedOrigins: ["http://localhost"] },
-        rateLimit: FAKE_UNLIMITED_GROUPS,
+        rateLimit,
         onRefuse: adminPage,
       }),
       approval.contribution,
@@ -2776,6 +2785,256 @@ describe("an emailed-code lock and its unlock link, driven through the mount ove
       same: same.status,
       lock: await lockOf(LOCKED_ID),
     }).toEqual({ crossed: { status: 403, body: "Forbidden" }, held: START, same: 303, lock: { failed_total: 0, locked_at: null } });
+  });
+});
+
+const CHANGE_SECRET = "5d0c8f3e1a7b29c4e6f8a0b2d4c6e8f01a3b5c7d9e1f2a4b6c8d0e2f4a6b8c0d";
+
+describe("an address change and its confirmation links, driven through the mount over SQLite", () => {
+  const OWNER_ID = generateUuidv7();
+  const OTHER_ID = generateUuidv7();
+  // The real time, not a fixed instant: the guards resolve a signed-in session against the wall clock.
+  const START = Date.now();
+  const AN_HOUR = 3_600_000;
+  let sqlite: AuthSqlite;
+
+  beforeAll(async () => {
+    sqlite = await openAuthSqlite();
+  });
+
+  beforeEach(async () => {
+    await sqlite.d1.reset();
+    await sqlite.signUp(OWNER_ID);
+    await sqlite.signUp(OTHER_ID);
+  });
+
+  afterAll(async () => {
+    await sqlite.dispose();
+  });
+
+  const addressOf = (userId: string) => `${userId}@example.test`;
+
+  function changeScene(rateLimit?: AuthGuardChainOptions<MountEnv>["rateLimit"], limiter: RateLimit = { limit: async () => ({ success: true }) }) {
+    let clock = START;
+    const sent: AuthMessage[] = [];
+    const deferred: Promise<unknown>[] = [];
+    const changeServices = createAuthRequestServices<MountEnv>({
+      auth: { ring: () => importAuthKeyRing([CHANGE_SECRET]) },
+      db: (c) => createD1Client(c.env.DB as never),
+      notifier: () => ({ send: async (message: AuthMessage) => (sent.push(message), ok()) }),
+      defer: () => (work) => void deferred.push(work),
+      confirmUrl: (c, token) => `${c.url.origin}${paths.account.emailChangeConfirm.show(null, { searchParams: { token } })}`,
+      unlockUrl: (c, token) => `${c.url.origin}${paths.auth.unlock(null, { searchParams: { token } })}`,
+    });
+    const app = hybridMount("cookie", changeServices, () => clock, rateLimit === undefined ? {} : { rateLimit });
+    const bindings: MountEnv = { ...env(), DB: sqlite.d1.binding as never, LIMITER: limiter };
+    const settle = async () => {
+      while (deferred.length > 0) await Promise.all(deferred.splice(0));
+    };
+    return { sent, settle, advance: (ms: number) => void (clock += ms), at: () => clock, browser: () => browser(app, bindings) };
+  }
+
+  type Scene = ReturnType<typeof changeScene>;
+
+  async function signedIn(scene: Scene, userId: string) {
+    const holder = scene.browser();
+    const asked = await holder.form("/auth/signin", { email: addressOf(userId) });
+    await scene.settle();
+    const code = scene.sent.findLast((message) => message.to === addressOf(userId) && message.kind === "otp");
+    await holder.form(asked.headers.get("location") ?? "", { code: code?.kind === "otp" ? code.code : "" });
+    return holder;
+  }
+
+  async function linkTo(scene: Scene, address: string): Promise<string> {
+    await scene.settle();
+    const mail = scene.sent.findLast((message) => message.to === address && message.kind === "email-change");
+    if (mail?.kind !== "email-change") return "";
+    const { pathname, search } = new URL(mail.url);
+    return `${pathname}${search}`;
+  }
+
+  async function requestChange(scene: Scene, holder: ReturnType<typeof browser>, address: string) {
+    const asked = await holder.form("/account/email-change", { email: address });
+    return { status: asked.status, forms: elementsOf(await asked.text(), "form", 'action="/account/email-change"').length };
+  }
+
+  async function opened(holder: ReturnType<typeof browser>, link: string) {
+    const res = await holder.get(link);
+    const html = await res.text();
+    return {
+      status: res.status,
+      heading: textOf(html, "h1", 'class="text-xl"'),
+      token: attrOf(html, 'name="token"', "value"),
+      csrf: attrOf(html, 'name="_csrf"', "value"),
+      refused: textOf(html, "div", 'data-slot="alert-title"'),
+    };
+  }
+
+  async function posted(holder: ReturnType<typeof browser>, fields: { token: string; csrf: string }, origin = "http://localhost") {
+    const res = await holder.send("/account/email-change/confirm", {
+      method: "POST",
+      headers: { origin, "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ token: fields.token, _csrf: fields.csrf }).toString(),
+    });
+    const html = await res.text();
+    return {
+      status: res.status,
+      answer: attrsOf(html, 'data-slot="alert"')["data-ref"] ?? html,
+      title: textOf(html, "div", 'data-slot="alert-title"'),
+    };
+  }
+
+  async function answered(holder: ReturnType<typeof browser>, link: string) {
+    return posted(holder, await opened(holder, link));
+  }
+
+  const rowOf = async (userId: string) =>
+    (await sqlite.d1.binding
+      .prepare("SELECT email, email_verified_at FROM auth_users WHERE id = ?")
+      .bind(convertUuidToBytes(userId))
+      .first<{ email: string; email_verified_at: number | null }>()) ?? null;
+
+  it("forwards on the approve link and moves the account on the move link, each opened twice and answered from a browser with no session", async () => {
+    const scene = changeScene();
+    const owner = await signedIn(scene, OWNER_ID);
+    const asked = await requestChange(scene, owner, "moved@example.test");
+    const approve = await linkTo(scene, addressOf(OWNER_ID));
+    const stranger = scene.browser();
+    const first = await opened(stranger, approve);
+    const second = await opened(stranger, approve);
+    scene.advance(1);
+    const forwarded = await posted(stranger, second);
+    const move = await linkTo(scene, "moved@example.test");
+    const newInbox = scene.browser();
+    const moveOpened = await opened(newInbox, move);
+    scene.advance(1);
+    const movedAt = scene.at();
+    const moved = await posted(newInbox, moveOpened);
+    const ownerAfter = await owner.get("/account/passkeys");
+    expect({
+      asked,
+      approve: new URL(approve, "http://localhost").pathname,
+      opened: [first, second].map(({ status, heading, token, refused }) => ({ status, heading, token: token === first.token, refused })),
+      forwarded,
+      moveOpened: { status: moveOpened.status, heading: moveOpened.heading },
+      moved,
+      row: await rowOf(OWNER_ID),
+      owner: [ownerAfter.status, ownerAfter.headers.get("location")],
+    }).toEqual({
+      asked: { status: 200, forms: 0 },
+      approve: "/account/email-change/confirm",
+      opened: [
+        { status: 200, heading: "Approve the new email address", token: true, refused: "" },
+        { status: 200, heading: "Approve the new email address", token: true, refused: "" },
+      ],
+      forwarded: { status: 200, answer: "email-change-forwarded", title: "One step left" },
+      moveOpened: { status: 200, heading: "Confirm your new email address" },
+      moved: { status: 200, answer: "email-change-moved", title: "Address changed" },
+      row: { email: "moved@example.test", email_verified_at: movedAt },
+      owner: [302, "/auth/signin?next=%2Faccount%2Fpasskeys"],
+    });
+  });
+
+  it("refuses a move link answered a second time as unusable, though a GET of it still shows the form", async () => {
+    const scene = changeScene();
+    const owner = await signedIn(scene, OWNER_ID);
+    await requestChange(scene, owner, "moved@example.test");
+    await answered(scene.browser(), await linkTo(scene, addressOf(OWNER_ID)));
+    const move = await linkTo(scene, "moved@example.test");
+    const holder = scene.browser();
+    const first = await answered(holder, move);
+    scene.advance(1);
+    const reopened = await opened(holder, move);
+    expect({ first: first.answer, reopened: reopened.heading, reused: await posted(holder, reopened), row: await rowOf(OWNER_ID) }).toEqual({
+      first: "email-change-moved",
+      reopened: "Confirm your new email address",
+      reused: { status: 422, answer: "email-change-refused", title: "This link can&#39;t be used" },
+      row: { email: "moved@example.test", email_verified_at: START },
+    });
+  });
+
+  it("refuses an approve link a later request replaced as replaced, while the later link still forwards", async () => {
+    const scene = changeScene();
+    const other = await signedIn(scene, OTHER_ID);
+    await requestChange(scene, other, "first@example.test");
+    const replaced = await linkTo(scene, addressOf(OTHER_ID));
+    scene.advance(AUTH_EMAIL_CHANGE_COOLDOWN_MS + 1);
+    await requestChange(scene, other, "second@example.test");
+    const latest = await linkTo(scene, addressOf(OTHER_ID));
+    const holder = scene.browser();
+    expect({
+      distinct: replaced !== latest,
+      replaced: await answered(holder, replaced),
+      latest: await answered(holder, latest),
+      forwardedTo: scene.sent.filter((message) => message.kind === "email-change").map((message) => message.to),
+      row: (await rowOf(OTHER_ID))?.email,
+    }).toEqual({
+      distinct: true,
+      replaced: { status: 422, answer: "email-change-refused", title: "This link was replaced" },
+      latest: { status: 200, answer: "email-change-forwarded", title: "One step left" },
+      forwardedTo: [addressOf(OTHER_ID), addressOf(OTHER_ID), "second@example.test"],
+      row: addressOf(OTHER_ID),
+    });
+  });
+
+  it("refuses a link past its hour on the GET and on the POST, changing nothing", async () => {
+    const scene = changeScene();
+    const owner = await signedIn(scene, OWNER_ID);
+    await requestChange(scene, owner, "moved@example.test");
+    const approve = await linkTo(scene, addressOf(OWNER_ID));
+    const holder = scene.browser();
+    const fresh = await opened(holder, approve);
+    scene.advance(AN_HOUR + 1);
+    const lapsed = await opened(holder, approve);
+    expect({
+      lapsed: { status: lapsed.status, token: lapsed.token, refused: lapsed.refused },
+      posted: await posted(holder, fresh),
+      mails: scene.sent.filter((message) => message.kind === "email-change").length,
+      row: await rowOf(OWNER_ID),
+    }).toEqual({
+      lapsed: { status: 200, token: "", refused: "This link can&#39;t be used" },
+      posted: { status: 422, answer: "email-change-refused", title: "This link can&#39;t be used" },
+      mails: 1,
+      row: { email: addressOf(OWNER_ID), email_verified_at: START },
+    });
+  });
+
+  it("refuses the answer posted from another origin or without its CSRF token, spending nothing, and admits it from this origin", async () => {
+    const scene = changeScene();
+    const owner = await signedIn(scene, OWNER_ID);
+    await requestChange(scene, owner, "moved@example.test");
+    const holder = scene.browser();
+    const page = await opened(holder, await linkTo(scene, addressOf(OWNER_ID)));
+    expect({
+      crossed: await posted(holder, page, "https://evil.example"),
+      tokenless: await posted(holder, { token: page.token, csrf: "" }),
+      same: await posted(holder, page),
+    }).toEqual({
+      crossed: { status: 403, answer: "Forbidden", title: "" },
+      tokenless: { status: 403, answer: "Forbidden", title: "" },
+      same: { status: 200, answer: "email-change-forwarded", title: "One step left" },
+    });
+  });
+
+  it("spends the confirmation route on `account`'s limit keyed per route, and refuses it at 429 once that budget is gone", async () => {
+    const keys: string[] = [];
+    const limiter: RateLimit = { limit: async ({ key }) => (keys.push(key), { success: keys.filter((spent) => spent === key).length <= 2 }) };
+    const { "account.emailChangeConfirm": _inherits, ...keyed } = FAKE_UNLIMITED_GROUPS;
+    const scene = changeScene({ ...keyed, account: { binding: "LIMITER", key: () => "visitor" } }, limiter);
+    const holder = scene.browser();
+    const answers = [];
+    for (let at = 0; at < 3; at++) {
+      const res = await holder.get("/account/email-change/confirm");
+      answers.push({ status: res.status, refused: res.status === 200 ? "" : await res.text() });
+    }
+    expect({ answers, keys }).toEqual({
+      answers: [
+        { status: 200, refused: "" },
+        { status: 200, refused: "" },
+        { status: 429, refused: "Too many requests. Please try again later." },
+      ],
+      keys: ["visitor:/account/email-change/confirm", "visitor:/account/email-change/confirm", "visitor:/account/email-change/confirm"],
+    });
   });
 });
 

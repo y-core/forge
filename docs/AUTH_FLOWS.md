@@ -36,7 +36,7 @@ audience: consumer
 - §3c Managing passkeys from the account page: a mandatory kind's last factor stays, replacing the app in place, which changes end other sessions
 - §3d PRF output stays in the page: never posted, judged by a real result, salted per credential
 - §4 Authenticator app (TOTP): the begin step, the secret, the URI, and the confirm step
-- §5 Email change takes two links: the two sealed links, the stage each one carries, and the confirm route you own
+- §5 Email change takes two links: the two sealed links, the stage each one carries, and the confirm route forge mounts
 - §6 Administrators manage accounts under guards: the user pages, the last-admin guard, and the first-admin bootstrap
 - §7 Sessions and security events: the session list, what each event row holds, who is told, and how long rows are kept
 - §8 Limits in this release: what does not work yet, stated plainly
@@ -385,11 +385,13 @@ no one had proved they could open.
 **The new address is deliberately never looked up before the email goes out.** Answering "that address is taken" here is the same enumeration oracle
 sign-in refuses to give. The unique index refuses the collision at the `move` stage instead, folded into the same refusal an unknown account gets.
 
-**You mount the confirm route, as a `GET` that reads and a `POST` that acts.** Forge ships `AuthEmailChangeFlow.inspect` and `confirm` and no route
-that calls either: the URL shape is yours, so the handlers are too. `inspect` decodes the token and answers its stage and the new address, touching
-neither the nonce store nor the account. `confirm` decodes it, burns it through the nonce store — a second post of the same token answers `consumed`
-— and only then acts on the stage it read. An `approve` token defers the second mail and answers `forwarded`, whose `sentTo` names the new address
-the second link went to. A `move` token writes the address and marks it verified in one statement, answering `moved`.
+**forge mounts the confirm route, as a `GET` that reads and a `POST` that acts.** `defineAccountRoutes`' `emailChangeConfirm.show` calls
+`inspect`, which decodes the token and answers its stage and the new address, touching neither the nonce store nor the account.
+`emailChangeConfirm.submit` calls `confirm`, which decodes the token, burns it through the nonce store — a second post of the same token answers
+`consumed` — and only then acts on the stage it read. An `approve` token defers the second mail and answers `forwarded`, whose `sentTo` names
+the new address the second link went to. A `move` token writes the address and marks it verified in one statement, answering `moved`.
+
+Why the route asks for no session is [`AUTH_MOUNTING.md`][am-2] §2's.
 
 **Each link names the request it belongs to, so a newer request or a completed change retires it.** The token carries, beside its stage, user and
 address, the address key the account held and the `email_change_requested_at` stamp the request's cooldown claim wrote, each field base64url-encoded
@@ -399,13 +401,13 @@ request rewrites the stamp, and a completed move rewrites the key; either one re
 clicks. A completed move also drops every sign-in code still pending for the account, so a code mailed to the old address signs nobody in. Like
 every reason, `stale` is internal: the confirm page tells the visitor to use the latest email.
 
-**Forge renders the form, and the pages around it are yours.** `EmailChangeConfirmView` is the `POST` form for the stage `inspect` read. The
-pages around it render in the app's own document shell, because that shell belongs to the app rather than to the mount
-([`ROUTING_AND_MIDDLEWARE.md`][ram-6] §6). Both handlers, and the success and failure arms of `confirm`, are [`src/auth/README.md`][auth-readme]'s.
+**The page renders every answer through one view.** `EmailChangeConfirmView` shows the form for the stage `inspect` read, the `forwarded` and
+`moved` answers, and the refusal, under the auth mount's document shell. What each answer renders, and with which status, is
+[`src/auth/README.md`][auth-readme-email-change]'s state table.
 
 **The link only reads, because a link scanner opens it before its owner does.** Mail scanners, prefetchers and preview panes issue the `GET` a
 mailed link carries; a `GET` that burned the token let the scanner approve or complete the move and left the owner's own click answering `consumed`.
-**Act only from the `POST`**, a step only a person takes, and add no idempotency of your own: the nonce store makes it single-use.
+**The route acts only from the `POST`**, a step only a person takes, and needs no idempotency of its own: the nonce store makes it single-use.
 
 **A `forwarded` answer is not a finished change.** Nothing has changed until the link now in the new inbox is answered, so a page that does not
 say one step is left reads approval as completion, and the visitor never opens the second link.
@@ -743,11 +745,11 @@ change would otherwise outlive it. No event or notice of its own records the rev
 [am-3]: ./AUTH_MOUNTING.md#3-what-forge-does-not-ship
 [am-5]: ./AUTH_MOUNTING.md#5-what-mounting-costs-you
 [auth-readme]: ../src/auth/README.md
+[auth-readme-email-change]: ../src/auth/README.md#completing-an-address-change
 [fe-1c]: ./FORGE_ERRORS.md#1c-guardresult-and-validationresult-domain-aliases
 [fe-3e]: ./FORGE_ERRORS.md#3e-one-refusal-contract-for-every-guard
 [fe-5e]: ./FORGE_ERRORS.md#5e-startup-invariants--env-validation-and-binding-resolvers-throw
 [n-5h]: ./NAMESPACES.md#5h-auth--identity-and-only-the-domain-of-it
-[ram-6]: ./ROUTING_AND_MIDDLEWARE.md#6-the-page-shell
 [sb-1g]: ./STORAGE_BINDINGS.md#1g-transactions--batch-is-the-boundary
 [sh-2h]: ./SECURITY_HARDENING.md#2h-form-action-lists-every-form-destination
 [ucr-3c]: ./UI_CLIENT_RUNTIME.md#3c-resume-hydrates-registered-scopes-only

@@ -818,7 +818,7 @@ A missing fixture refuses the run, naming the key. A Playwright config reads the
 
 **Deploy only through Workers Builds, whose commands `forge cf deploy`, `forge cf upload` and `forge cf preview` refuse an armed Worker**
 ([Deploying](#deploying);
-[`BUILD_TOOLING.md`][bt-8b] §8b). `validate-deploy-unarmed` holds that on every gate run. It fails a committed script or workflow line that runs
+[`CLOUDFLARE_TOOLING.md`][ct-2] §2). `validate-deploy-unarmed` holds that on every gate run. It fails a committed script or workflow line that runs
 `wrangler deploy`, `wrangler versions upload`, `wrangler preview` or `cloudflare/wrangler-action`, and every armed setting the deploy commands
 refuse. It also fails a forge deploy verb given `--`, a positional or a flag the verb does not take, which the verb would refuse on every run. Forge
 cannot see a command typed in a terminal, and `forge cf sync --check` fails while a Workers Builds deploy command runs a forge verb its scope
@@ -847,7 +847,7 @@ A `with` Worker gets no port of its own and is not armed. A Worker a browser mus
 `forge cf dev` instead, on its own port ([`AUTH_MOUNTING.md`][am-9d] §9d).
 
 **Never export `forge-dev` in `WRANGLER_BUILD_CONDITIONS` yourself.** `forge cf dev` and `forge cf build --dev` set it for wrangler's own
-process alone, and `validate-deploy-unarmed` fails while your shell carries it ([`BUILD_TOOLING.md`][bt-8b] §8b,
+process alone, and `validate-deploy-unarmed` fails while your shell carries it ([`CLOUDFLARE_TOOLING.md`][ct-2] §2,
 [`src/tooling/gate/README.md`][gate-readme]).
 
 ### Building the armed bundle without serving it
@@ -881,7 +881,7 @@ the plan as one document and is refused with `--commit`.
 **Each uploads only where Workers Builds runs it**, which it knows by the `WORKERS_CI=1` that Workers Builds injects. Anywhere else, such as a
 laptop, an agent workspace or a GitHub Actions job, it refuses before any request or spawn, naming the push that deploys instead. `--check` runs
 anywhere: it judges the bundle and uploads nothing, so you can run it before you push. Keep a token holding Account → Workers Scripts → Edit out
-of every workspace ([`BUILD_TOOLING.md`][bt-8b] §8b).
+of every workspace ([`CLOUDFLARE_TOOLING.md`][ct-2] §2).
 
 Each takes only its own flags:
 
@@ -926,7 +926,7 @@ that does not exist yet reports its missing slots, and `forge cf sync --env X --
 credential is read.
 
 The Worker checked is the one the config names for the selected environment, and each verb refuses a `WRANGLER_CI_OVERRIDE_NAME` that names another
-([`BUILD_TOOLING.md`][bt-8b] §8b). It also refuses a `.env*` file that sets `CLOUDFLARE_ENV` or `WRANGLER_CI_OVERRIDE_NAME`: wrangler reads one,
+([`CLOUDFLARE_TOOLING.md`][ct-2] §2). It also refuses a `.env*` file that sets `CLOUDFLARE_ENV` or `WRANGLER_CI_OVERRIDE_NAME`: wrangler reads one,
 and the checks read the shell alone. The declaration is
 `src/app/secrets.ts` beside the config unless `--secrets <module>` names another, and a module `--secrets` names that does not exist is refused.
 
@@ -949,7 +949,7 @@ either dashboard command runs wrangler directly. When your app declares secrets,
 preview builds too, since `forge cf preview` and `forge cf upload` run the secrets check.
 
 **Whether to deny these commands in your `settings.local.json` turns on whether your agent workspace holds a Cloudflare credential**
-([`BUILD_TOOLING.md`][bt-8b] §8b).
+([`CLOUDFLARE_TOOLING.md`][ct-2] §2).
 
 ---
 
@@ -1077,7 +1077,6 @@ on another environment keeps the slot it had.
 [am-9d]: ../../../docs/AUTH_MOUNTING.md#9d-running-both-workers-locally-and-in-tests
 [auth-turnstile]: ../../auth/README.md#challenging-bots-on-the-sign-in-and-sign-up-forms
 [bt-2g]: ../../../docs/BUILD_TOOLING.md#2g-createcloudflareworkersteps--the-fleet-preset
-[bt-8b]: ../../../docs/BUILD_TOOLING.md#8b-an-armed-build-is-never-deployed
 [c-7c]: ../../../docs/CRYPTOGRAPHY.md#7c-slotted-key-roots-retired-behind-a-guard
 [config-fixtures]: ../../config/README.md#giving-tests-a-value-for-each-secret
 [config-readme]: ../../config/README.md
@@ -1093,6 +1092,7 @@ on another environment keeps the slot it had.
 [ct-1h]: ../../../docs/CLOUDFLARE_TOOLING.md#1h-the-env-schema-is-generated-never-assembled
 [ct-1i]: ../../../docs/CLOUDFLARE_TOOLING.md#1i-local-secrets-have-fixed-paths-and-one-delivery
 [ct-1j]: ../../../docs/CLOUDFLARE_TOOLING.md#1j-forge-calls-the-cloudflare-api-itself
+[ct-2]: ../../../docs/CLOUDFLARE_TOOLING.md#2-an-armed-build-is-never-deployed
 [db-scripts]: ../db/README.md#wiring-it-into-scripts-and-ci
 [gate-readme]: ../gate/README.md
 [gate-secrets]: ../gate/README.md#holding-secrets-to-the-declaration

@@ -14,7 +14,7 @@ import type { AuthPageOptions, AuthViewName, AuthViewProps } from "./types";
 import { AdminElevateView } from "./views/admin-elevate";
 import { AdminUserEditView } from "./views/admin-user-edit";
 import { AdminUsersView } from "./views/admin-users";
-import { EmailChangeView } from "./views/email-change";
+import { EmailChangeConfirmView, EmailChangeView } from "./views/email-change";
 import { AuthFactorsView } from "./views/factors";
 import { PasskeyEditView } from "./views/passkey-edit";
 import { PasskeyEnrollView } from "./views/passkey-enroll";
@@ -45,6 +45,7 @@ export const AUTH_VIEWS: { readonly [Name in AuthViewName]: FC<AuthViewProps[Nam
   accountTotp: TotpEnrollView,
   accountTotpReplace: TotpEnrollView,
   accountEmailChange: EmailChangeView,
+  accountEmailChangeConfirm: EmailChangeConfirmView,
   accountFactors: AuthFactorsView,
   accountRecoveryCodes: RecoveryCodesView,
   accountSessions: SessionListView,
@@ -70,6 +71,7 @@ const AUTH_PAGE_TITLES: Readonly<Record<AuthViewName, string>> = {
   accountTotp: "Authenticator app",
   accountTotpReplace: "Replace your authenticator app",
   accountEmailChange: "Change email",
+  accountEmailChangeConfirm: "Confirm email change",
   accountFactors: "Factors",
   accountRecoveryCodes: "Recovery codes",
   accountSessions: "Sessions",

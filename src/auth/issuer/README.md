@@ -135,39 +135,24 @@ chain needs `trustCfHeaders: true` and throws at registration without it. The si
 
 ## Serving the back channel
 
-`createAuthBackChannelService` builds the back channel's calls as a plain service. The Worker declares the `WorkerEntrypoint` itself, with no
-`fetch`, and each method hands its input, `env` and `waitUntil` to the service ([`AUTH_CENTRAL.md`][ac-3] §3). Pass as `services` the
-resolver `createAuthRequestServices` built for the auth host's own pages: the back channel has no session bounds of its own, and holds every
-parent to that resolver's ([`AUTH_MOUNTING.md`][am-5] §5).
+`createAuthBackChannelService` builds the back channel's calls as a plain service, and `createAuthBackChannelEntrypoint` builds the
+`WorkerEntrypoint` that serves them. forge imports no `cloudflare:workers`, so you pass it the base class ([`AUTH_CENTRAL.md`][ac-3] §3). The
+class it returns has one method per call of the service, each handing its input, `env` and `waitUntil` to the service, and no `fetch`. A call
+forge adds to the service reaches your apps when you upgrade, with nothing to add. Pass as `services` the resolver `createAuthRequestServices`
+built for the auth host's own pages: the back channel has no session bounds of its own, and holds every parent to that resolver's
+([`AUTH_MOUNTING.md`][am-5] §5).
 
 ```ts nocheck
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { createAuthBackChannelService } from "@y-core/forge/auth/issuer";
+import { createAuthBackChannelEntrypoint, createAuthBackChannelService } from "@y-core/forge/auth/issuer";
 import { createD1Client } from "@y-core/forge/storage/db";
 
 const backChannel = createAuthBackChannelService<Env>({ db: (env) => createD1Client(env.DB), services: resolveServices });
 
-export class AuthBackChannel extends WorkerEntrypoint<Env> {
-  token(input: unknown) {
-    return backChannel.token(input, this.#call());
-  }
-  resolve(input: unknown) {
-    return backChannel.resolve(input, this.#call());
-  }
-  revoke(input: unknown) {
-    return backChannel.revoke(input, this.#call());
-  }
-  deletions(input: unknown) {
-    return backChannel.deletions(input, this.#call());
-  }
-  userExists(input: unknown) {
-    return backChannel.userExists(input, this.#call());
-  }
-  #call() {
-    return { env: this.env, waitUntil: (work: Promise<unknown>) => this.ctx.waitUntil(work) };
-  }
-}
+export const AuthBackChannel = createAuthBackChannelEntrypoint(WorkerEntrypoint<Env>, backChannel);
 ```
+
+Which export name to keep is [`AUTH_MOUNTING.md`][am-9a] §9a's.
 
 An app binds it with `services = [{ binding = "AUTH", service = "auth-forge", entrypoint = "AuthBackChannel" }]` and calls
 `env.AUTH.resolve({ clientId, clientSecret, tokenHash })`.
@@ -305,6 +290,7 @@ from `previousSecretLive`.
 [ac-5]: ../../../docs/AUTH_CENTRAL.md#5-step-up-and-sign-out-act-on-the-parent
 [am-1]: ../../../docs/AUTH_MOUNTING.md#1-the-mount-in-order
 [am-5]: ../../../docs/AUTH_MOUNTING.md#5-what-mounting-costs-you
+[am-9a]: ../../../docs/AUTH_MOUNTING.md#9a-mounting-the-auth-host
 [auth-cli-readme]: ../../tooling/auth/README.md#rotating-a-secret
 [auth-readme]: ../README.md
 [auth-views]: ../README.md#replacing-the-markup-of-a-shipped-page

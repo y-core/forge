@@ -106,7 +106,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `.forge/settings.json`. `validate-deploy-unarmed` fails a committed `package.json` script or workflow line that gives a forge deploy verb `--`,
   a positional or a flag the verb does not take. It reads a quoted value, `${{ … }}` included, as one argument, and a redirection as the end of
   the verb's arguments. `forge cf sync` reports a Workers Builds command that does the same as `drift`, and `DeployCommandVerdict` gains
-  `wrong-arguments`. Rule `forge-cf-wrangler-args-forge-owned` is added (`BUILD_TOOLING.md` §8b, `src/tooling/cf/README.md` "Deploying").
+  `wrong-arguments`. Rule `forge-cf-wrangler-args-forge-owned` is added (`CLOUDFLARE_TOOLING.md` §2, `src/tooling/cf/README.md` "Deploying").
   Migration step 8.
 - **`forge cf deploy`, `forge cf upload` and `forge cf preview` refuse while the deployed Worker lacks a declared secret**, `--check` included,
   whenever the app declares secrets, before wrangler builds or uploads anything. An uploaded version can be promoted to
@@ -795,7 +795,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   (`docs/AUTH_FLOWS.md` §3a). Migration step 28.
 - **`AuthEmailChangeFlow.confirm` reports a store outage as `"unavailable"`, never as an `AuthStoreError`**, as `request` and `inspect`
   already do; its error type drops `AuthStoreError`. A failed account read at either stage, and a failed `changeEmail` other than the address
-  conflict, answer `"unavailable"`; the conflict still answers `"unrecognized"`. Migration step 29.
+  conflict, answer `"unavailable"`; the conflict still answers `"unrecognized"`. Migration step 29, for code that calls `confirm` itself.
 - **`AuthDecoyStores` is no longer exported from `@y-core/forge/auth`, and `AuthSigninOptions` drops `nonces`**, which only the decoy took
   and nothing read. Passing `nonces` to `createSigninFlow` no longer compiles. Migration step 30.
 - **A `ring` or `kv` resolver written over the request context no longer throws a message naming the 0.8.0 rewrite.** The guard that answered
@@ -1452,9 +1452,24 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `resolveAuth` also takes `medium`, and `createAuthGuards` passes the group's, so `resolve-auth` on a `json` group answers JSON, not the plain-text
   body. v0.8.4 answered plain text no hook could reach (`git show v0.8.4:src/auth/web/guards.ts`, line 105)
   ([`FORGE_ERRORS.md`](docs/FORGE_ERRORS.md) §3e). Migration step 176.
+- **`registerAccount` mounts the email-change confirmation, and `EmailChangeConfirmView` takes a `state`.** `defineAccountRoutes` adds
+  `emailChangeConfirm`, a `GET` and a `POST` at `/email-change/confirm`, and `AUTH_ROUTE_GROUPS` adds the guard-less `account.emailChangeConfirm`
+  group. A `groups` table of your own that leaves it out is refused by `createAuthGuards`. `EmailChangeConfirmViewProps` replaces `stage`,
+  `address` and `token` with `state: EmailChangeConfirmState`, and adds `signinPath` and `icon`. `AuthViewName` gains `accountEmailChangeConfirm`
+  ([`AUTH_FLOWS.md`](docs/AUTH_FLOWS.md) §5, [`AUTH_MOUNTING.md`](docs/AUTH_MOUNTING.md) §2). Migration step 17.
 
 ### Added
 
+- **`listAuthSecondFactorKinds(offers)` in `@y-core/forge/auth/web` derives `purgeStaleTotpSecrets`' `factors` from the
+  `AuthSecondFactorOffers` a deployment passes as `secondFactors`**: the kinds offered, in the order written, and those marked `"mandatory"`. An
+  `undefined` offer is skipped. A host no longer restates the lists in a constant of its own that can drift from the offers
+  (`src/auth/README.md` "Bounding how long a key rotation waits").
+- **`createAuthBackChannelEntrypoint(Base, service)` in `@y-core/forge/auth/issuer` builds the auth host's back-channel entrypoint** over the
+  `WorkerEntrypoint` the host passes it, so no host writes the class itself. The class, typed `AuthBackChannelEntrypoint`, has one method per
+  `AuthBackChannelService` call, typed `AuthBackChannelEntrypointMethods`. Each method hands its input, the call's `env` and a `waitUntil` that
+  defers to the call's context to the service, and the class declares no `fetch`. `AuthBackChannelEntrypointBase` types `Base` structurally,
+  as a class constructed with an `ExecutionContext` and the host's `env`, so forge imports no `cloudflare:workers`. Export it under the name
+  your apps bind to (`src/auth/issuer/README.md` "Serving the back channel").
 - **`createFakeAuthBackChannel(options)` in `@y-core/forge/testing` stands in for the auth host's back channel**, typed against
   `AuthBackChannelBinding`, so a relying app's seam test drives a sign-in round trip without a second Worker. It answers a
   `FakeAuthBackChannel` of `binding`, a mutable `FakeAuthBackChannelState` read on every call, the `FakeAuthBackChannelCall`s it received and the
@@ -1813,6 +1828,10 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `forge auth client grant <slug> <email> --role <role>` admits an account to a client in a role, or changes the role it holds. No secret is
   printed. `AuthClientInput.id` in `@y-core/forge/auth/issuer` registers a client under a given id rather than a fresh one
   (`src/tooling/auth/README.md` "Provisioning an integration run", "Granting a role").
+- **`loadEmailChangeConfirm` and `createEmailChangeConfirmActions` in `@y-core/forge/auth/web` serve the page an email-change link opens.**
+  The `GET` reads the link and spends nothing. The `POST` answers it once, parsed by `createAuthEmailChangeConfirmSchema`, and renders an
+  `EmailChangeConfirmState`: `forwarded`, `moved`, `replaced` for a stale link, or `unusable`. `AuthPageState.emailChangeConfirm` carries that
+  answer, and `AuthWebOptions.views.accountEmailChangeConfirm` replaces the page (`src/auth/README.md` "Completing an address change").
 
 ### Changed
 
@@ -1860,7 +1879,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   The controller reads a missing `data-load` as `eager`, so the widget loads as before.
 - **The armed banner is the `//! forge:armed` line alone.** `forge cf deploy`, `forge cf upload`, `forge cf preview` and
   `validate-deploy-unarmed` no longer read a plain `// forge:armed` line as one, a form no `forge cf build --dev` ever wrote
-  (`BUILD_TOOLING.md` §8b).
+  (`CLOUDFLARE_TOOLING.md` §2).
 - **`forge db migrate compose` names a column type change on a table that is not `STRICT` when it moves the column's affinity**, such as
   `TEXT` to `INTEGER`: the rebuild converts each value that affinity can take, so `'007'` becomes `7`, and the advisory says to rehearse it.
 - **Design-corpus rule ids that duplicated another rule are retired into it.** `forge-ui-catalog-skeleton-over-spinner`,
@@ -1980,6 +1999,15 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Fixed
 
+- **`createAuthGuards` answers a `json` group's `require-admin` refusal as problem+json**, never through the app's `onRefuse`. The guard
+  asked that hook whatever the group's medium, so an app whose `onRefuse` renders HTML answered a JSON client's admin 403 with its HTML page.
+  An `html` group still refuses through `onRefuse`.
+- **`validate-comment-budget`'s test-intent and helper-summary rules read through every tooling directive**, so a directive no longer hides a
+  comment from either rule. Lint and type suppressions, `feature:<f>:begin` markers, `///` references and annotation blocks all count as
+  directives. A `//` note above a directive above an `it(` case or an unexported helper escaped both rules; it now gives the finding it would
+  without the directive. A `//` note ending an assertion line that a directive block opens, as in `/* @ts-expect-error */ expect(…) // why`,
+  is now reported as a note on an assertion. An app can see new findings in either shape. A directive alone above a case still gives none,
+  and the run cap is unchanged.
 - **`createMailAuthNotifier`, `createCloudflareEmailTransport` and `createMailChannelsTransport` flush their logger before a failed `send`
   settles, and `createLoggingMailTransport` before every `send` settles**, so an `auth.notify.failed`, `mail.send.failed` or `mail.deliver`
   record on an asynchronous channel such as `createKvLogChannel` is written by the time the result arrives. Each defaults to its own logger,
@@ -2674,8 +2702,9 @@ Take these steps in order.
     `admin` map into a nested map. Add a group to `groups` for each map under `auth`, `account` or `admin` that holds a route and that no group
     names. List `require-admin` on each `admin` group. Set `admitsNonAdmins: true` instead on an `admin` group that non-administrators are meant to
     reach. A route in a map a group already names needs nothing new. `createAuthGuards` names each route it refuses.
-17. **Render `stale` on your email-change confirm route** as "This link was replaced by a newer request — use the latest email."
-    (`src/auth/README.md` "Completing an address change on your route"). A `UserStore` of your own takes `held` on `changeEmail` and adds
+17. **Delete your email-change confirm route and point `confirmUrl` at forge's**, `paths.account.emailChangeConfirm.show(null, { searchParams:
+    { token } })` on your origin. Add `account.emailChangeConfirm` to a `groups` table of your own, and render `state` in an
+    `EmailChangeConfirmView` override (`src/auth/README.md` "Completing an address change"). A `UserStore` of your own takes `held` on `changeEmail` and adds
     `AND email_key = ? AND email_change_requested_at = ?` to its `UPDATE`. Every `AuthUser` your own code builds sets `emailChangeRequestedAt`.
 18. **Map the authenticator-app begin routes where you map the auth route maps yourself.** Hand `createTotpManageActions`' `totpBegin` and
     `totpReplaceBegin` and `createTotpEnrollActions`' `totpBegin` to `app.map`; `registerAuth` and `registerAccount` already do. A `ChallengeStore`
@@ -2735,7 +2764,8 @@ Take these steps in order.
 28. **Keep `require-fresh-step-up` on the `account` group** of a `groups` table you pass `createAuthGuards`, and mount `requireFreshStepUp`
     in front of the account passkey page and `createPasskeyAccountEnrollActions` where you wire them by hand: without it account passkey
     enrollment is refused. A test expecting the page's `302` to verify expects `303`.
-29. **Read `"unavailable"` where your email-change confirm route handled an `AuthStoreError`.**
+29. **Read `"unavailable"` where code of your own calls `AuthEmailChangeFlow.confirm` and handled an `AuthStoreError`.** A confirm route you
+    deleted under step 17 needs nothing.
 30. **Drop `nonces` from `createSigninFlow`'s options**, and any import of `AuthDecoyStores`.
 31. **Rewrite any `ring` or `kv` still written as `(c) => c.env.X` to `(env) => env.X`**, and drop a test asserting the "this resolver is handed
     `env`" message.

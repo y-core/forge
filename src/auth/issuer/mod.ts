@@ -62,8 +62,16 @@ export { AUTH_CODE_TTL_SECONDS, createAuthCodeStore } from "./stores/codes";
 export { createAuthClientEventStore, purgeAuthClientEvents } from "./stores/events";
 export { createAuthClientGrantStore } from "./stores/grants";
 export { createAuthUserTombstoneStore } from "./stores/tombstones";
-export type { AuthBackChannelCall, AuthBackChannelOptions, AuthBackChannelService } from "./binding/types";
+export type {
+  AuthBackChannelCall,
+  AuthBackChannelEntrypoint,
+  AuthBackChannelEntrypointBase,
+  AuthBackChannelEntrypointMethods,
+  AuthBackChannelOptions,
+  AuthBackChannelService,
+} from "./binding/types";
 export { createAuthBackChannelService } from "./binding/back-channel";
+export { createAuthBackChannelEntrypoint } from "./binding/entrypoint";
 export type {
   AuthIssuerDeniedViewProps,
   AuthIssuerGuardOptions,

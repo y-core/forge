@@ -106,7 +106,7 @@ const resolveServices = createAuthRequestServices<JourneyEnv>({
   db: (c) => createD1Client(c.env.DB as never),
   notifier: () => notifier,
   defer: (c) => (work) => c.executionCtx.waitUntil(work),
-  confirmUrl: (c, token) => `${c.url.origin}/?token=${token}`,
+  confirmUrl: (c, token) => `${c.url.origin}${paths.account.emailChangeConfirm.show(null, { searchParams: { token } })}`,
   unlockUrl: (c, token) => `${c.url.origin}/auth/unlock?token=${token}`,
   secondFactors: {
     "totp-app": { issuer: "Forge journey", requirement: "mandatory" },

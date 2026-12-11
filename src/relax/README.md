@@ -115,13 +115,15 @@ describe("developmentBanner", () => {
 ## See also
 
 - [`docs/NAMESPACES.md`][n-5i] §5i — why a development relaxation is a module the build selects
-- [`docs/BUILD_TOOLING.md`][bt-8] §8 — why an app has one alias for it, and why an armed build is never deployed
+- [`docs/BUILD_TOOLING.md`][bt-8] §8 — why an app has one alias for it
+- [`docs/CLOUDFLARE_TOOLING.md`][ct-2] §2 — why an armed build is never deployed
 - [`src/tooling/cf/README.md`][cf-local] — running the app under `forge cf dev`
 - [`src/security/README.md`][security-dev] — a dev-only CSP source on the same pair
 
 [bt-8]: ../../docs/BUILD_TOOLING.md#8-an-apps-development-relaxations
 [bt-8a]: ../../docs/BUILD_TOOLING.md#8a-one-alias-pair-holds-every-relaxation
 [cf-local]: ../tooling/cf/README.md#running-the-app-locally
+[ct-2]: ../../docs/CLOUDFLARE_TOOLING.md#2-an-armed-build-is-never-deployed
 [gate-preset]: ../tooling/gate/README.md#starting-from-a-preset
 [n-5i]: ../../docs/NAMESPACES.md#5i-dev-only-relaxations-live-in-relax
 [security-dev]: ../security/README.md#keeping-dev-only-sources-out-of-the-production-policy

@@ -42,6 +42,20 @@ export interface AuthBackChannelService<Bindings = Record<string, unknown>> {
   userExists(input: unknown, call: AuthBackChannelCall<Bindings>): Promise<AuthBackChannelResult<AuthBackChannelUserExists>>;
 }
 
+/** The class an entrypoint extends: `WorkerEntrypoint` from `cloudflare:workers`, constructed with the call's context and `env`. @public */
+export type AuthBackChannelEntrypointBase<Bindings = Record<string, unknown>> = abstract new (ctx: ExecutionContext, env: Bindings) => object;
+
+/** The entrypoint's RPC methods: one per back-channel call, each taking the call's input alone. @public */
+export type AuthBackChannelEntrypointMethods<Bindings = Record<string, unknown>> = {
+  readonly [Call in keyof AuthBackChannelService<Bindings>]: (input: unknown) => ReturnType<AuthBackChannelService<Bindings>[Call]>;
+};
+
+/** The class `createAuthBackChannelEntrypoint` builds, which the auth host exports under the name its apps bind to. @public */
+export type AuthBackChannelEntrypoint<Bindings = Record<string, unknown>> = new (
+  ctx: ExecutionContext,
+  env: Bindings,
+) => AuthBackChannelEntrypointMethods<Bindings>;
+
 /** The stores one back-channel call reads. @internal */
 export interface AuthBackChannelStores {
   readonly clients: Pick<AuthClientStore, "findById">;

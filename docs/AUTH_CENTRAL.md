@@ -247,9 +247,10 @@ carries no header, cookie or body for the auth host to parse.
 over HTTP, and the auth host's public Worker serves no back-channel route, so a request to the auth host is refused even with a valid client
 secret. A leaked secret is therefore useless to anyone without code running in the same account.
 
-**The auth host declares the entrypoint, and forge supplies what each method delegates to.** forge imports no `cloudflare:workers`
-([`LIBRARY_ARCHITECTURE.md`][la-1d] §1d), so the host's own class hands each call, with its `env` and `waitUntil`, to the service
-`createAuthBackChannelService` builds.
+**forge builds the entrypoint over the host's own `WorkerEntrypoint`.** forge imports no `cloudflare:workers`
+([`LIBRARY_ARCHITECTURE.md`][la-1d] §1d), so the host passes the base class to `createAuthBackChannelEntrypoint`. The class it returns hands
+each call, with its `env` and `waitUntil`, to the service `createAuthBackChannelService` builds, and the host exports it under the name its
+apps bind to.
 
 **Each call authenticates the client with its id and a secret of 256 bits.** The call carries both, and the auth host checks them against both
 slots before it reads anything else. It stores only the SHA-256 of the secret, as the token store does ([`AUTH_FLOWS.md`][af-10] §10), and holds two
