@@ -14,6 +14,7 @@ import type {
   ImportedName,
   ImportRef,
   ModuleResolution,
+  ModuleUrlRef,
   ObservedEdge,
   PackageImports,
   SourceFile,
@@ -48,15 +49,18 @@ const CLAUSE_PART = /[^,]+/g;
 interface MaskedSource {
   masked: string;
   literals: Map<number, string>;
+  prefixes: Set<number>;
 }
 
 function maskSource(source: string): MaskedSource {
   const literals = new Map<number, string>();
+  const prefixes = new Set<number>();
   for (const { start, text } of extractPlacedStringLiterals(source)) {
     const opener = source[start - 1];
     if (opener === "`" || (opener !== "/" && source[start + text.length] === opener)) literals.set(start - 1, text);
+    if (opener === "`" && source[start + text.length] === "$") prefixes.add(start - 1);
   }
-  return { masked: blankSourceLiterals(source), literals };
+  return { masked: blankSourceLiterals(source), literals, prefixes };
 }
 
 function isTypeMember(member: string): boolean {
@@ -92,10 +96,11 @@ interface ScannedSite {
   quoteAt: number;
   clause: string;
   specifier: string;
+  prefix: boolean;
 }
 
 function scanSites(source: string): ScannedSite[] {
-  const { masked, literals } = maskSource(source);
+  const { masked, literals, prefixes } = maskSource(source);
   const sites: ScannedSite[] = [];
 
   for (let p = 0; p < SITE_PATTERNS.length; p++) {
@@ -114,6 +119,7 @@ function scanSites(source: string): ScannedSite[] {
         quoteAt,
         clause: match[1] ?? "",
         specifier,
+        prefix: prefixes.has(quoteAt),
       });
     }
   }
@@ -213,8 +219,28 @@ export function parseImportBindings(source: string): ImportBinding[] {
       if (Array.isArray(exported)) return { form: "reexport", line, specifier, names: placed(exported) };
       return { form: "reexport-all", line, specifier, typeOnly: exported.typeOnly };
     }
+    if (DYNAMIC_PATTERNS.has(site.pattern) && site.prefix) return { form: "dynamic-prefix", line, specifier };
     return { form: "whole-module", line, specifier };
   });
+}
+
+const MODULE_URL = /\bnew\s+URL\s*\(\s*()(["'`])/dg;
+
+const MODULE_URL_BASE = /^\s*,\s*import\.meta\.url\s*,?\s*\)/;
+
+/** Every `new URL("…", import.meta.url)` in `source` whose first argument is a plain literal, in source order. @internal */
+export function parseModuleUrls(source: string): ModuleUrlRef[] {
+  if (!source.includes("import.meta.url")) return [];
+  const { masked, literals, prefixes } = maskSource(source);
+  const refs: ModuleUrlRef[] = [];
+  for (const match of masked.matchAll(new RegExp(MODULE_URL.source, MODULE_URL.flags))) {
+    const quoteAt = match.indices?.[2]?.[0];
+    const specifier = quoteAt === undefined ? undefined : literals.get(quoteAt);
+    if (quoteAt === undefined || specifier === undefined || prefixes.has(quoteAt)) continue;
+    if (!MODULE_URL_BASE.test(masked.slice(quoteAt + specifier.length + 2))) continue;
+    refs.push({ line: findLineAtIndex(source, quoteAt), specifier });
+  }
+  return refs;
 }
 
 /** The namespace owning a repo-relative file by longest prefix under `sourceDir`, or `null` when it sits outside every namespace. */
@@ -297,6 +323,16 @@ export function resolveSpecifierFiles(resolution: ModuleResolution, site: Specif
   const files = Object.freeze([...new Set(candidates.flatMap((path) => existingModuleFile(resolution.root, path) ?? []))].sort());
   byKey.set(key, files);
   return files;
+}
+
+/** Every listed file a template-literal specifier's static prefix can load: under the relative path it starts, or a self-import subpath it opens. @internal */
+export function findSpecifierPrefixFiles(resolution: ModuleResolution, site: SpecifierSite, files: readonly string[]): readonly string[] {
+  const found =
+    parseSpecifierPath(site.file, site.specifier) === null
+      ? [...resolution.published].flatMap(([key, target]) => (key.startsWith(site.specifier) ? [target] : []))
+      : files.filter((file) => file.startsWith(posix.join(posix.dirname(site.file), site.specifier)));
+  const listed = new Set(files);
+  return [...new Set(found)].filter((file) => listed.has(file)).sort();
 }
 
 /** The observed dependency graph: source namespace to target namespace to the edge between them. */

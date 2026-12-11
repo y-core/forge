@@ -1,6 +1,6 @@
 import { signWithKeyRing, verifyWithKeyRing } from "../../crypto/keyring/sign";
 import type { KeyRing } from "../../crypto/keyring/types";
-import { base64urlDecodeCanonicalOrNull, base64urlEncode } from "../../crypto/primitives/mod";
+import { base64urlDecodeCanonicalOrNull, base64urlEncode } from "../../crypto/primitives/base64";
 import { err, ok } from "../../result/result";
 import type { SignedUrlOptions, SignedUrlVerdict, SignedUrlVerifyOptions } from "./types";
 

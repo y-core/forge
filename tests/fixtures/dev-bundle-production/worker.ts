@@ -1,3 +1,4 @@
+/* dead-code-allow: unreachable-file — dev-bundle.test.ts bundles it by path as `ENTRY` */
 // Every production site that consults a `#relax` module, reached through its barrel and used, so nothing is tree-shaken away.
 import { createApp, createErrorPage } from "../../../src/app/mod";
 import { verifyTurnstile } from "../../../src/form/mod";

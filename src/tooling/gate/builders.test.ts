@@ -9,6 +9,7 @@ import {
   createChangelogCoverageStep,
   createDocSymbolsStep,
   createAssetRootStep,
+  createBarrelDisciplineStep,
   createBrowserStep,
   createBrowserRequirement,
   COMPAT_SERVER,
@@ -58,6 +59,7 @@ import {
   createTypeAwareLintStep,
   createTypecheckStep,
   createUnusedExportsStep,
+  createReachableFilesStep,
   createWorkerdStep,
 } from "./builders";
 import { checkBundleShadows } from "./checks/bundle-shadow";
@@ -81,6 +83,7 @@ const playwrightVersion = (createRequire(import.meta.url)("@playwright/test/pack
 const CHECK_STEPS: readonly Step[] = [
   createExportsStep({ root: "/nowhere", packageName: "@scope/pkg", exports: EXPORTS, files: ["src"] }),
   createNamespaceGraphStep({ root: "/nowhere", exports: EXPORTS, graph: { primitives: [], leaf: [], edges: {} } }),
+  createBarrelDisciplineStep({ root: "/nowhere", exports: EXPORTS }),
   createJsxStep({ root: "/nowhere" }),
   createContrastStep({
     root: "/nowhere",
@@ -117,12 +120,19 @@ describe("builders — the two step kinds", () => {
     expect(CHECK_STEPS.map((step) => step.label)).toEqual([
       "validate-exports",
       "validate-namespace-graph",
+      "validate-barrel-discipline",
       "validate-jsx",
       "validate-contrast",
       "validate-css-sources",
       "validate-asset-manifest",
       "validate-faded-text",
     ]);
+  });
+});
+
+describe("createReachableFilesStep()", () => {
+  it("labels its row `validate-reachable-files`", () => {
+    expect(createReachableFilesStep({ root: "/nowhere", sources: ["src"] }).label).toBe("validate-reachable-files");
   });
 });
 
@@ -721,6 +731,7 @@ describe("builders — derived watches", () => {
       [createWorkerdStep(), undefined],
       [createExportsStep({ root: "/nowhere", packageName: "p", exports: EXPORTS, files: [] }), undefined],
       [createNamespaceGraphStep({ root: "/nowhere", exports: EXPORTS, graph: { primitives: [], leaf: [], edges: {} } }), undefined],
+      [createBarrelDisciplineStep({ root: "/nowhere", exports: EXPORTS }), undefined],
       [createPackagingStep({ root: "/nowhere", files: [], exports: EXPORTS, entries: [], required: [] }), undefined],
       [createAssetRootStep({ root: "/nowhere", assetConfig: "assets.ts" }), undefined],
       [createAssetManifestStep({ root: "/nowhere", assetConfig: "assets.ts" }), undefined],
@@ -748,6 +759,10 @@ describe("builders — derived watches", () => {
         [".types", ".types/**", "src", "src/**"],
       ],
       [createDeclaredImportsStep({ root: "/nowhere", sources: ["src", "!src/gen"] }), ["src", "src/**", "package.json", "tsconfig*.json"]],
+      [
+        createReachableFilesStep({ root: "/nowhere", sources: ["src", "!src/gen"] }),
+        ["src", "src/**", "package.json", "tsconfig*.json", ".oxlintrc.json", "wrangler.json*", "wrangler.toml", "playwright.config.ts"],
+      ],
       [
         createUnusedExportsStep({ root: "/nowhere", sources: ["src", "!src/gen"], exports: {}, baseline: "config/b.json" }),
         ["src", "src/**", ".oxlintrc.json", "package.json", "tsconfig*.json"],

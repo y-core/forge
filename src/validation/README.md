@@ -10,7 +10,7 @@ This namespace is forge's [valibot](https://valibot.dev) facade for anyone who d
 forge-owned helpers beside it. Import `v` from here, never from `valibot` ([`CODE_RULES.md`][cr-3b] §3b).
 
 ```ts
-import { describeValidationIssue, createFormMultilineText, createFormText, v, type ValidationResult } from "@y-core/forge/validation";
+import { describeValidationIssue, createFormMultilineText, createFormText, v } from "@y-core/forge/validation";
 ```
 
 **Only what is under `v.` is valibot.** Every other name this namespace exports is forge's own, and never inside `v`.
@@ -22,8 +22,8 @@ import { describeValidationIssue, createFormMultilineText, createFormText, v, ty
 Declare the schema with `v.strictObject`, parse with `v.safeParse`, and turn the issues into a [`ValidationResult`][result-readme] at the boundary.
 
 ```ts
-import { describeValidationIssue, createFormMultilineText, createFormText, v, type ValidationResult } from "@y-core/forge/validation";
-import { err, ok } from "@y-core/forge/result";
+import { describeValidationIssue, createFormMultilineText, createFormText, v } from "@y-core/forge/validation";
+import { err, ok, type ValidationResult } from "@y-core/forge/result";
 
 const ContactSchema = v.strictObject({
   name: v.pipe(createFormText(), v.minLength(2)),

@@ -1,4 +1,6 @@
-import { base32Encode, crc32, utf8Encode } from "../../crypto/primitives/mod";
+import { base32Encode } from "../../crypto/primitives/base32";
+import { utf8Encode } from "../../crypto/primitives/bytes";
+import { crc32 } from "../../crypto/primitives/crc32";
 import { err, ok } from "../../result/result";
 import type { GuardResult } from "../../result/types";
 

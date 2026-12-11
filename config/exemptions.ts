@@ -1,6 +1,3 @@
-/** Barrels intentionally absent from the exports map. */
-export const SEALED_INTERNAL: readonly string[] = ["src/crypto/primitives/mod.ts"];
-
 /** The design corpus, excluded from every check that judges class literals. */
 export const DESIGN_CORPUS_EXCLUDED = "!src/ui/design";
 

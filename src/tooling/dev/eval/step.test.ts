@@ -1,8 +1,8 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { cpSync } from "node:fs";
+import { cpSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { evalCheckStep } from "./step";
+import { evalCheckStep, listEvalEntryFiles } from "./step";
 import { removeAll, SAMPLE_FILES, sampleSpec, writeTaskDir } from "./task.fixture";
 import { answerChecksCleanly, createFakeWorld } from "./world.fixture";
 
@@ -20,6 +20,29 @@ function worldWithTask(): ReturnType<typeof createFakeWorld> {
 
 const failures = async (w: ReturnType<typeof createFakeWorld>) =>
   (await evalCheckStep({}, w.env).run("scheduled")).findings.map((finding) => [finding.level, finding.message, finding.file]);
+
+describe("listEvalEntryFiles()", () => {
+  it("lists every task's accept files as checkout-relative posix paths", () => {
+    const w = worldWithTask();
+    const { root, dir } = writeTaskDir(sampleSpec("second-task"), SAMPLE_FILES);
+    roots.push(root);
+    cpSync(dir, join(w.env.evalsDir, "second-task"), { recursive: true });
+
+    expect(listEvalEntryFiles(w.env)).toEqual(
+      ["sample-task", "second-task"].flatMap((id) => [
+        `tests/evals/${id}/accept/src/sample/sample.accept.test.ts`,
+        `tests/evals/${id}/accept/src/sample/refusal.accept.test.ts`,
+      ]),
+    );
+  });
+
+  it("throws when a task's spec does not parse", () => {
+    const w = worldWithTask();
+    writeFileSync(join(w.env.evalsDir, "sample-task", "task.json"), "{", "utf-8");
+
+    expect(() => listEvalEntryFiles(w.env)).toThrow(/task\.json is not JSON/);
+  });
+});
 
 describe("evalCheckStep()", () => {
   it("passes with no finding when every task checks clean", async () => {

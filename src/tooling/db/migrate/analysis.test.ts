@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
 
 import { toSchemaObjects } from "../../../storage/db/schema";
+import type { SchemaObject } from "../../../storage/db/types";
 import type { WranglerConfig } from "../../cf/types";
 import { stylePlain } from "../../term/color";
 import { composed, createFakeDbIo, schemaModelRows } from "../db.fixture";
@@ -11,7 +12,7 @@ import { diffSchemaModels } from "../schema/diff";
 import { emitMigrationSql } from "../schema/emit";
 import { assembleSchemaModel, schemaModelSelects } from "../schema/introspect";
 import type { SchemaColumn, SchemaModel, SchemaRename, SchemaTable } from "../schema/types";
-import type { DbConfig, DbRunContext, Migration, Place, SchemaObject } from "../types";
+import type { DbConfig, DbRunContext, Migration, Place } from "../types";
 import {
   analyzeMigrations,
   copyTargetSchema,

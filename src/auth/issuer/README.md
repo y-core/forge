@@ -12,7 +12,7 @@ a browser's own, and the feed of deleted accounts, with the `/authorize` and sig
 calls over its service binding.
 
 ```ts
-import { createAuthClientStore, verifyClientSecret } from "@y-core/forge/auth/issuer";
+import { createAuthClientStore, registerAuthIssuer } from "@y-core/forge/auth/issuer";
 ```
 
 ---
@@ -220,8 +220,9 @@ policy and the `origin` allowlist, and spends the `rateLimit` the host names.
 the app page says ([`AUTH_CENTRAL.md`][ac-2b] §2b).
 
 **The admin pages and `forge auth client` refuse the same registrations**, because both check through `isClientSlug`, `checkClientName`,
-`checkClientUris` and `isClientRole`, which also holds every granted role; `src/auth/clients/registration.ts` holds the limits. A return
-address must be https with no fragment and no user name, and is matched character for character ([`AUTH_CENTRAL.md`][ac-2] §2).
+`checkClientUris` and `isClientRole`, which `@y-core/forge/auth` exports. `isClientRole` also holds every granted role, and
+`src/auth/clients/registration.ts` holds the limits. A return address must be https with no fragment and no user name, and is matched
+character for character ([`AUTH_CENTRAL.md`][ac-2] §2).
 
 ---
 

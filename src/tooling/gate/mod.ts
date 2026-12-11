@@ -6,6 +6,7 @@ export type { PlaywrightStepOptions, SourceStepOptions, StepOptions } from "./ty
 export {
   createAssetManifestStep,
   createAssetRootStep,
+  createBarrelDisciplineStep,
   createBrowserStep,
   createBundleShadowStep,
   createBundleStep,
@@ -44,6 +45,7 @@ export {
   createNamespaceGraphStep,
   createNoBuildStep,
   createPackagingStep,
+  createReachableFilesStep,
   createSecretsBoundaryStep,
   createSecretsConfigStep,
   createServiceWorkerStep,
@@ -192,6 +194,8 @@ export { checkFakeNames, findMisnamedFakes, validateFakeNames } from "./checks/f
 export { checkTestImports, validateTestImports } from "./checks/test-imports";
 export type { DeclaredImportsCheckOptions } from "./checks/types";
 export { checkDeclaredImports } from "./checks/declared-imports";
+export type { ReachableFilesCheckOptions } from "./checks/types";
+export { checkReachableFiles } from "./checks/reachable-files";
 export type { UnusedExportsCheckOptions } from "./checks/types";
 export { checkUnusedExports } from "./checks/unused-exports";
 export { checkStubGlobals, findDeclaredStubGlobals, findStubGlobalReferences } from "./checks/stub-globals";
@@ -250,6 +254,8 @@ export {
 export { findModernCssSourceViolations } from "./checks/modern-css-source-parse";
 export type { NamespaceGraphCheckOptions } from "./checks/types";
 export { checkNamespaceGraph, findNamespaces, validateNoEnumeration, validateNoValueCycles } from "./checks/namespace-graph";
+export type { BarrelDisciplineCheckOptions } from "./checks/types";
+export { checkBarrelDiscipline } from "./checks/barrel-discipline";
 export type {
   DeclaredGraph,
   EdgeKind,

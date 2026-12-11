@@ -470,7 +470,7 @@
       "import": "./src/tooling/lint/mod.ts"
     },
     "./tooling/lint/plugin": {
-      "types": "./src/tooling/lint/mod.ts",
+      "types": "./src/tooling/lint/plugin.ts",
       "import": "./src/tooling/lint/plugin.node.mjs"
     },
     "./tooling/oxfmt.base.json": "./src/tooling/config/oxfmt.base.json",

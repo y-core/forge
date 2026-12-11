@@ -22,7 +22,7 @@ audience: internal
 
 - §3 Publishing a subpath: where a namespace is described, and what a subpath may publish
 - §3a A namespace is described by its own README: the one pointer, and which file is authoritative for which fact
-- §3b Sealed-internal namespaces have no subpath: the sealed-internal `crypto/primitives`
+- §3b A namespace with no barrel has no subpath: `crypto/primitives`, reached through its files
 - §3c A surface Node loads is published prebuilt: committed bundles, and the build-time packages a published module bars
 - §3d Publishing non-module files and asset families: a file named by path, a plain-string value, one pattern per family
 - §4 Classifying a namespace as leaf or integration: the leaf/integration split
@@ -64,12 +64,12 @@ _binds_ it is a prose rule (§7).
 outside `src/` as build-time tooling that Bun runs on `node:` modules, not a runtime namespace, so the README rule above reads `src/` namespaces
 only. `package.json` lists its module subpaths, alongside the `./warden/canon/*.md` asset pattern the canon is read through.
 
-### 3b. Sealed-internal namespaces have no subpath
+### 3b. A namespace with no barrel has no subpath
 
-**`crypto/primitives` is sealed-internal:** it is listed in `SEALED_INTERNAL` in `config/exemptions.ts`. The
-allowlist is what lets a barrel exist without an export subpath (`namespace-design-sealed-barrel`).
+**`crypto/primitives` has no barrel and no subpath.** It is a namespace because `PRIMITIVES` in `config/namespaces.ts` declares it (§4c), and
+each module that uses it imports the file that holds what it takes ([`NAMESPACE_DESIGN.md`][nd-2] §2).
 
-<!-- rule:forge-crypto-primitives-sealed --> There is no `@y-core/forge/crypto/primitives` subpath to reach it by, and its parent `crypto` is a
+<!-- rule:forge-crypto-primitives-no-subpath --> There is no `@y-core/forge/crypto/primitives` subpath to reach it by, and its parent `crypto` is a
 container with no barrel of its own (§5k).
 
 ### 3c. A surface Node loads is published prebuilt
@@ -169,9 +169,9 @@ the namespaces that reach for `crypto/primitives`. The count is the namespaces w
 **The set is closed.** `context` imports `validation`, `validation` imports `result`, and `crypto/primitives` and `result` import nothing, so every
 edge out of a primitive lands inside the set.
 
-`result` and `context` stay leaf (§4a); their concrete-file import paths keep them clear of the no-sibling-barrel guard
-([`NAMESPACE_DESIGN.md`][nd-2] §2) without an exemption, while `crypto/primitives` carries the linter exemption instead
-([`NAMESPACE_DESIGN.md`][nd-2c] §2c). `validation` is leaf and is imported through its barrel, which the same exemption already covers.
+`result` and `context` stay leaf (§4a). They and `crypto/primitives` are imported by their files, so the no-sibling-barrel guard
+([`NAMESPACE_DESIGN.md`][nd-2] §2) holds them without an exemption. `validation` is leaf and is imported through its barrel, forge's one
+exemption ([`NAMESPACE_DESIGN.md`][nd-2c] §2c).
 
 ---
 
@@ -191,7 +191,7 @@ This is forge's map of the concerns [`BOUNDARIES.md`][b-2b] §2b routes _out_ of
 | Authentication — sign-in, signed-in sessions, federated identity | `auth` (§5h) |
 | Roles and permissions | `auth` (§5h) |
 | API-key lifecycle — issue, rotate, revoke, verify | `auth` (§5h) |
-| Timing-safe comparison and other primitives | sealed-internal `crypto/primitives` (§3b) |
+| Timing-safe comparison and other primitives | `crypto/primitives`, which has no barrel and no subpath (§3b) |
 | Input sanitization and schema validation | `form` and `validation` |
 
 ### 5b. ui/core — SSR components only
@@ -474,8 +474,9 @@ engine. Here it shares the viewport's one core and loads no CodeMirror, so an ap
 binds, and the namespace owns the ring, its subkeys and the frame. None of it is identity (§5h): a row sealed under the auth ring pins its secret.
 
 <!-- rule:forge-container-no-export --> **`crypto` is a container, like `storage` and `render`: it has no barrel and no export entry, and holds a
-published child and a sealed one.** `crypto/keyring` is the published child; `crypto/primitives` is the sealed one (§3b). Code that serves one other
-namespace's concern lives in that namespace instead — the UUIDv7 set in `storage/db`, the WebAuthn wire formats in `auth/passkey`.
+published child and an unpublished one.** `crypto/keyring` is the published child; `crypto/primitives`, with no barrel and no subpath, is the
+unpublished one (§3b). Code that serves one other namespace's concern lives in that namespace instead — the UUIDv7 set in `storage/db`, the
+WebAuthn wire formats in `auth/passkey`.
 
 **A keyed stand-in for an id, and a value the app signs and later checks, route here too**, never to an HMAC hand-rolled over Web Crypto. Each
 derives its subkeys under a label of its own, so neither shares a key with a sealed frame or with what forge signs. CSRF tokens, R2 signed URLs and

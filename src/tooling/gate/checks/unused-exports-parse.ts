@@ -275,12 +275,16 @@ function readNamespaceMembers(source: string, alias: string): string[] | undefin
 }
 
 /** `file`'s own exports and each import, re-export and star edge, every specifier resolved to repo files through `resolve`; an edge to `file` itself is dropped. @internal */
-export function linkModule(file: SourceFile, bindings: readonly ImportBinding[], resolve: (specifier: string) => readonly string[]): ModuleLinks {
+export function linkModule(
+  file: SourceFile,
+  bindings: readonly ImportBinding[],
+  resolve: (specifier: string, form: ImportBinding["form"]) => readonly string[],
+): ModuleLinks {
   const reexports: ReexportLink[] = [];
   const stars: string[] = [];
   const uses: ExportUse[] = [];
   for (const binding of bindings) {
-    const targets = resolve(binding.specifier).filter((target) => target !== file.path);
+    const targets = resolve(binding.specifier, binding.form).filter((target) => target !== file.path);
     switch (binding.form) {
       case "import":
         for (const { name, alias } of binding.names) {
@@ -295,6 +299,7 @@ export function linkModule(file: SourceFile, bindings: readonly ImportBinding[],
         stars.push(...targets);
         break;
       case "whole-module":
+      case "dynamic-prefix":
         uses.push({ name: "*", targets });
         break;
       default: {

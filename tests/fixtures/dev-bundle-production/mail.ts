@@ -1,3 +1,4 @@
+/* dead-code-allow: unreachable-file — dev-bundle.test.ts bundles it by path */
 // The strict mail transport, reached through its barrel and used, so a bundle shows what it pulls in.
 import { createMailChannelsTransport } from "../../../src/services/mail/mod";
 

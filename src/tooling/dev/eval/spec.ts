@@ -41,14 +41,19 @@ const TaskSpecSchema = v.pipe(
   v.check((spec) => new Set(spec.traps.map((trap) => trap.id)).size === spec.traps.length, "trap ids must be unique"),
 );
 
-function requiredFiles(dir: string, spec: EvalTaskSpec): string[] {
+/** Every file under `accept/` a task names, its `accept` list and each test detector, relative to the task directory. @internal */
+export function listAcceptFiles(spec: EvalTaskSpec): string[] {
   const testDetectors = spec.traps.flatMap((trap) => (trap.detector.kind === "test" ? [trap.detector.file] : []));
+  return [...spec.accept, ...testDetectors].map((file) => join("accept", file));
+}
+
+function requiredFiles(dir: string, spec: EvalTaskSpec): string[] {
   return [
     "prompt.md",
     "reference.patch",
     ...spec.traps.map((trap) => join("plants", `${trap.id}.patch`)),
     ...spec.bait,
-    ...[...spec.accept, ...testDetectors].map((file) => join("accept", file)),
+    ...listAcceptFiles(spec),
   ].filter((file) => !existsSync(join(dir, file)));
 }
 

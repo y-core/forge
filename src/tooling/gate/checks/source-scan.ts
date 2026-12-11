@@ -144,6 +144,18 @@ export function findLineAtIndex(source: string, index: number): number {
   return source.slice(0, index).split("\n").length;
 }
 
+function createLineCounter(source: string): (index: number) => number {
+  let counted = 0;
+  let line = 1;
+  return (index) => {
+    if (index < counted) [counted, line] = [0, 1];
+    for (; counted < index; counted++) {
+      if (source[counted] === "\n") line++;
+    }
+    return line;
+  };
+}
+
 /** A suppression reader for one marker word — a `/* <marker>: <rule> — <reason> *​/` comment on the line or the one above it. @public */
 export function createSuppressionReader(marker: string): (lines: readonly string[], line: number, ruleId: string) => boolean {
   return (lines, line, ruleId) => {
@@ -345,8 +357,9 @@ export function blankSourceLiterals(source: string): string {
 /** Every string literal and template chunk in `source`, each with its opening line — comments, regex bodies and `${…}` code excluded. @public */
 export function extractStringLiterals(source: string): SourceLiteral[] {
   const out: SourceLiteral[] = [];
+  const lineAt = createLineCounter(source);
   scan(source, true, (start, end, opener) => {
-    if (opener !== "/") out.push({ line: findLineAtIndex(source, start), text: source.slice(start, end) });
+    if (opener !== "/") out.push({ line: lineAt(start), text: source.slice(start, end) });
   });
   return out;
 }
@@ -354,8 +367,9 @@ export function extractStringLiterals(source: string): SourceLiteral[] {
 /** {@link extractStringLiterals} with each literal's offset in `source`, the first character after its opening delimiter. @internal */
 export function extractPlacedStringLiterals(source: string): (SourceLiteral & { start: number })[] {
   const out: (SourceLiteral & { start: number })[] = [];
+  const lineAt = createLineCounter(source);
   scan(source, true, (start, end, opener) => {
-    if (opener !== "/") out.push({ start, line: findLineAtIndex(source, start), text: source.slice(start, end) });
+    if (opener !== "/") out.push({ start, line: lineAt(start), text: source.slice(start, end) });
   });
   return out;
 }

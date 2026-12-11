@@ -301,6 +301,16 @@ describe("linkModule()", () => {
     expect(link({ form: "import", line: 1, specifier: "./a", names: [named("own")] }).uses).toEqual([{ name: "own", targets: [] }]);
   });
 
+  it("reads a dynamic-prefix site as a use of every export of every file its prefix resolves to", () => {
+    const forms: string[] = [];
+    const links = linkModule(file, [{ form: "dynamic-prefix", line: 1, specifier: "./parts/" }], (specifier, form) => {
+      forms.push(`${form} ${specifier}`);
+      return ["src/parts/a.ts", "src/parts/b.ts"];
+    });
+
+    expect([forms, links.uses]).toEqual([["dynamic-prefix ./parts/"], [{ name: "*", targets: ["src/parts/a.ts", "src/parts/b.ts"] }]]);
+  });
+
   it("links both targets of a `#relax` two-target binding", () => {
     expect(link({ form: "import", line: 1, specifier: "#relax", names: [named("relax")] }).uses).toEqual([
       { name: "relax", targets: ["src/relax.dev.ts", "src/relax.ts"] },

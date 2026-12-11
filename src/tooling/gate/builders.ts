@@ -7,6 +7,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { importClosure } from "../assets/closure";
 import { checkAssetManifest } from "./checks/asset-manifest";
 import { checkAssetRoot } from "./checks/asset-root";
+import { checkBarrelDiscipline } from "./checks/barrel-discipline";
 import { findBarrelTarget } from "./checks/barrel-parse";
 import { checkBundle, checkNodeExports, hasEsbuild } from "./checks/bundle";
 import { checkBundleShadows } from "./checks/bundle-shadow";
@@ -46,6 +47,7 @@ import { checkNamespaceGraph } from "./checks/namespace-graph";
 import { checkNoBuild } from "./checks/no-build";
 import { checkPackaging } from "./checks/packaging";
 import { playwrightServerStatus } from "./checks/playwright-server";
+import { checkReachableFiles } from "./checks/reachable-files";
 import { checkSecretsBoundary } from "./checks/secrets-boundary";
 import { checkSecretsConfig } from "./checks/secrets-config";
 import { checkServiceWorker } from "./checks/service-worker";
@@ -73,12 +75,12 @@ import type { CssSourcesCheckOptions } from "./checks/types";
 import type { CssTokensCheckOptions } from "./checks/types";
 import type { FadedTextCheckOptions } from "./checks/types";
 import type { DesignScaleCheckOptions } from "./checks/types";
-import type { DeclaredImportsCheckOptions, UnusedExportsCheckOptions } from "./checks/types";
+import type { DeclaredImportsCheckOptions, ReachableFilesCheckOptions, UnusedExportsCheckOptions } from "./checks/types";
 import type { DeployUnarmedCheckOptions } from "./checks/types";
 import type { DevBoundaryCheckOptions } from "./checks/types";
 import type { DevBundleCheckOptions } from "./checks/types";
 import type { DocSymbolsCheckOptions } from "./checks/types";
-import type { ExportsCheckOptions } from "./checks/types";
+import type { BarrelDisciplineCheckOptions, ExportsCheckOptions } from "./checks/types";
 import type { ExposureCheckOptions } from "./checks/types";
 import type { ImportBoundaryCheckOptions } from "./checks/types";
 import type { JsxCheckOptions } from "./checks/types";
@@ -471,6 +473,11 @@ export function createExportsStep(config: ExportsCheckOptions, options: StepOpti
   return createCheckStep("validate-exports", () => checkExports(config), options);
 }
 
+/** Fails a `mod.ts` that re-exports outside its own namespace, exports a symbol twice, or is an unpublished barrel its importers skip. @public */
+export function createBarrelDisciplineStep(config: BarrelDisciplineCheckOptions, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-barrel-discipline", () => checkBarrelDiscipline(config), options);
+}
+
 /** Fails each public name or subpath changed since `HEAD` that the changelog's `[Unreleased]` body does not name. @public */
 export function createChangelogCoverageStep(config: ChangelogCoverageCheckOptions, options: StepOptions = {}): CheckStep {
   // No watches: it reads every `exports` target, of any name, and git's HEAD, which no path list bounds.
@@ -695,6 +702,21 @@ export function createStubGlobalsStep(config: StubGlobalsCheckOptions, options: 
 export function createDeclaredImportsStep(config: DeclaredImportsCheckOptions, options: StepOptions = {}): CheckStep {
   return createCheckStep("validate-declared-imports", () => checkDeclaredImports(config), options, {
     watches: [...deriveSourceWatches(config.sources), "package.json", "tsconfig*.json"],
+  });
+}
+
+/** Fails a source file no declared entry point reaches: the package manifests, worker configs, lint plugins, config loaders, tests, Playwright projects and tsconfig programs. @public */
+export function createReachableFilesStep(config: ReachableFilesCheckOptions, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-reachable-files", () => checkReachableFiles(config), options, {
+    watches: [
+      ...deriveSourceWatches(config.sources),
+      "package.json",
+      "tsconfig*.json",
+      ".oxlintrc.json",
+      "wrangler.json*",
+      "wrangler.toml",
+      ...(config.playwrightConfigs ?? ["playwright.config.ts"]),
+    ],
   });
 }
 

@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { nonceKey } from "../../security/nonce";
 import { v } from "../../validation/validation";
-import { defineAssetsConfig, loadConfig } from "./config";
+import { DEFAULT_ASSETS_CONFIG, defineAssetsConfig, loadConfig } from "./config";
 import type { AssetsConfig } from "./types";
 import { AssetsConfigSchema } from "./types";
 
@@ -135,6 +135,15 @@ describe("loadConfig()", () => {
     const root = appRoot("export default {};");
 
     await expect(loadConfig({ root })).rejects.toThrow("has no `assetsConfig` export");
+  });
+
+  it("reads `DEFAULT_ASSETS_CONFIG` when no `configPath` is given", async () => {
+    const root = mkdtempSync(join(tmpdir(), "forge-assets-config-"));
+    roots.push(root);
+    mkdirSync(join(root, DEFAULT_ASSETS_CONFIG, ".."), { recursive: true });
+    writeFileSync(join(root, DEFAULT_ASSETS_CONFIG), 'export const assetsConfig = { paths: { publicDir: "from-default" } };', "utf-8");
+
+    expect((await loadConfig({ root })).paths.publicDir).toBe(join(root, "from-default"));
   });
 
   it("names the default path when no asset config is there", async () => {

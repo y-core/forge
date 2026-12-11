@@ -9,7 +9,7 @@ import type { CheckResult, Finding } from "../types";
 import { findBarrelTarget, findPublicSymbols } from "./barrel-parse";
 import { findLoadedConfigExport } from "./config-files";
 import { resolveModuleResolution } from "./module-resolution";
-import { parseImportBindings, resolveSpecifierFiles } from "./namespace-graph-parse";
+import { findSpecifierPrefixFiles, parseImportBindings, resolveSpecifierFiles } from "./namespace-graph-parse";
 import { createSuppressionReader, resolveSources, unresolvedSourceEntries } from "./source-scan";
 import type { DefaultExportPolicy, SourceFile, UnusedExport, UnusedExportsCheckOptions } from "./types";
 import {
@@ -122,8 +122,12 @@ export function measureUnusedExports(config: UnusedExportsCheckOptions): Result<
   const judged = new Set(
     files.filter(({ path, source }) => !path.endsWith(".d.ts") && !isGeneratedModule(source) && !isInSeparateProgram(path)).map(({ path }) => path),
   );
+  const paths = files.map(({ path }) => path);
   const modules = files.map((file) =>
-    linkModule(file, parseImportBindings(file.source), (specifier) => resolveSpecifierFiles(resolution.data, { file: file.path, specifier })),
+    linkModule(file, parseImportBindings(file.source), (specifier, form) => {
+      const site = { file: file.path, specifier };
+      return form === "dynamic-prefix" ? findSpecifierPrefixFiles(resolution.data, site, paths) : resolveSpecifierFiles(resolution.data, site);
+    }),
   );
   const sources = new Map(files.map(({ path, source }) => [path, source]));
   const unused = findUnusedExports(modules, { roots: publishedRoots(config), judged });

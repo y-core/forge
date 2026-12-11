@@ -1,12 +1,13 @@
 import { isManagedObject } from "../../../storage/db/schema";
 import { INVENTORY_SELECT, toSchemaObjects } from "../../../storage/db/schema";
+import type { SchemaObject } from "../../../storage/db/types";
 import { CliError } from "../../cli/errors";
 import { queryRows } from "../d1";
 import { clearLocalState } from "../home";
 import { copyTargetSchema } from "../migrate/analysis";
 import { describeSchemaDifference, readSchemaModel } from "../schema/introspect";
 import { acquireScratchLock } from "../schema/scratch";
-import type { DbRunContext, Home, SchemaObject, Seed } from "../types";
+import type { DbRunContext, Home, Seed } from "../types";
 import { seedEnvValues } from "./files";
 
 const ROW_CONSTRAINT = /\(extended: SQLITE_CONSTRAINT_(?:FOREIGNKEY|UNIQUE|NOTNULL|CHECK)\)/;

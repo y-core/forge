@@ -16,9 +16,14 @@ function asFixtures(value: unknown, path: string): Readonly<Record<string, strin
   return value as Readonly<Record<string, string>>;
 }
 
+/** The fixtures module committed beside a secrets declaration. @internal */
+export function deriveSecretFixturesPath(module: string = SECRETS_MODULE_DEFAULT): string {
+  return join(dirname(module), FIXTURES_FILE);
+}
+
 /** Loads the committed `secrets.fixtures.ts` beside the secrets declaration, resolved from the wrangler config's directory, or `undefined` when there is none. @public */
 export async function loadSecretFixtures(configPath: string, module?: string): Promise<Readonly<Record<string, string>> | undefined> {
-  const path = join(dirname(module ?? SECRETS_MODULE_DEFAULT), FIXTURES_FILE);
+  const path = deriveSecretFixturesPath(module);
   const loaded = await loadConfigModule<unknown>({
     root: dirname(resolve(configPath)),
     path,

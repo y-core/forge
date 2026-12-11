@@ -2,19 +2,10 @@ import { cachePendingUntilRejected } from "../../context/env-memo";
 import { KEY_RING_KEY_ID_LENGTH, KEY_RING_KID_BYTES } from "../../crypto/keyring/ring";
 import { resolveKeyRingKey } from "../../crypto/keyring/subkey";
 import type { KeyRing } from "../../crypto/keyring/types";
-import {
-  AEAD_NONCE_BYTES,
-  aeadNonce,
-  aeadOpen,
-  aeadSeal,
-  base64urlDecode,
-  base64urlEncode,
-  concatBytes,
-  hmacSign,
-  randomBytes,
-  utf8Decode,
-  utf8Encode,
-} from "../../crypto/primitives/mod";
+import { AEAD_NONCE_BYTES, aeadNonce, aeadOpen, aeadSeal } from "../../crypto/primitives/aead";
+import { base64urlDecode, base64urlEncode } from "../../crypto/primitives/base64";
+import { concatBytes, randomBytes, utf8Decode, utf8Encode } from "../../crypto/primitives/bytes";
+import { hmacSign } from "../../crypto/primitives/hmac";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
 import { AUTH_STAND_IN_TTL_MS } from "../config";

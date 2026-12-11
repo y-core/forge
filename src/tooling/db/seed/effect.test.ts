@@ -1,13 +1,14 @@
 import { describe, expect, it } from "bun:test";
 
 import { INVENTORY_SELECT, toSchemaObjects } from "../../../storage/db/schema";
+import type { SchemaObject } from "../../../storage/db/types";
 import type { WranglerConfig } from "../../cf/types";
 import { stylePlain } from "../../term/color";
 import { createFakeDbIo, schemaModelRows } from "../db.fixture";
 import type { FakeDbIo } from "../db.fixture";
 import { appHome } from "../home";
 import { schemaModelSelects } from "../schema/introspect";
-import type { DbConfig, DbRunContext, Home, SchemaObject, Seed } from "../types";
+import type { DbConfig, DbRunContext, Home, Seed } from "../types";
 import { isRowConstraintRefusal, isSchemaWritingProgram, refuseSchemaChangingSeeds, seedName } from "./effect";
 
 const COPY = "/app/.forge/scratch/compose/seed";

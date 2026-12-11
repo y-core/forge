@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { configExportName } from "../../../src/tooling/cli/config-module";
 import { gateFixtureRoot } from "../../../src/tooling/gate/checks/gate.fixture";
 import { defineRules } from "./define";
-import { loadRuleSources, registerTrees, listRuleDocuments } from "./load";
+import { DEFAULT_RULES_FILE, loadRuleSources, registerTrees, listRuleDocuments } from "./load";
 
 const definePath = resolve(import.meta.dir, "define.ts");
 
@@ -66,8 +66,8 @@ describe("loadRuleSources()", () => {
     expect(loadRuleSources({ root, trees: ["shared", "libs"], canonRulesRoot: join(root, "rules") })).toEqual({ ok: true, data: [] });
   });
 
-  it("reads config/rules.config.ts as the repository's own source", () => {
-    const root = fixture({ "config/rules.config.ts": `export const rules = [${ENTRY}];\n` });
+  it("reads `DEFAULT_RULES_FILE` as the repository's own source when `rulesFile` names none", () => {
+    const root = fixture({ [DEFAULT_RULES_FILE]: `export const rules = [${ENTRY}];\n` });
 
     const loaded = loadRuleSources({ root, trees: ["shared"], canonRulesRoot: join(root, "rules") });
 

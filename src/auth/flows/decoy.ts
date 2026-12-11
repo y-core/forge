@@ -1,4 +1,6 @@
-import { base64urlEncode, randomBytes, sha256 } from "../../crypto/primitives/mod";
+import { base64urlEncode } from "../../crypto/primitives/base64";
+import { randomBytes } from "../../crypto/primitives/bytes";
+import { sha256 } from "../../crypto/primitives/digest";
 import { AUTH_OTP_GUESS_CEILING, AUTH_OTP_GUESS_WINDOW_MS, AUTH_OTP_MAX_PENDING } from "../config";
 import { sealAuthStandInToken, decodeAuthToken, encodeAuthToken } from "../keys/token";
 import type { AuthOtpGuessBudget, AuthWriteOrigin } from "../types";

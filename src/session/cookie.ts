@@ -1,5 +1,5 @@
 import { signWithKeyRing, verifyWithKeyRing } from "../crypto/keyring/sign";
-import { base64DecodeCanonicalOrNull, base64Encode } from "../crypto/primitives/mod";
+import { base64DecodeCanonicalOrNull, base64Encode } from "../crypto/primitives/base64";
 import {
   COOKIE_ATTRIBUTES_DEFAULT,
   decodePayload,

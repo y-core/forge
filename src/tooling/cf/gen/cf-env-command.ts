@@ -26,7 +26,8 @@ import {
 import { DEFAULT_OPTIONS } from "./cf-env-registry";
 import type { Entry, GenOptions } from "./types";
 
-const ENV_CONFIG_DEFAULT = "config/env.config.ts";
+/** Where `forge cf gen env` looks for its host-policy module when `--config` names none. @internal */
+export const ENV_CONFIG_DEFAULT = "config/env.config.ts";
 
 const GEN_ENV_FLAGS = {
   wrangler: { type: "string", description: "Path to the wrangler config. Defaults to wrangler.json, else wrangler.jsonc, as wrangler reads" },

@@ -3,7 +3,8 @@ import { join } from "node:path";
 
 import { CliError } from "../../cli/errors";
 
-const WRANGLER_CONFIG_NAMES = ["wrangler.json", "wrangler.jsonc", "wrangler.toml"] as const;
+/** The wrangler config file names, in the order wrangler reads them. @internal */
+export const WRANGLER_CONFIG_NAMES = ["wrangler.json", "wrangler.jsonc", "wrangler.toml"] as const;
 
 /** The wrangler config a verb reads under `root`, relative to it and found as wrangler looks, or null when none is there. @internal */
 export function findWranglerConfig(root: string, named: string | undefined): string | null {

@@ -1,6 +1,8 @@
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
-import { AEAD_NONCE_BYTES, AEAD_TAG_BYTES, aeadNonce, aeadOpen, aeadSeal, base64urlDecode, base64urlEncode, concatBytes } from "../primitives/mod";
+import { AEAD_NONCE_BYTES, AEAD_TAG_BYTES, aeadNonce, aeadOpen, aeadSeal } from "../primitives/aead";
+import { base64urlDecode, base64urlEncode } from "../primitives/base64";
+import { concatBytes } from "../primitives/bytes";
 import { assertAppKeyRing, KEY_RING_DOMAIN, KEY_RING_KEY_ID_LENGTH, KEY_RING_KID_BYTES } from "./ring";
 import { resolveKeyRingKey } from "./subkey";
 import type { AtRestBinding, AtRestOpened, AtRestRefusal, KeyRing, KeyRingDomain } from "./types";

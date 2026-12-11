@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import type { SchemaObject } from "../types";
+import type { SchemaObject } from "../../../storage/db/types";
 import { schemaFingerprint } from "./fingerprint";
 
 function object(type: string, name: string, sql: string | null = `CREATE ${type} ${name}`): SchemaObject {

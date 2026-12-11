@@ -1,4 +1,6 @@
-import { base32Encode, randomBytes, sha256 } from "../../crypto/primitives/mod";
+import { base32Encode } from "../../crypto/primitives/base32";
+import { randomBytes } from "../../crypto/primitives/bytes";
+import { sha256 } from "../../crypto/primitives/digest";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
 import { AUTH_RECOVERY_CODE_BYTES, AUTH_RECOVERY_CODE_COUNT, AUTH_TOTP_LOCKOUT_MS, AUTH_TOTP_MAX_ATTEMPTS } from "../config";

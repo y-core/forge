@@ -412,6 +412,19 @@ describe("checkExports() — barrels, files[] and assets the map never names", (
     expect(await messages(tree, { exports: { "./x": "./src/x/mod.ts" }, files: ["src"], sealedInternal: ["src/y/mod.ts"] })).toEqual([]);
   });
 
+  it.each([
+    ["export *", 'export * from "./thing";\n'],
+    ["export type *", 'export type * from "./thing";\n'],
+  ])("reports a star re-export (`%s`) in a sealed-internal barrel, against that barrel", async (_kind, barrel) => {
+    const tree = { "src/x/mod.ts": TYPE_BARREL, "src/x/thing.ts": THING, "src/y/mod.ts": barrel, "src/y/thing.ts": THING };
+
+    expect((await run(tree, { exports: { "./x": "./src/x/mod.ts" }, files: ["src"], sealedInternal: ["src/y/mod.ts"] })).findings).toEqual([
+      createFailure("contains a banned star re-export (`export *`, `export * as ns`, or `export type *`) — use explicit named exports", {
+        file: "src/y/mod.ts",
+      }),
+    ]);
+  });
+
   it("reports a files entry that is not on disk, and passes over a negated one", async () => {
     expect(await messages({ "src/x/thing.ts": THING }, { files: ["src", "!src/**/*.test.ts", "dist"] })).toEqual([
       "files[]: dist does not exist on disk",

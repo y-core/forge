@@ -1,4 +1,4 @@
-import { base64urlEncode } from "../../crypto/primitives/mod";
+import { base64urlEncode } from "../../crypto/primitives/base64";
 import { unwrapEcdsaSignature } from "./der";
 import type { CosePublicKey } from "./types";
 import type { MlDsaAlgorithmName } from "./types";

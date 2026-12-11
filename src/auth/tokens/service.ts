@@ -1,4 +1,5 @@
-import { randomBytes, sha256 } from "../../crypto/primitives/mod";
+import { randomBytes } from "../../crypto/primitives/bytes";
+import { sha256 } from "../../crypto/primitives/digest";
 import { err, ok } from "../../result/result";
 import { AUTH_ACCESS_TOKEN_MAX_LIFETIME_MS, AUTH_ACCESS_TOKEN_USE_INTERVAL_MS } from "../config";
 import { resolveAuthLimit } from "../limits";

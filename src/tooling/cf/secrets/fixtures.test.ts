@@ -3,9 +3,18 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { loadSecretFixtures } from "./fixtures";
+import { deriveSecretFixturesPath, loadSecretFixtures } from "./fixtures";
 
 const authWeb = join(import.meta.dir, "../../../../tests/fixtures/auth-web/wrangler.jsonc");
+
+describe("deriveSecretFixturesPath", () => {
+  it("names the fixtures module beside the default declaration, or beside the one given", () => {
+    expect([deriveSecretFixturesPath(), deriveSecretFixturesPath("app/secrets.ts")]).toEqual([
+      "src/app/secrets.fixtures.ts",
+      "app/secrets.fixtures.ts",
+    ]);
+  });
+});
 
 describe("loadSecretFixtures", () => {
   it("loads the committed secrets.fixtures.ts beside the default declaration", async () => {

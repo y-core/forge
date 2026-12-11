@@ -22,8 +22,9 @@ A central-mode app composes only `@y-core/forge/auth/relying/schema.sql`, which 
 ([`AUTH_CENTRAL.md`][ac-1] §1). Register the app as a client on the auth host with its callback, `https://<your origin>/auth/callback`, as a
 redirect URI, and the page a sign-out lands on as a post-logout URI. Then mount central mode with `createAuthRelying`, as below.
 
-`registerAuthRelying` generates the PKCE pair itself. `generatePkceVerifier` and `derivePkceChallenge` stay exported for an app that drives
-`/authorize` by hand; the challenge method is always `S256`, and the auth host refuses `plain` ([`AUTH_CENTRAL.md`][ac-2] §2).
+`registerAuthRelying` generates the PKCE pair itself. For an app that drives `/authorize` by hand, `@y-core/forge/auth` exports
+`generatePkceVerifier` and `derivePkceChallenge`; the challenge method is always `S256`, and the auth host refuses `plain`
+([`AUTH_CENTRAL.md`][ac-2] §2).
 
 ## Mounting central mode with `createAuthRelying`
 

@@ -251,7 +251,7 @@ createExportsStep({
   exports: pkg.exports,
   files: pkg.files,
   browserOnly: [],
-  sealedInternal: ["src/crypto/primitives/mod.ts"],
+  sealedInternal: ["src/internal/mod.ts"],
 });
 ```
 
@@ -369,6 +369,71 @@ backlog. Without `baseline`, every unused export fails.
 module's `fixtures` export is one such export. A `define*` config export that its loader reads by name needs no marker.
 
 [`FORGE_STRUCTURE.md`][fs-11a] §11a rules on what counts as a use and what is exempt.
+
+---
+
+## Holding each barrel to its own files
+
+`createBarrelDisciplineStep` fails a `mod.ts` that re-exports a file it does not own, that exports one symbol under two names, or that exports a
+symbol another barrel exports too. It also fails an unpublished `mod.ts` that its importers skip. List it in your `static` tier:
+
+```ts
+// config/steps.config.ts
+import { createBarrelDisciplineStep } from "@y-core/forge/tooling/gate";
+
+createBarrelDisciplineStep({ root: ROOT, packageName: pkg.name, exports: pkg.exports, sources: ["src"] });
+```
+
+`sources` defaults to `["src"]`. Pass `packageName` so that an import through your own package name resolves to the file it names.
+
+**If a barrel re-exports a file it does not own, export the names from the barrel that does, and drop them here.** A barrel owns the files under
+its directory that no deeper `mod.ts` claims. A name that the barrel's own file passes on from another namespace fails the same way, so move the
+re-export rather than routing it through a leaf. A package re-export, such as `@remix-run/headers`, passes.
+
+**If one barrel exports a symbol under two names, keep one name.** `export const A = B;` counts as a second name for `B` here.
+
+**If two barrels export one symbol, drop it from the barrel that the finding is on.** The barrel that owns the symbol's file keeps it, and the
+finding names that barrel.
+
+**If an unpublished barrel fails, delete it and point each importer at the file it uses.** It fails when a module outside its directory imports
+one of its files directly, or when no module outside its directory imports it. A test's import does not count either way.
+
+A star re-export in a barrel itself is `createExportsStep`'s finding, not this step's. A star re-export in one of the barrel's own files is
+followed, so a name it passes on from a file the barrel does not own fails here as if it were passed on by name. [`FORGE_STRUCTURE.md`][fs-11c]
+§11c rules on what a barrel may export.
+
+---
+
+## Failing a file nothing loads
+
+`createReachableFilesStep` fails a module under `sources` that no entry point reaches. It reads the entry points from the files that declare
+them, so you list only what no such file states. List it in your `static` tier:
+
+```ts
+// config/steps.config.ts
+import { createReachableFilesStep, DEFAULT_STEPS_CONFIG } from "@y-core/forge/tooling/gate";
+
+createReachableFilesStep({ root: ROOT, sources: ["src", "tests", "config"], appModules: [DEFAULT_STEPS_CONFIG] });
+```
+
+**Each app root declares its own entry points.** An app root is `root`, and every directory under `sources` that holds a `package.json` or a
+wrangler config. The step reads the root's `package.json` targets and scripts, its wrangler `main`, and its `.oxlintrc.json` `jsPlugins`. Every
+test, each Playwright config and the files its projects select, and each tsconfig's named files and `.d.ts` files are entry points too.
+
+**If a loader imports a module by a default path, name the path in `appModules`.** Each entry is relative to every app root. Four default
+paths are published, so you import them rather than spell them: `DEFAULT_STEPS_CONFIG` from `@y-core/forge/tooling/gate`,
+`DEFAULT_RELEASE_CONFIG` from `@y-core/forge/tooling/release`, `DEFAULT_FEATURE_MANIFEST` from `@y-core/forge/tooling/curate` and
+`SECRETS_MODULE_DEFAULT` from `@y-core/forge/tooling/cf`. Spell any other default path as a string. Use `loadedDirectories` for a directory a
+loader imports whole, and `listEntries` for files a tool reads from a list of its own.
+
+**If a test loads a file by a path the step cannot read, mark the file.** Put
+`/* dead-code-allow: unreachable-file — <what loads it> */` on its first line, and name the loader in the reason. The step fails the marker once
+an entry point reaches the file, so delete it then.
+
+**If the step cannot read a declaration, it fails.** A wrangler TOML config is one such declaration, because the step reads only JSON and JSONC.
+So is a Playwright config that throws when it is imported.
+
+[`FORGE_STRUCTURE.md`][fs-11d] §11d rules on the entry points and the marker.
 
 ---
 
@@ -790,6 +855,8 @@ that row yourself, or add the module's path to the table's `inputs`.
 [fc-1d]: ../../../warden/canon/apps/FORGE_CONSUMPTION.md#1d-the-gate-steps-are-a-capability-too
 [fc-2b]: ../../../warden/canon/apps/FORGE_CONSUMPTION.md#2b-never-reach-into-node_modules
 [fs-11a]: ../../../docs/FORGE_STRUCTURE.md#11a-an-unused-export-fails-the-gate
+[fs-11c]: ../../../docs/FORGE_STRUCTURE.md#11c-a-barrel-re-exports-only-its-own-files
+[fs-11d]: ../../../docs/FORGE_STRUCTURE.md#11d-a-file-no-entry-point-reaches-fails
 [lint-readme]: ../lint/README.md
 [n-5i]: ../../../docs/NAMESPACES.md#5i-dev-only-relaxations-live-in-relax
 [relax-readme]: ../../relax/README.md

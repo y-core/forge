@@ -1,12 +1,8 @@
-import {
-  base32Encode,
-  base64urlDecodeOrNull,
-  base64urlEncode,
-  hotpCode,
-  randomBytes,
-  timingSafeEqual,
-  totpCounter,
-} from "../../crypto/primitives/mod";
+import { base32Encode } from "../../crypto/primitives/base32";
+import { base64urlDecodeOrNull, base64urlEncode } from "../../crypto/primitives/base64";
+import { randomBytes } from "../../crypto/primitives/bytes";
+import { hotpCode, totpCounter } from "../../crypto/primitives/hotp";
+import { timingSafeEqual } from "../../crypto/primitives/timing";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
 import { AUTH_FACTOR_GUESS_CEILING, AUTH_TOTP_DIGITS, AUTH_TOTP_LOCKOUT_MS, AUTH_TOTP_MAX_ATTEMPTS, AUTH_TOTP_PERIOD_SECONDS } from "../config";

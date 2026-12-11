@@ -1,6 +1,6 @@
 ---
 title: Forge Structure
-description: "Forge's own structural rulings: the TypeScript program, optional build peers, CSS source scanning, thin facades, no pre-1.0 shims, where types and fixtures live, and how exports are named and used."
+description: "Forge's own structural rulings: the TypeScript program, build peers, CSS scanning, thin facades, no pre-1.0 shims, where types and fixtures live, exports, barrels and reachable files."
 audience: internal
 ---
 
@@ -8,13 +8,15 @@ audience: internal
 
 > Owns how forge applies the canon's structural principles to its own source: what the TypeScript program lets source and tooling see, how the
 > optional build peers are reached, where CSS source scanning stops, which facades are thin pass-throughs, why no pre-1.0 release ships a
-> compatibility shim, where types, test fixtures and stylesheet comments go, and when an export may stand.
+> compatibility shim, where types, test fixtures and stylesheet comments go, when an export may stand, what a barrel may re-export, and
+> when a file is reached.
 >
-> Reader: a contributor who changes forge's TypeScript program, its build peers, a facade, an export or a stylesheet.
+> Reader: a contributor who changes forge's TypeScript program, its build peers, a facade, an export, a barrel or a stylesheet.
 >
 > Defers to: [`LIBRARY_ARCHITECTURE.md`][la] for the structural principles themselves — facade over dependencies, runtime-only, demand
 > composition and the Workers runtime model; [`NAMESPACES.md`][n-4] §4 for the leaf/integration classification; [`CODE_RULES.md`][cr] for
-> the coding rules; [`TEST_RUNNERS.md`][tr-6] §6 for the gate that never builds the library; `tsconfig.json` for the compiler configuration.
+> the coding rules; [`NAMESPACE_DESIGN.md`][nd-1a] §1 for the barrel rules; [`TEST_RUNNERS.md`][tr-6] §6 for the gate that never builds the
+> library; `tsconfig.json` for the compiler configuration.
 
 ---
 
@@ -38,6 +40,8 @@ audience: internal
 - §11 Exports are named and imported by name: which defaults stand, and why source imports no module whole
 - §11a An unused export fails the gate: what counts as a use, what is exempt, and the opt-out marker
 - §11b The unused-exports baseline only tightens: who writes it, and why a stale entry fails
+- §11c A barrel re-exports only its own files: which files a barrel owns, one name and one barrel per symbol, and the unpublished barrel
+- §11d A file no entry point reaches fails: the entry points and where each is declared, and the opt-out marker
 
 ---
 
@@ -305,6 +309,74 @@ validate-unused-exports --fix` drops the names that are now used or gone and run
 refuses to add it and names it: use, unexport or delete it instead. With no file, the fixer writes every unused export, so deleting the file resets
 the backlog, and a reviewer reads a regenerated baseline as an addition.
 
+### 11c. A barrel re-exports only its own files
+
+**A barrel here is any `mod.ts` under `src/` or `warden/src/`, published or not.** A published entry under another name, such as
+`src/testing/form.ts`, is not one, so a symbol may sit on its barrel and on a node-bundle subpath at once ([`NAMESPACES.md`][n-3c] §3c). A barrel
+owns the files under its directory that no deeper `mod.ts` claims: the owner of a file is the barrel whose directory is the longest prefix of its
+path.
+
+<!-- rule:forge-barrel-own-files --> A barrel that passes on another namespace's file publishes that namespace's names under its own subpath. A
+consumer then cannot tell which namespace a name belongs to, and the owner cannot change it without breaking the borrower. So the step follows each
+name a barrel exports back to its origin, through `export … from`, an import that a local `export { … }` passes on, and `export default <name>`.
+A re-export of a file the barrel does not own fails, whether it climbs with `../` or reaches into a child barrel's directory, and so does a
+relative specifier that resolves to no file. A name that one of the barrel's own files passes on from a file it does not own fails too. The walk
+stops at a declaration, and `export const A = B;` counts as one, so a file may give its own name to a value it imports. A package specifier such
+as `@remix-run/headers` is the facade rule ([`LIBRARY_ARCHITECTURE.md`][la-4a] §4a) and passes. A package specifier that resolves into the
+repository, through the package's own name, an `imports` entry or a tsconfig alias, is judged as the file it resolves to.
+
+<!-- rule:forge-barrel-one-name --> A second name for one symbol splits its uses across two spellings, so a search for either misses the rest. The
+identity walk here also follows `export const A = B;`, so a constant re-exported under a new name is the same symbol as the one it copies.
+
+<!-- rule:forge-barrel-one-barrel --> Two barrels that publish one symbol give a consumer two import paths for it, and each later change has to keep
+both in step. The barrel that owns the symbol's module keeps it, and every other barrel gets the finding. Where no barrel in the group owns the
+module, as for a package's symbol, the first barrel by path keeps it.
+
+<!-- rule:forge-unpublished-barrel-used --> A barrel is the published surface, not a convenience index
+([`NAMESPACE_DESIGN.md`][nd-1a] §1a). An unpublished barrel stands only as a sealed one that its importers go through
+([`NAMESPACE_DESIGN.md`][nd-1c] §1c), so the step fails it when a non-test module outside its directory imports one of its files directly, or
+when no such module imports it at all. The fix is to delete the barrel and point each importer at the file it uses. A published barrel
+whose files other namespaces import directly does not fail: inside forge, a namespace imports another's leaf files, never its barrel
+([`NAMESPACE_DESIGN.md`][nd-2] §2).
+
+**What the step does not judge.** A barrel's own star re-export is skipped here, because [`NAMESPACE_DESIGN.md`][nd-1b] §1b bans it and
+`validate-exports` holds that ban. A star re-export in one of the barrel's own files is followed instead, so a name it passes on from a file the
+barrel does not own fails as if it were passed on by name. A barrel's own `import` statements and code are outside the step, which reads only
+what a barrel exports.
+
+`src/tooling/gate/checks/barrel-discipline.ts` and `barrel-discipline-parse.ts` own the rule as enforced ([`SOURCE_OF_TRUTH.md`][sot-2b] §2b).
+
+### 11d. A file no entry point reaches fails
+
+<!-- rule:forge-reachable-file --> A file that nothing loads is code a reader keeps in mind and nobody runs. A tool that guesses the entry points
+reports every file loaded by path as unreachable, so `validate-reachable-files` reads forge's entry points from the files that
+declare them, and walks the import graph from there. An edge is an import, a re-export, a dynamic `import()`, a `require()`, and a
+`new URL("…", import.meta.url)` whose literal names a file by a relative path. A dynamic import with a template-literal prefix reaches every file
+under that prefix.
+
+| Entry point | Read from |
+| --- | --- |
+| A package's `exports`, `imports`, `bin` and `main` targets | The `package.json` of each app root: `root`, and every directory under `sources` that holds a `package.json` or a wrangler config |
+| A file a package script names | Each app root's `package.json` `scripts`, split into arguments |
+| A Worker's `main` | Each app root's wrangler config, `main` and each `env` scope's |
+| A lint plugin | Each app root's `.oxlintrc.json` `jsPlugins` |
+| A module a loader imports by its default path | `appModules`, relative to each app root; forge's step row in `config/steps.config.ts` passes the default-path constants that forge's loaders export |
+| A directory a loader imports whole | `loadedDirectories`: every non-test module under it; forge passes the canon rule tree, `rulesCanonRoot` |
+| A file a tool reads from its own list | `listEntries()`, called when the step runs; forge passes each eval task's accept files |
+| A test | Every file `isTestSource` matches |
+| A Playwright test | Each Playwright config the step names, `playwright.config.ts` by default: the config itself, its global setup and teardown, and every file a project selects through `testDir`, `testMatch` and `testIgnore` |
+| A file a TypeScript program names | Every `tsconfig*.json` at the root or under `sources`: its `files`, an `include` entry that names a file, and every `.d.ts` an `include` pattern covers |
+
+**A declaration the step cannot read fails**, because a module that only it declares would otherwise be reported as unreachable. That covers
+unparseable JSON, a wrangler TOML config, which forge does not read, a Playwright config that throws on import, and a `listEntries` that throws.
+
+<!-- rule:forge-unreachable-marker-current --> **`/* dead-code-allow: unreachable-file — <what loads it> */` on a file's first line opts it out.**
+The reason names the loader that the step cannot read, such as a test that bundles a fixture by path. A marked file is a root of its own, so what
+it imports counts as reached. A marker on a file that an entry point already reaches would hide the file once that import goes, so the step fails
+a marker on any file that the declared entry points reach without counting the marked files.
+
+`src/tooling/gate/checks/reachable-files.ts` and `reachable-files-parse.ts` own the rule as enforced ([`SOURCE_OF_TRUTH.md`][sot-2b] §2b).
+
 [bt-1]: ./BUILD_TOOLING.md#1-decisions-behind-the-toolingcli-namespace
 [bt-2a]: ./BUILD_TOOLING.md#2a-createreleasecommand--automated-release-workflow
 [bt-7]: ./BUILD_TOOLING.md#7-a-tooling-subpath-is-build-time-only
@@ -319,7 +391,12 @@ the backlog, and a reviewer reads a regenerated baseline as an addition.
 [la-3d]: ../warden/canon/libs/LIBRARY_ARCHITECTURE.md#3d-asset-scanning-stops-at-the-component-tier
 [la-4a]: ../warden/canon/libs/LIBRARY_ARCHITECTURE.md#4a-re-export-rules-for-facade-namespaces
 [la-4b]: ../warden/canon/libs/LIBRARY_ARCHITECTURE.md#4b-thin-pass-through-facades
+[n-3c]: ./NAMESPACES.md#3c-a-surface-node-loads-is-published-prebuilt
 [n-4]: ./NAMESPACES.md#4-classifying-a-namespace-as-leaf-or-integration
+[nd-1a]: ../warden/canon/libs/NAMESPACE_DESIGN.md#1a-one-modts-barrel-per-namespace
+[nd-1b]: ../warden/canon/libs/NAMESPACE_DESIGN.md#1b-export-star-ban
+[nd-1c]: ../warden/canon/libs/NAMESPACE_DESIGN.md#1c-what-the-export-gate-proves
+[nd-2]: ../warden/canon/libs/NAMESPACE_DESIGN.md#2-no-sibling-barrel-import-rule
 [sot-2b]: ./SOURCE_OF_TRUTH.md#2b-checks-own-the-rules-they-enforce
 [tr-1b]: ./TEST_RUNNERS.md#1b-custom-buntest-stub--no-bun-types
 [tr-2]: ./TEST_RUNNERS.md#2-co-located-test-files

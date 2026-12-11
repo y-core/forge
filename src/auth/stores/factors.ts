@@ -1,5 +1,5 @@
 import { KEY_RING_KID_BYTES } from "../../crypto/keyring/ring";
-import { base64urlDecode } from "../../crypto/primitives/mod";
+import { base64urlDecode } from "../../crypto/primitives/base64";
 import { err, ok } from "../../result/result";
 import { sql } from "../../storage/db/sql";
 import type { D1Client, SqlFragment } from "../../storage/db/types";

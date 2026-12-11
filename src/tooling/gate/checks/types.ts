@@ -604,6 +604,59 @@ export interface ExportsCheckOptions {
   assetDirs?: readonly { dir: string; extension: string }[];
 }
 
+/** What the barrel-discipline check walks: the `mod.ts` barrels under `sources`, judged against the package's `exports` map. @public */
+export interface BarrelDisciplineCheckOptions {
+  root: string;
+  exports: ExportsMap;
+  packageName?: string;
+  sources?: readonly string[];
+}
+
+/** A name a module exports as another binding of its own, by an export clause or default (`binding`) or by `export const` (`value`). @internal */
+export interface ExportAlias {
+  exported: string;
+  local: string;
+  line: number;
+  kind: "binding" | "value";
+}
+
+/** The module and name an export is traced back to; `external` when the module is a package rather than a file. @internal */
+export interface SymbolOrigin {
+  module: string;
+  name: string;
+  external: boolean;
+}
+
+/** How the origin trace reads a file's source and resolves an import specifier to the files it names. @internal */
+export interface OriginLookup {
+  read: (file: string) => string | undefined;
+  resolve: (file: string, specifier: string) => readonly string[];
+}
+
+/** One name a barrel exports: its re-export specifier and targets, where it is passed on from (`source`), and the symbol it is (`identity`). @internal */
+export interface BarrelEntry {
+  name: string;
+  line: number;
+  specifier: string | null;
+  targets: readonly string[];
+  source: SymbolOrigin;
+  identity: SymbolOrigin;
+}
+
+/** A barrel, whether the exports map publishes it, and every name it exports. @internal */
+export interface BarrelSurface {
+  barrel: string;
+  published: boolean;
+  entries: readonly BarrelEntry[];
+}
+
+/** A module outside an unpublished barrel's directory that imports a file the barrel owns, and the file it imports. @internal */
+export interface BarrelImporter {
+  file: string;
+  line: number;
+  target: string;
+}
+
 /** What the JSX check needs to know about the project. @public */
 export interface JsxCheckOptions {
   /** Repository root; every reported path is relative to it. */
@@ -658,6 +711,66 @@ export interface DeclaredImportsCheckOptions {
   root: string;
   /** Directories or files walked for modules, relative to `root`; a `!` entry drops a subtree. */
   sources: readonly string[];
+}
+
+/** Where an entry point is declared. @internal */
+export type EntryPointKind =
+  | "package-exports"
+  | "package-imports"
+  | "package-bin"
+  | "package-main"
+  | "package-script"
+  | "worker-main"
+  | "lint-plugin"
+  | "app-module"
+  | "loaded-directory"
+  | "listed"
+  | "test-source"
+  | "playwright"
+  | "tsconfig";
+
+/** A module a runtime or tool loads without another scanned module importing it. @internal */
+export interface EntryPoint {
+  /** Repo-relative path of the loaded module. */
+  file: string;
+  kind: EntryPointKind;
+  /** Repo-relative manifest, config or app root that declares it. */
+  declaredIn: string;
+}
+
+/** What `validateReachableFiles` judges: the modules, the entry files, the marked files and the import edges between them. @internal */
+export interface ReachableFilesInput {
+  judged: readonly string[];
+  entries: readonly string[];
+  marked: readonly string[];
+  edges: (file: string) => readonly string[];
+}
+
+type PlaywrightPatterns = string | RegExp | readonly (string | RegExp)[];
+
+/** The fields of a Playwright config that name the files it loads. @internal */
+export interface PlaywrightEntryConfig {
+  testDir?: string;
+  testMatch?: PlaywrightPatterns;
+  testIgnore?: PlaywrightPatterns;
+  globalSetup?: string | readonly string[];
+  globalTeardown?: string | readonly string[];
+  projects?: readonly { testDir?: string; testMatch?: PlaywrightPatterns; testIgnore?: PlaywrightPatterns }[];
+}
+
+/** What `checkReachableFiles` judges and the entry points it walks from. @public */
+export interface ReachableFilesCheckOptions {
+  root: string;
+  /** Directories or files whose every module must be reached, relative to `root`; a `!` entry drops a subtree. */
+  sources: readonly string[];
+  /** Modules a loader imports by default, relative to each app root: `root` and every directory under `sources` holding a `package.json` or a wrangler config. */
+  appModules?: readonly string[];
+  /** Directories, relative to `root`, whose every non-test module a loader imports. */
+  loadedDirectories?: readonly string[];
+  /** Further entry files relative to `root`, read when the step runs; a throw is reported as a finding. */
+  listEntries?: () => readonly string[];
+  /** Playwright config modules relative to `root`, each imported for its `default`. Defaults to `["playwright.config.ts"]`. */
+  playwrightConfigs?: readonly string[];
 }
 
 /** What the unused-exports check scans, and the published entries, lint config and baseline it reads. @public */
@@ -911,7 +1024,8 @@ export interface ImportedName {
 export type ImportBinding =
   | { form: "import" | "reexport"; line: number; specifier: string; names: readonly ImportedName[] }
   | { form: "reexport-all"; line: number; specifier: string; typeOnly: boolean }
-  | { form: "whole-module"; line: number; specifier: string };
+  | { form: "whole-module"; line: number; specifier: string }
+  | { form: "dynamic-prefix"; line: number; specifier: string };
 
 /** What a non-relative specifier resolves through: the `imports` map, the self-import subpaths and the tsconfig aliases. @internal */
 export interface ModuleResolution {
@@ -926,6 +1040,12 @@ export interface ModuleResolution {
 /** A specifier as written in one repo-relative file. @internal */
 export interface SpecifierSite {
   file: string;
+  specifier: string;
+}
+
+/** A `new URL("<specifier>", import.meta.url)` in a module, naming a file relative to it. @internal */
+export interface ModuleUrlRef {
+  line: number;
   specifier: string;
 }
 

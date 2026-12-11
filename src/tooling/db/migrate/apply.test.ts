@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
 
 import { INVENTORY_SELECT } from "../../../storage/db/schema";
+import type { SchemaObject } from "../../../storage/db/types";
 import { CfApiClientError } from "../../cf/api/types";
 import type { WranglerConfig } from "../../cf/types";
 import { CliError } from "../../cli/errors";
@@ -10,7 +11,7 @@ import { cfEnvelope, cfRefusal, composed, createFakeDbIo, onStdin, REMOTE_AUTH, 
 import type { FakeDbIo, FakeRestCall } from "../db.fixture";
 import { appHome } from "../home";
 import { formatComposeHeader } from "../schema/header";
-import type { DbConfig, DbRunContext, Home, LintFinding, Place, SchemaObject } from "../types";
+import type { DbConfig, DbRunContext, Home, LintFinding, Place } from "../types";
 import { lintPendingMigrations, readWranglerHistory, runMigrate } from "./apply";
 import { RECORDED_CHECKSUM_SELECT, recordMigrationSql } from "./checksum";
 import { migrationChecksum, migrationsDigest } from "./files";

@@ -1,3 +1,4 @@
+/* dead-code-allow: unreachable-file — harness-consumer.workerd.ts copies it out and runs it under node */
 import { explainPlan, openTestD1, hasIndexLookup } from "@y-core/forge/testing/d1";
 
 import { createPostsService, postsByUser } from "./posts-service.ts";

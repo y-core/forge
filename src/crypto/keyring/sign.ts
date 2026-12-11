@@ -1,4 +1,4 @@
-import { hmacSign, hmacVerify } from "../primitives/mod";
+import { hmacSign, hmacVerify } from "../primitives/hmac";
 import { assertAppKeyRing, HMAC_DOMAIN } from "./ring";
 import { resolveKeyRingKey } from "./subkey";
 import type { KeyRing, KeyRingDomain, KeyRingSignature, KeyRingVerdict } from "./types";

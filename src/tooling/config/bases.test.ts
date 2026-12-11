@@ -318,7 +318,7 @@ describe("forge's own sibling-barrel ban", () => {
     writeFileSync(join(app, path), text);
   }
 
-  it("refuses a barrel reached down from a parent directory as it refuses one reached up, and leaves a file's own barrel and the facades alone", () => {
+  it("refuses a barrel reached down from a parent directory as it refuses one reached up, and leaves a file's own barrel and the validation facade alone", () => {
     const run = spawnSync(join(root, "node_modules/.bin/oxlint"), ["--format", "unix", "-c", ".oxlintrc.json", "src", "warden"], {
       cwd: app,
       encoding: "utf8",
@@ -329,7 +329,13 @@ describe("forge's own sibling-barrel ban", () => {
       .map((line) => line.split(":").slice(0, 2).join(":"))
       .sort();
 
-    expect(flagged).toEqual(["src/arity.test.ts:1", "src/ui/core/button.ts:1", "src/ui/gallery.test.tsx:1", "warden/src/check.ts:1"]);
+    expect(flagged).toEqual([
+      "src/arity.test.ts:1",
+      "src/auth/nested.ts:1",
+      "src/ui/core/button.ts:1",
+      "src/ui/gallery.test.tsx:1",
+      "warden/src/check.ts:1",
+    ]);
   });
 
   it("exempts exactly the whole-surface specs `SURFACE_SPECS` names, and nothing else", () => {
@@ -388,7 +394,7 @@ describe("the shipped lint base's layer rules, over the workers-consumer app", (
     const { diagnostics } = JSON.parse(run.stdout) as { diagnostics: { filename: string; help?: string; labels: { span: { line: number } }[] }[] };
 
     expect(diagnostics.map(({ filename, labels, help }) => [filename, labels[0]?.span.line, help?.split(" ")[0]])).toEqual([
-      ["src/controllers/home.ts", 2, "[app-architecture-controller-imports-controller]"],
+      ["src/controllers/home.ts", 3, "[app-architecture-controller-imports-controller]"],
     ]);
   });
 

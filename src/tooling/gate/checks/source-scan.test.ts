@@ -23,6 +23,8 @@ import {
   resolveModuleFile,
   resolveSources,
   extractStringLiterals,
+  extractPlacedStringLiterals,
+  findLineAtIndex,
   unresolvedSourceEntries,
 } from "./source-scan";
 
@@ -338,6 +340,33 @@ describe("extractStringLiterals() — the literals a class check reads", () => {
       { line: 2, text: "flex" },
       { line: 3, text: "grid" },
     ]);
+  });
+});
+
+describe("extractStringLiterals() and extractPlacedStringLiterals() — the opening line of each literal", () => {
+  const many = Array.from({ length: 12 }, (_, i) => `const a${i} = "x${i}"; const b${i} = 'y${i}';`).join("\n");
+  const sources: { label: string; source: string }[] = [
+    { label: "more than 20 literals over more than 10 lines", source: many },
+    { label: "a template spanning three lines, followed by a string", source: 'const t = `one\ntwo\nthree`;\nconst s = "after";' },
+    { label: "a literal on line 1", source: '"first";\nconst x = 1;\nconst y = "third";' },
+  ];
+
+  it.each(sources)("gives each literal the line of its first character, for $label", ({ source }) => {
+    const placed = extractPlacedStringLiterals(source);
+
+    expect(placed.map(({ line }) => line)).toEqual(placed.map(({ start }) => findLineAtIndex(source, start)));
+    expect(extractStringLiterals(source)).toEqual(placed.map(({ line, text }) => ({ line, text })));
+  });
+
+  it("reads the literals of the three-line template and the string after it on lines 1 and 4", () => {
+    expect(extractStringLiterals('const t = `one\ntwo\nthree`;\nconst s = "after";')).toEqual([
+      { line: 1, text: "one\ntwo\nthree" },
+      { line: 4, text: "after" },
+    ]);
+  });
+
+  it("numbers 24 literals over 12 lines, two to a line", () => {
+    expect(extractPlacedStringLiterals(many).map(({ line }) => line)).toEqual(Array.from({ length: 24 }, (_, i) => Math.floor(i / 2) + 1));
   });
 });
 

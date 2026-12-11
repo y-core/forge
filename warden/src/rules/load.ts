@@ -54,10 +54,13 @@ function loadRuleEntries(file: string, label: string): Result<readonly RuleEntry
   return ok(entries as readonly RuleEntry[]);
 }
 
+/** Where a repository declares its own rules when `rulesFile` names none. @internal */
+export const DEFAULT_RULES_FILE = "config/rules.config.ts";
+
 /** The repository's rule file and every canon rule file under `trees`, read synchronously, or the first that fails to load. @public */
 export function loadRuleSources(options: RuleSourcesOptions): Result<RuleSource[], string> {
   const { root, trees } = options;
-  const rulesFile = options.rulesFile ?? "config/rules.config.ts";
+  const rulesFile = options.rulesFile ?? DEFAULT_RULES_FILE;
   const canonRulesRoot = options.canonRulesRoot ?? rulesCanonRoot;
   const sources: RuleSource[] = [];
 

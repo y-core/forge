@@ -20,7 +20,6 @@ export type {
   Migration,
   Place,
   SchemaDrift,
-  SchemaObject,
   Seed,
   SeedFixtureOptions,
   SeedFixtureOutcome,

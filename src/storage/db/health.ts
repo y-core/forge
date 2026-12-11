@@ -2,7 +2,8 @@ import type { Middleware } from "@remix-run/fetch-router";
 
 import { getAppContext } from "../../context/types";
 import type { AppContext } from "../../context/types";
-import { bytesToHex, sha256 } from "../../crypto/primitives/mod";
+import { bytesToHex } from "../../crypto/primitives/bytes";
+import { sha256 } from "../../crypto/primitives/digest";
 import { createLogger } from "../../logging/logger";
 import { loggerFor } from "../../logging/request-logger";
 import { serializeError } from "../../logging/serialize-error";

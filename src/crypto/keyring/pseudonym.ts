@@ -1,4 +1,4 @@
-import { bytesToHex } from "../primitives/mod";
+import { bytesToHex } from "../primitives/bytes";
 import { KEY_RING_DOMAIN } from "./ring";
 import { hmacUnderKeyRing } from "./sign";
 import type { KeyRing, KeyRingDomain, PseudonymRequest } from "./types";

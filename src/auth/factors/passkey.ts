@@ -1,4 +1,5 @@
-import { base64urlEncode, randomBytes } from "../../crypto/primitives/mod";
+import { base64urlEncode } from "../../crypto/primitives/base64";
+import { randomBytes } from "../../crypto/primitives/bytes";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
 import { AuthStoreError } from "../errors";

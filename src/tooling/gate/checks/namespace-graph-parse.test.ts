@@ -7,8 +7,10 @@ import {
   diffEdgeModules,
   findEnumerations,
   findOwningNamespace,
+  findSpecifierPrefixFiles,
   parseImportBindings,
   parseImports,
+  parseModuleUrls,
   parseStaticImports,
   publishedSubpaths,
   parseSpecifierPath,
@@ -213,7 +215,16 @@ describe("parseImportBindings() — the names each site takes", () => {
     expect(imported('await import("./x");')).toEqual([{ form: "whole-module", line: 1, specifier: "./x" }]);
     expect(imported("import(`./x`);")).toEqual([{ form: "whole-module", line: 1, specifier: "./x" }]);
     expect(imported('type M = typeof import("./x");')).toEqual([{ form: "whole-module", line: 1, specifier: "./x" }]);
-    expect(imported("import(`../http/${name}`);")).toEqual([{ form: "whole-module", line: 1, specifier: "../http/" }]);
+  });
+
+  it("reads a dynamic import or `require` of a template with a substitution as its static prefix", () => {
+    expect(imported("import(`../http/${name}`);")).toEqual([{ form: "dynamic-prefix", line: 1, specifier: "../http/" }]);
+    expect(imported("require(`./x/${a}`);")).toEqual([{ form: "dynamic-prefix", line: 1, specifier: "./x/" }]);
+  });
+
+  it("keeps a template without a substitution whole, and reads no site inside a template's text", () => {
+    expect(imported("import(`./x`);")).toEqual([{ form: "whole-module", line: 1, specifier: "./x" }]);
+    expect(imported('const s = `import("./y/${a}")`;')).toEqual([]);
   });
 
   it("reads a `require` call as the whole module, but not a method or a comment", () => {
@@ -275,6 +286,77 @@ describe("parseImportBindings() — the names each site takes", () => {
     expect(parseImportBindings(source).map((binding) => [binding.line, binding.specifier])).toEqual(
       parseImports(source).map((ref) => [ref.line, ref.specifier]),
     );
+  });
+});
+
+describe("parseModuleUrls() — the files a module names relative to itself", () => {
+  it("reads a double- or single-quoted first argument against `import.meta.url`", () => {
+    expect(parseModuleUrls('const w = new URL("./w.ts", import.meta.url);')).toEqual([{ line: 1, specifier: "./w.ts" }]);
+    expect(parseModuleUrls("const w = new URL('./w.ts', import.meta.url);")).toEqual([{ line: 1, specifier: "./w.ts" }]);
+  });
+
+  it("reports the literal's line when the arguments span three lines, with or without a trailing comma", () => {
+    expect(parseModuleUrls('const w = new URL(\n  "./w.ts",\n  import.meta.url,\n);')).toEqual([{ line: 2, specifier: "./w.ts" }]);
+    expect(parseModuleUrls('const w = new URL(\n  "./w.ts",\n  import.meta.url\n);')).toEqual([{ line: 2, specifier: "./w.ts" }]);
+  });
+
+  it("reads nothing against another base, without a base, or from a template with a substitution", () => {
+    expect(parseModuleUrls('new URL("./x", base);')).toEqual([]);
+    expect(parseModuleUrls('new URL("./x");')).toEqual([]);
+    expect(parseModuleUrls("new URL(`./${a}.ts`, import.meta.url);")).toEqual([]);
+  });
+
+  it("reads nothing inside a comment or a string", () => {
+    expect(parseModuleUrls('// new URL("./x", import.meta.url);')).toEqual([]);
+    expect(parseModuleUrls("const s = 'new URL(\"./x\", import.meta.url)';")).toEqual([]);
+  });
+
+  it("returns two sites in source order", () => {
+    expect(parseModuleUrls('new URL("./b", import.meta.url);\nnew URL("./a", import.meta.url);')).toEqual([
+      { line: 1, specifier: "./b" },
+      { line: 2, specifier: "./a" },
+    ]);
+  });
+});
+
+describe("findSpecifierPrefixFiles() — the files a template specifier's prefix can load", () => {
+  const files = [
+    "src/a/icons-a.ts",
+    "src/a/icons-b.ts",
+    "src/a/other.ts",
+    "src/a/x.ts",
+    "src/http/b.ts",
+    "src/http/a/c.ts",
+    "src/ui/z.ts",
+    "src/ui/core/y.ts",
+  ];
+  const resolution: ModuleResolution = {
+    root: "/nowhere",
+    imports: {},
+    published: new Map([
+      ["@scope/pkg/ui/core", "src/ui/core/y.ts"],
+      ["@scope/pkg/ui/z", "src/ui/z.ts"],
+      ["@scope/pkg/http", "src/http/b.ts"],
+      ["@scope/pkg/ui/gone", "src/ui/gone.ts"],
+    ]),
+    aliases: { root: "/nowhere", paths: {}, pathsBase: "/nowhere", baseUrl: null },
+  };
+  const prefixFiles = (specifier: string): readonly string[] => findSpecifierPrefixFiles(resolution, { file: "src/a/x.ts", specifier }, files);
+
+  it("returns every listed file under a relative directory prefix", () => {
+    expect(prefixFiles("../http/")).toEqual(["src/http/a/c.ts", "src/http/b.ts"]);
+  });
+
+  it("returns only the files whose name the prefix opens", () => {
+    expect(prefixFiles("./icons-")).toEqual(["src/a/icons-a.ts", "src/a/icons-b.ts"]);
+  });
+
+  it("returns the listed published targets under a self-import prefix", () => {
+    expect(prefixFiles("@scope/pkg/ui/")).toEqual(["src/ui/core/y.ts", "src/ui/z.ts"]);
+  });
+
+  it("returns nothing for an external prefix or one that climbs above the root", () => {
+    expect([prefixFiles("lodash/"), prefixFiles("../../../")]).toEqual([[], []]);
   });
 });
 

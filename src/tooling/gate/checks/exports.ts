@@ -276,6 +276,13 @@ export async function checkExports(config: ExportsCheckOptions): Promise<CheckRe
 
   const modFiles = collectModFiles(root, resolve(root, sourceDir));
   for (const modFile of modFiles) {
+    if (sealedInternal.has(modFile) && parseBarrelExports(readFileSync(resolve(root, modFile), "utf-8")).hasExportStar) {
+      findings.push(
+        createFailure("contains a banned star re-export (`export *`, `export * as ns`, or `export type *`) — use explicit named exports", {
+          file: modFile,
+        }),
+      );
+    }
     if (exportedTargets.has(modFile) || patterns.some((p) => covers(p, modFile)) || sealedInternal.has(modFile)) continue;
     findings.push(createFailure("barrel is not a package.json exports target and not on the sealed-internal allowlist", { file: modFile }));
   }

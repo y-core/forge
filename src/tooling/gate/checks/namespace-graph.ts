@@ -121,7 +121,8 @@ export function validateNoEnumeration(lines: readonly string[], doc: string, nam
 /** Diffs the observed cross-namespace imports against the declared graph. @public */
 export function checkNamespaceGraph(config: NamespaceGraphCheckOptions): CheckResult {
   const sourceDir = config.sourceDir ?? "src";
-  const namespaces = findNamespaces(config.exports, config.sealedInternal ?? [], sourceDir);
+  const declaredPrimitives = config.graph.primitives.filter((primitive) => existsSync(resolve(config.root, sourceDir, primitive)));
+  const namespaces = [...new Set([...findNamespaces(config.exports, config.sealedInternal ?? [], sourceDir), ...declaredPrimitives])].sort();
   if (namespaces.length === 0) return createEmptyScanResult(`\`${sourceDir}\` resolved no namespace from the export map`, "namespace-graph");
 
   const sources = readSourceFiles(config.root, sourceDir);

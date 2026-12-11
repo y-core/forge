@@ -97,7 +97,7 @@ describe("createWardenAppSteps()", () => {
 
     expect(result.ok).toBe(true);
     expect(result.findings.map(({ level, rule, file, line }) => ({ level, rule, file, line }))).toEqual([
-      { level: "warn", rule: "apps-code-review-raw-env", file: "src/services/mail.ts", line: 2 },
+      { level: "warn", rule: "apps-code-review-raw-env", file: "src/services/mail.ts", line: 3 },
     ]);
   });
 

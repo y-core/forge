@@ -306,6 +306,39 @@ describe("checkNamespaceGraph() — the walk over a tree carrying a real violati
   });
 });
 
+describe("checkNamespaceGraph() — a declared primitive whose directory holds no barrel", () => {
+  const tree = {
+    "src/alpha/mod.ts": 'export { a } from "./a";\n',
+    "src/alpha/a.ts": 'import { p } from "../prim/p";\nexport const a = p;\n',
+    "src/beta/mod.ts": 'export { b } from "./b";\n',
+    "src/beta/b.ts": "export const b = 2;\n",
+    "src/prim/p.ts": 'import { b } from "../beta/b";\n\nexport const p = b;\n',
+  };
+  const graph: DeclaredGraph = { primitives: ["prim"], leaf: [], edges: {} };
+
+  it("counts the primitive as a namespace, so an import into it is no edge and an import out of it breaks closure", () => {
+    const result = checkNamespaceGraph({ root: fixtureRoot(tree), exports: EXPORTS, graph });
+
+    expect(result.findings.map((finding) => [finding.file, finding.line])).toEqual([["src/prim/p.ts", 1]]);
+    expect(result.findings[0]?.message).toContain("`prim` is a foundational primitive in `PRIMITIVES` but imports `beta`");
+  });
+
+  it("adds no namespace for a declared primitive whose directory is absent", () => {
+    const withoutPrimitive = {
+      "src/alpha/mod.ts": tree["src/alpha/mod.ts"],
+      "src/alpha/a.ts": 'import { b } from "../beta/b";\nexport const a = b;\n',
+      "src/beta/mod.ts": tree["src/beta/mod.ts"],
+      "src/beta/b.ts": tree["src/beta/b.ts"],
+    };
+
+    const declared = checkNamespaceGraph({ root: fixtureRoot(withoutPrimitive), exports: EXPORTS, graph }).findings;
+    const undeclared = checkNamespaceGraph({ root: fixtureRoot(withoutPrimitive), exports: EXPORTS, graph: EMPTY_GRAPH }).findings;
+
+    expect(declared).toEqual(undeclared);
+    expect(declared.map((finding) => [finding.file, finding.line])).toEqual([["src/alpha/a.ts", 1]]);
+  });
+});
+
 describe("checkNamespaceGraph() — an edge reached through the `imports` map", () => {
   it("reports an undeclared edge a `#` specifier reaches, against the importing file and its line", () => {
     const root = fixtureRoot({

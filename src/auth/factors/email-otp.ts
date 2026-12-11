@@ -1,4 +1,6 @@
-import { randomBytes, sha256, timingSafeEqual } from "../../crypto/primitives/mod";
+import { randomBytes } from "../../crypto/primitives/bytes";
+import { sha256 } from "../../crypto/primitives/digest";
+import { timingSafeEqual } from "../../crypto/primitives/timing";
 import { createLogger } from "../../logging/logger";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";

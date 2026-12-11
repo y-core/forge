@@ -53,8 +53,11 @@ function asFixtures(value, path) {
   if (notString !== void 0) throw new Error(`\`${path}\` holds a fixture for \`${notString[0]}\` that is not a string.`);
   return value;
 }
+function deriveSecretFixturesPath(module = SECRETS_MODULE_DEFAULT) {
+  return join(dirname(module), FIXTURES_FILE);
+}
 async function loadSecretFixtures(configPath, module) {
-  const path = join(dirname(module ?? SECRETS_MODULE_DEFAULT), FIXTURES_FILE);
+  const path = deriveSecretFixturesPath(module);
   const loaded = await loadConfigModule({
     root: dirname(resolve2(configPath)),
     path,

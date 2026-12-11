@@ -36,8 +36,8 @@ import { lintPlugin, getModernCssRule } from "@y-core/forge/tooling/lint";
 ```
 
 That subpath is the whole installation: you run no bundling step and no `esbuild` of your own. It resolves to a committed bundle, which a consumer
-can load. Both `@y-core/forge/tooling/lint` and `@y-core/forge/tooling/lint/plugin` export the plugin as `lintPlugin` and as the default export.
-oxlint reads the default.
+can load. `@y-core/forge/tooling/lint/plugin` exports the plugin as `lintPlugin` and as the default export, which oxlint reads.
+`@y-core/forge/tooling/lint` exports it as `lintPlugin` only.
 
 **Every rule is off until you name it.** The plugin registers the rules, and your config decides which ones run and at what severity.
 

@@ -1,4 +1,6 @@
-import { base64urlEncode, sha256, timingSafeEqualBytes } from "../../crypto/primitives/mod";
+import { base64urlEncode } from "../../crypto/primitives/base64";
+import { sha256 } from "../../crypto/primitives/digest";
+import { timingSafeEqualBytes } from "../../crypto/primitives/timing";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
 import { cborDecodeFirst } from "./cbor";

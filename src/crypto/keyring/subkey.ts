@@ -1,5 +1,8 @@
 import { cachePendingUntilRejected } from "../../context/env-memo";
-import { hkdfExpand, hkdfExtract, importAeadKey, importHmacKey, utf8Encode } from "../primitives/mod";
+import { importAeadKey } from "../primitives/aead";
+import { utf8Encode } from "../primitives/bytes";
+import { hkdfExpand, hkdfExtract } from "../primitives/hkdf";
+import { importHmacKey } from "../primitives/hmac";
 import { lookupKeyRingKey } from "./ring";
 import type { KeyRing, KeyRingKeyUse, KeyRingSubkeyRequest } from "./types";
 

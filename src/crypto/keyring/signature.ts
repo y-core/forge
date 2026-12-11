@@ -1,4 +1,4 @@
-import { base64urlDecodeCanonicalOrNull, base64urlEncode } from "../primitives/mod";
+import { base64urlDecodeCanonicalOrNull, base64urlEncode } from "../primitives/base64";
 import { assertAppKeyRing, KEY_RING_DOMAIN } from "./ring";
 import { hmacUnderKeyRing, hmacVerifyUnderKeyRing } from "./sign";
 import type { KeyRing, KeyRingDomain, KeyRingSigningRequest, KeyRingVerdict } from "./types";

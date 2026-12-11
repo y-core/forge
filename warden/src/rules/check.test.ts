@@ -364,6 +364,7 @@ const PLANTS = [
   "const storage = createMemorySessionStorage();",
   "await Bun.sleep(1100);",
   '"./storage": "./src/storage/mod.ts",',
+  '"./crypto/primitives": "./src/crypto/primitives/mod.ts",',
   'expect(href).toBe("/assets/main.3f9a2b1c.css");',
   'import { Resumable } from "../server/mod";',
   "A status colo\u0075r carries no meaning alone.",

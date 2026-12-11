@@ -30,12 +30,6 @@ var TURNSTILE_TEST_KEYS = Object.freeze({
   token: "XXXX.DUMMY.TOKEN.XXXX"
 });
 
-// src/crypto/primitives/aead.ts
-function importAeadKey(raw) {
-  if (raw.byteLength !== 32) throw new Error("importAeadKey: AES-256-GCM requires a 32-byte key");
-  return crypto.subtle.importKey("raw", raw, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
-}
-
 // src/crypto/primitives/base64.ts
 function base64Encode(data) {
   const bytes = data instanceof ArrayBuffer ? new Uint8Array(data) : data;
@@ -81,41 +75,6 @@ function concatBytes(...parts) {
 async function sha256(data) {
   const bytes = typeof data === "string" ? utf8Encode(data) : data;
   return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-}
-
-// src/crypto/primitives/hkdf.ts
-var HASH_LENGTH = 32;
-function importHkdfHmac(raw) {
-  return crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-}
-async function hkdfExtract(ikm, salt) {
-  const saltKey = await importHkdfHmac(salt.byteLength > 0 ? salt : new Uint8Array(HASH_LENGTH));
-  return new Uint8Array(await crypto.subtle.sign("HMAC", saltKey, ikm));
-}
-async function hkdfExpand(prk, info, length) {
-  if (length < 1 || length > HASH_LENGTH * 255) throw new Error(`hkdfExpand: length must be between 1 and ${HASH_LENGTH * 255}`);
-  const prkKey = await importHkdfHmac(prk);
-  const okm = new Uint8Array(length);
-  let block = new Uint8Array(0);
-  for (let counter = 1, written = 0; written < length; counter++) {
-    const input = new Uint8Array(block.byteLength + info.byteLength + 1);
-    input.set(block, 0);
-    input.set(info, block.byteLength);
-    input[input.length - 1] = counter;
-    block = new Uint8Array(await crypto.subtle.sign("HMAC", prkKey, input));
-    okm.set(block.subarray(0, Math.min(block.byteLength, length - written)), written);
-    written += block.byteLength;
-  }
-  return okm;
-}
-
-// src/crypto/primitives/hmac.ts
-function importHmacKey(raw) {
-  return crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
-}
-async function hmacSign(key, data) {
-  const bytes = typeof data === "string" ? utf8Encode(data) : data;
-  return new Uint8Array(await crypto.subtle.sign("HMAC", key, bytes));
 }
 
 // src/crypto/primitives/strength.ts
@@ -234,6 +193,47 @@ function cachePendingUntilRejected(cache, key, pending) {
     if (cache.get(key) === pending) cache.delete(key);
   });
   return pending;
+}
+
+// src/crypto/primitives/hmac.ts
+function importHmacKey(raw) {
+  return crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+}
+async function hmacSign(key, data) {
+  const bytes = typeof data === "string" ? utf8Encode(data) : data;
+  return new Uint8Array(await crypto.subtle.sign("HMAC", key, bytes));
+}
+
+// src/crypto/primitives/aead.ts
+function importAeadKey(raw) {
+  if (raw.byteLength !== 32) throw new Error("importAeadKey: AES-256-GCM requires a 32-byte key");
+  return crypto.subtle.importKey("raw", raw, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+}
+
+// src/crypto/primitives/hkdf.ts
+var HASH_LENGTH = 32;
+function importHkdfHmac(raw) {
+  return crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+}
+async function hkdfExtract(ikm, salt) {
+  const saltKey = await importHkdfHmac(salt.byteLength > 0 ? salt : new Uint8Array(HASH_LENGTH));
+  return new Uint8Array(await crypto.subtle.sign("HMAC", saltKey, ikm));
+}
+async function hkdfExpand(prk, info, length) {
+  if (length < 1 || length > HASH_LENGTH * 255) throw new Error(`hkdfExpand: length must be between 1 and ${HASH_LENGTH * 255}`);
+  const prkKey = await importHkdfHmac(prk);
+  const okm = new Uint8Array(length);
+  let block = new Uint8Array(0);
+  for (let counter = 1, written = 0; written < length; counter++) {
+    const input = new Uint8Array(block.byteLength + info.byteLength + 1);
+    input.set(block, 0);
+    input.set(info, block.byteLength);
+    input[input.length - 1] = counter;
+    block = new Uint8Array(await crypto.subtle.sign("HMAC", prkKey, input));
+    okm.set(block.subarray(0, Math.min(block.byteLength, length - written)), written);
+    written += block.byteLength;
+  }
+  return okm;
 }
 
 // src/crypto/keyring/subkey.ts

@@ -1,4 +1,4 @@
-import { bytesToHex, randomBytes } from "../crypto/primitives/mod";
+import { bytesToHex, randomBytes } from "../crypto/primitives/bytes";
 import type { KVNamespaceLike } from "../storage/kv/types";
 import { cloneLogValue } from "./log-clone";
 import type { KvLogChannelOptions, KvLogMetadata, LogChannel, LogQuery, LogReadResult, LogRecord, LogRow } from "./types";

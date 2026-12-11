@@ -1,37 +1,4 @@
 export type {
-  AuthBackChannelErrorCode,
-  AuthClientSessionRecord,
-  AuthorizeRequest,
-  ClientAccessPolicy,
-  ClientNameReason,
-  ClientRedirectUriReason,
-  ClientSecretReason,
-  ClientSecretSlot,
-  ClientSecretSlots,
-  ClientUrisReason,
-  ClientUrisRefusal,
-  PkceMethod,
-  PkceProof,
-  PkceReason,
-} from "../clients/types";
-export { createAuthorizeQuerySchema } from "../clients/authorize";
-export { verifyPkceProof } from "../clients/pkce";
-export { checkClientRedirectUri, matchClientRedirectUri } from "../clients/redirect";
-export {
-  CLIENT_NAME_MAX,
-  CLIENT_ROLE_MAX,
-  CLIENT_URI_MAX,
-  CLIENT_URIS_MAX,
-  checkClientName,
-  checkClientUris,
-  createClientNameSchema,
-  createClientSlugSchema,
-  createClientUrisSchema,
-  isClientRole,
-  isClientSlug,
-} from "../clients/registration";
-export { generateClientSecret, hashClientSecret, verifyClientSecret } from "../clients/secret";
-export type {
   AuthClient,
   AuthClientAccess,
   AuthClientEvent,

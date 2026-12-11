@@ -1,9 +1,18 @@
+import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import pkg from "../package.json" with { type: "json" };
+import { DEFAULT_ASSETS_CONFIG } from "../src/tooling/assets/config";
+import { ENV_CONFIG_DEFAULT } from "../src/tooling/cf/gen/cf-env-command";
 import { bindingRegistry } from "../src/tooling/cf/gen/cf-env-registry";
-import { evalCheckStep } from "../src/tooling/dev/eval/step";
+import { deriveSecretFixturesPath, SECRETS_MODULE_DEFAULT } from "../src/tooling/cf/secrets/fixtures";
+import { SITE_CONFIG_DEFAULT } from "../src/tooling/cf/zone/commands";
+import { DEFAULT_FEATURE_MANIFEST } from "../src/tooling/curate/config";
+import { DEFAULT_DB_CONFIG } from "../src/tooling/db/declared";
+import { DB_LAYOUT } from "../src/tooling/db/migrations";
+import { evalCheckStep, listEvalEntryFiles } from "../src/tooling/dev/eval/step";
 import {
+  createBarrelDisciplineStep,
   createBrowserStep,
   createBundleShadowStep,
   createBundleStep,
@@ -38,6 +47,7 @@ import {
   createNamespaceGraphStep,
   createNodeExportsStep,
   createPackagingStep,
+  createReachableFilesStep,
   createSecretsBoundaryStep,
   createSsrBoundaryStep,
   createStubGlobalsStep,
@@ -52,11 +62,16 @@ import { BUNDLE_FIXER, listNodeBundles } from "../src/tooling/gate/checks/bundle
 import { FORGE_STATE_RECIPES } from "../src/tooling/gate/checks/class-groups";
 import { resolveSources } from "../src/tooling/gate/checks/source-scan";
 import type { ExportsMap, NodeManifest } from "../src/tooling/gate/checks/types";
+import { DEFAULT_STEPS_CONFIG } from "../src/tooling/gate/command";
 import { createCheckResult } from "../src/tooling/gate/finding";
 import { flattenStepTiers, defineStepsConfig, createTierRef } from "../src/tooling/gate/tiers";
 import type { StepTiers } from "../src/tooling/gate/types";
+import { DEFAULT_RELEASE_CONFIG } from "../src/tooling/release/release";
+import { DEFAULT_COMMANDS_CONFIG } from "../src/tooling/root/root";
 import { ACCEPTED_CONTRAST } from "../src/ui/contracts/theme/contrast-accepted";
 import { CONTRAST_PAIRS, CRITERION } from "../src/ui/contracts/theme/contrast-pairs";
+import { rulesCanonRoot } from "../warden/src/paths";
+import { DEFAULT_RULES_FILE } from "../warden/src/rules/load";
 import {
   createChangelogStep,
   createDesignStep,
@@ -75,7 +90,6 @@ import {
   DESIGN_CORPUS_EXCLUDED,
   DOC_SYMBOL_NON_EXPORTS,
   LICENSE_HEADERS,
-  SEALED_INTERNAL,
   SURFACE_SPECS,
   TOOLING_CROSSINGS,
 } from "./exemptions";
@@ -206,17 +220,10 @@ const TIERS: StepTiers = {
       files: pkg.files,
       browserOnly: BROWSER_ONLY,
       sideEffectOnly: ["./render/jsx/register"],
-      sealedInternal: SEALED_INTERNAL,
       assetDirs: [{ dir: CSS_DIR, extension: ".css" }],
     }),
-    createNamespaceGraphStep({
-      root: repoRoot,
-      packageName: pkg.name,
-      exports: EXPORTS,
-      graph: GRAPH,
-      sealedInternal: SEALED_INTERNAL,
-      enumerationDoc: "docs/NAMESPACES.md",
-    }),
+    createNamespaceGraphStep({ root: repoRoot, packageName: pkg.name, exports: EXPORTS, graph: GRAPH, enumerationDoc: "docs/NAMESPACES.md" }),
+    createBarrelDisciplineStep({ root: repoRoot, packageName: pkg.name, exports: EXPORTS, sources: ["src", "warden/src"] }),
     createJsxStep({ root: repoRoot }),
     createCrossEngineTagsStep({ root: repoRoot }),
     createCoLocationStep({ root: repoRoot, sources: ["src", "warden"], exempt: CO_LOCATION_EXEMPT }),
@@ -292,6 +299,26 @@ const TIERS: StepTiers = {
       exports: EXPORTS,
       packageName: pkg.name,
       baseline: "config/unused-exports-baseline.json",
+    }),
+    createReachableFilesStep({
+      root: repoRoot,
+      sources: ["src", "tests", "config", "warden", ".types", "playwright.config.ts"],
+      appModules: [
+        DEFAULT_STEPS_CONFIG,
+        DEFAULT_RELEASE_CONFIG,
+        DEFAULT_ASSETS_CONFIG,
+        DEFAULT_DB_CONFIG,
+        DB_LAYOUT.types,
+        DEFAULT_FEATURE_MANIFEST,
+        DEFAULT_COMMANDS_CONFIG,
+        SITE_CONFIG_DEFAULT,
+        ENV_CONFIG_DEFAULT,
+        SECRETS_MODULE_DEFAULT,
+        deriveSecretFixturesPath(),
+        DEFAULT_RULES_FILE,
+      ],
+      loadedDirectories: [relative(repoRoot, rulesCanonRoot)],
+      listEntries: () => listEvalEntryFiles(),
     }),
     {
       label: "warden",

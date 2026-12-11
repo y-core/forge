@@ -1,4 +1,6 @@
-import { base64urlDecodeOrNull, concatBytes, sha256 } from "../../crypto/primitives/mod";
+import { base64urlDecodeOrNull } from "../../crypto/primitives/base64";
+import { concatBytes } from "../../crypto/primitives/bytes";
+import { sha256 } from "../../crypto/primitives/digest";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
 import { AUTH_PASSKEY_ASSERTION_ID_MAX, AUTH_PASSKEY_ASSERTION_ID_SHAPE, AUTH_TOTP_MAX_ATTEMPTS } from "../config";

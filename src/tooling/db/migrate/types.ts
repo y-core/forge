@@ -1,5 +1,6 @@
+import type { SchemaObject } from "../../../storage/db/types";
 import type { SchemaRename } from "../schema/types";
-import type { Bookmark, LintFinding, Migration, RecordedChecksum, SchemaObject } from "../types";
+import type { Bookmark, LintFinding, Migration, RecordedChecksum } from "../types";
 
 /** What `planApply` compares. @internal */
 export interface ApplyPlanRequest {

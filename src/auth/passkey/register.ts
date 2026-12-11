@@ -1,4 +1,4 @@
-import { base64urlDecodeOrNull } from "../../crypto/primitives/mod";
+import { base64urlDecodeOrNull } from "../../crypto/primitives/base64";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
 import type { AuthStoreError } from "../errors";

@@ -1,6 +1,6 @@
 import { openAtRestUnder, sealAtRestUnder } from "../../crypto/keyring/seal";
 import type { AtRestBinding, KeyRing } from "../../crypto/keyring/types";
-import { utf8Encode } from "../../crypto/primitives/mod";
+import { utf8Encode } from "../../crypto/primitives/bytes";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
 import { AUTH_KEY_DOMAIN } from "../keys/ring";

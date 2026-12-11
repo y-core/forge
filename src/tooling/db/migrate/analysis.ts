@@ -1,6 +1,7 @@
 import { join } from "node:path";
 
 import { isManagedObject } from "../../../storage/db/schema";
+import type { SchemaObject } from "../../../storage/db/types";
 import { CliError } from "../../cli/errors";
 import { wranglerHistoryTable } from "../config";
 import { describeDbLocation } from "../context";
@@ -12,7 +13,7 @@ import { scanSql, sqlIdentifierEquals, sqlIdentifierKey, unquoteSqlIdentifier } 
 import { acquireScratchLock, composeScratchHome } from "../schema/scratch";
 import type { SchemaModel, SchemaRename, SchemaTable, ScratchSide } from "../schema/types";
 import { quoteSqlIdentifier } from "../sql";
-import type { DbRunContext, Home, Migration, SchemaObject } from "../types";
+import type { DbRunContext, Home, Migration } from "../types";
 import { applyMigrations } from "./applier";
 import type { MigrationChange, MigrationFinding } from "./types";
 

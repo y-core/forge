@@ -1,3 +1,4 @@
+/* dead-code-allow: unreachable-file — dev-bundle.test.ts bundles it by path as `ENTRY` */
 import { createApp, createErrorPage } from "../../../src/app/mod";
 import type { Forge } from "../../../src/app/mod";
 import { verifyTurnstile } from "../../../src/form/mod";

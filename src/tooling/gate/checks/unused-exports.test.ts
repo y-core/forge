@@ -161,6 +161,17 @@ describe("checkUnusedExports() — config-module imports, plugin re-exports and 
     expect(failures(files, { sources: ["config"] })).toEqual([]);
   });
 
+  it("keeps every export of every file a template-literal dynamic import's prefix reaches used", () => {
+    const files = {
+      "src/parts/a.ts": "export const a = 1;\n",
+      "src/parts/b.ts": "export const b = 2;\n",
+      "src/load.ts": "export const loaded = (name: string) => import(`./parts/${name}.ts`);\n",
+      "src/user.ts": 'import { loaded } from "./load";\nconsole.log(loaded);\n',
+    };
+
+    expect(failures(files)).toEqual([]);
+  });
+
   it("reports nothing of the `lintPlugin` shape: a plugin and its default, re-exported by a published barrel", () => {
     const files = {
       "src/lint/plugin.ts": "export const lintPlugin = {};\nexport default lintPlugin;\n",

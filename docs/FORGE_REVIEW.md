@@ -55,7 +55,7 @@ also blocks a merge regardless of severity argument.
 
 | Rule | detect |
 | --- | --- |
-| Barrel discipline, `export *` ban, export-map drift, `@public` symbols reaching their barrel | `bun run verify --only validate-exports` |
+| A barrel neither published nor sealed, the `export *` ban, export-map drift, `@public` symbols reaching their barrel | `bun run verify --only validate-exports` |
 | Leaf/integration classification, undeclared cross-namespace imports, stale declared edges | `bun run verify --only validate-namespace-graph` |
 | JSX pragma present and correct in every `.tsx` | `bun run verify --only validate-jsx` |
 | A top-level browser spec block that reads an engine-computed value carries `{ tag: "@cross-engine" }` | `bun run verify --only validate-cross-engine-tags` |
@@ -71,6 +71,8 @@ also blocks a merge regardless of severity argument.
 | The comment budget ([`CODE_RULES.md`][cr-5a] §5a, [`CODE_RULES.md`][cr-5f] §5f), stylesheets included ([`FORGE_STRUCTURE.md`][fs-10] §10) | `bun run verify --only validate-comment-budget` |
 | A default export the lint does not let off, and a namespace import outside tests ([`FORGE_STRUCTURE.md`][fs-11] §11) | `bun run verify --only lint:types` |
 | An export no other module imports, beyond the baseline ([`FORGE_STRUCTURE.md`][fs-11a] §11a) | `bun run verify --only validate-unused-exports` |
+| A barrel re-exporting a file it does not own, a symbol under two names or through two barrels, an unpublished barrel its importers skip ([`FORGE_STRUCTURE.md`][fs-11c] §11c) | `bun run verify --only validate-barrel-discipline` |
+| A source file no declared entry point reaches, and an `unreachable-file` marker on a reached file ([`FORGE_STRUCTURE.md`][fs-11d] §11d) | `bun run verify --only validate-reachable-files` |
 | Behavior of the changed unit | `bun test <path>` |
 
 **If a Tier-1 check passes and you still believe the rule is violated, the check is wrong — fix the check, not the review.**
@@ -165,9 +167,8 @@ These look wrong and are correct.
 | --- | --- |
 | `new Forge<Env>()` in a test | `Forge` is exported from `src/app/mod.ts` with a public constructor. The no-bare-constructor rule targets _config holders_ — [`CODE_RULES.md`][cr-1d] §1d |
 | `@y-core/forge/context` imported by a consumer | `context` **is** a public subpath |
-| A reference to `@y-core/forge/crypto/primitives` being absent | That subpath **never existed**. `crypto/primitives` is sealed-internal — [`NAMESPACES.md`][n-3b] §3b |
-| `import { v } from "../validation/mod"` in forge source | A sanctioned barrel exemption — [`NAMESPACE_DESIGN.md`][nd-2c] §2c |
-| `import … from "../crypto/primitives/mod"` in forge source | The other sanctioned exemption |
+| A reference to `@y-core/forge/crypto/primitives` being absent | That subpath **never existed**. `crypto/primitives` has no barrel and no subpath — [`NAMESPACES.md`][n-3b] §3b |
+| `import { v } from "../validation/mod"` in forge source | Forge's one sanctioned barrel exemption — [`NAMESPACE_DESIGN.md`][nd-2c] §2c |
 | `*.test.ts` beside its source rather than in `tests/` | Co-location is the rule, not a lapse — [`TESTING.md`][t-2a] §2a |
 | `node:fs` / `node:path` under `src/tooling/` or in `ui/assets/build` | Build-time tooling, exempt from Web-APIs-only — §3b |
 | `node:fs` / `node:path` in `src/ui/client/browser.fixture.ts` | Test infrastructure a `*.browser.ts` spec imports, never a Worker; a `*.fixture.ts` is off every barrel and out of the tarball by convention |
@@ -300,6 +301,8 @@ closes the gap between forge's published a11y ids and its checked ones — the i
 [fs-10]: ./FORGE_STRUCTURE.md#10-stylesheets-take-the-source-comment-forms
 [fs-11]: ./FORGE_STRUCTURE.md#11-exports-are-named-and-imported-by-name
 [fs-11a]: ./FORGE_STRUCTURE.md#11a-an-unused-export-fails-the-gate
+[fs-11c]: ./FORGE_STRUCTURE.md#11c-a-barrel-re-exports-only-its-own-files
+[fs-11d]: ./FORGE_STRUCTURE.md#11d-a-file-no-entry-point-reaches-fails
 [fs-4a]: ./FORGE_STRUCTURE.md#4a-re-export-rules-for-facade-namespaces
 [h-7a]: ./HTMX.md#7a-url-valued-hx-attributes-are-never-rewritten
 [h-7b]: ./HTMX.md#7b-evaluated-htmx-attributes-run-as-script
@@ -307,7 +310,7 @@ closes the gap between forge's published a11y ids and its checked ones — the i
 [iv-3a]: ./INPUT_VALIDATION.md#3a-the-csrf-policy--guard-mutating-routes
 [la-1e]: ../warden/canon/libs/LIBRARY_ARCHITECTURE.md#1e-the-build-time-exemption-is-reachability
 [la-6]: ../warden/canon/libs/LIBRARY_ARCHITECTURE.md#6-cloudflare-workers-runtime-model
-[n-3b]: ./NAMESPACES.md#3b-sealed-internal-namespaces-have-no-subpath
+[n-3b]: ./NAMESPACES.md#3b-a-namespace-with-no-barrel-has-no-subpath
 [n-3c]: ./NAMESPACES.md#3c-a-surface-node-loads-is-published-prebuilt
 [n-4a]: ./NAMESPACES.md#4a-leaf-namespace-rules
 [n-4b]: ./NAMESPACES.md#4b-integration-namespace-rules

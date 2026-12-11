@@ -93,12 +93,12 @@ export const rules = defineRules([
   {
     id: "forge-sibling-barrel-import",
     statement:
-      "A module shall import a sibling namespace's concrete source file, not its `mod.ts` barrel, outside the `validation` and `crypto/primitives` exemptions and the coverage set read off the published barrels.",
+      "A module shall import a sibling namespace's concrete source file, not its `mod.ts` barrel, outside the `validation` exemption and the coverage set read off the published barrels.",
     detectors: [
       { kind: "lint", key: "eslint/no-restricted-imports" },
       {
         kind: "rg",
-        pattern: String.raw`from "(?:\.\./)+(?![^"]*(?:validation|primitives)/mod")(?:[a-z-]+/)+mod"`,
+        pattern: String.raw`from "(?:\.\./)+(?![^"]*validation/mod")(?:[a-z-]+/)+mod"`,
         paths: ["src/", "warden/src/"],
         exclude: ["*.test.*", "*.browser.ts", "src/testing/coverage/components.ts", "warden/src/rules/canon/**"],
         pcre: true,
@@ -107,9 +107,10 @@ export const rules = defineRules([
           hits: [
             ["src/session/cookie.ts", 'import { encode } from "../codec/mod";'],
             ["src/auth/tokens/codec.ts", 'import { sha256 } from "../../crypto/hash/mod";'],
+            ["src/logging/kv-channel.ts", 'import { bytesToHex } from "../crypto/primitives/mod";'],
           ],
           passes: [
-            ["src/logging/kv-channel.ts", 'import { bytesToHex } from "../crypto/primitives/mod";'],
+            ["src/logging/kv-channel.ts", 'import { bytesToHex } from "../crypto/primitives/bytes";'],
             ["src/form/parse.ts", 'import { v } from "../validation/mod";'],
             ["src/session/cookie.ts", 'import { encode } from "../codec/encode";'],
           ],
@@ -849,9 +850,23 @@ export const rules = defineRules([
     detectors: [{ kind: "step", label: "validate-comment-budget" }],
   },
   {
-    id: "forge-crypto-primitives-sealed",
+    id: "forge-crypto-primitives-no-subpath",
     statement: "`crypto/primitives` shall not get an export subpath, so nothing outside forge imports it.",
-    detectors: [{ kind: "step", label: "validate-exports" }],
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`^\s*"\./crypto/primitives(?:/[^"]*)?"\s*:`,
+        paths: ["package.json"],
+        level: "fail",
+        examples: {
+          hits: [
+            ["package.json", '    "./crypto/primitives": {'],
+            ["package.json", '    "./crypto/primitives/bytes": {'],
+          ],
+          passes: [["package.json", '    "./crypto/keyring": {']],
+        },
+      },
+    ],
   },
   {
     id: "forge-published-no-oxlint-import",
@@ -1953,6 +1968,38 @@ export const rules = defineRules([
     id: "forge-unused-exports-baseline-current",
     statement: "The unused-exports baseline shall hold only exports that are still unused.",
     detectors: [{ kind: "step", label: "validate-unused-exports" }],
+  },
+  {
+    id: "forge-barrel-own-files",
+    statement: "A `mod.ts` shall export only symbols that originate in a file it owns or in an outside package.",
+    detectors: [{ kind: "step", label: "validate-barrel-discipline" }],
+  },
+  {
+    id: "forge-barrel-one-name",
+    statement: "A `mod.ts` shall export each symbol under one name.",
+    detectors: [{ kind: "step", label: "validate-barrel-discipline" }],
+  },
+  {
+    id: "forge-barrel-one-barrel",
+    statement: "Each symbol shall be exported by at most one `mod.ts`.",
+    detectors: [{ kind: "step", label: "validate-barrel-discipline" }],
+  },
+  {
+    id: "forge-unpublished-barrel-used",
+    statement:
+      "An unpublished `mod.ts` shall have an importer beyond its own directory, and every such importer outside tests shall reach its files through it.",
+    detectors: [{ kind: "step", label: "validate-barrel-discipline" }],
+  },
+  {
+    id: "forge-reachable-file",
+    statement:
+      "Every module in the reachable-files step's `sources` shall be reached from a declared entry point or carry the `unreachable-file` marker.",
+    detectors: [{ kind: "step", label: "validate-reachable-files" }],
+  },
+  {
+    id: "forge-unreachable-marker-current",
+    statement: "The `unreachable-file` marker shall sit only on a file that no declared entry point reaches.",
+    detectors: [{ kind: "step", label: "validate-reachable-files" }],
   },
   {
     id: "forge-container-no-export",

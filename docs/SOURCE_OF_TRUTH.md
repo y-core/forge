@@ -112,6 +112,8 @@ its derived table, the committed module is the row — `class-groups.ts` and `de
 | The slot-clobber ordering rule as _enforced_ | `src/tooling/lint/rules/data-slot-before-spread.ts` |
 | Test co-location, and the modules exempt from it, as _enforced_ | `src/tooling/gate/checks/co-location.ts` |
 | What counts as a use of an export, and which exports are exempt, as _enforced_ | `src/tooling/gate/checks/unused-exports.ts` + `src/tooling/gate/checks/unused-exports-parse.ts` |
+| Which files a barrel owns, and how a name a barrel exports is traced to its origin, as _enforced_ | `src/tooling/gate/checks/barrel-discipline.ts` + `src/tooling/gate/checks/barrel-discipline-parse.ts` |
+| Every kind of entry point, the declaration each is read from, and what counts as an edge, as _enforced_ | `src/tooling/gate/checks/reachable-files.ts` + `src/tooling/gate/checks/reachable-files-parse.ts` |
 | Which config modules are held to the config-module shape, and what each shall hold, as _enforced_ | `src/tooling/gate/checks/config-files.ts` |
 | Which substring assertions on markup fail, and what suppresses one, as _enforced_ | `src/tooling/lint/rules/exact-markup-assertion.ts` |
 | Which reads put a browser spec block in the cross-engine subset, and where its tag is spelled, as _enforced_ | `src/tooling/gate/checks/cross-engine-tags.ts` |

@@ -76,9 +76,12 @@ export function assertSiteOutsideAssets(root: string, publicDir: string, publicP
   );
 }
 
+/** Where the asset pipeline looks for its config when `--config` names none. @internal */
+export const DEFAULT_ASSETS_CONFIG = "config/assets.config.ts";
+
 /** Imports, validates and normalizes the asset config. @public */
 export async function loadConfig(options: LoadConfigOptions): Promise<ResolvedConfig> {
-  const { root, configPath = "config/assets.config.ts", env: envVars = {} } = options;
+  const { root, configPath = DEFAULT_ASSETS_CONFIG, env: envVars = {} } = options;
   const loaded = await loadConfigModule<unknown>({
     root,
     path: configPath,

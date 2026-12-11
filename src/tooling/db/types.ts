@@ -6,8 +6,6 @@ import type { WritableBackupBucket } from "./backup/types";
 import type { BackupDatabase } from "./backup/types";
 import type { ComposeStamp } from "./schema/types";
 
-export type { SchemaHealthState, SchemaObject } from "../../storage/db/types";
-
 /** Where a database lives: the app's own local state, a second local database, the deployed one, or its preview. @public */
 export type Place = "local" | "standby" | "remote" | "preview";
 

@@ -1,4 +1,7 @@
-import { assertSecretStrength, base64urlEncode, concatBytes, hexToBytes, sha256, utf8Encode } from "../primitives/mod";
+import { base64urlEncode } from "../primitives/base64";
+import { concatBytes, hexToBytes, utf8Encode } from "../primitives/bytes";
+import { sha256 } from "../primitives/digest";
+import { assertSecretStrength } from "../primitives/strength";
 import type { KeyRing, KeyRingDomain } from "./types";
 
 /** Characters in a key id — the base64url spelling of the kid bytes a frame begins with. @internal */

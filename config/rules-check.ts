@@ -119,6 +119,7 @@ const WARDEN_SOURCE_EXEMPT: Readonly<Record<string, string>> = {
   "forge-db-schema-by-specifier": "The pattern reads host configs under `config/` and `tests/`, and warden declares no database.",
   "forge-ui-server-not-in-browser": "Warden ships no browser entry.",
   "forge-container-no-export": "The pattern reads the package manifest, which warden shares with the repository.",
+  "forge-crypto-primitives-no-subpath": "The pattern reads the package manifest, which warden shares with the repository.",
   "forge-ui-core-no-dom": "Warden ships no `ui/core` component.",
   "forge-refusal-reason-not-sent": "Warden answers no guard refusal.",
   "forge-csrf-field-name-derived": "Warden reads no CSRF field.",

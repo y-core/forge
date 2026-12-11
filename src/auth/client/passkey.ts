@@ -1,4 +1,4 @@
-import { base64urlDecode, base64urlEncode } from "../../crypto/primitives/mod";
+import { base64urlDecode, base64urlEncode } from "../../crypto/primitives/base64";
 import { sanitizeRedirectPath } from "../../http/redirect-path";
 import { announce } from "../../ui/client/announce";
 import { readOwnerWindow } from "../../ui/client/dom";

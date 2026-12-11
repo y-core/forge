@@ -366,8 +366,8 @@ survives `createConfig` under bun.
 `validation`'s `createVouchedCheck` registry, which fails closed ([`TEST_RUNNERS.md`][tr-7f] §7f).
 
 <!-- rule:forge-lint-plugin-ts-extensions --> **The lint plugin's source is also loaded by Node unbundled.** Forge's own `.oxlintrc.json` points
-`jsPlugins` at `src/tooling/lint/mod.ts`, and oxlint loads a plugin through Node's ESM resolver, which does not resolve an extensionless specifier.
-Outside `node_modules` Node strips the types, so only the extension stands between the source and a failed load.
+`jsPlugins` at `src/tooling/lint/plugin.ts`, and oxlint loads a plugin through Node's ESM resolver, which does not resolve an extensionless
+specifier. Outside `node_modules` Node strips the types, so only the extension stands between the source and a failed load.
 
 ---
 

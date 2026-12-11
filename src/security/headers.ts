@@ -2,7 +2,8 @@ import type { Middleware, RequestContext } from "@remix-run/fetch-router";
 
 import { createContextVar } from "../context/accessor";
 import { setPendingHeader } from "../context/pending-headers";
-import { base64urlEncode, randomBytes } from "../crypto/primitives/mod";
+import { base64urlEncode } from "../crypto/primitives/base64";
+import { randomBytes } from "../crypto/primitives/bytes";
 import { rebuildResponse } from "../http/rebuild";
 import { nonceKey } from "./nonce";
 import type {

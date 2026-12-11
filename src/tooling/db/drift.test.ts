@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
+import type { SchemaObject } from "../../storage/db/types";
 import type { WranglerConfig } from "../cf/types";
 import { CliError } from "../cli/errors";
 import { stylePlain } from "../term/color";
@@ -8,7 +9,7 @@ import type { FakeDbIo } from "./db.fixture";
 import { refuseSchemaDrift, schemaDrift } from "./drift";
 import { appHome } from "./home";
 import { schemaFingerprint } from "./migrate/fingerprint";
-import type { DbConfig, DbRunContext, RecordedChecksum, SchemaObject } from "./types";
+import type { DbConfig, DbRunContext, RecordedChecksum } from "./types";
 
 const USERS_SQL = "CREATE TABLE users (id INTEGER PRIMARY KEY) STRICT";
 const INVENTORY: readonly SchemaObject[] = [{ type: "table", name: "users", tblName: "users", sql: USERS_SQL }];

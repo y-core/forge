@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { loadTask, specHash } from "./spec";
+import { listAcceptFiles, loadTask, specHash } from "./spec";
 import { removeAll, SAMPLE_FILES, sampleSpec, writeTaskDir } from "./task.fixture";
 
 const roots: string[] = [];
@@ -65,6 +65,12 @@ describe("loadTask()", () => {
     const dir = taskDir();
     writeFileSync(join(dir, "task.json"), "{", "utf-8");
     expect(() => loadTask(dir)).toThrow(/task\.json is not JSON/);
+  });
+});
+
+describe("listAcceptFiles()", () => {
+  it("names each `accept` entry and each test detector under `accept/`, and no `rg` or `step` detector", () => {
+    expect(listAcceptFiles(sampleSpec())).toEqual(["accept/src/sample/sample.accept.test.ts", "accept/src/sample/refusal.accept.test.ts"]);
   });
 });
 

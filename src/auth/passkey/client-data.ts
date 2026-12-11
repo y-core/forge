@@ -1,4 +1,5 @@
-import { timingSafeEqual, utf8Decode } from "../../crypto/primitives/mod";
+import { utf8Decode } from "../../crypto/primitives/bytes";
+import { timingSafeEqual } from "../../crypto/primitives/timing";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
 import type { ClientData, ClientDataExpectation, ClientDataReason, PasskeyCeremony } from "./types";
