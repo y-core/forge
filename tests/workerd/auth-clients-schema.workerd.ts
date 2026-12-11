@@ -60,7 +60,7 @@ async function compose(
   approvedDrops: readonly string[] = [],
 ): Promise<string> {
   for (const [file, sql] of Object.entries(schemas)) writeFileSync(join(root, file), sql);
-  writeFileSync(join(root, "config", "db.config.ts"), `export default { schemas: ${JSON.stringify(Object.keys(schemas))} };\n`);
+  writeFileSync(join(root, "config", "db.config.ts"), `export const dbConfig = { schemas: ${JSON.stringify(Object.keys(schemas))} };\n`);
   const first = await runForgeDb(root, ["migrate", "compose", name]);
   const digest = DIGEST.exec(first.stderr)?.[1];
   if (first.code !== 0 && digest !== undefined) {

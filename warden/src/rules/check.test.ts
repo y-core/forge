@@ -99,6 +99,7 @@ describe("buildRgArgv", () => {
     const detector: RgDetector = { kind: "rg", pattern: String.raw`--\s*see`, paths: ["src/"], level: "warn" };
     const [, ...args] = buildRgArgv(detector);
     const rg = spawnSync("rg", ["--no-heading", "--with-filename", ...args], { cwd: root, encoding: "utf-8" });
+    if (rg.error !== undefined) throw new Error(`this test runs ripgrep, and \`rg\` could not be started — install ripgrep: ${rg.error.message}`);
     expect([rg.status, rg.stdout.trim()]).toEqual([0, "src/a.ts:1:// x -- see the note"]);
   });
 });

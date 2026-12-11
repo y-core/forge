@@ -8,7 +8,7 @@ export function createTierRef<T extends GateTier>(name: T): TierRef<T> {
   return { tier: name };
 }
 
-/** Types the default export of a `config/steps.config.ts`. @public */
+/** Types the `stepsConfig` export of a `config/steps.config.ts`. @public */
 export function defineStepsConfig(config: StepsConfig): StepsConfig {
   return config;
 }
@@ -26,7 +26,7 @@ export function flattenStepTiers(tiers: StepTiers): readonly Step[] {
   return GATE_TIERS.flatMap((key) => (readTierEntries(tiers, key) ?? []).filter((entry): entry is Step => !isTierRef(entry)));
 }
 
-/** Whether a loaded module default is a `defineStepsConfig` table. @public */
+/** Whether a loaded `stepsConfig` export is a `defineStepsConfig` table. @public */
 export function isStepsConfig(value: unknown): value is StepsConfig {
   if (typeof value !== "object" || value === null) return false;
   const tiers = (value as { tiers?: unknown }).tiers;

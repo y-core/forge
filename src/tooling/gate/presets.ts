@@ -7,11 +7,11 @@ import { CONTRAST_PAIRS, CRITERION } from "../../ui/contracts/theme/contrast-pai
 import { loadWranglerConfig } from "../cf/config/parse";
 import { defaultEnvFlags, regenerateCommand, renderEnvSchema } from "../cf/gen/cf-env-command";
 import { resolveAppRoot } from "../cli/app-root";
-import { loadConfigModule } from "../cli/config-module";
+import { configExportName, loadConfigModule } from "../cli/config-module";
 import { CliError } from "../cli/errors";
 import { captureStreams } from "../cli/proc";
 import type { SpawnSync } from "../cli/types";
-import { DEFAULT_FEATURE_MANIFEST, loadFeatures } from "../curate/config";
+import { DEFAULT_FEATURE_MANIFEST, defineFeatures, loadFeatures } from "../curate/config";
 import {
   createAssetManifestStep,
   createAssetRootStep,
@@ -277,6 +277,7 @@ export function createCloudflareWorkerSteps(options: CloudflareWorkerStepOptions
                   path: DEFAULT_FEATURE_MANIFEST,
                   explicit: false,
                   what: "feature manifest",
+                  exportName: configExportName(defineFeatures.name),
                 });
                 if (manifest === undefined) return checkImportBoundary({ root, ...importBoundary });
                 return checkImportBoundary({ root, ...importBoundary, features: (await loadFeatures({ root })).features });

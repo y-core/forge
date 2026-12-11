@@ -30,12 +30,12 @@ The copy keeps every feature you did not drop, and the report lists each directo
 
 ## Writing the manifest
 
-Default-export a manifest from `config/features.config.ts`, naming each feature a copy may leave out:
+Export a manifest as `features` from `config/features.config.ts`, naming each feature a copy may leave out:
 
 ```ts
 import { defineFeatures } from "@y-core/forge/tooling/curate";
 
-export default defineFeatures({
+export const features = defineFeatures({
   features: {
     // feature:showcase:begin
     showcase: {
@@ -59,7 +59,7 @@ A file that a tool expects at its present path, outside every feature's director
 ```ts
 import { defineFeatures } from "@y-core/forge/tooling/curate";
 
-export default defineFeatures({
+export const features = defineFeatures({
   features: {
     db: {
       directories: ["config/db/"],
@@ -87,7 +87,7 @@ Name the features a feature cannot work without in `requires`:
 ```ts
 import { defineFeatures } from "@y-core/forge/tooling/curate";
 
-export default defineFeatures({
+export const features = defineFeatures({
   features: {
     email: { directories: ["src/email/"], seams: ["src/worker.ts"] },
     contact: { directories: ["src/contact/"], seams: ["src/worker.ts"], requires: ["email"] },
@@ -226,7 +226,7 @@ A feature whose files are derived from the rest of the tree — a migration hist
 ```ts
 import { defineFeatures } from "@y-core/forge/tooling/curate";
 
-export default defineFeatures({
+export const features = defineFeatures({
   features: {
     db: {
       directories: ["src/db/"],
@@ -249,7 +249,7 @@ A file that every copy derives from the rest of the tree belongs to no feature. 
 ```ts
 import { defineFeatures } from "@y-core/forge/tooling/curate";
 
-export default defineFeatures({
+export const features = defineFeatures({
   features: {
     // …
   },

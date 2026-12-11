@@ -50,8 +50,7 @@ export function getLatestTag(cwd: string, prefix: string, spawn?: SpawnSync): st
   return null;
 }
 
-/** True when `ancestor` is `ref` or an ancestor of it. */
-export function isAncestor(cwd: string, ancestor: string, ref: string, spawn?: SpawnSync): boolean {
+function isAncestor(cwd: string, ancestor: string, ref: string, spawn?: SpawnSync): boolean {
   const r = captureStreams("git", ["merge-base", "--is-ancestor", ancestor, ref], { cwd, env: worktreeGitEnv() }, spawn);
   if (r.code === 0) return true;
   // Exit 1 is the answer "no"; anything else is git failing to answer, which must not read as a rewrite.

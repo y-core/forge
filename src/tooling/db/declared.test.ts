@@ -108,11 +108,11 @@ describe("loadHostConfig()", () => {
   }
 
   it("accepts a types position", async () => {
-    expect(await loadWritten('export default { types: "x.ts" };\n')).toEqual({ types: "x.ts" });
+    expect(await loadWritten('export const dbConfig = { types: "x.ts" };\n')).toEqual({ types: "x.ts" });
   });
 
   it("refuses a types position that is not a string, naming the field", async () => {
-    const refused = loadWritten("export default { types: 1 };\n");
+    const refused = loadWritten("export const dbConfig = { types: 1 };\n");
 
     await expect(refused).rejects.toBeInstanceOf(CliError);
     await expect(refused).rejects.toThrow(new RegExp(`^${DEFAULT_DB_CONFIG}: types: `));
@@ -250,7 +250,7 @@ describe("NO_SCHEMAS", () => {
   it("suggests a host config the config-files gate passes", () => {
     const root = mkdtempSync(join(tmpdir(), "forge-declared-"));
     try {
-      const suggested = NO_SCHEMAS.split("\n").find((line) => line.trimStart().startsWith("export default")) ?? "";
+      const suggested = NO_SCHEMAS.split("\n").find((line) => line.trimStart().startsWith("export const dbConfig")) ?? "";
       mkdirSync(join(root, "config"));
       writeFileSync(
         join(root, DEFAULT_DB_CONFIG),

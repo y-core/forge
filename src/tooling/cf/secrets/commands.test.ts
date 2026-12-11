@@ -30,7 +30,7 @@ const VALUES = [KEY_A, KEY_B, TURNSTILE, DEV_VARS_VALUE];
 const DECLARATION = `import { defineSecrets } from ${JSON.stringify(secretsSource)};
 import { v } from ${JSON.stringify(validationSource)};
 
-export default defineSecrets({
+export const secrets = defineSecrets({
   APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] },
   TURNSTILE_SECRET_KEY: {
     kind: "provided",
@@ -128,7 +128,7 @@ describe("forge cf secret status — exit status", () => {
     const { exits, out } = await runStatus(app);
     const report = assessLocalSecrets({
       configPath: join(app, "wrangler.jsonc"),
-      definitions: (await import(join(app, "src/app/secrets.ts"))).default.definitions,
+      definitions: (await import(join(app, "src/app/secrets.ts"))).secrets.definitions,
       config: APP_CONFIG,
       served: { required: new Set(APP_CONFIG.secrets.required), local: false },
     });

@@ -201,7 +201,7 @@ const SiteBuildConfigSchema = v.object({ outDir: v.string(), config: SiteConfigS
 /** The files a configured `site` block writes into its `outDir`. @public */
 export const siteOutputs: readonly string[] = SITE_FILES.map((file) => file.slice(1));
 
-/** The schema `loadConfig` validates `assets.config.ts`'s default export against. @public */
+/** The schema `loadConfig` validates `assets.config.ts`'s `assetsConfig` export against. @public */
 export const AssetsConfigSchema = v.object({
   paths: v.optional(PathsConfigSchema),
   js: v.optional(v.object({ bundles: v.optional(v.array(JsBundleSchema)), serviceWorker: v.optional(ServiceWorkerSchema) })),

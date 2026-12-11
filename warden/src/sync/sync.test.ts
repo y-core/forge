@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkS
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
-import MARKDOWN from "../../../config/markdown";
+import { MARKDOWN } from "../../../config/markdown";
 import { checkMarkdown } from "../../../src/tooling/gate/checks/markdown";
 import { wardenRoot } from "../paths";
 import type { SyncPlan, SyncTree } from "../types";

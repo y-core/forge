@@ -97,8 +97,11 @@ import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+function configExportName(helperName) {
+  return `${helperName.charAt(6).toLowerCase()}${helperName.slice(7)}`;
+}
 async function loadConfigModule(request) {
-  const { root, path, explicit, what, option = "--config" } = request;
+  const { root, path, explicit, what, exportName, option = "--config" } = request;
   const resolved = resolve(root, path);
   if (!existsSync(resolved)) {
     if (explicit) throw new Error(`No ${what} at \`${path}\` \u2014 ${option} names a module that does not exist.`);
@@ -106,10 +109,11 @@ async function loadConfigModule(request) {
   }
   delete createRequire(import.meta.url).cache[resolved];
   const module = await import(pathToFileURL(resolved).href);
-  if (module.default === void 0) {
-    throw new Error(`\`${path}\` has no default export \u2014 a ${what} module must \`export default\` the value it holds.`);
+  const value = module[exportName];
+  if (value === void 0) {
+    throw new Error(`\`${path}\` has no \`${exportName}\` export \u2014 a ${what} module must export the value it holds as \`${exportName}\`.`);
   }
-  return { value: module.default };
+  return { value };
 }
 
 // src/tooling/cli/errors.ts
@@ -155,8 +159,18 @@ var DbHostConfigSchema = v.strictObject({
 
 // src/tooling/db/declared.ts
 var DEFAULT_DB_CONFIG = "config/db.config.ts";
+function defineDbConfig(config) {
+  return config;
+}
 async function loadHostConfig(root, path, explicit, option) {
-  const request = { root, path, explicit, what: "db host config", ...option === void 0 ? {} : { option } };
+  const request = {
+    root,
+    path,
+    explicit,
+    what: "db host config",
+    exportName: configExportName(defineDbConfig.name),
+    ...option === void 0 ? {} : { option }
+  };
   const loaded = (await loadConfigModule(request))?.value ?? {};
   const result = v.safeParse(DbHostConfigSchema, loaded);
   if (result.success) return loaded;

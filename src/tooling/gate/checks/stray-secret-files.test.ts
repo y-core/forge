@@ -16,7 +16,7 @@ const defineSecretsPath = resolve(import.meta.dir, "../../../config/secrets.ts")
 const validationPath = resolve(import.meta.dir, "../../../validation/validation.ts");
 const DECLARATION = `import { defineSecrets } from ${JSON.stringify(defineSecretsPath)};
 import { v } from ${JSON.stringify(validationPath)};
-export default defineSecrets({ APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] }, API_TOKEN: { kind: "provided", source: "the provider's dashboard", schema: v.string() } });
+export const secrets = defineSecrets({ APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] }, API_TOKEN: { kind: "provided", source: "the provider's dashboard", schema: v.string() } });
 `;
 const WRANGLER = '{ "name": "app", "vars": { "MODE": "prod" } }';
 const RULE = "forge-secrets-no-stray-file";
@@ -175,7 +175,7 @@ describe("checkStraySecretFiles", () => {
   });
 
   it("fails a declaration defineSecrets refuses, on the module", async () => {
-    const broken = `export default { definitions: { APP_KEY: { kind: "root", domain: "app" } } };\n`;
+    const broken = `export const secrets = { definitions: { APP_KEY: { kind: "root", domain: "app" } } };\n`;
     const result = await checkStraySecretFiles({ root: root({ "src/app/secrets.ts": broken, "wrangler.jsonc": WRANGLER }) });
     expect(rows(result)).toEqual([["src/app/secrets.ts", undefined, "defineSecrets: APP_KEY declares no rotation guard", undefined]]);
   });

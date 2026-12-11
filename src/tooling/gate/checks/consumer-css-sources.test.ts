@@ -23,7 +23,7 @@ const describeCssBuild = (input: string) => `{ tool: "tailwindcss", input: "${in
 function app(files: Record<string, string>, cssInputs: readonly string[] = ["src/assets/main.css"], installed?: Record<string, string>): string {
   const packaged = Object.fromEntries(Object.entries(installed ?? {}).map(([path, contents]) => [`node_modules/@y-core/forge/${path}`, contents]));
   const root = gateFixtureRoot(
-    { "config/assets.config.ts": `export default { css: [${cssInputs.map(describeCssBuild).join(", ")}] };\n`, ...packaged, ...files },
+    { "config/assets.config.ts": `export const assetsConfig = { css: [${cssInputs.map(describeCssBuild).join(", ")}] };\n`, ...packaged, ...files },
     "forge-consumer-css-",
   );
   roots.push(root);

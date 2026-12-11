@@ -1,6 +1,6 @@
 import { defineRules } from "../../define";
 
-export default defineRules([
+export const rules = defineRules([
   {
     id: "libs-testing-suite-nesting",
     statement: "A test file shall nest `describe` suites at most two levels deep.",
@@ -134,12 +134,12 @@ export default defineRules([
           "A test of the code that reads a config, importing the real config as that code's input, is fine; a test asserting the config's own values back is the defect.",
         examples: {
           hits: [
-            ["src/tooling/gate/steps.test.ts", 'import steps from "../../../config/steps.config";'],
+            ["src/tooling/gate/steps.test.ts", 'import { stepsConfig } from "../../../config/steps.config";'],
             ["src/app/build.test.ts", 'import config from "./vite.config.ts";'],
           ],
           passes: [
             ["src/config/config.test.ts", 'import { defineConfig } from "./config";'],
-            ["src/tooling/gate/steps.ts", 'import steps from "../../../config/steps.config";'],
+            ["src/tooling/gate/steps.ts", 'import { stepsConfig } from "../../../config/steps.config";'],
           ],
         },
       },

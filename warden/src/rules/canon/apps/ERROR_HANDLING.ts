@@ -2,7 +2,7 @@ import { defineRules } from "../../define";
 
 const RESPONSE_BUILDER = String.raw`\bnew Response\(|\bResponse\.(?:json|redirect|error)\(|\b(?:create(?:Html|Fragment|Json|Pdf|Redirect)|problem|rebuild)Response\(`;
 
-export default defineRules([
+export const rules = defineRules([
   {
     id: "apps-error-handling-result-literal",
     statement: "Code shall build a Result with `ok()` or `err()`, not as an object literal.",

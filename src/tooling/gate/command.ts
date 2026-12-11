@@ -8,7 +8,7 @@ import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
 import { resolveAppRoot } from "../cli/app-root";
 import { createCommand } from "../cli/command";
-import { loadConfigModule } from "../cli/config-module";
+import { configExportName, loadConfigModule } from "../cli/config-module";
 import { capture, hasTool, insertPath } from "../cli/proc";
 import type { CaptureResult, Command } from "../cli/types";
 import { worktreeChanges, worktreeFiles, worktreeHash, worktreeHead } from "../cli/worktree";
@@ -36,7 +36,7 @@ import {
   formatUntouched,
 } from "./report";
 import { failsWhenAbsent, isCheckStep, listRequirements, selectStepRuns } from "./steps";
-import { isStepsConfig, resolveTiers } from "./tiers";
+import { defineStepsConfig, isStepsConfig, resolveTiers } from "./tiers";
 import { GATE_TIERS } from "./types";
 import type {
   CheckStep,
@@ -78,7 +78,7 @@ const BIN_FLAGS = {
   ...GATE_FLAGS,
   config: {
     type: "string" as const,
-    description: `Step table module, default-exporting defineStepsConfig({ tiers }) (default: ${DEFAULT_STEPS_CONFIG})`,
+    description: `Step table module, exporting stepsConfig = defineStepsConfig({ tiers }) (default: ${DEFAULT_STEPS_CONFIG})`,
   },
   root: {
     type: "string" as const,
@@ -586,21 +586,27 @@ export function createGateCommand(config: GateCommandOptions): Command<typeof GA
 export function createGateBinCommand(root?: string): Command<typeof BIN_FLAGS> {
   return createCommand({
     name: "verify",
-    description: "Run the verification gate over the step table a config module default-exports",
+    description: "Run the verification gate over the step table a config module exports as stepsConfig",
     flags: BIN_FLAGS,
     args: { kind: "none" },
     async run(args, flags, ctx) {
       const quit: (code: number) => never = ctx?.io.exit ?? exit;
       const appRoot = resolveAppRoot(flags.root ?? root);
       const path = flags.config ?? DEFAULT_STEPS_CONFIG;
-      const loaded = await loadConfigModule<unknown>({ root: appRoot, path, explicit: flags.config !== undefined, what: "step table" });
+      const loaded = await loadConfigModule<unknown>({
+        root: appRoot,
+        path,
+        explicit: flags.config !== undefined,
+        what: "step table",
+        exportName: configExportName(defineStepsConfig.name),
+      });
 
       if (loaded === undefined) {
         console.error(`No step table at \`${path}\` — create it, or pass --config to name one elsewhere.`);
         quit(1);
       }
       if (!isStepsConfig(loaded.value)) {
-        console.error(`\`${path}\` must default-export defineStepsConfig({ tiers: { … } }).`);
+        console.error(`\`${path}\` must export \`stepsConfig = defineStepsConfig({ tiers: { … } })\`.`);
         quit(1);
       }
 

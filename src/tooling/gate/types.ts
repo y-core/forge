@@ -340,7 +340,7 @@ export type TierEntry<K extends GateTier> = Step | TierRef<TiersBelow<K>>;
 /** A step table by tier, each key listing its rows in run order. @public */
 export type StepTiers = { readonly [K in GateTier]?: readonly TierEntry<K>[] };
 
-/** What a `config/steps.config.ts` default-exports through `defineStepsConfig`. @public */
+/** What a `config/steps.config.ts` exports as `stepsConfig` through `defineStepsConfig`. @public */
 export interface StepsConfig {
   /** Globs whose change selects every step under `--affected`, appended to `DEFAULT_GATE_INPUTS`. */
   inputs?: readonly string[];

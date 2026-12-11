@@ -19,7 +19,7 @@ import { createD1Client, sql } from "@y-core/forge/storage/db";
 import type { D1DatabaseLike } from "@y-core/forge/storage/db";
 import { v } from "@y-core/forge/validation";
 
-import secrets from "./secrets";
+import { secrets } from "./secrets";
 
 /** The bindings `notes/wrangler.jsonc` and `books/wrangler.jsonc` declare, the `AUTH` service binding among them. */
 export interface AppEnv extends Record<string, unknown> {

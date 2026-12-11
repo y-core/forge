@@ -1,7 +1,7 @@
 import { BRITISH_WORDS } from "../../../checks/docs-style";
 import { defineRules } from "../../define";
 
-export default defineRules([
+export const rules = defineRules([
   {
     id: "plain-language-us-spelling",
     statement: "Markdown prose outside code spans and fenced blocks shall use US English spelling.",

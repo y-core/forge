@@ -13,7 +13,7 @@ afterAll(() => {
 
 const FILES = {
   "docs/RULES.md": ["## 1. Rules", "", "<!-- rule:forge-a --> Because tokens theme.", ""].join("\n"),
-  "config/rules.config.ts": `export default [{ id: "forge-a", statement: "Never do a.", detectors: [{ kind: "review" }] }];\n`,
+  "config/rules.config.ts": `export const rules = [{ id: "forge-a", statement: "Never do a.", detectors: [{ kind: "review" }] }];\n`,
 };
 
 async function warden(...argv: string[]): Promise<{ out: string; code: number | null }> {

@@ -1,7 +1,7 @@
 import { expect } from "@playwright/test";
 import type { BrowserContext, Page, Route } from "@playwright/test";
 
-import issuerSecrets from "../../../tests/fixtures/auth-central/issuer/secrets.fixtures";
+import { fixtures } from "../../../tests/fixtures/auth-central/issuer/secrets.fixtures";
 import { TURNSTILE_STAND_IN_PREFIX } from "../../../tests/fixtures/turnstile-stand-in";
 import { AUTH_CENTRAL_WORKER, authCentralTest, signedInAtIssuer } from "../../../tests/workerd/auth-central-browser.fixture";
 import type { AuthCentralFleet } from "../../../tests/workerd/auth-central-browser.fixture";
@@ -77,7 +77,7 @@ async function emailOf(fleet: AuthCentralFleet, userId: string): Promise<string>
 }
 
 async function emailedCode(fleet: AuthCentralFleet, userId: string): Promise<string> {
-  const ring = await importAuthKeyRing([issuerSecrets.AUTH_KEY_A, issuerSecrets.AUTH_KEY_B]);
+  const ring = await importAuthKeyRing([fixtures.AUTH_KEY_A, fixtures.AUTH_KEY_B]);
   const { results } = await (fleet.issuerEnv.DB as D1Database)
     .prepare("SELECT token FROM auth_otp_state ORDER BY issued_at DESC")
     .all<{ token: string }>();

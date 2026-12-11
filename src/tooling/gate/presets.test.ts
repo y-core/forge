@@ -513,7 +513,7 @@ describe("createCloudflareWorkerSteps() — the service-worker row", () => {
   async function builtApp(): Promise<string> {
     const root = gateFixtureRoot(
       {
-        [ASSET_CONFIG]: `export default { paths: { publicDir: "public/assets" }, js: { serviceWorker: { entry: "src/sw.ts" } } };\n`,
+        [ASSET_CONFIG]: `export const assetsConfig = { paths: { publicDir: "public/assets" }, js: { serviceWorker: { entry: "src/sw.ts" } } };\n`,
         "src/sw.ts": 'self.addEventListener("activate", () => {});\n',
       },
       "forge-preset-sw-",
@@ -727,7 +727,7 @@ describe("createCloudflareWorkerSteps() — the opt-in check rows", () => {
   it("fails the features row naming the field when the manifest is malformed", async () => {
     const root = gateFixtureRoot({
       "src/showcase/mod.ts": "export const registerShowcase = () => 1;\n",
-      "config/features.config.ts": "export default { features: {} };\n",
+      "config/features.config.ts": "export const features = { features: {} };\n",
     });
     const row = workerRows({ root, importBoundary: { ...IMPORT, features: true } }).find((step) => step.label === "validate-import-boundary");
     if (row === undefined || !isCheckStep(row)) throw new Error("no import-boundary row");
@@ -1222,7 +1222,8 @@ describe("createCloudflareWorkerSteps() — the generated-type commands", () => 
         "node_modules/@y-core/forge/src/app/mod.ts": 'export const createApp = () => ({ class: "flex gap-4" });\n',
         "src/worker.ts": 'import { createApp } from "@y-core/forge/app";\n\nexport default createApp();\n',
         "src/assets/main.css": '@import "tailwindcss";\n',
-        "src/assets/config.ts": 'export default { css: [{ tool: "tailwindcss", input: "src/assets/main.css", output: "css/main.css" }] };\n',
+        "src/assets/config.ts":
+          'export const assetsConfig = { css: [{ tool: "tailwindcss", input: "src/assets/main.css", output: "css/main.css" }] };\n',
       },
       "forge-presets-",
     );
@@ -1248,8 +1249,10 @@ describe("createCloudflareWorkerSteps() — the generated-type commands", () => 
         "src/worker.ts": 'import { createApp } from "@y-core/forge/app";\n\nexport default createApp();\n',
         "src/assets/main.css": '@import "tailwindcss";\n',
         "src/assets/admin.css": '@import "tailwindcss";\n@import "@y-core/forge/app/sources.css";\n',
-        "src/assets/config.ts": 'export default { css: [{ tool: "tailwindcss", input: "src/assets/main.css", output: "css/main.css" }] };\n',
-        "config/web-assets.ts": 'export default { css: [{ tool: "tailwindcss", input: "src/assets/admin.css", output: "css/admin.css" }] };\n',
+        "src/assets/config.ts":
+          'export const assetsConfig = { css: [{ tool: "tailwindcss", input: "src/assets/main.css", output: "css/main.css" }] };\n',
+        "config/web-assets.ts":
+          'export const assetsConfig = { css: [{ tool: "tailwindcss", input: "src/assets/admin.css", output: "css/admin.css" }] };\n',
       },
       "forge-presets-",
     );
@@ -1605,7 +1608,7 @@ describe("createCloudflareWorkerSteps() — the env-schema row", () => {
   it("reads the policy module a moved `envSchema.config` names", async () => {
     const root = envRoot({
       "wrangler.jsonc": `{ "name": "app", "secrets": { "required": ["API_KEY"] } }`,
-      "config/app.env.ts": `export default { optional: new Set(["SITE_ORIGIN"]) };\n`,
+      "config/app.env.ts": `export const envConfig = { optional: new Set(["SITE_ORIGIN"]) };\n`,
     });
     const row = envSchemaRow({ root, envSchema: { config: "config/app.env.ts" } });
     await row.fix?.();
@@ -1981,7 +1984,7 @@ describe("createCloudflareWorkerSteps() — the declared-imports row and the Pla
     "package.json": JSON.stringify({ name: "app" }),
     "src/worker.ts": "export default {};\n",
     "tests/worker.test.ts": "export {};\n",
-    "config/x.config.ts": "export default {};\n",
+    "config/x.config.ts": "export const x = {};\n",
     ...files,
   });
 
@@ -2028,7 +2031,7 @@ describe("createCloudflareWorkerSteps() — the secrets rows", () => {
   const SECRETS_LABELS = ["validate-secrets-config", "validate-stray-secret-files", "validate-secrets-boundary"];
   const DEFINE_SECRETS = join(import.meta.dir, "../../config/secrets.ts");
   const DECLARATION = `import { defineSecrets } from ${JSON.stringify(DEFINE_SECRETS)};
-export default defineSecrets({ APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] } });
+export const secrets = defineSecrets({ APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] } });
 `;
 
   function secretsRoot(files: Record<string, string>): string {
@@ -2063,8 +2066,8 @@ export default defineSecrets({ APP_KEY: { kind: "root", domain: "app", guards: [
 
   it("scans the app's own source for a fixtures import", async () => {
     const root = secretsRoot({
-      "src/app/secrets.fixtures.ts": "export default {};\n",
-      "src/worker.ts": 'import f from "./app/secrets.fixtures";\n',
+      "src/app/secrets.fixtures.ts": "export const fixtures = {};\n",
+      "src/worker.ts": 'import { fixtures as f } from "./app/secrets.fixtures";\n',
     });
     const result = await runRow(workerRows({ root }), "validate-secrets-boundary");
 

@@ -15,7 +15,7 @@ afterAll(() => {
 });
 
 function ruleFile(id: string, statement: string): string {
-  return `import { defineRules } from ${JSON.stringify(definePath)};\nexport default defineRules([{ id: "${id}", statement: "${statement}", detectors: [{ kind: "review" }] }]);\n`;
+  return `import { defineRules } from ${JSON.stringify(definePath)};\nexport const rules = defineRules([{ id: "${id}", statement: "${statement}", detectors: [{ kind: "review" }] }]);\n`;
 }
 
 describe("renderStatements()", () => {
@@ -53,9 +53,9 @@ describe("ruleStatements()", () => {
   });
 
   it("throws the loader's message when a rule file does not load", () => {
-    const root = gateFixtureRoot({ "config/rules.config.ts": "export default 1;\n" }, "warden-render-bad-");
+    const root = gateFixtureRoot({ "config/rules.config.ts": "export const rules = 1;\n" }, "warden-render-bad-");
     roots.push(root);
 
-    expect(() => readRuleStatements({ root, kind: "libs", trees: [] })).toThrow("default export is not an array");
+    expect(() => readRuleStatements({ root, kind: "libs", trees: [] })).toThrow("the `rules` export is not an array");
   });
 });

@@ -1,6 +1,6 @@
 import { defineRules } from "../../define";
 
-export default defineRules([
+export const rules = defineRules([
   {
     id: "config-baseline-no-local-type-aware-lint",
     statement: "An application shall not add `createTypeAwareLintStep` to its own step table.",
@@ -120,13 +120,14 @@ export default defineRules([
     detectors: [{ kind: "step", label: "validate-config-files" }],
   },
   {
-    id: "config-baseline-config-module-default-define",
-    statement: "A config module shall export only a default, and that default shall be a call to an imported `define` helper.",
+    id: "config-baseline-config-module-named-define",
+    statement:
+      "A config module shall export one value and nothing else, `export const <name> = define<Name>(…)`, where `<name>` is its imported `define` helper's name with `define` dropped and the first letter lower-cased (`defineStepsConfig` → `stepsConfig`, `defineRules` → `rules`).",
     detectors: [{ kind: "step", label: "validate-config-files" }],
   },
   {
     id: "config-baseline-config-module-declares-only",
-    statement: "A config module's top level shall hold only imports, `const` declarations and the default export.",
+    statement: "A config module's top level shall hold only imports, `const` declarations and its one named export.",
     detectors: [{ kind: "step", label: "validate-config-files" }],
   },
   {

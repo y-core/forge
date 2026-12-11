@@ -88,19 +88,19 @@ describe("resolveDbContext()", () => {
   });
 
   it("loads the host config from config/db.config.ts under the root", async () => {
-    const run = await resolveDbContext(flags({ root: appRoot('export default { seeds: ["fixtures/seeds"] };\n') }), undefined, {
+    const run = await resolveDbContext(flags({ root: appRoot('export const dbConfig = { seeds: ["fixtures/seeds"] };\n') }), undefined, {
       io: createFakeDbIo(),
     });
     expect(run.host).toEqual({ seeds: ["fixtures/seeds"] });
   });
 
   it("refuses a host config whose field is the wrong shape, naming the file and the field", async () => {
-    const bare = appRoot('export default { schemas: "schema.sql" };\n');
+    const bare = appRoot('export const dbConfig = { schemas: "schema.sql" };\n');
     await expect(resolveDbContext(flags({ root: bare }), undefined, { io: createFakeDbIo() })).rejects.toThrow(
       'config/db.config.ts: schemas: Invalid type: Expected Array but received "schema.sql"',
     );
 
-    const typo = appRoot('export default { seedsDir: "fixtures/seeds" };\n');
+    const typo = appRoot('export const dbConfig = { seedsDir: "fixtures/seeds" };\n');
     await expect(resolveDbContext(flags({ root: typo }), undefined, { io: createFakeDbIo() })).rejects.toThrow(
       "config/db.config.ts: seedsDir: Invalid key",
     );
@@ -112,7 +112,7 @@ describe("resolveDbContext()", () => {
   });
 
   it("takes the host config an override supplies instead of reading the file", async () => {
-    const root = appRoot('export default { seedsDir: "fixtures/seeds" };\n');
+    const root = appRoot('export const dbConfig = { seedsDir: "fixtures/seeds" };\n');
     const run = await resolveDbContext(flags({ root }), undefined, { io: createFakeDbIo(), host: { snapshot: "db/schema.snapshot.json" } });
     expect(run.host).toEqual({ snapshot: "db/schema.snapshot.json" });
   });

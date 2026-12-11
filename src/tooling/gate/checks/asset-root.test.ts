@@ -25,7 +25,7 @@ const SERVICE_WORKER = `
   js: { serviceWorker: { entry: "src/sw.ts" } },`;
 
 function writeConfigs(blocks: string, runWorkerFirst: readonly string[]): void {
-  writeFileSync(join(root, "assets.config.ts"), `export default {\n  paths: { publicDir: "public/assets" },${blocks}\n};\n`);
+  writeFileSync(join(root, "assets.config.ts"), `export const assetsConfig = {\n  paths: { publicDir: "public/assets" },${blocks}\n};\n`);
   writeFileSync(
     join(root, "wrangler.jsonc"),
     `{\n  // a comment, so the JSONC path is exercised\n  "name": "app",\n  "assets": { "directory": "./public", "run_worker_first": ${JSON.stringify(runWorkerFirst)} }\n}\n`,

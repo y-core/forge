@@ -25,7 +25,7 @@ import { listRoutePaths } from "@y-core/forge/router";
 import { defineSiteConfig } from "@y-core/forge/site";
 import { routes } from "../src/routes";
 
-export default defineSiteConfig({
+export const siteConfig = defineSiteConfig({
   // The production origin: both files are built once and uploaded.
   origin: "https://example.com",
   pages: listRoutePaths(routes, { method: "GET" }),

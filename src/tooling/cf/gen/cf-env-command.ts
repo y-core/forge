@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 
 import { listSecretBindingNames } from "../../../config/secrets";
 import { createCommand } from "../../cli/command";
-import { loadConfigModule } from "../../cli/config-module";
+import { configExportName, loadConfigModule } from "../../cli/config-module";
 import { CliError } from "../../cli/errors";
 import { createScopedLogger } from "../../cli/log";
 import { captureStreams, shellQuote } from "../../cli/proc";
@@ -33,7 +33,7 @@ const GEN_ENV_FLAGS = {
   out: { type: "string", default: "src/app/env.schema.ts", description: "Output module path" },
   config: {
     type: "string",
-    description: `Host-policy module default-exporting defineEnvConfig({...}). Defaults to ${ENV_CONFIG_DEFAULT} where present`,
+    description: `Host-policy module exporting envConfig = defineEnvConfig({...}). Defaults to ${ENV_CONFIG_DEFAULT} where present`,
   },
 } as const;
 
@@ -47,11 +47,17 @@ export function defaultEnvFlags(root = "."): { wrangler: string; out: string; co
 /** Loads a `--config` module's `Partial<GenOptions>` merged over `DEFAULT_OPTIONS`, or the defaults when no path is given. @internal */
 export async function loadOptions(root: string, configPath?: string): Promise<GenOptions> {
   if (!configPath) return DEFAULT_OPTIONS;
-  const loaded = await loadConfigModule<Partial<GenOptions>>({ root, path: configPath, explicit: true, what: "env config" });
+  const loaded = await loadConfigModule<Partial<GenOptions>>({
+    root,
+    path: configPath,
+    explicit: true,
+    what: "env config",
+    exportName: configExportName(defineEnvConfig.name),
+  });
   return { ...DEFAULT_OPTIONS, ...loaded?.value };
 }
 
-/** Types the default export of a `config/env.config.ts`. @public */
+/** Types the `envConfig` export of a `config/env.config.ts`. @public */
 export function defineEnvConfig(config: Partial<GenOptions>): Partial<GenOptions> {
   return config;
 }

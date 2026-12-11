@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { v } from "../../validation/validation";
 import { resolveAppRoot } from "../cli/app-root";
 import { createCommand } from "../cli/command";
-import { loadConfigModule } from "../cli/config-module";
+import { configExportName, loadConfigModule } from "../cli/config-module";
 import { CliError } from "../cli/errors";
 import type { Command } from "../cli/types";
 import { worktreeChanges } from "../cli/worktree";
@@ -608,7 +608,7 @@ export function createReleaseCommand(
 /** Where `forge release` looks for its configuration when `--config` names none. @public */
 export const DEFAULT_RELEASE_CONFIG = "config/release.config.ts";
 
-/** Types the default export of a `config/release.config.ts`. @public */
+/** Types the `releaseConfig` export of a `config/release.config.ts`. @public */
 export function defineReleaseConfig(config: Omit<ReleaseCommandConfig, "cwd">): Omit<ReleaseCommandConfig, "cwd"> {
   return config;
 }
@@ -632,7 +632,13 @@ export function createReleaseBinCommand(root?: string): Command<typeof RELEASE_B
     async run(args, flags, ctx) {
       const cwd = resolveAppRoot(flags.root ?? root);
       const path = flags.config ?? DEFAULT_RELEASE_CONFIG;
-      const loaded = await loadConfigModule<unknown>({ root: cwd, path, explicit: flags.config !== undefined, what: "release config" });
+      const loaded = await loadConfigModule<unknown>({
+        root: cwd,
+        path,
+        explicit: flags.config !== undefined,
+        what: "release config",
+        exportName: configExportName(defineReleaseConfig.name),
+      });
       const parsed = v.safeParse(ReleaseConfigSchema, loaded?.value ?? {});
       if (!parsed.success) {
         const detail = parsed.issues.map((issue) => `${v.getDotPath(issue) ?? "(root)"}: ${issue.message}`).join("; ");

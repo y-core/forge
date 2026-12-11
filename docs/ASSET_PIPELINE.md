@@ -43,7 +43,7 @@ audience: consumer
 
 ### 1a. defineAssetsConfig — the typed entry point
 
-`defineAssetsConfig` is the canonical entry point: `assets.config.ts`, in the app's `config/` directory, default-exports a call to it
+`defineAssetsConfig` is the canonical entry point: `assets.config.ts`, in the app's `config/` directory, exports a call to it as `assetsConfig`
 ([`CONFIG_BASELINE.md`][cb-6] §6). `src/tooling/assets/README.md` carries the example.
 
 **It types, it does not validate.** It is the identity function over `AssetsConfig`; the schema runs in `loadConfig`, which `v.parse`s the imported

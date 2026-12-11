@@ -604,7 +604,7 @@ Edit.
 `type Env` — a schema-first replacement for the env half of `wrangler types`. It is one third of the standard three-part env setup, whose full guide
 is [`src/config/README.md`][config-readme]:
 
-1. **`config/env.config.ts`**: optional hand-written policy, default-exporting `defineEnvConfig({...})`: `optional: new Set(["RATE_LIMITER"])`
+1. **`config/env.config.ts`**: optional hand-written policy, exporting `envConfig = defineEnvConfig({...})`: `optional: new Set(["RATE_LIMITER"])`
    for bindings absent under `wrangler dev`, or `refinements: { ANALYTICS_ID: { minLength: 8 } }` for per-var constraints.
 2. **`src/app/env.schema.ts`** — the generated module, committed and regenerated whenever `wrangler.jsonc` bindings change.
 3. **`validateBindings(EnvSchema)`** ([`@y-core/forge/context`][context-readme]) — registered as middleware, so the contract is enforced on the

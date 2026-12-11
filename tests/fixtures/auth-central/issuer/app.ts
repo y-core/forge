@@ -42,7 +42,7 @@ import type { D1DatabaseLike } from "@y-core/forge/storage/db";
 import type { KVNamespace } from "@y-core/forge/storage/kv";
 import { v } from "@y-core/forge/validation";
 
-import secrets from "./secrets";
+import { secrets } from "./secrets";
 
 /** The bindings `issuer/wrangler.jsonc` declares: the stores, the limiter, each key root's two slots and selector, and the public origin. */
 export interface IssuerEnv extends Record<string, unknown> {

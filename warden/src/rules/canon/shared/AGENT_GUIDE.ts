@@ -1,6 +1,6 @@
 import { defineRules } from "../../define";
 
-export default defineRules([
+export const rules = defineRules([
   {
     id: "agent-guide-no-tally",
     statement: "A governing document shall record that a thing exists, and shall not record how many of it exist.",

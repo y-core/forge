@@ -98,7 +98,7 @@ import warden.
 import { createCloudflareWorkerSteps, defineStepsConfig, mergeTiers } from "@y-core/forge/tooling/gate";
 import { createWardenAppSteps } from "@y-core/forge/warden/steps";
 
-export default defineStepsConfig({
+export const stepsConfig = defineStepsConfig({
   tiers: mergeTiers(
     createCloudflareWorkerSteps({ root: ROOT }),
     createWardenAppSteps({ root: ROOT, packageName: pkg.name, citableDirs: ["docs"] }),

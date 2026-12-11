@@ -80,7 +80,7 @@ test.beforeAll(async () => {
   mkdirSync(join(root, "config"));
   writeFileSync(
     join(root, "config", "db.config.ts"),
-    `export default { schemas: ${JSON.stringify([join(forgeRoot, "src", "auth", "schema.sql")])} };\n`,
+    `export const dbConfig = { schemas: ${JSON.stringify([join(forgeRoot, "src", "auth", "schema.sql")])} };\n`,
   );
   // Exit status first: it carries the command's own error, where the output assertion reports only
   // that a string is absent and throws the diagnostic away.

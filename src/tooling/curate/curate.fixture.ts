@@ -63,7 +63,7 @@ export const CURATE_FIXTURE_FEATURES: FeatureManifest = {
 
 /** `CURATE_FIXTURE_FEATURES` as a `config/features.config.ts` module, each feature's entry marked so a curation keeps exactly the remaining ones. */
 export const CURATE_FIXTURE_MANIFEST = [
-  "export default {",
+  "export const features = {",
   "  features: {",
   '    showcase: { directories: ["src/showcase/"], scripts: ["showcase:demo"], seams: ["src/app.ts", "README.md"] }, // feature:showcase',
   "    // feature:contact:begin",

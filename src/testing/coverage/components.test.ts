@@ -1,5 +1,9 @@
 import { describe, expect, it } from "bun:test";
 
+import * as chrome from "../../ui/chrome/mod";
+import * as controls from "../../ui/controls/mod";
+import * as core from "../../ui/core/mod";
+import * as server from "../../ui/server/mod";
 import { barrelComponents, coverageComponents } from "./components";
 
 const CORE_SAMPLE = { Button: () => null, FIELD_CLASSES: "x", cn: () => "", Label: function () {} };
@@ -45,6 +49,10 @@ describe("barrelComponents", () => {
 });
 
 describe("coverageComponents", () => {
+  it("lists every component the four barrels publish, so one added to a barrel but not to the list fails with its key", () => {
+    expect(coverageComponents).toEqual(barrelComponents({ chrome, controls, core, server }));
+  });
+
   it("draws from exactly the chrome, controls, core and server barrels", () => {
     expect([...new Set(coverageComponents.map((entry) => entry.barrel))].sort()).toEqual(["chrome", "controls", "core", "server"]);
   });

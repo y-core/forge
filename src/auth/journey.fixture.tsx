@@ -1,7 +1,7 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 
-import journeySecrets from "../../tests/fixtures/auth-web/src/app/secrets";
+import { secrets } from "../../tests/fixtures/auth-web/src/app/secrets";
 import { answerSiteverify } from "../../tests/fixtures/turnstile-stand-in";
 import { Forge } from "../app/forge-app";
 import { renderMetaTags } from "../app/meta";
@@ -80,8 +80,8 @@ const accountMap = defineAccountRoutes("/account");
 const adminMap = defineAdminRoutes("/admin");
 const paths = { auth: createAuthPaths(authMap), account: createAuthPaths(accountMap), admin: createAuthPaths(adminMap) };
 
-const appKey = journeySecrets.secret("APP_KEY");
-const authKey = journeySecrets.secret("AUTH_KEY");
+const appKey = secrets.secret("APP_KEY");
+const authKey = secrets.secret("AUTH_KEY");
 const journeyKeys = createConfig({ appKey, authKey }, v.object({ appKey: appKey.schema, authKey: authKey.schema }));
 
 const appRing: KeyRingResolver<JourneyEnv> = (env) => importKeyRing(journeyKeys.get(env).appKey);

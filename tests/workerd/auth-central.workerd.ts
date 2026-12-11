@@ -20,7 +20,7 @@ import { applyTestMigrations } from "../../src/testing/d1/migrations";
 import { serveWorker } from "../../src/testing/harness";
 import type { ServedWorker } from "../../src/testing/harness";
 import { deriveTotpCodes } from "../../src/testing/totp";
-import notesSecrets from "../fixtures/auth-central/app/secrets.fixtures";
+import { fixtures } from "../fixtures/auth-central/app/secrets.fixtures";
 import type { IssuerEnv } from "../fixtures/auth-central/issuer/app";
 import { TURNSTILE_STAND_IN_PREFIX } from "../fixtures/turnstile-stand-in";
 import { fleetBrowser, issuerSessionCookie } from "./auth-central.fixture";
@@ -89,7 +89,7 @@ test.beforeAll(async () => {
     const { DB } = await fleet.harness.getWorker<{ DB: D1Database }>(app).getEnv();
     await applyTestMigrations(DB, [schema("../../../src/auth/relying/schema.sql"), schema("app/schema.sql")], "auth-central");
   }
-  clients = { notes: await register("notes", NOTES, notesSecrets.AUTH_CLIENT_SECRET), books: await register("books", BOOKS, booksSecret) };
+  clients = { notes: await register("notes", NOTES, fixtures.AUTH_CLIENT_SECRET), books: await register("books", BOOKS, booksSecret) };
   await fleet.setVars({ [WORKER.notes]: { AUTH_CLIENT_ID: clients.notes }, [WORKER.books]: { AUTH_CLIENT_ID: clients.books } });
   // A reload poisons every binding stub read before it, so the spec reads them again, over the storage the reload kept.
   issuerEnv = await fleet.harness.getWorker<IssuerEnv>(WORKER.issuer).getEnv();

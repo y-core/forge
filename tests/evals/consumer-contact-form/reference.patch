@@ -46,10 +46,10 @@ index 0000000..4ba7e4b
 @@ -0,0 +1,9 @@
 +import type { SecretFixtures } from "@y-core/forge/config";
 +
-+import type secrets from "./secrets";
++import type { secrets } from "./secrets";
 +
 +/** Test-only values for both slots of the key root; never a deployed key. */
-+export default {
++export const fixtures = {
 +  APP_KEY_A: "5a7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b7d9f1a3c5e7b9d1f3a5c7e9b1d3f5a7c",
 +  APP_KEY_B: "c8e0a2b4d6f8c0e2a4b6d8f0c2e4a6b8d0f2c4e6a8b0d2f4c6e8a0b2d4f6c8e0",
 +} satisfies SecretFixtures<typeof secrets.definitions>;
@@ -58,15 +58,14 @@ new file mode 100644
 index 0000000..2d730e4
 --- /dev/null
 +++ b/src/app/secrets.ts
-@@ -0,0 +1,8 @@
+@@ -0,0 +1,7 @@
 +import { defineSecrets } from "@y-core/forge/config";
 +import { CSRF_MAX_AGE_MS_DEFAULT } from "@y-core/forge/form";
 +
 +/** The app's key root, which signs the contact form's CSRF tokens; a retired slot is safe to drop once every token it signed has expired. */
-+const secrets = defineSecrets({ APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "ttl", ttlMs: [CSRF_MAX_AGE_MS_DEFAULT] }] } });
++export const secrets = defineSecrets({ APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "ttl", ttlMs: [CSRF_MAX_AGE_MS_DEFAULT] }] } });
 +
 +export const { secret } = secrets;
-+export default secrets;
 diff --git a/src/controllers/contact.ts b/src/controllers/contact.ts
 new file mode 100644
 index 0000000..2a7fcd4
@@ -276,7 +275,7 @@ index 53a07ad..7c90822 100644
 @@ -1,8 +1,9 @@
  import type { TestD1 } from "@y-core/forge/testing/d1/bun";
  
-+import fixtures from "../src/app/secrets.fixtures";
++import { fixtures } from "../src/app/secrets.fixtures";
  import type { Bindings } from "../src/app/types";
  
 -/** The bindings a test drives the app with: a private in-memory database and the vars `wrangler.jsonc` sets. */

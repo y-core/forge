@@ -27,6 +27,10 @@ export const SURFACE_SPECS: ReadonlyMap<string, string> = new Map([
   ["src/ui/hit-target.browser.ts", "measures the hit target of every control the component barrels publish"],
   ["src/ui/client/disposer.browser.ts", "exposes the published client runtime to the page and walks every controller it carries"],
   ["src/tooling/gate/checks/bundle.test.ts", "compares the `ui/contracts` node bundle against the barrel's own names and values"],
+  [
+    "src/testing/coverage/components.test.ts",
+    "holds the named component list to every component the chrome, controls, core and server barrels publish",
+  ],
 ]);
 
 /** Subpaths withheld from the runtime import beyond the ones the `client` segment derives. */

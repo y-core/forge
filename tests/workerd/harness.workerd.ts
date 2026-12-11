@@ -174,7 +174,7 @@ function fixtureApp(): string {
   mkdirSync(join(root, "src", "app"), { recursive: true });
   writeFileSync(
     join(root, "src", "app", "secrets.fixtures.ts"),
-    `export default ${JSON.stringify({ APP_KEY_A: FIXTURE_A, APP_KEY_B: FIXTURE_B })};\n`,
+    `export const fixtures = ${JSON.stringify({ APP_KEY_A: FIXTURE_A, APP_KEY_B: FIXTURE_B })};\n`,
   );
   writeFileSync(join(root, ".dev.vars"), `APP_KEY_A=${DEV_VARS_A}\nMODE=dev-vars\nSITE_ORIGIN=https://dev-vars.test\nDEV_VARS_ONLY=dev-vars\n`);
   return root;
@@ -261,7 +261,7 @@ test("binds a caller's secret over the fixture of the same name", async () => {
 test("refuses, naming the key and no value, a required secret no fixture or caller supplies, before starting anything", async () => {
   const root = fixtureApp();
   try {
-    writeFileSync(join(root, "src", "app", "secrets.fixtures.ts"), `export default ${JSON.stringify({ APP_KEY_A: FIXTURE_A })};\n`);
+    writeFileSync(join(root, "src", "app", "secrets.fixtures.ts"), `export const fixtures = ${JSON.stringify({ APP_KEY_A: FIXTURE_A })};\n`);
     await expect(serveWorker({ config: join(root, "wrangler.jsonc") })).rejects.toThrow(
       new Error("serveWorker: `APP_KEY_B` is in `secrets.required`, and neither `secrets.fixtures.ts` nor the `secrets` option supplies it"),
     );

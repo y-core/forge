@@ -52,7 +52,7 @@ const ZoneConfigSchema = v.object({
   allow: v.optional(ZoneAllowSchema),
 });
 
-/** The default export of a `config/site.config.ts`. @public */
+/** The `siteConfig` export of a `config/site.config.ts`. @public */
 export const SiteConfigSchema = v.object({
   origin: v.pipe(
     v.string(),

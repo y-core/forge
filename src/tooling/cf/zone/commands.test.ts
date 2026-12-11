@@ -115,11 +115,11 @@ describe("planZoneRules", () => {
 });
 
 describe("sync zone — the site config module", () => {
-  it("refuses a module with no default export, naming its path", async () => {
+  it("refuses a module that still exports its config as a default, naming its path and `siteConfig`", async () => {
     const dir = mkdtempSync(join(tmpdir(), "forge-zone-"));
     roots.push(dir);
     const config = join(dir, "site.config.ts");
-    writeFileSync(config, `export const site = ${JSON.stringify(base)};\n`, "utf-8");
+    writeFileSync(config, `export default ${JSON.stringify(base)};\n`, "utf-8");
 
     const cmd = createSyncZoneCommand({ env: TOKEN_ENV });
     const flags = { config, json: true, "zone-id": "zone" };
@@ -127,6 +127,7 @@ describe("sync zone — the site config module", () => {
 
     await expect(run).rejects.toBeInstanceOf(CliError);
     await expect(run).rejects.toThrow(`Could not load site config \`${config}\``);
+    await expect(run).rejects.toThrow("has no `siteConfig` export");
   });
 });
 
@@ -158,7 +159,7 @@ async function runZone(
   const dir = mkdtempSync(join(tmpdir(), "forge-zone-"));
   roots.push(dir);
   const configPath = join(dir, "site.ts");
-  writeFileSync(configPath, `export default ${JSON.stringify(config)};\n`, "utf-8");
+  writeFileSync(configPath, `export const siteConfig = ${JSON.stringify(config)};\n`, "utf-8");
   const wranglerPath = join(dir, wrangler === undefined ? "absent.jsonc" : "wrangler.jsonc");
   if (wrangler !== undefined) writeFileSync(wranglerPath, JSON.stringify(wrangler), "utf-8");
 
@@ -530,7 +531,7 @@ describe("sync zone — the remote ruleset read", () => {
     const dir = mkdtempSync(join(tmpdir(), "forge-zone-"));
     roots.push(dir);
     const config = join(dir, "site.ts");
-    writeFileSync(config, `export default ${JSON.stringify(base)};\n`, "utf-8");
+    writeFileSync(config, `export const siteConfig = ${JSON.stringify(base)};\n`, "utf-8");
 
     const before = process.exitCode;
     const fetch = (async (_url: string, init?: RequestInit) => answer(init)) as unknown as typeof globalThis.fetch;
@@ -604,7 +605,7 @@ async function runZoneCli(argv: readonly string[], token: string | undefined): P
   const dir = mkdtempSync(join(tmpdir(), "forge-zone-"));
   roots.push(dir);
   const configPath = join(dir, "site.ts");
-  writeFileSync(configPath, `export default ${JSON.stringify(base)};\n`, "utf-8");
+  writeFileSync(configPath, `export const siteConfig = ${JSON.stringify(base)};\n`, "utf-8");
   const requests: string[] = [];
   const fetch = (async (url: string | URL | Request, init?: RequestInit) => {
     requests.push(`${init?.method ?? "GET"} ${String(url)} ${new Headers(init?.headers).get("Authorization")}`);

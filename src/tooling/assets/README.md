@@ -9,6 +9,10 @@ audience: consumer
 One config file names every asset your app ships. `forge assets build` turns it into hashed, cache-busted static output plus `.forge/assets.ts` —
 a generated module that maps each logical name to the path it was actually written to, and gives each sprite group a typed icon component.
 
+```ts
+import { defineAssetsConfig } from "@y-core/forge/tooling/assets";
+```
+
 **Bun only.** Everything here reads and writes the filesystem, spawns build tools and fetches over the network, and the font stage imports
 `bun`. Do not import it into a Cloudflare Worker or a client bundle — the two request-time lookups the generated module calls live in
 [`@y-core/forge/assets`][assets-readme], which imports no Node built-in.
@@ -19,12 +23,12 @@ The architecture, the stage order and the artifact contract are [`ASSET_PIPELINE
 
 ## Getting started
 
-Write `config/assets.config.ts`, default-exporting `defineAssetsConfig`:
+Write `config/assets.config.ts`, exporting `assetsConfig = defineAssetsConfig(…)`:
 
 ```ts
 import { defineAssetsConfig } from "@y-core/forge/tooling/assets";
 
-export default defineAssetsConfig({
+export const assetsConfig = defineAssetsConfig({
   paths: { sourceDir: "src/static", publicDir: "public/assets", publicPrefix: "/assets" },
   css: [{ tool: "tailwindcss", input: "src/assets/tailwind.css", output: "styles.css" }],
   js: { bundles: [{ entry: "src/client/main.ts", outdir: "js" }] },
@@ -79,7 +83,7 @@ string read at `loadConfig` time, and `createBuildFlagRef("NAME")` for a boolean
 ```ts
 import { createBuildEnvRef, createBuildFlagRef, defineAssetsConfig } from "@y-core/forge/tooling/assets";
 
-export default defineAssetsConfig({
+export const assetsConfig = defineAssetsConfig({
   js: {
     bundles: [
       {
@@ -118,7 +122,7 @@ and controls the whole origin, and it never hashes the name: a worker's URL is i
 ```ts
 import { defineAssetsConfig } from "@y-core/forge/tooling/assets";
 
-export default defineAssetsConfig({
+export const assetsConfig = defineAssetsConfig({
   js: {
     bundles: [{ entry: "src/client/main.ts", outdir: "js", splitting: true, format: "esm" }],
     serviceWorker: { entry: "src/client/sw.ts", conditions: ["worker"] },
@@ -256,7 +260,7 @@ changes only when a human edits the list:
 import { defineAssetsConfig } from "@y-core/forge/tooling/assets";
 import { listForgeUiSpriteSources } from "@y-core/forge/ui/assets/build";
 
-export default defineAssetsConfig({
+export const assetsConfig = defineAssetsConfig({
   sprites: {
     ui: {
       target: "sprites/ui.svg",
@@ -315,7 +319,7 @@ One master SVG produces every icon output. The choice that matters is where they
 ```ts
 import { defineAssetsConfig } from "@y-core/forge/tooling/assets";
 
-export default defineAssetsConfig({
+export const assetsConfig = defineAssetsConfig({
   icons: {
     src: "src/assets/favicon.svg",
     outDir: "public",
@@ -428,7 +432,7 @@ drop the whole cursor image without reporting an error.
 ```ts
 import { defineAssetsConfig } from "@y-core/forge/tooling/assets";
 
-export default defineAssetsConfig({ rasters: [{ from: "src/svg/logo-lockup.svg", to: "email/logo@2x.png", width: 630 }] });
+export const assetsConfig = defineAssetsConfig({ rasters: [{ from: "src/svg/logo-lockup.svg", to: "email/logo@2x.png", width: 630 }] });
 ```
 
 Give `width`, `height`, or both; an entry with neither is rejected by the schema. Set one and the other follows the source's intrinsic ratio, so a
@@ -445,7 +449,7 @@ pasted into a mail client has to keep working. `currentColor` is not substituted
 ```ts
 import { defineAssetsConfig } from "@y-core/forge/tooling/assets";
 
-export default defineAssetsConfig({ marks: [{ from: "src/svg/logo-lockup.svg", to: "marks/letterhead.json" }] });
+export const assetsConfig = defineAssetsConfig({ marks: [{ from: "src/svg/logo-lockup.svg", to: "marks/letterhead.json" }] });
 ```
 
 The artifact carries the source's `viewBox` as its coordinate space and one entry per shape, each with its commands and its paint as device-RGB
@@ -497,7 +501,7 @@ them. Pass the options your app gives `createSecurityHeaders`, so both read from
 import { defineAssetsConfig } from "@y-core/forge/tooling/assets";
 import { securityHeaders } from "../src/security-headers";
 
-export default defineAssetsConfig({ securityHeaders /* , paths, css, js … */ });
+export const assetsConfig = defineAssetsConfig({ securityHeaders /* , paths, css, js … */ });
 ```
 
 ```text

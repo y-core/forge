@@ -450,7 +450,7 @@ release. The same rows give the same `sha256`, so "regenerate, then expect an em
 
 ## 8. Every position is declared
 
-**The host config, `db.config.ts` in the app's `config/` directory, default-exporting `defineDbConfig({...})`, names every file `forge db` reads,
+**The host config, `db.config.ts` in the app's `config/` directory, exporting `dbConfig = defineDbConfig({...})`, names every file `forge db` reads,
 and nothing else is read.** An installed package contributes DDL only because the app asked for it, by path, in a file a reviewer can see.
 
 It declares the desired-state files in load order, the seeds directories in run order, the one migrations directory, where the composed snapshot

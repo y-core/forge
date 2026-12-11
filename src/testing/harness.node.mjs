@@ -27,7 +27,7 @@ import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 async function loadConfigModule(request) {
-  const { root, path, explicit, what, option = "--config" } = request;
+  const { root, path, explicit, what, exportName, option = "--config" } = request;
   const resolved = resolve(root, path);
   if (!existsSync(resolved)) {
     if (explicit) throw new Error(`No ${what} at \`${path}\` \u2014 ${option} names a module that does not exist.`);
@@ -35,10 +35,11 @@ async function loadConfigModule(request) {
   }
   delete createRequire(import.meta.url).cache[resolved];
   const module = await import(pathToFileURL(resolved).href);
-  if (module.default === void 0) {
-    throw new Error(`\`${path}\` has no default export \u2014 a ${what} module must \`export default\` the value it holds.`);
+  const value = module[exportName];
+  if (value === void 0) {
+    throw new Error(`\`${path}\` has no \`${exportName}\` export \u2014 a ${what} module must export the value it holds as \`${exportName}\`.`);
   }
-  return { value: module.default };
+  return { value };
 }
 
 // src/tooling/cf/secrets/fixtures.ts
@@ -46,7 +47,7 @@ var SECRETS_MODULE_DEFAULT = "src/app/secrets.ts";
 var FIXTURES_FILE = "secrets.fixtures.ts";
 function asFixtures(value, path) {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error(`\`${path}\` does not default-export an object of fixture values.`);
+    throw new Error(`\`${path}\` does not export an object of fixture values as \`fixtures\`.`);
   }
   const notString = Object.entries(value).find(([, fixture]) => typeof fixture !== "string");
   if (notString !== void 0) throw new Error(`\`${path}\` holds a fixture for \`${notString[0]}\` that is not a string.`);
@@ -59,6 +60,7 @@ async function loadSecretFixtures(configPath, module) {
     path,
     explicit: false,
     what: "secrets fixtures",
+    exportName: "fixtures",
     option: "--secrets"
   });
   return loaded === void 0 ? void 0 : asFixtures(loaded.value, path);

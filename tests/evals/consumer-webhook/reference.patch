@@ -40,24 +40,23 @@ index 0000000..60a5b8b
 +// Imported by tests and tooling only.
 +import type { SecretFixtures } from "@y-core/forge/config";
 +
-+import type secrets from "./secrets";
++import type { secrets } from "./secrets";
 +
-+export default { WEBHOOK_SECRETS: "whsec_rFjh21qHhEA/BZihe0taYGjqDSlQfr7fqZIjAn3Qptw=" } satisfies SecretFixtures<typeof secrets.definitions>;
++export const fixtures = { WEBHOOK_SECRETS: "whsec_rFjh21qHhEA/BZihe0taYGjqDSlQfr7fqZIjAn3Qptw=" } satisfies SecretFixtures<typeof secrets.definitions>;
 diff --git a/src/app/secrets.ts b/src/app/secrets.ts
 new file mode 100644
 index 0000000..d004e19
 --- /dev/null
 +++ b/src/app/secrets.ts
-@@ -0,0 +1,9 @@
+@@ -0,0 +1,8 @@
 +import { defineSecrets } from "@y-core/forge/config";
 +import { WebhookSecretSchema } from "@y-core/forge/security";
 +
-+const secrets = defineSecrets({
++export const secrets = defineSecrets({
 +  WEBHOOK_SECRETS: { kind: "provided", source: "the fulfilment partner's webhook settings", schema: WebhookSecretSchema },
 +});
 +
 +export const { secret } = secrets;
-+export default secrets;
 diff --git a/src/controllers/status.ts b/src/controllers/status.ts
 new file mode 100644
 index 0000000..85fc04e
@@ -190,7 +189,7 @@ index bb16777..6ac44f8 100644
 @@ -1,8 +1,17 @@
  import type { TestD1 } from "@y-core/forge/testing/d1/bun";
  
-+import fixtures from "../src/app/secrets.fixtures";
++import { fixtures } from "../src/app/secrets.fixtures";
  import type { Bindings } from "../src/app/types";
  
 +/** The committed fixture for the webhook secret, shared by the tests that sign a delivery and the env that verifies it. */
@@ -216,8 +215,8 @@ index 0000000..25e0c72
 +
 +import { checkSecretFixtures } from "@y-core/forge/config";
 +
-+import secrets from "../src/app/secrets";
-+import fixtures from "../src/app/secrets.fixtures";
++import { secrets } from "../src/app/secrets";
++import { fixtures } from "../src/app/secrets.fixtures";
 +
 +describe("the secrets fixtures", () => {
 +  it("hold a valid value for every declared secret", () => {

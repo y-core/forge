@@ -39,7 +39,7 @@ describe("openBunD1()", () => {
     const app = mkdtempSync(join(tmpdir(), "forge-d1-bun-host-"));
     mkdirSync(join(app, "config"));
     mkdirSync(join(app, "sql"));
-    writeFileSync(join(app, "config", "db.config.ts"), 'export default { migrations: "sql" };');
+    writeFileSync(join(app, "config", "db.config.ts"), 'export const dbConfig = { migrations: "sql" };');
     writeFileSync(join(app, "sql", "0001_notes.sql"), "CREATE TABLE notes (id INTEGER PRIMARY KEY);");
     const hosted = await openBunD1({ root: app });
     try {

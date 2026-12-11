@@ -12,7 +12,7 @@ afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-const RULES = `export default [
+const RULES = `export const rules = [
   { id: "forge-no-todo", statement: "Never leave a TODO.", detectors: [{ kind: "rg", pattern: "TODO", paths: ["src/"], level: "fail" }] },
   {
     id: "forge-env-read",
@@ -77,7 +77,7 @@ describe("warden check", () => {
   });
 
   it("heads a rule whose detectors differ in level with both levels, and prints every rg detector and each hit's own level", async () => {
-    const rules = `export default [
+    const rules = `export const rules = [
   {
     id: "forge-markers",
     statement: "Never leave a marker.",

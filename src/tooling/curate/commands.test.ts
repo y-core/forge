@@ -1263,7 +1263,7 @@ describe("createCurateCommand()", () => {
 
   it("reads the manifest --config names instead, and leaves that one out", async () => {
     const root = repo();
-    writeFileSync(join(root, "features.alt.ts"), `export default ${JSON.stringify(CURATE_FIXTURE_FEATURES)};\n`, "utf-8");
+    writeFileSync(join(root, "features.alt.ts"), `export const features = ${JSON.stringify(CURATE_FIXTURE_FEATURES)};\n`, "utf-8");
     const target = freshTarget();
     const { cli, codes } = io();
     await execute(createCurateCommand(), [target, "--root", root, "--config", "features.alt.ts", "--drop", "showcase,contact"], cli);
@@ -1281,7 +1281,7 @@ describe("createCurateCommand()", () => {
 
     expect(codes).toEqual([1]);
     expect(err).toEqual([
-      "Error: No feature manifest at `config/features.config.ts` — forge curate needs one, default-exporting defineFeatures({...})",
+      "Error: No feature manifest at `config/features.config.ts` — forge curate needs one, exporting features = defineFeatures({...})",
     ]);
     expect(existsSync(target)).toBe(false);
   });
@@ -1334,7 +1334,7 @@ describe("createCurateCommand()", () => {
         contact: { ...CURATE_FIXTURE_FEATURES.features.contact!, requires: ["showcase"] },
       },
     };
-    writeFileSync(join(root, "features.graph.ts"), `export default ${JSON.stringify(config)};\n`, "utf-8");
+    writeFileSync(join(root, "features.graph.ts"), `export const features = ${JSON.stringify(config)};\n`, "utf-8");
     return root;
   }
 
@@ -1382,7 +1382,7 @@ describe("createCurateCommand()", () => {
       regenerate: { run: ["true", "manifest"] },
     };
     writeFileSync(join(root, "notes.txt"), "untracked, not ignored # feature:notes\n", "utf-8");
-    writeFileSync(join(root, "features.drop.ts"), `export default ${JSON.stringify(config)};\n`, "utf-8");
+    writeFileSync(join(root, "features.drop.ts"), `export const features = ${JSON.stringify(config)};\n`, "utf-8");
     const { cli, out, err, codes } = io();
     await execute(createCurateCommand(), [target, "--root", root, "--config", "features.drop.ts", "--drop", "showcase"], cli);
 

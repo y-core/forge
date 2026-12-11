@@ -1,6 +1,6 @@
 import { defineRules } from "../../define";
 
-export default defineRules([
+export const rules = defineRules([
   {
     id: "agent-workflow-exit-suffix",
     statement:

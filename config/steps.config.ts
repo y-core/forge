@@ -45,6 +45,7 @@ import {
   createTestStep,
   createTypeAwareLintStep,
   createTypecheckStep,
+  createUnusedExportsStep,
   createWorkerdStep,
 } from "../src/tooling/gate/builders";
 import { BUNDLE_FIXER, listNodeBundles } from "../src/tooling/gate/checks/bundle";
@@ -78,7 +79,7 @@ import {
   SURFACE_SPECS,
   TOOLING_CROSSINGS,
 } from "./exemptions";
-import MARKDOWN from "./markdown";
+import { MARKDOWN } from "./markdown";
 import { EDGE_MODULES, EDGES, LEAF, PRIMITIVES } from "./namespaces";
 import { COMMENT_BUDGET_SOURCES, CSS_DIR, repoRoot } from "./paths";
 import { RULES_CHECK } from "./rules-check";
@@ -285,6 +286,13 @@ const TIERS: StepTiers = {
       sources: ["src", "warden/src", "!src/tooling/dev"],
     }),
     createDeclaredImportsStep({ root: repoRoot, sources: ["src", "tests", "config", "warden", ".types", "playwright.config.ts"] }),
+    createUnusedExportsStep({
+      root: repoRoot,
+      sources: ["src", "warden/src", "config", "tests"],
+      exports: EXPORTS,
+      packageName: pkg.name,
+      baseline: "config/unused-exports-baseline.json",
+    }),
     {
       label: "warden",
       tail: 20,
@@ -422,7 +430,7 @@ const TIERS: StepTiers = {
   scheduled: [createTierRef("runtime"), createBrowserStep(), createWorkerdStep({ leavesNoTemp: true }), createCrossEngineStep(), evalCheckStep()],
 };
 
-export default defineStepsConfig({
+export const stepsConfig = defineStepsConfig({
   inputs: ["src/tooling/gate/**", "src/tooling/cli/**", "src/tooling/term/**", "src/tooling/lint/**", "src/result/**", "warden/src/**"],
   tiers: TIERS,
 });

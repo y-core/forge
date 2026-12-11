@@ -108,10 +108,6 @@ export const AUTH_PASSKEY_CHALLENGE_MAX_BYTES = 64;
 /** How long a stored ceremony challenge stays valid, in seconds. @public */
 export const AUTH_PASSKEY_TTL_SECONDS = 300;
 
-// Below a minute a slow authenticator loses the race.
-/** Shortest ceremony lifetime a deployment may configure. @public */
-export const AUTH_PASSKEY_TTL_MIN_SECONDS = AUTH_KV_MIN_TTL_SECONDS;
-
 // A replayable challenge should not outlive an emailed code.
 /** Longest ceremony lifetime a deployment may configure. @public */
 export const AUTH_PASSKEY_TTL_MAX_SECONDS = 600;

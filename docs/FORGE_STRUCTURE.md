@@ -1,6 +1,6 @@
 ---
 title: Forge Structure
-description: "Forge's own structural rulings: the TypeScript program, optional build peers, CSS source scanning, thin facades, no pre-1.0 shims, and where types and fixtures live."
+description: "Forge's own structural rulings: the TypeScript program, optional build peers, CSS source scanning, thin facades, no pre-1.0 shims, where types and fixtures live, and how exports are named and used."
 audience: internal
 ---
 
@@ -8,9 +8,9 @@ audience: internal
 
 > Owns how forge applies the canon's structural principles to its own source: what the TypeScript program lets source and tooling see, how the
 > optional build peers are reached, where CSS source scanning stops, which facades are thin pass-throughs, why no pre-1.0 release ships a
-> compatibility shim, and where types, test fixtures and stylesheet comments go.
+> compatibility shim, where types, test fixtures and stylesheet comments go, and when an export may stand.
 >
-> Reader: a contributor who changes forge's TypeScript program, its build peers, a facade, an exported type or a stylesheet.
+> Reader: a contributor who changes forge's TypeScript program, its build peers, a facade, an export or a stylesheet.
 >
 > Defers to: [`LIBRARY_ARCHITECTURE.md`][la] for the structural principles themselves — facade over dependencies, runtime-only, demand
 > composition and the Workers runtime model; [`NAMESPACES.md`][n-4] §4 for the leaf/integration classification; [`CODE_RULES.md`][cr] for
@@ -35,6 +35,9 @@ audience: internal
 - §9a What enforces it: the packaging gate, and the checks that read the same suffix
 - §10 Stylesheets take the source comment forms: forge's `.css` is judged as its TypeScript is, and a stylesheet comment's one prose form
 - §10a What enforces it: the budget step's stylesheet lexer, the banner check, and the test that keeps `.css` scanned
+- §11 Exports are named and imported by name: which defaults stand, and why source imports no module whole
+- §11a An unused export fails the gate: what counts as a use, what is exempt, and the opt-out marker
+- §11b The unused-exports baseline only tightens: who writes it, and why a stale entry fails
 
 ---
 
@@ -245,12 +248,71 @@ tracked file its sources leave out.
 
 **A block comment that opens on a rule — a run of separator or box-drawing characters — is a banner**, and the step fails it whatever its length.
 
+---
+
+## 11. Exports are named and imported by name
+
+**Forge holds [`CODE_RULES.md`][cr-7e] §7e's named-export rule with oxlint's `import/no-default-export`**, which `lint:types` runs on every
+file that `.oxlintrc.json`'s `ignorePatterns` does not skip. A default stands in two places: a file the lint lets off, and a file it ignores.
+
+<!-- rule:forge-default-export-tool-loaded --> The files the lint lets off are the rule's exceptions, so the list holds only defaults that forge
+cannot rename: a Workers entry that the runtime loads, the oxlint `jsPlugins` module, and Playwright's config and global setup. Forge's own loaders
+are not on it. A config module exports the name its `define*` helper's loader reads ([`CONFIG_BASELINE.md`][cb-6] §6), so a loader that misses the
+export can name it. `validate-unused-exports` reads the same list, so a default the lint lets off is a default the step does not judge (§11a).
+
+<!-- rule:forge-no-namespace-import --> A namespace import hides which names a module takes. A reader cannot see what the importer depends on, and
+`validate-unused-exports` counts every export of the target as used once the binding is used bare. A test may still import a barrel whole, because
+what the barrel publishes is the test's subject; `.oxlintrc.json` turns the rule off for test sources, fixtures and `tests/`. The one source
+exception is `src/validation/validation.ts`, because `v` (§4a) is the valibot namespace every consumer schema reads as `v.object(…)`; its
+`oxlint-disable-next-line` carries that reason.
+
+### 11a. An unused export fails the gate
+
+<!-- rule:forge-unused-export --> An export that nothing imports is code that a reader has to keep in mind and nobody runs. The step judges each
+module in its sources against every other one, so the rule is what forge can prove from its own tree:
+
+- **A use is an import by name**, made directly or through a chain of re-exports, `export *` included. A dynamic `import()` uses every export of
+  its target. A namespace import uses the members it reads, and every export of its target once the binding is used bare.
+- **An import from a test or a fixture is a use.** The step finds exports that nothing reaches. Whether an export only a test reaches should exist
+  is a review question.
+- **An export a consumer can import is used.** Every export that a published entry file reaches through the `exports` map counts, and so does an
+  `@public` symbol: consumers are outside the scan.
+- **An export that an outside tool reads is exempt**: a default that `.oxlintrc.json` turns `import/no-default-export` off for (§11), and any
+  `export const <name> = define*(…)` of an imported `define*` helper whose `<name>` is the one derived from the helper (`defineStepsConfig` →
+  `stepsConfig`), which is the shape every config loader reads. The step does not check that the helper has a loader, so an app's `define*` value
+  exported under that derived name is exempt too. Another export a loader reads by path is not exempt.
+- **A module whose exports are not forge's to change is exempt**: a `.d.ts` file, a module whose first line is a `GENERATED` comment, and a
+  module inside a separate program under `tests/`, a directory with its own `package.json` or `tsconfig.json`. That program's imports still count.
+
+**`/* dead-code-allow: unused-export — <reason> */` opts one export out**, on its line or the line above. The reason names the reader the scan
+cannot see. The case it is for is an export that a tool reads by path and no exemption covers, such as `fixtures` in a `secrets.fixtures.ts` that
+nothing imports.
+
+`src/tooling/gate/checks/unused-exports.ts` and `unused-exports-parse.ts` own the rule as enforced
+([`SOURCE_OF_TRUTH.md`][sot-2b] §2b).
+
+### 11b. The unused-exports baseline only tightens
+
+**`config/unused-exports-baseline.json` holds the exports that were unused when the step arrived**, by file and name, so the step could gate new
+code at once. A name it does not hold fails, at its file and line.
+
+<!-- rule:forge-unused-exports-baseline-current --> An entry that outlives its export would let the same name become unused again without a
+finding. So a name the baseline holds fails the step once another module imports it or the file stops exporting it, and the fixer is what
+removes it.
+
+**Only the step's fixer writes the file, and once the file exists the fixer only removes entries.** `bun run verify --only
+validate-unused-exports --fix` drops the names that are now used or gone and runs `bun fmt` on the file. If a new unused export appears, the fixer
+refuses to add it and names it: use, unexport or delete it instead. With no file, the fixer writes every unused export, so deleting the file resets
+the backlog, and a reviewer reads a regenerated baseline as an addition.
+
 [bt-1]: ./BUILD_TOOLING.md#1-decisions-behind-the-toolingcli-namespace
 [bt-2a]: ./BUILD_TOOLING.md#2a-createreleasecommand--automated-release-workflow
 [bt-7]: ./BUILD_TOOLING.md#7-a-tooling-subpath-is-build-time-only
+[cb-6]: ../warden/canon/apps/CONFIG_BASELINE.md#6-config-modules-under-config
 [cr]: ../warden/canon/shared/CODE_RULES.md
 [cr-5a]: ../warden/canon/shared/CODE_RULES.md#5a-the-entire-permitted-budget
 [cr-5b]: ../warden/canon/shared/CODE_RULES.md#5b-comments-forbidden-in-every-touched-file
+[cr-7e]: ../warden/canon/shared/CODE_RULES.md#7e-casing-prefixes-and-exports
 [fc-4c]: ../warden/canon/apps/FORGE_CONSUMPTION.md#4c-upgrading-the-library
 [la]: ../warden/canon/libs/LIBRARY_ARCHITECTURE.md
 [la-3c]: ../warden/canon/libs/LIBRARY_ARCHITECTURE.md#3c-optional-peer-dependencies-for-build-tools
@@ -258,6 +320,7 @@ tracked file its sources leave out.
 [la-4a]: ../warden/canon/libs/LIBRARY_ARCHITECTURE.md#4a-re-export-rules-for-facade-namespaces
 [la-4b]: ../warden/canon/libs/LIBRARY_ARCHITECTURE.md#4b-thin-pass-through-facades
 [n-4]: ./NAMESPACES.md#4-classifying-a-namespace-as-leaf-or-integration
+[sot-2b]: ./SOURCE_OF_TRUTH.md#2b-checks-own-the-rules-they-enforce
 [tr-1b]: ./TEST_RUNNERS.md#1b-custom-buntest-stub--no-bun-types
 [tr-2]: ./TEST_RUNNERS.md#2-co-located-test-files
 [tr-6]: ./TEST_RUNNERS.md#6-the-verification-gate

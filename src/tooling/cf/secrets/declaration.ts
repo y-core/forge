@@ -1,6 +1,6 @@
 import { defineSecrets } from "../../../config/secrets";
 import type { DeclaredSecrets, SecretDefinitions } from "../../../config/types";
-import { loadConfigModule } from "../../cli/config-module";
+import { configExportName, loadConfigModule } from "../../cli/config-module";
 import { SECRETS_MODULE_DEFAULT } from "./fixtures";
 
 function definitionsOf(value: unknown): SecretDefinitions | undefined {
@@ -17,12 +17,13 @@ export async function loadSecretDeclaration(root: string, path?: string): Promis
     path: module,
     explicit: path !== undefined,
     what: "secrets declaration",
+    exportName: configExportName(defineSecrets.name),
     option: "--secrets",
   });
   if (loaded === undefined) return undefined;
   const definitions = definitionsOf(loaded.value);
   if (definitions === undefined) {
-    throw new Error(`\`${module}\` does not default-export a \`defineSecrets(…)\` result, so it declares no secrets.`);
+    throw new Error(`\`${module}\` does not export a \`defineSecrets(…)\` result as \`secrets\`, so it declares no secrets.`);
   }
   return defineSecrets(definitions).definitions;
 }

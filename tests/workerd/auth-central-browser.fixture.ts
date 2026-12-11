@@ -1,6 +1,6 @@
 import type { BrowserContext } from "@playwright/test";
 
-import notesSecrets from "../fixtures/auth-central/app/secrets.fixtures";
+import { fixtures } from "../fixtures/auth-central/app/secrets.fixtures";
 import { issuerSessionCookie, seedAuthCentralFleet } from "./auth-central.fixture";
 import { harnessTest } from "./harness.fixture";
 
@@ -25,12 +25,7 @@ export const authCentralTest = harnessTest({
   fleet: [
     async ({ served }, use) => {
       const notes = Object.assign(new URL(served.origin), { hostname: "127.0.0.1" }).origin;
-      const app = {
-        worker: AUTH_CENTRAL_WORKER.notes,
-        origin: notes,
-        secret: notesSecrets.AUTH_CLIENT_SECRET,
-        vars: { AUTH_ISSUER: served.origin },
-      };
+      const app = { worker: AUTH_CENTRAL_WORKER.notes, origin: notes, secret: fixtures.AUTH_CLIENT_SECRET, vars: { AUTH_ISSUER: served.origin } };
       const seeded = await seedAuthCentralFleet(served, AUTH_CENTRAL_WORKER.issuer, [app], { AUTH_PUBLIC_ORIGIN: served.origin });
       await use({ ...seeded, issuer: served.origin, notes });
     },

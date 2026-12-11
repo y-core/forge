@@ -24,16 +24,16 @@ import { createCloudflareWorkerSteps, createTierRef, defineStepsConfig, mergeTie
 
 ## Getting started
 
-**One file.** `config/steps.config.ts` default-exports `defineStepsConfig({ tiers })` and nothing else. It is a config module, so the preset's
-`validate-config-files` row fails a named export or a top-level statement that runs ([`CONFIG_BASELINE.md`][cb-6] §6). Each tier is a key that lists
-its rows in the order they run. A preset is a whole table, so the usual file is the preset plus your own rows. A check that forge ships no step for
-is an ordinary `cmd` row, as `check:bindings` is below.
+**One file.** `config/steps.config.ts` exports `stepsConfig = defineStepsConfig({ tiers })` and nothing else. It is a config module, so the preset's
+`validate-config-files` row fails a default export, a second export, or a top-level statement that runs ([`CONFIG_BASELINE.md`][cb-6] §6). Each
+tier is a key that lists its rows in the order they run. A preset is a whole table, so the usual file is the preset plus your own rows. A check that
+forge ships no step for is an ordinary `cmd` row, as `check:bindings` is below.
 
 ```ts
 // config/steps.config.ts
 import { createCloudflareWorkerSteps, defineStepsConfig, mergeTiers } from "@y-core/forge/tooling/gate";
 
-export default defineStepsConfig({
+export const stepsConfig = defineStepsConfig({
   tiers: mergeTiers(createCloudflareWorkerSteps({ assetConfig: "config/assets.config.ts", browser: true }), {
     static: [{ label: "check:bindings", tail: 30, cmd: ["bun", "run", "tools/check-bindings.ts"] }],
   }),
@@ -60,8 +60,8 @@ Then wire the scripts:
 ```
 
 `config/steps.config.ts` is the default path, published as `DEFAULT_STEPS_CONFIG`. **An absent default path is an error, not a silent empty gate.**
-So is a `--config` that names a file that does not exist, and so is a module whose default is not a `defineStepsConfig` table, so a typo never reads
-as green.
+So is a `--config` that names a file that does not exist, and so is a module whose `stepsConfig` export is missing or is not a `defineStepsConfig`
+table, so a typo never reads as green.
 
 ---
 
@@ -162,7 +162,7 @@ import { createCloudflareWorkerSteps, defineStepsConfig } from "@y-core/forge/to
 
 const preset = createCloudflareWorkerSteps();
 
-export default defineStepsConfig({ tiers: { ...preset, static: [myStep, ...(preset.static ?? [])] } });
+export const stepsConfig = defineStepsConfig({ tiers: { ...preset, static: [myStep, ...(preset.static ?? [])] } });
 ```
 
 **Merge one complete preset, never two.** Each preset includes its own lower tiers, so two presets hold those rows twice, and the gate refuses the
@@ -321,7 +321,7 @@ import pkg from "../package.json" with { type: "json" };
 
 const ROOT = resolveAppRoot();
 
-export default defineStepsConfig({
+export const stepsConfig = defineStepsConfig({
   tiers: mergeTiers(
     mergeTiers(createCloudflareWorkerSteps({ root: ROOT }), createWardenAppSteps({ root: ROOT, packageName: pkg.name })),
     { static: [createCommentBudgetStep({ root: ROOT, sources: ["src", "config"] })] },
@@ -333,6 +333,42 @@ export default defineStepsConfig({
 `baseline: "config/comment-budget-baseline.json"` and run `forge verify --only validate-comment-budget --fix` once to write it. A file may then
 keep as many as its entry allows and no more, and the fixer only ever lowers an entry, so rerun it as you delete them. The baseline holds
 nothing else: a comment above a test case or on an `expect` line fails from the first run.
+
+---
+
+## Gating unused exports
+
+`createUnusedExportsStep` fails an export, value or type, that no other module in `sources` imports. A test's import counts, and so does every
+export that a published entry in `exports` reaches. List it in your `static` tier:
+
+```ts
+// config/steps.config.ts
+import { createUnusedExportsStep } from "@y-core/forge/tooling/gate";
+
+createUnusedExportsStep({
+  root: ROOT,
+  sources: ["src", "config", "tests"],
+  exports: pkg.exports,
+  packageName: pkg.name,
+  baseline: "config/unused-exports-baseline.json",
+});
+```
+
+**An application publishes no entry, so it passes `exports: {}`.** Its Worker entry's default export is exempt anyway, as long as
+`.oxlintrc.json` turns `import/no-default-export` off for that file. The step reads that file for the defaults that the lint lets stand; name
+another file with `lintConfig`.
+
+**To adopt the step on a tree that already has unused exports, write the first baseline.** Run
+`bun run verify --only validate-unused-exports --fix` once. The baseline holds each unused export by file and name, so only a new one fails.
+Rerun the fixer as you remove them: a name the baseline holds fails once it is in use again or the file stops exporting it, until the fixer
+drops it. Once the file exists, the fixer never adds a name; with no file, it writes every unused export, so deleting the file resets the
+backlog. Without `baseline`, every unused export fails.
+
+**If a tool reads an export by path and nothing imports it, mark the export.** Put
+`/* dead-code-allow: unused-export — <reason> */` on its line or the line above, and name the tool in the reason. A `secrets.fixtures.ts`
+module's `fixtures` export is one such export. A `define*` config export that its loader reads by name needs no marker.
+
+[`FORGE_STRUCTURE.md`][fs-11a] §11a rules on what counts as a use and what is exempt.
 
 ---
 
@@ -475,7 +511,7 @@ them, and anything above the gate's root. `forge verify` adds the step-table mod
 // config/steps.config.ts
 import { createCloudflareWorkerSteps, defineStepsConfig } from "@y-core/forge/tooling/gate";
 
-export default defineStepsConfig({ inputs: ["tools/gate/**"], tiers: createCloudflareWorkerSteps() });
+export const stepsConfig = defineStepsConfig({ inputs: ["tools/gate/**"], tiers: createCloudflareWorkerSteps() });
 ```
 
 **An input widens the run only while its change is pending, unless a row stamps it.** A dependency bump you have committed reaches no row through
@@ -753,6 +789,7 @@ that row yourself, or add the module's path to the table's `inputs`.
 [ct-2]: ../../../docs/CLOUDFLARE_TOOLING.md#2-an-armed-build-is-never-deployed
 [fc-1d]: ../../../warden/canon/apps/FORGE_CONSUMPTION.md#1d-the-gate-steps-are-a-capability-too
 [fc-2b]: ../../../warden/canon/apps/FORGE_CONSUMPTION.md#2b-never-reach-into-node_modules
+[fs-11a]: ../../../docs/FORGE_STRUCTURE.md#11a-an-unused-export-fails-the-gate
 [lint-readme]: ../lint/README.md
 [n-5i]: ../../../docs/NAMESPACES.md#5i-dev-only-relaxations-live-in-relax
 [relax-readme]: ../../relax/README.md

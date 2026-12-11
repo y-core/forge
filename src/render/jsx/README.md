@@ -62,7 +62,7 @@ function HomePage({ title }: { title: string }) {
   );
 }
 
-export default definePage(routes.home, {
+export const homePage = definePage(routes.home, {
   view: () => renderPage(<HomePage title='Home' />),
 });
 ```

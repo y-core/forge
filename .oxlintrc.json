@@ -52,8 +52,14 @@
     "forge/loader-no-header-mutation": "error",
     "forge/peer-from-sibling": "error",
     "forge/form-scope-consistent": "error",
+    // Exports are named, so a reader and `validate-unused-exports` see which names a module takes (`docs/FORGE_STRUCTURE.md` §11).
+    "import/no-default-export": "error",
     // `prefer-tag-over-role` off — its substitutions are wrong for forge's markup; see docs/FORGE_REVIEW.md §7c
     "jsx-a11y/prefer-tag-over-role": "off",
+    // Source code names what it imports: once a namespace import is used bare — passed, spread or enumerated — `validate-unused-exports` must count
+    // every export of its module as used, so a dead one hides there. Tests, specs, fixtures and `tests/` are exempt (override below;
+    // `docs/FORGE_STRUCTURE.md` §11).
+    "import/no-namespace": "error",
     "typescript/no-explicit-any": "error",
     "typescript/no-non-null-assertion": "error",
     "typescript/no-invalid-void-type": "error",
@@ -355,7 +361,8 @@
         "src/ui/design/catalog.test.ts",
         "src/ui/hit-target.browser.ts",
         "src/ui/client/disposer.browser.ts",
-        "src/tooling/gate/checks/bundle.test.ts"
+        "src/tooling/gate/checks/bundle.test.ts",
+        "src/testing/coverage/components.test.ts"
       ],
       "rules": {
         "eslint/no-restricted-imports": [
@@ -507,6 +514,13 @@
       // Suite nesting is a test's own shape, so the rule reads only the specs (`warden/canon/libs/TESTING.md` §1a).
       "files": ["**/*.test.ts", "**/*.test.tsx", "**/*.browser.ts", "**/*.browser.tsx"],
       "rules": { "forge/suite-nesting": "error" }
+    },
+    {
+      // Any module, not only a barrel: a test checks a barrel's whole surface or `spyOn`s a module's export through the namespace. The unused-exports
+      // step counts only the members such a file reads off it — `ns.X`, `ns["X"]`, `spyOn(ns, "X")` — so the exemption hides no dead export unless
+      // the file uses the namespace bare (`docs/FORGE_STRUCTURE.md` §11).
+      "files": ["**/*.test.ts", "**/*.test.tsx", "**/*.browser.ts", "**/*.browser.tsx", "**/*.fixture.ts", "**/*.fixture.tsx", "tests/**"],
+      "rules": { "import/no-namespace": "off" }
     },
     {
       // Two suites already nest three deep; each is listed here until it is flattened, and nothing is added to the list.
@@ -755,6 +769,19 @@
         "src/**/*.d.ts"
       ],
       "rules": { "import/no-nodejs-modules": "off" }
+    },
+    {
+      // Defaults an outside runtime or tool reads: Workers entries, the oxlint `jsPlugins` module (`lint.js` reads `.default`), and Playwright's config and
+      // `globalSetup` — the only exceptions `docs/FORGE_STRUCTURE.md` §11 allows.
+      "files": [
+        "tests/fixtures/**/worker.ts",
+        "tests/fixtures/dev-bundle-production/mail.ts",
+        "src/tooling/lint/mod.ts",
+        "src/tooling/lint/plugin.ts",
+        "playwright.config.ts",
+        "tests/workerd/tmp.setup.ts"
+      ],
+      "rules": { "import/no-default-export": "off" }
     }
   ]
 }

@@ -43,8 +43,8 @@ async function refusal(run: Promise<unknown>): Promise<string> {
 }
 
 describe("loadSecretFixtures — what it loads", () => {
-  it("returns the fixtures module's default export, value for value", async () => {
-    const config = app(`export default { APP_KEY_A: "${FIXTURE_A}", APP_KEY_B: "${FIXTURE_B}" };\n`);
+  it("returns the fixtures module's `fixtures` export, value for value", async () => {
+    const config = app(`export const fixtures = { APP_KEY_A: "${FIXTURE_A}", APP_KEY_B: "${FIXTURE_B}" };\n`);
     expect(await loadSecretFixtures(config)).toEqual({ APP_KEY_A: FIXTURE_A, APP_KEY_B: FIXTURE_B });
   });
 
@@ -53,14 +53,14 @@ describe("loadSecretFixtures — what it loads", () => {
   });
 
   it("looks beside the module `module` names, not beside the default", async () => {
-    const config = app(`export default { APP_KEY_A: "${FIXTURE_A}" };\n`, "lib/secrets.fixtures.ts");
+    const config = app(`export const fixtures = { APP_KEY_A: "${FIXTURE_A}" };\n`, "lib/secrets.fixtures.ts");
     expect([await loadSecretFixtures(config, "lib/declared.ts"), await loadSecretFixtures(config)]).toEqual([{ APP_KEY_A: FIXTURE_A }, undefined]);
   });
 
   it("reads an edited fixtures module afresh on the next load", async () => {
-    const config = app(`export default { APP_KEY_A: "${FIXTURE_A}" };\n`);
+    const config = app(`export const fixtures = { APP_KEY_A: "${FIXTURE_A}" };\n`);
     await loadSecretFixtures(config);
-    writeFileSync(join(config, "../src/app/secrets.fixtures.ts"), `export default { APP_KEY_A: "${FIXTURE_B}" };\n`, "utf-8");
+    writeFileSync(join(config, "../src/app/secrets.fixtures.ts"), `export const fixtures = { APP_KEY_A: "${FIXTURE_B}" };\n`, "utf-8");
     expect(await loadSecretFixtures(config)).toEqual({ APP_KEY_A: FIXTURE_B });
   });
 });
@@ -68,24 +68,24 @@ describe("loadSecretFixtures — what it loads", () => {
 describe("loadSecretFixtures — refusals", () => {
   const refused: { name: string; source: string; expected: string }[] = [
     {
-      name: "a default export that is an array",
-      source: `export default ["${FIXTURE_A}"];\n`,
-      expected: "`src/app/secrets.fixtures.ts` does not default-export an object of fixture values.",
+      name: "a `fixtures` export that is an array",
+      source: `export const fixtures = ["${FIXTURE_A}"];\n`,
+      expected: "`src/app/secrets.fixtures.ts` does not export an object of fixture values as `fixtures`.",
     },
     {
-      name: "a default export that is a string",
-      source: `export default "${FIXTURE_A}";\n`,
-      expected: "`src/app/secrets.fixtures.ts` does not default-export an object of fixture values.",
+      name: "a `fixtures` export that is a string",
+      source: `export const fixtures = "${FIXTURE_A}";\n`,
+      expected: "`src/app/secrets.fixtures.ts` does not export an object of fixture values as `fixtures`.",
     },
     {
       name: "a fixture that is not a string",
-      source: `export default { APP_KEY_A: "${FIXTURE_A}", APP_KEY_B: 123456789 };\n`,
+      source: `export const fixtures = { APP_KEY_A: "${FIXTURE_A}", APP_KEY_B: 123456789 };\n`,
       expected: "`src/app/secrets.fixtures.ts` holds a fixture for `APP_KEY_B` that is not a string.",
     },
     {
-      name: "a module with no default export",
-      source: `export const APP_KEY_A = "${FIXTURE_A}";\n`,
-      expected: "`src/app/secrets.fixtures.ts` has no default export — a secrets fixtures module must `export default` the value it holds.",
+      name: "a module that still exports its fixtures as a default",
+      source: `export default { APP_KEY_A: "${FIXTURE_A}" };\n`,
+      expected: "`src/app/secrets.fixtures.ts` has no `fixtures` export — a secrets fixtures module must export the value it holds as `fixtures`.",
     },
   ];
 

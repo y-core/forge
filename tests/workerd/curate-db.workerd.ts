@@ -14,7 +14,7 @@ const forgeRoot = fileURLToPath(new URL("../..", import.meta.url));
 const binPath = join(forgeRoot, "src", "tooling", "root", "bin.ts");
 const fixture = join(forgeRoot, "tests", "fixtures", "db-compose");
 
-const DB_CONFIG = `export default {
+const DB_CONFIG = `export const dbConfig = {
   schemas: [
     "src/base/schema.sql",
     "src/notes/schema.sql", // feature:notes

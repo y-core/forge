@@ -31,7 +31,7 @@ const SCRIPTS = "https://api.cloudflare.com/client/v4/accounts/acc/workers/scrip
 const DECLARATION = `import { defineSecrets } from ${JSON.stringify(secretsSource)};
 import { v } from ${JSON.stringify(validationSource)};
 
-export default defineSecrets({
+export const secrets = defineSecrets({
   APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] },
   API_KEY: { kind: "provided", source: "the provider's dashboard", schema: v.pipe(v.string(), v.minLength(12)) },
   OTHER_KEY: { kind: "provided", source: "another dashboard", schema: v.string() },
@@ -54,7 +54,7 @@ function freshApp(declared = true): string {
   if (declared) {
     mkdirSync(join(app, "src", "app"), { recursive: true });
     writeFileSync(join(app, "src", "app", "secrets.ts"), DECLARATION);
-    writeFileSync(join(app, "src", "app", "secrets.fixtures.ts"), `export default { API_KEY: ${JSON.stringify(FIXTURE)} };\n`);
+    writeFileSync(join(app, "src", "app", "secrets.fixtures.ts"), `export const fixtures = { API_KEY: ${JSON.stringify(FIXTURE)} };\n`);
   }
   return app;
 }
@@ -442,7 +442,7 @@ describe("forge cf secret set — a Cloudflare Turnstile testing secret", () => 
     function testingFixtureApp(secret: string = TURNSTILE_TESTING_SECRETS.pass): string {
       const app = freshApp();
       const fixture = { API_KEY: secret };
-      writeFileSync(join(app, "src", "app", "secrets.fixtures.ts"), `export default ${JSON.stringify(fixture)};\n`);
+      writeFileSync(join(app, "src", "app", "secrets.fixtures.ts"), `export const fixtures = ${JSON.stringify(fixture)};\n`);
       return app;
     }
 
@@ -723,7 +723,7 @@ describe("forge cf secret set --adopt — local", () => {
     const app = freshApp();
     writeFileSync(
       join(app, "src", "app", "secrets.fixtures.ts"),
-      `export default ${JSON.stringify({ API_KEY: FIXTURE, APP_KEY_A: FIXTURE_A, APP_KEY_B: FIXTURE_B })};\n`,
+      `export const fixtures = ${JSON.stringify({ API_KEY: FIXTURE, APP_KEY_A: FIXTURE_A, APP_KEY_B: FIXTURE_B })};\n`,
     );
     const before = tree(app);
     const own = await runSet(app, ["APP_KEY_A", "--adopt"], { input: piped(FIXTURE_A) });

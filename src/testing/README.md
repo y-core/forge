@@ -572,7 +572,7 @@ against; mint the token under the fixture of the slot `APP_KEY_ACTIVE` names, he
 ```ts
 import { CSRF_HEADER_DEFAULT, issueTestCsrfToken } from "@y-core/forge/testing/form";
 
-import fixtures from "./src/app/secrets.fixtures";
+import { fixtures } from "./src/app/secrets.fixtures";
 
 const token = await issueTestCsrfToken(fixtures.APP_KEY_A, "/api/contact");
 const res = await fetch(`${origin}/api/contact`, { method: "POST", headers: { [CSRF_HEADER_DEFAULT]: token }, body: new FormData() });

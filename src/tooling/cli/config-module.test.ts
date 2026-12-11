@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { loadConfigModule } from "./config-module";
+import { configExportName, loadConfigModule } from "./config-module";
 
 const repoRoot = mkdtempSync(join(tmpdir(), "forge-config-module-"));
 
@@ -16,31 +16,38 @@ afterAll(() => {
   rmSync(repoRoot, { recursive: true, force: true });
 });
 
-const REQUEST = { root: repoRoot, explicit: false, what: "step table" };
+const REQUEST = { root: repoRoot, explicit: false, what: "step table", exportName: "stepsConfig" };
+
+describe("configExportName()", () => {
+  it("drops the `define` prefix and lower-cases the letter after it", () => {
+    expect(configExportName("defineStepsConfig")).toBe("stepsConfig");
+    expect(configExportName("defineSecrets")).toBe("secrets");
+  });
+});
 
 describe("loadConfigModule()", () => {
-  it("returns the default export of a module at a relative path", async () => {
-    const path = write("present.ts", "export default [{ label: 'typecheck' }];");
+  it("returns the `exportName` export of a module at a relative path", async () => {
+    const path = write("present.ts", "export const stepsConfig = [{ label: 'typecheck' }];");
 
     expect((await loadConfigModule({ ...REQUEST, path }))?.value).toEqual([{ label: "typecheck" }]);
   });
 
-  it("returns the default export alone, never the module's named exports", async () => {
-    const path = write("named.ts", "export const GATE_INPUTS = ['src/**']; export default [];");
+  it("returns that export alone, never another named export or a default", async () => {
+    const path = write("named.ts", "export const GATE_INPUTS = ['src/**']; export const stepsConfig = []; export default 'other';");
 
     expect(await loadConfigModule({ ...REQUEST, path })).toEqual({ value: [] });
   });
 
   it("accepts an absolute path as readily as a relative one", async () => {
-    write("absolute.ts", "export default 'reached';");
+    write("absolute.ts", "export const stepsConfig = 'reached';");
 
     expect((await loadConfigModule({ ...REQUEST, path: join(repoRoot, "absolute.ts") }))?.value).toBe("reached");
   });
 
   it("reads a module edited after an earlier load in the same process as it is on disk now", async () => {
-    const path = write("edited.ts", "export default 'v1';");
+    const path = write("edited.ts", "export const stepsConfig = 'v1';");
     await loadConfigModule({ ...REQUEST, path });
-    write("edited.ts", "export default 'v2';");
+    write("edited.ts", "export const stepsConfig = 'v2';");
 
     expect((await loadConfigModule({ ...REQUEST, path }))?.value).toBe("v2");
   });
@@ -63,11 +70,19 @@ describe("loadConfigModule()", () => {
     );
   });
 
-  it("refuses a module that exports everything but a default", async () => {
-    const path = write("named-only.ts", "export const STEPS = [];");
+  it("refuses a module that still exports its value as a default", async () => {
+    const path = write("default-only.ts", "export default [];");
 
     expect(loadConfigModule({ ...REQUEST, path })).rejects.toThrow(
-      "`named-only.ts` has no default export — a step table module must `export default` the value it holds.",
+      "`default-only.ts` has no `stepsConfig` export — a step table module must export the value it holds as `stepsConfig`.",
+    );
+  });
+
+  it("refuses a module that exports the value under another name", async () => {
+    const path = write("misnamed.ts", "export const STEPS = [];");
+
+    expect(loadConfigModule({ ...REQUEST, path })).rejects.toThrow(
+      "`misnamed.ts` has no `stepsConfig` export — a step table module must export the value it holds as `stepsConfig`.",
     );
   });
 
@@ -77,7 +92,7 @@ describe("loadConfigModule()", () => {
     expect(loadConfigModule(request)).rejects.toThrow("No release config at");
   });
 
-  it("lets a module's own throw surface rather than reporting it as a missing default", async () => {
+  it("lets a module's own throw surface rather than reporting it as a missing export", async () => {
     const path = write("throws.ts", "throw new Error('config module is broken');");
 
     expect(loadConfigModule({ ...REQUEST, path })).rejects.toThrow("config module is broken");

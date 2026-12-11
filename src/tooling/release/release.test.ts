@@ -4,12 +4,13 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { worktreeGitEnv } from "../cli/worktree";
 import { worktreeFixture } from "../cli/worktree.fixture";
+import { createGateBinCommand, DEFAULT_STEPS_CONFIG } from "../gate/command";
 import { changelogSectionsSource, packageWithVersion } from "./pkg-json";
-import { createReleaseBinCommand, createReleaseCommand, defineReleaseConfig } from "./release";
+import { createReleaseBinCommand, createReleaseCommand, DEFAULT_RELEASE_CONFIG, defineReleaseConfig } from "./release";
 import { ReleaseError } from "./types";
 import type { GateOutcome, GateRecord } from "./types";
 import type { VersionResult } from "./types";
@@ -944,6 +945,20 @@ describe("createReleaseBinCommand()", () => {
   });
 });
 
+describe("the gate and release bins agree on how a config module is named", () => {
+  const gate = createGateBinCommand();
+  const release = createReleaseBinCommand();
+
+  it("spells the flags identically, so one habit serves both", () => {
+    expect(gate.flags.config.type).toBe(release.flags.config.type);
+    expect(gate.flags.root.type).toBe(release.flags.root.type);
+  });
+
+  it("defaults both config paths into the same directory", () => {
+    expect([dirname(DEFAULT_STEPS_CONFIG), dirname(DEFAULT_RELEASE_CONFIG)]).toEqual(["config", "config"]);
+  });
+});
+
 describe("createReleaseBinCommand() — the config module", () => {
   const FLAGS = { dry: true, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true };
 
@@ -967,21 +982,21 @@ describe("createReleaseBinCommand() — the config module", () => {
   }
 
   it("refuses a cwd in the module, which would release a repository other than --root", async () => {
-    expect(await refusal('export default { cwd: "/elsewhere" };\n')).toEqual({
+    expect(await refusal('export const releaseConfig = { cwd: "/elsewhere" };\n')).toEqual({
       thrown: 'CliError: config/release.config.ts: cwd: Invalid key: Expected never but received "cwd"',
       manifest: '{ "version": "1.0.0" }\n',
     });
   });
 
   it("refuses a field of the wrong type before anything is written", async () => {
-    expect(await refusal("export default { tagPrefix: 1 };\n")).toEqual({
+    expect(await refusal("export const releaseConfig = { tagPrefix: 1 };\n")).toEqual({
       thrown: "CliError: config/release.config.ts: tagPrefix: Invalid type: Expected string but received 1",
       manifest: '{ "version": "1.0.0" }\n',
     });
   });
 
   it("refuses an empty gate command, which names no program to run", async () => {
-    expect(await refusal("export default { gateCommand: [] };\n")).toEqual({
+    expect(await refusal("export const releaseConfig = { gateCommand: [] };\n")).toEqual({
       thrown: "CliError: config/release.config.ts: gateCommand: Invalid length: Expected >=1 but received 0",
       manifest: '{ "version": "1.0.0" }\n',
     });
@@ -1749,7 +1764,7 @@ describe("forge release end to end in a real repository", () => {
       "package.json": MANIFEST_1_0_0,
       "CHANGELOG.md": CHANGELOG,
       [SECTIONS_FILE]: "{}\n",
-      "config/release.config.ts": `export default { gateCommand: ["sh", "-c", "echo ran >> '${gateLog}'"] };\n`,
+      "config/release.config.ts": `export const releaseConfig = { gateCommand: ["sh", "-c", "echo ran >> '${gateLog}'"] };\n`,
       ...(ignoresForge ? { ".gitignore": ".forge/\n" } : {}),
       "src/a.ts": "export {};\n",
     });

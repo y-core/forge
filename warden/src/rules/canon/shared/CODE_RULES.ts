@@ -1,6 +1,6 @@
 import { defineRules } from "../../define";
 
-export default defineRules([
+export const rules = defineRules([
   {
     id: "code-rules-comment-budget",
     statement:
@@ -142,7 +142,7 @@ export default defineRules([
   {
     id: "code-rules-named-exports",
     statement:
-      "A module shall use named exports, keeping a default export for a Worker entry or a config module that a loader reads by convention.",
+      "A module shall use named exports, keeping a default export only where an outside runtime or tool reads it: a Worker entry, a lint plugin, or a third-party tool's config or setup module.",
     detectors: [
       {
         kind: "rg",
@@ -152,12 +152,12 @@ export default defineRules([
         exclude: ["*.config.*"],
         level: "warn",
         triage:
-          "A Worker entry, a config module, or another file a loader reads by its default export, such as a lint plugin or a test-runner setup, is fine; a library or application module exporting by default is the defect.",
+          "A Worker entry, or a file an outside tool reads by its default export, such as an oxlint plugin or a Playwright config or global setup, is fine; a library or application module exporting by default is the defect. The pattern skips `*.config.*`, so `validate-config-files` holds a config module's default.",
         examples: {
           hits: [["src/http/respond.ts", "export default function respond(body: string): Response {"]],
           passes: [
             ["src/http/respond.ts", "export function respond(body: string): Response {"],
-            ["config/steps.config.ts", "export default defineStepsConfig({"],
+            ["config/steps.config.ts", "export const stepsConfig = defineStepsConfig({"],
           ],
         },
       },

@@ -24,12 +24,12 @@ describe("loadSecretDeclaration", () => {
     expect(await loadSecretDeclaration(appRoot())).toBeUndefined();
   });
 
-  it("reads the definitions a defineSecrets default export holds", async () => {
+  it("reads the definitions a defineSecrets `secrets` export holds", async () => {
     const root = appRoot();
     mkdirSync(join(root, "src/app"), { recursive: true });
     writeFileSync(
       join(root, "src/app/secrets.ts"),
-      `import { defineSecrets } from ${JSON.stringify(defineSecretsPath)};\nexport default defineSecrets({ APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] } });\n`,
+      `import { defineSecrets } from ${JSON.stringify(defineSecretsPath)};\nexport const secrets = defineSecrets({ APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] } });\n`,
     );
     expect(Object.keys((await loadSecretDeclaration(root)) ?? {})).toEqual(["APP_KEY"]);
   });
@@ -39,25 +39,32 @@ describe("loadSecretDeclaration", () => {
     mkdirSync(join(root, "config"), { recursive: true });
     writeFileSync(
       join(root, "config/secrets.ts"),
-      `import { defineSecrets } from ${JSON.stringify(defineSecretsPath)};\nexport default defineSecrets({ AUTH_KEY: { kind: "root", domain: "auth", guards: [{ kind: "at-rest" }] } });\n`,
+      `import { defineSecrets } from ${JSON.stringify(defineSecretsPath)};\nexport const secrets = defineSecrets({ AUTH_KEY: { kind: "root", domain: "auth", guards: [{ kind: "at-rest" }] } });\n`,
     );
     expect(Object.keys((await loadSecretDeclaration(root, "config/secrets.ts")) ?? {})).toEqual(["AUTH_KEY"]);
   });
 
-  it("re-checks a default export built without defineSecrets, refusing a root with no guard", async () => {
+  it("re-checks a `secrets` export built without defineSecrets, refusing a root with no guard", async () => {
     const root = appRoot();
     mkdirSync(join(root, "src/app"), { recursive: true });
-    writeFileSync(join(root, "src/app/secrets.ts"), `export default { definitions: { APP_KEY: { kind: "root", domain: "app" } } };\n`);
+    writeFileSync(join(root, "src/app/secrets.ts"), `export const secrets = { definitions: { APP_KEY: { kind: "root", domain: "app" } } };\n`);
     await expect(loadSecretDeclaration(root)).rejects.toThrow(new Error("defineSecrets: APP_KEY declares no rotation guard"));
   });
 
-  it("refuses a module whose default export is no defineSecrets result", async () => {
+  it("refuses a module whose `secrets` export is no defineSecrets result", async () => {
     const root = appRoot();
     mkdirSync(join(root, "src/app"), { recursive: true });
-    writeFileSync(join(root, "src/app/secrets.ts"), "export default 42;\n");
+    writeFileSync(join(root, "src/app/secrets.ts"), "export const secrets = 42;\n");
     await expect(loadSecretDeclaration(root)).rejects.toThrow(
-      new Error("`src/app/secrets.ts` does not default-export a `defineSecrets(…)` result, so it declares no secrets."),
+      new Error("`src/app/secrets.ts` does not export a `defineSecrets(…)` result as `secrets`, so it declares no secrets."),
     );
+  });
+
+  it("refuses a module that still exports its declaration as a default", async () => {
+    const root = appRoot();
+    mkdirSync(join(root, "src/app"), { recursive: true });
+    writeFileSync(join(root, "src/app/secrets.ts"), `export default { definitions: { APP_KEY: { kind: "root", domain: "app" } } };\n`);
+    await expect(loadSecretDeclaration(root)).rejects.toThrow("has no `secrets` export");
   });
 
   it("refuses an explicit path naming no module", async () => {

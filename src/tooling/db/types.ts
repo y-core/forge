@@ -347,7 +347,7 @@ export interface DeclaredPath {
 /** A schema forge ships, which `deriveForgeSchemaSpecifier` names for `DbHostConfig.schemas`. @public */
 export type ForgeSchemaName = "auth" | "auth/issuer" | "auth/relying";
 
-/** The `config/db.config.ts` default export: every position `forge db` reads. @public */
+/** The `config/db.config.ts` `dbConfig` export: every position `forge db` reads. @public */
 export interface DbHostConfig {
   /** Every desired-state file or directory the app composes from, its own and each library's, in load order and with nothing read beyond them. */
   readonly schemas?: readonly string[];

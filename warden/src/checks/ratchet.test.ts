@@ -125,7 +125,7 @@ describe("createRatchetStep()", () => {
   const files = {
     "canon/shared/AGENT_GUIDE.md": "Canon prose.\n",
     "docs/RULES.md": ["## 1. Rules", "", "<!-- rule:forge-a --> Because tokens theme.", ""].join("\n"),
-    "config/rules.config.ts": `export default [{ id: "forge-a", statement: "Never do a.", detectors: [{ kind: "review" }] }];\n`,
+    "config/rules.config.ts": `export const rules = [{ id: "forge-a", statement: "Never do a.", detectors: [{ kind: "review" }] }];\n`,
   };
 
   function step(root: string): ReturnType<typeof createRatchetStep> {

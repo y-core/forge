@@ -617,7 +617,7 @@ describe("checkRules() — finding sources", () => {
 
 describe("createRulesStep()", () => {
   const files = {
-    "config/rules.config.ts": `export default [{ id: "forge-a", statement: "The author shall not do a.", detectors: [{ kind: "step", label: "late" }] }];\n`,
+    "config/rules.config.ts": `export const rules = [{ id: "forge-a", statement: "The author shall not do a.", detectors: [{ kind: "step", label: "late" }] }];\n`,
   };
 
   it("is labeled validate-rules", () => {
@@ -641,14 +641,14 @@ describe("createRulesStep()", () => {
   });
 
   it("fails, naming the file, when the rule file does not load", async () => {
-    const root = fixture({ "config/rules.config.ts": "export default {};\n" });
+    const root = fixture({ "config/rules.config.ts": "export const rules = {};\n" });
     const step = createRulesStep({ ...configFor(root), canonRulesRoot: join(root, "rules"), stepLabels: () => [] });
 
     const result = await step.run("static");
 
     expect(result.ok).toBe(false);
     expect(reported(result)).toEqual([
-      "fail -: config/rules.config.ts: the default export is not an array of rule entries — export `defineRules([...])`",
+      "fail -: config/rules.config.ts: the `rules` export is not an array of rule entries — export `const rules = defineRules([...])`",
     ]);
   });
 });

@@ -147,7 +147,7 @@ a version constant in source:
 // config/release.config.ts — optional
 import { defineReleaseConfig } from "@y-core/forge/tooling/release";
 
-export default defineReleaseConfig({ stageFiles: ["package.json", "CHANGELOG.md", "bun.lock"] });
+export const releaseConfig = defineReleaseConfig({ stageFiles: ["package.json", "CHANGELOG.md", "bun.lock"] });
 ```
 
 **`stageFiles` replaces the derived list rather than adding to it**, so name the changelog yourself if you still want it staged. `sectionsFile`
@@ -168,7 +168,7 @@ unless the release config names another, so a project whose script is called som
 // config/release.config.ts
 import { defineReleaseConfig } from "@y-core/forge/tooling/release";
 
-export default defineReleaseConfig({ gateCommand: ["bun", "run", "check"] });
+export const releaseConfig = defineReleaseConfig({ gateCommand: ["bun", "run", "check"] });
 ```
 
 ---

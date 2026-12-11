@@ -2,7 +2,9 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 
+import { configExportName } from "../../../src/tooling/cli/config-module";
 import { gateFixtureRoot } from "../../../src/tooling/gate/checks/gate.fixture";
+import { defineRules } from "./define";
 import { loadRuleSources, registerTrees, listRuleDocuments } from "./load";
 
 const definePath = resolve(import.meta.dir, "define.ts");
@@ -54,6 +56,10 @@ describe("listRuleDocuments()", () => {
 });
 
 describe("loadRuleSources()", () => {
+  it("reads `rules`, the export forge's config-export rule names for `defineRules`", () => {
+    expect(configExportName(defineRules.name)).toBe("rules");
+  });
+
   it("declares nothing where neither config/rules.config.ts nor a canon rule file exists", () => {
     const root = fixture({});
 
@@ -61,7 +67,7 @@ describe("loadRuleSources()", () => {
   });
 
   it("reads config/rules.config.ts as the repository's own source", () => {
-    const root = fixture({ "config/rules.config.ts": `export default [${ENTRY}];\n` });
+    const root = fixture({ "config/rules.config.ts": `export const rules = [${ENTRY}];\n` });
 
     const loaded = loadRuleSources({ root, trees: ["shared"], canonRulesRoot: join(root, "rules") });
 
@@ -74,7 +80,7 @@ describe("loadRuleSources()", () => {
   });
 
   it("finds each canon rule file by walking the trees named, importing what it imports, and skips a test beside it", () => {
-    const entry = `import { defineRules } from ${JSON.stringify(definePath)};\nexport default defineRules([${ENTRY.replace("forge-x", "libs-testing-x")}]);\n`;
+    const entry = `import { defineRules } from ${JSON.stringify(definePath)};\nexport const rules = defineRules([${ENTRY.replace("forge-x", "libs-testing-x")}]);\n`;
     const root = fixture({
       "rules/libs/TESTING.ts": entry,
       "rules/libs/TESTING.test.ts": "throw new Error('never loaded');\n",
@@ -90,12 +96,21 @@ describe("loadRuleSources()", () => {
     expect(loaded.data[0]?.entries.map((rule) => rule.id)).toEqual(["libs-testing-x"]);
   });
 
-  it("refuses a default export that is not an array, naming the file", () => {
-    const root = fixture({ "config/rules.config.ts": `export default { rules: [] };\n` });
+  it("refuses a `rules` export that is not an array, naming the file", () => {
+    const root = fixture({ "config/rules.config.ts": `export const rules = { rules: [] };\n` });
 
     expect(loadRuleSources({ root, trees: [], canonRulesRoot: join(root, "rules") })).toEqual({
       ok: false,
-      error: "config/rules.config.ts: the default export is not an array of rule entries — export `defineRules([...])`",
+      error: "config/rules.config.ts: the `rules` export is not an array of rule entries — export `const rules = defineRules([...])`",
+    });
+  });
+
+  it("refuses a rule file with only a default export, naming the file and `rules`", () => {
+    const root = fixture({ "config/rules.config.ts": `export default [];\n` });
+
+    expect(loadRuleSources({ root, trees: [], canonRulesRoot: join(root, "rules") })).toEqual({
+      ok: false,
+      error: "config/rules.config.ts: has no `rules` export — export `const rules = defineRules([...])`",
     });
   });
 

@@ -7,12 +7,14 @@ import {
   diffEdgeModules,
   findEnumerations,
   findOwningNamespace,
+  parseImportBindings,
   parseImports,
   parseStaticImports,
   publishedSubpaths,
   parseSpecifierPath,
+  resolveSpecifierFiles,
 } from "./namespace-graph-parse";
-import type { DeclaredGraph, EdgeKind, PackageImports, SourceFile, TsconfigPaths } from "./types";
+import type { DeclaredGraph, EdgeKind, ModuleResolution, PackageImports, SourceFile, TsconfigPaths } from "./types";
 
 describe("parseStaticImports", () => {
   it("reads static imports and re-exports, and leaves out a dynamic `import()`", () => {
@@ -115,6 +117,245 @@ describe("parseImports() — the three settled rulings (readers who will disagre
 
   it("classifies `{ type as t }` as a value edge, because it binds a value literally named `type`", () => {
     expect(kindOf('import { type as t } from "./x";')).toEqual(['import { type as t } from "./x";', "value"]);
+  });
+
+  it("keeps a type import a type edge when the statement above it lacks a semicolon", () => {
+    expect(parseImports('export default foo\nimport type { A } from "./x";')).toEqual([{ line: 2, specifier: "./x", kind: "type" }]);
+  });
+});
+
+describe("parseImportBindings() — the names each site takes", () => {
+  const named = (name: string, alias = name, typeOnly = false, line = 1) => ({ name, alias, typeOnly, line });
+  const imported = (source: string) => parseImportBindings(source);
+
+  it("reads a default import as the name `default`", () => {
+    expect(imported('import d from "./x";')).toEqual([
+      { form: "import", line: 1, specifier: "./x", names: [{ name: "default", alias: "d", typeOnly: false, line: 1 }] },
+    ]);
+  });
+
+  it("reads a namespace import as the name `*`", () => {
+    expect(imported('import * as ns from "./x";')).toEqual([{ form: "import", line: 1, specifier: "./x", names: [named("*", "ns")] }]);
+  });
+
+  it("reads a default beside a namespace, default first", () => {
+    expect(imported('import d, * as ns from "./x";')).toEqual([
+      { form: "import", line: 1, specifier: "./x", names: [named("default", "d"), named("*", "ns")] },
+    ]);
+  });
+
+  it("reads a default beside named members, default first", () => {
+    expect(imported('import d, { a } from "./x";')).toEqual([
+      { form: "import", line: 1, specifier: "./x", names: [named("default", "d"), named("a")] },
+    ]);
+  });
+
+  it("applies aliases and accepts a trailing comma", () => {
+    expect(imported('import { a, b as c, default as d, } from "./x";')).toEqual([
+      { form: "import", line: 1, specifier: "./x", names: [named("a"), named("b", "c"), named("default", "d")] },
+    ]);
+  });
+
+  it("makes every name type-only under a statement-level `type`", () => {
+    expect(imported('import type { A, B as C } from "./x";')).toEqual([
+      { form: "import", line: 1, specifier: "./x", names: [named("A", "A", true), named("B", "C", true)] },
+    ]);
+    expect(imported('import type D from "./x";')).toEqual([{ form: "import", line: 1, specifier: "./x", names: [named("default", "D", true)] }]);
+    expect(imported('import type * as T from "./x";')).toEqual([{ form: "import", line: 1, specifier: "./x", names: [named("*", "T", true)] }]);
+  });
+
+  it("sets `typeOnly` per member under a member-level `type`", () => {
+    expect(imported('import { type A, b, type C as D } from "./x";')).toEqual([
+      { form: "import", line: 1, specifier: "./x", names: [named("A", "A", true), named("b"), named("C", "D", true)] },
+    ]);
+  });
+
+  it("reads `{ type as t }` as the value `type` aliased to `t`", () => {
+    expect(imported('import { type as t } from "./x";')).toEqual([{ form: "import", line: 1, specifier: "./x", names: [named("type", "t")] }]);
+  });
+
+  it("reads `import type from` as a value default bound as `type`", () => {
+    expect(imported('import type from "./x";')).toEqual([{ form: "import", line: 1, specifier: "./x", names: [named("default", "type")] }]);
+  });
+
+  it("reads `import type, { a } from` as the default `type` beside `a`", () => {
+    expect(imported('import type, { a } from "./x";')).toEqual([
+      { form: "import", line: 1, specifier: "./x", names: [named("default", "type"), named("a")] },
+    ]);
+  });
+
+  it("gives a bare import and an empty clause no names", () => {
+    expect(imported('import "./x";')).toEqual([{ form: "import", line: 1, specifier: "./x", names: [] }]);
+    expect(imported('import {} from "./x";')).toEqual([{ form: "import", line: 1, specifier: "./x", names: [] }]);
+  });
+
+  it("reads named re-exports, under a statement-level or a member-level `type`", () => {
+    expect(imported('export { a, b as c, default, default as d } from "./x";')).toEqual([
+      { form: "reexport", line: 1, specifier: "./x", names: [named("a"), named("b", "c"), named("default"), named("default", "d")] },
+    ]);
+    expect(imported('export type { A } from "./x";')).toEqual([{ form: "reexport", line: 1, specifier: "./x", names: [named("A", "A", true)] }]);
+    expect(imported('export { type A } from "./x";')).toEqual([{ form: "reexport", line: 1, specifier: "./x", names: [named("A", "A", true)] }]);
+  });
+
+  it("reads a namespace re-export as the name `*`", () => {
+    expect(imported('export * as ns from "./x";')).toEqual([
+      { form: "reexport", line: 1, specifier: "./x", names: [{ name: "*", alias: "ns", typeOnly: false, line: 1 }] },
+    ]);
+    expect(imported('export type * as ns from "./x";')).toEqual([{ form: "reexport", line: 1, specifier: "./x", names: [named("*", "ns", true)] }]);
+  });
+
+  it("reads `export *` as a re-export of every name", () => {
+    expect(imported('export * from "./x";')).toEqual([{ form: "reexport-all", line: 1, specifier: "./x", typeOnly: false }]);
+    expect(imported('export type * from "./x";')).toEqual([{ form: "reexport-all", line: 1, specifier: "./x", typeOnly: true }]);
+  });
+
+  it("reads a dynamic import as the whole module", () => {
+    expect(imported('await import("./x");')).toEqual([{ form: "whole-module", line: 1, specifier: "./x" }]);
+    expect(imported("import(`./x`);")).toEqual([{ form: "whole-module", line: 1, specifier: "./x" }]);
+    expect(imported('type M = typeof import("./x");')).toEqual([{ form: "whole-module", line: 1, specifier: "./x" }]);
+    expect(imported("import(`../http/${name}`);")).toEqual([{ form: "whole-module", line: 1, specifier: "../http/" }]);
+  });
+
+  it("reads a `require` call as the whole module, but not a method or a comment", () => {
+    expect(imported('require("./x");')).toEqual([{ form: "whole-module", line: 1, specifier: "./x" }]);
+    expect(imported('const { a } = require("./x");')).toEqual([{ form: "whole-module", line: 1, specifier: "./x" }]);
+    expect(imported('import x = require("./x");')).toEqual([{ form: "whole-module", line: 1, specifier: "./x" }]);
+    expect(imported('loader.require("./x");')).toEqual([]);
+    expect(imported('// require("./x");')).toEqual([]);
+  });
+
+  it("reads a clause the grammar rejects as the whole module, never a misread name", () => {
+    expect(imported('import d e from "./x";')).toEqual([{ form: "whole-module", line: 1, specifier: "./x" }]);
+  });
+
+  it("takes the nearest keyword when a match stitches across a statement without a semicolon", () => {
+    expect(imported('export default foo\nimport type { A } from "./x";')).toEqual([
+      { form: "import", line: 2, specifier: "./x", names: [named("A", "A", true, 2)] },
+    ]);
+  });
+
+  it("gives each member of a multi-line clause its own line", () => {
+    expect(imported('export {\n  a,\n  b as c,\n} from "./x";')).toEqual([
+      { form: "reexport", line: 4, specifier: "./x", names: [named("a", "a", false, 2), named("b", "c", false, 3)] },
+    ]);
+    expect(imported('import d, {\n  a,\n} from "./x";')).toEqual([
+      { form: "import", line: 3, specifier: "./x", names: [named("default", "d", false, 1), named("a", "a", false, 2)] },
+    ]);
+    expect(imported('import * as\n  ns from "./x";')).toEqual([{ form: "import", line: 2, specifier: "./x", names: [named("*", "ns", false, 2)] }]);
+    expect(imported('import {\n  /** What a is. */\n  a,\n  type B,\n} from "./x";')).toEqual([
+      { form: "import", line: 5, specifier: "./x", names: [named("a", "a", false, 3), named("B", "B", true, 4)] },
+    ]);
+  });
+
+  it("reads a commented-out `type` as no modifier", () => {
+    expect(imported('import { /* type */ A } from "./x";')).toEqual([{ form: "import", line: 1, specifier: "./x", names: [named("A")] }]);
+  });
+
+  it("yields nothing from masked text", () => {
+    expect(imported('// import { a } from "./x";')).toEqual([]);
+    expect(imported("const s = 'import { a } from \"./x\"';")).toEqual([]);
+    expect(imported("const url = import.meta.url;")).toEqual([]);
+  });
+
+  it("keeps a bare package specifier", () => {
+    expect(imported('import { v } from "valibot";')).toEqual([{ form: "import", line: 1, specifier: "valibot", names: [named("v")] }]);
+  });
+
+  it("sees the same sites as `parseImports`", () => {
+    const source = [
+      'import { a } from "./a";',
+      'export { b } from "./b";',
+      'import "./c";',
+      'const d = await import("./d");',
+      'const e = require("./e");',
+      'export * from "./f";',
+      'import type {\n  G,\n} from "./g";',
+    ].join("\n");
+
+    expect(parseImportBindings(source).map((binding) => [binding.line, binding.specifier])).toEqual(
+      parseImports(source).map((ref) => [ref.line, ref.specifier]),
+    );
+  });
+});
+
+describe("resolveSpecifierFiles() — specifier to repo file", () => {
+  const root = gateFixtureRoot(
+    {
+      "src/a/user.ts": "",
+      "src/a/other.ts": "",
+      "src/a/x.ts": "",
+      "src/a/dir/mod.ts": "",
+      "src/a/idx/index.ts": "",
+      "src/a/data.json": "",
+      "src/a/legacy.mjs": "",
+      "src/b/y.tsx": "",
+      "src/security/rate.strict.ts": "",
+      "src/security/rate.dev.ts": "",
+      "src/app/mod.ts": "",
+    },
+    "forge-graph-resolve-",
+  );
+  const memoRoot = gateFixtureRoot({ "src/a/user.ts": "", "src/a/z.ts": "" }, "forge-graph-memo-");
+  const resolutionOver = (base: string): ModuleResolution => ({
+    root: base,
+    imports: { "#relax/rate": { "forge-dev": "./src/security/rate.dev.ts", default: "./src/security/rate.strict.ts" } },
+    published: new Map([["@pkg/app", "src/app/mod.ts"]]),
+    aliases: { root: base, paths: { "@beta/*": ["./src/b/*"] }, pathsBase: base, baseUrl: null },
+  });
+  const resolution = resolutionOver(root);
+  const filesOf = (specifier: string) => resolveSpecifierFiles(resolution, { file: "src/a/user.ts", specifier });
+
+  afterAll(() => {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(memoRoot, { recursive: true, force: true });
+  });
+
+  it("resolves a relative specifier with no extension, a `.js` one or a `.ts` one to the source file", () => {
+    expect([filesOf("./x"), filesOf("./x.js"), filesOf("./x.ts")]).toEqual([["src/a/x.ts"], ["src/a/x.ts"], ["src/a/x.ts"]]);
+  });
+
+  it("resolves a directory to its `mod.ts` or its `index.ts`", () => {
+    expect([filesOf("./dir"), filesOf("./idx")]).toEqual([["src/a/dir/mod.ts"], ["src/a/idx/index.ts"]]);
+  });
+
+  it("resolves a non-source file as written", () => {
+    expect([filesOf("./data.json"), filesOf("./legacy.mjs")]).toEqual([["src/a/data.json"], ["src/a/legacy.mjs"]]);
+  });
+
+  it("resolves a parent-relative specifier to a `.tsx` file", () => {
+    expect(filesOf("../b/y")).toEqual(["src/b/y.tsx"]);
+  });
+
+  it("resolves a `#` specifier to every condition's target", () => {
+    expect(filesOf("#relax/rate")).toEqual(["src/security/rate.dev.ts", "src/security/rate.strict.ts"]);
+  });
+
+  it("resolves a self-import through the published subpaths", () => {
+    expect(filesOf("@pkg/app")).toEqual(["src/app/mod.ts"]);
+  });
+
+  it("resolves a tsconfig alias", () => {
+    expect(filesOf("@beta/y")).toEqual(["src/b/y.tsx"]);
+  });
+
+  it("resolves a missing, external, builtin or unmapped specifier to nothing", () => {
+    expect([filesOf("./missing"), filesOf("valibot"), filesOf("node:fs"), filesOf("#unmapped")]).toEqual([[], [], [], []]);
+  });
+
+  it("resolves a specifier that escapes the root to nothing", () => {
+    expect(filesOf("../../../outside")).toEqual([]);
+  });
+
+  it("memoises per directory and specifier within one resolution, and never across two", () => {
+    const first = resolutionOver(memoRoot);
+    const second = resolutionOver(memoRoot);
+
+    const before = resolveSpecifierFiles(first, { file: "src/a/user.ts", specifier: "./z" });
+    rmSync(`${memoRoot}/src/a/z.ts`);
+    const sameDirectory = resolveSpecifierFiles(first, { file: "src/a/other.ts", specifier: "./z" });
+    const otherResolution = resolveSpecifierFiles(second, { file: "src/a/user.ts", specifier: "./z" });
+
+    expect([before, sameDirectory, otherResolution]).toEqual([["src/a/z.ts"], ["src/a/z.ts"], []]);
   });
 });
 

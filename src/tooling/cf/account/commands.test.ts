@@ -555,23 +555,23 @@ describe("describeUntouchedZone", () => {
   };
 
   it("names the zone scope a defaulted run left alone", async () => {
-    const dir = withSite(`export default { ${SITE_BASE}, zone: ${ZONE} };`);
+    const dir = withSite(`export const siteConfig = { ${SITE_BASE}, zone: ${ZONE} };`);
     expect(await describeUntouchedZone(dir, "site.ts")).toContain("forge cf sync zone");
   });
 
   it("names a zone declared in shorthand, which carries no literal `zone:`, as apply's zone step reads it", async () => {
-    const dir = withSite(`const zone = ${ZONE};\nexport default { ${SITE_BASE}, zone };`);
+    const dir = withSite(`const zone = ${ZONE};\nexport const siteConfig = { ${SITE_BASE}, zone };`);
     expect(await describeUntouchedZone(dir, "site.ts")).toContain("forge cf sync zone");
   });
 
   it("is silent when the site config declares no zone — there is nothing to have missed", async () => {
-    const dir = withSite(`// zone: none\nexport default { ${SITE_BASE} };`);
+    const dir = withSite(`// zone: none\nexport const siteConfig = { ${SITE_BASE} };`);
     expect(await describeUntouchedZone(dir, "site.ts")).toBeNull();
   });
 
   it.each([
-    { case: "does not parse", body: "export default {" },
-    { case: "fails the site schema", body: `export default { origin: "https://x.test", zone: ${ZONE} };` },
+    { case: "does not parse", body: "export const siteConfig = {" },
+    { case: "fails the site schema", body: `export const siteConfig = { origin: "https://x.test", zone: ${ZONE} };` },
   ])("says the zone scope is unknown when the site config $case, rather than calling it absent", async ({ body }) => {
     expect(await describeUntouchedZone(withSite(body), "site.ts")).toBe(
       "site.ts does not load as a site config, so whether it declares zone rules is unknown — `forge cf sync zone` says why.",
@@ -581,7 +581,7 @@ describe("describeUntouchedZone", () => {
   it("reads `config/site.config.ts` when no path is named", async () => {
     const dir = withSite(null);
     mkdirSync(join(dir, "config"));
-    writeFileSync(join(dir, "config", "site.config.ts"), `export default { ${SITE_BASE}, zone: ${ZONE} };`);
+    writeFileSync(join(dir, "config", "site.config.ts"), `export const siteConfig = { ${SITE_BASE}, zone: ${ZONE} };`);
     expect(await describeUntouchedZone(dir)).toContain("forge cf sync zone");
   });
 
@@ -762,7 +762,7 @@ describe("a secrets declaration defineSecrets refuses", () => {
     const before = `{\n  // a comment the write-back would keep\n  "name": "proj",\n  "kv_namespaces": [{ "binding": "KV" }]\n}\n`;
     writeFileSync(config, before, "utf-8");
     const secrets = join(dir, "secrets.ts");
-    writeFileSync(secrets, `export default { definitions: { APP_KEY: { kind: "root", domain: "app" } } };\n`, "utf-8");
+    writeFileSync(secrets, `export const secrets = { definitions: { APP_KEY: { kind: "root", domain: "app" } } };\n`, "utf-8");
 
     const saved = { fetch: globalThis.fetch, log: console.log };
     const requests: { method: string; url: string }[] = [];
@@ -869,7 +869,7 @@ describe("forge cf sync account — through the parser", () => {
   const DECLARATION = `import { defineSecrets } from ${JSON.stringify(SECRETS_SOURCE)};
 import { v } from ${JSON.stringify(VALIDATION_SOURCE)};
 
-export default defineSecrets({
+export const secrets = defineSecrets({
   APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] },
   API_KEY: { kind: "provided", source: "the provider's dashboard", schema: v.string() },
 });

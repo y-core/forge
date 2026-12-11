@@ -1,6 +1,6 @@
 import { defineRules } from "../../define";
 
-export default defineRules([
+export const rules = defineRules([
   {
     id: "workers-platform-no-hardcoded-secret",
     statement: "Code shall not hardcode an API key, token or credential in a source file.",

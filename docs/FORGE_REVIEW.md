@@ -69,6 +69,8 @@ also blocks a merge regardless of severity argument.
 | ARIA vocabulary validity — attribute names, role names, value shapes | `bun run verify --only lint:types` |
 | A pointer target under the absolute 28px Floor (`forge-ui-hit-target`) | `bun run test:browser src/ui/hit-target.browser.ts` |
 | The comment budget ([`CODE_RULES.md`][cr-5a] §5a, [`CODE_RULES.md`][cr-5f] §5f), stylesheets included ([`FORGE_STRUCTURE.md`][fs-10] §10) | `bun run verify --only validate-comment-budget` |
+| A default export the lint does not let off, and a namespace import outside tests ([`FORGE_STRUCTURE.md`][fs-11] §11) | `bun run verify --only lint:types` |
+| An export no other module imports, beyond the baseline ([`FORGE_STRUCTURE.md`][fs-11a] §11a) | `bun run verify --only validate-unused-exports` |
 | Behavior of the changed unit | `bun test <path>` |
 
 **If a Tier-1 check passes and you still believe the rule is violated, the check is wrong — fix the check, not the review.**
@@ -296,6 +298,8 @@ closes the gap between forge's published a11y ids and its checked ones — the i
 [fe-5e]: ./FORGE_ERRORS.md#5e-startup-invariants--env-validation-and-binding-resolvers-throw
 [floor]: ../src/ui/design/floor.md
 [fs-10]: ./FORGE_STRUCTURE.md#10-stylesheets-take-the-source-comment-forms
+[fs-11]: ./FORGE_STRUCTURE.md#11-exports-are-named-and-imported-by-name
+[fs-11a]: ./FORGE_STRUCTURE.md#11a-an-unused-export-fails-the-gate
 [fs-4a]: ./FORGE_STRUCTURE.md#4a-re-export-rules-for-facade-namespaces
 [h-7a]: ./HTMX.md#7a-url-valued-hx-attributes-are-never-rewritten
 [h-7b]: ./HTMX.md#7b-evaluated-htmx-attributes-run-as-script

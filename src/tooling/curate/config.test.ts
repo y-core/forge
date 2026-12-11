@@ -39,13 +39,13 @@ describe("defineFeatures()", () => {
 });
 
 describe("loadFeatures()", () => {
-  it("loads the default export of `config/features.config.ts`", async () => {
-    const root = project('export default { features: { showcase: { directories: ["src/showcase/"], seams: ["src/worker.ts"] } } };\n');
+  it("loads the `features` export of `config/features.config.ts`", async () => {
+    const root = project('export const features = { features: { showcase: { directories: ["src/showcase/"], seams: ["src/worker.ts"] } } };\n');
     expect(await loadFeatures({ root })).toEqual({ features: { showcase: { directories: ["src/showcase/"], seams: ["src/worker.ts"] } } });
   });
 
   it("loads the module an explicit path names", async () => {
-    const root = project('export default { features: { demo: { directories: ["demo"], seams: [] } } };\n', "config/other.ts");
+    const root = project('export const features = { features: { demo: { directories: ["demo"], seams: [] } } };\n', "config/other.ts");
     expect(await loadFeatures({ root, path: "config/other.ts" })).toEqual({ features: { demo: { directories: ["demo"], seams: [] } } });
   });
 
@@ -54,7 +54,7 @@ describe("loadFeatures()", () => {
     expect(error).toBeInstanceOf(CliError);
     expect((error as CliError).kind).toBe("invalid-args");
     expect(error.message).toBe(
-      "No feature manifest at `config/features.config.ts` — forge curate needs one, default-exporting defineFeatures({...})",
+      "No feature manifest at `config/features.config.ts` — forge curate needs one, exporting features = defineFeatures({...})",
     );
   });
 
@@ -63,14 +63,14 @@ describe("loadFeatures()", () => {
     expect(error.message).toContain("does not exist");
   });
 
-  it("refuses a module with no default export", async () => {
-    const error = await refusal(loadFeatures({ root: project("export const FEATURES = { demo: { directories: ['demo'], seams: [] } };\n") }));
-    expect(error.message).toContain("has no default export");
+  it("refuses a module that still exports its manifest as a default", async () => {
+    const error = await refusal(loadFeatures({ root: project("export default { features: { demo: { directories: ['demo'], seams: [] } } };\n") }));
+    expect(error.message).toContain("has no `features` export");
   });
 
   it("refuses an invalid manifest by the dot path of the field at fault", async () => {
     const error = await refusal(
-      loadFeatures({ root: project('export default { features: { showcase: { directories: [], seams: ["/abs.ts"] } } };\n') }),
+      loadFeatures({ root: project('export const features = { features: { showcase: { directories: [], seams: ["/abs.ts"] } } };\n') }),
     );
     expect(error).toBeInstanceOf(CliError);
     expect((error as CliError).kind).toBe("invalid-args");
@@ -81,7 +81,7 @@ describe("loadFeatures()", () => {
     const error = await refusal(
       loadFeatures({
         root: project(
-          'export default { features: { Demo: { directories: [], seams: ["src/worker.ts"] }, contact: { directories: [], seams: [] } } };\n',
+          'export const features = { features: { Demo: { directories: [], seams: ["src/worker.ts"] }, contact: { directories: [], seams: [] } } };\n',
         ),
       }),
     );

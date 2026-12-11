@@ -20,9 +20,9 @@ describe("openTestD1() refusals", () => {
     root = mkdtempSync(join(tmpdir(), "forge-d1-test-"));
     mkdirSync(join(root, "migrations"));
     mkdirSync(join(root, "config"));
-    writeFileSync(join(root, "config/numeric.ts"), "export default { migrations: 42 };");
-    writeFileSync(join(root, "config/named.ts"), 'export const migrations = "migrations";');
-    writeFileSync(join(root, "config/scoped.ts"), 'export default { migrations: "@nope/pkg/migrations" };');
+    writeFileSync(join(root, "config/numeric.ts"), "export const dbConfig = { migrations: 42 };");
+    writeFileSync(join(root, "config/default-only.ts"), 'export default { migrations: "migrations" };');
+    writeFileSync(join(root, "config/scoped.ts"), 'export const dbConfig = { migrations: "@nope/pkg/migrations" };');
   });
 
   afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -41,9 +41,9 @@ describe("openTestD1() refusals", () => {
     await expect(openTestD1({ root, hostConfig: "config/numeric.ts" })).rejects.toThrow("config/numeric.ts: migrations: Invalid type");
   });
 
-  it("refuses a host config with no default export rather than reading the default directory", async () => {
-    await expect(openTestD1({ root, hostConfig: "config/named.ts" })).rejects.toThrow(
-      "`config/named.ts` has no default export — a db host config module must `export default` the value it holds.",
+  it("refuses a host config that still exports a default rather than reading the default directory", async () => {
+    await expect(openTestD1({ root, hostConfig: "config/default-only.ts" })).rejects.toThrow(
+      "`config/default-only.ts` has no `dbConfig` export — a db host config module must export the value it holds as `dbConfig`.",
     );
   });
 

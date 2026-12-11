@@ -3,20 +3,22 @@ import { createRequire } from "node:module";
 import { dirname, join, matchesGlob, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { configExportName } from "../../cli/config-module";
 import { stripJsonc } from "../../cli/jsonc";
 import { createCheckResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { findClosingBracket, maskSourceComments, blankSourceLiterals, endOfString, isTestSource, findLineAtIndex, listFiles } from "./source-scan";
 import { extendedConfigs } from "./tsconfig-extends";
-import type { ConfigFileCheckOptions } from "./types";
+import type { ConfigFileCheckOptions, ExportedName } from "./types";
 
 const DEFINE_HELPER = /^define[A-Z]\w*$/;
 
-/** The files tools write into `config/` by default: the release's section digests, the ratchet's budgets and the comment budget's baseline. @public */
+/** The files tools write into `config/` by default: the release's section digests, the ratchet's budgets, and the comment budget's and unused exports' baselines. @public */
 export const CONFIG_STATE_FILES: readonly string[] = [
   "config/changelog-sections.json",
   "config/rules-baseline.json",
   "config/comment-budget-baseline.json",
+  "config/unused-exports-baseline.json",
 ];
 
 /** The directories tools write into `config/` by default: `forge db`'s migrations, schema snapshot and row types, `DB_LAYOUT`'s home. @public */
@@ -102,14 +104,74 @@ function importedBindings(text: string): string[] {
   return [...named, ...unbraced];
 }
 
-function callsDefineHelper(text: string, bindings: ReadonlySet<string>): boolean {
-  const body = text.replace(/^export\s+default\s+/, "");
+const NAMED_EXPORT = /^export\s+const\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*/;
+
+interface NamedExport {
+  start: number;
+  name: string;
+  body: string;
+  firstLine: string;
+}
+
+function callsDefineHelper(body: string, bindings: ReadonlySet<string>): string | undefined {
   const callee = /^([A-Za-z_$][\w$]*)\s*\(/.exec(body);
-  if (callee === null) return false;
+  if (callee === null) return undefined;
   const name = callee[1] ?? "";
-  if (!DEFINE_HELPER.test(name) || !bindings.has(name)) return false;
+  if (!DEFINE_HELPER.test(name) || !bindings.has(name)) return undefined;
   const close = findClosingBracket(body, callee[0].length - 1);
-  return close !== -1 && /^[\s;]*$/.test(body.slice(close + 1));
+  return close !== -1 && /^[\s;]*$/.test(body.slice(close + 1)) ? name : undefined;
+}
+
+function findDefineExport(
+  candidates: readonly NamedExport[],
+  bindings: ReadonlySet<string>,
+): { exported: NamedExport; helper: string } | undefined {
+  for (const exported of candidates) {
+    const helper = callsDefineHelper(exported.body, bindings);
+    if (helper !== undefined) return { exported, helper };
+  }
+  return undefined;
+}
+
+/** The `export const <name> = <define*>(…)` of an imported helper whose `<name>` is the one derived from the helper; whether a loader reads it is not checked. @internal */
+export function findLoadedConfigExport(source: string): ExportedName | undefined {
+  const masked = blankSourceLiterals(source);
+  const statements = topLevelStatements(masked);
+  const bindings = new Set(statements.filter(({ text }) => /^import\b/.test(text)).flatMap(({ text }) => importedBindings(text)));
+  for (const { start, text } of statements) {
+    const named = NAMED_EXPORT.exec(text);
+    if (named === null) continue;
+    const name = named[1] ?? "";
+    const helper = callsDefineHelper(text.slice(named[0].length), bindings);
+    if (helper !== undefined && name === configExportName(helper)) return { name, line: findLineAtIndex(masked, start) };
+  }
+  return undefined;
+}
+
+function secondExport(firstLine: string): string {
+  return `exports \`${firstLine}\` — a config module's only export is the value its loader reads`;
+}
+
+function checkNamedExports(
+  file: string,
+  candidates: readonly NamedExport[],
+  bindings: ReadonlySet<string>,
+  line: (index: number) => number,
+): Finding[] {
+  const found = findDefineExport(candidates, bindings);
+  const kept = found?.exported ?? candidates[0];
+  if (kept === undefined) return [createFailure("has no named export calling a `define*` helper", { file })];
+  return candidates
+    .map((candidate) => {
+      const at = { file, line: line(candidate.start) };
+      if (candidate !== kept) return createFailure(secondExport(candidate.firstLine), at);
+      if (found === undefined) return createFailure("named export is not a call to an imported `define*` helper", at);
+      const expected = configExportName(found.helper);
+      return candidate.name === expected
+        ? undefined
+        : createFailure(`exports the \`${found.helper}\` call as \`${candidate.name}\` — its loader reads \`${expected}\``, at);
+    })
+    .filter((finding): finding is Finding => finding !== undefined);
 }
 
 function checkConfigFile(root: string, name: string): Finding[] {
@@ -117,45 +179,43 @@ function checkConfigFile(root: string, name: string): Finding[] {
   const raw = readFileSync(join(root, "config", name), "utf-8");
   const source = blankSourceLiterals(raw);
   const findings: Finding[] = [];
-  const at = (index: number): { file: string; line: number } => ({ file, line: findLineAtIndex(source, index) });
+  const line = (index: number): number => findLineAtIndex(source, index);
+  const at = (index: number): { file: string; line: number } => ({ file, line: line(index) });
 
   const main = source.indexOf("import.meta.main");
   if (main !== -1) findings.push(createFailure("runs code when executed directly (`import.meta.main`) — a config module only declares", at(main)));
 
   const bindings = new Set<string>();
-  let defaultExport: Statement | undefined;
-  for (const statement of topLevelStatements(source)) {
-    const { start, text } = statement;
+  const candidates: NamedExport[] = [];
+  for (const { start, text } of topLevelStatements(source)) {
+    const named = NAMED_EXPORT.exec(text);
+    const firstLine =
+      raw
+        .slice(start, start + text.length)
+        .split("\n")[0]
+        ?.trim() ?? "";
     if (/^import\b/.test(text)) {
       for (const binding of importedBindings(text)) bindings.add(binding);
     } else if (/^const\b/.test(text)) {
       continue;
     } else if (/^export\s+default\b/.test(text)) {
-      defaultExport = statement;
+      findings.push(createFailure("exports a default — a config module exports its value by name, `export const <name> = define…(…)`", at(start)));
+    } else if (named !== null) {
+      candidates.push({ start, name: named[1] ?? "", body: text.slice(named[0].length), firstLine });
     } else if (/^export\b/.test(text)) {
-      const firstLine =
-        raw
-          .slice(start, start + text.length)
-          .split("\n")[0]
-          ?.trim() ?? "";
-      findings.push(createFailure(`exports \`${firstLine}\` — a config module's only export is its default`, at(start)));
+      findings.push(createFailure(secondExport(firstLine), at(start)));
     } else {
       const token = /^[A-Za-z_$][\w$]*|^\S/.exec(text)?.[0] ?? "";
       findings.push(
         createFailure(
-          `top-level \`${token}\` statement — a config module holds only imports, \`const\` declarations and its default export`,
+          `top-level \`${token}\` statement — a config module holds only imports, \`const\` declarations and its one named export`,
           at(start),
         ),
       );
     }
   }
 
-  if (defaultExport === undefined) {
-    findings.push(createFailure("has no default export", { file }));
-  } else if (!callsDefineHelper(defaultExport.text, bindings)) {
-    findings.push(createFailure("default export is not a call to an imported `define*` helper", at(defaultExport.start)));
-  }
-  return findings;
+  return [...findings, ...checkNamedExports(file, candidates, bindings, line)];
 }
 
 function isObject(value: Json | undefined): value is JsonObject {

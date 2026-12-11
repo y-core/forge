@@ -19,7 +19,7 @@ test.beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), "forge-d1-multi-"));
   mkdirSync(join(root, "config", "db", "migrations"), { recursive: true });
   writeFileSync(join(root, "package.json"), '{ "type": "module" }\n');
-  writeFileSync(join(root, "config", "db.config.ts"), 'export default { migrations: "config/db/migrations" };\n');
+  writeFileSync(join(root, "config", "db.config.ts"), 'export const dbConfig = { migrations: "config/db/migrations" };\n');
   writeFileSync(join(root, "config", "db", "migrations", "1_notes.sql"), "CREATE TABLE notes (body TEXT NOT NULL);");
   db = await openTestD1({ root });
 });

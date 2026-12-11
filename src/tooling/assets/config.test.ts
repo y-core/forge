@@ -131,10 +131,10 @@ describe("loadConfig()", () => {
     for (const root of roots) rmSync(root, { recursive: true, force: true });
   });
 
-  it("refuses a config module with no default export", async () => {
-    const root = appRoot("export const config = {};");
+  it("refuses a config module that still exports its value as a default", async () => {
+    const root = appRoot("export default {};");
 
-    await expect(loadConfig({ root })).rejects.toThrow("has no default export");
+    await expect(loadConfig({ root })).rejects.toThrow("has no `assetsConfig` export");
   });
 
   it("names the default path when no asset config is there", async () => {
@@ -145,7 +145,7 @@ describe("loadConfig()", () => {
   });
 
   it("defaults every path under the root rather than the working directory", async () => {
-    const root = appRoot("export default {};");
+    const root = appRoot("export const assetsConfig = {};");
     const config = await loadConfig({ root });
 
     expect(config.root).toBe(root);
@@ -155,7 +155,7 @@ describe("loadConfig()", () => {
 
   it("resolves a stated output path against the root too, for the asset tree, the icons and the site", async () => {
     const root = appRoot(
-      `export default { paths: { publicDir: "dist/assets" }, icons: { src: "brand/icon.svg", outDir: "dist/assets", lightColor: "#000", outputs: [] }, site: { outDir: "dist", config: { origin: "https://example.com", pages: ["/"], robots: { rules: [{ userAgent: "*" }] } } } };`,
+      `export const assetsConfig = { paths: { publicDir: "dist/assets" }, icons: { src: "brand/icon.svg", outDir: "dist/assets", lightColor: "#000", outputs: [] }, site: { outDir: "dist", config: { origin: "https://example.com", pages: ["/"], robots: { rules: [{ userAgent: "*" }] } } } };`,
     );
     const config = await loadConfig({ root });
 
@@ -167,7 +167,7 @@ describe("loadConfig()", () => {
 
   it("resolves every read path against the root — css input, js entry, copy, raster, font subset and mark sources", async () => {
     const root = appRoot(
-      `export default {
+      `export const assetsConfig = {
         css: [{ tool: "tailwindcss", input: "src/styles/main.css", output: "css/main.css" }],
         js: { bundles: [{ entry: "src/client/main.ts", outdir: "js" }] },
         copy: [{ from: "vendor/lib.css", to: "css/lib.css" }],
@@ -188,7 +188,7 @@ describe("loadConfig()", () => {
 
   it("carries a bundle's precache: false through to the resolved bundle", async () => {
     const config = await loadConfig({
-      root: appRoot('export default { js: { bundles: [{ entry: "src/admin.ts", outdir: "js", precache: false }] } };'),
+      root: appRoot('export const assetsConfig = { js: { bundles: [{ entry: "src/admin.ts", outdir: "js", precache: false }] } };'),
     });
 
     expect(config.js.bundles).toEqual([{ entry: join(config.root, "src", "admin.ts"), outdir: "js", precache: false }]);
@@ -197,7 +197,7 @@ describe("loadConfig()", () => {
   it("resolves a bundle entry alongside its defines rather than instead of them", async () => {
     const root = appRoot(
       `import { createBuildFlagRef } from "${join(import.meta.dir, "config.ts")}";
-       export default { js: { bundles: [{ entry: "src/client/main.ts", outdir: "js", define: { __E2E__: createBuildFlagRef("E2E") } }] } };`,
+       export const assetsConfig = { js: { bundles: [{ entry: "src/client/main.ts", outdir: "js", define: { __E2E__: createBuildFlagRef("E2E") } }] } };`,
     );
     const config = await loadConfig({ root, env: { E2E: "true" } });
 
@@ -208,10 +208,10 @@ describe("loadConfig()", () => {
   it("carries the app's securityHeaders through whole, nonceKey symbol included, and defaults them to forge's", async () => {
     const root = appRoot(
       `import { nonceKey } from "${join(import.meta.dir, "..", "..", "security", "mod.ts")}";
-       export default { securityHeaders: { scriptSrc: ["'self'", nonceKey], hsts: false } };`,
+       export const assetsConfig = { securityHeaders: { scriptSrc: ["'self'", nonceKey], hsts: false } };`,
     );
     const config = await loadConfig({ root });
-    const bare = await loadConfig({ root: appRoot("export default {};") });
+    const bare = await loadConfig({ root: appRoot("export const assetsConfig = {};") });
 
     expect(config.securityHeaders).toEqual({ scriptSrc: ["'self'", nonceKey], hsts: false });
     expect(bare.securityHeaders).toEqual({});
@@ -219,7 +219,7 @@ describe("loadConfig()", () => {
 
   const iconsUnder = (prefix: string, assetsPrefix = "/assets") =>
     appRoot(
-      `export default { paths: { publicPrefix: ${JSON.stringify(assetsPrefix)} }, icons: { src: "icon.svg", outDir: "public", publicPrefix: ${JSON.stringify(prefix)}, lightColor: "#000", outputs: [{ kind: "ico", file: "favicon.ico", sizes: [16], root: true }, { kind: "svg", file: "favicon.svg" }] } };`,
+      `export const assetsConfig = { paths: { publicPrefix: ${JSON.stringify(assetsPrefix)} }, icons: { src: "icon.svg", outDir: "public", publicPrefix: ${JSON.stringify(prefix)}, lightColor: "#000", outputs: [{ kind: "ico", file: "favicon.ico", sizes: [16], root: true }, { kind: "svg", file: "favicon.svg" }] } };`,
     );
 
   it("refuses an icon prefix equal to or inside the asset prefix, naming both", async () => {
@@ -246,7 +246,7 @@ describe("loadConfig()", () => {
 
   const siteIn = (outDir: string, assetsPrefix = "/assets") =>
     appRoot(
-      `export default { paths: { publicDir: "public/assets", publicPrefix: ${JSON.stringify(assetsPrefix)} }, site: { outDir: ${JSON.stringify(outDir)}, config: { origin: "https://example.com", pages: ["/"], robots: { rules: [{ userAgent: "*" }] } } } };`,
+      `export const assetsConfig = { paths: { publicDir: "public/assets", publicPrefix: ${JSON.stringify(assetsPrefix)} }, site: { outDir: ${JSON.stringify(outDir)}, config: { origin: "https://example.com", pages: ["/"], robots: { rules: [{ userAgent: "*" }] } } } };`,
     );
 
   it("refuses a site outDir served under the asset prefix, naming both paths", async () => {
@@ -270,17 +270,17 @@ describe("loadConfig()", () => {
   });
 
   it("refuses a securityHeaders that is not an options object", async () => {
-    const root = appRoot('export default { securityHeaders: "strict" };');
+    const root = appRoot('export const assetsConfig = { securityHeaders: "strict" };');
     await expect(loadConfig({ root })).rejects.toThrow("securityHeaders must be the SecurityHeadersOptions the app passes its middleware");
   });
 
   it("resolves the service-worker entry and its defines, and answers null when none is declared", async () => {
     const root = appRoot(
       `import { createBuildEnvRef } from "${join(import.meta.dir, "config.ts")}";
-       export default { js: { serviceWorker: { entry: "src/client/sw.ts", conditions: ["worker"], define: { VERSION: createBuildEnvRef("VERSION") } } } };`,
+       export const assetsConfig = { js: { serviceWorker: { entry: "src/client/sw.ts", conditions: ["worker"], define: { VERSION: createBuildEnvRef("VERSION") } } } };`,
     );
     const config = await loadConfig({ root, env: { VERSION: "v7" } });
-    const bare = await loadConfig({ root: appRoot("export default {};") });
+    const bare = await loadConfig({ root: appRoot("export const assetsConfig = {};") });
 
     expect(config.js.serviceWorker).toEqual({ entry: join(root, "src", "client", "sw.ts"), conditions: ["worker"], define: { VERSION: '"v7"' } });
     expect(bare.js.serviceWorker).toBeNull();
@@ -288,7 +288,7 @@ describe("loadConfig()", () => {
 
   it("resolves a local sprite source against the root and leaves a remote one verbatim", async () => {
     const root = appRoot(
-      `export default {
+      `export const assetsConfig = {
         sprites: {
           local: { target: "sprites/ui.svg", sources: [{ path: "src/svg/ui", files: ["check.svg"] }] },
           remote: {
@@ -306,7 +306,7 @@ describe("loadConfig()", () => {
 
   it("leaves an already-absolute sprite source path alone", async () => {
     const root = appRoot(
-      `export default { sprites: { forge: { target: "sprites/ui.svg", sources: [{ path: "/opt/forge/ui/glyphs", files: ["check.svg"] }] } } };`,
+      `export const assetsConfig = { sprites: { forge: { target: "sprites/ui.svg", sources: [{ path: "/opt/forge/ui/glyphs", files: ["check.svg"] }] } } };`,
     );
     const config = await loadConfig({ root });
 
@@ -315,7 +315,7 @@ describe("loadConfig()", () => {
 
   it("resolves a cursor source and its template against the root", async () => {
     const root = appRoot(
-      `export default {
+      `export const assetsConfig = {
         cursors: {
           themes: { light: ":root" },
           sources: [{ path: "src/svg/cursors", files: ["select.svg"], template: { path: "src/svg", file: "template.svg" } }],
@@ -330,7 +330,7 @@ describe("loadConfig()", () => {
 
   it("leaves every written path relative", async () => {
     const root = appRoot(
-      `export default {
+      `export const assetsConfig = {
         css: [{ tool: "tailwindcss", input: "src/styles/main.css", output: "css/main.css" }],
         js: { bundles: [{ entry: "src/client/main.ts", outdir: "js" }] },
         copy: [{ from: "vendor/lib.css", to: "css/lib.css" }],

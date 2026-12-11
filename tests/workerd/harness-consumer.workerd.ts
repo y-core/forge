@@ -88,7 +88,7 @@ console.log(JSON.stringify({ dev: await status(true), strict: await status(false
 
 const HOST_CONFIG = `import { defineDbConfig, deriveForgeSchemaSpecifier } from "@y-core/forge/tooling/db/host";
 
-export default defineDbConfig({
+export const dbConfig = defineDbConfig({
   schemas: [deriveForgeSchemaSpecifier("auth"), "config/db/schema.sql"],
   migrations: "db/migrations",
 });

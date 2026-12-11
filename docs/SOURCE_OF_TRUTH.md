@@ -83,6 +83,7 @@ A fact that is stable and short — a naming convention, a posture, a boundary �
 | Paths every repository's `.gitignore` shall ignore | `MUST_IGNORE` in `warden/src/sync/check.ts` |
 | Review-only share | `config/rules-baseline.json` |
 | How many `//` summaries on unexported helpers each file may still carry | `config/comment-budget-baseline.json` |
+| Which exports each file may still leave unused | `config/unused-exports-baseline.json` |
 | The gate's exemption lists — every escape a check offers, and the reason for each | `config/exemptions.ts` |
 
 ### 2b. Checks own the rules they enforce
@@ -110,6 +111,7 @@ its derived table, the committed module is the row — `class-groups.ts` and `de
 | JSX pragma lines as _enforced_ | `src/tooling/gate/checks/jsx.ts` |
 | The slot-clobber ordering rule as _enforced_ | `src/tooling/lint/rules/data-slot-before-spread.ts` |
 | Test co-location, and the modules exempt from it, as _enforced_ | `src/tooling/gate/checks/co-location.ts` |
+| What counts as a use of an export, and which exports are exempt, as _enforced_ | `src/tooling/gate/checks/unused-exports.ts` + `src/tooling/gate/checks/unused-exports-parse.ts` |
 | Which config modules are held to the config-module shape, and what each shall hold, as _enforced_ | `src/tooling/gate/checks/config-files.ts` |
 | Which substring assertions on markup fail, and what suppresses one, as _enforced_ | `src/tooling/lint/rules/exact-markup-assertion.ts` |
 | Which reads put a browser spec block in the cross-engine subset, and where its tag is spelled, as _enforced_ | `src/tooling/gate/checks/cross-engine-tags.ts` |

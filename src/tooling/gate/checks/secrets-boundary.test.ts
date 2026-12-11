@@ -11,7 +11,7 @@ afterAll(() => {
 });
 
 const RULE = "forge-secrets-dev-boundary";
-const FIXTURES = { "src/app/secrets.fixtures.ts": "export default {};\n" };
+const FIXTURES = { "src/app/secrets.fixtures.ts": "export const fixtures = {};\n" };
 const TOOLING = { "src/tooling/cli/mod.ts": "export const cli = 1;\n" };
 const crossing = (file: string, line: number, specifier: string): Row => [
   file,
@@ -38,12 +38,12 @@ describe("checkSecretsBoundary — what it fails", () => {
   const cases: { name: string; files: Record<string, string>; expected: Row[] }[] = [
     {
       name: "a static import of the fixtures module",
-      files: { ...FIXTURES, "src/app/keys.ts": 'export const a = 1;\nimport fixtures from "./secrets.fixtures";\n' },
+      files: { ...FIXTURES, "src/app/keys.ts": 'export const a = 1;\nimport { fixtures } from "./secrets.fixtures";\n' },
       expected: [["src/app/keys.ts", 2, RULE, "`src/app/keys.ts` imports `./secrets.fixtures`, which Worker code may never reach"]],
     },
     {
       name: "an import of the fixtures module spelled with its extension, from another directory",
-      files: { ...FIXTURES, "src/worker.ts": 'import fixtures from "./app/secrets.fixtures.ts";\n' },
+      files: { ...FIXTURES, "src/worker.ts": 'import { fixtures } from "./app/secrets.fixtures.ts";\n' },
       expected: [["src/worker.ts", 1, RULE, "`src/worker.ts` imports `./app/secrets.fixtures.ts`, which Worker code may never reach"]],
     },
     {
@@ -75,7 +75,7 @@ describe("checkSecretsBoundary — what it fails", () => {
       name: "each crossing in a module, at its own line",
       files: {
         ...FIXTURES,
-        "src/app/keys.ts": 'import fixtures from "./secrets.fixtures";\nexport const store = ".forge/secrets/provided.json";\n',
+        "src/app/keys.ts": 'import { fixtures } from "./secrets.fixtures";\nexport const store = ".forge/secrets/provided.json";\n',
       },
       expected: [
         ["src/app/keys.ts", 1, RULE, "`src/app/keys.ts` imports `./secrets.fixtures`, which Worker code may never reach"],
@@ -238,15 +238,19 @@ describe("checkSecretsBoundary — what it passes", () => {
     { name: "a block comment naming the store", files: { "src/app/keys.ts": "/** Never reads `.forge/secrets`. */\nexport const ok = 1;\n" } },
     {
       name: "a type-only import of the fixtures, which erases",
-      files: { ...FIXTURES, "src/app/keys.ts": 'import type fixtures from "./secrets.fixtures";\nexport type F = typeof fixtures;\n' },
+      files: { ...FIXTURES, "src/app/keys.ts": 'import type { fixtures } from "./secrets.fixtures";\nexport type F = typeof fixtures;\n' },
     },
     {
       name: "a test importing the fixtures",
-      files: { ...FIXTURES, "src/app/keys.ts": "export const ok = 1;\n", "src/app/keys.test.ts": 'import fixtures from "./secrets.fixtures";\n' },
+      files: {
+        ...FIXTURES,
+        "src/app/keys.ts": "export const ok = 1;\n",
+        "src/app/keys.test.ts": 'import { fixtures } from "./secrets.fixtures";\n',
+      },
     },
     {
       name: "the fixtures module itself",
-      files: { "src/app/secrets.fixtures.ts": 'import { cli } from "../tooling/cli/mod";\nexport default { at: ".forge/secrets" };\n' },
+      files: { "src/app/secrets.fixtures.ts": 'import { cli } from "../tooling/cli/mod";\nexport const fixtures = { at: ".forge/secrets" };\n' },
     },
     {
       name: "a require() named in a comment",
@@ -324,7 +328,7 @@ describe("checkSecretsBoundary — what it passes", () => {
       root: root({
         "src/app/keys.ts": "export const ok = 1;\n",
         "src/relax/dev.ts": 'export const store = ".forge/secrets";\n',
-        "src/testing/fake.ts": 'import fixtures from "../app/secrets.fixtures";\n',
+        "src/testing/fake.ts": 'import { fixtures } from "../app/secrets.fixtures";\n',
         "src/tooling/cli.ts": 'export const store = ".forge/secrets";\n',
       }),
       sources: ["src", "!src/tooling", "!src/relax", "!src/testing"],

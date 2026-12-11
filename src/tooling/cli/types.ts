@@ -127,11 +127,13 @@ export interface ConfigModuleRequest {
   explicit: boolean;
   /** What the module holds, named in every error — e.g. `"step table"`. */
   what: string;
+  /** The named export the loader reads, named in its error when absent — e.g. "stepsConfig". */
+  exportName: string;
   /** The option an explicit `path` came from, quoted when no module is there. Defaults to `--config`. */
   option?: string;
 }
 
-/** A config module's default export. */
+/** The value a config module exports under the loader's name. */
 export interface LoadedConfigModule<T> {
   value: T;
 }

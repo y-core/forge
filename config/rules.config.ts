@@ -1,7 +1,7 @@
 import { UI_DESIGN_RULES } from "../src/ui/design/rules";
 import { defineRules } from "../warden/src/rules/define";
 
-export default defineRules([
+export const rules = defineRules([
   ...UI_DESIGN_RULES,
   {
     id: "forge-sql-tag-called-directly",
@@ -1905,9 +1905,14 @@ export default defineRules([
         include: ["db.config.ts"],
         level: "fail",
         examples: {
-          hits: [["config/db.config.ts", 'export default defineDbConfig({ schemas: ["node_modules/@y-core/forge/src/auth/schema.sql"] });']],
+          hits: [
+            ["config/db.config.ts", 'export const dbConfig = defineDbConfig({ schemas: ["node_modules/@y-core/forge/src/auth/schema.sql"] });'],
+          ],
           passes: [
-            ["config/db.config.ts", 'export default defineDbConfig({ schemas: [deriveForgeSchemaSpecifier("auth"), "config/db/schema.sql"] });'],
+            [
+              "config/db.config.ts",
+              'export const dbConfig = defineDbConfig({ schemas: [deriveForgeSchemaSpecifier("auth"), "config/db/schema.sql"] });',
+            ],
           ],
         },
       },
@@ -1927,6 +1932,27 @@ export default defineRules([
     id: "forge-playwright-config-node-subpaths",
     statement: "`playwright.config.ts` shall import forge only through a subpath `forge.node` lists.",
     detectors: [{ kind: "step", label: "validate-config-files" }],
+  },
+  {
+    id: "forge-default-export-tool-loaded",
+    statement: "`.oxlintrc.json` shall turn `import/no-default-export` off only for a file whose default export an outside runtime or tool loads.",
+    detectors: [{ kind: "lint", key: "import/no-default-export" }],
+  },
+  {
+    id: "forge-no-namespace-import",
+    statement:
+      "A module outside tests and fixtures, other than `src/validation/validation.ts` reaching valibot as the published `v`, shall not import another module as a namespace.",
+    detectors: [{ kind: "lint", key: "import/no-namespace" }],
+  },
+  {
+    id: "forge-unused-export",
+    statement: "Every export shall be imported by another module, unless an exemption covers it or the unused-exports baseline holds it.",
+    detectors: [{ kind: "step", label: "validate-unused-exports" }],
+  },
+  {
+    id: "forge-unused-exports-baseline-current",
+    statement: "The unused-exports baseline shall hold only exports that are still unused.",
+    detectors: [{ kind: "step", label: "validate-unused-exports" }],
   },
   {
     id: "forge-container-no-export",

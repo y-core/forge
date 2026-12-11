@@ -20,8 +20,7 @@ export function isAuthIdentifyingFactor(kind: AuthFactorKind): kind is AuthIdent
   return (AUTH_IDENTIFYING_FACTORS as readonly AuthFactorKind[]).includes(kind);
 }
 
-/** The refusal an offer of a non-identifying kind as primary earns. @internal */
-export function authPrimaryRefusal(kind: AuthFactorKind): string {
+function authPrimaryRefusal(kind: AuthFactorKind): string {
   const identifying = AUTH_IDENTIFYING_FACTORS.map((named) => `"${named}"`).join(", ");
   return `createFactorRegistry: "${kind}" cannot be a primary factor — a primary factor must identify the visitor, which only ${identifying} does`;
 }

@@ -225,7 +225,7 @@ Key each instant by the Worker's script name, as the refusal prints it, and give
 import { defineSecrets } from "@y-core/forge/config";
 import { CSRF_MAX_AGE_MS_DEFAULT } from "@y-core/forge/form";
 
-const secrets = defineSecrets({
+export const secrets = defineSecrets({
   APP_KEY: {
     kind: "root",
     domain: "app",
@@ -237,7 +237,6 @@ const secrets = defineSecrets({
 });
 
 export const { secret } = secrets;
-export default secrets;
 ```
 
 An instant passes only when it is at or after the deployment that made the current selector live, and not in the future. The next rotation's

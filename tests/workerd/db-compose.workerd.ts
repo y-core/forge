@@ -36,7 +36,7 @@ function freshRoot(): string {
 }
 
 function declare(root: string, schemas: readonly string[]): void {
-  writeFileSync(join(root, "config", "db.config.ts"), `export default { schemas: ${JSON.stringify(schemas)} };\n`);
+  writeFileSync(join(root, "config", "db.config.ts"), `export const dbConfig = { schemas: ${JSON.stringify(schemas)} };\n`);
 }
 
 const DIGEST = /--allow-destructive ([0-9a-f]{12})/;

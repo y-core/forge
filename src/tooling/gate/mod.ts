@@ -58,6 +58,7 @@ export {
   createCheckStep,
   createDbSteps,
   createTypecheckStep,
+  createUnusedExportsStep,
   createWorkerdStep,
 } from "./builders";
 export {
@@ -191,6 +192,8 @@ export { checkFakeNames, findMisnamedFakes, validateFakeNames } from "./checks/f
 export { checkTestImports, validateTestImports } from "./checks/test-imports";
 export type { DeclaredImportsCheckOptions } from "./checks/types";
 export { checkDeclaredImports } from "./checks/declared-imports";
+export type { UnusedExportsCheckOptions } from "./checks/types";
+export { checkUnusedExports } from "./checks/unused-exports";
 export { checkStubGlobals, findDeclaredStubGlobals, findStubGlobalReferences } from "./checks/stub-globals";
 export type { BundleCheckOptions, NodeBundle, NodeExportsCheckOptions, NodeManifest } from "./checks/types";
 export { bundleSource, checkBundle, checkNodeExports, hasEsbuild, listNodeBundles, writeBundle } from "./checks/bundle";

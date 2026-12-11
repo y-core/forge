@@ -1,4 +1,4 @@
-import * as fs from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { parseJsoncTree } from "../cli/jsonc";
@@ -9,7 +9,7 @@ import { ReleaseError } from "./types";
 export function readPackageVersion(cwd: string): string {
   const pkgPath = resolve(cwd, "package.json");
   try {
-    const raw = fs.readFileSync(pkgPath, "utf-8");
+    const raw = readFileSync(pkgPath, "utf-8");
     const parsed = JSON.parse(raw) as { version?: string };
     if (!parsed.version) {
       throw new ReleaseError("invalid-version", `No version field in ${pkgPath}`);
@@ -50,7 +50,7 @@ export function readRepositoryUrl(cwd: string): string | null {
   const pkgPath = resolve(cwd, "package.json");
   let parsed: { repository?: unknown };
   try {
-    parsed = JSON.parse(fs.readFileSync(pkgPath, "utf-8")) as { repository?: unknown };
+    parsed = JSON.parse(readFileSync(pkgPath, "utf-8")) as { repository?: unknown };
   } catch {
     return null;
   }
@@ -63,9 +63,9 @@ export function readRepositoryUrl(cwd: string): string | null {
 /** Reads the changelog at `file`, or returns `null` when it does not exist. */
 export function readChangelog(cwd: string, file: string): string | null {
   const path = resolve(cwd, file);
-  if (!fs.existsSync(path)) return null;
+  if (!existsSync(path)) return null;
   try {
-    return fs.readFileSync(path, "utf-8");
+    return readFileSync(path, "utf-8");
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     throw new ReleaseError("pkg-update", `Failed to read ${file}: ${msg}`);
@@ -77,7 +77,7 @@ export function writeChangelog(cwd: string, file: string, source: string): void 
   try {
     // No trailing-newline normalization: `promoteUnreleased` round-trips the document byte-for-byte,
     // and adding one here would put a spurious hunk in a file that never had one.
-    fs.writeFileSync(resolve(cwd, file), source, "utf-8");
+    writeFileSync(resolve(cwd, file), source, "utf-8");
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     throw new ReleaseError("pkg-update", `Failed to write ${file}: ${msg}`);
@@ -96,7 +96,7 @@ export function changelogSectionsSource(source: string): string {
 export function writeChangelogSections(cwd: string, file: string, source: string): void {
   const manifest = changelogSectionsSource(source);
   try {
-    fs.writeFileSync(resolve(cwd, file), manifest, "utf-8");
+    writeFileSync(resolve(cwd, file), manifest, "utf-8");
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     throw new ReleaseError("pkg-update", `Failed to write ${file}: ${msg}`);
@@ -120,13 +120,13 @@ export function updatePackageVersion(cwd: string, version: string): void {
   const pkgPath = resolve(cwd, "package.json");
   let raw: string;
   try {
-    raw = fs.readFileSync(pkgPath, "utf-8");
+    raw = readFileSync(pkgPath, "utf-8");
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     throw new ReleaseError("pkg-update", `Failed to read package.json: ${msg}`);
   }
   try {
-    fs.writeFileSync(pkgPath, packageWithVersion(raw, version), "utf-8");
+    writeFileSync(pkgPath, packageWithVersion(raw, version), "utf-8");
   } catch (err) {
     if (err instanceof ReleaseError) throw err;
     const msg = err instanceof Error ? err.message : String(err);

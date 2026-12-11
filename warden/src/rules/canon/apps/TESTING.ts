@@ -1,6 +1,6 @@
 import { defineRules } from "../../define";
 
-export default defineRules([
+export const rules = defineRules([
   {
     id: "apps-testing-exact-header-status",
     statement: "A test shall assert a security header and an HTTP status with exact equality, not a substring match or a range comparison.",
@@ -154,7 +154,7 @@ export default defineRules([
         triage:
           "A test of the code that reads a config, handed the config as its input, is fine; a test asserting the config's own entries back is the defect.",
         examples: {
-          hits: [["tests/steps.test.ts", 'import steps from "../config/steps.config";']],
+          hits: [["tests/steps.test.ts", 'import { stepsConfig } from "../config/steps.config";']],
           passes: [["tests/config.test.ts", 'import { loadConfig } from "../src/app/config";']],
         },
       },

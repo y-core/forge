@@ -33,7 +33,7 @@ const NOT_FIXTURES = [LOCAL_A, LOCAL_B, LOCAL_TURNSTILE, DEV_VARS_TURNSTILE];
 const DECLARATION = `import { defineSecrets } from ${JSON.stringify(secretsSource)};
 import { v } from ${JSON.stringify(validationSource)};
 
-export default defineSecrets({
+export const secrets = defineSecrets({
   APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] },
   TURNSTILE_SECRET_KEY: { kind: "provided", source: "the Turnstile widget's settings page", schema: v.pipe(v.string(), v.minLength(1)) },
 });
@@ -68,7 +68,7 @@ function app(shape: AppShape = {}): string {
   const moduleDir = join(root, module, "..");
   mkdirSync(moduleDir, { recursive: true });
   if (declared) writeFileSync(join(root, module), declaration, "utf-8");
-  if (fixtures !== null) writeFileSync(join(moduleDir, "secrets.fixtures.ts"), `export default ${JSON.stringify(fixtures)};\n`, "utf-8");
+  if (fixtures !== null) writeFileSync(join(moduleDir, "secrets.fixtures.ts"), `export const fixtures = ${JSON.stringify(fixtures)};\n`, "utf-8");
   return root;
 }
 

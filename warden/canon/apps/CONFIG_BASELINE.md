@@ -29,7 +29,7 @@ description: "The tsconfig flags, oxlint base and overrides, gate wiring, script
 - §3 Wiring the gate from the preset: the preset is the table, merged with only the repository's own rows
 - §4 The script set: the scripts every repository has, and the sets conditional on what it holds
 - §5 One fleet version per tool: one fleet version, forge's pin is the fleet's pin
-- §6 Config modules under `config/`: one `define*` default export, no top-level work, and the row that holds them and the tool configs
+- §6 Config modules under `config/`: one named export of a `define*` call, no top-level work, and the row that holds them and the tool configs
 
 ---
 
@@ -103,8 +103,8 @@ changed option is a fleet change, made in the base.
 
 ## 3. Wiring the gate from the preset
 
-**`createCloudflareWorkerSteps()` is the table.** A repository's `config/steps.config.ts` default-exports `defineStepsConfig({ tiers })` with the
-preset's tiers. Rows of its own are merged in with `mergeTiers`, each into the tier [`TESTING.md`][t-6a] §6a puts it in.
+**`createCloudflareWorkerSteps()` is the table.** A repository's `config/steps.config.ts` exports `stepsConfig = defineStepsConfig({ tiers })`
+with the preset's tiers. Rows of its own are merged in with `mergeTiers`, each into the tier [`TESTING.md`][t-6a] §6a puts it in.
 
 **The setup a table needs comes from the library too**: `createAppContrastConfig()` builds the `contrast` option and `createWardenAppSteps()`
 addresses the installed canon, and their option types own what each takes. Resolving forge's stylesheet directory or the canon's path by hand
@@ -203,8 +203,9 @@ waits until the window has passed.
 
 **Every module a tool loads by convention is `config/<concern>.config.ts`.** The tool's README owns what the tool loads, and from where.
 
-<!-- rule:config-baseline-config-module-default-define --> A named export beside the default is a second thing no loader reads. The helper comes
-from the subpath that owns the concern, and its TSDoc owns what it types.
+<!-- rule:config-baseline-config-module-named-define --> Deriving the name from the call the module already makes means the gate needs no
+table of names, and a new `define*` kind gets its name without a ruling. A loader that finds no such export names it in its error, and a second
+export is a thing no loader reads. The helper comes from the subpath that owns the concern, and its TSDoc owns what it types.
 
 <!-- rule:config-baseline-config-module-declares-only --> A call, an `if` or an `import.meta.main` block runs whenever any tool loads the
 module, so a config module declares and does nothing else.

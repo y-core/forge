@@ -2,12 +2,12 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import process, { env } from "node:process";
 
-import { resolveSiteConfig } from "../../../site/config";
+import { defineSiteConfig, resolveSiteConfig } from "../../../site/config";
 import { SITE_FILES } from "../../../site/robots";
 import type { SiteConfig } from "../../../site/types";
 import { buildAllowRule, buildRedirectRule } from "../../../site/zone";
 import { createCommand } from "../../cli/command";
-import { loadConfigModule } from "../../cli/config-module";
+import { configExportName, loadConfigModule } from "../../cli/config-module";
 import { CliError } from "../../cli/errors";
 import type { CliContext, LoadedConfigModule } from "../../cli/types";
 import { stylePlain } from "../../term/color";
@@ -63,7 +63,13 @@ const ROUTE_FINDING_LABELS: Record<RouteFinding["kind"], string> = {
 export async function loadSiteConfigModule(root: string, configPath: string): Promise<ReturnType<typeof resolveSiteConfig>> {
   let loaded: LoadedConfigModule<SiteConfig> | undefined;
   try {
-    loaded = await loadConfigModule<SiteConfig>({ root, path: configPath, explicit: true, what: "site config" });
+    loaded = await loadConfigModule<SiteConfig>({
+      root,
+      path: configPath,
+      explicit: true,
+      what: "site config",
+      exportName: configExportName(defineSiteConfig.name),
+    });
   } catch (error) {
     throw new CliError("invalid-args", `Could not load site config \`${configPath}\`: ${(error as Error).message}`);
   }

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 import {
   createAssetManifestStep,
@@ -56,6 +57,7 @@ import {
   createTestStep,
   createTypeAwareLintStep,
   createTypecheckStep,
+  createUnusedExportsStep,
   createWorkerdStep,
 } from "./builders";
 import { checkBundleShadows } from "./checks/bundle-shadow";
@@ -746,6 +748,10 @@ describe("builders — derived watches", () => {
         [".types", ".types/**", "src", "src/**"],
       ],
       [createDeclaredImportsStep({ root: "/nowhere", sources: ["src", "!src/gen"] }), ["src", "src/**", "package.json", "tsconfig*.json"]],
+      [
+        createUnusedExportsStep({ root: "/nowhere", sources: ["src", "!src/gen"], exports: {}, baseline: "config/b.json" }),
+        ["src", "src/**", ".oxlintrc.json", "package.json", "tsconfig*.json"],
+      ],
       [createClassTokensStep({ root: "/nowhere", sources: ["src/ui"], stylesheet: "css/t.css" }), ["src/ui", "src/ui/**", "**/*.css"]],
       [createClassGroupsStep({ root: "/nowhere", stylesheet: "css/t.css", table: "src/groups.ts", fixer: "regen" }), ["**/*.css", "src/groups.ts"]],
       [createDesignScaleStep({ root: "/nowhere", stylesheet: "css/t.css", table: "src/scale.ts", fixer: "regen" }), ["**/*.css", "src/scale.ts"]],
@@ -983,7 +989,7 @@ describe("createConfigFileStep()", () => {
   });
 
   it("runs the config-file check over the root it was given", async () => {
-    const root = gateFixtureRoot({ "config/x.config.ts": 'import { defineX } from "x";\nexport default defineX({});\n' });
+    const root = gateFixtureRoot({ "config/x.config.ts": 'import { defineX } from "x";\nexport const x = defineX({});\n' });
 
     expect(await createConfigFileStep({ root }).run("static")).toEqual(checkConfigFiles({ root }));
     rmSync(root, { recursive: true, force: true });
@@ -1042,6 +1048,63 @@ describe("createCommentBudgetStep() — the baseline fixer", () => {
 
     expect(() => step.fix?.()).toThrow("`src/a.ts` gained a `//` helper summary; the baseline only tightens — delete it");
     expect(JSON.parse(readFileSync(join(root, "config/baseline.json"), "utf-8"))).toEqual({ helperSummaries: { "src/a.ts": 1 } });
+    rmSync(root, { recursive: true, force: true });
+  });
+});
+
+describe("createUnusedExportsStep() — the baseline fixer", () => {
+  const BASELINE = "unused-exports.json";
+  const FILES = { "src/a.ts": "export const kept = 1;\nexport const lone = 2;\n", "src/b.ts": 'import { kept } from "./a";\nconsole.log(kept);\n' };
+  const fixture = (files: Record<string, string> = {}): string => gateFixtureRoot({ ...FILES, ...files }, "forge-unused-exports-step-");
+  const step = (root: string): ReturnType<typeof createUnusedExportsStep> =>
+    createUnusedExportsStep({ root, sources: ["src"], exports: {}, baseline: BASELINE });
+
+  it("is labeled validate-unused-exports, with no fixer without a baseline", () => {
+    const bare = createUnusedExportsStep({ root: "/nowhere", sources: ["src"], exports: {} });
+
+    expect([bare.label, bare.fix]).toEqual(["validate-unused-exports", undefined]);
+  });
+
+  it("watches the baseline only once it exists, so a first `--fix` is not refused for a glob that matches no file", async () => {
+    const root = fixture();
+    const before = step(root).watches?.includes(BASELINE);
+    await step(root).fix?.();
+
+    expect([before, step(root).watches?.includes(BASELINE)]).toEqual([false, true]);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("writes a baseline its own check then passes", async () => {
+    const root = fixture();
+    const built = step(root);
+
+    expect((await built.run("static")).ok).toBe(false);
+    await built.fix?.();
+
+    expect(JSON.parse(readFileSync(join(root, BASELINE), "utf-8"))).toEqual({ unusedExports: { "src/a.ts": ["lone"] } });
+    expect((await built.run("static")).ok).toBe(true);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("throws `only tightens` naming a fresh unused export, and keeps the tightened file", () => {
+    const root = fixture({
+      "src/c.ts": "export const fresh = 3;\n",
+      [BASELINE]: JSON.stringify({ unusedExports: { "src/a.ts": ["lone"], "src/gone.ts": ["gone"] } }),
+    });
+
+    expect(() => step(root).fix?.()).toThrow("`src/c.ts` `fresh` became unused exports; the baseline only tightens — use, unexport or delete each");
+    expect(JSON.parse(readFileSync(join(root, BASELINE), "utf-8"))).toEqual({ unusedExports: { "src/a.ts": ["lone"] } });
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("writes the baseline in the layout the repository's formatter leaves unchanged", async () => {
+    const oxfmt = JSON.parse(readFileSync(resolve(import.meta.dir, "../../../.oxfmtrc.json"), "utf-8")) as Record<string, unknown>;
+    const { sortTailwindcss: _tailwind, ignorePatterns: _ignored, ...layout } = oxfmt;
+    const root = fixture({ ".oxfmtrc.json": JSON.stringify(layout) });
+    await step(root).fix?.();
+
+    const formatted = spawnSync("bun", ["fmt", "--no-script", "--check", BASELINE], { cwd: root, encoding: "utf-8" });
+    expect(formatted.status).toBe(0);
     rmSync(root, { recursive: true, force: true });
   });
 });

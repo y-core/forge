@@ -1,6 +1,6 @@
 import { defineRules } from "../../define";
 
-export default defineRules([
+export const rules = defineRules([
   {
     id: "libs-boundaries-log-pii",
     statement: "A log record shall not contain user-identifiable or credential data, on any channel.",

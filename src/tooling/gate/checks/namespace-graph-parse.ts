@@ -1,7 +1,8 @@
-import { posix } from "node:path";
+import { existsSync, statSync } from "node:fs";
+import { posix, resolve } from "node:path";
 
 import { importTargets } from "./package-imports";
-import { blankSourceLiterals, extractPlacedStringLiterals, findLineAtIndex, isTestSource } from "./source-scan";
+import { blankSourceLiterals, extractPlacedStringLiterals, findLineAtIndex, isTestSource, resolveModuleFile } from "./source-scan";
 import { NO_PATH_ALIASES, pathAliasTargets } from "./tsconfig-paths";
 import type {
   DeclaredGraph,
@@ -9,10 +10,14 @@ import type {
   EnumerationFinding,
   ExportsMap,
   GraphFinding,
+  ImportBinding,
+  ImportedName,
   ImportRef,
+  ModuleResolution,
   ObservedEdge,
   PackageImports,
   SourceFile,
+  SpecifierSite,
   TsconfigPaths,
 } from "./types";
 
@@ -31,6 +36,14 @@ const SITE_PATTERNS = [
 ];
 
 const DYNAMIC_PATTERNS = new Set([3, 4]);
+
+const IMPORT_FROM = 0;
+const EXPORT_FROM = 1;
+const BARE_IMPORT = 2;
+const IMPORT_CLAUSE = /^(?:(type)(?:\s+|(?=[{*])))?(?:([A-Za-z_$][\w$]*)(?:\s*,\s*|$))?(?:\*\s*as\s+([A-Za-z_$][\w$]*)|\{([^{}]*)\})?$/d;
+const EXPORT_CLAUSE = /^(?:(type)\s*)?(?:\*(?:\s*as\s+([A-Za-z_$][\w$]*))?|\{([^{}]*)\})$/d;
+const CLAUSE_MEMBER = /^(?:(type)\s+(?!as(?:\s|$)))?([A-Za-z_$][\w$]*)(?:\s+as\s+([A-Za-z_$][\w$]*))?$/;
+const CLAUSE_PART = /[^,]+/g;
 
 interface MaskedSource {
   masked: string;
@@ -72,28 +85,58 @@ function edgeKey(from: string, to: string): string {
   return `${from}\u0000${to}`;
 }
 
-function importSites(source: string, dynamic: boolean): ImportRef[] {
+interface ScannedSite {
+  pattern: number;
+  keywordAt: number;
+  clauseAt: number;
+  quoteAt: number;
+  clause: string;
+  specifier: string;
+}
+
+function scanSites(source: string): ScannedSite[] {
   const { masked, literals } = maskSource(source);
-  const byIndex = new Map<number, ImportRef>();
+  const sites: ScannedSite[] = [];
 
   for (let p = 0; p < SITE_PATTERNS.length; p++) {
     const site = SITE_PATTERNS[p];
-    if (site === undefined || (!dynamic && DYNAMIC_PATTERNS.has(p))) continue;
+    if (site === undefined) continue;
     const pattern = new RegExp(site.source, site.flags);
     for (const match of masked.matchAll(pattern)) {
       const quoteAt = match.indices?.[2]?.[0];
       if (quoteAt === undefined) continue;
       const specifier = literals.get(quoteAt);
       if (specifier === undefined) continue;
-
-      const kind = DYNAMIC_PATTERNS.has(p) ? "value" : clauseKind(match[1] ?? "");
-      const existing = byIndex.get(quoteAt);
-      if (existing && existing.kind === "value") continue;
-      byIndex.set(quoteAt, { line: findLineAtIndex(source, quoteAt), specifier, kind });
+      sites.push({
+        pattern: p,
+        keywordAt: match.index,
+        clauseAt: match.indices?.[1]?.[0] ?? match.index,
+        quoteAt,
+        clause: match[1] ?? "",
+        specifier,
+      });
     }
   }
 
-  return [...byIndex.entries()].sort(([a], [b]) => a - b).map(([, ref]) => ref);
+  return sites;
+}
+
+function nearestSites(sites: readonly ScannedSite[]): ScannedSite[] {
+  const byQuote = new Map<number, ScannedSite>();
+  for (const site of sites) {
+    const kept = byQuote.get(site.quoteAt);
+    if (kept === undefined || site.keywordAt > kept.keywordAt) byQuote.set(site.quoteAt, site);
+  }
+  return [...byQuote.values()].sort((a, b) => a.quoteAt - b.quoteAt);
+}
+
+function importSites(source: string, dynamic: boolean): ImportRef[] {
+  const sites = nearestSites(scanSites(source).filter((site) => dynamic || !DYNAMIC_PATTERNS.has(site.pattern)));
+  return sites.map((site) => ({
+    line: findLineAtIndex(source, site.quoteAt),
+    specifier: site.specifier,
+    kind: DYNAMIC_PATTERNS.has(site.pattern) ? "value" : clauseKind(site.clause),
+  }));
 }
 
 /** Every module specifier `source` depends on, including re-exports, dynamic imports and `require()` calls, in source order. */
@@ -104,6 +147,74 @@ export function parseImports(source: string): ImportRef[] {
 /** Every specifier a static import or re-export in `source` names, in source order: what loading the module loads. @internal */
 export function parseStaticImports(source: string): ImportRef[] {
   return importSites(source, false);
+}
+
+type PlacedName = Omit<ImportedName, "line"> & { at: number };
+
+function leadingSpace(text: string): number {
+  return text.length - text.trimStart().length;
+}
+
+function parseClauseMembers(body: string, bodyAt: number, typeOnly: boolean): PlacedName[] | null {
+  const names: PlacedName[] = [];
+  for (const part of body.matchAll(CLAUSE_PART)) {
+    const text = part[0].trim();
+    if (text === "") continue;
+    const m = text.match(CLAUSE_MEMBER);
+    const name = m?.[2];
+    if (m === null || name === undefined) return null;
+    names.push({ name, alias: m[3] ?? name, typeOnly: typeOnly || m[1] !== undefined, at: bodyAt + part.index + leadingSpace(part[0]) });
+  }
+  return names;
+}
+
+function parseImportClause(clause: string): PlacedName[] | null {
+  const lead = leadingSpace(clause);
+  const m = IMPORT_CLAUSE.exec(clause.trim());
+  if (m === null || (m[2] === undefined && m[3] === undefined && m[4] === undefined)) return null;
+  const typeOnly = m[1] !== undefined;
+  const names: PlacedName[] = [];
+  if (m[2] !== undefined) names.push({ name: "default", alias: m[2], typeOnly, at: lead + (m.indices?.[2]?.[0] ?? 0) });
+  if (m[3] !== undefined) names.push({ name: "*", alias: m[3], typeOnly, at: lead + (m.indices?.[3]?.[0] ?? 0) });
+  if (m[4] !== undefined) {
+    const members = parseClauseMembers(m[4], lead + (m.indices?.[4]?.[0] ?? 0), typeOnly);
+    if (members === null) return null;
+    names.push(...members);
+  }
+  return names;
+}
+
+function parseExportClause(clause: string): PlacedName[] | { typeOnly: boolean } | null {
+  const lead = leadingSpace(clause);
+  const m = EXPORT_CLAUSE.exec(clause.trim());
+  if (m === null) return null;
+  const typeOnly = m[1] !== undefined;
+  if (m[3] !== undefined) return parseClauseMembers(m[3], lead + (m.indices?.[3]?.[0] ?? 0), typeOnly);
+  if (m[2] !== undefined) return [{ name: "*", alias: m[2], typeOnly, at: lead + (m.indices?.[2]?.[0] ?? 0) }];
+  return { typeOnly };
+}
+
+/** Every import and re-export site in `source`, in source order, with the names each takes from its target. @internal */
+export function parseImportBindings(source: string): ImportBinding[] {
+  return nearestSites(scanSites(source)).map((site): ImportBinding => {
+    const line = findLineAtIndex(source, site.quoteAt);
+    const { specifier } = site;
+    const placed = (names: readonly PlacedName[]): ImportedName[] =>
+      names.map(({ name, alias, typeOnly, at }) => ({ name, alias, typeOnly, line: findLineAtIndex(source, site.clauseAt + at) }));
+
+    if (site.pattern === BARE_IMPORT) return { form: "import", line, specifier, names: [] };
+    if (site.pattern === IMPORT_FROM) {
+      const names = parseImportClause(site.clause);
+      return names === null ? { form: "whole-module", line, specifier } : { form: "import", line, specifier, names: placed(names) };
+    }
+    if (site.pattern === EXPORT_FROM) {
+      const exported = parseExportClause(site.clause);
+      if (exported === null) return { form: "whole-module", line, specifier };
+      if (Array.isArray(exported)) return { form: "reexport", line, specifier, names: placed(exported) };
+      return { form: "reexport-all", line, specifier, typeOnly: exported.typeOnly };
+    }
+    return { form: "whole-module", line, specifier };
+  });
 }
 
 /** The namespace owning a repo-relative file by longest prefix under `sourceDir`, or `null` when it sits outside every namespace. */
@@ -155,6 +266,37 @@ function specifierTargets(
   if (mapped.length > 0) return mapped;
   const self = published.get(specifier);
   return self === undefined ? [] : [self];
+}
+
+function existingModuleFile(root: string, path: string): string | null {
+  const normalized = posix.normalize(path);
+  if (normalized === ".." || normalized.startsWith("../")) return null;
+  const full = resolve(root, normalized);
+  if (posix.extname(normalized) !== "" && existsSync(full) && statSync(full).isFile()) return normalized;
+  const found = resolveModuleFile(root, stripSpecifierExtension(normalized));
+  return found === null ? null : posix.normalize(found);
+}
+
+const resolvedSpecifiers = new WeakMap<ModuleResolution, Map<string, readonly string[]>>();
+
+/** Every existing repo-relative file a specifier loads, sorted and memoised per resolution; none when it is external, unmapped or leaves the root. @internal */
+export function resolveSpecifierFiles(resolution: ModuleResolution, site: SpecifierSite): readonly string[] {
+  let byKey = resolvedSpecifiers.get(resolution);
+  if (byKey === undefined) {
+    byKey = new Map();
+    resolvedSpecifiers.set(resolution, byKey);
+  }
+  const key = edgeKey(posix.dirname(site.file), site.specifier);
+  const cached = byKey.get(key);
+  if (cached !== undefined) return cached;
+
+  const candidates =
+    parseSpecifierPath(site.file, site.specifier) === null
+      ? specifierTargets(site.file, site.specifier, resolution.imports, resolution.published, resolution.aliases)
+      : [posix.join(posix.dirname(site.file), site.specifier)];
+  const files = Object.freeze([...new Set(candidates.flatMap((path) => existingModuleFile(resolution.root, path) ?? []))].sort());
+  byKey.set(key, files);
+  return files;
 }
 
 /** The observed dependency graph: source namespace to target namespace to the edge between them. */

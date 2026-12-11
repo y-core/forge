@@ -9,7 +9,7 @@ const FIXTURES_FILE = "secrets.fixtures.ts";
 
 function asFixtures(value: unknown, path: string): Readonly<Record<string, string>> {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error(`\`${path}\` does not default-export an object of fixture values.`);
+    throw new Error(`\`${path}\` does not export an object of fixture values as \`fixtures\`.`);
   }
   const notString = Object.entries(value).find(([, fixture]) => typeof fixture !== "string");
   if (notString !== undefined) throw new Error(`\`${path}\` holds a fixture for \`${notString[0]}\` that is not a string.`);
@@ -24,6 +24,7 @@ export async function loadSecretFixtures(configPath: string, module?: string): P
     path,
     explicit: false,
     what: "secrets fixtures",
+    exportName: "fixtures",
     option: "--secrets",
   });
   return loaded === undefined ? undefined : asFixtures(loaded.value, path);

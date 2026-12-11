@@ -49,7 +49,7 @@ describe("createGenEnvCommand", () => {
     expect(cmd.flags.out).toEqual({ type: "string", default: "src/app/env.schema.ts", description: "Output module path" });
     expect(cmd.flags.config).toEqual({
       type: "string",
-      description: "Host-policy module default-exporting defineEnvConfig({...}). Defaults to config/env.config.ts where present",
+      description: "Host-policy module exporting envConfig = defineEnvConfig({...}). Defaults to config/env.config.ts where present",
     });
   });
 });
@@ -58,7 +58,7 @@ describe("loadOptions", () => {
   it("merges a host --config module over the defaults, inheriting unspecified fields", async () => {
     const dir = tempDir();
     const path = join(dir, "config.fixture.ts");
-    writeFileSync(path, 'export default { optional: new Set(["RATE_LIMITER"]), refinements: { SESSION_SECRET: { minLength: 32 } } };\n');
+    writeFileSync(path, 'export const envConfig = { optional: new Set(["RATE_LIMITER"]), refinements: { SESSION_SECRET: { minLength: 32 } } };\n');
     const opts = await loadOptions(dir, path);
     expect([...opts.optional]).toEqual(["RATE_LIMITER"]);
     expect(opts.refinements).toEqual({ SESSION_SECRET: { minLength: 32 } });
@@ -73,11 +73,11 @@ describe("loadOptions", () => {
     expect(await loadOptions(tempDir())).toBe(DEFAULT_OPTIONS);
   });
 
-  it("refuses a module that carries its options only as a named export", async () => {
+  it("refuses a module that still exports its options as a default", async () => {
     const configPath = join(tempDir(), "env.config.ts");
-    writeFileSync(configPath, `export const options = { optional: new Set(["CACHE"]) };`);
+    writeFileSync(configPath, `export default { optional: new Set(["CACHE"]) };`);
 
-    await expect(loadOptions(tempDir(), configPath)).rejects.toThrow("has no default export");
+    await expect(loadOptions(tempDir(), configPath)).rejects.toThrow("has no `envConfig` export");
   });
 });
 
@@ -209,7 +209,7 @@ describe("createGenEnv — run handler end-to-end", () => {
     const configPath = join(dir, "env.config.ts");
     const outPath = join(dir, "env.schema.ts");
     writeFileSync(wranglerPath, `{ "name": "app", "kv_namespaces": [{ "binding": "CACHE" }] }`);
-    writeFileSync(configPath, `export default { optional: new Set(["CACHE"]) };`);
+    writeFileSync(configPath, `export const envConfig = { optional: new Set(["CACHE"]) };`);
 
     await execute(createGenEnvCommand(mockSpawnSync), ["--wrangler", wranglerPath, "--out", outPath, "--config", configPath]);
 
@@ -243,7 +243,7 @@ describe("createGenEnv — run handler end-to-end", () => {
         "env": { "dev": { "vars": { "LOG_LEVEL": "debug", "SITE_ORIGIN": "http://localhost" } } },
       }`,
     );
-    writeFileSync(configPath, `export default { optional: new Set(["SITE_ORIGIN", "TURNSTILE_SITE_KEY"]) };`);
+    writeFileSync(configPath, `export const envConfig = { optional: new Set(["SITE_ORIGIN", "TURNSTILE_SITE_KEY"]) };`);
 
     await execute(createGenEnvCommand(mockSpawnSync), ["--wrangler", wranglerPath, "--out", outPath, "--config", configPath]);
 
@@ -319,7 +319,7 @@ describe("createGenEnv — run handler end-to-end", () => {
     const dir = tempDir();
     const flags = { wrangler: join(dir, "wrangler.jsonc"), out: join(dir, "env.schema.ts"), config: join(dir, "env.config.ts") };
     writeFileSync(flags.wrangler, `{ "name": "app", "vars": { "ANALYTICS_ID": "placeholder" } }`);
-    writeFileSync(flags.config, `export default { optional: new Set(["ANALYTICS_ID"]) };`);
+    writeFileSync(flags.config, `export const envConfig = { optional: new Set(["ANALYTICS_ID"]) };`);
 
     await expect(renderEnvSchema(dir, flags, mockSpawnSync)).rejects.toThrow(
       `optional "ANALYTICS_ID" also in wrangler.jsonc's top-level vars — every deploy writes that value over the one set in the dashboard`,
@@ -438,7 +438,7 @@ describe("renderEnvSchema()", () => {
     const flags = fixtureFlags(dir);
     const absent = (await renderEnvSchema(dir, flags, mockSpawnSync)).configured;
     mkdirSync(join(dir, "config"));
-    writeFileSync(join(dir, "config", "env.config.ts"), `export default {};\n`);
+    writeFileSync(join(dir, "config", "env.config.ts"), `export const envConfig = {};\n`);
     const present = (await renderEnvSchema(dir, flags, mockSpawnSync)).configured;
 
     expect([absent, present]).toEqual([false, true]);
@@ -583,7 +583,7 @@ describe("renderEnvSchema() — an optional provided secret", () => {
   const validationPath = join(import.meta.dir, "../../../validation/validation.ts");
   const DECLARATION = `import { defineSecrets } from ${JSON.stringify(secretsPath)};
 import { v } from ${JSON.stringify(validationPath)};
-export default defineSecrets({
+export const secrets = defineSecrets({
   API_KEY: { kind: "provided", source: "the provider's dashboard", schema: v.string() },
   ADMIN_APPROVAL_CODE: { kind: "provided", optional: true, source: "the operator", schema: v.pipe(v.string(), v.minLength(32)) },
 });

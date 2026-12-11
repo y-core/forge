@@ -995,7 +995,7 @@ file in its own host config with `deriveForgeSchemaSpecifier`, alongside its own
 // config/db.config.ts
 import { defineDbConfig, deriveForgeSchemaSpecifier } from "@y-core/forge/tooling/db/host";
 
-export default defineDbConfig({ schemas: [deriveForgeSchemaSpecifier("auth"), "config/db/schema.sql"] });
+export const dbConfig = defineDbConfig({ schemas: [deriveForgeSchemaSpecifier("auth"), "config/db/schema.sql"] });
 ```
 
 Then compose the migration from every file named there, and apply it:

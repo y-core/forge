@@ -2,8 +2,8 @@ import { createAssetsCommands } from "../assets/commands";
 import { createAuthCommands } from "../auth/commands";
 import { createCfCommands } from "../cf/commands";
 import { findInstalledAppRoot } from "../cli/app-root";
-import { addCommand, createCommand } from "../cli/command";
-import { loadConfigModule } from "../cli/config-module";
+import { addCommand, createCommand, defineCommands } from "../cli/command";
+import { configExportName, loadConfigModule } from "../cli/config-module";
 import { CliError } from "../cli/errors";
 import type { CommandBase } from "../cli/types";
 import { createCurateCommand } from "../curate/commands";
@@ -32,7 +32,7 @@ function isCommand(value: unknown): value is CommandBase {
 
 function readCommandTable(value: unknown): readonly CommandBase[] {
   if (Array.isArray(value) && value.every(isCommand)) return value;
-  throw new CliError("invalid-args", `${DEFAULT_COMMANDS_CONFIG} must \`export default\` an array of commands, each built with \`createCommand\``);
+  throw new CliError("invalid-args", `${DEFAULT_COMMANDS_CONFIG} must export \`commands\`, an array of commands each built with \`createCommand\``);
 }
 
 /** The `forge` command tree: the first-party commands, then the command table under `root`, else the install path, else none. @internal */
@@ -49,7 +49,13 @@ export async function createRootCommand(root?: string): Promise<CommandBase> {
 
   const appRoot = root ?? findInstalledAppRoot();
   if (appRoot === undefined) return tree;
-  const commands = await loadConfigModule<unknown>({ root: appRoot, path: DEFAULT_COMMANDS_CONFIG, explicit: false, what: "command table" });
+  const commands = await loadConfigModule<unknown>({
+    root: appRoot,
+    path: DEFAULT_COMMANDS_CONFIG,
+    explicit: false,
+    what: "command table",
+    exportName: configExportName(defineCommands.name),
+  });
   for (const command of readCommandTable(commands?.value ?? [])) addCommand(tree, command);
 
   return tree;

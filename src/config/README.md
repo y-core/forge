@@ -49,7 +49,7 @@ in a config store you write ([`BUILD_TOOLING.md`][bt-9] §9). A secret is also d
 // config/env.config.ts — hand-written policy, optional
 import { defineEnvConfig } from "@y-core/forge/tooling/cf";
 
-export default defineEnvConfig({
+export const envConfig = defineEnvConfig({
   optional: new Set(["RATE_LIMITER"]),
   refinements: { ANALYTICS_ID: { minLength: 8 } },
 });
@@ -82,7 +82,7 @@ Declare the name in `optional` instead and regenerate, and `createEnvRef()` then
 // config/env.config.ts
 import { defineEnvConfig } from "@y-core/forge/tooling/cf";
 
-export default defineEnvConfig({ optional: new Set(["ANALYTICS_ID"]) });
+export const envConfig = defineEnvConfig({ optional: new Set(["ANALYTICS_ID"]) });
 ```
 
 ```ts
@@ -182,8 +182,8 @@ const turnstile = createRequiredGroup(
 
 ## Declaring your secrets
 
-Declare every secret your app reads once, with `defineSecrets`, in `src/app/secrets.ts`. Export `secret` for your config stores, and the result
-as the module's default export, which forge's tooling and gate read:
+Declare every secret your app reads once, with `defineSecrets`, in `src/app/secrets.ts`. Export the result as `secrets`, which forge's tooling and
+gate read, and `secret` for your config stores:
 
 ```ts
 // src/app/secrets.ts
@@ -192,14 +192,13 @@ import { defineSecrets } from "@y-core/forge/config";
 import { CSRF_MAX_AGE_MS_DEFAULT } from "@y-core/forge/form";
 import { v } from "@y-core/forge/validation";
 
-const secrets = defineSecrets({
+export const secrets = defineSecrets({
   APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "ttl", ttlMs: [CSRF_MAX_AGE_MS_DEFAULT] }, { kind: "at-rest" }] },
   AUTH_KEY: { kind: "root", domain: "auth", guards: [{ kind: "ttl", ttlMs: [AUTH_OTP_TTL_MS, AUTH_OTP_UNLOCK_TTL_MS] }, { kind: "at-rest" }] },
   TURNSTILE_SECRET_KEY: { kind: "provided", source: "the Turnstile widget's settings in the Cloudflare dashboard", schema: v.string() },
 });
 
 export const { secret } = secrets;
-export default secrets;
 ```
 
 A secret is one of two kinds:
@@ -260,9 +259,9 @@ them, so a test never reads a local value. Type the file from the declaration, s
 ```ts
 // src/app/secrets.fixtures.ts — imported by tests and tooling only
 import type { SecretFixtures } from "@y-core/forge/config";
-import type secrets from "./secrets";
+import type { secrets } from "./secrets";
 
-export default {
+export const fixtures = {
   APP_KEY_A: "<64 hex characters>",
   APP_KEY_B: "<64 other hex characters>",
   AUTH_KEY_A: "<64 hex characters>",
@@ -278,8 +277,8 @@ Check each value against its validator in a test. `checkSecretFixtures` names ea
 
 ```ts
 import { checkSecretFixtures } from "@y-core/forge/config";
-import secrets from "./secrets";
-import fixtures from "./secrets.fixtures";
+import { secrets } from "./secrets";
+import { fixtures } from "./secrets.fixtures";
 
 it("holds a valid fixture for every declared secret", () => {
   expect(checkSecretFixtures(secrets, fixtures).ok).toBe(true);

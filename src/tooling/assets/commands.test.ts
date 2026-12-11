@@ -63,7 +63,7 @@ describe("createAssetsCommands — a single stage after a hashed build", () => {
     for (const root of roots) rmSync(root, { recursive: true, force: true });
   });
 
-  const CONFIG = `export default {
+  const CONFIG = `export const assetsConfig = {
   css: [{ tool: "tailwindcss", input: "src/main.css", output: "css/main.css" }],
   js: { bundles: [{ entry: "src/main.ts", outdir: "js", format: "esm" }] },
   sprites: { ui: { target: "sprites/ui.svg", sources: [{ path: "src/svg", files: ["check.svg"] }] } },
@@ -112,7 +112,7 @@ describe("createAssetsCommands — a single stage after a hashed build", () => {
     const remote = { path: "https://sprites.invalid/", files: [{ key: "check", file: "check.svg", sha256 }] };
     writeFileSync(
       join(root, "config", "assets.config.ts"),
-      `export default { sprites: { ui: { target: "sprites/ui.svg", sources: [${JSON.stringify(remote)}] } } };\n`,
+      `export const assetsConfig = { sprites: { ui: { target: "sprites/ui.svg", sources: [${JSON.stringify(remote)}] } } };\n`,
       "utf-8",
     );
     mkdirSync(join(root, spriteCacheDir), { recursive: true });

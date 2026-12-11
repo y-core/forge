@@ -22,7 +22,7 @@ export function addCommand(parent: CommandBase, child: CommandBase): void {
   parent.commands.push(child);
 }
 
-/** Types the default export of a `config/commands.config.ts`. @public */
+/** Types the `commands` export of a `config/commands.config.ts`. @public */
 export function defineCommands(commands: readonly CommandBase[]): readonly CommandBase[] {
   return commands;
 }

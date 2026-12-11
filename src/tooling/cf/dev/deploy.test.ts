@@ -591,7 +591,7 @@ describe("forge cf deploy — the deployed secrets pre-check", () => {
       "wrangler.jsonc": JSON.stringify({ name: "t", main: "src/index.ts", ...SECRETS_BLOCK, env: { staging: SECRETS_BLOCK } }),
       [module]: `import { defineSecrets } from ${JSON.stringify(secretsSource)};
 import { v } from ${JSON.stringify(validationSource)};
-export default defineSecrets({
+export const secrets = defineSecrets({
   APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] },
   API_KEY: { kind: "provided", source: "the provider's dashboard", schema: v.string() },
 });
@@ -813,7 +813,7 @@ describe("forge cf upload and forge cf preview — the same secrets pre-check", 
       "wrangler.jsonc": JSON.stringify({ name: "t", main: "src/index.ts", previews: {}, ...SECRETS_BLOCK, env: { staging: SECRETS_BLOCK } }),
       [module]: `import { defineSecrets } from ${JSON.stringify(secretsSource)};
 import { v } from ${JSON.stringify(validationSource)};
-export default defineSecrets({
+export const secrets = defineSecrets({
   APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] },
   API_KEY: { kind: "provided", source: "the provider's dashboard", schema: v.string() },
 });
@@ -911,7 +911,7 @@ function declareForEveryVerb(): void {
     "wrangler.jsonc": JSON.stringify({ name: "t", main: "src/index.ts", previews: {}, ...SECRETS_BLOCK, env: { staging: SECRETS_BLOCK } }),
     "src/app/secrets.ts": `import { defineSecrets } from ${JSON.stringify(secretsSource)};
 import { v } from ${JSON.stringify(validationSource)};
-export default defineSecrets({
+export const secrets = defineSecrets({
   APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] },
   API_KEY: { kind: "provided", source: "the provider's dashboard", schema: v.string() },
 });

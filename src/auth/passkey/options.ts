@@ -6,7 +6,7 @@ import {
   AUTH_PASSKEY_CHALLENGE_MAX_BYTES,
   AUTH_PASSKEY_CHALLENGE_MIN_BYTES,
   AUTH_PASSKEY_TTL_MAX_SECONDS,
-  AUTH_PASSKEY_TTL_MIN_SECONDS,
+  AUTH_KV_MIN_TTL_SECONDS,
   AUTH_PASSKEY_TTL_SECONDS,
   AUTH_SUPPORTED_ALGORITHMS,
 } from "../config";
@@ -44,7 +44,7 @@ function challengeBytes(operation: string, requested: number | undefined): numbe
 export function resolvePasskeyTtlSeconds(operation: string, requested: number | undefined): number {
   return resolveAuthLimit(operation, "ttlSeconds", requested, {
     fallback: AUTH_PASSKEY_TTL_SECONDS,
-    min: AUTH_PASSKEY_TTL_MIN_SECONDS,
+    min: AUTH_KV_MIN_TTL_SECONDS,
     max: AUTH_PASSKEY_TTL_MAX_SECONDS,
     unit: "second",
     floor: "less time than an authenticator prompt takes to answer, so a slow one would lose the race",

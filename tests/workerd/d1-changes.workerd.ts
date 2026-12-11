@@ -16,7 +16,7 @@ test.beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), "forge-d1-changes-"));
   mkdirSync(join(root, "config", "db", "migrations"), { recursive: true });
   writeFileSync(join(root, "package.json"), '{ "type": "module" }\n');
-  writeFileSync(join(root, "config", "db.config.ts"), 'export default { migrations: "config/db/migrations" };\n');
+  writeFileSync(join(root, "config", "db.config.ts"), 'export const dbConfig = { migrations: "config/db/migrations" };\n');
   const write = (name: string, sql: string) => writeFileSync(join(root, "config", "db", "migrations", name), sql);
   write("1_parents.sql", "CREATE TABLE parents (id INTEGER PRIMARY KEY);");
   write("2_children.sql", "CREATE TABLE children (id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL REFERENCES parents (id) ON DELETE CASCADE);");

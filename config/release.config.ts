@@ -1,3 +1,3 @@
 import { defineReleaseConfig } from "../src/tooling/release/release";
 
-export default defineReleaseConfig({ gateCommand: ["bun", "run", "verify:scheduled"] });
+export const releaseConfig = defineReleaseConfig({ gateCommand: ["bun", "run", "verify:scheduled"] });

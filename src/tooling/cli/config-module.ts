@@ -5,9 +5,14 @@ import { pathToFileURL } from "node:url";
 
 import type { ConfigModuleRequest, LoadedConfigModule } from "./types";
 
-/** Imports a config module with its default export, or `undefined` when a non-explicit default path is absent. */
+/** The export a `define*` helper's config module holds its value as: `defineStepsConfig` → `stepsConfig`. @internal */
+export function configExportName(helperName: string): string {
+  return `${helperName.charAt(6).toLowerCase()}${helperName.slice(7)}`;
+}
+
+/** Imports a config module and returns the value it exports as `exportName`, or `undefined` when a non-explicit path is absent. */
 export async function loadConfigModule<T>(request: ConfigModuleRequest): Promise<LoadedConfigModule<T> | undefined> {
-  const { root, path, explicit, what, option = "--config" } = request;
+  const { root, path, explicit, what, exportName, option = "--config" } = request;
   const resolved = resolve(root, path);
 
   if (!existsSync(resolved)) {
@@ -17,9 +22,10 @@ export async function loadConfigModule<T>(request: ConfigModuleRequest): Promise
 
   // Bun caches an imported module for the life of the process, so without this a config edited after its first load is read stale.
   delete createRequire(import.meta.url).cache[resolved];
-  const module = (await import(pathToFileURL(resolved).href)) as { default?: T };
-  if (module.default === undefined) {
-    throw new Error(`\`${path}\` has no default export — a ${what} module must \`export default\` the value it holds.`);
+  const module = (await import(pathToFileURL(resolved).href)) as Record<string, unknown>;
+  const value = module[exportName];
+  if (value === undefined) {
+    throw new Error(`\`${path}\` has no \`${exportName}\` export — a ${what} module must export the value it holds as \`${exportName}\`.`);
   }
-  return { value: module.default };
+  return { value: value as T };
 }

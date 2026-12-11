@@ -86,7 +86,7 @@ test.beforeAll(() => {
   tables = join(root, "config", "db", "tables.ts");
   cpSync(join(fixture, "wrangler.jsonc"), join(root, "wrangler.jsonc"));
   mkdirSync(join(root, "config"));
-  writeFileSync(join(root, "config", "db.config.ts"), `export default { schemas: ["schema.sql"] };\n`);
+  writeFileSync(join(root, "config", "db.config.ts"), `export const dbConfig = { schemas: ["schema.sql"] };\n`);
   writeFileSync(schema, `${readFileSync(join(fixture, "cases", "add-table", "after.sql"), "utf-8")}${FILES_DDL}`);
 });
 

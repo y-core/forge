@@ -392,13 +392,13 @@ for, and why nothing it does can reach the local database's state, is [`DATABASE
 
 ## Declaring what forge reads
 
-An optional `config/db.config.ts` default-exports `defineDbConfig({...})`, typed by `DbHostConfig`. Every field is optional. Each is a path
+An optional `config/db.config.ts` exports `dbConfig = defineDbConfig({...})`, typed by `DbHostConfig`. Every field is optional. Each is a path
 relative to the root, or a package specifier such as the one `deriveForgeSchemaSpecifier` returns:
 
 ```ts
 import { defineDbConfig, deriveForgeSchemaSpecifier } from "@y-core/forge/tooling/db/host";
 
-export default defineDbConfig({
+export const dbConfig = defineDbConfig({
   // Loaded in this order, so a file with a FOREIGN KEY comes after the file declaring its target.
   schemas: [deriveForgeSchemaSpecifier("auth"), "config/db/schema.sql"],
   seeds: ["config/db/seeds"],

@@ -301,7 +301,7 @@ const PASSTHROUGH_VALUE = "passthrough-value-xx7";
 const DECLARATION = `import { defineSecrets } from ${JSON.stringify(secretsSource)};
 import { v } from ${JSON.stringify(validationSource)};
 
-export default defineSecrets({
+export const secrets = defineSecrets({
   APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] },
   TURNSTILE_SECRET_KEY: {
     kind: "provided",
@@ -346,7 +346,7 @@ function securedApp(config: object = READY_CONFIG, options: { provided?: Record<
   writeFileSync(join(root, "src", "app", "secrets.ts"), options.declaration ?? DECLARATION, "utf-8");
   writeFileSync(
     join(root, "src", "app", "secrets.fixtures.ts"),
-    `export default ${JSON.stringify({ APP_KEY_A: FIXTURE_A, APP_KEY_B: FIXTURE_B, TURNSTILE_SECRET_KEY: FIXTURE_TURNSTILE })};\n`,
+    `export const fixtures = ${JSON.stringify({ APP_KEY_A: FIXTURE_A, APP_KEY_B: FIXTURE_B, TURNSTILE_SECRET_KEY: FIXTURE_TURNSTILE })};\n`,
     "utf-8",
   );
   const provided = options.provided === undefined ? { TURNSTILE_SECRET_KEY: TURNSTILE } : options.provided;
@@ -942,7 +942,7 @@ describe("createDevCommand — --tests", () => {
     const root = securedApp();
     writeFileSync(
       join(root, "src", "app", "secrets.fixtures.ts"),
-      `export default ${JSON.stringify({ APP_KEY_A: FIXTURE_A, APP_KEY_B: FIXTURE_B })};\n`,
+      `export const fixtures = ${JSON.stringify({ APP_KEY_A: FIXTURE_A, APP_KEY_B: FIXTURE_B })};\n`,
     );
     const run = await runDev(["--tests"], root);
     expect([run.exits, run.err, spawn.mock.calls.length, printedOf(run, [FIXTURE_A, FIXTURE_B])]).toEqual([

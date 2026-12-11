@@ -1,6 +1,6 @@
 import { defineRules } from "../../define";
 
-export default defineRules([
+export const rules = defineRules([
   {
     id: "namespace-design-named-exports",
     statement: "A barrel shall use named exports only, not a star re-export.",

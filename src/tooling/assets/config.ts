@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 
 import { v } from "../../validation/mod";
-import { loadConfigModule } from "../cli/config-module";
+import { configExportName, loadConfigModule } from "../cli/config-module";
 import { resolveIconTarget } from "./icons";
 import { assetUrlBase, deployRoot, servedPath } from "./paths";
 import type {
@@ -18,7 +18,7 @@ import type {
 import { AssetsConfigSchema, isRemoteSource, siteOutputs } from "./types";
 import type { LoadConfigOptions } from "./types";
 
-/** Types the default export of a `config/assets.config.ts`. @public */
+/** Types the `assetsConfig` export of a `config/assets.config.ts`. @public */
 export function defineAssetsConfig(config: AssetsConfig): AssetsConfig {
   return config;
 }
@@ -79,7 +79,13 @@ export function assertSiteOutsideAssets(root: string, publicDir: string, publicP
 /** Imports, validates and normalizes the asset config. @public */
 export async function loadConfig(options: LoadConfigOptions): Promise<ResolvedConfig> {
   const { root, configPath = "config/assets.config.ts", env: envVars = {} } = options;
-  const loaded = await loadConfigModule<unknown>({ root, path: configPath, explicit: options.configPath !== undefined, what: "asset config" });
+  const loaded = await loadConfigModule<unknown>({
+    root,
+    path: configPath,
+    explicit: options.configPath !== undefined,
+    what: "asset config",
+    exportName: configExportName(defineAssetsConfig.name),
+  });
   if (loaded === undefined) throw new Error(`No asset config at \`${configPath}\` — create it, or pass --config to name one elsewhere.`);
   const parsed = v.parse(AssetsConfigSchema, loaded.value);
 

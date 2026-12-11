@@ -519,7 +519,7 @@ The packs come from the asset pipeline. A `fonts.subsets` entry names the face a
 those glyphs and writes `fonts/packs.json` beside the bytes. A Worker never parses a font.
 
 ```ts
-// config/assets.config.ts — the `fonts` field of the `defineAssetsConfig({ … })` call it default-exports
+// config/assets.config.ts — the `fonts` field of the `defineAssetsConfig({ … })` call it exports as `assetsConfig`
 const config = {
   fonts: {
     subsets: [{ family: "Oswald", from: "node_modules/…/Oswald_400Regular.ttf", to: "fonts/oswald-400.ttf", covering: CORPUS }],

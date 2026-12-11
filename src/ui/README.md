@@ -930,7 +930,7 @@ The manifest exposes them as a `SpriteSource[]`, so a consumer's build config ne
 import { defineAssetsConfig } from "@y-core/forge/tooling/assets";
 import { listForgeUiSpriteSources } from "@y-core/forge/ui/assets/build";
 
-export default defineAssetsConfig({
+export const assetsConfig = defineAssetsConfig({
   sprites: { ui: { target: "sprites/ui.svg", sources: [...listForgeUiSpriteSources(), { path: "src/assets/svg/", files: ["arrow-right.svg"] }] } },
 });
 ```

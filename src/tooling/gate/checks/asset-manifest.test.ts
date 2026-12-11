@@ -11,7 +11,7 @@ import { checkAssetManifest } from "./asset-manifest";
 let root: string;
 
 function writeConfig(): void {
-  writeFileSync(join(root, "assets.config.ts"), `export default { paths: { publicDir: "public/assets" } };\n`);
+  writeFileSync(join(root, "assets.config.ts"), `export const assetsConfig = { paths: { publicDir: "public/assets" } };\n`);
 }
 
 function writeModule(data: Record<string, string>, header: string = BUILD_HEADER): void {

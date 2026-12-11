@@ -176,7 +176,7 @@ describe("checkDevBundle — the secrets boundary, over a fixed metafile", () =>
   const RULE = "forge-secrets-dev-boundary";
 
   it("fails a bundled secrets fixtures module, naming the module that imports it", async () => {
-    const config = project({ "src/worker.ts": "export default {};\n", "src/app/secrets.fixtures.ts": "export default {};\n" });
+    const config = project({ "src/worker.ts": "export default {};\n", "src/app/secrets.fixtures.ts": "export const fixtures = {};\n" });
     const result = await checkDevBundle({
       ...config,
       bundler: async () =>
@@ -206,7 +206,7 @@ describe("checkDevBundle — the secrets boundary, over a fixed metafile", () =>
   });
 
   it("names the entry when the metafile records no importer", async () => {
-    const config = project({ "src/worker.ts": "export default {};\n", "src/app/secrets.fixtures.ts": "export default {};\n" });
+    const config = project({ "src/worker.ts": "export default {};\n", "src/app/secrets.fixtures.ts": "export const fixtures = {};\n" });
     const result = await checkDevBundle({ ...config, bundler: async () => metafile({ "src/app/secrets.fixtures.ts": 12 }) });
 
     expect(boundaryRows(result)).toEqual([
@@ -229,7 +229,7 @@ describe("checkDevBundle — the secrets boundary, over a fixed metafile", () =>
   });
 
   it("passes a fixtures module tree-shaking removed from the output", async () => {
-    const config = project({ "src/worker.ts": "export default {};\n", "src/app/secrets.fixtures.ts": "export default {};\n" });
+    const config = project({ "src/worker.ts": "export default {};\n", "src/app/secrets.fixtures.ts": "export const fixtures = {};\n" });
     const result = await checkDevBundle({
       ...config,
       bundler: async () =>

@@ -1,6 +1,6 @@
 import { defineRules } from "../../define";
 
-export default defineRules([
+export const rules = defineRules([
   {
     id: "forge-consumption-internal-path",
     statement: "An application shall not import from a library-internal path.",

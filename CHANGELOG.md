@@ -1457,6 +1457,25 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   group. A `groups` table of your own that leaves it out is refused by `createAuthGuards`. `EmailChangeConfirmViewProps` replaces `stage`,
   `address` and `token` with `state: EmailChangeConfirmState`, and adds `signinPath` and `icon`. `AuthViewName` gains `accountEmailChangeConfirm`
   ([`AUTH_FLOWS.md`](docs/AUTH_FLOWS.md) §5, [`AUTH_MOUNTING.md`](docs/AUTH_MOUNTING.md) §2). Migration step 17.
+- **`src/tooling/gate/bin.ts` and `src/tooling/assets/bin.ts` are removed.** Neither was a `bin` entry or an `exports` target, so they ran
+  only by path inside `node_modules`, and each did less than the root `forge` bin: no `--root` and no consumer `commands` table. Migration
+  step 177.
+- **`AUTH_PASSKEY_TTL_MIN_SECONDS` is removed from `@y-core/forge/auth`.** It was a second name for `AUTH_KV_MIN_TTL_SECONDS`, the floor a
+  passkey ceremony's `ttlSeconds` is checked against. Migration step 178.
+- **Every module forge loads exports its value by name; no loader reads a default export.** `loadConfigModule` and warden's rule loader read
+  the name below and refuse a module without it, naming the export; `validate-config-files` refuses `export default` and a misnamed export.
+  The name is the `define*` helper's without `define` (`CONFIG_BASELINE.md` §6). Migration step 179.
+  - `config/steps.config.ts`: `export default defineStepsConfig(…)` → `export const stepsConfig = defineStepsConfig(…)`
+  - `config/assets.config.ts`: `export default defineAssetsConfig(…)` → `export const assetsConfig = defineAssetsConfig(…)`
+  - `config/db.config.ts`: `export default defineDbConfig(…)` → `export const dbConfig = defineDbConfig(…)`
+  - `config/release.config.ts`: `export default defineReleaseConfig(…)` → `export const releaseConfig = defineReleaseConfig(…)`
+  - `config/env.config.ts`: `export default defineEnvConfig(…)` → `export const envConfig = defineEnvConfig(…)`
+  - `config/site.config.ts`: `export default defineSiteConfig(…)` → `export const siteConfig = defineSiteConfig(…)`
+  - `config/features.config.ts`: `export default defineFeatures(…)` → `export const features = defineFeatures(…)`
+  - `config/commands.config.ts`: `export default defineCommands(…)` → `export const commands = defineCommands(…)`
+  - `config/rules.config.ts`: `export default defineRules(…)` → `export const rules = defineRules(…)`
+  - `src/app/secrets.ts`: `export default secrets` → `export const secrets = defineSecrets(…)`; import it as `import { secrets }`
+  - `src/app/secrets.fixtures.ts`: `export default { … }` → `export const fixtures = { … }`; `import type { secrets }`, `import { fixtures }`
 
 ### Added
 
@@ -1832,6 +1851,16 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   The `GET` reads the link and spends nothing. The `POST` answers it once, parsed by `createAuthEmailChangeConfirmSchema`, and renders an
   `EmailChangeConfirmState`: `forwarded`, `moved`, `replaced` for a stale link, or `unusable`. `AuthPageState.emailChangeConfirm` carries that
   answer, and `AuthWebOptions.views.accountEmailChangeConfirm` replaces the page (`src/auth/README.md` "Completing an address change").
+- **`createUnusedExportsStep` and `checkUnusedExports` in `@y-core/forge/tooling/gate` fail an export, value or type, that no other module
+  imports**, directly, through a re-export chain, through the members a namespace import reads, or through a dynamic import.
+  `UnusedExportsCheckOptions` names the `sources` to scan, the `exports` map whose entries count as fully used, the lint config and the `baseline`.
+  Exports of an `@public` symbol, of a `.d.ts` or `GENERATED` module, of a module in a separate program, and a default the lint config's
+  `import/no-default-export` lets stand are exempt. Any `export const <name> = define*(…)` of an imported helper, under the name derived from the
+  helper (`defineStepsConfig` → `stepsConfig`), is exempt, whether or not a loader reads it. Another export a loader reads, such as `fixtures` in a
+  secrets fixtures module, is not exempt: mark it `/* dead-code-allow: unused-export — <reason> */` when nothing imports it. A `baseline` holds the
+  current backlog, and a name it holds that is used again fails. Once the file exists, the step's fixer only drops entries; with no file, it writes
+  every unused export. `CONFIG_STATE_FILES` lists `config/unused-exports-baseline.json`, so `validate-config-files` accepts it at that path
+  (`src/tooling/gate/README.md` "Gating unused exports", `FORGE_STRUCTURE.md` §11a).
 
 ### Changed
 
@@ -1999,6 +2028,10 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Fixed
 
+- **`validate-namespace-graph` and `validate-dev-boundary` read an `import type` below a statement with no semicolon as a type edge**, never a
+  value edge. Their import parser read `export default foo` and the `import type { A } from "./x"` on the next line as one `export … from`
+  site, and judged its kind from the joined clause. So an app's unformatted source could get a spurious kind mismatch or an undeclared value
+  edge. Where two sites end at the same specifier, the parser now keeps the one that starts later.
 - **`createAuthGuards` answers a `json` group's `require-admin` refusal as problem+json**, never through the app's `onRefuse`. The guard
   asked that hook whatever the group's medium, so an app whose `onRefuse` renders HTML answered a JSON client's admin 403 with its HTML page.
   An `html` group still refuses through `onRefuse`.
@@ -2648,9 +2681,9 @@ Take these steps in order.
    (`src/tooling/cf/README.md` "Setting up credentials").
 2. **Drop `--account-id` and `--api-token`** from every script and Workers Builds command. Where the token reaches more than one account, set
    `account_id` in the wrangler config or export `CLOUDFLARE_ACCOUNT_ID`.
-3. **Declare the app's secrets.** Add `src/app/secrets.ts` (`export default defineSecrets(…)`), read each key root through `secret()` in place
-   of a parsed `*_KEY_RING`, and add `secrets.fixtures.ts` beside it (`src/config/README.md` "Declaring your secrets", "Giving tests a value for
-   each secret").
+3. **Declare the app's secrets.** Add `src/app/secrets.ts` (`export const secrets = defineSecrets(…)`), read each key root through `secret()`
+   in place of a parsed `*_KEY_RING`, and add `secrets.fixtures.ts` beside it (`src/config/README.md` "Declaring your secrets", "Giving tests a
+   value for each secret").
 4. **Add `.forge/` to `.gitignore`**, and replace a `.forge` or `.forge/secrets` that is a symbolic link with a real folder. `forge cf secret
    set`, `--adopt` and `forge cf dev` refuse to write until both hold.
 5. **Carry each existing key into its slot** before the first `forge cf sync --commit` or `forge cf dev` generates one: pipe the ring's first
@@ -3028,6 +3061,11 @@ Take these steps in order.
    `/sitemap.xml` are served beside the assets rather than under them.
 176. **Give a `switch` over a `Refusal`'s `guard` that must be exhaustive an `"auth"` case**, and check that a chain `onRefuse` answering every
    refusal renders a `503` as an outage, not as a refused page.
+177. **Run `forge verify` and `forge assets` in place of the standalone bins** wherever a script ran `src/tooling/gate/bin.ts` or
+   `src/tooling/assets/bin.ts` by path.
+178. **Replace `AUTH_PASSKEY_TTL_MIN_SECONDS` with `AUTH_KV_MIN_TTL_SECONDS`**; the value is the same.
+179. **Export each config module's value by name** (Breaking Changes, "Every module forge loads exports its value by name"): rewrite each
+   file in that list, and change every default import of `secrets.ts` or `secrets.fixtures.ts` to the named one.
 
 ## [0.8.4] — 2026-12-05
 

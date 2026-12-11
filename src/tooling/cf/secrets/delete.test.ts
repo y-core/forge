@@ -20,7 +20,7 @@ const SCRIPTS = "https://api.cloudflare.com/client/v4/accounts/acc/workers/scrip
 const DECLARATION = `import { defineSecrets } from ${JSON.stringify(secretsSource)};
 import { v } from ${JSON.stringify(validationSource)};
 
-export default defineSecrets({
+export const secrets = defineSecrets({
   APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] },
   API_KEY: { kind: "provided", source: "the provider's dashboard", schema: v.string() },
   ADMIN_APPROVAL_CODE: { kind: "provided", source: "the operator", schema: v.string(), optional: true },

@@ -52,7 +52,7 @@ export interface VersionResult {
   evidence?: BumpEvidence;
 }
 
-/** What a release config module may default-export: every {@link ReleaseCommandConfig} field but `cwd`, which `--root` owns. @internal */
+/** What a release config module may export as `releaseConfig`: every {@link ReleaseCommandConfig} field but `cwd`, which `--root` owns. @internal */
 export const ReleaseConfigSchema = v.strictObject({
   tagPrefix: v.exactOptional(v.string()),
   stageFiles: v.exactOptional(v.array(v.string())),

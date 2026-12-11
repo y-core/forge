@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -72,7 +73,7 @@ import type { CssSourcesCheckOptions } from "./checks/types";
 import type { CssTokensCheckOptions } from "./checks/types";
 import type { FadedTextCheckOptions } from "./checks/types";
 import type { DesignScaleCheckOptions } from "./checks/types";
-import type { DeclaredImportsCheckOptions } from "./checks/types";
+import type { DeclaredImportsCheckOptions, UnusedExportsCheckOptions } from "./checks/types";
 import type { DeployUnarmedCheckOptions } from "./checks/types";
 import type { DevBoundaryCheckOptions } from "./checks/types";
 import type { DevBundleCheckOptions } from "./checks/types";
@@ -90,6 +91,7 @@ import type { NamespaceGraphCheckOptions } from "./checks/types";
 import type { SsrBoundaryCheckOptions } from "./checks/types";
 import type { SecretsBoundaryCheckOptions, SecretsCheckOptions } from "./checks/types";
 import type { DeclaredGraph } from "./checks/types";
+import { checkUnusedExports, measureUnusedExports, readUnusedExportsBaseline, tightenUnusedExportsBaseline } from "./checks/unused-exports";
 import { hasWorkerd } from "./checks/workerd";
 import { PLAYWRIGHT_RESULTS } from "./playwright-results";
 import { digestSecretFiles } from "./secret-file-stamp";
@@ -624,7 +626,7 @@ export function createSecretsBoundaryStep(config: SecretsBoundaryCheckOptions, o
   return createCheckStep("validate-secrets-boundary", () => checkSecretsBoundary(config), options);
 }
 
-/** Holds every `config/*.config.ts` to one default export that calls an imported `define*` helper. @public */
+/** Holds every `config/*.config.ts` to one named export, the call to an imported `define*` helper, named for it. @public */
 export function createConfigFileStep(config: ConfigFileCheckOptions, options: StepOptions = {}): CheckStep {
   const scansProgram = (config.workerPrograms ?? (config.baseline === true ? ["tsconfig.json"] : [])).length > 0;
   if (scansProgram) return createCheckStep("validate-config-files", () => checkConfigFiles(config), options);
@@ -693,6 +695,40 @@ export function createStubGlobalsStep(config: StubGlobalsCheckOptions, options: 
 export function createDeclaredImportsStep(config: DeclaredImportsCheckOptions, options: StepOptions = {}): CheckStep {
   return createCheckStep("validate-declared-imports", () => checkDeclaredImports(config), options, {
     watches: [...deriveSourceWatches(config.sources), "package.json", "tsconfig*.json"],
+  });
+}
+
+/** Fails an export no other scanned module imports, beyond what its baseline holds; its fixer writes every unused export to an absent baseline and only narrows one that exists. @public */
+export function createUnusedExportsStep(config: UnusedExportsCheckOptions, options: StepOptions = {}): CheckStep {
+  const { baseline } = config;
+  const fix =
+    baseline === undefined
+      ? undefined
+      : (): void => {
+          const current = readUnusedExportsBaseline(config.root, baseline);
+          if (!current.ok) throw new Error(current.error);
+          const measured = measureUnusedExports(config);
+          if (!measured.ok) throw new Error(measured.error.message);
+          const { text, risen } = tightenUnusedExportsBaseline(current.data, measured.data);
+          writeFileSync(resolve(config.root, baseline), text, "utf-8");
+          const formatted = spawnSync("bun", ["fmt", "--no-script", baseline], { cwd: config.root, encoding: "utf-8" });
+          if (formatted.status !== 0)
+            throw new Error(`\`bun fmt ${baseline}\` failed after writing the baseline: ${formatted.stderr || formatted.stdout}`);
+          if (risen.length > 0) {
+            throw new Error(
+              `${risen.map((entry) => `\`${entry.file}\` \`${entry.name}\``).join(", ")} became unused exports; the baseline only tightens — use, unexport or delete each`,
+            );
+          }
+        };
+  return createCheckStep("validate-unused-exports", () => checkUnusedExports(config), options, {
+    watches: [
+      ...deriveSourceWatches(config.sources),
+      ...(baseline === undefined || !existsSync(resolve(config.root, baseline)) ? [] : [baseline]),
+      config.lintConfig ?? ".oxlintrc.json",
+      "package.json",
+      "tsconfig*.json",
+    ],
+    ...(fix === undefined ? {} : { fix }),
   });
 }
 

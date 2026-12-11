@@ -63,7 +63,7 @@ export function testsAuthHostRoot(shape: "auth" | "none" | "two" = "auth"): stri
   mkdirSync(join(root, "src", "app"), { recursive: true });
   writeFileSync(
     join(root, "src", "app", "secrets.ts"),
-    `import { defineSecrets } from ${JSON.stringify(secretsSource)};\n\nexport default defineSecrets({\n  ${declared.join("\n  ")}\n});\n`,
+    `import { defineSecrets } from ${JSON.stringify(secretsSource)};\n\nexport const secrets = defineSecrets({\n  ${declared.join("\n  ")}\n});\n`,
   );
   const [slotA, slotB] = [TESTS_AUTH_KEY_SLOTS.AUTH_KEY_A, TESTS_AUTH_KEY_SLOTS.AUTH_KEY_B];
   const fixtures = Object.fromEntries(
@@ -72,7 +72,7 @@ export function testsAuthHostRoot(shape: "auth" | "none" | "two" = "auth"): stri
       [`${name}_B`, index === 0 ? slotB : slotA],
     ]),
   );
-  writeFileSync(join(root, "src", "app", "secrets.fixtures.ts"), `export default ${JSON.stringify(fixtures)};\n`);
+  writeFileSync(join(root, "src", "app", "secrets.fixtures.ts"), `export const fixtures = ${JSON.stringify(fixtures)};\n`);
   return root;
 }
 
@@ -87,7 +87,7 @@ export function relyingAppRoot(declared = true): string {
     `import { defineSecrets } from ${JSON.stringify(secretsSource)};
 import { v } from ${JSON.stringify(validationSource)};
 
-export default defineSecrets({
+export const secrets = defineSecrets({
   ${secrets}
   OTHER_KEY: { kind: "provided", source: "another dashboard", schema: v.string() },
 });

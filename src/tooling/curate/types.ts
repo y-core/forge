@@ -40,7 +40,7 @@ const FeatureSchema = v.pipe(
   ),
 );
 
-/** The feature manifest `config/features.config.ts` default-exports: its features, and how a copy that dropped any of them regenerates what no feature owns. @public */
+/** The feature manifest `config/features.config.ts` exports as `features`: its features, and how a copy that dropped any of them regenerates what no feature owns. @public */
 export const FeatureManifestSchema = v.strictObject({
   features: v.pipe(
     v.record(FeatureNameSchema, FeatureSchema),

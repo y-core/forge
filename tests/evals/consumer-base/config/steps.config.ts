@@ -7,7 +7,7 @@ import pkg from "../package.json" with { type: "json" };
 
 const appRoot = fileURLToPath(new URL("..", import.meta.url));
 
-export default defineStepsConfig({
+export const stepsConfig = defineStepsConfig({
   tiers: mergeTiers(
     mergeTiers(
       createCloudflareWorkerSteps({

@@ -660,6 +660,16 @@ export interface DeclaredImportsCheckOptions {
   sources: readonly string[];
 }
 
+/** What the unused-exports check scans, and the published entries, lint config and baseline it reads. @public */
+export interface UnusedExportsCheckOptions {
+  root: string;
+  sources: readonly string[];
+  exports: ExportsMap;
+  packageName?: string;
+  lintConfig?: string;
+  baseline?: string;
+}
+
 /** How a line was classified; a `fence`, `frontmatter` or `indented-code` line is never rewritten. @public */
 export type MarkdownLineKind =
   | "blank"
@@ -884,6 +894,94 @@ export interface ImportRef {
   specifier: string;
   /** `type` only when every binding at this site is type-only. */
   kind: EdgeKind;
+}
+
+/** One name an import or re-export takes from its target module. @internal */
+export interface ImportedName {
+  /** As the target exports it: `default` for a default import, `*` for a `* as` namespace. */
+  name: string;
+  /** The local binding, or for a re-export the name this module exports it under. */
+  alias: string;
+  typeOnly: boolean;
+  /** 1-indexed line of this member within its clause, which can differ from the site's. */
+  line: number;
+}
+
+/** One import, re-export, dynamic import or `require()` site, with the names it takes from its target. @internal */
+export type ImportBinding =
+  | { form: "import" | "reexport"; line: number; specifier: string; names: readonly ImportedName[] }
+  | { form: "reexport-all"; line: number; specifier: string; typeOnly: boolean }
+  | { form: "whole-module"; line: number; specifier: string };
+
+/** What a non-relative specifier resolves through: the `imports` map, the self-import subpaths and the tsconfig aliases. @internal */
+export interface ModuleResolution {
+  /** Absolute repo root; every resolved file is relative to it. */
+  root: string;
+  imports: PackageImports;
+  /** Self-import specifier to repo file, as `publishedSubpaths` returns it. */
+  published: ReadonlyMap<string, string>;
+  aliases: TsconfigPaths;
+}
+
+/** A specifier as written in one repo-relative file. @internal */
+export interface SpecifierSite {
+  file: string;
+  specifier: string;
+}
+
+/** One name a module exports, at the line that names it. @internal */
+export interface ExportedName {
+  name: string;
+  line: number;
+}
+
+/** A name a module re-exports from its targets; `imported` is `"*"` for `export * as`. @internal */
+export interface ReexportLink {
+  exported: string;
+  imported: string;
+  targets: readonly string[];
+  line: number;
+}
+
+/** One use a module makes of its targets' exports; `name` `"*"` uses every one. @internal */
+export interface ExportUse {
+  name: string;
+  targets: readonly string[];
+}
+
+/** A module's exports and its edges, each specifier resolved to repo files. @internal */
+export interface ModuleLinks {
+  path: string;
+  own: readonly ExportedName[];
+  reexports: readonly ReexportLink[];
+  stars: readonly string[];
+  uses: readonly ExportUse[];
+}
+
+/** The modules whose exports every consumer may reach, and the modules whose exports are judged. @internal */
+export interface UnusedExportScope {
+  roots: ReadonlySet<string>;
+  judged: ReadonlySet<string>;
+}
+
+/** An export no other module imports. @internal */
+export interface UnusedExport {
+  file: string;
+  name: string;
+  line: number;
+}
+
+/** The baseline file and the export names it holds per file. @internal */
+export interface HeldUnusedExports {
+  path: string;
+  held: ReadonlyMap<string, ReadonlySet<string>>;
+}
+
+/** Where an oxlint config lets a default export stand: its ignored globs, the rule's top-level state and each override that sets it. @internal */
+export interface DefaultExportPolicy {
+  ignore: readonly string[];
+  base: boolean;
+  overrides: readonly { files: readonly string[]; on: boolean }[];
 }
 
 /** A file handed to the graph builder, already read by the caller. */

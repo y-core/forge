@@ -1,6 +1,6 @@
 import { defineRules } from "../../define";
 
-export default defineRules([
+export const rules = defineRules([
   {
     id: "library-architecture-facade-import",
     statement: "Consumers shall import a wrapped dependency from a library subpath, not from the wrapped package directly.",

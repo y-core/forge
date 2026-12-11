@@ -47,8 +47,10 @@ function loadRuleEntries(file: string, label: string): Result<readonly RuleEntry
   } catch (error) {
     return err(`${label}: could not be loaded — ${error instanceof Error ? error.message : String(error)}`);
   }
-  const entries = (module as { default?: unknown }).default;
-  if (!Array.isArray(entries)) return err(`${label}: the default export is not an array of rule entries — export \`defineRules([...])\``);
+  const entries = (module as Record<string, unknown>).rules;
+  if (entries === undefined) return err(`${label}: has no \`rules\` export — export \`const rules = defineRules([...])\``);
+  if (!Array.isArray(entries))
+    return err(`${label}: the \`rules\` export is not an array of rule entries — export \`const rules = defineRules([...])\``);
   return ok(entries as readonly RuleEntry[]);
 }
 

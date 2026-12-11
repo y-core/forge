@@ -7,7 +7,7 @@ import {
   AUTH_PASSKEY_CHALLENGE_MAX_BYTES,
   AUTH_PASSKEY_CHALLENGE_MIN_BYTES,
   AUTH_PASSKEY_TTL_MAX_SECONDS,
-  AUTH_PASSKEY_TTL_MIN_SECONDS,
+  AUTH_KV_MIN_TTL_SECONDS,
 } from "../config";
 import { AuthStoreError } from "../errors";
 import type { AuthChallenge, AuthCredential, ChallengeStore, CredentialStore } from "../types";
@@ -273,8 +273,8 @@ describe("the challenge floor both builders hold", () => {
 });
 
 describe("the ceremony lifetime range both builders hold", () => {
-  const BELOW_REGISTRATION = `createPasskeyRegistrationOptions: ttlSeconds is 1, below the ${AUTH_PASSKEY_TTL_MIN_SECONDS}-second floor`;
-  const BELOW_REQUEST = `createPasskeyRequestOptions: ttlSeconds is 1, below the ${AUTH_PASSKEY_TTL_MIN_SECONDS}-second floor`;
+  const BELOW_REGISTRATION = `createPasskeyRegistrationOptions: ttlSeconds is 1, below the ${AUTH_KV_MIN_TTL_SECONDS}-second floor`;
+  const BELOW_REQUEST = `createPasskeyRequestOptions: ttlSeconds is 1, below the ${AUTH_KV_MIN_TTL_SECONDS}-second floor`;
   const ABOVE_REGISTRATION = `createPasskeyRegistrationOptions: ttlSeconds is 86400, above the ${AUTH_PASSKEY_TTL_MAX_SECONDS}-second ceiling`;
   const ABOVE_REQUEST = `createPasskeyRequestOptions: ttlSeconds is 86400, above the ${AUTH_PASSKEY_TTL_MAX_SECONDS}-second ceiling`;
 
@@ -299,7 +299,7 @@ describe("the ceremony lifetime range both builders hold", () => {
   });
 
   it("accepts the floor and the ceiling themselves, spending each on the store TTL and the browser timeout", async () => {
-    for (const seconds of [AUTH_PASSKEY_TTL_MIN_SECONDS, AUTH_PASSKEY_TTL_MAX_SECONDS]) {
+    for (const seconds of [AUTH_KV_MIN_TTL_SECONDS, AUTH_PASSKEY_TTL_MAX_SECONDS]) {
       const options = ceremony({ ttlSeconds: seconds });
       const built = await createPasskeyRequestOptions(options, { sessionId: SESSION, userId: fixedUserId });
       expect(`${seconds}: ${built.ok ? built.data.timeout : "refused"}`).toBe(`${seconds}: ${seconds * 1000}`);

@@ -239,7 +239,7 @@ describe("the zone step — skipped without a zone", () => {
     globalThis.fetch = fetchSpy as unknown as typeof globalThis.fetch;
     try {
       const zone = stepNamed(createApplySteps({}), "zone");
-      const zoneless = appRoot({ ...WORKER, "config/site.config.ts": `export default { ${SITE_BASE} };\n` });
+      const zoneless = appRoot({ ...WORKER, "config/site.config.ts": `export const siteConfig = { ${SITE_BASE} };\n` });
       const missing = appRoot(WORKER);
       const outcomes = [await zone.run(inputFor(zoneless)), await zone.run(inputFor(missing))];
       expect([outcomes.map((outcome) => outcome.kind), fetchSpy.mock.calls.length]).toEqual([["skipped", "skipped"], 0]);
@@ -313,7 +313,7 @@ describe("the zone step — runs whenever the loaded site config declares a zone
     const zone = stepNamed(createApplySteps({}), "zone");
     const shorthand = appRoot({
       ...WORKER,
-      "config/site.config.ts": `const zone = { allow: { action: "managed_challenge", paths: ["/"] } };\nexport default { ${SITE_BASE}, zone };\n`,
+      "config/site.config.ts": `const zone = { allow: { action: "managed_challenge", paths: ["/"] } };\nexport const siteConfig = { ${SITE_BASE}, zone };\n`,
     });
     await expect(zone.run(inputFor(shorthand))).rejects.toThrow("CLOUDFLARE_ZONE_ID is not set. Export it, or pass --zone-id");
   });
@@ -327,7 +327,7 @@ describe("the zone step — runs whenever the loaded site config declares a zone
     const zone = stepNamed(createApplySteps({ remote: { fetch, env: { CLOUDFLARE_ZONE_ID: "zid", CLOUDFLARE_API_TOKEN: "tok" } } }), "zone");
     const root = appRoot({
       ...WORKER,
-      "config/site.config.ts": `const zone = { allow: { action: "managed_challenge", paths: ["/"] } };\nexport default { ${SITE_BASE}, zone };\n`,
+      "config/site.config.ts": `const zone = { allow: { action: "managed_challenge", paths: ["/"] } };\nexport const siteConfig = { ${SITE_BASE}, zone };\n`,
     });
     await zone.run(inputFor(root));
     expect(requests.length > 0 && requests.every((path) => path.startsWith("/client/v4/zones/zid/rulesets/phases/"))).toBe(true);
@@ -339,7 +339,7 @@ const validationSource = join(import.meta.dir, "../../../validation/validation.t
 const DECLARATION = `import { defineSecrets } from ${JSON.stringify(secretsSource)};
 import { v } from ${JSON.stringify(validationSource)};
 
-export default defineSecrets({
+export const secrets = defineSecrets({
   APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] },
   TURNSTILE_SECRET_KEY: { kind: "provided", source: "the Turnstile widget's settings page", schema: v.pipe(v.string(), v.minLength(1)) },
 });
@@ -573,7 +573,7 @@ describe("each step's outcome on the branch it ends by", () => {
   it("fails the zone step when a phase cannot be read", async () => {
     const root = appRoot({
       ...WORKER,
-      "config/site.config.ts": `const zone = { allow: { action: "managed_challenge", paths: ["/"] } };\nexport default { ${SITE_BASE}, zone };\n`,
+      "config/site.config.ts": `const zone = { allow: { action: "managed_challenge", paths: ["/"] } };\nexport const siteConfig = { ${SITE_BASE}, zone };\n`,
     });
     const fetch = (async () =>
       Response.json(

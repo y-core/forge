@@ -2,7 +2,7 @@ import { defineSecrets } from "@y-core/forge/config";
 import { v } from "@y-core/forge/validation";
 
 /** An app's key root, which signs its session and CSRF tokens, and the secret its client authenticates to the auth host with. */
-export default defineSecrets({
+export const secrets = defineSecrets({
   APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] },
   AUTH_CLIENT_SECRET: {
     kind: "provided",

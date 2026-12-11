@@ -1,6 +1,6 @@
 import { defineRules } from "../../define";
 
-export default defineRules([
+export const rules = defineRules([
   {
     id: "libs-error-handling-result-literal",
     statement: "Code shall build a Result with `ok()` or `err()`, not as an object literal.",

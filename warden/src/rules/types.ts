@@ -51,7 +51,7 @@ export interface RuleEntry {
 /** Whether a rule is the fleet's or the repository's own. @public */
 export type RuleOrigin = "canon" | "repo";
 
-/** One loaded rule file and the entries its default export declares. @public */
+/** One loaded rule file and the entries its `rules` export declares. @public */
 export interface RuleSource {
   readonly origin: RuleOrigin;
   /** Repository-relative; what a finding about the file names, and a rule's `declaredIn`. */

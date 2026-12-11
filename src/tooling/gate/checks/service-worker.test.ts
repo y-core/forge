@@ -13,7 +13,7 @@ import type { CheckResult, GateTier } from "../types";
 import { gateFixtureRoot } from "./gate.fixture";
 import { checkServiceWorker } from "./service-worker";
 
-const WORKER_CONFIG = `export default { paths: { publicDir: "public/assets" }, js: { serviceWorker: { entry: "src/sw.ts" } } };\n`;
+const WORKER_CONFIG = `export const assetsConfig = { paths: { publicDir: "public/assets" }, js: { serviceWorker: { entry: "src/sw.ts" } } };\n`;
 const BUILD_HINT = "run `forge assets build` (an app's `build:assets`) to rebuild the worker from its current sources";
 
 let root: string;
@@ -154,7 +154,7 @@ describe("checkServiceWorker", () => {
 
   it("passes with nothing to verify when the config builds no worker", async () => {
     rmSync(root, { recursive: true, force: true });
-    fixture(`export default { paths: { publicDir: "public/assets" } };\n`);
+    fixture(`export const assetsConfig = { paths: { publicDir: "public/assets" } };\n`);
 
     for (const tier of GATE_TIERS) {
       const result = await run(tier);
@@ -247,7 +247,7 @@ describe("checkServiceWorker — inputs that moved after the build", () => {
 
   it("fails a worker the config now builds with a different define, its sources untouched", async () => {
     const defining = (value: string) =>
-      `export default { paths: { publicDir: "public/assets" }, js: { serviceWorker: { entry: "src/sw.ts", define: { CACHE: ${JSON.stringify(value)} } } } };\n`;
+      `export const assetsConfig = { paths: { publicDir: "public/assets" }, js: { serviceWorker: { entry: "src/sw.ts", define: { CACHE: ${JSON.stringify(value)} } } } };\n`;
     writeFileSync(join(root, "assets.config.ts"), defining("v1"));
     await build();
     writeFileSync(join(root, "assets.config.ts"), defining("v2"));
@@ -287,7 +287,7 @@ describe("checkServiceWorker — where the record points", () => {
   it("records the entry and every input relative to the root when the config names the entry absolutely", async () => {
     writeFileSync(
       join(root, "assets.config.ts"),
-      `export default { paths: { publicDir: "public/assets" }, js: { serviceWorker: { entry: ${JSON.stringify(join(root, "src", "sw.ts"))} } } };\n`,
+      `export const assetsConfig = { paths: { publicDir: "public/assets" }, js: { serviceWorker: { entry: ${JSON.stringify(join(root, "src", "sw.ts"))} } } };\n`,
     );
     await build();
     const record = readRecord();
@@ -328,7 +328,7 @@ describe("checkServiceWorker — a nested entry", () => {
     rmSync(root, { recursive: true, force: true });
     root = gateFixtureRoot(
       {
-        "assets.config.ts": `export default { paths: { publicDir: "public/assets" }, js: { serviceWorker: { entry: "src/client/sw.ts" } } };\n`,
+        "assets.config.ts": `export const assetsConfig = { paths: { publicDir: "public/assets" }, js: { serviceWorker: { entry: "src/client/sw.ts" } } };\n`,
         "src/client/sw.ts":
           'import { prune } from "./prune";\nimport { name } from "../shared/name";\nself.addEventListener("activate", () => prune(name));\n',
         "src/client/prune.ts": "export const prune = (name: string) => name;\n",

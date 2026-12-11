@@ -20,7 +20,7 @@ function project(name: string | null, exported = (command: string) => `[${comman
   roots.push(root);
   if (name !== null) {
     mkdirSync(join(root, "config"));
-    const source = `import { createCommand } from "${kernel}";\nexport default ${exported(`createCommand({ name: "${name}" })`)};\n`;
+    const source = `import { createCommand } from "${kernel}";\nexport const commands = ${exported(`createCommand({ name: "${name}" })`)};\n`;
     writeFileSync(join(root, "config/commands.config.ts"), source, "utf-8");
   }
   return root;
@@ -46,10 +46,15 @@ describe("createRootCommand()", () => {
   it("refuses a command table that is not an array of commands, naming the file", async () => {
     const refusal = new CliError(
       "invalid-args",
-      "config/commands.config.ts must `export default` an array of commands, each built with `createCommand`",
+      "config/commands.config.ts must export `commands`, an array of commands each built with `createCommand`",
     );
     await expect(createRootCommand(project("greet", (command) => command))).rejects.toThrow(refusal);
     await expect(createRootCommand(project("greet", () => '[{ name: "greet" }]'))).rejects.toThrow(refusal);
+    const defaultOnly = project("greet");
+    writeFileSync(join(defaultOnly, "config/commands.config.ts"), "export default [];\n", "utf-8");
+    await expect(createRootCommand(defaultOnly)).rejects.toThrow(
+      "`config/commands.config.ts` has no `commands` export — a command table module must export the value it holds as `commands`.",
+    );
   });
 
   it("refuses an app command that collides with a first-party name rather than shadowing it", async () => {

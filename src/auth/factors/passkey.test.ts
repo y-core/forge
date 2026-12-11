@@ -6,7 +6,7 @@ import { createD1Client } from "../../storage/db/client";
 import { convertUuidToBytes, generateUuidv7 } from "../../storage/db/uuid";
 import { nullLogger } from "../../testing/context";
 import { createFakeD1 } from "../../testing/fakes";
-import { AUTH_PASSKEY_TTL_MAX_SECONDS, AUTH_PASSKEY_TTL_MIN_SECONDS, AUTH_PASSKEY_TTL_SECONDS, AUTH_TOTP_MAX_ATTEMPTS } from "../config";
+import { AUTH_PASSKEY_TTL_MAX_SECONDS, AUTH_KV_MIN_TTL_SECONDS, AUTH_PASSKEY_TTL_SECONDS, AUTH_TOTP_MAX_ATTEMPTS } from "../config";
 import { AuthStoreError } from "../errors";
 import { PASSKEY_FLAG, createPasskeyKeyPair, createFakePasskeyAssertion, createFakePasskeyRegistration } from "../passkey/passkey.fixture";
 import type { PasskeyKeyPair } from "../passkey/passkey.fixture";
@@ -516,7 +516,7 @@ describe("createPasskeyFactor — the ceremony lifetime it holds at construction
 
   it("refuses a lifetime below the floor, naming the factory and not a ceremony builder", () => {
     expect(factory(1)).toThrow(
-      `createPasskeyFactor: ttlSeconds is 1, below the ${AUTH_PASSKEY_TTL_MIN_SECONDS}-second floor — less time than an authenticator prompt takes to answer, so a slow one would lose the race.`,
+      `createPasskeyFactor: ttlSeconds is 1, below the ${AUTH_KV_MIN_TTL_SECONDS}-second floor — less time than an authenticator prompt takes to answer, so a slow one would lose the race.`,
     );
   });
 
@@ -531,7 +531,7 @@ describe("createPasskeyFactor — the ceremony lifetime it holds at construction
   });
 
   it("accepts both bounds themselves", () => {
-    expect(factory(AUTH_PASSKEY_TTL_MIN_SECONDS)).not.toThrow();
+    expect(factory(AUTH_KV_MIN_TTL_SECONDS)).not.toThrow();
     expect(factory(AUTH_PASSKEY_TTL_MAX_SECONDS)).not.toThrow();
   });
 

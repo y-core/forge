@@ -2,7 +2,7 @@ import { createRequire } from "node:module";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 import { v } from "../../validation/mod";
-import { loadConfigModule } from "../cli/config-module";
+import { configExportName, loadConfigModule } from "../cli/config-module";
 import { CliError } from "../cli/errors";
 import { DB_LAYOUT } from "./migrations";
 import { DbHostConfigSchema } from "./types";
@@ -11,14 +11,21 @@ import type { DbHostConfig, DbRunContext, DeclaredPath, ForgeSchemaName } from "
 /** Where `forge db` looks for an application's optional host config. @internal */
 export const DEFAULT_DB_CONFIG = "config/db.config.ts";
 
-/** Types the default export of a `config/db.config.ts`. @public */
+/** Types the `dbConfig` export of a `config/db.config.ts`. @public */
 export function defineDbConfig(config: DbHostConfig): DbHostConfig {
   return config;
 }
 
 /** The host config module at `path` under the root, held to `DbHostConfigSchema`; `{}` when a non-explicit path is absent. @internal */
 export async function loadHostConfig(root: string, path: string, explicit: boolean, option?: string): Promise<DbHostConfig> {
-  const request = { root, path, explicit, what: "db host config", ...(option === undefined ? {} : { option }) };
+  const request = {
+    root,
+    path,
+    explicit,
+    what: "db host config",
+    exportName: configExportName(defineDbConfig.name),
+    ...(option === undefined ? {} : { option }),
+  };
   const loaded = (await loadConfigModule<unknown>(request))?.value ?? {};
   const result = v.safeParse(DbHostConfigSchema, loaded);
   if (result.success) return loaded as DbHostConfig;
@@ -97,5 +104,5 @@ export function migrationsDirRefusal(run: DbRunContext, migrationsDir: string | 
 /** What `compose` says when refusing to compose from no schema while history exists. @internal */
 export const NO_SCHEMAS =
   "config/db.config.ts names no `schemas` — every desired-state file is declared there, including a library's, so that nothing contributes DDL to this database without being asked for:\n" +
-  '  export default defineDbConfig({ schemas: [deriveForgeSchemaSpecifier("auth"), "config/db/schema.sql"] });\n' +
+  '  export const dbConfig = defineDbConfig({ schemas: [deriveForgeSchemaSpecifier("auth"), "config/db/schema.sql"] });\n' +
   "Each entry is a file of plain `CREATE TABLE` text stating that schema once — write it, then compose.";

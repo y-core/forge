@@ -18,10 +18,10 @@ import { execute } from "../../src/tooling/cli/execute";
 import type { BackupDatabase } from "../../src/tooling/db/backup/types";
 import { bufferedIO, createFakeDbIo } from "../../src/tooling/db/db.fixture";
 import type { FakeDbIo } from "../../src/tooling/db/db.fixture";
-import notesSecrets from "../fixtures/auth-central/app/secrets.fixtures";
+import { fixtures as notesSecrets } from "../fixtures/auth-central/app/secrets.fixtures";
 import type { IssuerEnv } from "../fixtures/auth-central/issuer/app";
-import issuerDeclaration from "../fixtures/auth-central/issuer/secrets";
-import issuerFixtures from "../fixtures/auth-central/issuer/secrets.fixtures";
+import { secrets } from "../fixtures/auth-central/issuer/secrets";
+import { fixtures as issuerFixtures } from "../fixtures/auth-central/issuer/secrets.fixtures";
 import { TURNSTILE_STAND_IN_PREFIX } from "../fixtures/turnstile-stand-in";
 import { fleetBrowser, issuerSessionCookie } from "./auth-central.fixture";
 
@@ -56,10 +56,10 @@ function provisioningRoot(): string {
   if (migrated === config) throw new Error("provisioningRoot: the issuer's config no longer names its D1 as auth-central-issuer-local");
   writeFileSync(join(root, "wrangler.jsonc"), migrated);
   mkdirSync(join(root, "config"));
-  // Under Playwright the verbs import a declaration through `require`, which reaches no forge module and unwraps no ES default,
-  // so the copies are CommonJS, written from the fixture's own modules.
-  writeFileSync(join(root, "config", "secrets.ts"), `module.exports = ${JSON.stringify({ definitions: issuerDeclaration.definitions })};\n`);
-  writeFileSync(join(root, "config", "secrets.fixtures.ts"), `module.exports = ${JSON.stringify(issuerFixtures)};\n`);
+  // Under Playwright the verbs import a declaration through `require`, which reaches no forge module, so the copies are CommonJS,
+  // written from the fixture's own modules as `exports.<name>`, the form an ES import of CommonJS detects as a named export.
+  writeFileSync(join(root, "config", "secrets.ts"), `exports.secrets = ${JSON.stringify({ definitions: secrets.definitions })};\n`);
+  writeFileSync(join(root, "config", "secrets.fixtures.ts"), `exports.fixtures = ${JSON.stringify(issuerFixtures)};\n`);
   return root;
 }
 

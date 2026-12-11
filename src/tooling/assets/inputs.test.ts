@@ -39,7 +39,7 @@ const CONFIG = {
 };
 
 const APP: Record<string, string> = {
-  "config/assets.ts": `import { site } from "./site";\nexport default { ...${JSON.stringify(CONFIG)}, site: undefined, extra: site };\n`,
+  "config/assets.ts": `import { site } from "./site";\nexport const assetsConfig = { ...${JSON.stringify(CONFIG)}, site: undefined, extra: site };\n`,
   "config/site.ts": "export const site = 1;\n",
   "src/client/main.ts": 'import { helper } from "./helper";\nimport { dep } from "dep";\nconsole.log(helper, dep);\n',
   "src/client/helper.ts": "export const helper = 1;\n",
@@ -63,7 +63,7 @@ const APP: Record<string, string> = {
 
 const listing = (files: Record<string, string>): string[] => Object.keys(files).filter((path) => !path.startsWith("node_modules/"));
 
-const configModule = (config: object): string => `export default ${JSON.stringify(config)};\n`;
+const configModule = (config: object): string => `export const assetsConfig = ${JSON.stringify(config)};\n`;
 
 describe("listAssetInputs()", () => {
   it("answers bundle and service-worker inputs, stylesheets and covered sources, stated paths and the config's closure, never node_modules", async () => {
@@ -87,7 +87,7 @@ describe("listAssetInputs()", () => {
 
   it("answers only the config's own closure for a config that builds nothing", async () => {
     const files = {
-      "config/assets.ts": 'import { site } from "./site";\nexport default { extra: site };\n',
+      "config/assets.ts": 'import { site } from "./site";\nexport const assetsConfig = { extra: site };\n',
       "config/site.ts": "export const site = 1;\n",
     };
 
@@ -96,7 +96,7 @@ describe("listAssetInputs()", () => {
 
   it("leaves out an installed package the config module imports", async () => {
     const files = {
-      "config/assets.ts": 'import { dep } from "dep";\nexport default { extra: dep };\n',
+      "config/assets.ts": 'import { dep } from "dep";\nexport const assetsConfig = { extra: dep };\n',
       "node_modules/dep/package.json": '{ "name": "dep", "main": "index.js" }\n',
       "node_modules/dep/index.js": "export const dep = 1;\n",
     };

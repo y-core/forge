@@ -80,7 +80,7 @@ The third handler argument is the **context**. It is optional, and a handler tha
 
 ## Adding your own commands to `forge`
 
-To add an app's verbs under the `forge` bin, default-export them from `config/commands.config.ts`. `defineCommands` types that export, and
+To add an app's verbs under the `forge` bin, export them as `commands` from `config/commands.config.ts`. `defineCommands` types that export, and
 `forge` attaches each command under its own root after its first-party commands, so `forge seed` runs the command below:
 
 ```ts
@@ -96,7 +96,7 @@ const seed = createCommand({
   },
 });
 
-export default defineCommands([seed]);
+export const commands = defineCommands([seed]);
 ```
 
 A command whose name a first-party command already uses throws when `forge` starts, as any duplicate sibling does.
