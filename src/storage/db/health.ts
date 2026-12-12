@@ -1,5 +1,6 @@
 import type { Middleware } from "@remix-run/fetch-router";
 
+import { settleWithin } from "../../context/settle";
 import { getAppContext } from "../../context/types";
 import type { AppContext } from "../../context/types";
 import { bytesToHex } from "../../crypto/primitives/bytes";
@@ -38,8 +39,11 @@ export async function checkSchemaHealth(db: D1DatabaseLike): Promise<SchemaHealt
 /** How long a schema verdict is trusted before the next request reads it again. @internal */
 export const SCHEMA_RECHECK_MS = 60_000;
 
+// How long after a shared schema read started a reuse waits on it before reading afresh.
+const SCHEMA_READ_SETTLE_MS = 10_000;
+
 /** Creates the schema read a binding's monitor and health check share. @internal */
-export function createSchemaHealthMemo(recheckMs: number): SchemaHealthMemo {
+export function createSchemaHealthMemo(recheckMs: number, settleMs: number = SCHEMA_READ_SETTLE_MS): SchemaHealthMemo {
   let held: { env: unknown; at: number; health: Promise<SchemaHealth>; state?: SchemaHealthState } | undefined;
 
   function readAfresh(db: D1DatabaseLike, env: unknown, at: number): Promise<SchemaHealth> {
@@ -62,12 +66,13 @@ export function createSchemaHealthMemo(recheckMs: number): SchemaHealthMemo {
       if (shared === undefined || shared.env !== env || at - shared.at >= recheckMs || (!reuseMismatch && shared.state === "mismatch")) {
         return readAfresh(db, env, at);
       }
-      // The request that started this read may have ended, which workerd answers by rejecting it here for
+      // The request that started this read may have ended, which workerd answers by rejecting it or leaving it unsettled for
       // good; the clean-up above was that request's, so it never runs, and this reader drops the entry itself.
-      return shared.health.catch(() => {
+      const rereadAfresh = (): Promise<SchemaHealth> => {
         if (held === shared) held = undefined;
         return readAfresh(db, env, at);
-      });
+      };
+      return settleWithin(shared.health, Math.max(1, shared.at + settleMs - at)).then((health) => health ?? rereadAfresh(), rereadAfresh);
     },
   };
 }

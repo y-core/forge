@@ -33,7 +33,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   and the codes already held keep working throughout. A set left unconfirmed for an hour, or generated before this release, is generated
   again. Shipped at `v0.8.4` without the field (`git show v0.8.4:src/auth/factors/types.ts`, line 246), so a hand-built
   `createRecoveryCodeFactor` no longer type-checks until it passes one; `createAuthRequestServices` passes its own
-  ([`AUTH_FLOWS.md`](docs/AUTH_FLOWS.md) §9c).
+  ([`AUTH_FLOWS.md`](docs/AUTH_FLOWS.md) §9c). Migration step 49.
 - **`createPasskeyRequestOptions` requires `subject.userId`, and `verifyPasskeyAuthentication` refuses a challenge that names no user.** The
   discoverable branch is gone: no options are built with an empty `allowCredentials`, and an assertion against a challenge stored without a
   `userId` answers `unrecognized`, whatever user handle it carries. Forge's own passkey factor always passed `userId`, so only a direct caller
@@ -143,8 +143,6 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   foreign too: the first `--commit` keeps it and appends forge's marked rule after it, and nothing flags it. The table is one row per rule,
   `Phase | Rule | Owner | Action | Detail`, and each `--json` phase gains `rules: [{ ref, owner, action, description }]`
   (`CLOUDFLARE_TOOLING.md` §1f). Migration step 10.
-- **`@y-core/forge/tooling/cf` drops `rulesInSync`; `planZoneRules` returns `desired[].ref`.**
-  `forge cf sync zone --check` replaces a positional `rulesInSync(desired, remote)` comparison, and fails only on forge's own rules.
 - **The canon refuses a deploy that bypasses forge.** `workers-platform-gate-before-deploy` fails a `package.json` or `.github/workflows/` line
   that runs `wrangler deploy`, `wrangler versions upload` or `wrangler preview` without `--dry-run`, uses `cloudflare/wrangler-action`, or passes
   `--` to `forge cf deploy`, `forge cf upload` or `forge cf preview`. It warns on a deploy, upload or preview script that runs a forge deploy verb
@@ -814,7 +812,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   parameter, return or annotation, never through a function body alone, and a block on a local
   declaration is refused. A `.d.ts`, a `declare global` and a `declare module` are exempt. Delete such a block, or keep a why the budget
   permits as a one-line `//`. `forge cf gen env` now heads the schema module with a `// GENERATED` line, so rerun it once to clear the
-  drift. Migration step 186.
+  drift. Migration step 185.
 - **`forge db` refuses a `--db` that names a different `d1_databases` entry from `--target place:<database>`.** `--target remote:A --db B`
   acted on `B`, with no prompt under `--yes`; it now refuses before anything is read, and neither name wins. Naming one entry by its binding in
   one flag and by its `database_name` in the other is still accepted (`DATABASE_MANAGEMENT.md` §2). Migration step 33.
@@ -974,9 +972,10 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `createDeployCommand`, `createPreviewCommand`, `createSecretsHandler`, `createSyncLifecycleCommand`, `createUploadCommand`,
   `createVarsHandler`, `defaultHandlers`, `describeCfFailure`, `diffConfig`, `dnsName`, `failsRun`, `failureRows`, `findHandler`,
   `judgeDeployCommand`, `loadOptions`, `markArmedOutput`, `parseResources`, `pendingRows`, `planZoneRules`, `prefixedName`,
-  `printResults`, `randomSecret`, `rateLimitsHandler`, `readPackageScripts`, `refusePagesConfig`, `renderSections`, `sanitizeName`,
-  `styleAction`, `summariseCommit`, `syncBindings` and `writeWranglerConfig`. The reconciliation engine is `@internal`, reached through
-  `createCfCommands` and the `create*Command` the README lists (`src/tooling/cf/README.md` "Driving it without the CLI"). Migration step 57.
+  `printResults`, `randomSecret`, `rateLimitsHandler`, `readPackageScripts`, `refusePagesConfig`, `renderSections`, `rulesInSync`,
+  `sanitizeName`, `styleAction`, `summariseCommit`, `syncBindings` and `writeWranglerConfig`. The reconciliation engine is `@internal`, reached
+  through `createCfCommands` and the `create*Command` the README lists (`src/tooling/cf/README.md` "Driving it without the CLI"); `forge cf
+  sync zone --check` replaces a `rulesInSync(desired, remote)` comparison. Migration step 57.
 - **`SyncConfig` is renamed `SyncOptions`** in `@y-core/forge/tooling/cf`, since its fields are behavior knobs, not config
   (`git show v0.8.4:src/tooling/cf/types.ts`, line 122). Migration step 58.
 
@@ -1481,36 +1480,23 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   - `config/rules.config.ts`: `export default defineRules(…)` → `export const rules = defineRules(…)`
   - `src/app/secrets.ts`: `export default secrets` → `export const secrets = defineSecrets(…)`; import it as `import { secrets }`
   - `src/app/secrets.fixtures.ts`: `export default { … }` → `export const fixtures = { … }`; `import type { secrets }`, `import { fixtures }`
-- **The client-registration, PKCE and back-channel names move from `@y-core/forge/auth/issuer` and `@y-core/forge/auth/relying` to
-  `@y-core/forge/auth`.** A barrel re-exports only its own namespace's files, and these live in `src/auth/clients/`, which `auth` owns.
-  Migration step 180.
-  - From `@y-core/forge/auth/issuer`: `AuthClientSessionRecord`, `AuthorizeRequest`, `ClientAccessPolicy`, `ClientNameReason`,
-    `ClientRedirectUriReason`, `ClientSecretReason`, `ClientSecretSlot`, `ClientSecretSlots`, `ClientUrisReason`, `ClientUrisRefusal`,
-    `PkceMethod`, `PkceProof`, `PkceReason`, `createAuthorizeQuerySchema`, `verifyPkceProof`, `checkClientRedirectUri`,
-    `matchClientRedirectUri`, `CLIENT_NAME_MAX`, `CLIENT_ROLE_MAX`, `CLIENT_URI_MAX`, `CLIENT_URIS_MAX`, `checkClientName`, `checkClientUris`,
-    `createClientNameSchema`, `createClientSlugSchema`, `createClientUrisSchema`, `isClientRole`, `isClientSlug`, `generateClientSecret`,
-    `hashClientSecret` and `verifyClientSecret`.
-  - From `@y-core/forge/auth/relying`: `derivePkceChallenge`, `generatePkceVerifier`, `AuthBackChannelCredentials`,
-    `AuthBackChannelDeletions`, `AuthBackChannelDeletionsInput`, `AuthBackChannelResult`, `AuthBackChannelRevoked`, `AuthBackChannelSession`,
-    `AuthBackChannelSessionInput`, `AuthBackChannelTokenInput`, `AuthBackChannelUserExists` and `AuthBackChannelUserExistsInput`.
-  - From both: `AuthBackChannelErrorCode`.
-- **`TURNSTILE_TEST_KEYS` leaves `@y-core/forge/testing`**; it stays on `@y-core/forge/testing/form`. Migration step 181.
-- **`ValidationResult` leaves `@y-core/forge/validation`**; it is `@y-core/forge/result`'s. Migration step 182.
-- **`SchemaObject` leaves `@y-core/forge/tooling/db`**; it is `@y-core/forge/storage/db`'s. Migration step 183.
+- **`TURNSTILE_TEST_KEYS` leaves `@y-core/forge/testing`**; it stays on `@y-core/forge/testing/form`. Migration step 180.
+- **`ValidationResult` leaves `@y-core/forge/validation`**; it is `@y-core/forge/result`'s. Migration step 181.
+- **`SchemaObject` leaves `@y-core/forge/tooling/db`**; it is `@y-core/forge/storage/db`'s. Migration step 182.
 - **`@y-core/forge/tooling/lint` has no `default` export, and `@y-core/forge/tooling/lint/plugin` exports only `lintPlugin` and the
   `default`.** `MODERN_CSS_CITED_RULES`, `MODERN_CSS_RULES`, `getModernCssRule`, `ModernCssCitedRuleId`, `ModernCssReportedId`,
-  `ModernCssRule`, `ModernCssRuleId` and `ModernCssTier` stay on `@y-core/forge/tooling/lint`. Migration step 184.
+  `ModernCssRule`, `ModernCssRuleId` and `ModernCssTier` stay on `@y-core/forge/tooling/lint`. Migration step 183.
 - **The shipped `oxlint.base.json` turns on `import/no-default-export` and `import/no-namespace`**, so an app's `export default` and
   `import * as` now fail `lint:types`. The base lifts the default ban only for `src/worker.ts`, `tests/workerd/**/entry.ts`,
   `tests/workerd/**/worker.ts`, `tests/workerd/**/*.worker.ts`, `playwright.config.ts`, `tests/**/*.setup.ts` and `tests/**/*.teardown.ts`, and the
   namespace ban only for specs, fixtures and `tests/**` (`src/tooling/lint/README.md` "Scoping a rule to part of the tree"). Migration
-  step 185.
+  step 184.
 - **An app requires `tsconfig.config.json`, and `createCloudflareWorkerSteps` emits a `typecheck:config` row that compiles it** after
   `typecheck:node`. Nothing type-checked `config/`, `scripts/` or `playwright.config.ts`, because Bun and Playwright load them untyped, so a
   forge signature change broke an app's config unseen. The file extends `./tsconfig.json`, names `@y-core/forge/tooling/build-time` in `types`
   and includes those trees and `.types/`. `validate-config-files` fails the file when it is missing, shaped otherwise, or leaves a build-time
   file out. It also fails a build-time tree in the Worker or node program, and the subpath in the Worker program
-  ([`CONFIG_BASELINE.md`](warden/canon/apps/CONFIG_BASELINE.md) §1). `createLibrarySteps` is unchanged. Migration step 188.
+  ([`CONFIG_BASELINE.md`](warden/canon/apps/CONFIG_BASELINE.md) §1). `createLibrarySteps` is unchanged. Migration step 187.
 
 ### Added
 
@@ -2040,7 +2026,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   2" where they quoted the URI, which could carry an email address into a log. The README's render sample logs `kind` only.
 - **`auditPdf` takes every RFC 5646 well-formed language tag** (extlang, variants, extensions, private use) where it took a language, script
   and region only, and its `tagged` and `metadata` findings now say what to set. The `tagged` message ends with `; set tagged: true` and
-  the `metadata` message with `; set metadata to "standard"`. Migration step 187.
+  the `metadata` message with `; set metadata to "standard"`. Migration step 186.
 
 - **`forge db migrate --json` prints `pending`**, the migrations a `--dry-run` would apply, where it dropped the field.
 - **An R2 REST bucket refusal names the HTTP status and the Cloudflare error code alone**, as the D1 transport's do, and a network failure says
@@ -2353,9 +2339,10 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   page does not set itself is now added, as the default fallback page always had them. `createErrorPage` sets its own CSP,
   `default-src 'none'; style-src 'self'`, so its same-origin stylesheet still loads there.
 - **A deep health check started by a request that ended before it settled no longer fails every request for the rest of its window.**
-  workerd rejects such a promise in every other request, so `createHealthCheck` answered `500` for up to 30 s, and the schema read
-  `createSchemaHealthCheck` and `createSchemaHealthMonitor` share stayed failed for up to `recheckMs`. A request that finds the shared run
-  rejected now drops it and runs its own.
+  workerd rejects such a promise in every other request, or leaves it unsettled, so `createHealthCheck` answered `500` for up to 30 s, and
+  the schema read `createSchemaHealthCheck` and `createSchemaHealthMonitor` share stayed failed for up to `recheckMs`. A request that finds the
+  shared run rejected now drops it and runs its own, and so does one that finds it still unsettled past its deadline: twice `timeoutMs` after
+  the run started for `createHealthCheck`, and 10 s after the read started for the schema read.
 - **Every log viewer answer is `Cache-Control: no-store`**, so log rows no longer come back off the back button or out of a shared cache after
   the admin signs out.
 - **`verifyKeyRingValue` and `verifyCsrfToken` accept only the canonical base64url spelling.** A padded, whitespace-split or spare-bit
@@ -3133,22 +3120,21 @@ Take these steps in order.
 178. **Replace `AUTH_PASSKEY_TTL_MIN_SECONDS` with `AUTH_KV_MIN_TTL_SECONDS`**; the value is the same.
 179. **Export each config module's value by name** (Breaking Changes, "Every module forge loads exports its value by name"): rewrite each
      file in that list, and change every default import of `secrets.ts` or `secrets.fixtures.ts` to the named one.
-180. **Import each of the 44 names from `@y-core/forge/auth`** in place of `@y-core/forge/auth/issuer` or `@y-core/forge/auth/relying`.
-181. **Import `TURNSTILE_TEST_KEYS` from `@y-core/forge/testing/form`.**
-182. **Import `ValidationResult` from `@y-core/forge/result`.**
-183. **Import `SchemaObject` from `@y-core/forge/storage/db`.**
-184. **Import `lintPlugin` by name from `@y-core/forge/tooling/lint`**; oxlint's `jsPlugins` keeps naming `@y-core/forge/tooling/lint/plugin`.
-185. **Name every export and import outside the base's exempt files** (Breaking Changes, "The shipped `oxlint.base.json` turns on
+180. **Import `TURNSTILE_TEST_KEYS` from `@y-core/forge/testing/form`.**
+181. **Import `ValidationResult` from `@y-core/forge/result`.**
+182. **Import `SchemaObject` from `@y-core/forge/storage/db`.**
+183. **Import `lintPlugin` by name from `@y-core/forge/tooling/lint`**; oxlint's `jsPlugins` keeps naming `@y-core/forge/tooling/lint/plugin`.
+184. **Name every export and import outside the base's exempt files** (Breaking Changes, "The shipped `oxlint.base.json` turns on
      `import/no-default-export`"): turn each `export default` into a named export and its importers' default imports into named ones, and replace
      each `import * as ns` with the names the file reads off `ns`. Config modules take step 179's names. A Worker entry wrangler or `serveWorker`
      loads from another path, or a Playwright `globalSetup` outside `tests/` or not named `*.setup.ts`, keeps its default under an `overrides` entry of your own
      `.oxlintrc.json` that sets `import/no-default-export` to `"off"` for that file.
-186. **Delete or demote each TSDoc block `validate-comment-budget` reports on a symbol that is not exported**, in source and in tests: delete
+185. **Delete or demote each TSDoc block `validate-comment-budget` reports on a symbol that is not exported**, in source and in tests: delete
      it, or keep a why the budget permits as a one-line `//`. A comment-budget baseline holds only `//` summaries, never such a block. Then
      rerun `forge cf gen env` once, so the schema module carries its `// GENERATED` line.
-187. **Append `; set tagged: true` to `auditPdf`'s `tagged` message, and `; set metadata to "standard"` to its `metadata` message**, in
+186. **Append `; set tagged: true` to `auditPdf`'s `tagged` message, and `; set metadata to "standard"` to its `metadata` message**, in
      each test that asserts either message's exact text.
-188. **Add `tsconfig.config.json`** at the app's root (Breaking Changes, "An app requires `tsconfig.config.json`"), with the content
+187. **Add `tsconfig.config.json`** at the app's root (Breaking Changes, "An app requires `tsconfig.config.json`"), with the content
      [`CONFIG_BASELINE.md`](warden/canon/apps/CONFIG_BASELINE.md) §1 shows. Run `bun check --no-script -p tsconfig.config.json`, and fix each
      error it reports in `config/`, `scripts/` or `playwright.config.ts`: these trees have never been type-checked.
 

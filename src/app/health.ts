@@ -1,19 +1,12 @@
 import type { RequestHandler } from "@remix-run/fetch-router";
 
+import { settleWithin } from "../context/settle";
 import type { AppContext } from "../context/types";
 import { getAppContext } from "../context/types";
 import type { HealthCheckAccess, HealthCheckFn, HealthCheckOptions, HealthCheckResult, HealthChecks } from "./types";
 
 /** How long a deep health result is answered from the handler's cache before the checks run again. @internal */
 export const HEALTH_RESULT_HOLD_MS = 30_000;
-
-function settleWithin<T>(pending: Promise<T>, timeoutMs: number): Promise<T | undefined> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const expired = new Promise<undefined>((resolve) => {
-    timer = setTimeout(() => resolve(undefined), timeoutMs);
-  });
-  return Promise.race([pending, expired]).finally(() => clearTimeout(timer));
-}
 
 async function checkWithin(run: () => boolean | Promise<boolean>, timeoutMs: number): Promise<boolean> {
   return (await settleWithin(Promise.resolve().then(run), timeoutMs)) ?? false;

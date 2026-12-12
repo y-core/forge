@@ -982,6 +982,15 @@ function resolveD1Client(c, opts) {
   return createCountingClient(resolveQueryable(c, db), client, readQueryTally(c));
 }
 
+// src/context/settle.ts
+function settleWithin(pending, timeoutMs) {
+  let timer;
+  const expired = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(void 0), timeoutMs);
+  });
+  return Promise.race([pending, expired]).finally(() => clearTimeout(timer));
+}
+
 // src/crypto/primitives/digest.ts
 async function sha256(data) {
   const bytes = typeof data === "string" ? utf8Encode(data) : data;
@@ -1042,7 +1051,8 @@ async function checkSchemaHealth(db) {
   return { state: recorded === actual ? "match" : "mismatch", recorded, actual };
 }
 var SCHEMA_RECHECK_MS = 6e4;
-function createSchemaHealthMemo(recheckMs) {
+var SCHEMA_READ_SETTLE_MS = 1e4;
+function createSchemaHealthMemo(recheckMs, settleMs = SCHEMA_READ_SETTLE_MS) {
   let held;
   function readAfresh(db, env, at) {
     const entry = { env, at, health: checkSchemaHealth(db) };
@@ -1063,10 +1073,11 @@ function createSchemaHealthMemo(recheckMs) {
       if (shared === void 0 || shared.env !== env || at - shared.at >= recheckMs || !reuseMismatch && shared.state === "mismatch") {
         return readAfresh(db, env, at);
       }
-      return shared.health.catch(() => {
+      const rereadAfresh = () => {
         if (held === shared) held = void 0;
         return readAfresh(db, env, at);
-      });
+      };
+      return settleWithin(shared.health, Math.max(1, shared.at + settleMs - at)).then((health) => health ?? rereadAfresh(), rereadAfresh);
     }
   };
 }

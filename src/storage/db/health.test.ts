@@ -361,6 +361,37 @@ describe("createSchemaHealthMemo()", () => {
     expect((await memo.read(database, env, 1, true)).state).toBe("match");
     expect(reads).toEqual([RECORDED_FINGERPRINT_SELECT, RECORDED_FINGERPRINT_SELECT, INVENTORY_SELECT]);
   });
+
+  it("reads afresh once a reused read has not settled by the settle deadline", async () => {
+    const stalled = heldOpen(db([{ fingerprint: USERS_FINGERPRINT }]));
+    const database = db([{ fingerprint: USERS_FINGERPRINT }]);
+    const memo = createSchemaHealthMemo(100, 20);
+    const env = {};
+
+    void memo.read(stalled.db, env, 0, false);
+    expect([(await memo.read(database, env, 1, false)).state, stalled.prepared, fingerprintReads(database.reads)]).toEqual([
+      "match",
+      [RECORDED_FINGERPRINT_SELECT],
+      1,
+    ]);
+    expect((await memo.read(database, env, 2, false)).state).toBe("match");
+    expect(fingerprintReads(database.reads)).toBe(1);
+  });
+
+  it("shares a reused read that settles before the settle deadline", async () => {
+    const pending = heldOpen(db([{ fingerprint: USERS_FINGERPRINT }]));
+    const memo = createSchemaHealthMemo(100, 1_000);
+    const env = {};
+
+    const first = memo.read(pending.db, env, 0, false);
+    const reused = memo.read(pending.db, env, 1, false);
+    pending.release();
+    expect([(await first).state, (await reused).state, pending.prepared]).toEqual([
+      "match",
+      "match",
+      [RECORDED_FINGERPRINT_SELECT, INVENTORY_SELECT],
+    ]);
+  });
 });
 
 describe("buildSchemaHealthCheck() and buildSchemaHealthMonitor() over one memo", () => {
