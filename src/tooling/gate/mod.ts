@@ -45,6 +45,7 @@ export {
   createNamespaceGraphStep,
   createNoBuildStep,
   createPackagingStep,
+  createPlaywrightProjectStep,
   createReachableFilesStep,
   createSecretsBoundaryStep,
   createSecretsConfigStep,

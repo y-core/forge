@@ -169,6 +169,8 @@ export interface CloudflareWorkerStepOptions {
   browser?: boolean;
   /** Whether to emit the scheduled-tier `test:workerd` row. Defaults to `false`. */
   workerd?: boolean;
+  /** Whether to emit the scheduled-tier row for one Playwright project, `integration` under `true`. Defaults to `false`. */
+  integration?: boolean | { project?: string; label?: string };
   /** Omit to emit no JSX-pragma row. */
   jsx?: Omit<Partial<JsxCheckOptions>, "root">;
   /** Omit to emit no SSR-boundary row: which directories are browser-only is a repository's own rule. */

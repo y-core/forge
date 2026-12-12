@@ -37,9 +37,9 @@ client task-forge (Task Forge)
   post-logout URIs: https://task-forge.devbox.test:8443/
   access: invite only
 set AUTH_CLIENT_SECRET in .forge/secrets/provided.json
-configure the app:
-  clientId: "0193c1d2-7a4e-7000-8000-4b1f2e3d4c5a" in its AuthRelyingOptions
-  clientSecret: (c) => c.env.AUTH_CLIENT_SECRET
+configure the app, in its createAuthRelying options:
+  clientId: "0193c1d2-7a4e-7000-8000-4b1f2e3d4c5a"
+  clientSecret: (env) => env.AUTH_CLIENT_SECRET
   an AUTH service binding to the auth host's back-channel entrypoint
 ```
 

@@ -38,6 +38,7 @@ import {
   createLintStep,
   createMarkdownStep,
   createModernCssStep,
+  createPlaywrightProjectStep,
   createSecretsBoundaryStep,
   createSecretsConfigStep,
   createServiceWorkerStep,
@@ -169,6 +170,12 @@ function listBesideVendor(root: string, vendorDir: string): string[] {
     .map((entry) => (parent === "." ? entry.name : `${parent}/${entry.name}`))
     .filter((path) => path !== vendorDir)
     .sort();
+}
+
+function resolveIntegrationProject(integration: CloudflareWorkerStepOptions["integration"]): { project: string; label?: string } | undefined {
+  if (integration === undefined || integration === false) return undefined;
+  if (integration === true) return { project: "integration" };
+  return { project: integration.project ?? "integration", ...(integration.label === undefined ? {} : { label: integration.label }) };
 }
 
 /** The step table every Cloudflare Worker app in this fleet shares, by tier. @public */
@@ -328,10 +335,11 @@ export function createCloudflareWorkerSteps(options: CloudflareWorkerStepOptions
   const devTrees = { root, ...(options.workerConfig === undefined ? {} : { workerConfig: options.workerConfig }), packages: [PACKAGE] };
   steps.push(createDevBoundaryStep({ ...devTrees, relaxAlias: RELAX_ALIAS }));
   steps.push(createDeployUnarmedStep({ root, ...(options.workerConfig === undefined ? {} : { workerConfig: options.workerConfig }) }));
+  const integration = resolveIntegrationProject(options.integration);
   const declaredSources = [
     ...sources,
     ...(options.configFiles === false ? [] : ["config/"]),
-    ...(options.browser === true ? ["playwright.config.ts"] : []),
+    ...(options.browser === true || integration !== undefined ? ["playwright.config.ts"] : []),
   ];
   steps.push(createDeclaredImportsStep({ root, sources: declaredSources }));
   if (options.configFiles !== false) steps.push(createConfigFileStep({ root, baseline: true }));
@@ -351,6 +359,7 @@ export function createCloudflareWorkerSteps(options: CloudflareWorkerStepOptions
       createDevBundleStep(devTrees),
       ...(options.browser === true ? [createBrowserStep()] : []),
       ...(options.workerd ? [createWorkerdStep()] : []),
+      ...(integration === undefined ? [] : [createPlaywrightProjectStep(integration)]),
     ],
   };
 }

@@ -396,6 +396,11 @@ cross-engine row (§1g) — and the rows that judge a finished change, among the
 session ([`AGENT_EVALS.md`][ae-2b] §2b). `test` covers every co-located suite that judges nothing external — `src/` and `warden/src/` — so `unit`
 runs those alone and the workerd set is reached only through its own step (§1f).
 
+**A Playwright project other than an engine set is a `scheduled` row of its own.** `createPlaywrightProjectStep` builds it, and the Worker
+preset's `integration` option places it after the workerd row. Such a suite drives a browser through the Playwright server, so it is heavy by
+[`TESTING.md`][t-6c] §6c's line, and no lower tier runs it. The builder refuses `chromium`, `firefox`, `webkit` and `workerd` in any letter case,
+so an engine set never runs under a second label.
+
 **forge's tag runs `unit` on the remote, not `scheduled`**: `forge release` runs `verify:scheduled` locally and refuses to tag a tree it has not
 passed ([`TESTING.md`][t-6c] §6c). A tag pushed by hand or past `--allow-unverified` reaches no runtime suite.
 

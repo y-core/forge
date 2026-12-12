@@ -356,6 +356,28 @@ export function createCrossEngineStep(options: PlaywrightStepOptions = {}): Comm
   };
 }
 
+const OWN_BUILDER_PROJECTS = new Set(["chromium", "firefox", "webkit", "workerd"]);
+
+const PROJECT_NAME = /^[a-z][a-z0-9-]*$/i;
+
+/** `playwright test --project=<project>` under node, behind the Playwright server, always run whole; throws on a project with its own builder or a name that is not a plain identifier. @public */
+export function createPlaywrightProjectStep(options: PlaywrightStepOptions & { project: string; label?: string }): CommandStep {
+  const { project } = options;
+  if (OWN_BUILDER_PROJECTS.has(project.toLowerCase())) {
+    throw new Error(`createPlaywrightProjectStep: project "${project}" has its own builder; use it instead`);
+  }
+  if (!PROJECT_NAME.test(project)) {
+    throw new Error(`createPlaywrightProjectStep: project "${project}" is not a plain identifier: a letter, then letters, digits or hyphens`);
+  }
+  return {
+    label: options.label ?? `test:${project}`,
+    tail: 120,
+    cmd: ["playwright", "test", `--project=${project}`],
+    ...resolveRequires(options.requires, options.requires === undefined ? createBrowserRequirement(PRIMARY_SERVER) : undefined),
+    results: PLAYWRIGHT_RESULTS,
+  };
+}
+
 /** `playwright test --project=workerd` over `sources` (default every spec the project matches), behind the workerd runtime, always run whole. @public */
 export function createWorkerdStep(
   options: { hint?: string; leavesNoTemp?: boolean; sources?: readonly string[] } & PlaywrightStepOptions = {},

@@ -1723,7 +1723,8 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   an app as an `AuthIssuerClientSummary` (id, slug, name, `disabledAt`, `access`), never its secret hashes, and the app page reads
   `previousSecretLive` rather than the previous hash.
 - **`forge auth client add|update|rotate|disable`** registers an app on the auth host's D1, locally or with `--target remote`, and sets the app's
-  client secret through `forge cf secret set` without ever printing it; `rotate` keeps the previous secret valid until
+  client secret through `forge cf secret set` without ever printing it. `add` prints the `clientId` and `clientSecret: (env) => env.<NAME>` lines
+  to paste into the app's `createAuthRelying` options. `rotate` keeps the previous secret valid until
   `rotate --retire-previous`, and that and `disable` ask first. It and the admin pages check one set of registration rules: a slug of lowercase letters, digits and
   inner hyphens up to 64 characters, a name up to 100, and at most 10 exact https URIs of up to 2048 characters per list. `update` replaces a
   client's redirect and post-logout URIs as a pair, its `--policy` and `--default-role`, or both, keeping its id and secret.
@@ -1922,6 +1923,12 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   owns its module; any statement other than a named re-export; and, unpublished, an outside importer that skips it for a file it owns, or
   no outside importer at all
   (`src/tooling/gate/README.md` "Holding each barrel to its own files", `FORGE_STRUCTURE.md` §11c).
+- **`createPlaywrightProjectStep({ project, label? })` in `@y-core/forge/tooling/gate` runs one Playwright project of an app's own** as
+  `playwright test --project=<project>`, behind the Playwright server, under the label `test:<project>` unless `label` names another. It refuses
+  `chromium`, `firefox`, `webkit` and `workerd`, which have their own builders, and a name that is not a letter followed by letters, digits or
+  hyphens. `CloudflareWorkerStepOptions.integration` places that row on `scheduled` alone, after `test:workerd`: `true` runs the project
+  `integration`, and `{ project, label }` names another (`src/tooling/gate/README.md` "Running a Playwright project of your own",
+  `TEST_RUNNERS.md` §6).
 
 ### Changed
 

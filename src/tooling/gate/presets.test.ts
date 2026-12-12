@@ -430,6 +430,38 @@ describe("createCloudflareWorkerSteps() — the workerd row", () => {
   });
 });
 
+describe("createCloudflareWorkerSteps() — the integration row", () => {
+  it("puts test:integration on the scheduled tier alone, after the workerd row", () => {
+    const tiers = appSteps({ browser: true, workerd: true, integration: true });
+
+    expect(entriesOf(tiers.scheduled)).toEqual([{ tier: "runtime" }, "validate-dev-bundle", "test:browser", "test:workerd", "test:integration"]);
+    for (const tier of ["static", "unit", "runtime"] as const) expect(entriesOf(tiers[tier])).not.toContain("test:integration");
+  });
+
+  it("runs the integration Playwright project behind the Playwright server under integration: true", () => {
+    const row = workerRows({ integration: true }).at(-1);
+
+    expect(row !== undefined && !isCheckStep(row) ? row.cmd : undefined).toEqual(["playwright", "test", "--project=integration"]);
+    expect((row === undefined ? [] : listRequirements(row))[0]?.probe).toBeFunction();
+  });
+
+  it("honors the object form's project and label", () => {
+    const row = workerRows({ integration: { project: "two-workers", label: "test:pair" } }).at(-1);
+
+    expect(row?.label).toBe("test:pair");
+    expect(row !== undefined && !isCheckStep(row) ? row.cmd : undefined).toEqual(["playwright", "test", "--project=two-workers"]);
+  });
+
+  it("defaults the object form to the integration project", () => {
+    expect(workerRows({ integration: {} }).at(-1)?.label).toBe("test:integration");
+  });
+
+  it("omits the row unless the opt-in is taken", () => {
+    expect(labelsOf(workerRows())).not.toContain("test:integration");
+    expect(labelsOf(workerRows({ integration: false }))).not.toContain("test:integration");
+  });
+});
+
 describe("createCloudflareWorkerSteps() — the db rows", () => {
   it("emits the digests row on static, and the lint, replay and row-types rows on runtime, behind the installed runtime", () => {
     const tiers = appSteps({ db: true });
@@ -1769,6 +1801,13 @@ describe("createCloudflareWorkerSteps() — watches", () => {
       "package.json",
       "tsconfig*.json",
     ]);
+  });
+
+  it("watches `playwright.config.ts` in the declared-imports row under integration, once beside browser: true", () => {
+    const underBrowser = watchesOf(workerRows({ browser: true }))["validate-declared-imports"];
+
+    expect(watchesOf(workerRows({ integration: true }))["validate-declared-imports"]).toEqual(underBrowser);
+    expect(watchesOf(workerRows({ browser: true, integration: true }))["validate-declared-imports"]).toEqual(underBrowser);
   });
 
   it("leaves the vendor row undeclared for a vendor tree directly under the root too, since it reads the tsconfig extends chain", () => {

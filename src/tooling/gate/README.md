@@ -74,13 +74,13 @@ Each script is a tier. In a table built from a preset, each tier runs everything
 | Writing, between checkpoints | `bun run verify:static` | Every row that judges the source rather than running it |
 | Closing a task, before review | `bun run verify:unit` | Every row that runs the code and needs nothing installed beyond your dependencies |
 | Closing an epic | `bun run verify` | The runtime rows — the database rows — over your pending changes. No Playwright spec |
-| Tagging a release, and the daily cron run | `bun run verify:scheduled` | Every runtime row whole, the browser set on Chromium (and on Firefox and WebKit where you added `createCrossEngineStep()`), the workerd set, and the rows that judge a finished change: the deployed bundle |
+| Tagging a release, and the daily cron run | `bun run verify:scheduled` | Every runtime row whole, the browser set on Chromium (and on Firefox and WebKit where you added `createCrossEngineStep()`), the workerd set, your own Playwright project where you set `integration` ([Running a Playwright project of your own](#running-a-playwright-project-of-your-own)), and the rows that judge a finished change: the deployed bundle |
 
-[`TESTING.md`][t-apps-6a] §6a's lines decide which tier a row belongs to. **A heavy row runs at `scheduled`**, by the rule in the library
-canon's [`TESTING.md`][t-6c] §6c, and every Playwright row is a heavy row: the browser set on each engine, and the workerd set. The cron run's
-`verify:scheduled`, or the run before a tag, therefore catches a broken page or a request that workerd mishandles, not the run at an epic's close.
-To confirm a UI change in a browser before then, run the one spec that covers it, `bun run test:browser -- <spec>`, never the whole set. `forge
-verify --list` prints the rows that a tier resolves to.
+[`TESTING.md`][t-apps-6a] §6a's lines decide which tier a row belongs to. **A heavy row runs at `scheduled`**, by the rule in the library canon's
+[`TESTING.md`][t-6c] §6c, and every Playwright row is a heavy row: the browser set on each engine, the workerd set, and your own project's row. The
+cron run's `verify:scheduled`, or the run before a tag, therefore catches a broken page or a request that workerd mishandles, not the run at an
+epic's close. To confirm a UI change in a browser before then, run the one spec that covers it, `bun run test:browser -- <spec>`, never the whole
+set. `forge verify --list` prints the rows that a tier resolves to.
 
 **At `runtime`, a runtime row runs only as much as your pending changes need**, as the next section explains. At `scheduled`, every row runs whole.
 
@@ -141,7 +141,7 @@ row first in a table of your own: a type failure cascades into misleading lint a
 `typecheck:node` compiles `tsconfig.node.json`, the program for `tests/`. `typecheck:config` compiles `tsconfig.config.json`, the program for
 `config/`, `scripts/` and `playwright.config.ts` ([`CONFIG_BASELINE.md`][cb-1] §1). `createLibrarySteps` emits `typecheck` alone.
 
-`createBrowserStep`, `createWorkerdStep` and `createDbSteps` spawn something that a machine may not have
+`createBrowserStep`, `createPlaywrightProjectStep`, `createWorkerdStep` and `createDbSteps` spawn something that a machine may not have
 ([Requiring a tool that may be missing](#requiring-a-tool-that-may-be-missing)).
 
 **`leavesNoTemp: true` fails a spawned step that exits with anything in the `TMPDIR` that the gate gives it**, and the failure names each entry.
@@ -193,6 +193,7 @@ Most rows are opt-in, and each option is a question about your repository, not a
 | A library's `.tsx` compiled under a consumer's tsconfig | `jsx` | `validate-jsx`; an application states `jsxImportSource` once instead |
 | Cloned `.claude/` trees | `warden: true` | The `warden sync --check` row |
 | D1 schemas, Playwright specs, workerd specs | `db`, `browser`, `workerd` | The prerequisite-bearing rows: the database rows close `static` and follow `createTierRef("unit")` in `runtime`, and `test:browser` and `test:workerd` close `scheduled` |
+| A Playwright project of your own, such as an integration suite | `integration` | `test:<project>` after `test:workerd`, on `scheduled` alone ([Running a Playwright project of your own](#running-a-playwright-project-of-your-own)) |
 
 **Some rows have no opt-out**, because each guards something an app gets wrong without noticing: `validate-dev-boundary`,
 `validate-deploy-unarmed` and `validate-declared-imports` on `static`, and `validate-dev-bundle` on `scheduled`. Name the app's own dev-only code
@@ -689,6 +690,39 @@ export default defineConfig({
 
 Every spec runs on both engines: an application's cross-engine run is the whole browser set on each engine, never a subset
 ([`TESTING.md`][t-apps-6e] §6e).
+
+---
+
+## Running a Playwright project of your own
+
+A suite that is not an engine run, such as an integration suite across two Workers, is a Playwright project of its own. Declare the project in
+your `playwright.config.ts`, and name it to the preset:
+
+```ts
+import { createCloudflareWorkerSteps } from "@y-core/forge/tooling/gate";
+
+createCloudflareWorkerSteps({ browser: true, integration: true })
+```
+
+`integration: true` adds the row `test:integration`, which spawns `playwright test --project=integration`. **The row closes `scheduled`, after
+`test:workerd`, and no lower tier runs it**, so only `verify:scheduled` runs your suite. To run another project, pass
+`integration: { project: "e2e" }`; the label is `test:<project>` unless you pass `label`. The option also adds `playwright.config.ts` to the files
+`validate-declared-imports` reads, as `browser: true` does.
+
+**Outside the preset, build the row with `createPlaywrightProjectStep({ project })`** and merge it into the tier you choose:
+
+```ts
+import { createCloudflareWorkerSteps, createPlaywrightProjectStep, mergeTiers } from "@y-core/forge/tooling/gate";
+
+mergeTiers(createCloudflareWorkerSteps(), { scheduled: [createPlaywrightProjectStep({ project: "integration" })] })
+```
+
+**The row requires the Playwright server, as `test:browser` does**, and spawns the installed `playwright test` the same way
+([Requiring a tool that may be missing](#requiring-a-tool-that-may-be-missing)). Pass `requires` to replace the requirement, or `null` to drop it.
+
+**A project with its own builder is refused**: `chromium`, `firefox`, `webkit` and `workerd`, in any letter case, since Playwright matches
+project names case-insensitively. So is a name that is not a letter followed by letters, digits or hyphens. The builder throws
+when the table is built, so `verify` stops before any row runs.
 
 ---
 

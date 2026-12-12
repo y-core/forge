@@ -70,9 +70,9 @@ function describeClient(client: ClientReport): string[] {
 
 function configureLines(client: ClientReport, delivery: ClientSecretDelivery): string[] {
   return [
-    "configure the app:",
-    `  clientId: "${client.id}" in its AuthRelyingOptions`,
-    `  clientSecret: (c) => c.env.${delivery.secretName}`,
+    "configure the app, in its createAuthRelying options:",
+    `  clientId: "${client.id}"`,
+    `  clientSecret: (env) => env.${delivery.secretName}`,
     "  an AUTH service binding to the auth host's back-channel entrypoint",
   ];
 }

@@ -94,7 +94,9 @@ describe("forge auth client add", () => {
     expect(id).toBeDefined();
     expect((row?.id ?? []).map((byte) => byte.toString(16).padStart(2, "0")).join("")).toBe((id ?? "").replaceAll("-", ""));
     expect(printed).toContain("set AUTH_CLIENT_SECRET in .forge/secrets/provided.json");
-    expect(printed).toContain(`clientId: "${id}"`);
+    expect(cli.out.join("\n")).toContain(
+      ["configure the app, in its createAuthRelying options:", `  clientId: "${id}"`, "  clientSecret: (env) => env.AUTH_CLIENT_SECRET"].join("\n"),
+    );
     expect(cli.out.join("\n").split("\n")[0]).toBe("added notes on app-db (local)");
   });
 

@@ -49,6 +49,7 @@ import {
   createNoBuildStep,
   deriveNamespaceWatches,
   createPackagingStep,
+  createPlaywrightProjectStep,
   PRIMARY_SERVER,
   createSecretsBoundaryStep,
   deriveSourceWatches,
@@ -326,6 +327,52 @@ describe("createBrowserStep() — its command and requirement", () => {
 
     expect(createBrowserStep({ requires }).requires).toBe(requires);
   });
+});
+
+describe("createPlaywrightProjectStep()", () => {
+  it("spawns the installed binary under node over the named project alone", () => {
+    expect(createPlaywrightProjectStep({ project: "integration" }).cmd).toEqual(["playwright", "test", "--project=integration"]);
+  });
+
+  it("never routes through a resolver that could fetch a binary from the registry", () => {
+    expect(createPlaywrightProjectStep({ project: "integration" }).cmd).not.toContain("bunx");
+  });
+
+  it("carries the primary Playwright server's requirement when the caller states none", () => {
+    const [requirement] = listRequirements(createPlaywrightProjectStep({ project: "integration" }));
+
+    expect(requirement?.tool).toBe(listRequirements(createBrowserStep())[0]?.tool);
+    expect(requirement?.probe).toBeFunction();
+  });
+
+  it("carries the requirement the caller states over its own", () => {
+    const requires = { tool: "Playwright server", hint: "start the sidecar" };
+
+    expect(createPlaywrightProjectStep({ project: "integration", requires }).requires).toBe(requires);
+  });
+
+  it("labels the row test:<project> unless a label is given", () => {
+    expect(createPlaywrightProjectStep({ project: "integration" }).label).toBe("test:integration");
+    expect(createPlaywrightProjectStep({ project: "integration", label: "test:two-workers" }).label).toBe("test:two-workers");
+  });
+
+  it("reports through Playwright's JSON results, keeps a 120-line tail and declares no watches", () => {
+    const step = createPlaywrightProjectStep({ project: "integration" });
+
+    expect([step.results, step.tail, step.watches]).toEqual([createBrowserStep().results, 120, undefined]);
+  });
+
+  for (const project of ["chromium", "firefox", "webkit", "workerd", "Chromium", "WEBKIT", "Workerd"]) {
+    it(`refuses the ${project} project, which has its own builder in any letter case`, () => {
+      expect(() => createPlaywrightProjectStep({ project })).toThrow(`project "${project}" has its own builder`);
+    });
+  }
+
+  for (const project of ["", "1st", "-x", "a b", "a/b", "--project=x", "a_b"]) {
+    it(`refuses ${JSON.stringify(project)}, which is not a plain identifier`, () => {
+      expect(() => createPlaywrightProjectStep({ project })).toThrow("is not a plain identifier");
+    });
+  }
 });
 
 describe("createBrowserRequirement() — no Playwright server named", () => {
