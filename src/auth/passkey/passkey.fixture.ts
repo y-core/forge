@@ -17,8 +17,7 @@ export interface PasskeyKeyPair {
   sign(data: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>>;
 }
 
-/** What one authenticator-data blob declares. @internal */
-export interface AuthenticatorDataFixture {
+interface AuthenticatorDataFixture {
   readonly rpId: string;
   readonly flags: number;
   readonly signCount?: number;
@@ -26,8 +25,7 @@ export interface AuthenticatorDataFixture {
   readonly cosePublicKey?: Uint8Array<ArrayBuffer>;
 }
 
-/** What one registration ceremony fixture declares. @internal */
-export interface PasskeyRegistrationFixture {
+interface PasskeyRegistrationFixture {
   readonly key: PasskeyKeyPair;
   readonly rpId: string;
   readonly origin: string;
@@ -41,8 +39,7 @@ export interface PasskeyRegistrationFixture {
   readonly trailing?: Uint8Array<ArrayBuffer>;
 }
 
-/** What one authentication ceremony fixture declares. @internal */
-export interface PasskeyAssertionFixture {
+interface PasskeyAssertionFixture {
   readonly key: PasskeyKeyPair;
   readonly rpId: string;
   readonly origin: string;

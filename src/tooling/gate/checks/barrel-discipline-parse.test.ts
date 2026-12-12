@@ -7,6 +7,7 @@ import {
   findSymbolOrigin,
   validateBarrelNames,
   validateBarrelSources,
+  validateBarrelStatements,
   validateSharedSymbols,
   validateUnpublishedBarrel,
 } from "./barrel-discipline-parse";
@@ -326,5 +327,72 @@ describe("validateUnpublishedBarrel()", () => {
 
   it("passes a barrel every outside importer reaches through itself", () => {
     expect(validateUnpublishedBarrel(barrel, [{ file: "src/a/x.ts", line: 1, target: barrel }])).toEqual([]);
+  });
+});
+
+describe("validateBarrelStatements()", () => {
+  const barrel = "src/p/mod.ts";
+  const judge = (source: string) => validateBarrelStatements(barrel, source).map((f) => [f.line, f.message.split(" — ")[0]]);
+
+  it("fails an empty re-export clause, which loads its file for the side effect as an import would", () => {
+    expect(judge('export { a } from "./a";\nexport {} from "./x";\nexport type {} from "./y";\n').map(([line]) => line)).toEqual([2, 3]);
+  });
+
+  it("passes named and type re-exports, a multi-line clause, comments, and a star it leaves to validate-exports", () => {
+    const source = [
+      "// the surface",
+      'export { a, b as c } from "./a";',
+      "export type { A } from './types';",
+      "export {",
+      "  d,",
+      "  type D,",
+      '} from "./d"',
+      'export * from "./e";',
+      "",
+    ].join("\n");
+
+    expect(validateBarrelStatements(barrel, source)).toEqual([]);
+  });
+
+  it("fails a side-effect import, an import, and a call, each at its line", () => {
+    const source = ['import "./client";', 'import { register } from "./register";', "", "register(1);", 'export { a } from "./a";', ""].join("\n");
+
+    expect(judge(source)).toEqual([
+      [1, 'holds `import "./client";`, which is not a re-export'],
+      [2, 'holds `import { register } from "./register";`, which is not a re-export'],
+      [4, "holds `register(1);`, which is not a re-export"],
+    ]);
+  });
+
+  it("fails a multi-line declaration once, at its first line, whatever its body holds", () => {
+    const source = [
+      'export { a } from "./a";',
+      "",
+      "export function f(): string {",
+      "  const pattern = /[{(]/;",
+      "",
+      '  return `${"}"} export { x } from "./x"`;',
+      "}",
+      "",
+      "const g = {",
+      "  h: 1,",
+      "};",
+      "",
+    ].join("\n");
+
+    expect(judge(source).map(([line]) => line)).toEqual([3, 9]);
+  });
+
+  it("fails a local export clause and an `export default`, which re-export nothing", () => {
+    const source = ['import { a } from "./a";', "export { a };", "export default a;", ""].join("\n");
+
+    expect(judge(source).map(([line]) => line)).toEqual([1, 2, 3]);
+  });
+
+  it("fails a statement indented after a semicolon, and cuts a long one to sixty characters", () => {
+    const long = `  register(${"x".repeat(80)});`;
+    const [finding] = validateBarrelStatements(barrel, `export { a } from "./a";\n${long}\n`);
+
+    expect([finding?.line, finding?.message.split(" — ")[0]]).toEqual([2, `holds \`register(${"x".repeat(48)}...\`, which is not a re-export`]);
   });
 });

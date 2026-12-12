@@ -20,8 +20,7 @@ import type { AuthBackChannelClient, AuthBackChannelClientOptions, AuthBackChann
 /** The `auth/relying` logger every relying-party builder falls back to when it is passed no `logger`. @internal */
 export const relyingFallbackLogger = createLogger("auth/relying");
 
-/** How long one back-channel call may take, answer included, before the app treats the auth host as down. @internal */
-export const AUTH_BACK_CHANNEL_TIMEOUT_MS = 5_000;
+const AUTH_BACK_CHANNEL_TIMEOUT_MS = 5_000;
 
 const TIMEOUT_MIN_MS = 100;
 

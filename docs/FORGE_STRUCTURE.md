@@ -40,7 +40,7 @@ audience: internal
 - §11 Exports are named and imported by name: which defaults stand, and why source imports no module whole
 - §11a An unused export fails the gate: what counts as a use, what is exempt, and the opt-out marker
 - §11b The unused-exports baseline only tightens: who writes it, and why a stale entry fails
-- §11c A barrel re-exports only its own files: which files a barrel owns, one name and one barrel per symbol, and the unpublished barrel
+- §11c A barrel re-exports only its own files: no code, which files it owns, one name and one barrel per symbol, and the unpublished barrel
 - §11d A file no entry point reaches fails: the entry points and where each is declared, and the opt-out marker
 
 ---
@@ -316,6 +316,11 @@ the backlog, and a reviewer reads a regenerated baseline as an addition.
 owns the files under its directory that no deeper `mod.ts` claims: the owner of a file is the barrel whose directory is the longest prefix of its
 path.
 
+<!-- rule:forge-barrel-reexports-only --> A reader takes a barrel for a list of names. An import, a declaration, a local `export { … }`, an
+`export default` or a call in it is code that runs for every importer of the subpath, out of that reader's sight. So the step fails each such
+statement at its first line, and the fix is to move it to a file the barrel re-exports. A side effect moves with it: the barrel re-exports a name
+from the file that holds it, so importing the subpath still runs it, and `package.json` `sideEffects` names that file beside the barrel.
+
 <!-- rule:forge-barrel-own-files --> A barrel that passes on another namespace's file publishes that namespace's names under its own subpath. A
 consumer then cannot tell which namespace a name belongs to, and the owner cannot change it without breaking the borrower. So the step follows each
 name a barrel exports back to its origin, through `export … from`, an import that a local `export { … }` passes on, and `export default <name>`.
@@ -341,8 +346,7 @@ whose files other namespaces import directly does not fail: inside forge, a name
 
 **What the step does not judge.** A barrel's own star re-export is skipped here, because [`NAMESPACE_DESIGN.md`][nd-1b] §1b bans it and
 `validate-exports` holds that ban. A star re-export in one of the barrel's own files is followed instead, so a name it passes on from a file the
-barrel does not own fails as if it were passed on by name. A barrel's own `import` statements and code are outside the step, which reads only
-what a barrel exports.
+barrel does not own fails as if it were passed on by name.
 
 `src/tooling/gate/checks/barrel-discipline.ts` and `barrel-discipline-parse.ts` own the rule as enforced ([`SOURCE_OF_TRUTH.md`][sot-2b] §2b).
 

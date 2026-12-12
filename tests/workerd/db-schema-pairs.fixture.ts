@@ -1,9 +1,8 @@
 import fc from "fast-check";
 
-export type PairType = "TEXT" | "INTEGER";
+type PairType = "TEXT" | "INTEGER";
 
-/** One column besides the `id INTEGER PRIMARY KEY` every table opens with. */
-export interface PairColumn {
+interface PairColumn {
   name: string;
   type: PairType;
   notNull: boolean;
@@ -14,22 +13,19 @@ export interface PairColumn {
   generated: null | { source: string; stored: boolean };
 }
 
-/** A table, with how many rows the before state loads into it. */
-export interface PairTable {
+interface PairTable {
   name: string;
   columns: PairColumn[];
   rows: number;
 }
 
-/** A view selecting plain columns of one table. */
-export interface PairView {
+interface PairView {
   name: string;
   table: string;
   columns: string[];
 }
 
-/** A declared schema, tables in dependency order. */
-export interface PairSchema {
+interface PairSchema {
   tables: PairTable[];
   views: PairView[];
 }
@@ -42,8 +38,7 @@ export interface SchemaPair {
   operations: string[];
 }
 
-/** The pool's one identifier that is an SQL keyword, so every statement touching it has to quote it. */
-export const KEYWORD_NAME = "select";
+const KEYWORD_NAME = "select";
 
 const TABLES = ["posts", "tags", "users", "notes", "events", "items", "orders", "pages"] as const;
 const COLUMNS = ["title", "body", "score", "rank", "label", "kind", "state", "slug", "note", KEYWORD_NAME] as const;
@@ -384,8 +379,7 @@ export function renderSchema(schema: PairSchema): string {
   return `${[...tables, ...indexes, ...views].join("\n")}\n`;
 }
 
-/** Each table's rows, `id` 1 to n, every plain value distinct and non-NULL and every reference an existing parent `id`. */
-export function rowsFor(schema: PairSchema): Record<string, Record<string, string | number>[]> {
+function rowsFor(schema: PairSchema): Record<string, Record<string, string | number>[]> {
   const counts = new Map(schema.tables.map((table) => [table.name, table.rows]));
   return Object.fromEntries(
     schema.tables.map((table) => [

@@ -13,4 +13,5 @@ const app = createIssuerApp();
 export default { fetch: (request: Request, env: IssuerEnv, ctx: ExecutionContext): Promise<Response> => app.fetch(request, env, ctx) };
 
 /** The back channel's entrypoint, which only an app's `AUTH` service binding reaches. */
+/* dead-code-allow: unused-export — workerd loads it by name, as the `entrypoint` the apps' wrangler.jsonc service bindings name */
 export const AuthBackChannel = createAuthBackChannelEntrypoint(WorkerEntrypoint<IssuerEnv>, backChannel);

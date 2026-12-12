@@ -142,8 +142,7 @@ export async function mintAuthSessionRotation(
   return { rotation: { replaces: await tokenHash(previous), tokenHash: await tokenHash(token) }, apply };
 }
 
-/** Moves the row `session` names onto a new token, recording `stepUp` where given, and rotates the session id. @internal */
-export async function rotateAuthSession(
+async function rotateAuthSession(
   session: Session,
   sessions: Pick<AuthSessionStore, "rotate">,
   stepUp?: AuthSessionStepUp,

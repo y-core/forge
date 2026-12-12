@@ -16,8 +16,7 @@ const validationSource = join(import.meta.dir, "../../validation/validation.ts")
 const baseSchema = join(import.meta.dir, "../../auth/schema.sql");
 const issuerSchema = join(import.meta.dir, "../../auth/issuer/schema.sql");
 
-/** The D1 id the auth host's fixture config names, which a `--target remote` query is addressed by. */
-export const AUTH_DB_ID = "0f8c2a5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a";
+const AUTH_DB_ID = "0f8c2a5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a";
 
 const roots: string[] = [];
 

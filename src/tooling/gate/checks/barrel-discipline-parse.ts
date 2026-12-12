@@ -212,6 +212,45 @@ function specifierFinding(surface: BarrelSurface, entry: BarrelEntry, barrels: r
   );
 }
 
+const REEXPORT_STATEMENT = /\bexport\s+(?:type\s*)?(?:\{[^{}]*[A-Za-z_$][^{}]*\}|\*(?:\s*as\s+[A-Za-z_$][\w$]*)?)\s*from\s*(["'])[^"'\n]*\1\s*;?/g;
+
+const OPENERS = new Set(["(", "[", "{"]);
+
+const CLOSERS = new Set([")", "]", "}"]);
+
+function statementStarts(code: string): number[] {
+  const starts: number[] = [];
+  let depth = 0;
+  let lastAtTop = ";";
+  let atLineStart = true;
+  for (let index = 0; index < code.length; index++) {
+    const char = code[index] ?? "";
+    if (char === "\n") atLineStart = true;
+    if (/\s/.test(char)) continue;
+    const unindented = index === 0 || code[index - 1] === "\n";
+    if (depth === 0 && atLineStart && (unindented || lastAtTop === ";" || lastAtTop === "}")) starts.push(index);
+    atLineStart = false;
+    if (OPENERS.has(char)) depth++;
+    else if (CLOSERS.has(char)) depth = Math.max(0, depth - 1);
+    if (depth === 0) lastAtTop = char;
+  }
+  return starts;
+}
+
+/** Rule 5: each statement in a barrel that is not a re-export — an import, a declaration, a local export clause or a side effect. @internal */
+export function validateBarrelStatements(barrel: string, source: string): Finding[] {
+  const residue = blankSourceLiterals(source).replace(REEXPORT_STATEMENT, (statement) => statement.replace(/[^\n]/g, " "));
+  return statementStarts(residue).map((index) => {
+    const line = findLineAtIndex(source, index);
+    const text = (source.split("\n")[line - 1] ?? "").trim();
+    const shown = text.length > 60 ? `${text.slice(0, 57)}...` : text;
+    return createFailure(
+      `holds \`${shown}\`, which is not a re-export — a barrel holds only \`export { … } from\` and \`export type { … } from\` statements; move the code to a file the barrel re-exports`,
+      { file: barrel, line },
+    );
+  });
+}
+
 /** Rule 1: each re-export site whose file, or whose name's origin, lies outside the barrel's own namespace. @internal */
 export function validateBarrelSources(surface: BarrelSurface, barrels: readonly string[]): Finding[] {
   const findings: Finding[] = [];

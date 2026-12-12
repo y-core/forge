@@ -17,7 +17,7 @@ export const REDIRECT_URI = "https://notes.example.test/auth/callback";
 /** What a host's `WorkerEntrypoint` hands every call; the fixture's flushes are dropped. @internal */
 export const CALL: AuthBackChannelCall = { env: {}, waitUntil() {} };
 
-export interface BindingClient {
+interface BindingClient {
   readonly client: AuthClient;
   readonly secret: string;
   readonly previousSecret: string;

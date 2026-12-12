@@ -75,7 +75,7 @@ const unitBlocks: fc.Arbitrary<string[]> = fc.oneof(
   fc.array(text, { minLength: 1, maxLength: 4 }).map((items) => items.map((item) => `- ${item}\n`)),
 );
 
-export interface StructuredMarkdown {
+interface StructuredMarkdown {
   units: string[];
   md: string;
 }

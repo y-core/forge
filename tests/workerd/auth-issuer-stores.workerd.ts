@@ -12,7 +12,7 @@ import { createAuthSessionStore } from "../../src/auth/stores/sessions";
 import { createD1Client } from "../../src/storage/db/client";
 import type { D1Client, SqlFragment } from "../../src/storage/db/types";
 import { convertUuidToBytes, createUuidv7Bytes, generateUuidv7 } from "../../src/storage/db/uuid";
-import { explainPlan, hasIndexLookup, hasTableScan } from "../../src/testing/d1/mod";
+import { explainPlan, hasIndexLookup, hasTableScan } from "../../src/testing/d1/plan";
 import type { TestD1 } from "../../src/testing/d1/types";
 import { insertSession, openAuthD1, signedUp, tokenHash } from "./auth-d1.fixture";
 

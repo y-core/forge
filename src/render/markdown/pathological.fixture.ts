@@ -1,8 +1,6 @@
-/** Where a pathological shape was taken from. */
-export type ShapeOrigin = "cmark" | "cmark-gfm" | "gfm-autolink" | "dialect";
+type ShapeOrigin = "cmark" | "cmark-gfm" | "gfm-autolink" | "dialect";
 
-/** An input family that a quadratic parser takes super-linear time on, generated from a repeat count. */
-export interface PathologicalShape {
+interface PathologicalShape {
   readonly name: string;
   readonly origin: ShapeOrigin;
   readonly generate: (count: number) => string;
@@ -25,8 +23,7 @@ function referenceCollisions(count: number): string {
   return rest.map((key) => `[${key}]: /url\n\n[${bad}]\n\n`).join("");
 }
 
-/** cmark's `test/pathological_tests.py` set, each scaled by its repeat count. */
-export const CMARK_SHAPES: readonly PathologicalShape[] = [
+const CMARK_SHAPES: readonly PathologicalShape[] = [
   { name: "nested strong emph", origin: "cmark", generate: (n) => "*a **a ".repeat(n) + "b" + " a** a*".repeat(n) },
   repeated("many emph closers with no openers", "cmark", "a_ "),
   repeated("many emph openers with no closers", "cmark", "_a "),
@@ -54,11 +51,9 @@ export const CMARK_SHAPES: readonly PathologicalShape[] = [
   { name: "nested inlines", origin: "cmark", generate: (n) => "*".repeat(n) + "a" + "*".repeat(n) },
 ];
 
-/** cmark-gfm's table shape from its `test/pathological_tests.py`. */
-export const GFM_TABLE_SHAPES: readonly PathologicalShape[] = [repeated("tables", "cmark-gfm", "aaa\rbbb\n-\v\n")];
+const GFM_TABLE_SHAPES: readonly PathologicalShape[] = [repeated("tables", "cmark-gfm", "aaa\rbbb\n-\v\n")];
 
-/** Autolink-literal inputs that make a scanner restart, rescan or trim per character. */
-export const GFM_AUTOLINK_SHAPES: readonly PathologicalShape[] = [
+const GFM_AUTOLINK_SHAPES: readonly PathologicalShape[] = [
   repeated("www prefixes", "gfm-autolink", "www."),
   repeated("failed www domains behind underscores", "gfm-autolink", "_www."),
   { name: "literals under an unclosed bracket", origin: "gfm-autolink", generate: (n) => "[ " + "a@b.co ".repeat(n) },
@@ -73,8 +68,7 @@ export const GFM_AUTOLINK_SHAPES: readonly PathologicalShape[] = [
   { name: "underscores in the domain", origin: "gfm-autolink", generate: (n) => "www." + "a_".repeat(n) + "b" },
 ];
 
-/** The dialect page shapes measured as quadratic in the micromark pipeline. */
-export const DIALECT_SHAPES: readonly PathologicalShape[] = [
+const DIALECT_SHAPES: readonly PathologicalShape[] = [
   repeated("quotes", "dialect", "> q\n\n"),
   repeated("callouts", "dialect", "> [!note] Callout\n> body line\n\n"),
   { name: "callout children", origin: "dialect", generate: (count) => "> [!note] T\n" + "> a\n>\n".repeat(count) },

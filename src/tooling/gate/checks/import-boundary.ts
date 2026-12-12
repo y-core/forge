@@ -6,10 +6,11 @@ import { featureGraph } from "../../curate/graph";
 import type { FeatureGraph, FeatureManifest } from "../../curate/types";
 import { createCheckResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
+import { resolveModuleResolution } from "./module-resolution";
 import { parseImports, publishedSubpaths, parseSpecifierPath } from "./namespace-graph-parse";
-import { importTargets, readPackageImports, unreadableImports } from "./package-imports";
+import { importTargets } from "./package-imports";
 import { collectFiles, isTestSource, misnamedPathEntry, resolveModuleFile, unresolvedSourceEntries } from "./source-scan";
-import { pathAliasTargets, readTsconfigPaths } from "./tsconfig-paths";
+import { pathAliasTargets } from "./tsconfig-paths";
 import type { ImportBoundaryCheckOptions, ImportRef, PackageImports, TsconfigPaths } from "./types";
 
 const MODULE_EXTENSIONS = [".ts", ".tsx"] as const;
@@ -139,17 +140,11 @@ export function checkImportBoundary(config: ImportBoundaryCheckOptions): CheckRe
         }),
       );
   if (misconfigured.length > 0) return createCheckResult(misconfigured, "");
-  const aliases = readTsconfigPaths(config.root);
-  if (!aliases.ok)
-    return createCheckResult(
-      [createFailure(aliases.error, { file: "tsconfig.json", detail: ["an alias the gate cannot read may cross a guarded tree unseen"] })],
-      "",
-    );
+  const resolution = resolveModuleResolution(config.root, {}, "cross a guarded tree");
+  if (!resolution.ok) return createCheckResult([resolution.error], "");
 
-  const imports = readPackageImports(config.root);
-  if (!imports.ok) return createCheckResult([unreadableImports(imports.error, "cross a guarded tree")], "");
-
-  const scope: CrossingScope = { guarded, published: listGuardedSubpaths({ ...config, guarded }), imports: imports.data, aliases: aliases.data };
+  const { imports, aliases } = resolution.data;
+  const scope: CrossingScope = { guarded, published: listGuardedSubpaths({ ...config, guarded }), imports, aliases };
   const dirs = guarded.map((dir) => `\`${dir}\``).join(", ");
   const named = crossings.map((crossing) => `\`${crossing}\``).join(", ");
   const boundary = `nothing outside ${dirs}${crossings.length === 0 ? "" : `, or the named crossing(s) ${named},`} may import from inside them at value`;

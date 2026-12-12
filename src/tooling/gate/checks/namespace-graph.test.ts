@@ -246,7 +246,7 @@ describe("checkNamespaceGraph() — the walk over a tree carrying a real violati
 
     expect([result.ok, result.findings.map((finding) => [finding.file, finding.message.slice(0, prefix.length), finding.detail])]).toEqual([
       false,
-      [["tsconfig.json", prefix, ["an alias the gate cannot read may hide a cross-namespace edge"]]],
+      [["tsconfig.json", prefix, ["an alias the gate cannot read may hide a cross-namespace edge unseen"]]],
     ]);
   });
 

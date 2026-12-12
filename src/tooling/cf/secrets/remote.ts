@@ -21,8 +21,7 @@ import { generateSecret } from "./random";
 import { BUILD_DEPLOY_STEP, pruneFlag, assessRemoteSecrets } from "./status";
 import type { SecretsPlan, SecretsPlanRow, SecretsTarget, SecretStatusReport, SecretsWriteFailure } from "./types";
 
-/** The most secrets Cloudflare takes in one bulk write. @internal */
-export const SECRETS_BULK_MAX = 100;
+const SECRETS_BULK_MAX = 100;
 
 const STUB_MODULE = "stub.js";
 const STUB_SOURCE = "export default { fetch() { return new Response(null, { status: 404 }); } };";

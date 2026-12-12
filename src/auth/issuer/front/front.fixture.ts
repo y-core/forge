@@ -50,8 +50,7 @@ export function issuerDocument(title: string, body: string): string {
   );
 }
 
-/** The bindings the front-channel mount reads. @internal */
-export interface IssuerEnv extends Record<string, unknown> {
+interface IssuerEnv extends Record<string, unknown> {
   readonly SESSION_SECRET: string;
   readonly CSRF_SECRET: string;
   readonly LIMITER: RateLimit;
@@ -95,8 +94,7 @@ export function authorizeUrl(overrides: Record<string, string | null> = {}): str
   return `/authorize?${new URLSearchParams(kept).toString()}`;
 }
 
-/** One `grants.grantOpenDefault` call the fake stores recorded. @internal */
-export interface OpenedGrantCall {
+interface OpenedGrantCall {
   readonly member: AuthClientMember;
   readonly at: number;
 }

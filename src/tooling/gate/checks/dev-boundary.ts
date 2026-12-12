@@ -5,11 +5,12 @@ import { listDeployments } from "../../cf/config/environment";
 import { DEV_CONDITION, isDevModule } from "../../cf/dev/conditions";
 import { createCheckResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
+import { resolveModuleResolution } from "./module-resolution";
 import { parseImports, parseSpecifierPath } from "./namespace-graph-parse";
-import { deployPackageTarget, deployTarget, importsCondition, readPackageImports, unreadableImports } from "./package-imports";
+import { deployPackageTarget, deployTarget, importsCondition } from "./package-imports";
 import { judgeDevExportShapes, judgeStrictImport, relaxPair } from "./relax-pair";
 import { collectFiles, isTestSource, misnamedPathEntry, resolveModuleFile, unresolvedSourceEntries } from "./source-scan";
-import { pathAliasTargets, readTsconfigPaths } from "./tsconfig-paths";
+import { pathAliasTargets } from "./tsconfig-paths";
 import type { DevBoundaryCheckOptions, DevOnlyManifest, PackageImports, TsconfigPaths } from "./types";
 import { readWorkerConfig } from "./worker-config";
 
@@ -17,8 +18,7 @@ const MODULE_EXTENSIONS = [".ts", ".tsx"] as const;
 
 const isScannedSource = (name: string): boolean => MODULE_EXTENSIONS.some((ext) => name.endsWith(ext)) && !isTestSource(name);
 
-/** Whether `file` lives in one of this repository's own dev-only trees. @internal */
-export function isDevOnly(file: string, devOnlyDirs: readonly string[]): boolean {
+function isDevOnly(file: string, devOnlyDirs: readonly string[]): boolean {
   return devOnlyDirs.some((dir) => file === dir || file.startsWith(`${dir}/`));
 }
 
@@ -193,16 +193,9 @@ export function checkDevBoundary(config: DevBoundaryCheckOptions): CheckResult {
   const misnamed = (config.devOnlyDirs ?? []).flatMap((dir) => misnamedPathEntry(config.root, "devOnlyDirs", dir, isScannedSource) ?? []);
   if (misnamed.length > 0) return createCheckResult(misnamed, "");
 
-  const aliases = readTsconfigPaths(config.root);
-  if (!aliases.ok) {
-    return createCheckResult(
-      [createFailure(aliases.error, { file: "tsconfig.json", detail: ["an alias the gate cannot read may reach development code unseen"] })],
-      "",
-    );
-  }
-  const read = readPackageImports(config.root);
-  if (!read.ok) return createCheckResult([unreadableImports(read.error, "reach development code")], "");
-  const imports = read.data;
+  const resolution = resolveModuleResolution(config.root, {}, "reach development code");
+  if (!resolution.ok) return createCheckResult([resolution.error], "");
+  const { imports, aliases } = resolution.data;
   const pair = config.relaxAlias === undefined ? null : relaxPair(imports, config.relaxAlias);
   const findings: Finding[] = [
     ...judgeMain(config),
@@ -231,7 +224,7 @@ export function checkDevBoundary(config: DevBoundaryCheckOptions): CheckResult {
     judged++;
     const source = readFileSync(resolve(config.root, file), "utf-8");
     for (const ref of parseImports(source)) {
-      const modules = resolvedModules(imports, aliases.data, file, ref.specifier);
+      const modules = resolvedModules(imports, aliases, file, ref.specifier);
       const devModuleFinding = judgeDevModuleImport(config, modules, file, ref.specifier, ref.line);
       if (devModuleFinding !== null) findings.push(devModuleFinding);
       if (ref.kind === "type") continue;

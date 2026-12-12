@@ -5,8 +5,7 @@ import { createFakeD1 } from "../../../testing/fakes";
 import type { FakeD1Options } from "../../../testing/types";
 import { AuthStoreError } from "../../errors";
 
-/** The fake binding a store under test runs on, recording every statement it is handed. @internal */
-export type FakeStoreDb = ReturnType<typeof createFakeD1>;
+type FakeStoreDb = ReturnType<typeof createFakeD1>;
 
 /** A client over `createFakeD1` answering `rows` to every read, beside the fake that records its calls. @internal */
 export function createFakeStoreClient(

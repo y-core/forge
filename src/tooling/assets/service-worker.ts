@@ -11,16 +11,14 @@ import type { EsbuildBuildOptions, EsbuildPlugin, ResolvedServiceWorkerBuild, Se
 
 /** The worker's filename in the deploy root, where its default scope is the whole origin. @internal */
 export const SERVICE_WORKER_FILE = "sw.js";
-/** The file beside the generated assets module that records what the last build read for the worker and wrote. @internal */
-export const SERVICE_WORKER_RECORD = "sw.inputs.json";
+const SERVICE_WORKER_RECORD = "sw.inputs.json";
 const PRECACHE_NAMESPACE = "forge-precache";
 const VIRTUAL_MODULE = /^[\w-]+:/;
 /** The digest a record gives a resolution file that did not exist when the worker was built. @internal */
 export const ABSENT_FILE = "absent";
 const TSCONFIG = "tsconfig.json";
 const PACKAGE_JSON = "package.json";
-/** The first line of every `sw.js` this build writes, which marks it as safe to delete. @internal */
-export const SERVICE_WORKER_BANNER = "/* @y-core/forge service worker */";
+const SERVICE_WORKER_BANNER = "/* @y-core/forge service worker */";
 
 /** Turns paths under the asset root into the URLs a page requests them by, sorted and without repeats. @internal */
 export function precacheUrls(publicPrefix: string, paths: Iterable<string>): string[] {

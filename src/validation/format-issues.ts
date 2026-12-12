@@ -27,8 +27,7 @@ export function describeValidationIssue(issue: v.BaseIssue<unknown>): string {
   return describeValidationField(issuePathSegments(issue));
 }
 
-/** Names the env var one issue is about and the kind of failure, never the rejected value. @internal */
-export function describeEnvIssue(issue: v.BaseIssue<unknown>): string {
+function describeEnvIssue(issue: v.BaseIssue<unknown>): string {
   const named = issuePathSegments(issue);
   const field = named.length === 0 ? ENV_UNNAMED_FIELD : describeValidationField(named);
   if (issue.received === "undefined") return `${field}: missing`;

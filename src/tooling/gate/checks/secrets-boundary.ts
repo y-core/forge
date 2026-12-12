@@ -4,10 +4,11 @@ import { resolve } from "node:path";
 import { createCheckResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { isSecretsBoundaryTarget, secretsStoreLines } from "./dev-bundle";
-import { parseImports, publishedSubpaths, parseSpecifierPath } from "./namespace-graph-parse";
-import { importTargets, readPackageImports, readPackageSelf, unreadableImports } from "./package-imports";
+import { resolveModuleResolution } from "./module-resolution";
+import { parseImports, parseSpecifierPath } from "./namespace-graph-parse";
+import { importTargets, readPackageSelf } from "./package-imports";
 import { isTestSource, resolveSources, unresolvedSourceEntries } from "./source-scan";
-import { pathAliasTargets, readTsconfigPaths } from "./tsconfig-paths";
+import { pathAliasTargets } from "./tsconfig-paths";
 import type { PackageImports, SecretsBoundaryCheckOptions, TsconfigPaths } from "./types";
 
 const isScannedSource = (name: string): boolean => /\.(?:[cm]?[jt]s|tsx|jsx)$/.test(name) && !isTestSource(name) && !isSecretsBoundaryTarget(name);
@@ -64,27 +65,12 @@ export function checkSecretsBoundary(config: SecretsBoundaryCheckOptions): Check
   if (files.length === 0) return createEmptyScanResult(`\`${sources.join("`, `")}\` matched no source`, "secrets-boundary");
   const unresolved = unresolvedSourceEntries(config.root, sources);
   if (unresolved.length > 0) return createCheckResult(unresolved, "");
-  const aliases = readTsconfigPaths(config.root);
-  if (!aliases.ok) {
-    return createCheckResult(
-      [
-        createFailure(aliases.error, {
-          file: "tsconfig.json",
-          rule: RULE,
-          detail: ["an alias the gate cannot read may reach a secret fixture or tooling unseen"],
-        }),
-      ],
-      "",
-    );
-  }
   const self = readPackageSelf(config.root);
-  const imports = readPackageImports(config.root);
-  if (!imports.ok) return createCheckResult([{ ...unreadableImports(imports.error, "reach a secret fixture or tooling"), rule: RULE }], "");
-  const context: BoundaryContext = {
-    imports: imports.data,
-    aliases: aliases.data,
-    published: publishedSubpaths(config.packageName ?? self.name, config.exports ?? self.exports),
-  };
+  const manifest = { packageName: config.packageName ?? self.name, exports: config.exports ?? self.exports };
+  const resolution = resolveModuleResolution(config.root, manifest, "reach a secret fixture or tooling");
+  if (!resolution.ok) return createCheckResult([{ ...resolution.error, rule: RULE }], "");
+  const { imports, aliases, published } = resolution.data;
+  const context: BoundaryContext = { imports, aliases, published };
   const findings = files.flatMap((file) => judgeSource(file, readFileSync(resolve(config.root, file), "utf-8"), context));
   return createCheckResult(findings, `${files.length} Worker sources reach no secret fixture, no tooling and no \`.forge/secrets\``);
 }

@@ -1,6 +1,6 @@
 // Generated from src/testing/d1/mod.ts by `bun run gen:bundles` — do not edit.
 
-// src/testing/d1/mod.ts
+// src/testing/d1/open.ts
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as join3 } from "node:path";
@@ -257,7 +257,7 @@ function signalExitStatus(signal) {
   return 128 + SIGNAL_NUMBERS[signal];
 }
 
-// src/testing/d1/mod.ts
+// src/testing/d1/open.ts
 async function openPlatformD1(configPath, persistPath) {
   const proxy = await getPlatformProxy({ configPath, persist: { path: persistPath }, remoteBindings: false, envFiles: [] });
   let open = true;
@@ -323,6 +323,8 @@ async function openTestD1(options = {}) {
     dispose
   };
 }
+
+// src/testing/d1/plan.ts
 async function explainPlan(d1, query, params = []) {
   const res = await d1.binding.prepare(`EXPLAIN QUERY PLAN ${query}`).bind(...params).all();
   return res.results.map(({ id, parent, detail }) => ({ id, parent, detail }));

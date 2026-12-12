@@ -14,8 +14,7 @@ import { formatComposeHeader } from "./schema/header";
 import { schemaModelSelects } from "./schema/introspect";
 import type { DbIo, Home, Place } from "./types";
 
-/** One group of statements the run put to a local database, and where they came from. @internal */
-export interface FakeD1Call {
+interface FakeD1Call {
   readonly home: string;
   readonly place: Place;
   /** `persistRoot(home)`, carrying its `v3` segment. */
@@ -25,22 +24,19 @@ export interface FakeD1Call {
   readonly source: string | null;
 }
 
-/** One `bucket` or `database` call, and the home whose config it opened the binding through. @internal */
-export interface FakeBindingCall {
+interface FakeBindingCall {
   readonly kind: "bucket" | "database";
   readonly binding: string;
   readonly home: string;
   readonly configPath: string;
 }
 
-/** One canned answer to an in-process statement, matched against its text and the home it was put to. @internal */
-export interface FakeD1Rule {
+interface FakeD1Rule {
   match: (statement: string, home: Home) => boolean;
   reply: Record<string, unknown>[] | ((statement: string, home: Home) => Record<string, unknown>[]);
 }
 
-/** One canned Cloudflare answer, matched against the request. @internal */
-export interface FakeRestRule {
+interface FakeRestRule {
   match: (url: string, init: RequestInit | undefined) => boolean;
   reply: Response | ((url: string, init: RequestInit | undefined) => Response | Promise<Response>);
 }
@@ -98,8 +94,7 @@ export function tableInfoAsked(statement: string): string | null {
   return /pragma_table_info\('((?:[^']|'')*)'\)/.exec(statement)?.[1]?.replaceAll("''", "'") ?? null;
 }
 
-/** `bytes` as a stream of small chunks. */
-export function chunkedStream(bytes: Uint8Array, size = 4096): ReadableStream<Uint8Array> {
+function chunkedStream(bytes: Uint8Array, size = 4096): ReadableStream<Uint8Array> {
   let offset = 0;
   return new ReadableStream<Uint8Array>({
     pull(controller) {

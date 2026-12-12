@@ -10,8 +10,7 @@ export interface ApplyPlanRequest {
   to?: string | undefined;
 }
 
-/** What one applied migration's history row says. @internal */
-export interface AppliedMigration {
+interface AppliedMigration {
   readonly name: string;
   readonly appliedAt: string | null;
 }
@@ -60,8 +59,7 @@ export interface TargetFacts {
   readonly inventory: readonly SchemaObject[];
 }
 
-/** An object a migration drops, named as it stood before the migration. @internal */
-export type DroppedObject =
+type DroppedObject =
   | { readonly type: "table"; readonly name: string }
   | { readonly type: "column"; readonly table: string; readonly name: string }
   | { readonly type: "view"; readonly name: string };

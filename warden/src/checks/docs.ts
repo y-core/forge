@@ -211,8 +211,7 @@ export function stripFences(source: string): string[] {
   });
 }
 
-/** One fenced code block and the markdown line its body starts on. @internal */
-export interface CodeFence {
+interface CodeFence {
   lang: string;
   /** The info-string words after `lang`, such as `nocheck`. */
   flags: string[];

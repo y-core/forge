@@ -96,8 +96,7 @@ export interface AuthBackChannelClient {
   userExists(userId: string): Promise<Result<boolean, AuthBackChannelFailure>>;
 }
 
-/** What a callback sends to redeem its code: the code, the verifier it kept, the redirect URI the code was sent to and the hash of the token it minted. @internal */
-export interface AuthCodeRedemption {
+interface AuthCodeRedemption {
   readonly code: string;
   readonly codeVerifier: string;
   readonly redirectUri: string;

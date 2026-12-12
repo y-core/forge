@@ -4,7 +4,7 @@ import { purgeAuthEphemera } from "../../src/auth/stores/ephemera";
 import { createD1Client } from "../../src/storage/db/client";
 import type { SqlFragment } from "../../src/storage/db/types";
 import { convertUuidToBytes, createUuidv7Bytes, generateUuidv7 } from "../../src/storage/db/uuid";
-import { explainPlan, hasTableScan, hasIndexLookup } from "../../src/testing/d1/mod";
+import { explainPlan, hasTableScan, hasIndexLookup } from "../../src/testing/d1/plan";
 import { type TestD1 } from "../../src/testing/d1/types";
 import { insertSession, openAuthD1, signedUp, tokenHash } from "./auth-d1.fixture";
 

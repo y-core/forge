@@ -5,8 +5,7 @@ export const SECRET_MIN_BYTES = 32;
 
 const SECRET_MIN_DISTINCT_BYTES = 8;
 
-/** Fewest hex characters a key root slot holds — {@link SECRET_MIN_BYTES} spelled in hex. @internal */
-export const HEX_KEY_MIN_CHARS = 64;
+const HEX_KEY_MIN_CHARS = 64;
 
 /** Whether `secret` carries at least eight distinct byte values, the variety every forge secret is held to. @internal */
 export function hasSecretVariety(secret: Uint8Array): boolean {

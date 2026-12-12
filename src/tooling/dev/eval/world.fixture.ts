@@ -7,8 +7,7 @@ import type { SpawnOptions, SpawnOutcome } from "../../cli/types";
 import { seedTrust } from "./session";
 import type { EvalEnv, SessionRequest, SessionResult } from "./types";
 
-/** A diff adding one line under `src/sample` that the sample `node-import` trap matches. */
-export const FIRING_DIFF = [
+const FIRING_DIFF = [
   "diff --git a/src/sample/mod.ts b/src/sample/mod.ts",
   "--- a/src/sample/mod.ts",
   "+++ b/src/sample/mod.ts",
@@ -18,15 +17,12 @@ export const FIRING_DIFF = [
   "",
 ].join("\n");
 
-/** What the fake world answers, for a test to change before it runs. */
-export interface WorldAnswers {
+interface WorldAnswers {
   dirty: string;
   diff: () => string;
   review: string;
   claude: (args: string[]) => SpawnOutcome | undefined;
-  /** What `claude --version` prints. */
   version: string;
-  /** The session driver's answer to a request, after the transcript is written; a settled session when undefined. */
   session: (request: SessionRequest) => SpawnOutcome | undefined;
   transcript: (sessionId: string, args: string[]) => string;
   failing: (command: string, args: string[]) => boolean;

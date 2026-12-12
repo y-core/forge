@@ -9,8 +9,7 @@ import { stylesheetPath } from "../../tooling/assets/css-declaration";
 
 const srcRoot = new URL("../../", import.meta.url).pathname;
 
-/** What {@link mount} loads into the page beside the markup. */
-export interface MountOptions {
+interface MountOptions {
   /** Modules to publish on `window`, keyed by global name; values are specifiers resolved from `src/`. */
   expose?: Record<string, string>;
   /** Stylesheets to load into the page, as paths resolved from `src/`, served raw with no Tailwind build. */

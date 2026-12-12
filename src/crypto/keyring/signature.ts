@@ -3,8 +3,7 @@ import { assertAppKeyRing, KEY_RING_DOMAIN } from "./ring";
 import { hmacUnderKeyRing, hmacVerifyUnderKeyRing } from "./sign";
 import type { KeyRing, KeyRingDomain, KeyRingSigningRequest, KeyRingVerdict } from "./types";
 
-/** The labels the public signatures work under — the ring's key ids, and subkeys no forge-internal HMAC purpose can reach. @internal */
-export const SIGNATURE_DOMAIN: KeyRingDomain = { keyIdLabel: KEY_RING_DOMAIN.keyIdLabel, subkeyLabel: "y-core/forge/keyring/signature/v1" };
+const SIGNATURE_DOMAIN: KeyRingDomain = { keyIdLabel: KEY_RING_DOMAIN.keyIdLabel, subkeyLabel: "y-core/forge/keyring/signature/v1" };
 
 function assertPurpose(operation: string, purpose: string): void {
   if (typeof purpose !== "string" || purpose.length === 0) throw new Error(`${operation}: purpose must be a non-empty string`);

@@ -45,8 +45,7 @@ import { registerAuthIssuerAdmin } from "./register";
 import { defineAuthIssuerAdminRoutes } from "./routes";
 import type { AuthIssuerAdminStores, AuthIssuerAdminViews } from "./types";
 
-/** The bindings the admin mount reads. @internal */
-export interface IssuerAdminEnv extends Record<string, unknown> {
+interface IssuerAdminEnv extends Record<string, unknown> {
   readonly SESSION_SECRET: string;
   readonly CSRF_SECRET: string;
   readonly LIMITER: RateLimit;
@@ -88,8 +87,7 @@ export const ISSUER_ADMIN_ORIGIN = "http://localhost";
 /** The routes the mount registers, under `/admin` as the embedded admin pages sit. @internal */
 export const adminRoutes = defineAuthIssuerAdminRoutes("/admin");
 
-/** Which store the fake answers every call of with an error. @internal */
-export type IssuerAdminFailing = "clients" | "grants" | "events" | null;
+type IssuerAdminFailing = "clients" | "grants" | "events" | null;
 
 /** In-memory admin stores over `clients`, `grants` and `events`, each kept where a test reads it back, recording every write's stamp in `stamps`. @internal */
 export function createFakeIssuerAdminStores(
@@ -230,8 +228,7 @@ export interface IssuerAdminMountOptions {
   readonly onRefuse?: RefuseHook<IssuerAdminEnv> | undefined;
 }
 
-/** The in-memory stores `fakeIssuerAdminStores` builds, with the maps a test reads back. @internal */
-export type FakeIssuerAdminStores = ReturnType<typeof createFakeIssuerAdminStores>;
+type FakeIssuerAdminStores = ReturnType<typeof createFakeIssuerAdminStores>;
 
 /** The admin pages mounted as a host mounts them, with `GET /test/signin` signing `options.userId`, else `fixedAda`, in. @internal */
 export function mountIssuerAdmin(options: IssuerAdminMountOptions = {}) {
@@ -295,8 +292,7 @@ export const ISSUER_ADMIN_BINDINGS: IssuerAdminEnv = {
   LIMITER: { limit: async () => ({ success: true }) },
 };
 
-/** The CSRF token the form posting to `action` in `html` carries, or `""` when it renders none. @internal */
-export function tokenFor(html: string, action: string): string {
+function tokenFor(html: string, action: string): string {
   const form = html.indexOf(`action="${action}"`);
   if (form === -1) return "";
   return new RegExp(`name="${CSRF_FIELD_DEFAULT}" value="([^"]+)"`).exec(html.slice(form))?.[1] ?? "";
@@ -334,8 +330,7 @@ export function issuerAdminBrowser(app: Forge<IssuerAdminEnv>) {
   return { get: (path: string) => send(path), post, submit, postWithToken, signIn: () => send("/test/signin") };
 }
 
-/** What an override may not change: the status, the header names, the content type and the caching. @internal */
-export function headOf(res: Response) {
+function headOf(res: Response) {
   return {
     status: res.status,
     names: [...new Set(res.headers.keys())].sort(),

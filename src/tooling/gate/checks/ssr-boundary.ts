@@ -3,11 +3,12 @@ import { resolve } from "node:path";
 
 import { createCheckResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
+import { resolveModuleResolution } from "./module-resolution";
 import { parseImports, publishedSubpaths, parseSpecifierPath } from "./namespace-graph-parse";
-import { importTargets, readPackageImports, unreadableImports } from "./package-imports";
+import { importTargets } from "./package-imports";
 import { isTestSource, misnamedPathEntry, resolveModuleFile, resolveSources, unresolvedSourceEntries } from "./source-scan";
-import { pathAliasTargets, readTsconfigPaths } from "./tsconfig-paths";
-import type { PackageImports, SsrBoundaryCheckOptions, TsconfigPaths } from "./types";
+import { pathAliasTargets } from "./tsconfig-paths";
+import type { ModuleResolution, SsrBoundaryCheckOptions } from "./types";
 
 const MODULE_EXTENSIONS = [".ts", ".tsx"] as const;
 
@@ -53,16 +54,9 @@ export function checkSsrBoundary(config: SsrBoundaryCheckOptions): CheckResult {
       : config.clientDirs.flatMap((dir) => misnamedPathEntry(config.root, "clientDirs", dir, isScannedSource) ?? []);
   if (misconfigured.length > 0) return createCheckResult(misconfigured, "");
 
-  const aliases = readTsconfigPaths(config.root);
-  if (!aliases.ok)
-    return createCheckResult(
-      [createFailure(aliases.error, { file: "tsconfig.json", detail: ["an alias the gate cannot read may reach the browser runtime unseen"] })],
-      "",
-    );
-
-  const imports = readPackageImports(config.root);
-  if (!imports.ok) return createCheckResult([unreadableImports(imports.error, "reach the browser runtime")], "");
-  const graph = buildImportGraph(files, config, imports.data, aliases.data);
+  const resolution = resolveModuleResolution(config.root, config, "reach the browser runtime");
+  if (!resolution.ok) return createCheckResult([resolution.error], "");
+  const graph = buildImportGraph(files, config, resolution.data);
   const towardRuntime = traceBrowserReach(graph, config.clientDirs);
   const findings = files.flatMap((file) => judgeReach(file, graph.get(file) ?? [], config, towardRuntime));
 
@@ -83,10 +77,8 @@ function moduleFileOf(root: string, path: string): string {
 function buildImportGraph(
   files: readonly string[],
   config: SsrBoundaryConfig & { root: string },
-  imports: PackageImports,
-  aliases: TsconfigPaths,
+  { imports, aliases, published }: ModuleResolution,
 ): Map<string, ImportEdge[]> {
-  const published = publishedSubpaths(config.packageName, config.exports);
   const graph = new Map<string, ImportEdge[]>();
   const pending = [...files];
   for (let file = pending.pop(); file !== undefined; file = pending.pop()) {

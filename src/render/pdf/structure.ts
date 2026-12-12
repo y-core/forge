@@ -122,15 +122,13 @@ const ATTRIBUTES: Readonly<Partial<Record<string, string>>> = {
   TH: "/A << /O /Table /Scope /Column >>",
 };
 
-/** The structure type one open grouping becomes, with the attribute object that type takes. @internal */
-export function containerOf(frame: PdfScopeFrame): { type: string; attributes?: string } {
+function containerOf(frame: PdfScopeFrame): { type: string; attributes?: string } {
   const type = frame.kind === "cell" && frame.header === true ? "TH" : CONTAINERS[frame.kind];
   const attributes = ATTRIBUTES[type];
   return attributes === undefined ? { type } : { type, attributes };
 }
 
-/** Every leaf nested under the containers its scope names, in the order the leaves were painted. @internal */
-export function nestElements(leaves: readonly PdfStructureElement[]): PdfStructureNode[] {
+function nestElements(leaves: readonly PdfStructureElement[]): PdfStructureNode[] {
   const roots: PdfStructureNode[] = [];
   const open: PdfScopeFrame[] = [];
   const lists: PdfStructureNode[][] = [roots];

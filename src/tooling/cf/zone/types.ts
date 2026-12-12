@@ -70,8 +70,7 @@ export interface ZoneRun {
   readonly routes: RouteReport;
 }
 
-/** One zone phase as `--json` prints it: whether it is in sync, forge's and the remote rules, and any error. @internal */
-export interface ZonePhaseReport {
+interface ZonePhaseReport {
   readonly phase: string;
   readonly inSync: boolean;
   readonly desired: readonly OwnedZoneRule[];

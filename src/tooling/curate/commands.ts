@@ -37,11 +37,9 @@ import type {
 
 const REGENERATE_TAIL = 40;
 
-/** Runs one command through `capture`, never throwing on a non-zero exit. @internal */
-export const runCommand: CurateRunner = (argv, cwd, env) => capture(argv[0], argv.slice(1), { cwd, env });
+const runCommand: CurateRunner = (argv, cwd, env) => capture(argv[0], argv.slice(1), { cwd, env });
 
-/** The environment a command run inside a curated tree needs: the tree as the app root, and the root's installed binaries on `PATH`. @internal */
-export function skeletonEnv(root: string, tree: string): typeof process.env {
+function skeletonEnv(root: string, tree: string): typeof process.env {
   // Bun resolves a module through the linked node_modules to its real path, which lies outside the tree; a config deriving a
   // repository-relative path from `import.meta.resolve` would then name the demonstrator's copy and not the skeleton's.
   return {
@@ -57,8 +55,7 @@ function unlinkModules(tree: string): void {
   if (lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink() === true) unlinkSync(link);
 }
 
-/** Runs `body` with the tree's `node_modules` linked to the root's, unlinking it once `body` returns or its promise settles. @internal */
-export function withLinkedModules<T>(root: string, tree: string, body: () => T): T {
+function withLinkedModules<T>(root: string, tree: string, body: () => T): T {
   symlinkSync(join(root, "node_modules"), join(tree, "node_modules"), "dir");
   let result: T;
   try {

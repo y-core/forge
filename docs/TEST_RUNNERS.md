@@ -508,12 +508,12 @@ reference that joins that program fails `typecheck:workers-consumer`, and forge'
 **`@y-core/forge/testing/harness` is off the barrel for the same reason.** `src/testing/harness.ts` imports `wrangler` and `node:path`, and
 `serveWorker` (§1f) runs only under node.
 
-**`@y-core/forge/testing/d1` is off the barrel for the same reason.** Its source is `src/testing/d1/mod.ts`: `openTestD1` imports `wrangler` and
-`node:fs`, starts wrangler's local D1 through `getPlatformProxy`, and is bundled to `d1/mod.node.mjs` for node. `getPlatformProxy` does answer under
-`bun test`, but a spec that starts it stays in the workerd set (§1f), because workerd is that set's prerequisite: `d1/mod.test.ts` covers the pure
-helpers and the refusals that come before a process starts, and `tests/workerd/test-d1.workerd.ts` the engine. Forge's own workerd specs open D1
-through `openPlatformD1` (`tests/workerd/d1.ts`). The host config its default path loads imports forge only from `@y-core/forge/tooling/db/host`
-([declaring what forge reads][db-host-config]).
+**`@y-core/forge/testing/d1` is off the barrel for the same reason.** Its barrel is `src/testing/d1/mod.ts`, and `openTestD1`, in
+`d1/open.ts`, imports `wrangler` and `node:fs`, starts wrangler's local D1 through `getPlatformProxy`, and is bundled to `d1/mod.node.mjs` for
+node. `getPlatformProxy` does answer under `bun test`, but a spec that starts it stays in the workerd set (§1f), because workerd is that set's
+prerequisite: `d1/plan.test.ts` covers the pure helpers, `d1/open.test.ts` the refusals that come before a process starts, and
+`tests/workerd/test-d1.workerd.ts` the engine. Forge's own workerd specs open D1 through `openPlatformD1` (`tests/workerd/d1.ts`). The
+host config its default path loads imports forge only from `@y-core/forge/tooling/db/host` ([declaring what forge reads][db-host-config]).
 
 **Its export keeps a `workerd` condition although no Worker bundle can load it.** The condition is not there for a Worker: it names the same
 source as `import`, so dropping it would change no resolution wrangler makes. It is there because `checkNodeExports`

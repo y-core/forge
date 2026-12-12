@@ -125,8 +125,7 @@ export function installedWranglerVersion(load: () => unknown): string {
   }
 }
 
-/** The retry schedule for a batch a local D1 refused as busy. @internal */
-export const D1_BUSY_BACKOFF: D1RetryPolicy = { attempts: 5, baseDelayMs: 100, maxDelayMs: 800 };
+const D1_BUSY_BACKOFF: D1RetryPolicy = { attempts: 5, baseDelayMs: 100, maxDelayMs: 800 };
 
 // workerd logs the SQLITE_BUSY behind this to its own stderr alone; what reaches this process is
 // D1's opaque internal error, with no cause naming the lock.

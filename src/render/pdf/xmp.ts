@@ -7,8 +7,7 @@ function escaped(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-/** A date as XMP's own ISO 8601 form, where `/Info` writes the same instant as `D:…`. @internal */
-export function xmpDate(at: Date): string {
+function xmpDate(at: Date): string {
   return `${at.toISOString().slice(0, 19)}Z`;
 }
 

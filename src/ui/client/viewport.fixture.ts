@@ -31,8 +31,7 @@ export function createFakeMediaQueryList(matches: boolean, media = ""): FakeMedi
   };
 }
 
-/** One record a {@link FakeIntersectionObserver} hands its callback. */
-export interface FakeIntersectionRecord {
+interface FakeIntersectionRecord {
   target: object;
   isIntersecting: boolean;
 }
@@ -48,8 +47,7 @@ export interface FakeIntersectionObserver {
   emit(records: FakeIntersectionRecord[]): void;
 }
 
-/** The `IntersectionObserver` constructor a fake realm exposes. */
-export type FakeIntersectionObserverType = new (
+type FakeIntersectionObserverType = new (
   callback: (records: FakeIntersectionRecord[]) => void,
   init?: IntersectionObserverInit,
 ) => FakeIntersectionObserver;
@@ -109,8 +107,7 @@ export interface FakeFragmentDocument {
   getElementById(id: string): FakePositionedElement | null;
 }
 
-/** A fragment page: its document, the observers its realm built, and a maker for elements at a document position. */
-export interface FakeFragmentPage {
+interface FakeFragmentPage {
   doc: FakeFragmentDocument;
   observers: FakeIntersectionObserver[];
   element(order?: number): FakePositionedElement;

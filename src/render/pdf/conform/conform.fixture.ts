@@ -10,8 +10,7 @@ function referenced(from: string, key: string): number | undefined {
   return found === undefined ? undefined : Number(found);
 }
 
-/** One `/StructElem` dictionary read back into the parts a rule asks about. @internal */
-export function structElement(id: number, dict: string): PdfStructElement | undefined {
+function structElement(id: number, dict: string): PdfStructElement | undefined {
   const type = /\/S \/(\w+)/.exec(dict)?.[1];
   if (type === undefined) return undefined;
   const kids = /\/K \[([^\]]*)\]/.exec(dict)?.[1] ?? "";
@@ -150,8 +149,7 @@ function wordsOfMark(stream: string, mcid: number): string {
   return [...opened.matchAll(/\(((?:\\.|[^()\\])*)\) Tj/g)].map((found) => found[1] ?? "").join(" ");
 }
 
-/** Every way a file's link annotations fail to reach, or agree with, the elements that own them. @internal */
-export function annotationFindings(
+function annotationFindings(
   file: PdfParsedFile,
   elements: ReadonlyMap<number, PdfStructElement>,
   byKey: ReadonlyMap<number, number>,
@@ -206,8 +204,7 @@ export function annotationFindings(
   return findings;
 }
 
-/** Every way a file declaring PDF/A falls short of what that declaration promises. @internal */
-export function archivalFindings(file: PdfParsedFile): PdfConformFinding[] {
+function archivalFindings(file: PdfParsedFile): PdfConformFinding[] {
   const findings: PdfConformFinding[] = [];
   const packet = decoder.decode([...file.objects.values()].find((object) => object.dict.includes("/Type /Metadata"))?.stream);
   const level = /<pdfaid:conformance>([BUA])<\/pdfaid:conformance>/.exec(packet)?.[1];
@@ -275,8 +272,7 @@ function dictionaryValue(info: string, key: string): string | undefined {
   return (hex.match(/.{4}/g) ?? []).map((unit) => String.fromCharCode(Number.parseInt(unit, 16))).join("");
 }
 
-/** Every `/Info` value the XMP packet contradicts, or carries no counterpart for at all. @internal */
-export function metadataFindings(file: PdfParsedFile): PdfConformFinding[] {
+function metadataFindings(file: PdfParsedFile): PdfConformFinding[] {
   // The packet is UTF-8 by XMP's own rule, while the rest of the file is read byte for byte.
   const packet = new TextDecoder().decode([...file.objects.values()].find((object) => object.dict.includes("/Type /Metadata"))?.stream);
   if (!packet.includes("pdfaid:conformance")) return [];

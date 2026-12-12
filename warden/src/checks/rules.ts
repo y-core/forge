@@ -69,8 +69,7 @@ export interface RulesCheckOptions {
 
 const DISABLED_LEVELS: ReadonlySet<unknown> = new Set(["off", "allow", 0]);
 
-/** The rules an oxlint config turns on, or `undefined` when the file could not be read. @internal */
-export function readEnabledRules(path: string): Set<string> | undefined {
+function readEnabledRules(path: string): Set<string> | undefined {
   type Block = { rules?: Record<string, unknown> };
   let parsed: Block & { overrides?: readonly Block[] };
   try {

@@ -60,16 +60,14 @@ import type {
 } from "./types";
 import type { AuthIdentity } from "./types";
 
-/** One mandatory/optional assignment the factor matrix crosses an offering with. @internal */
-export interface AuthFactorAssignment {
+interface AuthFactorAssignment {
   /** How the assignment reads in a cell label, e.g. `mandatory:totp-app`. */
   readonly label: string;
   /** The offered kinds made mandatory; the rest are optional. */
   readonly mandatory: readonly AuthSecondFactorKind[];
 }
 
-/** One cell of the factor matrix: a second-factor offering crossed with a mandatory/optional assignment. @internal */
-export interface AuthFactorCell {
+interface AuthFactorCell {
   /** How the cell reads in a failure message, e.g. `passkey+totp-app / mandatory:totp-app`. */
   readonly label: string;
   /** The second factors offered, in listing order; empty for a deployment offering none. */
@@ -78,8 +76,7 @@ export interface AuthFactorCell {
   readonly registry: AuthFactorRegistry;
 }
 
-/** What a view is told about the factors, read off the registry. @internal */
-export interface AuthFactorChoices {
+interface AuthFactorChoices {
   /** The one factor that starts a sign-in. Never `totp-app`. */
   readonly primary: AuthFactorKind;
   /** Factors that can satisfy a step-up, in offered order. */
@@ -161,8 +158,7 @@ export const fakeWebRing = await importKeyRing(["3e8f0241998536b82050a9b2cdb21c4
 /** The session cookie every web unit mounts `createSessionMiddleware` with. @internal */
 export const fakeSessionCookie = createSignedCookie("__session", { path: "/", ring: fakeWebRing, lifetime: 31_536_000 });
 
-/** Which kinds carry an enrollment row. @internal */
-export const AUTH_EXPLICIT_FACTORS: readonly AuthFactorKind[] = ["passkey", "recovery-code", "totp-app"];
+const AUTH_EXPLICIT_FACTORS: readonly AuthFactorKind[] = ["passkey", "recovery-code", "totp-app"];
 
 /** Every second-factor offering the factor matrix crosses, in listing order; empty is a deployment offering none. @internal */
 export const AUTH_FACTOR_SETS: readonly (readonly AuthSecondFactorKind[])[] = [[], ["passkey"], ["totp-app"], ["passkey", "totp-app"]];

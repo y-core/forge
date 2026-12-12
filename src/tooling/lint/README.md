@@ -97,6 +97,24 @@ await db.execute(sql`DELETE FROM sessions WHERE expires_at < ${now}`);
 The rule reads past a `WITH` clause to the statement that the clause feeds, and it reads every `;`-separated statement in a fragment, because D1
 runs each of them. An empty annotation does not satisfy the rule.
 
+The base also turns on `import/no-default-export` and `import/no-namespace` for every file, which hold [`CODE_RULES.md`][cr-7e] §7e's named
+exports and the import-by-name rule of [`FORGE_STRUCTURE.md`][fs-11] §11. Your config modules, `config/*.config.ts` and `src/app/secrets.ts`
+among them, export the name their `define*` helper's loader reads ([`CONFIG_BASELINE.md`][cb-6] §6), so the base lifts no default for them. It
+lifts each rule only where an outside runtime or tool loads the file:
+
+| Rule off | Files | Why |
+| --- | --- | --- |
+| `import/no-default-export` | `src/worker.ts` | The Worker entry wrangler's `main` names; the runtime reads its default |
+| `import/no-default-export` | `tests/workerd/**/entry.ts`, `tests/workerd/**/worker.ts`, `tests/workerd/**/*.worker.ts` | The Worker entries `serveWorker`'s `entry` serves in place of `main` |
+| `import/no-default-export` | `playwright.config.ts`, `tests/**/*.setup.ts`, `tests/**/*.teardown.ts` | Playwright's config, `globalSetup` and `globalTeardown`, which Playwright reads by default |
+| `import/no-namespace` | `**/*.test.ts(x)`, `**/*.browser.ts(x)`, `**/*.fixture.ts(x)`, `tests/**` | A spec may read a module's whole surface, which is its subject |
+
+A Worker entry or a Playwright setup module at any other path is yours to name in an `overrides` entry of your own:
+
+```jsonc
+{ "overrides": [{ "files": ["src/queue-worker.ts"], "rules": { "import/no-default-export": "off" } }] }
+```
+
 ---
 
 ## Suppressing a finding
@@ -140,6 +158,9 @@ second one minted here. `MODERN_CSS_RULES` holds the minted ids, and `MODERN_CSS
   catalog and the generated scale
 - [`UI_DESIGN_GUIDANCE.md`][udg-3] §3, §4 and §5 — the stable rule-id scheme, the anti-drift gate contract, and where a new design rule is written
 
+[cb-6]: ../../../warden/canon/apps/CONFIG_BASELINE.md#6-config-modules-under-config
+[cr-7e]: ../../../warden/canon/shared/CODE_RULES.md#7e-casing-prefixes-and-exports
+[fs-11]: ../../../docs/FORGE_STRUCTURE.md#11-exports-are-named-and-imported-by-name
 [fs-8]: ../../../docs/FORGE_STRUCTURE.md#8-type-declarations-live-in-typests
 [gate-readme]: ../gate/README.md
 [iv-1b]: ../../../docs/INPUT_VALIDATION.md#1b-vsafeparse-with-abortearly

@@ -3,8 +3,7 @@ import type { CfCredentialEnv } from "../types";
 /** The profiles `forge cf dev` serves: `dev`, and `tests` under `--tests`. @internal */
 export type DevProfileName = "dev" | "tests";
 
-/** One section of `.forge/settings.json`, overriding a profile's defaults key by key. @internal */
-export interface DevSettingsSection {
+interface DevSettingsSection {
   readonly env?: string | undefined;
   readonly port?: number | undefined;
   readonly ip?: string | undefined;

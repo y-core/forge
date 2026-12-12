@@ -55,8 +55,7 @@ const pages = route("/", {
   composeSubmit: post("/compose"),
 });
 
-/** Where the popup page loads `@y-core/forge/auth/client` from; a browser spec serves the bundle there. */
-export const POPUP_CLIENT_SCRIPT = "/popup-client.js";
+const POPUP_CLIENT_SCRIPT = "/popup-client.js";
 
 function attributes(record: Readonly<Record<string, string>>): string {
   return Object.entries(record)

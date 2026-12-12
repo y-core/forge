@@ -3,10 +3,9 @@ import { dirname, resolve } from "node:path";
 
 import { createCheckResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
-import { buildGraph, diffEdgeModules, diffGraph, findEnumerations, publishedSubpaths } from "./namespace-graph-parse";
-import { readPackageImports, unreadableImports } from "./package-imports";
+import { resolveModuleResolution } from "./module-resolution";
+import { buildGraph, diffEdgeModules, diffGraph, findEnumerations } from "./namespace-graph-parse";
 import { collectFiles, isTestSource } from "./source-scan";
-import { readTsconfigPaths } from "./tsconfig-paths";
 import type { ExportsMap } from "./types";
 import type { DeclaredGraph, GraphFinding, SourceFile } from "./types";
 import type { NamespaceGraphCheckOptions } from "./types";
@@ -127,21 +126,14 @@ export function checkNamespaceGraph(config: NamespaceGraphCheckOptions): CheckRe
 
   const sources = readSourceFiles(config.root, sourceDir);
   if (sources.length === 0) return createEmptyScanResult(`\`${sourceDir}\` matched no source`, "namespace-graph");
-  const aliases = readTsconfigPaths(config.root);
-  if (!aliases.ok)
-    return createCheckResult(
-      [createFailure(aliases.error, { file: "tsconfig.json", detail: ["an alias the gate cannot read may hide a cross-namespace edge"] })],
-      "",
-    );
-  const read = readPackageImports(config.root);
-  if (!read.ok) return createCheckResult([unreadableImports(read.error, "hide a cross-namespace edge")], "");
-  const imports = read.data;
-  const published = publishedSubpaths(config.packageName, config.exports);
-  const observed = buildGraph(sources, namespaces, imports, published, aliases.data, sourceDir);
+  const resolution = resolveModuleResolution(config.root, config, "hide a cross-namespace edge");
+  if (!resolution.ok) return createCheckResult([resolution.error], "");
+  const { imports, published, aliases } = resolution.data;
+  const observed = buildGraph(sources, namespaces, imports, published, aliases, sourceDir);
 
   const findings: Finding[] = [
     ...diffGraph(observed, config.graph, namespaces),
-    ...diffEdgeModules(sources, config.graph, namespaces, imports, published, aliases.data, sourceDir),
+    ...diffEdgeModules(sources, config.graph, namespaces, imports, published, aliases, sourceDir),
   ].map(graphFindingToFailure);
 
   findings.push(...validateNoValueCycles(config.graph.edges));

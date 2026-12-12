@@ -1,5 +1,4 @@
-/** One recorded `fetch`, with the body already parsed back from JSON where it was JSON. */
-export interface FakeRequest {
+interface FakeRequest {
   url: string;
   method: string;
   headers: Record<string, string>;
@@ -308,8 +307,7 @@ export class FakeDocument {
   }
 }
 
-/** A stand-in for `navigator.credentials`: records each call, and answers from `answer`. */
-export class FakeCredentials {
+class FakeCredentials {
   readonly calls: Array<{ method: "create" | "get"; options: unknown }> = [];
   /** The credential each call resolves with; a string is thrown as a `DOMException` of that name. */
   answer: unknown = null;
@@ -333,13 +331,11 @@ export class FakeCredentials {
   }
 }
 
-/** What a {@link FakeMutationObserver} hands its callback: the nodes one mutation inserted. */
-export interface FakeMutationRecord {
+interface FakeMutationRecord {
   addedNodes: FakeElement[];
 }
 
-/** A `MutationObserver` a test fires by hand with {@link FakeMutationObserver.deliver}. */
-export class FakeMutationObserver {
+class FakeMutationObserver {
   readonly targets: FakeElement[] = [];
   connected = false;
 

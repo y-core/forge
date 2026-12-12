@@ -1,11 +1,11 @@
 import { createD1Client, createRowLoader, type D1Outcome, type D1Queryable, type SqlFragment, sql } from "@y-core/forge/storage/db";
 
-export interface Post {
+interface Post {
   id: number;
   user_id: number;
 }
 
-export interface PostsService {
+interface PostsService {
   byUser(userId: number): Promise<D1Outcome<Post[]>>;
   post(id: number): Promise<D1Outcome<Post | null>>;
 }

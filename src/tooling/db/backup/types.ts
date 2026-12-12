@@ -150,8 +150,7 @@ export interface SqlStatementSpan {
   readonly useful: boolean;
 }
 
-/** What a dump measured as it streamed. @internal */
-export interface DumpMeasure {
+interface DumpMeasure {
   readonly size: number;
   readonly md5: string;
   readonly sha256: string;
@@ -183,8 +182,7 @@ export interface BackupPorts {
   readonly upload: "stream" | "whole";
 }
 
-/** Where `restoreD1Backup` imports a dump: a database it creates, or the empty one `standby` names. @internal */
-export type D1RestoreTarget = { readonly fresh: string } | { readonly standby: string };
+type D1RestoreTarget = { readonly fresh: string } | { readonly standby: string };
 
 /** What `takeD1Backup` exports, and where it keeps the dump. @internal */
 export interface D1BackupOptions extends BackupPorts {

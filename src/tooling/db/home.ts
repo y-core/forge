@@ -19,8 +19,7 @@ function deployedDatabaseId(config: DbConfig): string | null {
   return null;
 }
 
-/** The state directory `forge cf dev --tests` serves for the config in `configDir`, relative to it. @internal */
-export function deriveTestsStateDir(configDir: string): string {
+function deriveTestsStateDir(configDir: string): string {
   const settings = readDevSettings(configDir);
   if (!settings.ok) throw new CliError("invalid-args", describeDevSettingsProblem(settings.error));
   return buildDevProfile("tests", settings.data).persistTo;

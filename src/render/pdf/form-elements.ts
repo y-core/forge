@@ -97,8 +97,7 @@ interface Rows {
   close?(cursor: PdfCursor, y: number): void;
 }
 
-/** A block of rows as one fragment while a page could hold it, and as one fragment per row once none could. @internal */
-export function rowFragments(rows: Rows, box: PdfBox): PdfFragment[] {
+function rowFragments(rows: Rows, box: PdfBox): PdfFragment[] {
   const { before, count, height, after } = rows;
   const advance = before + count * height + after;
   const whole: PdfFragment = {

@@ -13,7 +13,7 @@ import { createUserStore } from "../../src/auth/stores/users";
 import { createD1Client } from "../../src/storage/db/client";
 import type { D1Client, SqlFragment } from "../../src/storage/db/types";
 import { generateUuidv7 } from "../../src/storage/db/uuid";
-import { explainPlan, hasTableScan, hasIndexLookup } from "../../src/testing/d1/mod";
+import { explainPlan, hasTableScan, hasIndexLookup } from "../../src/testing/d1/plan";
 import { type TestD1 } from "../../src/testing/d1/types";
 import { openAuthD1 } from "./auth-d1.fixture";
 

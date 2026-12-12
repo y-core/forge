@@ -181,7 +181,7 @@ release. Cite the version constant and the shape; enumerate neither.
 | --- | --- |
 | What a D1 backup's `.json` sidecar carries | `D1BackupSidecar` in `src/storage/backup/types.ts` + `SIDECAR` in `src/storage/backup/sidecar.ts` |
 | `SCHEMA_MODEL_VERSION` and the snapshot's shape | `src/tooling/db/schema/types.ts` |
-| The companion tables forge creates and reads | `COMPANION_TABLES` in `src/tooling/db/migrate/companions.ts` |
+| The companion tables forge creates and reads | `FORGE_MIGRATIONS_DDL` + `FORGE_SEED_HISTORY_DDL` in `src/tooling/db/migrate/companions.ts` |
 | The table-name prefixes forge treats as managed | `MANAGED_TABLE_PREFIXES` in `src/storage/db/schema.ts` |
 
 ### 2f. The prose rows

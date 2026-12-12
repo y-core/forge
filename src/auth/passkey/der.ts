@@ -1,5 +1,4 @@
-/** Coordinate size of the only curve forge verifies ECDSA on, P-256. @internal */
-export const ECDSA_P256_COORDINATE_BYTES = 32;
+const ECDSA_P256_COORDINATE_BYTES = 32;
 
 function readInteger(der: Uint8Array<ArrayBuffer>, offset: number, size: number): { value: Uint8Array<ArrayBuffer>; next: number } {
   if (der[offset] !== 0x02) throw new Error("unwrapEcdsaSignature: expected an ASN.1 INTEGER");

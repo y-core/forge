@@ -7,7 +7,8 @@ import { createUserStore } from "../../src/auth/stores/users";
 import type { AuthSecurityEvent } from "../../src/auth/types";
 import { createD1Client } from "../../src/storage/db/client";
 import { convertUuidToBytes, generateUuidv7 } from "../../src/storage/db/uuid";
-import { openTestD1, type TestD1 } from "../../src/testing/d1/mod";
+import { openTestD1 } from "../../src/testing/d1/open";
+import type { TestD1 } from "../../src/testing/d1/types";
 
 /** A private real D1 holding `src/auth/schema.sql`, and `src/auth/issuer/schema.sql` after it where `schemas.issuer` is set, its temporary root removed on dispose. */
 export async function openAuthD1(schemas: { readonly issuer?: boolean } = {}): Promise<TestD1> {
@@ -57,7 +58,7 @@ export async function claimedEmailChange(db: TestD1, userId: string, at: number)
   return { emailKey: found.data.emailKey, requestedAt: at };
 }
 
-export interface SessionRow {
+interface SessionRow {
   tokenHash: Uint8Array<ArrayBuffer>;
   userId: string;
   signedInAt: number;

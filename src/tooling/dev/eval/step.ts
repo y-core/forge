@@ -9,8 +9,7 @@ import { readHead } from "./scaffold";
 import { listAcceptFiles, loadTask } from "./spec";
 import type { EvalEnv } from "./types";
 
-/** Runs `checkTask` over every task under `env.evalsDir`, one `fail` finding per problem. */
-export function checkEvalTasks(env: EvalEnv): CheckResult {
+function checkEvalTasks(env: EvalEnv): CheckResult {
   const ids = listTaskIds(env.evalsDir);
   if (ids.length === 0) return createCheckResult([createFailure(`no eval tasks under ${env.evalsDir}`)], "");
   const head = readHead(env.checkout, env.spawn);

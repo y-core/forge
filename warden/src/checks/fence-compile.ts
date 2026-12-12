@@ -28,8 +28,7 @@ export interface FenceDiagnostic {
   message: string;
 }
 
-/** What the fences compile against. @internal */
-export interface FenceProject {
+interface FenceProject {
   tsconfig: string;
   paths: Record<string, string[]>;
 }

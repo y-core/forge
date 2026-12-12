@@ -61,8 +61,7 @@ export function describeCfApiFailure(e: CfApiClientError): string {
   return describeCfRefusal(e.statusCode, e.cfErrors?.[0]?.code);
 }
 
-/** A detail string for a failed D1 REST call against `home`, naming the variable or the config field to check. @internal */
-export function describeD1Failure(e: CfApiClientError, home: Home): string {
+function describeD1Failure(e: CfApiClientError, home: Home): string {
   const code = e.cfErrors?.[0]?.code;
   switch (classifyCfError(e)) {
     case "auth":

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import { expect, test } from "@playwright/test";
 
-import { openTestD1 } from "../../src/testing/d1/mod";
+import { openTestD1 } from "../../src/testing/d1/open";
 import { type CliRun, collectCommandOutput, runForgeDb } from "./cli";
 
 const forgeRoot = fileURLToPath(new URL("../..", import.meta.url));

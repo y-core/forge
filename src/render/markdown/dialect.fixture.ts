@@ -8,8 +8,7 @@ import { createWikiLinkConstruct } from "./wikilink";
 
 const EMBED_TARGET = /^att:(.+)$/i;
 
-/** The callout kinds the dialect specs parse with. */
-export const CALLOUT_KINDS: readonly string[] = ["note", "tip", "warning", "danger", "conflict"];
+const CALLOUT_KINDS: readonly string[] = ["note", "tip", "warning", "danger", "conflict"];
 
 /** Every dialect construct forge ships, composed the way an app composes them, with `att:` targets embedding. */
 export const dialectSyntax: MarkdownSyntax = defineMarkdownSyntax({

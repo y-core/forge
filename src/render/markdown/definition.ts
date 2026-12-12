@@ -59,8 +59,7 @@ export function scanLinkDestination(source: string, at: number, limit: number): 
   return depth === 0 ? { end: cursor, textStart: at, textEnd: cursor } : null;
 }
 
-/** Scans a `"…"`, `'…'` or `(…)` link title from its opening delimiter, returning the offset past its close, or -1. @internal */
-export function scanLinkTitle(source: string, at: number, limit: number): number {
+function scanLinkTitle(source: string, at: number, limit: number): number {
   const open = source.charCodeAt(at);
   const close = open === OPEN_PAREN ? CLOSE_PAREN : open;
   if (open !== DOUBLE_QUOTE && open !== SINGLE_QUOTE && open !== OPEN_PAREN) return -1;

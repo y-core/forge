@@ -1495,6 +1495,11 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **`@y-core/forge/tooling/lint` has no `default` export, and `@y-core/forge/tooling/lint/plugin` exports only `lintPlugin` and the
   `default`.** `MODERN_CSS_CITED_RULES`, `MODERN_CSS_RULES`, `getModernCssRule`, `ModernCssCitedRuleId`, `ModernCssReportedId`,
   `ModernCssRule`, `ModernCssRuleId` and `ModernCssTier` stay on `@y-core/forge/tooling/lint`. Migration step 184.
+- **The shipped `oxlint.base.json` turns on `import/no-default-export` and `import/no-namespace`**, so an app's `export default` and
+  `import * as` now fail `lint:types`. The base lifts the default ban only for `src/worker.ts`, `tests/workerd/**/entry.ts`,
+  `tests/workerd/**/worker.ts`, `tests/workerd/**/*.worker.ts`, `playwright.config.ts`, `tests/**/*.setup.ts` and `tests/**/*.teardown.ts`, and the
+  namespace ban only for specs, fixtures and `tests/**` (`src/tooling/lint/README.md` "Scoping a rule to part of the tree"). Migration
+  step 185.
 
 ### Added
 
@@ -1889,7 +1894,8 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **`createBarrelDisciplineStep` and `checkBarrelDiscipline` in `@y-core/forge/tooling/gate` hold every `mod.ts` to its own namespace.**
   `BarrelDisciplineCheckOptions` names the `sources` walked. A barrel fails a re-export of a file another barrel owns, `../` included, or of a
   name its own file passes on from one; a symbol it exports under a second name; a symbol another barrel exports too, kept by the barrel that
-  owns its module; and, unpublished, an outside importer that skips it for a file it owns, or no outside importer at all
+  owns its module; any statement other than a named re-export; and, unpublished, an outside importer that skips it for a file it owns, or
+  no outside importer at all
   (`src/tooling/gate/README.md` "Holding each barrel to its own files", `FORGE_STRUCTURE.md` §11c).
 
 ### Changed
@@ -3104,6 +3110,11 @@ Take these steps in order.
 182. **Import `ValidationResult` from `@y-core/forge/result`.**
 183. **Import `SchemaObject` from `@y-core/forge/storage/db`.**
 184. **Import `lintPlugin` by name from `@y-core/forge/tooling/lint`**; oxlint's `jsPlugins` keeps naming `@y-core/forge/tooling/lint/plugin`.
+185. **Name every export and import outside the base's exempt files** (Breaking Changes, "The shipped `oxlint.base.json` turns on
+   `import/no-default-export`"): turn each `export default` into a named export and its importers' default imports into named ones, and replace
+   each `import * as ns` with the names the file reads off `ns`. Config modules take step 179's names. A Worker entry wrangler or `serveWorker`
+   loads from another path, or a Playwright `globalSetup` outside `tests/` or not named `*.setup.ts`, keeps its default under an `overrides` entry of your own
+   `.oxlintrc.json` that sets `import/no-default-export` to `"off"` for that file.
 
 ## [0.8.4] — 2026-12-05
 

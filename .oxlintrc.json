@@ -110,27 +110,6 @@
   },
   "overrides": [
     {
-      // `src/testing/d1/mod.ts` declares the D1 harness itself, so a workerd spec reaching it imports the concrete module.
-      "files": ["tests/workerd/**"],
-      "rules": {
-        "eslint/no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "group": ["../**/mod", "./*/**/mod", "!../**/testing/d1/mod", "!./*/**/testing/d1/mod"],
-                "message": "[forge-sibling-barrel-import] Import the concrete source file, not a sibling module's mod.ts barrel — barrel imports risk circular dependencies."
-              },
-              {
-                "group": ["valibot"],
-                "message": "[forge-valibot-facade] Import `v` from the validation facade (@y-core/forge/validation, or ../validation/mod inside forge source) — never valibot directly."
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
       // A fixture Worker stands in for a consumer, so it imports forge's published barrels as a consumer would.
       "files": ["tests/fixtures/**"],
       "rules": {

@@ -2,8 +2,7 @@ import type { BindingDef } from "../gen/types";
 import type { WranglerConfig } from "../types";
 import type { RESOURCE_KINDS } from "./kinds";
 
-/** Where `forge cf sync` writes one resource kind back into the config. @internal */
-export interface SyncPart {
+interface SyncPart {
   readonly merge?: (config: WranglerConfig, entries: unknown[]) => WranglerConfig;
 }
 

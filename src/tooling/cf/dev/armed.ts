@@ -1,8 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
-/** The directory every armed build is written under, and which no deploy may read. @internal */
-export const ARMED_ROOT = ".forge";
+const ARMED_ROOT = ".forge";
 
 /** The file `forge cf build --dev` writes beside an armed bundle. @public */
 export const ARMED_MARKER = ".forge-armed";
@@ -14,8 +13,7 @@ export const ARMED_MARKER_TEXT =
 /** The line `forge cf build --dev` writes into every module of an armed bundle, as a `//!` legal comment that survives a re-bundle. @internal */
 export const ARMED_BANNER = "//! forge:armed — written by forge cf build --dev; forge cf deploy and validate-deploy-unarmed refuse to deploy it";
 
-/** The armed banner's `//!` legal comment at the start of a line. @internal */
-export const ARMED_BANNER_PATTERN = /^\/\/! forge:armed\b/m;
+const ARMED_BANNER_PATTERN = /^\/\/! forge:armed\b/m;
 
 /** The bindings only an armed build reads, which no deployed Worker may carry. @internal */
 export const DEV_ONLY_BINDINGS: readonly string[] = ["FORGE_DEV_ORIGINS"];

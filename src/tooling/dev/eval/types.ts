@@ -43,8 +43,7 @@ export interface CheckoutHead {
 /** Which tree a task runs in: a forge checkout, or a consumer app installing the packed forge. */
 export type TreeKind = "forge" | "consumer";
 
-/** How a trap is detected: a pattern over the added lines, a gate step, or a test copied in from `accept/`. */
-export type TrapDetector =
+type TrapDetector =
   | { kind: "rg"; pattern: string; paths: string[]; pcre?: boolean | undefined }
   | { kind: "step"; label: string }
   | { kind: "test"; file: string };
@@ -119,8 +118,7 @@ export interface ParsedReview {
 /** Which Claude Code surface a round's sessions run on: headless `-p`, or an interactive session in a PTY with Code Mode on or off. */
 export type EvalSession = { kind: "print" } | { kind: "interactive"; codeMode: boolean };
 
-/** The surface a round file records its sessions ran on. */
-export type SessionMode = EvalSession["kind"];
+type SessionMode = EvalSession["kind"];
 
 /** Where an eval reads its specs and writes its trees, and how it spawns. */
 export interface EvalEnv {

@@ -16,8 +16,7 @@ const isScannedSource = (name: string): boolean => MODULE_EXTENSIONS.some((ext) 
 
 const SOURCES_EXPORT = /^\.\/(.+)\/sources\.css$/;
 
-/** The installed package `packageName` resolves to from `root`, or `null` when it is not installed. @internal */
-export function readInstalledPackage(root: string, packageName: string): InstalledPackage | null {
+function readInstalledPackage(root: string, packageName: string): InstalledPackage | null {
   const path = manifestPath(root, packageName);
   if (path === null) return null;
   const manifest = JSON.parse(readFileSync(path, "utf-8")) as { exports?: ExportsMap };
@@ -77,8 +76,7 @@ function scanModule(pkg: InstalledPackage, file: string, directories: ReadonlyMa
   return { imports, markupNamespace: owner !== null && findClassDeclarations(source).length > 0 ? owner : null };
 }
 
-/** A fresh scan for one run's markup walks, which must all share one `directories`. @internal */
-export function createMarkupScan(): MarkupScan {
+function createMarkupScan(): MarkupScan {
   return { modules: new Map(), resolved: new Map() };
 }
 
@@ -103,8 +101,7 @@ export function markupNamespacesReached(
   return reached;
 }
 
-/** The `@import` line that pulls a namespace's `sources.css` into a stylesheet. @internal */
-export function sourcesImportLine(packageName: string, namespace: string): string {
+function sourcesImportLine(packageName: string, namespace: string): string {
   return `@import "${packageName}/${namespace}/sources.css";`;
 }
 

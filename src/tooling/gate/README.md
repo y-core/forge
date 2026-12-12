@@ -375,7 +375,8 @@ module's `fixtures` export is one such export. A `define*` config export that it
 ## Holding each barrel to its own files
 
 `createBarrelDisciplineStep` fails a `mod.ts` that re-exports a file it does not own, that exports one symbol under two names, or that exports a
-symbol another barrel exports too. It also fails an unpublished `mod.ts` that its importers skip. List it in your `static` tier:
+symbol another barrel exports too, and a `mod.ts` that holds anything but re-exports. It also fails an unpublished `mod.ts` that its importers
+skip. List it in your `static` tier:
 
 ```ts
 // config/steps.config.ts
@@ -394,6 +395,10 @@ re-export rather than routing it through a leaf. A package re-export, such as `@
 
 **If two barrels export one symbol, drop it from the barrel that the finding is on.** The barrel that owns the symbol's file keeps it, and the
 finding names that barrel.
+
+**If a barrel holds code, move it to a file the barrel re-exports a name from.** A barrel holds only `export { … } from` and
+`export type { … } from`; an import, a declaration, a local `export { … }` or a call fails. When the moved code runs a side effect on import, list
+its file in your `package.json` `sideEffects` so a bundler keeps it.
 
 **If an unpublished barrel fails, delete it and point each importer at the file it uses.** It fails when a module outside its directory imports
 one of its files directly, or when no module outside its directory imports it. A test's import does not count either way.

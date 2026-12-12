@@ -129,8 +129,7 @@ async function readRootFlip(
   return ok(findSelectorFlip(samples as [SelectorSample, ...SelectorSample[]]));
 }
 
-/** The selector each root's serving deployment binds and when it last changed, read from Cloudflare's deployment history. @internal */
-export async function readDeployedRoots(
+async function readDeployedRoots(
   client: CfClient,
   accountId: string,
   scriptName: string,
@@ -293,8 +292,7 @@ export function assessRootGuards(input: {
   });
 }
 
-/** One line naming why `root` cannot be rotated on the target's deployed Worker and what settles it. @internal */
-export function describeDeployedRefusal(refusal: DeployedRootRefusal, root: string, target: SecretsTarget): string {
+function describeDeployedRefusal(refusal: DeployedRootRefusal, root: string, target: SecretsTarget): string {
   const { scriptName } = target;
   const sync = describeSyncCommand(target.env);
   const head = `${root} cannot be rotated on ${scriptName}`;

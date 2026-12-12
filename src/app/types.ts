@@ -51,15 +51,13 @@ export interface CacheDirective {
   scope?: "public" | "private";
 }
 
-/** Loader/view/action state for `definePage`/`defineAction`. @internal */
-export interface RouteRenderState<LoaderData = unknown, ActionData = unknown> {
+interface RouteRenderState<LoaderData = unknown, ActionData = unknown> {
   data: LoaderData;
   actionData: ActionData;
   method: "GET" | "POST";
 }
 
-/** A page's data loader, run before its view, receiving the parsed query string as `query`. @internal */
-export type RouteLoader<
+type RouteLoader<
   Bindings = Record<string, unknown>,
   Params extends Record<string, string | undefined> = Record<string, string | undefined>,
   ConfigData = unknown,
@@ -67,8 +65,7 @@ export type RouteLoader<
   Query = unknown,
 > = (c: AppContext<Bindings, Params>, config: ConfigData, query: Query) => LoaderData | Response | Promise<LoaderData | Response>;
 
-/** A page's renderer, receiving the loader and action state for the request. @internal */
-export type RouteView<
+type RouteView<
   Bindings = Record<string, unknown>,
   Params extends Record<string, string | undefined> = Record<string, string | undefined>,
   ConfigData = unknown,
@@ -76,8 +73,7 @@ export type RouteView<
   ActionData = unknown,
 > = (c: AppContext<Bindings, Params>, config: ConfigData, state: RouteRenderState<LoaderData, ActionData>) => Response | Promise<Response>;
 
-/** A page's mutation handler, receiving the validated body as `data`. @internal */
-export type RouteAction<
+type RouteAction<
   Bindings = Record<string, unknown>,
   Params extends Record<string, string | undefined> = Record<string, string | undefined>,
   ConfigData = unknown,
@@ -85,16 +81,14 @@ export type RouteAction<
   Data = unknown,
 > = (c: AppContext<Bindings, Params>, config: ConfigData, data: Data) => ActionData | Response | Promise<ActionData | Response>;
 
-/** The submission-pipeline options a page may state, all of which require a `schema`. @internal */
-export type PagePipeline<
+type PagePipeline<
   S extends v.GenericSchema,
   Bindings = Record<string, unknown>,
   Params extends Record<string, string | undefined> = Record<string, string | undefined>,
   ConfigData = unknown,
 > = Omit<SubmissionPipelineDefinition<S, Bindings, Params, ConfigData>, "schema">;
 
-/** The part of a page definition that stands independent of its optional schema. @internal */
-export interface PageBase<
+interface PageBase<
   Bindings = Record<string, unknown>,
   Params extends Record<string, string | undefined> = Record<string, string | undefined>,
   ConfigData = unknown,

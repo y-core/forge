@@ -30,8 +30,7 @@ import { defineAccountRoutes, defineAdminRoutes, defineAuthRoutes } from "./web/
 import { createAuthRequestServices } from "./web/services";
 import type { AuthWebOptions } from "./web/types";
 
-/** The bindings `tests/fixtures/auth-web/wrangler.jsonc` declares: the stores, and each key root's two slots and selector, served from its committed fixtures. @internal */
-export interface JourneyEnv extends Record<string, unknown> {
+interface JourneyEnv extends Record<string, unknown> {
   readonly DB: D1DatabaseLike;
   readonly KV: KVNamespace;
   readonly APP_KEY_A: string;

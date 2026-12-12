@@ -13,8 +13,7 @@ export interface CliRun {
   readonly stderr: string;
 }
 
-/** What `collectCommandOutput` runs a command under besides its directory. */
-export interface CollectOptions {
+interface CollectOptions {
   readonly env?: Record<string, string | undefined>;
   /** Kills the command once this long has passed, so the run answers a failing code instead of hanging the spec. */
   readonly timeoutMs?: number;

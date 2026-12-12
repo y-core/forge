@@ -8,6 +8,7 @@ import {
   findBarrelOwner,
   validateBarrelNames,
   validateBarrelSources,
+  validateBarrelStatements,
   validateSharedSymbols,
   validateUnpublishedBarrel,
 } from "./barrel-discipline-parse";
@@ -48,7 +49,7 @@ function findUnpublishedImporters(
   return importers;
 }
 
-/** Holds every `mod.ts` to its own namespace: it re-exports only files it owns, each symbol under one name and through one barrel, and an unpublished one is not skipped. @public */
+/** Holds every `mod.ts` to its own namespace: it holds only re-exports, re-exports only files it owns, each symbol under one name and through one barrel, and an unpublished one is not skipped. @public */
 export function checkBarrelDiscipline(config: BarrelDisciplineCheckOptions): CheckResult {
   const sources = config.sources ?? ["src"];
   const scanned = `\`${sources.join("`, `")}\``;
@@ -81,7 +82,11 @@ export function checkBarrelDiscipline(config: BarrelDisciplineCheckOptions): Che
   const importers = findUnpublishedImporters(files, barrels, surfaces, lookup);
 
   const findings = [
-    ...surfaces.flatMap((surface) => [...validateBarrelSources(surface, barrels), ...validateBarrelNames(surface)]),
+    ...surfaces.flatMap((surface) => [
+      ...validateBarrelStatements(surface.barrel, lookup.read(surface.barrel) ?? ""),
+      ...validateBarrelSources(surface, barrels),
+      ...validateBarrelNames(surface),
+    ]),
     ...validateSharedSymbols(surfaces, barrels),
     ...surfaces
       .filter((surface) => !surface.published)

@@ -2,8 +2,7 @@ import { quoteSqlIdentifier } from "../sql";
 import { readQualifiedObjectName, scanSql, splitCreateTableBody, sqlIdentifierKey } from "./normalize";
 import type { SchemaDiff, SchemaModel, SchemaRename, SchemaTable } from "./types";
 
-/** The prefix a rebuild's replacement table carries until it is renamed into place. @internal */
-export const REBUILD_TABLE_PREFIX = "_forge_new_";
+const REBUILD_TABLE_PREFIX = "_forge_new_";
 
 /** Tables ordered so every table follows the tables it references; a cycle falls back to name order. @internal */
 export function orderTablesByForeignKeys(tables: readonly SchemaTable[]): SchemaTable[] {

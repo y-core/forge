@@ -11,7 +11,8 @@ import { createRowLoader } from "../../src/storage/db/loader";
 import { readIncomingBookmark } from "../../src/storage/db/session";
 import { sql } from "../../src/storage/db/sql";
 import { convertBytesToUuid, convertUuidToBytes, generateUuidv7 } from "../../src/storage/db/uuid";
-import { explainPlan, openTestD1, hasTableScan, hasIndexLookup } from "../../src/testing/d1/mod";
+import { openTestD1 } from "../../src/testing/d1/open";
+import { explainPlan, hasTableScan, hasIndexLookup } from "../../src/testing/d1/plan";
 import { type TestD1 } from "../../src/testing/d1/types";
 
 let root: string;

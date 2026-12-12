@@ -25,9 +25,6 @@ export const FORGE_SEED_HISTORY_DDL = [
   "CREATE UNIQUE INDEX IF NOT EXISTS _forge_seed_history_source_name ON _forge_seed_history (source, name);",
 ].join("\n");
 
-/** The companion tables by name. @internal */
-export const COMPANION_TABLES = ["_forge_migrations", "_forge_seed_history"];
-
 /** Creates the companion tables if they are absent. @internal */
 export async function ensureCompanionTables(io: DbIo, home: Home): Promise<void> {
   await executeSql(io, home, [FORGE_MIGRATIONS_DDL, FORGE_SEED_HISTORY_DDL].join("\n"));

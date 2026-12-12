@@ -73,6 +73,21 @@ describe("checkBarrelDiscipline() — the three breaches, each at its file and l
   });
 });
 
+describe("checkBarrelDiscipline() — a barrel that holds more than re-exports", () => {
+  it("fails a side effect and a declaration in a published barrel, at the barrel and each line", () => {
+    const result = check({
+      ...CLEAN,
+      "src/a/mod.ts": 'import { a } from "./a";\n\nconsole.log(a);\nexport { a } from "./a";\nexport const two = 2;\n',
+    });
+
+    expect(located(result)).toEqual([
+      ["src/a/mod.ts", 1, 'holds `import { a } from "./a";`, which is not a re-export'],
+      ["src/a/mod.ts", 3, "holds `console.log(a);`, which is not a re-export"],
+      ["src/a/mod.ts", 5, "holds `export const two = 2;`, which is not a re-export"],
+    ]);
+  });
+});
+
 describe("checkBarrelDiscipline() — a foreign name a leaf passes on through `export *`", () => {
   it("fails the barrel that names it, as it fails the same name passed on by name", () => {
     const starred = check({

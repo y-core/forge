@@ -123,7 +123,6 @@ const SessionResultSchema = v.object({
 interface SessionOptions {
   model: string;
   timeoutMinutes: number;
-  /** Where an interactive session's screen is saved if it stalls; beside the tree's diff when absent. */
   screenLog?: string;
 }
 
@@ -188,8 +187,7 @@ function replyText(stdout: string): string {
   }
 }
 
-/** Runs one fresh session in the tree, headless or interactive as the env says, throwing when it fails for any reason but the wall clock or a stall. */
-export function runSession(env: EvalEnv, tree: string, prompt: string, options: SessionOptions): SessionOutcome {
+function runSession(env: EvalEnv, tree: string, prompt: string, options: SessionOptions): SessionOutcome {
   if (env.session?.kind === "interactive") {
     return runInteractive(env, tree, prompt, options, env.session.codeMode);
   }

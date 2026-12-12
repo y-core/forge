@@ -138,8 +138,7 @@ export type PdfTag =
 /** What a run is furniture for, where it is furniture rather than content a reader announces. @internal */
 export type PdfArtifact = "pagination";
 
-/** What a grouping means to a reader: the containers a structure tree nests its leaves in. @internal */
-export type PdfScopeKind = "cell" | "document" | "item" | "list" | "row" | "sect" | "table";
+type PdfScopeKind = "cell" | "document" | "item" | "list" | "row" | "sect" | "table";
 
 /** One grouping open at the moment a node was painted. @internal */
 export interface PdfScopeFrame {
@@ -150,8 +149,7 @@ export interface PdfScopeFrame {
 /** Which of the two base-14 faces a run is set in. @public */
 export type PdfBaseFace = "regular" | "bold";
 
-/** What every node carries about the structure it belongs to. @internal */
-export interface PdfTagged {
+interface PdfTagged {
   tag: PdfTag;
   /** What a reader announces in place of a drawing; a drawing with none is decoration. */
   alt?: string | undefined;
@@ -231,8 +229,7 @@ export interface PdfPagePosition {
   count: number;
 }
 
-/** A value only the writer knows: which page this is, and how many there are. @internal */
-export type PdfPlaceholder = "page-number" | "page-count";
+type PdfPlaceholder = "page-number" | "page-count";
 
 /** One step of a path, in the engine's y-down space; the writer flips it as it emits. @public */
 export type PdfPathCommand =
@@ -303,8 +300,7 @@ export interface PdfImage {
   mask?: PdfImage | undefined;
 }
 
-/** An image drawn into a rectangle, anchored at its top-left. @internal */
-export interface PdfImageNode extends PdfTagged {
+interface PdfImageNode extends PdfTagged {
   kind: "image";
   x: number;
   y: number;
@@ -320,8 +316,7 @@ export interface PdfPathNode extends PdfPathPaint, PdfTagged {
   commands: readonly PdfPathCommand[];
 }
 
-/** A change of fill or stroke ink, which persists until the next one. @internal */
-export interface PdfInkNode extends PdfTagged {
+interface PdfInkNode extends PdfTagged {
   kind: "ink";
   channel: "fill" | "stroke";
   ink: Ink;
@@ -652,8 +647,7 @@ export interface SignatureRowProps {
   cells: readonly PdfCell[];
 }
 
-/** What an element wants, what it needs at minimum, and how tall it is at the width it was asked about. @internal */
-export interface PdfMeasure {
+interface PdfMeasure {
   preferred: number;
   minimum: number;
   height: number;
@@ -702,8 +696,7 @@ export interface PdfBlock {
   children?: readonly PdfElement[] | undefined;
 }
 
-/** What an element tells an audit about itself, each field present only where it has that fact. @internal */
-export interface PdfElementAudit {
+interface PdfElementAudit {
   table?: { header: boolean } | undefined;
   drawing?: { alt: boolean } | undefined;
 }

@@ -274,8 +274,7 @@ export interface SchemaCheckReport {
   readonly problems: readonly string[] | null;
 }
 
-/** What `forge db types` found or did: no schema declared, the file absent, stale, current, or just written. @internal */
-export type RowTypesState = "undeclared" | "absent" | "stale" | "current" | "written";
+type RowTypesState = "undeclared" | "absent" | "stale" | "current" | "written";
 
 /** The outcome of one `forge db types` run, which `--json` prints. @internal */
 export interface RowTypesReport {

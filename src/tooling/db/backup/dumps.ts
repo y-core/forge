@@ -17,11 +17,9 @@ import { restTransfer } from "./rest-transfer";
 import { splitDumpStatements } from "./split";
 import type { BackupPorts, CensusDatabase, DumpSource, WritableBackupBucket } from "./types";
 
-/** The R2 binding the dumps are in when no --bucket names one. @internal */
-export const DEFAULT_BACKUP_BINDING = "BACKUPS";
+const DEFAULT_BACKUP_BINDING = "BACKUPS";
 
-/** The database id a dump of the run's target is kept under. @internal */
-export function dumpDatabaseId(run: Pick<DbRunContext, "home" | "config">): string {
+function dumpDatabaseId(run: Pick<DbRunContext, "home" | "config">): string {
   if (run.home.place === "standby") return `standby:${run.home.database}`;
   return run.home.databaseId ?? run.config.entry.databaseId ?? run.config.entry.databaseName;
 }
@@ -61,8 +59,7 @@ export async function openDumpBucket(run: DbRunContext, source: DumpSource): Pro
   return restBackupBucket(run.io, deployedAuth(run.home), source.bucketName);
 }
 
-/** A deployed home read for the census over D1's REST query, one request per statement. @internal */
-export function deployedCensusDatabase(io: DbIo, home: Home): CensusDatabase {
+function deployedCensusDatabase(io: DbIo, home: Home): CensusDatabase {
   return { prepare: (query) => ({ all: async () => ({ results: (await queryDeployed(io, home, [query], "the backup census"))[0] ?? [] }) }) };
 }
 

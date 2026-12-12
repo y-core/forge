@@ -2,8 +2,7 @@ import { ok } from "../../result/result";
 import type { AuthChallenge, ChallengeStore } from "../types";
 import type { AuthFactorCaller } from "./types";
 
-/** What the constant-time primitive answered, in the order a factor asked it. @internal */
-export type TimingProbe = { compared: boolean[] };
+type TimingProbe = { compared: boolean[] };
 
 /** A probe and the restore that must run before another suite reads `crypto.subtle`. @internal */
 export type TimingProbeHandle = { probe: TimingProbe; restore: () => void };

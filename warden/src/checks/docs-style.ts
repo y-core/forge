@@ -14,11 +14,9 @@ export const DOC_STANDARD_LEVELS = {
   "plain-language-us-spelling": "fail",
 } as const satisfies Record<string, Finding["level"]>;
 
-/** A rule the documentation standard adds to the docs check. @internal */
-export type DocStandardRule = keyof typeof DOC_STANDARD_LEVELS;
+type DocStandardRule = keyof typeof DOC_STANDARD_LEVELS;
 
-/** Names, and the one fixed title, a sentence-case heading keeps capitalized wherever they stand. @internal */
-export const PROPER_NOUNS: readonly string[] = [
+const PROPER_NOUNS: readonly string[] = [
   "Bun",
   "Chrome",
   "Chromium",

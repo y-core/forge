@@ -1,5 +1,4 @@
-/** A line/column pair, line 1-indexed and column 0-indexed, as oxlint reports them. */
-export interface LineColumn {
+interface LineColumn {
   line: number;
   column: number;
 }
@@ -55,8 +54,7 @@ export interface CallNode extends AstNode {
   arguments: readonly AstNode[];
 }
 
-/** One literal chunk of a template, between two interpolations. */
-export interface TemplateElementNode extends AstNode {
+interface TemplateElementNode extends AstNode {
   value: { cooked?: string | null | undefined; raw: string };
 }
 
@@ -116,8 +114,7 @@ export interface LintRule {
   create: (context: RuleContext) => Visitor;
 }
 
-/** A plugin as oxlint loads it. */
-export interface LintPlugin {
+interface LintPlugin {
   meta: { name: string };
   rules: Record<string, LintRule>;
 }

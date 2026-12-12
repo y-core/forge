@@ -12,7 +12,7 @@ import type { ExportsMap, ModuleResolution } from "./types";
 /** What a specifier under `root` resolves through, read from its tsconfig `paths`, its `imports` map and `manifest`'s published subpaths; `hides` names what an unread file may let pass. @internal */
 export function resolveModuleResolution(
   root: string,
-  manifest: { packageName?: string; exports?: ExportsMap },
+  manifest: { packageName?: string | undefined; exports?: ExportsMap | undefined },
   hides: string,
 ): Result<ModuleResolution, Finding> {
   const aliases = readTsconfigPaths(root);

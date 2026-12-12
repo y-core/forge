@@ -109,8 +109,7 @@ function readMetafile(metafile: string): Metafile | undefined {
 const NAMESPACED_INPUT = /^[a-z][\w-]*:/i;
 const MODULE_FILE = /\.(?:m?js|cjs)$/;
 
-/** Every development module, armed file, marker or banner in the bundle a dry run wrote to `outdir`, read through its metafile. @internal */
-export function bundleHazards(root: string, projectRoot: string, outdir: string, metafile: string): DeployHazard[] {
+function bundleHazards(root: string, projectRoot: string, outdir: string, metafile: string): DeployHazard[] {
   const meta = readMetafile(metafile);
   if (meta === undefined) {
     return [

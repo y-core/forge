@@ -2,8 +2,7 @@ import type { RequestContext } from "@remix-run/fetch-router";
 
 import { hasPendingHeader } from "../context/pending-headers";
 
-/** The headers, and the only headers, on a response built out of the security chain's reach: an out-of-chain throw or a no-match. @internal */
-export const BASELINE_HEADERS = {
+const BASELINE_HEADERS = {
   "x-content-type-options": "nosniff",
   "content-security-policy": "default-src 'none'",
   "referrer-policy": "no-referrer",

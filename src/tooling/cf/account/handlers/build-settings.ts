@@ -5,8 +5,7 @@ import type { CfClient } from "../../api/types";
 import { listWorkerScripts } from "./scripts";
 import type { BuildScope, BuildSettingsRead, HandlerContext, PreviewSettings, PreviewsRead } from "./types";
 
-/** The Workers Builds settings scopes forge reads. @internal */
-export const BUILD_SCOPES: readonly BuildScope[] = [
+const BUILD_SCOPES: readonly BuildScope[] = [
   { key: "production_settings", label: "production" },
   { key: "previews_base_config", label: "previews" },
 ] as const;

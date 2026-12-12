@@ -7,8 +7,7 @@ import type { RuleSource } from "./types";
 
 const MARKER = /<!--\s*rule:\s*([^\s>]*?)\s*-->/g;
 
-/** What `ruleStatements` reads. @internal */
-export interface RuleStatementsOptions {
+interface RuleStatementsOptions {
   root: string;
   kind: Tree;
   /** The canon trees whose rule files are read. Defaults to `shared` and `kind`, the trees the index serves. */

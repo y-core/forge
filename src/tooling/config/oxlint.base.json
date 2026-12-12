@@ -52,6 +52,10 @@
     "typescript/consistent-type-imports": ["error", { "prefer": "type-imports", "fixStyle": "separate-type-imports" }],
     "import/consistent-type-specifier-style": ["error", "prefer-top-level"],
     "import/no-cycle": ["error", { "ignoreTypes": true }],
+    // Exports are named and imports name what they take, so a reader — and a dead-export check — sees which names a module uses.
+    // The defaults a runtime or tool loads, and the namespace imports a spec reads a barrel through, are lifted in the overrides below.
+    "import/no-default-export": "error",
+    "import/no-namespace": "error",
     // A spread is how a conditional property is added under `exactOptionalPropertyTypes`, which the
     // rule reads as useless.
     "unicorn/no-useless-spread": "off",
@@ -496,6 +500,25 @@
     {
       "files": ["config/**", "scripts/**", "tests/**", "playwright.config.ts", "**/*.workerd.ts", "**/*.browser.ts"],
       "rules": { "eslint/no-restricted-globals": "off" }
+    },
+    {
+      // The defaults a runtime or tool loads: the Worker wrangler's `main` names, the entries `serveWorker`'s `entry` serves in its place,
+      // and Playwright's config, `globalSetup` and `globalTeardown`. A Worker entry anywhere else states its own override.
+      "files": [
+        "src/worker.ts",
+        "tests/workerd/**/entry.ts",
+        "tests/workerd/**/worker.ts",
+        "tests/workerd/**/*.worker.ts",
+        "playwright.config.ts",
+        "tests/**/*.setup.ts",
+        "tests/**/*.teardown.ts"
+      ],
+      "rules": { "import/no-default-export": "off" }
+    },
+    {
+      // A spec may read a barrel's whole surface through a namespace import; source names what it takes.
+      "files": ["**/*.test.ts", "**/*.test.tsx", "**/*.browser.ts", "**/*.browser.tsx", "**/*.fixture.ts", "**/*.fixture.tsx", "tests/**"],
+      "rules": { "import/no-namespace": "off" }
     }
   ]
 }

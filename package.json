@@ -75,6 +75,7 @@
   },
   "sideEffects": [
     "./src/auth/client/mod.ts",
+    "./src/auth/client/scopes.ts",
     "./src/render/jsx/register.ts",
     "./src/ui/chrome/client.ts",
     "./src/ui/client/htmx.ts",

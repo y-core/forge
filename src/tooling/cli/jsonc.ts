@@ -24,8 +24,7 @@ export function skipTrivia(src: string, i: number): number {
   return i;
 }
 
-/** Advances past exactly one comment at `i`, or returns undefined when none starts there. */
-export function scanComment(src: string, i: number): number | undefined {
+function scanComment(src: string, i: number): number | undefined {
   const len = src.length;
   if (src[i] !== "/") return undefined;
 
@@ -47,8 +46,7 @@ export function scanComment(src: string, i: number): number | undefined {
   return undefined;
 }
 
-/** Scans a string literal from its opening quote, returning the offset just past the closing quote. */
-export function scanString(src: string, i: number): number {
+function scanString(src: string, i: number): number {
   const len = src.length;
   i++;
   while (i < len) {

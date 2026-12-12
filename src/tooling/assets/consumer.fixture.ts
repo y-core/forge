@@ -22,8 +22,7 @@ export const optionalPeers: readonly string[] = Object.entries(pkg.peerDependenc
 /** Bounds one `bun check` run of a consumer project. */
 export const TYPECHECK_TIMEOUT = 60_000;
 
-/** A consumer's install of forge in a temporary directory, holding forge's own dependencies and none of its optional peers. */
-export interface ConsumerInstall {
+interface ConsumerInstall {
   readonly typecheck: (source: string) => { status: number | null; output: string };
   readonly dispose: () => void;
 }

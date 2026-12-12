@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { openTestD1 } from "../../src/testing/d1/mod";
+import { openTestD1 } from "../../src/testing/d1/open";
 import { type TestD1 } from "../../src/testing/d1/types";
 
 let root: string;

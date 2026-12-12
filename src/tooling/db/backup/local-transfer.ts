@@ -4,8 +4,7 @@ import { CliError } from "../../cli/errors";
 import { splitDumpStatements } from "./split";
 import type { BackupDatabase, D1Transfer } from "./types";
 
-/** miniflare's export statement, matched by its exact text: the dumper `wrangler d1 export --local` drives. @internal */
-export const MINIFLARE_EXPORT_PRAGMA = "PRAGMA miniflare_d1_export(?,?,?);";
+const MINIFLARE_EXPORT_PRAGMA = "PRAGMA miniflare_d1_export(?,?,?);";
 
 /** Refuses a dump whose bytes hash to other than the md5 its sidecar recorded. @internal */
 export function checkDumpHash(bytes: Uint8Array, recorded: string): void {

@@ -85,8 +85,7 @@ export function createAppContrastConfig(options: AppContrastOptions): Omit<Contr
   };
 }
 
-/** Fails every wrangler-generated file under `.types/` that no row of this table writes. @internal */
-export function checkGeneratedTypes(root: string): CheckResult {
+function checkGeneratedTypes(root: string): CheckResult {
   const dir = resolve(root, ".types");
   const owned = posix.basename(RUNTIME_TYPES);
   const generated = (name: string) => WRANGLER_HEADER.test(readFileSync(resolve(dir, name), "utf-8").split("\n", 5).join("\n"));
@@ -123,8 +122,7 @@ function describeFirstDifference(committed: string, fresh: string): string {
   return `line ${at + 1}: committed \`${was[at] ?? "<end of file>"}\`, fresh \`${now[at] ?? "<end of file>"}\``;
 }
 
-/** Fails a committed env schema that differs from what `forge cf gen env` would write now, or one no tracked input pins. @internal */
-export async function checkEnvSchema(root: string, flags: ReturnType<typeof defaultEnvFlags>, spawn?: SpawnSync): Promise<CheckResult> {
+async function checkEnvSchema(root: string, flags: ReturnType<typeof defaultEnvFlags>, spawn?: SpawnSync): Promise<CheckResult> {
   const rerun = `run \`${regenerateCommand(flags)}\``;
   try {
     loadWranglerConfig(resolve(root, flags.wrangler));

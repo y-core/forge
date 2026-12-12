@@ -90,8 +90,7 @@ export function fleetBrowser(harness: TestHarness, hosts: Readonly<Record<string
   return { send, follow, post, jar };
 }
 
-/** An app the fleet registers on the auth host: the Worker serving it, its origin and its client secret. */
-export interface AuthCentralApp {
+interface AuthCentralApp {
   readonly worker: string;
   readonly origin: string;
   readonly secret: string;

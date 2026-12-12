@@ -1970,6 +1970,11 @@ export const rules = defineRules([
     detectors: [{ kind: "step", label: "validate-unused-exports" }],
   },
   {
+    id: "forge-barrel-reexports-only",
+    statement: "A `mod.ts` shall hold only `export { … } from` and `export type { … } from` statements.",
+    detectors: [{ kind: "step", label: "validate-barrel-discipline" }],
+  },
+  {
     id: "forge-barrel-own-files",
     statement: "A `mod.ts` shall export only symbols that originate in a file it owns or in an outside package.",
     detectors: [{ kind: "step", label: "validate-barrel-discipline" }],

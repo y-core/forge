@@ -28,8 +28,7 @@ export function statusRows(request: StatusRowsRequest): StatusRow[] {
   return [...rows, ...drift];
 }
 
-/** Applied migrations, and no fingerprint certified over them — where a restore lands, and an apply whose certifying write failed. @internal */
-export function uncertifiedSchema(report: StatusReport): boolean {
+function uncertifiedSchema(report: StatusReport): boolean {
   return report.fingerprint.recorded === null && report.rows.some((row) => row.state !== "pending");
 }
 
