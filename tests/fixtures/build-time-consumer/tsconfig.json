@@ -1,0 +1,5 @@
+{
+  // An application's Worker program, on the published base alone and without forge's own `.types/`.
+  "extends": "../../../src/tooling/config/tsconfig.app.json",
+  "include": ["src/**/*.ts", ".types/**/*.d.ts"]
+}

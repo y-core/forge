@@ -494,7 +494,8 @@ the gate holds rather than tolerates.
 **A suite that imports `@y-core/forge/testing/snapshot`, `/d1` or `/harness` compiles in a program that references the shim, and then needs no
 `exclude`.**
 `@y-core/forge/testing/node` is a types-only subpath declaring the node surface those three reach, and the node calls the fleet's tests make
-(§1b). Where an app's reference goes is `src/testing/README.md`'s.
+(§1b). Where an app's reference goes is `src/testing/README.md`'s. An app's build-time code takes its types from
+`tsconfig.config.json`, not from this shim ([`CONFIG_BASELINE.md`][cb-1] §1).
 
 <!-- rule:forge-node-shim-own-program --> **The reference reaches the whole program, not the one file.** The shim declares no globals, but its
 `node:*` modules resolve for every file the program includes, so a Worker file compiled beside a referencing suite can import `node:os` and

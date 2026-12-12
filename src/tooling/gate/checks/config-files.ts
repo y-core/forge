@@ -49,9 +49,23 @@ const NODE_SHIM = "@y-core/forge/testing/node";
 
 const nodeShimFile = resolve(dirname(fileURLToPath(import.meta.url)), "../../../testing/node.d.ts");
 
+const BUILD_TIME_TYPES = "@y-core/forge/tooling/build-time";
+
+const buildTimeTypesFile = resolve(dirname(fileURLToPath(import.meta.url)), "../../config/build-time.d.ts");
+
+const WORKER_TSCONFIG = "tsconfig.json";
+
 const NODE_TSCONFIG = "tsconfig.node.json";
 
 const NODE_TSCONFIG_PARENT = "./tsconfig.json";
+
+const CONFIG_TSCONFIG = "tsconfig.config.json";
+
+const CONFIG_PROGRAM_KEYS = new Set(["extends", "include", "compilerOptions"]);
+
+const BUILD_TIME_DIRS = ["config", "scripts"];
+
+const BUILD_TIME_FILES = ["playwright.config.ts"];
 
 const PROGRAM_SOURCE = /\.(?:d\.)?[cm]?tsx?$/;
 
@@ -360,6 +374,107 @@ function checkNodeProgram(root: string): Finding[] {
   return findings;
 }
 
+function buildTimeTree(path: string): string | undefined {
+  if (BUILD_TIME_FILES.includes(path)) return path;
+  const dir = BUILD_TIME_DIRS.find((name) => path.startsWith(`${name}/`));
+  return dir === undefined ? undefined : `${dir}/`;
+}
+
+function buildTimeSources(root: string): string[] {
+  const nested = BUILD_TIME_DIRS.flatMap((dir) =>
+    walkTree(`${root.split(sep).join("/")}/${dir}`)
+      .filter((path) => path.endsWith(".ts"))
+      .map((path) => relative(root, path).split(sep).join("/"))
+      .sort(),
+  );
+  return [...nested, ...BUILD_TIME_FILES.filter((file) => existsSync(join(root, file)))];
+}
+
+function checkConfigProgramShape(config: JsonObject, file: string): Finding[] {
+  const findings: Finding[] = [];
+  if (config["extends"] !== NODE_TSCONFIG_PARENT)
+    findings.push(
+      createFailure(
+        "does not extend `./tsconfig.json` — the build-time program takes the Worker program's options and adds only its `types` and `include`",
+        { file },
+      ),
+    );
+  if (!("include" in config))
+    findings.push(
+      createFailure("has no `include` — the build-time program names the trees it compiles, `config/`, `scripts/` and `playwright.config.ts`", {
+        file,
+      }),
+    );
+  for (const key of Object.keys(config).filter((name) => !CONFIG_PROGRAM_KEYS.has(name))) {
+    findings.push(
+      key === "exclude"
+        ? createFailure("has an `exclude` key — `include` is the whole answer", { file })
+        : createFailure(`sets \`${key}\` — the build-time program differs from the Worker program in its \`types\` and \`include\` alone`, {
+            file,
+          }),
+    );
+  }
+  if (canonicalJson(config["compilerOptions"]) !== canonicalJson({ types: [BUILD_TIME_TYPES] }))
+    findings.push(
+      createFailure(
+        `\`compilerOptions\` is not exactly \`{ "types": ["${BUILD_TIME_TYPES}"] }\` — the build-time program adds the build-time globals and nothing else`,
+        { file },
+      ),
+    );
+  return findings;
+}
+
+function checkConfigProgramScope(root: string, config: JsonObject, file: string): Finding[] {
+  const included = new Set(
+    stringsOf(config["include"]).flatMap((pattern) => includedFiles(root, pattern).map((path) => relative(root, path).split(sep).join("/"))),
+  );
+  const left = buildTimeSources(root).filter((path) => !included.has(path));
+  const reached = [...new Set([...included].map((path) => path.split("/")[0] ?? "").filter((top) => top === "src" || top === "tests"))].sort();
+  return [
+    ...left.map((path) =>
+      createFailure(`its \`include\` leaves out \`${path}\` — Bun and Playwright load it untyped, so only this program compiles it`, { file }),
+    ),
+    ...reached.map((tree) =>
+      createFailure(
+        `its \`include\` reaches \`${tree}/\` — the Worker and node programs compile it; this program reaches it only through imports`,
+        { file },
+      ),
+    ),
+  ];
+}
+
+function checkConfigProgram(root: string): Finding[] {
+  const file = CONFIG_TSCONFIG;
+  const { config, findings } = localConfig(root, file);
+  if (config === undefined) return findings;
+  return [...findings, ...checkConfigProgramShape(config, file), ...checkConfigProgramScope(root, config, file)];
+}
+
+function coveredBuildTimeTrees(root: string, paths: readonly string[]): string[] {
+  const trees = paths.map((path) => buildTimeTree(relative(root, path).split(sep).join("/"))).filter((tree): tree is string => tree !== undefined);
+  return [...new Set(trees)].sort();
+}
+
+function programSelection(path: string): { by: string; files: string[] }[] {
+  if (!existsSync(path) || typeof readJson(path) === "string") return [];
+  const patterns = programPatterns(path);
+  if (patterns === undefined) return [{ by: "with no `include`, it", files: includedFiles(dirname(path), "**/*") }];
+  return [
+    { by: "its `include`", files: patterns.include.flatMap((pattern) => includedFiles(patterns.dir, pattern)) },
+    { by: "its `files`", files: patterns.files.map((file) => resolve(patterns.dir, file)).filter(isProgramFile) },
+  ];
+}
+
+function checkBuildTimeTreesOutside(root: string): Finding[] {
+  return [WORKER_TSCONFIG, NODE_TSCONFIG].flatMap((file) =>
+    programSelection(resolve(root, file)).flatMap(({ by, files }) =>
+      coveredBuildTimeTrees(root, files).map((tree) =>
+        createFailure(`${by} covers \`${tree}\` — build-time code is compiled by \`${CONFIG_TSCONFIG}\`, apart from this program's`, { file }),
+      ),
+    ),
+  );
+}
+
 const MANIFEST = "package.json";
 
 const SCHEDULED_SCRIPT = "verify:scheduled";
@@ -502,7 +617,7 @@ function checkAmbientTypes(root: string): Finding[] {
   });
 }
 
-/** Holds `.oxlintrc.json`, `.oxfmtrc.json` and `tsconfig.json` to forge's bases, and `tsconfig.node.json` to extending `tsconfig.json` with an `include` of its own and nothing else: each extends its base, and every local entry is an addition. @public */
+/** Holds `.oxlintrc.json`, `.oxfmtrc.json` and `tsconfig.json` to forge's bases, `tsconfig.node.json` to extending `tsconfig.json` with an `include` of its own and nothing else, and `tsconfig.config.json` to extending it with the build-time `types` and an `include` covering `config/`, `scripts/` and `playwright.config.ts`, which neither other program covers: each extends its base, and every local entry is an addition. @public */
 export function checkConfigBaseline(root: string): CheckResult {
   const base = (name: string): JsonObject => readJson(join(basesDir, name)) as JsonObject;
   const findings = [
@@ -510,8 +625,10 @@ export function checkConfigBaseline(root: string): CheckResult {
     ...checkOxfmt(root, base("oxfmt.base.json")),
     ...checkTsconfig(root, base("tsconfig.app.json")),
     ...checkNodeProgram(root),
+    ...checkConfigProgram(root),
+    ...checkBuildTimeTreesOutside(root),
   ];
-  return createCheckResult(findings, "4 tool configs held to forge's bases");
+  return createCheckResult(findings, "5 tool configs held to forge's bases");
 }
 
 const MARKDOWN_IGNORE = "**/*.md";
@@ -602,6 +719,17 @@ function isNodeShimFile(path: string): boolean {
   return realPath(path) === realPath(nodeShimFile);
 }
 
+function isBuildTimeTypesFile(path: string): boolean {
+  return realPath(path) === realPath(buildTimeTypesFile);
+}
+
+function shimFileName(path: string): string | undefined {
+  if (isNodeShimFile(path)) return NODE_SHIM;
+  return isBuildTimeTypesFile(path) ? BUILD_TIME_TYPES : undefined;
+}
+
+const WORKER_BANNED_TYPES = [NODE_SHIM, BUILD_TIME_TYPES];
+
 function resolvedSource(target: string): string | undefined {
   const candidates = [
     target,
@@ -625,7 +753,7 @@ function linkedFiles(file: string): string[] {
   const paths = [...source.matchAll(REFERENCE)].filter((match) => match[1] === "path").map((match) => match[2] ?? "");
   return [...specifiers, ...paths].flatMap((target) => {
     const resolved = resolvedSource(resolve(dirname(file), target));
-    return resolved === undefined || isNodeShimFile(resolved) ? [] : [resolved];
+    return resolved === undefined || shimFileName(resolved) !== undefined ? [] : [resolved];
   });
 }
 
@@ -654,16 +782,43 @@ function programFiles(root: string, program: string): string[] {
     .sort();
 }
 
-function shimReferences(source: string, file: string): number[] {
-  const lines: number[] = [];
+function shimReferences(source: string, file: string): { line: number; shim: string }[] {
+  const found: { line: number; shim: string }[] = [];
   for (const match of source.matchAll(REFERENCE)) {
     const target = match[2] ?? "";
-    const named = match[1] === "types" ? target === NODE_SHIM : isNodeShimFile(resolve(dirname(file), target));
-    if (named) lines.push(findLineAtIndex(source, match.index));
+    const shim = match[1] === "types" ? WORKER_BANNED_TYPES.find((name) => name === target) : shimFileName(resolve(dirname(file), target));
+    if (shim !== undefined) found.push({ line: findLineAtIndex(source, match.index), shim });
   }
   const code = maskSourceComments(source);
-  for (const match of code.matchAll(SPECIFIER)) if (match[1] === NODE_SHIM) lines.push(findLineAtIndex(code, match.index));
-  return lines.sort((a, b) => a - b);
+  for (const match of code.matchAll(SPECIFIER)) {
+    const shim = WORKER_BANNED_TYPES.find((name) => name === match[1]);
+    if (shim !== undefined) found.push({ line: findLineAtIndex(code, match.index), shim });
+  }
+  return found.sort((a, b) => a.line - b.line);
+}
+
+function bannedTypesFinding(shim: string, program: string): Finding {
+  return shim === NODE_SHIM
+    ? createFailure(
+        `lists \`${NODE_SHIM}\` in \`types\`, so every file it compiles sees the node modules — reference the shim from the node program instead`,
+        { file: program },
+      )
+    : createFailure(
+        `lists \`${BUILD_TIME_TYPES}\` in \`types\`, so every file it compiles sees node's globals — only \`${CONFIG_TSCONFIG}\` names it`,
+        { file: program },
+      );
+}
+
+function referenceFinding(shim: string, program: string, at: { file: string; line: number }): Finding {
+  return shim === NODE_SHIM
+    ? createFailure(
+        `references \`${NODE_SHIM}\`, and \`${program}\` compiles it with the Worker files, where \`node:*\` would then typecheck — reference it from a file only the node program compiles`,
+        at,
+      )
+    : createFailure(
+        `references \`${BUILD_TIME_TYPES}\`, and \`${program}\` compiles it with the Worker files, where node's globals would then typecheck — only \`${CONFIG_TSCONFIG}\` names it`,
+        at,
+      );
 }
 
 function checkWorkerProgram(root: string, program: string, defaulted: boolean): Finding[] {
@@ -673,21 +828,10 @@ function checkWorkerProgram(root: string, program: string, defaulted: boolean): 
   if (typeof config === "string") return defaulted ? [] : [createFailure(config, { file: program })];
   const findings: Finding[] = [];
   const types = declaredTypes(path);
-  if (Array.isArray(types) && types.includes(NODE_SHIM))
-    findings.push(
-      createFailure(
-        `lists \`${NODE_SHIM}\` in \`types\`, so every file it compiles sees the node modules — reference the shim from the node program instead`,
-        { file: program },
-      ),
-    );
+  for (const shim of WORKER_BANNED_TYPES) if (Array.isArray(types) && types.includes(shim)) findings.push(bannedTypesFinding(shim, program));
   for (const file of programFiles(root, path)) {
-    for (const line of shimReferences(readFileSync(join(root, file), "utf-8"), join(root, file))) {
-      findings.push(
-        createFailure(
-          `references \`${NODE_SHIM}\`, and \`${program}\` compiles it with the Worker files, where \`node:*\` would then typecheck — reference it from a file only the node program compiles`,
-          { file, line },
-        ),
-      );
+    for (const { line, shim } of shimReferences(readFileSync(join(root, file), "utf-8"), join(root, file))) {
+      findings.push(referenceFinding(shim, program, { file, line }));
     }
   }
   return findings;

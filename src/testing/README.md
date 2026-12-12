@@ -653,9 +653,9 @@ test("the catalog demonstrates every forge component", () => {
 
 ## Typing node and bun in tests
 
-A forge app compiles a Worker program and a node program under `"types": []`, so `node:*`, `bun:test` and `bun:sqlite` need declarations that
-add no global to the Worker. The types-only subpaths `./testing/node` and `./testing/bun` hold them, and each is referenced once, from the program
-that needs it ([`CONFIG_BASELINE.md`][cb-1] §1). `tsconfig.json` compiles `src/` and `.types/`, and both programs read the bun reference:
+A forge app compiles its Worker program and its node program under `"types": []`, so `node:*`, `bun:test` and `bun:sqlite` need declarations
+that add no global to the Worker. The types-only subpaths `./testing/node` and `./testing/bun` hold them, and each is referenced once, from the
+program that needs it ([`CONFIG_BASELINE.md`][cb-1] §1). `tsconfig.json` compiles `src/` and `.types/`, and every program reads the bun reference:
 
 ```ts
 // .types/forge.d.ts
@@ -676,6 +676,8 @@ Playwright spec — lives there, and one file in it references the node shim:
 
 The reference reaches every file of the program that holds it, so `validate-config-files` fails one that the Worker program reaches
 ([`TEST_RUNNERS.md`][tr-7f] §7f).
+
+Build-time code takes its types from `tsconfig.config.json`, not from these shims ([`CONFIG_BASELINE.md`][cb-1] §1).
 
 `./testing/node` declares the node modules that the fleet's tests call. `./testing/bun` declares `bun:test` and `bun:sqlite`. Both are `declare
 module` only. Keep a local stub for a module that neither declares. A call that neither stub types is a forge change, not a local widening

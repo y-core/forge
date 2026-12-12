@@ -203,6 +203,11 @@ const TIERS: StepTiers = {
       cmd: ["bun", "check", "--no-script", "--no-pretty", "-p", "tests/fixtures/testing-stubs-consumer/tsconfig.json"],
     },
     {
+      label: "typecheck:build-time-consumer",
+      tail: 20,
+      cmd: ["bun", "check", "--no-script", "--no-pretty", "-p", "tests/fixtures/build-time-consumer/tsconfig.config.json"],
+    },
+    {
       label: "typecheck:service-worker-consumer",
       tail: 20,
       cmd: ["bun", "check", "--no-script", "--no-pretty", "-p", "tests/fixtures/service-worker-consumer/tsconfig.json"],
@@ -289,7 +294,7 @@ const TIERS: StepTiers = {
     createStubGlobalsStep({
       root: repoRoot,
       stubs: [".types"],
-      shared: ["Buffer", "ExecutionContext", "ImportMeta", "SubtleCrypto", "process"],
+      shared: ["ExecutionContext", "SubtleCrypto"],
       sources: ["src", "warden/src", "!src/tooling/dev"],
     }),
     createDeclaredImportsStep({ root: repoRoot, sources: ["src", "tests", "config", "warden", ".types", "playwright.config.ts"] }),

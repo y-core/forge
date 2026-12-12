@@ -6,13 +6,8 @@ import { dirname, join, resolve } from "node:path";
 import pkg from "../../../package.json" with { type: "json" };
 
 const forgeRoot = resolve(import.meta.dir, "../../..");
-// Forge's own tsconfig lists `src/` before `.types/`, and a later ambient declaration of a module's
-// function is the overload tried first, so `.types/node.d.ts`'s callable `createRequire` has to come last.
-const RUNTIME_STUBS = [
-  "src/testing/node.d.ts",
-  "src/testing/bun.d.ts",
-  ...["bun-build", "crypto", "import-meta", "node", "workers"].map((stub) => `.types/${stub}.d.ts`),
-];
+// The build-time declarations reference `testing/node` and `testing/bun` ahead of their own, as forge's own program loads them.
+const RUNTIME_STUBS = ["src/tooling/config/build-time.d.ts", ...["crypto", "workers"].map((stub) => `.types/${stub}.d.ts`)];
 
 /** Every peer forge's manifest marks optional, which a consumer's install may lack. */
 export const optionalPeers: readonly string[] = Object.entries(pkg.peerDependenciesMeta)

@@ -986,15 +986,17 @@ describe("createConfigFileStep()", () => {
     expect(Object.hasOwn(createConfigFileStep({ root: "/nowhere", workerPrograms: ["tests/fixtures/x/tsconfig.json"] }), "watches")).toBe(false);
   });
 
-  it("watches the tool configs and both tsconfigs under `baseline` when no Worker program is scanned", () => {
+  it("watches the tool configs and every tsconfig under `baseline` when no Worker program is scanned", () => {
     expect(createConfigFileStep({ root: "/nowhere", baseline: true, workerPrograms: [] }).watches).toEqual([
       "config/**",
       ".oxlintrc.json*",
       ".oxfmtrc.json*",
       "tsconfig.json*",
       "tsconfig.node.json",
+      "tsconfig.config.json*",
       ".gitignore",
       "tests/**",
+      "scripts/**",
       "playwright.config.ts",
     ]);
   });

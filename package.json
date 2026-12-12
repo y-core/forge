@@ -426,6 +426,9 @@
       "types": "./src/testing/zone.ts",
       "import": "./src/testing/zone.node.mjs"
     },
+    "./tooling/build-time": {
+      "types": "./src/tooling/config/build-time.d.ts"
+    },
     "./tooling/assets": {
       "types": "./src/tooling/assets/mod.ts",
       "import": "./src/tooling/assets/mod.ts"

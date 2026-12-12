@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.json",
+  // An application names `@y-core/forge/tooling/build-time` in `types`, which resolves only from `node_modules`; inside forge's tree, `include` names its file.
+  "include": ["config/**/*.ts", "scripts/**/*.ts", "playwright.config.ts", ".types/**/*.d.ts", "../../../src/tooling/config/build-time.d.ts"]
+}

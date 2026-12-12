@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 
 const root = join(import.meta.dir, "..");
 
-const UNCHECKED_BARRELS = /^\.\/testing\/(bun|node)$/;
+const UNCHECKED_BARRELS = /^\.\/(?:testing\/(?:bun|node)|tooling\/build-time)$/;
 
 const FUNCTION_VERBS: Record<string, string> = {
   collection: `
@@ -201,7 +201,11 @@ describe("every function a checked barrel publishes", () => {
   it("includes the warden barrels, and leaves out only the testing/bun and testing/node stubs", () => {
     for (const barrel of ["./warden", "./warden/steps", "./warden/checks"]) expect(checked.some((fn) => fn.barrel === barrel)).toBe(true);
     expect(checked).toContainEqual({ barrel: "./warden/steps", name: "createWardenAppSteps" });
-    expect(Object.keys(manifest.exports).filter((subpath) => UNCHECKED_BARRELS.test(subpath))).toEqual(["./testing/bun", "./testing/node"]);
+    expect(Object.keys(manifest.exports).filter((subpath) => UNCHECKED_BARRELS.test(subpath))).toEqual([
+      "./testing/bun",
+      "./testing/node",
+      "./tooling/build-time",
+    ]);
   });
 
   it("has a TypeScript source for every code barrel, so none is skipped unread", () => {

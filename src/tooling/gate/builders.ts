@@ -640,7 +640,17 @@ export function createConfigFileStep(config: ConfigFileCheckOptions, options: St
   const watches = [
     "config/**",
     ...(config.baseline === true
-      ? [".oxlintrc.json*", ".oxfmtrc.json*", "tsconfig.json*", "tsconfig.node.json", ".gitignore", "tests/**", "playwright.config.ts"]
+      ? [
+          ".oxlintrc.json*",
+          ".oxfmtrc.json*",
+          "tsconfig.json*",
+          "tsconfig.node.json",
+          "tsconfig.config.json*",
+          ".gitignore",
+          "tests/**",
+          "scripts/**",
+          "playwright.config.ts",
+        ]
       : config.markdown === true
         ? [".oxfmtrc.json*"]
         : []),

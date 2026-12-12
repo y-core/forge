@@ -397,6 +397,12 @@
       "rules": { "forge/type-import-external": "off" }
     },
     {
+      // `./tooling/build-time` is a published types-only subpath, so it is its own `types.ts`; it declares globals, and an
+      // `import` of the two stubs it extends would make it a module whose declarations are no longer global.
+      "files": ["src/tooling/config/build-time.d.ts"],
+      "rules": { "forge/type-import-external": "off", "typescript/triple-slash-reference": "off" }
+    },
+    {
       // `bun:test`'s `expect` takes `any` on purpose: bun-types' `unknown`-and-`never` overloads are what this stub exists to replace.
       "files": ["src/testing/bun.d.ts"],
       "rules": { "typescript/no-explicit-any": "off" }

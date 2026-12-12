@@ -23,13 +23,19 @@ export const rules = defineRules([
   {
     id: "config-baseline-tsconfig-extends-base",
     statement:
-      "`tsconfig.json` shall extend `TSCONFIG_BASE` and shall not set a compiler option the base already sets, and `tsconfig.node.json` shall extend `./tsconfig.json` and set nothing but `include`.",
+      "`tsconfig.json` shall extend `TSCONFIG_BASE` and shall not set a compiler option the base already sets, `tsconfig.node.json` shall extend `./tsconfig.json` and set nothing but `include`, and `tsconfig.config.json` shall extend `./tsconfig.json` and set nothing but `include` and `compilerOptions.types`.",
     detectors: [{ kind: "step", label: "validate-config-files" }],
   },
   {
     id: "config-baseline-tsconfig-no-exclude",
     statement:
-      "Neither `tsconfig.json` nor `tsconfig.node.json` shall have an `exclude` key, and no file `tsconfig.json` reaches shall reference `@y-core/forge/testing/node`.",
+      "None of `tsconfig.json`, `tsconfig.node.json` and `tsconfig.config.json` shall have an `exclude` key, and no file `tsconfig.json` reaches shall reference `@y-core/forge/testing/node` or `@y-core/forge/tooling/build-time`.",
+    detectors: [{ kind: "step", label: "validate-config-files" }],
+  },
+  {
+    id: "config-baseline-build-time-program",
+    statement:
+      "`tsconfig.config.json` shall name `@y-core/forge/tooling/build-time` as its only `types` entry and include every `.ts` file under `config/` and `scripts/` and `playwright.config.ts` while reaching neither `src/` nor `tests/`, neither `tsconfig.json` nor `tsconfig.node.json` shall include them, and `tsconfig.json` shall not name that subpath in `types`.",
     detectors: [{ kind: "step", label: "validate-config-files" }],
   },
   {

@@ -1,34 +1,29 @@
-// A stub rather than @types/node, whose globals conflict with the generated Workers runtime types and
-// the DOM types.
+// A stub rather than @types/node, whose globals conflict with the generated Workers runtime types and the DOM types.
+// It follows `testing/node` and `testing/bun`, so its overloads of a shared function are the ones tried first.
+/// <reference path="../../testing/node.d.ts" />
+/// <reference path="../../testing/bun.d.ts" />
 
 declare interface Buffer extends Uint8Array {
   equals(other: Uint8Array): boolean;
   toString(encoding?: string): string;
 }
 
-interface NodeStdioStream {
-  readonly isTTY?: boolean;
-  readonly columns?: number;
-  // `warden show` writes a payload with no trailing newline, which `console.log` cannot express.
-  write(data: string): boolean;
-}
-
-// stdin, read a chunk at a time or to its end; `setRawMode` exists only on a terminal.
-interface NodeReadStream extends NodeStdioStream, AsyncIterable<Buffer | string> {
-  setRawMode?(mode: boolean): unknown;
-  on(event: "data", listener: (chunk: Buffer | string) => void): unknown;
-  on(event: "end", listener: () => void): unknown;
-  off(event: "data", listener: (chunk: Buffer | string) => void): unknown;
-  off(event: "end", listener: () => void): unknown;
-  pause(): unknown;
-  resume(): unknown;
-}
-
 declare module "node:process" {
+  // `setRawMode` exists only on a terminal.
+  export interface ReadStream extends StdioStream, AsyncIterable<Buffer | string> {
+    setRawMode?(mode: boolean): unknown;
+    on(event: "data", listener: (chunk: Buffer | string) => void): unknown;
+    on(event: "end", listener: () => void): unknown;
+    off(event: "data", listener: (chunk: Buffer | string) => void): unknown;
+    off(event: "end", listener: () => void): unknown;
+    pause(): unknown;
+    resume(): unknown;
+  }
+
   export const argv: string[];
   export const env: Record<string, string | undefined>;
-  export const stdin: NodeReadStream;
-  export const stderr: NodeStdioStream;
+  export const stdin: ReadStream;
+  export const stderr: StdioStream;
   export function exit(code?: number): never;
 
   // The object form, needed for `process.exitCode = n` — a settable property a named import
@@ -37,7 +32,7 @@ declare module "node:process" {
     argv: string[];
     exitCode?: number;
     readonly pid: number;
-    readonly stderr: NodeStdioStream;
+    readonly stderr: StdioStream;
     chdir(directory: string): void;
     kill(pid: number, signal: string | number): void;
     off(event: string, listener: () => void): void;
@@ -45,50 +40,45 @@ declare module "node:process" {
 }
 
 declare const process: {
+  readonly argv: string[];
   exit(code?: number): never;
   cwd(): string;
   env: Record<string, string | undefined>;
   exitCode?: number;
   readonly pid: number;
   readonly execPath: string;
-  readonly stdin: NodeReadStream;
-  readonly stdout: NodeStdioStream;
-  readonly stderr: NodeStdioStream;
+  readonly stdin: import("node:process").ReadStream;
+  readonly stdout: import("node:process").StdioStream;
+  readonly stderr: import("node:process").StdioStream;
   kill(pid: number, signal: string | number): void;
   once(event: string, listener: () => void): void;
   on(event: "unhandledRejection", listener: (reason: unknown) => void): void;
 };
 
 declare module "node:readline/promises" {
+  import type { StdioStream } from "node:process";
   interface Interface {
     question(query: string): Promise<string>;
     close(): void;
   }
-  export function createInterface(options: { input: NodeStdioStream; output: NodeStdioStream }): Interface;
-}
-
-interface PathApi {
-  readonly sep: string;
-  readonly delimiter: string;
-  resolve(...paths: string[]): string;
-  dirname(path: string): string;
-  join(...paths: string[]): string;
-  basename(path: string, ext?: string): string;
-  extname(path: string): string;
-  relative(from: string, to: string): string;
-  normalize(path: string): string;
+  export function createInterface(options: { input: StdioStream; output: StdioStream }): Interface;
 }
 
 declare module "node:path" {
+  interface PathApi {
+    readonly sep: string;
+    readonly delimiter: string;
+    resolve(...paths: string[]): string;
+    dirname(path: string): string;
+    join(...paths: string[]): string;
+    basename(path: string, ext?: string): string;
+    extname(path: string): string;
+    relative(from: string, to: string): string;
+    normalize(path: string): string;
+  }
+
   export const delimiter: string;
   export const sep: string;
-  export function resolve(...paths: string[]): string;
-  export function dirname(path: string): string;
-  export function join(...paths: string[]): string;
-  export function isAbsolute(path: string): boolean;
-  export function basename(path: string, ext?: string): string;
-  export function extname(path: string): string;
-  export function relative(from: string, to: string): string;
   export function normalize(path: string): string;
   export function matchesGlob(path: string, pattern: string): boolean;
   /** POSIX-semantics variants, for a path that must resolve the same way on every host. */
@@ -101,7 +91,6 @@ declare module "node:module" {
 }
 
 declare module "node:url" {
-  export function fileURLToPath(url: string | URL): string;
   export function pathToFileURL(path: string): { href: string };
 }
 
@@ -112,7 +101,6 @@ declare module "node:fs" {
   export function writeFileSync(path: string, data: string, encoding: "utf-8"): void;
   // The options form, for a file that must be created with a restrictive mode, or only when absent.
   export function writeFileSync(path: string, data: string, options: { encoding: "utf-8"; mode?: number; flag?: "wx" }): void;
-  export function existsSync(path: string | URL): boolean;
   export function accessSync(path: string, mode?: number): void;
   export const constants: { readonly W_OK: number };
   export function chmodSync(path: string, mode: number): void;
@@ -130,7 +118,6 @@ declare module "node:fs" {
   export function realpathSync(path: string): string;
   export function readlinkSync(path: string): string;
   export function mkdirSync(path: string, options?: { recursive?: boolean; mode?: number }): void;
-  export function mkdtempSync(prefix: string): string;
   export function copyFileSync(src: string, dest: string): void;
   export function cpSync(
     src: string,
@@ -234,7 +221,8 @@ declare module "node:child_process" {
 }
 
 declare module "node:stream" {
-  export class PassThrough implements NodeReadStream {
+  import type { ReadStream } from "node:process";
+  export class PassThrough implements ReadStream {
     isTTY?: boolean;
     readonly readableLength: number;
     write(data: string | Uint8Array): boolean;
@@ -267,7 +255,6 @@ declare module "node:net" {
     destroy(): void;
     end(data?: string): void;
   }
-  export function connect(port: number, host: string, listener: () => void): Socket;
 }
 
 declare module "node:dns" {
@@ -315,17 +302,7 @@ declare module "node:https" {
   export { request } from "node:http";
 }
 
-declare module "node:crypto" {
-  interface Hash {
-    update(data: string | Uint8Array): Hash;
-    digest(encoding: "hex"): string;
-    digest(): Uint8Array;
-  }
-  export function createHash(algorithm: string): Hash;
-}
-
 declare module "node:os" {
-  export function tmpdir(): string;
   export function homedir(): string;
   export function hostname(): string;
 }
@@ -340,4 +317,18 @@ declare module "node:vm" {
     constructor(code: string, options?: { filename?: string });
     runInContext(context: object, options?: { timeout?: number }): unknown;
   }
+}
+
+// `lib.dom.d.ts` gives `ImportMeta` only `url` and `resolve`.
+interface ImportMeta {
+  /** True only in the module the process was launched with. */
+  readonly main: boolean;
+  /** The directory holding this module, as a filesystem path. */
+  readonly dir: string;
+}
+
+// As a module, so no global `Bun` is declared.
+declare module "bun" {
+  // The read side of the MCP stdio transport.
+  const stdin: { stream(): AsyncIterable<Uint8Array> };
 }

@@ -125,6 +125,7 @@ describe("createCloudflareWorkerSteps() — shape", () => {
       "validate-secrets-boundary",
       "typecheck",
       "typecheck:node",
+      "typecheck:config",
       "lint",
       "format",
       "lint:types",
@@ -150,6 +151,7 @@ describe("createCloudflareWorkerSteps() — shape", () => {
       "validate-secrets-boundary",
       "typecheck",
       "typecheck:node",
+      "typecheck:config",
       "lint",
       "format",
       "lint:types",
@@ -240,6 +242,7 @@ describe("createCloudflareWorkerSteps() — the exposure row", () => {
       "validate-secrets-boundary",
       "typecheck",
       "typecheck:node",
+      "typecheck:config",
       "lint",
       "format",
       "lint:types",
@@ -605,6 +608,7 @@ describe("createCloudflareWorkerSteps() — the test rows", () => {
       "validate-secrets-boundary",
       "typecheck",
       "typecheck:node",
+      "typecheck:config",
       "lint",
       "format",
       "lint:types",
@@ -666,6 +670,7 @@ describe("createCloudflareWorkerSteps() — the opt-in check rows", () => {
       "validate-secrets-boundary",
       "typecheck",
       "typecheck:node",
+      "typecheck:config",
       "lint",
       "format",
       "lint:types",
@@ -935,6 +940,7 @@ describe("createCloudflareWorkerSteps() — the design rows", () => {
       "validate-secrets-boundary",
       "typecheck",
       "typecheck:node",
+      "typecheck:config",
       "lint",
       "format",
       "lint:types",
@@ -962,6 +968,7 @@ describe("createCloudflareWorkerSteps() — the design rows", () => {
       "validate-secrets-boundary",
       "typecheck",
       "typecheck:node",
+      "typecheck:config",
       "lint",
       "format",
       "lint:types",
@@ -994,6 +1001,7 @@ describe("createCloudflareWorkerSteps() — the design rows", () => {
       "validate-secrets-boundary",
       "typecheck",
       "typecheck:node",
+      "typecheck:config",
       "lint",
       "format",
       "lint:types",
@@ -1301,6 +1309,18 @@ describe("createCloudflareWorkerSteps() — options", () => {
     ]);
   });
 
+  it("typechecks the build-time program by its own tsconfig right after the node program, tailing 20 lines", () => {
+    const rows = workerRows();
+    const labels = labelsOf(rows);
+
+    expect(rows.find((step) => step.label === "typecheck:config")).toEqual({
+      label: "typecheck:config",
+      tail: 20,
+      cmd: ["bun", "check", "--no-script", "--no-pretty", "-p", "tsconfig.config.json"],
+    });
+    expect(labels.indexOf("typecheck:config") - labels.indexOf("typecheck:node")).toBe(1);
+  });
+
   it("threads sources through both the lint command and its fixer", () => {
     const lint = workerRows({ sources: ["src/", "tests/", "scripts/"] }).find((step) => step.label === "lint");
 
@@ -1368,6 +1388,7 @@ describe("createCloudflareWorkerSteps() — the markdown row", () => {
       "validate-secrets-boundary",
       "typecheck",
       "typecheck:node",
+      "typecheck:config",
       "lint",
       "format",
       "validate-markdown",
@@ -1409,6 +1430,7 @@ describe("createCloudflareWorkerSteps() — the warden step", () => {
       "validate-secrets-boundary",
       "typecheck",
       "typecheck:node",
+      "typecheck:config",
       "lint",
       "format",
       "lint:types",
@@ -1691,6 +1713,7 @@ describe("createCloudflareWorkerSteps() — watches", () => {
       "validate-secrets-boundary",
       "typecheck",
       "typecheck:node",
+      "typecheck:config",
       "lint:types",
       "validate-ssr-boundary",
       "validate-client-boundary",
@@ -1809,6 +1832,12 @@ describe("createLibrarySteps() — shape", () => {
     expect(labels).not.toContain("validate-contrast");
     expect(labels).not.toContain("validate-namespace-graph");
     expect(labels).not.toContain("validate-css-sources");
+  });
+
+  it("emits no node or build-time program typecheck, since a library compiles its own trees in one program", () => {
+    const labels = labelsOf(libraryRows({ root: "/nowhere", pkg: PKG, sources: ["src/", "scripts/"], tests: ["tests/"] }));
+
+    expect(labels.filter((label) => label.startsWith("typecheck"))).toEqual(["typecheck"]);
   });
 
   it("carries no machine prerequisite, so the whole preset is legal in a static run", () => {

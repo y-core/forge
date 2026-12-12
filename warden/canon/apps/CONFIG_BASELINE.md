@@ -21,7 +21,8 @@ description: "The tsconfig flags, oxlint base and overrides, gate wiring, script
 
 ## 0. Quick Reference
 
-- §1 The tsconfig base: extend the base by its `node_modules` path, add `paths` and `include`, a node program for `tests/`, no `exclude` key
+- §1 The tsconfig base: extend the base by its `node_modules` path, add `paths` and `include`, a node program for `tests/`, a build-time program for
+  `config/`, `scripts/` and `playwright.config.ts`, no `exclude` key
 - §2 The oxlint base and its overrides: one base every repository extends, variation only as additions
 - §2a The shared oxlint base: extended by path, and the ignore list each repository states itself
 - §2b Overrides are scoped and reasoned: the shared overrides, and what a legitimate local one looks like
@@ -38,9 +39,9 @@ description: "The tsconfig flags, oxlint base and overrides, gate wiring, script
 <!-- rule:config-baseline-tsconfig-extends-base --> `TSCONFIG_BASE`, from `@y-core/forge/tooling/gate`, is the `node_modules` path of the file
 `@y-core/forge/tooling/tsconfig.app.json` exports, and its TSDoc owns why `extends` names a path. The base holds the module settings, the JSX source
 and every strictness flag beyond `strict` as one set, not a menu: each removes a class of defect the type checker would otherwise hand to review.
-What a repository adds is an option the base leaves unset, such as `resolveJsonModule`. `tsconfig.node.json` extends `./tsconfig.json` rather than
-the base, so the node program takes every Worker option and the local `paths` and differs in its `include` alone; a second set of options would be a
-second baseline to drift.
+What a repository adds is an option the base leaves unset, such as `resolveJsonModule`. `tsconfig.node.json` and `tsconfig.config.json` extend
+`./tsconfig.json` rather than the base, so each program takes every Worker option and the local `paths`; a second set of options would be a second
+baseline to drift.
 
 **`paths` declares the generated asset module, locally**, so markup names `@assets` rather than a path into a build artifact; it cannot live in the
 base, because `paths` resolves against the file that declares it.
@@ -49,17 +50,30 @@ base, because `paths` resolves against the file that declares it.
 { "paths": { "@assets": ["./.forge/assets.ts"] } }
 ```
 
-<!-- rule:config-baseline-tsconfig-no-exclude --> **Two programs split the tree by directory, so neither needs an `exclude`, which drifts from the
+<!-- rule:config-baseline-tsconfig-no-exclude --> **Three programs split the tree by directory, so none needs an `exclude`, which drifts from the
 `include` beside it.** `tsconfig.json` is the Worker program, and its `include` covers `src/` and `.types/`. `tsconfig.node.json` is the node
 program, and its `include` covers `tests/` and `.types/`; the preset's `typecheck:node` row compiles it. A suite that calls node — a Playwright
-spec, or one that reaches a node-only `@y-core/forge/testing` subpath — therefore lives under `tests/`.
+spec, or one that reaches a node-only `@y-core/forge/testing` subpath — therefore lives under `tests/`. `tsconfig.config.json` is the build-time
+program, and its `include` covers `config/`, `scripts/`, `playwright.config.ts` and `.types/`; the preset's `typecheck:config` row compiles it.
 
 **The node shim stays in the node program.** `@y-core/forge/testing/node` declares the `node:*` modules for every file of a program that references
 it, not only the referencing file, so a Worker file compiled beside a referencing suite imports `node:os` and typechecks. One file under `tests/`
 references the shim, and `validate-config-files` fails a reference that the Worker program reaches, or a `types` entry that names it.
 
-`config/` and `scripts/` stay out of both programs deliberately: they run with globals that `"types": []` does not declare, and including them would
-force a third program or a weakened one.
+<!-- rule:config-baseline-build-time-program --> **A program compiles the build-time trees, because nothing else type-checks them.** Bun loads
+`config/` and `scripts/`, and Playwright loads `playwright.config.ts`, without type-checking them, so a forge signature they call can change
+under them unseen. Those trees run with node's and Bun's globals, which `"types": []` does not declare. The build-time program therefore names
+`@y-core/forge/tooling/build-time` in `types`, and adds only that and its `include`, which reaches neither `src/` nor `tests/`; the Worker
+program never names it, and neither does a file the Worker program reaches. A Worker file that a config module imports sees `process` in the
+build-time program; `typecheck` still compiles it in the Worker program, which does not.
+
+```json
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "types": ["@y-core/forge/tooling/build-time"] },
+  "include": ["config/**/*.ts", "scripts/**/*.ts", "playwright.config.ts", ".types/**/*.d.ts"]
+}
+```
 
 **`allowImportingTsExtensions` is forge-specific and not baseline**: forge needs it only because oxlint loads its lint plugin through Node's ESM
 resolver.
@@ -88,7 +102,7 @@ is indistinguishable from a rule someone could not make pass.
 **The base carries the overrides every repository shares.** The spec override covers `*.test.ts`, `*.test.tsx`, `*.browser.ts` and
 `*.workerd.ts`. It turns the design and accessibility rules off, because a test feeds in the adversarial markup that a rule exists to catch, and it
 turns `forge/exact-markup-assertion` on. The build-time override covers `config/**`, `scripts/**` and `playwright.config.ts`. It restates the
-valibot ban and drops the tooling one, because those trees sit outside `include` so that they may import a build-time subpath.
+valibot ban and drops the tooling one, because those trees are build-time code, compiled by the build-time program apart from the Worker's.
 
 **A repository-specific override is legitimate when it is narrow and the narrowing is the argument**, such as a block scoped to the one view
 directory that owns a page's live region. A block scoped to `src/**` is a disagreement with the base, and it belongs in the base or nowhere.

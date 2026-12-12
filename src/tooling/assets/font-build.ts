@@ -37,8 +37,10 @@ function exports(wasmPath: string): Promise<SubsetExports> {
   if (built !== undefined) return built;
   const instantiated = file(wasmPath)
     .arrayBuffer()
-    .then((bytes) => WebAssembly.instantiate(bytes, {}))
-    .then((module) => module.instance.exports as unknown as SubsetExports);
+    // Compiled first: an app's build-time program also loads workerd's `instantiate(module)`, whose `Instance` result would shadow the bytes overload.
+    .then((bytes) => WebAssembly.compile(bytes))
+    .then((module) => WebAssembly.instantiate(module, {}))
+    .then((instance) => instance.exports as unknown as SubsetExports);
   subsetters.set(wasmPath, instantiated);
   return instantiated;
 }

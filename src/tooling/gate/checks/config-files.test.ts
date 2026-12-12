@@ -434,6 +434,11 @@ describe("checkConfigFiles() — baseline", () => {
     ".oxfmtrc.json": OXFMT,
     "tsconfig.json": TSCONFIG,
     "tsconfig.node.json": JSON.stringify({ extends: "./tsconfig.json", include: ["tests/**/*.ts"] }),
+    "tsconfig.config.json": JSON.stringify({
+      extends: "./tsconfig.json",
+      compilerOptions: { types: ["@y-core/forge/tooling/build-time"] },
+      include: ["config/**/*.ts", "scripts/**/*.ts", "playwright.config.ts", ".types/**/*.d.ts"],
+    }),
   };
 
   function baseline(files: Record<string, string>): [string | undefined, string][] {
@@ -446,7 +451,7 @@ describe("checkConfigFiles() — baseline", () => {
     const root = gateFixtureRoot(CONFORMING, "forge-config-baseline-");
     roots.push(root);
 
-    expect(checkConfigBaseline(root)).toEqual({ ok: true, findings: [], summary: "4 tool configs held to forge's bases" });
+    expect(checkConfigBaseline(root)).toEqual({ ok: true, findings: [], summary: "5 tool configs held to forge's bases" });
   });
 
   it("passes three configs that extend their bases and only add to them", () => {
@@ -456,7 +461,7 @@ describe("checkConfigFiles() — baseline", () => {
       rules: { "forge/a11y-state-attrs-source": "error" },
     };
     const oxfmt = { ...JSON.parse(OXFMT), ignorePatterns: [...JSON.parse(OXFMT).ignorePatterns, "**/*.md"] };
-    const tsconfig = { extends: TSCONFIG_BASE, compilerOptions: { resolveJsonModule: true } };
+    const tsconfig = { extends: TSCONFIG_BASE, compilerOptions: { resolveJsonModule: true }, include: ["src/**/*.ts"] };
 
     expect(
       baseline({ ".oxlintrc.json": JSON.stringify(oxlint), ".oxfmtrc.json": JSON.stringify(oxfmt), "tsconfig.json": JSON.stringify(tsconfig) }),
@@ -474,12 +479,16 @@ describe("checkConfigFiles() — baseline", () => {
     expect(baseline({ ".oxlintrc.json": JSON.stringify({ ignorePatterns: [".forge/**", ".types/**"] }), "tsconfig.json": "{}" })).toEqual([
       [".oxlintrc.json", `does not extend \`${OXLINT_BASE}\``],
       ["tsconfig.json", `does not extend \`${TSCONFIG_BASE}\``],
+      [
+        "tsconfig.json",
+        "with no `include`, it covers `config/` — build-time code is compiled by `tsconfig.config.json`, apart from this program's",
+      ],
     ]);
   });
 
   it("names a local rule or compiler option that overrides a base key, which a local entry may only add to", () => {
     const oxlint = { extends: [OXLINT_BASE], ignorePatterns: [".forge/**", ".types/**"], rules: { "eslint/no-shadow": "off" } };
-    const tsconfig = { extends: TSCONFIG_BASE, compilerOptions: { strict: false } };
+    const tsconfig = { extends: TSCONFIG_BASE, compilerOptions: { strict: false }, include: ["src/**/*.ts"] };
 
     expect(baseline({ ".oxlintrc.json": JSON.stringify(oxlint), "tsconfig.json": JSON.stringify(tsconfig) })).toEqual([
       [".oxlintrc.json", "overrides the base's `eslint/no-shadow` — a local rule is an addition; a change to a base rule is made in the base"],
@@ -563,6 +572,11 @@ describe("checkConfigFiles() — the node program", () => {
     ".oxfmtrc.json": readFileSync(join(import.meta.dir, "../../config/oxfmt.base.json"), "utf-8"),
     "tsconfig.json": JSON.stringify({ extends: TSCONFIG_BASE, include: ["src/**/*.ts", ".types/**/*.d.ts"] }),
     "tsconfig.node.json": NODE_TSCONFIG,
+    "tsconfig.config.json": JSON.stringify({
+      extends: "./tsconfig.json",
+      compilerOptions: { types: ["@y-core/forge/tooling/build-time"] },
+      include: ["config/**/*.ts", "scripts/**/*.ts", "playwright.config.ts", ".types/**/*.d.ts"],
+    }),
     "tests/forge-node.d.ts": SHIM_REFERENCE,
     ".types/forge.d.ts": '/// <reference types="@y-core/forge/testing/bun" />\n',
     "src/worker.ts": "export default {};\n",
@@ -637,7 +651,13 @@ describe("checkConfigFiles() — the node program", () => {
       {
         shape: "breaks every rule, keys reported in the order the file writes them",
         config: { exclude: [], compilerOptions: {}, extends: "../tsconfig.json" },
-        expected: [NOT_EXTENDING, NO_INCLUDE, EXCLUDE, OPTIONS],
+        expected: [
+          NOT_EXTENDING,
+          NO_INCLUDE,
+          EXCLUDE,
+          OPTIONS,
+          "with no `include`, it covers `config/` — build-time code is compiled by `tsconfig.config.json`, apart from this program's",
+        ],
       },
       {
         shape: "sets compiler options before an `exclude`",
@@ -748,9 +768,9 @@ describe("checkConfigFiles() — the node program", () => {
         files: { "node_modules/x/index.d.ts": SHIM_REFERENCE, "src/worker.ts": 'import "../node_modules/x/index";\n' },
       },
       {
-        form: "node_modules/ under an include of everything",
+        form: "node_modules/ under a whole-tree include",
         files: {
-          "tsconfig.json": JSON.stringify({ extends: TSCONFIG_BASE, include: ["**/*"] }),
+          "tsconfig.json": JSON.stringify({ extends: TSCONFIG_BASE, include: ["**/*.d.ts"] }),
           "tests/forge-node.d.ts": undefined,
           "node_modules/x/index.d.ts": SHIM_REFERENCE,
         },
@@ -779,6 +799,11 @@ describe("checkConfigFiles() — the node program", () => {
 
     it("reaches every file, tests/ included, when the tsconfig names neither `include` nor `files`", () => {
       expect(baseline({ "tsconfig.json": JSON.stringify({ extends: TSCONFIG_BASE }), "lib/x.ts": REFERENCING })).toEqual([
+        [
+          "tsconfig.json",
+          undefined,
+          "with no `include`, it covers `config/` — build-time code is compiled by `tsconfig.config.json`, apart from this program's",
+        ],
         ["lib/x.ts", 1, WORKER],
         ["tests/forge-node.d.ts", 1, WORKER],
       ]);
@@ -912,6 +937,351 @@ describe("checkConfigFiles() — the node program", () => {
   });
 });
 
+describe("checkConfigFiles() — the build-time program", () => {
+  const BUILD_TIME = "@y-core/forge/tooling/build-time";
+  const BUILD_TIME_FILE = join(import.meta.dir, "../../config/build-time.d.ts");
+  const BUILD_TIME_REFERENCE = `/// <reference types="${BUILD_TIME}" />\n`;
+  const CANONICAL = {
+    extends: "./tsconfig.json",
+    compilerOptions: { types: [BUILD_TIME] },
+    include: ["config/**/*.ts", "scripts/**/*.ts", "playwright.config.ts", ".types/**/*.d.ts"],
+  };
+  const LAYOUT: Record<string, string> = {
+    "config/x.config.ts": PASSING,
+    ".oxlintrc.json": JSON.stringify({ extends: [OXLINT_BASE], ignorePatterns: [".forge/**", ".types/**"] }),
+    ".oxfmtrc.json": readFileSync(join(import.meta.dir, "../../config/oxfmt.base.json"), "utf-8"),
+    "tsconfig.json": JSON.stringify({ extends: TSCONFIG_BASE, include: ["src/**/*.ts", ".types/**/*.d.ts"] }),
+    "tsconfig.node.json": JSON.stringify({ extends: "./tsconfig.json", include: ["tests/**/*.ts"] }),
+    "tsconfig.config.json": JSON.stringify(CANONICAL),
+    "scripts/seed.ts": "export {};\n",
+    "playwright.config.ts": "export default {};\n",
+    "src/worker.ts": "export default {};\n",
+    "tests/worker.test.ts": "export {};\n",
+  };
+  const FILE = "tsconfig.config.json";
+  const leftOut = (path: string): string =>
+    `its \`include\` leaves out \`${path}\` — Bun and Playwright load it untyped, so only this program compiles it`;
+  const reaches = (tree: string): string =>
+    `its \`include\` reaches \`${tree}/\` — the Worker and node programs compile it; this program reaches it only through imports`;
+  const covers = (tree: string): string =>
+    `its \`include\` covers \`${tree}\` — build-time code is compiled by \`tsconfig.config.json\`, apart from this program's`;
+  const LISTED = `lists \`${BUILD_TIME}\` in \`types\`, so every file it compiles sees node's globals — only \`tsconfig.config.json\` names it`;
+  const reached = (program: string): string =>
+    `references \`${BUILD_TIME}\`, and \`${program}\` compiles it with the Worker files, where node's globals would then typecheck — only \`tsconfig.config.json\` names it`;
+  const WORKER = reached("tsconfig.json");
+
+  type Row = [string | undefined, number | undefined, string];
+
+  function fixture(files: Record<string, string | undefined>, base: Record<string, string>): string {
+    const tree = Object.entries({ ...base, ...files }).filter((entry): entry is [string, string] => entry[1] !== undefined);
+    const root = gateFixtureRoot(Object.fromEntries(tree), "forge-config-build-time-");
+    roots.push(root);
+    return root;
+  }
+
+  function findingsAt(root: string, options: Omit<ConfigFileCheckOptions, "root">): Row[] {
+    return checkConfigFiles({ root, ...options }).findings.map((finding) => [finding.file, finding.line, finding.message]);
+  }
+
+  const baseline = (files: Record<string, string | undefined> = {}): Row[] => findingsAt(fixture(files, LAYOUT), { baseline: true });
+
+  const withProgram = (config: unknown, files: Record<string, string | undefined> = {}): Row[] =>
+    baseline({ ...files, [FILE]: JSON.stringify(config) });
+
+  it("passes the canonical program: extends the Worker program, the build-time types alone, an include of config/, scripts/ and the Playwright config", () => {
+    expect(checkConfigFiles({ root: fixture({}, LAYOUT), baseline: true })).toEqual({
+      ok: true,
+      findings: [],
+      summary: "1 config module(s) and the tool configs",
+    });
+  });
+
+  describe("the file", () => {
+    it("fails a missing `tsconfig.config.json`", () => {
+      expect(baseline({ [FILE]: undefined })).toEqual([[FILE, undefined, "is missing"]]);
+    });
+
+    it("fails a `.jsonc` spelling in its place, naming the `.json` it should be", () => {
+      expect(baseline({ [FILE]: undefined, "tsconfig.config.jsonc": JSON.stringify(CANONICAL) })).toEqual([
+        ["tsconfig.config.jsonc", undefined, "name it `tsconfig.config.json` — the fleet spells every tool config `.json`"],
+      ]);
+    });
+
+    it("fails a `tsconfig.config.json` that is not a JSON object", () => {
+      expect(baseline({ [FILE]: "[]" })).toEqual([[FILE, undefined, "is not a JSON object"]]);
+    });
+
+    it("holds no `tsconfig.config.json` to anything without `baseline`", () => {
+      const root = fixture({}, { "config/x.config.ts": PASSING, "tsconfig.json": JSON.stringify({ compilerOptions: { types: [] } }) });
+
+      expect(findingsAt(root, {})).toEqual([]);
+    });
+  });
+
+  describe("its shape", () => {
+    const NOT_EXTENDING =
+      "does not extend `./tsconfig.json` — the build-time program takes the Worker program's options and adds only its `types` and `include`";
+    const NO_INCLUDE = "has no `include` — the build-time program names the trees it compiles, `config/`, `scripts/` and `playwright.config.ts`";
+    const EXCLUDE = "has an `exclude` key — `include` is the whole answer";
+    const extraKey = (key: string): string =>
+      `sets \`${key}\` — the build-time program differs from the Worker program in its \`types\` and \`include\` alone`;
+    const OPTIONS = `\`compilerOptions\` is not exactly \`{ "types": ["${BUILD_TIME}"] }\` — the build-time program adds the build-time globals and nothing else`;
+    const { include, compilerOptions } = CANONICAL;
+
+    for (const { shape, config, expected } of [
+      { shape: "extends the node program", config: { extends: "./tsconfig.node.json", compilerOptions, include }, expected: [NOT_EXTENDING] },
+      { shape: "extends forge's base directly", config: { extends: TSCONFIG_BASE, compilerOptions, include }, expected: [NOT_EXTENDING] },
+      { shape: "extends nothing", config: { compilerOptions, include }, expected: [NOT_EXTENDING] },
+      {
+        shape: "has no `include`, leaving every build-time file out",
+        config: { extends: "./tsconfig.json", compilerOptions },
+        expected: [NO_INCLUDE, leftOut("config/x.config.ts"), leftOut("scripts/seed.ts"), leftOut("playwright.config.ts")],
+      },
+      { shape: "has an `exclude`", config: { ...CANONICAL, exclude: ["scripts/old/**"] }, expected: [EXCLUDE] },
+      { shape: "adds a top-level `files`", config: { ...CANONICAL, files: ["scripts/seed.ts"] }, expected: [extraKey("files")] },
+      { shape: "adds a top-level `references`", config: { ...CANONICAL, references: [] }, expected: [extraKey("references")] },
+      { shape: "has no `compilerOptions`", config: { extends: "./tsconfig.json", include }, expected: [OPTIONS] },
+      {
+        shape: "adds a compiler option beside `types`",
+        config: { ...CANONICAL, compilerOptions: { types: [BUILD_TIME], strict: false } },
+        expected: [OPTIONS],
+      },
+      { shape: "sets `types` to `[]`", config: { ...CANONICAL, compilerOptions: { types: [] } }, expected: [OPTIONS] },
+      {
+        shape: "lists another package in place of the subpath",
+        config: { ...CANONICAL, compilerOptions: { types: ["node"] } },
+        expected: [OPTIONS],
+      },
+      {
+        shape: "lists the node shim in place of the subpath",
+        config: { ...CANONICAL, compilerOptions: { types: ["@y-core/forge/testing/node"] } },
+        expected: [OPTIONS],
+      },
+      {
+        shape: "lists the node shim beside the subpath",
+        config: { ...CANONICAL, compilerOptions: { types: [BUILD_TIME, "@y-core/forge/testing/node"] } },
+        expected: [OPTIONS],
+      },
+      {
+        shape: "breaks every rule, extra keys reported in the order the file writes them",
+        config: { exclude: [], files: [], extends: "../tsconfig.json" },
+        expected: [
+          NOT_EXTENDING,
+          NO_INCLUDE,
+          EXCLUDE,
+          extraKey("files"),
+          OPTIONS,
+          leftOut("config/x.config.ts"),
+          leftOut("scripts/seed.ts"),
+          leftOut("playwright.config.ts"),
+        ],
+      },
+    ]) {
+      it(`fails a build-time tsconfig that ${shape}`, () => {
+        expect(withProgram(config)).toEqual(expected.map((message): Row => [FILE, undefined, message]));
+      });
+    }
+
+    it("reads comments and trailing commas, as tsc does", () => {
+      const source = `{\n  // the build-time trees\n  "extends": "./tsconfig.json",\n  "compilerOptions": { "types": ["${BUILD_TIME}"], },\n  "include": ${JSON.stringify(include)},\n}\n`;
+
+      expect(baseline({ [FILE]: source })).toEqual([]);
+    });
+  });
+
+  describe("what its `include` covers", () => {
+    const ENTRY = 'import { A } from "./data";\nimport { defineX } from "x";\n\nexport const x = defineX({ A });\n';
+
+    it("fails a module under config/ its include leaves out, though an entry point imports it", () => {
+      const config = { ...CANONICAL, include: ["config/*.config.ts", "scripts/**/*.ts", "playwright.config.ts"] };
+
+      expect(withProgram(config, { "config/x.config.ts": ENTRY, "config/data.ts": "export const A = 1;\n" })).toEqual([
+        [FILE, undefined, leftOut("config/data.ts")],
+      ]);
+    });
+
+    it("fails a `playwright.config.ts` its include leaves out", () => {
+      expect(withProgram({ ...CANONICAL, include: ["config/**/*.ts", "scripts/**/*.ts"] })).toEqual([
+        [FILE, undefined, leftOut("playwright.config.ts")],
+      ]);
+    });
+
+    it("fails a script under scripts/ its include leaves out, nested or not", () => {
+      const config = { ...CANONICAL, include: ["config/**/*.ts", "scripts/*.ts", "playwright.config.ts"] };
+
+      expect(withProgram(config, { "scripts/db/reset.ts": "export {};\n" })).toEqual([[FILE, undefined, leftOut("scripts/db/reset.ts")]]);
+    });
+
+    it("reports the scripts its include leaves out by name, whatever order the directory lists them in", () => {
+      const config = { ...CANONICAL, include: ["config/**/*.ts", "playwright.config.ts"] };
+      const scripts = {
+        "scripts/seed.ts": undefined,
+        "scripts/c.ts": "export {};\n",
+        "scripts/a.ts": "export {};\n",
+        "scripts/b.ts": "export {};\n",
+      };
+
+      expect(withProgram(config, scripts)).toEqual(
+        ["scripts/a.ts", "scripts/b.ts", "scripts/c.ts"].map((path): Row => [FILE, undefined, leftOut(path)]),
+      );
+    });
+
+    it("passes an app with no scripts/ and no Playwright config, whose include still names them", () => {
+      expect(baseline({ "scripts/seed.ts": undefined, "playwright.config.ts": undefined })).toEqual([]);
+    });
+
+    it("passes an include naming the trees without `.types/`, which only the Worker program then compiles", () => {
+      expect(withProgram({ ...CANONICAL, include: ["config/**/*.ts", "scripts/**/*.ts", "playwright.config.ts"] })).toEqual([]);
+    });
+
+    it("holds only `.ts` under config/ and scripts/ to coverage, not a JSON state file or a shell script", () => {
+      expect(baseline({ "scripts/deploy.sh": "#!/bin/sh\n", "config/comment-budget-baseline.json": "{}\n" })).toEqual([]);
+    });
+
+    for (const { form, pattern, expected } of [
+      { form: "src/", pattern: "src/**/*.ts", expected: [reaches("src")] },
+      { form: "tests/", pattern: "tests/**/*.ts", expected: [reaches("tests")] },
+      {
+        form: "src/ and tests/ alike, through a whole-tree pattern, in name order",
+        pattern: "**/*.ts",
+        expected: [reaches("src"), reaches("tests")],
+      },
+    ]) {
+      it(`fails an include that reaches ${form}`, () => {
+        expect(withProgram({ ...CANONICAL, include: [...CANONICAL.include, pattern] })).toEqual(
+          expected.map((message): Row => [FILE, undefined, message]),
+        );
+      });
+    }
+  });
+
+  describe("the build-time trees in the other two programs", () => {
+    for (const { form, file, include, expected } of [
+      {
+        form: "the Worker program covering config/",
+        file: "tsconfig.json",
+        include: ["src/**/*.ts", ".types/**/*.d.ts", "config/**/*.ts"],
+        expected: ["config/"],
+      },
+      {
+        form: "the Worker program covering the Playwright config",
+        file: "tsconfig.json",
+        include: ["src/**/*.ts", "playwright.config.ts"],
+        expected: ["playwright.config.ts"],
+      },
+      {
+        form: "the node program covering scripts/",
+        file: "tsconfig.node.json",
+        include: ["tests/**/*.ts", "scripts/**/*.ts"],
+        expected: ["scripts/"],
+      },
+      {
+        form: "the node program covering every build-time tree, in name order",
+        file: "tsconfig.node.json",
+        include: ["tests/**/*.ts", "*.ts", "config/**/*.ts", "scripts/**/*.ts"],
+        expected: ["config/", "playwright.config.ts", "scripts/"],
+      },
+    ]) {
+      it(`fails ${form}`, () => {
+        const config = file === "tsconfig.json" ? { extends: TSCONFIG_BASE, include } : { extends: "./tsconfig.json", include };
+
+        expect(baseline({ [file]: JSON.stringify(config) })).toEqual(expected.map((tree): Row => [file, undefined, covers(tree)]));
+      });
+    }
+
+    it("passes a Worker include of src/ whose files import nothing from a build-time tree", () => {
+      expect(baseline({ "src/config.ts": "export const CONFIG = 1;\n" })).toEqual([]);
+    });
+
+    it("fails a Worker program with no `include`, which compiles every build-time tree", () => {
+      const noInclude = (tree: string): string =>
+        `with no \`include\`, it covers \`${tree}\` — build-time code is compiled by \`tsconfig.config.json\`, apart from this program's`;
+
+      expect(baseline({ "tsconfig.json": JSON.stringify({ extends: TSCONFIG_BASE }) })).toEqual(
+        ["config/", "playwright.config.ts", "scripts/"].map((tree): Row => ["tsconfig.json", undefined, noInclude(tree)]),
+      );
+    });
+
+    it("fails a Worker program whose `files` names a config module", () => {
+      const tsconfig = { extends: TSCONFIG_BASE, files: ["src/worker.ts", "config/x.config.ts"] };
+
+      expect(baseline({ "tsconfig.json": JSON.stringify(tsconfig) })).toEqual([
+        [
+          "tsconfig.json",
+          undefined,
+          "its `files` covers `config/` — build-time code is compiled by `tsconfig.config.json`, apart from this program's",
+        ],
+      ]);
+    });
+  });
+
+  describe("the subpath named from the Worker program", () => {
+    it("fails it in the Worker program's `types` under `baseline`, both as an override of the base and as the subpath", () => {
+      const tsconfig = { extends: TSCONFIG_BASE, include: ["src/**/*.ts"], compilerOptions: { types: [BUILD_TIME] } };
+
+      expect(baseline({ "tsconfig.json": JSON.stringify(tsconfig) })).toEqual([
+        [
+          "tsconfig.json",
+          undefined,
+          "overrides the base's `types` — a local compiler option is an addition; a change to a base one is made in the base",
+        ],
+        ["tsconfig.json", undefined, LISTED],
+      ]);
+    });
+
+    it("fails it in a named Worker program's `types` without `baseline`", () => {
+      const program = "tests/fixtures/x/tsconfig.json";
+      const root = fixture(
+        {},
+        { "config/x.config.ts": PASSING, [program]: JSON.stringify({ compilerOptions: { types: [BUILD_TIME] }, include: ["src/**/*.ts"] }) },
+      );
+
+      expect(findingsAt(root, { workerPrograms: [program] })).toEqual([[program, undefined, LISTED]]);
+    });
+
+    for (const { form, file, source, line } of [
+      { form: "a types reference in src/", file: "src/x.ts", source: BUILD_TIME_REFERENCE, line: 1 },
+      { form: "a single-quoted types reference in src/", file: "src/x.ts", source: `/// <reference types='${BUILD_TIME}' />\n`, line: 1 },
+      { form: "a side-effect import in src/", file: "src/x.ts", source: `export {};\nimport "${BUILD_TIME}";\n`, line: 2 },
+      { form: "a type-only import in src/", file: "src/x.ts", source: `export {};\n\nimport type {} from "${BUILD_TIME}";\n`, line: 3 },
+      { form: "a types reference in .types/", file: ".types/forge.d.ts", source: `// the ambient surface\n${BUILD_TIME_REFERENCE}`, line: 2 },
+    ]) {
+      it(`fails ${form}, at its line`, () => {
+        expect(baseline({ [file]: source })).toEqual([[file, line, WORKER]]);
+      });
+    }
+
+    it("fails a path reference that resolves to the subpath's own file", () => {
+      const root = fixture({ ".types/forge.d.ts": "export {};\n" }, LAYOUT);
+      writeFileSync(join(root, ".types/forge.d.ts"), `/// <reference path="${relative(join(root, ".types"), BUILD_TIME_FILE)}" />\n`);
+
+      expect(findingsAt(root, { baseline: true })).toEqual([[".types/forge.d.ts", 1, WORKER]]);
+    });
+
+    it("fails a script under scripts/ that names it once a Worker file imports that script", () => {
+      expect(
+        baseline({
+          "scripts/env.ts": `${BUILD_TIME_REFERENCE}export const env = 1;\n`,
+          "src/worker.ts": 'import { env } from "../scripts/env";\nexport default env;\n',
+        }),
+      ).toEqual([["scripts/env.ts", 1, WORKER]]);
+    });
+
+    it("passes it named from a script and from the Playwright config, which only the build-time program compiles", () => {
+      expect(
+        baseline({
+          "scripts/seed.ts": `${BUILD_TIME_REFERENCE}export {};\n`,
+          "playwright.config.ts": `${BUILD_TIME_REFERENCE}export default {};\n`,
+        }),
+      ).toEqual([]);
+    });
+
+    it("passes the specifier held in a string or a comment", () => {
+      expect(baseline({ "src/x.ts": `// import "${BUILD_TIME}";\nexport const NAME = "${BUILD_TIME}";\n` })).toEqual([]);
+    });
+  });
+});
+
 describe("checkConfigFiles() — the manifest", () => {
   const SCHEDULED = { scripts: { "verify:scheduled": "forge verify --tier scheduled" } };
 
@@ -941,8 +1311,13 @@ describe("checkConfigFiles() — the manifest", () => {
     const CONFIGS = {
       ".oxlintrc.json": OXLINT,
       ".oxfmtrc.json": OXFMT,
-      "tsconfig.json": JSON.stringify({ extends: TSCONFIG_BASE }),
+      "tsconfig.json": JSON.stringify({ extends: TSCONFIG_BASE, include: ["src/**/*.ts"] }),
       "tsconfig.node.json": JSON.stringify({ extends: "./tsconfig.json", include: ["tests/**/*.ts"] }),
+      "tsconfig.config.json": JSON.stringify({
+        extends: "./tsconfig.json",
+        compilerOptions: { types: ["@y-core/forge/tooling/build-time"] },
+        include: ["config/**/*.ts"],
+      }),
       "bunfig.toml": BUNFIG,
     };
     const FORGE = JSON.parse(readFileSync(join(import.meta.dir, "../../../../package.json"), "utf-8")) as {

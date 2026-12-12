@@ -1505,9 +1505,19 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `tests/workerd/**/worker.ts`, `tests/workerd/**/*.worker.ts`, `playwright.config.ts`, `tests/**/*.setup.ts` and `tests/**/*.teardown.ts`, and the
   namespace ban only for specs, fixtures and `tests/**` (`src/tooling/lint/README.md` "Scoping a rule to part of the tree"). Migration
   step 185.
+- **An app requires `tsconfig.config.json`, and `createCloudflareWorkerSteps` emits a `typecheck:config` row that compiles it** after
+  `typecheck:node`. Nothing type-checked `config/`, `scripts/` or `playwright.config.ts`, because Bun and Playwright load them untyped, so a
+  forge signature change broke an app's config unseen. The file extends `./tsconfig.json`, names `@y-core/forge/tooling/build-time` in `types`
+  and includes those trees and `.types/`. `validate-config-files` fails the file when it is missing, shaped otherwise, or leaves a build-time
+  file out. It also fails a build-time tree in the Worker or node program, and the subpath in the Worker program
+  ([`CONFIG_BASELINE.md`](warden/canon/apps/CONFIG_BASELINE.md) §1). `createLibrarySteps` is unchanged. Migration step 188.
 
 ### Added
 
+- **`@y-core/forge/tooling/build-time`, a types-only subpath for an app's build-time program.** It builds on `testing/node` and
+  `testing/bun` and adds what forge's tooling source needs: the global `process` and `Buffer`, `import.meta.main` and `import.meta.dir`, and
+  the extra `node:*` and `bun` members. Only `tsconfig.config.json` names it; `testing/node` still adds no global
+  ([`TEST_RUNNERS.md`](docs/TEST_RUNNERS.md) §7f).
 - **`listAuthSecondFactorKinds(offers)` in `@y-core/forge/auth/web` derives `purgeStaleTotpSecrets`' `factors` from the
   `AuthSecondFactorOffers` a deployment passes as `secondFactors`**: the kinds offered, in the order written, and those marked `"mandatory"`. An
   `undefined` offer is skipped. A host no longer restates the lists in a constant of its own that can drift from the offers
@@ -3138,6 +3148,9 @@ Take these steps in order.
      rerun `forge cf gen env` once, so the schema module carries its `// GENERATED` line.
 187. **Append `; set tagged: true` to `auditPdf`'s `tagged` message, and `; set metadata to "standard"` to its `metadata` message**, in
      each test that asserts either message's exact text.
+188. **Add `tsconfig.config.json`** at the app's root (Breaking Changes, "An app requires `tsconfig.config.json`"), with the content
+     [`CONFIG_BASELINE.md`](warden/canon/apps/CONFIG_BASELINE.md) §1 shows. Run `bun check --no-script -p tsconfig.config.json`, and fix each
+     error it reports in `config/`, `scripts/` or `playwright.config.ts`: these trees have never been type-checked.
 
 ---
 

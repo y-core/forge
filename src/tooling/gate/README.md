@@ -137,6 +137,10 @@ it.
 `createLibrarySteps` both do, therefore needs the Bun that forge's `engines.bun` names, and no `typescript` or `oxfmt` install. List the typecheck
 row first in a table of your own: a type failure cascades into misleading lint and test failures.
 
+**`createCloudflareWorkerSteps` type-checks three programs, one row each.** `typecheck` compiles `tsconfig.json`, the Worker program.
+`typecheck:node` compiles `tsconfig.node.json`, the program for `tests/`. `typecheck:config` compiles `tsconfig.config.json`, the program for
+`config/`, `scripts/` and `playwright.config.ts` ([`CONFIG_BASELINE.md`][cb-1] §1). `createLibrarySteps` emits `typecheck` alone.
+
 `createBrowserStep`, `createWorkerdStep` and `createDbSteps` spawn something that a machine may not have
 ([Requiring a tool that may be missing](#requiring-a-tool-that-may-be-missing)).
 
@@ -201,8 +205,9 @@ Most rows are opt-in, and each option is a question about your repository, not a
 **`validate-config-files` holds your `config/*.config.ts` modules** ([`CONFIG_BASELINE.md`][cb-6] §6), and under `createCloudflareWorkerSteps()` it
 holds `tsconfig.json`, `.oxlintrc.json` and `.oxfmtrc.json` to the bases forge exports as `@y-core/forge/tooling/tsconfig.app.json`,
 `oxlint.base.json` and `oxfmt.base.json`. Extend the first two by the `node_modules` path `TSCONFIG_BASE` and `OXLINT_BASE` spell, copy the
-formatter's, and add keys without restating one, inside an oxlint `overrides` entry too. A repository that keeps its step table outside `config/`
-passes `configFiles: false` to either preset.
+formatter's, and add keys without restating one, inside an oxlint `overrides` entry too. It holds `tsconfig.node.json` and
+`tsconfig.config.json` to the shapes [`CONFIG_BASELINE.md`][cb-1] §1 sets, and fails a build-time tree that the Worker or node program includes.
+A repository that keeps its step table outside `config/` passes `configFiles: false` to either preset.
 
 **Build the `contrast` option with `createAppContrastConfig()`** instead of resolving forge's stylesheet directory yourself. It cascades forge's
 token files before yours, and it measures forge's pairs and floors:
@@ -852,6 +857,7 @@ that row yourself, or add the module's path to the table's `inputs`.
 [bt-2h]: ../../../docs/BUILD_TOOLING.md#2h-roots-are-stated-or-derived-never-discovered
 [bt-2i]: ../../../docs/BUILD_TOOLING.md#2i-checks-are-functions-not-scripts
 [bt-2n]: ../../../docs/BUILD_TOOLING.md#2n-a-node-reached-export-is-declared-under-forgenode
+[cb-1]: ../../../warden/canon/apps/CONFIG_BASELINE.md#1-the-tsconfig-base
 [cb-6]: ../../../warden/canon/apps/CONFIG_BASELINE.md#6-config-modules-under-config
 [cf-secrets]: ../cf/README.md#keeping-secretsrequired-in-step-with-the-declaration
 [cli-readme]: ../cli/README.md
