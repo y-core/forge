@@ -12,10 +12,10 @@ import type { SharedDbFlags } from "./types";
 
 const roots: string[] = [];
 
-function appRoot(hostConfig?: string): string {
+function appRoot(hostConfig?: string, over: Record<string, unknown> = {}): string {
   const root = mkdtempSync(join(tmpdir(), "forge-db-context-"));
   roots.push(root);
-  const { path, text } = minimalWranglerConfig(root);
+  const { path, text } = minimalWranglerConfig(root, over);
   writeFileSync(path, text, "utf-8");
   if (hostConfig !== undefined) {
     mkdirSync(join(root, "config"), { recursive: true });
@@ -46,6 +46,24 @@ describe("resolveDbContext()", () => {
     const run = await resolveDbContext(flags({ root }), ctx, { io });
     run.print("one line");
     expect([run.config.root, run.home.label, run.home.dir, run.io === io, printed]).toEqual([root, "local", root, true, ["one line"]]);
+  });
+
+  it("resolves env.test's D1 entry and the tests home under --tests", async () => {
+    const entry = { binding: "DB", database_name: "app-db-test", database_id: "id-test", migrations_dir: "config/db/migrations" };
+    const root = appRoot(undefined, { env: { test: { d1_databases: [entry] } } });
+    const run = await resolveDbContext(flags({ root, tests: true }), undefined, { io: createFakeDbIo() });
+    expect([run.home.label, run.config.env, run.config.entry.databaseId]).toEqual(["tests", "test", "id-test"]);
+  });
+
+  it("refuses a remote target on env.test before any request, so every withDbRun verb inherits it", async () => {
+    const entry = { binding: "DB", database_name: "app-db-test", database_id: "0f8c2a5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a" };
+    const root = appRoot(undefined, { env: { test: { d1_databases: [entry] } } });
+    const io = createFakeDbIo();
+    const body = () => Promise.resolve("ran");
+    await expect(withDbRun(flags({ root, env: "test", target: "remote" }), undefined, { io }, body)).rejects.toThrow(
+      "--target remote is refused for `env.test`",
+    );
+    expect(io.restCalls).toEqual([]);
   });
 
   it("styles a --json run plainly, whatever the terminal supports", async () => {

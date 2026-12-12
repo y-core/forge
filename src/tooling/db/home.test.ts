@@ -376,20 +376,4 @@ describe("resolveHome() — the tests state `forge cf dev --tests` serves", () =
   ])("refuses $name with the text forge cf dev refuses it with", ({ settings, message }) => {
     expect(refusalOf(appAt(settings))).toEqual(["invalid-args", message]);
   });
-
-  it.each([
-    ["standby", "--tests names the local database `forge cf dev --tests` serves; drop --target standby"],
-    ["remote", "--tests names the local database `forge cf dev --tests` serves; drop --target remote"],
-    ["preview", "--tests names the local database `forge cf dev --tests` serves; drop --target preview"],
-  ] as const)("refuses the %s target, generating no home", (place, message) => {
-    const io = createFakeDbIo();
-    const config = { ...appAt(), target: { place, database: null } };
-    let refused: unknown;
-    try {
-      resolveHome(config, io, null, true);
-    } catch (cause) {
-      refused = cause;
-    }
-    expect([refused instanceof CliError && [refused.kind, refused.message], io.files.size]).toEqual([["invalid-args", message], 0]);
-  });
 });

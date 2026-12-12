@@ -5,7 +5,7 @@ import type { ProvidedSecretDefinition, SecretDefinitions } from "../../../confi
 import { renderTable } from "../../term/table";
 import type { TableOptions, TableRow, TableSection } from "../../term/types";
 import type { WranglerConfig } from "../types";
-import { describeSecretsProblem, assessSecretsConfig } from "./config";
+import { describeSecretsProblem, assessSecretsConfig, SECRETS_SYNC_ALTERNATIVE } from "./config";
 import { localSecretPaths, localSecretsExposure, readDeclaredProvided, readGenerated, readProvided } from "./local";
 import { detectStraySecretFiles } from "./stray";
 import type {
@@ -123,7 +123,7 @@ function unboundRow(row: SecretStatusRow, optional: boolean, served: ServedSecre
   const next =
     optional && !served.local
       ? `\`forge cf dev\` serves a block a deploy reads, whose \`secrets.required\` lists no optional secret: serve \`env.dev\` (declare it, or set \`dev.env\` in .forge/settings.json), or remove it from ${at.provided}`
-      : "run `forge cf sync --commit`: the served block's `secrets.required` does not list it, and wrangler binds no other secret from forge cf dev's environment";
+      : `add \`${row.name}\` to the served block's \`secrets.required\`, since wrangler binds no other secret from forge cf dev's environment; ${SECRETS_SYNC_ALTERNATIVE}`;
   return { ...row, state: "unbound", next: [next] };
 }
 

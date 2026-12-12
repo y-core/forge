@@ -10,7 +10,14 @@ import { readDeployment } from "../config/environment";
 import { loadWranglerConfig } from "../config/parse";
 import { writeWranglerConfig } from "../config/write";
 import type { WranglerConfig } from "../types";
-import { describeSecretsProblem, repairSecretsConfig, flipSelectorConfig, assessSecretsConfig, readServedSecrets } from "./config";
+import {
+  describeSecretsProblem,
+  describeSecretsRemedy,
+  repairSecretsConfig,
+  flipSelectorConfig,
+  assessSecretsConfig,
+  readServedSecrets,
+} from "./config";
 import type { SecretsConfigProblem } from "./types";
 
 const roots: string[] = [];
@@ -186,6 +193,30 @@ describe("assessSecretsConfig — an optional provided secret in env.dev, which 
   });
 });
 
+describe("assessSecretsConfig — an optional provided secret in env.test, which only --tests serves", () => {
+  const WITH_OPTIONAL = { required: [...REQUIRED.required, "ADMIN_APPROVAL_CODE"] };
+
+  it("reports env.test leaving it out of `secrets.required`", () => {
+    const config: WranglerConfig = { name: "app", secrets: REQUIRED, vars: SELECTED, env: { test: { secrets: REQUIRED, vars: SELECTED } } };
+    expect(assessSecretsConfig(config, withOptional)).toEqual([{ kind: "unrequired", prefix: "env.test.", name: "ADMIN_APPROVAL_CODE" }]);
+  });
+
+  it("accepts env.test listing it, reporting no optional-required", () => {
+    const config: WranglerConfig = { name: "app", secrets: REQUIRED, vars: SELECTED, env: { test: { secrets: WITH_OPTIONAL, vars: SELECTED } } };
+    expect(assessSecretsConfig(config, withOptional)).toEqual([]);
+  });
+
+  it("is written into env.test and not env.production by repairSecretsConfig", () => {
+    const config: WranglerConfig = { name: "app", secrets: REQUIRED, vars: SELECTED, env: { production: {}, test: {} } };
+    const fixed = repairSecretsConfig(config, withOptional);
+    expect([fixed.env?.production?.secrets, fixed.env?.test?.secrets, assessSecretsConfig(fixed, withOptional)]).toEqual([
+      REQUIRED,
+      WITH_OPTIONAL,
+      [],
+    ]);
+  });
+});
+
 describe("readServedSecrets", () => {
   const served = (config: WranglerConfig, env: string) => {
     const deployment = readDeployment(config, env);
@@ -204,6 +235,11 @@ describe("readServedSecrets", () => {
 
   it("reads dev served from a config with no env block as the top level a deploy reads, with the top-level list", () => {
     expect(served({ name: "app", secrets: REQUIRED }, "dev")).toEqual({ required: new Set(REQUIRED.required), local: false });
+  });
+
+  it("reads a stated env.test as local, with its own list", () => {
+    const config: WranglerConfig = { name: "app", secrets: REQUIRED, env: { test: { secrets: { required: ["API_TOKEN"] } } } };
+    expect(served(config, "test")).toEqual({ required: new Set(["API_TOKEN"]), local: true });
   });
 
   it("reads env.staging as a deployed block", () => {
@@ -255,6 +291,19 @@ describe("describeSecretsProblem", () => {
     const config: WranglerConfig = { name: "app", secrets: REQUIRED, vars: { ...SELECTED, API_TOKEN: "token-value-xyz" } };
     const lines = assessSecretsConfig(config, definitions).map(describeSecretsProblem);
     expect([lines.length, lines.filter((line) => line.includes("token-value-xyz"))]).toEqual([1, []]);
+  });
+});
+
+describe("describeSecretsRemedy — a missing secrets block", () => {
+  const LOCAL = "every declared secret, the optional ones included";
+  it.each([
+    { prefix: "env.dev.", list: LOCAL },
+    { prefix: "env.test.", list: LOCAL },
+    { prefix: "env.staging.", list: "every declared secret not marked optional" },
+  ])("asks $prefix for $list", ({ prefix, list }) => {
+    expect(describeSecretsRemedy({ kind: "no-secrets-block", prefix })).toBe(
+      `give \`${prefix.slice(0, -1)}\` a \`secrets\` block whose \`required\` lists ${list}; or run \`forge cf sync --commit\`, which writes \`secrets.required\` into the config and also reconciles the Cloudflare account`,
+    );
   });
 });
 

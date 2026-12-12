@@ -5,9 +5,9 @@ import { TURNSTILE_STAND_IN_PREFIX } from "../../tests/fixtures/turnstile-stand-
 import { harnessTest } from "../../tests/workerd/harness.fixture";
 import type { ServedWorker } from "../testing/harness";
 import { deriveTotpCodes } from "../testing/totp";
+import { addVirtualAuthenticator } from "../testing/webauthn";
 import { bundleModules, pasteText } from "../ui/client/browser.fixture";
 import { TURNSTILE_SCRIPT_SRC } from "../ui/contracts/turnstile-contract";
-import { addVirtualAuthenticator } from "./client/authenticator.fixture";
 import { AUTH_FACTOR_GUESS_CEILING, AUTH_OTP_GUESS_CEILING, AUTH_OTP_MAX_ATTEMPTS, AUTH_TOTP_MAX_ATTEMPTS } from "./config";
 import { JOURNEY_NOTICE, JOURNEY_RESET, JOURNEY_SCRIPT, JOURNEY_SEED } from "./journey.fixture";
 import type { JourneyNotice, JourneySeed } from "./journey.fixture";

@@ -19,6 +19,32 @@ function err(error) {
 // src/validation/validation.ts
 import * as v from "valibot";
 
+// src/tooling/cf/config/environment.ts
+var ENVIRONMENT_INHERITANCE = {
+  name: "suffixed",
+  account_id: "inherited",
+  compatibility_date: "inherited",
+  compatibility_flags: "inherited",
+  main: "inherited",
+  assets: "inherited",
+  workers_dev: "inherited",
+  preview_urls: "inherited",
+  route: "inherited",
+  routes: "inherited",
+  build: "inherited",
+  rules: "inherited",
+  alias: "top-level",
+  define: "not-inherited",
+  d1_databases: "not-inherited",
+  r2_buckets: "not-inherited",
+  workflows: "not-inherited",
+  vars: "not-inherited",
+  secrets: "not-inherited"
+};
+var deploymentKeys = Object.keys(ENVIRONMENT_INHERITANCE);
+var DEV_ENVIRONMENT = "dev";
+var TEST_ENVIRONMENT = "test";
+
 // src/tooling/cf/dev/settings.ts
 var DEV_SETTINGS_FILE = ".forge/settings.json";
 var LOCAL_PROTOCOL = "https";
@@ -28,8 +54,16 @@ var ANY_ADDRESS = "0.0.0.0";
 var LOOPBACK = "127.0.0.1";
 var MAX_PORT = 65535;
 var DEFAULTS = {
-  dev: { env: "dev", ip: LOOPBACK, port: 8787, liveReload: true, interactive: true, persistTo: ".wrangler/state", clearState: false },
-  tests: { env: "dev", ip: LOOPBACK, port: 8788, liveReload: false, interactive: false, persistTo: ".wrangler/test-state", clearState: true }
+  dev: { env: DEV_ENVIRONMENT, ip: LOOPBACK, port: 8787, liveReload: true, interactive: true, persistTo: ".wrangler/state", clearState: false },
+  tests: {
+    env: TEST_ENVIRONMENT,
+    ip: LOOPBACK,
+    port: 8788,
+    liveReload: false,
+    interactive: false,
+    persistTo: ".wrangler/test-state",
+    clearState: true
+  }
 };
 function isServableIp(ip) {
   return ip === "localhost" || IPV4.test(ip);
@@ -56,27 +90,41 @@ var notArray = (schema) => v.pipe(
   v.check((value) => !Array.isArray(value)),
   schema
 );
-var SectionSchema = notArray(
-  v.strictObject({
-    env: v.optional(v.pipe(v.string(), v.minLength(1))),
-    port: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(MAX_PORT))),
-    ip: v.optional(v.pipe(v.string(), v.check(isServableIp))),
-    liveReload: v.optional(v.boolean()),
-    persistTo: v.optional(v.pipe(v.string(), v.check(isStateDirectory))),
-    with: v.optional(v.array(v.pipe(v.string(), v.minLength(1)))),
-    vars: v.optional(notArray(v.record(v.pipe(v.string(), v.regex(BINDING_NAME)), v.string()))),
-    origin: v.optional(
-      v.pipe(
-        v.string(),
-        v.check(isHttpsOrigin),
-        v.transform((origin) => new URL(origin).origin)
-      )
+var ProfileSectionShape = {
+  port: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(MAX_PORT))),
+  ip: v.optional(v.pipe(v.string(), v.check(isServableIp))),
+  liveReload: v.optional(v.boolean()),
+  persistTo: v.optional(v.pipe(v.string(), v.check(isStateDirectory))),
+  with: v.optional(v.array(v.pipe(v.string(), v.minLength(1)))),
+  origin: v.optional(
+    v.pipe(
+      v.string(),
+      v.check(isHttpsOrigin),
+      v.transform((origin) => new URL(origin).origin)
     )
+  )
+};
+var DevSectionSchema = notArray(
+  v.strictObject({
+    ...ProfileSectionShape,
+    env: v.optional(v.pipe(v.string(), v.minLength(1))),
+    vars: v.optional(notArray(v.record(v.pipe(v.string(), v.regex(BINDING_NAME)), v.string())))
   })
 );
+var TestsSectionSchema = notArray(v.strictObject(ProfileSectionShape));
 var DevSettingsSchema = notArray(
-  v.strictObject({ dev: v.optional(SectionSchema), tests: v.optional(SectionSchema) })
+  v.strictObject({ dev: v.optional(DevSectionSchema), tests: v.optional(TestsSectionSchema) })
 );
+var DEV_ONLY_KEYS = /* @__PURE__ */ new Map([
+  [
+    "env",
+    "`tests.env` is not a setting: `forge cf dev --tests` serves `env.test` alone, so declare what a test run needs there in the wrangler config"
+  ],
+  [
+    "vars",
+    "`tests.vars` is not a setting: declare each var a test run needs under `env.test.vars` in the wrangler config, where every checkout and CI reads it"
+  ]
+]);
 var PHRASES = {
   env: "must be a non-empty string naming a wrangler environment",
   port: "must be a whole number from 1 to 65535",
@@ -91,8 +139,11 @@ function describeIssue(issue) {
   const path = issue.path ?? [];
   const keys = path.map((item) => String(item.key));
   const at = `\`${keys.join(".")}\``;
-  if (path.at(-1)?.origin === "key")
+  if (path.at(-1)?.origin === "key") {
+    const devOnly = keys.length === 2 && keys[0] === "tests" ? DEV_ONLY_KEYS.get(keys[1] ?? "") : void 0;
+    if (devOnly !== void 0) return devOnly;
     return issue.type === "strict_object" ? `${at} is not a setting forge cf dev reads` : `${at} is not a binding name`;
+  }
   if (keys.length === 0) return "the file must be a JSON object whose keys are `dev` and `tests`";
   if (keys.length === 1) return `${at} must be an object of settings`;
   if (keys[1] === "vars" && keys.length === 3) return `${at} must be a string`;
@@ -158,7 +209,7 @@ function buildDevProfile(name, settings, override = {}) {
   const port = override.port ?? section.port ?? base.port;
   return {
     name,
-    env: section.env ?? base.env,
+    env: name === "dev" ? settings.dev?.env ?? base.env : base.env,
     ip,
     port,
     liveReload: section.liveReload ?? base.liveReload,
@@ -166,7 +217,7 @@ function buildDevProfile(name, settings, override = {}) {
     persistTo: section.persistTo ?? base.persistTo,
     clearState: base.clearState,
     with: section.with ?? [],
-    vars: section.vars ?? {},
+    vars: name === "dev" ? settings.dev?.vars ?? {} : {},
     origin: override.origin ?? section.origin ?? `${LOCAL_PROTOCOL}://${ip === ANY_ADDRESS ? LOOPBACK : ip}:${port}`
   };
 }

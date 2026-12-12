@@ -92,12 +92,21 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **`forge cf dev` takes only its own flags: `--tests`, `--secrets`, `--ip`, `--port` and `--origin`, passes no flag through to wrangler, and
   serves one of two built-in profiles.**
   `forge cf dev` serves `env.dev` on `https://127.0.0.1:8787`, with live reload and wrangler's interactive prompt on and its state in
-  `.wrangler/state`. `forge cf dev --tests` serves `env.dev` on `https://127.0.0.1:8788` with both off, on `.wrangler/test-state` cleared at
-  start, with the committed `secrets.fixtures.ts` values, and reads and writes nothing under `.forge/secrets/`. Both serve https and set
+  `.wrangler/state`. `forge cf dev --tests` serves `env.test` on `https://127.0.0.1:8788` with both off, on `.wrangler/test-state` cleared at
+  start, with the committed `secrets.fixtures.ts` values, and reads and writes nothing under `.forge/secrets/`. It is refused when the wrangler
+  config does not declare `env.test`, with no fallback to `env.dev` or the top level, and while `env.test` drifts from the secrets declaration as
+  `env.dev` would. Rule `forge-cf-dev-refuses-unready-secrets` covers the undeclared `env.test`. Both serve https and set
   `SITE_ORIGIN` to the served origin. Any other flag, and anything after `--`, is refused before wrangler starts, so no wrangler flag,
-  `--env-file` or `--var` passes through; `.forge/settings.json` overrides a profile instead (Added). A wrangler config that declares
+  `--env-file` or `--var` passes through, and no per-run `--var` replaces it: `--origin` sets the one value a run changes, and `env.test` holds
+  every other a test run reads. `.forge/settings.json` overrides a profile instead (Added). A wrangler config that declares
   environments but no `env.dev` is refused unless the settings name another (`src/tooling/cf/README.md` "Running the app locally"). Migration
   steps 6, 7 and 8.
+- **The environment `test` never reaches Cloudflare.** `forge cf sync --env test`, the remote `forge cf secret` verbs given `--env test` (`status`,
+  `set`, `rotate` and `delete`) and `forge cf deploy`, `upload` and `preview` under `--env test` or `CLOUDFLARE_ENV=test` are refused before any
+  request or spawn, each naming the fix; a bare `forge cf sync` skips `test` as it skips `dev`, and its D1 environment pass neither lists nor
+  rewrites `env.test`'s D1 ids. `forge db` and the `forge auth` verbs refuse `--target remote` or `preview` on `env.test`, by `--env test` or
+  `--tests`, naming `--tests` (local) for `--env test` and dropping `--target` for `--tests`. `dev` is unchanged: only `forge cf sync` refuses it.
+  Rule `forge-cf-test-env-never-remote` is added (`CLOUDFLARE_TOOLING.md` §1c). Migration step 7.
 - **`forge cf deploy`, `forge cf upload` and `forge cf preview` take only their own flags, and pass wrangler no other argument.** All three
   take `--env`, `--check` and `--secrets`; `forge cf upload` adds `--config` and `--preview-alias`, and `forge cf preview` adds `--preview-name`,
   which reaches wrangler as `--name`. None has a short form. Any other flag, a positional and anything after `--` are refused before any request
@@ -123,8 +132,8 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `forge cf sync` refuses environments whose `account_id`s differ. `--zone-id` and `CLOUDFLARE_ZONE_ID` are unchanged (`CLOUDFLARE_TOOLING.md` §1d).
   Migration steps 1 and 2.
 - **`forge cf sync` reconciles the secrets of each deployed Worker, one wrangler environment at a time.** It compares names only, for every
-  environment but `dev`, or for the one a new `--env`/`-e` names. Under `--commit` it generates each missing root slot in memory and writes it
-  to Cloudflare, in one bulk write per Worker. It never overwrites a secret and never pushes a provided one. It deletes a deployed secret that no
+  environment but `dev` and `test`, or for the one a new `--env`/`-e` names. Under `--commit` it generates each missing root slot in memory and
+  writes it to Cloudflare, in one bulk write per Worker. It never overwrites a secret and never pushes a provided one. It deletes a deployed secret that no
   declaration holds only when one of two new repeatable flags names it: `--prune NAME`, or `--prune-key NAME` for a `{ROOT}_A`/`{ROOT}_B` slot or
   a `*_KEY_RING`. `--prune` refuses key material, and both refuse a declared name. An unnamed stale secret reads `stale — kept` and a named one
   `delete on --commit`. A provided secret reads `unverified` when the Worker holds it and `missing` when it does not, never `in-sync`. A Worker
@@ -1458,9 +1467,10 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   ([`FORGE_ERRORS.md`](docs/FORGE_ERRORS.md) §3e). Migration step 176.
 - **`registerAccount` mounts the email-change confirmation, and `EmailChangeConfirmView` takes a `state`.** `defineAccountRoutes` adds
   `emailChangeConfirm`, a `GET` and a `POST` at `/email-change/confirm`, and `AUTH_ROUTE_GROUPS` adds the guard-less `account.emailChangeConfirm`
-  group. A `groups` table of your own that leaves it out is refused by `createAuthGuards`. `EmailChangeConfirmViewProps` replaces `stage`,
-  `address` and `token` with `state: EmailChangeConfirmState`, and adds `signinPath` and `icon`. `AuthViewName` gains `accountEmailChangeConfirm`
-  ([`AUTH_FLOWS.md`](docs/AUTH_FLOWS.md) §5, [`AUTH_MOUNTING.md`](docs/AUTH_MOUNTING.md) §2). Migration step 17.
+  group, limited by `"account.emailChangeConfirm"` and falling back to `"account"`. A `groups` table of your own that leaves it out is refused by
+  `createAuthGuards`. The `GET` and the `POST` each answer `422` for a link with no token or one the flow refuses. `EmailChangeConfirmViewProps`
+  replaces `stage`, `address` and `token` with `state: EmailChangeConfirmState`, and adds `signinPath` and `icon`. `AuthViewName` gains
+  `accountEmailChangeConfirm` ([`AUTH_FLOWS.md`](docs/AUTH_FLOWS.md) §5, [`AUTH_MOUNTING.md`](docs/AUTH_MOUNTING.md) §2). Migration step 17.
 - **`src/tooling/gate/bin.ts` and `src/tooling/assets/bin.ts` are removed.** Neither was a `bin` entry or an `exports` target, so they ran
   only by path inside `node_modules`, and each did less than the root `forge` bin: no `--root` and no consumer `commands` table. Migration
   step 177.
@@ -1522,6 +1532,16 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   code; input the host's schemas reject is `invalid_request`; a code is single-use, as the host takes it before checking it; a held token hash is
   `invalid_request`, as the host's unique index refuses it; and `oldest` is the feed's least `seq`, as the host derives it
   ([`TEST_RUNNERS.md`](docs/TEST_RUNNERS.md) §7b).
+- **`registerTestAuthClient(db, input)` in `@y-core/forge/testing` registers a client on the auth host's D1**, as `forge auth client add` does,
+  and answers a `TestAuthClient` of its `id` and plaintext `secret`. `TestAuthClientInput` is `AuthClientInput` with a plaintext `secret` in
+  place of `secretHash`, generated when absent, so a spec can serve the app Worker with its secret before the client exists. It refuses what
+  `forge auth client add --tests` refuses, before any write, by throwing an `Error` that names the field and the reason, and throws the store's
+  `AuthStoreError` on a store refusal. A workerd spec imports it prebuilt for node from `@y-core/forge/testing/auth-client`
+  (`src/testing/README.md` "Registering a client in a workerd spec").
+- **`@y-core/forge/testing/webauthn` publishes `addVirtualAuthenticator(page, options)`**, which attaches a CDP virtual authenticator to a
+  Playwright page, in Chromium only, and answers a `VirtualAuthenticator` of the CDP `session` and its `authenticatorId`.
+  `VirtualAuthenticatorOptions.prf` adds PRF support. It is a prebuilt node subpath, off the `./testing` barrel because its types come from the
+  optional peer `@playwright/test` ([`TEST_RUNNERS.md`](docs/TEST_RUNNERS.md) §7f).
 - **`createAuthRelying(options)` in `@y-core/forge/auth/relying` mounts an app's central mode from one set of options**, and answers an
   `AuthRelyingKit`: the guards' `contribution`, `register(app)`, `resolveSignedIn`, `requireSignedIn`, `requireRole`, `nav`, `accountUrl` and
   `scheduled(env)`. `accountUrl` carries `?client=` with the app's `clientId`, so the auth host's account page can link back to it.
@@ -1615,8 +1635,8 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `T | undefined`: an unset or `""` binding resolves to `undefined`, and a value that is set still runs the declared `schema`.
   `listSecretBindingNames` returns the name under a new `optional` list and keeps it out of `required`. `validate-secrets-config` accepts it
   absent from a deployed block's `secrets.required`, and reports it there as the new `optional-required` problem, because a deploy would fail
-  once the secret is deleted; `forge cf sync --commit` drops it. `env.dev`, which nothing deploys, lists it after the required names, because
-  wrangler binds no other secret from `forge cf dev`'s environment. `forge cf gen env` types it `v.optional(…)` from the declaration beside the
+  once the secret is deleted; `forge cf sync --commit` drops it. `env.dev` and `env.test`, which nothing deploys, list it after the required
+  names, because wrangler binds no other secret from `forge cf dev`'s environment. `forge cf gen env` types it `v.optional(…)` from the declaration beside the
   wrangler config. `forge cf dev` starts without a local value for it, `SecretFixtures` and `checkSecretFixtures` do not demand one, and
   `forge cf secret status` shows it absent as the settled state `optional-absent`. `forge cf sync` reports a deployed Worker without it as in
   sync, naming no step to set it. A deployed one is never stale, and `--prune` refuses it, as it does any declared name. The `SecretsPlanRow` of
@@ -1782,8 +1802,9 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   (`tooling/playwright`); `listSecretBindingNames`, `assessSecretValues` and `GuardAssertions` (`config`). `createSecretCommand` takes
   `SecretCommandDeps`, which takes an optional `now`; `SecretStatusReport` carries `target`, `steps` and `blocking`; and `SecretInputOptions`
   takes an optional `signals`.
-- **An optional `.forge/settings.json` overrides either `forge cf dev` profile**, in the sections `dev` and `tests`, by `env`, `port`, `ip`,
-  `liveReload`, `persistTo`, `origin`, `with` (other Workers' configs, served unarmed) and `vars`. Forge refuses an unknown key, a value of the
+- **An optional `.forge/settings.json` overrides either `forge cf dev` profile**, in the sections `dev` and `tests`, by `port`, `ip`,
+  `liveReload`, `persistTo`, `origin` and `with` (other Workers' configs, served unarmed); `env` and `vars` are the `dev` section's alone, and
+  `tests.env` and `tests.vars` are refused, naming `env.test`. Forge refuses an unknown key, a value of the
   wrong type, and a var that a declared secret, slot or selector, a served `secrets.required` entry or `SITE_ORIGIN` owns, naming the key and
   never the value. `origin` is the public https origin `forge cf dev` passes as `SITE_ORIGIN` where a proxy or tunnel serves the app, so links,
   the passkey rpId and `Origin` checks name the origin the browser uses while wrangler still listens on `ip` and `port`. It defaults to the
@@ -1820,11 +1841,12 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **An account's emailed codes lock after `AUTH_OTP_GUESS_CEILING` (30) guesses without a correct one.** `auth_otp_budget` holds the count in
   `failed_total` and the lock in `locked_at`. The count spans guess windows and new codes. Only a correct code, the unlock link or the
   administrator's clear-lock or reset clears it; `discard` does not. The first guess refused at the ceiling locks the codes, records one
-  `otp-locked` security event, and mails the `AuthMessage` kind `otp-unlock`, whose single-use link lasts `AUTH_OTP_UNLOCK_TTL_MS` (1 h). While
-  the codes are locked, every guess is refused, a correct one too, and a sign-in or step-up request mails the link again under the cooldown and
-  issues no code; its page is unchanged. The link opens the `defineAuthRoutes` routes `unlock` (`GET /unlock?token=…`, so the request log's
-  `path` never holds the token) and `unlockSubmit` (`POST /unlock`), which `registerAuth` mounts; the `POST` clears the lock, records `locks-cleared`, signs nobody in and lands on sign-in. On a
-  step-up, verify answers 422 with a notice specific to emailed codes.
+  `otp-locked` security event, and mails the `AuthMessage` kind `otp-unlock`, whose single-use link lasts `AUTH_OTP_UNLOCK_TTL_MS` (1 h). While the
+  codes are locked, every guess is refused, a correct one too, and a sign-in or step-up request mails the link again under the cooldown and issues
+  no code; its page is unchanged. The link opens the `defineAuthRoutes` routes `unlock` (`GET /unlock?token=…`, so the request log's `path` never
+  holds the token) and `unlockSubmit` (`POST /unlock`), which `registerAuth` mounts; the `POST` clears the lock, records `locks-cleared`, signs
+  nobody in and lands on sign-in. A `GET` of a link with no token or one the flow refuses shows no button and answers `422`, as the `POST` does. On
+  a step-up, verify answers 422 with a notice specific to emailed codes.
 - **A code accepted after at least the factor's `maxAttempts` wrong ones since its last success records one `factor-guesses` security event,
   and sends the account holder a `security-event` notice that counts them.** This covers an authenticator-app code, an emailed code, and a
   passkey step-up or a spent recovery code that clears the authenticator app's count, which those two measure against its default
@@ -1864,7 +1886,9 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `DevMailboxRouteOptions` (`services/mail/dev`; `src/services/mail/dev/README.md` "The dev mailbox", `NAMESPACES.md` §5o).
 - **`forge db migrate --tests` and `forge db migrate status --tests` act on the local database `forge cf dev --tests` serves**: the tests
   profile's state directory, cleared when that server starts, so an integration run migrates the database its server reads and leaves the dev
-  state alone. `SharedDbFlags.tests` carries it into `resolveDbContext`. It takes `--target local` only, and `--rehearse` and `--dump` refuse it
+  state alone. `SharedDbFlags.tests` carries it into `resolveDbContext`. It acts on `env.test`'s D1 entry, with no fallback to the top level,
+  and refuses a wrangler config that does not declare `env.test`, and any `--env` but `test`; the `forge auth` verbs' `--tests` acts on the
+  same entry. It takes `--target local` only, and `--rehearse` and `--dump` refuse it
   (`DATABASE_MANAGEMENT.md` §2, `src/tooling/db/README.md` "Applying migrations").
 - **`forge auth` provisions an integration run's state on the auth host from code.** `forge auth client add --tests` registers a client under a
   fixed `--id` with a secret piped in on stdin and set nowhere, and `forge auth client update --tests` edits it; `--id` is refused without
@@ -1901,6 +1925,9 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Changed
 
+- **`resolveAuthView` reports `status` `422` for the unlock and email-change confirmation pages when the link has no token or the flow refuses it**,
+  unless the request's state names a status. An app that builds either page itself and answers with `view.data.status` now answers such a dead link
+  `422`, as forge's own routes and the link's `POST` do, where it answered `200` ([`AUTH_MOUNTING.md`](docs/AUTH_MOUNTING.md) §6).
 - **The review protocol spends fewer rounds without weakening a verdict** (`AGENT_WORKFLOW.md` §4b, §5a, §5b; `CODE_REVIEW.md` §4). `cc-reviewer`
   reads the whole scope once and sweeps each finding's class. A finding's severity decides the ledger action: a Critical or Major finding reopens
   only the task that holds it, while a Minor or Informational one is a nit, fixed before the commit as `CODE_REVIEW.md` §4 now labels both, and
@@ -2744,12 +2771,24 @@ Take these steps in order.
    `secrets.required`: `forge cf dev` sets it from the profile's `origin`, and a deployed environment sets it as a var, optional in the env schema.
    A unit or seam test's hand-built `env` adds each root's selector, such as `APP_KEY_ACTIVE: "A"`, for `secret()` to resolve, and a workerd spec
    moves each secret value from `serveWorker`'s `vars` to its `secrets`.
-7. **Declare `env.dev` in the wrangler config** where it declares other environments, or where you rotate locally: `forge cf dev` serves
-   `env.dev` unless `.forge/settings.json` names another, and a local `forge cf secret rotate` flips only its selector.
+7. **Declare `env.dev` in the wrangler config** where it declares other environments, or where you rotate locally: `forge cf dev` serves `env.dev`
+   unless `.forge/settings.json` names another, and a local `forge cf secret rotate` flips only its selector. List every declared secret in
+   `env.dev`'s `secrets.required`: the required names, then each one declared `optional: true`, because wrangler binds no other secret from
+   `forge cf dev`'s environment, and `validate-secrets-config` fails an `env.dev` that leaves one out. Edit the list by hand;
+   `forge cf sync --commit` writes it too, but also reconciles the Cloudflare account. **Declare `env.test` beside `env.dev`**, since
+   `forge cf dev --tests` serves it and refuses a config without it. Restate its bindings: the D1 entries with the ids `forge db --tests` should
+   open, KV, R2, and `ratelimits` with the top level's `period`. Set `workers_dev: false`, `preview_urls: false` and `routes: []`. Give it `vars`
+   holding each root's selector and every value a test run needs, and a `secrets.required` listing every declared secret, the optional ones
+   included. A service binding to another Worker served by `forge cf dev --tests` names `<name>-test`. Run `forge cf gen env` afterwards. Drop
+   `--env test` from every `forge cf sync`, `forge cf secret` and deploy command, and from every `forge db` or `forge auth` command with a remote
+   or preview target, which now refuse it.
 8. **Replace every `forge cf deploy|upload|preview|dev -- …` with the verb's own flags**, in scripts, workflows and Workers Builds commands.
    `deploy`, `upload` and `preview` take `--env`; `upload` takes `--config` and `--preview-alias`; `preview` takes `--preview-name`. `forge cf
-   dev` reads its settings from `.forge/settings.json`, and a Playwright config reads its server from `readTestServer()`. Drop every `--secrets-file`, `--name`, `--worker-name` and direct `wrangler deploy`, `wrangler versions upload`,
-   `wrangler preview` or `cloudflare/wrangler-action`, and set each secret a `--secrets-file` supplied with `forge cf secret set NAME --env X`.
+   dev` reads its settings from `.forge/settings.json`, and a Playwright config reads its server from `readTestServer()`. Move `tests.vars` and
+   `tests.env` out of `.forge/settings.json` into `env.test`. Replace `--var SITE_ORIGIN:<origin>` with `--origin <origin>`, with `--port` and
+   `--ip` as needed, and drop `--persist-to` for the tests profile's state directory. Seed after the server starts, through `forge db … --tests`
+   in a Playwright `globalSetup`, since `--tests` clears its state at start. Drop every `--secrets-file`, `--name`, `--worker-name` and direct
+   `wrangler deploy`, `wrangler versions upload`, `wrangler preview` or `cloudflare/wrangler-action`, and set each secret a `--secrets-file` supplied with `forge cf secret set NAME --env X`.
    End the Workers Builds build command with `forge verify`, after the install and the asset build. Set the production deploy command to
    `forge cf apply --commit`, which also syncs the zone and migrates D1, and a named environment's deploy command to
    `forge cf secret status --env X --check && forge cf sync --env X --commit && forge cf deploy --env X`
@@ -2782,8 +2821,11 @@ Take these steps in order.
     reach. A route in a map a group already names needs nothing new. `createAuthGuards` names each route it refuses.
 17. **Delete your email-change confirm route and point `confirmUrl` at forge's**, `paths.account.emailChangeConfirm.show(null, { searchParams:
     { token } })` on your origin. Add `account.emailChangeConfirm` to a `groups` table of your own, and render `state` in an
-    `EmailChangeConfirmView` override (`src/auth/README.md` "Completing an address change"). A `UserStore` of your own takes `held` on `changeEmail` and adds
-    `AND email_key = ? AND email_change_requested_at = ?` to its `UPDATE`. Every `AuthUser` your own code builds sets `emailChangeRequestedAt`.
+    `EmailChangeConfirmView` override (`src/auth/README.md` "Completing an address change"). Your `createAuthGuards` `rateLimit` limits it under the
+    `"account.emailChangeConfirm"` key. Without that key, the group falls back to the `"account"` limit, counted per route. If your own confirm
+    route used a different limiter, such as your sign-in one, set `"account.emailChangeConfirm"` to it. A `UserStore` of your own takes `held` on
+    `changeEmail` and adds `AND email_key = ? AND email_change_requested_at = ?` to its `UPDATE`. Every `AuthUser` your own code builds sets
+    `emailChangeRequestedAt`.
 18. **Map the authenticator-app begin routes where you map the auth route maps yourself.** Hand `createTotpManageActions`' `totpBegin` and
     `totpReplaceBegin` and `createTotpEnrollActions`' `totpBegin` to `app.map`; `registerAuth` and `registerAccount` already do. A `ChallengeStore`
     of your own adds `peek(key)`, the `take` read without the delete. A replaced `enrollTotp`, `accountTotp` or `accountTotpReplace` view renders the

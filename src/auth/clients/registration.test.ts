@@ -6,7 +6,9 @@ import {
   CLIENT_NAME_MAX,
   CLIENT_URI_MAX,
   CLIENT_URIS_MAX,
+  checkClientAccess,
   checkClientName,
+  checkClientRegistration,
   checkClientUris,
   createClientNameSchema,
   createClientSlugSchema,
@@ -88,6 +90,74 @@ describe("checkClientUris()", () => {
     ["a repeat", [BASE, BASE], { reason: "repeated", uri: BASE }],
   ])("refuses %s, naming the reason and the URI", (_name, list, refusal) => {
     expect(checkClientUris(list, true)).toEqual(err(refusal));
+  });
+});
+
+describe("checkClientAccess()", () => {
+  it.each([
+    ["invite", undefined],
+    ["open", "member"],
+  ])("admits policy %s with default role %j", (policy, defaultRole) => {
+    expect(checkClientAccess({ policy, defaultRole })).toEqual(ok());
+  });
+
+  it.each([
+    ["an unknown policy", "public", undefined, "unknown-policy"],
+    ["a default role beside invite", "invite", "member", "role-without-open"],
+    ["open without a default role", "open", undefined, "open-without-role"],
+    ["a malformed default role", "open", "Admin", "malformed-role"],
+  ])("refuses %s", (_name, policy, defaultRole, reason) => {
+    expect(checkClientAccess({ policy, defaultRole })).toEqual(err(reason));
+  });
+});
+
+describe("checkClientRegistration()", () => {
+  const registration = {
+    slug: "notes",
+    name: "Notes",
+    redirectUris: [`${BASE}auth/callback`],
+    postLogoutUris: [BASE],
+    policy: "invite",
+    defaultRole: undefined,
+    id: "0190a5c2-7b1e-7c3d-8e4f-5a6b7c8d9e0f",
+    secret: "Ym9va3MtZml4dHVyZS1jbGllbnQtc2VjcmV0LTMyYnk",
+  };
+
+  it("admits a valid registration, and one that fixes no id or secret", () => {
+    expect([checkClientRegistration(registration), checkClientRegistration({ ...registration, id: undefined, secret: undefined })]).toEqual([
+      ok(),
+      ok(),
+    ]);
+  });
+
+  it.each([
+    ["a malformed slug", { slug: "Notes" }, { field: "slug" }],
+    ["an empty name", { name: " " }, { field: "name", reason: "empty" }],
+    ["a name past the limit", { name: "n".repeat(CLIENT_NAME_MAX + 1) }, { field: "name", reason: "too-long" }],
+    ["no redirect URI", { redirectUris: [] }, { field: "redirectUris", reason: "missing", uri: null }],
+    [
+      "an http post-logout URI",
+      { postLogoutUris: ["http://notes.example.test/"] },
+      { field: "postLogoutUris", reason: "not-https", uri: "http://notes.example.test/" },
+    ],
+    ["an unknown policy", { policy: "public" }, { field: "access", reason: "unknown-policy" }],
+    ["open without a default role", { policy: "open" }, { field: "access", reason: "open-without-role" }],
+    ["an id that is not a UUID", { id: "notes" }, { field: "id" }],
+    ["a secret of 31 bytes", { secret: "A".repeat(42) }, { field: "secret" }],
+    ["a padded secret", { secret: "Ym9va3MtZml4dHVyZS1jbGllbnQtc2VjcmV0LTMyYnk=" }, { field: "secret" }],
+  ])("refuses %s, naming the field and why", (_name, override, refusal) => {
+    expect(checkClientRegistration({ ...registration, ...override })).toEqual(err(refusal));
+  });
+
+  it("answers the first field refused, in registration order", () => {
+    expect(checkClientRegistration({ ...registration, slug: "", name: "", id: "notes", secret: "" })).toEqual(err({ field: "slug" }));
+  });
+
+  it("allows an empty post-logout list but not an empty redirect list", () => {
+    expect([
+      checkClientRegistration({ ...registration, postLogoutUris: [] }),
+      checkClientRegistration({ ...registration, redirectUris: [], postLogoutUris: [] }),
+    ]).toEqual([ok(), err({ field: "redirectUris", reason: "missing", uri: null })]);
   });
 });
 

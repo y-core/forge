@@ -568,10 +568,11 @@ be mailed one code. That refusal stamps `locked_at`, writes one `otp-locked` eve
 A sign-in or step-up request mails the link again in place of a code, at most once per cooldown, and looks like any other request (§2b).
 
 **The unlock link opens a page, and only its button unlocks.** `defineAuthRoutes`' `unlock` page reads the link and spends nothing, because a mail
-scanner opens a link before its owner does (§5). Its `POST` to `unlockSubmit` spends the link, clears `failed_total` and `locked_at`, writes one
-`locks-cleared` event and tells the owner where it cleared a lock, and sends the visitor to sign-in to ask for a code. It signs nobody in. A link
-from an earlier lock clears nothing. The link carries its token as the `token` query parameter, never in the path, because a request log records the
-path. The unlock does not reopen a spent guess window, so an owner who unlocks within one window of the last guess can meet that throttle once.
+scanner opens a link before its owner does (§5). A link with no token or one the flow refuses shows no button and answers `422`, as its `POST`
+would. Its `POST` to `unlockSubmit` spends the link, clears `failed_total` and `locked_at`, writes one `locks-cleared` event and tells the owner
+where it cleared a lock, and sends the visitor to sign-in to ask for a code. It signs nobody in. A link from an earlier lock clears nothing. The
+link carries its token as the `token` query parameter, never in the path, because a request log records the path. The unlock does not reopen a spent
+guess window, so an owner who unlocks within one window of the last guess can meet that throttle once.
 
 **A passkey step-up or a spent recovery code measures the authenticator app's wrong codes against the default budget.** Each clears the app's
 count (§4), and records `factor-guesses` (§7) where the count reached `AUTH_TOTP_MAX_ATTEMPTS` (`src/auth/config.ts`), the factor's default

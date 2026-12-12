@@ -9,7 +9,7 @@ import { CliError } from "../../cli/errors";
 import { runUnchecked } from "../../cli/proc";
 import type { CliContext, CommandBase, FlagDefs, SpawnSync } from "../../cli/types";
 import { stylePlain } from "../../term/color";
-import { readDeployment } from "../config/environment";
+import { readDeployment, TEST_ENVIRONMENT } from "../config/environment";
 import { findWranglerConfig } from "../config/locate";
 import { loadWranglerConfig } from "../config/parse";
 import { SECRETS_MODULE_DEFAULT } from "../secrets/fixtures";
@@ -24,6 +24,7 @@ import { configHazards, envFileSelectorHazards, environmentHazards, UNARMED_DETA
 const ARMED_RULE = "forge-cf-armed-never-deployed";
 const ARGS_RULE = "forge-cf-wrangler-args-forge-owned";
 const BUILDS_RULE = "forge-cf-deploys-only-in-workers-builds";
+const TEST_ENV_RULE = "forge-cf-test-env-never-remote";
 
 /** Whether Workers Builds runs this process: it injects `WORKERS_CI=1` into every build, deploy and Preview command, and a laptop or another CI does not. @internal */
 export function inWorkersBuilds(env: CfCredentialEnv): boolean {
@@ -50,6 +51,7 @@ const hazard = (message: string, detail: readonly string[] = [UNARMED_DETAIL]): 
 function ciOverrideHazards(file: string, config: WranglerConfig, env: string | null, override: string | undefined): DeployHazard[] {
   if (!override) return [];
   const targets = resolveSecretsTargets(config, env);
+  if (!targets.ok && targets.error === "test-environment") return [];
   const worker = targets.ok ? targets.data[0]?.scriptName : undefined;
   if (worker === override) return [];
   const message =
@@ -64,6 +66,18 @@ function ciOverrideHazards(file: string, config: WranglerConfig, env: string | n
       detail: [
         "Workers Builds sets it to the Worker the build is connected to: rename the config's Worker or reconnect the build, so the Worker wrangler uploads is the one forge judged and checked",
       ],
+    },
+  ];
+}
+
+function testEnvironmentHazards(file: string, env: string | undefined): DeployHazard[] {
+  if (env !== TEST_ENVIRONMENT) return [];
+  return [
+    {
+      file,
+      rule: TEST_ENV_RULE,
+      message: "`env.test` is the environment `forge cf dev --tests` serves, and nothing deploys it",
+      detail: ["deploy the top level or a deployed environment's --env"],
     },
   ];
 }
@@ -200,6 +214,7 @@ async function runJudged(verb: JudgedVerb, run: JudgedRun, ctx: CliContext | und
     ...envFileSelectorHazards(run.root),
     ...(unconfigured ? [located] : configHazards(run.root, located.file, located.config)),
     ...(unconfigured ? [] : ciOverrideHazards(located.file, located.config, selected ?? null, process.env.WRANGLER_CI_OVERRIDE_NAME)),
+    ...(unconfigured ? [] : testEnvironmentHazards(located.file, selected)),
     ...(unconfigured ? [] : (verb.verbHazards?.(located.file, located.config, selected) ?? [])),
   ];
   if (judgedStatically.length > 0 || unconfigured) refuse(judgedStatically, word, stderr);

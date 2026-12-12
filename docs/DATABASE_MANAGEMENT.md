@@ -92,9 +92,13 @@ for a preview database). D1's REST API addresses a deployed database by that id 
 apply lock (§6a) and, off Cloudflare, the state the table's third column names.
 
 **`--tests` points a `local` run at the state `forge cf dev --tests` serves**: the tests profile's state directory from `.forge/settings.json`,
-`.wrangler/test-state` by default, which that server clears when it starts. `forge db migrate` and its `status` take it, as do `forge auth client
-add`, `update` and `grant` and `forge auth user add`, so an integration run migrates and provisions the database its server reads without touching
-the dev state. It is refused beside any other place, and `--rehearse` refuses it, since a rehearsal restores a dump of the dev database.
+`.wrangler/test-state` by default, which that server clears when it starts. It opens the D1 entry of `env.test`, the environment that server serves,
+so the local file it writes is the one the server reads. It has no fallback to the top level: a config that does not declare `env.test` is
+refused, as is an `--env` other than `test`. `forge db migrate` and its `status` take it, as do `forge
+auth client add`, `update` and `grant` and `forge auth user add`, so an integration run migrates and provisions the database its server reads
+without touching the dev state. `env.test` is never opened remotely: `--env test` with `remote` or `preview` is refused before any request, naming
+`--tests` (local), since only `forge cf dev --tests` serves it. `--tests` is refused beside any other place, and `--rehearse` refuses it, since a
+rehearsal restores a dump of the dev database.
 
 ### 2a. Standby — a second local database
 

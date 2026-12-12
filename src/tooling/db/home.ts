@@ -5,7 +5,6 @@ import { buildDevProfile, describeDevSettingsProblem, readDevSettings } from "..
 import type { CfAuth } from "../cf/types";
 import { CliError } from "../cli/errors";
 import { createUndeclaredEnvError } from "./config";
-import { formatTarget } from "./target";
 import type { DbConfig, DbIo, Home, SynthesizeOptions } from "./types";
 
 /** Where wrangler keeps a local home's state: the `--persist-to` argument's own `v3` child. @internal */
@@ -105,12 +104,6 @@ export function scratchHome(config: DbConfig, io: DbIo, name: string, database: 
 
 /** The home a target resolves to: the app's for `local`, `remote` and `preview`, a generated one for `standby`, and the tests state for `local` under `tests`. @internal */
 export function resolveHome(config: DbConfig, io: DbIo, auth: CfAuth | null, tests = false): Home {
-  if (tests && config.target.place !== "local") {
-    throw new CliError(
-      "invalid-args",
-      `--tests names the local database \`forge cf dev --tests\` serves; drop --target ${formatTarget(config.target)}`,
-    );
-  }
   return config.target.place === "standby" ? createStandbyHome(config, io) : appHome(config, auth, tests);
 }
 

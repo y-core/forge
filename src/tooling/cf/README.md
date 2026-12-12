@@ -77,7 +77,7 @@ presence read the token lacks the permission for also reads `unavailable`, namin
 A binding declared locally and not matched remotely is **offered to be created**, and `--commit` writes its resolved remote id back into the
 config. When an id in the config resolves to nothing, the lookup falls back to the name, and the row says which id failed.
 
-**`cf sync` creates the top-level bindings only.** It creates nothing for an `env.<name>` block, so `dev` stays local and gets no remote
+**`cf sync` creates the top-level bindings only.** It creates nothing for an `env.<name>` block, so `dev` and `test` stay local and get no remote
 resource. For each environment it only checks the D1 entries and fixes their ids ([Setting up a D1 database](#setting-up-a-d1-database)).
 
 A created binding is named after the project and the binding: project `my.app` and binding `CACHE` give `MY_APP_CACHE`, and `my-app-cache` for
@@ -155,8 +155,10 @@ that is already set, and it never removes a var. **Remove a var that has a decla
 var takes its name. With no declaration at `src/app/secrets.ts`, the run notes that it checked nothing.
 
 **The forge gate holds the config to the declaration on every run.** `createCloudflareWorkerSteps` adds `validate-secrets-config`, which fails each
-disagreement above and names `forge cf sync --commit` as the fix. It also adds `validate-stray-secret-files` and `validate-secrets-boundary`
-([`src/tooling/gate/README.md`][gate-secrets]). What each row holds is [`BUILD_TOOLING.md`][bt-2g] §2g.
+disagreement above and names the edit that settles it by hand. For a `secrets.required` problem it also names `forge cf sync --commit`, which
+settles it too but reconciles the Cloudflare account as well; for a var or a selector it names only the edit. It also adds
+`validate-stray-secret-files` and `validate-secrets-boundary` ([`src/tooling/gate/README.md`][gate-secrets]). What each row holds is
+[`BUILD_TOOLING.md`][bt-2g] §2g.
 
 ---
 
@@ -176,7 +178,7 @@ prints a value.
 | --- | --- | --- |
 | ok | set, and it passes its check | none |
 | optional absent | an `optional: true` provided value absent from `provided.json`; the Worker boots with it undefined | none, or `forge cf secret set NAME` to set it |
-| unbound | set, but the block `forge cf dev` serves does not list it in `secrets.required`, so wrangler would not bind it | `forge cf sync --commit`; for an optional secret served from a block a deploy reads, serve `env.dev` instead or remove the value |
+| unbound | set, but the block `forge cf dev` serves does not list it in `secrets.required`, so wrangler would not bind it | add it to that block's `secrets.required`, or run `forge cf sync --commit`, which also reconciles the Cloudflare account; for an optional secret served from a block a deploy reads, serve `env.dev` instead or remove the value |
 | generated on first run | a root's slot that `forge cf dev` has not generated yet | none: `forge cf dev` generates it |
 | missing | a provided value absent from `.forge/secrets/provided.json` | `forge cf secret set NAME`; the row names its `source` |
 | invalid | a slot that is not a hex key or equals its sibling, a provided value its schema refuses, or a file that is not one JSON object of strings | `forge cf dev` replaces a slot; replace a provided value or fix the file yourself |
@@ -254,17 +256,17 @@ exact command. It reads secret names only and never a value, so its token needs 
    with its `workers.dev` route and preview URLs off.
 3. Run `forge cf sync --env staging --commit`. It generates each missing slot in memory and writes it straight to Cloudflare, deletes a stale
    secret only when you name it with `--prune`, and fixes the drift in `wrangler.jsonc`. It never overwrites a secret and never sets a provided one
-   ([`CLOUDFLARE_TOOLING.md`][ct-1d] §1d). It refuses `--env dev` before any request, since `dev` is local: run `forge cf dev` for it. Under
-   `IS_SANDBOX=1` it writes no secret to any Worker: each row it would have written reads `error`, saying to run it on the host or in the deploy
-   pipeline, and the run exits `1`. The dry run still reports the plan there.
+   ([`CLOUDFLARE_TOOLING.md`][ct-1d] §1d). It refuses `--env dev` and `--env test` before any request, since both are local: run
+   `forge cf dev`, or `forge cf dev --tests`, for them. Under `IS_SANDBOX=1` it writes no secret to any Worker: each row it would have written
+   reads `error`, saying to run it on the host or in the deploy pipeline, and the run exits `1`. The dry run still reports the plan there.
 4. Push the commit to the branch the staging Worker's Workers Builds connection deploys. Its deploy command runs `forge cf deploy --env staging`
    ([Running the checks in the deploy pipeline](#running-the-checks-in-the-deploy-pipeline)).
 
 Expected result: `forge cf secret status --env staging` prints `ready` and exits `0`. It exits `1` while any row other than `ok`, `unverified` or
 `stale` remains. `--json` prints the same report as one JSON document, never a value.
 
-**Without `--env`, `forge cf sync` reconciles every environment's Worker except `dev`**, which `forge cf dev` serves and nothing deploys. Each
-Worker's changes go to Cloudflare in one write, because every secret write deploys a new version of the Worker. Under a gradual deployment
+**Without `--env`, `forge cf sync` reconciles every environment's Worker except `dev` and `test`**, which `forge cf dev` serves and nothing deploys.
+Each Worker's changes go to Cloudflare in one write, because every secret write deploys a new version of the Worker. Under a gradual deployment
 (10214) or with the latest upload undeployed (10215) that write is refused. Forge then names finishing the split in the dashboard, or a Workers
 Builds deploy of the production commit, never promoting the latest upload, which can be a preview.
 
@@ -409,7 +411,8 @@ forge cf secret rotate APP_KEY
 
 With no target, it regenerates the inactive slot in `.forge/secrets/generated.json` and flips `env.dev`'s `APP_KEY_ACTIVE` in `wrangler.jsonc`. It
 reads and writes no other selector, so the top-level Worker and a rotation waiting for its deploy keep theirs. The flip reaches a local server
-started with `forge cf dev`, which serves `env.dev` unless `.forge/settings.json` names another `env`. It checks no guard, because a local value is
+started with `forge cf dev`, which serves `env.dev` unless `.forge/settings.json` names another `env`. `forge cf dev --tests` serves `env.test`,
+whose selector stays as committed. It checks no guard, because a local value is
 throwaway, and its last line says so. It sends no request to Cloudflare, needs no token and runs in a workspace. It refuses `--force` and `--check`.
 It refuses a config with no `env.dev` block, naming the block to declare and `forge cf sync --commit` to set its selector, and an `env.dev` selector
 that is not `"A"` or `"B"`.
@@ -737,7 +740,7 @@ export type Env = Omit<GeneratedEnv, "AUTH"> & { AUTH: AuthBackChannelBinding };
 | Profile | Started by | Environment | Origin | Live reload | Interactive prompt | State |
 | --- | --- | --- | --- | --- | --- | --- |
 | `dev` | `forge cf dev` | `dev` | `https://127.0.0.1:8787` | on | on | `.wrangler/state` |
-| `tests` | `forge cf dev --tests` | `dev` | `https://127.0.0.1:8788` | off | off | `.wrangler/test-state`, cleared at start |
+| `tests` | `forge cf dev --tests` | `test` | `https://127.0.0.1:8788` | off | off | `.wrangler/test-state`, cleared at start |
 
 Both serve https with wrangler's own self-signed certificate, whatever the config's `dev.local_protocol` says. Both set `SITE_ORIGIN` to the
 profile's origin, the served one unless `.forge/settings.json` names another, over any other value, as `serveWorker` does
@@ -746,9 +749,10 @@ override the served profile for one run. Any other flag, and anything after `--`
 
 **`forge cf dev` passes your app's declared secrets to wrangler in its environment.** Before wrangler starts, it:
 
-1. Checks the served environment's `secrets.required`, root selectors and `vars` against the declaration. On a mismatch it refuses, naming each
-   key, with `forge cf sync --commit` as the fix. `env.dev` lists the optional secrets too, so wrangler binds one you set; for one you leave unset,
-   wrangler prints a missing-secret warning and the Worker boots with it undefined, as it would deployed.
+1. Checks the served environment's `secrets.required`, root selectors and `vars` against the declaration. On a mismatch it refuses, naming each key
+   and the edit that settles it, with `forge cf sync --commit` beside a `secrets.required` problem only. `env.dev` and `env.test` list the optional
+   secrets too, so wrangler binds one you set; for one you leave unset, wrangler prints a missing-secret warning and the Worker boots with it
+   undefined, as it would deployed.
 2. Generates each root slot that is missing or invalid in `.forge/secrets/generated.json`, and prunes a key that no root declares. It prints the
    names, never the values.
 3. Refuses while `forge cf secret status` has a step left, and prints that report ([First run after cloning](#first-run-after-cloning)).
@@ -760,24 +764,25 @@ It then runs `wrangler dev` with every value in the child process's environment 
 ### Overriding a profile in `.forge/settings.json`
 
 **`.forge/settings.json` overrides either profile, key by key.** The file is optional and absent until you create it. `.forge/` is gitignored, so
-each developer keeps their own. Its sections are `dev` and `tests`, and each takes these keys:
+each developer keeps their own. Its sections are `dev` and `tests`, and each takes these keys, except the two marked `dev` only:
 
 | Key | Overrides |
 | --- | --- |
-| `env` | The wrangler environment served |
+| `env` | `dev` only: the wrangler environment served |
 | `port` | The port, from 1 to 65535 |
 | `ip` | The address served on: an IPv4 address or `localhost`. `0.0.0.0` listens everywhere, and `SITE_ORIGIN` then names `127.0.0.1` |
 | `liveReload` | Live reload, `true` or `false` |
 | `persistTo` | The state directory: a relative path inside `.wrangler/`, never shared with the other profile's |
 | `with` | Other Workers' configs, served beside the app's and reached only through its service bindings: wrangler gives them no port, and only the app's Worker is armed |
-| `vars` | Non-secret vars, each passed as a `--var` over the config's `vars` |
+| `vars` | `dev` only: non-secret vars, each passed as a `--var` over the config's `vars` |
 | `origin` | The public origin passed as `SITE_ORIGIN`, where a proxy or tunnel serves the app on another one: `https://` and a host, with an optional port and no path, query, fragment or userinfo. It defaults to the served `https://ip:port` and leaves the address served on as `ip` and `port` say |
 
 ```json
 { "dev": { "port": 8790, "vars": { "FORGE_DEV_ORIGINS": "https://localhost:8790" } }, "tests": { "with": ["../queue-worker/wrangler.jsonc"] } }
 ```
 
-`forge cf dev` refuses a file that is not JSON, a key it does not read, a value of the wrong type, and a var name that is not a binding name. It
+`forge cf dev` refuses a file that is not JSON, a key it does not read, a value of the wrong type, and a var name that is not a binding name.
+It refuses `tests.env` and `tests.vars`, naming `env.test`, where every checkout and CI reads a test run's values. It
 also refuses a var that a declared secret, slot or selector, a served `secrets.required` entry or `SITE_ORIGIN` owns. Each refusal names the key,
 never its value. It refuses `dev` and `tests` on one port, from whatever source each takes it. `forge cf deploy`, `forge cf upload` and
 `forge cf preview` never read the file.
@@ -798,15 +803,39 @@ forge cf dev --tests --port 8790 --origin https://auth.localhost:8790
 
 ### Serving the committed fixtures
 
-**`forge cf dev --tests` serves the values in your committed `secrets.fixtures.ts`** ([`src/config/README.md`][config-fixtures]), reads and
-writes nothing under `.forge/secrets/`, and clears its state directory first. The build is armed the same way. Boot a Playwright `webServer` or an
-`observe` script this way, so a clean checkout runs it with no setup:
+**`forge cf dev --tests` serves the committed `env.test` with the values in your committed `secrets.fixtures.ts`**
+([`src/config/README.md`][config-fixtures]), reads and writes nothing under `.forge/secrets/`, and clears its state directory first. The build
+is armed the same way. Boot a Playwright `webServer` or an `observe` script this way, so a clean checkout runs it with no setup:
 
 ```json
 { "scripts": { "dev:tests": "forge assets build && forge cf dev --tests" } }
 ```
 
-A missing fixture refuses the run, naming the key. A Playwright config reads the server through `readTestServer`, and a launcher that starts
+**Declare `env.test` beside `env.dev` before the first run.** It holds the bindings, `vars` and `secrets.required` a test run reads, and `forge cf
+dev --tests` has no other source for them: no `--var` and no `vars` in `.forge/settings.json`. Give it the same shape as `env.dev`:
+
+```jsonc
+{
+  "env": {
+    "test": {
+      "workers_dev": false,
+      "preview_urls": false,
+      "routes": [],
+      // restate the top level's d1_databases, kv_namespaces, r2_buckets and ratelimits here
+      "vars": { "APP_KEY_ACTIVE": "A" },
+      "secrets": { "required": ["APP_KEY_A", "APP_KEY_B"] }
+    }
+  }
+}
+```
+
+Its `secrets.required` lists every declared secret, the optional ones included, as `env.dev`'s does, and `forge cf sync --commit` fills it in.
+Under `env.test` wrangler names the Worker `<name>-test`, so a service binding to another Worker that `forge cf dev --tests` serves names
+`<its name>-test`. Run `forge cf gen env` after you add the block.
+
+A config that does not declare `env.test` refuses the run, with no fallback to `env.dev` or the top level, and so does drift between `env.test`
+and the declaration. A missing fixture refuses the run, naming the key. The origin is the one value that changes from run to run, so pass
+`--origin` (with `--port` or `--ip`) rather than a var. A Playwright config reads the server through `readTestServer`, and a launcher that starts
 `wrangler dev` without `forge cf dev` takes the same values from `loadFixtureEnv` ([`src/tooling/playwright/README.md`][playwright-fixtures]).
 
 **These builds arm a Worker, and nothing a deploy runs does.** Each sets the `forge-dev` condition and defines `__FORGE_DEV__`:
@@ -828,8 +857,8 @@ In an armed build, and in no other:
 
 - a route behind `createRateLimiter` runs without its limiter binding, and logs a warning instead of answering `503`;
 - `createCrossOriginProtection()` accepts a request carrying no Fetch Metadata headers;
-- `createOriginProtection` and `createOriginGuard` admit the origins `FORGE_DEV_ORIGINS` lists, set in `dev.vars` in `.forge/settings.json`
-  ([`src/security/README.md`][security-origins]);
+- `createOriginProtection` and `createOriginGuard` admit the origins `FORGE_DEV_ORIGINS` lists, set in `dev.vars` in `.forge/settings.json` or
+  in `env.test.vars` in the wrangler config ([`src/security/README.md`][security-origins]);
 - Turnstile accepts Cloudflare's published testing secrets ([`src/auth/README.md`][auth-turnstile]);
 - the 500 page shows the thrown message, escaped.
 
@@ -929,6 +958,9 @@ The Worker checked is the one the config names for the selected environment, and
 ([`CLOUDFLARE_TOOLING.md`][ct-2] §2). It also refuses a `.env*` file that sets `CLOUDFLARE_ENV` or `WRANGLER_CI_OVERRIDE_NAME`: wrangler reads one,
 and the checks read the shell alone. The declaration is
 `src/app/secrets.ts` beside the config unless `--secrets <module>` names another, and a module `--secrets` names that does not exist is refused.
+
+**Each refuses the environment `test`**, from `--env` or `CLOUDFLARE_ENV`, before it builds or reads a credential, naming the top level or a
+deployed environment instead: `forge cf dev --tests` serves `env.test`, and nothing deploys it ([`CLOUDFLARE_TOOLING.md`][ct-1c] §1c).
 
 **`forge cf preview` also refuses a config with no `previews` block**, before anything is spawned and under `--check` too. Without one, `wrangler
 preview` builds with the Workers Builds dashboard's Preview base config, which forge never sees. It reads the block of the environment `--env` or
@@ -1058,7 +1090,7 @@ resized array of objects, a removed key or a changed type. `--force` rewrites th
 its comments. On `rotate` it overrides an unmet `ttl` guard and kills the tokens under the overwritten key. Neither one implies the other.
 
 **A local rotation flips only `env.dev`'s selector.** `forge cf dev` serves `env.dev` unless `.forge/settings.json` names another `env`. A server
-on another environment keeps the slot it had.
+on another environment keeps the slot it had, `forge cf dev --tests` on `env.test` included.
 
 ---
 

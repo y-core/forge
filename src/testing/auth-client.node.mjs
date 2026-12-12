@@ -1,0 +1,1095 @@
+// Generated from src/testing/auth-client.ts by `bun run gen:bundles` — do not edit.
+
+// src/crypto/primitives/base64.ts
+function bytesFromBinary(binary) {
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+function base64Encode(data) {
+  const bytes = data instanceof ArrayBuffer ? new Uint8Array(data) : data;
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+function base64urlEncode(data) {
+  return base64Encode(data).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
+}
+function base64urlDecode(str) {
+  const padded = str.replace(/-/g, "+").replace(/_/g, "/");
+  const remainder = padded.length % 4;
+  return bytesFromBinary(atob(remainder ? padded + "=".repeat(4 - remainder) : padded));
+}
+function base64urlDecodeOrNull(str) {
+  try {
+    return base64urlDecode(str);
+  } catch {
+    return null;
+  }
+}
+function base64urlDecodeCanonicalOrNull(str) {
+  const bytes = base64urlDecodeOrNull(str);
+  if (bytes === null) return null;
+  return base64urlEncode(bytes) === str ? bytes : null;
+}
+
+// src/result/result.ts
+function ok(data) {
+  return { ok: true, data };
+}
+function err(error) {
+  return { ok: false, error };
+}
+
+// src/auth/config.ts
+var AUTH_UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// src/auth/clients/redirect.ts
+function parseRedirectUri(uri) {
+  try {
+    return new URL(uri);
+  } catch {
+    return null;
+  }
+}
+function checkClientRedirectUri(uri) {
+  const url = parseRedirectUri(uri);
+  if (url === null || url.hash !== "" || uri.includes("#") || url.username !== "" || url.password !== "") return err("malformed");
+  return url.protocol === "https:" ? ok() : err("not-https");
+}
+
+// src/crypto/primitives/bytes.ts
+var textEncoder = new TextEncoder();
+var textDecoder = new TextDecoder();
+function utf8Encode(s) {
+  return textEncoder.encode(s);
+}
+function randomBytes(n) {
+  return crypto.getRandomValues(new Uint8Array(n));
+}
+
+// src/crypto/primitives/digest.ts
+async function sha256(data) {
+  const bytes = typeof data === "string" ? utf8Encode(data) : data;
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+}
+
+// src/auth/clients/secret.ts
+var CLIENT_SECRET_BYTES = 32;
+function generateClientSecret() {
+  return base64urlEncode(randomBytes(CLIENT_SECRET_BYTES));
+}
+function hashClientSecret(secret) {
+  return sha256(secret);
+}
+
+// src/auth/clients/registration.ts
+var CLIENT_SLUG_MAX = 64;
+var CLIENT_SLUG_SHAPE = new RegExp(`^[a-z0-9](?:[a-z0-9-]{0,${CLIENT_SLUG_MAX - 2}}[a-z0-9])?$`);
+var CLIENT_NAME_MAX = 100;
+var CLIENT_URIS_MAX = 10;
+var CLIENT_URI_MAX = 2048;
+var CLIENT_ROLE_MAX = 32;
+var CLIENT_ROLE_SHAPE = new RegExp(`^[a-z][a-z0-9_-]{0,${CLIENT_ROLE_MAX - 1}}$`);
+var CLIENT_ACCESS_POLICIES = ["invite", "open"];
+function isClientSlug(slug) {
+  return CLIENT_SLUG_SHAPE.test(slug);
+}
+function isClientRole(role) {
+  return CLIENT_ROLE_SHAPE.test(role);
+}
+function isClientAccessPolicy(policy) {
+  return CLIENT_ACCESS_POLICIES.some((known) => known === policy);
+}
+function checkClientName(name) {
+  if (name.trim() === "") return err("empty");
+  return name.length <= CLIENT_NAME_MAX ? ok() : err("too-long");
+}
+function checkClientUris(uris, required) {
+  if (required && uris.length === 0) return err({ reason: "missing", uri: null });
+  if (uris.length > CLIENT_URIS_MAX) return err({ reason: "too-many", uri: null });
+  for (const [index, uri] of uris.entries()) {
+    if (uri.length > CLIENT_URI_MAX) return err({ reason: "too-long", uri });
+    const shape = checkClientRedirectUri(uri);
+    if (!shape.ok) return err({ reason: shape.error, uri });
+    if (uris.indexOf(uri) !== index) return err({ reason: "repeated", uri });
+  }
+  return ok();
+}
+function checkClientAccess(access) {
+  const { policy, defaultRole } = access;
+  if (!isClientAccessPolicy(policy)) return err("unknown-policy");
+  if (policy === "invite" && defaultRole !== void 0) return err("role-without-open");
+  if (policy === "open" && defaultRole === void 0) return err("open-without-role");
+  return defaultRole === void 0 || isClientRole(defaultRole) ? ok() : err("malformed-role");
+}
+function checkClientRegistration(registration) {
+  if (!isClientSlug(registration.slug)) return err({ field: "slug" });
+  const name = checkClientName(registration.name);
+  if (!name.ok) return err({ field: "name", reason: name.error });
+  const redirectUris = checkClientUris(registration.redirectUris, true);
+  if (!redirectUris.ok) return err({ field: "redirectUris", ...redirectUris.error });
+  const postLogoutUris = checkClientUris(registration.postLogoutUris, false);
+  if (!postLogoutUris.ok) return err({ field: "postLogoutUris", ...postLogoutUris.error });
+  const access = checkClientAccess(registration);
+  if (!access.ok) return err({ field: "access", reason: access.error });
+  const { id, secret } = registration;
+  if (id !== void 0 && !AUTH_UUID_SHAPE.test(id)) return err({ field: "id" });
+  if (secret === void 0) return ok();
+  return base64urlDecodeCanonicalOrNull(secret)?.byteLength === CLIENT_SECRET_BYTES ? ok() : err({ field: "secret" });
+}
+
+// src/storage/db/sql.ts
+var SQL_PLACEHOLDER = "?";
+var sqlFragmentBrand = /* @__PURE__ */ Symbol("forge.storage.db.SqlFragment");
+var minted = /* @__PURE__ */ new WeakSet();
+function mintFragment(text, params) {
+  const fragment = Object.defineProperty({ text, params: Object.freeze([...params]) }, sqlFragmentBrand, { value: true });
+  minted.add(Object.freeze(fragment));
+  return fragment;
+}
+function sql(strings, ...values) {
+  let text = strings[0] ?? "";
+  const params = [];
+  for (let i = 0; i < values.length; i++) {
+    const value = values[i];
+    const next = strings[i + 1] ?? "";
+    if (isSqlFragment(value)) {
+      text += value.text + next;
+      params.push(...value.params);
+    } else {
+      text += SQL_PLACEHOLDER + next;
+      params.push(value);
+    }
+  }
+  return mintFragment(text, params);
+}
+var ROWS_WRITTEN_GUARD = "SELECT CASE WHEN changes() = 0 THEN abs(-9223372036854775808) END";
+var TRAILING_TERMINATOR = /[\s;]/;
+function stripTrailingTerminators(text) {
+  let end = text.length;
+  while (end > 0 && TRAILING_TERMINATOR.test(text.charAt(end - 1))) end -= 1;
+  return text.slice(0, end);
+}
+function isSqlFragment(x) {
+  return typeof x === "object" && x !== null && minted.has(x);
+}
+
+// src/storage/db/uuid.ts
+var VERSION_7 = 28672;
+var VARIANT_CLEAR_MASK = 63;
+var VARIANT_BITS = 128;
+var COUNTER_MAX = 4095;
+var COUNTER_SEED_MASK = 1023;
+var MAX_UNIX_TS_MS = 281474976710655;
+var BYTE_LENGTH = 16;
+var HYPHEN_BEFORE_OCTET = /* @__PURE__ */ new Set([4, 6, 8, 10]);
+var CANONICAL_UUID_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+function randomCounterSeed() {
+  const seed = crypto.getRandomValues(new Uint8Array(2));
+  return new DataView(seed.buffer).getUint16(0) & COUNTER_SEED_MASK;
+}
+function asBytes(value) {
+  if (value instanceof Uint8Array) return value;
+  if (value instanceof ArrayBuffer) return new Uint8Array(value);
+  return new Uint8Array(value);
+}
+function convertBytesToUuid(value) {
+  const bytes = asBytes(value);
+  if (bytes.byteLength !== BYTE_LENGTH) {
+    throw new Error(`convertBytesToUuid: expected ${BYTE_LENGTH} bytes, received ${bytes.byteLength}`);
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let out = "";
+  for (let octet = 0; octet < BYTE_LENGTH; octet++) {
+    if (HYPHEN_BEFORE_OCTET.has(octet)) out += "-";
+    out += view.getUint8(octet).toString(16).padStart(2, "0");
+  }
+  return out;
+}
+function convertUuidToBytes(id) {
+  if (!CANONICAL_UUID_RE.test(id)) {
+    throw new Error(`convertUuidToBytes: expected a canonical 36-character UUID, received ${JSON.stringify(id)}`);
+  }
+  const hex = id.replace(/-/g, "");
+  const bytes = new Uint8Array(BYTE_LENGTH);
+  for (let octet = 0; octet < BYTE_LENGTH; octet++) {
+    bytes[octet] = Number.parseInt(hex.slice(octet * 2, octet * 2 + 2), 16);
+  }
+  return bytes;
+}
+function createUuidv7Bytes(options) {
+  const now = options?.now ?? Date.now;
+  let lastMs = -1;
+  let counter = 0;
+  return () => {
+    const wall = Math.floor(now());
+    if (!Number.isFinite(wall) || wall < 0) {
+      throw new Error(`generateUuidv7: clock returned an invalid Unix millisecond value: ${wall}`);
+    }
+    let timestamp;
+    if (wall > lastMs) {
+      timestamp = wall;
+      counter = randomCounterSeed();
+    } else {
+      timestamp = lastMs;
+      counter += 1;
+      if (counter > COUNTER_MAX) {
+        timestamp = lastMs + 1;
+        counter = randomCounterSeed();
+      }
+    }
+    if (timestamp > MAX_UNIX_TS_MS) {
+      throw new Error(`generateUuidv7: timestamp ${timestamp} exceeds the 48-bit unix_ts_ms field`);
+    }
+    lastMs = timestamp;
+    const bytes = new Uint8Array(BYTE_LENGTH);
+    const view = new DataView(bytes.buffer);
+    view.setUint16(0, Math.floor(timestamp / 4294967296));
+    view.setUint32(2, timestamp >>> 0);
+    view.setUint16(6, VERSION_7 | counter);
+    crypto.getRandomValues(bytes.subarray(8));
+    view.setUint8(8, view.getUint8(8) & VARIANT_CLEAR_MASK | VARIANT_BITS);
+    return bytes;
+  };
+}
+var defaultGenerator = createUuidv7Bytes();
+function generateUuidv7Bytes() {
+  return defaultGenerator();
+}
+
+// src/auth/errors.ts
+var AuthStoreError = class extends Error {
+  code;
+  operation;
+  constraint;
+  constructor(code, operation, options) {
+    super(`auth store ${code} during "${operation}"`, options?.cause !== void 0 ? { cause: options.cause } : void 0);
+    this.name = "AuthStoreError";
+    this.code = code;
+    this.operation = operation;
+    this.constraint = options?.constraint;
+  }
+};
+
+// src/storage/db/failure.ts
+var D1Failure = class extends Error {
+  name = "D1Failure";
+  kind;
+  constraint;
+  attempts;
+  constructor(kind, message, options = {}) {
+    super(message, { cause: options.cause });
+    this.kind = kind;
+    this.constraint = options.constraint;
+    this.attempts = options.attempts ?? 1;
+  }
+};
+var CONSTRAINTS = [
+  // D1 ends each name at the colon before `SQLITE_CONSTRAINT`, so the colon has to end the capture.
+  ["unique", /UNIQUE constraint failed:\s*([^\s:)]+)/i],
+  ["not-null", /NOT NULL constraint failed:\s*([^\s:)]+)/i],
+  ["check", /CHECK constraint failed:\s*(.+?)(?::\s*SQLITE_\w+|$)/i],
+  ["foreign-key", /FOREIGN KEY constraint failed/i]
+];
+var KINDS = [
+  ["timeout", /exceeded timeout/i],
+  ["overloaded", /\boverloaded\b/i],
+  [
+    "limit",
+    /memory limit|CPU time limit|statement too long|SQLITE_TOOBIG|too many SQL variables|too many terms in compound SELECT|too many columns|Exceeded maximum DB size|account storage limit|free tier daily row/i
+  ],
+  [
+    "transient",
+    /Network connection lost|storage caused object to be reset|reset because its code was updated|Replica disconnected from primary|transient issue on remote node|client disconnected/i
+  ]
+];
+var GUARD_OVERFLOW = /integer overflow/i;
+function classifyD1Error(thrown, options = {}) {
+  if (thrown instanceof D1Failure) return thrown;
+  const message = thrown instanceof Error ? thrown.message : String(thrown);
+  const base = { cause: thrown, ...options.attempts === void 0 ? {} : { attempts: options.attempts } };
+  if (options.guarded === true && GUARD_OVERFLOW.test(message)) {
+    return new D1Failure("guard", "a guarded statement in this batch wrote no row, so the batch was rolled back", base);
+  }
+  for (const [rule, pattern] of CONSTRAINTS) {
+    const match = pattern.exec(message);
+    if (match !== null) return new D1Failure("constraint", message, { ...base, constraint: { rule, name: match[1]?.trim() ?? null } });
+  }
+  for (const [kind, pattern] of KINDS) if (pattern.test(message)) return new D1Failure(kind, message, base);
+  return new D1Failure("unavailable", message, base);
+}
+
+// src/auth/stores/rows.ts
+var DEFAULT_PAGE_LIMIT = 50;
+var MAX_PAGE_LIMIT = 200;
+function pageLimit(limit) {
+  if (limit === void 0 || !Number.isFinite(limit)) return DEFAULT_PAGE_LIMIT;
+  return Math.min(MAX_PAGE_LIMIT, Math.max(1, Math.trunc(limit)));
+}
+function blobBytes(value) {
+  if (value instanceof Uint8Array) return value;
+  if (value instanceof ArrayBuffer) return new Uint8Array(value);
+  if (Array.isArray(value)) return new Uint8Array(value);
+  throw new TypeError("auth store: expected a BLOB column to read back as bytes");
+}
+function uuidKey(id) {
+  try {
+    return convertUuidToBytes(id);
+  } catch {
+    return null;
+  }
+}
+function readRow(operation, read) {
+  try {
+    return ok(read());
+  } catch (cause) {
+    return err(new AuthStoreError("unavailable", operation, { cause }));
+  }
+}
+function unknownOwner(operation) {
+  return new AuthStoreError("reference", operation);
+}
+function readMaybe(operation, row, read) {
+  return row === null || row === void 0 ? ok(null) : readRow(operation, () => read(row));
+}
+function storeError(operation, cause) {
+  const constraint = classifyD1Error(cause).constraint;
+  if (constraint?.rule === "unique" && constraint.name !== null) {
+    return new AuthStoreError("conflict", operation, { constraint: constraint.name, cause });
+  }
+  if (constraint?.rule === "check") return new AuthStoreError("invalid", operation, { cause });
+  if (constraint?.rule === "foreign-key") return new AuthStoreError("reference", operation, { cause });
+  return new AuthStoreError("unavailable", operation, { cause });
+}
+var notLastAdmin = sql`(is_admin = 0 OR deactivated_at IS NOT NULL OR (SELECT COUNT(*) FROM auth_users WHERE is_admin = 1 AND deactivated_at IS NULL) > 1)`;
+var noAdminYet = sql`NOT EXISTS (SELECT 1 FROM auth_users WHERE is_admin = 1 AND deactivated_at IS NULL)`;
+
+// src/auth/issuer/stores/events.ts
+function stampAdminKey(stamp) {
+  if (stamp.adminId === null) return null;
+  return uuidKey(stamp.adminId) ?? void 0;
+}
+function authClientEventStatement(event, guard = sql`1`) {
+  return sql`INSERT INTO auth_client_events (id, client_id, user_id, admin_id, action, at)
+             SELECT ${generateUuidv7Bytes()}, ${event.clientKey}, ${event.userKey}, ${event.adminKey}, ${event.action}, ${event.at}
+             WHERE ${guard}`;
+}
+
+// src/auth/issuer/stores/clients.ts
+function readUriList(value) {
+  const parsed = JSON.parse(value);
+  if (!Array.isArray(parsed) || !parsed.every((uri) => typeof uri === "string")) {
+    throw new TypeError("client store: expected a URI list to read back as a JSON array of strings");
+  }
+  return parsed;
+}
+function readAccess(row) {
+  if (row.access_policy === "invite") return { policy: "invite" };
+  if (row.access_policy === "open" && row.default_role !== null) return { policy: "open", defaultRole: row.default_role };
+  throw new TypeError("client store: expected an invite client, or an open client holding a default role");
+}
+function accessColumns(access) {
+  return { access_policy: access.policy, default_role: access.policy === "open" ? access.defaultRole : null };
+}
+function readClient(row) {
+  return {
+    id: convertBytesToUuid(blobBytes(row.id)),
+    slug: row.slug,
+    name: row.name,
+    redirectUris: readUriList(row.redirect_uris),
+    postLogoutUris: readUriList(row.post_logout_uris),
+    secretHash: blobBytes(row.secret_hash),
+    previousSecretHash: row.previous_secret_hash === null || row.previous_secret_hash === void 0 ? null : blobBytes(row.previous_secret_hash),
+    disabledAt: row.disabled_at,
+    access: readAccess(row),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+function changedClientEvent(clientKey, adminKey, target) {
+  return authClientEventStatement({ clientKey, userKey: null, adminKey, action: target.action, at: target.stamp.at }, sql`changes() > 0`);
+}
+async function updateClient(db, operation, target, change) {
+  const key = uuidKey(target.clientId);
+  const adminKey = stampAdminKey(target.stamp);
+  if (!key || adminKey === void 0) return ok(false);
+  const outcome = await db.batch([sql`UPDATE auth_clients SET ${change} WHERE id = ${key}`, changedClientEvent(key, adminKey, target)]);
+  return outcome.ok ? ok((outcome.data[0]?.rowsWritten ?? 0) > 0) : err(storeError(operation, outcome.error));
+}
+function createAuthClientStore(db) {
+  return {
+    async create(input, stamp) {
+      const adminKey = stampAdminKey(stamp);
+      if (adminKey === void 0) return err(unknownOwner("clients.create"));
+      const { at } = stamp;
+      const clientKey = input.id === void 0 ? generateUuidv7Bytes() : uuidKey(input.id);
+      if (clientKey === null) return err(new AuthStoreError("invalid", "clients.create"));
+      const row = {
+        id: clientKey,
+        slug: input.slug,
+        name: input.name,
+        redirect_uris: JSON.stringify(input.redirectUris),
+        post_logout_uris: JSON.stringify(input.postLogoutUris),
+        secret_hash: input.secretHash,
+        previous_secret_hash: null,
+        disabled_at: null,
+        ...accessColumns(input.access),
+        created_at: at,
+        updated_at: at
+      };
+      const outcome = await db.batch([
+        sql`INSERT INTO auth_clients (id, slug, name, redirect_uris, post_logout_uris, secret_hash, access_policy, default_role, created_at, updated_at)
+            VALUES (${clientKey}, ${row.slug}, ${row.name}, ${row.redirect_uris}, ${row.post_logout_uris}, ${row.secret_hash},
+                    ${row.access_policy}, ${row.default_role}, ${at}, ${at})`,
+        authClientEventStatement({ clientKey, userKey: null, adminKey, action: "client-created", at })
+      ]);
+      return outcome.ok ? readRow("clients.create", () => readClient(row)) : err(storeError("clients.create", outcome.error));
+    },
+    async findById(clientId) {
+      const key = uuidKey(clientId);
+      if (!key) return ok(null);
+      const outcome = await db.queryOne(sql`SELECT * FROM auth_clients WHERE id = ${key}`);
+      return outcome.ok ? readMaybe("clients.findById", outcome.data, readClient) : err(storeError("clients.findById", outcome.error));
+    },
+    async findBySlug(slug) {
+      const outcome = await db.queryOne(sql`SELECT * FROM auth_clients WHERE slug = ${slug}`);
+      return outcome.ok ? readMaybe("clients.findBySlug", outcome.data, readClient) : err(storeError("clients.findBySlug", outcome.error));
+    },
+    async list(page = {}) {
+      const after = page.after === void 0 ? sql`` : sql` WHERE slug > ${page.after}`;
+      const outcome = await db.query(sql`SELECT * FROM auth_clients${after} ORDER BY slug LIMIT ${pageLimit(page.limit)}`);
+      return outcome.ok ? readRow("clients.list", () => outcome.data.map(readClient)) : err(storeError("clients.list", outcome.error));
+    },
+    setUris(clientId, uris, stamp) {
+      return updateClient(
+        db,
+        "clients.setUris",
+        { clientId, stamp, action: "client-updated" },
+        sql`redirect_uris = ${JSON.stringify(uris.redirectUris)}, post_logout_uris = ${JSON.stringify(uris.postLogoutUris)}, updated_at = ${stamp.at}`
+      );
+    },
+    async rotateSecret(clientId, secretHash, stamp) {
+      const key = uuidKey(clientId);
+      const adminKey = stampAdminKey(stamp);
+      if (!key || adminKey === void 0) return ok("not-found");
+      const outcome = await db.batch([
+        sql`UPDATE auth_clients SET previous_secret_hash = secret_hash, secret_hash = ${secretHash}, updated_at = ${stamp.at}
+            WHERE id = ${key} AND previous_secret_hash IS NULL`,
+        changedClientEvent(key, adminKey, { clientId, stamp, action: "secret-rotated" })
+      ]);
+      if (!outcome.ok) return err(storeError("clients.rotateSecret", outcome.error));
+      if ((outcome.data[0]?.rowsWritten ?? 0) > 0) return ok("changed");
+      const found = await db.queryOne(sql`SELECT id FROM auth_clients WHERE id = ${key}`);
+      return found.ok ? ok(found.data ? "previous-secret-live" : "not-found") : err(storeError("clients.rotateSecret", found.error));
+    },
+    retirePreviousSecret(clientId, stamp) {
+      return updateClient(
+        db,
+        "clients.retirePreviousSecret",
+        { clientId, stamp, action: "secret-retired" },
+        sql`previous_secret_hash = NULL, updated_at = ${stamp.at}`
+      );
+    },
+    async setDisabled(clientId, disabled, stamp) {
+      const { at } = stamp;
+      if (!disabled) {
+        return updateClient(db, "clients.setDisabled", { clientId, stamp, action: "client-enabled" }, sql`disabled_at = NULL, updated_at = ${at}`);
+      }
+      const key = uuidKey(clientId);
+      const adminKey = stampAdminKey(stamp);
+      if (!key || adminKey === void 0) return ok(false);
+      const outcome = await db.batch([
+        sql`UPDATE auth_clients SET disabled_at = ${at}, updated_at = ${at} WHERE id = ${key}`,
+        changedClientEvent(key, adminKey, { clientId, stamp, action: "client-disabled" }),
+        sql`DELETE FROM auth_client_sessions WHERE client_id = ${key}`
+      ]);
+      return outcome.ok ? ok((outcome.data[0]?.rowsWritten ?? 0) > 0) : err(storeError("clients.setDisabled", outcome.error));
+    },
+    setAccess(clientId, access, stamp) {
+      const columns = accessColumns(access);
+      return updateClient(
+        db,
+        "clients.setAccess",
+        { clientId, stamp, action: "client-access-changed" },
+        sql`access_policy = ${columns.access_policy}, default_role = ${columns.default_role}, updated_at = ${stamp.at}`
+      );
+    }
+  };
+}
+
+// src/logging/log-key.ts
+var SEGMENT_BOUNDARY = /[^\p{L}\p{N}]+|(?<=\p{Ll})(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll})|(?<=\p{L})(?=\p{N})|(?<=\p{N})(?=\p{L})/u;
+function normalizeLogKey(key) {
+  return key.toLowerCase().replaceAll("_", "").replaceAll("-", "");
+}
+var ACRONYM_BEFORE_LOWER = /(?<!\p{Lu})\p{Lu}{2,}(?=\p{Ll})/gu;
+function logKeySegments(key) {
+  const segments = new Set(
+    key.split(SEGMENT_BOUNDARY).filter((segment) => segment !== "").map((segment) => segment.toLowerCase())
+  );
+  for (const [run] of key.matchAll(ACRONYM_BEFORE_LOWER)) segments.add(run.toLowerCase());
+  return [...segments];
+}
+
+// src/logging/log-value.ts
+var URL_KEY_SEGMENTS = /* @__PURE__ */ new Set(["url", "href", "location", "referer", "referrer"]);
+var RELATIVE_BASE = "http://log.invalid";
+var RELATIVE_BASE_HOST = "log.invalid";
+function isUrlKey(key) {
+  return logKeySegments(key).some(
+    (segment) => URL_KEY_SEGMENTS.has(segment) || segment.endsWith("s") && URL_KEY_SEGMENTS.has(segment.slice(0, -1))
+  );
+}
+function logSafeUrl(url) {
+  return `${url.origin === "null" ? url.protocol : url.origin}${url.pathname}`;
+}
+function hasDroppableParts(url) {
+  return url.search !== "" || url.hash !== "" || url.username !== "" || url.password !== "";
+}
+function narrowRelative(value) {
+  if (!URL.canParse(value, RELATIVE_BASE)) return value;
+  const url = new URL(value, RELATIVE_BASE);
+  if (!hasDroppableParts(url)) return value;
+  return url.host === RELATIVE_BASE_HOST ? url.pathname : `//${url.host}${url.pathname}`;
+}
+function isRelativeReference(value) {
+  for (const char of value) if (char > " ") return char === "/" || char === "\\";
+  return false;
+}
+function narrowUrlString(value) {
+  if (isRelativeReference(value)) return narrowRelative(value);
+  if (!URL.canParse(value)) return value;
+  const url = new URL(value);
+  return hasDroppableParts(url) ? logSafeUrl(url) : value;
+}
+function logSafeUrlString(key, value) {
+  return isUrlKey(key) ? narrowUrlString(value) : value;
+}
+function narrowUrlItems(items) {
+  return items.map((item) => {
+    if (typeof item === "string") return narrowUrlString(item);
+    if (item instanceof URL) return logSafeUrl(item);
+    return Array.isArray(item) ? narrowUrlItems(item) : item;
+  });
+}
+function resolveToJson(item, index) {
+  const toJson = item instanceof URL ? void 0 : item?.toJSON;
+  const resolved = typeof toJson === "function" ? toJson.call(item, String(index)) : item;
+  return Array.isArray(resolved) ? resolved.map(resolveToJson) : resolved;
+}
+function urlNarrowing(key, value) {
+  const held = this?.[key];
+  if (held instanceof URL) return logSafeUrl(held);
+  if (Array.isArray(value) && isUrlKey(key)) return narrowUrlItems(value.map(resolveToJson));
+  return typeof value === "string" ? logSafeUrlString(key, value) : value;
+}
+
+// src/logging/types.ts
+var LEVEL_ORDER = { debug: 0, info: 1, warn: 2, error: 3 };
+function isLevelAtLeast(level, min) {
+  return LEVEL_ORDER[level] >= LEVEL_ORDER[min];
+}
+
+// src/logging/channels.ts
+function createConsoleChannel() {
+  return {
+    write(record) {
+      const { data, ...rest } = record;
+      console.log(JSON.stringify({ ...data, ...rest }, urlNarrowing));
+    }
+  };
+}
+
+// src/logging/log-clone.ts
+var CIRCULAR_MARKER = "[circular]";
+var LOG_REDACTED = "[redacted]";
+var LOG_REDACTION_FAILED = "redactionFailed";
+function cloneLogValue(value, decide) {
+  const openPath = /* @__PURE__ */ new WeakSet();
+  function walk(input) {
+    if (input === null || typeof input !== "object") return input;
+    if (input instanceof Date) return Number.isNaN(input.getTime()) ? null : input.toISOString();
+    if (input instanceof URL) return logSafeUrl(input);
+    if (openPath.has(input)) return CIRCULAR_MARKER;
+    openPath.add(input);
+    try {
+      const toJson = input.toJSON;
+      if (typeof toJson === "function") return walk(toJson.call(input));
+      if (Array.isArray(input)) return input.map((item) => walk(item));
+      if (input instanceof Map) return { type: "Map", entries: [...input].flatMap(entry) };
+      if (input instanceof Set) return { type: "Set", values: [...input].map((item) => walk(item)) };
+      return Object.fromEntries(
+        Object.entries(input).flatMap(([key, val]) => {
+          const verdict2 = decide(key);
+          if (verdict2 === "remove") return [];
+          return [[key, verdict2 === "mask" ? LOG_REDACTED : field(key, val)]];
+        })
+      );
+    } finally {
+      openPath.delete(input);
+    }
+  }
+  function entry([key, val]) {
+    if (typeof key !== "string") return [[walk(key), walk(val)]];
+    const verdict2 = decide(key);
+    if (verdict2 === "remove") return [];
+    return [[key, verdict2 === "mask" ? LOG_REDACTED : field(key, val)]];
+  }
+  function field(key, input) {
+    const walked = walk(input);
+    if (Array.isArray(walked) && isUrlKey(key)) return narrowUrlItems(walked);
+    return typeof walked === "string" ? logSafeUrlString(key, walked) : walked;
+  }
+  return walk(value);
+}
+
+// src/logging/redact.ts
+var BUILT_IN_STEMS = [
+  "email",
+  "displayname",
+  "username",
+  "firstname",
+  "lastname",
+  "givenname",
+  "familyname",
+  "fullname",
+  "nickname",
+  "password",
+  "passwd",
+  "passphrase",
+  "passcode",
+  "pass",
+  "pwd",
+  "secret",
+  "token",
+  "apikey",
+  "accesskey",
+  "privatekey",
+  "credential",
+  "signature",
+  "hmac",
+  "otp",
+  "body",
+  "payload",
+  "formdata",
+  "authorization",
+  "bearer",
+  "cookie",
+  "session",
+  "sessid",
+  "csrf",
+  "recoverycode",
+  "assertion",
+  "clientdatajson",
+  "codeverifier",
+  "sid",
+  "jwt",
+  "ip",
+  "pin",
+  "mac",
+  "sig",
+  "auth",
+  "ipv"
+];
+var ESCAPE = /[.*+?^${}()|[\]\\]/g;
+var WORD = /^[\p{L}\p{N}]+$/u;
+var SEGMENT_STEMS = /* @__PURE__ */ new Set(["auth", "key", "pass"]);
+var SUBSTRING_STEMS = /* @__PURE__ */ new Set(["otp"]);
+function bySegment(raw, normalized) {
+  if (!WORD.test(normalized) || SUBSTRING_STEMS.has(normalized)) return false;
+  const segments = logKeySegments(raw);
+  if (segments.length !== 1 || segments[0] !== normalized) return false;
+  return normalized.length <= 3 || SEGMENT_STEMS.has(normalized);
+}
+function usableStems(stems) {
+  return stems.map((raw) => ({ raw, normalized: normalizeLogKey(raw) })).filter(({ normalized }) => normalized !== "").map(({ raw, normalized }) => ({ normalized, bySegment: bySegment(raw, normalized) }));
+}
+function alternation(stems) {
+  if (stems.length === 0) return null;
+  return new RegExp(stems.map((stem) => stem.replace(ESCAPE, "\\$&")).join("|"));
+}
+function matcher(stems) {
+  return {
+    substring: alternation(stems.filter((stem) => !stem.bySegment).map((stem) => stem.normalized)),
+    segments: new Set(stems.filter((stem) => stem.bySegment).map((stem) => stem.normalized))
+  };
+}
+function matches(keyMatcher, normalized, segments) {
+  if (keyMatcher.substring?.test(normalized) === true) return true;
+  return segments.some((segment) => keyMatcher.segments.has(segment) || segment.endsWith("s") && keyMatcher.segments.has(segment.slice(0, -1)));
+}
+function defineLogRedaction(options) {
+  const allow = usableStems(options?.allow ?? []);
+  return {
+    mode: options?.mode ?? "mask",
+    deny: matcher(usableStems([...BUILT_IN_STEMS, ...options?.also ?? []])),
+    allow: allow.length > 0 ? matcher(allow) : null
+  };
+}
+var defaultLogRedaction = defineLogRedaction();
+function verdict(key, policy) {
+  const normalized = normalizeLogKey(key);
+  const segments = logKeySegments(key);
+  if (policy.allow !== null && matches(policy.allow, normalized, segments)) return "keep";
+  return matches(policy.deny, normalized, segments) ? policy.mode : "keep";
+}
+function applyLogRedaction(data, policy) {
+  return cloneLogValue(data, (key) => verdict(key, policy));
+}
+
+// src/logging/serialize-error.ts
+function serializeError(err2) {
+  if (err2 instanceof Error) {
+    return { type: err2.name || "Error", detail: err2.message, ...err2.stack ? { stack: err2.stack } : {} };
+  }
+  try {
+    return { type: typeof err2, detail: String(err2) };
+  } catch {
+    return { type: typeof err2, detail: "[unserializable thrown value]" };
+  }
+}
+
+// src/logging/logger.ts
+var PENDING_CAP = 1e3;
+var REDACTION_OFF = "allow-unredacted-logs";
+function reportLoggerFailure(error, message) {
+  console.error(JSON.stringify({ thrown: serializeError(error), level: "error", prefix: "logger", message, timestamp: (/* @__PURE__ */ new Date()).toISOString() }));
+}
+function createLogger(prefix, options) {
+  const core = {
+    channels: options?.channels ?? [createConsoleChannel()],
+    pending: [],
+    onChannelError: options?.onChannelError,
+    redact: options?.redact === REDACTION_OFF ? null : options?.redact ?? defaultLogRedaction
+  };
+  return makeLogger(prefix, options?.bindings ?? {}, core, options?.minLevel);
+}
+function makeLogger(prefix, bindings, core, minLevel) {
+  const { channels, pending } = core;
+  function notifyChannelError(error) {
+    notifyFailure(error, "log channel write failed");
+  }
+  function notifyFailure(error, message) {
+    try {
+      if (core.onChannelError === void 0) reportLoggerFailure(error, message);
+      else core.onChannelError(error);
+    } catch {
+    }
+  }
+  function safeData(data) {
+    if (Object.keys(bindings).length === 0 && !data) return {};
+    try {
+      const merged = { ...bindings, ...data };
+      return { data: core.redact === null ? merged : applyLogRedaction(merged, core.redact) };
+    } catch (error) {
+      notifyFailure(error, "log record redaction failed");
+      return { data: { [LOG_REDACTION_FAILED]: true } };
+    }
+  }
+  function dispatch2(level, message, data) {
+    if (minLevel !== void 0 && !isLevelAtLeast(level, minLevel)) return;
+    const record = { level, prefix, message, timestamp: (/* @__PURE__ */ new Date()).toISOString(), ...safeData(data) };
+    for (const channel of channels) {
+      try {
+        const result = channel.write(record);
+        if (result instanceof Promise) {
+          result.catch(notifyChannelError);
+          if (pending.length >= PENDING_CAP) {
+            pending.splice(0, 1);
+          }
+          pending.push(result);
+        }
+      } catch (error) {
+        notifyChannelError(error);
+      }
+    }
+  }
+  return {
+    debug: (message, data) => dispatch2("debug", message, data),
+    info: (message, data) => dispatch2("info", message, data),
+    warn: (message, data) => dispatch2("warn", message, data),
+    error: (message, data) => dispatch2("error", message, data),
+    async flush() {
+      const toAwait = pending.splice(0);
+      await Promise.allSettled(toAwait);
+    },
+    child(extra) {
+      return makeLogger(prefix, { ...bindings, ...extra }, core, minLevel);
+    }
+  };
+}
+
+// src/context/accessor.ts
+import { createContextKey } from "@remix-run/fetch-router";
+
+// src/context/request-scope.node.ts
+var RequestFreeBundleError = class extends Error {
+  name = "RequestFreeBundleError";
+  constructor() {
+    super(
+      "forge's `node` export condition loads a request-free bundle, which holds no request state of its own \u2014 serve requests through the TypeScript source (docs/TEST_RUNNERS.md \xA77f)"
+    );
+  }
+};
+var requestScope = {
+  // A bundle-built middleware would otherwise keep request state apart from the source module's.
+  read: () => {
+    throw new RequestFreeBundleError();
+  },
+  write: () => {
+    throw new RequestFreeBundleError();
+  }
+};
+
+// src/context/accessor.ts
+function createContextVar(name) {
+  const key = createContextKey();
+  return {
+    key,
+    // oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for context-variable access
+    get(c, message) {
+      const value = requestScope.read(c, key);
+      if (value === void 0) {
+        throw new Error(message ?? `Context variable "${name}" is not set`);
+      }
+      return value;
+    },
+    // oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for context-variable access
+    set(c, value) {
+      requestScope.write(c, key, value);
+    },
+    // oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for context-variable access
+    getOptional(c) {
+      return requestScope.read(c, key);
+    }
+  };
+}
+
+// src/storage/db/budget.ts
+var D1_QUERY_BUDGET = { repeats: 10, queries: 900 };
+var tallyCtx = createContextVar("__d1QueryTally");
+function countQuery(tally, sql2, budget, logger) {
+  tally.queries += 1;
+  if (tally.queries === budget.queries) logger.warn("d1.request.budget", { cause: "queries", queries: tally.queries });
+  if (sql2 === null) return;
+  const runs = (tally.runs.get(sql2) ?? 0) + 1;
+  tally.runs.set(sql2, runs);
+  if (runs === budget.repeats + 1) logger.warn("d1.request.budget", { cause: "repeats", sql: sql2, runs, queries: tally.queries });
+}
+
+// src/storage/db/limits.ts
+var D1_LIMITS = { boundParams: 100, statementBytes: 1e5, columns: 100 };
+
+// src/storage/db/retry.ts
+var D1_RETRY_POLICY = { attempts: 5, baseDelayMs: 100, maxDelayMs: 2e3 };
+function sleepFor(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+async function retryWithBackoff(attempt, retryable, policy, clock = {}) {
+  const sleep = clock.sleep ?? sleepFor;
+  const random = clock.random ?? Math.random;
+  for (let tried = 1; ; tried += 1) {
+    try {
+      return await attempt(tried);
+    } catch (error) {
+      if (tried >= policy.attempts || !retryable(error)) throw error;
+      await sleep(Math.floor(random() * Math.min(policy.maxDelayMs, policy.baseDelayMs * 2 ** (tried - 1))));
+    }
+  }
+}
+
+// src/storage/db/client.ts
+function readWrittenRows(meta) {
+  return { rowsWritten: meta.changes ?? 0, ...meta.last_row_id !== void 0 ? { lastRowId: meta.last_row_id } : {} };
+}
+function sumCost(metas) {
+  if (!metas.some((meta) => meta.rows_read !== void 0 || meta.rows_written !== void 0 || meta.duration !== void 0)) return void 0;
+  const sum = (pick) => metas.reduce((total, meta) => total + (pick(meta) ?? 0), 0);
+  return { rowsRead: sum((meta) => meta.rows_read), rowsWritten: sum((meta) => meta.rows_written), durationMs: sum((meta) => meta.duration) };
+}
+function readServedBy(metas) {
+  const placed = metas.find((meta) => meta.served_by_region !== void 0 || meta.served_by_primary !== void 0);
+  return placed === void 0 ? void 0 : { region: placed.served_by_region ?? null, primary: placed.served_by_primary ?? null };
+}
+function countTotalAttempts(metas) {
+  return Math.max(1, ...metas.map((meta) => meta.total_attempts ?? 1));
+}
+var encoder = new TextEncoder();
+function findOversizedFragment(fragments) {
+  for (const [i, fragment] of fragments.entries()) {
+    const at = fragments.length === 1 ? "the statement" : `statement ${i + 1}`;
+    if (fragment.params.length > D1_LIMITS.boundParams) {
+      return new D1Failure(
+        "limit",
+        `${at} binds ${fragment.params.length} parameters, over D1's ${D1_LIMITS.boundParams} \u2014 bind a list as one JSON array: IN (SELECT value FROM json_each(?))`,
+        { attempts: 0 }
+      );
+    }
+    const bytes = encoder.encode(fragment.text).length;
+    if (bytes > D1_LIMITS.statementBytes) {
+      return new D1Failure("limit", `${at} is ${bytes} bytes, over D1's ${D1_LIMITS.statementBytes}`, { attempts: 0 });
+    }
+  }
+  return null;
+}
+var SELECT = /^\s*SELECT\b/i;
+var PROSE = /'(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`|\[[^\]]*\]|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g;
+function hasOwnLimit(text) {
+  let depth = 0;
+  for (const [token] of text.replace(PROSE, (prose) => " ".repeat(prose.length)).matchAll(/[()]|\bLIMIT\b/gi)) {
+    if (token === "(") depth += 1;
+    else if (token === ")") depth -= 1;
+    else if (depth === 0) return true;
+  }
+  return false;
+}
+function limitToFirstRow(fragment) {
+  if (!SELECT.test(fragment.text) || hasOwnLimit(fragment.text)) return fragment;
+  return { ...fragment, text: `${stripTrailingTerminators(fragment.text)}
+LIMIT 1` };
+}
+async function call(op, fragments, retry, context, run) {
+  const { tally } = context;
+  const counted = tally === void 0 ? run : () => {
+    countQuery(tally, op === "batch" ? null : fragments[0]?.text ?? null, context.budget, context.logger);
+    return run();
+  };
+  const outcome = await dispatch(fragments, retry, context.policy, counted);
+  const { cost, servedBy } = outcome.meta;
+  const record = {
+    op,
+    sql: fragments.length === 1 ? fragments[0]?.text : fragments.map((fragment) => fragment.text),
+    attempts: outcome.meta.attempts,
+    ...outcome.ok ? {} : { failure: outcome.error.kind },
+    ...cost,
+    ...servedBy === void 0 ? {} : { region: servedBy.region, primary: servedBy.primary }
+  };
+  const slow = context.slowQueryMs !== void 0 && cost !== void 0 && cost.durationMs > context.slowQueryMs;
+  context.logger[slow ? "warn" : "debug"]("d1.query", record);
+  return outcome;
+}
+async function dispatch(fragments, retry, policy, run) {
+  const refused = findOversizedFragment(fragments);
+  if (refused !== null) return { ok: false, error: refused, meta: { attempts: 0 } };
+  const guarded = fragments.some((f) => f.text.includes(ROWS_WRITTEN_GUARD));
+  let dispatches = 0;
+  try {
+    const answer = await retryWithBackoff(
+      () => {
+        dispatches += 1;
+        return run();
+      },
+      (thrown) => retry && classifyD1Error(thrown, { guarded }).kind === "transient",
+      policy
+    );
+    const cost = sumCost(answer.metas);
+    const servedBy = readServedBy(answer.metas);
+    const meta = {
+      attempts: dispatches - 1 + countTotalAttempts(answer.metas),
+      ...cost === void 0 ? {} : { cost },
+      ...servedBy === void 0 ? {} : { servedBy }
+    };
+    return { ok: true, data: answer.data, meta };
+  } catch (thrown) {
+    return { ok: false, error: classifyD1Error(thrown, { guarded, attempts: dispatches }), meta: { attempts: dispatches } };
+  }
+}
+function createD1Client(db, options) {
+  return createCountingClient(db, options, void 0);
+}
+function createCountingClient(db, options, tally) {
+  const context = {
+    logger: options?.logger ?? createLogger("storage/db", { minLevel: "warn" }),
+    policy: { ...D1_RETRY_POLICY, ...options?.retry },
+    slowQueryMs: options?.slowQueryMs,
+    budget: { ...D1_QUERY_BUDGET, ...options?.queryBudget },
+    tally
+  };
+  return {
+    batch(fragments, writeOptions) {
+      return call("batch", fragments, writeOptions?.idempotent === true, context, async () => {
+        const outcomes = await db.batch(fragments.map((f) => db.prepare(f.text).bind(...f.params)));
+        return { data: outcomes.map((res) => ({ results: res.results, ...readWrittenRows(res.meta) })), metas: outcomes.map((res) => res.meta) };
+      });
+    },
+    execute(fragment, writeOptions) {
+      return call("execute", [fragment], writeOptions?.idempotent === true, context, async () => {
+        const res = await db.prepare(fragment.text).bind(...fragment.params).run();
+        return { data: readWrittenRows(res.meta), metas: [res.meta] };
+      });
+    },
+    query(fragment) {
+      return call("query", [fragment], false, context, async () => {
+        const res = await db.prepare(fragment.text).bind(...fragment.params).all();
+        return { data: res.results, metas: [res.meta] };
+      });
+    },
+    queryOne(fragment) {
+      const sent = limitToFirstRow(fragment);
+      return call("queryOne", [sent], false, context, async () => {
+        const res = await db.prepare(sent.text).bind(...sent.params).all();
+        return { data: res.results[0] ?? null, metas: [res.meta] };
+      });
+    }
+  };
+}
+
+// src/testing/auth-client.ts
+function describeUrisRefusal(field, uris, refusal) {
+  const { uri } = refusal;
+  const refusals = {
+    missing: `${field} names no URI; name at least one`,
+    "too-many": `${field} names ${uris.length} URIs; name at most ${CLIENT_URIS_MAX}`,
+    "too-long": `${field} URI ${uri} is longer than ${CLIENT_URI_MAX} characters`,
+    "not-https": `${field} URI ${uri} is not https`,
+    malformed: `${field} URI ${uri} is not an absolute URI without a fragment or userinfo`,
+    repeated: `${field} URI ${uri} is named twice`
+  };
+  return refusals[refusal.reason];
+}
+function describeAccessRefusal(access, reason) {
+  const refusals = {
+    "unknown-policy": `access.policy ${JSON.stringify(access.policy)} is neither open nor invite`,
+    "role-without-open": "access.defaultRole is granted only by an open client",
+    "open-without-role": "access.policy open needs a defaultRole",
+    "malformed-role": `access.defaultRole ${JSON.stringify(access.defaultRole)} is not a role: 1 to ${CLIENT_ROLE_MAX} lowercase letters, digits, dashes and underscores, starting with a letter`
+  };
+  return refusals[reason];
+}
+function describeRegistrationRefusal(input, access, refusal) {
+  switch (refusal.field) {
+    case "slug":
+      return `slug ${JSON.stringify(input.slug)} is not a client slug: lowercase letters, digits and inner hyphens, at most ${CLIENT_SLUG_MAX} characters`;
+    case "name":
+      return refusal.reason === "empty" ? "name is empty" : `name is longer than ${CLIENT_NAME_MAX} characters`;
+    case "redirectUris":
+    case "postLogoutUris":
+      return describeUrisRefusal(refusal.field, input[refusal.field], refusal);
+    case "access":
+      return describeAccessRefusal(access, refusal.reason);
+    case "id":
+      return `id ${JSON.stringify(input.id)} is not a UUID`;
+    case "secret":
+      return `secret is not the unpadded base64url of ${CLIENT_SECRET_BYTES} bytes`;
+  }
+}
+function assertRegistrable(input, secret) {
+  const { access } = input;
+  const accessInput = { policy: access.policy, defaultRole: "defaultRole" in access ? access.defaultRole : void 0 };
+  const checked = checkClientRegistration({ ...input, ...accessInput, secret });
+  if (!checked.ok) throw new Error(`registerTestAuthClient: ${describeRegistrationRefusal(input, accessInput, checked.error)}`);
+}
+async function registerTestAuthClient(db, input) {
+  const { secret = generateClientSecret(), ...client } = input;
+  assertRegistrable(input, secret);
+  const created = await createAuthClientStore(createD1Client(db)).create(
+    { ...client, secretHash: await hashClientSecret(secret) },
+    { at: Date.now(), adminId: null }
+  );
+  if (!created.ok) throw created.error;
+  return { id: created.data.id, secret };
+}
+export {
+  registerTestAuthClient
+};

@@ -48,8 +48,8 @@ function schema(path: string): { name: string; sql: string } {
 function provisioningRoot(): string {
   const root = mkdtempSync(join(tmpdir(), "forge-auth-provision-"));
   const config = readFileSync(new URL("issuer/wrangler.jsonc", fixture), "utf-8");
-  // `forge db` refuses a D1 entry without forge's `migrations_dir`, which the served fixture does not need.
-  const migrated = config.replace(
+  // `forge db` refuses a D1 entry without forge's `migrations_dir`, which the served fixture does not need; `env.test` repeats the entry.
+  const migrated = config.replaceAll(
     '"database_id": "auth-central-issuer-local"',
     '"database_id": "auth-central-issuer-local", "migrations_dir": "config/db/migrations"',
   );

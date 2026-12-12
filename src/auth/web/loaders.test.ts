@@ -532,10 +532,10 @@ describe("loadEmailChangeConfirm", () => {
     });
   }
 
-  it("refuses a link with no token, without reading anything", async () => {
+  it("refuses a link with no token, answering 422 as its POST does, without reading anything", async () => {
     const reader = createFakeLinkReader(ok({ stage: "approve", address: "grace.new@example.com" }));
     expect(await opened(CONFIRM_PATH, reader)).toEqual({
-      status: 200,
+      status: 422,
       heading: "Change your email address",
       action: "",
       fields: [],
@@ -546,10 +546,10 @@ describe("loadEmailChangeConfirm", () => {
   });
 
   for (const reason of ["expired", "unrecognized"] as const) {
-    it(`refuses a link the flow reads as ${reason}, with no form`, async () => {
+    it(`refuses a link the flow reads as ${reason}, with no form and a 422`, async () => {
       const reader = createFakeLinkReader(err(reason));
       expect(await opened(`${CONFIRM_PATH}?token=T0k`, reader)).toEqual({
-        status: 200,
+        status: 422,
         heading: "Change your email address",
         action: "",
         fields: [],

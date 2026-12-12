@@ -1124,7 +1124,14 @@ async function refuseUnguarded<Bindings>(
   return ok(viewer);
 }
 
-/** Resolves one auth view, or the refusal forge's own loader would have answered with. @public */
+const DEAD_LINK_STATUS = 422;
+
+const AUTH_VIEW_DEAD_LINK: { readonly [Name in AuthViewName]?: (props: AuthViewProps[Name]) => boolean } = {
+  unlock: (props) => props.token === null,
+  accountEmailChangeConfirm: (props) => props.state.status === "unusable",
+};
+
+/** Resolves one auth view, or the refusal forge's own loader would have answered with; a mailed link's page whose link has no token or one the flow refuses answers `422`, as its `POST` does. @public */
 export async function resolveAuthView<Name extends AuthViewName, Bindings>(
   c: AppContext<Bindings>,
   options: AuthWebOptions<Bindings>,
@@ -1150,5 +1157,10 @@ export async function resolveAuthView<Name extends AuthViewName, Bindings>(
   if (client !== null) addFormActionOrigin(c, client.origin);
   const props = client !== null && AUTH_JOURNEY_VIEWS.has(name) ? { ...resolved.data, appName: client.name } : resolved.data;
   const View = options.views?.[name] ?? AUTH_VIEWS[name];
-  return ok({ name, props, node: <View {...props} />, status: request.state?.status });
+  return ok({
+    name,
+    props,
+    node: <View {...props} />,
+    status: request.state?.status ?? (AUTH_VIEW_DEAD_LINK[name]?.(resolved.data) === true ? DEAD_LINK_STATUS : undefined),
+  });
 }

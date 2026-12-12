@@ -163,7 +163,7 @@ export async function purgeAuthStep<Table extends string>(db: D1Client, step: Au
     const outcome = await db.query(step.statement(step.rows));
     if (!outcome.ok) {
       if (isAppKeyDeleteRefusal(outcome.error)) return ok({ deleted, complete: false, blocked: true });
-      return err(storeError(`ephemera.purge.${step.table}`, outcome.error));
+      return err(storeError(step.operation ?? `ephemera.purge.${step.table}`, outcome.error));
     }
     deleted += outcome.data.length;
     if (outcome.data.length < step.rows) return ok({ deleted, complete: true, blocked: false });

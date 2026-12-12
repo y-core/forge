@@ -10,6 +10,7 @@ import type {
   AuthBackChannelTokenInput,
   AuthBackChannelUserExistsInput,
 } from "../auth/clients/types";
+import type { AuthClientInput } from "../auth/issuer/types";
 import type { AuthBackChannelBinding, AuthUserDeletion } from "../auth/relying/types";
 import type { LogChannel, Logger, LogRecord } from "../logging/types";
 import type { RouteParams } from "../router/types";
@@ -165,4 +166,15 @@ export interface FakeAuthBackChannel {
   calls: readonly FakeAuthBackChannelCall[];
   /** The base64url token hashes of the child sessions it holds. */
   sessions: Set<string>;
+}
+
+/** A client registration as `AuthClientInput` without the hash, taking the plaintext `secret` to hash, or generating one when absent. @public */
+export interface TestAuthClientInput extends Omit<AuthClientInput, "secretHash"> {
+  readonly secret?: string | undefined;
+}
+
+/** A registered client's id and the plaintext secret whose hash the store holds. @public */
+export interface TestAuthClient {
+  readonly id: string;
+  readonly secret: string;
 }

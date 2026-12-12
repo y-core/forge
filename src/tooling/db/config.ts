@@ -1,11 +1,11 @@
 import { resolve } from "node:path";
 
-import { listDeployments, readDeployment } from "../cf/config/environment";
+import { declaresEnvironment, listDeployments, readDeployment, TEST_ENVIRONMENT } from "../cf/config/environment";
 import { loadWranglerConfig } from "../cf/config/parse";
 import type { D1DatabaseConfig, WranglerConfig } from "../cf/types";
 import { CliError } from "../cli/errors";
-import { DATABASE_NAME, describeTargetGrammar, parseTarget, refuseRemote } from "./target";
-import type { D1Entry, DbConfig, DbConfigRequest } from "./types";
+import { DATABASE_NAME, describeTargetGrammar, formatTarget, isRemotePlace, parseTarget, refuseRemote } from "./target";
+import type { D1Entry, DbConfig, DbConfigRequest, DbTarget } from "./types";
 
 /** The refusal for an `--env` naming no `env.<name>` block. @internal */
 export function createUndeclaredEnvError(env: string): CliError {
@@ -94,15 +94,42 @@ export function toD1Entry(entry: D1DatabaseConfig, configPath: string): D1Entry 
   return { binding: entry.binding, databaseName, databaseId: entry.database_id ?? null, previewDatabaseId: entry.preview_database_id ?? null };
 }
 
+function resolveRequestEnv(config: WranglerConfig, env: string | undefined, tests: boolean): string | null {
+  if (!tests) return env ?? null;
+  if (env !== undefined && env !== TEST_ENVIRONMENT) {
+    throw new CliError("invalid-args", `--tests acts on the database \`env.test\` binds, which \`forge cf dev --tests\` serves; drop --env ${env}`);
+  }
+  if (declaresEnvironment(config, TEST_ENVIRONMENT)) return TEST_ENVIRONMENT;
+  throw new CliError(
+    "invalid-args",
+    "--tests acts on the database `env.test` binds, which the wrangler config does not declare: declare `env.test`, as `forge cf dev --tests` requires",
+  );
+}
+
+function refuseRemoteTestEnvironment(env: string | null, target: DbTarget, spec: string): void {
+  if (env !== TEST_ENVIRONMENT || !isRemotePlace(target.place)) return;
+  throw new CliError(
+    "invalid-args",
+    `--target ${spec} is refused for \`env.test\`, which only \`forge cf dev --tests\` serves and nothing deploys — use --tests (local) instead`,
+  );
+}
+
+function refuseTestsElsewhere(target: DbTarget, tests: boolean): void {
+  if (!tests || target.place === "local") return;
+  throw new CliError("invalid-args", `--tests names the local database \`forge cf dev --tests\` serves; drop --target ${formatTarget(target)}`);
+}
+
 /** Loads the wrangler config, picks the database and target, and refuses a remote place with no real id. @internal */
 export function resolveDbConfig(request: DbConfigRequest): DbConfig {
   const target = parseTarget(request.target);
   if (target === null) throw new CliError("invalid-args", describeTargetGrammar(request.target));
+  refuseTestsElsewhere(target, request.tests === true);
 
   const root = resolve(request.root);
   const configPath = resolve(root, request.config);
   const loaded = loadWranglerConfig(configPath);
-  const env = request.env ?? null;
+  const env = resolveRequestEnv(loaded.config, request.env, request.tests === true);
+  refuseRemoteTestEnvironment(env, target, request.target);
   const entries = d1Entries(loaded.config, env);
   // `standby:<name>` names the standby database, not a config entry; every other place's suffix does.
   const named = target.place === "standby" ? null : target.database;

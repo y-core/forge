@@ -11,9 +11,9 @@ import { createCfClient } from "../api/client";
 import { WORKERS_SCRIPTS_EDIT_PERMISSION } from "../api/endpoints";
 import { describeCfFailure } from "../api/errors";
 import { resolveCfAuth } from "../auth";
+import { DEV_ENVIRONMENT } from "../config/environment";
 import { locateWorkerConfig } from "../dev/deploy";
 import type { CfAuth, WranglerConfig } from "../types";
-import { LOCAL_ENVIRONMENT } from "./config";
 import { loadSecretFixtures, SECRETS_MODULE_DEFAULT } from "./fixtures";
 import {
   adoptGeneratedSlot,
@@ -24,7 +24,14 @@ import {
   readProvided,
   writeProvided,
 } from "./local";
-import { describeSecretsWriteFailure, loadDeclaredSecrets, readRemoteSecretNames, resolveSecretsTargets, writeSecrets } from "./remote";
+import {
+  describeSecretsTargetError,
+  describeSecretsWriteFailure,
+  loadDeclaredSecrets,
+  readRemoteSecretNames,
+  resolveSecretsTargets,
+  writeSecrets,
+} from "./remote";
 import type { LocalSecretsProblem, SecretCommandDeps, SecretsTarget } from "./types";
 
 type SetTarget = { readonly kind: "local" } | { readonly kind: "remote"; readonly target: SecretsTarget; readonly auth: CfAuth };
@@ -99,8 +106,8 @@ async function resolveTarget(
   deps: SecretCommandDeps,
 ): Promise<SetTarget> {
   const targets = resolveSecretsTargets(config, env ?? null);
-  const target = targets.ok ? targets.data[0] : undefined;
-  if (target === undefined) refuse(`\`${env}\` is not an environment the wrangler config declares`);
+  if (!targets.ok) refuse(describeSecretsTargetError(env ?? null, targets.error));
+  const target = targets.data[0] ?? refuse(describeSecretsTargetError(env ?? null, "undeclared-environment"));
   const auth = await resolveCfAuth({
     env: deps.env ?? process.env,
     scope: WORKERS_SCRIPTS_EDIT_PERMISSION,
@@ -135,7 +142,7 @@ async function refuseUnusable(
 }
 
 function toleratesTestingSecret(target: SetTarget): boolean {
-  return target.kind === "local" || target.target.env === LOCAL_ENVIRONMENT;
+  return target.kind === "local" || target.target.env === DEV_ENVIRONMENT;
 }
 
 function refuseTestingSecret(name: string, value: string, target: SetTarget): void {

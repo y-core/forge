@@ -35,7 +35,10 @@ afterEach(() => {
 function freshApp(declared = true): string {
   const app = mkdtempSync(join(tmpdir(), "forge-secret-delete-"));
   roots.push(app);
-  writeFileSync(join(app, "wrangler.jsonc"), JSON.stringify({ name: "app", compatibility_date: "2026-01-01", env: { dev: {}, staging: {} } }));
+  writeFileSync(
+    join(app, "wrangler.jsonc"),
+    JSON.stringify({ name: "app", compatibility_date: "2026-01-01", env: { dev: {}, test: {}, staging: {} } }),
+  );
   if (declared) {
     mkdirSync(join(app, "src", "app"), { recursive: true });
     writeFileSync(join(app, "src", "app", "secrets.ts"), DECLARATION);
@@ -207,6 +210,13 @@ describe("forge cf secret delete — refused before any request", () => {
       case: "an environment the config does not declare",
       argv: ["ADMIN_APPROVAL_CODE", "--env", "prod"],
       message: "Error: `prod` is not an environment the wrangler config declares",
+    },
+    {
+      case: "the local test environment, before any credential read",
+      argv: ["ADMIN_APPROVAL_CODE", "--env", "test"],
+      env: {},
+      message:
+        "Error: `test` is served only by `forge cf dev --tests` and never deployed; name a deployed environment with --env, or drop it for the top level",
     },
     {
       case: "no secrets declaration",

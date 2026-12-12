@@ -5,6 +5,7 @@ import { err } from "../../../result/result";
 import { findElement, findElements, findTags, readAttribute, readAttributes, readAttributeValues, readInnerMarkup } from "../../../testing/markup";
 import { hashClientSecret } from "../../clients/secret";
 import { AuthStoreError } from "../../errors";
+import { AUTH_FORM_MAX_BYTES } from "../../web/actions";
 import { issuerDocument, recordingView } from "../front/front.fixture";
 import type { AuthClient, AuthClientEvent } from "../types";
 import {
@@ -18,7 +19,7 @@ import {
   serveWithAndWithout,
 } from "./admin.fixture";
 import type { IssuerAdminMountOptions } from "./admin.fixture";
-import { AUTH_ISSUER_FIELD_REFUSALS } from "./schemas";
+import { AUTH_ISSUER_FIELD_REFUSALS, AUTH_ISSUER_FORM_REFUSAL } from "./schemas";
 import type { AuthIssuerClientNewViewProps, AuthIssuerClientSecretViewProps, AuthIssuerClientsViewProps, AuthIssuerClientViewProps } from "./types";
 
 const { clients } = adminRoutes;
@@ -62,6 +63,10 @@ function typedAccessOf(html: string): { readonly checked: string[]; readonly def
 function client(overrides: Partial<AuthClient>): AuthClient {
   return { ...NOTES, ...overrides };
 }
+
+const OWN_PAGE = '<main data-view="own">own page</main>';
+const INVITE_TYPED = { accessPolicy: "invite", defaultRole: "" };
+const LISTED = { redirectUris: "https://notes.example.test/auth/callback", postLogoutUris: "https://notes.example.test/" };
 
 describe("the app listing", () => {
   it("lists every app by slug, linking each to its page", async () => {
@@ -440,13 +445,10 @@ describe("the app page's writes", () => {
 });
 
 describe("options.views on the app pages", () => {
-  const OWN_PAGE = '<main data-view="own">own page</main>';
   // Disabled and holding a previous secret, so a summary passing those through is told apart from one defaulting them.
   const RETIRING = client({ disabledAt: 5, previousSecretHash: new Uint8Array(32).fill(7), createdAt: 2, updatedAt: 6 });
   const RETIRING_SUMMARY = { id, slug: "notes", name: "Notes", disabledAt: 5, access: NOTES.access };
   const NOTES_SUMMARY = { id, slug: "notes", name: "Notes", disabledAt: null, access: NOTES.access };
-  const INVITE_TYPED = { accessPolicy: "invite", defaultRole: "" };
-  const LISTED = { redirectUris: "https://notes.example.test/auth/callback", postLogoutUris: "https://notes.example.test/" };
 
   it("hands clients exactly the summaries, the cursor, the routes and the icon, under the default page's 200 and headers", async () => {
     const page = recordingView<AuthIssuerClientsViewProps>();
@@ -662,6 +664,80 @@ describe("options.views on the app pages", () => {
       `/admin/clients/${id}`,
       ["https://notes.example.test/new-cb"],
     ]);
+  });
+});
+
+describe("a body over the auth form cap sent with a header CSRF token", () => {
+  const FIELD_ERROR = { field: "", message: AUTH_ISSUER_FORM_REFUSAL };
+
+  it("refuses the status form with 413 and the form refusal, changing no row", async () => {
+    const { browser, stores } = await signedIn();
+    const res = await browser.postSizedWithHeaderToken(clients.status.href({ id }), { status: "disabled" });
+    expect([res.status, await res.text(), stores.clientRows.get(id)]).toEqual([413, AUTH_ISSUER_FORM_REFUSAL, NOTES]);
+  });
+
+  it("hands clientNew empty values and the form refusal under 413, registering nothing", async () => {
+    const page = recordingView<AuthIssuerClientNewViewProps>();
+    const served = await serveWithAndWithout({ clientNew: page.View }, (browser) => browser.postSizedWithHeaderToken(clients.create.href(), TASKS));
+    expect({ head: served.own.head, body: served.own.body, seen: page.seen, stored: served.stores.clientRows.size }).toStrictEqual({
+      head: { ...served.fallback.head, status: 413 },
+      body: issuerDocument("Register an app", OWN_PAGE),
+      seen: [
+        {
+          values: { name: "", slug: "", redirectUris: "", postLogoutUris: "", accessPolicy: "", defaultRole: "" },
+          fieldError: FIELD_ERROR,
+          csrfToken: expect.any(String),
+          routes: adminRoutes,
+          icon: served.web.icon,
+        },
+      ],
+      stored: 1,
+    });
+  });
+
+  it.each([
+    {
+      name: "the address form",
+      drive: (browser: Browser) =>
+        browser.postSizedWithHeaderToken(clients.uris.href({ id }), { redirect_uris: "https://notes.example.test/cb", post_logout_uris: "" }),
+      values: { redirectUris: "", postLogoutUris: "" },
+      access: INVITE_TYPED,
+    },
+    {
+      name: "the access form",
+      drive: (browser: Browser) => browser.postSizedWithHeaderToken(clients.access.href({ id }), { access_policy: "open", default_role: "member" }),
+      values: LISTED,
+      access: { accessPolicy: "", defaultRole: "" },
+    },
+  ])("hands client the form refusal for $name under 413, changing no row", async ({ drive, values, access }) => {
+    const page = recordingView<AuthIssuerClientViewProps>();
+    const served = await serveWithAndWithout({ client: page.View }, drive);
+    const token = expect.any(String);
+    expect({ head: served.own.head, body: served.own.body, seen: page.seen, held: served.stores.clientRows.get(id) }).toStrictEqual({
+      head: { ...served.fallback.head, status: 413 },
+      body: issuerDocument("Notes", OWN_PAGE),
+      seen: [
+        {
+          client: { id, slug: "notes", name: "Notes", disabledAt: null, access: NOTES.access },
+          values,
+          access,
+          previousSecretLive: false,
+          fieldError: FIELD_ERROR,
+          tokens: { uris: token, rotate: token, retire: token, status: token, access: token },
+          history: [],
+          historyCursor: null,
+          routes: adminRoutes,
+          icon: served.web.icon,
+        },
+      ],
+      held: NOTES,
+    });
+  });
+
+  it("accepts a status body exactly at the cap", async () => {
+    const { browser, stores } = await signedIn();
+    const res = await browser.postSizedWithHeaderToken(clients.status.href({ id }), { status: "disabled" }, AUTH_FORM_MAX_BYTES);
+    expect([res.status, stores.clientRows.get(id)?.disabledAt !== null]).toEqual([303, true]);
   });
 });
 

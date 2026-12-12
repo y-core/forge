@@ -12,14 +12,14 @@ import type { Colorize } from "../../term/types";
 import type { TableOptions, TableSection } from "../../term/types";
 import { WORKERS_SCRIPTS_EDIT_PERMISSION } from "../api/endpoints";
 import { resolveCfAuth } from "../auth";
-import { listDeployments, readDeployment } from "../config/environment";
+import { isLocalEnvironment, listDeployments, readDeployment, TEST_ENVIRONMENT } from "../config/environment";
 import { locateWranglerConfig } from "../config/locate";
 import { loadWranglerConfig } from "../config/parse";
 import type { WriteOutcome } from "../config/types";
 import { writeWranglerConfig } from "../config/write";
 import type { JudgedRemoteDeps } from "../dev/types";
 import { syncKinds } from "../kinds/kinds";
-import { describeSecretsProblem, repairSecretsConfig, assessSecretsConfig, LOCAL_ENVIRONMENT } from "../secrets/config";
+import { describeSecretsProblem, repairSecretsConfig, assessSecretsConfig } from "../secrets/config";
 import { SECRETS_MODULE_DEFAULT } from "../secrets/fixtures";
 import { loadDeclaredSecrets, resolvePruneNames } from "../secrets/remote";
 import { refusePagesConfig, WORKER_SURFACE } from "../target";
@@ -91,7 +91,7 @@ export const SYNC_ACCOUNT_FLAGS = {
     type: "string" as const,
     short: "e",
     description:
-      "Reconcile the secrets of one wrangler environment's Worker. Without it, every environment's but `dev`, which is local-only and refused here",
+      "Reconcile the secrets of one wrangler environment's Worker. Without it, every environment's but the local `dev` and `test`, each refused here",
   },
   commit: {
     type: "boolean" as const,
@@ -317,7 +317,7 @@ function reconcileSecretsConfig(updated: WranglerConfig, definitions: Declaratio
 function syncAccountId(config: WranglerConfig, env: string | null | undefined): string | undefined {
   const top = readDeployment(config, null);
   const accountId = top.ok ? top.data.effective.account_id : undefined;
-  const reconciled = env === undefined ? listDeployments(config).filter((deployment) => deployment.env !== LOCAL_ENVIRONMENT) : [];
+  const reconciled = env === undefined ? listDeployments(config).filter((deployment) => !isLocalEnvironment(deployment.env)) : [];
   const named = env === undefined ? [] : [readDeployment(config, env)].flatMap((read) => (read.ok ? [read.data] : []));
   const differing = [...reconciled, ...named]
     .filter((deployment) => deployment.env !== null && deployment.effective.account_id !== accountId)
@@ -330,10 +330,10 @@ function syncAccountId(config: WranglerConfig, env: string | null | undefined): 
 }
 
 function refuseLocalEnvironment(env: string | null | undefined): void {
-  if (env !== LOCAL_ENVIRONMENT) return;
+  if (!isLocalEnvironment(env)) return;
   throw new CliError(
     "invalid-args",
-    `\`${LOCAL_ENVIRONMENT}\` is local and never provisioned remotely; run \`forge cf dev\` for it, or drop --env to reconcile production`,
+    `\`${env}\` is local and never provisioned remotely; run \`forge cf dev${env === TEST_ENVIRONMENT ? " --tests" : ""}\` for it, or drop --env to reconcile production`,
   );
 }
 

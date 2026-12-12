@@ -2745,7 +2745,8 @@ describe("an emailed-code lock and its unlock link, driven through the mount ove
       "http://localhost",
     );
     const spentHtml = await spent.text();
-    const garbage = await (await holder.get("/auth/unlock?token=bm90LWEtbGluaw")).text();
+    const garbageRes = await holder.get("/auth/unlock?token=bm90LWEtbGluaw");
+    const garbage = await garbageRes.text();
     await scene.settle();
     const told = scene.sent.slice(before).map((message) => message.kind);
     scene.advance(COOLDOWN_MS);
@@ -2758,18 +2759,31 @@ describe("an emailed-code lock and its unlock link, driven through the mount ove
         elementsOf(spentHtml, "div", 'data-ref="unlock-refused"').length,
         elementsOf(spentHtml, "form", 'data-slot="form"').length,
       ],
-      garbage: [elementsOf(garbage, "div", 'data-ref="unlock-refused"').length, elementsOf(garbage, "form", 'data-slot="form"').length],
+      garbage: [
+        garbageRes.status,
+        elementsOf(garbage, "div", 'data-ref="unlock-refused"').length,
+        elementsOf(garbage, "form", 'data-slot="form"').length,
+      ],
       told,
       next: mailsTo(scene.sent, LOCKED_ID).at(-1)?.kind,
-    }).toEqual({ page: { status: 200, title: "Sign in" }, spent: [422, 1, 0], garbage: [1, 0], told: [], next: "otp" });
+    }).toEqual({ page: { status: 200, title: "Sign in" }, spent: [422, 1, 0], garbage: [422, 1, 0], told: [], next: "otp" });
   });
 
-  it("refuses a link opened past its lifetime", async () => {
+  const refusedPage = async (res: Response) => {
+    const html = await res.text();
+    return [res.status, elementsOf(html, "div", 'data-ref="unlock-refused"').length, elementsOf(html, "form", 'data-slot="form"').length];
+  };
+
+  it("refuses a link opened past its lifetime with 422 and no form", async () => {
     const scene = lockScene();
     const { url } = await lockThroughThePage(scene, LOCKED_ID);
     scene.advance(AUTH_OTP_UNLOCK_TTL_MS);
-    const html = await (await scene.browser().get(new URL(url).pathname)).text();
-    expect([elementsOf(html, "div", 'data-ref="unlock-refused"').length, elementsOf(html, "form", 'data-slot="form"').length]).toEqual([1, 0]);
+    expect(await refusedPage(await scene.browser().get(pathAndQuery(url)))).toEqual([422, 1, 0]);
+  });
+
+  it("refuses the page opened with no token with 422 and no form", async () => {
+    const scene = lockScene();
+    expect(await refusedPage(await scene.browser().get("/auth/unlock"))).toEqual([422, 1, 0]);
   });
 
   it("refuses the button pressed from another origin, clearing nothing, and admits the same press from this one", async () => {
@@ -2992,7 +3006,7 @@ describe("an address change and its confirmation links, driven through the mount
       mails: scene.sent.filter((message) => message.kind === "email-change").length,
       row: await rowOf(OWNER_ID),
     }).toEqual({
-      lapsed: { status: 200, token: "", refused: "This link can&#39;t be used" },
+      lapsed: { status: 422, token: "", refused: "This link can&#39;t be used" },
       posted: { status: 422, answer: "email-change-refused", title: "This link can&#39;t be used" },
       mails: 1,
       row: { email: addressOf(OWNER_ID), email_verified_at: START },
@@ -3025,12 +3039,12 @@ describe("an address change and its confirmation links, driven through the mount
     const answers = [];
     for (let at = 0; at < 3; at++) {
       const res = await holder.get("/account/email-change/confirm");
-      answers.push({ status: res.status, refused: res.status === 200 ? "" : await res.text() });
+      answers.push({ status: res.status, refused: res.status === 429 ? await res.text() : "" });
     }
     expect({ answers, keys }).toEqual({
       answers: [
-        { status: 200, refused: "" },
-        { status: 200, refused: "" },
+        { status: 422, refused: "" },
+        { status: 422, refused: "" },
         { status: 429, refused: "Too many requests. Please try again later." },
       ],
       keys: ["visitor:/account/email-change/confirm", "visitor:/account/email-change/confirm", "visitor:/account/email-change/confirm"],

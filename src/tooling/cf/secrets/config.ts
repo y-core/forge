@@ -1,12 +1,9 @@
 import { listSecretBindingNames } from "../../../config/secrets";
 import type { SecretDefinitions } from "../../../config/types";
-import { listDeployments } from "../config/environment";
+import { isLocalEnvironment, listDeployments } from "../config/environment";
 import type { ResolvedDeployment } from "../config/types";
 import type { WranglerConfig, WranglerEnvironmentConfig } from "../types";
 import type { SecretsConfigProblem, ServedSecrets } from "./types";
-
-/** The environment served by `forge cf dev` alone. @internal */
-export const LOCAL_ENVIRONMENT = "dev";
 
 /** Whether a value is one a root's selector may hold: the slot it names. @internal */
 export function isSelectorValue(value: unknown): value is "A" | "B" {
@@ -64,7 +61,7 @@ export function assessSecretsConfig(config: WranglerConfig, definitions: SecretD
     const block: SecretsConfigProblem[] =
       effective.secrets === undefined
         ? [{ kind: "no-secrets-block", prefix }]
-        : requiredProblems(prefix, requiredList(effective.secrets), definitions, env === LOCAL_ENVIRONMENT);
+        : requiredProblems(prefix, requiredList(effective.secrets), definitions, isLocalEnvironment(env));
     return [...block, ...varProblems(prefix, vars, definitions)];
   });
 }
@@ -81,19 +78,19 @@ function isBlock(value: unknown): value is WranglerEnvironmentConfig {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-/** The config with every block's `secrets.required` set to the declared required names in order, `env.dev`'s followed by the optional ones, and each missing selector added as `"A"`; no var is removed. @internal */
+/** The config with every block's `secrets.required` set to the declared required names in order, each local block's (`env.dev`, `env.test`) followed by the optional ones, and each missing selector added as `"A"`; no var is removed. @internal */
 export function repairSecretsConfig(config: WranglerConfig, definitions: SecretDefinitions): WranglerConfig {
   const fixed = fixBlock(config, definitions, false) as WranglerConfig;
   if (config.env === undefined) return fixed;
   const env = Object.fromEntries(
-    Object.entries(config.env).map(([name, block]) => [name, isBlock(block) ? fixBlock(block, definitions, name === LOCAL_ENVIRONMENT) : block]),
+    Object.entries(config.env).map(([name, block]) => [name, isBlock(block) ? fixBlock(block, definitions, isLocalEnvironment(name)) : block]),
   );
   return { ...fixed, env };
 }
 
-/** The secret names the block `forge cf dev` serves would bind from its environment, and whether that block is the local `env.dev`. @internal */
+/** The secret names the block `forge cf dev` serves would bind from its environment, and whether that block is the local `env.dev` or `env.test`. @internal */
 export function readServedSecrets(config: WranglerConfig, served: ResolvedDeployment): ServedSecrets {
-  return { required: new Set(requiredList(served.effective.secrets)), local: served.env === LOCAL_ENVIRONMENT && config.env !== undefined };
+  return { required: new Set(requiredList(served.effective.secrets)), local: isLocalEnvironment(served.env) && config.env !== undefined };
 }
 
 function withSelector(block: WranglerEnvironmentConfig, selector: string, to: "A" | "B"): WranglerEnvironmentConfig {
@@ -139,4 +136,36 @@ export function describeSecretsProblem(problem: SecretsConfigProblem): string {
     case "var-shadows-secret":
       return `${at} declares \`${problem.name}\` in \`vars\`, which Cloudflare would write over the secret of that name`;
   }
+}
+
+/** The other way to settle a `secrets.required` problem, which also reconciles the Cloudflare account. @internal */
+export const SECRETS_SYNC_ALTERNATIVE =
+  "or run `forge cf sync --commit`, which writes `secrets.required` into the config and also reconciles the Cloudflare account";
+
+function describeSecretsFix(problem: SecretsConfigProblem): string {
+  const at = where(problem.prefix);
+  switch (problem.kind) {
+    case "no-secrets-block":
+      return isLocalEnvironment(problem.prefix.slice("env.".length, -1))
+        ? `give ${at} a \`secrets\` block whose \`required\` lists every declared secret, the optional ones included`
+        : `give ${at} a \`secrets\` block whose \`required\` lists every declared secret not marked optional`;
+    case "unrequired":
+      return `add \`${problem.name}\` to ${at}'s \`secrets.required\``;
+    case "undeclared":
+      return `remove \`${problem.name}\` from ${at}'s \`secrets.required\`, or declare it`;
+    case "optional-required":
+      return `remove \`${problem.name}\` from ${at}'s \`secrets.required\``;
+    case "missing-slot":
+      return `add \`${problem.slot}\` to ${at}'s \`secrets.required\``;
+    case "bad-selector":
+      return `set ${at}'s var \`${problem.selector}\` to "A" or "B"`;
+    case "var-shadows-secret":
+      return `remove \`${problem.name}\` from ${at}'s \`vars\`: Cloudflare deletes a secret when a var takes its name`;
+  }
+}
+
+/** The hand edit that settles one problem, and `forge cf sync --commit` beside it only for a `secrets.required` problem, never a var or a selector. @internal */
+export function describeSecretsRemedy(problem: SecretsConfigProblem): string {
+  const edit = describeSecretsFix(problem);
+  return problem.kind === "var-shadows-secret" || problem.kind === "bad-selector" ? edit : `${edit}; ${SECRETS_SYNC_ALTERNATIVE}`;
 }

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { unstable_readConfig } from "wrangler";
 
 import type { WranglerConfig } from "../types";
-import { ENVIRONMENT_INHERITANCE, listDeployments, readDeployment } from "./environment";
+import { declaresEnvironment, ENVIRONMENT_INHERITANCE, isLocalEnvironment, listDeployments, readDeployment } from "./environment";
 import type { DeploymentKey, EnvironmentInheritance, ResolvedDeployment } from "./types";
 
 const roots: string[] = [];
@@ -200,5 +200,26 @@ describe("listDeployments", () => {
   it("reads the top level, then each declared environment in declared order", () => {
     const config: WranglerConfig = { name: "app", env: { zeta: {}, alpha: {} } };
     expect(listDeployments(config).map((deployment) => deployment.env)).toEqual([null, "zeta", "alpha"]);
+  });
+});
+
+describe("isLocalEnvironment", () => {
+  it.each(["dev", "test"])("holds %s local", (env) => {
+    expect(isLocalEnvironment(env)).toBe(true);
+  });
+
+  it.each(["production", "Test", null, undefined])("holds %p deployable", (env) => {
+    expect(isLocalEnvironment(env)).toBe(false);
+  });
+});
+
+describe("declaresEnvironment", () => {
+  it.each<{ name: string; config: WranglerConfig; env: string; expected: boolean }>([
+    { name: "an own env.test", config: { name: "app", env: { test: {} } }, env: "test", expected: true },
+    { name: "no env table", config: { name: "app" }, env: "test", expected: false },
+    { name: "an env table without test", config: { name: "app", env: { dev: {} } }, env: "test", expected: false },
+    { name: "a prototype member", config: { name: "app", env: { dev: {} } }, env: "toString", expected: false },
+  ])("answers $expected for $name", ({ config, env, expected }) => {
+    expect(declaresEnvironment(config, env)).toBe(expected);
   });
 });

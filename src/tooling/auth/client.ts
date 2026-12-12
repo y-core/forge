@@ -3,21 +3,28 @@ import {
   CLIENT_ROLE_MAX,
   CLIENT_URI_MAX,
   CLIENT_URIS_MAX,
+  checkClientAccess,
   checkClientName,
+  checkClientRegistration,
   checkClientUris,
-  isClientAccessPolicy,
   isClientRole,
   isClientSlug,
 } from "../../auth/clients/registration";
 import { CLIENT_SECRET_BYTES, generateClientSecret, hashClientSecret } from "../../auth/clients/secret";
-import { AUTH_UUID_SHAPE } from "../../auth/config";
+import type {
+  ClientAccessInput,
+  ClientAccessReason,
+  ClientNameReason,
+  ClientRegistrationRefusal,
+  ClientUrisReason,
+  ClientUrisRefusal,
+} from "../../auth/clients/types";
 import { createAuthClientStore, isSameClientAccess, isSameUriList } from "../../auth/issuer/stores/clients";
 import { createAuthClientGrantStore } from "../../auth/issuer/stores/grants";
 import type { AuthClient, AuthClientAccess, AuthClientStore, AuthClientUris } from "../../auth/issuer/types";
 import { normalizeEmail } from "../../auth/stores/email";
 import { createUserStore } from "../../auth/stores/users";
 import type { AuthStoreResult } from "../../auth/types";
-import { base64urlDecodeCanonicalOrNull } from "../../crypto/primitives/base64";
 import { ok } from "../../result/result";
 import type { Result } from "../../result/types";
 import { CliError } from "../cli/errors";
@@ -38,18 +45,13 @@ function external(message: string): never {
   throw new CliError("external", message);
 }
 
-/** Refuses a slug that is not lowercase letters, digits and inner hyphens, at most 64 characters. @internal */
-export function assertClientSlug(slug: string): void {
-  if (!isClientSlug(slug))
-    refuse(`${JSON.stringify(slug)} is not a client slug: lowercase letters, digits and inner hyphens, at most 64 characters`);
+function refuseClientSlug(slug: string): never {
+  return refuse(`${JSON.stringify(slug)} is not a client slug: lowercase letters, digits and inner hyphens, at most 64 characters`);
 }
 
-/** Refuses a URI list that is empty when `required` or breaks a client URI limit. @internal */
-export function assertClientUris(flag: string, uris: readonly string[], required: boolean): void {
-  const checked = checkClientUris(uris, required);
-  if (checked.ok) return;
-  const { reason, uri } = checked.error;
-  const refusals: Record<typeof reason, string> = {
+function refuseClientUris(flag: string, uris: readonly string[], refusal: ClientUrisRefusal): never {
+  const { uri } = refusal;
+  const refusals: Record<ClientUrisReason, string> = {
     missing: `name at least one ${flag}`,
     "too-many": `name at most ${CLIENT_URIS_MAX} ${flag}s; ${uris.length} were named`,
     "too-long": `${flag} ${uri} is longer than ${CLIENT_URI_MAX} characters`,
@@ -57,34 +59,46 @@ export function assertClientUris(flag: string, uris: readonly string[], required
     malformed: `${flag} ${uri} is not an absolute URI without a fragment or userinfo`,
     repeated: `${flag} ${uri} is named twice`,
   };
-  refuse(refusals[reason]);
+  return refuse(refusals[refusal.reason]);
+}
+
+function refuseClientName(reason: ClientNameReason): never {
+  return refuse(
+    reason === "empty" ? "--name is empty; name the app as the access-denied view shows it" : `--name is longer than ${CLIENT_NAME_MAX} characters`,
+  );
+}
+
+function refuseClientAccess(access: ClientAccessInput, reason: ClientAccessReason): never {
+  const refusals: Record<ClientAccessReason, string> = {
+    "unknown-policy": `--policy ${JSON.stringify(access.policy)} is neither open nor invite`,
+    "role-without-open": "--default-role is granted only by an open client; drop it, or pass --policy open",
+    "open-without-role": "--policy open needs --default-role, the role an account is granted the first time it signs in",
+    "malformed-role": `--default-role ${JSON.stringify(access.defaultRole)} is not a role: 1 to ${CLIENT_ROLE_MAX} lowercase letters, digits, dashes and underscores, starting with a letter`,
+  };
+  return refuse(refusals[reason]);
+}
+
+/** Refuses a slug that is not lowercase letters, digits and inner hyphens, at most 64 characters. @internal */
+export function assertClientSlug(slug: string): void {
+  if (!isClientSlug(slug)) refuseClientSlug(slug);
+}
+
+/** Refuses a URI list that is empty when `required` or breaks a client URI limit. @internal */
+export function assertClientUris(flag: string, uris: readonly string[], required: boolean): void {
+  const checked = checkClientUris(uris, required);
+  if (!checked.ok) refuseClientUris(flag, uris, checked.error);
 }
 
 /** Refuses a display name that is empty or longer than `CLIENT_NAME_MAX` characters. @internal */
 export function assertClientName(name: string): void {
   const checked = checkClientName(name);
-  if (checked.ok) return;
-  refuse(
-    checked.error === "empty"
-      ? "--name is empty; name the app as the access-denied view shows it"
-      : `--name is longer than ${CLIENT_NAME_MAX} characters`,
-  );
+  if (!checked.ok) refuseClientName(checked.error);
 }
 
-/** Refuses a policy that is neither `open` nor `invite`, a default role beside `invite`, `open` without one, or a role `isClientRole` refuses. @internal */
+/** Refuses an access policy and default role `checkClientAccess` refuses. @internal */
 export function assertClientAccess(policy: string, defaultRole: string | undefined): void {
-  if (!isClientAccessPolicy(policy)) refuse(`--policy ${JSON.stringify(policy)} is neither open nor invite`);
-  if (policy === "invite" && defaultRole !== undefined) {
-    refuse("--default-role is granted only by an open client; drop it, or pass --policy open");
-  }
-  if (policy === "open" && defaultRole === undefined) {
-    refuse("--policy open needs --default-role, the role an account is granted the first time it signs in");
-  }
-  if (defaultRole !== undefined && !isClientRole(defaultRole)) {
-    refuse(
-      `--default-role ${JSON.stringify(defaultRole)} is not a role: 1 to ${CLIENT_ROLE_MAX} lowercase letters, digits, dashes and underscores, starting with a letter`,
-    );
-  }
+  const checked = checkClientAccess({ policy, defaultRole });
+  if (!checked.ok) refuseClientAccess({ policy, defaultRole }, checked.error);
 }
 
 function readClientAccess(access: { policy: string; defaultRole: string | undefined }): AuthClientAccess {
@@ -121,12 +135,29 @@ function assertMatched(matched: Result<boolean, Error>, what: string, run: DbRun
   if (!matched.data) external(`${what} on ${describeDbLocation(run)} matched no row; the client went while this ran`);
 }
 
-function assertRegistrable(registration: ClientRegistration): void {
-  assertClientSlug(registration.slug);
-  assertClientName(registration.name);
-  assertClientUris("--redirect-uri", registration.redirectUris, true);
-  assertClientUris("--post-logout-uri", registration.postLogoutUris, false);
-  assertClientAccess(registration.policy, registration.defaultRole);
+const CLIENT_URI_FLAGS = { redirectUris: "--redirect-uri", postLogoutUris: "--post-logout-uri" } as const;
+
+function refuseRegistration(registration: ClientRegistration, refusal: ClientRegistrationRefusal): never {
+  switch (refusal.field) {
+    case "slug":
+      return refuseClientSlug(registration.slug);
+    case "name":
+      return refuseClientName(refusal.reason);
+    case "redirectUris":
+    case "postLogoutUris":
+      return refuseClientUris(CLIENT_URI_FLAGS[refusal.field], registration[refusal.field], refusal);
+    case "access":
+      return refuseClientAccess(registration, refusal.reason);
+    case "id":
+      return refuse(`--id ${JSON.stringify(registration.id)} is not a UUID such as 0190a5c2-7b1e-7c3d-8e4f-5a6b7c8d9e0f`);
+    case "secret":
+      return refuse(`the client secret piped in is not the unpadded base64url of ${CLIENT_SECRET_BYTES} bytes`);
+  }
+}
+
+function assertRegistrable(registration: ClientRegistration, secret?: string): void {
+  const checked = checkClientRegistration({ ...registration, secret });
+  if (!checked.ok) refuseRegistration(registration, checked.error);
 }
 
 async function assertSlugFree(store: AuthClientStore, slug: string, run: DbRunContext): Promise<void> {
@@ -173,13 +204,7 @@ export async function addClient(
 
 /** Registers a client on the tests state under the id and secret given, delivering the secret nowhere. @internal */
 export async function addTestsClient(run: DbRunContext, registration: ClientRegistration, secret: string): Promise<ClientReport> {
-  assertRegistrable(registration);
-  if (registration.id !== undefined && !AUTH_UUID_SHAPE.test(registration.id)) {
-    refuse(`--id ${JSON.stringify(registration.id)} is not a UUID such as 0190a5c2-7b1e-7c3d-8e4f-5a6b7c8d9e0f`);
-  }
-  if (base64urlDecodeCanonicalOrNull(secret)?.byteLength !== CLIENT_SECRET_BYTES) {
-    refuse(`the client secret piped in is not the unpadded base64url of ${CLIENT_SECRET_BYTES} bytes`);
-  }
+  assertRegistrable(registration, secret);
   const store = await openAuthClientStore(run);
   await assertSlugFree(store, registration.slug, run);
   const created = await registerClient(store, registration, await hashClientSecret(secret), run);

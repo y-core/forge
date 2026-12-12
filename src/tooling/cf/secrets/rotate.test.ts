@@ -906,6 +906,13 @@ describe("forge cf secret rotate --env — refused before any write, in order", 
         "Error: `env.staging` does not list `APP_KEY_B`, a slot of the key root `APP_KEY`, in `secrets.required`; run `forge cf sync --commit`",
     },
     {
+      case: "the local test environment, before any credential read",
+      argv: ["APP_KEY", "--env", "test"],
+      env: {},
+      message:
+        "Error: `test` is served only by `forge cf dev --tests` and never deployed; name a deployed environment with --env, or drop it for the top level",
+    },
+    {
       case: "unset credentials, naming the Workers Scripts Edit scope",
       argv: ["APP_KEY", "--env", "staging"],
       env: {},

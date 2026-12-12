@@ -9,9 +9,9 @@ import { CliError } from "../../cli/errors";
 import { runUnchecked } from "../../cli/proc";
 import type { CliContext, CommandBase, SpawnSync } from "../../cli/types";
 import { stylePlain } from "../../term/color";
-import { readDeployment } from "../config/environment";
+import { declaresEnvironment, readDeployment, TEST_ENVIRONMENT } from "../config/environment";
 import type { ResolvedDeployment, WranglerDeployment } from "../config/types";
-import { describeSecretsProblem, assessSecretsConfig, readServedSecrets } from "../secrets/config";
+import { describeSecretsProblem, describeSecretsRemedy, assessSecretsConfig, readServedSecrets } from "../secrets/config";
 import { loadSecretDeclaration } from "../secrets/declaration";
 import { emptyEnvFile } from "../secrets/env-file";
 import { loadFixtureEnv } from "../secrets/fixture-env";
@@ -29,7 +29,7 @@ const DEV_FLAGS = {
   tests: {
     type: "boolean" as const,
     description:
-      "Serve the tests profile: the committed secrets.fixtures.ts values instead of .forge/secrets, reading and writing nothing there, on port 8788 with no live reload and no interactive prompt, on a state directory cleared first",
+      "Serve the tests profile: `env.test` with the committed secrets.fixtures.ts values instead of .forge/secrets, reading and writing nothing there, on port 8788 with no live reload and no interactive prompt, on a state directory cleared first",
   },
   secrets: {
     type: "string" as const,
@@ -111,10 +111,7 @@ function clearState(configDir: string, persistTo: string): void {
 function refuseConfigDrift(config: WranglerConfig, definitions: SecretDefinitions, prefix: string): void {
   const problems = assessSecretsConfig(config, definitions).filter((problem) => problem.prefix === prefix);
   if (problems.length === 0) return;
-  throw new CliError(
-    "invalid-args",
-    [...problems.map(describeSecretsProblem), "run `forge cf sync --commit` to fix the wrangler config"].join("\n"),
-  );
+  throw new CliError("invalid-args", problems.map((problem) => `${describeSecretsProblem(problem)}: ${describeSecretsRemedy(problem)}`).join("\n"));
 }
 
 interface SecretsInput {
@@ -180,6 +177,12 @@ export function resolveServedProfile(
   const settings = readDevSettings(configDir, override.port === undefined ? {} : { [name]: override.port });
   if (!settings.ok) throw new CliError("invalid-args", describeDevSettingsProblem(settings.error));
   const profile = buildDevProfile(name, settings.data, override);
+  if (name === "tests" && !declaresEnvironment(config, TEST_ENVIRONMENT)) {
+    throw new CliError(
+      "invalid-args",
+      "`forge cf dev --tests` serves `env.test`, which the wrangler config does not declare: declare `env.test` with the bindings and `vars` a test run needs, each root's selector among them, and a `secrets.required` listing every declared secret, the optional ones included",
+    );
+  }
   const served = readDeployment(config, profile.env);
   if (!served.ok) {
     throw new CliError(
@@ -195,7 +198,7 @@ export function createDevCommand(spawn?: SpawnSync, cwd?: string): CommandBase {
   return createCommand({
     name: "dev",
     description:
-      "Run `wrangler dev` with forge's development modules armed and the app's secrets passed in its env: generated key roots and provided values from .forge/secrets, or the committed fixtures under --tests. It serves the dev profile (env dev on https://127.0.0.1:8787, live reload on, state in .wrangler/state) or, under --tests, the tests profile (env dev on https://127.0.0.1:8788, live reload and wrangler's interactive prompt off, state in .wrangler/test-state cleared first), with SITE_ORIGIN set to the served origin, or to the profile's `origin` where a proxy or tunnel serves the app on another https origin. .forge/settings.json overrides either profile and --ip, --port and --origin override the served one for a run, and the define reaches only the app's Worker, never a `with` one. Refuses to start while the wrangler config disagrees with the secrets declaration or a required local value is missing, printing what `forge cf secret status` prints. It takes only its own flags and passes wrangler no other argument",
+      "Run `wrangler dev` with forge's development modules armed and the app's secrets passed in its env: generated key roots and provided values from .forge/secrets, or the committed fixtures under --tests. It serves the dev profile (env dev on https://127.0.0.1:8787, live reload on, state in .wrangler/state) or, under --tests, the tests profile (env test on https://127.0.0.1:8788, live reload and wrangler's interactive prompt off, state in .wrangler/test-state cleared first), with SITE_ORIGIN set to the served origin, or to the profile's `origin` where a proxy or tunnel serves the app on another https origin. .forge/settings.json overrides either profile's address, state and `with`, and the dev profile's env and vars. --ip, --port and --origin override the served one for a run, and the define reaches only the app's Worker, never a `with` one. Refuses to start while the wrangler config disagrees with the secrets declaration or a required local value is missing, printing what `forge cf secret status` prints. It takes only its own flags and passes wrangler no other argument",
     flags: DEV_FLAGS,
     args: { kind: "none" },
     async run(_args, flags, ctx) {

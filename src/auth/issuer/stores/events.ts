@@ -98,6 +98,7 @@ export async function purgeAuthClientEvents(
   const floor = deriveUuidv7Floor(Math.max(0, at - eventTtlMs + 1));
   const purged = await purgeAuthStep(db, {
     table: "clientEvents",
+    operation: "clientEvents.purge",
     rows: AUTH_PURGE_STEP_ROWS,
     statement: (limit) =>
       sql`DELETE FROM auth_client_events WHERE rowid IN (SELECT rowid FROM auth_client_events WHERE id < ${floor} ORDER BY id LIMIT ${limit}) RETURNING rowid`,

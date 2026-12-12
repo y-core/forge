@@ -332,6 +332,48 @@ It takes the same options as `createFakeD1`. A `rowsWritten` you supply is asked
 
 ---
 
+## Registering a client in a workerd spec
+
+`registerTestAuthClient` registers an app with the auth host, as `forge auth client add` does, and returns its `id` and plaintext `secret`. Pass
+it the auth host's D1 binding and the client as `AuthClientInput` states it, with a plaintext `secret` in place of the hash. A workerd spec runs
+under node, so it imports the prebuilt `@y-core/forge/testing/auth-client`; a `bun test` suite imports the same function from this barrel.
+
+The app Worker reads its secret when the harness starts, before the client exists. Choose the secret yourself, serve the app with it over https,
+since a client's URIs must be https, and pass it to `registerTestAuthClient`. Then bind the returned `id` with `setVars`:
+
+```ts
+import { registerTestAuthClient } from "@y-core/forge/testing/auth-client";
+import { serveWorker } from "@y-core/forge/testing/harness";
+
+const CLIENT_SECRET = "Ym9va3MtZml4dHVyZS1jbGllbnQtc2VjcmV0LTMyYnk";
+
+const served = await serveWorker({
+  config: "./wrangler.jsonc",
+  protocol: "https",
+  secrets: { AUTH_CLIENT_SECRET: CLIENT_SECRET },
+  with: [{ config: "../auth-worker/wrangler.jsonc" }],
+});
+const auth = served.harness.getWorker<{ DB: D1Database }>("auth-worker");
+await auth.applyD1Migrations("DB");
+const client = await registerTestAuthClient((await auth.getEnv()).DB, {
+  slug: "books",
+  name: "Books",
+  redirectUris: [`${served.origin}/auth/callback`],
+  postLogoutUris: [`${served.origin}/`],
+  access: { policy: "invite" },
+  secret: CLIENT_SECRET,
+});
+await served.setVars({ books: { AUTH_CLIENT_ID: client.id } });
+```
+
+Leave out `secret` when no Worker needs to know it in advance, and a fresh one is generated. `registerTestAuthClient` refuses what
+`forge auth client add --tests` refuses, before it writes anything: a bad `slug` or `name`, a redirect or post-logout URI that is not https or is
+malformed, an `access` policy and default role that do not pair, an `id` that is not a UUID, and a `secret` that is not 32 bytes as canonical
+base64url. Each throws an `Error` whose message names the field and the reason. If the store refuses the client, for example because its `slug` is
+taken, it throws the store's `AuthStoreError`.
+
+---
+
 ## Standing in for the auth host's back channel
 
 `createFakeAuthBackChannel` is the auth host's back channel for an app in central mode: hand its `binding` to the relying kit, and a sign-in
@@ -401,6 +443,32 @@ await page.getByLabel("Verification code").fill(totp.current);
 
 Enroll with `previous` and step up with `current`. Forge's authenticator-app factor accepts one step of drift and refuses a step it has already
 seen, so this order passes both prompts without waiting for the clock to move on.
+
+---
+
+## Driving a passkey prompt in Chromium
+
+`addVirtualAuthenticator` attaches a virtual authenticator to a Playwright page, so a spec can enroll a passkey and use it without a device. Import
+it from `@y-core/forge/testing/webauthn`, a prebuilt node subpath that is not on this barrel. Its types come from `@playwright/test`, an optional
+peer ([`TEST_RUNNERS.md`][tr-7f] §7f).
+
+```ts
+import { expect, test } from "@playwright/test";
+import { addVirtualAuthenticator } from "@y-core/forge/testing/webauthn";
+
+test("enrolls a passkey", async ({ page }) => {
+  const { session, authenticatorId } = await addVirtualAuthenticator(page);
+  // … drive the enrollment, then read what the authenticator holds:
+  const { credentials } = await session.send("WebAuthn.getCredentials", { authenticatorId });
+  expect(credentials).toHaveLength(1);
+});
+```
+
+The authenticator is a resident, user-verifying CTAP2 platform key. Pass `{ prf: true }` to add the PRF extension. Use the returned `session` and
+`authenticatorId` for any later `WebAuthn.*` call.
+
+It runs in Chromium only, because Firefox and WebKit expose no CDP WebAuthn domain. Keep a passkey spec out of the cross-engine subset
+([`TEST_RUNNERS.md`][tr-1g] §1g).
 
 ---
 
@@ -726,6 +794,7 @@ a value to survive a round trip through an unmodeled table, hand the code a stor
 [t-5c]: ../../warden/canon/libs/TESTING.md#5c-no-mocking-of-security-primitives
 [tr-1b]: ../../docs/TEST_RUNNERS.md#1b-custom-buntest-stub--no-bun-types
 [tr-1f]: ../../docs/TEST_RUNNERS.md#1f-the-workerd-set
+[tr-1g]: ../../docs/TEST_RUNNERS.md#1g-the-cross-engine-subset
 [tr-3c]: ../../docs/TEST_RUNNERS.md#3c-render-once-assert-once
 [tr-5a]: ../../docs/TEST_RUNNERS.md#5a-both-pass-and-fail-cases-required
 [tr-7]: ../../docs/TEST_RUNNERS.md#7-testing-namespace-utilities-y-coreforgetesting

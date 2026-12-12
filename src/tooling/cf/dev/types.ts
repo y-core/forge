@@ -1,24 +1,27 @@
 import type { CfCredentialEnv } from "../types";
 
-/** The profiles `forge cf dev` serves: `dev`, and `tests` under `--tests`. @internal */
+/** The profiles `forge cf dev` serves: `dev`, and `tests` under `--tests`, serving `env.test`. @internal */
 export type DevProfileName = "dev" | "tests";
 
-interface DevSettingsSection {
-  readonly env?: string | undefined;
+interface ProfileSettingsSection {
   readonly port?: number | undefined;
   readonly ip?: string | undefined;
   readonly liveReload?: boolean | undefined;
   readonly persistTo?: string | undefined;
   readonly with?: readonly string[] | undefined;
-  readonly vars?: Readonly<Record<string, string>> | undefined;
   /** The public https origin the browser uses, as normalized `URL.origin`; the served `https://ip:port` when absent. */
   readonly origin?: string | undefined;
+}
+
+interface DevSettingsSection extends ProfileSettingsSection {
+  readonly env?: string | undefined;
+  readonly vars?: Readonly<Record<string, string>> | undefined;
 }
 
 /** `.forge/settings.json` as read: an optional section per profile. @internal */
 export interface DevSettings {
   readonly dev?: DevSettingsSection | undefined;
-  readonly tests?: DevSettingsSection | undefined;
+  readonly tests?: ProfileSettingsSection | undefined;
 }
 
 /** What `forge cf dev` serves a profile with: forge's defaults under the developer's settings, and the public origin passed as `SITE_ORIGIN`. @internal */

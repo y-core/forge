@@ -11,15 +11,14 @@ import { describeCfFailure } from "../api/errors";
 import { CF_OPERATIONS } from "../api/operations";
 import type { CfApiClientError, CfClient } from "../api/types";
 import { resolveCfAuth } from "../auth";
-import { listDeployments, readDeployment } from "../config/environment";
+import { isLocalEnvironment, listDeployments, readDeployment, TEST_ENVIRONMENT } from "../config/environment";
 import type { ResolvedDeployment } from "../config/types";
 import type { CfCredentialEnv } from "../types";
 import type { WranglerConfig } from "../types";
-import { LOCAL_ENVIRONMENT } from "./config";
 import { loadSecretDeclaration } from "./declaration";
 import { generateSecret } from "./random";
 import { BUILD_DEPLOY_STEP, pruneFlag, assessRemoteSecrets } from "./status";
-import type { SecretsPlan, SecretsPlanRow, SecretsTarget, SecretStatusReport, SecretsWriteFailure } from "./types";
+import type { SecretsPlan, SecretsPlanRow, SecretsTarget, SecretsTargetError, SecretStatusReport, SecretsWriteFailure } from "./types";
 
 const SECRETS_BULK_MAX = 100;
 
@@ -41,16 +40,27 @@ function toTarget(config: WranglerConfig, deployment: ResolvedDeployment): Secre
   };
 }
 
-/** The deployed Workers a reconcile addresses: the one `env` names (`null` the top level), or every deployment but `dev` when `env` is undefined. @internal */
+/** The deployed Workers a reconcile addresses: the one `env` names (`null` the top level), or every deployment but the local `dev` and `test` when `env` is undefined. @internal */
 export function resolveSecretsTargets(
   config: WranglerConfig,
   env: string | null | undefined,
-): Result<readonly SecretsTarget[], "undeclared-environment"> {
+): Result<readonly SecretsTarget[], SecretsTargetError> {
   if (env === undefined) {
-    return ok(listDeployments(config).flatMap((deployment) => (deployment.env === LOCAL_ENVIRONMENT ? [] : [toTarget(config, deployment)])));
+    return ok(listDeployments(config).flatMap((deployment) => (isLocalEnvironment(deployment.env) ? [] : [toTarget(config, deployment)])));
   }
+  if (env === TEST_ENVIRONMENT) return err("test-environment");
   const read = readDeployment(config, env);
   return read.ok ? ok([toTarget(config, read.data)]) : err(read.error);
+}
+
+/** One line naming why `resolveSecretsTargets` named no deployed Worker for `env`. @internal */
+export function describeSecretsTargetError(env: string | null, error: SecretsTargetError): string {
+  switch (error) {
+    case "undeclared-environment":
+      return `\`${env}\` is not an environment the wrangler config declares`;
+    case "test-environment":
+      return "`test` is served only by `forge cf dev --tests` and never deployed; name a deployed environment with --env, or drop it for the top level";
+  }
 }
 
 /** The secret names a deployed Worker holds, or `null` when the Worker does not exist yet. @internal */
@@ -218,8 +228,9 @@ export async function readRemoteSecretStatus(input: {
   credentials: CfCredentialEnv;
 }): Promise<SecretStatusReport> {
   const targets = resolveSecretsTargets(input.config, input.env);
-  const target = targets.ok ? targets.data[0] : undefined;
-  if (target === undefined) throw new CliError("invalid-args", `\`${input.env}\` is not an environment the wrangler config declares`);
+  if (!targets.ok) throw new CliError("invalid-args", describeSecretsTargetError(input.env, targets.error));
+  const target = targets.data[0];
+  if (target === undefined) throw new CliError("invalid-args", describeSecretsTargetError(input.env, "undeclared-environment"));
   const auth = await resolveCfAuth({
     env: input.credentials,
     scope: WORKERS_SCRIPTS_READ_PERMISSION,

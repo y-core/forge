@@ -4,6 +4,7 @@ import { isAbsolute, join, normalize } from "node:path";
 import { err, ok } from "../../../result/result";
 import type { Result } from "../../../result/types";
 import { v } from "../../../validation/validation";
+import { DEV_ENVIRONMENT, TEST_ENVIRONMENT } from "../config/environment";
 import type {
   DevOverride,
   DevOverrideFlags,
@@ -29,8 +30,16 @@ const PORT_FLAG = /^[1-9]\d{0,4}$/;
 const MAX_PORT = 65535;
 
 const DEFAULTS: Record<DevProfileName, Omit<DevProfile, "name" | "with" | "vars" | "origin">> = {
-  dev: { env: "dev", ip: LOOPBACK, port: 8787, liveReload: true, interactive: true, persistTo: ".wrangler/state", clearState: false },
-  tests: { env: "dev", ip: LOOPBACK, port: 8788, liveReload: false, interactive: false, persistTo: ".wrangler/test-state", clearState: true },
+  dev: { env: DEV_ENVIRONMENT, ip: LOOPBACK, port: 8787, liveReload: true, interactive: true, persistTo: ".wrangler/state", clearState: false },
+  tests: {
+    env: TEST_ENVIRONMENT,
+    ip: LOOPBACK,
+    port: 8788,
+    liveReload: false,
+    interactive: false,
+    persistTo: ".wrangler/test-state",
+    clearState: true,
+  },
 };
 
 function isServableIp(ip: string): boolean {
@@ -67,28 +76,45 @@ const notArray = <T extends v.GenericSchema>(schema: T) =>
     schema,
   );
 
-const SectionSchema = notArray(
-  v.strictObject({
-    env: v.optional(v.pipe(v.string(), v.minLength(1))),
-    port: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(MAX_PORT))),
-    ip: v.optional(v.pipe(v.string(), v.check(isServableIp))),
-    liveReload: v.optional(v.boolean()),
-    persistTo: v.optional(v.pipe(v.string(), v.check(isStateDirectory))),
-    with: v.optional(v.array(v.pipe(v.string(), v.minLength(1)))),
-    vars: v.optional(notArray(v.record(v.pipe(v.string(), v.regex(BINDING_NAME)), v.string()))),
-    origin: v.optional(
-      v.pipe(
-        v.string(),
-        v.check(isHttpsOrigin),
-        v.transform((origin) => new URL(origin).origin),
-      ),
+const ProfileSectionShape = {
+  port: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(MAX_PORT))),
+  ip: v.optional(v.pipe(v.string(), v.check(isServableIp))),
+  liveReload: v.optional(v.boolean()),
+  persistTo: v.optional(v.pipe(v.string(), v.check(isStateDirectory))),
+  with: v.optional(v.array(v.pipe(v.string(), v.minLength(1)))),
+  origin: v.optional(
+    v.pipe(
+      v.string(),
+      v.check(isHttpsOrigin),
+      v.transform((origin) => new URL(origin).origin),
     ),
+  ),
+};
+
+const DevSectionSchema = notArray(
+  v.strictObject({
+    ...ProfileSectionShape,
+    env: v.optional(v.pipe(v.string(), v.minLength(1))),
+    vars: v.optional(notArray(v.record(v.pipe(v.string(), v.regex(BINDING_NAME)), v.string()))),
   }),
 );
 
+const TestsSectionSchema = notArray(v.strictObject(ProfileSectionShape));
+
 const DevSettingsSchema: v.GenericSchema<unknown, DevSettings> = notArray(
-  v.strictObject({ dev: v.optional(SectionSchema), tests: v.optional(SectionSchema) }),
+  v.strictObject({ dev: v.optional(DevSectionSchema), tests: v.optional(TestsSectionSchema) }),
 );
+
+const DEV_ONLY_KEYS: ReadonlyMap<string, string> = new Map([
+  [
+    "env",
+    "`tests.env` is not a setting: `forge cf dev --tests` serves `env.test` alone, so declare what a test run needs there in the wrangler config",
+  ],
+  [
+    "vars",
+    "`tests.vars` is not a setting: declare each var a test run needs under `env.test.vars` in the wrangler config, where every checkout and CI reads it",
+  ],
+]);
 
 const PHRASES: Readonly<Record<string, string>> = {
   env: "must be a non-empty string naming a wrangler environment",
@@ -105,8 +131,11 @@ function describeIssue(issue: v.BaseIssue<unknown>): string {
   const path = issue.path ?? [];
   const keys = path.map((item) => String(item.key));
   const at = `\`${keys.join(".")}\``;
-  if (path.at(-1)?.origin === "key")
+  if (path.at(-1)?.origin === "key") {
+    const devOnly = keys.length === 2 && keys[0] === "tests" ? DEV_ONLY_KEYS.get(keys[1] ?? "") : undefined;
+    if (devOnly !== undefined) return devOnly;
     return issue.type === "strict_object" ? `${at} is not a setting forge cf dev reads` : `${at} is not a binding name`;
+  }
   if (keys.length === 0) return "the file must be a JSON object whose keys are `dev` and `tests`";
   if (keys.length === 1) return `${at} must be an object of settings`;
   if (keys[1] === "vars" && keys.length === 3) return `${at} must be a string`;
@@ -198,13 +227,13 @@ export function describeDevSettingsProblem(problem: DevSettingsProblem): string 
 
 /** The profile `forge cf dev` serves: forge's defaults, overridden key by key by that section of the settings, then by the run's flags. @internal */
 export function buildDevProfile(name: DevProfileName, settings: DevSettings, override: DevOverride = {}): DevProfile {
-  const section = settings[name] ?? {};
+  const section: NonNullable<DevSettings["tests"]> = settings[name] ?? {};
   const base = DEFAULTS[name];
   const ip = override.ip ?? section.ip ?? base.ip;
   const port = override.port ?? section.port ?? base.port;
   return {
     name,
-    env: section.env ?? base.env,
+    env: name === "dev" ? (settings.dev?.env ?? base.env) : base.env,
     ip,
     port,
     liveReload: section.liveReload ?? base.liveReload,
@@ -212,7 +241,7 @@ export function buildDevProfile(name: DevProfileName, settings: DevSettings, ove
     persistTo: section.persistTo ?? base.persistTo,
     clearState: base.clearState,
     with: section.with ?? [],
-    vars: section.vars ?? {},
+    vars: name === "dev" ? (settings.dev?.vars ?? {}) : {},
     origin: override.origin ?? section.origin ?? `${LOCAL_PROTOCOL}://${ip === ANY_ADDRESS ? LOOPBACK : ip}:${port}`,
   };
 }

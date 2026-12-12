@@ -191,7 +191,7 @@ describe("purgeAuthClientEvents", () => {
     expect([await purgeAuthClientEvents(client, AT), db.calls.length]).toEqual([{ ok: true, data: { deleted: 8_000, complete: false } }, 8]);
   });
 
-  it("surfaces a D1 failure as an AuthStoreError rather than throwing into a scheduled handler", async () => {
-    expect(storeFailureOf(await purgeAuthClientEvents(createFakeFailingStoreClient(), AT))).toEqual(["unavailable", "ephemera.purge.clientEvents"]);
+  it("surfaces a D1 failure as a `clientEvents.purge` AuthStoreError, not an ephemera one, rather than throwing into a scheduled handler", async () => {
+    expect(storeFailureOf(await purgeAuthClientEvents(createFakeFailingStoreClient(), AT))).toEqual(["unavailable", "clientEvents.purge"]);
   });
 });

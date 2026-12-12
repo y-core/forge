@@ -84,8 +84,11 @@ forge's `tests` profile and the `tests` section of `.forge/settings.json` under 
 origin, `baseURL` is that origin, the one `forge cf dev --tests` passes as `SITE_ORIGIN`, so a check of the request's `Origin` against it
 passes. `port` stays the `tests.port` wrangler listens on.
 
-`forge cf dev --tests` serves the values in your committed `secrets.fixtures.ts` and reads nothing under `.forge/secrets/`, so a clean checkout runs
-the browser set with no setup, and no spec runs on a developer's own value.
+`forge cf dev --tests` serves the committed `env.test` of your wrangler config with the values in your committed `secrets.fixtures.ts`, and reads
+nothing under `.forge/secrets/`, so a clean checkout runs the browser set with no setup, and no spec runs on a developer's own value. Declare each
+var a spec needs under `env.test.vars`: the `tests` section of `.forge/settings.json` takes no `env` or `vars`, and the server takes no `--var`
+([`src/tooling/cf/README.md`][cf-fixtures]). The server starts on a state directory cleared first, so seed it after it starts, from a
+`globalSetup` that runs `forge db … --tests`.
 
 **A launch script that starts `wrangler dev` itself takes the same values from `loadFixtureEnv`**, exported by `@y-core/forge/tooling/cf`. It
 returns `env`, holding every fixture and each root's selector from the config's top-level `vars`, and `args`, an `--env-file` pair naming an empty

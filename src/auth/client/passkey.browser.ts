@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 import { render } from "../../testing/render";
+import { addVirtualAuthenticator } from "../../testing/webauthn";
 import { mount, SECURE_ORIGIN } from "../../ui/client/browser.fixture";
 import { ANNOUNCER_REGION_SLOTS } from "../../ui/contracts/announcer-contract";
 import { Announcer } from "../../ui/core/announcer";
@@ -16,7 +17,6 @@ import {
   PASSKEY_VERIFY_PATH_ATTR,
   PASSKEY_VERIFY_TOKEN_ATTR,
 } from "../passkey-contract";
-import { addVirtualAuthenticator } from "./authenticator.fixture";
 
 declare global {
   interface Window {

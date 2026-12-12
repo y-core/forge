@@ -51,6 +51,15 @@ function appRoot(): string {
   return root;
 }
 
+function testsAppRoot(): string {
+  const root = mkdtempSync(join(tmpdir(), "forge-db-migrate-"));
+  roots.push(root);
+  const { d1_databases } = JSON.parse(minimalWranglerConfig(root).text) as { d1_databases: unknown[] };
+  const config = minimalWranglerConfig(root, { env: { test: { d1_databases } } });
+  writeFileSync(config.path, config.text, "utf-8");
+  return root;
+}
+
 function wire(io: FakeDbIo, over: { recorded?: Record<string, unknown>[] } = {}): void {
   io.d1Rules.push(
     { match: (statement) => statement === RECORDED_CHECKSUM_SELECT, reply: () => over.recorded ?? (noTable() as never) },
@@ -214,7 +223,7 @@ describe("forge db migrate --tests", () => {
   const targetStates = (io: FakeDbIo) => [...new Set(io.d1Calls.filter((call) => !call.home.startsWith("scratch:")).map((call) => call.persistTo))];
 
   it("applies into the tests state forge cf dev --tests serves, never .wrangler/state", async () => {
-    const root = appRoot();
+    const root = testsAppRoot();
     const file = join(root, "config", "db", "migrations", "0001_init.sql");
     const io = createFakeDbIo({ [file]: fixedInit }, { now: fixedNow });
     wire(io);
@@ -226,7 +235,7 @@ describe("forge db migrate --tests", () => {
   });
 
   it("applies into the dev state without --tests", async () => {
-    const root = appRoot();
+    const root = testsAppRoot();
     const file = join(root, "config", "db", "migrations", "0001_init.sql");
     const io = createFakeDbIo({ [file]: fixedInit }, { now: fixedNow });
     wire(io);
@@ -237,7 +246,7 @@ describe("forge db migrate --tests", () => {
   });
 
   it("applies into the tests.persistTo .forge/settings.json names", async () => {
-    const root = appRoot();
+    const root = testsAppRoot();
     mkdirSync(join(root, ".forge"));
     writeFileSync(join(root, ".forge", "settings.json"), JSON.stringify({ tests: { persistTo: ".wrangler/e2e" } }));
     const file = join(root, "config", "db", "migrations", "0001_init.sql");
@@ -250,7 +259,7 @@ describe("forge db migrate --tests", () => {
   });
 
   it("reports the tests state's status under migrate status --tests", async () => {
-    const root = appRoot();
+    const root = testsAppRoot();
     const io = createFakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: fixedInit }, { now: fixedNow });
     wire(io);
 
@@ -263,7 +272,7 @@ describe("forge db migrate --tests", () => {
     ["--rehearse", ["--rehearse"]],
     ["--dump", ["--dump", "d1-backups/x/y.sql"]],
   ])("refuses %s beside --tests, touching no database", async (_flag, extra) => {
-    const root = appRoot();
+    const root = testsAppRoot();
     const io = createFakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: fixedInit }, { now: fixedNow });
     wire(io);
 
@@ -278,23 +287,22 @@ describe("forge db migrate --tests", () => {
     ]);
   });
 
-  it.each(["standby", "remote"])("refuses --tests with --target %s, touching no database", async (target) => {
-    const root = appRoot();
+  it.each([
+    ["standby", "--tests names the local database `forge cf dev --tests` serves; drop --target standby"],
+    ["remote", "--tests names the local database `forge cf dev --tests` serves; drop --target remote"],
+    ["preview", "--tests names the local database `forge cf dev --tests` serves; drop --target preview"],
+  ])("refuses --tests with --target %s, touching no database", async (target, message) => {
+    const root = testsAppRoot();
     const io = createFakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: fixedInit }, { now: fixedNow, homes: [REMOTE_HOME] });
     wire(io);
 
     const result = await drive(io, ["migrate", "--root", root, "--yes", "--tests", "--target", target]);
 
-    expect([result.code, result.err, io.d1Calls, io.restCalls]).toEqual([
-      1,
-      [`Error: --tests names the local database \`forge cf dev --tests\` serves; drop --target ${target}`],
-      [],
-      [],
-    ]);
+    expect([result.code, result.err, io.d1Calls, io.restCalls]).toEqual([1, [`Error: ${message}`], [], []]);
   });
 
   it("refuses a .forge/settings.json forge cf dev refuses, with its text, touching no database", async () => {
-    const root = appRoot();
+    const root = testsAppRoot();
     mkdirSync(join(root, ".forge"));
     writeFileSync(join(root, ".forge", "settings.json"), "{ not json");
     const io = createFakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: fixedInit }, { now: fixedNow });

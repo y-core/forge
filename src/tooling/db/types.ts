@@ -396,6 +396,8 @@ export interface DbConfigRequest {
   db?: string | undefined;
   env?: string | undefined;
   target: string;
+  /** Resolve `env.test`, the environment `forge cf dev --tests` serves; a config that does not declare it is refused. */
+  tests?: boolean | undefined;
 }
 
 /** What a generated config needs to point wrangler at the same database from another directory. @internal */

@@ -22,7 +22,10 @@ const { definitions } = defineSecrets({
 interface Bindings {
   API_TOKEN: string | undefined;
   ADMIN_APPROVAL_CODE: string | undefined;
+  PHASE: string | undefined;
 }
+
+const SECRET_VALUES = { API_TOKEN, ADMIN_APPROVAL_CODE };
 
 const roots: string[] = [];
 
@@ -39,7 +42,7 @@ function syncedApp(): { root: string; configPath: string } {
       main: "worker.js",
       compatibility_date: "2026-01-01",
       secrets: { required: [] },
-      env: { dev: { secrets: { required: [] } } },
+      env: { dev: { secrets: { required: [] } }, test: { secrets: { required: [] }, vars: { PHASE: "test" } } },
     },
     definitions,
   );
@@ -49,12 +52,11 @@ function syncedApp(): { root: string; configPath: string } {
   return { root, configPath };
 }
 
-async function boundSecrets(environment: string | undefined): Promise<Bindings> {
+async function boundEnv(environment: string | undefined, shell: Readonly<Record<string, string>> = SECRET_VALUES): Promise<Bindings> {
   const { root, configPath } = syncedApp();
-  const saved = { API_TOKEN: process.env.API_TOKEN, ADMIN_APPROVAL_CODE: process.env.ADMIN_APPROVAL_CODE };
+  const saved = Object.fromEntries(Object.keys(shell).map((name) => [name, process.env[name]]));
   // `forge cf dev` hands wrangler each value through its process environment beside an empty env file.
-  process.env.API_TOKEN = API_TOKEN;
-  process.env.ADMIN_APPROVAL_CODE = ADMIN_APPROVAL_CODE;
+  Object.assign(process.env, shell);
   try {
     const proxy = await getPlatformProxy<Bindings>({
       configPath,
@@ -64,7 +66,7 @@ async function boundSecrets(environment: string | undefined): Promise<Bindings> 
       remoteBindings: false,
     });
     try {
-      return { API_TOKEN: proxy.env.API_TOKEN, ADMIN_APPROVAL_CODE: proxy.env.ADMIN_APPROVAL_CODE };
+      return { API_TOKEN: proxy.env.API_TOKEN, ADMIN_APPROVAL_CODE: proxy.env.ADMIN_APPROVAL_CODE, PHASE: proxy.env.PHASE };
     } finally {
       await proxy.dispose();
     }
@@ -78,10 +80,20 @@ async function boundSecrets(environment: string | undefined): Promise<Bindings> 
 
 test.describe("wrangler binds the secrets of the block forge cf sync writes", () => {
   test("binds an optional secret served from env.dev, which lists it", async () => {
-    expect(await boundSecrets("dev")).toEqual({ API_TOKEN, ADMIN_APPROVAL_CODE });
+    expect(await boundEnv("dev")).toEqual({ API_TOKEN, ADMIN_APPROVAL_CODE, PHASE: undefined });
   });
 
   test("leaves an optional secret unbound at the top level, which lists only the required names", async () => {
-    expect(await boundSecrets(undefined)).toEqual({ API_TOKEN, ADMIN_APPROVAL_CODE: undefined });
+    expect(await boundEnv(undefined)).toEqual({ API_TOKEN, ADMIN_APPROVAL_CODE: undefined, PHASE: undefined });
+  });
+});
+
+test.describe("wrangler serves env.test, as forge cf dev --tests asks", () => {
+  test("binds env.test's committed var with no settings file and no --var, and the optional secret it lists", async () => {
+    expect(await boundEnv("test")).toEqual({ API_TOKEN, ADMIN_APPROVAL_CODE, PHASE: "test" });
+  });
+
+  test("binds a shell value named like an env.test var over the committed one, which is why forge cf dev withholds it", async () => {
+    expect((await boundEnv("test", { ...SECRET_VALUES, PHASE: "shell" })).PHASE).toBe("shell");
   });
 });

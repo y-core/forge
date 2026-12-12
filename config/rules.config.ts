@@ -957,7 +957,7 @@ export const rules = defineRules([
   {
     id: "forge-cf-dev-refuses-unready-secrets",
     statement:
-      "`forge cf dev` shall not start wrangler while the served environment's wrangler config disagrees with the secrets declaration or a declared local secret value is missing or invalid.",
+      "`forge cf dev` shall not start wrangler while the served environment's wrangler config disagrees with the secrets declaration or a declared local secret value is missing or invalid, nor serve `--tests` while the wrangler config does not declare `env.test`.",
     detectors: [{ kind: "test", path: "src/tooling/cf/dev/command.test.ts" }],
   },
   {
@@ -2132,11 +2132,13 @@ export const rules = defineRules([
     detectors: [
       { kind: "step", label: "validate-result-bundle" },
       { kind: "step", label: "validate-storage-db-bundle" },
+      { kind: "step", label: "validate-testing-auth-client-bundle" },
       { kind: "step", label: "validate-testing-d1-bundle" },
       { kind: "step", label: "validate-testing-form-bundle" },
       { kind: "step", label: "validate-testing-harness-bundle" },
       { kind: "step", label: "validate-testing-markup-bundle" },
       { kind: "step", label: "validate-testing-totp-bundle" },
+      { kind: "step", label: "validate-testing-webauthn-bundle" },
       { kind: "step", label: "validate-testing-zone-bundle" },
       { kind: "step", label: "validate-tooling-cf-wrangler-bundle" },
       { kind: "step", label: "validate-tooling-db-host-bundle" },
@@ -2824,6 +2826,19 @@ export const rules = defineRules([
       { kind: "test", path: "src/tooling/cf/secrets/status.test.ts" },
       { kind: "test", path: "src/tooling/cf/secrets/rotate.test.ts" },
       { kind: "test", path: "src/tooling/gate/checks/deploy-unarmed.test.ts" },
+    ],
+  },
+  {
+    id: "forge-cf-test-env-never-remote",
+    statement:
+      "`forge cf deploy`, `forge cf upload`, `forge cf preview`, `forge cf sync`, every `forge cf secret` verb, and every `forge db` and `forge auth` verb given a remote or preview target shall refuse the environment `test`, which only `forge cf dev --tests` serves, before any request or spawn; a bare `forge cf sync` shall skip it, its D1 environment pass included, neither listing nor rewriting `env.test`'s D1 ids.",
+    detectors: [
+      { kind: "test", path: "src/tooling/cf/dev/deploy.test.ts" },
+      { kind: "test", path: "src/tooling/cf/account/commands.test.ts" },
+      { kind: "test", path: "src/tooling/cf/account/handlers/d1-env.test.ts" },
+      { kind: "test", path: "src/tooling/cf/secrets/remote.test.ts" },
+      { kind: "test", path: "src/tooling/db/config.test.ts" },
+      { kind: "test", path: "src/tooling/db/context.test.ts" },
     ],
   },
   {

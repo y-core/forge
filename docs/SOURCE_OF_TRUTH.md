@@ -142,6 +142,7 @@ restates a naming rule or a handler's plan.
 | What a reconciliation run decides to create, write, or leave | `syncBindings` in `src/tooling/cf/account/engine.ts` |
 | The JSONC round-trip contract — what survives a write | `src/tooling/cf/config/write.ts` + `src/tooling/cli/jsonc-edit.ts` |
 | The shape every reader of a worker config is given, and the one error a malformed one raises | `validateWranglerConfig` in `src/tooling/cf/config/parse.ts` |
+| The environments only `forge cf dev` serves, which nothing deploys | `DEV_ENVIRONMENT` and `TEST_ENVIRONMENT` in `src/tooling/cf/config/environment.ts` |
 | How an `env.<name>` block inherits each deployment key forge reads | `ENVIRONMENT_INHERITANCE` in `src/tooling/cf/config/environment.ts`, held against the installed wrangler by `environment.test.ts` |
 | Where `cf sync` and the gate read an app's secrets declaration | `SECRETS_MODULE_DEFAULT` in `src/tooling/cf/secrets/fixtures.ts` and `loadSecretDeclaration` in `src/tooling/cf/secrets/declaration.ts` |
 | Where an app's committed secret fixtures are read from, for `serveWorker`, `loadFixtureEnv` and `forge cf dev --tests` | `loadSecretFixtures` in `src/tooling/cf/secrets/fixtures.ts` |

@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { CSRF_FIELD_DEFAULT } from "../../../form/constants";
 import { findElement, findElements, readAttributeValues, readInnerMarkup } from "../../../testing/markup";
+import { AUTH_FORM_MAX_BYTES } from "../../web/actions";
 import { issuerDocument, recordingView } from "../front/front.fixture";
 import type { AuthClientGrant } from "../types";
 import {
@@ -15,7 +16,7 @@ import {
   serveWithAndWithout,
 } from "./admin.fixture";
 import { AuthIssuerUserGrantsView } from "./grant-views";
-import { AUTH_ISSUER_FIELD_REFUSALS } from "./schemas";
+import { AUTH_ISSUER_FIELD_REFUSALS, AUTH_ISSUER_FORM_REFUSAL } from "./schemas";
 import type { AuthIssuerAdminViews, AuthIssuerMembersViewProps, AuthIssuerUserGrantsViewProps } from "./types";
 
 const { clients, grants } = adminRoutes;
@@ -25,6 +26,11 @@ const graceGrants = grants.show.href({ id: fixedGrace.id });
 const UNKNOWN = "01920000-0000-7000-8000-0000000000ff";
 
 type Browser = ReturnType<typeof issuerAdminBrowser>;
+
+const OWN_PAGE = '<main data-view="own">own page</main>';
+// Disabled and holding a previous secret, so a summary passing those through is told apart from one defaulting them.
+const RETIRING = { ...NOTES, disabledAt: 5, previousSecretHash: new Uint8Array(32).fill(7), createdAt: 2, updatedAt: 6 };
+const RETIRING_SUMMARY = { id, slug: "notes", name: "Notes", disabledAt: 5, access: NOTES.access };
 
 function grant(userId: string, role = "member"): AuthClientGrant {
   return { userId, clientId: id, role, createdAt: 1, updatedAt: 1 };
@@ -224,11 +230,63 @@ describe("the access page's writes", () => {
   });
 });
 
+describe("a body over the auth form cap sent with a header CSRF token", () => {
+  it("refuses a grant in the banner with 413, granting nothing", async () => {
+    const { browser, stores } = await signedIn();
+    const res = await browser.postSizedWithHeaderToken(grants.put.href({ id: fixedGrace.id }), { client_id: id, role: "viewer" });
+    expect([res.status, refusalOf(await res.text()), stores.grantRows.size]).toEqual([413, AUTH_ISSUER_FORM_REFUSAL, 0]);
+  });
+
+  it("refuses a revocation in the banner with 413, keeping the grant", async () => {
+    const { browser, stores } = await signedIn(createFakeIssuerAdminStores([NOTES], [grant(fixedGrace.id)]));
+    const res = await browser.postSizedWithHeaderToken(grants.revoke.href({ id: fixedGrace.id }), { client_id: id });
+    expect([res.status, refusalOf(await res.text()), stores.grantRows.get(`${fixedGrace.id}/${id}`)]).toEqual([
+      413,
+      AUTH_ISSUER_FORM_REFUSAL,
+      grant(fixedGrace.id),
+    ]);
+  });
+
+  it("hands members an empty address and the form refusal under 413, granting nothing", async () => {
+    const held = grant(fixedGrace.id, "editor");
+    const page = recordingView<AuthIssuerMembersViewProps>();
+    const served = await serveWithAndWithout(
+      { members: page.View },
+      (browser) => browser.postSizedWithHeaderToken(clients.addMember.href({ id }), { email: "grace@example.com", role: "viewer" }),
+      () => createFakeIssuerAdminStores([RETIRING], [held]),
+    );
+    expect({ head: served.own.head, body: served.own.body, seen: page.seen, grants: [...served.stores.grantRows.values()] }).toStrictEqual({
+      head: { ...served.fallback.head, status: 413 },
+      body: issuerDocument("Access to Notes", OWN_PAGE),
+      seen: [
+        {
+          client: RETIRING_SUMMARY,
+          members: [{ grant: held, email: "grace@example.com" }],
+          nextCursor: null,
+          email: "",
+          grantRole: "member",
+          fieldError: { field: "", message: AUTH_ISSUER_FORM_REFUSAL },
+          csrfToken: expect.any(String),
+          routes: adminRoutes,
+          icon: served.web.icon,
+        },
+      ],
+      grants: [held],
+    });
+  });
+
+  it("accepts a grant body exactly at the cap", async () => {
+    const { browser, stores } = await signedIn();
+    const res = await browser.postSizedWithHeaderToken(
+      grants.put.href({ id: fixedGrace.id }),
+      { client_id: id, role: "viewer" },
+      AUTH_FORM_MAX_BYTES,
+    );
+    expect([res.status, stores.grantRows.get(`${fixedGrace.id}/${id}`)?.role]).toEqual([303, "viewer"]);
+  });
+});
+
 describe("options.views on the grant pages", () => {
-  const OWN_PAGE = '<main data-view="own">own page</main>';
-  // Disabled and holding a previous secret, so a summary passing those through is told apart from one defaulting them.
-  const RETIRING = { ...NOTES, disabledAt: 5, previousSecretHash: new Uint8Array(32).fill(7), createdAt: 2, updatedAt: 6 };
-  const RETIRING_SUMMARY = { id, slug: "notes", name: "Notes", disabledAt: 5, access: NOTES.access };
   const held = grant(fixedGrace.id, "editor");
 
   it.each([

@@ -4,7 +4,6 @@ import { readFileSync } from "node:fs";
 
 import { expect, test } from "@playwright/test";
 
-import { generateClientSecret, hashClientSecret } from "../../src/auth/clients/secret";
 import { createAuthClientStore } from "../../src/auth/issuer/stores/clients";
 import { createAuthClientGrantStore } from "../../src/auth/issuer/stores/grants";
 import { createAuthUserTombstoneStore } from "../../src/auth/issuer/stores/tombstones";
@@ -16,6 +15,7 @@ import { CSRF_FIELD_DEFAULT, TURNSTILE_FIELD_DEFAULT } from "../../src/form/cons
 import { createD1Client } from "../../src/storage/db/client";
 import type { D1Database } from "../../src/storage/db/types";
 import { generateUuidv7 } from "../../src/storage/db/uuid";
+import { registerTestAuthClient } from "../../src/testing/auth-client";
 import { applyTestMigrations } from "../../src/testing/d1/migrations";
 import { serveWorker } from "../../src/testing/harness";
 import type { ServedWorker } from "../../src/testing/harness";
@@ -38,7 +38,7 @@ const HOSTS = {
   [new URL(NOTES).host]: WORKER.notes,
   [new URL(BOOKS).host]: WORKER.books,
 };
-const booksSecret = generateClientSecret();
+const booksSecret = "Ym9va3MtZml4dHVyZS1jbGllbnQtc2VjcmV0LTMyYnk";
 
 let fleet: ServedWorker;
 let issuerDb: D1Database;
@@ -54,19 +54,16 @@ function schema(path: string): { name: string; sql: string } {
 }
 
 async function register(slug: string, origin: string, secret: string): Promise<string> {
-  const created = await createAuthClientStore(createD1Client(issuerDb)).create(
-    {
+  return (
+    await registerTestAuthClient(issuerDb, {
       slug,
       name: slug,
       redirectUris: [`${origin}/auth/callback`],
       postLogoutUris: [`${origin}/`],
-      secretHash: await hashClientSecret(secret),
       access: { policy: "invite" },
-    },
-    { at: Date.now(), adminId: null },
-  );
-  if (!created.ok) throw created.error;
-  return created.data.id;
+      secret,
+    })
+  ).id;
 }
 
 test.beforeAll(async () => {

@@ -32,6 +32,7 @@ import { sealTotpSecret } from "../factors/totp-secret";
 import type { AuthSecondFactorKind, AuthSecondFactorService, EnrollableFactorService } from "../factors/types";
 import type { TotpAppFactorService, TotpReplaceableFactorService } from "../factors/types";
 import { createSigninFlow } from "../flows/signin";
+import type { AuthEmailChangeFlow, AuthOtpUnlockFlow } from "../flows/types";
 import { importAuthKeyRing } from "../keys/ring";
 import { PASSKEY_OPTIONS_PATH_ATTR, PASSKEY_REDIRECT_ATTR, PASSKEY_SCOPE, PASSKEY_VERIFY_PATH_ATTR } from "../passkey-contract";
 import { createCredentialStore } from "../stores/credentials";
@@ -95,6 +96,7 @@ import {
   createFakeAuthServices,
   createFakeAuthServicesResolver,
   createFakeAuthSessionStore,
+  createFakeOtpUnlockFlow,
   createFakeAuthUser,
   createFakeAuthUserStore,
   createFakeAuthWebOptions,
@@ -223,7 +225,13 @@ const CASES: readonly Case[] = [
   },
   { label: "signup", name: "signup", load: loadSignup, options: createFakeAuthWebOptions() },
   { label: "signoutConfirm", name: "signoutConfirm", load: loadSignoutConfirm, options: createFakeAuthWebOptions() },
-  { label: "unlock", name: "unlock", load: loadUnlock, options: createFakeAuthWebOptions(), pattern: "/page/:token", path: "/page/t0k3n" },
+  {
+    label: "unlock",
+    name: "unlock",
+    load: loadUnlock,
+    options: optionsWith({ otpUnlock: createFakeOtpUnlockFlow({ inspect: async () => ok() }) }),
+    path: "/page?token=t0k3n",
+  },
   {
     label: "signup+refusal",
     name: "signup",
@@ -493,6 +501,57 @@ describe("AUTH_VIEW_GUARDS", () => {
 
   it("has a resolved-page case for every page name, so the whole-document checks cannot skip one", () => {
     expect([...new Set(CASES.map((one) => one.name))].sort()).toEqual(Object.keys(AUTH_VIEW_GUARDS).sort());
+  });
+});
+
+describe("resolveAuthView — a mailed link's page answers as its POST would", () => {
+  const resolvedStatus: Loader = async (c: AppContext, options, state = {}) => {
+    const name = c.url.searchParams.get("view") === "unlock" ? "unlock" : "accountEmailChangeConfirm";
+    const view = await resolveAuthView(c, options, { name, state, guarded: AUTH_VIEW_GUARDS[name] });
+    return new Response(null, { status: view.ok ? (view.data.status ?? 200) : 500 });
+  };
+  const unlockOptions = (inspect: AuthOtpUnlockFlow["inspect"]) => optionsWith({ otpUnlock: createFakeOtpUnlockFlow({ inspect }) });
+  const changeOptions = (inspect: AuthEmailChangeFlow["inspect"]) => optionsWith({ emailChange: createFakeAuthEmailChangeFlow({ inspect }) });
+  const statusOf = async (options: AuthWebOptions, path: string, state: AuthPageState = {}) =>
+    (await loaderApp(resolvedStatus, options, null, "/page", state).request(path)).status;
+
+  it("answers 422 for an unlock link with no token or a refused one, and 200 for a usable one", async () => {
+    expect([
+      await statusOf(
+        unlockOptions(async () => ok()),
+        "/page?view=unlock",
+      ),
+      await statusOf(
+        unlockOptions(async () => err("expired")),
+        "/page?view=unlock&token=T",
+      ),
+      await statusOf(
+        unlockOptions(async () => ok()),
+        "/page?view=unlock&token=T",
+      ),
+    ]).toEqual([422, 422, 200]);
+  });
+
+  it("answers 422 for an email-change link with no token or a refused one, and 200 for a usable one", async () => {
+    const usable = changeOptions(async () => ok({ stage: "approve", address: "new@example.com" }));
+    expect([
+      await statusOf(usable, "/page"),
+      await statusOf(
+        changeOptions(async () => err("unrecognized")),
+        "/page?token=T",
+      ),
+      await statusOf(usable, "/page?token=T"),
+    ]).toEqual([422, 422, 200]);
+  });
+
+  it("keeps the status a submit's state names over the dead link's", async () => {
+    expect(
+      await statusOf(
+        unlockOptions(async () => ok()),
+        "/page?view=unlock",
+        { status: 400 },
+      ),
+    ).toBe(400);
   });
 });
 
@@ -2625,7 +2684,10 @@ describe("resolveAuthView names the registered app a sign-in journey continues t
     return found;
   }
 
-  const withNext = (one: Case, next: string, param = "next") => `${one.path ?? "/page"}?${param}=${encodeURIComponent(next)}`;
+  const withNext = (one: Case, next: string, param = "next") => {
+    const path = one.path ?? "/page";
+    return `${path}${path.includes("?") ? "&" : "?"}${param}=${encodeURIComponent(next)}`;
+  };
 
   interface Resolved {
     readonly status: number;

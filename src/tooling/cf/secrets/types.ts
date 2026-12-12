@@ -51,7 +51,7 @@ export type SecretStatusState =
   | "unignored"
   | "git-failed";
 
-/** The secret names the block `forge cf dev` serves lists in `secrets.required`, and whether that block is `env.dev`, which nothing deploys. @internal */
+/** The secret names the block `forge cf dev` serves lists in `secrets.required`, and whether that block is `env.dev` or `env.test`, which nothing deploys. @internal */
 export interface ServedSecrets {
   readonly required: ReadonlySet<string>;
   readonly local: boolean;
@@ -86,6 +86,9 @@ export interface SecretsTarget {
   readonly compatibilityDate: string | undefined;
   readonly accountId: string | undefined;
 }
+
+/** Why `resolveSecretsTargets` names no deployed Worker: the config does not declare the environment, or it is `test`, which only `forge cf dev --tests` serves. @internal */
+export type SecretsTargetError = "undeclared-environment" | "test-environment";
 
 /** One row of a deployed Worker's secrets plan: a root and its missing slots, a provided secret and whether it is set and may be absent, or a deployed name no declaration holds. @public */
 export type SecretsPlanRow =

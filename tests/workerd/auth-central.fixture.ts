@@ -3,8 +3,6 @@ import { readFileSync } from "node:fs";
 import type { TestHarness } from "wrangler";
 
 import { Forge } from "../../src/app/forge-app";
-import { hashClientSecret } from "../../src/auth/clients/secret";
-import { createAuthClientStore } from "../../src/auth/issuer/stores/clients";
 import { createAuthClientGrantStore } from "../../src/auth/issuer/stores/grants";
 import { createFactorStore } from "../../src/auth/stores/factors";
 import { createAuthSessionStore } from "../../src/auth/stores/sessions";
@@ -13,6 +11,7 @@ import { signedInSession } from "../../src/auth/web/web.fixture";
 import { createD1Client } from "../../src/storage/db/client";
 import type { D1Database } from "../../src/storage/db/types";
 import { generateUuidv7 } from "../../src/storage/db/uuid";
+import { registerTestAuthClient } from "../../src/testing/auth-client";
 import { nullLogger } from "../../src/testing/context";
 import { applyTestMigrations } from "../../src/testing/d1/migrations";
 import type { ServedWorker } from "../../src/testing/harness";
@@ -120,19 +119,15 @@ export async function seedAuthCentralFleet(
   for (const app of apps) {
     const { DB } = await served.harness.getWorker<{ DB: D1Database }>(app.worker).getEnv();
     await applyTestMigrations(DB, [schema("../../../src/auth/relying/schema.sql"), schema("app/schema.sql")], "auth-central");
-    const created = await createAuthClientStore(createD1Client(await issuerDb())).create(
-      {
-        slug: app.worker,
-        name: app.worker,
-        redirectUris: [`${app.origin}/auth/callback`],
-        postLogoutUris: [`${app.origin}/`],
-        secretHash: await hashClientSecret(app.secret),
-        access: { policy: "invite" },
-      },
-      { at: Date.now(), adminId: null },
-    );
-    if (!created.ok) throw created.error;
-    clients[app.worker] = created.data.id;
+    const created = await registerTestAuthClient(await issuerDb(), {
+      slug: app.worker,
+      name: app.worker,
+      redirectUris: [`${app.origin}/auth/callback`],
+      postLogoutUris: [`${app.origin}/`],
+      access: { policy: "invite" },
+      secret: app.secret,
+    });
+    clients[app.worker] = created.id;
   }
   const appVars = apps.map((app) => [app.worker, { ...app.vars, AUTH_CLIENT_ID: clients[app.worker] ?? "" }]);
   await served.setVars(Object.fromEntries(issuerVars === undefined ? appVars : [...appVars, [issuerWorker, issuerVars]]));

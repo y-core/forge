@@ -354,6 +354,13 @@ describe("forge cf secret set --env — a deployed Worker", () => {
       message: "Error: `nope` is not an environment the wrangler config declares",
     },
     {
+      case: "the local test environment, before any credential read",
+      argv: ["--env", "test"],
+      env: {},
+      message:
+        "Error: `test` is served only by `forge cf dev --tests` and never deployed; name a deployed environment with --env, or drop it for the top level",
+    },
+    {
       case: "unset credentials, naming the Workers Scripts Edit scope",
       argv: ["--env", "staging"],
       env: {},

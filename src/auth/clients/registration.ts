@@ -1,8 +1,19 @@
+import { base64urlDecodeCanonicalOrNull } from "../../crypto/primitives/base64";
 import { err, ok } from "../../result/result";
 import type { GuardResult } from "../../result/types";
 import { v } from "../../validation/validation";
+import { AUTH_UUID_SHAPE } from "../config";
 import { checkClientRedirectUri } from "./redirect";
-import type { ClientAccessPolicy, ClientNameReason, ClientUrisRefusal } from "./types";
+import { CLIENT_SECRET_BYTES } from "./secret";
+import type {
+  ClientAccessInput,
+  ClientAccessPolicy,
+  ClientAccessReason,
+  ClientNameReason,
+  ClientRegistrationInput,
+  ClientRegistrationRefusal,
+  ClientUrisRefusal,
+} from "./types";
 
 /** The longest slug a client registers. */
 export const CLIENT_SLUG_MAX = 64;
@@ -63,6 +74,32 @@ export function checkClientUris(uris: readonly string[], required: boolean): Gua
     if (uris.indexOf(uri) !== index) return err({ reason: "repeated", uri });
   }
   return ok();
+}
+
+/** Checks the policy is one of `CLIENT_ACCESS_POLICIES`, a default role is named with `open` and only with it, and the role passes `isClientRole`. @internal */
+export function checkClientAccess(access: ClientAccessInput): GuardResult<ClientAccessReason> {
+  const { policy, defaultRole } = access;
+  if (!isClientAccessPolicy(policy)) return err("unknown-policy");
+  if (policy === "invite" && defaultRole !== undefined) return err("role-without-open");
+  if (policy === "open" && defaultRole === undefined) return err("open-without-role");
+  return defaultRole === undefined || isClientRole(defaultRole) ? ok() : err("malformed-role");
+}
+
+/** Checks each field of a registration in turn, answering the first refused: slug, name, both URI lists, access, then any id and secret given. @internal */
+export function checkClientRegistration(registration: ClientRegistrationInput): GuardResult<ClientRegistrationRefusal> {
+  if (!isClientSlug(registration.slug)) return err({ field: "slug" });
+  const name = checkClientName(registration.name);
+  if (!name.ok) return err({ field: "name", reason: name.error });
+  const redirectUris = checkClientUris(registration.redirectUris, true);
+  if (!redirectUris.ok) return err({ field: "redirectUris", ...redirectUris.error });
+  const postLogoutUris = checkClientUris(registration.postLogoutUris, false);
+  if (!postLogoutUris.ok) return err({ field: "postLogoutUris", ...postLogoutUris.error });
+  const access = checkClientAccess(registration);
+  if (!access.ok) return err({ field: "access", reason: access.error });
+  const { id, secret } = registration;
+  if (id !== undefined && !AUTH_UUID_SHAPE.test(id)) return err({ field: "id" });
+  if (secret === undefined) return ok();
+  return base64urlDecodeCanonicalOrNull(secret)?.byteLength === CLIENT_SECRET_BYTES ? ok() : err({ field: "secret" });
 }
 
 /** A string of 1 to `max` characters. @internal */

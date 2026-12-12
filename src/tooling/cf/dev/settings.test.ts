@@ -51,15 +51,7 @@ describe("readDevSettings — what it accepts", () => {
         vars: { FORGE_DEV_ORIGINS: "https://localhost:9001" },
         origin: "https://app.devbox.test",
       },
-      tests: {
-        env: "ci",
-        port: 9002,
-        ip: "0.0.0.0",
-        liveReload: true,
-        persistTo: ".wrangler/theirs",
-        with: ["b.jsonc"],
-        vars: { TURNSTILE_SITE_KEY: "1x00000000000000000000AA" },
-      },
+      tests: { port: 9002, ip: "0.0.0.0", liveReload: true, persistTo: ".wrangler/theirs", with: ["b.jsonc"], origin: "https://tests.devbox.test" },
     };
     expect(readDevSettings(planted(settings))).toEqual({ ok: true, data: settings });
   });
@@ -126,6 +118,26 @@ describe("readDevSettings — the shape it refuses", () => {
 
   it("refuses a key it does not read inside a section", () => {
     expect(readDevSettings(planted({ dev: { prot: 1 } }))).toEqual(invalid("`dev.prot` is not a setting forge cf dev reads"));
+  });
+
+  it("refuses `tests.vars`, naming `env.test.vars` in the wrangler config", () => {
+    expect(readDevSettings(planted({ tests: { vars: { A: "b" } } }))).toEqual(
+      invalid(
+        "`tests.vars` is not a setting: declare each var a test run needs under `env.test.vars` in the wrangler config, where every checkout and CI reads it",
+      ),
+    );
+  });
+
+  it("refuses `tests.env`, naming `env.test` in the wrangler config", () => {
+    expect(readDevSettings(planted({ tests: { env: "dev" } }))).toEqual(
+      invalid(
+        "`tests.env` is not a setting: `forge cf dev --tests` serves `env.test` alone, so declare what a test run needs there in the wrangler config",
+      ),
+    );
+  });
+
+  it("refuses `tests.constructor` as any unread key, never as a prototype member's refusal", () => {
+    expect(readDevSettings(planted('{"tests":{"constructor":1}}'))).toEqual(invalid("`tests.constructor` is not a setting forge cf dev reads"));
   });
 
   for (const key of ["interactive", "clearState"]) {
@@ -383,7 +395,7 @@ const DEV: DevProfile = {
 
 const TESTS: DevProfile = {
   name: "tests",
-  env: "dev",
+  env: "test",
   ip: "127.0.0.1",
   port: 8788,
   liveReload: false,
@@ -410,6 +422,14 @@ describe("buildDevProfile", () => {
       DEV,
       { ...TESTS, port: 9100, origin: "https://127.0.0.1:9100" },
     ]);
+  });
+
+  it("keeps a dev section's env and vars on the dev profile", () => {
+    expect(buildDevProfile("dev", { dev: { env: "staging", vars: { A: "b" } } })).toEqual({ ...DEV, env: "staging", vars: { A: "b" } });
+  });
+
+  it("serves env test and no settings var on the tests profile under a dev section's env and vars", () => {
+    expect(buildDevProfile("tests", { dev: { env: "staging", vars: { A: "b" } } })).toEqual(TESTS);
   });
 
   const overrides: { settings: DevSettings["dev"]; expected: DevProfile }[] = [

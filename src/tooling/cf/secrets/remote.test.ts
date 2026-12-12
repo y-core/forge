@@ -10,6 +10,7 @@ import { createCfClient } from "../api/client";
 import { CfApiClientError } from "../api/types";
 import {
   applySecretsPlan,
+  describeSecretsTargetError,
   describeSecretsWriteFailure,
   loadDeclaredSecrets,
   loadRemoteSecretStatus,
@@ -98,8 +99,8 @@ function tempDir(prefix: string): string {
 describe("resolveSecretsTargets", () => {
   const config = { name: "app", compatibility_date: "2026-01-01", env: { dev: {}, staging: {}, production: { name: "app-live" } } };
 
-  it("addresses every environment but dev when none is named", () => {
-    const targets = resolveSecretsTargets({ name: "app", env: { dev: {}, staging: {}, production: {} } }, undefined);
+  it("addresses every environment but the local dev and test when none is named", () => {
+    const targets = resolveSecretsTargets({ name: "app", env: { dev: {}, test: {}, staging: {}, production: {} } }, undefined);
     expect(targets.ok && targets.data.map((target) => [target.env, target.scriptName])).toEqual([
       [null, "app"],
       ["staging", "app-staging"],
@@ -143,6 +144,28 @@ describe("resolveSecretsTargets", () => {
 
   it("refuses an environment the config does not declare", () => {
     expect(resolveSecretsTargets({ name: "app", env: { staging: {} } }, "nope")).toEqual({ ok: false, error: "undeclared-environment" });
+  });
+
+  it.each([
+    { label: "declared", wrangler: { name: "app", env: { test: {}, production: {} } } },
+    { label: "undeclared", wrangler: { name: "app", env: { production: {} } } },
+    { label: "with no env table", wrangler: { name: "app" } },
+  ])("refuses `test` as local, $label", ({ wrangler }) => {
+    expect(resolveSecretsTargets(wrangler, "test")).toEqual({ ok: false, error: "test-environment" });
+  });
+});
+
+describe("describeSecretsTargetError", () => {
+  it.each([
+    { env: "nope", error: "undeclared-environment" as const, expected: "`nope` is not an environment the wrangler config declares" },
+    {
+      env: "test",
+      error: "test-environment" as const,
+      expected:
+        "`test` is served only by `forge cf dev --tests` and never deployed; name a deployed environment with --env, or drop it for the top level",
+    },
+  ])("names why `$env` has no deployed Worker: $error", ({ env, error, expected }) => {
+    expect(describeSecretsTargetError(env, error)).toBe(expected);
   });
 });
 
@@ -772,6 +795,19 @@ describe("readRemoteSecretStatus", () => {
     const read = readRemoteSecretStatus({ definitions, config: CONFIG, env: "nope", fetch, credentials: READ_CREDENTIALS });
     await expect(read).rejects.toThrow("`nope` is not an environment the wrangler config declares");
     expect(sent).toEqual([]);
+  });
+
+  it("refuses `test`, which only forge cf dev --tests serves, before any request", async () => {
+    const { fetch, sent } = createFakeCloudflare();
+    const config = { name: "app", env: { test: {}, staging: {} } };
+    const error = await readRemoteSecretStatus({ definitions, config, env: "test", fetch, credentials: READ_CREDENTIALS }).catch(
+      (caught: unknown) => caught,
+    );
+    expect([error instanceof CliError && error.kind, (error as Error).message, sent]).toEqual([
+      "invalid-args",
+      "`test` is served only by `forge cf dev --tests` and never deployed; name a deployed environment with --env, or drop it for the top level",
+      [],
+    ]);
   });
 });
 

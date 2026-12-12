@@ -41,7 +41,7 @@ audience: consumer
 - §7 Testing Namespace Utilities: the shared fixtures
 - §7a The declared edge into `app` and `render/jsx`: why `testing` may import them
 - §7b In-memory fakes — each refuses what the platform refuses: the behavior a binding or cache fake shall keep
-- §7f Subpaths that are not on the barrel: why `@y-core/forge/testing/snapshot`, `/harness`, `/d1` and `/d1/bun` are imported by name
+- §7f Subpaths that are not on the barrel: why `@y-core/forge/testing/snapshot`, `/harness`, `/d1`, `/d1/bun` and `/webauthn` are imported by name
 - §7i The Expected Coverage Set: the components a consumer's coverage manifest shall declare, read off the barrels
 
 ---
@@ -211,7 +211,8 @@ contrast, which forge's tokens reach through `light-dark()` and `color-mix()`; n
 heuristics. Engines disagree there, and a Chromium-only run is green wherever they do.
 
 **A spec stays Chromium-only when a second engine could not tell it anything, or could not run it:** forge's own DOM logic — signals, binding,
-htmx glue, resume — and a spec needing a Chromium-only Playwright capability, CDP's virtual WebAuthn authenticator or the accessibility tree.
+htmx glue, resume — and a spec needing a Chromium-only Playwright capability, CDP's virtual WebAuthn authenticator
+(`@y-core/forge/testing/webauthn`, §7f) or the accessibility tree.
 
 **A tagged journey whose session rides a `Secure` cookie serves https (`serveWorker`'s `protocol: "https"`, with `ignoreHTTPSErrors`), because
 WebKit keeps no `Secure` cookie on `http://localhost`; that is a harness setting, never a WebKit skip.**
@@ -451,8 +452,12 @@ one serves.
 depend on the private `render/jsx` render helper**, re-exported as `render()`.
 
 `testing` also holds a type edge into `auth/relying` and a value edge into `auth`, each narrowed by `EDGE_MODULES` in `config/namespaces.ts` to
-the files `createFakeAuthBackChannel` reads. The fake answers through the auth host's own client-secret check, input schemas and page limit, so it
-cannot drift from the host it stands in for.
+the files `createFakeAuthBackChannel` and `registerTestAuthClient` read. The fake answers through the auth host's own client-secret check, input
+schemas and page limit, so it cannot drift from the host it stands in for.
+
+`testing` holds a value edge into `auth/issuer` as well, narrowed to the client store and the issuer's types, which `registerTestAuthClient` reads.
+It refuses what `forge auth client add --tests` refuses, through the shared checks in `auth/clients/registration.ts`, and registers a client through
+the host's own store, so a spec's client row is the one `forge auth client add` writes.
 
 ### 7b. In-memory fakes — each refuses what the platform refuses
 
@@ -537,6 +542,11 @@ A spec that serves a request imports the source, which the `bun` and `workerd` c
 
 **One split remains, and it fails closed: `validation`'s `createVouchedCheck` registry.** A schema built with the bundle's `createVouchedCheck` and
 refused through the source loses its stated message, and the refusal reports the generic one. No unvouched message is ever shown.
+
+**`@y-core/forge/testing/webauthn` is off the barrel because its types come from `@playwright/test`**, an optional peer of forge. On the barrel,
+every suite importing `@y-core/forge/testing` would fail to typecheck in an app that does not install it. It is a node subpath, bundled to
+`webauthn.node.mjs`, because the Playwright specs that call `addVirtualAuthenticator` run under node. Forge's own specs import its source by
+relative path.
 
 **`@y-core/forge/testing/d1/bun` is the same `TestD1` for `bun test`**, opened by `openBunD1` over an in-memory `bun:sqlite` database with no
 workerd process. It is off the barrel and is not a node subpath, because `bun:sqlite` exists only under Bun. The engine is SQLite rather than D1, so

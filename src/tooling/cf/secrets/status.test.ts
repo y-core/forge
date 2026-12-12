@@ -268,8 +268,8 @@ describe("assessLocalSecrets — what the block forge cf dev serves binds", () =
     ADMIN_APPROVAL_CODE: { kind: "provided", optional: true, source: "the operator", schema: v.pipe(v.string(), v.minLength(32)) },
   };
   const REQUIRED = ["APP_KEY_A", "APP_KEY_B", "TURNSTILE_SECRET_KEY", "ACCOUNT_ID"];
-  const SYNC_STEP =
-    "run `forge cf sync --commit`: the served block's `secrets.required` does not list it, and wrangler binds no other secret from forge cf dev's environment";
+  const SYNC_STEP = (name: string): string =>
+    `add \`${name}\` to the served block's \`secrets.required\`, since wrangler binds no other secret from forge cf dev's environment; or run \`forge cf sync --commit\`, which writes \`secrets.required\` into the config and also reconciles the Cloudflare account`;
   const DEPLOYED_STEP =
     "`forge cf dev` serves a block a deploy reads, whose `secrets.required` lists no optional secret: serve `env.dev` (declare it, or set `dev.env` in .forge/settings.json), or remove it from .forge/secrets/provided.json";
   const unbound = (name: string, kind: "root" | "provided", root: string | null, step: string): SecretStatusRow => ({
@@ -301,7 +301,11 @@ describe("assessLocalSecrets — what the block forge cf dev serves binds", () =
 
   it("shows an optional value set but not listed by env.dev as unbound, with the sync step, and counts it", () => {
     const { report, leaked: values } = assess({ ...ALL_PROVIDED, ADMIN_APPROVAL_CODE: CODE }, REQUIRED, true);
-    expect([report.rows.at(-1), report.remaining, values]).toEqual([unbound("ADMIN_APPROVAL_CODE", "provided", null, SYNC_STEP), 1, []]);
+    expect([report.rows.at(-1), report.remaining, values]).toEqual([
+      unbound("ADMIN_APPROVAL_CODE", "provided", null, SYNC_STEP("ADMIN_APPROVAL_CODE")),
+      1,
+      [],
+    ]);
   });
 
   it("shows an optional value set while a deployed block is served as unbound, naming env.dev and the provided file", () => {
@@ -322,8 +326,8 @@ describe("assessLocalSecrets — what the block forge cf dev serves binds", () =
   });
 
   it.each([
-    { name: "a required provided value", missing: "ACCOUNT_ID", row: unbound("ACCOUNT_ID", "provided", null, SYNC_STEP) },
-    { name: "a slot", missing: "APP_KEY_B", row: unbound("APP_KEY_B", "root", "APP_KEY", SYNC_STEP) },
+    { name: "a required provided value", missing: "ACCOUNT_ID", row: unbound("ACCOUNT_ID", "provided", null, SYNC_STEP("ACCOUNT_ID")) },
+    { name: "a slot", missing: "APP_KEY_B", row: unbound("APP_KEY_B", "root", "APP_KEY", SYNC_STEP("APP_KEY_B")) },
   ])("shows $name the served block does not list as unbound, with the sync step, on a deployed block too", ({ missing, row }) => {
     const { report, leaked: values } = assess(
       ALL_PROVIDED,

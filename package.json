@@ -24,6 +24,7 @@
       "./relax",
       "./services/mail/dev",
       "./testing",
+      "./testing/auth-client",
       "./testing/coverage",
       "./testing/d1",
       "./testing/d1/bun",
@@ -34,17 +35,20 @@
       "./testing/node",
       "./testing/snapshot",
       "./testing/totp",
+      "./testing/webauthn",
       "./testing/zone",
       "./tooling/*"
     ],
     "node": [
       "./result",
       "./storage/db",
+      "./testing/auth-client",
       "./testing/d1",
       "./testing/form",
       "./testing/harness",
       "./testing/markup",
       "./testing/totp",
+      "./testing/webauthn",
       "./testing/zone",
       "./tooling/cf/wrangler",
       "./tooling/db/host",
@@ -381,6 +385,10 @@
       "types": "./src/testing/mod.ts",
       "import": "./src/testing/mod.ts"
     },
+    "./testing/auth-client": {
+      "types": "./src/testing/auth-client.ts",
+      "import": "./src/testing/auth-client.node.mjs"
+    },
     "./testing/coverage": {
       "types": "./src/testing/coverage/mod.ts",
       "import": "./src/testing/coverage/mod.ts"
@@ -421,6 +429,10 @@
     "./testing/totp": {
       "types": "./src/testing/totp.ts",
       "import": "./src/testing/totp.node.mjs"
+    },
+    "./testing/webauthn": {
+      "types": "./src/testing/webauthn.ts",
+      "import": "./src/testing/webauthn.node.mjs"
     },
     "./testing/zone": {
       "types": "./src/testing/zone.ts",

@@ -235,7 +235,8 @@ entry of the same name is written over that value on every deploy, so `forge cf 
 
 <!-- rule:forge-secrets-required-match --> Wrangler inherits no `secrets` block into an environment, so `validate-secrets-config` holds each
 deployment's own `secrets.required` to the names `defineSecrets` declares, both slots of each root included, and `forge cf sync --commit` writes it.
-A deployment that lists `secrets.required` with no declaration module fails too. `env.dev`, which nothing deploys, also lists optional names.
+A deployment that lists `secrets.required` with no declaration module fails too. `env.dev` and `env.test`, which nothing deploys, also list
+optional names.
 
 <!-- rule:forge-secrets-selector-var --> A root resolves only when `{ROOT}_ACTIVE` names a slot, so each deployment's `vars` sets it to `"A"` or
 `"B"`, and `forge cf sync --commit` adds a missing one as `"A"`.

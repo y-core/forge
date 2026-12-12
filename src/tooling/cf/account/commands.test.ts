@@ -718,6 +718,30 @@ describe("credentials, from the environment alone", () => {
   });
 
   it.each([
+    { env: "dev", message: "`dev` is local and never provisioned remotely; run `forge cf dev` for it, or drop --env to reconcile production" },
+    {
+      env: "test",
+      message: "`test` is local and never provisioned remotely; run `forge cf dev --tests` for it, or drop --env to reconcile production",
+    },
+  ])("refuses --env $env before any request, naming the forge cf dev run that serves it", async ({ env, message }) => {
+    const config = { name: "proj", kv_namespaces: KV, env: { dev: {}, test: {} } };
+    const { error, requests } = await firstRequest(BOTH, { env }, config);
+    expect([error instanceof CliError && error.kind, (error as Error).message, requests]).toEqual(["invalid-args", message, []]);
+  });
+
+  it("skips env.dev and env.test on a bare run, reconciling neither's differing account_id", async () => {
+    const config = {
+      name: "proj",
+      account_id: "acct-top",
+      kv_namespaces: KV,
+      env: { dev: { account_id: "acct-dev" }, test: { account_id: "acct-test" } },
+    };
+    const { error, requests } = await firstRequest(BOTH, {}, config);
+    expect(error instanceof CliError).toBe(false);
+    expect(requests[0]?.url).toStartWith(`${ACCOUNTS}/acct-top/`);
+  });
+
+  it.each([
     { flag: "adopt", message: "--adopt only means something alongside --commit, which is what permits a write." },
     { flag: "force", message: "--force only means something alongside --commit, which is what permits a write." },
   ])("refuses --$flag without --commit before any request", async ({ flag, message }) => {

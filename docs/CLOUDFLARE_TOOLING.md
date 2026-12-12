@@ -23,12 +23,14 @@ audience: consumer
 - §1 Reconciling a Worker with Cloudflare: what `tooling/cf` decides
 - §1a Reports by default, writes on commit: the one switch that permits change, and what a report row claims
 - §1b The verb and object grammar: why `account` and `zone` are the objects, `secret` the one object group, and `apply` the whole deployment
-- §1c The id is the binding's identity: lookup order, adoption by name, naming, what `--commit` leaves to the app, and the two environments
+- §1c The id is the binding's identity: lookup order, adoption by name, naming, what `--commit` leaves to the app, the one remote environment, and
+  why `test` never reaches Cloudflare
 - §1d Secrets are never read back or echoed: values, why `cf sync` pushes no secret, vars, the root selector, the API token and the account
 - §1f Forge owns only its marked rules: zone rules merged by `ref`, the lifecycle rule, and the orphans its prefix owns
 - §1g Config edits are surgical or refused: the splice, `--force`, and the Pages refusal
 - §1h The env schema is generated, never assembled: the header, where secret names come from, and the one entry point
-- §1i Local secrets have fixed paths and one delivery: `.forge/secrets`, its two files, the env delivery, `--tests` and the refusal
+- §1i Local secrets have fixed paths and one delivery: `.forge/secrets`, its two files, the env delivery, the settings file, `--tests` on
+  `env.test` with no per-run `--var`, and the refusal
 - §1j Forge calls the Cloudflare API itself: wrangler as bundler, runtime and config only, why not Cloudflare's `cf` CLI, and what reopens it
 - §2 An armed build is never deployed: the condition stays in the child process, and every deploy goes through forge
 
@@ -90,11 +92,21 @@ guessing.** It reports an environment that does not restate its D1 entries and n
 name. It never checks or changes a jurisdiction, never creates a preview database and never changes a Workers Builds deploy command. `BUN_VERSION`,
 from `packageManager`, is the one remote value it overwrites.
 
-**`forge cf sync` provisions one remote environment, production, and `dev` stays local.** Production is the top-level bindings of
+**`forge cf sync` provisions one remote environment, production, and `dev` and `test` stay local.** Production is the top-level bindings of
 `wrangler.jsonc`, for one Worker on one branch, named under the project prefix. No KV, D1, R2 or queue entry of an `env.<name>` block is
 provisioned: `--commit` creates nothing for one and only fixes its D1 ids, as above. `dev` is never provisioned remotely, because `forge cf dev`
 serves it and nothing deploys it. A bare run skips it, and `forge cf sync --env dev` is refused before any request, naming `forge cf dev`. Forge
 provisions no second remote environment.
+
+<!-- rule:forge-cf-test-env-never-remote --> **The environment `test` is the test phase, served by `forge cf dev --tests` alone and never reached on
+Cloudflare.** Its state is a directory cleared at start and its secrets are the committed fixtures, so a `test` Worker on Cloudflare would hold
+fixture values where deployed secrets belong, and bindings no run reads. `forge cf sync`, the remote `forge cf secret` verbs and `forge cf deploy`,
+`upload` and `preview` each turn `test` away, and a bare sync passes over it as it passes over `dev`. Its D1 environment pass skips `env.test`
+alone, neither listing nor rewriting its D1 ids. `forge db` and the `forge auth` verbs refuse a `remote` or `preview` target on `env.test`, by
+`--env test` or `--tests`, before any request. Each refusal names the fix: sync names `forge cf dev --tests` or dropping `--env`, a secret verb
+names a deployed `--env` or the top level, a deploy verb, which also reads `CLOUDFLARE_ENV=test`, names the top level or a deployed environment, and
+`forge db` names `--tests` (local) for `--env test` and dropping `--target` for `--tests`. Only `forge cf sync` refuses `dev`; the deploy verbs and
+the remote secret verbs still accept `--env dev`.
 
 ### 1d. Secrets are never read back or echoed
 
@@ -106,10 +118,10 @@ value is not a deployed environment's value, and any agent in the workspace can 
 and a provided value reaches a deployed Worker only through `forge cf secret set NAME --env X`, which reads it from stdin.
 
 **`forge cf sync` reconciles the secrets of each wrangler environment's Worker separately**, or of the one `--env` names. A bare run skips the
-environment named `dev`, which `forge cf dev` serves and nothing deploys, and `--env dev` is refused (§1c). The comparison is by name, so a
-missing root slot is generated in memory, a present provided secret reads `unverified` because its value cannot be compared, and a deployed name
-no declaration holds reads `stale`. `--commit` writes the generated slots. A stale name is reported, never a step a deploy waits on, and is deleted
-only when named. `forge cf secret status --env X` renders the same comparison, so there is one remote check and two views of it.
+local environments `dev` and `test`, which `forge cf dev` serves and nothing deploys, and `--env` naming either is refused (§1c). The comparison is
+by name, so a missing root slot is generated in memory, a present provided secret reads `unverified` because its value cannot be compared, and a
+deployed name no declaration holds reads `stale`. `--commit` writes the generated slots. A stale name is reported, never a step a deploy waits on,
+and is deleted only when named. `forge cf secret status --env X` renders the same comparison, so there is one remote check and two views of it.
 
 **One write per Worker**, because each secret write deploys a new version. What forge names when Cloudflare refuses that write is
 [`src/tooling/cf/README.md`][cf-before-deploy]'s.
@@ -216,18 +228,30 @@ as an env binding, as Cloudflare delivers a deployed one. How `forge cf dev` shu
 [`src/tooling/cf/README.md`][cf-local]'s, and it passes wrangler none of the developer's arguments (§2).
 
 **Local settings that are not secrets live in `.forge/settings.json`.** The developer writes it, and forge only reads it. Wrangler binds an env
-variable only for a `vars` key or a served `secrets.required` name, so a var travels as `--var`. A var is not a secret, so the file sits outside
-`.forge/secrets/`, with no mode or git guard, and a var name that a secret, slot, selector or `SITE_ORIGIN` owns is refused there.
+variable only for a `vars` key or a served `secrets.required` name, so a var from `dev.vars` travels as `--var`. A var is not a secret, so the
+file sits outside `.forge/secrets/`, with no mode or git guard, and a var name that a secret, slot, selector or `SITE_ORIGIN` owns is refused
+there. **Only the `dev` section takes `env` and `vars`.** The file is gitignored, so a clean checkout or CI never sees it, and a test run's
+values belong where every checkout reads them; `tests.env` and `tests.vars` are refused, naming `env.test`.
 
-**`--tests` serves the committed fixtures instead.** The values come from the `secrets.fixtures.ts` beside the declaration, through the same
+**`--tests` serves the committed `env.test` instead.** The test phase is its own environment, apart from dev and
+production, so its vars and bindings are committed in the wrangler config's `env.test`. A config that does not declare `env.test` is refused,
+with no fallback to `env.dev` or the top level, because either would serve another phase's values to the tests. `env.test` gets the drift checks
+`env.dev` gets (below), and lists the optional secrets in `secrets.required` as `env.dev` does.
+
+**The secret values under `--tests` are the committed fixtures**, from the `secrets.fixtures.ts` beside the declaration, through the same
 delivery, under the same build condition and define, and nothing under `.forge/secrets/` is read or written. It serves on its own port, on a state
 directory cleared at start. An app's browser set and `observe` boot this way, so a clean checkout runs them with no setup. A launcher that does not
 go through `forge cf dev` takes the same values from `loadFixtureEnv`.
 
-<!-- rule:forge-cf-dev-refuses-unready-secrets --> **Wrangler only warns on a missing required secret and boots with it undefined**, so forge
-checks first. Drift in the served environment's `secrets.required`, selectors or `vars` is refused naming each key, with `forge cf sync --commit`
-as the fix. A missing or invalid local value, a file at fault or a stray secret file is refused with the report `forge cf secret status` prints,
-built by the same function, which names keys and never a value. A root slot not yet generated is no refusal, because `forge cf dev` generates it.
+**A test run takes no per-run `--var`.** The one value that changes from run to run is the origin, and `--origin` already sets `SITE_ORIGIN`;
+every other value is set by the test layout and belongs in `env.test`. A shell variable named like a served var never reaches wrangler, which
+would bind it over the committed value.
+
+<!-- rule:forge-cf-dev-refuses-unready-secrets --> **Wrangler only warns on a missing required secret and boots with it undefined**, so forge checks
+first. Drift in the served environment's `secrets.required`, selectors or `vars` is refused naming each key and the edit that settles it, with
+`forge cf sync --commit` beside a `secrets.required` problem only. A missing or invalid local value, a file at fault or a stray secret file is
+refused with the report `forge cf secret status` prints, built by the same function, which names keys and never a value. A root slot not yet
+generated is no refusal, because `forge cf dev` generates it.
 
 ### 1j. Forge calls the Cloudflare API itself
 

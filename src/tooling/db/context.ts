@@ -36,7 +36,7 @@ export const TESTS_DB_FLAG = {
   tests: {
     type: "boolean" as const,
     description:
-      "Act on the local database `forge cf dev --tests` serves: the tests profile's state directory, cleared when it starts. Only with --target local",
+      "Act on the local database `forge cf dev --tests` serves: the tests profile's state directory, cleared when it starts, through `env.test`'s D1 entry. Only with --target local",
   },
 };
 
@@ -52,7 +52,7 @@ export async function resolveDbContext(flags: SharedDbFlags, ctx?: CliContext, o
   const json = Boolean(flags.json);
   const print = (line: string) => (ctx?.io.stdout ?? console.log)(line);
   const io = overrides.io ?? realDbIo((line) => (ctx?.io.stderr ?? console.error)(line));
-  const config = resolveDbConfig({ root, config: flags.config, db: flags.db, env: flags.env, target: flags.target });
+  const config = resolveDbConfig({ root, config: flags.config, db: flags.db, env: flags.env, target: flags.target, tests: flags.tests === true });
   const auth = isRemotePlace(config.target.place) ? await deployedCredentials(config, io) : null;
   const home = resolveHome(config, io, auth, flags.tests === true);
   const host = overrides.host ?? (await loadHostConfig(root, DEFAULT_DB_CONFIG, false));

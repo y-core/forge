@@ -4,7 +4,7 @@ import { createPageShell } from "../../../app/shell";
 import { getAppContext } from "../../../context/types";
 import type { RefuseHook } from "../../../context/types";
 import { importKeyRing } from "../../../crypto/keyring/ring";
-import { CSRF_FIELD_DEFAULT } from "../../../form/constants";
+import { CSRF_FIELD_DEFAULT, CSRF_HEADER_DEFAULT } from "../../../form/constants";
 import { issueCsrfToken } from "../../../form/csrf";
 import { err, ok } from "../../../result/result";
 import type { RateLimit } from "../../../security/types";
@@ -16,6 +16,7 @@ import { mapHandler } from "../../../testing/route";
 import { AuthStoreError } from "../../errors";
 import type { AuthSecondFactorKind } from "../../factors/types";
 import type { AdminUserStore, AuthSessionStore, AuthUser } from "../../types";
+import { AUTH_FORM_MAX_BYTES } from "../../web/actions";
 import { requireAuth } from "../../web/guards";
 import { listAuthEnrollmentPaths } from "../../web/paths";
 import type { AuthWebOptions } from "../../web/types";
@@ -298,6 +299,11 @@ function tokenFor(html: string, action: string): string {
   return new RegExp(`name="${CSRF_FIELD_DEFAULT}" value="([^"]+)"`).exec(html.slice(form))?.[1] ?? "";
 }
 
+function formPaddedInCsrfField(fields: Record<string, string>, bytes: number): string {
+  const prefix = new URLSearchParams({ ...fields, [CSRF_FIELD_DEFAULT]: "" }).toString();
+  return prefix + "x".repeat(bytes - prefix.length);
+}
+
 /** One browser over `app`, keeping its session cookie. @internal */
 export function issuerAdminBrowser(app: Forge<IssuerAdminEnv>) {
   let cookie = "";
@@ -327,7 +333,19 @@ export function issuerAdminBrowser(app: Forge<IssuerAdminEnv>) {
     const token = await (await send(`/test/token?for=${encodeURIComponent(action)}`)).text();
     return post(action, { [CSRF_FIELD_DEFAULT]: token, ...fields });
   }
-  return { get: (path: string) => send(path), post, submit, postWithToken, signIn: () => send("/test/signin") };
+  async function postSizedWithHeaderToken(
+    action: string,
+    fields: Record<string, string>,
+    bytes: number = AUTH_FORM_MAX_BYTES + 1,
+  ): Promise<Response> {
+    const token = await (await send(`/test/token?for=${encodeURIComponent(action)}`)).text();
+    return send(action, {
+      method: "POST",
+      headers: { origin: ISSUER_ADMIN_ORIGIN, "content-type": "application/x-www-form-urlencoded", [CSRF_HEADER_DEFAULT]: token },
+      body: formPaddedInCsrfField(fields, bytes),
+    });
+  }
+  return { get: (path: string) => send(path), post, submit, postWithToken, postSizedWithHeaderToken, signIn: () => send("/test/signin") };
 }
 
 function headOf(res: Response) {

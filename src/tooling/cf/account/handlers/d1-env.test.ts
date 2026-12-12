@@ -38,6 +38,29 @@ const brief = (rows: { binding: string; action: string; detail?: string | undefi
   rows.map((row) => [row.binding, row.action, row.detail]);
 
 describe("reconcileD1Environments()", () => {
+  const TEST_ENV = { test: { d1_databases: [{ binding: "DB", database_name: "app-db-test", database_id: "app-db-test-local" }] } };
+
+  it("never lists the account for env.test, nor rewrites its database_id, on --commit", async () => {
+    let listed = 0;
+    const counting: typeof globalThis.fetch = async (input, init) => {
+      listed += 1;
+      return account()(input, init);
+    };
+    const pass = await reconcileD1Environments(config(TEST_ENV), ctx(false, counting));
+    expect([listed, pass.results, pass.config.env]).toEqual([0, [], TEST_ENV]);
+  });
+
+  it("reconciles every other environment beside env.test, leaving env.test as stated and in place", async () => {
+    const env = { ...TEST_ENV, staging: { d1_databases: [{ binding: "DB", database_name: "app-db-staging" }] } };
+    const pass = await reconcileD1Environments(config(env), ctx(false));
+    expect(brief(pass.results)).toEqual([["env.staging.DB", "updated", "database_id is unset; app-db-staging is db-staging"]]);
+    expect(pass.config.env).toEqual({
+      ...TEST_ENV,
+      staging: { d1_databases: [{ binding: "DB", database_name: "app-db-staging", database_id: "db-staging" }] },
+    });
+    expect(Object.keys(pass.config.env ?? {})).toEqual(["test", "staging"]);
+  });
+
   it("reports an environment that restates no D1 entry, since wrangler inherits none, and writes nothing", async () => {
     const pass = await reconcileD1Environments(config({ dev: { vars: {} } }), ctx(false));
     expect(brief(pass.results)).toEqual([

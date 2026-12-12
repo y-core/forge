@@ -283,7 +283,7 @@ describe("register* independence", () => {
 
     const fetch = client(app);
     expect((await fetch("/account/passkeys")).status).toBe(200);
-    expect((await fetch("/account/email-change/confirm")).status).toBe(200);
+    expect((await fetch("/account/email-change/confirm")).status).toBe(422);
     expect((await fetch("/auth/signin")).status).toBe(404);
     expect((await fetch("/admin/users")).status).toBe(404);
   });
@@ -307,6 +307,7 @@ describe("register* independence", () => {
     const fetch = client(app);
     expect((await fetch("/auth/signin")).status).toBe(200);
     expect((await fetch("/auth/signup")).status).toBe(200);
+    expect((await fetch("/auth/unlock")).status).toBe(422);
     expect((await fetch("/account/passkeys")).status).toBe(404);
   });
 });

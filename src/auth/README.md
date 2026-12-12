@@ -401,7 +401,7 @@ is an `EmailChangeConfirmState`, discriminated on `status`:
 | `forwarded` | An `approve` link answered; the page says one step is left | 200 |
 | `moved` | The address changed and every session was signed out; the page links to sign-in | 200 |
 | `replaced` | The `POST` of a link a newer request or a completed change retired | 422 |
-| `unusable` | A missing, expired, reused or unreadable link | 200 on the `GET`, 422 on the `POST` |
+| `unusable` | A missing, expired, reused or unreadable link | 422 |
 
 A store outage answers 503. **A `GET` cannot tell a reused or replaced link from a fresh one**, because only the `POST` reads the store, so it
 shows the form and the `POST` says why the link cannot be used. Why the change takes an approving link and a moving one, why the `GET` only

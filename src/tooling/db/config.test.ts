@@ -303,6 +303,76 @@ describe("resolveDbConfig()", () => {
   });
 });
 
+describe("resolveDbConfig() — tests", () => {
+  const TEST_DB = { binding: "DB", database_name: "app-db-test", database_id: "id-test" };
+
+  it("picks env.test's D1 entry, not the top level's", () => {
+    const root = appRoot({ env: { test: { d1_databases: [TEST_DB] } } });
+    const resolved = resolveDbConfig({ root, config: "wrangler.jsonc", target: "local", tests: true });
+    expect([resolved.env, resolved.entry.databaseName, resolved.entry.databaseId]).toEqual(["test", "app-db-test", "id-test"]);
+  });
+
+  const NO_TEST_ENVIRONMENT =
+    "--tests acts on the database `env.test` binds, which the wrangler config does not declare: declare `env.test`, as `forge cf dev --tests` requires";
+
+  it("refuses a config with no env table rather than act on its top level", () => {
+    expect(() => resolveDbConfig({ root: appRoot(), config: "wrangler.jsonc", target: "local", tests: true })).toThrow(NO_TEST_ENVIRONMENT);
+  });
+
+  it("refuses a config that declares environments but no env.test", () => {
+    const root = appRoot({ env: { dev: { d1_databases: [TEST_DB] } } });
+    expect(() => resolveDbConfig({ root, config: "wrangler.jsonc", target: "local", tests: true })).toThrow(NO_TEST_ENVIRONMENT);
+  });
+
+  it("refuses an --env other than test, naming it", () => {
+    const root = appRoot({ env: { dev: { d1_databases: [TEST_DB] }, test: { d1_databases: [TEST_DB] } } });
+    expect(() => resolveDbConfig({ root, config: "wrangler.jsonc", env: "dev", target: "local", tests: true })).toThrow(
+      "--tests acts on the database `env.test` binds, which `forge cf dev --tests` serves; drop --env dev",
+    );
+  });
+
+  it("accepts --env test", () => {
+    const root = appRoot({ env: { test: { d1_databases: [TEST_DB] } } });
+    expect(resolveDbConfig({ root, config: "wrangler.jsonc", env: "test", target: "local", tests: true }).entry.databaseId).toBe("id-test");
+  });
+
+  it("refuses a remote or preview target on env.test, though both of its ids are real", () => {
+    const deployed = {
+      ...TEST_DB,
+      database_id: "0f8c2a5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a",
+      preview_database_id: "1f8c2a5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a",
+    };
+    const root = appRoot({ env: { test: { d1_databases: [deployed] } } });
+    for (const target of ["remote", "preview", "remote:app-db-test"]) {
+      expect(() => resolveDbConfig({ root, config: "wrangler.jsonc", target, env: "test" })).toThrow(
+        `--target ${target} is refused for \`env.test\`, which only \`forge cf dev --tests\` serves and nothing deploys — use --tests (local) instead`,
+      );
+      expect(() => resolveDbConfig({ root, config: "wrangler.jsonc", target, tests: true })).toThrow(
+        `--tests names the local database \`forge cf dev --tests\` serves; drop --target ${target}`,
+      );
+    }
+  });
+
+  it("refuses --tests beside a standby target before reading the config", () => {
+    expect(() => resolveDbConfig({ root: "/nonexistent", config: "wrangler.jsonc", target: "standby", tests: true })).toThrow(
+      "--tests names the local database `forge cf dev --tests` serves; drop --target standby",
+    );
+  });
+
+  it("opens env.test locally, with --env test or --tests", () => {
+    const root = appRoot({ env: { test: { d1_databases: [TEST_DB] } } });
+    for (const request of [{ env: "test" }, { tests: true }]) {
+      expect(resolveDbConfig({ root, config: "wrangler.jsonc", target: "local", ...request }).target.place).toBe("local");
+    }
+  });
+
+  it("leaves the top level to a run without tests on a config that declares env.test", () => {
+    const root = appRoot({ env: { test: { d1_databases: [TEST_DB] } } });
+    const resolved = resolveDbConfig({ root, config: "wrangler.jsonc", target: "local" });
+    expect([resolved.env, resolved.entry.databaseName]).toEqual([null, "app-db"]);
+  });
+});
+
 describe("resolveDbConfig() — standby", () => {
   it("reads standby:<name> as the standby database's name, not as a config entry", () => {
     const root = mkdtempSync(join(tmpdir(), "forge-db-config-"));

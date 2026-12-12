@@ -83,3 +83,19 @@ export function listDeployments(config: WranglerConfig): ResolvedDeployment[] {
     return read.ok ? [read.data] : [];
   });
 }
+
+/** The environment `forge cf dev` serves, local and never deployed. @internal */
+export const DEV_ENVIRONMENT = "dev";
+
+/** The environment `forge cf dev --tests` serves, local and never deployed. @internal */
+export const TEST_ENVIRONMENT = "test";
+
+/** Whether `env` names one of the environments only `forge cf dev` serves, `dev` or `test`. @internal */
+export function isLocalEnvironment(env: string | null | undefined): boolean {
+  return env === DEV_ENVIRONMENT || env === TEST_ENVIRONMENT;
+}
+
+/** Whether the config declares `env` as its own `env.<name>` block, never a prototype member. @internal */
+export function declaresEnvironment(config: WranglerConfig, env: string): boolean {
+  return config.env !== undefined && Object.hasOwn(config.env, env);
+}

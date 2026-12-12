@@ -31,11 +31,18 @@ export function removeAuthRoots(): void {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 }
 
-/** An auth host's root: a wrangler config binding its D1 as `DB`. */
+function writeAuthHostConfig(root: string, over: Record<string, unknown> = {}): void {
+  const { path, text } = minimalWranglerConfig(root, { name: "auth-forge", ...over });
+  const config = JSON.parse(text) as { d1_databases: unknown[] };
+  // `--tests` opens only `env.test`, so it repeats the top level's D1 for a tests run to reach the same `DB`.
+  const withTests = { ...config, env: { test: { d1_databases: config.d1_databases } } };
+  writeFileSync(path, `${JSON.stringify(withTests, null, 2)}\n`, "utf-8");
+}
+
+/** An auth host's root: a wrangler config binding its D1 as `DB`, at the top level and in `env.test`. */
 export function authHostRoot(): string {
   const root = tempRoot("forge-auth-host-");
-  const { path, text } = minimalWranglerConfig(root, { name: "auth-forge" });
-  writeFileSync(path, text, "utf-8");
+  writeAuthHostConfig(root);
   return root;
 }
 
@@ -57,8 +64,7 @@ export function testsAuthHostRoot(shape: "auth" | "none" | "two" = "auth"): stri
   const declared = TESTS_ROOTS[shape];
   const names = declared.map((line) => line.slice(0, line.indexOf(":")));
   const vars = Object.fromEntries(names.map((name) => [`${name}_ACTIVE`, "A"]));
-  const { path, text } = minimalWranglerConfig(root, { name: "auth-forge", vars });
-  writeFileSync(path, text, "utf-8");
+  writeAuthHostConfig(root, { vars });
   mkdirSync(join(root, "src", "app"), { recursive: true });
   writeFileSync(
     join(root, "src", "app", "secrets.ts"),

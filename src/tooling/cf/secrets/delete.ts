@@ -10,7 +10,14 @@ import { describeCfFailure } from "../api/errors";
 import { resolveCfAuth } from "../auth";
 import { locateWorkerConfig } from "../dev/deploy";
 import { SECRETS_MODULE_DEFAULT } from "./fixtures";
-import { describeSecretsWriteFailure, loadDeclaredSecrets, readRemoteSecretNames, resolveSecretsTargets, writeSecrets } from "./remote";
+import {
+  describeSecretsTargetError,
+  describeSecretsWriteFailure,
+  loadDeclaredSecrets,
+  readRemoteSecretNames,
+  resolveSecretsTargets,
+  writeSecrets,
+} from "./remote";
 import { describeSyncCommand, pruneFlag } from "./status";
 import type { SecretCommandDeps } from "./types";
 
@@ -67,7 +74,8 @@ export async function runSecretDelete(args: readonly string[], flags: DeleteFlag
   if (refusal !== undefined) refuse(`${refusal}; nothing was deleted`);
 
   const targets = resolveSecretsTargets(located.config, flags.env ?? null);
-  const target = (targets.ok ? targets.data[0] : undefined) ?? refuse(`\`${flags.env}\` is not an environment the wrangler config declares`);
+  if (!targets.ok) refuse(describeSecretsTargetError(flags.env ?? null, targets.error));
+  const target = targets.data[0] ?? refuse(describeSecretsTargetError(flags.env ?? null, "undeclared-environment"));
   const auth = await resolveCfAuth({ env: credentials, scope: WORKERS_SCRIPTS_EDIT_PERMISSION, accountId: target.accountId, fetch: deps.fetch });
   const client = createCfClient(auth, deps.fetch);
   const print = ctx?.io.stdout ?? ((message: string) => process.stdout.write(`${message}\n`));

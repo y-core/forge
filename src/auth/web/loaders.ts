@@ -57,7 +57,7 @@ export function loadSignoutConfirm<Bindings>(
   return authPage(c, options, { name: "signoutConfirm", state, guarded: AUTH_VIEW_GUARDS.signoutConfirm });
 }
 
-/** The page an emailed-code unlock link opens, which spends nothing until its button is pressed. @public */
+/** The page an emailed-code unlock link opens, which spends nothing until its button is pressed; a link with no token or one the flow refuses answers `422`. @public */
 export function loadUnlock<Bindings>(c: AppContext<Bindings>, options: AuthWebOptions<Bindings>, state: AuthPageState = {}): Promise<Response> {
   return authPage(c, options, { name: "unlock", state, guarded: AUTH_VIEW_GUARDS.unlock });
 }
@@ -136,7 +136,7 @@ export function loadEmailChange<Bindings>(
   return authPage(c, options, { name: "accountEmailChange", state, guarded: AUTH_VIEW_GUARDS.accountEmailChange });
 }
 
-/** The page a mailed email-change link opens, which answers nothing until its button is pressed. @public */
+/** The page a mailed email-change link opens, which spends nothing until its button is pressed; a link with no token or one the flow refuses answers `422`. @public */
 export function loadEmailChangeConfirm<Bindings>(
   c: AppContext<Bindings>,
   options: AuthWebOptions<Bindings>,

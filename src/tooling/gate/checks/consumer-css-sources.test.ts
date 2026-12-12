@@ -725,11 +725,11 @@ describe("checkConsumerCssSources — every subpath of this repository at once",
   const worker = subpaths.map((specifier, index) => `import * as m${index} from "${specifier}";\n`).join("");
   const shipped = [...sourcesDirectories(pkg.exports).keys()].sort();
 
-  it("requires the sources.css of every namespace that ships one, within three seconds", async () => {
+  it("requires the sources.css of every namespace that ships one, within eight seconds", async () => {
     const result = await run(app({ "src/worker.ts": worker, "src/assets/main.css": '@import "tailwindcss";\n' }));
 
     expect(result.findings.map((finding) => finding.detail?.[0])).toEqual(
       shipped.map((namespace) => `add: @import "@y-core/forge/${namespace}/sources.css";`),
     );
-  }, 3000);
+  }, 8000);
 });

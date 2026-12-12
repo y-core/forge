@@ -39,9 +39,11 @@ export interface AuthEphemeraPurgeReport {
   readonly blocked: readonly AuthEphemeraPurgeReport["deleted"][number]["table"][];
 }
 
-/** One bounded purge step: the table a report names it by, the rows one pass deletes at most, and the statement deleting them. @internal */
+/** One bounded purge step: the table a report names it by, the operation a failure names, the rows one pass deletes at most, and the statement deleting them. @internal */
 export interface AuthPurgeStep<Table extends string> {
   readonly table: Table;
+  /** Set by a step outside the ephemera purge, whose failure names its own store; a step that leaves it unset fails as `ephemera.purge.<table>`. */
+  readonly operation?: string | undefined;
   readonly rows: number;
   readonly statement: (limit: number) => SqlFragment;
 }

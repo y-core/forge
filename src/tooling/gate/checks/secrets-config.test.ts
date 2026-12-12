@@ -21,7 +21,8 @@ export const secrets = defineSecrets({
 });
 `;
 const IN_STEP = '"secrets": { "required": ["APP_KEY_A", "APP_KEY_B", "API_TOKEN"] }, "vars": { "APP_KEY_ACTIVE": "A" }';
-const SYNC_FIX = "run `forge cf sync --commit`, which writes `secrets.required` and each missing selector into the config";
+const SYNC_FIX = "or run `forge cf sync --commit`, which writes `secrets.required` into the config and also reconciles the Cloudflare account";
+const fix = (edit: string): string[] => [`${edit}; ${SYNC_FIX}`];
 
 function root(files: Record<string, string>): string {
   const dir = gateFixtureRoot(files, "forge-secrets-config-");
@@ -45,7 +46,7 @@ describe("checkSecretsConfig — findings", () => {
           "wrangler.jsonc",
           "forge-secrets-required-match",
           "`env.staging` has no `secrets` block — wrangler does not inherit one into an environment",
-          [SYNC_FIX],
+          fix("give `env.staging` a `secrets` block whose `required` lists every declared secret not marked optional"),
         ],
       ],
     },
@@ -57,26 +58,33 @@ describe("checkSecretsConfig — findings", () => {
           "wrangler.jsonc",
           "forge-secrets-required-match",
           "the top level does not list `APP_KEY_B`, a slot of the key root `APP_KEY`, in `secrets.required`",
-          [SYNC_FIX],
+          fix("add `APP_KEY_B` to the top level's `secrets.required`"),
         ],
         [
           "wrangler.jsonc",
           "forge-secrets-required-match",
           "the top level does not list the declared secret `API_TOKEN` in `secrets.required`",
-          [SYNC_FIX],
+          fix("add `API_TOKEN` to the top level's `secrets.required`"),
         ],
         [
           "wrangler.jsonc",
           "forge-secrets-required-match",
           "the top level lists `OLD_SECRET` in `secrets.required`, which the secrets declaration does not declare",
-          [SYNC_FIX],
+          fix("remove `OLD_SECRET` from the top level's `secrets.required`, or declare it"),
         ],
       ],
     },
     {
       name: "a bad selector",
       wrangler: `{ "name": "app", "secrets": { "required": ["APP_KEY_A", "APP_KEY_B", "API_TOKEN"] }, "vars": { "APP_KEY_ACTIVE": "C" } }`,
-      expected: [["wrangler.jsonc", "forge-secrets-selector-var", 'the top level does not set the var `APP_KEY_ACTIVE` to "A" or "B"', [SYNC_FIX]]],
+      expected: [
+        [
+          "wrangler.jsonc",
+          "forge-secrets-selector-var",
+          'the top level does not set the var `APP_KEY_ACTIVE` to "A" or "B"',
+          ['set the top level\'s var `APP_KEY_ACTIVE` to "A" or "B"'],
+        ],
+      ],
     },
     {
       name: "a declared name in an environment's vars",
@@ -86,7 +94,7 @@ describe("checkSecretsConfig — findings", () => {
           "wrangler.jsonc",
           "forge-secrets-no-var-shadow",
           "`env.prod` declares `API_TOKEN` in `vars`, which Cloudflare would write over the secret of that name",
-          ["remove `API_TOKEN` from `vars`: Cloudflare deletes a secret when a var takes its name"],
+          ["remove `API_TOKEN` from `env.prod`'s `vars`: Cloudflare deletes a secret when a var takes its name"],
         ],
       ],
     },
@@ -167,7 +175,7 @@ describe("checkSecretsConfig — an optional provided secret", () => {
           "wrangler.jsonc",
           "forge-secrets-required-match",
           "the top level lists `ADMIN_APPROVAL_CODE` in `secrets.required`, which the secrets declaration marks optional — a deploy would fail once it is retired",
-          [SYNC_FIX],
+          fix("remove `ADMIN_APPROVAL_CODE` from the top level's `secrets.required`"),
         ],
       ],
     ]);
@@ -183,7 +191,7 @@ describe("checkSecretsConfig — an optional provided secret", () => {
           "wrangler.jsonc",
           "forge-secrets-required-match",
           "`env.dev` does not list the declared secret `ADMIN_APPROVAL_CODE` in `secrets.required`",
-          [SYNC_FIX],
+          fix("add `ADMIN_APPROVAL_CODE` to `env.dev`'s `secrets.required`"),
         ],
       ],
     ]);

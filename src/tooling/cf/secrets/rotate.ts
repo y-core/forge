@@ -20,16 +20,17 @@ import { classifyCfError, describeCfFailure } from "../api/errors";
 import { CF_OPERATIONS } from "../api/operations";
 import type { CfApiClientError, CfClient, CfWorkerBinding, CfWorkerDeployment } from "../api/types";
 import { resolveCfAuth } from "../auth";
+import { DEV_ENVIRONMENT } from "../config/environment";
 import { loadWranglerConfig } from "../config/parse";
 import type { LoadedWranglerConfig, PreparedConfigWrite } from "../config/types";
 import { commitWranglerConfigWrite, prepareWranglerConfigWrite } from "../config/write";
 import { locateWorkerConfig } from "../dev/deploy";
 import type { WranglerConfig } from "../types";
-import { describeSecretsProblem, flipSelectorConfig, assessSecretsConfig, isSelectorValue, LOCAL_ENVIRONMENT } from "./config";
+import { describeSecretsProblem, flipSelectorConfig, assessSecretsConfig, isSelectorValue } from "./config";
 import { SECRETS_MODULE_DEFAULT } from "./fixtures";
 import { localSecretPaths, rotateGeneratedSlot } from "./local";
 import { generateSecret } from "./random";
-import { describeSecretsWriteFailure, loadDeclaredSecrets, resolveSecretsTargets, writeSecrets } from "./remote";
+import { describeSecretsTargetError, describeSecretsWriteFailure, loadDeclaredSecrets, resolveSecretsTargets, writeSecrets } from "./remote";
 import { describeLocalSecretsProblem } from "./set";
 import { BUILD_DEPLOY_STEP, describeSyncCommand } from "./status";
 import type {
@@ -343,8 +344,8 @@ function declaredRoot(name: string, definitions: SecretDefinitions): RootSecretD
 
 function resolveTarget(config: WranglerConfig, flags: RotateFlags): SecretsTarget {
   const targets = resolveSecretsTargets(config, flags.env ?? null);
-  const target = targets.ok ? targets.data[0] : undefined;
-  return target ?? refuse(`\`${flags.env}\` is not an environment the wrangler config declares`);
+  if (!targets.ok) return refuse(describeSecretsTargetError(flags.env ?? null, targets.error));
+  return targets.data[0] ?? refuse(describeSecretsTargetError(flags.env ?? null, "undeclared-environment"));
 }
 
 function concernsRoot(problem: SecretsConfigProblem, root: string): boolean {
@@ -492,12 +493,12 @@ async function runLocalRotate(name: string, flags: RotateFlags, deps: SecretComm
   const { configPath, loaded, definitions } = await loadRotation(deps, flags);
   declaredRoot(name, definitions);
   const selector = selectorOf(name);
-  const prefix = `env.${LOCAL_ENVIRONMENT}.`;
+  const prefix = `env.${DEV_ENVIRONMENT}.`;
   const file = basename(loaded.path);
   const environments = loaded.config.env;
-  if (environments === undefined || !Object.hasOwn(environments, LOCAL_ENVIRONMENT)) {
+  if (environments === undefined || !Object.hasOwn(environments, DEV_ENVIRONMENT)) {
     refuse(
-      `${file} declares no \`env.${LOCAL_ENVIRONMENT}\`, the block a local rotation flips: declare \`env.${LOCAL_ENVIRONMENT}\` in ${file}, then run \`forge cf sync --commit\` to set its \`${selector}\``,
+      `${file} declares no \`env.${DEV_ENVIRONMENT}\`, the block a local rotation flips: declare \`env.${DEV_ENVIRONMENT}\` in ${file}, then run \`forge cf sync --commit\` to set its \`${selector}\``,
     );
   }
   const current =
@@ -519,7 +520,7 @@ async function runLocalRotate(name: string, flags: RotateFlags, deps: SecretComm
   }
   const { stdout } = outputs(ctx);
   stdout(`regenerated ${slot} in ${relative(appDir, localSecretPaths(configPath).generated)}`);
-  stdout(`flipped ${selector} to "${to}" in env.${LOCAL_ENVIRONMENT} in ${file}`);
+  stdout(`flipped ${selector} to "${to}" in env.${DEV_ENVIRONMENT} in ${file}`);
   stdout("guards skipped: local values are throwaway");
 }
 

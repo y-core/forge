@@ -3,7 +3,7 @@ import { createCfClient } from "../../api/client";
 import { D1_PERMISSION, d1Path } from "../../api/endpoints";
 import { CF_OPERATIONS } from "../../api/operations";
 import type { CfApiClientError, CfD1Database } from "../../api/types";
-import { listDeployments } from "../../config/environment";
+import { listDeployments, TEST_ENVIRONMENT } from "../../config/environment";
 import type { D1DatabaseConfig, SyncResult, WranglerConfig, WranglerEnvironmentConfig } from "../../types";
 import { previewName } from "./naming";
 import { createFailureRows } from "./rows";
@@ -72,13 +72,15 @@ function resolveEntry(entry: D1DatabaseConfig, label: string, remote: readonly C
   return { entry: resolved, rows };
 }
 
-/** The pass holding the top level's preview ids, and every `env.<name>` block's D1 entries, to the top level's bindings and to the account. @internal */
+/** The pass holding the top level's preview ids, and every `env.<name>` block's D1 entries but `env.test`'s, to the top level's bindings and to the account. @internal */
 export function createD1EnvironmentPass(listD1: D1Lister = listAccountD1): ConfigPass {
   return (config, ctx) => reconcileEnvironments(config, ctx, listD1);
 }
 
 async function reconcileEnvironments(config: WranglerConfig, ctx: HandlerContext, listD1: D1Lister) {
-  const environments = listDeployments(config).slice(1);
+  const environments = listDeployments(config)
+    .slice(1)
+    .filter((environment) => environment.env !== TEST_ENVIRONMENT);
   const top = config.d1_databases ?? [];
   const previews = top.filter((entry) => entry.preview_database_id !== undefined);
   const scopedAny = environments.some((environment) => environment.effective.d1_databases !== undefined);
@@ -131,5 +133,5 @@ async function reconcileEnvironments(config: WranglerConfig, ctx: HandlerContext
     });
     updated[name] = { ...environment.stated, d1_databases: entries };
   }
-  return { config: { ...config, ...(top.length === 0 ? {} : { d1_databases: topEntries }), env: updated }, results };
+  return { config: { ...config, ...(top.length === 0 ? {} : { d1_databases: topEntries }), env: { ...config.env, ...updated } }, results };
 }

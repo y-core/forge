@@ -411,7 +411,9 @@ run, so what you place is what forge's own sign-in page serves — the same path
 
 **It returns a `Result`, and the failure channel is a `Response`.** Most pages can answer a redirect, a 404 or a 503 instead of props — a credential
 store that is down has no passkey list to render, and a function that could only return a node would have nowhere to put the 503. Return
-`view.error` as it stands; it is already the refusal forge's own route would have given.
+`view.error` as it stands; it is already the refusal forge's own route would have given. A success carries `status` too: the one the state asked
+for, or `422` for an unlock or email-change page whose link has no token or one the flow refuses. Answer with it, so a dead link never answers
+`200`.
 
 **A guarded page needs `guarded`, and the field is a claim you are making.** Most pages render data that only a guard establishes;
 `AUTH_VIEW_GUARDS` names, per page, which guards that is, and names none for a page that needs no guard. Passing
@@ -671,10 +673,16 @@ grants them that role on their first sign-in ([`AUTH_CENTRAL.md`][ac-2b] §2b).
 **Under `forge cf dev`, run the auth host and each app as its own process on its own `port`, auth host first.** Put neither in the other's
 `with`: wrangler gives a `with` Worker no port and forge arms only the primary ([`cf/README.md`][cf-readme-settings]), so an auth host there
 is unreachable and refuses the Turnstile testing keys (§8), and an app's callback there goes unserved. Apart, both are armed and served,
-and `AUTH` reaches the entrypoint over wrangler's dev registry. Under `--env dev` the auth host is `<name>-dev` unless its `env.dev` names it:
+and `AUTH` reaches the entrypoint over wrangler's dev registry. Under `--env dev` the auth host is `<name>-dev` unless its `env.dev` names it, and
+under `forge cf dev --tests`, which serves `env.test`, it is `<name>-test`, so each relying environment names its own:
 
 ```jsonc
-{ "env": { "dev": { "services": [{ "binding": "AUTH", "service": "auth-forge-dev", "entrypoint": "AuthBackChannel" }] } } }
+{
+  "env": {
+    "dev": { "services": [{ "binding": "AUTH", "service": "auth-forge-dev", "entrypoint": "AuthBackChannel" }] },
+    "test": { "services": [{ "binding": "AUTH", "service": "auth-forge-test", "entrypoint": "AuthBackChannel" }] },
+  },
+}
 ```
 
 **In a workerd spec, pass the auth host to `serveWorker` under `with`**, as `tests/workerd/auth-central.workerd.ts` does: it registers each

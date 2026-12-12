@@ -238,7 +238,8 @@ and the manifest live here; a check with project-specific policy is named alongs
 ([`src/config/README.md`][config-secrets]). Pass `secrets: { module }` when the declaration is not at `src/app/secrets.ts`, or `secrets: false` to
 drop them. The rows are
 `validate-secrets-config`, `validate-stray-secret-files` and `validate-secrets-boundary`, and [`BUILD_TOOLING.md`][bt-2g] §2g owns the rules
-each enforces. `forge cf sync --commit` fixes a `secrets.required` or root-selector finding ([`src/tooling/cf/README.md`][cf-secrets]).
+each enforces. Each finding names the edit that settles it by hand; `forge cf sync --commit` also settles a `secrets.required` finding and adds a
+missing root selector ([`src/tooling/cf/README.md`][cf-secrets]).
 
 ---
 
