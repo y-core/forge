@@ -373,6 +373,56 @@ test.describe("the proof over one seeded row per table", () => {
     });
   });
 
+  test("composes the auth_sessions rebuild from its pre-0.9 shape over a seeded row in every auth table, warning of nothing", async () => {
+    test.setTimeout(120_000);
+    const auth = readFileSync(join(forgeRoot, "src", "auth", "schema.sql"), "utf-8");
+    const before = auth.replace(
+      ",\n  UNIQUE (id)\n) STRICT;",
+      "\n) STRICT;\n\nCREATE UNIQUE INDEX IF NOT EXISTS auth_sessions_id ON auth_sessions (id);",
+    );
+    expect(before).not.toBe(auth);
+
+    await proving(before, auth, async (run) => {
+      const outcome = await compose(run, "change", [], false);
+
+      expect(outcome.warnings).toEqual([]);
+      await run.io.closeD1(null);
+      const scratch = await openD1(join(run.config.root, ".forge", "scratch", "compose", "baseline"));
+      try {
+        expect({
+          sessions: await scratch.rows('SELECT count(*) AS n FROM "auth_sessions"'),
+          tokens: await scratch.rows('SELECT count(*) AS n FROM "auth_access_tokens"'),
+        }).toEqual({ sessions: [{ n: 1 }], tokens: [{ n: 1 }] });
+      } finally {
+        await scratch.dispose();
+      }
+    });
+  });
+
+  test("composes the auth_sessions rebuild under the issuer tables, seeding auth_client_events with user_id NULL where its CHECK cannot be read, warning of nothing", async () => {
+    test.setTimeout(120_000);
+    const auth = readFileSync(join(forgeRoot, "src", "auth", "schema.sql"), "utf-8");
+    const issuer = readFileSync(join(forgeRoot, "src", "auth", "issuer", "schema.sql"), "utf-8");
+    const before = auth.replace(
+      ",\n  UNIQUE (id)\n) STRICT;",
+      "\n) STRICT;\n\nCREATE UNIQUE INDEX IF NOT EXISTS auth_sessions_id ON auth_sessions (id);",
+    );
+    expect(before).not.toBe(auth);
+
+    await proving(`${before}\n${issuer}`, `${auth}\n${issuer}`, async (run) => {
+      const outcome = await compose(run, "change", [], false);
+
+      expect(outcome.warnings).toEqual([]);
+      await run.io.closeD1(null);
+      const scratch = await openD1(join(run.config.root, ".forge", "scratch", "compose", "baseline"));
+      try {
+        expect(await scratch.rows('SELECT "user_id" FROM "auth_client_events"')).toEqual([{ user_id: null }]);
+      } finally {
+        await scratch.dispose();
+      }
+    });
+  });
+
   test("refuses, on local D1, a rebuild that leaves a renamed column out of its copy", async () => {
     test.setTimeout(120_000);
     await proving(BEFORE_VALID, AFTER_VALID, async (run) => {

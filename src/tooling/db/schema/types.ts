@@ -1,3 +1,4 @@
+import type { SqlReal } from "../literal";
 import type { DeclaredPath, Migration, SqlAffinity } from "../types";
 
 /** What one piece of SQL text is: prose, a literal, a name, a word, or punctuation. @internal */
@@ -203,6 +204,36 @@ export interface ComposeProof {
 export interface RowSeed {
   readonly statements: readonly string[];
   readonly tables: readonly string[];
+}
+
+/** A range one seeded value must fall in, either end null when unbounded and open when the bound itself is excluded. @internal */
+export interface SeedRange {
+  readonly min: number | null;
+  readonly max: number | null;
+  readonly minOpen: boolean;
+  readonly maxOpen: boolean;
+}
+
+/** A literal a CHECK names as the value, or one of the values, a column may hold. @internal */
+export type SeedLiteral = number | SqlReal | string;
+
+/** What the CHECKs the seed reads require of one column: its length, its numeric value, and each list of literals it must be one of. @internal */
+export interface SeedRequirement {
+  readonly length: SeedRange;
+  readonly value: SeedRange;
+  readonly choices: readonly (readonly SeedLiteral[])[];
+}
+
+/** One CHECK comparison between two columns of a row: an order, `greater > lesser` when strict and `greater >= lesser` otherwise, or `left <> right`. @internal */
+export type SeedComparison =
+  | { readonly kind: "order"; readonly greater: string; readonly lesser: string; readonly strict: boolean }
+  | { readonly kind: "distinct"; readonly left: string; readonly right: string };
+
+/** The CHECK predicates the seed reads from one table: a requirement per column key, the comparisons between its columns, and the key of each column a predicate it cannot read names. @internal */
+export interface SeedChecks {
+  readonly columns: ReadonlyMap<string, SeedRequirement>;
+  readonly comparisons: readonly SeedComparison[];
+  readonly unread: ReadonlySet<string>;
 }
 
 /** One declared schema's DDL as read from disk. @internal */

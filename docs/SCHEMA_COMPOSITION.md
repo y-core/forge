@@ -45,8 +45,8 @@ of truth a reader opens to learn what the schema is; a migration is the mechanic
 5. The emitted SQL is applied to a replay seeded with one row per table (§4).
 
 The file is written only when the result equals the desired model and every seeded value is still there. There is no SQL parser in the loop — a
-real SQLite decides what every statement means — and the one tokenizer forge keeps is for masking prose, normalizing DDL text for comparison, and
-splitting a `CREATE TABLE` body at its commas.
+real SQLite decides what every statement means — and the one tokenizer forge keeps is for masking prose, normalizing DDL text for comparison,
+splitting a `CREATE TABLE` body at its commas, and reading the baseline `CHECK` predicates that bound a seeded value (§4).
 
 Normalization drops comments, collapses whitespace, upper-cases keywords, spells every identifier one way whatever it was quoted with —
 `"Two Words"` and `"two words"` are one name, as SQLite resolves them — and drops `IF NOT EXISTS` and the trailing `;`. A double-quoted token is an
@@ -140,17 +140,41 @@ nothing (measured on local D1).
 
 **The proof runs over one row per table, so a migration that loses a row is refused.** Before the composed file runs, the replay commits one
 synthetic row into each baseline table it can seed, in a transaction of its own. Each column holds a constant chosen by its type affinity, with
-these exceptions: a generated column is left out, a column with a non-`NULL` `DEFAULT` that is neither a key nor a foreign key keeps that default,
-and a foreign-key column copies its parent's value, so every row satisfies its references. Once the schema matches, the proof checks that every
-seeded table holds the rows it held when the seed committed, a row a baseline trigger wrote during seeding included, with each kept column's value
-unchanged. A column renamed with `--rename` is read under its new name, and a column whose declared type changed is not compared. A vanished row or
-a changed value is refused as a forge bug, and the file is not written. This catches a failure that needs some row but no particular value: a parent
-rebuild that leaves a deferred foreign-key counter stale, a cascade or trigger that empties or rewrites a kept table, and a value the rebuild's copy
-loses. When D1 refuses the commit on a deferred foreign key, the proof is replayed once with a check after each statement, in a replay that never
-commits, so the refusal names the table that first held a row with no parent and the statement after which it did.
+these exceptions:
 
-**When a constraint refuses the seed itself, the proof runs without rows.** A baseline `CHECK` the constant breaks, a trigger that aborts the
-insert, or a type the column refuses each make compose fall back to an empty replay and print one advisory line —
+- a generated column is left out;
+- a column with a non-`NULL` `DEFAULT` that is neither a key nor a foreign key keeps that default;
+- a foreign-key column copies its parent's value, so every row satisfies its references;
+- a column that a baseline `CHECK` bounds takes a value that satisfies it, and a parent's value also satisfies the `CHECK` on each foreign-key
+  column that copies it.
+
+The seed reads a `CHECK` one `AND` conjunct at a time, and reads these forms, where `c` is a column of the table:
+
+- `length(c)` compared with a number by `=`, `<`, `<=`, `>`, `>=` or `BETWEEN`;
+- `c` compared with a number by `<`, `<=`, `>`, `>=` or `BETWEEN`;
+- `c` equal to a literal, or `IN` a list of literals;
+- `c IS NULL OR` one of these forms on `c` alone, which the seed meets with a non-`NULL` value;
+- one column compared with another by `<>` or `!=`, or, where both hold numbers, by `<`, `<=`, `>` or `>=`, which the seed meets by moving a
+  column that is not a key and that no foreign key names.
+
+A conjunct wholly wrapped in parentheses is read again as a `CHECK` of its own. Any other conjunct is skipped while the conjuncts beside it are
+still read, and a column only skipped conjuncts name keeps the constant. Where a skipped conjunct names a column that may hold `NULL` — nullable,
+neither a key nor named by a foreign key, not held `NOT NULL` by a `CHECK`, and not tightened to `NOT NULL` by the migration — the seed inserts
+the row with the constant first and, only when a constraint refuses that row, inserts it again with those columns `NULL`. A refusal of the
+second row is the one the warning below reports. A number past double range makes its conjunct one the seed cannot read, so the rule above
+applies. A value the seed cannot write in its column — an integer past 2^53 in an `INTEGER`, `NUMERIC` or `BLOB` column, or a length over 4096
+— is never derived: the column keeps the constant, and a constraint that then refuses the row makes the proof run without rows.
+
+Once the schema matches, the proof checks that every seeded table holds the rows it held when the seed committed, a row a baseline trigger wrote
+during seeding included, with each kept column's value unchanged. A column renamed with `--rename` is read under its new name, and a column whose
+declared type changed is not compared. A vanished row or a changed value is refused as a forge bug, and the file is not written. This catches a
+failure that needs some row but no particular value: a parent rebuild that leaves a deferred foreign-key counter stale, a cascade or trigger that
+empties or rewrites a kept table, and a value the rebuild's copy loses. When D1 refuses the commit on a deferred foreign key, the proof is
+replayed once with a check after each statement, in a replay that never commits, so the refusal names the table that first held a row with no
+parent and the statement after which it did.
+
+**When a constraint refuses the seed itself, the proof runs without rows.** A baseline `CHECK` the seed cannot read or cannot satisfy, a trigger
+that aborts the insert, or a type the column refuses each make compose fall back to an empty replay and print one advisory line —
 `warning: the proof ran without rows — seeding <table> failed: <constraint>` — after the plan. Compose never refuses a migration because the seed
 failed, and the file is written once the empty proof passes.
 

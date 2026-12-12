@@ -11,8 +11,8 @@ function normalizePrefix(prefix: string | undefined): string {
   return leading.endsWith("/") ? leading.slice(0, -1) : leading;
 }
 
-/** Where an icon output is written and the URL path it is served from, given the config's prefix. @public */
-export function resolveIconTarget(config: IconsConfig, output: IconOutput): { dir: string; path: string } {
+/** Where an icon output is written and the URL path it is served from, given the config's prefix; an icons config as written or as parsed serves. @public */
+export function resolveIconTarget(config: Pick<IconsConfig, "publicPrefix" | "outDir">, output: IconOutput): { dir: string; path: string } {
   const prefix = output.root ? "" : normalizePrefix(config.publicPrefix);
   return { dir: joinWithinBase(config.outDir, prefix.slice(1)), path: `${prefix}/${output.file}` };
 }

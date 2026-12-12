@@ -2,7 +2,7 @@ import { join } from "node:path";
 
 import { CliError } from "../../cli/errors";
 import { executeFile, queryBatches } from "../d1";
-import { insertStatement, SqlReal, sqlValueExpression } from "../literal";
+import { insertStatement, SqlReal, sqlValueExpression, UnsupportedValue } from "../literal";
 import { quoteSqlIdentifier, sqlColumnAffinity } from "../sql";
 import type { DbRunContext, Home, SqlAffinity } from "../types";
 import { columnTypeKey } from "./diff";
@@ -10,15 +10,20 @@ import { orderTablesByForeignKeys } from "./emit";
 import { describeSchemaDifference, readSchemaModel } from "./introspect";
 import { sqlIdentifierEquals, sqlIdentifierKey } from "./normalize";
 import { replayBaseline } from "./scratch";
-import type { ComposeProof, ComposeProofInput, DataDependentStep, RowSeed, SchemaInputs, SchemaModel, SchemaRename, SchemaTable } from "./types";
-
-const SEED_VALUE: Readonly<Record<SqlAffinity, unknown>> = {
-  INTEGER: 1,
-  REAL: new SqlReal(1),
-  TEXT: "forge-seed",
-  BLOB: new Uint8Array([0]),
-  NUMERIC: 1,
-};
+import { deriveSeedValue, mergeSeedRequirements, readSeedChecks, satisfySeedComparisons } from "./seed-values";
+import type {
+  ComposeProof,
+  ComposeProofInput,
+  DataDependentStep,
+  RowSeed,
+  SchemaInputs,
+  SchemaModel,
+  SchemaColumn,
+  SchemaRename,
+  SchemaTable,
+  SeedChecks,
+  SeedRequirement,
+} from "./types";
 
 function storedValue(value: unknown, affinity: SqlAffinity): unknown {
   if (value === null) return null;
@@ -46,11 +51,13 @@ function renameLookup(renames: readonly SchemaRename[]): RenameLookup {
   return { table, column };
 }
 
+function tightenedColumns(steps: readonly DataDependentStep[]): Set<string> {
+  return new Set(steps.flatMap((step) => (step.kind === "not-null" ? [`${sqlIdentifierKey(step.table)}\0${sqlIdentifierKey(step.column)}`] : [])));
+}
+
 function leftOutTables(baseline: SchemaModel, steps: readonly DataDependentStep[], renamed: RenameLookup): Set<string> {
   const blocked = new Set(steps.filter((step) => step.kind !== "not-null" && step.kind !== "affinity").map((step) => sqlIdentifierKey(step.table)));
-  const tightened = new Set(
-    steps.flatMap((step) => (step.kind === "not-null" ? [`${sqlIdentifierKey(step.table)}\0${sqlIdentifierKey(step.column)}`] : [])),
-  );
+  const tightened = tightenedColumns(steps);
   const present = new Set(baseline.tables.map((table) => sqlIdentifierKey(table.name)));
   const left = new Set(
     baseline.tables.filter((table) => blocked.has(sqlIdentifierKey(renamed.table(table.name)))).map((table) => sqlIdentifierKey(table.name)),
@@ -80,6 +87,65 @@ function referencedColumns(parent: SchemaTable, to: readonly (string | null)[]):
   return to.map((name, index) => name ?? keys[index]?.name);
 }
 
+function linkedRequirements(
+  seeded: readonly SchemaTable[],
+  byKey: ReadonlyMap<string, SchemaTable>,
+  checks: ReadonlyMap<string, SeedChecks>,
+): Map<string, SeedRequirement> {
+  const parents = new Map<string, string>();
+  const root = (key: string): string => {
+    let at = key;
+    for (let up = parents.get(at); up !== undefined; up = parents.get(at)) at = up;
+    return at;
+  };
+  const columnKey = (table: string, column: string) => `${sqlIdentifierKey(table)}\0${sqlIdentifierKey(column)}`;
+  const linked = new Set<string>();
+  for (const table of seeded) {
+    for (const fk of table.foreignKeys) {
+      const parent = byKey.get(sqlIdentifierKey(fk.table));
+      const targets = parent === undefined ? [] : referencedColumns(parent, fk.to);
+      fk.from.forEach((from, index) => {
+        const target = targets[index];
+        if (parent === undefined || target === undefined) return;
+        const [child, held] = [root(columnKey(table.name, from)), root(columnKey(parent.name, target))];
+        linked.add(columnKey(table.name, from)).add(columnKey(parent.name, target));
+        if (child !== held) parents.set(child, held);
+      });
+    }
+  }
+  const merged = new Map<string, SeedRequirement>();
+  for (const table of seeded) {
+    for (const [column, requirement] of checks.get(sqlIdentifierKey(table.name))?.columns ?? []) {
+      const key = columnKey(table.name, column);
+      const held = merged.get(root(key));
+      linked.add(key);
+      merged.set(root(key), held === undefined ? requirement : mergeSeedRequirements(held, requirement));
+    }
+  }
+  return new Map(
+    [...linked].flatMap((key) => {
+      const requirement = merged.get(root(key));
+      return requirement === undefined ? [] : [[key, requirement] as const];
+    }),
+  );
+}
+
+function writableValue(column: string, affinity: SqlAffinity, value: unknown): unknown {
+  try {
+    sqlValueExpression(column, value);
+    return value;
+  } catch (error) {
+    if (!(error instanceof UnsupportedValue)) throw error;
+    return storedValue(deriveSeedValue(undefined, affinity), affinity);
+  }
+}
+
+function fallbackInsert(table: string, columns: readonly string[], values: readonly unknown[]): string {
+  const target = quoteSqlIdentifier(table);
+  const selected = columns.map((column, index) => sqlValueExpression(column, values[index])).join(",");
+  return `INSERT INTO ${target} (${columns.map(quoteSqlIdentifier).join(",")}) SELECT ${selected} WHERE NOT EXISTS (SELECT 1 FROM ${target});`;
+}
+
 /** One synthetic row per eligible baseline table, consistent with its foreign keys and valid under both schemas, in parent-first order. @internal */
 export function seedRows(baseline: SchemaModel, renames: readonly SchemaRename[], steps: readonly DataDependentStep[]): RowSeed {
   const renamed = renameLookup(renames);
@@ -101,6 +167,14 @@ export function seedRows(baseline: SchemaModel, renames: readonly SchemaRename[]
     pk > 0 ||
     table.foreignKeys.some((fk) => fk.from.some((from) => sqlIdentifierEquals(from, name))) ||
     referenced.has(`${sqlIdentifierKey(table.name)}\0${sqlIdentifierKey(name)}`);
+  const checks = new Map(seeded.map((table) => [sqlIdentifierKey(table.name), readSeedChecks(table)]));
+  const requirements = linkedRequirements(seeded, byKey, checks);
+  const tightened = tightenedColumns(steps);
+  const seedsNull = (table: SchemaTable, column: SchemaColumn) =>
+    !column.notnull &&
+    !isKey(table, column.name, column.pk) &&
+    !tightened.has(`${sqlIdentifierKey(renamed.table(table.name))}\0${sqlIdentifierKey(renamed.column(table.name, column.name))}`) &&
+    (checks.get(sqlIdentifierKey(table.name))?.unread.has(sqlIdentifierKey(column.name)) ?? false);
 
   const values = new Map(
     seeded.map((table) => [
@@ -109,7 +183,14 @@ export function seedRows(baseline: SchemaModel, renames: readonly SchemaRename[]
         table.columns
           .filter((column) => column.hidden === 0)
           .filter((column) => column.defaultExpr === null || /^NULL$/i.test(column.defaultExpr.trim()) || isKey(table, column.name, column.pk))
-          .map((column) => [sqlIdentifierKey(column.name), SEED_VALUE[sqlColumnAffinity(column.type)]]),
+          .map((column) => {
+            const affinity = sqlColumnAffinity(column.type);
+            const requirement = requirements.get(`${sqlIdentifierKey(table.name)}\0${sqlIdentifierKey(column.name)}`);
+            return [
+              sqlIdentifierKey(column.name),
+              writableValue(column.name, affinity, storedValue(deriveSeedValue(requirement, affinity), affinity)),
+            ];
+          }),
       ),
     ]),
   );
@@ -127,11 +208,12 @@ export function seedRows(baseline: SchemaModel, renames: readonly SchemaRename[]
         const targets = parent === undefined ? [] : referencedColumns(parent, fk.to);
         fk.from.forEach((from, index) => {
           const target = targets[index];
-          const value =
+          const copied =
             parent === undefined || parentRow === undefined
               ? null
               : storedValue(target === undefined ? undefined : parentRow.get(sqlIdentifierKey(target)), affinityOf(table, from));
-          if (value === undefined) return;
+          if (copied === undefined) return;
+          const value = writableValue(from, affinityOf(table, from), copied);
           const key = sqlIdentifierKey(from);
           if (row.has(key) && sqlValueExpression(from, row.get(key)) === sqlValueExpression(from, value)) return;
           row.set(key, value);
@@ -141,12 +223,37 @@ export function seedRows(baseline: SchemaModel, renames: readonly SchemaRename[]
     }
   }
 
+  for (const table of seeded) {
+    const key = sqlIdentifierKey(table.name);
+    const row = values.get(key);
+    const comparisons = checks.get(key)?.comparisons ?? [];
+    if (row === undefined || comparisons.length === 0) continue;
+    const adjustable = (columnKey: string) => {
+      const column = table.columns.find((candidate) => sqlIdentifierKey(candidate.name) === columnKey);
+      return column !== undefined && !isKey(table, column.name, column.pk);
+    };
+    values.set(key, satisfySeedComparisons(row, comparisons, adjustable));
+  }
+
   const ordered = orderTablesByForeignKeys(seeded);
-  const statements = ordered.map((table) => {
+  const statements = ordered.flatMap((table) => {
     const row = values.get(sqlIdentifierKey(table.name)) ?? new Map<string, unknown>();
-    const columns = table.columns.filter((column) => row.has(sqlIdentifierKey(column.name))).map((column) => column.name);
-    if (columns.length === 0) return `INSERT INTO ${quoteSqlIdentifier(table.name)} DEFAULT VALUES;`;
-    return insertStatement(table.name, columns, Object.fromEntries(columns.map((column) => [column, row.get(sqlIdentifierKey(column))])));
+    const kept = table.columns.filter((column) => row.has(sqlIdentifierKey(column.name)));
+    const columns = kept.map((column) => column.name);
+    if (columns.length === 0) return [`INSERT INTO ${quoteSqlIdentifier(table.name)} DEFAULT VALUES;`];
+    const record = Object.fromEntries(
+      kept.map((column) => [column.name, writableValue(column.name, sqlColumnAffinity(column.type), row.get(sqlIdentifierKey(column.name)))]),
+    );
+    const nulled = new Set(kept.filter((column) => seedsNull(table, column)).map((column) => column.name));
+    if (nulled.size === 0) return [insertStatement(table.name, columns, record)];
+    return [
+      insertStatement(table.name, columns, record, { orIgnore: true }),
+      fallbackInsert(
+        table.name,
+        columns,
+        columns.map((column) => (nulled.has(column) ? null : record[column])),
+      ),
+    ];
   });
   return { statements, tables: ordered.map((table) => table.name) };
 }

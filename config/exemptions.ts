@@ -104,6 +104,7 @@ export const DOC_SYMBOL_NON_EXPORTS: ReadonlyMap<string, string> = new Map([
   ["checkX", "the placeholder `BUILD_TOOLING.md` §2i uses for any check's verb pair"],
   ["createD1UserStore", "the counter-example `NAMESPACES.md` names as the adapter name forge never uses"],
   ["createDurableChallengeStore", "the counter-example `NAMESPACES.md` names as the adapter name forge never uses"],
+  ["createMockExecutionContext", "the interim `testing` name `[Unreleased]` records as renamed before release"],
   ["createTestHarness", "wrangler's API, which the runtime suites and `testing/harness` run on"],
   ["isWorkingTreeClean", "the `createReleaseCommand` dependency `[Unreleased]` records as dropped"],
 ]);

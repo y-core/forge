@@ -13,7 +13,8 @@ export function isSqlWord(token: SqlToken | undefined, word: string): boolean {
   return token?.kind === "word" && token.text.toUpperCase() === word;
 }
 
-function isPunct(token: SqlToken | undefined, text: string): boolean {
+/** Whether `token` is the punctuation mark `text`. @internal */
+export function isSqlPunct(token: SqlToken | undefined, text: string): boolean {
   return token?.kind === "punct" && token.text === text;
 }
 
@@ -30,16 +31,17 @@ export function isSqlPrimaryKeyAt(tokens: readonly SqlToken[], i: number): boole
 function closingParen(tokens: readonly SqlToken[], open: number): number {
   let depth = 0;
   for (let i = open; i < tokens.length; i += 1) {
-    if (isPunct(tokens[i], "(")) depth += 1;
-    else if (isPunct(tokens[i], ")") && (depth -= 1) === 0) return i;
+    if (isSqlPunct(tokens[i], "(")) depth += 1;
+    else if (isSqlPunct(tokens[i], ")") && (depth -= 1) === 0) return i;
   }
   return tokens.length;
 }
 
-function depthZero(tokens: readonly SqlToken[]): SqlToken[] {
+/** The tokens of `tokens` outside every pair of parentheses. @internal */
+export function sqlTokensAtDepthZero(tokens: readonly SqlToken[]): SqlToken[] {
   const out: SqlToken[] = [];
   for (let i = 0; i < tokens.length; i += 1) {
-    if (isPunct(tokens[i], "(")) i = closingParen(tokens, i);
+    if (isSqlPunct(tokens[i], "(")) i = closingParen(tokens, i);
     else out.push(tokens[i] as SqlToken);
   }
   return out;
@@ -49,9 +51,9 @@ function depthZero(tokens: readonly SqlToken[]): SqlToken[] {
 export function splitSqlAtDepthZero(tokens: readonly SqlToken[], separator: string): SqlToken[][] {
   const parts: SqlToken[][] = [[]];
   for (let i = 0; i < tokens.length; i += 1) {
-    if (isSqlWord(tokens[i], separator) || isPunct(tokens[i], separator)) parts.push([]);
+    if (isSqlWord(tokens[i], separator) || isSqlPunct(tokens[i], separator)) parts.push([]);
     else {
-      const end = isPunct(tokens[i], "(") ? closingParen(tokens, i) : i;
+      const end = isSqlPunct(tokens[i], "(") ? closingParen(tokens, i) : i;
       parts[parts.length - 1]?.push(...tokens.slice(i, end + 1));
       i = end;
     }
@@ -59,40 +61,43 @@ export function splitSqlAtDepthZero(tokens: readonly SqlToken[], separator: stri
   return parts;
 }
 
-function checkBodies(tokens: readonly SqlToken[]): SqlToken[][] {
+/** The tokens inside each `CHECK (…)` of `tokens`, one list per CHECK. @internal */
+export function sqlCheckBodies(tokens: readonly SqlToken[]): SqlToken[][] {
   return tokens.flatMap((token, i) => {
-    if (!isSqlWord(token, "CHECK") || !isPunct(tokens[i + 1], "(")) return [];
+    if (!isSqlWord(token, "CHECK") || !isSqlPunct(tokens[i + 1], "(")) return [];
     return [tokens.slice(i + 2, closingParen(tokens, i + 1))];
   });
 }
 
-function unwrapped(tokens: readonly SqlToken[]): readonly SqlToken[] {
+/** `tokens` with every pair of parentheses that encloses the whole of it removed. @internal */
+export function unwrapSqlParens(tokens: readonly SqlToken[]): readonly SqlToken[] {
   let inner = tokens;
-  while (isPunct(inner[0], "(") && closingParen(inner, 0) === inner.length - 1) inner = inner.slice(1, -1);
+  while (isSqlPunct(inner[0], "(") && closingParen(inner, 0) === inner.length - 1) inner = inner.slice(1, -1);
   return inner;
 }
 
-function namedColumn(tokens: readonly SqlToken[], from: number, to: number): string | null {
+/** The column `tokens[from, to)` names, bare or qualified, or null when the span is not one name. @internal */
+export function sqlNamedColumn(tokens: readonly SqlToken[], from: number, to: number): string | null {
   const last = tokens[to - 1];
   if (to <= from || (to - from) % 2 === 0 || last === undefined) return null;
-  for (let i = from; i < to; i += 1) if ((i - from) % 2 === 0 ? !isSqlName(tokens[i]) : !isPunct(tokens[i], ".")) return null;
+  for (let i = from; i < to; i += 1) if ((i - from) % 2 === 0 ? !isSqlName(tokens[i]) : !isSqlPunct(tokens[i], ".")) return null;
   return bareSqlName(last);
 }
 
 function conjunctNotNull(tokens: readonly SqlToken[]): string | null {
   const n = tokens.length;
   const ends = (...words: string[]) => words.every((word, i) => isSqlWord(tokens[n - words.length + i], word));
-  if (isSqlWord(tokens[0], "NOT") && ends("IS", "NULL")) return namedColumn(tokens, 1, n - 2);
-  if (ends("IS", "NOT", "NULL")) return namedColumn(tokens, 0, n - 3);
-  if (ends("NOT", "NULL")) return namedColumn(tokens, 0, n - 2);
-  if (ends("NOTNULL")) return namedColumn(tokens, 0, n - 1);
+  if (isSqlWord(tokens[0], "NOT") && ends("IS", "NULL")) return sqlNamedColumn(tokens, 1, n - 2);
+  if (ends("IS", "NOT", "NULL")) return sqlNamedColumn(tokens, 0, n - 3);
+  if (ends("NOT", "NULL")) return sqlNamedColumn(tokens, 0, n - 2);
+  if (ends("NOTNULL")) return sqlNamedColumn(tokens, 0, n - 1);
   return null;
 }
 
 function checkHoldsNotNull(body: readonly SqlToken[]): string[] {
-  const expression = unwrapped(body);
+  const expression = unwrapSqlParens(body);
   // A top-level `OR` admits a row through its other side, so only `AND` conjuncts can hold a column NOT NULL.
-  if (depthZero(expression).some((token) => isSqlWord(token, "OR"))) return [];
+  if (sqlTokensAtDepthZero(expression).some((token) => isSqlWord(token, "OR"))) return [];
   const conjuncts = splitSqlAtDepthZero(expression, "AND");
   if (conjuncts.length > 1) return conjuncts.flatMap(checkHoldsNotNull);
   const held = conjunctNotNull(expression);
@@ -101,14 +106,14 @@ function checkHoldsNotNull(body: readonly SqlToken[]): string[] {
 
 /** The columns the CHECK bodies of `tokens` hold NOT NULL in every row. @internal */
 export function sqlCheckNullRefusals(tokens: readonly SqlToken[]): string[] {
-  return checkBodies(tokens).flatMap(checkHoldsNotNull);
+  return sqlCheckBodies(tokens).flatMap(checkHoldsNotNull);
 }
 
 /** The columns one column definition refuses NULL in: its own, by `NOT NULL` or `PRIMARY KEY`, and any its CHECK holds NOT NULL. @internal */
 export function sqlColumnNullRefusals(tokens: readonly SqlToken[]): string[] {
   const head = tokens[0];
   if (head === undefined) return [];
-  const top = depthZero(tokens.slice(1));
+  const top = sqlTokensAtDepthZero(tokens.slice(1));
   const own = top.some((token, i) => (isSqlWord(token, "NOT") && isSqlWord(top[i + 1], "NULL")) || isSqlPrimaryKeyAt(top, i));
   return [...(own ? [unquoteSqlIdentifier(head.text)] : []), ...sqlCheckNullRefusals(tokens)];
 }
@@ -123,7 +128,7 @@ export function sqlColumnRefusesOwnNull(tokens: readonly SqlToken[]): boolean {
 
 /** Whether one column definition carries a `DEFAULT` other than `DEFAULT NULL`, which leaves existing rows NULL. @internal */
 export function sqlColumnHasNonNullDefault(tokens: readonly SqlToken[]): boolean {
-  const keyword = depthZero(tokens).find((token) => isSqlWord(token, "DEFAULT"));
+  const keyword = sqlTokensAtDepthZero(tokens).find((token) => isSqlWord(token, "DEFAULT"));
   if (keyword === undefined) return false;
   const value = tokens[tokens.indexOf(keyword) + 1];
   return value !== undefined && !isSqlWord(value, "NULL");

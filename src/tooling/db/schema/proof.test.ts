@@ -1,5 +1,8 @@
+import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
+import { readFileSync } from "node:fs";
 import { basename } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import type { WranglerConfig } from "../../cf/types";
 import { CliError } from "../../cli/errors";
@@ -9,7 +12,7 @@ import { createFakeDbIo, schemaModelRows } from "../db.fixture";
 import type { FakeDbIo } from "../db.fixture";
 import { appHome } from "../home";
 import type { DbConfig, DbRunContext } from "../types";
-import { assembleSchemaModel } from "./introspect";
+import { assembleSchemaModel, schemaModelSelects } from "./introspect";
 import { proveComposed, seedRows } from "./proof";
 import type { DataDependentStep, SchemaColumn, SchemaForeignKey, SchemaInputs, SchemaModel, SchemaRename, SchemaTable } from "./types";
 
@@ -190,6 +193,295 @@ describe("seedRows()", () => {
 
   it("seeds nothing for a baseline with no tables", () => {
     expect(seedRows(model([]), [], [])).toEqual({ statements: [], tables: [] });
+  });
+
+  describe("a baseline CHECK", () => {
+    const checked = (name: string, type: string, check: string, over: Partial<SchemaColumn> = {}) =>
+      column(name, type, { definitionSource: `${name} ${type} CHECK (${check})`, ...over });
+    const blob = (bytes: number) => `X'${"00".repeat(bytes)}'`;
+
+    it("sizes a BLOB to the exact length it requires", () => {
+      const t = table("t", [key("id"), checked("token_hash", "BLOB", "length(token_hash) = 32")]);
+
+      expect(valuesOf(seedRows(model([t]), [], []).statements, "t")).toEqual({ id: "1", token_hash: blob(32) });
+    });
+
+    it("carries a parent's length into a child whose FK references that non-key column", () => {
+      const sessions = table("sessions", [key("token_hash", "BLOB"), checked("id", "BLOB", "length(id) = 16")]);
+      const clientSessions = table("client_sessions", [key("id"), column("parent_id", "BLOB")], [references("sessions", ["parent_id"], ["id"])]);
+
+      const { statements } = seedRows(model([clientSessions, sessions]), [], []);
+
+      expect([valuesOf(statements, "sessions").id, valuesOf(statements, "client_sessions").parent_id]).toEqual([blob(16), blob(16)]);
+    });
+
+    it("on a child's FK column sizes the unconstrained parent key, which the child copies", () => {
+      const parent = table("parent", [key("id", "BLOB")]);
+      const child = table(
+        "child",
+        [key("id"), checked("parent_id", "BLOB", "length(parent_id) = 16")],
+        [references("parent", ["parent_id"], ["id"])],
+      );
+
+      const { statements } = seedRows(model([child, parent]), [], []);
+
+      expect([valuesOf(statements, "parent"), valuesOf(statements, "child")]).toEqual([{ id: blob(16) }, { id: "1", parent_id: blob(16) }]);
+    });
+
+    it("orders two columns a table-level comparison relates", () => {
+      const t = {
+        ...table("t", [key("id"), column("signed_in_at", "INTEGER"), column("expires_at", "INTEGER")]),
+        sql: "CREATE TABLE t (id INTEGER, signed_in_at INTEGER, expires_at INTEGER, CHECK (expires_at > signed_in_at))",
+      };
+
+      expect(valuesOf(seedRows(model([t]), [], []).statements, "t")).toEqual({ id: "1", signed_in_at: "1", expires_at: "2" });
+    });
+
+    it("lowers the non-key lesser side of a comparison whose greater side is an FK column", () => {
+      const parent = table("parent", [key("id")]);
+      const child = {
+        ...table("child", [key("id"), column("parent_id", "INTEGER"), column("n", "INTEGER")], [references("parent", ["parent_id"], ["id"])]),
+        sql: "CREATE TABLE child (id INTEGER, parent_id INTEGER, n INTEGER, CHECK (parent_id > n))",
+      };
+
+      expect(valuesOf(seedRows(model([parent, child]), [], []).statements, "child")).toEqual({ id: "1", parent_id: "1", n: "0" });
+    });
+
+    it("leaves a defaulted non-key column out of the insert, and gives a defaulted key the value it requires", () => {
+      const t = table("t", [
+        checked("k", "TEXT", "length(k) = 2", { pk: 1, defaultExpr: "'kk'" }),
+        checked("d", "TEXT", "length(d) = 3", { defaultExpr: "'abc'" }),
+      ]);
+
+      expect(valuesOf(seedRows(model([t]), [], []).statements, "t")).toEqual({ k: "'fo'" });
+    });
+
+    describe("requiring a value the seed cannot write, keeps the affinity's constant instead of throwing", () => {
+      const cases: { name: string; column: SchemaColumn; statements: string[] }[] = [
+        {
+          name: "an integer bound past 2^53",
+          column: checked("amount", "INTEGER", "amount >= 10000000000000000"),
+          statements: [`INSERT INTO "t" ("id","amount") VALUES (1,1);`],
+        },
+        {
+          name: "an IN literal past 2^53",
+          column: checked("amount", "INTEGER", "amount IN (9223372036854775807)"),
+          statements: [`INSERT INTO "t" ("id","amount") VALUES (1,1);`],
+        },
+        {
+          name: "a TEXT length past the cap",
+          column: checked("s", "TEXT", "length(s) >= 100000000000"),
+          statements: [`INSERT INTO "t" ("id","s") VALUES (1,'forge-seed');`],
+        },
+        {
+          name: "a BLOB length past the cap",
+          column: checked("b", "BLOB", "length(b) = 100000000000"),
+          statements: [`INSERT INTO "t" ("id","b") VALUES (1,X'00');`],
+        },
+        {
+          name: "a digit run past double range, read as a CHECK it cannot read",
+          column: checked(
+            "amount",
+            "INTEGER",
+            "amount < 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          ),
+          statements: [
+            `INSERT OR IGNORE INTO "t" ("id","amount") VALUES (1,1);`,
+            `INSERT INTO "t" ("id","amount") SELECT 1,NULL WHERE NOT EXISTS (SELECT 1 FROM "t");`,
+          ],
+        },
+      ];
+
+      for (const { name, column: bounded, statements } of cases) {
+        it(name, () => {
+          expect(seedRows(model([table("t", [key("id"), bounded])]), [], []).statements).toEqual(statements);
+        });
+      }
+
+      it("a REAL key past 2^53 copied into an INTEGER FK, which keeps the child's constant", () => {
+        const parent = table("p", [{ ...checked("k", "REAL", "k >= 100000000000000000000"), pk: 1 }]);
+        const child = table("c", [key("id"), column("ref", "INTEGER")], [references("p", ["ref"], ["k"])]);
+
+        expect(seedRows(model([parent, child]), [], []).statements).toEqual([
+          `INSERT INTO "p" ("k") VALUES (100000000000000000000.0);`,
+          `INSERT INTO "c" ("id","ref") VALUES (1,1);`,
+        ]);
+      });
+    });
+
+    it("it cannot read inserts the constant row or ignores it, then the row with that nullable column NULL only into an empty table", () => {
+      const t = table("t", [key("id"), checked("note", "TEXT", "note <> 'forge-seed'")]);
+
+      expect(seedRows(model([t]), [], []).statements).toEqual([
+        `INSERT OR IGNORE INTO "t" ("id","note") VALUES (1,'forge-seed');`,
+        `INSERT INTO "t" ("id","note") SELECT 1,NULL WHERE NOT EXISTS (SELECT 1 FROM "t");`,
+      ]);
+    });
+
+    it("it cannot read keeps the affinity's constant in a NOT NULL column, a key, and one a NOT NULL step tightens", () => {
+      const t = table("t", [
+        key("id"),
+        checked("required", "TEXT", "required <> 'forge-seed'", { notnull: true }),
+        checked("tightened", "TEXT", "tightened <> 'forge-seed'"),
+        checked("held", "TEXT", "held IS NOT NULL AND upper(held) = 'X'"),
+      ]);
+      const step: DataDependentStep = { kind: "not-null", table: "t", column: "tightened", defaulted: false };
+
+      expect(seedRows(model([t]), [], [step]).statements).toEqual([
+        `INSERT INTO "t" ("id","required","tightened","held") VALUES (1,'forge-seed','forge-seed','forge-seed');`,
+      ]);
+    });
+
+    it("an equality of two predicates falls back to the nullable side NULL, so issuer's event row holds it", () => {
+      const t = table("events", [
+        key("id"),
+        checked("action", "TEXT", "action IN ('created', 'granted')", { notnull: true }),
+        column("user_id", "BLOB"),
+      ]);
+      const events = { ...t, sql: `${t.sql.slice(0, -1)}, CHECK ((action IN ('granted')) = (user_id IS NOT NULL)))` };
+
+      expect(seedRows(model([events]), [], []).statements).toEqual([
+        `INSERT OR IGNORE INTO "events" ("id","action","user_id") VALUES (1,'created',X'00');`,
+        `INSERT INTO "events" ("id","action","user_id") SELECT 1,'created',NULL WHERE NOT EXISTS (SELECT 1 FROM "events");`,
+      ]);
+    });
+  });
+
+  describe("over real schemas, run in SQLite", () => {
+    const fromDisk = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf-8");
+    const loaded = (sources: readonly string[]) => {
+      const db = new Database(":memory:");
+      for (const source of sources) db.run(source);
+      const selects = schemaModelSelects();
+      const all = (sql: string) => db.query(sql).all() as Record<string, unknown>[];
+      const baseline = assembleSchemaModel({
+        inventory: all(selects.inventory),
+        columns: all(selects.columns),
+        indexList: all(selects.indexList),
+        indexColumns: all(selects.indexColumns),
+        foreignKeys: all(selects.foreignKeys),
+      });
+      return { db, baseline };
+    };
+    const seeded = (db: Database, { statements, tables }: { statements: readonly string[]; tables: readonly string[] }) => {
+      db.run("PRAGMA foreign_keys = ON");
+      db.run("BEGIN");
+      db.run("PRAGMA defer_foreign_keys = true");
+      const refused = statements.flatMap((statement) => {
+        try {
+          db.run(statement);
+          return [];
+        } catch (error) {
+          return [`${statement}: ${error instanceof Error ? error.message : String(error)}`];
+        }
+      });
+      db.run("COMMIT");
+      const rows = Object.fromEntries(tables.map((name) => [name, (db.query(`SELECT count(*) AS n FROM "${name}"`).get() as { n: number }).n]));
+      return { refused, rows };
+    };
+
+    const cases: { name: string; paths: string[]; tables: string[] }[] = [
+      {
+        name: "auth/schema.sql",
+        paths: ["../../../auth/schema.sql"],
+        tables: [
+          "auth_access_tokens",
+          "auth_challenges",
+          "auth_credentials",
+          "auth_factors",
+          "auth_identity_links",
+          "auth_nonces",
+          "auth_otp_budget",
+          "auth_otp_state",
+          "auth_recovery_codes",
+          "auth_security_events",
+          "auth_sessions",
+          "auth_user_tombstones",
+          "auth_users",
+        ],
+      },
+      { name: "auth/relying/schema.sql", paths: ["../../../auth/relying/schema.sql"], tables: ["auth_deletion_cursor"] },
+      {
+        name: "auth/schema.sql with auth/issuer/schema.sql",
+        paths: ["../../../auth/schema.sql", "../../../auth/issuer/schema.sql"],
+        tables: [
+          "auth_access_tokens",
+          "auth_challenges",
+          "auth_client_events",
+          "auth_client_grants",
+          "auth_client_sessions",
+          "auth_clients",
+          "auth_credentials",
+          "auth_factors",
+          "auth_identity_links",
+          "auth_nonces",
+          "auth_otp_budget",
+          "auth_otp_state",
+          "auth_recovery_codes",
+          "auth_security_events",
+          "auth_sessions",
+          "auth_user_tombstones",
+          "auth_users",
+        ],
+      },
+    ];
+
+    for (const { name, paths, tables } of cases) {
+      it(`seeds every table of ${name} with one row its constraints accept`, () => {
+        const { db, baseline } = loaded(paths.map(fromDisk));
+        try {
+          const seed = seedRows(baseline, [], []);
+
+          expect([[...seed.tables].sort(), seeded(db, seed)]).toEqual([
+            tables,
+            { refused: [], rows: Object.fromEntries(tables.map((seededTable) => [seededTable, 1])) },
+          ]);
+        } finally {
+          db.close();
+        }
+      });
+    }
+
+    const shapes: { name: string; sql: string; row: Record<string, unknown> }[] = [
+      {
+        name: "an OR of IS NOT NULL tests, keeping the constant row",
+        sql: "CREATE TABLE t (id INTEGER PRIMARY KEY, email TEXT, phone TEXT, CHECK (email IS NOT NULL OR phone IS NOT NULL))",
+        row: { id: 1, email: "forge-seed", phone: "forge-seed" },
+      },
+      {
+        name: "a typeof() test, keeping the constant row",
+        sql: "CREATE TABLE t (id INTEGER PRIMARY KEY, kind TEXT, CHECK (typeof(kind) = 'text'))",
+        row: { id: 1, kind: "forge-seed" },
+      },
+      {
+        name: "a coalesce() test, keeping the constant row",
+        sql: "CREATE TABLE t (id INTEGER PRIMARY KEY, a TEXT, CHECK (coalesce(a, '') <> ''))",
+        row: { id: 1, a: "forge-seed" },
+      },
+      {
+        name: "a CHECK the constant breaks, falling back to NULL",
+        sql: "CREATE TABLE t (id INTEGER PRIMARY KEY, note TEXT, CHECK (note <> 'forge-seed'))",
+        row: { id: 1, note: null },
+      },
+      {
+        name: "two predicates compared, falling back to NULL",
+        sql: "CREATE TABLE t (id INTEGER PRIMARY KEY, action TEXT NOT NULL CHECK (action IN ('made', 'granted')), user_id BLOB, CHECK ((action IN ('granted')) = (user_id IS NOT NULL)))",
+        row: { id: 1, action: "made", user_id: null },
+      },
+    ];
+
+    for (const { name, sql, row } of shapes) {
+      it(`seeds a table whose CHECK it cannot read with ${name}`, () => {
+        const { db, baseline } = loaded([sql]);
+        try {
+          const seed = seedRows(baseline, [], []);
+
+          expect([seeded(db, seed), db.query(`SELECT * FROM t`).all()]).toEqual([{ refused: [], rows: { t: 1 } }, [row]]);
+        } finally {
+          db.close();
+        }
+      });
+    }
   });
 
   describe("eligibility", () => {
@@ -392,7 +684,7 @@ const fixedFamily = introspected([CHILD, PARENT]);
 
 type Stored = Record<string, Record<string, string>[]>;
 
-const SEEDED_FAMILY: Stored = { parent: [{ id: "1", a: "'forge-seed'" }], child: [{ id: "1", parent_id: "1", note: "'forge-seed'" }] };
+const SEEDED_FAMILY: Stored = { parent: [{ id: "1", a: "'forge-seed'" }], child: [{ id: "1", parent_id: "1", note: "NULL" }] };
 
 const unquoteIdentifier = (text: string) => text.replaceAll('""', '"');
 
@@ -502,7 +794,8 @@ describe("proveComposed()", () => {
     expect(io.files.get(SEED_FILE)).toBe(
       "PRAGMA defer_foreign_keys = true;\n\n" +
         `INSERT INTO "parent" ("id","a") VALUES (1,'forge-seed');\n` +
-        `INSERT INTO "child" ("id","parent_id","note") VALUES (1,1,'forge-seed');\n`,
+        `INSERT OR IGNORE INTO "child" ("id","parent_id","note") VALUES (1,1,'forge-seed');\n` +
+        `INSERT INTO "child" ("id","parent_id","note") SELECT 1,1,NULL WHERE NOT EXISTS (SELECT 1 FROM "child");\n`,
     );
     expect(io.files.get(PROOF_FILE)).toBe(PROOF_SQL);
   });
@@ -521,8 +814,27 @@ describe("proveComposed()", () => {
     await proveComposed(run, INPUTS, proof(family, family));
 
     const seeded = io.d1Calls.filter((call) => call.source === SEED_FILE).flatMap((call) => call.statements);
-    expect(seeded.length).toBe(3);
+    expect(seeded.length).toBe(4);
     expect(seeded.filter((statement) => statement.includes("pragma_"))).toEqual([]);
+  });
+
+  it("resolves with the warning, never throwing, over a baseline whose CHECK requires values the seed cannot write", async () => {
+    const LEDGER: DeclaredTable = {
+      name: "ledger",
+      sql: "CREATE TABLE ledger (id INTEGER PRIMARY KEY, amount INTEGER CHECK (amount >= 10000000000000000), s TEXT CHECK (length(s) >= 100000000000))",
+      columns: [
+        { name: "id", type: "INTEGER", pk: 1 },
+        { name: "amount", type: "INTEGER" },
+        { name: "s", type: "TEXT" },
+      ],
+    };
+    const ledger = introspected([LEDGER]);
+    const refusal = constraintError("CHECK constraint failed: amount >= 10000000000000000", "SQLITE_CONSTRAINT_CHECK");
+    const { run } = proving({ after: ledger, seedFails: (statement) => (statement.startsWith("INSERT") ? refusal : null) });
+
+    const outcome = await proveComposed(run, INPUTS, proof(assembled(ledger), assembled(ledger)));
+
+    expect(outcome.warnings).toEqual(["warning: the proof ran without rows — seeding ledger failed: CHECK amount >= 10000000000000000"]);
   });
 
   describe("a seed the baseline refuses with a row constraint", () => {
@@ -711,7 +1023,7 @@ describe("proveComposed()", () => {
       const { run } = proving({ after: fixedFamily, stored: { parent: SEEDED_FAMILY.parent ?? [] } });
 
       await expect(proveComposed(run, INPUTS, proof(family, family))).rejects.toThrow(
-        lost(["a row seeded into child is gone: id = 1, parent_id = 1, note = 'forge-seed'"]),
+        lost(["a row seeded into child is gone: id = 1, parent_id = 1, note = NULL"]),
       );
     });
 

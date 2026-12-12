@@ -460,13 +460,11 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   | `contrastRatio` | `computeContrastRatio` | `ui/contracts/theme` |
   | `dialQuery` | `formatDialQuery` | `ui/contracts/theme` |
   | `hexToOklch` | `convertHexToOklch` | `ui/contracts/theme` |
-  | `leverRows` | `listLeverRows` | `ui/contracts/theme` |
   | `lightDark` | `formatLightDark` | `ui/contracts/theme` |
   | `liveRatios` | `listLiveRatios` | `ui/contracts/theme` |
   | `oklabToLinearSrgb` | `convertOklabToLinearSrgb` | `ui/contracts/theme` |
   | `oklchCss` | `formatOklchCss` | `ui/contracts/theme` |
   | `oklchToHex` | `convertOklchToHex` | `ui/contracts/theme` |
-  | `ratioKey` | `deriveRatioKey` | `ui/contracts/theme` |
   | `relativeLuminance` | `computeRelativeLuminance` | `ui/contracts/theme` |
   | `scalePairs` | `listScalePairs` | `ui/contracts/theme` |
   | `scaleVars` | `listScaleVars` | `ui/contracts/theme` |
@@ -490,6 +488,9 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   | `formMultilineText` | `createFormMultilineText` | `validation` |
   | `formText` | `createFormText` | `validation` |
   | `safeCheck` | `createVouchedCheck` | `validation` |
+
+  An app that tracked `[Unreleased]` before this release may import `listAuthEnrolmentPaths`, an interim spelling; rename it to
+  `listAuthEnrollmentPaths` too.
 
 - **Every function the `testing`, `relax` and `tooling` barrels publish is named for what it does, as the runtime barrels' are.** The `*Step`
   builders become `create*Step`, and a step's `label` is unchanged, so gate output, `verify --list` and `--only <step>` do not move. A thrown
@@ -652,6 +653,9 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   | `contrastRatio` | `computeContrastRatio`, imported from `ui/contracts/theme` | `tooling/gate` |
   | `relativeLuminance` | `computeRelativeLuminance`, imported from `ui/contracts/theme` | `tooling/gate` |
 
+  An app that tracked `[Unreleased]` before this release may import `createMockExecutionContext`, an interim name; rename it to
+  `createFakeExecutionContext` too.
+
 - **Every function the `warden`, `warden/steps` and `warden/checks` barrels publish is named for what it does, as every other barrel's is.**
   The `*Step` builders become `create*Step` and `wardenAppSteps` becomes `createWardenAppSteps`; a step's `label` is unchanged, so gate output,
   `verify --list` and `--only <step>` do not move, and neither do the `warden` commands. `glossary` is removed: it returned what
@@ -783,8 +787,9 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 - **A pending authenticator-app secret belongs to the session that began it.** `EnrollableFactorService.beginEnrollment` takes the acting
   session's `AuthFactorCaller` as a third argument, as `completeEnrollment` does, and so does `TotpAppFactorService.peekEnrollment`.
-  `createTotpAppFactor` binds the pending enrollment to `caller.keep` in its `challenges` store. Only that session is shown the secret again
-  or may confirm it, and a begin from any other session starts a new secret in its place. A `null` `keep` is refused as `unavailable`.
+  `createTotpAppFactor` binds the pending enrollment to `caller.sessionTokenHash` in its `challenges` store. Only that session is shown the
+  secret again or may confirm it, and a begin from any other session starts a new secret in its place. A `null` `sessionTokenHash` is refused
+  as `unavailable`.
   `GET /account/totp` sends a session whose step-up is outside the fresh window to verify while an enrollment is pending
   (`docs/AUTH_FLOWS.md` §4). Migration step 27.
 - **The account passkey enrollment page and its ceremony refuse a session with no step-up inside the fresh window, also where
@@ -809,7 +814,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   parameter, return or annotation, never through a function body alone, and a block on a local
   declaration is refused. A `.d.ts`, a `declare global` and a `declare module` are exempt. Delete such a block, or keep a why the budget
   permits as a one-line `//`. `forge cf gen env` now heads the schema module with a `// GENERATED` line, so rerun it once to clear the
-  drift.
+  drift. Migration step 186.
 - **`forge db` refuses a `--db` that names a different `d1_databases` entry from `--target place:<database>`.** `--target remote:A --db B`
   acted on `B`, with no prompt under `--yes`; it now refuses before anything is read, and neither name wins. Naming one entry by its binding in
   one flag and by its `database_name` in the other is still accepted (`DATABASE_MANAGEMENT.md` §2). Migration step 33.
@@ -1177,7 +1182,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   barrels, so it is cased as a value rather than as a setting (`CODE_RULES.md` §7e); v0.8.4 published it as `COVERAGE_COMPONENTS`
   (`git show v0.8.4:src/testing/coverage/mod.ts`, line 2). Migration step 107.
 - **`checkImportBoundary`'s `crossings` maps each path to the reason it may cross**, a `ReadonlyMap<string, string>`, and a blank reason fails
-  the check. v0.8.4 took a bare `readonly string[]` (`git show v0.8.4:src/tooling/gate/checks/types.ts`, line 96), so why a file may import a
+  the check. `createImportBoundaryStep` and `createCloudflareWorkerSteps`' `importBoundary.crossings` take the same `Map`. v0.8.4 took a bare `readonly string[]` (`git show v0.8.4:src/tooling/gate/checks/types.ts`, line 96), so why a file may import a
   guarded tree at value lived in a comment nothing checked. Migration step 108.
 - **`validateBundleShadows(file, source, exists)` takes no root and no default `exists`**, so the `validate*` layer reads no disk; v0.8.4 took
   `(root, file, source, exists?)` and defaulted to `existsSync` (`git show v0.8.4:src/tooling/gate/checks/bundle-shadow.ts`, lines 24-29).
@@ -1281,8 +1286,8 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `git show v0.8.4:src/storage/backup/types.ts`, lines 23 and 34). Migration step 139.
 - **`ui/contracts/theme` no longer publishes a customizer's copy, scope names or DOM keys.** `CUSTOMIZE_SCOPE`, `COPY_SCOPE`, `COPY_ACTION`,
   `COPY_TARGET_ATTR`, `COPY_LABEL_ATTR`, `COPY_CONFIRM_MS`, `COPY_TARGETS`, `PRESET_PARAM`, `PRESET_ACTION`, `PRESET_CUSTOM`, `SCALE_ROW_ATTR`,
-  `HEX_ATTR`, `SCALE_ROWS`, `STEP_SEGMENTS`, `deriveRatioKey`, `listLeverRows`, `matchPreset`, `PRESET_FIELDS` and the `CopyTarget` type are
-  removed, and a `Dial` in `DIALS` no longer carries `label`, `group` or `short`: they are the copy and wiring of a page forge does not ship.
+  `HEX_ATTR`, `SCALE_ROWS`, `STEP_SEGMENTS`, `listLeverRows`, `matchPreset`, `PRESET_FIELDS` and the `CopyTarget` type are removed.
+  `deriveRatioKey` is unpublished: it stays an internal helper of `listLiveRatios`. A `Dial` in `DIALS` no longer carries `label`, `group` or `short`: they are the copy and wiring of a page forge does not ship.
   The barrel keeps what the gate and a generator read: the dials' values, the ramps and pairs, `buildTheme`, `formatSchemeCss` and
   `formatDialQuery` ([`THEME_GENERATION.md`](docs/THEME_GENERATION.md) §1). v0.8.4 published them, the scope as `CUSTOMISE_SCOPE`, the four
   functions and constant as `ratioKey`, `leverRows`, `matchPreset` and `PRESET_FIELDS` (`git show v0.8.4:src/ui/contracts/theme/mod.ts`,
@@ -2024,7 +2029,8 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **A PDF link refusal names the link by its place, not its target.** Kind `"link"` and the archival `link-scheme` finding say "link 1 on page
   2" where they quoted the URI, which could carry an email address into a log. The README's render sample logs `kind` only.
 - **`auditPdf` takes every RFC 5646 well-formed language tag** (extlang, variants, extensions, private use) where it took a language, script
-  and region only, and its `tagged` and `metadata` findings now say what to set.
+  and region only, and its `tagged` and `metadata` findings now say what to set. The `tagged` message ends with `; set tagged: true` and
+  the `metadata` message with `; set metadata to "standard"`. Migration step 187.
 
 - **`forge db migrate --json` prints `pending`**, the migrations a `--dry-run` would apply, where it dropped the field.
 - **An R2 REST bucket refusal names the HTTP status and the Cloudflare error code alone**, as the D1 transport's do, and a network failure says
@@ -2067,6 +2073,11 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Fixed
 
+- **`resolveIconTarget` (`tooling/assets`) takes only the `publicPrefix` and `outDir` it reads**, so an app can pass its assets config's
+  `icons` as written. It took the parsed `IconsConfig`, and a site config that passed the written one failed with TS2345.
+- **`forge db migrate compose` seeds each table's proof row with values its `CHECK` constraints accept**: a length, a range, an `IN` list,
+  a `c IS NULL OR …`, a comparison between two columns, and a child's `CHECK` on its foreign key. It seeded one constant per affinity, which
+  forge's own auth schema refuses, so a migration over it was proven only on empty tables, with the warning "the proof ran without rows".
 - **`validate-namespace-graph` and `validate-dev-boundary` read an `import type` below a statement with no semicolon as a type edge**, never a
   value edge. Their import parser read `export default foo` and the `import type { A } from "./x"` on the next line as one `export … from`
   site, and judged its kind from the joined clause. So an app's unformatted source could get a spurious kind mismatch or an undeclared value
@@ -2558,8 +2569,6 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **`splitLightDark` answers `undefined` for a value that only starts with a `light-dark()` call**, such as `light-dark(a, b) var(--x)` or
   `light-dark(a, b))`, as its TSDoc says, rather than a malformed branch (`git show v0.8.4:src/ui/contracts/theme/theme-contract.ts`,
   line 173).
-- **`matchPreset` names `neutral` at zero gray tint whatever the gray hue**, since the hue then changes no byte of the scheme; it answered
-  "custom" (`git show v0.8.4:src/ui/contracts/theme/theme-contract.ts`, line 112).
 - **`createFlash` treats an option passed as `undefined` as one left out**, so `path: undefined` keeps `Path=/`; it dropped the attribute
   (`git show v0.8.4:src/ui/server/flash-cookie.ts`, line 26). `FlashCookieOptions`, `FlashMessage.title` and the optional props of `Flash`,
   `FlashOob` and `FlashContainer` accept `undefined` under `exactOptionalPropertyTypes`.
@@ -2744,7 +2753,8 @@ Take these steps in order.
    `deploy`, `upload` and `preview` take `--env`; `upload` takes `--config` and `--preview-alias`; `preview` takes `--preview-name`. `forge cf
    dev` reads its settings from `.forge/settings.json`, and a Playwright config reads its server from `readTestServer()`. Drop every `--secrets-file`, `--name`, `--worker-name` and direct `wrangler deploy`, `wrangler versions upload`,
    `wrangler preview` or `cloudflare/wrangler-action`, and set each secret a `--secrets-file` supplied with `forge cf secret set NAME --env X`.
-   End the Workers Builds build command with `forge verify`, after the install and the asset build, and set the deploy command to
+   End the Workers Builds build command with `forge verify`, after the install and the asset build. Set the production deploy command to
+   `forge cf apply --commit`, which also syncs the zone and migrates D1, and a named environment's deploy command to
    `forge cf secret status --env X --check && forge cf sync --env X --commit && forge cf deploy --env X`
    (`src/tooling/cf/README.md` "Running the checks in the deploy pipeline").
 9. **Run `warden sync`, then `forge verify`.** Where a boundary row fails on a tsconfig `paths` or `baseUrl` alias, import the module from a
@@ -2757,11 +2767,10 @@ Take these steps in order.
 11. **Once the new Worker serves and nothing reads the old secrets, delete each by name**: `--prune-key` for each `*_KEY_RING` or slot, as in
     `forge cf sync --env X --commit --prune-key APP_KEY_RING`, and `--prune` for each plain secret a root replaced, such as
     `--prune CSRF_SECRET,SESSION_SECRET`. Each flag refuses the other's names, and each `stale` row names the flag that deletes it.
-12. **Deploy only through Workers Builds.** Connect each Worker to its repository, set the build command to end with `forge verify` and the
-    deploy command to the `forge cf deploy` chain of step 8, and the Preview command to `forge cf preview`, then deploy by pushing to the
-    connected branch. Delete every GitHub Actions step and
-    local script that deploys, and keep every token holding Workers Scripts Edit out of agent workspaces (`src/tooling/cf/README.md`
-    "Deploying").
+12. **Deploy only through Workers Builds.** Connect each Worker to its repository, set the build command to end with `forge verify`, the
+    deploy command to the one step 8 gives (`forge cf apply --commit` for production, the chain for a named environment), and the Preview
+    command to `forge cf preview`, then deploy by pushing to the connected branch. Delete every GitHub Actions step and local script that deploys,
+    and keep every token holding Workers Scripts Edit out of agent workspaces (`src/tooling/cf/README.md` "Deploying").
 13. **Put `requireAuth` in front of every hand-wired `requireAdmin`, `requireEnrollment`, `requirePendingEnrollment` and `requireFreshStepUp`,
     and in front of every route that embeds a guarded `resolveAuthView` or mounts an account, enrollment or admin action by hand.** A
     `resolveAuth` mounted globally no longer stands in for it.
@@ -2807,7 +2816,8 @@ Take these steps in order.
 23. **Compose the auth migration** with `forge db migrate compose` and review it: it drops `auth_security_events_at`, recreates the
     changed auth indexes, adds `auth_access_tokens_lapsed`, rebuilds an existing `auth_sessions` in its new column order with `UNIQUE (id)` in place of `auth_sessions_id`, adds
     `auth_user_tombstones` with its trigger, adds `failed_total` and `locked_at` to `auth_factors`, rebuilds `auth_otp_state` on
-    `(user_id, binding)`, and creates `auth_otp_budget`. Apply it before the
+    `(user_id, binding)`, and creates `auth_otp_budget` with its `failed_total` and `locked_at` columns. This describes a v0.8.4 base: on an
+    app that composed against a pre-release tree, whose `auth_otp_budget` lacks those two columns, it adds them instead. Apply it before the
     new Worker deploys: without the columns every emailed code asked for or guessed, every authenticator-app or recovery-code guess and every
     passkey step-up answers 503. Delete any `auth_otp_state` row whose `binding` is `NULL` before you apply it, or the rebuild fails on
     `NOT NULL`; only a release older than `binding` wrote one, and its visitor asks for a new code. A code pending at deploy, bound or not,
@@ -2832,7 +2842,9 @@ Take these steps in order.
     comment as `forge/sql-delete-authorized`. A test that selects `data-ref='passkey-enrol'` or asserts a message naming an old function
     updates the name it quotes.
 27. **Pass the acting session's `AuthFactorCaller` to every `beginEnrollment` and `peekEnrollment` you call**, the same value you pass
-    `completeEnrollment`. A factor service you wrote yourself may ignore the argument.
+    `completeEnrollment`. A factor service you wrote yourself may ignore the argument. `createTotpAppFactor` answers `unavailable` to a caller
+    whose `sessionTokenHash` is `null`, the signed-out shape of step 137, on every enrollment and replacement call, so pass a signed-in
+    session's caller.
 28. **Keep `require-fresh-step-up` on the `account` group** of a `groups` table you pass `createAuthGuards`, and mount `requireFreshStepUp`
     in front of the account passkey page and `createPasskeyAccountEnrollActions` where you wire them by hand: without it account passkey
     enrollment is refused. A test expecting the page's `302` to verify expects `303`.
@@ -2889,9 +2901,15 @@ Take these steps in order.
 55. **Read `purgeAuthEphemera`'s `deleted` as a list of `{ table, rows }`**: find a count by its `table` rather than reading a key, read
     `sessions` where you read `signIns` and `accessTokens` where you read `accessGrants`, in `deleted` and in `blocked` alike.
 56. **Pass `--bookmark` a bookmark as `forge db bookmark` prints it**, four hyphen-joined groups of hex digits, and give a test double that
-    answers a remote bookmark one of that form.
+    answers a remote bookmark one of that form. A dump whose name carries neither that form nor the `local-<ms>` of a local D1 dump is no
+    longer listed, so `listD1Backups`,
+    `findLatestD1Backup`, `forge db backup list` and the pruning after `forge db backup` all skip it. Take a fresh `forge db backup` of each
+    database whose newest dump is one, delete the old object by hand once you no longer need it, and rename a test fixture's dump key to
+    carry a four-group bookmark.
 57. **Replace each import of a removed `@y-core/forge/tooling/cf` export** with the `forge cf` verb it served: drive a reconciliation, a
-    build, a deploy or a lifecycle sync through `createCfCommands`, or run the verb itself, such as `forge cf sync lifecycle`.
+    build, a deploy or a lifecycle sync through `createCfCommands`, or run the verb itself, such as `forge cf sync lifecycle`. A test that
+    called `planZoneRules` to assert an app's zone rules builds them with `buildAllowRule` and `buildRedirectRule` from
+    `@y-core/forge/site` instead.
 58. **Rename each `SyncConfig` you import from `@y-core/forge/tooling/cf` to `SyncOptions`.**
 59. **Add a case arm for `"overflow"`** to any exhaustive `switch` on a `PdfRenderError`'s `kind`, and split or shorten a `Panel`, `Image`,
     `Path` or `Spacer` that it names: a long panel becomes several, and a tall image takes a `height` a page can hold.
@@ -2980,7 +2998,8 @@ Take these steps in order.
 106. **Handle an `undefined` config where no store is registered**: check `resolveConfig`'s answer, and the `config` argument or `c.config` of
      an app built without `config`, instead of reading fields off an empty object.
 107. **Import `coverageComponents` from `@y-core/forge/testing/coverage`** where you imported `COVERAGE_COMPONENTS`.
-108. **Pass `checkImportBoundary` and `createImportBoundaryStep` a `Map` of crossing path to reason** where you passed an array of paths.
+108. **Pass `checkImportBoundary` and `createImportBoundaryStep` a `Map` of crossing path to reason** where you passed an array of paths,
+     and the same for `createCloudflareWorkerSteps`' `importBoundary.crossings` in `config/steps.config.ts`, where most apps pass them.
 109. **Call `validateBundleShadows(file, source, exists)`**, dropping the root and passing an `exists` that answers for a repo-relative path.
 110. **Call `checkSsrBoundary` (or `createSsrBoundaryStep`) where you called `validateSsrBoundary`**, which judges what each import loads too.
 111. **Key a style on the prop or the class, not on `data-orientation`,** for `Progress`, `Steps` and `Switch`, and drop `orientation` from each
@@ -3009,48 +3028,48 @@ Take these steps in order.
      configuration rather than passing `NaN`.
 128. **Handle kind `"font"` for a PDF run whose face you did not pass in `fonts`**, and pass that face.
 129. **Place each PDF gradient stop at its own point from 0 to 1.**
-
----
 130. **Stop importing `standbyHome` and `standbyStatePath` from `@y-core/forge/tooling/db`.** Reach a standby database through
-    `--target standby` and `forge db standby reset`.
+     `--target standby` and `forge db standby reset`.
 131. **Run `forge db types` again and handle the text a non-`STRICT` INTEGER or BLOB column can hold**, or declare the table `STRICT`, where
-    those columns stay `number` and `number[]`.
+     those columns stay `number` and `number[]`.
 132. **Branch on `manifest-malformed`, not `pkg-update`, for a `package.json` with no readable version.** `pkg-update` still names a failed
-    read or write.
+     read or write.
 133. **Rewrite each seed `INSERT OR ABORT`, `OR FAIL` or `OR ROLLBACK`** as `INSERT OR IGNORE`, `INSERT OR REPLACE` or an `ON CONFLICT`
-    clause.
+     clause.
 134. **Write a composed seed fixture directly into a seeds directory `config/db.config.ts` names**, not into a subdirectory of one.
 135. **Pass `--db` the field only one entry carries** where one entry's binding is another's `database_name`.
 136. **Drop `exec` and `first` from a stub typed `D1DatabaseLike` or `D1PreparedStatement`**, or keep them: both still type-check. Code that
-    calls `first` on a statement typed `D1PreparedStatement`, or on one `createFakeD1` prepared, reads `(await statement.all()).results[0]`
-    instead; a statement a whole `D1Database` prepares keeps `first`, typed `D1DatabaseStatement`.
+     calls `first` on a statement typed `D1PreparedStatement`, or on one `createFakeD1` prepared, reads `(await statement.all()).results[0]`
+     instead; a statement a whole `D1Database` prepares keeps `first`, typed `D1DatabaseStatement`.
 137. **Rename `keep` to `sessionTokenHash`** in every `AuthFactorCaller` and `AuthWriteOrigin` you build or read, such as
-    `{ binding, sessionTokenHash: null }` before sign-in, and in a store of your own that reads `origin.keep`.
+     `{ binding, sessionTokenHash: null }` before sign-in, and in a store of your own that reads `origin.keep`.
 138. **Pass one object to the admin writes and to the factor writes**: `setAdmin({ id, isAdmin, at, adminId })`,
-    `setDeactivated({ id, deactivated, at, adminId })`, `resetFactors({ id, at, adminId })` and `clearLocks({ id, at, adminId })` on the store;
-    `elevate`, `demote`, `deactivate`, `reactivate`, `resetFactors` and `clearLocks({ id, at, adminId })` on `AdminUserService`;
-    `confirm({ id, userId, at, origin })`, `replaceSecret({ id, userId, secret, counter, at, origin })`,
-    `remove({ id, userId, at, origin, floor })` and `recordVerification({ id, userId, counter, at, frame, guesses, origin, resealed })` on
-    `FactorStore`. A store or service of your own destructures the same object.
+     `setDeactivated({ id, deactivated, at, adminId })`, `resetFactors({ id, at, adminId })` and `clearLocks({ id, at, adminId })` on the store;
+     `elevate`, `demote`, `deactivate`, `reactivate`, `resetFactors` and `clearLocks({ id, at, adminId })` on `AdminUserService`;
+     `confirm({ id, userId, at, origin })`, `replaceSecret({ id, userId, secret, counter, at, origin })`,
+     `remove({ id, userId, at, origin, floor })` and `recordVerification({ id, userId, counter, at, frame, guesses, origin, resealed })` on
+     `FactorStore`. A store or service of your own destructures the same object.
 139. **Stop importing `D1RestoredDatabase` and `D1RestoreReport` from `@y-core/forge/storage/backup`**; a restore report is `forge db`'s own.
-    A bucket you type for `forge db`'s writes, such as a `DbIo` of your own, is a `WritableBackupBucket` from `@y-core/forge/tooling/db`, and a
-    Worker that only lists or reads dumps keeps `BackupBucket`.
+     A bucket you type for `forge db`'s writes, such as a `DbIo` of your own, is a `WritableBackupBucket` from `@y-core/forge/tooling/db`, and a
+     Worker that only lists or reads dumps keeps `BackupBucket`.
 140. **Declare the theme customizer's copy, scope names and DOM keys in your own app**: the copy-button labels and messages, the two scope names,
-    the `data-copy-target`, `data-copy-label`, `data-scale-row`, `data-hex` and `data-ratio` attributes, the preset parameter, action and
-    "custom" option value, the preview rows and step bands, the preset fields and preset matching, the lever rows, and each dial's `label`,
-    `group` and `short`, keyed by its `field`. Copy each value from `git show v0.8.4:src/ui/contracts/theme/theme-contract.ts` into a module
-    the customizer's page and its browser scope both import, as forge-starter does. A live ratio's `key` still carries the cell's
-    `data-ratio` value.
+     the `data-copy-target`, `data-copy-label`, `data-scale-row` and `data-hex` attributes, the preset parameter, action and
+     "custom" option value, the preview rows and step bands, the preset fields and preset matching, the lever rows, and each dial's `label`,
+     `group` and `short`, keyed by its `field`. Copy each value from `git show v0.8.4:src/ui/contracts/theme/theme-contract.ts` into a module
+     the customizer's page and its browser scope both import, as forge-starter does. Write the `data-ratio` attribute name as a literal:
+     v0.8.4 published no constant for it. A live ratio's `key` still carries the cell's `data-ratio` value. Where you copy `matchPreset`,
+     have it name `neutral` whenever `grayChroma` is `0`, whatever `grayHue`, since the hue then changes no byte of the scheme; v0.8.4's
+     copy compared both dials and returned `undefined` there, which the page showed as its "custom" option.
 141. **Rewrite each `accepted` row's `measured` as a map per mode** from each background token to its ratio, to two places, as
-    `ACCEPTED_CONTRAST` now does.
+     `ACCEPTED_CONTRAST` now does.
 142. **Write `p-0` for `p-[0px]` and `p-px` for `p-[1px]`**, in every spacing utility and its negative, where `forge/spacing-scale-only` now
-    reports them.
+     reports them.
 143. **Rename each import of `checkResult`, `resolveNamespaces` and `scopeLogger`** to `createCheckResult`, `findNamespaces` and
-    `createScopedLogger`; their signatures are unchanged.
+     `createScopedLogger`; their signatures are unchanged.
 144. **Draw a table with `renderGrid` and `BORDERS.single` from `@y-core/forge/tooling/term`** where you imported `renderTable` from
-    `tooling/cf`, and declare the row shape a `TableSection` gave you in your own module.
+     `tooling/cf`, and declare the row shape a `TableSection` gave you in your own module.
 145. **Rename each `*CheckConfig` or `*StepConfig` you import from `@y-core/forge/warden`, `warden/checks` or `warden/steps`** to
-    `*CheckOptions` or `*StepOptions`, such as `RulesStepConfig` to `RulesStepOptions`. `config/steps.config.ts` is where most are imported.
+     `*CheckOptions` or `*StepOptions`, such as `RulesStepConfig` to `RulesStepOptions`. `config/steps.config.ts` is where most are imported.
 146. **Rename each import of a renamed constant**: `NONCE` to `nonceKey`, `UNSAFE_*` and `WASM_UNSAFE_EVAL` to their camelCase spellings,
      `DEFAULT_LOG_REDACTION`, `FIELD_LABEL_CLASSES`, `FORGE_UI_ICON_NAMES`, `ISLAND_STATE_KEY`, `PDF_PAGE_SIZES`, `PDF_INK_NAMES`,
      `WIN_ANSI_CHARACTERS`, `SITE_OUTPUTS` and `SPRITE_CACHE_DIR` to the same words in camelCase, `PLAIN` to `stylePlain`, and the warden
@@ -3059,62 +3078,68 @@ Take these steps in order.
      raises for it.
 148. **Run `requireFreshStepUp` ahead of every account and admin action you mount under guards of your own**, or mount them through
      `createAuthGuards`, whose table already does; with `freshStepUpMaxAgeMs: null` the handlers still ask for one step-up in the session.
-
 149. **Call `stripAnsi` or `hasAnsi`** where you used `RE_ANSI` from `@y-core/forge/tooling/term`, or compile your own pattern.
 150. **Build a new `BorderStyle` object** where you wrote into a `BORDERS` preset or one of its slots, and pass it as the grid's `border`.
 151. **Make each Workers Builds deploy command run a forge deploy verb without `--check`**, such as `forge cf deploy --check && forge cf
-   deploy`, and call wrangler only through forge, not through `wrangler.js` or `cli.js`.
+     deploy`, and call wrangler only through forge, not through `wrangler.js` or `cli.js`.
 152. **Pass `--prefix` the backup prefix `forge cf sync lifecycle` covers**, never `""`, and run an expiry's `--commit` on the host.
 153. **Key a style or a test on `data-label-placement`** where it keyed on a `Switch`'s `data-label-position`.
 154. **Pass a `Form` that takes `csrfToken` its extra headers once**, as `hx-headers` or as `data-hx-headers`, not both.
 155. **Give a `Path` or `Panel` gradient's `from` and `to` from the top-left of its box**, where you gave them in page coordinates.
 156. **Redraw a mark `convertSvgToMark` now refuses** with path, circle, ellipse, rect and polygon elements, each carrying its own opaque
-   `fill` and `stroke`.
+     `fill` and `stroke`.
 157. **Select a drawing's element by a class or by `[id$="-name"]`**, not by `#gv-name`, and do not link into a drawing from outside it.
 158. **Interpolate the mode itself** where you read `MODE_LABEL[mode]` from `@y-core/forge/tooling/gate`.
 159. **Read a `selectStepRuns` plan from `.data`**, as in `selection.data.steps`, and import `SelectionPlan` where you imported `Selection`.
 160. **Move `"governance": { "kind": … }` to `"warden": { "kind": … }`** in `package.json`.
 161. **Declare each rule id a finding source reports under in a rule file, or correct the id**, and enable with `"warn"` or `"error"` every lint
-   key a rule names as its detector.
+     key a rule names as its detector.
 162. **Fix each register problem the refusal names**: put a rule's marker under a numbered section of the document it governs, and give every
-   marker an entry and every entry a marker.
+     marker an entry and every entry a marker.
 163. **Pass `--files` paths that exist under the repository root.**
 164. **Write each frontmatter value on its key's line**, and number a subsection with its parent's number and a letter.
 165. **Build the app inside the exported factory, give `wrangler`, `tailwindcss` and `esbuild` a caret range**, and triage each new log-field hit
-   against the rule's triage.
+     against the rule's triage.
 166. **Drop `indexPath` from `createWardenStep`, call `openDatabase()` with no argument**, and delete `.forge/warden/gate.sqlite`.
 167. **Read `chunk.prose` and `chunk.comparable`** where you read `searchBody` and `searchable`, and stop reading the four removed fields.
 168. **Read `pair.category`** where you read `pair.klass`, mapping `0` to `"docs-against-canon"`, `1` to `"readme-against-document"`, `2` to
-   `"other"` and `3` to `"against-dependency"`.
+     `"other"` and `3` to `"against-dependency"`.
 169. **Drop `sourceDir` from `createDesignStep` and `checkDesign`.**
 170. **Rename each import as the table under the barrel entry says**, import `checkRules`, `checkRatchet` and `computeRatchetBaseline` from
-   `@y-core/forge/warden/checks`, and compare against `CORPORA` where you called `parseCorpus`.
+     `@y-core/forge/warden/checks`, and compare against `CORPORA` where you called `parseCorpus`.
 171. **Drop `factors`, `enrollmentPaths` and `settledPath` from each `requireFreshStepUp` call**, and the type argument where you gave one.
 172. **Fold each test-intent comment `validate-comment-budget` names into the test's name, or delete it**, and move a note on an adversarial
-   fixture into the case, onto the fixture it describes.
+     fixture into the case, onto the fixture it describes.
 173. **Send every non-safe request to an auth html route with a form `Content-Type`**, and call the three removals at their new paths:
-   `hx-delete` on `passkeyRemove`, `totpRemove` or `users.remove` becomes `hx-post`, and a test or client that sent `DELETE` sends a `POST`
-   with a urlencoded body. In an `AdminUserEdit` override, give the deletion form `removeToken` in place of `csrfToken`.
+     `hx-delete` on `passkeyRemove`, `totpRemove` or `users.remove` becomes `hx-post`, and a test or client that sent `DELETE` sends a `POST`
+     with a urlencoded body. In an `AdminUserEdit` override, give the deletion form `removeToken` in place of `csrfToken`.
 174. **Pass `icon` to `defineApproval`**, the same icon `AuthWebOptions.icon` holds.
 175. **Move a `site` block's `outDir` out of the asset prefix**, for example from `public/assets` to `public`, so `/robots.txt` and
-   `/sitemap.xml` are served beside the assets rather than under them.
+     `/sitemap.xml` are served beside the assets rather than under them.
 176. **Give a `switch` over a `Refusal`'s `guard` that must be exhaustive an `"auth"` case**, and check that a chain `onRefuse` answering every
-   refusal renders a `503` as an outage, not as a refused page.
+     refusal renders a `503` as an outage, not as a refused page.
 177. **Run `forge verify` and `forge assets` in place of the standalone bins** wherever a script ran `src/tooling/gate/bin.ts` or
-   `src/tooling/assets/bin.ts` by path.
+     `src/tooling/assets/bin.ts` by path.
 178. **Replace `AUTH_PASSKEY_TTL_MIN_SECONDS` with `AUTH_KV_MIN_TTL_SECONDS`**; the value is the same.
 179. **Export each config module's value by name** (Breaking Changes, "Every module forge loads exports its value by name"): rewrite each
-   file in that list, and change every default import of `secrets.ts` or `secrets.fixtures.ts` to the named one.
+     file in that list, and change every default import of `secrets.ts` or `secrets.fixtures.ts` to the named one.
 180. **Import each of the 44 names from `@y-core/forge/auth`** in place of `@y-core/forge/auth/issuer` or `@y-core/forge/auth/relying`.
 181. **Import `TURNSTILE_TEST_KEYS` from `@y-core/forge/testing/form`.**
 182. **Import `ValidationResult` from `@y-core/forge/result`.**
 183. **Import `SchemaObject` from `@y-core/forge/storage/db`.**
 184. **Import `lintPlugin` by name from `@y-core/forge/tooling/lint`**; oxlint's `jsPlugins` keeps naming `@y-core/forge/tooling/lint/plugin`.
 185. **Name every export and import outside the base's exempt files** (Breaking Changes, "The shipped `oxlint.base.json` turns on
-   `import/no-default-export`"): turn each `export default` into a named export and its importers' default imports into named ones, and replace
-   each `import * as ns` with the names the file reads off `ns`. Config modules take step 179's names. A Worker entry wrangler or `serveWorker`
-   loads from another path, or a Playwright `globalSetup` outside `tests/` or not named `*.setup.ts`, keeps its default under an `overrides` entry of your own
-   `.oxlintrc.json` that sets `import/no-default-export` to `"off"` for that file.
+     `import/no-default-export`"): turn each `export default` into a named export and its importers' default imports into named ones, and replace
+     each `import * as ns` with the names the file reads off `ns`. Config modules take step 179's names. A Worker entry wrangler or `serveWorker`
+     loads from another path, or a Playwright `globalSetup` outside `tests/` or not named `*.setup.ts`, keeps its default under an `overrides` entry of your own
+     `.oxlintrc.json` that sets `import/no-default-export` to `"off"` for that file.
+186. **Delete or demote each TSDoc block `validate-comment-budget` reports on a symbol that is not exported**, in source and in tests: delete
+     it, or keep a why the budget permits as a one-line `//`. A comment-budget baseline holds only `//` summaries, never such a block. Then
+     rerun `forge cf gen env` once, so the schema module carries its `// GENERATED` line.
+187. **Append `; set tagged: true` to `auditPdf`'s `tagged` message, and `; set metadata to "standard"` to its `metadata` message**, in
+     each test that asserts either message's exact text.
+
+---
 
 ## [0.8.4] — 2026-12-05
 

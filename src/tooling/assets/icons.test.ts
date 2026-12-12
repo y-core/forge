@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { buildIcons, buildIconsWith, listIconLinks, resolveIconTarget } from "./icons";
-import type { IconsConfig } from "./types";
+import type { AssetsConfig, IconsConfig } from "./types";
 
 async function createFakeSharp(): Promise<{ inputs: string[] }> {
   const captured: { inputs: string[] } = { inputs: [] };
@@ -318,6 +318,22 @@ describe("resolveIconTarget()", () => {
     expect(() => resolveIconTarget({ ...base, publicPrefix: "../../etc" }, { kind: "svg", file: "favicon.svg" })).toThrow(
       'escapes the asset root "public"',
     );
+  });
+
+  it("takes an icons config as written, before the schema fills its defaults", () => {
+    const shareTarget = { action: "/share", params: { text: "body" } };
+    const written: NonNullable<AssetsConfig["icons"]> = {
+      src: "icon.svg",
+      outDir: "public",
+      publicPrefix: "/static",
+      lightColor: "#000",
+      app: { name: "Demo", shortName: "D", backgroundColor: "#fff", shareTarget },
+      outputs: [],
+    };
+    expect(resolveIconTarget(written, { kind: "svg", file: "favicon.svg" })).toEqual({
+      dir: resolve("public", "static"),
+      path: "/static/favicon.svg",
+    });
   });
 });
 
