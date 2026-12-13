@@ -47,7 +47,7 @@ description: "The app-request pattern, environment fixtures, exact-match asserti
 - §6a One command, nested tiers: what a step needs, the heavy step, what an absent prerequisite means, and how a table nests its tiers
 - §6b What each tool catches: the failure classes
 - §6c A scoped run is not a gate run: why a narrowed selection brands itself, and where a runtime row's reach comes from
-- §6d Port slots declare a port and address: what each half is, and who overrides which
+- §6d Port slots declare a port and address: what each half is, who overrides which, and how a run serving several Workers spells each origin
 - §6e One tier per moment: which tier each moment takes, why `verify:scheduled` is never an agent's, a browser spec by judgment, and the cron
   run
 
@@ -455,7 +455,8 @@ application, against the real bindings, and writing into the database the next r
 
 <!-- rule:apps-testing-origin-spelling --> An application's allowed-origin check compares strings, so `https://localhost:8788` is not
 `https://127.0.0.1:8788` and a browser run on the wrong spelling fails its own origin guard for a reason that has nothing to do with the code under
-test.
+test. Several Workers cannot share one IP, because each Worker's `__Host-` session cookie is scoped by host, not port, and a passkey RP ID cannot
+be an IP address. The `@y-core/forge/tooling/playwright` README teaches how a run serves each Worker on a host of its own.
 
 <!-- rule:apps-testing-port-in-runner --> The port a harness listens on is a property of the harness; moving the number the application declares
 moves the application.

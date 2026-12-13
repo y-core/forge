@@ -46,14 +46,24 @@ export const rules = defineRules([
   },
   {
     id: "apps-testing-origin-spelling",
-    statement: "A browser run shall spell its origin to match the bind address, `127.0.0.1`, not `localhost`.",
+    statement:
+      "A browser run shall spell each origin as its server's own: `127.0.0.1` for a single Worker, and a distinct host under `.localhost` for each Worker of a run served through `enableLocalOrigins`, never a bare `localhost`.",
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`\blocalhost\b`,
+        pattern: String.raw`(?<![\w.-])localhost\b`,
         paths: ["playwright.config.ts", "tests/"],
+        pcre: true,
         level: "warn",
-        triage: "A hit that is no origin a browser run sends, such as a comment or a log line, is fine.",
+        triage:
+          "A hit that is no origin a browser run sends, such as a comment or a log line, is fine; a `*.localhost` host never hits, and a bare `localhost` origin is the defect.",
+        examples: {
+          hits: [["tests/browser/origin.ts", 'const origin = "https://localhost:8788";']],
+          passes: [
+            ["tests/browser/origin.ts", 'const origin = "https://auth.localhost:8790";'],
+            ["tests/browser/origin.ts", 'const origin = "https://127.0.0.1:8788";'],
+          ],
+        },
       },
     ],
   },

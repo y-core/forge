@@ -11,15 +11,15 @@ function withLoopback(pattern: string | undefined): string {
   return `${pattern},${LOOPBACK_PATTERN}`;
 }
 
-function isLocalHost(hostname: string): boolean {
-  return hostname === "localhost" || hostname.endsWith(".localhost");
+function isLocalSubdomain(hostname: string): boolean {
+  return hostname.endsWith(".localhost") && hostname.length > ".localhost".length;
 }
 
 function readLocalOrigin(value: string): URL {
   const url = URL.canParse(value) ? new URL(value) : undefined;
-  const local = url !== undefined && url.protocol === "https:" && url.origin === value && isLocalHost(url.hostname) && url.port !== "";
+  const local = url !== undefined && url.protocol === "https:" && url.origin === value && isLocalSubdomain(url.hostname) && url.port !== "";
   if (!local) {
-    throw new Error(`\`${value}\` is not a local origin: name a serialized https origin on \`localhost\` or a \`*.localhost\` host, with its port`);
+    throw new Error(`\`${value}\` is not a local origin: name a serialized https origin on a \`*.localhost\` host, with its port`);
   }
   return url;
 }

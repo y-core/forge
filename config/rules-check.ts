@@ -39,6 +39,7 @@ const WARDEN_SOURCE_EXEMPT: Readonly<Record<string, string>> = {
   "forge-auth-passkey-user-verification": "Warden runs no passkey ceremony.",
   "forge-auth-prf-by-output": "Warden runs no passkey ceremony.",
   "forge-auth-recovery-codes-no-file": "Warden renders no recovery codes.",
+  "forge-auth-fixture-recovery-codes-confined": "Warden derives no recovery codes and imports nothing from `src/auth`.",
   "forge-no-cookie-header-log": "Warden serves no request, so it holds no `Cookie` header to log.",
   "forge-db-no-autoincrement": "Warden declares no D1 table.",
   "forge-turnstile-secret-server-only": "Warden ships no browser module.",

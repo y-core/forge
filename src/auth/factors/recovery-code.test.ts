@@ -8,7 +8,7 @@ import { AUTH_RECOVERY_CODE_COUNT, AUTH_TOTP_LOCKOUT_MS, AUTH_TOTP_MAX_ATTEMPTS 
 import { AuthStoreError } from "../errors";
 import type { AuthFactor, AuthFactorInput, FactorStore, RecoveryCodeStore } from "../types";
 import { createFakeFactorCaller, createFakeChallengeStore } from "./factors.fixture";
-import { createRecoveryCodeFactor, normalizeRecoveryCode } from "./recovery-code";
+import { createRecoveryCodeFactor, formatRecoveryCode, hashRecoveryCode, normalizeRecoveryCode } from "./recovery-code";
 
 const fixedUserId = generateUuidv7();
 const AT = 1_700_000_000_000;
@@ -188,6 +188,13 @@ describe("createRecoveryCodeFactor — the authenticator-app guesses a spent cod
   it("answers no count, and no key for one, where the store recorded none", async () => {
     const { verified } = await spentWith(null);
     expect(verified.ok && "guessed" in verified.data).toBe(false);
+  });
+});
+
+describe("formatRecoveryCode", () => {
+  it("spells the bytes as RFC 4648 base32 in dash-separated groups of four", () => {
+    // RFC 4648 base32 of the fifteen ASCII bytes "forge recovery!", computed outside forge.
+    expect(formatRecoveryCode(new TextEncoder().encode("forge recovery!"))).toBe("MZXX-EZ3F-EBZG-KY3P-OZSX-E6JB");
   });
 });
 
@@ -599,5 +606,14 @@ describe("normalizeRecoveryCode", () => {
       { input: "2345-6723-4567-ABCD-EFGH-IJKL", expected: "234567234567ABCDEFGHIJKL" },
     ];
     expect(cases.map(({ input }) => normalizeRecoveryCode(input))).toEqual(cases.map(({ expected }) => expected));
+  });
+});
+
+describe("hashRecoveryCode", () => {
+  it("hashes the code as issued and as a person types it to the same digest, SHA-256 of the folded code", async () => {
+    const asIssued = "MZXX-EZ3F-EBZG-KY3P-OZSX-E6JB";
+    const digests = await Promise.all([asIssued, "mzxx ez3f-ebzg ky3p ozsx e6jb", "MZXXEZ3FEBZGKY3POZSXE6JB"].map(hashRecoveryCode));
+    const expected = bytesToHex(await sha256("MZXXEZ3FEBZGKY3POZSXE6JB"));
+    expect(digests.map(bytesToHex)).toEqual([expected, expected, expected]);
   });
 });

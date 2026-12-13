@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { hashClientSecret, verifyClientSecret } from "../../auth/clients/secret";
 import { convertBytesToUuid } from "../../storage/db/uuid";
 import type { TestD1 } from "../../testing/d1/bun";
+import { deriveRecoveryCodes } from "../../testing/totp";
 import { cfRefusal, REMOTE_ENV } from "../db/db.fixture";
 import {
   authHostRoot,
@@ -911,13 +912,15 @@ describe("forge auth user add", () => {
     const cli = await runAuth(io, userArgv(testsAuthHostRoot(), "--tests", "--totp", "--admin"), `${TOTP_BASE32}\n`);
 
     const id = cli.out.join("\n").match(UUID)?.[0];
-    expect([cli.code, cli.out, await d1.rows("SELECT kind FROM auth_factors"), await d1.rows("SELECT is_admin FROM auth_users")]).toEqual([
+    const kinds = await d1.rows("SELECT kind FROM auth_factors ORDER BY kind");
+    expect([cli.code, cli.out, kinds, await d1.rows("SELECT is_admin FROM auth_users")]).toEqual([
       null,
       [`added user ada@example.test (${id}) on app-db (tests)\n  admin\n  authenticator app enrolled`],
-      [{ kind: "totp-app" }],
+      [{ kind: "recovery-code" }, { kind: "totp-app" }],
       [{ is_admin: 1 }],
     ]);
-    expect(everythingPrinted(io, cli)).not.toContain(TOTP_BASE32);
+    const printed = everythingPrinted(io, cli);
+    expect([TOTP_BASE32, ...(await deriveRecoveryCodes(TOTP_BASE32))].filter((secret) => printed.includes(secret))).toEqual([]);
   });
 
   it("refuses a piped secret that is not base32, echoing nothing of it and writing no account", async () => {
@@ -941,7 +944,10 @@ describe("forge auth user add", () => {
     const named = await runAuth(authIo(d1), userArgv(host, "--tests", "--totp", "--secrets", "config/secrets.ts"), TOTP_BASE32);
 
     expect([defaulted.code, unwritten]).toEqual([1, []]);
-    expect([named.code, await d1.rows("SELECT kind FROM auth_factors")]).toEqual([null, [{ kind: "totp-app" }]]);
+    expect([named.code, await d1.rows("SELECT kind FROM auth_factors ORDER BY kind")]).toEqual([
+      null,
+      [{ kind: "recovery-code" }, { kind: "totp-app" }],
+    ]);
   });
 
   it("prints one JSON document under --json naming the target, the database and the account added", async () => {

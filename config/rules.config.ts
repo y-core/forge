@@ -275,6 +275,42 @@ export const rules = defineRules([
     ],
   },
   {
+    id: "forge-auth-fixture-recovery-codes-confined",
+    statement:
+      "Outside tests, only `testing/totp` and the `forge auth user add` CLI shall import the fixture recovery-code derivation, whose codes are only as secret as the authenticator secret they come from.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`(?:\bfrom\s+|\bimport\(\s*)["'][^"']*recovery-code-derivation(?:\.ts)?["']`,
+        paths: ["src/"],
+        exclude: [
+          "src/testing/totp.ts",
+          "src/tooling/auth/user.ts",
+          "src/auth/factors/recovery-code-derivation.ts",
+          "*.test.*",
+          "**/*.browser.ts",
+          "**/*.fixture.ts",
+          "**/*.md",
+          "**/*.mjs",
+        ],
+        level: "fail",
+        examples: {
+          hits: [
+            ["src/auth/web/actions.ts", 'import { deriveRecoveryCodesFromSecret } from "../factors/recovery-code-derivation";'],
+            ["src/auth/factors/recovery-code.ts", "import { decodeWrittenTotpSecret } from './recovery-code-derivation';"],
+            ["src/auth/web/actions.ts", 'import { deriveRecoveryCodesFromSecret } from "../factors/recovery-code-derivation.ts";'],
+            ["src/auth/web/actions.ts", 'const { deriveRecoveryCodesFromSecret } = await import("../factors/recovery-code-derivation");'],
+          ],
+          passes: [
+            ["src/testing/totp.ts", 'import { deriveRecoveryCodesFromSecret } from "../auth/factors/recovery-code-derivation";'],
+            ["src/auth/web/views/codes.test.tsx", 'import { deriveRecoveryCodesFromSecret } from "../../factors/recovery-code-derivation";'],
+            ["src/auth/web/actions.ts", 'import { createRecoveryCodeFactor } from "../factors/recovery-code";'],
+          ],
+        },
+      },
+    ],
+  },
+  {
     id: "forge-no-cookie-header-log",
     statement: "Code shall not log a request's `Cookie` header.",
     detectors: [
@@ -2138,6 +2174,7 @@ export const rules = defineRules([
       { kind: "step", label: "validate-testing-harness-bundle" },
       { kind: "step", label: "validate-testing-markup-bundle" },
       { kind: "step", label: "validate-testing-totp-bundle" },
+      { kind: "step", label: "validate-testing-turnstile-bundle" },
       { kind: "step", label: "validate-testing-webauthn-bundle" },
       { kind: "step", label: "validate-testing-zone-bundle" },
       { kind: "step", label: "validate-tooling-cf-wrangler-bundle" },

@@ -1507,6 +1507,11 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   and includes those trees and `.types/`. `validate-config-files` fails the file when it is missing, shaped otherwise, or leaves a build-time
   file out. It also fails a build-time tree in the Worker or node program, and the subpath in the Worker program
   ([`CONFIG_BASELINE.md`](warden/canon/apps/CONFIG_BASELINE.md) §1). `createLibrarySteps` is unchanged. Migration step 187.
+- **`forge auth user add --tests --totp` also writes a confirmed recovery-code set**, derived from the piped secret by
+  `deriveRecoveryCodes` (Added), so the account's first step-up no longer detours to `/account/recovery-codes`. The account is written as
+  the product writes one: the `recovery-code` factor enrolled, the set staged, then committed, which confirms the factor and records
+  `recovery-codes-issued` with no session. No code is printed, and the report is unchanged
+  ([`AUTH_FLOWS.md`](docs/AUTH_FLOWS.md) §9c). Migration step 188.
 
 ### Added
 
@@ -1538,10 +1543,20 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `forge auth client add --tests` refuses, before any write, by throwing an `Error` that names the field and the reason, and throws the store's
   `AuthStoreError` on a store refusal. A workerd spec imports it prebuilt for node from `@y-core/forge/testing/auth-client`
   (`src/testing/README.md` "Registering a client in a workerd spec").
+- **`deriveRecoveryCodes(totpUriOrSecret)` in `@y-core/forge/testing` and `@y-core/forge/testing/totp` answers the recovery codes a
+  provisioned TOTP account holds**, from the base32 secret the spec piped to `forge auth user add --tests --totp`, or its `otpauth://` URI,
+  in the dashed shape the factor issues. A spec redeems one to step up by recovery code; each redeems once (`src/testing/README.md`
+  "Stepping up with a provisioned recovery code").
 - **`@y-core/forge/testing/webauthn` publishes `addVirtualAuthenticator(page, options)`**, which attaches a CDP virtual authenticator to a
   Playwright page, in Chromium only, and answers a `VirtualAuthenticator` of the CDP `session` and its `authenticatorId`.
   `VirtualAuthenticatorOptions.prf` adds PRF support. It is a prebuilt node subpath, off the `./testing` barrel because its types come from the
   optional peer `@playwright/test` ([`TEST_RUNNERS.md`](docs/TEST_RUNNERS.md) §7f).
+- **`@y-core/forge/testing/turnstile` publishes `serveTurnstileStandIn(context, options)`**, which serves every page of a Playwright browser
+  context a stand-in for Cloudflare's Turnstile script, so a remote browser that cannot reach `challenges.cloudflare.com` submits a
+  Turnstile-guarded form. The stand-in solves `challenge="submit"` widgets only, sets the attribute `TURNSTILE_STAND_IN_RENDERED` names to
+  `"rendered"` on each widget it renders, and hands back `TURNSTILE_TEST_KEYS.token` unless `TurnstileStandInOptions.token` gives a string, in which
+  `{action}` and `{hostname}` become the widget's action and the page's hostname. It is a prebuilt node subpath, off the `./testing` barrel for the same reason as `testing/webauthn`
+  ([`TEST_RUNNERS.md`](docs/TEST_RUNNERS.md) §7f; `src/testing/README.md` "Submitting through Turnstile in a remote browser").
 - **`createAuthRelying(options)` in `@y-core/forge/auth/relying` mounts an app's central mode from one set of options**, and answers an
   `AuthRelyingKit`: the guards' `contribution`, `register(app)`, `resolveSignedIn`, `requireSignedIn`, `requireRole`, `nav`, `accountUrl` and
   `scheduled(env)`. `accountUrl` carries `?client=` with the app's `clientId`, so the auth host's account page can link back to it.
@@ -1872,8 +1887,8 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   two halves cannot drift.
 - **`enableLocalOrigins(env, origins)` in `@y-core/forge/tooling/playwright`** lets a remote-browser run reach several Workers served in the
   client container, each on its own `https://*.localhost:<port>` origin. It returns `connectOptions` and `compat` exposing `<loopback>`, and a
-  `webServer` entry per origin, refusing an origin that is not a serialized https `localhost` or `*.localhost` origin with a port, or that repeats
-  a host or a port. Called at the config's top level, it maps `localhost` and `*.localhost` to loopback in Node's lookup, where Playwright's
+  `webServer` entry per origin, refusing an origin that is not a serialized https `*.localhost` origin with a port, a bare `localhost` included, or
+  that repeats a host or a port. Called at the config's top level, it maps `localhost` and `*.localhost` to loopback in Node's lookup, where Playwright's
   tunnel resolves them. **Exports:** `enableLocalOrigins` and the types
   `LocalOrigin`, `LocalWebServer` and `LocalOriginNetwork` (`tooling/playwright`; `src/tooling/playwright/README.md` "Serving several Workers
   on their own hosts", `TEST_RUNNERS.md` §1h).
@@ -1932,6 +1947,11 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Changed
 
+- **`apps-testing-origin-spelling` admits a `*.localhost` host per Worker for a multi-Worker browser run served through `enableLocalOrigins`**
+  (`TESTING.md` §6d). A single Worker's browser set still spells its origin `127.0.0.1`; one IP cannot serve several Workers, since a `__Host-`
+  cookie ignores ports and a passkey RP ID cannot be an IP. The detector now flags a bare `localhost` origin and passes a `*.localhost` one.
+  `enableLocalOrigins` refuses a bare `localhost` origin too. A consumer that recorded a departure ruling for this case can delete it. Run
+  `warden sync` to take the amended canon.
 - **`resolveAuthView` reports `status` `422` for the unlock and email-change confirmation pages when the link has no token or the flow refuses it**,
   unless the request's state names a status. An app that builds either page itself and answers with `view.data.status` now answers such a dead link
   `422`, as forge's own routes and the link's `POST` do, where it answered `200` ([`AUTH_MOUNTING.md`](docs/AUTH_MOUNTING.md) §6).
@@ -3186,6 +3206,9 @@ Take these steps in order.
 187. **Add `tsconfig.config.json`** at the app's root (Breaking Changes, "An app requires `tsconfig.config.json`"), with the content
      [`CONFIG_BASELINE.md`](warden/canon/apps/CONFIG_BASELINE.md) §1 shows. Run `bun check --no-script -p tsconfig.config.json`, and fix each
      error it reports in `config/`, `scripts/` or `playwright.config.ts`: these trees have never been type-checked.
+188. **Drop each spec step that walks `/account/recovery-codes` for an account that `forge auth user add --tests --totp` provisioned**
+     (Breaking Changes, "`forge auth user add --tests --totp` also writes a confirmed recovery-code set"): its step-up now reaches the page
+     it asked for. A step that redeemed a code the page showed takes one from `deriveRecoveryCodes` instead.
 
 ---
 

@@ -1,3 +1,4 @@
+import { decodeWrittenTotpSecret, deriveRecoveryCodesFromSecret } from "../auth/factors/recovery-code-derivation";
 import { base32Decode } from "../crypto/primitives/base32";
 import { totpCode } from "../crypto/primitives/hotp";
 import type { HotpHash } from "../crypto/primitives/types";
@@ -15,4 +16,14 @@ export async function deriveTotpCodes(uri: string, at: number): Promise<TotpCode
   const options = { hash, period: Number(params.get("period") ?? "30"), digits: Number(params.get("digits") ?? "6") };
   const seconds = at / 1000;
   return { previous: await totpCode(secret, seconds - options.period, options), current: await totpCode(secret, seconds, options) };
+}
+
+function readSecret(totpUriOrSecret: string): Uint8Array<ArrayBuffer> {
+  const written = totpUriOrSecret.startsWith("otpauth:") ? (new URL(totpUriOrSecret).searchParams.get("secret") ?? "") : totpUriOrSecret;
+  return decodeWrittenTotpSecret(written);
+}
+
+/** The recovery codes a provisioned fixture account holds, derived from its authenticator secret or `otpauth://` URI. @public */
+export async function deriveRecoveryCodes(totpUriOrSecret: string): Promise<readonly string[]> {
+  return deriveRecoveryCodesFromSecret(readSecret(totpUriOrSecret));
 }

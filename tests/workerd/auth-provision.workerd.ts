@@ -12,7 +12,7 @@ import type { D1Database } from "../../src/storage/db/types";
 import { applyTestMigrations } from "../../src/testing/d1/migrations";
 import { serveWorker } from "../../src/testing/harness";
 import type { ServedWorker } from "../../src/testing/harness";
-import { deriveTotpCodes } from "../../src/testing/totp";
+import { deriveRecoveryCodes, deriveTotpCodes } from "../../src/testing/totp";
 import { createAuthCommands } from "../../src/tooling/auth/commands";
 import { execute } from "../../src/tooling/cli/execute";
 import type { BackupDatabase } from "../../src/tooling/db/backup/types";
@@ -91,10 +91,6 @@ function formAt(html: string, pathname: string): { action: string; csrf: string 
   throw new Error(`formAt: no form posts to ${pathname}`);
 }
 
-function textAt(html: string, ref: string): string {
-  return (new RegExp(`data-ref="${ref}"[^>]*>([^<]*)<`).exec(html)?.[1] ?? "").replaceAll("&amp;", "&").trim();
-}
-
 test.beforeAll(async () => {
   fleet = await serveWorker({
     config: new URL("issuer/wrangler.jsonc", fixture).pathname,
@@ -150,9 +146,10 @@ test("provisions a client, a TOTP account and its grant through forge auth --tes
     { target: "local", database: "auth-central-issuer", added: { id: userId, email: EMAIL, admin: false, totp: true } },
   ]);
   expect([grant.code, grant.err, grant.out]).toEqual([null, [], [`granted ${EMAIL} the role member on notes on auth-central-issuer (tests)`]]);
+  const recoveryCodes = await deriveRecoveryCodes(TOTP_BASE32);
   expect(
     [...client.out, ...client.err, ...user.out, ...user.err, ...io.logs].some(
-      (line) => line.includes(notesSecrets.AUTH_CLIENT_SECRET) || line.includes(TOTP_BASE32),
+      (line) => line.includes(notesSecrets.AUTH_CLIENT_SECRET) || line.includes(TOTP_BASE32) || recoveryCodes.some((code) => line.includes(code)),
     ),
   ).toBe(false);
 
@@ -177,20 +174,8 @@ test("provisions a client, a TOTP account and its grant through forge auth --tes
     [TURNSTILE_FIELD_DEFAULT]: `${TURNSTILE_STAND_IN_PREFIX}auth-verify@auth.devbox.test`,
     [CSRF_FIELD_DEFAULT]: verify.csrf,
   });
-  const toCodes = new URL(verified.headers.get("location") ?? "", ISSUER);
-  expect([verified.status, toCodes.pathname, toCodes.searchParams.get("next")]).toEqual([303, "/account/recovery-codes", authorizePath]);
-
-  const generate = formAt(await (await browser.send(toCodes.href)).text(), "/account/recovery-codes");
-  const generated = await browser.post(new URL(generate.action, ISSUER).href, { [CSRF_FIELD_DEFAULT]: generate.csrf });
-  const codesPage = await generated.text();
-  const [code = ""] = textAt(codesPage, "recovery-codes")
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean);
-  const confirm = formAt(codesPage, "/account/recovery-codes/confirm");
-  const confirmed = await browser.post(new URL(confirm.action, ISSUER).href, { code, [CSRF_FIELD_DEFAULT]: confirm.csrf });
-  await confirmed.body?.cancel();
-  expect([generated.status, confirmed.status, confirmed.headers.get("location")]).toEqual([200, 303, authorizePath]);
+  await verified.body?.cancel();
+  expect([verified.status, verified.headers.get("location")]).toEqual([303, authorizePath]);
 
   const back = await browser.follow(new URL(authorizePath, ISSUER).href);
   expect(back.visited.map(at)).toEqual([`${ISSUER}/authorize`, `${NOTES}/auth/callback`, `${NOTES}/notes`]);

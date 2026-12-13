@@ -24,7 +24,7 @@ function refusal(env: PlaywrightEnv, origins: readonly LocalOrigin[]): { message
 }
 
 const notLocal = (origin: string): string =>
-  `\`${origin}\` is not a local origin: name a serialized https origin on \`localhost\` or a \`*.localhost\` host, with its port`;
+  `\`${origin}\` is not a local origin: name a serialized https origin on a \`*.localhost\` host, with its port`;
 
 describe("enableLocalOriginsWith — the primary connection", () => {
   const exposed: { given: string | undefined; expected: string }[] = [
@@ -94,7 +94,7 @@ describe("enableLocalOriginsWith — the web servers", () => {
     const origins: LocalOrigin[] = [
       { origin: "https://app.localhost:8790", command: "forge cf dev --port 8790", cwd: "apps/app" },
       { origin: "https://auth.localhost:8791", command: "forge cf dev --port 8791" },
-      { origin: "https://localhost:8792", command: "serve" },
+      { origin: "https://api.localhost:8792", command: "serve" },
     ];
     expect(enable(PRIMARY, origins).network.webServer).toEqual([
       { command: "forge cf dev --port 8790", port: 8790, cwd: "apps/app" },
@@ -119,6 +119,8 @@ describe("enableLocalOriginsWith — an origin it refuses", () => {
   const refused: { name: string; origin: string }[] = [
     { name: "an http scheme", origin: "http://app.localhost:8790" },
     { name: "a host outside localhost", origin: "https://app.example.test:8790" },
+    { name: "a bare localhost host", origin: "https://localhost:8790" },
+    { name: "an empty label before localhost", origin: "https://.localhost:8790" },
     { name: "a host ending in localhost without the dot", origin: "https://applocalhost:8790" },
     { name: "a missing port", origin: "https://app.localhost" },
     { name: "a path", origin: "https://app.localhost:8790/app" },

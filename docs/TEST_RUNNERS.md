@@ -41,7 +41,8 @@ audience: consumer
 - §7 Testing Namespace Utilities: the shared fixtures
 - §7a The declared edge into `app` and `render/jsx`: why `testing` may import them
 - §7b In-memory fakes — each refuses what the platform refuses: the behavior a binding or cache fake shall keep
-- §7f Subpaths that are not on the barrel: why `@y-core/forge/testing/snapshot`, `/harness`, `/d1`, `/d1/bun` and `/webauthn` are imported by name
+- §7f Subpaths that are not on the barrel: why `@y-core/forge/testing/snapshot`, `/harness`, `/d1`, `/d1/bun`, `/webauthn` and `/turnstile` are
+  imported by name
 - §7i The Expected Coverage Set: the components a consumer's coverage manifest shall declare, read off the barrels
 
 ---
@@ -212,7 +213,8 @@ heuristics. Engines disagree there, and a Chromium-only run is green wherever th
 
 **A spec stays Chromium-only when a second engine could not tell it anything, or could not run it:** forge's own DOM logic — signals, binding,
 htmx glue, resume — and a spec needing a Chromium-only Playwright capability, CDP's virtual WebAuthn authenticator
-(`@y-core/forge/testing/webauthn`, §7f) or the accessibility tree.
+(`@y-core/forge/testing/webauthn`, §7f) or the accessibility tree. A Turnstile-guarded form keeps no spec Chromium-only: the stand-in
+(`@y-core/forge/testing/turnstile`, §7f) routes the script on the browser context, which Playwright does on every engine.
 
 **A tagged journey whose session rides a `Secure` cookie serves https (`serveWorker`'s `protocol: "https"`, with `ignoreHTTPSErrors`), because
 WebKit keeps no `Secure` cookie on `http://localhost`; that is a harness setting, never a WebKit skip.**
@@ -240,6 +242,8 @@ each connection exposes `<loopback>` explicitly, since a project's own `connectO
 names in the client, where the devbox answers every public name, so forge maps `localhost` and `*.localhost` to loopback in Node's lookup when
 the config module loads. Playwright loads the config in every worker; `globalSetup` reaches none, and `--host-resolver-rules` never reaches a
 remote browser. The wiring is in [`src/tooling/playwright/README.md`][playwright-local].
+
+The canon's ruling on the spelling is [`TESTING.md`][t-apps-6d] §6d.
 
 ---
 
@@ -457,12 +461,17 @@ one serves.
 depend on the private `render/jsx` render helper**, re-exported as `render()`.
 
 `testing` also holds a type edge into `auth/relying` and a value edge into `auth`, each narrowed by `EDGE_MODULES` in `config/namespaces.ts` to
-the files `createFakeAuthBackChannel` and `registerTestAuthClient` read. The fake answers through the auth host's own client-secret check, input
-schemas and page limit, so it cannot drift from the host it stands in for.
+the files `createFakeAuthBackChannel`, `registerTestAuthClient` and `deriveRecoveryCodes` read. The fake answers through the auth host's own
+client-secret check, input schemas and page limit, so it cannot drift from the host it stands in for. `deriveRecoveryCodes` reads
+`auth/factors/recovery-code-derivation.ts`, which uses the factor's own code format and count, so a fixture's codes cannot drift from the codes
+the factor issues.
 
 `testing` holds a value edge into `auth/issuer` as well, narrowed to the client store and the issuer's types, which `registerTestAuthClient` reads.
 It refuses what `forge auth client add --tests` refuses, through the shared checks in `auth/clients/registration.ts`, and registers a client through
 the host's own store, so a spec's client row is the one `forge auth client add` writes.
+
+`testing` holds a value edge into `ui/contracts`, narrowed to `turnstile-contract.ts`, which `serveTurnstileStandIn` reads. The stand-in routes
+the script URL that the Turnstile controller loads, so it cannot drift from the controller it stands in for.
 
 ### 7b. In-memory fakes — each refuses what the platform refuses
 
@@ -553,6 +562,10 @@ every suite importing `@y-core/forge/testing` would fail to typecheck in an app 
 `webauthn.node.mjs`, because the Playwright specs that call `addVirtualAuthenticator` run under node. Forge's own specs import its source by
 relative path.
 
+**`@y-core/forge/testing/turnstile` is off the barrel and a node subpath for the same reasons:** its types come from `@playwright/test`, and the
+Playwright specs that call `serveTurnstileStandIn` run under node. It is bundled to `turnstile.node.mjs`, and forge's own specs import its source
+by relative path. It is published so that each app's remote-browser specs stop carrying a copy of the stand-in.
+
 **`@y-core/forge/testing/d1/bun` is the same `TestD1` for `bun test`**, opened by `openBunD1` over an in-memory `bun:sqlite` database with no
 workerd process. It is off the barrel and is not a node subpath, because `bun:sqlite` exists only under Bun. The engine is SQLite rather than D1, so
 a limit D1 enforces belongs to the workerd set. **Its `meta.changes` counts the rows a trigger or a foreign-key cascade writes, as workerd's D1
@@ -609,6 +622,7 @@ a fake store should not pay for the whole component library. It needs no node mo
 [t-6c]: ../warden/canon/libs/TESTING.md#6c-the-lines-between-the-tiers
 [t-6d]: ../warden/canon/libs/TESTING.md#6d-a-scoped-run-is-not-a-gate-run
 [t-6e]: ../warden/canon/apps/TESTING.md#6e-one-tier-per-moment
+[t-apps-6d]: ../warden/canon/apps/TESTING.md#6d-port-slots-declare-a-port-and-address
 [testing-element]: ../src/testing/README.md#asserting-on-one-element-of-a-page
 [testing-markup]: ../src/testing/README.md#asserting-rendered-markup
 [testing-readme]: ../src/testing/README.md

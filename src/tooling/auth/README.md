@@ -115,9 +115,13 @@ forge auth client grant notes ada@example.com --role editor --tests
 base64url of 32 bytes, refuses `--app`, `--app-env` and `--secret-name`, and sets the secret nowhere: the app's test config holds it. `--id`
 without `--tests` is refused. `client update --tests` edits that client's URIs or access as `update` does.
 
-**`user add` writes only the tests state.** It creates a verified account, an administrator with `--admin`, and with `--totp` a confirmed
-authenticator app whose base32 secret it reads on stdin. An account made without its email round trip is a fixture, so `user add` without
-`--tests` is refused, as is an address the account already exists for. Neither secret is printed.
+**`user add` writes only the tests state.** It creates a verified account, or an administrator with `--admin`. An account made without its
+email round trip is a fixture, so `user add` without `--tests` is refused, as is an address the account already exists for.
+
+**`user add --tests --totp` writes the account complete: a confirmed authenticator app and a confirmed set of recovery codes.** It reads the app's
+base32 secret on stdin. A host that offers the app requires codes beside it ([`AUTH_FLOWS.md`][af-9c] §9c), so the account's first step-up
+reaches the page it asked for, not the codes page. The codes are derived from the same secret. No secret and no code is printed, so a spec gets
+the codes from `deriveRecoveryCodes` ([`src/testing/README.md`][testing-recovery-codes]).
 
 **`user add --tests --totp` seals under the auth root of the committed fixtures**: the one `auth`-domain root the secrets declaration names, read
 from the `secrets.fixtures.ts` beside it, which is what `forge cf dev --tests` serves. It reads nothing under `.forge/secrets/`. `--secrets` names
@@ -169,7 +173,9 @@ admin page lists them as made by the system ([`AUTH_CENTRAL.md`][ac-11] §11).
 
 [ac-11]: ../../../docs/AUTH_CENTRAL.md#11-every-client-and-grant-write-is-recorded
 [ac-2b]: ../../../docs/AUTH_CENTRAL.md#2b-a-client-admits-invitees-or-anyone-signed-in
+[af-9c]: ../../../docs/AUTH_FLOWS.md#9c-recovery-codes-sit-beside-second-factors
 [cf-readme]: ../cf/README.md
 [db-readme]: ../db/README.md
 [issuer-readme]: ../../auth/issuer/README.md
 [relying-readme]: ../../auth/relying/README.md
+[testing-recovery-codes]: ../../testing/README.md#stepping-up-with-a-provisioned-recovery-code

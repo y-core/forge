@@ -279,14 +279,14 @@ function withLoopback(pattern) {
   if (tokens.includes(LOOPBACK_PATTERN) || tokens.includes("*")) return pattern;
   return `${pattern},${LOOPBACK_PATTERN}`;
 }
-function isLocalHost(hostname) {
-  return hostname === "localhost" || hostname.endsWith(".localhost");
+function isLocalSubdomain(hostname) {
+  return hostname.endsWith(".localhost") && hostname.length > ".localhost".length;
 }
 function readLocalOrigin(value) {
   const url = URL.canParse(value) ? new URL(value) : void 0;
-  const local = url !== void 0 && url.protocol === "https:" && url.origin === value && isLocalHost(url.hostname) && url.port !== "";
+  const local = url !== void 0 && url.protocol === "https:" && url.origin === value && isLocalSubdomain(url.hostname) && url.port !== "";
   if (!local) {
-    throw new Error(`\`${value}\` is not a local origin: name a serialized https origin on \`localhost\` or a \`*.localhost\` host, with its port`);
+    throw new Error(`\`${value}\` is not a local origin: name a serialized https origin on a \`*.localhost\` host, with its port`);
   }
   return url;
 }

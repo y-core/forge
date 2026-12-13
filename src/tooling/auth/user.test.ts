@@ -1,9 +1,19 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 
+import { AUTH_RECOVERY_CODE_COUNT } from "../../auth/config";
+import { createFakeChallengeStore, createFakeFactorCaller } from "../../auth/factors/factors.fixture";
+import { createRecoveryCodeFactor, hashRecoveryCode } from "../../auth/factors/recovery-code";
+import { deriveRecoveryCodesFromSecret } from "../../auth/factors/recovery-code-derivation";
 import { openTotpSecret } from "../../auth/factors/totp-secret";
 import { importAuthKeyRing } from "../../auth/keys/ring";
+import { createFactorStore } from "../../auth/stores/factors";
+import { createRecoveryCodeStore } from "../../auth/stores/recovery-codes";
+import { bytesToHex } from "../../crypto/primitives/bytes";
+import { createD1Client } from "../../storage/db/client";
 import { convertBytesToUuid } from "../../storage/db/uuid";
+import { nullLogger } from "../../testing/context";
 import type { TestD1 } from "../../testing/d1/bun";
+import { deriveRecoveryCodes } from "../../testing/totp";
 import { CliError } from "../cli/errors";
 import { resolveDbContext } from "../db/context";
 import type { DbRunContext } from "../db/types";
@@ -63,6 +73,22 @@ async function factorRows(): Promise<{ user_id: string; kind: string; secret: Ui
   }));
 }
 
+async function totpFactor(): Promise<Awaited<ReturnType<typeof factorRows>>[number] | undefined> {
+  return (await factorRows()).find((row) => row.kind === "totp-app");
+}
+
+async function codeRows(): Promise<{ code_hash: string; staged: number; used_at: number | null }[]> {
+  const rows = await d1.rows<{ code_hash: number[]; staged: number; used_at: number | null }>(
+    "SELECT code_hash, staged, used_at FROM auth_recovery_codes",
+  );
+  return rows.map((row) => ({ code_hash: bytesToHex(new Uint8Array(row.code_hash)), staged: row.staged, used_at: row.used_at }));
+}
+
+async function derivedHashes(totpSecret: string): Promise<string[]> {
+  const codes = await deriveRecoveryCodes(totpSecret);
+  return Promise.all(codes.map(async (code) => bytesToHex(await hashRecoveryCode(code))));
+}
+
 describe("addTestsUser()", () => {
   it("creates a verified account under its normalized key, no admin and no factor, reporting it", async () => {
     const run = await runOn();
@@ -96,7 +122,7 @@ describe("addTestsUser()", () => {
 
       const added = await addTestsUser(run, registration({ totpSecret }));
 
-      const [factor] = await factorRows();
+      const factor = await totpFactor();
       expect([added.totp, factor?.user_id, factor?.kind, factor?.confirmed_at]).toEqual([true, added.id, "totp-app", run.io.now().getTime()]);
       expect(await openTotpSecret(fixtures, added.id, factor?.secret ?? new Uint8Array())).toEqual({
         ok: true,
@@ -107,11 +133,61 @@ describe("addTestsUser()", () => {
     it("stores the secret sealed, never its bytes", async () => {
       await addTestsUser(await runOn(), registration({ totpSecret: TOTP_BASE32 }));
 
-      const [factor] = await factorRows();
+      const factor = await totpFactor();
       const stored = factor?.secret ?? new Uint8Array();
       const carries = stored.some((_, start) => totpBytes.every((byte, offset) => stored[start + offset] === byte));
       expect([stored.byteLength > totpBytes.byteLength, carries]).toEqual([true, false]);
     });
+
+    it.each([
+      ["as written", TOTP_BASE32],
+      ["lowercased and grouped as an app displays it", "jbsw y3dp ehpk 3pxp"],
+    ])("confirms the recovery-code set derived from the secret, %s, with no session", async (_name, totpSecret) => {
+      const run = await runOn();
+      const at = run.io.now().getTime();
+
+      const added = await addTestsUser(run, registration({ totpSecret }));
+
+      const recovery = (await factorRows()).find((row) => row.kind === "recovery-code");
+      const held = await codeRows();
+      expect([recovery?.user_id, recovery?.confirmed_at]).toEqual([added.id, at]);
+      expect([held.length, held.filter((row) => row.staged !== 0 || row.used_at !== null)]).toEqual([AUTH_RECOVERY_CODE_COUNT, []]);
+      expect(held.map((row) => row.code_hash).toSorted()).toEqual((await derivedHashes(totpSecret)).toSorted());
+      expect(await d1.rows("SELECT type, factor_kind, session_id, at FROM auth_security_events")).toEqual([
+        { type: "recovery-codes-issued", factor_kind: "recovery-code", session_id: null, at },
+      ]);
+    });
+
+    it("leaves each derived code redeemable once, refusing it the second time", async () => {
+      const run = await runOn();
+      const at = run.io.now().getTime();
+      const added = await addTestsUser(run, registration({ totpSecret: TOTP_BASE32 }));
+      const db = createD1Client(d1.binding, { logger: nullLogger });
+      const factor = createRecoveryCodeFactor({
+        factors: createFactorStore(db),
+        codes: createRecoveryCodeStore(db),
+        challenges: createFakeChallengeStore(),
+      });
+
+      const outcomes = [];
+      for (const code of await deriveRecoveryCodesFromSecret(totpBytes)) {
+        const first = await factor.verifyChallenge(added.id, code, at + 1, createFakeFactorCaller());
+        const again = await factor.verifyChallenge(added.id, code, at + 2, createFakeFactorCaller());
+        outcomes.push([first.ok, again]);
+      }
+
+      expect(outcomes).toEqual(Array.from({ length: AUTH_RECOVERY_CODE_COUNT }, () => [true, { ok: false, error: "unrecognized" }]));
+    });
+
+    it("reports the account without a code", async () => {
+      const added = await addTestsUser(await runOn(), registration({ admin: true, totpSecret: TOTP_BASE32 }));
+      expect(added).toEqual({ id: added.id, email: "ada@example.test", admin: true, totp: true });
+    });
+  });
+
+  it("issues no recovery codes without an authenticator secret", async () => {
+    await addTestsUser(await runOn(), registration());
+    expect([await factorRows(), await codeRows()]).toEqual([[], []]);
   });
 
   describe("refuses, writing no account", () => {
@@ -120,7 +196,7 @@ describe("addTestsUser()", () => {
       { name: "an empty secret", totpSecret: "", message: "the authenticator secret piped in is empty" },
     ])("$name, without echoing it", async ({ totpSecret, message }) => {
       const refused = await refusalOf(addTestsUser(await runOn(), registration({ totpSecret })));
-      expect([refused, await d1.rows(USERS), await factorRows()]).toEqual([["invalid-args", message], [], []]);
+      expect([refused, await d1.rows(USERS), await factorRows(), await codeRows()]).toEqual([["invalid-args", message], [], [], []]);
     });
 
     it.each(["not-an-address", "ada@localhost", "", `${"a".repeat(250)}@example.test`])(
@@ -141,9 +217,10 @@ describe("addTestsUser()", () => {
 
       const refused = await refusalOf(addTestsUser(run, registration({ email, admin: true, totpSecret: TOTP_BASE32 })));
 
-      expect([refused, await d1.rows(USERS), await factorRows()]).toEqual([
+      expect([refused, await d1.rows(USERS), await factorRows(), await codeRows()]).toEqual([
         ["invalid-args", `app-db (tests) already holds an account for ${email}`],
         before,
+        [],
         [],
       ]);
     });
@@ -153,7 +230,7 @@ describe("addTestsUser()", () => {
       { name: "two auth-domain roots", shape: "two" as const },
     ])("a TOTP secret when the declaration holds $name, before anything is written", async ({ shape }) => {
       const refused = await refusalOf(addTestsUser(await runOn(testsAuthHostRoot(shape)), registration({ totpSecret: TOTP_BASE32 })));
-      expect([refused?.[0], await d1.rows(USERS), await factorRows()]).toEqual(["invalid-args", [], []]);
+      expect([refused?.[0], await d1.rows(USERS), await factorRows(), await codeRows()]).toEqual(["invalid-args", [], [], []]);
     });
   });
 });

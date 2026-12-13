@@ -446,6 +446,29 @@ seen, so this order passes both prompts without waiting for the clock to move on
 
 ---
 
+## Stepping up with a provisioned recovery code
+
+An account that `forge auth user add --tests --totp` writes holds a confirmed set of recovery codes derived from its authenticator secret
+([`src/tooling/auth/README.md`][auth-tooling-provision]). `deriveRecoveryCodes` derives the same set, so a spec can redeem a code that the
+command never printed. Pass it the base32 secret you piped to `--totp`, or that secret's `otpauth://` URI, and await the set. It is on the
+prebuilt `@y-core/forge/testing/totp` subpath, beside `deriveTotpCodes`.
+
+```ts
+import { deriveRecoveryCodes } from "@y-core/forge/testing/totp";
+
+const [code = ""] = await deriveRecoveryCodes(TOTP_SECRET);
+await page.getByRole("link", { name: "Use a recovery code instead" }).click();
+await page.getByLabel("Recovery code").fill(code);
+```
+
+Each code redeems once, so give each spec that spends a code its own index. A spent code stays spent for the whole run. When
+`forge cf dev --tests` starts again, it clears the whole tests state, the account included ([`src/tooling/cf/README.md`][cf-run-locally]),
+so run `forge auth user add --tests --totp` again before the specs.
+
+A step-up by recovery code lands on the account's factors page, not the page it began from ([`AUTH_FLOWS.md`][af-9d] §9d).
+
+---
+
 ## Driving a passkey prompt in Chromium
 
 `addVirtualAuthenticator` attaches a virtual authenticator to a Playwright page, so a spec can enroll a passkey and use it without a device. Import
@@ -469,6 +492,56 @@ The authenticator is a resident, user-verifying CTAP2 platform key. Pass `{ prf:
 
 It runs in Chromium only, because Firefox and WebKit expose no CDP WebAuthn domain. Keep a passkey spec out of the cross-engine subset
 ([`TEST_RUNNERS.md`][tr-1g] §1g).
+
+---
+
+## Submitting through Turnstile in a remote browser
+
+`serveTurnstileStandIn` lets a Playwright spec submit a Turnstile-guarded form without Cloudflare's widget. A remote browser cannot load
+Cloudflare's Turnstile script from `challenges.cloudflare.com`, and a page served with a placeholder site key would be refused by the real widget
+anyway. The function serves every page of a browser context a stand-in script in place of Cloudflare's. Import it from
+`@y-core/forge/testing/turnstile`, a prebuilt node subpath that is not on this barrel. Its types come from `@playwright/test`, an optional peer
+([`TEST_RUNNERS.md`][tr-7f] §7f).
+
+```ts
+import { expect, test } from "@playwright/test";
+import { serveTurnstileStandIn, TURNSTILE_STAND_IN_RENDERED } from "@y-core/forge/testing/turnstile";
+
+test.beforeEach(async ({ context }) => {
+  await serveTurnstileStandIn(context);
+});
+
+test("signs in", async ({ page }) => {
+  await page.goto("/auth/signin");
+  await expect(page.locator(`[${TURNSTILE_STAND_IN_RENDERED}="rendered"]`)).toBeAttached();
+  // … fill the form and press submit.
+});
+```
+
+**Wait for the readiness marker before you press submit.** The stand-in sets the attribute `TURNSTILE_STAND_IN_RENDERED` names to `"rendered"` on
+each widget element it renders. Before that, the form has no widget to solve.
+
+**The stand-in solves a submit-mode widget only**, one rendered with `challenge="submit"` ([`src/ui/README.md`][ui-captcha]). It hands back a token
+when the controller calls `execute` at the press, and a widget that challenges at render never calls it.
+
+**The default token is `TURNSTILE_TEST_KEYS.token`, and siteverify accepts it only when three conditions hold:**
+
+- The Worker's `TURNSTILE_SECRET_KEY` is `TURNSTILE_TEST_KEYS.secret.pass`.
+- The Worker is an armed build: served with `serveWorker({ dev: true })` or by `forge cf dev`. Any other build throws on a testing secret before it
+  calls siteverify ([running a suite in the real Workers runtime](#running-a-suite-in-the-real-workers-runtime)).
+- The Worker reaches siteverify. The stand-in replaces only the browser's script, and the Worker still calls Cloudflare.
+
+**Pass `token` when your Worker answers siteverify itself.** The stand-in hands the string back with `{action}` replaced by the widget's
+`action` (empty when it names none) and `{hostname}` by the page's hostname:
+
+```ts
+import { test } from "@playwright/test";
+import { serveTurnstileStandIn } from "@y-core/forge/testing/turnstile";
+
+test.beforeEach(async ({ context }) => {
+  await serveTurnstileStandIn(context, { token: "stand-in:{action}@{hostname}" });
+});
+```
 
 ---
 
@@ -781,8 +854,11 @@ a value to survive a round trip through an unmodeled table, hand the code a stor
 - [`src/storage/README.md`][storage-readme] — the D1, KV and R2 clients these fakes stand in for
 - [`TESTING.md`][t-4] §4 — fakes over mocks, and the no-mock-library ban
 
+[af-9d]: ../../docs/AUTH_FLOWS.md#9d-a-code-lands-on-the-repair-page
 [auth-readme]: ../auth/README.md
+[auth-tooling-provision]: ../tooling/auth/README.md#provisioning-an-integration-run
 [cb-1]: ../../warden/canon/apps/CONFIG_BASELINE.md#1-the-tsconfig-base
+[cf-run-locally]: ../tooling/cf/README.md#running-the-app-locally
 [config-fixtures]: ../config/README.md#giving-tests-a-value-for-each-secret
 [db-host-config]: ../tooling/db/README.md#declaring-what-forge-reads
 [db-querying]: ../storage/db/README.md#querying-d1
@@ -801,3 +877,4 @@ a value to survive a round trip through an unmodeled table, hand the code a stor
 [tr-7b]: ../../docs/TEST_RUNNERS.md#7b-in-memory-fakes--each-refuses-what-the-platform-refuses
 [tr-7f]: ../../docs/TEST_RUNNERS.md#7f-subpaths-that-are-not-on-the-barrel
 [tr-7i]: ../../docs/TEST_RUNNERS.md#7i-the-expected-coverage-set--y-coreforgetestingcoverage
+[ui-captcha]: ../ui/README.md#put-a-captcha-on-a-form

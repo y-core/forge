@@ -185,10 +185,10 @@ two into one statement means every reader asking what a file costs at runtime ha
 
 **Forge's own plugin carries the rules** — `forge/type-import-external` and `forge/type-import-separation`, scoped in `.oxlintrc.json`.
 
-**A file that is itself a published subpath is its own `types.ts`**: `src/testing/snapshot.ts`, `src/testing/harness.ts` and
-`src/testing/webauthn.ts` are `@y-core/forge/testing/snapshot`, `@y-core/forge/testing/harness` and `@y-core/forge/testing/webauthn`, off the
-`./testing` barrel ([`TEST_RUNNERS.md`][tr-7f] §7f), and moving their types into `src/testing/types.ts` would put them on it.
-The exemption is one `overrides` entry naming the files.
+**A file that is itself a published subpath is its own `types.ts`**: `src/testing/snapshot.ts`, `src/testing/harness.ts`,
+`src/testing/turnstile.ts` and `src/testing/webauthn.ts` are `@y-core/forge/testing/snapshot`, `@y-core/forge/testing/harness`,
+`@y-core/forge/testing/turnstile` and `@y-core/forge/testing/webauthn`, off the `./testing` barrel ([`TEST_RUNNERS.md`][tr-7f] §7f), and
+moving their types into `src/testing/types.ts` would put them on it. The exemption is one `overrides` entry naming the files.
 
 **The placement half is not off the shelf**: `bun fmt` judges no structure, so `forge/type-import-external` is the lint plugin's
 ([`BUILD_TOOLING.md`][bt-1] §1). The separation half has a stock equivalent, `import/consistent-type-specifier-style` with `prefer-top-level`, which

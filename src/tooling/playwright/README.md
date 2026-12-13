@@ -111,8 +111,8 @@ launch script does not arm the build.
 
 **`enableLocalOrigins(env, origins)` lets the remote browser reach several Workers served in this container, each on its own `*.localhost`
 host.** Two Workers that each set a `__Host-` cookie need two hosts, since cookies ignore ports, and a passkey RP ID cannot be an IP. Each origin
-is a serialized `https://` origin on `localhost` or a `*.localhost` host, with an explicit port, and no two share a host or a port; anything else
-throws, naming the origin. It returns `connectOptions` for the Chromium project and `compat` for the cross-engine ones, each exposing
+is a serialized `https://` origin on a `*.localhost` host, never bare `localhost`, with an explicit port, and no two share a host or a port;
+anything else throws, naming the origin. It returns `connectOptions` for the Chromium project and `compat` for the cross-engine ones, each exposing
 `<loopback>` so the browser tunnels loopback traffic back here, and a `webServer` entry per origin. It also resolves `localhost` and every
 `*.localhost` name to loopback in this process, where Playwright's tunnel resolves them:
 
@@ -163,6 +163,7 @@ not load from `node_modules`. Call it from a script Bun runs.
 - [`docs/NAMESPACES.md`][n-3c] §3c — why a Playwright config loads forge through a committed bundle
 - [`src/tooling/gate/README.md`][gate-readme] — `createBrowserStep`, `createCrossEngineStep` and `createWorkerdStep`, the gate rows that select
   these projects
+- [`docs/TEST_RUNNERS.md`][tr-1h] §1h — several Workers on `*.localhost` hosts, and the canon ruling on their spelling
 
 [cf-fixtures]: ../cf/README.md#serving-the-committed-fixtures
 [cf-run-override]: ../cf/README.md#overriding-the-address-for-one-run
@@ -170,3 +171,4 @@ not load from `node_modules`. Call it from a script Bun runs.
 [n-3c]: ../../../docs/NAMESPACES.md#3c-a-surface-node-loads-is-published-prebuilt
 [tr-1c]: ../../../docs/TEST_RUNNERS.md#1c-the-browser-set
 [tr-1f]: ../../../docs/TEST_RUNNERS.md#1f-the-workerd-set
+[tr-1h]: ../../../docs/TEST_RUNNERS.md#1h-several-workers-on-localhost-hosts

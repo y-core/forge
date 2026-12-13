@@ -32,6 +32,6 @@ export { buildRequest } from "./request";
 export type { TestAction } from "./types";
 export { mapHandler } from "./route";
 export type { TotpCodes } from "./types";
-export { deriveTotpCodes } from "./totp";
+export { deriveRecoveryCodes, deriveTotpCodes } from "./totp";
 export type { TestAuthClient, TestAuthClientInput } from "./types";
 export { registerTestAuthClient } from "./auth-client";

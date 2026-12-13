@@ -694,6 +694,13 @@ before the codes page lets them generate.
 page, or after leaving it unconfirmed. That is accepted. Such a user who loses or locks the factor recovers through the administrator's
 clear-lock or reset (§9e).
 
+**A tests-state fixture account is written complete, never through the flow**: `forge auth user add --tests --totp` writes the codes confirmed
+beside the app, derived from the app's secret ([`src/tooling/auth/README.md`][auth-tooling-provision]).
+
+<!-- rule:forge-auth-fixture-recovery-codes-confined --> **A derived code set is for a fixture alone.** Recovery codes exist to survive the loss
+of the authenticator app, and a set derived from the app's secret falls with it: whoever reads the secret off a lost phone holds the codes
+too. A real account's set therefore comes from the factor's random mint.
+
 **Removing the last second factor removes the codes with it**, in the same batch, so no account is left holding codes alone.
 
 ### 9d. A code lands on the repair page
@@ -747,6 +754,7 @@ change would otherwise outlive it. No event or notice of its own records the rev
 [am-5]: ./AUTH_MOUNTING.md#5-what-mounting-costs-you
 [auth-readme]: ../src/auth/README.md
 [auth-readme-email-change]: ../src/auth/README.md#completing-an-address-change
+[auth-tooling-provision]: ../src/tooling/auth/README.md#provisioning-an-integration-run
 [fe-1c]: ./FORGE_ERRORS.md#1c-guardresult-and-validationresult-domain-aliases
 [fe-3e]: ./FORGE_ERRORS.md#3e-one-refusal-contract-for-every-guard
 [fe-5e]: ./FORGE_ERRORS.md#5e-startup-invariants--env-validation-and-binding-resolvers-throw

@@ -42,9 +42,19 @@ export function normalizeRecoveryCode(presented: string): string | null {
   return folded.length === codeLength && BASE32_CODE.test(folded) ? folded : null;
 }
 
-function mintRecoveryCode(): string {
-  const raw = base32Encode(randomBytes(AUTH_RECOVERY_CODE_BYTES));
+/** Spells recovery-code bytes as base32 in dash-separated groups of four. @internal */
+export function formatRecoveryCode(bytes: Uint8Array): string {
+  const raw = base32Encode(bytes);
   return (raw.match(new RegExp(`.{1,${GROUP_LENGTH}}`, "g")) ?? []).join("-");
+}
+
+/** The digest a recovery code is stored and looked up under: SHA-256 of the code with its separators and case folded away. @internal */
+export async function hashRecoveryCode(code: string): Promise<Uint8Array<ArrayBuffer>> {
+  return sha256(code.replace(/[\s-]/g, "").toUpperCase());
+}
+
+function mintRecoveryCode(): string {
+  return formatRecoveryCode(randomBytes(AUTH_RECOVERY_CODE_BYTES));
 }
 
 /** Verifies a single-use recovery code, issued as a set the user confirms before it replaces the last. @public */
@@ -115,7 +125,7 @@ export function createRecoveryCodeFactor(options: RecoveryCodeFactorOptions): Re
     if (spent.data.confirmedAt === null) return err("not-enrolled");
     const code = normalizeRecoveryCode(presented);
     if (code === null) return err("unrecognized");
-    const consumed = await options.codes.consume(userId, spent.data.id, await sha256(code), at, AUTH_TOTP_MAX_ATTEMPTS, {
+    const consumed = await options.codes.consume(userId, spent.data.id, await hashRecoveryCode(code), at, AUTH_TOTP_MAX_ATTEMPTS, {
       sessionTokenHash: caller.sessionTokenHash,
     });
     if (!consumed.ok) return err("unavailable");
@@ -132,7 +142,7 @@ export function createRecoveryCodeFactor(options: RecoveryCodeFactorOptions): Re
       if (!enrolled.ok && enrolled.error.code !== "conflict") return err("unavailable");
     }
     const codes = Array.from({ length: AUTH_RECOVERY_CODE_COUNT }, mintRecoveryCode);
-    const hashes = await Promise.all(codes.map((code) => sha256(code.replaceAll("-", ""))));
+    const hashes = await Promise.all(codes.map(hashRecoveryCode));
     const staged = await options.codes.stage(userId, hashes, at);
     if (!staged.ok) return err("unavailable");
     if (!(await holdStagedBudget(userId, { attempts: 0, expiresAt: at + STAGED_SET_TTL_MS }, at))) return err("unavailable");
@@ -156,7 +166,7 @@ export function createRecoveryCodeFactor(options: RecoveryCodeFactorOptions): Re
 
     const code = normalizeRecoveryCode(presented);
     if (code === null) return spendStagedGuess(userId, budget, at);
-    const hash = await sha256(code);
+    const hash = await hashRecoveryCode(code);
     const held = await options.codes.holdsStaged(userId, hash);
     if (!held.ok) {
       await holdStagedBudget(userId, budget, at);

@@ -5,9 +5,9 @@ import { TURNSTILE_STAND_IN_PREFIX } from "../../tests/fixtures/turnstile-stand-
 import { harnessTest } from "../../tests/workerd/harness.fixture";
 import type { ServedWorker } from "../testing/harness";
 import { deriveTotpCodes } from "../testing/totp";
+import { serveTurnstileStandIn } from "../testing/turnstile";
 import { addVirtualAuthenticator } from "../testing/webauthn";
 import { bundleModules, pasteText } from "../ui/client/browser.fixture";
-import { TURNSTILE_SCRIPT_SRC } from "../ui/contracts/turnstile-contract";
 import { AUTH_FACTOR_GUESS_CEILING, AUTH_OTP_GUESS_CEILING, AUTH_OTP_MAX_ATTEMPTS, AUTH_TOTP_MAX_ATTEMPTS } from "./config";
 import { JOURNEY_NOTICE, JOURNEY_RESET, JOURNEY_SCRIPT, JOURNEY_SEED } from "./journey.fixture";
 import type { JourneyNotice, JourneySeed } from "./journey.fixture";
@@ -17,45 +17,6 @@ const configUrl = new URL("../../tests/fixtures/auth-web/wrangler.jsonc", import
 
 // The emailed code's success redirects to the same `/auth/verify` over htmx, so the step-up is waited on by its prompt, not its URL.
 const TOTP_PROMPT = "Enter the current code from your authenticator app.";
-
-const STAND_IN_TURNSTILE = `
-  (() => {
-    const widgets = new Map();
-    let rendered = 0;
-    const field = (widget) => widget.params["response-field-name"] ?? "cf-turnstile-response";
-    const find = (target) => (typeof target === "string" ? widgets.get(target) : [...widgets.values()].find((widget) => widget.el === target));
-    window.turnstile = {
-      render(el, params) {
-        rendered += 1;
-        const id = "stand-in-" + rendered;
-        widgets.set(id, { el, params });
-        return id;
-      },
-      execute(target) {
-        const widget = find(target);
-        if (widget === undefined) return;
-        const token = ${JSON.stringify(TURNSTILE_STAND_IN_PREFIX)} + widget.params.action + "@" + location.hostname;
-        let input = widget.el.querySelector("input[name='" + field(widget) + "']");
-        if (input === null) {
-          input = document.createElement("input");
-          input.type = "hidden";
-          input.name = field(widget);
-          widget.el.appendChild(input);
-        }
-        input.value = token;
-        widget.params.callback?.(token);
-      },
-      reset(id) {
-        const widget = widgets.get(id);
-        const input = widget?.el.querySelector("input[name='" + field(widget) + "']");
-        if (input) input.value = "";
-      },
-      remove(id) {
-        widgets.delete(id);
-      },
-    };
-  })();
-`;
 
 // `localhost` rather than the loopback address the harness binds: WebAuthn refuses an IP address as an RP ID.
 const test = harnessTest({ config: configUrl, siteHost: "localhost", protocol: "https" }).extend<object, { schema: undefined }>({
@@ -68,6 +29,10 @@ const test = harnessTest({ config: configUrl, siteHost: "localhost", protocol: "
     { scope: "worker", auto: true },
   ],
   baseURL: async ({ served }, use) => use(served.origin),
+  context: async ({ context }, use) => {
+    await serveTurnstileStandIn(context, { token: `${TURNSTILE_STAND_IN_PREFIX}{action}@{hostname}` });
+    await use(context);
+  },
   page: async ({ page }, use) => {
     const bundle = await bundleModules({
       forgeAuthClient: "./auth/client/mod.ts",
@@ -76,10 +41,6 @@ const test = harnessTest({ config: configUrl, siteHost: "localhost", protocol: "
     });
     await page.route(`**${JOURNEY_SCRIPT}`, (route) =>
       route.fulfill({ contentType: "text/javascript", body: `${bundle}\nwindow.forgeResume.resume();` }),
-    );
-    await page.route(
-      (url) => url.href.startsWith(TURNSTILE_SCRIPT_SRC),
-      (route) => route.fulfill({ contentType: "text/javascript", body: STAND_IN_TURNSTILE }),
     );
     await use(page);
   },

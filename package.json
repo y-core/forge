@@ -35,6 +35,7 @@
       "./testing/node",
       "./testing/snapshot",
       "./testing/totp",
+      "./testing/turnstile",
       "./testing/webauthn",
       "./testing/zone",
       "./tooling/*"
@@ -48,6 +49,7 @@
       "./testing/harness",
       "./testing/markup",
       "./testing/totp",
+      "./testing/turnstile",
       "./testing/webauthn",
       "./testing/zone",
       "./tooling/cf/wrangler",
@@ -429,6 +431,10 @@
     "./testing/totp": {
       "types": "./src/testing/totp.ts",
       "import": "./src/testing/totp.node.mjs"
+    },
+    "./testing/turnstile": {
+      "types": "./src/testing/turnstile.ts",
+      "import": "./src/testing/turnstile.node.mjs"
     },
     "./testing/webauthn": {
       "types": "./src/testing/webauthn.ts",

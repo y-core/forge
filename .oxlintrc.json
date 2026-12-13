@@ -390,10 +390,17 @@
     },
     {
       // A file that is itself a published subpath is its own `types.ts`: `./testing/snapshot`,
-      // `./testing/harness`, `./testing/node`, `./testing/bun` and `./testing/webauthn` are off the `./testing` barrel on purpose, and moving their
+      // `./testing/harness`, `./testing/node`, `./testing/bun`, `./testing/turnstile` and `./testing/webauthn` are off the `./testing` barrel on purpose, and moving their
       // shapes into the namespace's `types.ts` would put them on that barrel — the one place `TEST_RUNNERS.md` §7f says
       // they do not belong.
-      "files": ["src/testing/bun.d.ts", "src/testing/harness.ts", "src/testing/node.d.ts", "src/testing/snapshot.ts", "src/testing/webauthn.ts"],
+      "files": [
+        "src/testing/bun.d.ts",
+        "src/testing/harness.ts",
+        "src/testing/node.d.ts",
+        "src/testing/snapshot.ts",
+        "src/testing/turnstile.ts",
+        "src/testing/webauthn.ts"
+      ],
       "rules": { "forge/type-import-external": "off" }
     },
     {
