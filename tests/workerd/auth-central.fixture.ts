@@ -1,7 +1,5 @@
 import { readFileSync } from "node:fs";
 
-import type { TestHarness } from "wrangler";
-
 import { Forge } from "../../src/app/forge-app";
 import { createAuthClientGrantStore } from "../../src/auth/issuer/stores/grants";
 import { createFactorStore } from "../../src/auth/stores/factors";
@@ -39,7 +37,7 @@ export async function issuerSessionCookie(env: IssuerEnv, origin: string, userId
 }
 
 /** One browser across the fleet: each host's cookies kept apart, every request dispatched to the Worker serving that host. */
-export function fleetBrowser(harness: TestHarness, hosts: Readonly<Record<string, string>>) {
+export function fleetBrowser(fleet: ServedWorker, hosts: Readonly<Record<string, string>>) {
   const jars = new Map<string, Map<string, string>>();
   const jar = (host: string): Map<string, string> => {
     const held = jars.get(host) ?? new Map<string, string>();
@@ -56,7 +54,7 @@ export function fleetBrowser(harness: TestHarness, hosts: Readonly<Record<string
     const headers = new Headers(init.headers);
     headers.set("cf-connecting-ip", "203.0.113.7");
     if (cookie !== "") headers.set("cookie", cookie);
-    const res = (await harness.getWorker(worker).fetch(url, { ...init, headers, redirect: "manual" } as never)) as unknown as Response;
+    const res = await fleet.fetchWorker(worker, url, { ...init, headers, redirect: "manual" });
     for (const set of res.headers.getSetCookie()) {
       const [pair = ""] = set.split(";");
       const name = pair.slice(0, pair.indexOf("="));

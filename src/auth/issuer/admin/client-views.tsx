@@ -61,6 +61,14 @@ const CLIENT_EVENT_LABELS: Readonly<Record<AuthClientEventAction, string>> = {
   "grant-auto": "Access granted on first sign-in",
 };
 
+const URI_FIELDS = ["redirect_uris", "post_logout_uris"] as const;
+
+const ACCESS_FIELDS = ["access_policy", "default_role"] as const;
+
+const CREATE_FIELDS: readonly string[] = ["name", "slug", ...URI_FIELDS, ...ACCESS_FIELDS];
+
+const CLIENT_PAGE_FIELDS: readonly string[] = [...URI_FIELDS, ...ACCESS_FIELDS];
+
 const GRANT_ACTIONS: ReadonlySet<AuthClientEventAction> = new Set(["grant-added", "grant-role-changed", "grant-revoked", "grant-auto"]);
 
 function describeActor(entry: AuthIssuerClientHistoryEntry): string {
@@ -107,6 +115,34 @@ export const ClientStatusBadge: FC<{ readonly client: AuthIssuerClientSummary }>
     {client.disabledAt === null ? "Enabled" : "Disabled"}
   </Badge>
 );
+
+interface FormRefusalProps {
+  readonly fieldError: AuthIssuerFieldError | null;
+  /** The names of the fields that show their own error, so a refusal naming one of them is left to that field. */
+  readonly fields: readonly string[];
+  readonly icon: AuthIssuerAdminIcon;
+}
+
+interface RefusalAlertProps {
+  readonly message: string;
+  readonly dataRef: string;
+  readonly icon: AuthIssuerAdminIcon;
+}
+
+/** A refused change, stated in a destructive alert. @internal */
+export const RefusalAlert: FC<RefusalAlertProps> = ({ message, dataRef, icon: AppIcon }) => (
+  <Alert tone='destructive' data-ref={dataRef}>
+    <AppIcon name='alert' class='size-4' />
+    <Alert.Title>That change was refused</Alert.Title>
+    <Alert.Description>{message}</Alert.Description>
+  </Alert>
+);
+
+/** The refusal of a submission no field on the page can show: an oversized body, or a field the form never declared. @internal */
+export const FormRefusal: FC<FormRefusalProps> = ({ fieldError, fields, icon }) =>
+  fieldError === null || fields.includes(fieldError.field) ? null : (
+    <RefusalAlert message={fieldError.message} dataRef='issuer-form-refusal' icon={icon} />
+  );
 
 interface ClientFieldProps {
   readonly name: string;
@@ -287,6 +323,7 @@ export const AuthIssuerClientNewView: FC<AuthIssuerClientNewViewProps> = ({ valu
     </Card.Header>
     <Card.Content>
       <Form action={routes.clients.create.href()} csrfToken={csrfToken} csrfHeader={csrfHeader} class='flex flex-col gap-6'>
+        <FormRefusal fieldError={fieldError} fields={CREATE_FIELDS} icon={icon} />
         <ClientField
           name='name'
           label='Name'
@@ -391,6 +428,7 @@ export const AuthIssuerClientView: FC<AuthIssuerClientViewProps> = ({
         </Card.Action>
       </Card.Header>
       <Card.Content class='flex flex-col gap-6'>
+        <FormRefusal fieldError={fieldError} fields={CLIENT_PAGE_FIELDS} icon={icon} />
         <section class='flex flex-col gap-4'>
           <h2 class='text-base font-semibold text-foreground'>Addresses</h2>
           <Form action={routes.clients.uris.href({ id })} csrfToken={tokens.uris} csrfHeader={csrfHeader} class='flex flex-col gap-6'>

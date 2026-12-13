@@ -97,7 +97,8 @@ so the local file it writes is the one the server reads. It has no fallback to t
 refused, as is an `--env` other than `test`. `forge db migrate` and its `status` take it, as do `forge
 auth client add`, `update` and `grant` and `forge auth user add`, so an integration run migrates and provisions the database its server reads
 without touching the dev state. `env.test` is never opened remotely: `--env test` with `remote` or `preview` is refused before any request, naming
-`--tests` (local), since only `forge cf dev --tests` serves it. `--tests` is refused beside any other place, and `--rehearse` refuses it, since a
+`--tests` (local), since only `forge cf dev --tests` serves it. Nor is `env.dev`: `--env dev` with `remote` or `preview` is refused, naming
+`--target local`, since only `forge cf dev` serves it. `--tests` is refused beside any other place, and `--rehearse` refuses it, since a
 rehearsal restores a dump of the dev database.
 
 ### 2a. Standby — a second local database
@@ -258,9 +259,11 @@ database's home holds its own lock** (§2): a `standby` migrate or seed locks un
 config directory. Under `.forge/scratch/`, the migration analysis and the seed check each lock their scratch side for as long as they read it,
 since every run in the checkout shares that copy. A second apply against the same home is refused
 while the lock is held, naming the pid and the time. A lock older than `APPLY_LOCK_TTL_MS` (`src/tooling/db/migrate/lock.ts`) is taken over as a
-dead process's: the taker renames the file aside, which is atomic, and checks that it renamed the lock it judged stale before it writes its own. A
-fresh lock written in between is put back, and the taker refuses. Without an OS lock, the moment between that rename and the check is the only
-window left. The lock is per checkout, so two machines applying to the same remote database are not excluded from each other.
+dead process's, under a takeover mutex, `<lock>.takeover`, taken by exclusive create. Under it the taker judges the lock again, removes it only
+if its text is still the text judged stale, then creates its own; the lock file is never moved, so a live holder's file is never missing. While
+another taker's mutex stands the taker refuses; a mutex older than `APPLY_TAKEOVER_STALE_MS` (10 s) is cleared as left by a taker that crashed.
+Without an OS lock, two windows are left: two takers clearing the same crash-left mutex at once, and a taker that stalls past that bound
+between its re-read and its remove. The lock is per checkout, so two machines applying to the same remote database are not excluded from each other.
 
 **A seed takes the same lock, for every target including a deployed one, before its first read of the target.** Its pending-migration, drift
 and effect checks then run under the lock, so no migration commits between those checks and the seed's writes. Without it, rows written during a

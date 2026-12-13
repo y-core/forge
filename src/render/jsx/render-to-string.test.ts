@@ -834,3 +834,64 @@ describe("the textarea attribute types", () => {
     );
   });
 });
+
+describe("renderToString — attribute fast path", () => {
+  it("drops every data-hx-on spelling as a handler", async () => {
+    const props = { "data-hx-on::after-request": "alert(1)", "DATA-HX-ON--AFTER-REQUEST": "alert(1)", "data-hx-on:htmx:after-request": "alert(1)" };
+    expect(String(await renderToString(createElement("button", { ...props, children: "go" })))).toBe("<button>go</button>");
+  });
+
+  it("drops a js: request URL on a data-hx request attribute with modifiers", async () => {
+    expect(String(await renderToString(createElement("b", { "DATA-HX-GET:INHERITED": "js:alert(1)", children: "t" })))).toBe("<b>t</b>");
+    expect(String(await renderToString(createElement("b", { "data-hx-post_append": "js:alert(1)", children: "t" })))).toBe("<b>t</b>");
+  });
+
+  it("renders verbatim a name htmx does not read", async () => {
+    for (const name of ["data-data-hx-on:click", "xhx-on:click", "hx_on:click", "data-data-hx-get"]) {
+      expect(String(await renderToString(createElement("b", { [name]: "js:alert(1)", children: "t" })))).toBe(`<b ${name}="js:alert(1)">t</b>`);
+    }
+  });
+
+  it("renders own props only", async () => {
+    const props = Object.assign(Object.create({ title: "inh" }) as Record<string, unknown>, { id: "own" });
+    expect(String(await renderToString(createElement("i", props)))).toBe('<i id="own"></i>');
+  });
+
+  it("renders null-prototype props", async () => {
+    const props = Object.assign(Object.create(null) as Record<string, unknown>, { id: "np", children: "c" });
+    expect(String(await renderToString(createElement("i", props)))).toBe('<i id="np">c</i>');
+  });
+
+  it("renders a sparse children array with its holes empty, sync and async", async () => {
+    const Later: ComponentFn = async () => "a";
+    // oxlint-disable-next-line no-sparse-arrays -- the hole is the case under test
+    expect(String(await renderToString(["a", , "b"]))).toBe("ab");
+    // oxlint-disable-next-line no-sparse-arrays -- the hole is the case under test
+    expect(String(await renderToString([createElement(Later, null), , "b"]))).toBe("ab");
+  });
+
+  it("renders async members between sync ones in order", async () => {
+    const Later =
+      (text: string): ComponentFn =>
+      async () =>
+        text;
+    const nodes = ["a", createElement(Later("b"), null), "c", createElement(Later("d"), null), "e"];
+    expect(String(await renderToString(nodes))).toBe("abcde");
+  });
+
+  it("calls every component in an array before an earlier async sibling settles", async () => {
+    const log: string[] = [];
+    const Slow: ComponentFn = async () => {
+      log.push("async");
+      await Promise.resolve();
+      return "s";
+    };
+    const Quick: ComponentFn = () => {
+      log.push("sync");
+      return "q";
+    };
+    const rendered = renderToString([createElement(Slow, null), createElement(Quick, null)]);
+    expect(log).toEqual(["async", "sync"]);
+    expect(String(await rendered)).toBe("sq");
+  });
+});

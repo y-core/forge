@@ -87,8 +87,8 @@ export interface SecretsTarget {
   readonly accountId: string | undefined;
 }
 
-/** Why `resolveSecretsTargets` names no deployed Worker: the config does not declare the environment, or it is `test`, which only `forge cf dev --tests` serves. @internal */
-export type SecretsTargetError = "undeclared-environment" | "test-environment";
+/** Why `resolveSecretsTargets` names no deployed Worker: the config does not declare the environment, or it is `dev` or `test`, which only `forge cf dev` serves. @internal */
+export type SecretsTargetError = "undeclared-environment" | "local-environment";
 
 /** One row of a deployed Worker's secrets plan: a root and its missing slots, a provided secret and whether it is set and may be absent, or a deployed name no declaration holds. @public */
 export type SecretsPlanRow =
@@ -179,8 +179,8 @@ export interface RotateFlags {
   readonly check: boolean;
 }
 
-/** What a launch script hands `wrangler dev`: the fixture values for its environment, and the empty `--env-file` argument. @public */
+/** What a launch script hands `wrangler dev`: the fixture values for its environment, and its arguments: the empty `--env-file`, then `--env test` where the config declares `env.test`. @public */
 export interface FixtureEnv {
   readonly env: Readonly<Record<string, string>>;
-  readonly args: readonly ["--env-file", string];
+  readonly args: readonly ["--env-file", string] | readonly ["--env-file", string, "--env", string];
 }

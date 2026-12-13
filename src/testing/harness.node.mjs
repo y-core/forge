@@ -7,6 +7,88 @@ import { dirname as dirname2, join as join2, resolve as resolve3 } from "node:pa
 import process from "node:process";
 import { createTestHarness, experimental_readRawConfig } from "wrangler";
 
+// src/result/result.ts
+function ok(data) {
+  return { ok: true, data };
+}
+function err(error) {
+  return { ok: false, error };
+}
+
+// src/tooling/cf/config/environment.ts
+var ENVIRONMENT_INHERITANCE = {
+  name: "suffixed",
+  account_id: "inherited",
+  compatibility_date: "inherited",
+  compatibility_flags: "inherited",
+  main: "inherited",
+  assets: "inherited",
+  workers_dev: "inherited",
+  preview_urls: "inherited",
+  route: "inherited",
+  routes: "inherited",
+  build: "inherited",
+  rules: "inherited",
+  alias: "top-level",
+  define: "not-inherited",
+  d1_databases: "not-inherited",
+  r2_buckets: "not-inherited",
+  workflows: "not-inherited",
+  vars: "not-inherited",
+  secrets: "not-inherited"
+};
+var deploymentKeys = Object.keys(ENVIRONMENT_INHERITANCE);
+function suffixName(value, env) {
+  return typeof value === "string" && value !== "" ? `${value}-${env}` : void 0;
+}
+function carryKey(key, config, stated, env) {
+  switch (ENVIRONMENT_INHERITANCE[key]) {
+    case "inherited":
+      return stated[key] ?? config[key];
+    case "not-inherited":
+      return stated[key];
+    case "suffixed":
+      return stated[key] ?? suffixName(config[key], env);
+    case "top-level":
+      return config[key];
+  }
+}
+function buildDeployment(value) {
+  return Object.fromEntries(
+    deploymentKeys.flatMap((key) => {
+      const carried = value(key);
+      return carried === void 0 ? [] : [[key, carried]];
+    })
+  );
+}
+function readTopLevel(config) {
+  return { env: null, prefix: "", stated: config, effective: buildDeployment((key) => config[key]), inherited: /* @__PURE__ */ new Set() };
+}
+function readDeployment(config, env) {
+  if (env === null) return ok(readTopLevel(config));
+  const prefix = `env.${env}.`;
+  const envs = config.env;
+  if (envs === void 0) {
+    const effective = buildDeployment((key) => ENVIRONMENT_INHERITANCE[key] === "suffixed" ? suffixName(config[key], env) : config[key]);
+    return ok({ env, prefix, stated: {}, effective, inherited: new Set(deploymentKeys) });
+  }
+  if (!Object.hasOwn(envs, env)) return err("undeclared-environment");
+  const stated = envs[env] ?? {};
+  const inherited = deploymentKeys.filter((key) => {
+    const rule = ENVIRONMENT_INHERITANCE[key];
+    return rule === "top-level" || rule !== "not-inherited" && stated[key] === void 0;
+  });
+  return ok({ env, prefix, stated, effective: buildDeployment((key) => carryKey(key, config, stated, env)), inherited: new Set(inherited) });
+}
+var TEST_ENVIRONMENT = "test";
+function declaresEnvironment(config, env) {
+  return config.env !== void 0 && Object.hasOwn(config.env, env);
+}
+function readTestDeployment(config) {
+  const test = declaresEnvironment(config, TEST_ENVIRONMENT) ? readDeployment(config, TEST_ENVIRONMENT) : void 0;
+  return test?.ok === true ? test.data : readTopLevel(config);
+}
+
 // src/tooling/cf/dev/conditions.ts
 var WRANGLER_CONDITIONS = ["workerd", "worker", "browser"];
 var DEV_CONDITION = "forge-dev";
@@ -69,15 +151,80 @@ async function loadSecretFixtures(configPath, module) {
   return loaded === void 0 ? void 0 : asFixtures(loaded.value, path);
 }
 
+// src/testing/harness-generation.ts
+var HARNESS_GENERATION_VAR = "FORGE_HARNESS_GENERATION";
+function refuseGenerationVar(vars, source) {
+  if (vars !== null && typeof vars === "object" && Object.hasOwn(vars, HARNESS_GENERATION_VAR)) {
+    throw new Error(`serveWorker: ${source} sets \`${HARNESS_GENERATION_VAR}\`, a var the harness reserves for itself`);
+  }
+}
+function withGeneration(input, generation) {
+  return {
+    ...input,
+    workers: input.workers.map(
+      (worker) => "config" in worker ? worker : { ...worker, vars: { ...worker.vars, [HARNESS_GENERATION_VAR]: String(generation) } }
+    )
+  };
+}
+function filterStampedNames(workers, names) {
+  return names.filter((_, index) => {
+    const worker = workers[index];
+    return worker !== void 0 && !("config" in worker);
+  });
+}
+var sleepFor = (ms) => new Promise((settle) => setTimeout(settle, ms));
+async function isServing(target, name, expected) {
+  const env = await target.getWorker(name).getEnv();
+  return env[HARNESS_GENERATION_VAR] === expected;
+}
+async function waitForGeneration(target, names, generation, { timeoutMs = 1e4, intervalMs = 25, now = Date.now, sleep = sleepFor } = {}) {
+  const expected = String(generation);
+  const deadline = now() + timeoutMs;
+  let stale = [...names];
+  for (; ; ) {
+    const serving = await Promise.all(stale.map((name) => isServing(target, name, expected).catch(() => false)));
+    stale = stale.filter((_, index) => !serving[index]);
+    if (stale.length === 0) return;
+    if (now() >= deadline) break;
+    await sleep(intervalMs);
+  }
+  const listed = stale.map((name) => `\`${name}\``).join(", ");
+  throw new Error(`serveWorker: update ${expected} did not reach ${listed} within ${timeoutMs} ms`);
+}
+function createStampedUpdate(update, target, names, nextGeneration, probe = {}) {
+  return async (next) => {
+    const generation = nextGeneration();
+    let stamped;
+    await update((current) => {
+      stamped = withGeneration(typeof next === "function" ? next(current) : next, generation);
+      return stamped;
+    });
+    await waitForGeneration(target, filterStampedNames(stamped?.workers ?? [], names), generation, probe);
+  };
+}
+
 // src/testing/harness.ts
+function servedDeployment(raw) {
+  return readTestDeployment(raw);
+}
+function servedEnvironment(raw) {
+  return servedDeployment(raw).env ?? void 0;
+}
+function overrideDeployment(block, options) {
+  return {
+    ...block,
+    ...options.entry === void 0 ? {} : { main: resolve3(options.entry) },
+    ...options.compatibilityFlags === void 0 ? {} : { compatibility_flags: [...options.compatibilityFlags] },
+    ...options.dev === true ? { define: { ...block.define, [FORGE_DEV_DEFINE.name]: FORGE_DEV_DEFINE.value } } : {}
+  };
+}
 function deriveHarnessConfig(raw, options = {}) {
   const { local_protocol: _protocol, ...dev } = raw.dev ?? {};
   const { dev: _dev, ...rest } = raw;
+  const env = servedEnvironment(raw);
   return {
-    ...rest,
-    ...options.entry === void 0 ? {} : { main: resolve3(options.entry) },
-    ...options.compatibilityFlags === void 0 ? {} : { compatibility_flags: [...options.compatibilityFlags] },
-    ...options.dev === true ? { define: { ...raw.define, [FORGE_DEV_DEFINE.name]: FORGE_DEV_DEFINE.value } } : {},
+    ...overrideDeployment(rest, options),
+    ...env === void 0 || raw.env === void 0 ? {} : { env: { ...raw.env, [env]: overrideDeployment(raw.env[env] ?? {}, options) } },
     ...options.protocol === "https" ? { dev: { ...dev, local_protocol: "https" } } : Object.keys(dev).length > 0 ? { dev } : {}
   };
 }
@@ -112,7 +259,7 @@ function relocateD1(databases, fromDir) {
   });
 }
 var isRelative = (value) => value.startsWith("./") || value.startsWith("../");
-function resolveConfigPaths(raw, fromDir) {
+function relocateDeployment(raw, fromDir) {
   const relocated = { ...raw };
   for (const key of ["main", "base_dir", "tsconfig"]) if (relocated[key] !== void 0) relocated[key] = relocatePath(relocated[key], fromDir);
   for (const key of ["wasm_modules", "text_blobs", "data_blobs"])
@@ -124,8 +271,13 @@ function resolveConfigPaths(raw, fromDir) {
   if (relocated["d1_databases"] !== void 0) relocated["d1_databases"] = relocateD1(relocated["d1_databases"], fromDir);
   return relocated;
 }
+function resolveConfigPaths(raw, fromDir) {
+  const relocated = relocateDeployment(raw, fromDir);
+  if (raw.env === void 0) return relocated;
+  return { ...relocated, env: Object.fromEntries(Object.entries(raw.env).map(([name, block]) => [name, relocateDeployment(block, fromDir)])) };
+}
 function requiredSecrets(raw) {
-  const required = raw["secrets"]?.required;
+  const required = servedDeployment(raw).effective.secrets?.required;
   return Array.isArray(required) ? required.filter((name) => typeof name === "string") : [];
 }
 function resolveHarnessSecrets(raw, fixtures, given) {
@@ -162,7 +314,12 @@ function enqueueStart(start) {
 }
 function createWorkerInput(worker, configPath) {
   const vars = worker.vars ?? {};
-  return { configPath, ...Object.keys(vars).length > 0 ? { vars } : {}, ...worker.secrets ? { secrets: worker.secrets } : {} };
+  return {
+    configPath,
+    ...worker.env === void 0 ? {} : { env: worker.env },
+    ...Object.keys(vars).length > 0 ? { vars } : {},
+    ...worker.secrets ? { secrets: worker.secrets } : {}
+  };
 }
 function createHarnessInput(options, configPath) {
   return {
@@ -185,16 +342,38 @@ function withWorkerVars(input, names, vars) {
     })
   };
 }
+function resolveWorkerRequest(names, origin, name, input) {
+  if (!names.includes(name)) throw new Error(`serveWorker: \`fetchWorker\` names \`${name}\`, which is not a Worker this harness serves`);
+  return new URL(input, origin);
+}
+var harnessGeneration = 0;
+function issueHarnessGeneration() {
+  harnessGeneration += 1;
+  return harnessGeneration;
+}
+function refuseConfigGenerationVar(raw, config) {
+  refuseGenerationVar(raw["vars"], `\`${config}\`'s \`vars\``);
+  const env = servedEnvironment(raw);
+  if (env !== void 0) refuseGenerationVar(raw.env?.[env]?.["vars"], `\`${config}\`'s \`env.${env}.vars\``);
+}
 async function readWorker(worker) {
   const raw = experimental_readRawConfig({ config: worker.config }).rawConfig;
+  refuseConfigGenerationVar(raw, worker.config);
   const secrets = resolveHarnessSecrets(raw, await loadSecretFixtures(worker.config, worker.secretsModule), worker.secrets);
-  return { worker, name: String(raw["name"]), raw, secrets };
+  refuseGenerationVar(secrets, `a secret of \`${worker.config}\``);
+  return { worker, name: String(servedDeployment(raw).effective.name), raw, secrets };
+}
+function environmentOf(raw) {
+  const env = servedEnvironment(raw);
+  return env === void 0 ? {} : { env };
 }
 function writeDerivedConfig(path, raw, config) {
   writeFileSync(path, JSON.stringify(resolveConfigPaths(raw, dirname2(resolve3(config)))));
   return path;
 }
 async function serveWorker(options) {
+  refuseGenerationVar(options.vars, "`vars`");
+  for (const companion of options.with ?? []) refuseGenerationVar(companion.vars, `companion \`${companion.config}\`'s \`vars\``);
   const primary = await readWorker(options);
   const companions = [];
   for (const companion of options.with ?? []) companions.push(await readWorker(companion));
@@ -203,9 +382,11 @@ async function serveWorker(options) {
   const input = createHarnessInput(
     {
       ...options,
+      ...environmentOf(primary.raw),
       secrets: primary.secrets,
       with: companions.map(({ worker, raw, secrets }, index) => ({
         ...worker,
+        ...environmentOf(raw),
         secrets,
         config: writeDerivedConfig(join2(dir, `${index + 1}.wrangler.json`), deriveCompanionConfig(raw, options), worker.config)
       }))
@@ -223,18 +404,25 @@ async function serveWorker(options) {
     }
   };
   const build = (run) => enqueueStart(() => withoutShellBindings(options.dev === true ? () => withDevConditions(run) : run));
-  const update = harness.update.bind(harness);
-  harness.update = (next) => build(() => update(next));
+  const stampedUpdate = createStampedUpdate(harness.update.bind(harness), harness, names, issueHarnessGeneration);
+  harness.update = (next) => build(() => stampedUpdate(next));
   const start = async () => {
     const { url } = await harness.listen();
     url.hostname = options.siteHost ?? "127.0.0.1";
-    await update(withSiteOrigin(input, url.origin));
+    await stampedUpdate(withSiteOrigin(input, url.origin));
     return url.origin;
   };
   try {
     const origin = await build(start);
-    const setVars = (vars) => harness.update((current) => withSiteOrigin(withWorkerVars(current, names, vars), origin));
-    return { harness, origin, setVars };
+    const setVars = async (vars) => {
+      for (const [name, next] of Object.entries(vars)) refuseGenerationVar(next, `\`setVars\` for \`${name}\``);
+      await harness.update((current) => withSiteOrigin(withWorkerVars(current, names, vars), origin));
+    };
+    const fetchWorker = async (name, target, init) => {
+      const url = resolveWorkerRequest(names, origin, name, target);
+      return await harness.getWorker(name).fetch(url.href, init);
+    };
+    return { harness, origin, setVars, fetchWorker };
   } catch (error) {
     await harness.close();
     throw error;
@@ -247,6 +435,7 @@ export {
   enqueueStart,
   resolveConfigPaths,
   resolveHarnessSecrets,
+  resolveWorkerRequest,
   serveWorker,
   withDevConditions,
   withSiteOrigin,

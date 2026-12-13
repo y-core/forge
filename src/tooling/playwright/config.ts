@@ -1,8 +1,10 @@
+import { join, resolve } from "node:path";
 import process from "node:process";
 
 import { devices } from "@playwright/test";
 
 import { buildDevProfile, describeDevSettingsProblem, readDevSettings } from "../cf/dev/settings";
+import { shellQuote } from "../cli/proc";
 import type { BrowserProject, CompatConnect, ProjectFields, ProjectUse, TestServer } from "./types";
 
 export { enableLocalOrigins } from "./local-origins";
@@ -13,6 +15,7 @@ export type {
   CompatConnect,
   LocalOrigin,
   LocalOriginNetwork,
+  LocalOriginsOptions,
   LocalWebServer,
   PlaywrightEnv,
   PlaywrightServers,
@@ -52,18 +55,33 @@ function readProjectValues(argv: readonly string[], index: number): string[] {
   return values.length === 0 ? [""] : values;
 }
 
-/** Whether `argv` selects the workerd project and nothing else, reading every value Playwright's variadic `--project` takes. @public */
-export function isWorkerdOnlyRun(argv: readonly string[]): boolean {
-  const named = argv.flatMap((_arg, index) => readProjectValues(argv, index));
-  return named.length > 0 && named.every((name) => name === PROJECTS.workerd);
+function selectsOnly(value: string, project: string): boolean {
+  const name = value.toLocaleLowerCase();
+  return !name.includes("*") && name === project.toLocaleLowerCase();
 }
 
-const TEST_SERVER_COMMAND = "forge cf dev --tests";
+/** Whether `argv` selects the project named `project` and nothing else, reading every value Playwright's variadic `--project` takes and matching it as Playwright does; a `*` pattern answers false. @public */
+export function isProjectOnlyRun(argv: readonly string[], project: string): boolean {
+  const named = argv.flatMap((_arg, index) => readProjectValues(argv, index));
+  return named.length > 0 && named.every((name) => selectsOnly(name, project));
+}
 
-/** Reads the server `forge cf dev --tests` starts, from forge's tests profile and the `.forge/settings.json` under `root`, throwing on a settings file `forge cf dev` would refuse. @public */
+/** Whether `argv` selects the workerd project and nothing else, reading every value Playwright's variadic `--project` takes. @public */
+export function isWorkerdOnlyRun(argv: readonly string[]): boolean {
+  return isProjectOnlyRun(argv, PROJECTS.workerd);
+}
+
+const TEST_SERVER_ARGS = "cf dev --tests";
+
+/** Reads the server `forge cf dev --tests` starts, run by the `forge` `root` installs in its own `node_modules/.bin`, from forge's tests profile and the `.forge/settings.json` under `root`, throwing on a settings file `forge cf dev` would refuse. @public */
 export function readTestServer(root: string = process.cwd()): TestServer {
   const settings = readDevSettings(root);
   if (!settings.ok) throw new Error(describeDevSettingsProblem(settings.error));
   const profile = buildDevProfile("tests", settings.data);
-  return { command: TEST_SERVER_COMMAND, port: profile.port, baseURL: profile.origin, ignoreHTTPSErrors: true };
+  return {
+    command: `${shellQuote(join(resolve(root), "node_modules", ".bin", "forge"))} ${TEST_SERVER_ARGS}`,
+    port: profile.port,
+    baseURL: profile.origin,
+    ignoreHTTPSErrors: true,
+  };
 }

@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from "bun:test";
 
+import { findElement, findElements, readAttributeValues, readInnerMarkup } from "../../../testing/markup";
 import { render } from "../../../testing/render";
 import { createFakeAuthIcon } from "../../web/web.fixture";
 import type { AuthClientGrant } from "../types";
@@ -136,6 +137,44 @@ describe("AuthIssuerMembersView", () => {
         `<a data-slot="link" data-tone="primary" data-decoration="underline" class="${LINK}" href="/admin/clients/01920000-0000-7000-8000-000000000001">Back to Notes</a>` +
         `</div></div>`,
     );
+  });
+});
+
+describe("where the members page shows a refusal", () => {
+  function placementOf(html: string) {
+    return {
+      alerts: findElements(html, "div", 'data-ref="issuer-form-refusal"').map((alert) =>
+        readInnerMarkup(findElement(alert, "div", 'data-slot="alert-description"')),
+      ),
+      besideFields: readAttributeValues(html, "id", 'data-slot="field-error"'),
+    };
+  }
+
+  function membersPage(field: string) {
+    return render(
+      <AuthIssuerMembersView
+        client={NOTES}
+        members={[]}
+        nextCursor={null}
+        email=''
+        grantRole='member'
+        fieldError={{ field, message: "Refused here." }}
+        csrfToken='t-add'
+        routes={adminRoutes}
+        icon={createFakeAuthIcon()}
+      />,
+    );
+  }
+
+  it.each(["email", "role"])("shows a refusal of %s beside it, and no form-level alert", async (field) => {
+    expect(placementOf(await membersPage(field))).toEqual({ alerts: [], besideFields: [`field-${field}-error`] });
+  });
+
+  it.each([
+    { name: "an oversized body, naming no field", field: "" },
+    { name: "a field the form never declared", field: "nickname" },
+  ])("shows $name in one alert, beside no field", async ({ field }) => {
+    expect(placementOf(await membersPage(field))).toEqual({ alerts: ["Refused here."], besideFields: [] });
   });
 });
 

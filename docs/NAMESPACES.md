@@ -45,6 +45,7 @@ audience: internal
 - §5m `html` — safe-markup primitives: what belongs here, and why it is a leaf below both `http` and `render`
 - §5n `security` — a shared-secret header check, by local ruling: why a check against one deployment secret is not an API key
 - §5o `services/` — external delivery service clients: admission, one capability per child, the dev subpath and its log exception
+- §5p `security` — bot signature verification, by local ruling: why classifying a request's signer is transport-layer, not identity
 - §7 Binding a subpath to its governance: a prose rule binds a subpath, and naming it does not
 
 ---
@@ -590,6 +591,19 @@ not about sign-in, such as a contact form or a staff notice, is sent through the
 **Rejected placements.** `render/email` would hold a transport in a renderer's container (§5j) and give `auth`, which renders no markup (§5h), an
 edge into `render`. Splitting templates from transport leaves the template half with nothing to hold. A mailer inside `auth` would strand every
 message that is not about identity.
+
+### 5p. `security` — bot signature verification, by local ruling
+
+**This ruling places signature verification, not bot policy.**
+
+**`verifyWebBotAuth` is `security`'s, although [`BOUNDARIES.md`][b-2a] §2a does not list HTTP Message Signature verification.** It classifies
+who signed a request, at the transport level. It is a pure function of the request and a key lookup the caller supplies, and it knows no user,
+session or application state. A verified signature names the operator of an agent, not a user, so the check is not identity and is not `auth`'s
+(§5h). Like the webhook signature of §5l, the signature authenticates a message, and only the headers carry it.
+
+**It lives in `src/security/web-bot-auth/`, a directory of `security` and not a namespace.** The directory has no barrel and no export entry, so its
+imports are `security`'s edges ([`NAMESPACE_DESIGN.md`][nd-3d] §3d). It imports only `crypto/primitives` and `result`, both §4c primitives, so it
+adds no edge. It does not import `auth/passkey` for its Ed25519 check, because `security` takes no `auth` import (§5a).
 
 ---
 

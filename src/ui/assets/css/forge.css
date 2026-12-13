@@ -15,3 +15,5 @@
 @source "../../controls";
 @source "../../contracts";
 @source not "../../**/*.{test,browser,fixture}.*";
+@source not "../../core/utils/class-groups.ts";
+@source not "../../**/*.node.mjs";

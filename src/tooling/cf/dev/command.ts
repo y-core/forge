@@ -7,7 +7,7 @@ import type { SecretDefinitions } from "../../../config/types";
 import { createCommand } from "../../cli/command";
 import { CliError } from "../../cli/errors";
 import { runUnchecked } from "../../cli/proc";
-import type { CliContext, CommandBase, SpawnSync } from "../../cli/types";
+import type { CliContext, CommandBase, RunOutcome, SpawnSync } from "../../cli/types";
 import { stylePlain } from "../../term/color";
 import { declaresEnvironment, readDeployment, TEST_ENVIRONMENT } from "../config/environment";
 import type { ResolvedDeployment, WranglerDeployment } from "../config/types";
@@ -23,13 +23,14 @@ import type { WranglerConfig } from "../types";
 import { appendForgeDev, FORGE_DEV_DEFINE_ARG } from "./conditions";
 import { locateWorkerConfig } from "./deploy";
 import { buildDevProfile, DEV_SETTINGS_FILE, describeDevSettingsProblem, LOCAL_PROTOCOL, readDevOverride, readDevSettings } from "./settings";
-import type { DevOverride, DevProfile, DevProfileName } from "./types";
+import { acquireStateLock } from "./state-lock";
+import type { DevOverride, DevProfile, DevProfileName, StateLockDeps } from "./types";
 
 const DEV_FLAGS = {
   tests: {
     type: "boolean" as const,
     description:
-      "Serve the tests profile: `env.test` with the committed secrets.fixtures.ts values instead of .forge/secrets, reading and writing nothing there, on port 8788 with no live reload and no interactive prompt, on a state directory cleared first",
+      "Serve the tests profile: `env.test` with the committed secrets.fixtures.ts values instead of .forge/secrets, reading and writing nothing there, on port 8788 with no live reload and no interactive prompt, on a state directory cleared first and held by one --tests run at a time",
   },
   secrets: {
     type: "string" as const,
@@ -93,10 +94,13 @@ function refuseOwnedVars(profile: DevProfile, owned: ReadonlySet<string>): void 
   );
 }
 
-function clearState(configDir: string, persistTo: string): void {
-  const parts = normalize(persistTo)
+function stateSegments(persistTo: string): string[] {
+  return normalize(persistTo)
     .split(/[\\/]/)
     .filter((part) => part !== "" && part !== ".");
+}
+
+function refuseLinkedState(configDir: string, parts: readonly string[]): void {
   for (let depth = 1; depth <= parts.length; depth++) {
     if (lstatSync(join(configDir, ...parts.slice(0, depth)), { throwIfNoEntry: false })?.isSymbolicLink() === true) {
       throw new CliError(
@@ -105,7 +109,16 @@ function clearState(configDir: string, persistTo: string): void {
       );
     }
   }
+}
+
+function clearState(configDir: string, parts: readonly string[]): void {
   rmSync(join(configDir, ...parts), { recursive: true, force: true });
+}
+
+function holdTestsState(configDir: string, profile: DevProfile, deps: StateLockDeps | undefined): () => void {
+  const parts = stateSegments(profile.persistTo);
+  refuseLinkedState(configDir, parts);
+  return acquireStateLock(join(configDir, ...parts), parts.join("/"), profile, deps);
 }
 
 function refuseConfigDrift(config: WranglerConfig, definitions: SecretDefinitions, prefix: string): void {
@@ -194,11 +207,11 @@ export function resolveServedProfile(
 }
 
 /** Builds `forge cf dev`: `wrangler dev` under the `forge-dev` condition, each declared secret passed in its env. @public */
-export function createDevCommand(spawn?: SpawnSync, cwd?: string): CommandBase {
+export function createDevCommand(spawn?: SpawnSync, cwd?: string, stateLock?: StateLockDeps): CommandBase {
   return createCommand({
     name: "dev",
     description:
-      "Run `wrangler dev` with forge's development modules armed and the app's secrets passed in its env: generated key roots and provided values from .forge/secrets, or the committed fixtures under --tests. It serves the dev profile (env dev on https://127.0.0.1:8787, live reload on, state in .wrangler/state) or, under --tests, the tests profile (env test on https://127.0.0.1:8788, live reload and wrangler's interactive prompt off, state in .wrangler/test-state cleared first), with SITE_ORIGIN set to the served origin, or to the profile's `origin` where a proxy or tunnel serves the app on another https origin. .forge/settings.json overrides either profile's address, state and `with`, and the dev profile's env and vars. --ip, --port and --origin override the served one for a run, and the define reaches only the app's Worker, never a `with` one. Refuses to start while the wrangler config disagrees with the secrets declaration or a required local value is missing, printing what `forge cf secret status` prints. It takes only its own flags and passes wrangler no other argument",
+      "Run `wrangler dev` with forge's development modules armed and the app's secrets passed in its env: generated key roots and provided values from .forge/secrets, or the committed fixtures under --tests. It serves the dev profile (env dev on https://127.0.0.1:8787, live reload on, state in .wrangler/state) or, under --tests, the tests profile (env test on https://127.0.0.1:8788, live reload and wrangler's interactive prompt off, state in .wrangler/test-state cleared first, refusing while another --tests run holds it), with SITE_ORIGIN set to the served origin, or to the profile's `origin` where a proxy or tunnel serves the app on another https origin. .forge/settings.json overrides either profile's address, state and `with`, and the dev profile's env and vars. --ip, --port and --origin override the served one for a run, and the define reaches only the app's Worker, never a `with` one. Refuses to start while the wrangler config disagrees with the secrets declaration or a required local value is missing, printing what `forge cf secret status` prints. It takes only its own flags and passes wrangler no other argument",
     flags: DEV_FLAGS,
     args: { kind: "none" },
     async run(_args, flags, ctx) {
@@ -221,7 +234,7 @@ export function createDevCommand(spawn?: SpawnSync, cwd?: string): CommandBase {
         values = await secretValues(io, input, { secrets: flags.secrets, fixtures: profile.name === "tests" });
       }
       const envFile = emptyEnvFile(configDir);
-      if (profile.clearState) clearState(configDir, profile.persistTo);
+      const release = profile.clearState ? holdTestsState(configDir, profile, stateLock) : undefined;
       const argv = [
         "dev",
         "--define",
@@ -240,12 +253,18 @@ export function createDevCommand(spawn?: SpawnSync, cwd?: string): CommandBase {
         ...Object.entries(profile.vars).map(([name, value]) => `--var=${name}:${value}`),
         `--var=${SITE_ORIGIN}:${profile.origin}`,
       ];
-      const outcome = runUnchecked(
-        "wrangler",
-        argv,
-        { cwd: root, env: childEnv({ ...values, [SITE_ORIGIN]: profile.origin }, withheldNames(served.effective, secretNames)) },
-        spawn,
-      );
+      let outcome: RunOutcome;
+      try {
+        if (profile.clearState) clearState(configDir, stateSegments(profile.persistTo));
+        outcome = runUnchecked(
+          "wrangler",
+          argv,
+          { cwd: root, env: childEnv({ ...values, [SITE_ORIGIN]: profile.origin }, withheldNames(served.effective, secretNames)) },
+          spawn,
+        );
+      } finally {
+        release?.();
+      }
       if (outcome.spawnError !== undefined) throw new CliError("external", `wrangler could not be started: ${outcome.spawnError}`);
       if (outcome.code !== 0) io.quit(outcome.code);
     },

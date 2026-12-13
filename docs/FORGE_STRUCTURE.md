@@ -89,6 +89,11 @@ spell it too, and the file that renders it is never named. With detection off a 
 staying hidden, and the gate catches it before that: `src/tooling/gate/checks/css-coverage.ts` fails each class-declaring app file that no
 `@source` covers.
 
+**A scanned file that renders nothing is excluded with `@source not`.** Tailwind emits CSS for every class a scanned file names, so a test, a
+fixture, a generated table or a generated bundle under a scanned directory ships utilities no page uses. `forge.css` holds the exclusions. The
+byte-budget test in `src/ui/assets/css/tailwind-sources.test.ts` compiles the default stylesheet unminified and fails above its stated budget.
+A smaller addition passes it, so the exclusion list is the guard and the budget only the backstop.
+
 **An opt-in namespace outside `ui/` ships its source declaration as `@y-core/forge/<namespace>/sources.css`.** Each `sources.css` sits at the
 namespace's barrel, its `@source "./";` covers every class-declaring file beneath it, and the namespace's README carries the `@import` line an app
 that mounts the surface adds to its own stylesheet.

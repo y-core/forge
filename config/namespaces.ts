@@ -119,6 +119,7 @@ export const EDGES: Record<string, Record<string, EdgeKind>> = {
     logging: "value",
     "render/jsx": "value",
     router: "type",
+    security: "type",
     "storage/db": "value",
     "storage/kv": "type",
     "storage/r2": "value",

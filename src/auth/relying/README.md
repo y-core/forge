@@ -236,8 +236,9 @@ Passed to `createAuthRelyingServices`, which hands `binding`, `clientId` and `cl
 - **`isAdmin` is `true` exactly when the grant's role is `admin`.** The auth host's own administrator flag never reaches an app. The role itself is
   on `authGrantCtx` for any other check you make.
 - **`services.factors` owes nothing**, because every sign-in and step-up runs on the auth host; pass it as `factors`. `requireAuth` then never
-  demands a step-up, but `requireFreshStepUp` does on a stale mark, so point `stepUpPath` at the step-up route. The session cookie is held to
-  outlive `AUTH_SESSION_MAX_MS`, the longest a parent session can live.
+  demands a step-up, but `requireFreshStepUp` does on a stale mark, so point `stepUpPath` at the step-up route. If you set the kit's
+  `returnParam`, pass the same value to `requireFreshStepUp`, or an htmx action's return-to is written under `next` and lost. The session cookie
+  is held to outlive `AUTH_SESSION_MAX_MS`, the longest a parent session can live.
 
 **Each request resolves live by default.** A session the auth host revoked, or a grant it withdrew, is refused on the next request. `cacheMs` reuses
 a resolved session for up to that many milliseconds, never past its expiry, at most `30_000`; a larger value throws at construction, because it is

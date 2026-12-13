@@ -7,11 +7,13 @@ import {
   bindAttrAttr,
   bindTextAttr,
   ENUMERATED_BOUND_ATTRS,
+  hxBaseName,
   isBindAttrRefused,
   isBoundScriptUrl,
   isHandlerAttr,
   isScriptConfirm,
   parseBindAttr,
+  parseHxBase,
   sanitizeBindAttrValue,
   URL_BOUND_ATTRS,
 } from "./bind-contract";
@@ -265,5 +267,86 @@ describe("isScriptConfirm", () => {
       javascript: false,
       "": false,
     });
+  });
+});
+
+describe("parseHxBase", () => {
+  it("equals hxBaseName for every hx- or data-hx- spelling", () => {
+    const names = [
+      "hx-get",
+      "HX-POST",
+      "data-hx-put",
+      "DATA-HX-ON:CLICK",
+      "Data-Hx-Confirm:inherited",
+      "hx-on::after-request",
+      "hx-on--before-request",
+      "hx-on_click",
+      "hx-get-inherited",
+      "data-hx-post_append",
+      "hx-get:inherited:append",
+      "hx-123",
+      "hx-",
+    ];
+    const parsed = Object.fromEntries(names.map((name) => [name, parseHxBase(name)]));
+    expect(parsed).toEqual(Object.fromEntries(names.map((name) => [name, hxBaseName(name)])));
+  });
+
+  it("is empty for a name no htmx check can match", () => {
+    const names = [
+      "href",
+      "onclick",
+      "aria-label",
+      "data-online",
+      "data-data-hx-get",
+      "data-data-hx-on:click",
+      "xhx-on:click",
+      "hx_on:click",
+      "hxget",
+      "hx",
+      "HX",
+      "data-hx",
+      ":hx-get",
+      "_hx-get",
+    ];
+    for (const name of names) {
+      expect({ name, base: parseHxBase(name) }).toEqual({ name, base: "" });
+      expect({ name, htmx: hxBaseName(name).startsWith("hx-") }).toEqual({ name, htmx: false });
+    }
+  });
+
+  it("agrees with hxBaseName wherever its base could start hx-, across prefixes, stems and casing", () => {
+    const prefixes = ["", "data-", "DATA-", "Data-", "data-data-", "x-", ":", "_"];
+    const stems = [
+      "hx-get",
+      "hx-on",
+      "hx-confirm",
+      "hx-boost",
+      "hx-config",
+      "hx-on:click",
+      "hx-on::after-request",
+      "hx-on--before-request",
+      "hx-on_click",
+      "hx-get-inherited",
+      "hx-post_append",
+      "hx-get:inherited:append",
+      "hx-123",
+      "hx",
+      "hx-",
+      "hxget",
+      "hx_get",
+      "href",
+      "on",
+      "onclick",
+      "aria-label",
+      "hx-push-url",
+      "hx-on:htmx:after-request",
+    ];
+    const names = prefixes.flatMap((prefix) => stems.flatMap((stem) => [`${prefix}${stem}`, `${prefix}${stem}`.toUpperCase()]));
+    const violations = names.filter((name) => {
+      const base = parseHxBase(name);
+      const full = hxBaseName(name);
+      return base !== full && !(base === "" && !full.startsWith("hx-"));
+    });
+    expect(violations).toEqual([]);
   });
 });

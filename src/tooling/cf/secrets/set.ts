@@ -11,7 +11,6 @@ import { createCfClient } from "../api/client";
 import { WORKERS_SCRIPTS_EDIT_PERMISSION } from "../api/endpoints";
 import { describeCfFailure } from "../api/errors";
 import { resolveCfAuth } from "../auth";
-import { DEV_ENVIRONMENT } from "../config/environment";
 import { locateWorkerConfig } from "../dev/deploy";
 import type { CfAuth, WranglerConfig } from "../types";
 import { loadSecretFixtures, SECRETS_MODULE_DEFAULT } from "./fixtures";
@@ -135,18 +134,14 @@ async function refuseUnusable(
     if (!(error instanceof Error)) throw error;
     refuse(error.message);
   }
-  if (fixtures?.[name] !== value || (isTurnstileTestingSecret(value) && toleratesTestingSecret(target))) return;
+  if (fixtures?.[name] !== value || (isTurnstileTestingSecret(value) && target.kind === "local")) return;
   refuse(
     `${name} equals its committed fixture in secrets.fixtures.ts, a value anyone can read; nothing was written. Set the real value, or, for Turnstile, follow "Challenging bots on the sign-in and sign-up forms" in src/auth/README.md`,
   );
 }
 
-function toleratesTestingSecret(target: SetTarget): boolean {
-  return target.kind === "local" || target.target.env === DEV_ENVIRONMENT;
-}
-
 function refuseTestingSecret(name: string, value: string, target: SetTarget): void {
-  if (target.kind === "local" || toleratesTestingSecret(target) || !isTurnstileTestingSecret(value)) return;
+  if (target.kind === "local" || !isTurnstileTestingSecret(value)) return;
   refuse(
     `${name} is one of Cloudflare's Turnstile testing secrets, refused for ${target.target.scriptName}: a deployed Worker runs the strict build, where verifyTurnstile throws on a testing secret, so every form it guards would answer 500. Set the widget's real secret key from the Turnstile dashboard; nothing was written`,
   );

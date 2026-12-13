@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import process from "node:process";
 
 import {
@@ -8,6 +11,8 @@ import {
   resolveHarnessSecrets,
   enqueueStart,
   resolveConfigPaths,
+  resolveWorkerRequest,
+  serveWorker,
   withDevConditions,
   withSiteOrigin,
   withWorkerVars,
@@ -86,6 +91,29 @@ describe("deriveHarnessConfig", () => {
 
   it("adds no compatibility_flags to a config that states none", () => {
     expect("compatibility_flags" in deriveHarnessConfig(RAW)).toBe(false);
+  });
+
+  const TESTED = { ...RAW, env: { staging: { vars: { MODE: "staging" } }, test: { vars: { MODE: "test" }, define: { VERSION: '"t"' } } } };
+
+  it("keeps a config that declares env.test whole when nothing replaces a key", () => {
+    expect(deriveHarnessConfig(TESTED)).toEqual(TESTED);
+  });
+
+  it("carries entry, compatibilityFlags and the dev define into the served env.test block, which takes no top-level define", () => {
+    const derived = deriveHarnessConfig(TESTED, { entry: "/app/tests/entry.ts", compatibilityFlags: ["nodejs_compat"], dev: true });
+
+    expect([derived.env, derived["main"]]).toEqual([
+      {
+        staging: { vars: { MODE: "staging" } },
+        test: {
+          vars: { MODE: "test" },
+          main: "/app/tests/entry.ts",
+          compatibility_flags: ["nodejs_compat"],
+          define: { VERSION: '"t"', __FORGE_DEV__: "true" },
+        },
+      },
+      "/app/tests/entry.ts",
+    ]);
   });
 });
 
@@ -240,6 +268,20 @@ describe("createHarnessInput with companions", () => {
     });
   });
 
+  it("serves each Worker from the env it names, and the top level from one that names none", () => {
+    const options = {
+      config: "/app/wrangler.jsonc",
+      env: "test",
+      with: [{ config: "/tmp/1.wrangler.json" }, { config: "/tmp/2.wrangler.json", env: "test" }],
+    };
+
+    expect(createHarnessInput(options, "/tmp/wrangler.json").workers).toEqual([
+      { configPath: "/tmp/wrangler.json", env: "test" },
+      { configPath: "/tmp/1.wrangler.json" },
+      { configPath: "/tmp/2.wrangler.json", env: "test" },
+    ]);
+  });
+
   it("sets SITE_ORIGIN on the primary alone", () => {
     const input = createHarnessInput({ config: "/app/wrangler.jsonc", with: [{ config: "/tmp/1.wrangler.json" }] }, "/tmp/wrangler.json");
 
@@ -275,6 +317,33 @@ describe("withWorkerVars", () => {
   it("throws naming a Worker the harness does not serve", () => {
     expect(() => withWorkerVars(INPUT, NAMES, { notes: { CLIENT_ID: "n" }, ledger: { CLIENT_ID: "l" } })).toThrow(
       "serveWorker: `setVars` names `ledger`, which is not a Worker this harness serves",
+    );
+  });
+});
+
+describe("resolveWorkerRequest", () => {
+  const NAMES = ["app", "auth"];
+  const ORIGIN = "https://localhost:9443";
+
+  it("resolves a path against the origin", () => {
+    expect(resolveWorkerRequest(NAMES, ORIGIN, "app", "/a?b=1").href).toBe("https://localhost:9443/a?b=1");
+  });
+
+  it("keeps an absolute URL string, host included", () => {
+    expect(resolveWorkerRequest(NAMES, ORIGIN, "app", "https://auth.localhost:9/x").href).toBe("https://auth.localhost:9/x");
+  });
+
+  it("keeps a URL input", () => {
+    expect(resolveWorkerRequest(NAMES, ORIGIN, "app", new URL("http://127.0.0.1:8/y")).href).toBe("http://127.0.0.1:8/y");
+  });
+
+  it("accepts a companion's name as well as the primary's", () => {
+    expect(resolveWorkerRequest(NAMES, ORIGIN, "auth", "/").href).toBe("https://localhost:9443/");
+  });
+
+  it("throws naming a Worker the harness does not serve", () => {
+    expect(() => resolveWorkerRequest(NAMES, ORIGIN, "ledger", "/")).toThrow(
+      "serveWorker: `fetchWorker` names `ledger`, which is not a Worker this harness serves",
     );
   });
 });
@@ -364,6 +433,15 @@ describe("resolveConfigPaths", () => {
     expect(resolveConfigPaths(RAW, FROM)).toEqual({ ...RAW, main: "/apps/site/src/worker.ts" });
   });
 
+  it("resolves the paths in each env block as at the top level", () => {
+    const raw = { main: "src/worker.ts", env: { test: { main: "tests/worker.ts", d1_databases: [{ binding: "DB" }] }, dev: {} } };
+
+    expect(resolveConfigPaths(raw, FROM)).toEqual({
+      main: "/apps/site/src/worker.ts",
+      env: { test: { main: "/apps/site/tests/worker.ts", d1_databases: [{ binding: "DB", migrations_dir: "/apps/site/migrations" }] }, dev: {} },
+    });
+  });
+
   it("returns a new config and leaves the one it was given alone", () => {
     const raw = { main: "src/worker.ts", assets: { directory: "public" } };
     resolveConfigPaths(raw, FROM);
@@ -377,6 +455,7 @@ describe("resolveHarnessSecrets", () => {
   const GIVEN = "given-value-for-key";
   const FIXTURE = "fixture-value-for-key";
   const REQUIRED = { name: "app", secrets: { required: ["APP_KEY_A", "APP_KEY_B", "KEY"] } };
+  const REQUIRED_FIXTURES = { APP_KEY_A: SLOT_A, APP_KEY_B: SLOT_B, KEY: FIXTURE };
 
   function thrownBy(run: () => unknown): string {
     try {
@@ -415,6 +494,18 @@ describe("resolveHarnessSecrets", () => {
     expect(resolveHarnessSecrets({ name: "app" }, undefined, { TRICKY: GIVEN })).toEqual({ TRICKY: GIVEN });
   });
 
+  it("demands what env.test's secrets.required lists where the config declares env.test, not the top level's", () => {
+    const tested = { ...REQUIRED, env: { test: { secrets: { required: ["APP_KEY_A"] } } } };
+
+    expect([
+      resolveHarnessSecrets(tested, { APP_KEY_A: SLOT_A }),
+      thrownBy(() => resolveHarnessSecrets({ ...REQUIRED, env: { test: { secrets: { required: ["TEST_ONLY"] } } } }, { ...REQUIRED_FIXTURES })),
+    ]).toEqual([
+      { APP_KEY_A: SLOT_A },
+      "serveWorker: `TEST_ONLY` is in `secrets.required`, and neither `secrets.fixtures.ts` nor the `secrets` option supplies it",
+    ]);
+  });
+
   it("binds nothing for an app requiring nothing and given nothing", () => {
     expect(resolveHarnessSecrets({ name: "app" }, undefined)).toEqual({});
   });
@@ -434,4 +525,65 @@ describe("resolveHarnessSecrets", () => {
       ]);
     });
   }
+});
+
+describe("serveWorker refusing FORGE_HARNESS_GENERATION", () => {
+  let root: string;
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "forge-harness-generation-"));
+  });
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  function config(name: string, extra: Record<string, unknown>): string {
+    const path = join(root, `${name}.jsonc`);
+    writeFileSync(path, JSON.stringify({ name, main: "missing.js", compatibility_date: "2026-01-01", ...extra }));
+    return path;
+  }
+
+  const MISSING = "/nonexistent/wrangler.jsonc";
+
+  it("refuses it in vars before reading any config", async () => {
+    await expect(serveWorker({ config: MISSING, vars: { MODE: "test", FORGE_HARNESS_GENERATION: "1" } })).rejects.toThrow(
+      new Error("serveWorker: `vars` sets `FORGE_HARNESS_GENERATION`, a var the harness reserves for itself"),
+    );
+  });
+
+  it("refuses it in a companion's vars before reading any config", async () => {
+    await expect(
+      serveWorker({ config: MISSING, with: [{ config: "/nonexistent/notes.jsonc", vars: { FORGE_HARNESS_GENERATION: "1" } }] }),
+    ).rejects.toThrow(
+      new Error(
+        "serveWorker: companion `/nonexistent/notes.jsonc`'s `vars` sets `FORGE_HARNESS_GENERATION`, a var the harness reserves for itself",
+      ),
+    );
+  });
+
+  it("refuses it in the primary config's top-level vars", async () => {
+    const primary = config("app", { vars: { FORGE_HARNESS_GENERATION: "1" } });
+
+    await expect(serveWorker({ config: primary })).rejects.toThrow(
+      new Error(`serveWorker: \`${primary}\`'s \`vars\` sets \`FORGE_HARNESS_GENERATION\`, a var the harness reserves for itself`),
+    );
+  });
+
+  it("refuses it in the served env.test block's vars of a companion's config", async () => {
+    const primary = config("app", {});
+    const companion = config("notes", { vars: { MODE: "top" }, env: { test: { vars: { FORGE_HARNESS_GENERATION: "1" } } } });
+
+    await expect(serveWorker({ config: primary, with: [{ config: companion }] })).rejects.toThrow(
+      new Error(`serveWorker: \`${companion}\`'s \`env.test.vars\` sets \`FORGE_HARNESS_GENERATION\`, a var the harness reserves for itself`),
+    );
+  });
+
+  it("refuses it in a Worker's secrets", async () => {
+    const primary = config("app", {});
+
+    await expect(serveWorker({ config: primary, secrets: { FORGE_HARNESS_GENERATION: "1" } })).rejects.toThrow(
+      new Error(`serveWorker: a secret of \`${primary}\` sets \`FORGE_HARNESS_GENERATION\`, a var the harness reserves for itself`),
+    );
+  });
 });

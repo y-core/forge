@@ -124,7 +124,7 @@ async function account(grants: Partial<Record<keyof typeof clients, string>>, { 
 }
 
 async function atIssuer(userId: string, steppedUp = true) {
-  const browser = fleetBrowser(fleet.harness, HOSTS);
+  const browser = fleetBrowser(fleet, HOSTS);
   const stepUpAt = steppedUp ? Date.now() - 1_000 : undefined;
   const [name, value] = (await issuerSessionCookie(issuerEnv, ISSUER, userId, stepUpAt)).split("=") as [string, string];
   browser.jar(new URL(ISSUER).host).set(name, value);
@@ -219,7 +219,7 @@ test("answers a callback whose code the auth host cannot redeem with the app's o
 });
 
 test("names the registered app on the issuer's sign-in page, in the popup too, and no app for a client paired with another's callback", async () => {
-  const browser = fleetBrowser(fleet.harness, HOSTS);
+  const browser = fleetBrowser(fleet, HOSTS);
   const page = await browser.follow(`${NOTES}/notes`);
   const popup = await browser.follow(`${NOTES}/auth/signin/popup`);
   const signinFor = (clientId: string) => {
@@ -319,7 +319,7 @@ test("sends a visitor the auth host holds no grant for to its access-denied page
 
 test("sends ISSUER as iss from an /authorize reached on another host, and the app's callback accepts it", async () => {
   const userId = await account({ notes: "member" });
-  const browser = fleetBrowser(fleet.harness, HOSTS);
+  const browser = fleetBrowser(fleet, HOSTS);
   const [name, value] = (await issuerSessionCookie(issuerEnv, ISSUER_ALIAS, userId, Date.now() - 1_000)).split("=") as [string, string];
   browser.jar(new URL(ISSUER_ALIAS).host).set(name, value);
   const started = await browser.send(`${NOTES}/notes`);

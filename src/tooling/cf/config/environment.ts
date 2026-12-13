@@ -54,11 +54,13 @@ function buildDeployment(value: (key: DeploymentKey) => unknown): WranglerDeploy
   ) as WranglerDeployment;
 }
 
+function readTopLevel(config: WranglerConfig): ResolvedDeployment {
+  return { env: null, prefix: "", stated: config, effective: buildDeployment((key) => config[key]), inherited: new Set() };
+}
+
 /** One deployment as wrangler builds it, each key forge reads carried per `ENVIRONMENT_INHERITANCE`. @internal */
 export function readDeployment(config: WranglerConfig, env: string | null): Result<ResolvedDeployment, "undeclared-environment"> {
-  if (env === null) {
-    return ok({ env, prefix: "", stated: config, effective: buildDeployment((key) => config[key]), inherited: new Set() });
-  }
+  if (env === null) return ok(readTopLevel(config));
   const prefix = `env.${env}.`;
   const envs = config.env;
   if (envs === undefined) {
@@ -95,7 +97,18 @@ export function isLocalEnvironment(env: string | null | undefined): boolean {
   return env === DEV_ENVIRONMENT || env === TEST_ENVIRONMENT;
 }
 
+/** The command that serves the local environment `env`: `forge cf dev`, with `--tests` for `test`. @internal */
+export function localServeCommand(env: string | null | undefined): string {
+  return env === TEST_ENVIRONMENT ? "forge cf dev --tests" : "forge cf dev";
+}
+
 /** Whether the config declares `env` as its own `env.<name>` block, never a prototype member. @internal */
 export function declaresEnvironment(config: WranglerConfig, env: string): boolean {
   return config.env !== undefined && Object.hasOwn(config.env, env);
+}
+
+/** The deployment the test phase runs on, which `serveWorker` and `loadFixtureEnv` read: `env.test` where the config declares it, the top level otherwise. @internal */
+export function readTestDeployment(config: WranglerConfig): ResolvedDeployment {
+  const test = declaresEnvironment(config, TEST_ENVIRONMENT) ? readDeployment(config, TEST_ENVIRONMENT) : undefined;
+  return test?.ok === true ? test.data : readTopLevel(config);
 }

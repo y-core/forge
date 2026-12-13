@@ -1,7 +1,8 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import process from "node:process";
 
 import { buildDevProfile, readDevSettings } from "../cf/dev/settings";
@@ -12,6 +13,7 @@ import {
   enableLocalOrigins,
   readPlaywrightServers,
   readTestServer,
+  isProjectOnlyRun,
   isWorkerdOnlyRun,
   createWorkerdProject,
 } from "./config";
@@ -23,6 +25,10 @@ const roots: string[] = [];
 afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
+
+function serverCommand(dir: string): string {
+  return `'${join(dir, "node_modules", ".bin", "forge")}' cf dev --tests`;
+}
 
 function appRoot(settings?: unknown): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "forge-test-server-")));
@@ -88,55 +94,93 @@ describe("the projects", () => {
   });
 });
 
-describe("isWorkerdOnlyRun", () => {
-  const cases: readonly [readonly string[], boolean][] = [
-    [["node", "playwright", "test", "--project=workerd"], true],
-    [["node", "playwright", "test", "--project", "workerd"], true],
-    [["node", "playwright", "test", "--project=workerd", "tests/workerd/a.workerd.ts"], true],
-    [["node", "playwright", "test", "--project=workerd", "--project", "workerd"], true],
-    [["node", "playwright", "test"], false],
-    [["node", "playwright", "test", "--project=chromium"], false],
-    [["node", "playwright", "test", "--project=workerd", "--project=chromium"], false],
-    [["node", "playwright", "test", "--project", "workerd", "--project", "firefox"], false],
-    [["node", "playwright", "test", "--project"], false],
-    [["node", "playwright", "test", "--project", "workerd", "chromium"], false],
-    [["node", "playwright", "test", "--project", "workerd", "workerd", "--list"], true],
-    [["node", "playwright", "test", "--list"], false],
-  ];
+const OTHER = "chromium";
 
-  for (const [argv, expected] of cases) {
-    it(`${expected ? "holds" : "does not hold"} for ${argv.slice(3).join(" ") || "a bare run"}`, () => {
-      expect(isWorkerdOnlyRun(argv)).toBe(expected);
-    });
+function projectRunCases(project: string): readonly [readonly string[], boolean][] {
+  const run = (...tail: string[]): string[] => ["node", "playwright", "test", ...tail];
+  return [
+    [run(`--project=${project}`), true],
+    [run("--project", project), true],
+    [run(`--project=${project}`, "tests/x.ts"), true],
+    [run(`--project=${project}`, "--project", project), true],
+    [run(), false],
+    [run(`--project=${OTHER}`), false],
+    [run(`--project=${project}`, `--project=${OTHER}`), false],
+    [run("--project", project, "--project", OTHER), false],
+    [run("--project"), false],
+    [run("--project", project, OTHER), false],
+    [run("--project", project, project, "--list"), true],
+    [run("--list"), false],
+    [run(`--project=${project},${OTHER}`), false],
+    [run(`--project=${project},${project}`), false],
+    [run(`--project=${project}-extra`), false],
+    [run(`--project=${project.toUpperCase()}`), true],
+    [run("--project", `${project[0]?.toUpperCase()}${project.slice(1)}`, project), true],
+    [run(`--project=${project.slice(0, 4)}*`), false],
+    [run(`--project=${project}*`), false],
+    [run("--project=*"), false],
+    [run(`--project=${project}`, `--project=${project.slice(0, 4)}*`), false],
+  ];
+}
+
+describe("isProjectOnlyRun", () => {
+  for (const project of ["workerd", "integration"]) {
+    for (const [argv, expected] of projectRunCases(project)) {
+      it(`${expected ? "holds" : "does not hold"} for ${project} with ${argv.slice(3).join(" ") || "a bare run"}`, () => {
+        expect(isProjectOnlyRun(argv, project)).toBe(expected);
+      });
+    }
   }
+});
+
+describe("isWorkerdOnlyRun", () => {
+  it("answers as isProjectOnlyRun for the workerd project", () => {
+    const cases = projectRunCases("workerd");
+    expect(cases.map(([argv]) => isWorkerdOnlyRun(argv))).toEqual(cases.map(([argv]) => isProjectOnlyRun(argv, "workerd")));
+  });
 });
 
 describe("readTestServer", () => {
   it("reports forge's tests profile when no settings file exists", () => {
-    expect(readTestServer(appRoot())).toEqual({
-      command: "forge cf dev --tests",
-      port: 8788,
-      baseURL: "https://127.0.0.1:8788",
-      ignoreHTTPSErrors: true,
-    });
+    const dir = appRoot();
+    expect(readTestServer(dir)).toEqual({ command: serverCommand(dir), port: 8788, baseURL: "https://127.0.0.1:8788", ignoreHTTPSErrors: true });
   });
 
   it("reports the port and host a tests section sets", () => {
-    expect(readTestServer(appRoot({ tests: { port: 9100, ip: "localhost" } }))).toEqual({
-      command: "forge cf dev --tests",
-      port: 9100,
-      baseURL: "https://localhost:9100",
-      ignoreHTTPSErrors: true,
-    });
+    const dir = appRoot({ tests: { port: 9100, ip: "localhost" } });
+    expect(readTestServer(dir)).toEqual({ command: serverCommand(dir), port: 9100, baseURL: "https://localhost:9100", ignoreHTTPSErrors: true });
   });
 
   it("ignores a dev section", () => {
-    expect(readTestServer(appRoot({ dev: { port: 9100, ip: "localhost" } }))).toEqual({
-      command: "forge cf dev --tests",
-      port: 8788,
-      baseURL: "https://127.0.0.1:8788",
-      ignoreHTTPSErrors: true,
-    });
+    const dir = appRoot({ dev: { port: 9100, ip: "localhost" } });
+    expect(readTestServer(dir)).toEqual({ command: serverCommand(dir), port: 8788, baseURL: "https://127.0.0.1:8788", ignoreHTTPSErrors: true });
+  });
+
+  it("runs each root's own forge, by its absolute path", () => {
+    const app = appRoot();
+    const auth = appRoot({ tests: { port: 9100 } });
+    expect([readTestServer(app).command, readTestServer(auth).command]).toEqual([serverCommand(app), serverCommand(auth)]);
+  });
+
+  it("names a relative root's forge by its absolute path", () => {
+    const dir = appRoot();
+    const before = process.cwd();
+    try {
+      process.chdir(dirname(dir));
+      expect(readTestServer(basename(dir)).command).toBe(serverCommand(dir));
+    } finally {
+      process.chdir(before);
+    }
+  });
+
+  it("quotes a root holding a space and a single quote, so the shell runs that root's forge whole", () => {
+    const root = join(appRoot(), "my app's root");
+    const bin = join(root, "node_modules", ".bin", "forge");
+    mkdirSync(dirname(bin), { recursive: true });
+    writeFileSync(bin, '#!/bin/sh\necho "ran $*"\n');
+    chmodSync(bin, 0o755);
+    const run = spawnSync("sh", ["-c", readTestServer(root).command], { encoding: "utf-8" });
+    expect([run.status, run.stdout]).toEqual([0, "ran cf dev --tests\n"]);
   });
 
   it("reports the loopback origin for a server listening on 0.0.0.0", () => {

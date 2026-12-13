@@ -170,7 +170,14 @@ export interface CloudflareWorkerStepOptions {
   /** Whether to emit the scheduled-tier `test:workerd` row. Defaults to `false`. */
   workerd?: boolean;
   /** Whether to emit the scheduled-tier row for one Playwright project, `integration` under `true`. Defaults to `false`. */
-  integration?: boolean | { project?: string; label?: string };
+  integration?:
+    | boolean
+    | {
+        project?: string;
+        label?: string;
+        /** The suite's own dependencies, probed after the Playwright server, so an absent one fails the row from `runtime` up; give each a distinct `tool`, which the gate probes once per run. */
+        requires?: StepRequirement | readonly StepRequirement[];
+      };
   /** Omit to emit no JSX-pragma row. */
   jsx?: Omit<Partial<JsxCheckOptions>, "root">;
   /** Omit to emit no SSR-boundary row: which directories are browser-only is a repository's own rule. */

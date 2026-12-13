@@ -2,7 +2,6 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 
 import type { FC } from "../../../render/jsx/types";
-import { Alert } from "../../../ui/core/alert";
 import { Badge } from "../../../ui/core/badge";
 import { Button } from "../../../ui/core/button";
 import { EmptyState } from "../../../ui/core/empty-state";
@@ -12,10 +11,12 @@ import { Input } from "../../../ui/core/input";
 import { Link } from "../../../ui/core/link";
 import { Pagination } from "../../../ui/core/pagination";
 import { Table } from "../../../ui/core/table";
-import { ClientStatusBadge } from "./client-views";
+import { ClientStatusBadge, FormRefusal, RefusalAlert } from "./client-views";
 import type { AuthIssuerAdminIcon, AuthIssuerFieldError, AuthIssuerMembersViewProps, AuthIssuerUserGrantsViewProps } from "./types";
 
 const MEMBER_EMAIL_ID = "field-email";
+
+const MEMBER_FIELDS: readonly string[] = ["email", "role"];
 
 interface MemberFieldProps {
   readonly name: "email" | "role";
@@ -62,6 +63,7 @@ export const AuthIssuerMembersView: FC<AuthIssuerMembersViewProps> = ({
         <h1 class='text-xl font-semibold text-foreground'>Who has access to {client.name}</h1>
         <ClientStatusBadge client={client} />
       </div>
+      <FormRefusal fieldError={fieldError} fields={MEMBER_FIELDS} icon={icon} />
       <Form
         action={routes.clients.addMember.href({ id })}
         csrfToken={csrfToken}
@@ -138,13 +140,7 @@ export const AuthIssuerUserGrantsView: FC<AuthIssuerUserGrantsViewProps> = ({
   return (
     <div class='mx-auto flex w-full max-w-4xl flex-col gap-6'>
       <h1 class='text-xl font-semibold text-foreground'>Access for {user.email}</h1>
-      {error === null ? null : (
-        <Alert tone='destructive' data-ref='issuer-grant-refusal'>
-          <AppIcon name='alert' class='size-4' />
-          <Alert.Title>That change was refused</Alert.Title>
-          <Alert.Description>{error}</Alert.Description>
-        </Alert>
-      )}
+      {error === null ? null : <RefusalAlert message={error} dataRef='issuer-grant-refusal' icon={AppIcon} />}
       {rows.length === 0 ? (
         <EmptyState>
           <EmptyState.Title level={2}>No apps registered yet</EmptyState.Title>

@@ -17,12 +17,32 @@ interface ApplyLock {
   startedAt: number;
 }
 
-function readLock(io: DbIo, path: string): ApplyLock | null {
+/** How long a takeover mutex may stand before it is cleared as left by a taker that crashed. @internal */
+export const APPLY_TAKEOVER_STALE_MS = 10_000;
+
+function parseLock(text: string): ApplyLock | null {
   try {
-    const parsed = JSON.parse(io.readText(path)) as Partial<ApplyLock>;
+    const parsed = JSON.parse(text) as Partial<ApplyLock>;
     if (typeof parsed.startedAt !== "number" || !Number.isFinite(parsed.startedAt)) return null;
     return { pid: typeof parsed.pid === "number" ? parsed.pid : 0, startedAt: parsed.startedAt };
   } catch {
+    return null;
+  }
+}
+
+function readLock(io: DbIo, path: string): ApplyLock | null {
+  try {
+    return parseLock(io.readText(path));
+  } catch {
+    return null;
+  }
+}
+
+function readTextOrNull(io: DbIo, path: string): string | null {
+  try {
+    return io.readText(path);
+  } catch (error) {
+    if (io.exists(path)) throw error;
     return null;
   }
 }
@@ -42,6 +62,40 @@ function heldBy(io: DbIo, path: string, fallback: number): string {
   return `unreadable lock, modified ${iso(io.mtime(path) ?? fallback)}`;
 }
 
+function judgeStale(io: DbIo, path: string, verb: string, now: number): string | null {
+  const text = readTextOrNull(io, path);
+  if (text === null) return null;
+  const held = parseLock(text);
+  if (held !== null && now - held.startedAt < APPLY_LOCK_TTL_MS) throw heldError(verb, path, `pid ${held.pid}, since ${iso(held.startedAt)}`);
+  if (held === null) {
+    // A lock that says nothing about itself is dated by the file; an absent one vanished between the read and this stat.
+    const modified = io.mtime(path);
+    if (modified !== null && now - modified < APPLY_LOCK_TTL_MS) throw heldError(verb, path, `unreadable lock, modified ${iso(modified)}`);
+  }
+  return text;
+}
+
+function takeMutex(io: DbIo, mutex: string, body: string, now: number): boolean {
+  if (io.createExclusive(mutex, body)) return true;
+  const modified = io.mtime(mutex);
+  if (modified !== null && now - modified < APPLY_TAKEOVER_STALE_MS) return false;
+  io.remove(mutex);
+  return io.createExclusive(mutex, body);
+}
+
+function takeOver(io: DbIo, path: string, verb: string, body: string, now: number): void {
+  const mutex = `${path}.takeover`;
+  // While the mutex stands, only its holder judges and replaces a stale lock, so of two takers at most one removes it.
+  if (!takeMutex(io, mutex, body, now)) throw heldError(verb, path, heldBy(io, path, now));
+  try {
+    const judged = judgeStale(io, path, verb, now);
+    if (judged !== null && readTextOrNull(io, path) === judged) io.remove(path);
+    if (!io.createExclusive(path, body)) throw heldError(verb, path, heldBy(io, path, now));
+  } finally {
+    if (readTextOrNull(io, mutex) === body) io.remove(mutex);
+  }
+}
+
 /** Claims the right to apply migrations against a home, returning the call that gives it back. @internal */
 export function acquireApplyLock(io: DbIo, home: Pick<Home, "dir">, verb = "apply"): () => void {
   const path = applyLockPath(home);
@@ -55,30 +109,6 @@ export function acquireApplyLock(io: DbIo, home: Pick<Home, "dir">, verb = "appl
   };
 
   io.mkdir(join(home.dir, ".forge"));
-  if (io.createExclusive(path, body)) return release;
-
-  const held = readLock(io, path);
-  if (held !== null && now - held.startedAt < APPLY_LOCK_TTL_MS) throw heldError(verb, path, `pid ${held.pid}, since ${iso(held.startedAt)}`);
-  if (held === null) {
-    // A lock that says nothing about itself is dated by the file; an absent one vanished between the read and this stat.
-    const modified = io.mtime(path);
-    if (modified !== null && now - modified < APPLY_LOCK_TTL_MS) throw heldError(verb, path, `unreadable lock, modified ${iso(modified)}`);
-  }
-
-  // A rename is atomic, so of two takers only one gets the stale file; the other finds it gone.
-  const stale = `${path}.${process.pid}.stale`;
-  try {
-    io.rename(path, stale);
-  } catch {
-    throw heldError(verb, path, heldBy(io, path, now));
-  }
-  const taken = readLock(io, stale);
-  if (taken !== null && (held === null || taken.startedAt !== held.startedAt)) {
-    io.createExclusive(path, io.readText(stale));
-    io.remove(stale);
-    throw heldError(verb, path, `pid ${taken.pid}, since ${iso(taken.startedAt)}`);
-  }
-  io.remove(stale);
-  if (io.createExclusive(path, body)) return release;
-  throw heldError(verb, path, heldBy(io, path, now));
+  if (!io.createExclusive(path, body)) takeOver(io, path, verb, body, now);
+  return release;
 }

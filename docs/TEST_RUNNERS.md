@@ -169,11 +169,16 @@ harness from the `chromium` project.
 unpublished, because publishing it would make `@playwright/test` a forge peer. The project runs a file's tests in one worker, so a file's tests
 share one Worker and files run side by side.
 
-**`serveWorker`'s `with` starts companion Workers in the same harness**, so a service binding naming one by its config `name` reaches it, as `with`
+**`serveWorker` serves `env.test` where the config declares it, and the top level otherwise**, so a workerd spec runs on the test phase's
+committed vars and bindings, as the browser set does under `forge cf dev --tests`. It passes the environment to wrangler rather than flattening the
+block itself, so wrangler's own inheritance decides the served Worker, its `<name>-test` name included; the harness's overrides are written into the
+served block. `tests/workerd/harness-phase.workerd.ts` holds it.
+
+**`serveWorker`'s `with` starts companion Workers in the same harness**, so a service binding naming one by its served name reaches it, as `with`
 in `.forge/settings.json` does for `forge cf dev`. Each companion is served from its own config with its own fixtures, `secrets` and `vars`;
 `entry`, `dev`, `compatibilityFlags` and `SITE_ORIGIN` are the primary's alone. `protocol` holds for every Worker of the harness, each companion's
 own `local_protocol` replaced: the Workers share one runtime, whose scheme follows whichever Worker reloaded last. The companions are fixed at the
-start, because wrangler refuses to change the Worker count of a started harness. `setVars` rebinds vars by Worker name and reloads every Worker on
+start, because wrangler refuses to change the Worker count of a started harness. `setVars` rebinds vars by served name and reloads every Worker on
 the storage it holds, which leaves each binding read before it stale. `tests/workerd/auth-central.workerd.ts` serves an auth host with two apps this
 way.
 
@@ -242,6 +247,10 @@ each connection exposes `<loopback>` explicitly, since a project's own `connectO
 names in the client, where the devbox answers every public name, so forge maps `localhost` and `*.localhost` to loopback in Node's lookup when
 the config module loads. Playwright loads the config in every worker; `globalSetup` reaches none, and `--host-resolver-rules` never reaches a
 remote browser. The wiring is in [`src/tooling/playwright/README.md`][playwright-local].
+
+**A run whose Workers reach each other over wrangler's dev registry passes `registry: true`,** because the default global registry keeps a
+killed run's entry naming a dead port, and a service binding resolves to it. The wiring is in
+[`src/tooling/playwright/README.md`][playwright-local].
 
 The canon's ruling on the spelling is [`TESTING.md`][t-apps-6d] §6d.
 
@@ -476,9 +485,9 @@ the script URL that the Turnstile controller loads, so it cannot drift from the 
 ### 7b. In-memory fakes — each refuses what the platform refuses
 
 <!-- rule:forge-testing-fake-not-mocked --> `Map`-backed fakes implement the real structural contracts — the `storage/*` bindings, `ASSETS`, and the
-`CacheStorage` that `attachPrecache` in `@y-core/forge/assets/client` fills — so interface drift breaks tests at compile time
-([`TESTING.md`][t-4a] §4a). Each fake, its seed and its recording surface are taught in `src/testing/README.md`; this section holds the
-behavior a fake shall keep.
+`CacheStorage` that `attachPrecache` in `@y-core/forge/assets/client` fills, and the rate-limit binding `security`'s limiter calls — so interface
+drift breaks tests at compile time ([`TESTING.md`][t-4a] §4a). Each fake, its seed and its recording surface are taught in `src/testing/README.md`;
+this section holds the behavior a fake shall keep.
 
 **The fakes refuse what the platform refuses**, because a fake that is green where the real binding throws certifies code that fails on deploy;
 `src/testing/fakes.test.ts` pins each refusal. **Do not "fix" a fake back to permissiveness** when a test fails against one — the test is telling
@@ -492,8 +501,10 @@ no row rolls the batch back with the error a real D1 raises, so the client's own
 The `rowsWritten` default is zero, so a guarded batch meant to commit shall say so. A guard behind a _non-write_ stays inert, mirroring a real
 `changes()`, which reads through to the last write; [`STORAGE_BINDINGS.md`][sb-1g] §1g calls that shape a bug, and the fake does not diagnose it.
 
-**`createFakeR2`'s etag is a content hash**, because a random one would make a conditional-request assertion unwritable. **`createFakeAssetsFetcher`
-looks up the extension table `storage/r2` keeps raw**, so `/sw.js` comes back as `text/javascript`, where `inferContentType` would downgrade it.
+**`createFakeR2`'s etag is a content hash**, because a random one would make a conditional-request assertion unwritable. **`createFakeRateLimit`
+counts a key in fixed windows aligned to the injected clock and does not count an over-limit call**, as the binding does, so a test crosses a window
+by moving the clock. **`createFakeAssetsFetcher` looks up the extension table `storage/r2` keeps raw**, so `/sw.js` comes back as `text/javascript`,
+where `inferContentType` would downgrade it.
 
 **`createFakeAuthBackChannel` refuses as the auth host's back channel does.** It checks credentials first, so a wrong client id or secret is
 `invalid_client` before a code is spent; input the host's schemas reject is `invalid_request`; a code is single-use, spent even by a failed

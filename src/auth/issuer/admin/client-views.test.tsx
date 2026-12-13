@@ -3,12 +3,12 @@
 
 import { describe, expect, it } from "bun:test";
 
-import { findElement, findElements, findTags, readAttribute, readAttributes, readInnerMarkup } from "../../../testing/markup";
+import { findElement, findElements, findTags, readAttribute, readAttributes, readAttributeValues, readInnerMarkup } from "../../../testing/markup";
 import { render } from "../../../testing/render";
 import { createFakeAuthIcon, HOSTILE_TEXT, HOSTILE_TEXT_ESCAPED } from "../../web/web.fixture";
 import type { AuthClientEvent, AuthClientEventAction } from "../types";
 import { adminRoutes, NOTES } from "./admin.fixture";
-import { AuthIssuerClientNewView, AuthIssuerClientSecretView, AuthIssuerClientsView, AuthIssuerClientView } from "./client-views";
+import { AuthIssuerClientNewView, AuthIssuerClientSecretView, AuthIssuerClientsView, AuthIssuerClientView, FormRefusal } from "./client-views";
 import type { AuthIssuerClientHistoryEntry } from "./types";
 import {
   BADGE_SUCCESS,
@@ -453,6 +453,95 @@ describe("the access fields", () => {
       roleInvalid: null,
       roleError: "",
     });
+  });
+});
+
+describe("FormRefusal", () => {
+  it("shows a refusal naming no listed field in a destructive alert, escaping its words", async () => {
+    expect(await render(<FormRefusal fieldError={{ field: "", message: HOSTILE_TEXT }} fields={["email"]} icon={createFakeAuthIcon()} />)).toBe(
+      `<div data-slot="alert" data-tone="destructive" data-appearance="soft" class="relative grid gap-1.5 rounded-box border-field py-3 ps-4 pe-4 text-sm [--tone:var(--color-destructive)] [--tone-fg:var(--color-destructive-foreground)] [--tone-text:var(--color-destructive-text)] [--tone-soft:var(--color-status-danger-subtle)] [--tone-soft-fg:var(--color-status-danger-subtle-foreground)] [--tone-soft-border:var(--color-status-danger-border)] border-(--tone-soft-border) bg-(--tone-soft) text-(--tone-soft-fg) [--focus-ring:var(--color-ring)]" data-ref="issuer-form-refusal">` +
+        `<div data-slot="alert-title" class="leading-none font-medium tracking-tight">That change was refused</div>` +
+        `<div data-slot="alert-description" class="text-sm leading-relaxed text-pretty">${HOSTILE_TEXT_ESCAPED}</div></div>`,
+    );
+  });
+
+  it.each([
+    { name: "no refusal", fieldError: null },
+    { name: "a refusal naming a listed field", fieldError: { field: "email", message: "Bad address." } },
+  ])("renders nothing for $name", async ({ fieldError }) => {
+    expect(await render(<FormRefusal fieldError={fieldError} fields={["email", "role"]} icon={createFakeAuthIcon()} />)).toBe("");
+  });
+});
+
+describe("where each page shows a refusal", () => {
+  const MESSAGE = "Refused here.";
+
+  function placementOf(html: string) {
+    return {
+      alerts: findElements(html, "div", 'data-ref="issuer-form-refusal"').map((alert) =>
+        readInnerMarkup(findElement(alert, "div", 'data-slot="alert-description"')),
+      ),
+      besideFields: readAttributeValues(html, "id", 'data-slot="field-error"'),
+    };
+  }
+
+  function newPage(field: string) {
+    const values = { name: "", slug: "", redirectUris: "", postLogoutUris: "", ...INVITE };
+    return render(
+      <AuthIssuerClientNewView
+        values={values}
+        fieldError={{ field, message: MESSAGE }}
+        csrfToken='t-create'
+        routes={adminRoutes}
+        icon={createFakeAuthIcon()}
+      />,
+    );
+  }
+
+  function clientPage(field: string) {
+    return render(
+      <AuthIssuerClientView
+        client={NOTES}
+        values={{ redirectUris: "", postLogoutUris: "" }}
+        access={INVITE}
+        previousSecretLive={false}
+        fieldError={{ field, message: MESSAGE }}
+        tokens={TOKENS}
+        history={[]}
+        historyCursor={null}
+        routes={adminRoutes}
+        icon={createFakeAuthIcon()}
+      />,
+    );
+  }
+
+  it.each(["name", "slug", "redirect_uris", "post_logout_uris", "access_policy", "default_role"])(
+    "shows a refusal of %s beside it on the registration form, and no form-level alert",
+    async (field) => {
+      expect(placementOf(await newPage(field))).toEqual({ alerts: [], besideFields: [`field-${field}-error`] });
+    },
+  );
+
+  it.each(["redirect_uris", "post_logout_uris", "access_policy", "default_role"])(
+    "shows a refusal of %s beside it on the app's page, and no form-level alert",
+    async (field) => {
+      expect(placementOf(await clientPage(field))).toEqual({ alerts: [], besideFields: [`field-${field}-error`] });
+    },
+  );
+
+  it.each([
+    { name: "an oversized body, naming no field", field: "" },
+    { name: "a field the form never declared", field: "nickname" },
+    { name: "a field only the registration form declares", field: "slug" },
+  ])("shows $name in one alert on the app's page, beside no field", async ({ field }) => {
+    expect(placementOf(await clientPage(field))).toEqual({ alerts: [MESSAGE], besideFields: [] });
+  });
+
+  it.each([
+    { name: "an oversized body, naming no field", field: "" },
+    { name: "a field the form never declared", field: "nickname" },
+  ])("shows $name in one alert on the registration form, beside no field", async ({ field }) => {
+    expect(placementOf(await newPage(field))).toEqual({ alerts: [MESSAGE], besideFields: [] });
   });
 });
 

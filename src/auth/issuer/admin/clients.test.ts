@@ -51,6 +51,17 @@ function errorOf(html: string, field: string): string {
   return readInnerMarkup(findElement(html, "p", `id="field-${field}-error"`));
 }
 
+function formRefusalsOf(html: string): string[][] {
+  return findElements(html, "div", 'data-ref="issuer-form-refusal"').map((alert) => [
+    readInnerMarkup(findElement(alert, "div", 'data-slot="alert-title"')),
+    readInnerMarkup(findElement(alert, "div", 'data-slot="alert-description"')),
+  ]);
+}
+
+function fieldErrorsOf(html: string): string[] {
+  return findElements(html, "p", 'data-slot="field-error"').map((error) => readInnerMarkup(error));
+}
+
 function valueOf(html: string, field: string): string {
   return readInnerMarkup(findElement(html, "textarea", `name="${field}"`));
 }
@@ -327,7 +338,7 @@ describe("the app page's writes", () => {
   it("refuses a status the form never offers with 422, changing nothing", async () => {
     const { browser, stores } = await signedIn();
     const res = await browser.submit(clients.show.href({ id }), clients.status.href({ id }), { status: "deleted" });
-    expect([res.status, stores.clientRows.get(id)]).toEqual([422, NOTES]);
+    expect([res.status, await res.text(), stores.clientRows.get(id)]).toEqual([422, AUTH_ISSUER_FORM_REFUSAL, NOTES]);
   });
 
   it("opens an invite app to anyone with an account in the role typed, and returns to the app's page", async () => {
@@ -668,15 +679,15 @@ describe("options.views on the app pages", () => {
 });
 
 describe("a body over the auth form cap sent with a header CSRF token", () => {
-  const FIELD_ERROR = { field: "", message: AUTH_ISSUER_FORM_REFUSAL };
+  const FIELD_ERROR = { field: "", message: "That form was too large to read. Please try again." };
 
   it("refuses the status form with 413 and the form refusal, changing no row", async () => {
     const { browser, stores } = await signedIn();
     const res = await browser.postSizedWithHeaderToken(clients.status.href({ id }), { status: "disabled" });
-    expect([res.status, await res.text(), stores.clientRows.get(id)]).toEqual([413, AUTH_ISSUER_FORM_REFUSAL, NOTES]);
+    expect([res.status, await res.text(), stores.clientRows.get(id)]).toEqual([413, "That form was too large to read. Please try again.", NOTES]);
   });
 
-  it("hands clientNew empty values and the form refusal under 413, registering nothing", async () => {
+  it("hands clientNew empty values and the too-large refusal under 413, registering nothing", async () => {
     const page = recordingView<AuthIssuerClientNewViewProps>();
     const served = await serveWithAndWithout({ clientNew: page.View }, (browser) => browser.postSizedWithHeaderToken(clients.create.href(), TASKS));
     expect({ head: served.own.head, body: served.own.body, seen: page.seen, stored: served.stores.clientRows.size }).toStrictEqual({
@@ -709,7 +720,7 @@ describe("a body over the auth form cap sent with a header CSRF token", () => {
       values: LISTED,
       access: { accessPolicy: "", defaultRole: "" },
     },
-  ])("hands client the form refusal for $name under 413, changing no row", async ({ drive, values, access }) => {
+  ])("hands client the too-large refusal for $name under 413, changing no row", async ({ drive, values, access }) => {
     const page = recordingView<AuthIssuerClientViewProps>();
     const served = await serveWithAndWithout({ client: page.View }, drive);
     const token = expect.any(String);
@@ -734,10 +745,99 @@ describe("a body over the auth form cap sent with a header CSRF token", () => {
     });
   });
 
+  it.each([
+    {
+      name: "the registration form",
+      page: () => createFakeIssuerAdminStores([]),
+      drive: (b: Browser) => b.postSizedWithHeaderToken(clients.create.href(), TASKS),
+    },
+    {
+      name: "the address form",
+      page: () => createFakeIssuerAdminStores(),
+      drive: (b: Browser) =>
+        b.postSizedWithHeaderToken(clients.uris.href({ id }), { redirect_uris: "https://notes.example.test/cb", post_logout_uris: "" }),
+    },
+    {
+      name: "the access form",
+      page: () => createFakeIssuerAdminStores(),
+      drive: (b: Browser) => b.postSizedWithHeaderToken(clients.access.href({ id }), { access_policy: "open", default_role: "member" }),
+    },
+  ])("shows the too-large refusal on the default page above $name under 413, beside no field", async ({ page, drive }) => {
+    const { browser } = await signedIn(page());
+    const res = await drive(browser);
+    const html = await res.text();
+    expect([res.status, formRefusalsOf(html), fieldErrorsOf(html)]).toEqual([
+      413,
+      [["That change was refused", "That form was too large to read. Please try again."]],
+      [],
+    ]);
+  });
+
   it("accepts a status body exactly at the cap", async () => {
     const { browser, stores } = await signedIn();
     const res = await browser.postSizedWithHeaderToken(clients.status.href({ id }), { status: "disabled" }, AUTH_FORM_MAX_BYTES);
     expect([res.status, stores.clientRows.get(id)?.disabledAt !== null]).toEqual([303, true]);
+  });
+});
+
+describe("a submission naming a field its form never declared", () => {
+  it.each([
+    {
+      name: "the registration form",
+      page: clients.new.href(),
+      action: clients.create.href(),
+      typed: { ...TASKS, nickname: "Ada" },
+      stores: () => createFakeIssuerAdminStores([]),
+    },
+    {
+      name: "the address form",
+      page: clients.show.href({ id }),
+      action: clients.uris.href({ id }),
+      typed: { redirect_uris: "https://notes.example.test/cb", post_logout_uris: "", nickname: "Ada" },
+      stores: () => createFakeIssuerAdminStores(),
+    },
+    {
+      name: "the access form",
+      page: clients.show.href({ id }),
+      action: clients.access.href({ id }),
+      typed: { access_policy: "open", default_role: "member", nickname: "Ada" },
+      stores: () => createFakeIssuerAdminStores(),
+    },
+    {
+      name: "the address form, naming the registration form's slug",
+      page: clients.show.href({ id }),
+      action: clients.uris.href({ id }),
+      typed: { redirect_uris: "https://notes.example.test/cb", post_logout_uris: "", slug: "Not A Slug" },
+      stores: () => createFakeIssuerAdminStores(),
+    },
+    {
+      name: "the address form, naming the access form's access_policy",
+      page: clients.show.href({ id }),
+      action: clients.uris.href({ id }),
+      typed: { redirect_uris: "https://notes.example.test/cb", post_logout_uris: "", access_policy: "nobody" },
+      stores: () => createFakeIssuerAdminStores(),
+    },
+  ])(
+    "shows the form refusal on the default page above $name under 422, beside no field, changing no row",
+    async ({ page, action, typed, stores }) => {
+      const mounted = await signedIn(stores());
+      const before = [...mounted.stores.clientRows.values()];
+      const res = await mounted.browser.submit(page, action, typed);
+      const html = await res.text();
+      expect([res.status, formRefusalsOf(html), fieldErrorsOf(html), [...mounted.stores.clientRows.values()]]).toEqual([
+        422,
+        [["That change was refused", "We could not read that form. Reload the page and try again."]],
+        [],
+        before,
+      ]);
+    },
+  );
+
+  it("shows a refusal on a declared field beside that field alone, with no form-level alert", async () => {
+    const { browser } = await signedIn();
+    const res = await browser.submit(clients.show.href({ id }), clients.access.href({ id }), { access_policy: "open", default_role: "" });
+    const html = await res.text();
+    expect([res.status, formRefusalsOf(html), fieldErrorsOf(html)]).toEqual([422, [], [AUTH_ISSUER_FIELD_REFUSALS.default_role]]);
   });
 });
 

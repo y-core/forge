@@ -501,8 +501,11 @@ function freshStepUpMaxAge(operation: string, options: Pick<AuthEnrollmentGuardO
 // Only a state-changing request is held to it: reading the page that offers the action is not the
 // action, and gating the `GET` would leave a visitor unable to reach the form that clears the demand.
 /** Demands a step-up inside the window on every state-changing request. @public */
-export function requireFreshStepUp(options: Pick<AuthEnrollmentGuardOptions, "stepUpPath" | "freshStepUpMaxAgeMs" | "medium" | "now">): Middleware {
+export function requireFreshStepUp(
+  options: Pick<AuthEnrollmentGuardOptions, "stepUpPath" | "freshStepUpMaxAgeMs" | "medium" | "now" | "returnParam">,
+): Middleware {
   const maxAgeMs = freshStepUpMaxAge("requireFreshStepUp", options);
+  const returnParam = options.returnParam ?? "next";
 
   return (context, next) => {
     const fresh: AuthStepUpWindow = { maxAgeMs: maxAgeMs ?? undefined, now: guardNow(options) };
@@ -516,7 +519,7 @@ export function requireFreshStepUp(options: Pick<AuthEnrollmentGuardOptions, "st
     if (stepUpHolds(identity.stepUpAt, fresh.maxAgeMs, fresh.now)) return next();
 
     // 303 always: this is a mutation, and a 302 would have the browser replay it at the step-up page.
-    return refuse(options.medium, AUTH_STEP_UP_STALE, 403, () => createAuthRedirect(context, options.stepUpPath));
+    return refuse(options.medium, AUTH_STEP_UP_STALE, 403, () => createAuthRedirect(context, withReturn(context, options.stepUpPath, returnParam)));
   };
 }
 

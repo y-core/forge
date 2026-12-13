@@ -31,11 +31,11 @@ declare module "node:process" {
   export interface Process {
     argv: string[];
     exitCode?: number;
-    readonly pid: number;
     readonly stderr: StdioStream;
     chdir(directory: string): void;
-    kill(pid: number, signal: string | number): void;
+    on(event: string, listener: () => void): void;
     off(event: string, listener: () => void): void;
+    listenerCount(event: string): number;
   }
 }
 
@@ -305,6 +305,16 @@ declare module "node:https" {
 declare module "node:os" {
   export function homedir(): string;
   export function hostname(): string;
+}
+
+declare module "node:worker_threads" {
+  export const isMainThread: boolean;
+  export const workerData: unknown;
+  export class Worker {
+    constructor(filename: URL | string, options?: { workerData?: unknown });
+    terminate(): Promise<number>;
+    unref(): void;
+  }
 }
 
 declare module "node:vm" {

@@ -151,10 +151,12 @@ declare module "node:process" {
     readonly env: Record<string, string | undefined>;
     readonly argv: readonly string[];
     readonly execPath: string;
+    readonly pid: number;
     readonly stdin: StdioStream;
     readonly stdout: StdioStream;
     cwd(): string;
     exit(code?: number): never;
+    kill(pid: number, signal?: string | number): true;
     once(event: string, listener: () => void): void;
   }
   const process: Process;

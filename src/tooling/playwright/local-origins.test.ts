@@ -1,26 +1,54 @@
 import { describe, expect, it } from "bun:test";
 
 import { enableLocalOriginsWith } from "./local-origins";
-import type { LocalOrigin, LocalOriginNetwork, PlaywrightEnv } from "./types";
+import type { LocalOrigin, LocalOriginNetwork, LocalOriginsOptions, PlaywrightEnv } from "./types";
 
 const ENDPOINT = "ws://playwright.test:3000/";
 const COMPAT = "ws://compat.test:3000/";
 const PRIMARY = { PW_TEST_CONNECT_WS_ENDPOINT: ENDPOINT, PLAYWRIGHT_SERVER_MAX_CLIENTS: "6" };
 
-function enable(env: PlaywrightEnv, origins: readonly LocalOrigin[] = []): { network: LocalOriginNetwork; installs: number } {
-  let installs = 0;
-  const network = enableLocalOriginsWith(env, origins, () => void installs++);
-  return { network, installs };
+const REGISTRY = "/tmp/registry-1";
+
+interface Effects {
+  readonly counts: { installs: number; claims: number };
+  readonly install: () => void;
+  readonly claimRegistry: () => string;
 }
 
-function refusal(env: PlaywrightEnv, origins: readonly LocalOrigin[]): { message: string; installs: number } {
-  let installs = 0;
+function countingEffects(): Effects {
+  const counts = { installs: 0, claims: 0 };
+  return {
+    counts,
+    install: () => void counts.installs++,
+    claimRegistry: () => {
+      counts.claims++;
+      return REGISTRY;
+    },
+  };
+}
+
+function enable(
+  env: PlaywrightEnv,
+  origins: readonly LocalOrigin[] = [],
+  options: LocalOriginsOptions = {},
+): { network: LocalOriginNetwork; installs: number; claims: number } {
+  const effects = countingEffects();
+  const network = enableLocalOriginsWith(env, origins, options, effects);
+  return { network, ...effects.counts };
+}
+
+function refusal(
+  env: PlaywrightEnv,
+  origins: readonly LocalOrigin[],
+  options: LocalOriginsOptions = {},
+): { message: string; installs: number; claims: number } {
+  const effects = countingEffects();
   try {
-    enableLocalOriginsWith(env, origins, () => void installs++);
+    enableLocalOriginsWith(env, origins, options, effects);
   } catch (error) {
-    return { message: error instanceof Error ? error.message : String(error), installs };
+    return { message: error instanceof Error ? error.message : String(error), ...effects.counts };
   }
-  return { message: "did not throw", installs };
+  return { message: "did not throw", ...effects.counts };
 }
 
 const notLocal = (origin: string): string =>
@@ -56,6 +84,7 @@ describe("enableLocalOriginsWith — the primary connection", () => {
     expect(refusal({ PLAYWRIGHT_SERVER_MAX_CLIENTS: "6" }, [])).toEqual({
       message: "PW_TEST_CONNECT_WS_ENDPOINT is unset; set it to the Playwright container's ws:// URL",
       installs: 0,
+      claims: 0,
     });
   });
 });
@@ -111,7 +140,44 @@ describe("enableLocalOriginsWith — the web servers", () => {
     expect(enable(PRIMARY, [])).toEqual({
       network: { connectOptions: { wsEndpoint: ENDPOINT, exposeNetwork: "<loopback>" }, compat: undefined, webServer: [] },
       installs: 1,
+      claims: 0,
     });
+  });
+
+  it("carries an origin's env to its server and adds no env to one without", () => {
+    const origins: LocalOrigin[] = [
+      { origin: "https://app.localhost:8790", command: "a", env: { A: "1" } },
+      { origin: "https://auth.localhost:8791", command: "b" },
+    ];
+    expect(enable(PRIMARY, origins).network.webServer).toEqual([
+      { command: "a", port: 8790, env: { A: "1" } },
+      { command: "b", port: 8791 },
+    ]);
+  });
+
+  it("claims no registry and sets no WRANGLER_REGISTRY_PATH without `registry`", () => {
+    const { network, claims } = enable(PRIMARY, [{ origin: "https://app.localhost:8790", command: "a" }], { registry: false });
+    expect([network.webServer, claims]).toEqual([[{ command: "a", port: 8790 }], 0]);
+  });
+
+  it("claims one registry with `registry` and sets it on every server, over each origin's env", () => {
+    const origins: LocalOrigin[] = [
+      { origin: "https://app.localhost:8790", command: "a", env: { A: "1" } },
+      { origin: "https://auth.localhost:8791", command: "b", cwd: "../auth" },
+    ];
+    const { network, claims } = enable(PRIMARY, origins, { registry: true });
+    expect([network.webServer, claims]).toEqual([
+      [
+        { command: "a", port: 8790, env: { A: "1", WRANGLER_REGISTRY_PATH: REGISTRY } },
+        { command: "b", port: 8791, cwd: "../auth", env: { WRANGLER_REGISTRY_PATH: REGISTRY } },
+      ],
+      1,
+    ]);
+  });
+
+  it("claims no registry with `registry` and no origins", () => {
+    const { network, installs, claims } = enable(PRIMARY, [], { registry: true });
+    expect([network.webServer, installs, claims]).toEqual([[], 1, 0]);
   });
 });
 
@@ -130,7 +196,7 @@ describe("enableLocalOriginsWith — an origin it refuses", () => {
   ];
   for (const { name, origin } of refused) {
     it(`throws naming ${origin}, ${name}, installing nothing`, () => {
-      expect(refusal(PRIMARY, [{ origin, command: "x" }])).toEqual({ message: notLocal(origin), installs: 0 });
+      expect(refusal(PRIMARY, [{ origin, command: "x" }])).toEqual({ message: notLocal(origin), installs: 0, claims: 0 });
     });
   }
 
@@ -142,6 +208,7 @@ describe("enableLocalOriginsWith — an origin it refuses", () => {
     expect(refusal(PRIMARY, origins)).toEqual({
       message: "`https://app.localhost:8791` repeats the host `app.localhost`: give each Worker its own host",
       installs: 0,
+      claims: 0,
     });
   });
 
@@ -153,6 +220,29 @@ describe("enableLocalOriginsWith — an origin it refuses", () => {
     expect(refusal(PRIMARY, origins)).toEqual({
       message: "`https://auth.localhost:8790` repeats the port 8790: give each Worker its own port",
       installs: 0,
+      claims: 0,
     });
+  });
+
+  it("throws with `registry` naming an origin whose env sets WRANGLER_REGISTRY_PATH, installing and claiming nothing", () => {
+    const origins: LocalOrigin[] = [
+      { origin: "https://auth.localhost:8791", command: "b" },
+      { origin: "https://app.localhost:8790", command: "a", env: { WRANGLER_REGISTRY_PATH: "/elsewhere" } },
+    ];
+    expect(refusal(PRIMARY, origins, { registry: true })).toEqual({
+      message: "`https://app.localhost:8790` sets WRANGLER_REGISTRY_PATH in its `env`, which `registry` sets for every server: drop one",
+      installs: 0,
+      claims: 0,
+    });
+  });
+
+  it("passes an origin's own WRANGLER_REGISTRY_PATH through without `registry`", () => {
+    const origins: LocalOrigin[] = [{ origin: "https://app.localhost:8790", command: "a", env: { WRANGLER_REGISTRY_PATH: "/elsewhere" } }];
+    expect(enable(PRIMARY, origins).network.webServer).toEqual([{ command: "a", port: 8790, env: { WRANGLER_REGISTRY_PATH: "/elsewhere" } }]);
+  });
+
+  it("claims nothing with `registry` for an origin it refuses as not local", () => {
+    const origin = "https://app.example.test:8790";
+    expect(refusal(PRIMARY, [{ origin, command: "x" }], { registry: true })).toEqual({ message: notLocal(origin), installs: 0, claims: 0 });
   });
 });

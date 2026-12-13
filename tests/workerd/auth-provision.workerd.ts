@@ -153,7 +153,7 @@ test("provisions a client, a TOTP account and its grant through forge auth --tes
     ),
   ).toBe(false);
 
-  const browser = fleetBrowser(fleet.harness, HOSTS);
+  const browser = fleetBrowser(fleet, HOSTS);
   const [name, value] = (await issuerSessionCookie(issuerEnv, ISSUER, userId)).split("=") as [string, string];
   browser.jar(new URL(ISSUER).host).set(name, value);
 

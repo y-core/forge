@@ -53,9 +53,18 @@ const pages = route("/", {
   popup: get("/popup"),
   compose: get("/compose"),
   composeSubmit: post("/compose"),
+  htmx: get("/htmx"),
+  htmxNotes: get("/htmx/notes"),
 });
 
 const POPUP_CLIENT_SCRIPT = "/popup-client.js";
+const HTMX_CLIENT_SCRIPT = "/htmx-client.js";
+
+/** The id of the element `/htmx`'s requests swap into. */
+export const HTMX_TARGET_ID = "notes-target";
+
+/** The markup `/htmx`'s swap target holds as served. */
+export const HTMX_TARGET_MARKUP = "<p>Nothing loaded yet.</p>";
 
 function attributes(record: Readonly<Record<string, string>>): string {
   return Object.entries(record)
@@ -74,6 +83,18 @@ function popupPage(markup: AuthRelyingSigninPopupMarkup, nonce: string): string 
   </dialog>
 </div>
 <script type="module" src="${POPUP_CLIENT_SCRIPT}" nonce="${nonce}"></script>
+</body></html>`;
+}
+
+function htmxPage(csrfToken: string, nonce: string): string {
+  return `<!DOCTYPE html><html lang="en"><head><title>Notes</title></head><body>
+<section id="${HTMX_TARGET_ID}">${HTMX_TARGET_MARKUP}</section>
+<button type="button" hx-get="${pages.htmxNotes.href()}" hx-target="#${HTMX_TARGET_ID}">Load notes</button>
+<form hx-post="${pages.composeSubmit.href()}" hx-target="#${HTMX_TARGET_ID}">
+  <input type="hidden" name="${CSRF_FIELD_DEFAULT}" value="${escapeHtml(csrfToken)}">
+  <button>Save over htmx</button>
+</form>
+<script type="module" src="${HTMX_CLIENT_SCRIPT}" nonce="${nonce}"></script>
 </body></html>`;
 }
 
@@ -119,7 +140,7 @@ export function createNotesRelying(env: AppEnv): AuthRelyingKit<AppEnv> {
   });
 }
 
-/** A central-mode app: the sign-in routes under `/auth`, `/notes` and `/account` for any granted user, `/admin` for the `admin` role, `/popup` signing in through a popup, and `/compose` posting to a route that owes sign-in and a fresh step-up. */
+/** A central-mode app: the sign-in routes under `/auth`, `/notes` and `/account` for any granted user, `/admin` for the `admin` role, `/popup` signing in through a popup, `/compose` posting to a route that owes sign-in and a fresh step-up, and `/htmx` sending both requests over htmx. */
 export function createRelyingApp(env: AppEnv): Forge<AppEnv> {
   const relying = createNotesRelying(env);
   const app = new Forge<AppEnv>();
@@ -131,7 +152,11 @@ export function createRelyingApp(env: AppEnv): Forge<AppEnv> {
     session: createAnonymousSession<AppEnv>({ ring: appRing, storage: "cookie" }),
     csrf: { ring: appRing, subject: "session" },
     guards: [
-      { paths: [pages.composeSubmit.pattern.source], origin: { allowedOrigins: (c) => [c.url.origin] }, csrfCovers: [pages.compose.href()] },
+      {
+        paths: [pages.composeSubmit.pattern.source],
+        origin: { allowedOrigins: (c) => [c.url.origin] },
+        csrfCovers: [pages.compose.href(), pages.htmx.href()],
+      },
     ],
     contributions: [limiterContribution, relying.contribution],
   });
@@ -157,6 +182,14 @@ export function createRelyingApp(env: AppEnv): Forge<AppEnv> {
     const token = await issueCsrfToken(context, pages.composeSubmit.href());
     const form = `<form method="post" action="${pages.composeSubmit.href()}"><input type="hidden" name="${CSRF_FIELD_DEFAULT}" value="${token}"><button>Save</button></form>`;
     return new Response(form, { headers: { "content-type": "text/html; charset=utf-8" } });
+  });
+  app.map(pages.htmx, async (context) => {
+    const token = await issueCsrfToken(context, pages.composeSubmit.href());
+    return new Response(htmxPage(token, getNonce(context)), { headers: { "content-type": "text/html; charset=utf-8" } });
+  });
+  app.map(pages.htmxNotes, {
+    middleware: [signedIn],
+    handler: () => new Response("<p>Your notes.</p>", { headers: { "content-type": "text/html; charset=utf-8" } }),
   });
   app.map(pages.composeSubmit, {
     middleware: [signedIn, requireFreshStepUp({ stepUpPath: authRoutes.stepUp.href(), freshStepUpMaxAgeMs: AUTH_FRESH_STEP_UP_MS })],

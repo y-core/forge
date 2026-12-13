@@ -567,11 +567,11 @@ guard answers in that medium is [`AUTH_MOUNTING.md`][am-2] §2.
 redirect — answers an htmx request with a 204 carrying `HX-Redirect`, so htmx loads the page rather than swapping it into the target. Your htmx
 forms and links need nothing extra.
 
-**After sign-in, an owed step-up or an owed enrollment, the guards return the visitor to the page they were on.** `requireAuth` and
-`requireEnrollment` record that page in the `next` parameter of the sign-in, verify or enrollment URL, or under `AuthWebOptions.returnParam`, which
-`createAuthGuards` reads from the `web` option you pass it, the same options the pages are registered with. Verify, each enrollment page and the
-recovery codes page carry it onward, and `requirePendingEnrollment` hands on the one its page was given. A `next` on another origin is dropped at
-every hop:
+**After sign-in, an owed or stale step-up or an owed enrollment, the guards return the visitor to the page they were on.** `requireAuth`,
+`requireEnrollment` and `requireFreshStepUp` record that page in the `next` parameter of the sign-in, verify or enrollment URL, or under
+`AuthWebOptions.returnParam`, which `createAuthGuards` reads from the `web` option you pass it, the same options the pages are registered with.
+Verify, each enrollment page and the recovery codes page carry it onward, and `requirePendingEnrollment` hands on the one its page was given. A
+`next` on another origin is dropped at every hop:
 
 - An htmx request records the page named by its `HX-Current-URL` header, whatever its method, so a visitor whose session expired mid-save lands
   back on the page holding the form. A header on another origin, or no header, records nothing.

@@ -41,6 +41,7 @@ export interface LocalOrigin {
   readonly origin: string;
   readonly command: string;
   readonly cwd?: string;
+  readonly env?: Readonly<Record<string, string>>;
 }
 
 /** A Playwright `webServer` entry starting one local origin's Worker. @public */
@@ -48,6 +49,12 @@ export interface LocalWebServer {
   readonly command: string;
   readonly port: number;
   readonly cwd?: string;
+  readonly env?: Readonly<Record<string, string>>;
+}
+
+/** Options for `enableLocalOrigins`. @public */
+export interface LocalOriginsOptions {
+  readonly registry?: boolean;
 }
 
 /** What `enableLocalOrigins` returns: the connections that tunnel loopback back from the remote browsers, and a `webServer` per origin. @public */

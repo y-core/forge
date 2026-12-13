@@ -79,6 +79,13 @@ export interface FakeKVOptions {
   now?: () => number;
 }
 
+/** Options for `createFakeRateLimit`. @public */
+export interface FakeRateLimitOptions {
+  limit: number;
+  period: 10 | 60;
+  now?: () => number;
+}
+
 /** Options for `createFakeCacheStorage`. @public */
 export interface FakeCacheStorageOptions {
   /** Answers every request `addAll` makes; omitted, the network is unreachable and `addAll` rejects. */
@@ -177,4 +184,17 @@ export interface TestAuthClientInput extends Omit<AuthClientInput, "secretHash">
 export interface TestAuthClient {
   readonly id: string;
   readonly secret: string;
+}
+
+/** The part of a harness the generation probe reads: each served Worker's bindings, by served name. @internal */
+export interface GenerationProbeTarget {
+  getWorker(name: string): { getEnv(): Promise<Record<string, unknown>> };
+}
+
+/** How long the generation probe waits for every Worker, how often it reads them, and the clock it does both by: `Date.now` and a `setTimeout` promise where unset. @internal */
+export interface GenerationProbeOptions {
+  timeoutMs?: number;
+  intervalMs?: number;
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
 }

@@ -108,8 +108,10 @@ forge db migrate --tests                # the state `forge cf dev --tests` serve
 **`--tests` applies to the tests profile's state directory**, the local database `forge cf dev --tests` serves and clears when it starts, so a
 browser suite's setup migrates the database its server reads and leaves the dev state alone. It opens the D1 entry `env.test` binds, with no
 fallback to the top level, so it refuses a wrangler config that does not declare `env.test`, and any `--env` other than `test`. It takes
-`--target local` only, as `--env test` does, since only `forge cf dev --tests` serves `env.test`, and `--rehearse` refuses it
-([`DATABASE_MANAGEMENT.md`][dm-2] §2).
+`--target local` only, and `--rehearse` refuses it ([`DATABASE_MANAGEMENT.md`][dm-2] §2).
+
+**`--env dev` and `--env test` refuse `remote` and `preview`** before any request, since only `forge cf dev` serves `env.dev` and only
+`forge cf dev --tests` serves `env.test`. The refusal names the local target to use instead.
 
 What each lint rule refuses is [`DATABASE_MANAGEMENT.md`][dm-5] §5. After lint, the analysis refuses a drop or rename that the file's own lines
 do not approve, on every target ([§9b][dm-9b]).

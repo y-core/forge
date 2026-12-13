@@ -50,7 +50,7 @@ runs on Workers. `src/tooling/` is the build-time exception.
 | Adding… | Goes to | Recipe |
 | --- | --- | --- |
 | Authentication, permissions, API-key lifecycle | `auth` — identity is application-layer, never `security` | `NAMESPACES.md` §5h |
-| CORS, webhook signature verification | `security` — transport-layer hardening only | `NAMESPACES.md` §5a, §5l |
+| CORS, webhook or Web Bot Auth signature verification | `security` — transport-layer hardening only | `NAMESPACES.md` §5a, §5l, §5p |
 | SSR component | `ui/core` (markup only) | `NAMESPACES.md` §5b, `UI_SSR_COMPONENTS.md` |
 | Browser controller, signal, lazy resource | `ui/client` — never imported from Worker code | `NAMESPACES.md` §5f |
 | A third pipeline builder beyond `definePage`/`defineAction` | a new `handler` namespace holding all of them | `NAMESPACES.md` §5c |

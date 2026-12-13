@@ -39,15 +39,19 @@ const brief = (rows: { binding: string; action: string; detail?: string | undefi
 
 describe("reconcileD1Environments()", () => {
   const TEST_ENV = { test: { d1_databases: [{ binding: "DB", database_name: "app-db-test", database_id: "app-db-test-local" }] } };
+  const DEV_ENV = { dev: { d1_databases: [{ binding: "DB", database_name: "app-db-dev", database_id: "app-db-dev-local" }] } };
 
-  it("never lists the account for env.test, nor rewrites its database_id, on --commit", async () => {
+  it.each([
+    { local: "test", env: TEST_ENV },
+    { local: "dev", env: DEV_ENV },
+  ])("never lists the account for env.$local, nor rewrites its database_id, on --commit", async ({ env }) => {
     let listed = 0;
     const counting: typeof globalThis.fetch = async (input, init) => {
       listed += 1;
       return account()(input, init);
     };
-    const pass = await reconcileD1Environments(config(TEST_ENV), ctx(false, counting));
-    expect([listed, pass.results, pass.config.env]).toEqual([0, [], TEST_ENV]);
+    const pass = await reconcileD1Environments(config(env), ctx(false, counting));
+    expect([listed, pass.results, pass.config.env]).toEqual([0, [], env]);
   });
 
   it("reconciles every other environment beside env.test, leaving env.test as stated and in place", async () => {
@@ -62,19 +66,19 @@ describe("reconcileD1Environments()", () => {
   });
 
   it("reports an environment that restates no D1 entry, since wrangler inherits none, and writes nothing", async () => {
-    const pass = await reconcileD1Environments(config({ dev: { vars: {} } }), ctx(false));
+    const pass = await reconcileD1Environments(config({ qa: { vars: {} } }), ctx(false));
     expect(brief(pass.results)).toEqual([
       [
-        "env.dev",
+        "env.qa",
         "drift",
-        "declares no d1_databases, and wrangler gives an environment none it does not restate — `wrangler --env dev` runs without DB",
+        "declares no d1_databases, and wrangler gives an environment none it does not restate — `wrangler --env qa` runs without DB",
       ],
     ]);
-    expect(pass.config.env).toEqual({ dev: { vars: {} } });
+    expect(pass.config.env).toEqual({ qa: { vars: {} } });
   });
 
   it("writes back each environment as stated, never gaining a key it inherits from the top level", async () => {
-    const env = { staging: { d1_databases: [{ ...TOP, database_name: "app-db-staging", database_id: "db-staging" }] }, dev: { vars: {} } };
+    const env = { staging: { d1_databases: [{ ...TOP, database_name: "app-db-staging", database_id: "db-staging" }] }, qa: { vars: {} } };
     const pass = await reconcileD1Environments(
       { ...config(env), workers_dev: false, compatibility_flags: ["no_nodejs_compat"] } as WranglerConfig,
       ctx(true),
@@ -119,19 +123,19 @@ describe("reconcileD1Environments()", () => {
 
   it("writes back an unresolved preview_database_id from <name>-preview, at the top level and in an environment", async () => {
     const top = [{ ...TOP, preview_database_id: "db-stale" }];
-    const env = { dev: { d1_databases: [{ ...TOP, preview_database_id: "db-stale" }] } };
+    const env = { qa: { d1_databases: [{ ...TOP, preview_database_id: "db-stale" }] } };
     const pass = await reconcileD1Environments(config(env, top), ctx(false));
     expect(brief(pass.results)).toEqual([
       ["DB", "updated", "preview_database_id db-stale names no database on this account; app-db-preview is db-preview"],
-      ["env.dev.DB", "updated", "preview_database_id db-stale names no database on this account; app-db-preview is db-preview"],
+      ["env.qa.DB", "updated", "preview_database_id db-stale names no database on this account; app-db-preview is db-preview"],
     ]);
     expect(pass.config.d1_databases?.[0]?.preview_database_id).toBe("db-preview");
-    expect((pass.config.env as typeof env).dev.d1_databases[0]?.preview_database_id).toBe("db-preview");
+    expect((pass.config.env as typeof env).qa.d1_databases[0]?.preview_database_id).toBe("db-preview");
   });
 
   it("reports an unresolved preview_database_id with no <name>-preview to take", async () => {
     const top = [{ ...TOP, preview_database_id: "db-stale" }];
-    const pass = await reconcileD1Environments(config({ dev: { d1_databases: [TOP] } }, top), ctx(true, account(ACCOUNT.slice(0, 2))));
+    const pass = await reconcileD1Environments(config({ qa: { d1_databases: [TOP] } }, top), ctx(true, account(ACCOUNT.slice(0, 2))));
     expect(brief(pass.results)).toEqual([["DB", "drift", "preview_database_id db-stale names no database on this account"]]);
   });
 
@@ -188,12 +192,12 @@ describe("reconcileD1Environments() — a mismatched entry", () => {
   });
 
   it("names a preview with no database_name by the prefixed rule", async () => {
-    const env = { dev: { d1_databases: [{ binding: "DB", database_id: "db-prod", preview_database_id: "db-stale" }] } };
+    const env = { qa: { d1_databases: [{ binding: "DB", database_id: "db-prod", preview_database_id: "db-stale" }] } };
     const pass = await reconcileD1Environments(config(env), {
       ...ctx(false, account([...ACCOUNT, { uuid: "db-app-preview", name: "APP_DB-preview" }])),
       prefix: "APP",
     });
-    expect((pass.config.env as typeof env).dev.d1_databases[0]?.preview_database_id).toBe("db-app-preview");
+    expect((pass.config.env as typeof env).qa.d1_databases[0]?.preview_database_id).toBe("db-app-preview");
   });
 });
 
@@ -234,7 +238,7 @@ describe("cf sync --commit over a JSONC wrangler config", () => {
 
 describe("cf sync over a stale top-level preview_database_id", () => {
   it("a stale top-level preview id is reported once, from the env pass", async () => {
-    const original = config({ dev: { d1_databases: [TOP] } }, [{ ...TOP, preview_database_id: "db-stale" }]);
+    const original = config({ qa: { d1_databases: [TOP] } }, [{ ...TOP, preview_database_id: "db-stale" }]);
     const output = await syncBindings(original, { auth: AUTH, dryRun: true }, [createD1Handler()], account());
     expect(brief(output.results)).toEqual([
       ["DB", "in-sync", undefined],

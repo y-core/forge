@@ -530,8 +530,9 @@ read of the table, or of a backup of it, opens no session.
 ([`AUTH_MOUNTING.md`][am-1] §1). The OTP and TOTP attempt budgets bound the guesses against one identity and say nothing about how often a caller
 may ask across identities, so a group set to `false` leaves its outbound email triggerable by anyone.
 
-**No mutation is held across a re-authentication.** When `requireFreshStepUp` refuses a state-changing request, the visitor steps up, lands on the
-settled page and repeats the action — forge keeps no pending write to replay for them.
+**No mutation is held across a re-authentication.** When `requireFreshStepUp` refuses a state-changing request, the visitor steps up and repeats
+the action. An htmx request returns them to the page that sent it, and a plain one lands them on the settled page. Either way forge keeps no pending
+write to replay for them.
 
 **The email-change link is burned before the address is written.** A store failure between the two spends the link and changes nothing, so the
 visitor asks for another — the deliberate side to fail on, since burning after the write would let one link apply the same change twice.

@@ -409,3 +409,76 @@ test("tells the primary and a companion of an https harness `https:` on every re
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("stamps the primary and a companion with one generation at the start and one higher on each setVars, and refuses a setVars setting it", async () => {
+  const { root, primary, companion } = schemeFleet();
+  try {
+    const served = await serveWorker({ config: primary, with: [{ config: companion }] });
+    try {
+      const read = async (): Promise<unknown[]> =>
+        Promise.all(
+          ["scheme-primary", "scheme-companion"].map(async (name) => {
+            const env = await served.harness.getWorker<Record<string, unknown>>(name).getEnv();
+            return [env.FORGE_HARNESS_GENERATION, env.SITE_ORIGIN ?? null, env.ROUND ?? null];
+          }),
+        );
+      const started = await read();
+      const generation = Number((started[0] as unknown[])[0]);
+      await served.setVars({ "scheme-companion": { ROUND: "1" } });
+      const first = await read();
+      await served.setVars({ "scheme-primary": { ROUND: "2" } });
+      const second = await read();
+      const refused = await served.setVars({ "scheme-companion": { ROUND: "3", FORGE_HARNESS_GENERATION: "0" } }).catch((error: unknown) => error);
+      const after = await read();
+
+      expect({ started, first, second, refused, after }).toEqual({
+        started: [
+          [String(generation), served.origin, null],
+          [String(generation), null, null],
+        ],
+        first: [
+          [String(generation + 1), served.origin, null],
+          [String(generation + 1), null, "1"],
+        ],
+        second: [
+          [String(generation + 2), served.origin, "2"],
+          [String(generation + 2), null, "1"],
+        ],
+        refused: new Error("serveWorker: `setVars` for `scheme-companion` sets `FORGE_HARNESS_GENERATION`, a var the harness reserves for itself"),
+        after: [
+          [String(generation + 2), served.origin, "2"],
+          [String(generation + 2), null, "1"],
+        ],
+      });
+      expect(Number.isInteger(generation) && generation > 0).toBe(true);
+    } finally {
+      await served.harness.close();
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("dispatches fetchWorker over https to the named Worker whatever host the URL names, a path resolved against origin, and refuses a Worker it does not serve", async () => {
+  const { root, primary, companion } = schemeFleet();
+  try {
+    const served = await serveWorker({ config: primary, siteHost: "localhost", protocol: "https", with: [{ config: companion }] });
+    try {
+      const companionRes = await served.fetchWorker("scheme-companion", "/");
+      const companionBody: unknown = await companionRes.json();
+      const primaryBody: unknown = await (await served.fetchWorker("scheme-primary", new URL("/", served.origin))).json();
+      const refused = await served.fetchWorker("absent", "/").catch((error: unknown) => error);
+
+      expect({ status: companionRes.status, companionBody, primaryBody, refused }).toEqual({
+        status: 200,
+        companionBody: { worker: "scheme-companion", protocol: "https:" },
+        primaryBody: { worker: "scheme-primary", protocol: "https:" },
+        refused: new Error("serveWorker: `fetchWorker` names `absent`, which is not a Worker this harness serves"),
+      });
+    } finally {
+      await served.harness.close();
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -1,7 +1,8 @@
 // Generated from src/tooling/playwright/config.ts by `bun run gen:bundles` — do not edit.
 
 // src/tooling/playwright/config.ts
-import process from "node:process";
+import { join as join3, resolve } from "node:path";
+import process3 from "node:process";
 import { devices } from "@playwright/test";
 
 // src/tooling/cf/dev/settings.ts
@@ -222,6 +223,14 @@ function buildDevProfile(name, settings, override = {}) {
   };
 }
 
+// src/tooling/cli/proc.ts
+function shellQuote(value) {
+  return `'${value.replaceAll("'", "'\\''")}'`;
+}
+
+// src/tooling/playwright/local-origins.ts
+import process2 from "node:process";
+
 // src/tooling/playwright/loopback.ts
 import dns from "node:dns";
 var installedMarker = /* @__PURE__ */ Symbol.for("forge.loopback-lookup");
@@ -236,6 +245,23 @@ function installLoopbackLookup(host = dns) {
   const lookup = (hostname, options) => original(isLoopbackName(hostname) ? "localhost" : hostname, options);
   Object.defineProperty(promises, "lookup", { value: lookup, writable: true, configurable: true, enumerable: true });
   Object.defineProperty(promises, installedMarker, { value: true });
+}
+
+// src/tooling/playwright/registry.ts
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join as join2 } from "node:path";
+var RUN_REGISTRY_VAR = "FORGE_PLAYWRIGHT_REGISTRY";
+function makeRegistryDir() {
+  return mkdtempSync(join2(tmpdir(), "forge-registry-"));
+}
+function claimRunRegistry(env, make, onExit) {
+  const named = env[RUN_REGISTRY_VAR];
+  if (named !== void 0 && named !== "") return named;
+  const dir = make();
+  env[RUN_REGISTRY_VAR] = dir;
+  onExit(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
 }
 
 // src/tooling/playwright/servers.ts
@@ -293,16 +319,25 @@ function readLocalOrigin(value) {
 function buildLocalWebServers(origins) {
   const hosts = /* @__PURE__ */ new Set();
   const ports = /* @__PURE__ */ new Set();
-  return origins.map(({ origin, command, cwd }) => {
+  return origins.map(({ origin, command, cwd, env: serverEnv }) => {
     const url = readLocalOrigin(origin);
     if (hosts.has(url.hostname)) throw new Error(`\`${origin}\` repeats the host \`${url.hostname}\`: give each Worker its own host`);
     if (ports.has(url.port)) throw new Error(`\`${origin}\` repeats the port ${url.port}: give each Worker its own port`);
     hosts.add(url.hostname);
     ports.add(url.port);
-    return { command, port: Number(url.port), ...cwd === void 0 ? {} : { cwd } };
+    return { command, port: Number(url.port), ...cwd === void 0 ? {} : { cwd }, ...serverEnv === void 0 ? {} : { env: serverEnv } };
   });
 }
-function enableLocalOriginsWith(env, origins, install) {
+function withRunRegistry(origins, servers, claim) {
+  if (servers.length === 0) return servers;
+  const conflicting = origins.find((origin) => Object.hasOwn(origin.env ?? {}, "WRANGLER_REGISTRY_PATH"));
+  if (conflicting !== void 0) {
+    throw new Error(`\`${conflicting.origin}\` sets WRANGLER_REGISTRY_PATH in its \`env\`, which \`registry\` sets for every server: drop one`);
+  }
+  const path = claim();
+  return servers.map((server) => ({ ...server, env: { ...server.env, WRANGLER_REGISTRY_PATH: path } }));
+}
+function enableLocalOriginsWith(env, origins, options, effects) {
   const { compat } = readPlaywrightServers(env);
   const headers = env["PW_TEST_CONNECT_HEADERS"];
   const connectOptions = {
@@ -310,12 +345,16 @@ function enableLocalOriginsWith(env, origins, install) {
     exposeNetwork: withLoopback(env["PW_TEST_CONNECT_EXPOSE_NETWORK"]),
     ...headers ? { headers: parseHeaders(headers) } : {}
   };
-  const webServer = buildLocalWebServers(origins);
-  install();
+  const servers = buildLocalWebServers(origins);
+  const webServer = options.registry === true ? withRunRegistry(origins, servers, effects.claimRegistry) : servers;
+  effects.install();
   return { connectOptions, compat: compat === void 0 ? void 0 : { ...compat, exposeNetwork: withLoopback(compat.exposeNetwork) }, webServer };
 }
-function enableLocalOrigins(env, origins = []) {
-  return enableLocalOriginsWith(env, origins, installLoopbackLookup);
+function enableLocalOrigins(env, origins = [], options = {}) {
+  return enableLocalOriginsWith(env, origins, options, {
+    install: installLoopbackLookup,
+    claimRegistry: () => claimRunRegistry(process2.env, makeRegistryDir, (remove) => process2.once("exit", remove))
+  });
 }
 
 // src/tooling/playwright/config.ts
@@ -341,16 +380,28 @@ function readProjectValues(argv, index) {
   const values = argv.slice(index + 1, end === -1 ? argv.length : end);
   return values.length === 0 ? [""] : values;
 }
-function isWorkerdOnlyRun(argv) {
-  const named = argv.flatMap((_arg, index) => readProjectValues(argv, index));
-  return named.length > 0 && named.every((name) => name === PROJECTS.workerd);
+function selectsOnly(value, project) {
+  const name = value.toLocaleLowerCase();
+  return !name.includes("*") && name === project.toLocaleLowerCase();
 }
-var TEST_SERVER_COMMAND = "forge cf dev --tests";
-function readTestServer(root = process.cwd()) {
+function isProjectOnlyRun(argv, project) {
+  const named = argv.flatMap((_arg, index) => readProjectValues(argv, index));
+  return named.length > 0 && named.every((name) => selectsOnly(name, project));
+}
+function isWorkerdOnlyRun(argv) {
+  return isProjectOnlyRun(argv, PROJECTS.workerd);
+}
+var TEST_SERVER_ARGS = "cf dev --tests";
+function readTestServer(root = process3.cwd()) {
   const settings = readDevSettings(root);
   if (!settings.ok) throw new Error(describeDevSettingsProblem(settings.error));
   const profile = buildDevProfile("tests", settings.data);
-  return { command: TEST_SERVER_COMMAND, port: profile.port, baseURL: profile.origin, ignoreHTTPSErrors: true };
+  return {
+    command: `${shellQuote(join3(resolve(root), "node_modules", ".bin", "forge"))} ${TEST_SERVER_ARGS}`,
+    port: profile.port,
+    baseURL: profile.origin,
+    ignoreHTTPSErrors: true
+  };
 }
 export {
   PROJECTS,
@@ -358,6 +409,7 @@ export {
   createCrossEngineProjects,
   createWorkerdProject,
   enableLocalOrigins,
+  isProjectOnlyRun,
   isWorkerdOnlyRun,
   readPlaywrightServers,
   readTestServer

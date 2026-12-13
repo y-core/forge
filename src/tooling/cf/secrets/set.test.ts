@@ -361,6 +361,13 @@ describe("forge cf secret set --env — a deployed Worker", () => {
         "Error: `test` is served only by `forge cf dev --tests` and never deployed; name a deployed environment with --env, or drop it for the top level",
     },
     {
+      case: "the local dev environment, before any credential read",
+      argv: ["--env", "dev"],
+      env: {},
+      message:
+        "Error: `dev` is served only by `forge cf dev` and never deployed; name a deployed environment with --env, or drop it for the top level",
+    },
+    {
       case: "unset credentials, naming the Workers Scripts Edit scope",
       argv: ["--env", "staging"],
       env: {},
@@ -431,17 +438,18 @@ describe("forge cf secret set — a Cloudflare Turnstile testing secret", () => 
     ]);
   });
 
-  it("sets one on the `dev` environment's Worker, which `forge cf dev` serves and nothing deploys", async () => {
+  it("tolerates none for the `dev` environment's Worker, refusing `--env dev` as local before reading it", async () => {
     const { fetch, sent } = cloudflare();
-    const { exits, out } = await runSet(freshApp(), ["API_KEY", "--env", "dev"], {
+    const run = await runSet(freshApp(), ["API_KEY", "--env", "dev"], {
       fetch,
       env: EDIT_ENV,
       input: piped(`${TURNSTILE_TESTING_SECRETS.pass}\n`),
     });
-    expect([exits, out, sent.map((s) => `${s.method} ${s.url}`)]).toEqual([
+    expect([run.exits, run.err, run.unread, sent]).toEqual([
+      [1],
+      ["Error: `dev` is served only by `forge cf dev` and never deployed; name a deployed environment with --env, or drop it for the top level"],
+      true,
       [],
-      ["set API_KEY on app-dev"],
-      [`PATCH ${SCRIPTS}/app-dev/secrets-bulk`],
     ]);
   });
 
@@ -460,20 +468,6 @@ describe("forge cf secret set — a Cloudflare Turnstile testing secret", () => 
         [],
         ["set API_KEY in .forge/secrets/provided.json"],
         { API_KEY: TURNSTILE_TESTING_SECRETS.pass },
-      ]);
-    });
-
-    it("sets it on the `dev` environment's Worker", async () => {
-      const { fetch, sent } = cloudflare();
-      const { exits, out } = await runSet(testingFixtureApp(), ["API_KEY", "--env", "dev"], {
-        fetch,
-        env: EDIT_ENV,
-        input: piped(`${TURNSTILE_TESTING_SECRETS.pass}\n`),
-      });
-      expect([exits, out, sent.map((s) => `${s.method} ${s.url}`)]).toEqual([
-        [],
-        ["set API_KEY on app-dev"],
-        [`PATCH ${SCRIPTS}/app-dev/secrets-bulk`],
       ]);
     });
 
@@ -506,18 +500,13 @@ describe("forge cf secret set — a Cloudflare Turnstile testing secret", () => 
       expect([exits, err, sent]).toEqual([[1], [FIXTURE_REFUSAL], []]);
     });
 
-    for (const [where, argv] of [
-      ["locally", ["API_KEY"]],
-      ["on the `dev` environment's Worker", ["API_KEY", "--env", "dev"]],
-    ] as const) {
-      it(`still refuses an ordinary fixture-equal value ${where}, writing and sending nothing`, async () => {
-        const app = freshApp();
-        const before = tree(app);
-        const { fetch, sent } = cloudflare();
-        const { exits, err } = await runSet(app, [...argv], { fetch, env: EDIT_ENV, input: piped(`${FIXTURE}\n`) });
-        expect([exits, err, sent, tree(app)]).toEqual([[1], [FIXTURE_REFUSAL], [], before]);
-      });
-    }
+    it("still refuses an ordinary fixture-equal value locally, writing and sending nothing", async () => {
+      const app = freshApp();
+      const before = tree(app);
+      const { fetch, sent } = cloudflare();
+      const { exits, err } = await runSet(app, ["API_KEY"], { fetch, env: EDIT_ENV, input: piped(`${FIXTURE}\n`) });
+      expect([exits, err, sent, tree(app)]).toEqual([[1], [FIXTURE_REFUSAL], [], before]);
+    });
   });
 });
 

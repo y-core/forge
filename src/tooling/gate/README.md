@@ -709,6 +709,26 @@ createCloudflareWorkerSteps({ browser: true, integration: true })
 `integration: { project: "e2e" }`; the label is `test:<project>` unless you pass `label`. The option also adds `playwright.config.ts` to the files
 `validate-declared-imports` reads, as `browser: true` does.
 
+**A suite that needs more than the Playwright server declares it with `requires`**, a requirement or a list of them, which the row probes
+after the server:
+
+```ts
+import { existsSync } from "node:fs";
+
+import { createCloudflareWorkerSteps } from "@y-core/forge/tooling/gate";
+
+const authForge = process.env.AUTH_FORGE_DIR ?? "../auth-forge";
+
+createCloudflareWorkerSteps({
+  integration: {
+    requires: { tool: "auth-forge checkout", probe: () => existsSync(authForge), hint: `clone auth-forge to ${authForge} or set AUTH_FORGE_DIR` },
+  },
+})
+```
+
+An absent dependency fails the row on `scheduled` and names its `tool` and `hint`, where the suite alone would skip every spec and exit 0.
+**Give each requirement a distinct `tool`**: the gate probes a `tool` once per run and reuses that answer for every requirement of that name.
+
 **Outside the preset, build the row with `createPlaywrightProjectStep({ project })`** and merge it into the tier you choose:
 
 ```ts
@@ -718,7 +738,8 @@ mergeTiers(createCloudflareWorkerSteps(), { scheduled: [createPlaywrightProjectS
 ```
 
 **The row requires the Playwright server, as `test:browser` does**, and spawns the installed `playwright test` the same way
-([Requiring a tool that may be missing](#requiring-a-tool-that-may-be-missing)). Pass `requires` to replace the requirement, or `null` to drop it.
+([Requiring a tool that may be missing](#requiring-a-tool-that-may-be-missing)). Pass the builder `requires` to replace that requirement, or
+`null` to drop it; the preset's `integration.requires` adds to it instead.
 
 **A project with its own builder is refused**: `chromium`, `firefox`, `webkit` and `workerd`, in any letter case, since Playwright matches
 project names case-insensitively. So is a name that is not a letter followed by letters, digits or hyphens. The builder throws

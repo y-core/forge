@@ -21,7 +21,7 @@ import { convertUuidToBytes, generateUuidv7 } from "../../storage/db/uuid";
 import type { KVNamespace } from "../../storage/kv/types";
 import { createFakeAuthD1 } from "../../testing/auth-fakes";
 import { nullLogger } from "../../testing/context";
-import { createFakeKV } from "../../testing/fakes";
+import { createFakeKV, createFakeRateLimit } from "../../testing/fakes";
 import { captureLogs } from "../../testing/logs";
 import { mapHandler } from "../../testing/route";
 import { deriveTotpCodes } from "../../testing/totp";
@@ -3031,8 +3031,7 @@ describe("an address change and its confirmation links, driven through the mount
   });
 
   it("spends the confirmation route on `account`'s limit keyed per route, and refuses it at 429 once that budget is gone", async () => {
-    const keys: string[] = [];
-    const limiter: RateLimit = { limit: async ({ key }) => (keys.push(key), { success: keys.filter((spent) => spent === key).length <= 2 }) };
+    const limiter = createFakeRateLimit({ limit: 2, period: 60, now: () => 0 });
     const { "account.emailChangeConfirm": _inherits, ...keyed } = FAKE_UNLIMITED_GROUPS;
     const scene = changeScene({ ...keyed, account: { binding: "LIMITER", key: () => "visitor" } }, limiter);
     const holder = scene.browser();
@@ -3041,7 +3040,7 @@ describe("an address change and its confirmation links, driven through the mount
       const res = await holder.get("/account/email-change/confirm");
       answers.push({ status: res.status, refused: res.status === 429 ? await res.text() : "" });
     }
-    expect({ answers, keys }).toEqual({
+    expect({ answers, keys: limiter.keys }).toEqual({
       answers: [
         { status: 422, refused: "" },
         { status: 422, refused: "" },

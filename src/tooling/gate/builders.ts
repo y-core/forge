@@ -360,6 +360,11 @@ const OWN_BUILDER_PROJECTS = new Set(["chromium", "firefox", "webkit", "workerd"
 
 const PROJECT_NAME = /^[a-z][a-z0-9-]*$/i;
 
+/** The server requirement a project step answers unless `requires` replaces it; the preset's `integration` row adds an app's own after it. */
+export function createProjectServerRequirement(): StepRequirement {
+  return createBrowserRequirement(PRIMARY_SERVER);
+}
+
 /** `playwright test --project=<project>` under node, behind the Playwright server, always run whole; throws on a project with its own builder or a name that is not a plain identifier. @public */
 export function createPlaywrightProjectStep(options: PlaywrightStepOptions & { project: string; label?: string }): CommandStep {
   const { project } = options;
@@ -373,7 +378,7 @@ export function createPlaywrightProjectStep(options: PlaywrightStepOptions & { p
     label: options.label ?? `test:${project}`,
     tail: 120,
     cmd: ["playwright", "test", `--project=${project}`],
-    ...resolveRequires(options.requires, options.requires === undefined ? createBrowserRequirement(PRIMARY_SERVER) : undefined),
+    ...resolveRequires(options.requires, options.requires === undefined ? createProjectServerRequirement() : undefined),
     results: PLAYWRIGHT_RESULTS,
   };
 }

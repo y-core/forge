@@ -353,6 +353,21 @@ describe("resolveDbConfig() — tests", () => {
     }
   });
 
+  it("refuses a remote or preview target on env.dev, though both of its ids are real", () => {
+    const deployed = {
+      ...TEST_DB,
+      database_id: "0f8c2a5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a",
+      preview_database_id: "1f8c2a5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a",
+    };
+    const root = appRoot({ env: { dev: { d1_databases: [deployed] } } });
+    for (const target of ["remote", "preview", "remote:app-db-test"]) {
+      expect(() => resolveDbConfig({ root, config: "wrangler.jsonc", target, env: "dev" })).toThrow(
+        `--target ${target} is refused for \`env.dev\`, which only \`forge cf dev\` serves and nothing deploys — use --target local instead`,
+      );
+    }
+    expect(resolveDbConfig({ root, config: "wrangler.jsonc", target: "local", env: "dev" }).env).toBe("dev");
+  });
+
   it("refuses --tests beside a standby target before reading the config", () => {
     expect(() => resolveDbConfig({ root: "/nonexistent", config: "wrangler.jsonc", target: "standby", tests: true })).toThrow(
       "--tests names the local database `forge cf dev --tests` serves; drop --target standby",

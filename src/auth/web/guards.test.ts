@@ -1415,7 +1415,7 @@ describe("requireFreshStepUp", () => {
   const HOUR = 3_600_000;
   const owing: AuthFactorResolution = { status: "step-up-required", kinds: ["totp-app"] };
 
-  it("takes only the window, clock, medium and step-up path at bun check, so no caller wires a registry it never asks", () => {
+  it("takes only the window, clock, medium, step-up path and return parameter at bun check, so no caller wires a registry it never asks", () => {
     // @ts-expect-error — `factors` is not an option of this guard
     const withRegistry = () => requireFreshStepUp({ factors: satisfied, stepUpPath: enrollment.stepUpPath });
     // @ts-expect-error — `settledPath` is not an option of this guard
@@ -1779,6 +1779,34 @@ describe("the enrollment guards' redirects to an htmx request", () => {
     ]);
   });
 
+  function staleStepUpApp(returnParam?: string): Forge {
+    const factors = perRequest(createFakeFactors(stepUp));
+    const guard = requireFreshStepUp({ ...enrollment, freshStepUpMaxAgeMs: 60_000, ...(returnParam === undefined ? {} : { returnParam }) });
+    return behindAuth(guard, factors, { userId: "u1", stepUpAt: Date.now() - 120_000 });
+  }
+
+  it("returns a stale `requireFreshStepUp` htmx POST to the page it was sent from as `next`, and a plain one to a bare 303", async () => {
+    const app = staleStepUpApp();
+    const answers = [
+      hxAnswerOf(
+        await app.request("/account/passkeys", { method: "POST", headers: { ...HX, "HX-Current-URL": "http://localhost/notes/compose?draft=1" } }),
+      ),
+      hxAnswerOf(await app.request("/account/passkeys", { method: "POST" })),
+    ];
+    expect(answers).toEqual([
+      { status: 204, location: null, redirect: "/auth/verify?next=%2Fnotes%2Fcompose%3Fdraft%3D1" },
+      { status: 303, location: "/auth/verify", redirect: null },
+    ]);
+  });
+
+  it("carries a stale `requireFreshStepUp` htmx POST's return-to under its own `returnParam`", async () => {
+    const res = await staleStepUpApp("back").request("/account/passkeys", {
+      method: "POST",
+      headers: { ...HX, "HX-Current-URL": "http://localhost/notes" },
+    });
+    expect(hxAnswerOf(res)).toEqual({ status: 204, location: null, redirect: "/auth/verify?back=%2Fnotes" });
+  });
+
   it("navigates a `requireEnrollment` owed enrollment to its enroll page with HX-Redirect, and a plain one with 303", async () => {
     const factors = perRequest(createFakeFactors({ status: "enrollment-required", kinds: ["totp-app"], stepUpKinds: [] }));
     const app = behindAuth(requireEnrollment({ factors, ...enrollment }), factors);
@@ -1982,11 +2010,18 @@ describe("createAuthGuards", () => {
         stepUp: locationOf(await backApp(stepUpOwed).request("/account/passkeys")),
         enrollment: locationOf(await backApp(owesEnrollment).request("/account/passkeys")),
         freshStepUp: locationOf(await backApp(satisfied).request("/account/sessions/revoke?back=%2Fnotes", revoke)),
+        freshStepUpHx: hxAnswerOf(
+          await backApp(satisfied).request("/account/sessions/revoke", {
+            ...revoke,
+            headers: { ...revoke.headers, "HX-Request": "true", "HX-Current-URL": "http://localhost/account/sessions" },
+          }),
+        ),
       }).toEqual({
         signin: { status: 302, location: "/auth/signin?back=%2Faccount%2Fpasskeys" },
         stepUp: { status: 303, location: "/auth/verify?back=%2Faccount%2Fpasskeys" },
         enrollment: { status: 303, location: "/auth/enroll/totp?back=%2Faccount%2Fpasskeys" },
         freshStepUp: { status: 303, location: "/auth/verify" },
+        freshStepUpHx: { status: 204, location: null, redirect: "/auth/verify?back=%2Faccount%2Fsessions" },
       });
     });
 

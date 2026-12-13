@@ -101,12 +101,14 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   every other a test run reads. `.forge/settings.json` overrides a profile instead (Added). A wrangler config that declares
   environments but no `env.dev` is refused unless the settings name another (`src/tooling/cf/README.md` "Running the app locally"). Migration
   steps 6, 7 and 8.
-- **The environment `test` never reaches Cloudflare.** `forge cf sync --env test`, the remote `forge cf secret` verbs given `--env test` (`status`,
-  `set`, `rotate` and `delete`) and `forge cf deploy`, `upload` and `preview` under `--env test` or `CLOUDFLARE_ENV=test` are refused before any
-  request or spawn, each naming the fix; a bare `forge cf sync` skips `test` as it skips `dev`, and its D1 environment pass neither lists nor
-  rewrites `env.test`'s D1 ids. `forge db` and the `forge auth` verbs refuse `--target remote` or `preview` on `env.test`, by `--env test` or
-  `--tests`, naming `--tests` (local) for `--env test` and dropping `--target` for `--tests`. `dev` is unchanged: only `forge cf sync` refuses it.
-  Rule `forge-cf-test-env-never-remote` is added (`CLOUDFLARE_TOOLING.md` §1c). Migration step 7.
+- **The environments `dev` and `test` never reach Cloudflare.** `forge cf sync --env dev|test`, the remote `forge cf secret` verbs given
+  `--env dev` or `--env test` (`status`, `set`, `rotate` and `delete`) and `forge cf deploy`, `upload` and `preview` under either `--env` or
+  `CLOUDFLARE_ENV` are refused before any request or spawn, each naming the refused environment and the fix; a bare `forge cf sync` skips both,
+  and its D1 environment pass neither lists nor rewrites `env.dev`'s or `env.test`'s D1 ids. `forge db` and the `forge auth` verbs refuse
+  `--target remote` or `preview` on either, by `--env dev`, `--env test` or `--tests`, naming `--target local` for `--env dev`, `--tests`
+  (local) for `--env test` and dropping `--target` for `--tests`. `forge cf secret set` refuses a Turnstile testing secret for every Worker it
+  writes remotely, since none is local. An app that deployed a `-dev` Worker through `--env dev` can no longer deploy it, set its secrets or
+  migrate its database. Rule `forge-cf-local-env-never-remote` is added (`CLOUDFLARE_TOOLING.md` §1c). Migration steps 7 and 189.
 - **`forge cf deploy`, `forge cf upload` and `forge cf preview` take only their own flags, and pass wrangler no other argument.** All three
   take `--env`, `--check` and `--secrets`; `forge cf upload` adds `--config` and `--preview-alias`, and `forge cf preview` adds `--preview-name`,
   which reaches wrangler as `--name`. None has a short form. Any other flag, a positional and anything after `--` are refused before any request
@@ -1342,7 +1344,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `POST`s already did. v0.8.4 left these to the group guard alone (`git show v0.8.4:src/auth/web/actions.ts`, lines 723 and 839), so an app
   that mounted them under its own `requireAuth` let a stale session cookie remove a second factor ([`AUTH_MOUNTING.md`](docs/AUTH_MOUNTING.md)
   §2). Migration step 148.
-- **`requireFreshStepUp` takes only `stepUpPath`, `freshStepUpMaxAgeMs`, `medium` and `now`, and has no `Bindings` type parameter.** It never
+- **`requireFreshStepUp` takes only `stepUpPath`, `freshStepUpMaxAgeMs`, `medium`, `now` and `returnParam`, and has no `Bindings` type parameter.** It never
   read the factor registry, `enrollmentPaths` or `settledPath` that v0.8.4 required of it (`git show v0.8.4:src/auth/web/guards.ts`, line
   448), so a call that passes them in an object literal no longer type-checks. Migration step 171.
 
@@ -1512,6 +1514,18 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   the product writes one: the `recovery-code` factor enrolled, the set staged, then committed, which confirms the factor and records
   `recovery-codes-issued` with no session. No code is printed, and the report is unchanged
   ([`AUTH_FLOWS.md`](docs/AUTH_FLOWS.md) §9c). Migration step 188.
+- **`serveWorker` serves `env.test` where the Worker's config declares it**, as `forge cf dev --tests` does, so a workerd spec and the browser
+  set run on the same committed vars and bindings. The harness passes wrangler `env: "test"` and writes `entry`, `dev` and `compatibilityFlags`
+  into the served block, and its `secrets.required` check reads that block. Wrangler inherits neither `vars` nor `secrets` into an environment,
+  so a top-level var that `env.test` does not repeat is gone from the served Worker, and a top-level required secret it does not repeat is no
+  longer checked, though a fixture still binds it. Under `env.test` wrangler names each
+  Worker `<name>-test` unless the block sets its own `name`, so `harness.getWorker` and `setVars` take `<name>-test` for the primary and each
+  companion, and a service binding naming a companion's bare name no longer resolves. A config without `env.test` is served from its top level,
+  as before (`src/testing/README.md`, "Running a suite in the real Workers runtime"). Migration step 190.
+- **`loadFixtureEnv` reads each root's selector from `env.test.vars` where the config declares `env.test`, and its `args` end in `--env test`**,
+  so a launch script that runs `wrangler dev ...args` serves the block its selectors came from. `FixtureEnv["args"]` widens to
+  `["--env-file", string] | ["--env-file", string, "--env", string]`. A config without `env.test` reads its top-level `vars` and returns the
+  `--env-file` pair alone, as before (`src/tooling/playwright/README.md`). Migration step 190.
 
 ### Added
 
@@ -1818,18 +1832,18 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   (`tooling/playwright`); `listSecretBindingNames`, `assessSecretValues` and `GuardAssertions` (`config`). `createSecretCommand` takes
   `SecretCommandDeps`, which takes an optional `now`; `SecretStatusReport` carries `target`, `steps` and `blocking`; and `SecretInputOptions`
   takes an optional `signals`.
-- **An optional `.forge/settings.json` overrides either `forge cf dev` profile**, in the sections `dev` and `tests`, by `port`, `ip`,
-  `liveReload`, `persistTo`, `origin` and `with` (other Workers' configs, served unarmed); `env` and `vars` are the `dev` section's alone, and
-  `tests.env` and `tests.vars` are refused, naming `env.test`. Forge refuses an unknown key, a value of the
-  wrong type, and a var that a declared secret, slot or selector, a served `secrets.required` entry or `SITE_ORIGIN` owns, naming the key and
-  never the value. `origin` is the public https origin `forge cf dev` passes as `SITE_ORIGIN` where a proxy or tunnel serves the app, so links,
-  the passkey rpId and `Origin` checks name the origin the browser uses while wrangler still listens on `ip` and `port`. It defaults to the
-  served `https://ip:port`, and a value with another scheme, a path, a query, a fragment or userinfo is refused. `readTestServer()` in
-  `@y-core/forge/tooling/playwright` returns the `tests` profile's `command`, its origin as `baseURL` and the port served on as `port`, from the
-  same defaults and settings (`src/tooling/cf/README.md` "Overriding a profile in `.forge/settings.json`"). `forge cf dev --ip`, `--port` and
-  `--origin` override the served profile for one run, over its section and the default, deriving the origin from the effective address when none
-  is given; forge refuses `dev` and `tests` on one port, naming where each port came from (`src/tooling/cf/README.md` "Overriding the address for
-  one run").
+- **An optional `.forge/settings.json` overrides either `forge cf dev` profile**, in the sections `dev` and `tests`, by `port`, `ip`, `liveReload`,
+  `persistTo`, `origin` and `with` (other Workers' configs, served unarmed); `env` and `vars` are the `dev` section's alone, and `tests.env` and
+  `tests.vars` are refused, naming `env.test`. Forge refuses an unknown key, a value of the wrong type, and a var that a declared secret, slot or
+  selector, a served `secrets.required` entry or `SITE_ORIGIN` owns, naming the key and never the value. `origin` is the public https origin
+  `forge cf dev` passes as `SITE_ORIGIN` where a proxy or tunnel serves the app, so links, the passkey rpId and `Origin` checks name the origin the
+  browser uses while wrangler still listens on `ip` and `port`. It defaults to the served `https://ip:port`, and a value with another scheme, a
+  path, a query, a fragment or userinfo is refused. `readTestServer(root)` in `@y-core/forge/tooling/playwright` returns `command`,
+  `baseURL` (the `tests` profile's origin) and `port` (the port served on), from the same defaults and settings (`src/tooling/cf/README.md` "Overriding a
+  profile in `.forge/settings.json`"); `command` runs `forge cf dev --tests` with `root`'s own `node_modules/.bin/forge`, the link `bun i` makes,
+  by its absolute path, shell-quoted. `forge cf dev --ip`, `--port` and `--origin` override the served profile for one run, over its section and
+  the default, deriving the origin from the effective address when none is given; forge refuses `dev` and `tests` on one port, naming where each
+  port came from (`src/tooling/cf/README.md` "Overriding the address for one run").
 - **`createSharedSecretCheck(name, secret)` in `@y-core/forge/security`** builds an access check admitting a request whose `name` header equals
   `secret(env)`, compared in constant time. A secret failing `SECURITY_HARDENING.md` §8's strength rule throws on the request that checks it
   (`src/security/README.md` "Admitting an uptime monitor with a shared secret").
@@ -1885,13 +1899,20 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **`TURNSTILE_ATTRS`, `TURNSTILE_LOAD_ON_FOCUS` and `TURNSTILE_CHALLENGE_ON_SUBMIT`** in `@y-core/forge/ui/contracts` name the
   `data-*` attribute each `Turnstile` prop is written to and the two deferring values; `Turnstile` and `mountTurnstile` both read them, so the
   two halves cannot drift.
-- **`enableLocalOrigins(env, origins)` in `@y-core/forge/tooling/playwright`** lets a remote-browser run reach several Workers served in the
-  client container, each on its own `https://*.localhost:<port>` origin. It returns `connectOptions` and `compat` exposing `<loopback>`, and a
+- **`isProjectOnlyRun(argv, project)` in `@y-core/forge/tooling/playwright`** tells whether a run selects the named project and nothing else,
+  reading every value Playwright's variadic `--project` takes, each whole and case-insensitively as Playwright matches it, and answering false for a
+  `*` pattern, which may select projects argv does not name; `isWorkerdOnlyRun(argv)` is `isProjectOnlyRun(argv, "workerd")`, so a config skips the
+  server a run of one of its own projects has no use for (`src/tooling/playwright/README.md` "Running one project alone"). **Exports:**
+  `isProjectOnlyRun` (`tooling/playwright`).
+- **`enableLocalOrigins(env, origins, options)` in `@y-core/forge/tooling/playwright`** lets a remote-browser run reach several Workers served in
+  the client container, each on its own `https://*.localhost:<port>` origin. It returns `connectOptions` and `compat` exposing `<loopback>`, and a
   `webServer` entry per origin, refusing an origin that is not a serialized https `*.localhost` origin with a port, a bare `localhost` included, or
-  that repeats a host or a port. Called at the config's top level, it maps `localhost` and `*.localhost` to loopback in Node's lookup, where Playwright's
-  tunnel resolves them. **Exports:** `enableLocalOrigins` and the types
-  `LocalOrigin`, `LocalWebServer` and `LocalOriginNetwork` (`tooling/playwright`; `src/tooling/playwright/README.md` "Serving several Workers
-  on their own hosts", `TEST_RUNNERS.md` §1h).
+  that repeats a host or a port. Called at the config's top level, it maps `localhost` and `*.localhost` to loopback in Node's lookup, where
+  Playwright's tunnel resolves them. Each origin may carry an `env` for its server, and `{ registry: true }` gives every server one
+  `WRANGLER_REGISTRY_PATH` of the run's own: a directory under the system temp directory that the runner names in `FORGE_PLAYWRIGHT_REGISTRY` and
+  removes when it exits, so a killed run's stale registry entry cannot capture a service binding. **Exports:** `enableLocalOrigins` and the types
+  `LocalOrigin`, `LocalWebServer`, `LocalOriginNetwork` and `LocalOriginsOptions` (`tooling/playwright`; `src/tooling/playwright/README.md` "Serving
+  several Workers on their own hosts", `TEST_RUNNERS.md` §1h).
 - **A dev mailbox in `@y-core/forge/services/mail/dev`** lets an integration suite read a sent message over HTTP instead of scraping the log.
   `createDevMailbox({ capacity })` keeps the last 50 messages by default, newest first, and its `transport(inner)` records each message `inner`
   sends. `registerDevMailbox(app, mailbox, { token, path })` maps `GET /__dev/mail`, answering `{ messages: [{ to, subject, text, sentAt }] }`,
@@ -1942,8 +1963,30 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `playwright test --project=<project>`, behind the Playwright server, under the label `test:<project>` unless `label` names another. It refuses
   `chromium`, `firefox`, `webkit` and `workerd`, which have their own builders, and a name that is not a letter followed by letters, digits or
   hyphens. `CloudflareWorkerStepOptions.integration` places that row on `scheduled` alone, after `test:workerd`: `true` runs the project
-  `integration`, and `{ project, label }` names another (`src/tooling/gate/README.md` "Running a Playwright project of your own",
-  `TEST_RUNNERS.md` §6).
+  `integration`, and `{ project, label }` names another. `{ requires }` adds the suite's own dependencies, a `StepRequirement` or a list,
+  probed after the Playwright server, which the row keeps; an absent one fails the row and names its `tool` and `hint`, so a suite whose
+  second Worker's checkout is missing cannot skip every spec and gate green. Give each requirement a distinct `tool`, since the gate probes a
+  `tool` once per run (`src/tooling/gate/README.md` "Running a Playwright project of your own", `TEST_RUNNERS.md` §6).
+- **`verifyWebBotAuth(request, { lookupKey })` in `@y-core/forge/security` verifies each Web Bot Auth signature label against
+  draft-ietf-webbotauth-httpsig-protocol-01.** Each label answers a `WebBotAuthLabelResult` on its own: `verified` with its `WebBotAuthSignature`,
+  `unverified` with the signature and a `WebBotAuthUnverifiedReason`, or `invalid` with a `WebBotAuthInvalidReason`. Keys come from the
+  `WebBotAuthKeyLookup` in `VerifyWebBotAuthOptions`, asked by `WebBotAuthKeyQuery`, the Signature-Agent URL and the keyid together, never the
+  keyid alone. Only Ed25519 keys are used, and `deriveJwkThumbprint` computes an Ed25519 JWK's keyid. A `Signature-Input` or `Signature` that
+  is not a structured-field Dictionary answers a `StructuredFieldError` naming the header and the member. One call decides at most eight labels,
+  in wire order; each label past them is `invalid` with `too-many-labels`, and the lookup is asked once per distinct agent and keyid. `created`
+  and `expires` are returned as signed and never compared with a clock, so the caller enforces lifetime and skew (`src/security/README.md`
+  "Verifying a signed agent's request").
+- **`fetchWorker(name, input, init)` on `serveWorker`'s `ServedWorker`** dispatches to the Worker served as `name`, a path resolved against `origin`,
+  and returns a standard `Response`, so a node suite reaches an https harness's Workers without casting `harness.getWorker(name).fetch`; it throws
+  naming a Worker the harness does not serve, and answers only under node (`src/testing/README.md` "Running a suite in the real Workers runtime").
+  `testing/harness` also exports `resolveWorkerRequest`, `@internal`, the resolution and refusal `fetchWorker` runs.
+- **`createFakeRateLimit({ limit, period, now })` in `@y-core/forge/testing`** stands in for a rate-limit binding: each key counts in fixed windows
+  aligned to the injected clock, an over-limit call is not counted, `keys` records every key asked, and it refuses a period other than 10 or 60, a
+  limit that is not a positive integer, an option the binding does not know and the window overrides forge's `RateLimit` does not declare
+  (`src/testing/README.md` "Standing in for a Workers binding", `TEST_RUNNERS.md` §7b). **Exports:** `createFakeRateLimit` and the type
+  `FakeRateLimitOptions` (`testing`).
+- **`@y-core/forge/testing/node` declares `process.pid` and `process.kill(pid, signal)`**, so a suite that stops a server it started needs no local
+  stub.
 
 ### Changed
 
@@ -2123,6 +2166,37 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Fixed
 
+- **`requireFreshStepUp` carries the return-to onto the step-up page for an htmx request.** It answered a stale mark with the bare
+  `stepUpPath`, so a visitor whose htmx action needed a fresh step-up landed, once stepped up, on the step-up page's settled path instead of
+  the page that sent the action. An htmx request now redirects with `?<returnParam>=<path of HX-Current-URL>`, as `requireEnrollment` does,
+  when that URL is same-origin. A plain `POST` still gets a bare `303`, since its URL has no `GET` to arrive back at. The guard takes
+  `returnParam` (default `next`), and `createAuthGuards`' `require-fresh-step-up` passes `web.returnParam` to it.
+- **A second `forge cf dev --tests` in one checkout refuses instead of clearing the running one's state.** It cleared `.wrangler/test-state` at
+  start, so a boot on another port or from another container wiped a running server's storage, and that server's browser run failed with
+  `Directory named "d1:storage" not found`. It now creates `.wrangler/test-state.lock` (beside the tests `persistTo`) before clearing. A second
+  run refuses with the holder's port, origin, pid, host and start time, exits 1, and clears nothing. The server refreshes the lock every 5 s and
+  deletes it when wrangler exits, on Ctrl-C too, since forge holds SIGINT and SIGTERM off while it holds the lock. A lock whose process is gone on
+  the same machine, or which has gone 20 s without a refresh, is taken over, so a server Playwright killed does not block the next run. Plain
+  `forge cf dev`, `forge db --tests` and `forge auth --tests` are unchanged.
+- **The `tooling/auth` README says an https `localhost` or `*.localhost` client URI is accepted**, where it and `AUTH_MOUNTING.md` §9c said
+  no `localhost` URI was, though the README's own example registers one. `checkClientRedirectUri` refuses only a URI that is not https or that
+  carries a fragment or userinfo; §9c now links the README for the rule, and the code is unchanged.
+- **`serveWorker` and `setVars` (`testing/harness`) resolve only once every served Worker runs the update.** Wrangler's harness `update()`
+  resolved on the first reload, and with `with` companions one update can reload twice, so a file's first request could reach a torn-down
+  instance ("other side closed") or the pre-update env, with `SITE_ORIGIN` unset, when workerd files ran in parallel. Each update through the
+  harness now stamps every Worker with the reserved var `FORGE_HARNESS_GENERATION` and waits, up to 10 s, until each Worker's `getEnv()` reports
+  it, throwing with the names of any Worker still stale. `serveWorker` refuses that var in its `vars`, a companion's `vars`, a served config's own
+  `vars`, top-level or in its served `env` block, and any Worker's secrets, before it starts a harness; `setVars` refuses it too. A direct
+  `harness.update` writes the harness's value over a caller's.
+- **The default app stylesheet no longer carries the utilities only the generated class-group table names.** `forge.css` scanned
+  `src/ui/core`, so Tailwind emitted CSS for every class in `core/utils/class-groups.ts`, the merger's lookup table, which no component renders.
+  `forge.css` now excludes that table and every generated `*.node.mjs` bundle with `@source not` lines (`FORGE_STRUCTURE.md` §3d). A default
+  app build's minified stylesheet goes from 140,640 to 97,985 bytes raw and from 23,119 to 15,840 bytes under `gzip -9`.
+- **The issuer admin's registration, address, access and add-a-member forms show a refusal no field can hold.** A body over the auth form cap
+  (413) and a submission naming an undeclared field (422) re-rendered the form with no message, since each view showed an error only beside
+  the field it named. Each page now renders the refusal in a destructive alert. A 413 now reads "That form was too large to read. Please try
+  again.", as auth's own pages do, in place of "We could not read that form. Reload the page and try again." The grant and revoke banners and
+  the status toggle's plain-text answer take the same 413 wording.
 - **`resolveIconTarget` (`tooling/assets`) takes only the `publicPrefix` and `outDir` it reads**, so an app can pass its assets config's
   `icons` as written. It took the parsed `IconsConfig`, and a site config that passed the written one failed with TS2345.
 - **`forge db migrate compose` seeds each table's proof row with values its `CHECK` constraints accept**: a length, a range, an `IN` list,
@@ -2692,7 +2766,9 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   compose as a forge bug.
 - **Compose adds a column whose `DEFAULT` or quoted name holds a run of whitespace as written**, where it collapsed the run.
 - **A recorded load ends an unterminated last statement on a line of its own**, so a trailing `-- note` no longer swallows forge's history row.
-- **A stale-lock takeover puts back a fresh lock written over an unreadable stale one**, and refuses, rather than displacing it.
+- **A stale apply-lock takeover runs under a `db-apply.lock.takeover` mutex and never moves the lock**, so a third run that creates its lock
+  mid-takeover no longer leaves two runs holding it, and a fresh lock written over a stale one, readable or not, is left intact while the taker
+  refuses; a mutex left by a crashed taker is cleared after 10 s ([`DATABASE_MANAGEMENT.md`](docs/DATABASE_MANAGEMENT.md) §6a).
 - **`forge db migrate --rehearse` holds a local dump to its sidecar's md5 before loading it**, as a restore does
   ([`DATABASE_BACKUPS.md`](docs/DATABASE_BACKUPS.md) §5).
 - **The backup census names a carriage return beside the two characters `\r`** in [`DATABASE_BACKUPS.md`](docs/DATABASE_BACKUPS.md) §2 and
@@ -3209,6 +3285,19 @@ Take these steps in order.
 188. **Drop each spec step that walks `/account/recovery-codes` for an account that `forge auth user add --tests --totp` provisioned**
      (Breaking Changes, "`forge auth user add --tests --totp` also writes a confirmed recovery-code set"): its step-up now reaches the page
      it asked for. A step that redeemed a code the page showed takes one from `deriveRecoveryCodes` instead.
+189. **Rename an environment you deploy as `dev`.** If a Workers Builds command, script or workflow runs `forge cf deploy|upload|preview`,
+     `forge cf secret` or `forge db|auth --target remote|preview` with `--env dev` or `CLOUDFLARE_ENV=dev`, give that deployed Worker its own
+     environment (for example `env.staging`) holding the bindings, `name` and `secrets.required` the `-dev` Worker reads, point those commands at
+     `--env staging`, and keep `env.dev` as the block `forge cf dev` serves locally (Breaking Changes, "The environments `dev` and `test` never
+     reach Cloudflare").
+190. **Serve your workerd specs from `env.test`, where your wrangler config declares it** (Breaking Changes, "`serveWorker` serves `env.test`"
+     and "`loadFixtureEnv` reads each root's selector from `env.test.vars`"). Copy into `env.test` every top-level `vars` entry and the
+     `secrets.required` list the specs rely on, each root's selector among them: wrangler inherits neither, so a var left out is gone and a
+     required secret left out goes unchecked; `forge cf sync --commit` writes
+     the selectors and `secrets.required`. Then either pin each served Worker's name by setting `name` in its `env.test` to the top-level
+     `name`, as forge's own auth-central issuer fixture does, or rename every `harness.getWorker("<name>")`, `setVars({ "<name>": … })` key
+     and companion service binding to `<name>-test`, the primary's included. A launch script that spawns `wrangler dev ...args` from
+     `loadFixtureEnv` needs no change, since `args` now carries `--env test`; drop any `--env test` it adds by hand.
 
 ---
 

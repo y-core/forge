@@ -43,9 +43,9 @@ configure the app, in its createAuthRelying options:
   an AUTH service binding to the auth host's back-channel entrypoint
 ```
 
-**Every URI is exact and https.** A dev origin is an https devbox host, so no `localhost` or `http` URI is accepted. `--redirect-uri` is
-required and repeatable; `--post-logout-uri` is repeatable. `--secret-name` names another provided secret than `AUTH_CLIENT_SECRET`, and
-`--app-env` with `--target remote` sets it on that environment's Worker.
+**Every URI is exact and https.** An https `localhost` or `*.localhost` origin is accepted, and an `http` URI is refused, as is one with a
+fragment or userinfo. `--redirect-uri` is required and repeatable; `--post-logout-uri` is repeatable. `--secret-name` names another provided
+secret than `AUTH_CLIENT_SECRET`, and `--app-env` with `--target remote` sets it on that environment's Worker.
 
 **Who may sign in is `--policy`, `invite` unless named.** An `invite` client admits only the accounts an administrator granted access. An
 `open` one admits any account signed in to the auth host and grants it `--default-role` the first time it signs in, so `--policy open` is refused

@@ -14,6 +14,7 @@ import type { SecretStatusReport, SecretStatusRow } from "../secrets/types";
 import type { WranglerConfig } from "../types";
 import { createDevCommand } from "./command";
 import { FORGE_DEV_DEFINE_ARG } from "./conditions";
+import type { StateLockDeps, StateLockHolder } from "./types";
 
 class ExitSignal extends Error {}
 
@@ -40,7 +41,14 @@ afterEach(() => {
   else process.env.WRANGLER_BUILD_CONDITIONS = ambient;
 });
 
-async function runDev(argv: string[], cwd = undeclaredApp): Promise<{ exits: number[]; err: string[]; out: string[] }> {
+const IDLE_LOCK: StateLockDeps = { heartbeat: () => () => {}, trapSignals: () => () => {} };
+
+async function runDev(
+  argv: string[],
+  cwd = undeclaredApp,
+  lock: StateLockDeps = IDLE_LOCK,
+  onExit: (code: number) => void = () => {},
+): Promise<{ exits: number[]; err: string[]; out: string[] }> {
   const exits: number[] = [];
   const err: string[] = [];
   const out: string[] = [];
@@ -53,13 +61,16 @@ async function runDev(argv: string[], cwd = undeclaredApp): Promise<{ exits: num
       if (!exited) err.push(msg);
     },
     exit: (code) => {
-      if (!exited) exits.push(code);
+      if (!exited) {
+        onExit(code);
+        exits.push(code);
+      }
       exited = true;
       throw new ExitSignal();
     },
   };
   try {
-    await execute(createDevCommand(spawn, cwd), argv, io);
+    await execute(createDevCommand(spawn, cwd, lock), argv, io);
   } catch (thrown) {
     if (!(thrown instanceof ExitSignal)) throw thrown;
   }
@@ -276,7 +287,8 @@ describe("createDevCommand — help", () => {
       description.includes("the define reaches only the app's Worker, never a `with` one"),
       description.includes("https://127.0.0.1:8787"),
       description.includes("https://127.0.0.1:8788"),
-    ]).toEqual([true, true, true]);
+      description.includes("refusing while another --tests run holds it"),
+    ]).toEqual([true, true, true, true]);
   });
 
   it("takes no arguments and declares only --tests, --secrets, --ip, --port and --origin", () => {
@@ -1430,7 +1442,9 @@ describe("createDevCommand — the tests state directory", () => {
       spawn.mock.calls.length,
       existsSync(join(root, ".wrangler", "test-state", "marker")),
       existsSync(join(drifted, ".wrangler", "test-state", "marker")),
-    ]).toEqual([[1], [1], 0, true, true]);
+      existsSync(join(root, ".wrangler", "test-state.lock")),
+      existsSync(join(drifted, ".wrangler", "test-state.lock")),
+    ]).toEqual([[1], [1], 0, true, true, false, false]);
   });
 
   it("refuses to clear through a symlinked .wrangler, leaving its target alone", async () => {
@@ -1440,13 +1454,20 @@ describe("createDevCommand — the tests state directory", () => {
     plantState(target, "test-state");
     symlinkSync(target, join(root, ".wrangler"));
     const run = await runDev(["--tests"], root);
-    expect([run.exits, run.err, spawn.mock.calls.length, existsSync(join(target, "test-state", "marker"))]).toEqual([
+    expect([
+      run.exits,
+      run.err,
+      spawn.mock.calls.length,
+      existsSync(join(target, "test-state", "marker")),
+      existsSync(join(target, "test-state.lock")),
+    ]).toEqual([
       [1],
       [
         "Error: `.wrangler` is a symbolic link; forge cf dev --tests clears its state directory only at its own path, so replace the link with a directory",
       ],
       0,
       true,
+      false,
     ]);
   });
 
@@ -1462,5 +1483,266 @@ describe("createDevCommand — the tests state directory", () => {
       [`Error: ${join(root, ".forge")} is a symbolic link; forge keeps its local files in a real folder, so replace the link with a directory`],
       0,
     ]);
+  });
+});
+
+describe("createDevCommand — the tests state lock", () => {
+  const nowMs = Date.now();
+  const HOLDER: StateLockHolder = { host: "box-a", pidNamespace: "pid:[1]", pid: 4242 };
+  const FOREIGN = { ...HOLDER, pid: 9999, port: 8795, origin: "https://127.0.0.1:8795", startedAt: nowMs - 1_000 };
+  const lockOf = (root: string): string => join(root, ".wrangler", "test-state.lock");
+  const markerOf = (root: string): string => join(root, ".wrangler", "test-state", "marker");
+  const ourBody = `${JSON.stringify({ ...HOLDER, port: 8788, origin: "https://127.0.0.1:8788", startedAt: nowMs })}\n`;
+
+  function seams(
+    isRunning: boolean,
+    order: string[] = [],
+  ): {
+    lock: StateLockDeps;
+    heartbeat: ReturnType<typeof mock>;
+    stop: ReturnType<typeof mock>;
+    trapSignals: ReturnType<typeof mock>;
+    untrap: ReturnType<typeof mock>;
+  } {
+    const stop = mock(() => {
+      order.push("stop");
+    });
+    const heartbeat = mock((_path: string) => stop);
+    const untrap = mock(() => {
+      order.push("untrap");
+    });
+    const trapSignals = mock(() => {
+      order.push("trap");
+      return untrap;
+    });
+    return {
+      lock: { now: () => nowMs, holder: () => HOLDER, isRunning: () => isRunning, heartbeat, trapSignals },
+      heartbeat,
+      stop,
+      trapSignals,
+      untrap,
+    };
+  }
+
+  function testsApp(foreign: boolean): string {
+    const root = plainApp({ env: { dev: {}, test: {} } });
+    plantState(root, ".wrangler/test-state");
+    if (foreign) writeFileSync(lockOf(root), `${JSON.stringify(FOREIGN)}\n`);
+    return root;
+  }
+
+  it("holds the lock before clearing, and while wrangler runs", async () => {
+    const root = testsApp(false);
+    const { lock, heartbeat } = seams(true);
+    const seen: unknown[] = [];
+    spawn.mockImplementation(() => {
+      seen.push(existsSync(lockOf(root)), existsSync(markerOf(root)), readFileSync(lockOf(root), "utf-8"));
+      return { status: 0 };
+    });
+    await runDev(["--tests"], root, lock);
+    expect([seen, heartbeat.mock.calls]).toEqual([[true, false, ourBody], [[lockOf(root)]]]);
+  });
+
+  it("refuses while another live server holds it, clearing nothing and spawning nothing", async () => {
+    const root = testsApp(true);
+    const before = readFileSync(lockOf(root), "utf-8");
+    const { lock, heartbeat, trapSignals } = seams(true);
+    const run = await runDev(["--tests", "--port", "8790"], root, lock);
+    expect([
+      run.exits,
+      run.err,
+      spawn.mock.calls.length,
+      existsSync(markerOf(root)),
+      readFileSync(lockOf(root), "utf-8"),
+      heartbeat.mock.calls.length,
+      trapSignals.mock.calls.length,
+    ]).toEqual([
+      [1],
+      [
+        `Error: \`.wrangler/test-state\` is held by another \`forge cf dev --tests\` (port 8795, origin https://127.0.0.1:8795, pid 9999 on host box-a, started ${new Date(FOREIGN.startedAt).toISOString()}): stop that server or wait for it to exit, then run again. Its lock, \`.wrangler/test-state.lock\`, is taken over once its process is gone or it goes 20 s without a refresh`,
+      ],
+      0,
+      true,
+      before,
+      0,
+      0,
+    ]);
+  });
+
+  it("takes over a lock left by a killed server and starts", async () => {
+    const root = testsApp(true);
+    const { lock } = seams(false);
+    const seen: boolean[] = [];
+    spawn.mockImplementation(() => {
+      seen.push(existsSync(markerOf(root)));
+      return { status: 0 };
+    });
+    const run = await runDev(["--tests"], root, lock);
+    expect([run.exits, seen]).toEqual([[], [false]]);
+  });
+
+  it("releases on a clean exit", async () => {
+    const root = testsApp(false);
+    const { lock, stop } = seams(true);
+    await runDev(["--tests"], root, lock);
+    expect([existsSync(lockOf(root)), stop.mock.calls.length]).toEqual([false, 1]);
+  });
+
+  it("releases before exiting with wrangler's non-zero code", async () => {
+    const root = testsApp(false);
+    const order: string[] = [];
+    const { lock, stop } = seams(true, order);
+    spawn.mockImplementation(() => {
+      order.push("wrangler");
+      return { status: 3 };
+    });
+    const run = await runDev(["--tests"], root, lock, (code) => order.push(`exit ${code}`));
+    expect([run.exits, existsSync(lockOf(root)), stop.mock.calls.length, order]).toEqual([
+      [3],
+      false,
+      1,
+      ["trap", "wrangler", "stop", "untrap", "exit 3"],
+    ]);
+  });
+
+  it("releases the lock and lets the signals go before exiting non-zero when a signal ends wrangler", async () => {
+    const root = testsApp(false);
+    const order: string[] = [];
+    const { lock } = seams(true, order);
+    const killed = { status: null, signal: "SIGINT" };
+    spawn.mockImplementation(() => {
+      order.push("wrangler");
+      return killed;
+    });
+    const run = await runDev(["--tests"], root, lock, (code) => order.push(`exit ${code}`));
+    expect([run.exits, existsSync(lockOf(root)), order]).toEqual([[1], false, ["trap", "wrangler", "stop", "untrap", "exit 1"]]);
+  });
+
+  it("holds the signals off while wrangler runs and lets them go once, however wrangler ends", async () => {
+    const endings = [
+      { status: 0 },
+      { status: 3 },
+      { status: null, signal: "SIGTERM" },
+      { status: null, error: new Error("spawnSync wrangler ENOENT") },
+    ];
+    const seen: unknown[] = [];
+    for (const ending of endings) {
+      const { lock, trapSignals, untrap } = seams(true);
+      spawn.mockImplementation(() => {
+        seen.push([trapSignals.mock.calls.length, untrap.mock.calls.length]);
+        return ending;
+      });
+      await runDev(["--tests"], testsApp(false), lock);
+      seen.push([trapSignals.mock.calls.length, untrap.mock.calls.length]);
+    }
+    expect(seen).toEqual(
+      endings.flatMap(() => [
+        [1, 0],
+        [1, 1],
+      ]),
+    );
+  });
+
+  it("releases when wrangler cannot be started", async () => {
+    const root = testsApp(false);
+    const { lock } = seams(true);
+    spawn.mockImplementation(() => ({ status: null, error: new Error("spawnSync wrangler ENOENT") }));
+    const run = await runDev(["--tests"], root, lock);
+    expect([run.exits, run.err, existsSync(lockOf(root))]).toEqual([
+      [1],
+      ["Error: wrangler could not be started: spawnSync wrangler ENOENT"],
+      false,
+    ]);
+  });
+
+  it("releases when the clear fails, spawning nothing", async () => {
+    const root = testsApp(false);
+    const locked = join(root, ".wrangler", "test-state", "locked");
+    plantState(root, ".wrangler/test-state/locked");
+    chmodSync(locked, 0o500);
+    const { lock, stop, untrap } = seams(true);
+    try {
+      const run = await runDev(["--tests"], root, lock);
+      expect([
+        run.exits,
+        run.err.length,
+        run.err[0]?.startsWith("Error: EACCES"),
+        spawn.mock.calls.length,
+        existsSync(lockOf(root)),
+        stop.mock.calls.length,
+        untrap.mock.calls.length,
+      ]).toEqual([[1], 1, true, 0, false, 1, 1]);
+    } finally {
+      chmodSync(locked, 0o700);
+    }
+  });
+
+  it("keeps a successor's lock when wrangler exits", async () => {
+    const root = testsApp(false);
+    const successor = `${JSON.stringify({ ...FOREIGN, host: "box-c", port: 9300 })}\n`;
+    const { lock, stop } = seams(true);
+    spawn.mockImplementation(() => {
+      writeFileSync(lockOf(root), successor);
+      return { status: 0 };
+    });
+    const run = await runDev(["--tests"], root, lock);
+    expect([run.exits, readFileSync(lockOf(root), "utf-8"), stop.mock.calls.length]).toEqual([[], successor, 1]);
+  });
+
+  it("takes the lock beside the tests persistTo a settings file names, and only there", async () => {
+    const root = plainApp({ env: { dev: {}, test: {} } });
+    settings(root, { tests: { persistTo: ".wrangler/mine" } });
+    plantState(root, ".wrangler/mine");
+    const foreign = `${JSON.stringify(FOREIGN)}\n`;
+    writeFileSync(lockOf(root), foreign);
+    const mine = join(root, ".wrangler", "mine.lock");
+    const { lock, heartbeat } = seams(true);
+    const seen: string[] = [];
+    spawn.mockImplementation(() => {
+      seen.push(readFileSync(mine, "utf-8"));
+      return { status: 0 };
+    });
+    const run = await runDev(["--tests"], root, lock);
+    expect([run.exits, seen, heartbeat.mock.calls, readFileSync(lockOf(root), "utf-8"), existsSync(mine)]).toEqual([
+      [],
+      [ourBody],
+      [[mine]],
+      foreign,
+      false,
+    ]);
+  });
+
+  it("refuses while another live server holds the settings file's tests persistTo, naming it and its lock", async () => {
+    const root = plainApp({ env: { dev: {}, test: {} } });
+    settings(root, { tests: { persistTo: ".wrangler/mine" } });
+    plantState(root, ".wrangler/mine");
+    writeFileSync(join(root, ".wrangler", "mine.lock"), `${JSON.stringify(FOREIGN)}\n`);
+    const { lock } = seams(true);
+    const run = await runDev(["--tests"], root, lock);
+    expect([run.exits, run.err, spawn.mock.calls.length, existsSync(join(root, ".wrangler", "mine", "marker"))]).toEqual([
+      [1],
+      [
+        `Error: \`.wrangler/mine\` is held by another \`forge cf dev --tests\` (port 8795, origin https://127.0.0.1:8795, pid 9999 on host box-a, started ${new Date(FOREIGN.startedAt).toISOString()}): stop that server or wait for it to exit, then run again. Its lock, \`.wrangler/mine.lock\`, is taken over once its process is gone or it goes 20 s without a refresh`,
+      ],
+      0,
+      true,
+    ]);
+  });
+
+  it("takes no lock on a plain run", async () => {
+    const root = testsApp(true);
+    const before = readFileSync(lockOf(root), "utf-8");
+    const { lock, heartbeat, trapSignals } = seams(true);
+    const run = await runDev([], root, lock);
+    const bare = plainApp();
+    await runDev([], bare, lock);
+    expect([
+      run.exits,
+      spawn.mock.calls.map(([cmd]) => cmd),
+      readFileSync(lockOf(root), "utf-8"),
+      heartbeat.mock.calls.length,
+      trapSignals.mock.calls.length,
+      existsSync(lockOf(bare)),
+    ]).toEqual([[], ["wrangler", "wrangler"], before, 0, 0, false]);
   });
 });

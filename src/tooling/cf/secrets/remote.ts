@@ -11,7 +11,7 @@ import { describeCfFailure } from "../api/errors";
 import { CF_OPERATIONS } from "../api/operations";
 import type { CfApiClientError, CfClient } from "../api/types";
 import { resolveCfAuth } from "../auth";
-import { isLocalEnvironment, listDeployments, readDeployment, TEST_ENVIRONMENT } from "../config/environment";
+import { isLocalEnvironment, localServeCommand, listDeployments, readDeployment } from "../config/environment";
 import type { ResolvedDeployment } from "../config/types";
 import type { CfCredentialEnv } from "../types";
 import type { WranglerConfig } from "../types";
@@ -48,7 +48,7 @@ export function resolveSecretsTargets(
   if (env === undefined) {
     return ok(listDeployments(config).flatMap((deployment) => (isLocalEnvironment(deployment.env) ? [] : [toTarget(config, deployment)])));
   }
-  if (env === TEST_ENVIRONMENT) return err("test-environment");
+  if (isLocalEnvironment(env)) return err("local-environment");
   const read = readDeployment(config, env);
   return read.ok ? ok([toTarget(config, read.data)]) : err(read.error);
 }
@@ -58,8 +58,8 @@ export function describeSecretsTargetError(env: string | null, error: SecretsTar
   switch (error) {
     case "undeclared-environment":
       return `\`${env}\` is not an environment the wrangler config declares`;
-    case "test-environment":
-      return "`test` is served only by `forge cf dev --tests` and never deployed; name a deployed environment with --env, or drop it for the top level";
+    case "local-environment":
+      return `\`${env}\` is served only by \`${localServeCommand(env)}\` and never deployed; name a deployed environment with --env, or drop it for the top level`;
   }
 }
 

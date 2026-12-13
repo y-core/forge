@@ -1,0 +1,8 @@
+// A Worker whose `env.test` sets `PHASE` to its own value and declares `TEST_ONLY`, which the top level lacks, so a spec can tell which block was served.
+{
+  "name": "harness-phase",
+  "main": "worker.ts",
+  "compatibility_date": "2026-01-01",
+  "vars": { "PHASE": "top-level" },
+  "env": { "test": { "vars": { "PHASE": "test", "TEST_ONLY": "declared-in-env-test" } } },
+}

@@ -12,7 +12,7 @@ import type { Colorize } from "../../term/types";
 import type { TableOptions, TableSection } from "../../term/types";
 import { WORKERS_SCRIPTS_EDIT_PERMISSION } from "../api/endpoints";
 import { resolveCfAuth } from "../auth";
-import { isLocalEnvironment, listDeployments, readDeployment, TEST_ENVIRONMENT } from "../config/environment";
+import { isLocalEnvironment, localServeCommand, listDeployments, readDeployment } from "../config/environment";
 import { locateWranglerConfig } from "../config/locate";
 import { loadWranglerConfig } from "../config/parse";
 import type { WriteOutcome } from "../config/types";
@@ -333,7 +333,7 @@ function refuseLocalEnvironment(env: string | null | undefined): void {
   if (!isLocalEnvironment(env)) return;
   throw new CliError(
     "invalid-args",
-    `\`${env}\` is local and never provisioned remotely; run \`forge cf dev${env === TEST_ENVIRONMENT ? " --tests" : ""}\` for it, or drop --env to reconcile production`,
+    `\`${env}\` is local and never provisioned remotely; run \`${localServeCommand(env)}\` for it, or drop --env to reconcile production`,
   );
 }
 

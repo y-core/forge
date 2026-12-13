@@ -1,19 +1,22 @@
 import type { AssetsFetcher } from "../app/types";
 import type { CacheLike, CacheStorageLike } from "../assets/client/types";
 import { bytesToHex, utf8Decode, utf8Encode } from "../crypto/primitives/bytes";
+import type { RateLimit } from "../security/types";
 import { ROWS_WRITTEN_GUARD } from "../storage/db/sql";
 import type { D1DatabaseLike, D1DatabaseSession, D1PreparedStatement, D1Result } from "../storage/db/types";
 import type { KVListOptions, KVListResult, KVNamespace, KVPutOptions } from "../storage/kv/types";
 import { CONTENT_TYPE_DEFAULT, lookupExtensionContentType } from "../storage/r2/content-type";
 import type { R2BucketLike, R2ListLike, R2ObjectBodyLike, R2ObjectLike, R2PutLike } from "../storage/r2/types";
 import { assertD1BindValues } from "./bind-values";
-import type { FakeCacheStorageOptions, FakeD1Options, FakeKVOptions } from "./types";
+import type { FakeCacheStorageOptions, FakeD1Options, FakeKVOptions, FakeRateLimitOptions } from "./types";
 
 const KV_EXPIRATION_TTL_MIN = 60;
 const KV_KEY_BYTES_MAX = 512;
 const KV_METADATA_BYTES_MAX = 1024;
 const KV_LIST_LIMIT_MAX = 1000;
 const R2_LIST_LIMIT_MAX = 1000;
+const RATE_LIMIT_PERIODS: readonly number[] = [10, 60];
+const RATE_LIMIT_OVERRIDES: readonly string[] = ["limit", "period", "delta"];
 
 interface StoredEntry {
   bytes: Uint8Array;
@@ -131,6 +134,40 @@ export function createFakeKV(seed?: Record<string, string>, { now }: FakeKVOptio
     },
   };
   return impl as unknown as KVNamespace;
+}
+
+/** In-memory rate-limit binding counting each key in fixed windows aligned to an injectable clock, refusing what the binding refuses; every key asked is recorded on `keys`. @public */
+export function createFakeRateLimit({ limit, period, now }: FakeRateLimitOptions): RateLimit & { readonly keys: readonly string[] } {
+  if (!RATE_LIMIT_PERIODS.includes(period)) throw new Error(`createFakeRateLimit: period must be 10 or 60, got ${JSON.stringify(period)}`);
+  if (!(Number.isInteger(limit) && limit >= 1))
+    throw new Error(`createFakeRateLimit: limit must be a positive integer, got ${JSON.stringify(limit)}`);
+  const clock = now ?? Date.now;
+  const windows = new Map<string, { epoch: number; count: number }>();
+  const keys: string[] = [];
+  return {
+    keys,
+    limit: async (options: unknown) => {
+      if (options === null || typeof options !== "object") throw new Error("invalid rate limit options");
+      const named = Object.keys(options).filter((name) => name !== "key");
+      const overrides = named.filter((name) => RATE_LIMIT_OVERRIDES.includes(name));
+      const unknown = named.filter((name) => !RATE_LIMIT_OVERRIDES.includes(name));
+      if (unknown.length > 0) throw new Error(`bad rate limit options: [${unknown.join(",")}]`);
+      if (overrides.length > 0) {
+        throw new Error(
+          `createFakeRateLimit: \`${overrides.join("`, `")}\` overrides the binding's window, which forge's RateLimit does not declare`,
+        );
+      }
+      const { key = "" } = options as { key?: unknown };
+      if (typeof key !== "string") throw new Error(`invalid key: ${String(key)}`);
+      keys.push(key);
+      const epoch = Math.floor(clock() / (period * 1000));
+      const held = windows.get(key);
+      const count = held?.epoch === epoch ? held.count : 0;
+      if (count >= limit) return { success: false };
+      windows.set(key, { epoch, count: count + 1 });
+      return { success: true };
+    },
+  };
 }
 
 type FakeAsset = string | Uint8Array | { body: string | Uint8Array; type?: string };

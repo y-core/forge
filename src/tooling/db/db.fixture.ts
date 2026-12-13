@@ -263,12 +263,6 @@ export function createFakeDbIo(
       if (names.size === 0 && !dirs.has(p)) throw new Error(`ENOENT: ${p}`);
       return [...names].filter((n) => n !== "").sort();
     },
-    rename: (from, to) => {
-      const text = files.get(from);
-      if (text === undefined) throw new Error(`ENOENT: ${from}`);
-      files.set(to, text);
-      files.delete(from);
-    },
     mkdir: (p) => {
       dirs.add(p);
     },

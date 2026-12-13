@@ -33,9 +33,12 @@ export function removeAuthRoots(): void {
 
 function writeAuthHostConfig(root: string, over: Record<string, unknown> = {}): void {
   const { path, text } = minimalWranglerConfig(root, { name: "auth-forge", ...over });
-  const config = JSON.parse(text) as { d1_databases: unknown[] };
-  // `--tests` opens only `env.test`, so it repeats the top level's D1 for a tests run to reach the same `DB`.
-  const withTests = { ...config, env: { test: { d1_databases: config.d1_databases } } };
+  const config = JSON.parse(text) as { d1_databases: unknown[]; vars?: unknown };
+  // `--tests` opens only `env.test`, so it repeats the top level's D1 and vars for a tests run to reach the same `DB` and selectors.
+  const withTests = {
+    ...config,
+    env: { test: { d1_databases: config.d1_databases, ...(config.vars === undefined ? {} : { vars: config.vars }) } },
+  };
   writeFileSync(path, `${JSON.stringify(withTests, null, 2)}\n`, "utf-8");
 }
 

@@ -15,6 +15,7 @@ import { createCheckResult, createFailure } from "./finding";
 import { PLAYWRIGHT_RESULTS } from "./playwright-results";
 import { createCloudflareWorkerSteps } from "./presets";
 import { withdrawReceipt, readReceipt, recordReceipt, stepTableDigest } from "./receipt";
+import { listRequirements } from "./steps";
 import { createTierRef, resolveTiers } from "./tiers";
 import type { CommandStep, GateRunReport, Step, StepResults, StepTiers, TestFailure } from "./types";
 
@@ -342,6 +343,16 @@ describe("createGateCommand() — a step whose dependency is absent", () => {
 
       expect(logs.some((line) => line.startsWith("✓ delta"))).toBe(true);
       expect(code).toBeUndefined();
+    });
+
+    it("fails the preset's integration row on scheduled, naming the app's absent dependency, once the server answers", async () => {
+      const checkout = { tool: "auth-forge checkout", probe: () => false, hint: "clone auth-forge beside this repository" };
+      const row = createCloudflareWorkerSteps({ root: fixtureRoot(), integration: { requires: checkout } }).scheduled?.at(-1);
+      const [, ...own] = row === undefined || "tier" in row ? [] : listRequirements(row);
+      const { logs, code } = await run([passing("test:integration", [{ ...SERVER, probe: () => true }, ...own])], { tier: "scheduled" });
+
+      expect(logs).toContain("✗ test:integration — auth-forge checkout not found; clone auth-forge beside this repository");
+      expect(code).toBe(1);
     });
 
     it("probes a tool once when one step requires it alone and another in a list", async () => {

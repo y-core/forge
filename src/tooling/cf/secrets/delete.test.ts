@@ -219,6 +219,13 @@ describe("forge cf secret delete — refused before any request", () => {
         "Error: `test` is served only by `forge cf dev --tests` and never deployed; name a deployed environment with --env, or drop it for the top level",
     },
     {
+      case: "the local dev environment, before any credential read",
+      argv: ["ADMIN_APPROVAL_CODE", "--env", "dev"],
+      env: {},
+      message:
+        "Error: `dev` is served only by `forge cf dev` and never deployed; name a deployed environment with --env, or drop it for the top level",
+    },
+    {
       case: "no secrets declaration",
       argv: ["ADMIN_APPROVAL_CODE", "--remote"],
       declared: false,

@@ -50,6 +50,7 @@ afterEach(() => {
 interface AppShape {
   fixtures?: Record<string, unknown> | null;
   vars?: Record<string, unknown>;
+  env?: Record<string, unknown>;
   module?: string;
   declared?: boolean;
   declaration?: string;
@@ -61,10 +62,17 @@ const optionalDeclaration = DECLARATION.replace(
 );
 
 function app(shape: AppShape = {}): string {
-  const { fixtures = FIXTURES, vars = { APP_KEY_ACTIVE: "B" }, module = "src/app/secrets.ts", declared = true, declaration = DECLARATION } = shape;
+  const {
+    fixtures = FIXTURES,
+    vars = { APP_KEY_ACTIVE: "B" },
+    env,
+    module = "src/app/secrets.ts",
+    declared = true,
+    declaration = DECLARATION,
+  } = shape;
   const root = mkdtempSync(join(tmpdir(), "forge-fixture-env-"));
   apps.push(root);
-  writeFileSync(join(root, "wrangler.jsonc"), JSON.stringify({ name: "app", vars }), "utf-8");
+  writeFileSync(join(root, "wrangler.jsonc"), JSON.stringify({ name: "app", vars, ...(env === undefined ? {} : { env }) }), "utf-8");
   const moduleDir = join(root, module, "..");
   mkdirSync(moduleDir, { recursive: true });
   if (declared) writeFileSync(join(root, module), declaration, "utf-8");
@@ -193,6 +201,36 @@ describe("loadFixtureEnv — refusals name the key, never a value", () => {
       ]);
     });
   }
+});
+
+describe("loadFixtureEnv — a config that declares env.test", () => {
+  it("takes each selector from env.test's vars, and returns `--env test` so `wrangler dev` serves the block they came from", async () => {
+    const root = app({ vars: { APP_KEY_ACTIVE: "B" }, env: { dev: { vars: { APP_KEY_ACTIVE: "B" } }, test: { vars: { APP_KEY_ACTIVE: "A" } } } });
+    expect(await loadFixtureEnv(join(root, "wrangler.jsonc"))).toEqual({
+      env: { ...FIXTURES, APP_KEY_ACTIVE: "A" },
+      args: ["--env-file", join(root, ".forge/empty.env"), "--env", "test"],
+    });
+  });
+
+  it("returns `--env test` for an app that declares no secret, so its launch script serves env.test all the same", async () => {
+    const root = app({ declared: false, fixtures: null, env: { test: {} } });
+    expect((await loadFixtureEnv(join(root, "wrangler.jsonc"))).args).toEqual(["--env-file", join(root, ".forge/empty.env"), "--env", "test"]);
+  });
+
+  it("takes the top-level selector, and returns no `--env`, where only another environment is declared", async () => {
+    const root = app({ vars: { APP_KEY_ACTIVE: "B" }, env: { dev: { vars: { APP_KEY_ACTIVE: "A" } } } });
+    expect(await loadFixtureEnv(join(root, "wrangler.jsonc"))).toEqual({
+      env: { ...FIXTURES, APP_KEY_ACTIVE: "B" },
+      args: ["--env-file", join(root, ".forge/empty.env")],
+    });
+  });
+
+  it("refuses a selector env.test leaves unset, though the top level sets it, naming env.test", async () => {
+    const root = app({ vars: { APP_KEY_ACTIVE: "B" }, env: { test: { vars: {} } } });
+    expect(await refusal(loadFixtureEnv(join(root, "wrangler.jsonc")))).toBe(
+      'loadFixtureEnv: the config\'s `env.test.vars` sets no "A" or "B" for APP_KEY_ACTIVE — run `forge cf sync --commit`.',
+    );
+  });
 });
 
 describe("loadFixtureEnv — an optional provided secret", () => {

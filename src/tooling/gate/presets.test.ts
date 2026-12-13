@@ -12,7 +12,7 @@ import { buildAll } from "../assets/pipeline";
 import { defaultEnvFlags, renderEnvSchema } from "../cf/gen/cf-env-command";
 import type { SpawnSync } from "../cli/types";
 import { CURATE_FIXTURE_MANIFEST, curateFixtureRepo, curateFixtureTemplate } from "../curate/curate.fixture";
-import { createImportBoundaryStep } from "./builders";
+import { createImportBoundaryStep, createProjectServerRequirement } from "./builders";
 import { gateFixtureRoot } from "./checks/gate.fixture";
 import type { ContrastCheckOptions } from "./checks/types";
 import { createAppContrastConfig, createCloudflareWorkerSteps, createLibrarySteps, generateRuntimeTypes } from "./presets";
@@ -454,6 +454,29 @@ describe("createCloudflareWorkerSteps() — the integration row", () => {
 
   it("defaults the object form to the integration project", () => {
     expect(workerRows({ integration: {} }).at(-1)?.label).toBe("test:integration");
+  });
+
+  const checkout = { tool: "auth-forge checkout", probe: () => false, hint: "clone auth-forge beside this repository" };
+  const stub = { tool: "auth-forge stub", probe: () => true, hint: "run `bun run stub`" };
+
+  it("probes the builder's own server requirement first, then the app's", () => {
+    const row = workerRows({ integration: { requires: checkout } }).at(-1);
+    const requirements = row === undefined ? [] : listRequirements(row);
+
+    expect(requirements.map((required) => required.tool)).toEqual([createProjectServerRequirement().tool, "auth-forge checkout"]);
+    expect(requirements[1]).toBe(checkout);
+  });
+
+  it("takes a list of the app's requirements in order, after the server", () => {
+    const row = workerRows({ integration: { requires: [checkout, stub] } }).at(-1);
+
+    expect((row === undefined ? [] : listRequirements(row)).slice(1)).toEqual([checkout, stub]);
+  });
+
+  it("keeps the server requirement alone when the app declares none", () => {
+    const row = workerRows({ integration: { project: "two-workers" } }).at(-1);
+
+    expect((row === undefined ? [] : listRequirements(row)).map((required) => required.tool)).toEqual([createProjectServerRequirement().tool]);
   });
 
   it("omits the row unless the opt-in is taken", () => {

@@ -1,10 +1,10 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { stylesheetPath } from "../../../tooling/assets/css-declaration";
+import { isCssSourceCovered, stylesheetPath } from "../../../tooling/assets/css-declaration";
 
 const { compile } = await import("tailwindcss");
 
@@ -38,9 +38,44 @@ describe("tailwind.css", () => {
 });
 
 describe("forge.css", () => {
-  it("excludes tests, browser specs and fixtures across all of src/ui", async () => {
+  it("excludes tests, browser specs, fixtures, the class-group table and generated node bundles across all of src/ui", async () => {
     const { sources } = await compileApp('@import "tailwindcss" source(none);\n@import "@y-core/forge/ui/assets/css/forge.css";\n');
-    expect(sources.filter((source) => source.negated)).toEqual([{ base: cssDir, pattern: `../../**/${EXCLUDED}`, negated: true }]);
+    expect(sources.filter((source) => source.negated)).toEqual([
+      { base: cssDir, pattern: `../../**/${EXCLUDED}`, negated: true },
+      { base: cssDir, pattern: "../../core/utils/class-groups.ts", negated: true },
+      { base: cssDir, pattern: "../../**/*.node.mjs", negated: true },
+    ]);
+  });
+});
+
+const DEFAULT_APP_STYLESHEET_UNMINIFIED_BUDGET = 128_000;
+
+const byteLength = (text: string): number => new TextEncoder().encode(text).byteLength;
+
+const scannedCandidates = (sources: readonly { base: string; pattern: string; negated: boolean }[]): string[] => {
+  const candidates = new Set<string>();
+  for (const source of sources.filter((declared) => !declared.negated)) {
+    const root = resolve(source.base, source.pattern);
+    for (const entry of readdirSync(root, { recursive: true })) {
+      const path = join(root, entry);
+      if (!statSync(path).isFile() || !isCssSourceCovered(sources, path)) continue;
+      for (const token of readFileSync(path, "utf-8").split(/[\s"'`]+/)) if (token !== "") candidates.add(token);
+    }
+  }
+  return [...candidates];
+};
+
+describe("the default app stylesheet", () => {
+  it("compiles within its byte budget, with forge.css scanning only files that render", async () => {
+    const compiled = await compileApp('@import "@y-core/forge/ui/assets/css/tailwind.css";\n');
+    const unscanned = byteLength(compiled.build([]));
+    const bytes = byteLength(compiled.build(scannedCandidates(compiled.sources)));
+
+    expect(bytes > unscanned, "the scan found no class forge.css's sources render").toBe(true);
+    expect(
+      bytes,
+      `the default app stylesheet compiles to ${bytes} bytes, over DEFAULT_APP_STYLESHEET_UNMINIFIED_BUDGET (${DEFAULT_APP_STYLESHEET_UNMINIFIED_BUDGET}): a generated or non-rendering file has probably entered forge.css's scan; exclude it with \`@source not\` (FORGE_STRUCTURE.md §3d)`,
+    ).toBeLessThanOrEqual(DEFAULT_APP_STYLESHEET_UNMINIFIED_BUDGET);
   });
 });
 

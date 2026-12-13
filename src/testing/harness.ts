@@ -6,8 +6,12 @@ import process from "node:process";
 import { createTestHarness, experimental_readRawConfig } from "wrangler";
 import type { TestHarness, TestHarnessOptions } from "wrangler";
 
+import { readTestDeployment } from "../tooling/cf/config/environment";
+import type { ResolvedDeployment } from "../tooling/cf/config/types";
 import { appendForgeDev, FORGE_DEV_DEFINE } from "../tooling/cf/dev/conditions";
 import { loadSecretFixtures } from "../tooling/cf/secrets/fixtures";
+import type { WranglerConfig } from "../tooling/cf/types";
+import { createStampedUpdate, refuseGenerationVar } from "./harness-generation";
 
 /** The Worker a test serves, and what it is told that its wrangler config does not say. @public */
 export interface ServeWorkerOptions {
@@ -23,20 +27,20 @@ export interface ServeWorkerOptions {
   siteHost?: "127.0.0.1" | "localhost";
   /** `http` where unset; `https` serves on miniflare's own `localhost` certificate, which node's `fetch` refuses and a browser takes only with `ignoreHTTPSErrors`. */
   protocol?: "http" | "https";
-  /** Bound over the committed fixtures, key by key; between them they shall supply every name in `secrets.required`. */
+  /** Bound over the committed fixtures, key by key; between them they shall supply every name in the served block's `secrets.required`. */
   secrets?: Record<string, string>;
   /** The secrets declaration whose `secrets.fixtures.ts` the Worker is served with, resolved from the config's directory; `src/app/secrets.ts` where unset. */
   secretsModule?: string;
   /** Merged over the config's own `vars`, and under `SITE_ORIGIN`, which is always the served origin. */
   vars?: Record<string, string>;
-  /** Workers served beside this one in the same harness, each reachable by its config `name`. */
+  /** Workers served beside this one in the same harness, each reachable by its served name. */
   with?: readonly CompanionWorkerOptions[];
 }
 
-/** A Worker served beside the primary, from its own config as it stands, reached through `harness.getWorker(name)`. @public */
+/** A Worker served beside the primary, from its own config as it stands, reached through `harness.getWorker(name)` by its served name. @public */
 export interface CompanionWorkerOptions {
   config: string;
-  /** Bound over the companion's committed fixtures, key by key; between them they shall supply every name in its `secrets.required`. */
+  /** Bound over the companion's committed fixtures, key by key; between them they shall supply every name in its served block's `secrets.required`. */
   secrets?: Record<string, string>;
   /** The secrets declaration whose `secrets.fixtures.ts` the companion is served with, resolved from its config's directory; `src/app/secrets.ts` where unset. */
   secretsModule?: string;
@@ -48,24 +52,41 @@ export interface CompanionWorkerOptions {
 export interface ServedWorker {
   harness: TestHarness;
   origin: string;
-  /** Binds each named Worker's vars over its current ones and reloads every Worker on the storage it holds, so a binding read before it is stale. */
+  /** Binds each Worker's vars, keyed by its served name, over its current ones and resolves once every served Worker runs the reload. */
   setVars(vars: Readonly<Record<string, Readonly<Record<string, string>>>>): Promise<void>;
+  /** Dispatches to the Worker served as `name`, a path resolved against `origin`; throws naming a Worker the harness does not serve. */
+  fetchWorker(name: string, input: string | URL, init?: RequestInit): Promise<Response>;
 }
 
-type RawConfig = Record<string, unknown> & { dev?: Record<string, unknown>; define?: Record<string, string> };
+type RawConfig = Record<string, unknown> & { dev?: Record<string, unknown>; define?: Record<string, string>; env?: Record<string, RawConfig> };
 
-/** `raw` as the harness serves it: `main` replaced by `entry` and `compatibility_flags` by `compatibilityFlags` where given, `__FORGE_DEV__` defined under `dev`, and over `protocol`, plain http where unset. @internal */
-export function deriveHarnessConfig(
-  raw: RawConfig,
-  options: Pick<ServeWorkerOptions, "entry" | "dev" | "compatibilityFlags" | "protocol"> = {},
-): RawConfig {
-  const { local_protocol: _protocol, ...dev } = raw.dev ?? {};
-  const { dev: _dev, ...rest } = raw;
+type DeploymentOptions = Pick<ServeWorkerOptions, "entry" | "dev" | "compatibilityFlags">;
+
+function servedDeployment(raw: RawConfig): ResolvedDeployment {
+  return readTestDeployment(raw as WranglerConfig);
+}
+
+function servedEnvironment(raw: RawConfig): string | undefined {
+  return servedDeployment(raw).env ?? undefined;
+}
+
+function overrideDeployment(block: RawConfig, options: DeploymentOptions): RawConfig {
   return {
-    ...rest,
+    ...block,
     ...(options.entry === undefined ? {} : { main: resolve(options.entry) }),
     ...(options.compatibilityFlags === undefined ? {} : { compatibility_flags: [...options.compatibilityFlags] }),
-    ...(options.dev === true ? { define: { ...raw.define, [FORGE_DEV_DEFINE.name]: FORGE_DEV_DEFINE.value } } : {}),
+    ...(options.dev === true ? { define: { ...block.define, [FORGE_DEV_DEFINE.name]: FORGE_DEV_DEFINE.value } } : {}),
+  };
+}
+
+/** `raw` as the harness serves it: `main` replaced by `entry` and `compatibility_flags` by `compatibilityFlags` where given, `__FORGE_DEV__` defined under `dev`, each in the served `env.test` block too, and over `protocol`, plain http where unset. @internal */
+export function deriveHarnessConfig(raw: RawConfig, options: DeploymentOptions & Pick<ServeWorkerOptions, "protocol"> = {}): RawConfig {
+  const { local_protocol: _protocol, ...dev } = raw.dev ?? {};
+  const { dev: _dev, ...rest } = raw;
+  const env = servedEnvironment(raw);
+  return {
+    ...overrideDeployment(rest, options),
+    ...(env === undefined || raw.env === undefined ? {} : { env: { ...raw.env, [env]: overrideDeployment(raw.env[env] ?? {}, options) } }),
     ...(options.protocol === "https" ? { dev: { ...dev, local_protocol: "https" } } : Object.keys(dev).length > 0 ? { dev } : {}),
   };
 }
@@ -110,8 +131,7 @@ function relocateD1(databases: unknown, fromDir: string): unknown {
 
 const isRelative = (value: string): boolean => value.startsWith("./") || value.startsWith("../");
 
-/** `raw` with every path wrangler resolves against the config's directory made absolute from `fromDir`. @internal */
-export function resolveConfigPaths(raw: RawConfig, fromDir: string): RawConfig {
+function relocateDeployment(raw: RawConfig, fromDir: string): RawConfig {
   const relocated: RawConfig = { ...raw };
   for (const key of ["main", "base_dir", "tsconfig"]) if (relocated[key] !== undefined) relocated[key] = relocatePath(relocated[key], fromDir);
   for (const key of ["wasm_modules", "text_blobs", "data_blobs"])
@@ -124,12 +144,19 @@ export function resolveConfigPaths(raw: RawConfig, fromDir: string): RawConfig {
   return relocated;
 }
 
+/** `raw` with every path wrangler resolves against the config's directory made absolute from `fromDir`, at the top level and in each `env` block. @internal */
+export function resolveConfigPaths(raw: RawConfig, fromDir: string): RawConfig {
+  const relocated = relocateDeployment(raw, fromDir);
+  if (raw.env === undefined) return relocated;
+  return { ...relocated, env: Object.fromEntries(Object.entries(raw.env).map(([name, block]) => [name, relocateDeployment(block, fromDir)])) };
+}
+
 function requiredSecrets(raw: RawConfig): string[] {
-  const required = (raw["secrets"] as { required?: unknown } | undefined)?.required;
+  const required = (servedDeployment(raw).effective.secrets as { required?: unknown } | undefined)?.required;
   return Array.isArray(required) ? required.filter((name): name is string => typeof name === "string") : [];
 }
 
-/** The secrets a served Worker is bound with: the fixtures, each overlaid by `given`; throws naming the first `secrets.required` name neither supplies. @internal */
+/** The secrets a served Worker is bound with: the fixtures, each overlaid by `given`; throws naming the first name the served block's `secrets.required` lists and neither supplies. @internal */
 export function resolveHarnessSecrets(
   raw: RawConfig,
   fixtures: Readonly<Record<string, string>> | undefined,
@@ -176,13 +203,25 @@ export function enqueueStart<T>(start: () => Promise<T>): Promise<T> {
 
 type HarnessWorkerInput = TestHarnessOptions["workers"][number];
 
-function createWorkerInput(worker: Pick<CompanionWorkerOptions, "vars" | "secrets">, configPath: string): HarnessWorkerInput {
-  const vars = worker.vars ?? {};
-  return { configPath, ...(Object.keys(vars).length > 0 ? { vars } : {}), ...(worker.secrets ? { secrets: worker.secrets } : {}) };
+interface ServedEnvironment {
+  env?: string;
 }
 
-/** The harness input serving the config file at `configPath`, then each companion's `config` after it, the caller's vars and secrets bound over each one's own. @internal */
-export function createHarnessInput(options: ServeWorkerOptions, configPath: string): TestHarnessOptions {
+type HarnessInputOptions = Omit<ServeWorkerOptions, "with"> &
+  ServedEnvironment & { with?: readonly (CompanionWorkerOptions & ServedEnvironment)[] };
+
+function createWorkerInput(worker: Pick<CompanionWorkerOptions, "vars" | "secrets"> & ServedEnvironment, configPath: string): HarnessWorkerInput {
+  const vars = worker.vars ?? {};
+  return {
+    configPath,
+    ...(worker.env === undefined ? {} : { env: worker.env }),
+    ...(Object.keys(vars).length > 0 ? { vars } : {}),
+    ...(worker.secrets ? { secrets: worker.secrets } : {}),
+  };
+}
+
+/** The harness input serving the config file at `configPath`, then each companion's `config` after it, each from its `env` where set, the caller's vars and secrets bound over each one's own. @internal */
+export function createHarnessInput(options: HarnessInputOptions, configPath: string): TestHarnessOptions {
   return {
     workers: [createWorkerInput(options, configPath), ...(options.with ?? []).map((companion) => createWorkerInput(companion, companion.config))],
   };
@@ -195,7 +234,7 @@ export function withSiteOrigin(input: TestHarnessOptions, origin: string): TestH
   return { ...input, workers: [{ ...primary, vars: { ...primary.vars, SITE_ORIGIN: origin } }, ...rest] };
 }
 
-/** `input` with each Worker `vars` names bound over its current vars, `names` holding the Workers' config names in input order; throws naming a Worker it does not serve. @internal */
+/** `input` with each Worker `vars` names bound over its current vars, `names` holding the Workers' served names in input order; throws naming a Worker it does not serve. @internal */
 export function withWorkerVars(
   input: TestHarnessOptions,
   names: readonly string[],
@@ -212,6 +251,19 @@ export function withWorkerVars(
   };
 }
 
+/** `input` resolved against `origin` for the Worker served as `name`, `names` holding the served names; throws naming a Worker it does not serve. @internal */
+export function resolveWorkerRequest(names: readonly string[], origin: string, name: string, input: string | URL): URL {
+  if (!names.includes(name)) throw new Error(`serveWorker: \`fetchWorker\` names \`${name}\`, which is not a Worker this harness serves`);
+  return new URL(input, origin);
+}
+
+let harnessGeneration = 0;
+
+function issueHarnessGeneration(): number {
+  harnessGeneration += 1;
+  return harnessGeneration;
+}
+
 interface ReadWorker {
   worker: CompanionWorkerOptions;
   name: string;
@@ -219,10 +271,23 @@ interface ReadWorker {
   secrets: Record<string, string>;
 }
 
+function refuseConfigGenerationVar(raw: RawConfig, config: string): void {
+  refuseGenerationVar(raw["vars"], `\`${config}\`'s \`vars\``);
+  const env = servedEnvironment(raw);
+  if (env !== undefined) refuseGenerationVar(raw.env?.[env]?.["vars"], `\`${config}\`'s \`env.${env}.vars\``);
+}
+
 async function readWorker(worker: CompanionWorkerOptions): Promise<ReadWorker> {
   const raw = experimental_readRawConfig({ config: worker.config }).rawConfig as RawConfig;
+  refuseConfigGenerationVar(raw, worker.config);
   const secrets = resolveHarnessSecrets(raw, await loadSecretFixtures(worker.config, worker.secretsModule), worker.secrets);
-  return { worker, name: String(raw["name"]), raw, secrets };
+  refuseGenerationVar(secrets, `a secret of \`${worker.config}\``);
+  return { worker, name: String(servedDeployment(raw).effective.name), raw, secrets };
+}
+
+function environmentOf(raw: RawConfig): ServedEnvironment {
+  const env = servedEnvironment(raw);
+  return env === undefined ? {} : { env };
 }
 
 function writeDerivedConfig(path: string, raw: RawConfig, config: string): string {
@@ -230,8 +295,10 @@ function writeDerivedConfig(path: string, raw: RawConfig, config: string): strin
   return path;
 }
 
-/** Starts a Worker under wrangler's `createTestHarness`, its origin known to it as `SITE_ORIGIN`, and resolves once it answers. @public */
+/** Starts a Worker and its companions under wrangler's `createTestHarness`, its origin known to it as `SITE_ORIGIN`, and resolves once every served Worker runs the start's build. @public */
 export async function serveWorker(options: ServeWorkerOptions): Promise<ServedWorker> {
+  refuseGenerationVar(options.vars, "`vars`");
+  for (const companion of options.with ?? []) refuseGenerationVar(companion.vars, `companion \`${companion.config}\`'s \`vars\``);
   const primary = await readWorker(options);
   const companions: ReadWorker[] = [];
   for (const companion of options.with ?? []) companions.push(await readWorker(companion));
@@ -240,9 +307,11 @@ export async function serveWorker(options: ServeWorkerOptions): Promise<ServedWo
   const input = createHarnessInput(
     {
       ...options,
+      ...environmentOf(primary.raw),
       secrets: primary.secrets,
       with: companions.map(({ worker, raw, secrets }, index) => ({
         ...worker,
+        ...environmentOf(raw),
         secrets,
         config: writeDerivedConfig(join(dir, `${index + 1}.wrangler.json`), deriveCompanionConfig(raw, options), worker.config),
       })),
@@ -261,19 +330,25 @@ export async function serveWorker(options: ServeWorkerOptions): Promise<ServedWo
   };
   const build = <T>(run: () => Promise<T>): Promise<T> =>
     enqueueStart(() => withoutShellBindings(options.dev === true ? () => withDevConditions(run) : run));
-  const update = harness.update.bind(harness);
-  harness.update = (next) => build(() => update(next));
+  const stampedUpdate = createStampedUpdate(harness.update.bind(harness), harness, names, issueHarnessGeneration);
+  harness.update = (next) => build(() => stampedUpdate(next));
   const start = async (): Promise<string> => {
     const { url } = await harness.listen();
     url.hostname = options.siteHost ?? "127.0.0.1";
-    await update(withSiteOrigin(input, url.origin));
+    await stampedUpdate(withSiteOrigin(input, url.origin));
     return url.origin;
   };
   try {
     const origin = await build(start);
-    const setVars = (vars: Readonly<Record<string, Readonly<Record<string, string>>>>): Promise<void> =>
-      harness.update((current) => withSiteOrigin(withWorkerVars(current, names, vars), origin));
-    return { harness, origin, setVars };
+    const setVars = async (vars: Readonly<Record<string, Readonly<Record<string, string>>>>): Promise<void> => {
+      for (const [name, next] of Object.entries(vars)) refuseGenerationVar(next, `\`setVars\` for \`${name}\``);
+      await harness.update((current) => withSiteOrigin(withWorkerVars(current, names, vars), origin));
+    };
+    const fetchWorker = async (name: string, target: string | URL, init?: RequestInit): Promise<Response> => {
+      const url = resolveWorkerRequest(names, origin, name, target);
+      return (await harness.getWorker(name).fetch(url.href, init as never)) as unknown as Response;
+    };
+    return { harness, origin, setVars, fetchWorker };
   } catch (error) {
     await harness.close();
     throw error;

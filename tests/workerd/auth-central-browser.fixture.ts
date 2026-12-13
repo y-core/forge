@@ -1,6 +1,9 @@
-import type { BrowserContext } from "@playwright/test";
+import { expect } from "@playwright/test";
+import type { BrowserContext, Page, Route } from "@playwright/test";
 
+import { TURNSTILE_FIELD_DEFAULT } from "../../src/form/constants";
 import { fixtures } from "../fixtures/auth-central/app/secrets.fixtures";
+import { TURNSTILE_STAND_IN_PREFIX } from "../fixtures/turnstile-stand-in";
 import { issuerSessionCookie, seedAuthCentralFleet } from "./auth-central.fixture";
 import { harnessTest } from "./harness.fixture";
 
@@ -40,4 +43,51 @@ export async function signedInAtIssuer(context: BrowserContext, fleet: AuthCentr
   const at = pair.indexOf("=");
   await context.addCookies([{ name: pair.slice(0, at), value: pair.slice(at + 1), url: fleet.issuer }]);
   return userId;
+}
+
+const TURNSTILE_WIDGET = /<div\b[^>]*\bdata-ref="turnstile"[^>]*>/g;
+
+/** A URL predicate matching every URL under `prefix`, for `toHaveURL` and `context.route`. */
+export function startsWith(prefix: string): (url: URL) => boolean {
+  return (url) => url.href.startsWith(prefix);
+}
+
+function withStandInTurnstile(html: string, hostname: string): string {
+  return html.replace(TURNSTILE_WIDGET, (tag) => {
+    const action = /\bdata-action="([^"]*)"/.exec(tag)?.[1] ?? "";
+    return `${tag}<input type="hidden" name="${TURNSTILE_FIELD_DEFAULT}" value="${TURNSTILE_STAND_IN_PREFIX}${action}@${hostname}">`;
+  });
+}
+
+/** Writes a stand-in Turnstile token into each auth-host page in `formPages` as served, its GET answered with the page itself; `rerender` arms the next submission's re-rendered page too. */
+export async function standInTurnstile(
+  context: BrowserContext,
+  fleet: AuthCentralFleet,
+  formPages: ReadonlySet<string>,
+): Promise<{ rerender: () => void }> {
+  let rerenderArmed = false;
+  const hostname = new URL(fleet.issuer).hostname;
+  const serve = async (route: Route): Promise<void> => {
+    const request = route.request();
+    const isFormPage = request.method() === "GET" && formPages.has(new URL(request.url()).pathname);
+    // A submission is routed only when its case armed a re-render, so no redirect chain under test is.
+    const isRerender = request.method() === "POST" && rerenderArmed;
+    if (request.resourceType() !== "document" || (!isFormPage && !isRerender)) return route.continue();
+    if (isRerender) rerenderArmed = false;
+    const response = await route.fetch({ maxRedirects: 0 });
+    await route.fulfill({ response, body: withStandInTurnstile(await response.text(), hostname) });
+  };
+  await context.route(startsWith(fleet.issuer), serve);
+  return {
+    rerender: () => {
+      rerenderArmed = true;
+    },
+  };
+}
+
+/** Waits for `page` to reach a URL under `prefix`, then reloads it, so a form page reached by a redirect is served through `standInTurnstile`. */
+export async function reloadAt(page: Page, prefix: string): Promise<void> {
+  await expect(page).toHaveURL(startsWith(prefix));
+  // Playwright routes no redirected hop, so a form page reached by one is fetched again to carry the stand-in token.
+  await page.reload();
 }

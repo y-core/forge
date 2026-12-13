@@ -250,8 +250,8 @@ exact command. It reads secret names only and never a value, so its token needs 
    ```
 
    It reads the value as the local `forge cf secret set` does, checks it the same way, and writes it to that Worker alone, never to disk. It
-   also refuses one of Cloudflare's Turnstile testing secrets, under any name, for every Worker but `env.dev`'s
-   ([`INPUT_VALIDATION.md`][iv-4a] §4a). Under
+   also refuses one of Cloudflare's Turnstile testing secrets, under any name, for every deployed Worker
+   ([`INPUT_VALIDATION.md`][iv-4a] §4a). It refuses `--env dev` and `--env test`, since both are local. Under
    `IS_SANDBOX=1` it refuses any deployed Worker. If the Worker does not exist yet, it first drafts one that answers every request with a `404`,
    with its `workers.dev` route and preview URLs off.
 3. Run `forge cf sync --env staging --commit`. It generates each missing slot in memory and writes it straight to Cloudflare, deletes a stale
@@ -376,7 +376,7 @@ selector edit to make by hand.
 **Run one rotation of a Worker at a time, with no deploy of it in flight.** It reads the serving selector again just before it writes and refuses
 if it moved, but a deploy that lands between that read and the write is not seen.
 
-**Under `IS_SANDBOX=1` it refuses every deployed Worker**, `--env dev` included, before it reads your config or a credential
+**Under `IS_SANDBOX=1` it refuses every deployed Worker** before it reads your config or a credential
 ([`CLOUDFLARE_TOOLING.md`][ct-1d] §1d). The local rotation and `--check` still run there.
 
 ### When a rotation is refused
@@ -388,6 +388,7 @@ It checks in this order and writes nothing until every check passes:
 | `never in a workspace (IS_SANDBOX=1)` | you ran it in an agent workspace | run it on the host or in the pipeline |
 | `is not a key root the declaration holds` | the name is not a declared root | use a root the message lists |
 | `is not an environment the wrangler config declares` | `--env` names no block under `env` | fix the name |
+| `is served only by forge cf dev … and never deployed` | `--env` names `dev` or `test`, which only `forge cf dev` serves | name a deployed environment, or drop `--env` for the top level |
 | a `secrets.required` or selector problem, ending `run forge cf sync --commit` | the committed config disagrees with the declaration | run `forge cf sync --commit` |
 | a missing credential, naming Workers Scripts Edit | `CLOUDFLARE_API_TOKEN` is unset | [Setting up credentials](#setting-up-credentials) |
 | a refusal naming `account_id` and `CLOUDFLARE_ACCOUNT_ID` | the token reaches several accounts or none, and neither states one | [Setting up credentials](#setting-up-credentials) |
@@ -740,12 +741,26 @@ export type Env = Omit<GeneratedEnv, "AUTH"> & { AUTH: AuthBackChannelBinding };
 | Profile | Started by | Environment | Origin | Live reload | Interactive prompt | State |
 | --- | --- | --- | --- | --- | --- | --- |
 | `dev` | `forge cf dev` | `dev` | `https://127.0.0.1:8787` | on | on | `.wrangler/state` |
-| `tests` | `forge cf dev --tests` | `test` | `https://127.0.0.1:8788` | off | off | `.wrangler/test-state`, cleared at start |
+| `tests` | `forge cf dev --tests` | `test` | `https://127.0.0.1:8788` | off | off | `.wrangler/test-state`, cleared at start, one run at a time |
 
 Both serve https with wrangler's own self-signed certificate, whatever the config's `dev.local_protocol` says. Both set `SITE_ORIGIN` to the
 profile's origin, the served one unless `.forge/settings.json` names another, over any other value, as `serveWorker` does
 ([`src/testing/README.md`][testing-workerd]). Its flags are `--tests`, `--secrets <module>`, and `--ip`, `--port` and `--origin`, which
 override the served profile for one run. Any other flag, and anything after `--`, is refused before wrangler starts.
+
+**`forge cf dev --tests` holds its state directory while it runs.** Before clearing the directory, the run creates `<state directory>.lock`
+beside it. The lock records the run's host, pid, port, origin and start time. A second `--tests` run on the same directory refuses with those
+details, exits 1 and clears nothing. This holds on any port and from any container sharing the checkout. The running server refreshes the lock
+every 5 s and deletes it when wrangler exits. `forge db --tests` and `forge auth --tests` keep reading the directory while it runs.
+
+**Ctrl-C and a SIGTERM to the process group still release the lock.** While it holds the lock, forge holds SIGINT and SIGTERM off until wrangler
+exits. It then deletes the lock and exits with wrangler's code, or 1 when a signal ended wrangler. A SIGTERM sent to forge's pid alone therefore
+stops nothing. Wrangler keeps serving, and forge keeps holding and refreshing the lock until wrangler exits.
+
+**A lock left by a killed server is taken over, so nothing needs deleting by hand.** A server killed outright, as by SIGKILL, leaves its lock
+behind. The next run takes it over at once when the holder's process is gone on the same machine. Otherwise it takes it over once the lock goes
+20 s without a refresh. One run takes over at a time, through `<state directory>.lock.takeover`, and a lock still refreshed is never deleted. The
+lock sits inside `.wrangler/`, so keep `.wrangler/` in your app's `.gitignore`.
 
 **`forge cf dev` passes your app's declared secrets to wrangler in its environment.** Before wrangler starts, it:
 
@@ -959,8 +974,9 @@ The Worker checked is the one the config names for the selected environment, and
 and the checks read the shell alone. The declaration is
 `src/app/secrets.ts` beside the config unless `--secrets <module>` names another, and a module `--secrets` names that does not exist is refused.
 
-**Each refuses the environment `test`**, from `--env` or `CLOUDFLARE_ENV`, before it builds or reads a credential, naming the top level or a
-deployed environment instead: `forge cf dev --tests` serves `env.test`, and nothing deploys it ([`CLOUDFLARE_TOOLING.md`][ct-1c] §1c).
+**Each refuses the local environments `dev` and `test`**, from `--env` or `CLOUDFLARE_ENV`, before it builds or reads a credential, naming the
+top level or a deployed environment instead: `forge cf dev` serves `env.dev`, `forge cf dev --tests` serves `env.test`, and nothing deploys
+either ([`CLOUDFLARE_TOOLING.md`][ct-1c] §1c).
 
 **`forge cf preview` also refuses a config with no `previews` block**, before anything is spawned and under `--check` too. Without one, `wrangler
 preview` builds with the Workers Builds dashboard's Preview base config, which forge never sees. It reads the block of the environment `--env` or

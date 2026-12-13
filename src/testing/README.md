@@ -149,8 +149,8 @@ channels. `createAuthRequestServices` logs its flows through the request logger,
 
 ## Standing in for a Workers binding
 
-The fakes implement the structural contracts that the `storage` and `app` namespaces consume, so they go directly into an `env`. Each takes a seed
-keyed by name or path:
+The fakes implement the structural contracts that the `storage`, `app` and `security` namespaces consume, so they go directly into an `env`. Each
+takes a seed keyed by name or path:
 
 ```ts
 import { createFakeAssetsFetcher, createFakeKV, createFakeR2 } from "@y-core/forge/testing";
@@ -182,6 +182,22 @@ await cache.addAll(["/assets/app.css"]);
 expect(await (await cache.match("/assets/app.css"))?.text()).toBe("body{margin:0}");
 ```
 
+`createFakeRateLimit({ limit, period, now })` stands in for a `ratelimits` binding. `period` is 10 or 60 and `limit` a positive integer, as the
+wrangler config requires. Each key counts in fixed windows aligned to the clock, as the binding's are, and an over-limit call is not counted. Pass
+`now` so a test crosses a window without waiting. `keys` records every key asked, in order:
+
+```ts
+import { createFakeRateLimit } from "@y-core/forge/testing";
+
+let at = 0;
+const LIMITER = createFakeRateLimit({ limit: 1, period: 60, now: () => at });
+expect(await LIMITER.limit({ key: "ada" })).toEqual({ success: true });
+expect(await LIMITER.limit({ key: "ada" })).toEqual({ success: false });
+at = 60_000;
+expect(await LIMITER.limit({ key: "ada" })).toEqual({ success: true });
+expect(LIMITER.keys).toEqual(["ada", "ada", "ada"]);
+```
+
 `createFakeD1` does two jobs. Its first argument answers the rows for a statement, and every bound statement is recorded on `calls`, so one fake
 covers the arrange and the assert:
 
@@ -207,8 +223,10 @@ const db = createFakeD1(() => [], { rowsWritten: (text) => (text.startsWith("UPD
 ```
 
 **These fakes refuse what the real binding refuses** — a too-short TTL, a KV key over 512 bytes, a list limit over 1,000, a range wholly outside
-an object, a bound value D1 cannot store, and a cache list naming one request twice. When a test fails against one of those, the fake shows what
-production would do.
+an object, a bound value D1 cannot store, a cache list naming one request twice, a rate-limit period other than 10 or 60, a rate-limit `limit`
+that is not a positive integer, a limit call's key that is not a string, and an unknown limit option. The rate-limit fake also refuses a call that
+overrides the window (`limit`, `period` or `delta`), which forge's `RateLimit` does not declare. When a test fails against one of those, the fake
+shows what production would do.
 [`TEST_RUNNERS.md`][tr-7b] §7b has the reasoning, and [`TESTING.md`][t-4] §4 has the standing ban on mock libraries.
 
 ---
@@ -365,6 +383,10 @@ const client = await registerTestAuthClient((await auth.getEnv()).DB, {
 });
 await served.setVars({ books: { AUTH_CLIENT_ID: client.id } });
 ```
+
+`getWorker` and `setVars` take each Worker's served name, the primary's included: `auth-worker` and `books` here, from configs that declare
+no `env.test` ([Running a suite in the real Workers runtime](#running-a-suite-in-the-real-workers-runtime) says which name a Worker is served
+under).
 
 Leave out `secret` when no Worker needs to know it in advance, and a fresh one is generated. `registerTestAuthClient` refuses what
 `forge auth client add --tests` refuses, before it writes anything: a bad `slug` or `name`, a redirect or post-logout URI that is not https or is
@@ -655,11 +677,16 @@ import { serveWorker } from "@y-core/forge/testing/harness";
 const served = await serveWorker({ config: "./wrangler.jsonc", compatibilityFlags: ["webcrypto_modern_algorithms"] });
 ```
 
+**A config that declares `env.test` is served from that block**, as `forge cf dev --tests` serves it, so a workerd spec and the browser set run
+on the same committed vars and bindings. Wrangler builds the block as it does for any environment: `vars`, `secrets` and every binding come from
+`env.test` alone, and the Worker is named `<name>-test` unless the block sets its own `name`. `entry`, `dev` and `compatibilityFlags` apply to the
+served block. A config without `env.test` is served from its top level.
+
 To serve another Worker beside yours — an auth host your app reaches through a service binding, say — pass it under `with`, as `forge cf dev`'s
 `with` setting does. Each companion runs from its own config, with its own `secrets.fixtures.ts` (beside `src/app/secrets.ts` or the module its
 `secretsModule` names, resolved from its config's directory), `secrets` and `vars`. `origin` and `SITE_ORIGIN` are the primary's, and `entry`,
 `dev` and `compatibilityFlags` apply to the primary alone. `protocol` applies to every Worker, so each sees one scheme on every request. Reach a
-companion by its config `name`:
+companion by its served name, which the paragraph above states:
 
 ```ts
 import { serveWorker } from "@y-core/forge/testing/harness";
@@ -672,22 +699,23 @@ const authEnv = await served.harness.getWorker<{ DB: D1Database }>("auth-worker"
 await served.setVars({ "task-app": { AUTH_CLIENT_ID: clientId } });
 ```
 
-The set of Workers is fixed at the start: wrangler refuses to add or drop one from a started harness. `setVars` binds vars over each named Worker's
-current ones and throws on a name the harness does not serve. It reloads every Worker on the storage it already holds, so read each `getEnv()`
-binding again after it.
+The set of Workers is fixed at the start: wrangler refuses to add or drop one from a started harness. `setVars` binds vars over each Worker's
+current ones, keyed by its served name, the primary's included, and throws on a name the harness
+does not serve. It reloads every Worker on the storage it already holds, so read each `getEnv()`
+binding again after it. You can run files that serve companions in parallel: each update resolves only once every served Worker runs it.
 
 Within one process, harness starts run one at a time, because the build conditions are read from the shared process environment. A dev harness and a
 strict harness can therefore be started together.
 
 **Every secret the Worker gets is a fixture from your committed `secrets.fixtures.ts`**, the one beside `src/app/secrets.ts` or beside the module
 `secretsModule` names ([`src/config/README.md`][config-fixtures]). `secrets` binds over the fixtures key by key, and `vars` over the config's own
-vars, with or without `entry`. A name in `secrets.required` that neither the fixtures nor `secrets` supplies throws, naming it. A `.dev.vars`,
-`.forge/secrets/` and your shell's environment reach neither the secrets nor the vars, so a test never runs on a developer's local value.
+vars, with or without `entry`. A name in the served block's `secrets.required` that neither the fixtures nor `secrets` supplies throws, naming
+it. A `.dev.vars`, `.forge/secrets/` and your shell's environment reach neither the secrets nor the vars, so a test never runs on a developer's
+local value.
 
 The origin is plain http unless you pass `protocol: "https"`; the config's `dev.local_protocol` is ignored either way. Under `https` the Worker
-is served on miniflare's own certificate for `localhost` and `127.0.0.1`, which node's `fetch` refuses, so reach the Worker from node through
-`harness.fetch(path)` and set `ignoreHTTPSErrors: true` on the Playwright project or spec. `origin` and `SITE_ORIGIN` are https, and the `with`
-companions are unaffected.
+is served on miniflare's own certificate for `localhost` and `127.0.0.1`, which node's `fetch` refuses, so reach a Worker from node through
+`served.fetchWorker(name, input, init)` and set `ignoreHTTPSErrors: true` on the Playwright project or spec. `origin` and `SITE_ORIGIN` are https.
 
 Pass it for a browser journey whose session rides a `Secure` or `__Host-` cookie, because WebKit keeps no `Secure` cookie on `http://localhost`:
 
@@ -695,8 +723,11 @@ Pass it for a browser journey whose session rides a `Secure` or `__Host-` cookie
 import { serveWorker } from "@y-core/forge/testing/harness";
 
 const served = await serveWorker({ config: "./wrangler.jsonc", siteHost: "localhost", protocol: "https" });
-await served.harness.fetch("/__reset", { method: "POST" });
+await served.fetchWorker("my-app", "/__reset", { method: "POST" });
 ```
+
+`fetchWorker` dispatches to the Worker served as `name`, whatever host `input` names. It resolves a path against `origin` and
+returns a standard `Response`. It throws naming a Worker the harness does not serve. Like the harness, it answers only under node.
 
 The harness serves a copy of the config from a temp directory of its own, its relative paths made absolute, and `harness.close()` deletes the
 directory. A run killed before `close()` leaves the copy in the system temp directory, never in your tree.
@@ -842,6 +873,11 @@ writes `d1.request.budget` ([`src/storage/db/README.md`][db-querying]).
 
 **A statement that `createFakeAuthD1` does not model answers no rows** rather than throwing, which reads as "absent", not "failed". If a test needs
 a value to survive a round trip through an unmodeled table, hand the code a store of the test's own ([`src/auth/README.md`][auth-readme]).
+
+**Each Worker `serveWorker` serves carries `FORGE_HARNESS_GENERATION` in its env**, the number of the harness update it runs. A test that compares
+a whole `getEnv()` result must allow that var. `serveWorker` refuses the name in `vars`, a companion's `vars`, a served config's own `vars` and
+any Worker's secrets; `setVars` refuses it too. A direct `harness.update` call does not refuse it: the harness writes its own
+value over yours.
 
 ---
 

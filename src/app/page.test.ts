@@ -13,6 +13,7 @@ import { isHxRequest } from "../render/htmx/hx-request";
 import { createRateLimiter } from "../security/rate-limit";
 import type { RateLimit } from "../security/types";
 import { createFakeExecutionContext } from "../testing/context";
+import { createFakeRateLimit } from "../testing/fakes";
 import { captureLogs } from "../testing/logs";
 import { mapHandler } from "../testing/route";
 import type { CapturedLogs, TestAction } from "../testing/types";
@@ -1487,17 +1488,6 @@ describe("definePage — a client that disconnects", () => {
 describe("definePage — route rate limits", () => {
   type LimitedEnv = { LIMITER?: RateLimit };
 
-  function admittingOnce(spent: string[]): RateLimit {
-    let used = 0;
-    return {
-      limit: async ({ key }) => {
-        spent.push(key);
-        used += 1;
-        return { success: used <= 1 };
-      },
-    };
-  }
-
   function limitedPage(calls: string[]) {
     const app = new Forge<LimitedEnv>();
     mapHandler(
@@ -1519,10 +1509,10 @@ describe("definePage — route rate limits", () => {
   }
 
   it("spends the limit on a mutation, answering the over-limit one 429 with the page's headers and without the action", async () => {
-    const spent: string[] = [];
+    const limiter = createFakeRateLimit({ limit: 1, period: 60, now: () => 0 });
     const calls: string[] = [];
     const app = limitedPage(calls);
-    const env: LimitedEnv = { LIMITER: admittingOnce(spent) };
+    const env: LimitedEnv = { LIMITER: limiter };
     const init = { method: "POST", headers: FORM_HEADERS, body: "name=Jane" };
 
     const admitted = await app.request("/test", init, env);
@@ -1531,7 +1521,7 @@ describe("definePage — route rate limits", () => {
     expect({
       admitted: [admitted.status, await admitted.text()],
       refused: [refused.status, await refused.text(), refused.headers.get("x-page")],
-      spent,
+      spent: limiter.keys,
       calls,
     }).toEqual({
       admitted: [200, "rendered"],
@@ -1542,27 +1532,27 @@ describe("definePage — route rate limits", () => {
   });
 
   it("renders a GET without spending the limit", async () => {
-    const spent: string[] = [];
+    const limiter = createFakeRateLimit({ limit: 1, period: 60, now: () => 0 });
     const app = limitedPage([]);
 
-    const res = await app.request("/test", {}, { LIMITER: admittingOnce(spent) });
+    const res = await app.request("/test", {}, { LIMITER: limiter });
 
-    expect({ status: res.status, body: await res.text(), spent }).toEqual({ status: 200, body: "rendered", spent: [] });
+    expect({ status: res.status, body: await res.text(), spent: limiter.keys }).toEqual({ status: 200, body: "rendered", spent: [] });
   });
 
   it("limits a GET page through createRateLimiter in the route's own middleware", async () => {
-    const spent: string[] = [];
+    const limiter = createFakeRateLimit({ limit: 1, period: 60, now: () => 0 });
     const app = new Forge<LimitedEnv>();
     mapHandler(app, "GET", "/test", {
       middleware: [createRateLimiter<LimitedEnv>({ binding: "LIMITER", key: () => "reader" })],
       handler: definePage(pageRoute, { view: () => new Response("rendered") }),
     });
-    const env: LimitedEnv = { LIMITER: admittingOnce(spent) };
+    const env: LimitedEnv = { LIMITER: limiter };
 
     const admitted = await app.request("/test", {}, env);
     const refused = await app.request("/test", {}, env);
 
-    expect({ admitted: [admitted.status, await admitted.text()], refused: [refused.status, await refused.text()], spent }).toEqual({
+    expect({ admitted: [admitted.status, await admitted.text()], refused: [refused.status, await refused.text()], spent: limiter.keys }).toEqual({
       admitted: [200, "rendered"],
       refused: [429, "Too many requests. Please try again later."],
       spent: ["reader", "reader"],

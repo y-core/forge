@@ -60,8 +60,6 @@ export interface DbIo {
   /** Creates the file only when nothing is there, returning false when the path already exists. */
   createExclusive(path: string, text: string): boolean;
   readDir(path: string): string[];
-  /** Replaces `to` with `from` atomically. */
-  rename(from: string, to: string): void;
   mkdir(path: string): void;
   remove(path: string): void;
   /** Modification time in epoch milliseconds, or null when the path is absent. */

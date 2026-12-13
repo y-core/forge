@@ -220,10 +220,16 @@ export async function readAuthSubmission<schema extends v.GenericSchema, Binding
   return err({ cause: "submission", status: 422, field, message: refusalFor(schema, field), values });
 }
 
-function refusalFor(schema: v.GenericSchema, field: string): string {
+/** Whether `schema` declares `field` among its entries. @internal */
+export function declaresAuthField(schema: v.GenericSchema, field: string): boolean {
   const entries: unknown = "entries" in schema ? schema.entries : undefined;
-  const declared = typeof entries === "object" && entries !== null && Object.hasOwn(entries, field);
-  return declared && Object.hasOwn(FIELD_REFUSAL, field) ? (FIELD_REFUSAL[field] ?? FIELD_REFUSAL_DEFAULT) : FIELD_REFUSAL_DEFAULT;
+  return typeof entries === "object" && entries !== null && Object.hasOwn(entries, field);
+}
+
+function refusalFor(schema: v.GenericSchema, field: string): string {
+  return declaresAuthField(schema, field) && Object.hasOwn(FIELD_REFUSAL, field)
+    ? (FIELD_REFUSAL[field] ?? FIELD_REFUSAL_DEFAULT)
+    : FIELD_REFUSAL_DEFAULT;
 }
 
 function readEnrollmentNickname(presented: unknown): Result<string | null, undefined> {

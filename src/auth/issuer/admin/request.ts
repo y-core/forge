@@ -4,7 +4,7 @@ import { err } from "../../../result/result";
 import type { Result } from "../../../result/types";
 import { v } from "../../../validation/validation";
 import { AUTH_UUID_SHAPE } from "../../config";
-import { readAuthSubmission } from "../../web/actions";
+import { declaresAuthField, readAuthSubmission } from "../../web/actions";
 import { authNow, authServices, notFound, unavailable } from "../../web/options";
 import { createAuthRedirect } from "../../web/redirect";
 import { forbidden, resolveAdmittedViewer } from "../../web/resolve";
@@ -87,14 +87,16 @@ export async function viewAccountEmails<Bindings>(
   return emails;
 }
 
-/** Reads a form submission against `schema`, answering a refusal in the admin pages' own words. @internal */
+/** Reads a form submission against `schema`, answering an oversized body in auth's words, a field `schema` does not declare as a form-level refusal, and any other refusal in the admin pages' own. @internal */
 export async function readIssuerSubmission<schema extends v.GenericSchema, Bindings>(
   c: AppContext<Bindings>,
   schema: schema,
 ): Promise<Result<v.InferOutput<schema>, AuthIssuerRefusedSubmission>> {
   const parsed = await readAuthSubmission(c, schema);
   if (parsed.ok) return parsed;
-  const { field, values, status } = parsed.error;
+  const { cause, field, values, status } = parsed.error;
+  if (cause === "too-large") return err({ fieldError: { field, message: parsed.error.message }, values, status });
+  if (!declaresAuthField(schema, field)) return err({ fieldError: { field: "", message: AUTH_ISSUER_FORM_REFUSAL }, values, status });
   const message = Object.hasOwn(AUTH_ISSUER_FIELD_REFUSALS, field)
     ? (AUTH_ISSUER_FIELD_REFUSALS[field] ?? AUTH_ISSUER_FORM_REFUSAL)
     : AUTH_ISSUER_FORM_REFUSAL;

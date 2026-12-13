@@ -6,7 +6,7 @@ import { requireRowsWritten, sql } from "../storage/db/sql";
 import { createKVStore } from "../storage/kv/store";
 import { isUnsatisfiableRange, UnsatisfiableRangeError } from "../storage/r2/errors";
 import { nullLogger } from "./context";
-import { createFakeAssetsFetcher, createFakeCacheStorage, createFakeD1, createFakeKV, createFakeR2 } from "./fakes";
+import { createFakeAssetsFetcher, createFakeCacheStorage, createFakeD1, createFakeKV, createFakeR2, createFakeRateLimit } from "./fakes";
 
 describe("createFakeKV", () => {
   it("reads a value as json and as a stream, in the string form and the options form", async () => {
@@ -760,5 +760,109 @@ describe("createFakeCacheStorage", () => {
     expect(await storage.delete("v1")).toBe(true);
     expect(await storage.delete("v1")).toBe(false);
     expect(await storage.keys()).toEqual(["v2"]);
+  });
+});
+
+type LimitOptions = Parameters<ReturnType<typeof createFakeRateLimit>["limit"]>[0];
+
+describe("createFakeRateLimit", () => {
+  const admits = async (limiter: ReturnType<typeof createFakeRateLimit>, keys: readonly string[]): Promise<boolean[]> => {
+    const results: boolean[] = [];
+    for (const key of keys) results.push((await limiter.limit({ key })).success);
+    return results;
+  };
+
+  it("admits limit calls for a key within a window and refuses the next", async () => {
+    const limiter = createFakeRateLimit({ limit: 2, period: 60, now: () => 0 });
+    expect(await admits(limiter, ["a", "a", "a"])).toEqual([true, true, false]);
+  });
+
+  it("counts each key apart", async () => {
+    const limiter = createFakeRateLimit({ limit: 1, period: 60, now: () => 0 });
+    expect(await admits(limiter, ["a", "b", "a"])).toEqual([true, true, false]);
+  });
+
+  it("does not count a refused call, so the next window admits once and refuses again", async () => {
+    let at = 0;
+    const limiter = createFakeRateLimit({ limit: 1, period: 60, now: () => at });
+    const first = await admits(limiter, ["a", "a", "a"]);
+    at = 60_000;
+    expect({ first, next: await admits(limiter, ["a", "a"]) }).toEqual({ first: [true, false, false], next: [true, false] });
+  });
+
+  it("aligns a 10-second window to the clock, not to the first call", async () => {
+    let at = 9_999;
+    const limiter = createFakeRateLimit({ limit: 1, period: 10, now: () => at });
+    const results = await admits(limiter, ["a", "a"]);
+    at = 10_000;
+    results.push(...(await admits(limiter, ["a"])));
+    expect(results).toEqual([true, false, true]);
+  });
+
+  it("aligns a 60-second window to the clock, not to the first call", async () => {
+    let at = 59_999;
+    const limiter = createFakeRateLimit({ limit: 1, period: 60, now: () => at });
+    const results = await admits(limiter, ["a"]);
+    at = 60_000;
+    results.push(...(await admits(limiter, ["a"])));
+    at = 119_999;
+    results.push(...(await admits(limiter, ["a"])));
+    expect(results).toEqual([true, true, false]);
+  });
+
+  it("records every key asked on keys, in order, refused ones included and invalid calls excluded", async () => {
+    const limiter = createFakeRateLimit({ limit: 1, period: 60, now: () => 0 });
+    await admits(limiter, ["a", "a"]);
+    await limiter.limit({ key: 1 } as unknown as LimitOptions).catch(() => undefined);
+    await admits(limiter, ["b"]);
+    expect(limiter.keys).toEqual(["a", "a", "b"]);
+  });
+
+  it("counts an absent key under the empty key", async () => {
+    const limiter = createFakeRateLimit({ limit: 1, period: 60, now: () => 0 });
+    const results = [(await limiter.limit({} as LimitOptions)).success, (await limiter.limit({} as LimitOptions)).success];
+    expect({ results, keys: limiter.keys }).toEqual({ results: [true, false], keys: ["", ""] });
+  });
+
+  it("admits a first call on the wall clock when no clock is given", async () => {
+    expect(await createFakeRateLimit({ limit: 1, period: 10 }).limit({ key: "a" })).toEqual({ success: true });
+  });
+});
+
+describe("createFakeRateLimit — platform refusals", () => {
+  it("refuses a period other than 10 or 60", () => {
+    expect(() => createFakeRateLimit({ limit: 1, period: 30 as never })).toThrow("createFakeRateLimit: period must be 10 or 60, got 30");
+  });
+
+  it.each([
+    [0, "0"],
+    [-1, "-1"],
+    [1.5, "1.5"],
+    [Number.NaN, "null"],
+  ])("refuses a limit of %p, which is not a positive integer", (limit, shown) => {
+    expect(() => createFakeRateLimit({ limit, period: 60 })).toThrow(`createFakeRateLimit: limit must be a positive integer, got ${shown}`);
+  });
+
+  it.each([
+    [null, "invalid rate limit options"],
+    ["a", "invalid rate limit options"],
+    [{ key: "a", foo: 1, bar: 2 }, "bad rate limit options: [foo,bar]"],
+    [{ key: "a", delta: 2 }, "createFakeRateLimit: `delta` overrides the binding's window, which forge's RateLimit does not declare"],
+    [
+      { key: "a", limit: 5, period: 10 },
+      "createFakeRateLimit: `limit`, `period` overrides the binding's window, which forge's RateLimit does not declare",
+    ],
+    [{ key: 1 }, "invalid key: 1"],
+    [{ key: null }, "invalid key: null"],
+  ])("rejects limit(%p)", async (options, message) => {
+    const limiter = createFakeRateLimit({ limit: 1, period: 60, now: () => 0 });
+    await expect(limiter.limit(options as unknown as LimitOptions)).rejects.toThrow(message);
+  });
+
+  it("does not count a rejected call, so the next valid call is admitted and the one after refused", async () => {
+    const limiter = createFakeRateLimit({ limit: 1, period: 60, now: () => 0 });
+    const rejected = await limiter.limit({ key: "a", delta: 2 } as unknown as LimitOptions).catch((error: unknown) => error);
+    const results = [(await limiter.limit({ key: "a" })).success, (await limiter.limit({ key: "a" })).success];
+    expect({ rejected: rejected instanceof Error, results }).toEqual({ rejected: true, results: [true, false] });
   });
 });

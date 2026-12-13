@@ -26,7 +26,6 @@ import {
   withAdmittedClient,
 } from "./request";
 import {
-  AUTH_ISSUER_FORM_REFUSAL,
   createAuthIssuerAccessSchema,
   createAuthIssuerClientSchema,
   createAuthIssuerStatusSchema,
@@ -231,7 +230,7 @@ export function createAuthIssuerClientActions<Bindings>(
 
     status: withClient(async (c, client, stamp) => {
       const parsed = await readIssuerSubmission(c, createAuthIssuerStatusSchema());
-      if (!parsed.ok) return new Response(AUTH_ISSUER_FORM_REFUSAL, { status: parsed.error.status });
+      if (!parsed.ok) return new Response(parsed.error.fieldError.message, { status: parsed.error.status });
       const disabled = parsed.data.status === "disabled";
       if (disabled === (client.disabledAt !== null)) return redirectToClient(c, client);
       return afterWrite(c, client, await (await options.stores(c)).clients.setDisabled(client.id, disabled, stamp));

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { open } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -276,7 +276,6 @@ export function realDbIo(
       }
     },
     readDir: (p) => readdirSync(p),
-    rename: (from, to) => renameSync(from, to),
     mkdir: (p) => mkdirSync(p, { recursive: true, mode: 0o700 }),
     remove: (p) => rmSync(p, { recursive: true, force: true }),
     mtime: (p) => (existsSync(p) ? statSync(p).mtimeMs : null),

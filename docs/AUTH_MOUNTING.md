@@ -660,10 +660,10 @@ forge auth client add task-forge --app ../task-forge --name "Task Forge" \
   --post-logout-uri https://task-forge.devbox.test:8443/
 ```
 
-**A redirect URI matches character for character, the scheme and the port included** ([`AUTH_CENTRAL.md`][ac-2] §2). Register the origin the
-browser reaches the app on. In a devbox that is an https host such as `https://task-forge.devbox.test:8443`, and no `localhost` or `http` URI is
-accepted. The callback is `/auth/callback` under the base `defineAuthRelyingRoutes` was given, and the post-logout URI is the app's
-`signedOutPath`, `/` by default. Updating a client's URIs in place, rotating it and disabling it is [`src/tooling/auth/README.md`][auth-cli].
+**A redirect URI matches character for character, the scheme and the port included** ([`AUTH_CENTRAL.md`][ac-2] §2). Register the https
+origin the browser reaches the app on; [the CLI README][auth-cli] says which URIs are accepted. The callback is `/auth/callback` under the
+base `defineAuthRelyingRoutes` was given, and the post-logout URI is the app's `signedOutPath`, `/` by default. Updating a client's URIs in place,
+rotating it and disabling it is [`src/tooling/auth/README.md`][auth-cli].
 
 **A client admits only the accounts granted access, unless `--policy open --default-role <role>` lets anyone with an account sign in** and
 grants them that role on their first sign-in ([`AUTH_CENTRAL.md`][ac-2b] §2b).

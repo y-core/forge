@@ -83,3 +83,19 @@ export interface JudgedRun {
   root: string;
   remote: JudgedRemoteDeps;
 }
+
+/** Who holds a tests state lock: the machine, its pid namespace where the platform names one, and the process. @internal */
+export interface StateLockHolder {
+  readonly host: string;
+  readonly pidNamespace: string | null;
+  readonly pid: number;
+}
+
+/** How `forge cf dev --tests` holds its state directory, each defaulting to the process's own. @internal */
+export interface StateLockDeps {
+  readonly now?: () => number;
+  readonly holder?: () => StateLockHolder;
+  readonly isRunning?: (pid: number) => boolean;
+  readonly heartbeat?: (path: string) => () => void;
+  readonly trapSignals?: () => () => void;
+}

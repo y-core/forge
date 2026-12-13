@@ -57,4 +57,11 @@ describe("checkClientRedirectUri", () => {
   it("admits an absolute https URI with a port, path and query", () => {
     expect(checkClientRedirectUri("https://app.example.com:8443/cb?tenant=a").ok).toBe(true);
   });
+
+  it.each([
+    ["https on localhost", "https://localhost:8787/auth/callback"],
+    ["https on a *.localhost host", "https://task-forge.localhost:8787/auth/callback"],
+  ])("admits %s", (_label, uri) => {
+    expect(checkClientRedirectUri(uri)).toEqual({ ok: true, data: undefined });
+  });
 });

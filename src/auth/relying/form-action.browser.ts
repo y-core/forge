@@ -1,11 +1,16 @@
 import { expect } from "@playwright/test";
-import type { BrowserContext, Page, Route } from "@playwright/test";
+import type { BrowserContext, Page } from "@playwright/test";
 
 import { fixtures } from "../../../tests/fixtures/auth-central/issuer/secrets.fixtures";
-import { TURNSTILE_STAND_IN_PREFIX } from "../../../tests/fixtures/turnstile-stand-in";
-import { AUTH_CENTRAL_WORKER, authCentralTest, signedInAtIssuer } from "../../../tests/workerd/auth-central-browser.fixture";
+import {
+  AUTH_CENTRAL_WORKER,
+  authCentralTest,
+  reloadAt,
+  signedInAtIssuer,
+  standInTurnstile,
+  startsWith,
+} from "../../../tests/workerd/auth-central-browser.fixture";
 import type { AuthCentralFleet } from "../../../tests/workerd/auth-central-browser.fixture";
-import { TURNSTILE_FIELD_DEFAULT } from "../../form/constants";
 import { createD1Client } from "../../storage/db/client";
 import type { D1Database } from "../../storage/db/types";
 import { deriveTotpCodes } from "../../testing/totp";
@@ -17,16 +22,10 @@ import { createUserStore } from "../stores/users";
 // The issuer pages a case submits a form from; each answers its GET with the page itself, never a redirect.
 const ISSUER_FORM_PAGES: ReadonlySet<string> = new Set(["/auth/signin", "/auth/verify", "/auth/enroll/totp", "/account/recovery-codes"]);
 
-const TURNSTILE_WIDGET = /<div\b[^>]*\bdata-ref="turnstile"[^>]*>/g;
-
 const test = authCentralTest;
 
 test.use({ javaScriptEnabled: false, ignoreHTTPSErrors: true });
 test.describe.configure({ mode: "serial", timeout: 120_000 });
-
-function startsWith(prefix: string): (url: URL) => boolean {
-  return (url) => url.href.startsWith(prefix);
-}
 
 function collectFormActionRefusals(context: BrowserContext): string[] {
   const messages: string[] = [];
@@ -34,40 +33,6 @@ function collectFormActionRefusals(context: BrowserContext): string[] {
     if (/form-action/i.test(message.text())) messages.push(message.text());
   });
   return messages;
-}
-
-function withStandInTurnstile(html: string, hostname: string): string {
-  return html.replace(TURNSTILE_WIDGET, (tag) => {
-    const action = /\bdata-action="([^"]*)"/.exec(tag)?.[1] ?? "";
-    return `${tag}<input type="hidden" name="${TURNSTILE_FIELD_DEFAULT}" value="${TURNSTILE_STAND_IN_PREFIX}${action}@${hostname}">`;
-  });
-}
-
-async function standInTurnstile(context: BrowserContext, fleet: AuthCentralFleet): Promise<{ rerender: () => void }> {
-  let rerenderArmed = false;
-  const hostname = new URL(fleet.issuer).hostname;
-  const serve = async (route: Route): Promise<void> => {
-    const request = route.request();
-    const isFormPage = request.method() === "GET" && ISSUER_FORM_PAGES.has(new URL(request.url()).pathname);
-    // A submission is routed only when its case armed a re-render, so no redirect chain under test is.
-    const isRerender = request.method() === "POST" && rerenderArmed;
-    if (request.resourceType() !== "document" || (!isFormPage && !isRerender)) return route.continue();
-    if (isRerender) rerenderArmed = false;
-    const response = await route.fetch({ maxRedirects: 0 });
-    await route.fulfill({ response, body: withStandInTurnstile(await response.text(), hostname) });
-  };
-  await context.route(startsWith(fleet.issuer), serve);
-  return {
-    rerender: () => {
-      rerenderArmed = true;
-    },
-  };
-}
-
-async function reloadAt(page: Page, prefix: string): Promise<void> {
-  await expect(page).toHaveURL(startsWith(prefix));
-  // Playwright routes no redirected hop, so a form page reached by one is fetched again to carry the stand-in token.
-  await page.reload();
 }
 
 async function emailOf(fleet: AuthCentralFleet, userId: string): Promise<string> {
@@ -152,7 +117,7 @@ test(
   { tag: "@cross-engine" },
   async ({ context, fleet }) => {
     const csp = collectFormActionRefusals(context);
-    const turnstile = await standInTurnstile(context, fleet);
+    const turnstile = await standInTurnstile(context, fleet, ISSUER_FORM_PAGES);
     const userId = await fleet.account({ [AUTH_CENTRAL_WORKER.notes]: "member" }, { enrolled: false });
     const page = await context.newPage();
 

@@ -47,3 +47,15 @@ export type {
 export { unsafeEval, unsafeHashes, unsafeInline, wasmUnsafeEval } from "./unsafe";
 export { BaseUrlConfigSchema, deriveAllowedOrigins, parseUrl } from "./url";
 export { createWebhookSigning, createWebhookSigningResolver } from "./webhook";
+export { deriveJwkThumbprint } from "./web-bot-auth/key";
+export type {
+  StructuredFieldError,
+  VerifyWebBotAuthOptions,
+  WebBotAuthInvalidReason,
+  WebBotAuthKeyLookup,
+  WebBotAuthKeyQuery,
+  WebBotAuthLabelResult,
+  WebBotAuthSignature,
+  WebBotAuthUnverifiedReason,
+} from "./web-bot-auth/types";
+export { verifyWebBotAuth } from "./web-bot-auth/verify";

@@ -1112,49 +1112,54 @@ describe("each deploy verb — WRANGLER_CI_OVERRIDE_NAME", () => {
   }
 });
 
-describe("each deploy verb — the local test environment", () => {
-  const LOCAL = [
-    "wrangler.jsonc: `env.test` is the environment `forge cf dev --tests` serves, and nothing deploys it",
-    "  deploy the top level or a deployed environment's --env",
-  ];
-  const declared = (): void => write(config({ previews: {}, env: { test: { previews: {} }, production: { previews: {} } } }));
+for (const { local, serves } of [
+  { local: "test", serves: "forge cf dev --tests" },
+  { local: "dev", serves: "forge cf dev" },
+]) {
+  describe(`each deploy verb — the local ${local} environment`, () => {
+    const LOCAL = [
+      `wrangler.jsonc: \`env.${local}\` is the environment \`${serves}\` serves, and nothing deploys it`,
+      "  deploy the top level or a deployed environment's --env",
+    ];
+    const declared = (): void => write(config({ previews: {}, env: { [local]: { previews: {} }, production: { previews: {} } } }));
 
-  for (const { word, create, argv } of [
-    { word: "deploy", create: createDeployCommand, argv: ["--env", "test", "--check"] },
-    { word: "upload", create: createUploadCommand, argv: ["--env", "test"] },
-    { word: "preview", create: createPreviewCommand, argv: ["--env", "test"] },
-  ]) {
-    it(`forge cf ${word} ${argv.join(" ")} is refused, spawning no wrangler`, async () => {
+    for (const { word, create, argv } of [
+      { word: "deploy", create: createDeployCommand, argv: ["--env", local, "--check"] },
+      { word: "upload", create: createUploadCommand, argv: ["--env", local] },
+      { word: "preview", create: createPreviewCommand, argv: ["--env", local] },
+    ]) {
+      it(`forge cf ${word} ${argv.join(" ")} is refused, spawning no wrangler`, async () => {
+        declared();
+        const { exits, err } = await run(argv, create);
+        expect([exits, err, calls()]).toEqual([[1], [...LOCAL, refusal(1, word)], []]);
+      });
+    }
+
+    it(`refuses \`${local}\` selected by CLOUDFLARE_ENV the same way`, async () => {
       declared();
-      const { exits, err } = await run(argv, create);
-      expect([exits, err, calls()]).toEqual([[1], [...LOCAL, refusal(1, word)], []]);
+      process.env.CLOUDFLARE_ENV = local;
+      const { exits, err } = await run([]);
+      expect([exits, err, calls()]).toEqual([[1], [...LOCAL, refusal(1)], []]);
     });
-  }
 
-  it("refuses `test` selected by CLOUDFLARE_ENV the same way", async () => {
-    declared();
-    process.env.CLOUDFLARE_ENV = "test";
-    const { exits, err } = await run([]);
-    expect([exits, err, calls()]).toEqual([[1], [...LOCAL, refusal(1)], []]);
-  });
+    it("deploys --env production", async () => {
+      declared();
+      const { exits, err } = await run(["--env", "production"]);
+      expect([exits, err, argvs()]).toEqual([
+        [],
+        [],
+        [
+          [...DRY_RUN, "--env=production"],
+          ["deploy", "--env=production"],
+        ],
+      ]);
+    });
 
-  it("deploys --env production", async () => {
-    declared();
-    const { exits, err } = await run(["--env", "production"]);
-    expect([exits, err, argvs()]).toEqual([
-      [],
-      [],
-      [
-        [...DRY_RUN, "--env=production"],
-        ["deploy", "--env=production"],
-      ],
-    ]);
+    it("names only the local environment under WRANGLER_CI_OVERRIDE_NAME, not an undeclared one", async () => {
+      write(config({ env: { production: {} } }));
+      process.env.WRANGLER_CI_OVERRIDE_NAME = "other";
+      const { exits, err } = await run(["--env", local]);
+      expect([exits, err, calls()]).toEqual([[1], [...LOCAL, refusal(1)], []]);
+    });
   });
-
-  it("names only the local environment under WRANGLER_CI_OVERRIDE_NAME, not an undeclared one", async () => {
-    write(config({ env: { production: {} } }));
-    process.env.WRANGLER_CI_OVERRIDE_NAME = "other";
-    const { exits, err } = await run(["--env", "test"]);
-    expect([exits, err, calls()]).toEqual([[1], [...LOCAL, refusal(1)], []]);
-  });
-});
+}

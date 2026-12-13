@@ -2,7 +2,7 @@ import { escapeHtml, sanitizeUrl } from "../../html/escape";
 import type { SafeHtml } from "../../html/html";
 import { isSafeHtml, markSafeHtml } from "../../html/html";
 import { createHtmlResponse } from "../../http/response";
-import { hxBaseName, isBoundScriptUrl, isHandlerAttr, isScriptConfirm } from "../../ui/contracts/bind-contract";
+import { isBoundScriptUrl, isHandlerAttr, isScriptConfirm, parseHxBase } from "../../ui/contracts/bind-contract";
 import { Fragment, isValidElement } from "./element";
 import { isScriptBoost } from "./hx-config";
 import type { JSXElement, JSXNode } from "./types";
@@ -98,10 +98,10 @@ const VALID_TAG_NAME = /^[A-Za-z][A-Za-z0-9-]*$/;
 function renderAttributes(props: Record<string, unknown>, lowerTag: string): string {
   const animatesUrl = animatesUrlAttr(lowerTag, props);
   let attrs = "";
-  for (const [key, value] of Object.entries(props)) {
-    if (key === "children" || key === "key") {
-      continue;
-    }
+  for (const key in props) {
+    if (!Object.hasOwn(props, key)) continue;
+    const value = props[key];
+    if (key === "children" || key === "key") continue;
 
     if (value === null || value === undefined) continue;
 
@@ -113,6 +113,8 @@ function renderAttributes(props: Record<string, unknown>, lowerTag: string): str
     const lowerName = attrName.toLowerCase();
 
     if (lowerName === "style") continue;
+
+    const hxBase = parseHxBase(lowerName);
 
     if (isHandlerAttr(attrName)) continue;
 
@@ -153,8 +155,8 @@ function renderAttributes(props: Record<string, unknown>, lowerTag: string): str
 
     // Dropped rather than collapsed to `"#"`, which htmx would fetch as the current page (HTMX.md §7a).
     if (isBoundScriptUrl(attrName, raw)) continue;
-    if (hxBaseName(attrName) === "hx-confirm" && isScriptConfirm(raw)) continue;
-    if (HX_CONFIG_ATTRS.has(hxBaseName(attrName)) && isScriptBoost(raw)) continue;
+    if (hxBase === "hx-confirm" && isScriptConfirm(raw)) continue;
+    if (HX_CONFIG_ATTRS.has(hxBase) && isScriptBoost(raw)) continue;
 
     let out = raw;
     if (URL_ATTRS.has(lowerName)) out = sanitizeUrl(raw);
@@ -171,19 +173,26 @@ function isAsync(value: unknown): value is PromiseLike<unknown> {
   return value != null && typeof (value as Record<string, unknown>).then === "function";
 }
 
+function renderChildren(nodes: readonly unknown[]): string | Promise<string> {
+  const length = nodes.length;
+  let html = "";
+  let pending: (string | Promise<string>)[] | null = null;
+  for (let index = 0; index < length; index++) {
+    const part = renderNodeSync(nodes[index]);
+    if (pending !== null) pending.push(part);
+    else if (typeof part === "string") html += part;
+    else pending = [html, part];
+  }
+  // oxlint-disable-next-line typescript/await-thenable -- pending is a mixed string/Promise array by design; Promise.all resolves plain values through unchanged
+  return pending === null ? html : Promise.all(pending).then((parts) => parts.join(""));
+}
+
 function renderNodeSync(node: unknown): string | Promise<string> {
   if (node === null || node === undefined || node === false || node === true) return "";
   if (typeof node === "string") return escapeHtml(node);
   if (typeof node === "number") return String(node);
 
-  if (Array.isArray(node)) {
-    const parts = node.map(renderNodeSync);
-    if (parts.every((p): p is string => typeof p === "string")) {
-      return parts.join("");
-    }
-    // oxlint-disable-next-line typescript/await-thenable -- parts is a mixed string/Promise array by design; Promise.all resolves plain values through unchanged
-    return Promise.all(parts).then((ps) => ps.join(""));
-  }
+  if (Array.isArray(node)) return renderChildren(node);
 
   if (isSafeHtml(node)) return String(node);
 

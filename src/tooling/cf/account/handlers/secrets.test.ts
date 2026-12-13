@@ -214,9 +214,9 @@ describe("createSecretsHandler — what each target reports", () => {
     ]);
   });
 
-  it("reconciles dev when --env names it", async () => {
-    const { sent } = await reconcile(true, { "app-dev": [] }, { env: "dev" });
-    expect(sent.map((s) => s.url)).toEqual([`${BASE}/app-dev/secrets`]);
+  it.each(["dev", "test"])("reaches no Worker when --env names the local %s", async (env) => {
+    const { results, sent } = await reconcile(false, { [`app-${env}`]: [] }, { env });
+    expect([results, sent]).toEqual([[], []]);
   });
 
   it("reports an error row per declared secret, withholding the upstream message, when the names cannot be read", async () => {
@@ -404,11 +404,11 @@ describe("createSecretsHandler — under --commit inside a workspace (IS_SANDBOX
     ]);
   });
 
-  it("is no exception for --env dev", async () => {
-    const { results, sent } = await reconcile(false, { "app-dev": [] }, { env: "dev", processEnv: SANDBOX });
+  it("is no exception for a named environment", async () => {
+    const { results, sent } = await reconcile(false, { "app-staging": [] }, { env: "staging", processEnv: SANDBOX });
     expect([writes(sent), results.filter((row) => row.action === "error").map((row) => [row.remoteName, row.binding, row.detail])]).toEqual([
       [],
-      [["app-dev", "APP_KEY", IN_WORKSPACE]],
+      [["app-staging", "APP_KEY", IN_WORKSPACE]],
     ]);
   });
 

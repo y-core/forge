@@ -5,8 +5,16 @@ import { join } from "node:path";
 
 import { unstable_readConfig } from "wrangler";
 
-import type { WranglerConfig } from "../types";
-import { declaresEnvironment, ENVIRONMENT_INHERITANCE, isLocalEnvironment, listDeployments, readDeployment } from "./environment";
+import type { WranglerConfig, WranglerEnvironmentConfig } from "../types";
+import {
+  declaresEnvironment,
+  ENVIRONMENT_INHERITANCE,
+  isLocalEnvironment,
+  listDeployments,
+  localServeCommand,
+  readDeployment,
+  readTestDeployment,
+} from "./environment";
 import type { DeploymentKey, EnvironmentInheritance, ResolvedDeployment } from "./types";
 
 const roots: string[] = [];
@@ -213,6 +221,12 @@ describe("isLocalEnvironment", () => {
   });
 });
 
+describe("localServeCommand", () => {
+  it("names --tests for test alone", () => {
+    expect([localServeCommand("test"), localServeCommand("dev")]).toEqual(["forge cf dev --tests", "forge cf dev"]);
+  });
+});
+
 describe("declaresEnvironment", () => {
   it.each<{ name: string; config: WranglerConfig; env: string; expected: boolean }>([
     { name: "an own env.test", config: { name: "app", env: { test: {} } }, env: "test", expected: true },
@@ -221,5 +235,33 @@ describe("declaresEnvironment", () => {
     { name: "a prototype member", config: { name: "app", env: { dev: {} } }, env: "toString", expected: false },
   ])("answers $expected for $name", ({ config, env, expected }) => {
     expect(declaresEnvironment(config, env)).toBe(expected);
+  });
+});
+
+describe("readTestDeployment", () => {
+  const vars = { MODE: "top" };
+
+  it("reads env.test where the config declares it, with nothing the block leaves out carried from the top level's vars or secrets", () => {
+    const config: WranglerConfig = { name: "app", vars, secrets: { required: ["KEY"] }, env: { test: { vars: { PHASE: "test" } } } };
+    const { env, effective } = readTestDeployment(config);
+
+    expect([env, effective.name, effective.vars, effective.secrets]).toEqual(["test", "app-test", { PHASE: "test" }, undefined]);
+  });
+
+  it("keeps a name env.test states", () => {
+    expect(readTestDeployment({ name: "app", env: { test: { name: "app" } } }).effective.name).toBe("app");
+  });
+
+  it.each<{ name: string; config: WranglerConfig }>([
+    { name: "no env table", config: { name: "app", vars } },
+    { name: "an env table without test", config: { name: "app", vars, env: { dev: { vars: { MODE: "dev" } } } } },
+    {
+      name: "test only as a prototype member",
+      config: { name: "app", vars, env: Object.create({ test: {} }) as Record<string, WranglerEnvironmentConfig> },
+    },
+  ])("reads the top level for $name", ({ config }) => {
+    const { env, effective } = readTestDeployment(config);
+
+    expect([env, effective.name, effective.vars]).toEqual([null, "app", vars]);
   });
 });

@@ -117,9 +117,8 @@ describe("resolveSecretsTargets", () => {
       env: "production",
       expected: { env: "production", prefix: "env.production.", scriptName: "app-live", compatibilityDate: "2026-01-01", accountId: undefined },
     },
-    { env: "dev", expected: { env: "dev", prefix: "env.dev.", scriptName: "app-dev", compatibilityDate: "2026-01-01", accountId: undefined } },
     { env: null, expected: { env: null, prefix: "", scriptName: "app", compatibilityDate: "2026-01-01", accountId: undefined } },
-  ])("addresses the one Worker `$env` names, dev included when named", ({ env, expected }) => {
+  ])("addresses the one Worker `$env` names", ({ env, expected }) => {
     expect(resolveSecretsTargets(config, env)).toEqual({ ok: true, data: [expected] });
   });
 
@@ -151,7 +150,15 @@ describe("resolveSecretsTargets", () => {
     { label: "undeclared", wrangler: { name: "app", env: { production: {} } } },
     { label: "with no env table", wrangler: { name: "app" } },
   ])("refuses `test` as local, $label", ({ wrangler }) => {
-    expect(resolveSecretsTargets(wrangler, "test")).toEqual({ ok: false, error: "test-environment" });
+    expect(resolveSecretsTargets(wrangler, "test")).toEqual({ ok: false, error: "local-environment" });
+  });
+
+  it.each([
+    { label: "declared", wrangler: { name: "app", env: { dev: {}, production: {} } } },
+    { label: "undeclared", wrangler: { name: "app", env: { production: {} } } },
+    { label: "with no env table", wrangler: { name: "app" } },
+  ])("refuses `dev` as local, $label", ({ wrangler }) => {
+    expect(resolveSecretsTargets(wrangler, "dev")).toEqual({ ok: false, error: "local-environment" });
   });
 });
 
@@ -160,9 +167,14 @@ describe("describeSecretsTargetError", () => {
     { env: "nope", error: "undeclared-environment" as const, expected: "`nope` is not an environment the wrangler config declares" },
     {
       env: "test",
-      error: "test-environment" as const,
+      error: "local-environment" as const,
       expected:
         "`test` is served only by `forge cf dev --tests` and never deployed; name a deployed environment with --env, or drop it for the top level",
+    },
+    {
+      env: "dev",
+      error: "local-environment" as const,
+      expected: "`dev` is served only by `forge cf dev` and never deployed; name a deployed environment with --env, or drop it for the top level",
     },
   ])("names why `$env` has no deployed Worker: $error", ({ env, error, expected }) => {
     expect(describeSecretsTargetError(env, error)).toBe(expected);
@@ -797,17 +809,23 @@ describe("readRemoteSecretStatus", () => {
     expect(sent).toEqual([]);
   });
 
-  it("refuses `test`, which only forge cf dev --tests serves, before any request", async () => {
+  it.each([
+    {
+      env: "test",
+      message:
+        "`test` is served only by `forge cf dev --tests` and never deployed; name a deployed environment with --env, or drop it for the top level",
+    },
+    {
+      env: "dev",
+      message: "`dev` is served only by `forge cf dev` and never deployed; name a deployed environment with --env, or drop it for the top level",
+    },
+  ])("refuses `$env`, which only forge cf dev serves, before any request", async ({ env, message }) => {
     const { fetch, sent } = createFakeCloudflare();
-    const config = { name: "app", env: { test: {}, staging: {} } };
-    const error = await readRemoteSecretStatus({ definitions, config, env: "test", fetch, credentials: READ_CREDENTIALS }).catch(
+    const config = { name: "app", env: { dev: {}, test: {}, staging: {} } };
+    const error = await readRemoteSecretStatus({ definitions, config, env, fetch, credentials: READ_CREDENTIALS }).catch(
       (caught: unknown) => caught,
     );
-    expect([error instanceof CliError && error.kind, (error as Error).message, sent]).toEqual([
-      "invalid-args",
-      "`test` is served only by `forge cf dev --tests` and never deployed; name a deployed environment with --env, or drop it for the top level",
-      [],
-    ]);
+    expect([error instanceof CliError && error.kind, (error as Error).message, sent]).toEqual(["invalid-args", message, []]);
   });
 });
 

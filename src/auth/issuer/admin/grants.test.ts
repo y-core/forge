@@ -16,7 +16,7 @@ import {
   serveWithAndWithout,
 } from "./admin.fixture";
 import { AuthIssuerUserGrantsView } from "./grant-views";
-import { AUTH_ISSUER_FIELD_REFUSALS, AUTH_ISSUER_FORM_REFUSAL } from "./schemas";
+import { AUTH_ISSUER_FIELD_REFUSALS } from "./schemas";
 import type { AuthIssuerAdminViews, AuthIssuerMembersViewProps, AuthIssuerUserGrantsViewProps } from "./types";
 
 const { clients, grants } = adminRoutes;
@@ -49,6 +49,17 @@ function cellsOf(html: string, ref: string): string[][] {
 
 function errorOf(html: string, field: string): string {
   return readInnerMarkup(findElement(html, "p", `id="field-${field}-error"`));
+}
+
+function formRefusalsOf(html: string): string[][] {
+  return findElements(html, "div", 'data-ref="issuer-form-refusal"').map((alert) => [
+    readInnerMarkup(findElement(alert, "div", 'data-slot="alert-title"')),
+    readInnerMarkup(findElement(alert, "div", 'data-slot="alert-description"')),
+  ]);
+}
+
+function fieldErrorsOf(html: string): string[] {
+  return findElements(html, "p", 'data-slot="field-error"').map((error) => readInnerMarkup(error));
 }
 
 function refusalOf(html: string): string {
@@ -116,6 +127,25 @@ describe("granting access from an app's members page", () => {
     const { browser, stores } = await signedIn();
     const res = await browser.submit(fixedMembers, clients.addMember.href({ id }), { email: fixedGrace.email, role: "Owner!" });
     expect([res.status, errorOf(await res.text(), "role"), stores.grantRows.size]).toEqual([422, AUTH_ISSUER_FIELD_REFUSALS.role, 0]);
+  });
+
+  it("shows a refusal on a declared field beside that field alone, with no form-level alert", async () => {
+    const { browser } = await signedIn();
+    const res = await browser.submit(fixedMembers, clients.addMember.href({ id }), { email: fixedGrace.email, role: "Owner!" });
+    const html = await res.text();
+    expect([res.status, formRefusalsOf(html), fieldErrorsOf(html)]).toEqual([422, [], [AUTH_ISSUER_FIELD_REFUSALS.role]]);
+  });
+
+  it("shows the form refusal on the default page above the form for a field it never declared under 422, beside no field, granting nothing", async () => {
+    const { browser, stores } = await signedIn();
+    const res = await browser.submit(fixedMembers, clients.addMember.href({ id }), { email: fixedGrace.email, role: "member", nickname: "Ada" });
+    const html = await res.text();
+    expect([res.status, formRefusalsOf(html), fieldErrorsOf(html), stores.grantRows.size]).toEqual([
+      422,
+      [["That change was refused", "We could not read that form. Reload the page and try again."]],
+      [],
+      0,
+    ]);
   });
 });
 
@@ -231,10 +261,12 @@ describe("the access page's writes", () => {
 });
 
 describe("a body over the auth form cap sent with a header CSRF token", () => {
+  const TOO_LARGE = "That form was too large to read. Please try again.";
+
   it("refuses a grant in the banner with 413, granting nothing", async () => {
     const { browser, stores } = await signedIn();
     const res = await browser.postSizedWithHeaderToken(grants.put.href({ id: fixedGrace.id }), { client_id: id, role: "viewer" });
-    expect([res.status, refusalOf(await res.text()), stores.grantRows.size]).toEqual([413, AUTH_ISSUER_FORM_REFUSAL, 0]);
+    expect([res.status, refusalOf(await res.text()), stores.grantRows.size]).toEqual([413, TOO_LARGE, 0]);
   });
 
   it("refuses a revocation in the banner with 413, keeping the grant", async () => {
@@ -242,12 +274,12 @@ describe("a body over the auth form cap sent with a header CSRF token", () => {
     const res = await browser.postSizedWithHeaderToken(grants.revoke.href({ id: fixedGrace.id }), { client_id: id });
     expect([res.status, refusalOf(await res.text()), stores.grantRows.get(`${fixedGrace.id}/${id}`)]).toEqual([
       413,
-      AUTH_ISSUER_FORM_REFUSAL,
+      TOO_LARGE,
       grant(fixedGrace.id),
     ]);
   });
 
-  it("hands members an empty address and the form refusal under 413, granting nothing", async () => {
+  it("hands members an empty address and the too-large refusal under 413, granting nothing", async () => {
     const held = grant(fixedGrace.id, "editor");
     const page = recordingView<AuthIssuerMembersViewProps>();
     const served = await serveWithAndWithout(
@@ -265,7 +297,7 @@ describe("a body over the auth form cap sent with a header CSRF token", () => {
           nextCursor: null,
           email: "",
           grantRole: "member",
-          fieldError: { field: "", message: AUTH_ISSUER_FORM_REFUSAL },
+          fieldError: { field: "", message: TOO_LARGE },
           csrfToken: expect.any(String),
           routes: adminRoutes,
           icon: served.web.icon,
@@ -273,6 +305,13 @@ describe("a body over the auth form cap sent with a header CSRF token", () => {
       ],
       grants: [held],
     });
+  });
+
+  it("shows the too-large refusal on the default members page above the add form under 413, beside no field", async () => {
+    const { browser } = await signedIn();
+    const res = await browser.postSizedWithHeaderToken(clients.addMember.href({ id }), { email: fixedGrace.email, role: "viewer" });
+    const html = await res.text();
+    expect([res.status, formRefusalsOf(html), fieldErrorsOf(html)]).toEqual([413, [["That change was refused", TOO_LARGE]], []]);
   });
 
   it("accepts a grant body exactly at the cap", async () => {

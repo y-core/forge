@@ -8,9 +8,11 @@
   "ratelimits": [{ "name": "LIMITER", "namespace_id": "1001", "simple": { "limit": 1000, "period": 60 } }],
   "secrets": { "required": ["APP_KEY_A", "APP_KEY_B", "AUTH_KEY_A", "AUTH_KEY_B"] },
   "vars": { "APP_KEY_ACTIVE": "A", "AUTH_KEY_ACTIVE": "A", "AUTH_PUBLIC_ORIGIN": "https://auth.devbox.test:8443" },
-  // The tests profile `forge auth|db --tests` act on: the same bindings, since nothing serves this fixture under another env.
+  // The block `serveWorker` serves and `forge auth|db --tests` act on: the same bindings. It keeps the top-level name, which the apps'
+  // `AUTH` service bindings name, where wrangler would otherwise serve it as `auth-central-issuer-test`.
   "env": {
     "test": {
+      "name": "auth-central-issuer",
       "d1_databases": [{ "binding": "DB", "database_name": "auth-central-issuer", "database_id": "auth-central-issuer-local" }],
       "kv_namespaces": [{ "binding": "KV", "id": "auth-central-issuer-local" }],
       "ratelimits": [{ "name": "LIMITER", "namespace_id": "1001", "simple": { "limit": 1000, "period": 60 } }],

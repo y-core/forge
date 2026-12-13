@@ -1,6 +1,6 @@
 ---
 title: Transport-Layer Hardening
-description: "Transport-layer hardening for a Forge app: CSP with per-request nonces, cross-origin guards, CORS, rate limiting, request identity, a shared-secret header check, and webhook signing and verification."
+description: "Transport-layer hardening for a Forge app: CSP nonces, cross-origin guards, CORS, rate limiting, request identity, a shared-secret check, webhooks, and Web Bot Auth signatures."
 audience: consumer
 ---
 
@@ -8,7 +8,8 @@ audience: consumer
 
 Hardening at the HTTP layer: which scripts the browser may run, which origins may talk to you, how often one client may send requests, and what to
 call this request in the logs — all decided before your handler sees the request. Webhooks are the exception, because they are signed on the way out
-and verified inside the handler that receives them. So is the shared-secret check, which a deep health route runs as its `access`.
+and verified inside the handler that receives them. So is the shared-secret check, which a deep health route runs as its `access`, and so is Web
+Bot Auth signature verification, which you call where you act on its result.
 
 This namespace works on the raw HTTP layer only; it knows nothing about users, sessions or application state ([`BOUNDARIES.md`][b-2] §2).
 
@@ -806,6 +807,85 @@ the resolver builds a fresh signer with the new list.
 
 ---
 
+## Verifying a signed agent's request
+
+`verifyWebBotAuth(request, { lookupKey })` checks the Web Bot Auth signatures on a request, per
+[draft-ietf-webbotauth-httpsig-protocol-01](https://datatracker.ietf.org/doc/draft-ietf-webbotauth-httpsig-protocol/).
+It answers one result for each signature label, and judges each label on its own, so one bad label does not spoil a good one. A request with no
+`Signature-Input` and no `Signature` answers an empty list. This namespace has no Web Bot Auth guard; call `verifyWebBotAuth` where you act on
+its result.
+
+```ts
+import { deriveJwkThumbprint, verifyWebBotAuth } from "@y-core/forge/security";
+import type { WebBotAuthSignature } from "@y-core/forge/security";
+
+const AGENT = "https://agent.example/";
+
+async function pinKeys(jwks: readonly JsonWebKey[]): Promise<Map<string, JsonWebKey>> {
+  const keys = new Map<string, JsonWebKey>();
+  for (const jwk of jwks) {
+    const keyid = await deriveJwkThumbprint(jwk);
+    if (keyid.ok) keys.set(`${AGENT} ${keyid.data}`, jwk);
+  }
+  return keys;
+}
+
+async function findSigner(request: Request, keys: Map<string, JsonWebKey>): Promise<WebBotAuthSignature | undefined> {
+  const labels = await verifyWebBotAuth(request, { lookupKey: ({ agent, keyid }) => Promise.resolve(keys.get(`${agent} ${keyid}`)) });
+  if (!labels.ok) return undefined;
+  const now = Math.floor(Date.now() / 1000);
+  for (const label of labels.data) {
+    if (label.outcome === "verified" && label.signature.created <= now && now < label.signature.expires) return label.signature;
+  }
+  return undefined;
+}
+```
+
+**Each label comes back with one of three outcomes:**
+
+| `outcome` | When | What it carries |
+| --- | --- | --- |
+| `verified` | The signature checks against the key your lookup answered | `signature` |
+| `unverified` | The label is well formed, but no usable key decides it | `signature` and a `reason` |
+| `invalid` | The label is malformed, covers what it may not, or its signature does not match | a `reason`, and a `detail` for some reasons |
+
+An `unverified` label is `unknown-key` when your lookup answers `undefined`, `unsupported-key` when the key is not a usable Ed25519 key, and
+`key-mismatch` when the key's thumbprint is not the label's `keyid`. Only Ed25519 keys are used. If `Signature-Input` or `Signature` is not a
+structured-field Dictionary, the whole call answers a `StructuredFieldError`, whose `message` names the header and the member.
+
+**`verified` says who signed, not whether to admit them.** Trust is yours: an agent is trusted when your lookup answers its keys. The `created` and
+`expires` in `signature` are returned as signed and never compared with a clock. You enforce the lifetime, and any allowance for clock skew.
+
+**Your lookup gets `{ agent, keyid }`, and it indexes keys by both.** A keyid alone does not identify a key, because two agents can publish the
+same one. `agent` is the label's Signature-Agent URL with its query and fragment dropped, as `URL.href` writes it, so a bare origin gains a
+trailing `/`. `deriveJwkThumbprint(jwk)` answers the keyid an Ed25519 JWK signs under, and `unsupported-key` for any other key.
+
+**`verifyWebBotAuth` fetches nothing.** Your lookup resolves every key, so fetching, caching and bounding an agent's key directory are yours. If a
+directory cannot be fetched, answer `undefined`, and the label comes back `unverified`. If your lookup rejects, `verifyWebBotAuth` rejects with the
+same error. Each call asks your lookup once per distinct `agent` and `keyid`, however many labels name them.
+
+**One call decides at most eight labels**, in wire order: `Signature-Input`'s, then any found only in `Signature`. Each label past the eighth is
+`invalid` with the reason `too-many-labels`, and costs no signature base and no lookup.
+
+**Both Signature-Agent forms are accepted:**
+
+| Form | Signature-Agent header | Covered component |
+| --- | --- | --- |
+| Dictionary (draft -01) | `Signature-Agent: sig1="https://agent.example"` | `"signature-agent";key="sig1"`, keyed to the label |
+| String (earlier drafts) | `Signature-Agent: "https://agent.example"` | `"signature-agent"` |
+
+The Signature-Agent URL is an absolute `https` URL, or the label is `invalid`.
+
+**A label covers only these components:** `@authority`, `@target-uri`, `@method`, `@path`, `@query` and `signature-agent`. It covers
+`signature-agent`, and at least one of `@authority` and `@target-uri`. Its parameters carry `tag="web-bot-auth"`, a `keyid`, `created` and
+`expires`, and an `alg`, if present, is `ed25519`. A label that misses any of these, or covers any other component, such as `@query-param` or
+another header, is `invalid`.
+
+**Every `reason`, and a `StructuredFieldError`'s `message`, is for your log, never for the response**
+([`ERROR_HANDLING.md`][eh-1c] §1c).
+
+---
+
 ## Combining the guards against CSRF
 
 **CSRF defense lives in two places, and this namespace holds only one of them.**
@@ -852,6 +932,7 @@ when the app sends one. Why the two headers behave differently is [`SECURITY_HAR
 - [`src/http/README.md`][http-readme] — response builders and typed headers
 - [`docs/SECURITY_HARDENING.md`][sh] — the header set and nonce contract (§2), route policies and a handler's own CSP (§2f), origin-guard
   tiering (§3e), `allowedOrigins` in dev (§3f), rate-limit key selection (§4d), and the Cloudflare header trust boundary (§5c)
+- [`docs/NAMESPACES.md`][n-5p] §5p — why Web Bot Auth verification is in this namespace and not in `auth`
 - [`WORKERS_PLATFORM.md`][wp-4e] §4e — the https-everywhere dev transport posture the origin guards depend on
 
 [app-contributions]: ../app/README.md#wiring-the-middleware-chain
@@ -862,6 +943,7 @@ when the app sends one. Why the two headers behave differently is [`SECURITY_HAR
 [b-2]: ../../warden/canon/libs/BOUNDARIES.md#2-transport-versus-application-security-layer
 [cf-dev]: ../tooling/cf/README.md#running-the-app-locally
 [config-secrets]: ../config/README.md#declaring-your-secrets
+[eh-1c]: ../../warden/canon/apps/ERROR_HANDLING.md#1c-domain-aliases-narrow-the-failure-type
 [fe-3e]: ../../docs/FORGE_ERRORS.md#3e-one-refusal-contract-for-every-guard
 [fe-5b]: ../../docs/FORGE_ERRORS.md#5b-unexpected-errors--the-router-error-boundary
 [form-readme]: ../form/README.md
@@ -870,6 +952,7 @@ when the app sends one. Why the two headers behave differently is [`SECURITY_HAR
 [http-readme]: ../http/README.md
 [n-5l]: ../../docs/NAMESPACES.md#5l-security--webhook-message-authentication-by-local-ruling
 [n-5n]: ../../docs/NAMESPACES.md#5n-security--a-shared-secret-header-check-by-local-ruling
+[n-5p]: ../../docs/NAMESPACES.md#5p-security--bot-signature-verification-by-local-ruling
 [ram-3d]: ../../docs/ROUTING_AND_MIDDLEWARE.md#3d-security-middleware-placement
 [ram-3e]: ../../docs/ROUTING_AND_MIDDLEWARE.md#3e-applymiddlewarechain-canonical-chain-builder
 [ram-3f]: ../../docs/ROUTING_AND_MIDDLEWARE.md#3f-one-csrf-policy-per-app-verified-once

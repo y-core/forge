@@ -2,8 +2,9 @@ import { describe, expect, it } from "bun:test";
 import process from "node:process";
 
 import { createFakeDbIo } from "../db.fixture";
-import type { Home } from "../types";
-import { acquireApplyLock, APPLY_LOCK_TTL_MS, applyLockPath } from "./lock";
+import type { FakeDbIo } from "../db.fixture";
+import type { DbIo, Home } from "../types";
+import { acquireApplyLock, APPLY_LOCK_TTL_MS, APPLY_TAKEOVER_STALE_MS, applyLockPath } from "./lock";
 
 const fixedNow = new Date("2026-09-11T10:00:00Z");
 
@@ -22,6 +23,17 @@ const home: Home = {
 };
 
 const LOCK = "/app/.forge/db-apply.lock";
+const MUTEX = "/app/.forge/db-apply.lock.takeover";
+
+function swapAfterFirstRead(io: FakeDbIo, fresh: string): void {
+  const readText = io.readText;
+  let reads = 0;
+  io.readText = (p) => {
+    const text = readText(p);
+    if (p === LOCK && (reads += 1) === 1) io.files.set(LOCK, fresh);
+    return text;
+  };
+}
 
 describe("applyLockPath()", () => {
   it("puts the lock under the home directory, whatever the place", () => {
@@ -96,33 +108,29 @@ describe("acquireApplyLock()", () => {
     );
   });
 
-  it("refuses when the takeover loses the file to another run between the remove and the create", () => {
+  it("refuses when another run creates the lock between the stale one's removal and the create, and releases the takeover mutex", () => {
     const io = createFakeDbIo({ [LOCK]: JSON.stringify({ pid: 4242, startedAt: fixedNow.getTime() - APPLY_LOCK_TTL_MS - 1 }) }, { now: fixedNow });
-    io.createExclusive = () => false;
+    const createExclusive = io.createExclusive;
+    // Once the mutex is held and the stale lock removed, the create still loses: another run got there first and its file is unreadable here.
+    io.createExclusive = (p, text) => (p === LOCK && io.files.has(MUTEX) && !io.files.has(LOCK) ? false : createExclusive(p, text));
     expect(() => acquireApplyLock(io, home)).toThrow(
       `Another apply holds ${LOCK} (unreadable lock, modified 2026-09-11T10:00:00.000Z). Wait for it to finish, or delete that file if the process is gone.`,
     );
+    expect([...io.files.keys()]).toEqual([]);
   });
 
-  it("takes over a crash-left stale lock with a single acquirer and leaves no sidecar behind", () => {
+  it("takes over a crash-left stale lock with a single acquirer and leaves no takeover mutex behind", () => {
     const io = createFakeDbIo({ [LOCK]: JSON.stringify({ pid: 4242, startedAt: fixedNow.getTime() - APPLY_LOCK_TTL_MS - 1 }) }, { now: fixedNow });
     acquireApplyLock(io, home);
     expect([...io.files.keys()]).toEqual([LOCK]);
     expect(JSON.parse(io.files.get(LOCK) ?? "{}")).toEqual({ pid: process.pid, startedAt: fixedNow.getTime() });
   });
 
-  it("puts back a fresh lock another taker wrote between the read and the rename, and refuses naming that holder", () => {
+  it("leaves intact a fresh lock another taker wrote after the judgment under the mutex, and refuses naming that holder", () => {
     const stale = JSON.stringify({ pid: 4242, startedAt: fixedNow.getTime() - APPLY_LOCK_TTL_MS - 1 });
     const io = createFakeDbIo({ [LOCK]: stale }, { now: fixedNow });
     const fresh = `${JSON.stringify({ pid: 7, startedAt: fixedNow.getTime() })}\n`;
-    // A reads the stale file; before A renames it, B completes its own takeover and holds a fresh lock.
-    const readText = io.readText;
-    let reads = 0;
-    io.readText = (p) => {
-      const text = readText(p);
-      if (p === LOCK && (reads += 1) === 1) io.files.set(LOCK, fresh);
-      return text;
-    };
+    swapAfterFirstRead(io, fresh);
     expect(() => acquireApplyLock(io, home)).toThrow(
       `Another apply holds ${LOCK} (pid 7, since 2026-09-11T10:00:00.000Z). Wait for it to finish, or delete that file if the process is gone.`,
     );
@@ -130,17 +138,12 @@ describe("acquireApplyLock()", () => {
     expect([...io.files.keys()]).toEqual([LOCK]);
   });
 
-  it("puts back a fresh lock another taker wrote over an unreadable stale one between the read and the rename", () => {
+  it("leaves intact a fresh lock another taker wrote over an unreadable stale one after the judgment under the mutex", () => {
     const io = createFakeDbIo({ [LOCK]: "not json" }, { now: fixedNow });
-    io.mtime = () => fixedNow.getTime() - APPLY_LOCK_TTL_MS - 1;
+    const mtime = io.mtime;
+    io.mtime = (p) => (p === LOCK ? fixedNow.getTime() - APPLY_LOCK_TTL_MS - 1 : mtime(p));
     const fresh = `${JSON.stringify({ pid: 7, startedAt: fixedNow.getTime() })}\n`;
-    const readText = io.readText;
-    let reads = 0;
-    io.readText = (p) => {
-      const text = readText(p);
-      if (p === LOCK && (reads += 1) === 1) io.files.set(LOCK, fresh);
-      return text;
-    };
+    swapAfterFirstRead(io, fresh);
     expect(() => acquireApplyLock(io, home)).toThrow(
       `Another apply holds ${LOCK} (pid 7, since 2026-09-11T10:00:00.000Z). Wait for it to finish, or delete that file if the process is gone.`,
     );
@@ -148,17 +151,70 @@ describe("acquireApplyLock()", () => {
     expect([...io.files.keys()]).toEqual([LOCK]);
   });
 
-  it("refuses when the stale file is gone before the rename, another taker having claimed it", () => {
-    const io = createFakeDbIo({ [LOCK]: JSON.stringify({ pid: 4242, startedAt: fixedNow.getTime() - APPLY_LOCK_TTL_MS - 1 }) }, { now: fixedNow });
-    const winner = `${JSON.stringify({ pid: 9, startedAt: fixedNow.getTime() })}\n`;
-    io.rename = () => {
-      io.files.set(LOCK, winner);
-      throw new Error("ENOENT");
-    };
+  it.each([
+    { held: "modified now", ageMs: 0 },
+    { held: "a millisecond short of the crash bound", ageMs: APPLY_TAKEOVER_STALE_MS - 1 },
+  ])("refuses while another taker holds the takeover mutex ($held), leaving the stale lock and the mutex intact", ({ ageMs }) => {
+    const stale = JSON.stringify({ pid: 4242, startedAt: fixedNow.getTime() - APPLY_LOCK_TTL_MS - 1 });
+    const rival = JSON.stringify({ pid: 5, startedAt: fixedNow.getTime() });
+    const io = createFakeDbIo({ [LOCK]: stale, [MUTEX]: rival }, { now: fixedNow });
+    const mtime = io.mtime;
+    io.mtime = (p) => (p === MUTEX ? fixedNow.getTime() - ageMs : mtime(p));
     expect(() => acquireApplyLock(io, home)).toThrow(
-      `Another apply holds ${LOCK} (pid 9, since 2026-09-11T10:00:00.000Z). Wait for it to finish, or delete that file if the process is gone.`,
+      `Another apply holds ${LOCK} (pid 4242, since 2026-09-11T08:59:59.999Z). Wait for it to finish, or delete that file if the process is gone.`,
     );
-    expect(io.files.get(LOCK)).toBe(winner);
+    expect(Object.fromEntries(io.files)).toEqual({ [LOCK]: stale, [MUTEX]: rival });
+  });
+
+  it("clears a takeover mutex older than the crash bound, takes over the stale lock and leaves no mutex behind", () => {
+    const io = createFakeDbIo(
+      { [LOCK]: JSON.stringify({ pid: 4242, startedAt: fixedNow.getTime() - APPLY_LOCK_TTL_MS - 1 }), [MUTEX]: "left by a crashed taker" },
+      { now: fixedNow },
+    );
+    const mtime = io.mtime;
+    io.mtime = (p) => (p === MUTEX ? fixedNow.getTime() - APPLY_TAKEOVER_STALE_MS - 1 : mtime(p));
+    acquireApplyLock(io, home);
+    expect([...io.files.keys()]).toEqual([LOCK]);
+    expect(JSON.parse(io.files.get(LOCK) ?? "{}")).toEqual({ pid: process.pid, startedAt: fixedNow.getTime() });
+  });
+
+  it("leaves a successor's takeover mutex standing when its own was cleared as crashed mid-takeover", () => {
+    const io = createFakeDbIo({ [LOCK]: JSON.stringify({ pid: 4242, startedAt: fixedNow.getTime() - APPLY_LOCK_TTL_MS - 1 }) }, { now: fixedNow });
+    const successor = JSON.stringify({ pid: 5, startedAt: fixedNow.getTime() });
+    const readText = io.readText;
+    let swapped = false;
+    // While A judges the lock, another taker clears A's mutex as crashed and takes its own.
+    io.readText = (p) => {
+      if (p === LOCK && !swapped) {
+        swapped = true;
+        io.files.set(MUTEX, successor);
+      }
+      return readText(p);
+    };
+    acquireApplyLock(io, home);
+    expect(io.files.get(MUTEX)).toBe(successor);
+  });
+
+  it("leaves one holder when a second run takes over in the middle of a stalled takeover and a third run follows", () => {
+    const io = createFakeDbIo({ [LOCK]: JSON.stringify({ pid: 4242, startedAt: fixedNow.getTime() - APPLY_LOCK_TTL_MS - 1 }) }, { now: fixedNow });
+    // B starts 11 s after A, so A's mutex, written at A's start, is past the crash bound when B finds it.
+    const startOfB = new Date("2026-09-11T10:00:11Z");
+    const runB: DbIo = { ...io, now: () => startOfB, mtime: (p) => (io.files.has(p) ? fixedNow.getTime() : null) };
+    const runC: DbIo = { ...io, now: () => new Date("2026-09-11T10:00:12Z") };
+    const bodyOfB = `${JSON.stringify({ pid: process.pid, startedAt: startOfB.getTime() })}\n`;
+    const createExclusive = io.createExclusive;
+    let releaseB: (() => void) | null = null;
+    io.createExclusive = (p, text) => {
+      const created = createExclusive(p, text);
+      if (p === MUTEX && created && releaseB === null) releaseB = acquireApplyLock(runB, home);
+      return created;
+    };
+    const heldByB = `Another apply holds ${LOCK} (pid ${process.pid}, since 2026-09-11T10:00:11.000Z). Wait for it to finish, or delete that file if the process is gone.`;
+
+    expect(() => acquireApplyLock(io, home)).toThrow(heldByB);
+    expect(Object.fromEntries(io.files)).toEqual({ [LOCK]: bodyOfB });
+    expect(() => acquireApplyLock(runC, home)).toThrow(heldByB);
+    expect(Object.fromEntries(io.files)).toEqual({ [LOCK]: bodyOfB });
   });
 
   it("takes over an unreadable lock whose file has no modification time, having vanished between the two calls", () => {

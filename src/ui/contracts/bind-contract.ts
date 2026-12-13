@@ -63,9 +63,15 @@ export function hxBaseName(attribute: string): string {
   return (unprefixed.split(":")[0] ?? unprefixed).replace(HX_MODIFIER_SUFFIX, "");
 }
 
+/** The base name every htmx check reads: `hxBaseName` when `hx-` or `data-hx-` begins the attribute in any casing, else empty. @internal */
+export function parseHxBase(attribute: string): string {
+  const lower = attribute.toLowerCase();
+  return lower.startsWith("hx-") || lower.startsWith("data-hx-") ? hxBaseName(lower) : "";
+}
+
 /** Whether an attribute names an event handler: a bare `on*` name or any `hx-on` spelling, in any casing or prefix. @internal */
 export function isHandlerAttr(attribute: string): boolean {
-  return attribute.toLowerCase().startsWith("on") || hxBaseName(attribute).startsWith("hx-on");
+  return attribute.toLowerCase().startsWith("on") || parseHxBase(attribute).startsWith("hx-on");
 }
 
 /** Whether an `hx-confirm` value is script htmx evaluates: one that begins `js:` or `javascript:`, in any casing after trimming. @internal */
@@ -77,13 +83,13 @@ export function isScriptConfirm(value: string): boolean {
 /** Whether an attribute may never be driven by a signal: a handler name, bare or any `hx-on` spelling, an htmx attribute htmx evaluates as script or swap configuration or reads as a selector, plus `srcdoc` and `style`. @public */
 export function isBindAttrRefused(attribute: string): boolean {
   const lower = attribute.toLowerCase();
-  const base = hxBaseName(attribute);
+  const base = parseHxBase(attribute);
   return isHandlerAttr(attribute) || HX_SCRIPT_ATTRS.has(base) || HX_SELECTOR_ATTRS.has(base) || lower === "srcdoc" || lower === "style";
 }
 
 /** Whether a value, bound or rendered, would make an htmx request attribute run script rather than send a request. @internal */
 export function isBoundScriptUrl(attribute: string, value: string): boolean {
-  if (!HX_REQUEST_ATTRS.has(hxBaseName(attribute))) return false;
+  if (!HX_REQUEST_ATTRS.has(parseHxBase(attribute))) return false;
   const normalized = value.replace(BOUND_URL_NOISE, "").toLowerCase();
   return normalized.startsWith("js:") || normalized.startsWith("javascript:");
 }

@@ -913,6 +913,13 @@ describe("forge cf secret rotate --env — refused before any write, in order", 
         "Error: `test` is served only by `forge cf dev --tests` and never deployed; name a deployed environment with --env, or drop it for the top level",
     },
     {
+      case: "the local dev environment, before any credential read",
+      argv: ["APP_KEY", "--env", "dev"],
+      env: {},
+      message:
+        "Error: `dev` is served only by `forge cf dev` and never deployed; name a deployed environment with --env, or drop it for the top level",
+    },
+    {
       case: "unset credentials, naming the Workers Scripts Edit scope",
       argv: ["APP_KEY", "--env", "staging"],
       env: {},

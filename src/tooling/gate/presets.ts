@@ -39,6 +39,7 @@ import {
   createMarkdownStep,
   createModernCssStep,
   createPlaywrightProjectStep,
+  createProjectServerRequirement,
   createSecretsBoundaryStep,
   createSecretsConfigStep,
   createServiceWorkerStep,
@@ -172,10 +173,17 @@ function listBesideVendor(root: string, vendorDir: string): string[] {
     .sort();
 }
 
-function resolveIntegrationProject(integration: CloudflareWorkerStepOptions["integration"]): { project: string; label?: string } | undefined {
+function resolveIntegrationProject(
+  integration: CloudflareWorkerStepOptions["integration"],
+): Parameters<typeof createPlaywrightProjectStep>[0] | undefined {
   if (integration === undefined || integration === false) return undefined;
   if (integration === true) return { project: "integration" };
-  return { project: integration.project ?? "integration", ...(integration.label === undefined ? {} : { label: integration.label }) };
+  const { project = "integration", label, requires } = integration;
+  return {
+    project,
+    ...(label === undefined ? {} : { label }),
+    ...(requires === undefined ? {} : { requires: [createProjectServerRequirement(), ...[requires].flat()] }),
+  };
 }
 
 /** The step table every Cloudflare Worker app in this fleet shares, by tier. @public */

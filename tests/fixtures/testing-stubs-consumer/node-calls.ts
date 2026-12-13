@@ -69,6 +69,9 @@ const internal: boolean | undefined = addresses[0]?.internal;
 const mode: string | undefined = process.env["MODE"] ?? env["MODE"];
 const args: readonly string[] = argv.length > 0 ? argv : process.argv;
 const cwd: string = process.cwd();
+const ownPid: number = process.pid;
+const signaled: true = process.kill(ownPid, 0);
+const continued: true = process.kill(ownPid, "SIGCONT");
 const quit: (code?: number) => never = exit;
 
 export const used = [
@@ -97,4 +100,7 @@ export const used = [
   args,
   cwd,
   quit,
+  ownPid,
+  signaled,
+  continued,
 ];
